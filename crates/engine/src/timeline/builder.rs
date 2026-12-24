@@ -69,7 +69,7 @@ pub struct TimelineBuilder<'a> {
     producer: Option<Producer>,
     game_build: Option<String>,
     layout: Option<Layout>,
-    last_tick: u32,
+    last_tick: Option<u32>,
     delta_tracker: IdentityDeltaTracker,
     building_ids: HashMap<u64, BuildingIdentityEntry>,
     missile_ids: HashMap<u64, i32>,
@@ -161,7 +161,7 @@ impl<'a> TimelineBuilder<'a> {
             producer: None,
             game_build: None,
             layout: None,
-            last_tick: 0,
+            last_tick: None,
             delta_tracker: IdentityDeltaTracker::default(),
             building_ids: HashMap::new(),
             missile_ids: HashMap::new(),
@@ -871,7 +871,7 @@ impl<'a> TimelineBuilder<'a> {
             game_build,
             producer: producer.as_str(),
             round: layout.round,
-            ticks: self.last_tick,
+            ticks: self.last_tick.unwrap_or(0),
             ticks_per_second: TICKS_PER_SECOND,
             cores: crate::Side::BOTH.map(|seat| Core {
                 seat,
@@ -968,7 +968,8 @@ impl FrameSink for TimelineBuilder<'_> {
             ));
         }
         self.state = SinkState::Poisoned;
-        self.delta_tracker.record(tick, self.last_tick, delta)?;
+        self.delta_tracker
+            .record(tick, self.last_tick.unwrap_or(0), delta)?;
         self.apply_identity_delta(delta);
         self.state = SinkState::Streaming;
         Ok(())
@@ -987,13 +988,15 @@ impl FrameSink for TimelineBuilder<'_> {
             ));
         }
         self.state = SinkState::Poisoned;
-        let expected = self
-            .last_tick
-            .checked_add(1)
-            .ok_or_else(|| mechcore_mcfr::Error::invalid("tick count overflow"))?;
+        let expected = match self.last_tick {
+            None => 0,
+            Some(last) => last
+                .checked_add(1)
+                .ok_or_else(|| mechcore_mcfr::Error::invalid("tick count overflow"))?,
+        };
         mechcore_mcfr::validate_tick_frame(tick, expected, state, events)?;
         self.ingest_tick_frame(tick, state, events);
-        self.last_tick = tick;
+        self.last_tick = Some(tick);
         self.state = SinkState::Streaming;
         Ok(ControlFlow::Continue(()))
     }
@@ -1008,9 +1011,9 @@ impl FrameSink for TimelineBuilder<'_> {
                 "TimelineBuilder::on_finish requires a streaming, unpoisoned sink",
             ));
         }
-        if self.last_tick == 0 {
+        if self.last_tick.is_none_or(|tick| tick < 1) {
             return Err(mechcore_mcfr::Error::invalid(
-                "TimelineBuilder requires at least tick 1 before finish",
+                "TimelineBuilder requires T(0) and at least T(1) before finish",
             ));
         }
         mechcore_mcfr::validate_settlement_formations(&self.last_formations, settlement)?;

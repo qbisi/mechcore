@@ -498,10 +498,16 @@ scene replay of the same file fights.
 Capture is armed before the match exists. It reaches the match through the
 current `FightController`'s `match`, since a `FastSimulationMatch` is not a
 `MatchClient`, and it ignores every update until `Match.get_RoundCount()` reads
-the requested round. The capture hook reads the embedded layout at entry to the
-final player's `PlayerController.FinishDeploy()`, before the native transition
-can initialize fighting, but does not persist that pre-update state. `S(1)` is
-the first state row. Earlier players are rejected unless every other player has
+the requested round. The capture hook reads the embedded layout and initial deployment identities at
+entry to the final player's `PlayerController.FinishDeploy()`, before the native
+transition initializes fighting, and captures `S(0)` at the combat-entry
+boundary immediately after `FightingState.Enter()` completes and before the
+first `FightingState.Update()` runs (`native_tick == 0`, with empty `E(0)`).
+For synthetic replays whose deployment ends by timer without invoking
+`FinishDeploy()`, the capture initializes and snapshots `S(0)` on the same
+`native_tick == 0` combat-entry boundary. `S(0)` is the first persisted state
+row (`ticks.parquet` covers `0..=terminal_tick`, while `events.parquet` begins
+at `E(1)`). Earlier players are rejected unless every other player has
 already completed deployment, so a partially replayed deployment cannot be
 published. The existing fighting-to-over edge terminates MCFR recording. The
 headless call runs on the main thread from a thread of its own, and the queue is
@@ -587,16 +593,14 @@ Before a unit has an ID, its death still carries the last hit's attribution
 from that tick's unresolved native traces. Numbering resolves the unit
 reference without dropping its source.
 
-Native hooks use temporary Shield IDs before S(1). At the first advancing combat
-snapshot, initial IDs are assigned once in `(team_id, active_order)` order, with
-inactive shields following each team's active shields. First-tick-removed
-shields follow all S(1) rows, grouped by team, keeping persisted IDs contiguous.
-Those fallback groups sort by source kind, owner reference, position X/Y/Z,
-radius, round policy, maximum energy and current energy; indistinguishable keys
-fail closed. Cached references and first-tick traces are remapped before state,
-projectile, probe and event references are finalized. Removed objects
-retain identities for E(1). After that boundary, IDs remain pointer-stable even
-when active order changes; later new shields append IDs without reuse.
+Initial Shield IDs are finalized once at `S(0)` (after
+`GroupAdvancedEnergyShieldManager.OnFightStart()` has sorted active shields and
+before any combat tick runs) in `(team_id, active_order)` order, with inactive
+shields following each team's active shields. Inactive shields sort by source
+kind, owner reference, position X/Y/Z, radius, round policy, maximum energy and
+current energy; indistinguishable keys fail closed. After `S(0)`, IDs remain
+pointer-stable even when active order changes; later new shields append IDs
+without reuse.
 
 Dynamic terrain is enumerated by the six native `RangeItemType` controllers. A controller or item
 list that has not been instantiated contributes an empty collection; each member returned by

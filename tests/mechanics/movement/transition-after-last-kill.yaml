@@ -76,4 +76,4 @@ asserts:
   - [431, unit_created, 22, 1001, production, 1, null]
   - [439, unit_created, 23, 1001, production, 3, null]
 ticks: 459
-hash: 29:440a1269924dfd3e1112352058256dddacc90930f55b1f1932fe5167666ca6d2
+hash: 30:1d0eeb879fe3607efb3514f1ef5d46edc7c1f484d957b598eb8fd01f0e19e473

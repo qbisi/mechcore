@@ -142,7 +142,7 @@ pub(crate) fn fields(
 ) -> Result<Fields, String> {
     let compared_ticks = left.tick_count().min(right.tick_count());
     let mut groups: BTreeMap<String, Span> = BTreeMap::new();
-    for tick in 1..=compared_ticks {
+    for tick in 0..=compared_ticks {
         let (left_tick, right_tick) = (read(left, tick)?, read(right, tick)?);
         let differing: BTreeSet<String> = differences(&left_tick, &right_tick)
             .into_iter()
@@ -210,9 +210,9 @@ pub(crate) fn detail(
     selection: &Selection,
 ) -> Result<Detail, String> {
     let held = left.tick_count().min(right.tick_count());
-    if tick == 0 || tick > held {
+    if tick > held {
         return Err(format!(
-            "tick {tick} is not one both recordings hold; they hold 1 to {held}"
+            "tick {tick} is not one both recordings hold; they hold 0 to {held}"
         ));
     }
     let (left_tick, right_tick) = (read(left, tick)?, read(right, tick)?);
@@ -520,6 +520,9 @@ fn events(tick: &TickSlice) -> Vec<String> {
 /// The events of a tick and the one before it, each line prefixed with its
 /// tick, because what explains a difference has usually just happened.
 fn around(reader: &McfrReader, tick: u32) -> Result<Vec<String>, String> {
+    if tick == 0 {
+        return Ok(Vec::new());
+    }
     let mut out = Vec::new();
     for at in tick.saturating_sub(1).max(1)..=tick {
         for line in events(&read(reader, at)?) {

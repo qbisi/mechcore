@@ -1143,7 +1143,7 @@
   const PANEL_LINGER_MS = 3000;
   let panelPointer = null;
   let panelsVisibleUntil = -Infinity;
-  let tau = 1;
+  let tau = START;
   let cursor = START;
   let playing = hostBoot && hostBoot.autoPlay === false ? false : true;
   let speed = 1;
@@ -1468,7 +1468,7 @@
 
   function drawBuildings(bars, isS0 = false) {
     for (const b of buildings) {
-      if (isS0 && b.from !== 1) continue;
+      if (isS0 && b.from !== 0) continue;
       const s = slot(b, tau);
       if (!s || !inView(b.kind,b.x,b.z,0,1)) continue;
       const p = resetPose(b.team, isS0 ? 0 : tau);
@@ -1516,12 +1516,12 @@
   }
 
   const AIR_SHADOW = [0.10, -0.16];
-  // Only 2D icons grow at distant zooms. Hold the formation fit through
-  // deployment and tick 1, easing back to native size over one fight second.
+  // Only 2D icons grow at distant zooms. Hold the formation fit at S(0),
+  // easing back to native size over one fight second.
   function unitScale(o, time = tau) {
     if (!camera) return Math.max(1, Math.min(1.6, 2.2 / view.s));
     const fit = o.fit3d ?? 1;
-    return fit === 1 ? 1 : fit + (1 - fit) * Sprites.ease((time - 1) / TPS);
+    return fit === 1 ? 1 : fit + (1 - fit) * Sprites.ease(time / TPS);
   }
 
   // Compute once per round on first use of 3D, even if entered mid-fight.
@@ -1530,12 +1530,12 @@
   function fitFormations() {
     const probe = new Scene3D.Rig(), scales = new Map();
     for (const u of units) {
-      if (u.from !== 1 || u.formation == null) continue;
+      if (u.from !== 0 || u.formation == null) continue;
       const box = OpeningView.boundsOf(opening, u.formation);
       if (!box) continue;
-      const s = unitAt(u, 1);
-      const ug = !u.air && u.underground ? undergroundState(u, 1, s) : null;
-      const p = unitPose(u, s, ug, 1);
+      const s = unitAt(u, 0);
+      const ug = !u.air && u.underground ? undergroundState(u, 0, s) : null;
+      const p = unitPose(u, s, ug, 0);
       const limit = Models3D.fit(probe, u, p, s.x, s.z, box);
       scales.set(u.formation, Math.min(scales.get(u.formation) ?? 1, limit));
     }
@@ -1551,7 +1551,7 @@
       if (f.source != null) scales.set(f.source, scale);
     }
     for (const u of units) {
-      if (u.from === 1) u.fit3d = scales.get(u.formation) ?? 1;
+      if (u.from === 0) u.fit3d = scales.get(u.formation) ?? 1;
     }
     opening.sized3d = true;
   }
@@ -1728,11 +1728,11 @@
     p.facing = rad(s.body);
     p.turret = rad(s.turret - s.body);
     p.seed = u.id;
-    const modeInfo = unitMode(u, s, 1);
+    const modeInfo = unitMode(u, s, 0);
     p.mode = modeInfo.mode;
     p.modeBlend = 0;
     p.dualRanged = Boolean(modeInfo.dualRanged);
-    if (unitRigAt(u, 1).underground) p.crater = 1;
+    if (unitRigAt(u, 0).underground) p.crater = 1;
     return p;
   }
   function drawUnits(air, bars, isS0 = false) {
@@ -1809,7 +1809,7 @@
 
     const under = [], above = [];
     for (const u of units) {
-      if (isS0 && u.from !== 1) continue;
+      if (isS0 && u.from !== 0) continue;
       const s = unitAt(u, tau);
       if (!s || s.air !== air || !inView(u.kind,s.x,s.z,s.y,unitScale(u, isS0 ? 0 : tau))) continue;
       const ug = !isS0 && !air && u.underground ? undergroundState(u, tau, s) : null;
@@ -3133,7 +3133,7 @@
   function frame() {
     if (camera && !opening.sized3d) fitFormations();
     Sprites.setScale(1 / (view.s * view.dpr));
-    const isS0 = cursor < 1;
+    const isS0 = cursor === 0;
     const oh = openingHelpers();
     drawGround();
     if (!isS0) drawDecals();
@@ -3551,12 +3551,12 @@
   }
 
   function frameTime(frame) {
-    const tenths = Math.max(0, Math.round((frame - 1) * 10 / TPS));
+    const tenths = Math.max(0, Math.round(frame * 10 / TPS));
     return `${Math.floor(tenths / 600)}:${((tenths % 600) / 10).toFixed(1).padStart(4, '0')}`;
   }
 
   function updateHud() {
-    const isS0 = cursor < 1;
+    const isS0 = cursor === 0;
     clock.textContent = `${frameTime(cursor)} / ${frameTime(END)}`;
     clock.title = isS0 ? 'Opening (S0)' : `Tick ${Math.floor(tau)} / ${LAST}`;
     document.getElementById('battle-time').textContent = frameTime(isS0 ? 0 : tau);
@@ -3571,7 +3571,7 @@
     const now = performance.now();
     if (focused || hoveredDeploy || sidePanels.some((panels,i)=>pointerNearPanels(panels.slice(0,2),i))) panelsVisibleUntil = Infinity;
     else if (panelsVisibleUntil === Infinity) panelsVisibleUntil = now + PANEL_LINGER_MS;
-    const hidePanels=!options.panels&&!isS0&&(cursor-1)/TPS>=3&&now>=panelsVisibleUntil;
+    const hidePanels=!options.panels&&!isS0&&cursor/TPS>=3&&now>=panelsVisibleUntil;
     for (const [i,v] of coreViews.entries()) {
       const arsenal=data.arsenals[i];
       for(const panel of sidePanels[i]){
@@ -3704,7 +3704,7 @@
   // -------------------------------------------------------------- control
   function setTau(value) {
     cursor = Math.max(START, Math.min(END, value));
-    tau = Math.max(1, Math.min(LAST, cursor));
+    tau = Math.max(START, Math.min(LAST, cursor));
     updateHud();
   }
 
@@ -3723,7 +3723,7 @@
       view.dpr = 1;
       hover = null;
       frame();
-      const stage = value < 1 ? 'opening' : value > LAST ? `settlement frame ${value - LAST}` : `tick ${value}`;
+      const stage = value === 0 ? 'opening' : value > LAST ? `settlement frame ${value - LAST}` : `tick ${value}`;
       const title = `${document.title} · round ${data.round} · ${stage}`;
       return svg.snapshot(title, view.w, view.h);
     } finally {
@@ -3746,7 +3746,7 @@
     const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
     const link = document.createElement('a');
     link.href = url;
-    const stage = cursor < 1 ? 'opening' : cursor > LAST ? `settlement-frame-${Math.floor(cursor - LAST)}` : `tick-${tau}`;
+    const stage = cursor === 0 ? 'opening' : cursor > LAST ? `settlement-frame-${Math.floor(cursor - LAST)}` : `tick-${tau}`;
     link.download = `${document.title.replace(/ · mechcore player$/, '').replace(/[^a-zA-Z0-9_.-]/g, '_')}-round-${data.round}-${stage}.svg`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -3804,7 +3804,7 @@
     LONGEST_EFFECT = 3 * TPS;
     ({ byRef, units, rebirths, buildings, projectiles, shields, terrains, deployments, events, decals, fallen } = tracks());
     opening = OpeningView.prepare(data, units);
-    tau = 1;
+    tau = START;
     cursor = START;
     hover = null;
     pointer = null;
@@ -4079,7 +4079,7 @@
       else playing = false;
     } else if (playing) {
       cursor=Math.max(START,Math.min(END,cursor+dt*TPS*speed));
-      tau=Math.max(1,Math.min(LAST,cursor));
+      tau=Math.max(START,Math.min(LAST,cursor));
     }
     try {
       // A paused mesh pass can be expensive on software WebGL. The HUD

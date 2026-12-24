@@ -74,4 +74,4 @@ asserts:
   - [258, projectile_released, 123, null, 33]
   - [864, projectile_released, 285, null, 18]
 ticks: 2360
-hash: 29:e476c72698f403b6b9f5b023987c504a8ce7be66900306f6c849dde6d861f714
+hash: 30:ba632ac28c517e550d271ce43509564335bd8aac68a868742c52976f809b02e7

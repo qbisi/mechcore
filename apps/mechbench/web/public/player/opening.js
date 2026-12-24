@@ -17,8 +17,8 @@ const OpeningView = (() => {
   const RECOVER_RGB = '184,202,224';
 
   // Hold S(0) markers briefly into combat start so live playback can read them,
-  // while keeping S(0) (cursor < 1) crisp at full opacity and deterministic for
-  // seeking and SVG export. Recovered ghosts appear strictly on S(0) (cursor < 1).
+  // while keeping S(0) (cursor === 0) crisp at full opacity and deterministic for
+  // seeking and SVG export. Recovered ghosts appear strictly on S(0) (cursor === 0).
   const MARKER_HOLD_SEC = 0.45;
   const MARKER_FADE_SEC = 0.85;
   const MOVE_ARROW_FADE_SEC = 0.45;
@@ -149,7 +149,7 @@ const OpeningView = (() => {
       const upgraded = !recovered && f.level_before != null && stance && stance.level > f.level_before;
       const source = f.formation_id ?? null;
       const sourceUnits = source == null || !stance ? [] : units
-        .filter((u) => u.from === 1 && u.team === f.team && u.formation === source);
+        .filter((u) => u.from === 0 && u.team === f.team && u.formation === source);
       const members = sourceUnits.map((u) => ({
         dx: u.X[0] - stance.x,
         dz: u.Z[0] - stance.z,
@@ -247,16 +247,16 @@ const OpeningView = (() => {
   }
 
   function markerAlpha(cursor, tps) {
-    if (cursor < 1) return 1;
-    const elapsed = (cursor - 1) / Math.max(1, tps);
+    if (cursor <= 0) return 1;
+    const elapsed = cursor / Math.max(1, tps);
     if (elapsed <= MARKER_HOLD_SEC) return 1;
     const t = clamp01((elapsed - MARKER_HOLD_SEC) / MARKER_FADE_SEC);
     return (1 - t) * (1 - t);
   }
 
   function moveGhostAlpha(cursor, tps) {
-    if (cursor < 1) return 1;
-    const elapsed = (cursor - 1) / Math.max(1, tps);
+    if (cursor <= 0) return 1;
+    const elapsed = cursor / Math.max(1, tps);
     if (elapsed >= MOVE_ARROW_FADE_SEC) return 0;
     const t = clamp01(elapsed / MOVE_ARROW_FADE_SEC);
     return (1 - t) * (1 - t);
@@ -407,7 +407,7 @@ const OpeningView = (() => {
     if (!model || !enabled) return;
     const alpha = markerAlpha(cursor, tps);
     const ghostMove = moveGhostAlpha(cursor, tps);
-    const isS0 = cursor < 1;
+    const isS0 = cursor === 0;
     if (alpha <= 0.01 && !isS0) return;
     const pixel = 1 / Math.max(0.3, h.scale);
 
@@ -454,7 +454,7 @@ const OpeningView = (() => {
     if (!model || !enabled) return;
     const alpha = markerAlpha(cursor, tps);
     const ghostMove = moveGhostAlpha(cursor, tps);
-    const isS0 = cursor < 1;
+    const isS0 = cursor === 0;
     if (alpha <= 0.01 && !isS0) return;
     const pixel = 1 / Math.max(0.3, h.scale);
 
@@ -515,7 +515,7 @@ const OpeningView = (() => {
 
   // Draws translucent ghosted models for recovered formations and constructions on S(0).
   function drawGhosts(c, model, cursor, h, air, enabled = true) {
-    if (!model || !enabled || cursor >= 1) return;
+    if (!model || !enabled || cursor > 0) return;
     if (!air && h.building) {
       for (const rc of model.recoveredConstructions) {
         for (const offset of rc.segmentOffsets) {
@@ -539,7 +539,7 @@ const OpeningView = (() => {
   function drawOverlay(c, model, cursor, tps, h, opts = {}) {
     if (!model || opts.enabled === false) return;
     const alpha = markerAlpha(cursor, tps);
-    const isS0 = cursor < 1;
+    const isS0 = cursor === 0;
     if (alpha <= 0.01 && !isS0) return;
     const ui = h.ui;
 
@@ -639,7 +639,7 @@ const OpeningView = (() => {
     const empty = { techs: [], skills: [] };
     if (!model || !enabled) return empty;
     const alpha = markerAlpha(cursor, tps);
-    const isS0 = cursor < 1;
+    const isS0 = cursor === 0;
     if (alpha <= 0.01 && !isS0) return empty;
     const techs = [];
     const skills = [];

@@ -61,4 +61,4 @@ asserts:
   - [530, 16, 1, null, 3, deployed, null]
   - [530, 41, 0, null, null, produced, 3]
 ticks: 967
-hash: 29:5a526d8eb73c7fd85b9ad715f1b69d18f58a2ed86234459dfb2581f44a0f991f
+hash: 30:16353f01f89d6b0948b2ef4259f8fac42c4cc4202da492e2378253d3f3ea383b

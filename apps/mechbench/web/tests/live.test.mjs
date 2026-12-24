@@ -275,8 +275,8 @@ test('3D uses the tightest opening fit for the entire formation even on a mid-fi
     round.units = [0,920].map((x,i) => ({
       id:i+1, kind:'fang', formation:7, original_team:0, air:false, level:1,
       radius:210, max_life:100, skills:[],
-      teams:[{from:1,to:25,team:0}],
-      spans:[{from:1, to:25, rebirth_count:0, x:[x,0,-x], y:[0], z:[i*600],
+      teams:[{from:0,to:25,team:0}],
+      spans:[{from:0, to:25, rebirth_count:0, x:[x,0,-x], y:[0], z:[i*600],
         vx:[0], vz:[0], body:[150], life:[100], max_life:[100], motion:[0], move_speed:[0]}],
     }));
   }
@@ -297,7 +297,7 @@ test('3D uses the tightest opening fit for the entire formation even on a mid-fi
   assert.equal(applied,1);
   assert.ok(k>0 && k<1);
   assert.equal(player.units[1].fit3d,k);
-  player.seek(1);
+  player.seek(0);
   for (const s of [.25,100]) {
     player.view.s=s;
     advance(30+s);
@@ -305,10 +305,10 @@ test('3D uses the tightest opening fit for the entire formation even on a mid-fi
     assert.equal(player.units[0].fit3d,k);
     assert.equal(applied,k);
   }
-  player.seek(11);
+  player.seek(10);
   advance(150);
   assert.ok(Math.abs(applied-(k+1)/2)<1e-8);
-  player.seek(21);
+  player.seek(20);
   advance(170);
   assert.equal(applied,1);
   await player.selectRound(1);
@@ -349,8 +349,8 @@ test('S(0) opening frame renders annotations and translucent recovered ghosts in
   round.units = [-2000, -1000, 0, 1000, 2000].map((x, i) => ({
     id: i + 1, kind: 'sledgehammer', formation: 8, original_team: 0, level: 2, air: false,
     radius: 350, max_life: 100, skills: [],
-    teams: [{ from: 1, to: 10, team: 0 }],
-    spans: [{ from: 1, to: 10, rebirth_count: 0, x: [x], y: [0], z: [-6000], vx: [0], vz: [0], body: [0], life: [100], max_life: [100], motion: [0], move_speed: [0] }],
+    teams: [{ from: 0, to: 10, team: 0 }],
+    spans: [{ from: 0, to: 10, rebirth_count: 0, x: [x], y: [0], z: [-6000], vx: [0], vz: [0], body: [0], life: [100], max_life: [100], motion: [0], move_speed: [0] }],
   }));
   const { player, scene, getEl, advance } = bootLivePlayer({ rounds: [round] });
   assert.equal(player.startTick, 0);

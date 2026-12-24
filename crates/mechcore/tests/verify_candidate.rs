@@ -59,7 +59,7 @@ fn recording(path: &Path, producer: Producer, seed: i32, rate: u32, ticks: u32) 
     )
     .unwrap();
     let (state, ids) = support::deployment();
-    for _ in 0..ticks {
+    for _ in 0..=ticks {
         writer
             .append_tick(state.clone(), &TransitionEvents { events: vec![] })
             .unwrap();
@@ -139,7 +139,10 @@ fn reuses_the_game_recording_and_keeps_every_query_and_the_header() {
     assert_eq!(fight.source, mechcore_document::fight::Source::Game);
     assert_eq!(fight.asserts.len(), 1);
     assert_eq!(fight.asserts[0].sql, "SELECT tick FROM ticks");
-    assert_eq!(fight.asserts[0].rows, Some(vec![vec![json!(1)]]));
+    assert_eq!(
+        fight.asserts[0].rows,
+        Some(vec![vec![json!(0)], vec![json!(1)]])
+    );
     let previous = yaml.replace(&format!("{HASH_PROFILE}:"), "1:");
     let reviewed = verify(dir, &previous, true, true);
     assert_eq!(reviewed["differences"], json!([]));

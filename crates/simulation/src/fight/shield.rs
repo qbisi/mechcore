@@ -45,8 +45,9 @@ pub(in crate::fight) struct EnergyShield {
     energy_record: i64,
     /// Ticks before a depleted carried shield reactivates at full energy (`0` = never).
     recover_ticks: u32,
-    /// Next tick at which a depleted carried shield may reactivate.
-    recover_due_tick: u64,
+    /// Next tick at which a depleted carried shield may reactivate (`None`
+    /// before the first update schedules it or when `recover_ticks == 0`).
+    recover_due_tick: Option<u64>,
 }
 
 /// A shield a unit carries into the fight: its side, where it starts, how
@@ -91,12 +92,46 @@ impl ShieldSystem {
         self.recorded.get(&id).copied().unwrap_or(id)
     }
 
+    /// Finalizes initial battlefield shield IDs once at `S(0)` (before the
+    /// first combat tick) in `(team_id, active_order)` order, with inactive
+    /// shields following each team's active shields by deterministic key.
+    pub(super) fn number_initial(&mut self) -> Result<()> {
+        let key = |s: &&EnergyShield| {
+            (
+                s.team,
+                s.source_kind as u8,
+                s.owner,
+                s.x_q32,
+                s.z_q32,
+                s.radius_q32,
+                s.max_energy,
+                s.energy,
+            )
+        };
+        let mut ordered = self.standing.iter().collect::<Vec<_>>();
+        // Stable sort keeps active order. Height is zero for all shields
+        // and the round policy is determined by the source kind.
+        ordered.sort_by_key(|s| (s.team, !s.active, (!s.active).then(|| key(s))));
+        if ordered
+            .windows(2)
+            .any(|pair| !pair[0].active && !pair[1].active && key(&pair[0]) == key(&pair[1]))
+        {
+            return Err(Error::new("ambiguous initial shield identity"));
+        }
+        for (shield, id) in ordered.into_iter().zip(1_u64..) {
+            if shield.id != id {
+                self.recorded.insert(shield.id, id);
+            }
+        }
+        Ok(())
+    }
+
     /// The simulation keeps creation IDs in locks and projectile caches.
     /// Translate at recording boundaries only, including references to a
     /// shield destroyed before its first snapshot.
-    pub(super) fn publish(&mut self, first: bool, events: &mut Vec<Event>) -> Result<()> {
-        if first || !self.created.is_empty() {
-            self.number_new(first)?;
+    pub(super) fn publish(&mut self, events: &mut Vec<Event>) {
+        if !self.created.is_empty() {
+            self.number_new();
         }
         if !self.recorded.is_empty() {
             self.translate_events(events);
@@ -105,7 +140,6 @@ impl ShieldSystem {
         self.destroyed.sort_by_key(|event| event.subject);
         events.append(&mut self.created);
         events.append(&mut self.destroyed);
-        Ok(())
     }
 
     fn translate_events(&mut self, events: &mut [Event]) {
@@ -137,57 +171,20 @@ impl ShieldSystem {
         }
     }
 
-    fn number_new(&mut self, first: bool) -> Result<()> {
-        let start = if first {
-            1
-        } else {
-            self.next_id - u64::try_from(self.created.len()).expect("shield count")
-        };
-        let mut ordered = self
-            .standing
-            .iter()
-            .filter(|s| s.id >= start)
-            .collect::<Vec<_>>();
+    fn number_new(&mut self) {
+        let start = self.next_id - u64::try_from(self.created.len()).expect("shield count");
+        let ordered = self.standing.iter().filter(|s| s.id >= start);
         let mut removed = self
             .broken
             .iter()
             .filter(|s| s.id >= start)
             .collect::<Vec<_>>();
-        if first {
-            let key = |s: &&EnergyShield| {
-                (
-                    s.team,
-                    s.source_kind as u8,
-                    s.owner,
-                    s.x_q32,
-                    s.z_q32,
-                    s.radius_q32,
-                    s.max_energy,
-                    s.energy,
-                )
-            };
-            // Stable sort keeps active order. Height is zero for all shields
-            // and the round policy is determined by the source kind.
-            ordered.sort_by_key(|s| (s.team, !s.active, (!s.active).then(|| key(s))));
-            removed.sort_by_key(key);
-            if ordered
-                .windows(2)
-                .any(|pair| !pair[0].active && !pair[1].active && key(&pair[0]) == key(&pair[1]))
-                || removed
-                    .windows(2)
-                    .any(|pair| key(&pair[0]) == key(&pair[1]))
-            {
-                return Err(Error::new("ambiguous first-tick shield identity"));
-            }
-        } else {
-            removed.sort_by_key(|s| s.id);
-        }
-        for (shield, id) in ordered.into_iter().chain(removed).zip(start..) {
+        removed.sort_by_key(|s| s.id);
+        for (shield, id) in ordered.chain(removed).zip(start..) {
             if shield.id != id {
                 self.recorded.insert(shield.id, id);
             }
         }
-        Ok(())
     }
 
     /// The shields a layout stands, before the first tick.
@@ -246,7 +243,7 @@ fn initialize_shields(
             enabled: true,
             energy_record: 0,
             recover_ticks: 0,
-            recover_due_tick: 0,
+            recover_due_tick: None,
         })
         .chain(carried.iter().map(|shield| EnergyShield {
             deployment_index: None,
@@ -269,7 +266,7 @@ fn initialize_shields(
             enabled: true,
             energy_record: 0,
             recover_ticks: shield.recover_ticks,
-            recover_due_tick: 0,
+            recover_due_tick: None,
         }))
         .collect::<Vec<_>>();
     // A shield whose owner travels in comes after its side's others: of 14
@@ -501,9 +498,9 @@ impl Simulation {
             }
             let interval = u64::from(shield.recover_ticks);
             if shield.energy > 0 {
-                shield.recover_due_tick = step.saturating_add(interval);
-            } else if step >= shield.recover_due_tick && !actor.technology_disabled() {
-                shield.recover_due_tick = step.saturating_add(interval);
+                shield.recover_due_tick = Some(step.saturating_add(interval));
+            } else if step >= shield.recover_due_tick.unwrap_or(0) && !actor.technology_disabled() {
+                shield.recover_due_tick = Some(step.saturating_add(interval));
                 reactivate.push(owner);
             }
         }
@@ -524,9 +521,8 @@ impl Simulation {
                     shield_id: self.shield.recorded_id(shield.id),
                     controller: shield.owner.map(|_| mechcore_mcfr::ShieldControllerState {
                         enabled: shield.enabled,
-                        recover_due_tick: (shield.recover_ticks != 0).then(|| {
-                            u32::try_from(shield.recover_due_tick + 1)
-                                .expect("shield recovery fits the fight clock")
+                        recover_due_tick: shield.recover_due_tick.map(|due| {
+                            u32::try_from(due + 1).expect("shield recovery fits the fight clock")
                         }),
                         energy_record: i32::try_from(shield.energy_record)
                             .expect("shield energy fits i32"),
@@ -633,7 +629,7 @@ impl Simulation {
             enabled: true,
             energy_record: 0,
             recover_ticks: 0,
-            recover_due_tick: 0,
+            recover_due_tick: None,
         };
         self.shield.created.push(event(
             Some(shield.object_ref()),

@@ -38,4 +38,4 @@ asserts:
   - [67, terrain_created, 2, battle_skill, 1, null, oil, null, null]
   - [67, terrain_removed, 2, null, null, null, null, null, 4]
 ticks: 87
-hash: 29:3a6c2d32f676971084efcab349ba9bd268596eadf4dbc1583265a1e6441d221e
+hash: 30:de84b597eea2231f5b98bc560f1b1b9c4ff320cb98b071a38f860f280e6c156d

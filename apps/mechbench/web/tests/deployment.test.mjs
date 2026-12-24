@@ -567,9 +567,9 @@ test('opening S(0) renders green new frames, yellow moved frames and arrows, upg
     },
   };
   const units = [
-    { id: 1, team: 0, from: 1, formation: 10, kind: 'marksman', radius: 8, air: false, X: [0], Y: [0], Z: [-30], B: [0], R: [0] },
-    { id: 2, team: 0, from: 1, formation: 11, kind: 'crawler', radius: 2, air: false, X: [20], Y: [0], Z: [-15], B: [0], R: [0] },
-    { id: 3, team: 1, from: 1, formation: 20, kind: 'fang', radius: 2, air: false, X: [60], Y: [0], Z: [20], B: [1800], R: [1800] },
+    { id: 1, team: 0, from: 0, formation: 10, kind: 'marksman', radius: 8, air: false, X: [0], Y: [0], Z: [-30], B: [0], R: [0] },
+    { id: 2, team: 0, from: 0, formation: 11, kind: 'crawler', radius: 2, air: false, X: [20], Y: [0], Z: [-15], B: [0], R: [0] },
+    { id: 3, team: 1, from: 0, formation: 20, kind: 'fang', radius: 2, air: false, X: [60], Y: [0], Z: [20], B: [1800], R: [1800] },
   ];
   const model = OpeningView.prepare(data, units);
   assert.equal(OpeningView.boundsOf(model, 10).x, 0);

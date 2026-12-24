@@ -248,7 +248,7 @@ fn publishing_an_mcfr_rejects_a_unit_that_disagrees_with_its_identity() {
         recording.layout(),
     )
     .unwrap();
-    for tick in 1..=recording.tick_count() {
+    for tick in 0..=recording.tick_count() {
         let mut slice = recording.tick(tick).unwrap();
         for unit in &mut slice.state.live_units {
             unit.unit_type_id = 999_999;

@@ -669,6 +669,17 @@ fn abort_for_error<S: FrameSink>(sink: S, error: &Error) {
     sink.on_abort(reason);
 }
 
+enum PreparedStream<S> {
+    Ready {
+        simulation: Simulation,
+        sink: S,
+        numbering: mechcore_mcfr::UnitNumbering,
+    },
+    StoppedEarly {
+        simulation: Simulation,
+    },
+}
+
 #[allow(clippy::too_many_arguments)]
 fn prepare_stream_execution<S: FrameSink>(
     layout: &CompiledLayout,
@@ -679,7 +690,7 @@ fn prepare_stream_execution<S: FrameSink>(
     cancel: Option<&std::sync::atomic::AtomicBool>,
     mut sink: S,
     costs: &mut Costs,
-) -> Result<(Simulation, S)> {
+) -> Result<PreparedStream<S>> {
     if cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
         sink.on_abort(AbortReason::Cancelled);
         return Err(Error::cancelled("simulation cancelled"));
@@ -710,7 +721,31 @@ fn prepare_stream_execution<S: FrameSink>(
         return Err(err);
     }
     costs.prepare = prepare_started.elapsed();
-    Ok((simulation, sink))
+    let snapshot_started = Clock::now();
+    let mut s0 = simulation.snapshot();
+    s0.canonicalize();
+    let numbering = mechcore_mcfr::UnitNumbering::of_initial_snapshot(&s0);
+    costs.snapshot += snapshot_started.elapsed();
+    let record_started = Clock::now();
+    let empty = TransitionEvents { events: Vec::new() };
+    let flow = match sink.on_tick(0, &s0, &empty) {
+        Ok(flow) => flow,
+        Err(err) => {
+            let err = Error::from(err);
+            abort_for_error(sink, &err);
+            return Err(err);
+        }
+    };
+    costs.record += record_started.elapsed();
+    if flow.is_break() {
+        sink.on_abort(AbortReason::EarlyStop);
+        return Ok(PreparedStream::StoppedEarly { simulation });
+    }
+    Ok(PreparedStream::Ready {
+        simulation,
+        sink,
+        numbering,
+    })
 }
 
 fn finish_stream<S: FrameSink>(
@@ -762,7 +797,7 @@ fn execute_into_inline<S: FrameSink>(
     sink: S,
 ) -> Result<StreamExecution<S::Output>> {
     let mut costs = Costs::default();
-    let (mut simulation, mut sink) = prepare_stream_execution(
+    let (mut simulation, mut sink, mut numbering) = match prepare_stream_execution(
         layout,
         catalog,
         seed,
@@ -771,8 +806,23 @@ fn execute_into_inline<S: FrameSink>(
         cancel,
         sink,
         &mut costs,
-    )?;
-    let mut numbering = mechcore_mcfr::UnitNumbering::default();
+    )? {
+        PreparedStream::Ready {
+            simulation,
+            sink,
+            numbering,
+        } => (simulation, sink, numbering),
+        PreparedStream::StoppedEarly { simulation } => {
+            return Ok(StreamExecution {
+                simulation,
+                steps: 0,
+                end_reason: "early_stop",
+                output: None,
+                costs,
+                finish: Duration::ZERO,
+            });
+        }
+    };
     let mut stopped_early = false;
     let sim_result = advance_fight(
         &mut simulation,
@@ -780,7 +830,7 @@ fn execute_into_inline<S: FrameSink>(
         |simulation, tick, mut events, step_started| {
             let stepped = step_started.elapsed();
             let snapshot_started = Clock::now();
-            let state = simulation.recorded(tick, &mut numbering, &mut events.events);
+            let state = simulation.recorded(&mut numbering, &mut events.events);
             costs.snapshot += snapshot_started.elapsed();
             costs.stepped(tick, stepped, state.live_units.len());
             let record_started = Clock::now();
@@ -921,7 +971,7 @@ fn run_consumer_loop<S: FrameSink>(
 /// consumption (hashing, Parquet encoding, comparison, or timeline projection)
 /// on a scoped consumer thread fed through a bounded channel.
 #[cfg(not(target_arch = "wasm32"))]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn execute_into_pipelined<S: FrameSink + Send>(
     layout: &CompiledLayout,
     catalog: &crate::SimulationCatalog,
@@ -938,7 +988,7 @@ fn execute_into_pipelined<S: FrameSink + Send>(
     };
 
     let mut costs = Costs::default();
-    let (mut simulation, sink) = prepare_stream_execution(
+    let (mut simulation, sink, mut numbering) = match prepare_stream_execution(
         layout,
         catalog,
         seed,
@@ -947,8 +997,23 @@ fn execute_into_pipelined<S: FrameSink + Send>(
         cancel,
         sink,
         &mut costs,
-    )?;
-    let mut numbering = mechcore_mcfr::UnitNumbering::default();
+    )? {
+        PreparedStream::Ready {
+            simulation,
+            sink,
+            numbering,
+        } => (simulation, sink, numbering),
+        PreparedStream::StoppedEarly { simulation } => {
+            return Ok(StreamExecution {
+                simulation,
+                steps: 0,
+                end_reason: "early_stop",
+                output: None,
+                costs,
+                finish: Duration::ZERO,
+            });
+        }
+    };
 
     let (tx, rx) = sync_channel::<RecordedTick>(RECORD_CHANNEL_CAPACITY);
     let stop_early = AtomicBool::new(false);
@@ -969,7 +1034,7 @@ fn execute_into_pipelined<S: FrameSink + Send>(
             |simulation, tick, mut events, step_started| {
                 let stepped = step_started.elapsed();
                 let snapshot_started = Clock::now();
-                let state = simulation.recorded(tick, &mut numbering, &mut events.events);
+                let state = simulation.recorded(&mut numbering, &mut events.events);
                 costs.snapshot += snapshot_started.elapsed();
                 costs.stepped(tick, stepped, state.live_units.len());
                 let record_started = Clock::now();
@@ -1069,17 +1134,12 @@ impl Simulation {
     /// then creation order for units absent from their first snapshot.
     fn recorded(
         &self,
-        tick: u32,
         numbering: &mut mechcore_mcfr::UnitNumbering,
         events: &mut [Event],
     ) -> WorldSnapshot {
         let mut state = self.snapshot();
         state.canonicalize();
-        if tick == 1 {
-            *numbering = mechcore_mcfr::UnitNumbering::of_first_snapshot(&state, events);
-        } else {
-            numbering.number_new_units(&state, events);
-        }
+        numbering.number_new_units(&state, events);
         numbering.apply(&mut state, events);
         state
     }

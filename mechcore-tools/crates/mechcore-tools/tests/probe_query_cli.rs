@@ -190,9 +190,9 @@ red:
     };
     let mut writer =
         McfrWriter::create_with(path, Producer::Game, &catalog, &context, &layout).unwrap();
-    writer
-        .append_tick(snapshot, &TransitionEvents { events: Vec::new() })
-        .unwrap();
+    let empty = TransitionEvents { events: Vec::new() };
+    writer.append_tick(snapshot.clone(), &empty).unwrap();
+    writer.append_tick(snapshot, &empty).unwrap();
     let hashes = writer.finish(&settlement, &identities).unwrap();
     (hashes.result_hash, catalog.build.clone())
 }

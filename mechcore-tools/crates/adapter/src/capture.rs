@@ -177,6 +177,7 @@ pub(crate) enum CaptureMessage {
         context: DurableContext,
         layout: Layout,
     },
+    InitialState(WorldSnapshot),
     Transition {
         events: TransitionEvents,
         state: WorldSnapshot,
@@ -285,6 +286,7 @@ pub(crate) struct CaptureState {
     pub(crate) probes: Probes,
     pub(crate) armed: bool,
     initialized: bool,
+    initial_state_captured: bool,
     entered_fighting: bool,
     /// The `Time.timeScale` found when a sped-up recording was armed, put
     /// back when it ends; `None` when this recording does not scale time.
@@ -360,6 +362,7 @@ impl CaptureState {
     fn reset_session(&mut self) {
         self.armed = false;
         self.initialized = false;
+        self.initial_state_captured = false;
         self.settlement_scores = [None, None];
         self.entered_fighting = false;
         self.replay_round = 0;
@@ -437,6 +440,7 @@ impl CaptureState {
 static CAPTURE: OnceLock<Mutex<CaptureState>> = OnceLock::new();
 static RUNTIME: AtomicPtr<Runtime> = AtomicPtr::new(ptr::null_mut());
 static ORIGINAL_UPDATE: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+static ORIGINAL_FIGHTING_STATE_ENTER: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 static ORIGINAL_PLAYER_FINISH_DEPLOY: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 static ORIGINAL_ENTER_DEPLOYMENT_AFTER: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 static ORIGINAL_PROJECTILE_CREATE: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
@@ -665,6 +669,10 @@ fn initialize_inner(runtime: &Runtime) -> Result<Metadata, String> {
             .map_err(|error| error.to_string())?;
         let update = api
             .method(fight, "Update", 0)
+            .map_err(|error| error.to_string())?;
+        let fighting_state_enter = api
+            .class("GRFight.dll", "GameRiver.Fight", "FightingState")
+            .and_then(|class| api.method(class, "Enter", 0))
             .map_err(|error| error.to_string())?;
         let player_finish_deploy = api
             .class("GRCore.dll", "GameRiver", "PlayerController")
@@ -1008,6 +1016,13 @@ fn initialize_inner(runtime: &Runtime) -> Result<Metadata, String> {
             "RangeItem.Remove",
         )?;
         install_update_hook(api, update)?;
+        install_inline_hook(
+            api,
+            fighting_state_enter,
+            fighting_state_enter_hook as *const c_void,
+            &ORIGINAL_FIGHTING_STATE_ENTER,
+            "FightingState.Enter",
+        )?;
         install_player_finish_deploy_hook(api, player_finish_deploy)?;
         install_inline_hook(
             api,
@@ -1603,7 +1618,7 @@ unsafe extern "C" fn update_hook(controller: *mut Object, method: *const MethodI
                 }
                 state.await_replay_deployment = false;
             }
-            let initial = snapshot(runtime, &mut state, true)?;
+            let initial = snapshot(runtime, &mut state, SnapshotKind::Deployment)?;
             let (game_build, context) = recording_context(runtime)?;
             let layout = state
                 .deployment_layout
@@ -1661,7 +1676,7 @@ unsafe extern "C" fn update_hook(controller: *mut Object, method: *const MethodI
                     let (game_build, context) = recording_context(runtime)?;
                     let layout =
                         read_native_layout(runtime, &context, &state.metadata, opened(&state)?)?;
-                    let initial = snapshot(runtime, &mut state, true)?;
+                    let initial = snapshot(runtime, &mut state, SnapshotKind::Deployment)?;
                     if initial.native_tick != 0 {
                         return Err(format!(
                             "replay first became observable in fighting at native tick {}; pre-fight boundary was missed",
@@ -1678,17 +1693,19 @@ unsafe extern "C" fn update_hook(controller: *mut Object, method: *const MethodI
                         context,
                         layout,
                     })?;
-                } else if fighting {
+                    capture_initial_combat_state(runtime, &mut state)?;
+                    return Ok(());
+                }
+                if fighting {
                     return Err(
                         "fight entered during FightController.Update before its pre-fight boundary could be sampled"
                             .into(),
                     );
-                } else {
-                    state.traces.clear();
-                    return Ok(());
                 }
+                state.traces.clear();
+                return Ok(());
             }
-            let next = snapshot(runtime, &mut state, false)?;
+            let next = snapshot(runtime, &mut state, SnapshotKind::CombatTick)?;
             let previous_native_tick = state
                 .last_native_tick
                 .ok_or_else(|| "capture lost its previous native tick".to_owned())?;
@@ -1746,6 +1763,9 @@ unsafe extern "C" fn update_hook(controller: *mut Object, method: *const MethodI
                     ));
                 }
             }
+            if !state.initial_state_captured {
+                return Err("combat snapshot preceded S(0) capture".into());
+            }
             if !state.shield_ids_finalized {
                 return Err("combat snapshot preceded final shield identity assignment".into());
             }
@@ -1788,6 +1808,89 @@ unsafe extern "C" fn update_hook(controller: *mut Object, method: *const MethodI
             state.fail(error);
         }
     }));
+}
+
+/// Postfix hook on `FightingState.Enter`: captures the formal Boundary C
+/// combat-entry state `S(0)` right after `FightingState.Enter()` completes
+/// and before the first `FightingState.Update()` advances native tick `0 -> 1`.
+unsafe extern "C" fn fighting_state_enter_hook(
+    fighting_state: *mut Object,
+    method: *const MethodInfo,
+) {
+    let original = ORIGINAL_FIGHTING_STATE_ENTER.load(Ordering::Acquire);
+    if original.is_null() {
+        return;
+    }
+    // SAFETY: FightingState.Enter() has the same no-argument void ABI as PlayerFinishDeployFn.
+    let original: PlayerFinishDeployFn = unsafe { std::mem::transmute(original) };
+    unsafe { original(fighting_state, method) };
+
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let runtime = RUNTIME.load(Ordering::Acquire);
+        if runtime.is_null() {
+            return;
+        }
+        // SAFETY: runtime is boxed for the adapter process lifetime.
+        let runtime = unsafe { &*runtime };
+        let mut state = capture_state()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !state.armed || state.initial_state_captured {
+            return;
+        }
+        match replay_round_pending(runtime, &state) {
+            Ok(false) => {}
+            Ok(true) => return,
+            Err(error) => {
+                state.fail(error);
+                return;
+            }
+        }
+        if !state.initialized {
+            // Deployment finished without FinishDeploy (e.g. timer expiry);
+            // update_hook postfix initializes at native_tick == 0 right after
+            // FightingState.Enter returns and captures S(0) there.
+            return;
+        }
+        if let Err(error) = capture_initial_combat_state(runtime, &mut state) {
+            state.fail(format!("S(0) capture failed: {error}"));
+        }
+    }));
+}
+
+fn capture_initial_combat_state(runtime: &Runtime, state: &mut CaptureState) -> Result<(), String> {
+    if !state.traces.is_empty() {
+        return Err(format!(
+            "combat traces ({}) occurred before S(0) capture",
+            state.traces.len()
+        ));
+    }
+    let s0 = snapshot(runtime, state, SnapshotKind::CombatEntry)?;
+    if !s0.world.projectiles.is_empty() {
+        return Err(format!(
+            "unexpected {} projectiles at S(0)",
+            s0.world.projectiles.len()
+        ));
+    }
+    if !s0.world.rebirths.is_empty() {
+        return Err(format!(
+            "unexpected {} rebirths at S(0)",
+            s0.world.rebirths.len()
+        ));
+    }
+    if let Some(shield) = s0
+        .world
+        .shields
+        .iter()
+        .find(|s| s.controller.is_some_and(|c| c.recover_due_tick == Some(0)))
+    {
+        return Err(format!("shield recovery due at zero @ S(0): {shield:?}"));
+    }
+    provenance::sampled_units(state, &s0.world.live_units)?;
+    state.initial_state_captured = true;
+    state.entered_fighting = true;
+    state.last_native_tick = Some(0);
+    state.push(CaptureMessage::InitialState(s0.world))
 }
 
 /// Reads each side's unit allocator once the replayed round has entered its
@@ -1918,7 +2021,7 @@ fn capture_replay_initial_before_final_deploy(
     let (game_build, context) = recording_context(runtime)?;
     let layout = read_native_layout(runtime, &context, &state.metadata, opened(state)?)?;
     state.traces.clear();
-    let initial = snapshot(runtime, state, true)?;
+    let initial = snapshot(runtime, state, SnapshotKind::Deployment)?;
     if initial.native_tick != 0 {
         return Err(format!(
             "final replay deployment reached native tick {}; pre-fight boundary was missed",
@@ -3833,21 +3936,23 @@ fn read_native_layout(
     metadata: &Metadata,
     opening_next_units: [i32; 2],
 ) -> Result<Layout, String> {
-    let round = i32::try_from(context.combat_round)
-        .map_err(|_| format!("round {} exceeds layout range", context.combat_round))?;
-    let layout = read_native_layout_inner(
-        runtime,
-        round,
-        context.match_seed,
-        metadata,
-        opening_next_units,
-    )?;
-    let layout = layout.normalized();
     let catalog = adapter_catalog()?;
-    catalog
-        .compile_layout(layout.clone())
-        .map_err(|error| format!("invalid native layout: {error}"))?;
-    Ok(layout)
+    mechcore_document::CompiledCatalog::scope(catalog, || {
+        let round = i32::try_from(context.combat_round)
+            .map_err(|_| format!("round {} exceeds layout range", context.combat_round))?;
+        let layout = read_native_layout_inner(
+            runtime,
+            round,
+            context.match_seed,
+            metadata,
+            opening_next_units,
+        )?;
+        let layout = layout.normalized();
+        catalog
+            .compile_layout(layout.clone())
+            .map_err(|error| format!("invalid native layout: {error}"))?;
+        Ok(layout)
+    })
 }
 
 fn read_native_layout_inner(
@@ -4901,8 +5006,9 @@ fn layout_contraption_position(
     })
 }
 
-/// Canonicalize the temporary shield namespace once, before resolving S(1)
-/// references. Retain first-tick-removed shields so E(1) can still name them.
+/// Canonicalize the temporary shield namespace once at `S(0)`, before resolving
+/// `S(0)` references and running tick 1. Retain any already-removed shields so
+/// historical traces can still name them.
 #[allow(clippy::too_many_lines)]
 fn finalize_initial_shield_ids(
     capture: &mut CaptureState,
@@ -5244,11 +5350,23 @@ fn trace_shield_membership(
     Ok(())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SnapshotKind {
+    /// Pre-fight deployment boundary used to bind initial object IDs and
+    /// provenance before `FightingState.Enter`.
+    Deployment,
+    /// Boundary C (`S(0)`): immediately after `FightingState.Enter` completes
+    /// and before the first `FightingState.Update` advances native tick `0 -> 1`.
+    CombatEntry,
+    /// Advancing combat step `S(1)..=S(n)`.
+    CombatTick,
+}
+
 #[allow(clippy::too_many_lines)]
 fn snapshot(
     runtime: &Runtime,
     capture: &mut CaptureState,
-    initial: bool,
+    kind: SnapshotKind,
 ) -> Result<CapturedSnapshot, String> {
     let fight = runtime.current_fight();
     if fight.is_null() {
@@ -5260,6 +5378,11 @@ fn snapshot(
         .map_err(|error| error.to_string())?;
     let native_tick = u64::try_from(tick_before)
         .map_err(|_| format!("negative native logic tick {tick_before}"))?;
+    if kind == SnapshotKind::CombatEntry && native_tick != 0 {
+        return Err(format!(
+            "expected native tick 0 at S(0) capture, got {native_tick}"
+        ));
+    }
     let teams = runtime
         .api
         .invoke(fight, "GetTeamControllers", &mut [])
@@ -5325,7 +5448,11 @@ fn snapshot(
                 unit,
                 team_id,
                 &capture.metadata,
-                capture.probes,
+                if kind == SnapshotKind::CombatTick {
+                    capture.probes
+                } else {
+                    Probes::default()
+                },
             )?;
             raw.state.production_lines = production_lines
                 .remove(&(unit as usize))
@@ -5380,7 +5507,7 @@ fn snapshot(
             &capture.metadata,
         )?);
     }
-    provenance::order_units(capture, &mut raw_units, initial)?;
+    provenance::order_units(capture, &mut raw_units, kind == SnapshotKind::Deployment)?;
     let mut units = Vec::with_capacity(raw_units.len());
     let mut raw_mech_lock_targets = Vec::with_capacity(raw_units.len());
     let mut raw_buff_sources = Vec::with_capacity(raw_units.len());
@@ -5389,6 +5516,12 @@ fn snapshot(
     for mut unit in raw_units {
         let unit_id = match capture.unit_ids.get(&unit.pointer) {
             Some(id) => *id,
+            None if kind == SnapshotKind::CombatEntry => {
+                return Err(format!(
+                    "S(0) FightMech 0x{:x} missing from initial unit_ids",
+                    unit.pointer
+                ));
+            }
             None => allocate(&mut capture.next_unit_id, "unit")?,
         };
         capture.unit_ids.entry(unit.pointer).or_insert(unit_id);
@@ -5403,7 +5536,7 @@ fn snapshot(
             .original_unit_teams
             .entry(unit.pointer)
             .or_insert(unit.state.team_id);
-        let formation_id = if initial {
+        let formation_id = if kind == SnapshotKind::Deployment {
             if unit.formation == 0 {
                 return Err("deployment unit has no MechTeam".into());
             }
@@ -5444,7 +5577,7 @@ fn snapshot(
     if !siege_elapsed.is_empty() {
         return Err("an active Field Entrenchment owner has no unit snapshot".into());
     }
-    if !initial {
+    if kind == SnapshotKind::CombatTick {
         provenance::births(capture)?;
     }
 
@@ -5454,6 +5587,12 @@ fn snapshot(
     for mut building in raw_buildings {
         let id = match capture.building_ids.get(&building.pointer) {
             Some(id) => *id,
+            None if kind == SnapshotKind::CombatEntry => {
+                return Err(format!(
+                    "S(0) FightCrystal 0x{:x} missing from initial building_ids",
+                    building.pointer
+                ));
+            }
             None => allocate(&mut capture.next_building_id, "building")?,
         };
         capture.building_ids.entry(building.pointer).or_insert(id);
@@ -5467,17 +5606,10 @@ fn snapshot(
         }
         buildings.push(building.state);
     }
-    // Earlier snapshots establish temporary identities for native event hooks.
-    // Finalize only on the first advancing combat snapshot, not deployment or
-    // a zero/backwards clock transition. All reference resolution below then
-    // uses the final IDs, including projectiles and probes.
-    if !initial
-        && !capture.shield_ids_finalized
-        && capture
-            .last_native_tick
-            .is_some_and(|previous| native_tick > previous)
-        && (capture.entered_fighting || invoke_value::<bool>(runtime.api, fight, "IsFighting")?)
-    {
+    // Deployment establishes temporary shield identities. Finalize them once at
+    // S(0) after `GroupAdvancedEnergyShieldManager.OnFightStart` has sorted
+    // active shields, before resolving any S(0) or combat references.
+    if kind == SnapshotKind::CombatEntry {
         finalize_initial_shield_ids(capture, &raw_shields)?;
     }
     let mut shields = Vec::with_capacity(raw_shields.len());
@@ -5519,17 +5651,31 @@ fn snapshot(
             .insert(shield.pointer, shield.state.clone());
         shields.push(shield.state);
     }
-    if !initial {
-        trace_shield_membership(capture, &current_shield_pointers)?;
-        if capture.shield_ids_finalized {
+    match kind {
+        SnapshotKind::Deployment => {}
+        SnapshotKind::CombatEntry => {
+            if capture
+                .shield_births
+                .iter()
+                .any(|birth| !current_shield_pointers.contains(&birth.pointer))
+            {
+                return Err("fleeting shield observed before S(0)".into());
+            }
+            capture.shield_births.clear();
             provenance::shields(capture)?;
+        }
+        SnapshotKind::CombatTick => {
+            trace_shield_membership(capture, &current_shield_pointers)?;
+            if capture.shield_ids_finalized {
+                provenance::shields(capture)?;
+            }
         }
     }
     // Membership traces have consumed reasons for boundary-visible and
     // fleeting shields alike; none carries into the next tick.
     capture.shield_removal_reasons.clear();
     capture.live_shield_pointers = current_shield_pointers;
-    let terrains = read_terrains(runtime.api, range_item_system, capture, initial)
+    let terrains = read_terrains(runtime.api, range_item_system, capture, kind)
         .map_err(|error| format!("dynamic terrain snapshot failed: {error}"))?;
     let rebirths = read_rebirths(runtime, capture)?;
     for (unit, control) in read_control(runtime, capture)? {
@@ -5690,8 +5836,9 @@ fn read_terrains(
     api: Api,
     system: *mut Object,
     capture: &mut CaptureState,
-    initial: bool,
+    kind: SnapshotKind,
 ) -> Result<Vec<TerrainState>, String> {
+    let initial = kind == SnapshotKind::Deployment;
     let mut terrains = Vec::new();
     let mut current_pointers = BTreeSet::new();
     for type_tag in 0_i32..=5 {
@@ -5861,9 +6008,14 @@ fn read_terrains(
             terrains.push(state);
         }
     }
+    if kind == SnapshotKind::CombatEntry
+        && (!capture.terrain_births.is_empty() || !capture.terrain_removals.is_empty())
+    {
+        return Err("terrain lifecycle events occurred before S(0)".into());
+    }
     let births = record_terrain_lifecycle(capture, current_pointers, initial)?;
     terrains.sort_by_key(|terrain| terrain.terrain_id);
-    if !initial {
+    if kind == SnapshotKind::CombatTick {
         provenance::terrains(capture, &births)?;
     }
     Ok(terrains)
@@ -9348,6 +9500,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn same_tick_native_projectile_events_are_preserved_in_order() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("same-tick.mcfr");
@@ -9405,6 +9558,9 @@ mod tests {
             &layout,
         )
         .unwrap();
+        writer
+            .append_tick(state.clone(), &TransitionEvents { events: Vec::new() })
+            .unwrap();
         writer.append_tick(state, &events).unwrap();
         writer
             .finish(

@@ -60,15 +60,15 @@ pub(crate) fn tick_hash(tick: u32, state: &[u8], events: &[u8]) -> [u8; HASH_BYT
     hasher.finalize()
 }
 
-/// The whole fight's hash: tick count, ordered tick hashes and native settlement.
+/// The whole fight's hash: entry count (`T(0)..=T(n)`), ordered tick hashes and native settlement.
 pub(crate) fn result_hash(tick_hashes: &[[u8; HASH_BYTES]], settlement: &[u8]) -> [u8; HASH_BYTES] {
     let mut hasher = CanonicalHasher::new(concat!(
         "content-result-0.",
         crate::model::hash_profile!(),
         ".0"
     ));
-    let tick_count = u32::try_from(tick_hashes.len()).expect("tick hash count exceeds u32");
-    hasher.update(&tick_count.to_le_bytes());
+    let entry_count = u32::try_from(tick_hashes.len()).expect("tick hash count exceeds u32");
+    hasher.update(&entry_count.to_le_bytes());
     for tick_hash in tick_hashes {
         hasher.update(tick_hash);
     }
@@ -171,7 +171,7 @@ mod tests {
     }
 
     #[test]
-    fn profile_29_frames_domains_counts_and_segments_in_little_endian() {
+    fn profile_30_frames_domains_counts_and_segments_in_little_endian() {
         fn digest(segments: &[&[u8]]) -> [u8; 32] {
             let mut bytes = b"mechcore.mcfr.canonical\0".to_vec();
             for part in segments {
@@ -183,15 +183,18 @@ mod tests {
         let state = br#"{"rebirths":[]}"#;
         let events = br#"{"events":[]}"#;
         let settlement = br#"{"formations":[],"teams":[]}"#;
-        let first = digest(&[b"content-tick-0.29.0", &[1, 0, 0, 0], state, events]);
-        let second = digest(&[b"content-tick-0.29.0", &[2, 0, 0, 0], state, events]);
+        let initial = digest(&[b"content-tick-0.30.0", &[0, 0, 0, 0], state, events]);
+        let first = digest(&[b"content-tick-0.30.0", &[1, 0, 0, 0], state, events]);
+        let second = digest(&[b"content-tick-0.30.0", &[2, 0, 0, 0], state, events]);
+        assert_eq!(super::tick_hash(0, state, events), initial);
         assert_eq!(super::tick_hash(1, state, events), first);
         assert_eq!(super::tick_hash(2, state, events), second);
         assert_eq!(
-            super::result_hash(&[first, second], settlement),
+            super::result_hash(&[initial, first, second], settlement),
             digest(&[
-                b"content-result-0.29.0",
-                &[2, 0, 0, 0],
+                b"content-result-0.30.0",
+                &[3, 0, 0, 0],
+                &initial,
                 &first,
                 &second,
                 settlement

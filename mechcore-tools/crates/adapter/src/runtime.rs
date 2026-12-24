@@ -1365,6 +1365,7 @@ fn drain_recording(
     let mut writer: Option<McfrWriter> = None;
     let mut probe_writer: Option<ProbeWriter> = None;
     let mut game_build_seen: Option<String> = None;
+    let mut initial_state_written = false;
     let mut recorded_tick = 0_u32;
     let mut settlement = None;
     let mut terminal_seen = false;
@@ -1436,6 +1437,46 @@ fn drain_recording(
                 writer = Some(created);
                 false
             }
+            Some(CaptureMessage::InitialState(mut state)) => {
+                let Some(active) = writer.as_mut() else {
+                    return Drained::Failed(
+                        "capture_failed",
+                        "capture initial state preceded its recording header".into(),
+                    );
+                };
+                if initial_state_written || recorded_tick != 0 {
+                    let message = "capture emitted more than one initial state S(0)".to_owned();
+                    abort_writers(
+                        &mut writer,
+                        &mut probe_writer,
+                        AbortReason::ProducerFailed(message.clone()),
+                    );
+                    return Drained::Failed("capture_failed", message);
+                }
+                state.canonicalize();
+                let empty_events = mechcore_mcfr::TransitionEvents { events: Vec::new() };
+                match active.on_tick(0, &state, &empty_events) {
+                    Ok(ControlFlow::Continue(())) => {}
+                    Ok(ControlFlow::Break(())) => {
+                        abort_writers(&mut writer, &mut probe_writer, AbortReason::EarlyStop);
+                        return Drained::Failed(
+                            "mcfr_error",
+                            "recording sink requested unexpected early stop".into(),
+                        );
+                    }
+                    Err(error) => {
+                        let message = error.to_string();
+                        abort_writers(
+                            &mut writer,
+                            &mut probe_writer,
+                            AbortReason::ProducerFailed(message.clone()),
+                        );
+                        return Drained::Failed("mcfr_error", message);
+                    }
+                }
+                initial_state_written = true;
+                false
+            }
             Some(CaptureMessage::Transition {
                 events,
                 mut state,
@@ -1448,6 +1489,15 @@ fn drain_recording(
                         "capture tick preceded its recording header".into(),
                     );
                 };
+                if !initial_state_written {
+                    let message = "capture tick preceded its initial state S(0)".to_owned();
+                    abort_writers(
+                        &mut writer,
+                        &mut probe_writer,
+                        AbortReason::ProducerFailed(message.clone()),
+                    );
+                    return Drained::Failed("capture_failed", message);
+                }
                 let Some(next_tick) = recorded_tick.checked_add(1) else {
                     let message = "the recording holds more ticks than an MCFR counts".to_owned();
                     abort_writers(

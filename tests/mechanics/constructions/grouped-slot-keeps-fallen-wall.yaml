@@ -69,4 +69,4 @@ asserts:
   - [603, 0, attack, 5, 7]
   - [603, 3, prepare, 4, 4]
 ticks: 723
-hash: 29:f05d93fd235a748c291dbd1f06e1bfc89056db72656ac6168cf725bc0fe94d21
+hash: 30:549f48b2932a8db4439efd9cb939a4913b982f0854f0c4b9416f35ac59c2432a

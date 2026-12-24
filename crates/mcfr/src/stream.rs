@@ -148,11 +148,12 @@ pub trait FrameSink: Sized {
         Ok(())
     }
 
-    /// Consumes one strictly sequential, canonicalized logical tick (`1..=N`).
+    /// Consumes one strictly sequential, canonicalized logical tick (`0..=N`).
     ///
-    /// Returning `Ok(ControlFlow::Break(()))` requests a clean early stop; the
-    /// producer must call [`Self::on_abort`] with [`AbortReason::EarlyStop`]
-    /// and must not call [`Self::on_finish`].
+    /// Tick `0` is the combat-entry state `S(0)` with empty `events`; ticks
+    /// `1..=N` are advancing combat ticks. Returning `Ok(ControlFlow::Break(()))`
+    /// requests a clean early stop; the producer must call [`Self::on_abort`]
+    /// with [`AbortReason::EarlyStop`] and must not call [`Self::on_finish`].
     ///
     /// # Errors
     ///
@@ -204,6 +205,16 @@ pub fn validate_tick_frame(
             "expected tick {expected_tick}, received tick {tick}"
         )));
     }
+    if tick == 0 {
+        if !events.events.is_empty() {
+            return Err(Error::invalid("tick 0 must have no events"));
+        }
+        if !state.projectiles.is_empty() || !state.rebirths.is_empty() {
+            return Err(Error::invalid(
+                "tick 0 must have no projectiles or rebirths",
+            ));
+        }
+    }
     if !state.is_canonical() {
         return Err(Error::invalid("snapshot is not in canonical order"));
     }
@@ -251,8 +262,10 @@ pub(crate) fn finalize_hashes(
 ) -> Result<Hashes> {
     validate_settlement_formations(last_formations, settlement)?;
     let settlement_bytes = canonical::encode(settlement)?;
-    if tick_hashes.is_empty() {
-        return Err(Error::invalid("an MCFR must contain at least tick 1"));
+    if tick_hashes.len() < 2 {
+        return Err(Error::invalid(
+            "an MCFR must contain T(0) and at least T(1)",
+        ));
     }
     Ok(Hashes::from_raw(canonical::result_hash(
         tick_hashes,
@@ -694,10 +707,10 @@ impl HashSink {
         }
     }
 
-    /// Number of ticks successfully ingested so far.
+    /// Number of advancing combat ticks (`1..=N`) successfully ingested so far.
     #[must_use]
     pub fn tick_count(&self) -> u32 {
-        u32::try_from(self.tick_hashes.len()).unwrap_or(u32::MAX)
+        u32::try_from(self.tick_hashes.len().saturating_sub(1)).unwrap_or(u32::MAX)
     }
 
     /// Raw 32-byte BLAKE3 hash of the most recently ingested tick, if any.
@@ -745,8 +758,7 @@ impl FrameSink for HashSink {
     fn on_identity_delta(&mut self, tick: u32, delta: &IdentityDelta) -> Result<()> {
         self.ensure_streaming()?;
         self.state = SinkState::Poisoned;
-        let current = u32::try_from(self.tick_hashes.len())
-            .map_err(|_| Error::invalid("tick count overflow"))?;
+        let current = self.tick_count();
         self.deltas.record(tick, current, delta)?;
         self.state = SinkState::Streaming;
         Ok(())
@@ -761,9 +773,7 @@ impl FrameSink for HashSink {
         self.ensure_streaming()?;
         self.state = SinkState::Poisoned;
         let expected = u32::try_from(self.tick_hashes.len())
-            .map_err(|_| Error::invalid("tick count overflow"))?
-            .checked_add(1)
-            .ok_or_else(|| Error::invalid("tick count overflow"))?;
+            .map_err(|_| Error::invalid("tick count overflow"))?;
         validate_tick_frame(tick, expected, state, events)?;
         canonical::encode_into(&mut self.state_bytes, state)?;
         canonical::encode_into(&mut self.event_bytes, events)?;
@@ -1039,7 +1049,7 @@ fn abort_reason_for(err: &Error) -> AbortReason {
 }
 
 /// Replays any [`Recording`] (disk [`crate::McfrReader`] or [`MemoryRecording`])
-/// through a [`FrameSink`], driving `on_start`, `on_tick(1..=terminal_tick)`,
+/// through a [`FrameSink`], driving `on_start`, `on_tick(0..=terminal_tick)`,
 /// and `on_finish(identities, settlement)`.
 ///
 /// Returns `Ok(None)` when the sink requests an early stop via
@@ -1072,7 +1082,7 @@ pub fn replay_recording_into<S: FrameSink>(
         sink.on_abort(abort_reason_for(&err));
         return Err(err);
     }
-    for tick in 1..=recording.terminal_tick() {
+    for tick in 0..=recording.terminal_tick() {
         let state = match recording.state(tick) {
             Ok(state) => state,
             Err(err) => {

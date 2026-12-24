@@ -54,4 +54,4 @@ asserts:
   - [0, buff_removed, 6, 20001, null]
   - [1, damage, 6, null, 1931]
 ticks: 2360
-hash: 29:201be005f02925ea4a59b1dbb98ebcf8842025b8f0dc5c9155a4db4c764275cc
+hash: 30:ffdb44ddf039e04d87321c05619b207233331e7c7eed846f23b55ebbbcaef295

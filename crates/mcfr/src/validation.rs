@@ -892,7 +892,7 @@ pub(crate) fn timeline(
     ticks: &[(WorldSnapshot, TransitionEvents)],
 ) -> Result<()> {
     let mut observed = Observed::new(ids);
-    for (tick, (state, events)) in (1u32..).zip(ticks) {
+    for (tick, (state, events)) in (0u32..).zip(ticks) {
         observed.tick(tick, state, events)?;
     }
     observed.finish(meta, ticks.last().map(|(state, _)| state))
@@ -925,9 +925,40 @@ impl<'a> Observed<'a> {
         state: &WorldSnapshot,
         events: &TransitionEvents,
     ) -> Result<()> {
-        self.events(tick, state, events)
-            .and_then(|()| self.snapshot(state))
-            .map_err(|e| Error::invalid(format!("tick {tick}: {e}")))
+        if tick == 0 {
+            self.initial_state(state, events)
+                .and_then(|()| self.snapshot(state))
+                .map_err(|e| Error::invalid(format!("tick 0: {e}")))
+        } else {
+            self.events(tick, state, events)
+                .and_then(|()| self.snapshot(state))
+                .map_err(|e| Error::invalid(format!("tick {tick}: {e}")))
+        }
+    }
+
+    fn initial_state(&self, state: &WorldSnapshot, events: &TransitionEvents) -> Result<()> {
+        if !events.events.is_empty() {
+            return Err(Error::invalid("tick 0 must have no events"));
+        }
+        if !state.projectiles.is_empty() || !state.rebirths.is_empty() {
+            return Err(Error::invalid(
+                "tick 0 must have no projectiles or rebirths",
+            ));
+        }
+        if state.live_units.len() as u64 != self.units {
+            return Err(Error::invalid(
+                "tick 0 live_units must contain every deployed unit and no dynamic units",
+            ));
+        }
+        if state.live_units.windows(2).any(|pair| {
+            (pair[0].team_id, pair[0].position.z, pair[0].position.x)
+                >= (pair[1].team_id, pair[1].position.z, pair[1].position.x)
+        }) {
+            return Err(Error::invalid(
+                "tick 0 deployed units must be strictly ordered by (team_id, position.z, position.x)",
+            ));
+        }
+        Ok(())
     }
 
     pub(crate) fn finish(self, meta: &Meta, terminal: Option<&WorldSnapshot>) -> Result<()> {

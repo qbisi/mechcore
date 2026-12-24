@@ -66,4 +66,4 @@ asserts:
   - [113, 0, lock, -1, 0]
   - [113, 2, attack, 0, 0]
 ticks: 1154
-hash: 29:dc84e73b3cb8478dd8df0b2c412a1e701f7166dc872f34150cc67f40bd776f8a
+hash: 30:e1cc66355783348da4dfee2e546a345c01e676bb15e7330c744d29228b421d11

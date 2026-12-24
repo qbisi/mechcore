@@ -86,7 +86,7 @@ pub struct Timeline {
     /// Who fought it: `game` or `simulator`.
     pub producer: &'static str,
     pub round: i32,
-    /// The last tick; combat plays ticks `1..=ticks`.
+    /// The last tick; state tracks cover `0..=ticks` (`S(0)..S(ticks)`) and events cover `1..=ticks`.
     pub ticks: u32,
     pub ticks_per_second: u32,
     pub cores: [Core; 2],

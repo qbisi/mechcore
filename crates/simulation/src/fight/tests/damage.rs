@@ -615,7 +615,7 @@ fn same_tick_broken_airdrop_follows_standing_shields_and_keeps_both_events() {
         200,
     );
     sim.hit_shield(1, &hit, &mut events).unwrap();
-    sim.shield.publish(true, &mut events).unwrap();
+    sim.shield.publish(&mut events);
     let states = sim.shield_states();
     assert_eq!(states.len(), 1);
     assert_eq!(states[0].shield_id, 1);
@@ -660,12 +660,12 @@ fn inactive_shields_use_owner_order_only_at_the_first_boundary() {
     };
     let mut shields =
         shield::ShieldSystem::new(&[], &[carried(2, -10 << 32), carried(1, 10 << 32)]);
-    shields.publish(true, &mut Vec::new()).unwrap();
+    shields.number_initial().unwrap();
     assert_eq!(shields.recorded_id(1), 2);
     assert_eq!(shields.recorded_id(2), 1);
     shields.standing[0].active = true;
-    shields.publish(false, &mut Vec::new()).unwrap();
+    shields.publish(&mut Vec::new());
     assert_eq!(shields.recorded_id(1), 2);
     let mut tied = shield::ShieldSystem::new(&[], &[carried(1, 0), carried(1, 0)]);
-    assert!(tied.publish(true, &mut Vec::new()).is_err());
+    assert!(tied.number_initial().is_err());
 }

@@ -151,11 +151,11 @@ fn a_fight_kept_in_memory_reads_as_its_recording() {
     assert_eq!(comparison.identities_equal, Some(true));
     assert_eq!(kept.hashes(), written.hashes());
     assert_eq!(kept.terminal_tick(), written.terminal_tick());
-    for tick in 1..=written.terminal_tick() {
+    for tick in 0..=written.terminal_tick() {
         assert_eq!(kept.state(tick).unwrap(), written.state(tick).unwrap());
         assert_eq!(kept.events(tick).unwrap(), written.events(tick).unwrap());
     }
-    assert!(kept.state(0).is_err());
+    assert_eq!(kept.events(0).unwrap().events.len(), 0);
     assert!(kept.state(written.terminal_tick() + 1).is_err());
 }
 
@@ -439,7 +439,7 @@ fn stream_and_read(layout: &str) -> mechcore_simulation::Observation {
         .unwrap();
     let streaming = observation.evidence.as_ref().unwrap();
     assert_eq!(&streaming.identities, recording.identities());
-    assert_eq!(streaming.first, recording.state(1).unwrap());
+    assert_eq!(streaming.first, recording.state(0).unwrap());
     assert_eq!(
         streaming.last,
         recording.state(recording.terminal_tick()).unwrap()
@@ -447,7 +447,7 @@ fn stream_and_read(layout: &str) -> mechcore_simulation::Observation {
     assert_eq!(&streaming.settlement, recording.settlement());
     let mut expanded = mechcore_mcfr::ExpandedEvidence::default();
     let mut shields = std::collections::BTreeMap::new();
-    for tick in 1..=recording.terminal_tick() {
+    for tick in 0..=recording.terminal_tick() {
         let state = recording.state(tick).unwrap();
         let events = recording.events(tick).unwrap();
         expanded.record_tick(tick, &state, &events.events, recording.identities());
@@ -657,7 +657,7 @@ red:
         source.layout(),
     )
     .unwrap();
-    for tick in 1..=source.terminal_tick() {
+    for tick in 0..=source.terminal_tick() {
         writer
             .append_tick(source.state(tick).unwrap(), &source.events(tick).unwrap())
             .unwrap();
