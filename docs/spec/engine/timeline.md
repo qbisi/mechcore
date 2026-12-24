@@ -9,7 +9,7 @@
 - 以对象为中心转置后的逐帧轨道与稀疏区间：`units`（含多段存活生命、阵营切换、技能槽位元数据、攻击动作周期、技能状态机、独立武器转角、增益、策反进度与产兵时钟）、`rebirths`、`buildings`、`projectiles`、`shields`、`terrains`；
 - 战场技能部署元数据与原生触发帧（`deployments`）；
 - 实时编队经验轨道（`formations`）与实时战损/击杀统计轨道（`statistics`）；
-- 与 MCFR 15 种离散迁移事件无损对齐的统一事件流（`events`），以及可选的原生姿态仪表盘通道（`clips`、`UnitSpan.pose`）。
+- 与 MCFR 15 种离散迁移事件无损对齐的统一事件流（`events`）。
 
 与兄弟契约的分工：
 
@@ -40,7 +40,6 @@
 | 经验（实时轨道） | 0.01 经验（`centi-exp`） | `max(0, raw_q32) * 100` | MCFR 负值哨兵 `-1.0` 规范化为 `0` |
 | 时间（部署配置） | 毫秒（`ms`） | `raw_q32 * 1000` | 用于 `Deployment` 的延迟/间隔与 `siege_elapsed` |
 | 逻辑帧 | 1-based `u32` | `1..=ticks` | 帧率由 `ticks_per_second` 给出（固定 `20`） |
-| 动画归一化时间 | 千分之一周期 | `round(normalized_time * 1000)` | 仅用于可选 `UnitSpan.pose.time` |
 
 ### 区间端点约定
 
@@ -95,7 +94,6 @@
 | `formations` | `FormationTrack[]` | 是 | 全部开局部署编队的逐帧经验与战后结算经验（来自 `formations.parquet`、`identities.formations` 与 `meta.json.settlement`） |
 | `statistics` | `StatisticTrack[]` | 是 | 逐帧累计战损、实伤、击杀与承伤统计（来自 `statistics.parquet`） |
 | `events` | `TimelineEvent[]` | 是 | 与 MCFR `events.parquet` 1:1 对应的完整 15 类离散迁移事件流 |
-| `clips` | `string[]` | 否 | 可选 `unit_pose` 仪表盘通道的动画 Clip 名称表；空时省略 |
 
 ---
 
@@ -204,7 +202,6 @@ Opening = {
 | `active` | `Track` | 否 | `0`/`1`；全段恒为 `1` 时省略 |
 | `targetable` | `Track` | 否 | `0`/`1`；全段恒为 `1` 时省略 |
 | `siege_elapsed` | `Track` | 否 | 活跃掘进计时（`ms`，非活跃帧为 `-1`）；全段无掘进时省略 |
-| `pose` | `{ clip: Track, time: Track }` | 否 | 可选 `unit_pose` 仪表盘通道基础层采样；无姿态通道时省略 |
 
 ### 技能槽位元数据与动作周期（`SkillSlotMeta`、`AttackCycle`、`SkillStateSpan`）
 
@@ -481,7 +478,7 @@ TimelineEvent = {
 2. **完整 Q32.32 原始精度与内容哈希**：`Timeline` 服务于回放渲染与交互检视，采用厘米/0.1 度整数与差分游程编码；精确位级比对与防篡改校验始终由 MCFR 原始容器承担（见 [`mcfr.md`](../mcfr/mcfr.md)）。
 3. **MCFR 内部碰撞与调度细节**：`ProjectileState.spawn_containing_shields`、`ProjectileState.cached_target_radius`、`ShieldState.active_order`、`ShieldControllerState.energy_record`、`TerrainState.applications` 逐体周期时钟、`BuffState.elapsed`/`step`、静态配置属性（攻距/射速表/碰撞开关）——后者统一从 `catalog::export_json()` 读取，避免在每份回放时间轴中冗余重复。
 4. **原生游戏路径航点队列（`mobile_beacon` 运行态）**：MCFR 不记录 `PilotAI` 的实时航点完成状态；`Timeline` 仅在 `deployments` 中输出规范三点路径几何，是否估算路径指示器淡出时机由渲染宿主自行决定。
-5. **非 `unit_pose` 的研究诊断仪表盘通道**：`rvo_*`、`target_search`、`target_candidate`、`skill_attackable_checker`、`projectile_reach`、`exp_range` 属研究调试数据，通过 `mechcore query` 直接在 MCFR 上查询，不进入回放 `Timeline`。
+5. **研究诊断仪表盘通道**：`rvo_*`、`target_search`、`target_candidate`、`skill_attackable_checker`、`projectile_reach`、`exp_range` 属研究调试数据，通过 `mechcore query` 直接在 MCFR 上查询，不进入回放 `Timeline`。
 
 ---
 

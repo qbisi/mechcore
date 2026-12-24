@@ -13,7 +13,7 @@ use mechcore_mcfr::{
     LiveUnitState, MotionState, ObjectKind, ObjectRef, ProductionLineState, ProjectileState,
     RebirthAction, RebirthState, RecorderKind, Recording, ShieldIdentity, ShieldOrigin,
     ShieldRoundPolicy, ShieldSourceKind, ShieldState, SkillIdentity, TerrainIdentity,
-    TerrainOrigin, TerrainState, UnitIdentity, UnitOrigin, UnitPose, Visibility,
+    TerrainOrigin, TerrainState, UnitIdentity, UnitOrigin, Visibility,
 };
 
 use super::deployment::deployments_with;
@@ -26,12 +26,12 @@ use super::skills::{
 use super::tower::tower_cards_with;
 use super::{
     Arsenal, BuffSpan, Building, BuildingCategory, ControlSpan, Core, Deployment, Error, Field,
-    FollowTargetSpan, FormationTrack, MARGIN, Officer, PersonalShieldTrack, Pose,
-    ProductionLineTrack, Projectile, Rebirth, RebirthSpan, SCHEMA, Shield, StatisticTrack,
-    TICKS_PER_SECOND, TargetSpan, TeamSpan, Terrain, TerrainFrame, TerrainShape, TickSpan,
-    Timeline, TimelineEvent, TimelineEventPayload, TowerCards, Track, Unit, UnitSpan,
-    WeaponRotationTrack, centimetres, centimetres3, deployment_regions, released_arsenal_with,
-    scaled, tenths_of_a_degree, terrain_grid, underground_for_unit, unit_kind_with,
+    FollowTargetSpan, FormationTrack, MARGIN, Officer, PersonalShieldTrack, ProductionLineTrack,
+    Projectile, Rebirth, RebirthSpan, SCHEMA, Shield, StatisticTrack, TICKS_PER_SECOND, TargetSpan,
+    TeamSpan, Terrain, TerrainFrame, TerrainShape, TickSpan, Timeline, TimelineEvent,
+    TimelineEventPayload, TowerCards, Track, Unit, UnitSpan, WeaponRotationTrack, centimetres,
+    centimetres3, deployment_regions, released_arsenal_with, scaled, tenths_of_a_degree,
+    terrain_grid, underground_for_unit, unit_kind_with,
 };
 
 pub(crate) struct Builder<'a> {
@@ -56,8 +56,6 @@ pub(crate) struct Builder<'a> {
     deployments: Vec<Deployment>,
     events: Vec<TimelineEvent>,
     reach: (i64, i64),
-    poses: Option<HashMap<(u32, u64), (i64, i64)>>,
-    clips: Vec<String>,
     /// Each unit's skills' splash radius in centimetres as of the current tick.
     splashes: BTreeMap<(u64, u16), i64>,
     /// Projectile release metadata captured from `ProjectileReleased` events.
@@ -177,8 +175,6 @@ impl<'a> Builder<'a> {
             deployments: Vec::new(),
             events: Vec::new(),
             reach: (0, 0),
-            poses: None,
-            clips: Vec::new(),
             splashes: BTreeMap::new(),
             projectile_releases: HashMap::new(),
             emp_buff_ids,
@@ -216,35 +212,6 @@ impl<'a> Builder<'a> {
             );
             self.deployments.push(deployment);
         }
-    }
-
-    /// Indexes the base layer of every pose: the layer that poses a unit.
-    pub(crate) fn poses(&mut self, rows: &[(u32, UnitPose)]) {
-        let mut numbered: HashMap<String, i64> = HashMap::new();
-        let mut poses = HashMap::new();
-        for (tick, pose) in rows {
-            if pose.layer != 0 {
-                continue;
-            }
-            let clip = pose
-                .clips
-                .iter()
-                .max_by(|left, right| left.weight.total_cmp(&right.weight))
-                .map_or(-1, |clip| {
-                    let next = i64::try_from(numbered.len()).unwrap_or(i64::MAX);
-                    *numbered.entry(clip.name.clone()).or_insert_with(|| {
-                        self.clips.push(clip.name.clone());
-                        next
-                    })
-                });
-            #[allow(
-                clippy::cast_possible_truncation,
-                reason = "a normalized time in thousandths stays far inside i64"
-            )]
-            let time = (f64::from(pose.normalized_time) * 1_000.0).round() as i64;
-            poses.insert((*tick, pose.unit.id), (clip, time));
-        }
-        self.poses = Some(poses);
     }
 
     fn reach(&mut self, x: i64, z: i64) {
@@ -353,12 +320,6 @@ impl<'a> Builder<'a> {
             self.splashes
                 .insert((state.unit_id, skill.skill_slot), splash);
         }
-        let pose_sample = self.poses.as_ref().map(|poses| {
-            poses
-                .get(&(tick, state.unit_id))
-                .copied()
-                .unwrap_or((-1, 0))
-        });
         let tech_disabled = state
             .buffs
             .iter()
@@ -379,15 +340,7 @@ impl<'a> Builder<'a> {
             actors: &self.sweep_actors,
             shields,
         };
-        unit.push(
-            catalog,
-            tick,
-            state,
-            position,
-            pose_sample,
-            tech_disabled,
-            &sweep_ctx,
-        );
+        unit.push(catalog, tick, state, position, tech_disabled, &sweep_ctx);
     }
 
     fn ingest_rebirth(&mut self, tick: u32, state: &RebirthState) {
@@ -705,7 +658,6 @@ impl<'a> Builder<'a> {
             formations,
             statistics,
             events: self.events,
-            clips: self.clips,
         };
         populate_metadata(&mut timeline, self.catalog, self.recording);
         timeline
@@ -887,17 +839,12 @@ impl UnitBuilder {
         }
     }
 
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "internal per-tick ingest passes borrowed tick context without duplicating state"
-    )]
     fn push(
         &mut self,
         catalog: &CompiledCatalog,
         tick: u32,
         state: &LiveUnitState,
         position: (i64, i64, i64),
-        pose_sample: Option<(i64, i64)>,
         tech_disabled: bool,
         sweep_ctx: &SweepTickContext<'_>,
     ) {
@@ -923,11 +870,10 @@ impl UnitBuilder {
                 tick,
                 state.rebirth_count,
                 state.turret_rotation.is_some(),
-                pose_sample.is_some(),
             ));
         }
         let span = self.spans.last_mut().expect("span present");
-        span.push(tick, state, position, pose_sample, self.air);
+        span.push(tick, state, position, self.air);
 
         // Team segments
         if let Some(last) = self.teams.last_mut()
@@ -1195,11 +1141,10 @@ struct UnitSpanBuilder {
     active: Option<Track>,
     targetable: Option<Track>,
     siege_elapsed: Option<Track>,
-    pose: Option<Pose>,
 }
 
 impl UnitSpanBuilder {
-    fn new(tick: u32, rebirth_count: u32, has_turret: bool, has_pose: bool) -> Self {
+    fn new(tick: u32, rebirth_count: u32, has_turret: bool) -> Self {
         Self {
             from: tick,
             to: tick,
@@ -1222,10 +1167,6 @@ impl UnitSpanBuilder {
             active: None,
             targetable: None,
             siege_elapsed: None,
-            pose: has_pose.then(|| Pose {
-                clip: Track::default(),
-                time: Track::default(),
-            }),
         }
     }
 
@@ -1234,7 +1175,6 @@ impl UnitSpanBuilder {
         tick: u32,
         state: &LiveUnitState,
         position: (i64, i64, i64),
-        pose_sample: Option<(i64, i64)>,
         unit_air: bool,
     ) {
         let prior_len = self.life.len();
@@ -1268,7 +1208,7 @@ impl UnitSpanBuilder {
         self.push_personal_shield(state.personal_shield, prior_len);
         self.motion.push(motion_tag(state.motion_state));
         self.move_speed.push(centimetres(state.move_speed));
-        self.push_optional_flags(state, prior_len, pose_sample, unit_air);
+        self.push_optional_flags(state, prior_len, unit_air);
     }
 
     fn push_weapon_rotations(&mut self, state: &LiveUnitState, prior_len: usize, body_rot: i64) {
@@ -1332,13 +1272,7 @@ impl UnitSpanBuilder {
         }
     }
 
-    fn push_optional_flags(
-        &mut self,
-        state: &LiveUnitState,
-        prior_len: usize,
-        pose_sample: Option<(i64, i64)>,
-        unit_air: bool,
-    ) {
+    fn push_optional_flags(&mut self, state: &LiveUnitState, prior_len: usize, unit_air: bool) {
         let dom = i64::from(state.domain == Domain::Air);
         let default_dom = i64::from(unit_air);
         if dom != default_dom {
@@ -1378,11 +1312,6 @@ impl UnitSpanBuilder {
         } else if let Some(track) = &mut self.siege_elapsed {
             track.push(-1);
         }
-
-        if let (Some(pose), Some((clip, time))) = (&mut self.pose, pose_sample) {
-            pose.clip.push(clip);
-            pose.time.push(time);
-        }
     }
 
     fn finish(self) -> UnitSpan {
@@ -1417,7 +1346,6 @@ impl UnitSpanBuilder {
             active: self.active,
             targetable: self.targetable,
             siege_elapsed: self.siege_elapsed,
-            pose: self.pose,
         }
     }
 }

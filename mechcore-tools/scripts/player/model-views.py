@@ -14,31 +14,19 @@ each triangle with a per-pixel depth buffer and its material's full-resolution
 albedo texture.
 
 It writes top, side and oblique PNGs for each sprite in unit type order, and
-`models.png` with all of them, into `work/player/models/`.
+`models.png` with all of them, into `work/player/models/`. Nothing it writes
+is tracked: the views are the game's art, and the repository keeps the script
+that makes them again. `--data` names the game's `Data` directory when it is
+not the default Steam install.
 
     uv run --with UnityPy --with pillow python3 scripts/player/model-views.py --dimensions write
 
 measures the battle-ready poses of all catalog units into the 3D player's
 `model-sizes.js`. Use `--dimensions check` to compare with a fresh measurement.
 These modes need the game and write no reference images.
-
-    uv run --with UnityPy --with pillow --with numpy \
-        python3 scripts/player/model-views.py --recording <recording.mcfr> [sprite...]
-
-assembles each unit's model in the poses a recording shows instead: a
-recording made with the `unit_pose` channel names the state each unit's
-model played tick by tick, and every state a sprite's unit type played is
-rendered at its median normalized time, `<sprite>-<state>-top.png` and
-`-side.png` with `<sprite>-states.png` beside them. A state is found by its
-hash, so two clips of one name in one controller cannot be confused. Nothing it writes
-is tracked: the views are the game's art, and the repository keeps the script
-that makes them again. `--data` names the game's `Data` directory when it is
-not the default Steam install, and `--mechcore` the binary the recording is
-read through, `mechcore query`.
 """
 
 import argparse
-import json
 import math
 import struct
 import sys
@@ -643,86 +631,6 @@ def unit_names():
     return {int(spec["id"]): name for name, spec in catalog_units().items()}
 
 
-def recorded_states(path, mechcore):
-    """{sprite: {(layer name, state hash): [normalized time within a cycle]}}
-    for every base-layer pose a recording holds."""
-    import subprocess
-
-    def read(sql):
-        answer = subprocess.run(
-            [str(mechcore), "query", str(path), "--sql", sql],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        result = json.loads(answer.stdout)
-        return [dict(zip(result["columns"], row)) for row in result["rows"]]
-
-    if not read("SELECT name FROM sqlite_master WHERE name = 'instrument_unit_pose'"):
-        sys.exit(f"{path} holds no unit_pose channel")
-    names = unit_names()
-    kind = {
-        row["unit_id"]: names.get(row["unit_type_id"])
-        for row in read("SELECT DISTINCT unit_id, unit_type_id FROM units")
-    }
-    played = {}
-    for pose in read(
-        "SELECT unit__id, layer_name, state, normalized_time FROM instrument_unit_pose "
-        "WHERE layer = 0 ORDER BY row"
-    ):
-        time = pose["normalized_time"]
-        played.setdefault(kind[pose["unit__id"]], {}).setdefault(
-            (pose["layer_name"], pose["state"]), []
-        ).append(time - int(time))
-    return played
-
-
-def unity_hash(text):
-    """`Animator.StringToHash`: a CRC-32, read as a signed integer."""
-    value = zlib.crc32(text.encode())
-    return value - (1 << 32) if value >= 1 << 31 else value
-
-
-def render_states(out, sprite, root, animator, found, played):
-    """Renders a model in each state its unit type played, at the state's
-    median normalized time."""
-    if not played:
-        print(f"{sprite}: the recording shows none of its states", file=sys.stderr)
-        return
-    # The controller's own table of the paths it hashed: a state's full
-    # path runs through any sub-state machine it sits in.
-    paths = {}
-    for kind, component in components(animator.m_GameObject.deref().read()):
-        if kind == "Animator":
-            table = component.read().m_Controller.deref().read().m_TOS
-            paths = {unity_hash(path): path for _, path in table}
-    cells = []
-    for (layer, state_hash), times in sorted(played.items(), key=lambda item: -len(item[1])):
-        short = paths.get(state_hash, "").rsplit(".", 1)[-1]
-        state = next(((name, clip) for name, clip, _ in found if name == short), None)
-        if state is None or state[1] is None:
-            print(f"{sprite}: state {state_hash} of {layer} names no state with a clip", file=sys.stderr)
-            continue
-        name, clip = state
-        median = sorted(times)[len(times) // 2]
-        meshes = assemble_meshes(root, posed_transforms(animator, clip, median * clip.m_MuscleClip.m_StopTime))
-        top = render(meshes, lambda p: (p[0], p[2]), lambda p: p[1], (0.3, 0.9, 0.3))
-        side = render(meshes, lambda p: (p[2], p[1]), lambda p: p[0], (0.8, 0.5, 0.2))
-        top.save(out / f"{sprite}-{name}-top.png")
-        side.save(out / f"{sprite}-{name}-side.png")
-        print(f"{sprite}: {name} ({clip.m_Name}), {len(times)} ticks, at {median:.2f}")
-        cells.append((f"{name} {len(times)} ticks", top, side))
-    if cells:
-        cell = 256
-        sheet = Image.new("RGB", (cell * len(cells), cell * 2 + 18), (0, 0, 0))
-        draw = ImageDraw.Draw(sheet)
-        for i, (label, top, side) in enumerate(cells):
-            sheet.paste(top.resize((cell, cell)), (i * cell, 18))
-            sheet.paste(side.resize((cell, cell)), (i * cell, cell + 18))
-            draw.text((i * cell + 4, 3), label, fill=(255, 255, 0))
-        sheet.save(out / f"{sprite}-states.png")
-
-
 def dimensions(data, models, mode):
     """Measure the assembled, skinned vertices, including prefab transforms."""
     units = catalog_units()
@@ -770,13 +678,6 @@ def main():
     parser.add_argument("--data", type=Path, default=DATA, help="the game's Data directory")
     parser.add_argument("--out", type=Path, default=OUT)
     parser.add_argument("--dimensions", choices=("write", "check"), help="measure every 3D unit in metres")
-    parser.add_argument("--recording", type=Path, help="a recording with the unit_pose channel")
-    parser.add_argument(
-        "--mechcore",
-        type=Path,
-        default=Path(__file__).resolve().parents[3] / "target/release/mechcore",
-        help="the binary the recording is read through",
-    )
     arguments = parser.parse_args()
     # Mountain's prefab number differs from its type, as in extract-units.py.
     models = {
@@ -785,8 +686,8 @@ def main():
         for uid, name in sorted(unit_names().items())
     }
     if arguments.dimensions:
-        if arguments.sprites or arguments.recording:
-            parser.error("--dimensions requires the full catalog and no recording")
+        if arguments.sprites:
+            parser.error("--dimensions requires the full catalog")
         dimensions(arguments.data, models, arguments.dimensions)
         return
     models.update(BUILDINGS)
@@ -795,7 +696,6 @@ def main():
     if unknown:
         sys.exit(f"no model for {', '.join(unknown)}; known: {', '.join(models)}")
     arguments.out.mkdir(parents=True, exist_ok=True)
-    played = recorded_states(arguments.recording, arguments.mechcore) if arguments.recording else None
     roots, views = {}, []
     for sprite in wanted:
         asset, prefab, state_name, time = models[sprite]
@@ -818,9 +718,6 @@ def main():
                 print(f"{sprite}: {prefab} has no state {state_name} with a clip; drawing its rest pose", file=sys.stderr)
             else:
                 posed = posed_transforms(animator, clip, time)
-        if played is not None:
-            render_states(arguments.out, sprite, root, animator, found, played.get(sprite, {}))
-            continue
         meshes = assemble_meshes(root, posed)
         if not meshes:
             print(f"{sprite}: {prefab} shows no mesh", file=sys.stderr)

@@ -33,9 +33,9 @@ pub use error::{Error, Result};
 pub use evidence::{CreatedUnitEvidence, ExpandedEvidence, MissileEvidence, SettlementEvidence};
 pub use identities::*;
 pub use instrument::{
-    CheckedSkill, ExpRange, INSTRUMENT_TICK_COLUMN, InstrumentRow, PoseClip, ProjectileReach,
-    RvoExit, RvoNeighbour, RvoNeighbourKind, RvoSolve, RvoVec, RvoVo, SkillAttackableCheck,
-    TARGET_CANDIDATES, TargetCandidate, TargetRefs, TargetSearch, TargetSearchPath, UnitPose,
+    CheckedSkill, ExpRange, INSTRUMENT_TICK_COLUMN, InstrumentRow, ProjectileReach, RvoExit,
+    RvoNeighbour, RvoNeighbourKind, RvoSolve, RvoVec, RvoVo, SkillAttackableCheck,
+    TARGET_CANDIDATES, TargetCandidate, TargetRefs, TargetSearch, TargetSearchPath,
     valid_channel_name,
 };
 pub use metadata::{Meta, Timing};

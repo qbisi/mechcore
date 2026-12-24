@@ -36,7 +36,7 @@ use mechcore_mcfr::{
     BuffDataRef, BuffRemovedReason, BuildingDestroyedReason, ObjectRef, QVec3, RecorderKind,
     Recording, ShieldDestroyedReason, ShieldOrigin, ShieldRoundPolicy, ShieldSourceKind,
     TerrainGridState, TerrainOrigin, TerrainRemovedReason, TerrainType, UnitDeathReason,
-    UnitOrigin, UnitPose,
+    UnitOrigin,
 };
 use serde::{Deserialize, Serialize};
 
@@ -106,9 +106,6 @@ pub struct Timeline {
     pub formations: Vec<FormationTrack>,
     pub statistics: Vec<StatisticTrack>,
     pub events: Vec<TimelineEvent>,
-    /// Clip names referenced by [`Pose::clip`]; omitted when no pose channel exists.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub clips: Vec<String>,
 }
 
 /// Player core health, supply, officers, and tower cards.
@@ -259,8 +256,6 @@ pub struct UnitSpan {
     pub targetable: Option<Track>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub siege_elapsed: Option<Track>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub pose: Option<Pose>,
 }
 
 /// Personal shield tracks (`LiveUnitState.personal_shield`).
@@ -355,13 +350,6 @@ pub struct UndergroundTransition {
     pub from: u32,
     pub to: u32,
     pub duration: u32,
-}
-
-/// A unit's animated base-layer pose from the `unit_pose` instrument channel.
-#[derive(Debug, Serialize)]
-pub struct Pose {
-    pub clip: Track,
-    pub time: Track,
 }
 
 /// Rebirth waiting tasks for one `unit_id` (from `rebirths.parquet`).
@@ -888,15 +876,12 @@ pub enum TimelineEventPayload {
 ///
 /// Returns an error when the recording's build mismatches `GAME_VERSION`, the
 /// embedded catalog fails to load, or a tick cannot be read.
-pub fn timeline(
-    recording: &dyn Recording,
-    poses: Option<&[(u32, UnitPose)]>,
-) -> Result<Timeline, Error> {
+pub fn timeline(recording: &dyn Recording) -> Result<Timeline, Error> {
     mechcore_document::economy::require_current_build(Some(recording.game_build()))
         .map_err(|error| Error(format!("cannot load build catalog: {error}")))?;
     let catalog = CompiledCatalog::embedded()
         .map_err(|error| Error(format!("cannot load build catalog: {error}")))?;
-    timeline_with(catalog, recording, poses)
+    timeline_with(catalog, recording)
 }
 
 /// Projects a [`Recording`] into a [`Timeline`] against an explicit
@@ -908,13 +893,9 @@ pub fn timeline(
 pub fn timeline_with(
     catalog: &CompiledCatalog,
     recording: &dyn Recording,
-    poses: Option<&[(u32, UnitPose)]>,
 ) -> Result<Timeline, Error> {
     let mut builder = Builder::new(catalog, recording);
     builder.init_deployments();
-    if let Some(poses) = poses {
-        builder.poses(poses);
-    }
     for tick in 1..=recording.terminal_tick() {
         builder.ingest_tick(tick)?;
     }
