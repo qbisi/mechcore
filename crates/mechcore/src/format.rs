@@ -19,8 +19,8 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
     arguments.finish()?;
     let (kind, bytes) = Kind::read(&path)?;
     kind.require("format")?;
-    let stated_build = mechcore_document::upgrade::peek_build(&bytes).map_err(Failure::refused)?;
-    let mut canonical = if mechcore_document::upgrade::is_current_build(stated_build.as_deref()) {
+    let stated_build = mechcore_document::migrate::peek_build(&bytes).map_err(Failure::refused)?;
+    let mut canonical = if mechcore_document::migrate::is_current_build(stated_build.as_deref()) {
         let doc_format = if expanded {
             mechcore_document::r#match::MatchFormat::Expanded
         } else {
@@ -45,22 +45,22 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
         if expanded {
             return Err(Failure::refused(format!(
                 "cannot format --expanded for document written against build {} \
-                 (this binary targets {}); run `mechcore upgrade` first",
+                 (this binary targets {}); run `mechcore migrate` first",
                 stated_build.as_deref().unwrap_or(""),
                 mechcore_document::game_build()
             )));
         }
         match kind {
-            Kind::Match => mechcore_document::upgrade::format_syntactic_match(&bytes),
+            Kind::Match => mechcore_document::spelling::format_syntactic_match(&bytes),
             Kind::Fight => {
                 let mut formatter = syntaqlite::Formatter::new();
-                mechcore_document::upgrade::format_syntactic_fight(&bytes, |sql| {
+                mechcore_document::spelling::format_syntactic_fight(&bytes, |sql| {
                     formatter
                         .format(sql)
                         .map_err(|error| format!("is not readable SQLite SQL: {error}"))
                 })
             }
-            _ => mechcore_document::upgrade::format_syntactic_layout(&bytes),
+            _ => mechcore_document::spelling::format_syntactic_layout(&bytes),
         }
     }
     .map_err(Failure::refused)?;

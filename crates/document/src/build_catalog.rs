@@ -165,7 +165,7 @@ struct ReinforcementsShard {
     reinforcements: ReinforcementSpec,
 }
 
-/// Historical entity slug renames used by `mechcore upgrade` and old-build projections.
+/// Historical entity slug renames used by `mechcore migrate` and old-build projections.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AliasesCatalog {

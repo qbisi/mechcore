@@ -55,7 +55,7 @@ pub struct ProjectedLayout {
 }
 
 /// Projects one round of a match YAML document (`kind: match`) into its
-/// starting combat [`Layout`], transparently upgrading older builds and
+/// starting combat [`Layout`], transparently migrating older builds and
 /// verifying opening and reinforcement deals for current-build matches.
 ///
 /// # Errors
@@ -63,12 +63,12 @@ pub struct ProjectedLayout {
 /// Returns an error if the document is not a valid match, lacks the requested
 /// round, fails opening/reinforcement verification, or cannot be projected.
 pub fn match_layout_bytes(bytes: &[u8], round: Option<i32>) -> Result<ProjectedLayout, String> {
-    let stated_build = crate::upgrade::peek_build(bytes)?;
+    let stated_build = crate::migrate::peek_build(bytes)?;
     let catalog = crate::CompiledCatalog::embedded()?;
     let economy = &catalog.economy;
-    if !crate::upgrade::is_current_build(stated_build.as_deref()) {
-        let upgraded = crate::upgrade::upgrade_match_turn(bytes, round)?;
-        let turn = upgraded
+    if !crate::migrate::is_current_build(stated_build.as_deref()) {
+        let migrated = crate::migrate::migrate_match_turn(bytes, round)?;
+        let turn = migrated
             .game
             .turns
             .first()
@@ -78,8 +78,8 @@ pub fn match_layout_bytes(bytes: &[u8], round: Option<i32>) -> Result<ProjectedL
             &turn.state,
             &turn.actions,
             turn.round,
-            upgraded.game.map_id,
-            upgraded.game.seed,
+            migrated.game.map_id,
+            migrated.game.seed,
         )?;
         return Ok(ProjectedLayout {
             layout: deployed.layout,
@@ -126,12 +126,12 @@ pub fn match_layout_bytes(bytes: &[u8], round: Option<i32>) -> Result<ProjectedL
 }
 
 /// Projects a YAML battle document (`layout`, `fight`, or `match`) into its
-/// starting combat [`Layout`], upgrading older builds automatically.
+/// starting combat [`Layout`], migrating older builds automatically.
 ///
 /// # Errors
 ///
 /// Returns an error when `kind` is not one of `Layout`, `Fight`, or `Match`,
-/// or when parsing, upgrading, or projecting fails.
+/// or when parsing, migrating, or projecting fails.
 pub fn layout_from_document(
     kind: DocumentKind,
     bytes: &[u8],
@@ -139,11 +139,11 @@ pub fn layout_from_document(
 ) -> Result<ProjectedLayout, String> {
     match kind {
         DocumentKind::Layout => {
-            let stated = crate::upgrade::peek_build(bytes)?;
-            let layout = if crate::upgrade::is_current_build(stated.as_deref()) {
+            let stated = crate::migrate::peek_build(bytes)?;
+            let layout = if crate::migrate::is_current_build(stated.as_deref()) {
                 crate::parse_yaml(bytes)?
             } else {
-                crate::upgrade::upgrade_layout(bytes)?
+                crate::migrate::migrate_layout(bytes)?
             };
             Ok(ProjectedLayout {
                 layout,
@@ -151,11 +151,11 @@ pub fn layout_from_document(
             })
         }
         DocumentKind::Fight => {
-            let stated = crate::upgrade::peek_build(bytes)?;
-            let layout = if crate::upgrade::is_current_build(stated.as_deref()) {
+            let stated = crate::migrate::peek_build(bytes)?;
+            let layout = if crate::migrate::is_current_build(stated.as_deref()) {
                 crate::fight::parse_yaml(bytes).map(|fight| crate::fight::project(&fight))?
             } else {
-                crate::upgrade::upgrade_fight_input(bytes).map(|input| input.layout)?
+                crate::migrate::migrate_fight_layout(bytes)?
             };
             Ok(ProjectedLayout {
                 layout,

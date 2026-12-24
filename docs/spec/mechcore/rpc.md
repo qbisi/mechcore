@@ -75,7 +75,7 @@ mechcore rpc [--parallel <N>]
 
 原始 YAML 文档字符串（`match` 或 `state` 文本）不直接进入 `context`，统一通过 [`convert`](#convert请求) 导出为标准 JSON `state` 对象，使 Bot 与上层工具无需依赖 YAML 解析库即可直接消费与构造 `context`。
 
-**版本处理规则**：`state` 声明 `build` 时（缺省取 `GAME_VERSION`），必须等于当前二进制内嵌的 `GAME_VERSION`；若声明了不同或空 `build`，直接按 `-32001`（`refused`）严格拒绝（历史版本文档须先经 [`upgrade.md`](upgrade.md) 迁移）。
+**版本处理规则**：`state` 声明 `build` 时（缺省取 `GAME_VERSION`），必须等于当前二进制内嵌的 `GAME_VERSION`；若声明了不同或空 `build`，直接按 `-32001`（`refused`）严格拒绝（历史版本文档须先经 [`migrate.md`](migrate.md) 迁移）。
 
 ---
 
@@ -142,7 +142,7 @@ mechcore rpc [--parallel <N>]
     - `opening`：若流中存在第 0 回合 `action` 段则为该对象，否则为 `null`；
     - `rounds`：正回合数组，元素按回合顺序列出 `{"round": <i32>, "state": <object>, "actions": <object | null>}`；
     - `result`：若流末存在 `kind: result` 终局段则为 `{"round": <i32>, "winner": "blue" | "red" | "draw", "blue": {"reactor_core": <i32>}, "red": {"reactor_core": <i32>}}`，否则为 `null`。
-  - **构建校验**：对所有 `to` 目标生效——输入声明的 `build` 缺省视为 `GAME_VERSION`，若显式声明其他构建或空字符串，按 `-32001`（`refused`）拒绝（历史版本须先经 [`upgrade.md`](upgrade.md) 迁移）。
+  - **构建校验**：对所有 `to` 目标生效——输入声明的 `build` 缺省视为 `GAME_VERSION`，若显式声明其他构建或空字符串，按 `-32001`（`refused`）拒绝（历史版本须先经 [`migrate.md`](migrate.md) 迁移）。
 - **Result**：
   ```json
   {

@@ -302,7 +302,7 @@ fn convert_to_layout(
                     if cancel.load(Ordering::Relaxed) {
                         return Err(RpcError::cancelled("convert"));
                     }
-                    let stated_build = mechcore_document::upgrade::peek_build(bytes)
+                    let stated_build = mechcore_document::migrate::peek_build(bytes)
                         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
                     mechcore_document::economy::require_current_build(stated_build.as_deref())
                         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;

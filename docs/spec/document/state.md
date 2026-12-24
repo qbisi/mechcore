@@ -190,7 +190,7 @@ red: {...}
 - `kind`：固定为 `state`。
 - `round`：非负整数，`0` 表示开局选队态，`>= 1` 表示对应常规部署回合。
 - **独立状态公共头（段内状态省略）**：
-  - `build`：可选字符串（非空），标识数据表版本；省略时默认取当前程序绑定的 `GAME_VERSION`；单版本严格路径仅接受 `GAME_VERSION`，其他构建或空字符串拒绝（历史版本迁移见 [`upgrade.md`](../mechcore/upgrade.md)）。
+  - `build`：可选字符串（非空），标识数据表版本；省略时默认取当前程序绑定的 `GAME_VERSION`；单版本严格路径仅接受 `GAME_VERSION`，其他构建或空字符串拒绝（历史版本迁移见 [`migrate.md`](../mechcore/migrate.md)）。
   - `reinforce`：可选布尔值，默认 `true`，意义同 [match.md](match.md)。
   - `max_round`：可选正整数（`>= 1`），决定终局回合上限；省略时按 `map_id` 对应地图预设取值。
   - `map_id` 与 `seed`：可选整数（置于根级而非阵营下，因为整场战斗与初始增援池由双方共享）。`map_id` 语义同 [layout.md](layout.md#种子与地图)；独立状态的 `seed` 若省略则默认取 `1`（显式 `0` 拒绝），保证 `reinforce_pool` 展开/紧缩双向无损互转及模拟开战均具备确定性种子。

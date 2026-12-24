@@ -11,7 +11,7 @@ What an operation means is not here. A decision's effect on a position is the
 layout's shape is [layout.md](../document/layout.md), the stateless JSON-RPC
 engine protocol is [rpc.md](rpc.md), single-problem bot solving is
 [solve.md](solve.md), continuous arena hosting is [arena.md](arena.md),
-cross-version document migration is [upgrade.md](upgrade.md). What the game
+cross-version document migration is [migrate.md](migrate.md). What the game
 itself decides is [`docs/rules/`](../../rules), beside the build catalogs in
 [`catalogs/`](../../../catalogs/README.md) that the binary carries and computes with. This
 document says how each operation is invoked and what comes back.
@@ -25,10 +25,12 @@ the single active `GAME_VERSION` catalog from [`catalogs/`](../../../catalogs/RE
 together with historical entity aliases (`aliases.json`) and retired reinforcement
 cards (`retired.json`). Strict commands (`verify`, `rpc`, `solve`, `arena`) accept
 only `GAME_VERSION` (or omitted build); `format` formats older builds syntactically
-without changing their `build` or entities; `upgrade` explicitly migrates older
-`layout`, `fight`, and `match` documents to `GAME_VERSION` ([upgrade.md](upgrade.md));
-`convert` transparently applies the same upgrade projection (including
-round-opening supply top-up for replayed actions) when given older-build inputs.
+without changing their `build` or entities; `migrate` performs pure static
+migration of older `layout` and `match` documents to `GAME_VERSION` without
+combat simulation ([migrate.md](migrate.md));
+`convert` transparently applies the same static migration projection (including
+round-opening supply top-up for replayed actions and starting-layout projection
+for older `fight` documents) when given older-build inputs.
 Native `.grbr` conversion targets `GAME_VERSION`.
 
 The binary carries no matchmaking, no accounts and no persistent match
@@ -82,10 +84,10 @@ RPC protocol ([solve.md](solve.md)).
 A YAML document that names no kind, or one this binary does not read, is
 refused rather than guessed at.
 
-| Kind | `verify` | `convert --to` | `diff` | `query` | `format` | `upgrade` |
+| Kind | `verify` | `convert --to` | `diff` | `query` | `format` | `migrate` |
 | --- | --- | --- | --- | --- | --- | --- |
 | `layout` | yes | `grbr` (transcode), `mcfr` (computation), `fight` (computation) | yes | — | yes | yes |
-| `fight` | yes | `layout` (projection), `grbr` (transcode), `mcfr` (computation) | yes | — | yes | yes |
+| `fight` | yes | `layout` (projection), `grbr` (transcode), `mcfr` and `fight` (computation) | yes | — | yes | — |
 | `match` | yes | `grbr` (transcode), `layout` (projection), `fight` and `mcfr` (computation) | — | — | yes | yes |
 | `state` | — | — | — | — | — | — |
 | `action` | — | — | — | — | — | — |
@@ -345,9 +347,11 @@ without `--force`. A release build strips its symbols, so its graph names addres
 `cargo build --profile profiling` is the release build with them kept, and
 the binary to profile with.
 
-**`fight` to `mcfr`, a computation.** Fights a fight document's projection
-with the seed the document states, which is why it takes no `--seed`: the
-fight whose result the document is.
+**`fight` to `mcfr` or `fight`, a computation.** Fights a fight document's
+projection with the seed the document states, which is why it takes no `--seed`:
+the fight whose result the document is. Converting to `fight` emits a newly
+simulated `source: simulator` fight document (and transparently migrates
+older-build starting layouts via `catalogs/aliases.json`).
 
 **`grbr` to `layout`, a projection.** Selects a positive round shared by the
 match snapshot and both players. `--round <n>` selects it explicitly; omitted,
@@ -562,7 +566,7 @@ are not retained. Leading blank lines without a comment are removed. For a
 document declaring an older `build` / `game_build` different from `GAME_VERSION`,
 `format` performs syntactic canonical spelling (and SQL formatting on fight
 asserts) without altering `build`, entity names or actions, and refuses
-`--expanded` (use [`upgrade`](#upgrade) to migrate old-build documents). For a
+`--expanded` (use [`migrate`](#migrate) to migrate old-build documents). For a
 current-version match document, `--expanded` writes each side's `tech_loadout`
 as an expanded unit-to-technology mapping (even when `"full"`), each round's
 `reinforce_pool` (including round 0, when reinforcements are enabled) as the full
@@ -591,22 +595,25 @@ defines. Historical action sequences remain readable; formatting rewrites them
 only after the new sequence reproduces the deployment endpoint. It does not
 rewrite the recorded states or run a fight.
 
-## `upgrade`
+## `migrate`
 
 ```sh
-mechcore upgrade <document.yaml> [--round <n>] [--write] [--expanded]
+mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report <path>]
 ```
 
-Migrates a `layout`, `fight`, or `match` document from an earlier build to the
-active `GAME_VERSION` using `catalogs/aliases.json` and `catalogs/retired.json`,
-writing to standard output or atomically in place with `--write`. For `layout`,
-it applies alias mapping and validates compilation; for `fight`, it applies
-alias mapping, recomputes `outcome` (and `ticks`/`hash` when present) with the
-simulator under `source: simulator`, and refuses when any existing `asserts`
-differ; for `match`, it extracts one playable round (`--round <n>`, defaulting
-to the last non-terminal round) into a truncated `kind: match` carrying that
-round's `state` and validated `action` (topping up round-opening `supply` when
-higher new-build prices cause a supply shortfall). See [upgrade.md](upgrade.md)
+Performs pure static migration of a `layout` or `match` document from an earlier
+build to the active `GAME_VERSION` using `catalogs/aliases.json` and
+`catalogs/retired.json`, writing canonical YAML to standard output or atomically
+in place with `--write`, and optionally writing a structured JSON
+`mechcore.migrate-report` to `<path>` with `--report <path>`. `migrate` never
+runs combat simulation and refuses `kind: fight` (use `convert <fight.yaml> --to
+fight` to re-simulate under `source: simulator`, or re-record `source: game`
+fixtures against the target game build). For `layout`, it applies alias mapping,
+refreshes unit `exp`, and validates compilation; for `match`, it extracts one
+playable round (`--round <n>`, defaulting to the last non-terminal round) into a
+truncated `kind: match` carrying that round's `state` and validated `action`,
+preserving the original `source` and topping up round-opening `supply` when
+higher new-build prices cause a supply shortfall. See [migrate.md](migrate.md)
 for the complete specification.
 
 ## `rpc`

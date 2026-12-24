@@ -34,6 +34,7 @@ pub mod layout_replay;
 pub(crate) mod ledger;
 pub mod r#match;
 pub mod match_replay;
+pub mod migrate;
 pub(crate) mod mobility;
 pub mod names;
 pub mod normalize;
@@ -46,12 +47,11 @@ pub mod record;
 pub mod reinforcement;
 pub mod rules;
 pub mod skill_effects;
-mod spelling;
+pub mod spelling;
 pub mod standalone;
 pub mod targets;
 pub mod territory;
 pub mod transition;
-pub mod upgrade;
 
 pub use build_catalog::BuildCatalog;
 pub use catalog::{
