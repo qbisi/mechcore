@@ -1,139 +1,35 @@
-# Reactor damage
+# 核心掉血结算（Reactor Damage）
 
-What a fight takes off each side's reactor core: every unit still standing
-when the fight ends scores for the side it serves, and each side that scores
-takes its score off the other side's core.
+本规则覆盖标准 1v1 降核心模式（非异步、非其他计分模式）在战斗结束后对双方反应堆核心造成的伤害。各单位分等级基础分见 `catalogs/units.json`（`units.*.reactor_score` 与 `extra_reactor_scores`），三项折算倍率见 `constants.reactor_score_rates`。
 
-The [build catalog](../../catalogs/README.md) stores per-level scores in
-`units.*.reactor_score` and `extra_reactor_scores`, and the three rates in
-`constants.reactor_score_rates`. `mechcore-tools/python/mct/pack/extract_prices.py` reads
-the scores from `mechExpDatas` and the rates from the `Config` object of `level0`.
+## 单单位计分
 
-The rule holds for a standard 1v1 fight. A match in the asynchronous mode, or
-set to a score mode other than reducing the core, settles its score another
-way, and nothing here covers it.
-
-## A unit's score
-
-A unit scores when it is alive at the fight's end and among the units its
-side's team holds active. A unit that has fallen scores nothing, however much
-it did before it fell.
-
-Its score is its row's entry at its level, times a rate for each way it did
-not come from its own side's formations, rounded down:
+战斗结束时仍存活且位于某阵营 `activeMeches` 中的单位为当前效忠阵营计分；已阵亡单位不计分。单单位分值为其等级基础分乘以全部适用倍率后**一次性向下取整**：
 
 ```text
-score(unit) = floor(score_at_level(unit) × Π rates that apply)
+score(unit) = floor(score_at_level(unit) × Π 适用倍率)
 ```
 
-- **Summoned**, the `support`: every unit the side did not
-  deploy from its own formations. A unit a skill summons, a unit another unit
-  produces or spawns during the fight, and a unit an officer or a technology
-  hands the side as the fight is built are all summoned, even when a formation
-  of the same type stands on the board.
-- **Reborn**, the `rebirth`: a unit that died in this fight
-  and was brought back. Rebirth is a unit technology's, and it revives the
-  unit that died rather than making another, so a unit that falls and stands
-  at the end is a reborn one. A summoned unit that is reborn takes both rates.
-- **Changed sides**, the `team_changed`: a unit fighting for a
-  side other than the one it started on. It scores for the side it serves at
-  the end, not the side that deployed it.
+- **召唤单位（`support`）**：非本方编队部署产生的一切单位（技能召唤、战中生产线/亡语召唤、军官或科技在建局时附加的单位；原生判定为 `mechCreateType` 非默认部署类型）。
+- **复活单位（`rebirth`）**：本场战斗中曾阵亡并经复活科技拉起的单位（`rebirthCount > 0`；复活不新建实体，保留原单位）。
+- **叛变单位（`team_changed`）**：战斗结束时效忠于非初始阵营的单位，为当前控制方计分。
 
-The rates multiply: a summoned unit that changed sides takes both. The rounding
-is applied once, to the unit's product, and never to a side's sum.
+多项倍率可叠加连乘（如召唤单位同时被控制或复活），超出等级表的等级按表末行取值。
 
-A level past the table's last reads the last. Where a row scores every level
-alike, which is how a reader can score a summoned unit whose level no document
-states, the level does not matter.
+## 阵营总分与核心扣血
 
-A level 1 Fortress deployed from its
-formation scores its row's first entry; a Fortress that a Tarantula's control
-has turned scores that entry times `team_changed`, rounded
-down, for the side that now controls it.
+一方总分为其存活单位分值之和；每个总分大于 0 的阵营直接从对方核心扣除同等数值，无上下限钳制、无回合加成、不计摧毁的能量塔数量（战中拾取补给箱会先计入报告再扣除，不影响核心掉血）：
 
-## What a side's core takes
+- **仅一方存活**：仅败方扣血；
+- **双方均存活**（如超时）：双方互扣对方总分；
+- **双方全灭**：均不扣血。
 
-A side's score is the sum of its units' scores. Every side whose score is
-above zero takes that score off every other side's core. In a 1v1:
+## 锚点
 
-- **One side stands**: the other side's core falls by the survivors' score,
-  and the standing side's core does not move.
-- **Both sides stand**, as when a fight runs out of time: each core falls by
-  the other side's score.
-- **Neither side stands**: no core moves.
+- 战斗结束计分与扣血链路：`BattleSystem.OnFightOver`、`FightResultController.CalculateResult`、`FightResultController.CalculateScore`、`FightOverStateController.Enter`、`TeamSystem.CalculateFightScore`、`TeamScoreCalculator.Perform`、`TeamScoreCalculator.CalculateTeamScore`、`TeamScoreCalculatorReduce.Perform`、`TeamScoreGaugeReduce.ChangeScore`、`FightTeam.activeMeches`、`FightReport.Score`、`FightReport.DestroyedCrystalCount`、`FightRecord.Bonus`、`Player.reactorCore`、`Player.reactorCoreReduceValue`、`BattleSetting.ScoreMode`、`Match.IsAsyncMode`
+- 单单位分值与三项倍率：`FightMech.GetScore`、`FightMech.mechCreateType`、`FightMech.rebirthCount`、`FightMech.AddRebirthCount`、`MechExpData.GetScore`、`MechExpData.scoreLv1`、`MechExpData.GetData`、`Config.supportUnitScoreRate`、`Config.rebirthUnitScoreRate`、`Config.teamChangedUnitScoreRate`、`RebirthTech.GetRebirthCount`、`RebirthTech.GetUnitID`、`DeadRebirthController.PerformDeadEffect`、`RebirthTask.RebirthMech`
 
-Nothing else enters. There is no minimum and no ceiling on the damage, no term
-for the round, and the towers a fight destroyed do not count. What a side
-collected from supply crates during the fight is added into the fight's report
-and taken out again before the score is compared, so it does not count either.
+## 未确立
 
-## Evidence
-
-### Recorded
-
-- A fight's settlement records each side's score as the game computes it:
-  the Rhino that wins scores its row's 200 for red,
-  `tests/control/anti-interference-rhino.yaml`, and a Missile Strike
-  that leaves neither side standing scores 0 for both,
-  `tests/battle_skill/heavy-missile-strike.yaml`.
-- A reborn unit standing at the end scores its row times
-  `rebirth`: two Typhoons with Field Reassembly that died and
-  rose score 31 each, `tests/rebirth/field-reassembly-stands.yaml`,
-  and one still waiting when the fight ends scores nothing,
-  `tests/rebirth/field-reassembly-rising-at-the-end.yaml`.
-
-### Replayed
-
-- Each core falls, round by round, by exactly what the rule above answers from
-  the round's recording, the scores its last tick records as
-  `mechcore convert <recording> --to fight` reads them: `mct corpus match` records every round of
-  the corpus with the game and compares its answer with the fall between the
-  round's state and the next in the match document, and `--recordings` repeats
-  the comparison over recordings already made. The fights of the corpus
-  include both sides standing, summoned units the fight made during it and as
-  it was built, and units that changed sides.
-
-### Read
-
-- A fight's end hands its result to the score, which the team system turns into
-  core damage: `BattleSystem.OnFightOver`, `FightResultController.CalculateResult`,
-  `FightOverStateController.Enter`, `TeamSystem.CalculateFightScore`,
-  `TeamScoreCalculator.Perform`.
-- A side's score is its standing units' scores, counted from the team's active
-  units: `FightResultController.CalculateScore`, `FightTeam.activeMeches`,
-  `FightReport.Score`.
-- A side's supply crates are added into the report and taken out again:
-  `FightRecord.Bonus`, `TeamScoreCalculator.CalculateTeamScore`.
-- A unit's score is its row at its level times the rates, rounded down:
-  `FightMech.GetScore`, `MechExpData.GetScore`, `MechExpData.scoreLv1`.
-- A level past the last reads the last: `MechExpData.GetData`.
-- The rate for a unit not deployed from its formations applies to any creation
-  type but the default: `FightMech.mechCreateType`,
-  `Config.supportUnitScoreRate`.
-- Rebirth is a unit technology's, which says how many times a unit is
-  brought back: `RebirthTech.GetRebirthCount`, `RebirthTech.GetUnitID`.
-- A rebirth revives the unit that died, and it is the one place a unit's
-  rebirth count grows, so a unit that died in the fight and stands at its end
-  has been reborn: `DeadRebirthController.PerformDeadEffect`, `RebirthTask.RebirthMech`,
-  `FightMech.AddRebirthCount`.
-- The rate for a reborn unit applies once it has been reborn:
-  `FightMech.rebirthCount`, `FightMech.GetScore`,
-  `Config.rebirthUnitScoreRate`.
-- The rate for a unit on another side: `Config.teamChangedUnitScoreRate`.
-- Every side that scores takes its score off every other side's core, with no
-  clamp: `TeamScoreCalculatorReduce.Perform`, `TeamScoreGaugeReduce.ChangeScore`,
-  `Player.reactorCore`, `Player.reactorCoreReduceValue`.
-- Destroyed towers are counted in the report and not in the score:
-  `FightReport.DestroyedCrystalCount`.
-- The standard mode reduces the core and is not asynchronous:
-  `BattleSetting.ScoreMode`, `Match.IsAsyncMode`.
-
-### Not established
-
-- **A summoned unit's level.** No document states it, and no row of this
-  table scores levels differently, so nothing here depends on it. A row that
-  did would leave a summoned unit's score unanswered.
-- **How the simulator tells a summoned unit.** The build reads the unit's
-  creation type, for which the simulator takes whether the fight made the
-  unit rather than its side deploying it from a formation; no pinned fight
-  tells the two apart.
+- 召唤单位等级在文档中未单独记录（当前表中召唤单位各等级分值相同，若未来出现随等级变化的行则需补充定义）。
+- 模拟器当前以“战中产生而非编队部署”近似原生 `mechCreateType` 判定，尚无区分二者的专项样本。

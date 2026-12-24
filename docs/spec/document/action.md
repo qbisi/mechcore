@@ -104,7 +104,7 @@ red: []
 
 - 仅在头文件 `reinforce: true` 且该回合存在 `reinforce_offers`（普通回合第 2 回合起）时合法；当 `reinforce: false` 或第 1 回合出现此动作时直接拒绝。
 - 必须在除 `concede` 外的首条决策执行，每回合最多一次；`index` 与 `name` 必须同时匹配 `reinforce_offers` 对应槽位（卡牌名或末尾的 `refund_<amount>` 拒绝项）。
-- 效果：写入 `reinforce_choice`；拿取卡牌时按卡牌价格扣补给（叠加军官即时返利），分别向 `officers`、`battle_skills`、`equipments` 发放对象或向棋盘与 `unlocked_units` 发放小队；选择末尾拒绝项则按该回合发牌给出的退款额增加 `supply`（见 [rules/reinforcements.md#declining](../../rules/reinforcements.md#declining)）。
+- 效果：写入 `reinforce_choice`；拿取卡牌时按卡牌价格扣补给（叠加军官即时返利），分别向 `officers`、`battle_skills`、`equipments` 发放对象或向棋盘与 `unlocked_units` 发放小队；选择末尾拒绝项则按该回合发牌给出的退款额增加 `supply`（见 [rules/reinforcements.md#放弃发牌](../../rules/reinforcements.md#放弃发牌)）。
 
 ### 2. 商店、编队与科技
 
@@ -170,7 +170,7 @@ stock(R+1) = stock(R) + 本回合增援卡获得 + 本回合军官交付 + 回�
 ```
 
 - 免费且仅修改棋盘上编队 `index` 的 `position`、`rotated` 与 `travelling`。
-- 编队必须拥有本回合移动权限（当回合到达、佩戴 Deployment Module、研究 Jump Drive，或本回合对该编队施放过 `redeployment`），且目标足迹须完整落入所处部署区而不与其他已占足迹碰撞（见 [rules/landing.md#moving-and-placing](../../rules/landing.md#moving-and-placing)）。
+- 编队必须拥有本回合移动权限（当回合到达、佩戴 Deployment Module、研究 Jump Drive，或本回合对该编队施放过 `redeployment`），且目标足迹须完整落入所处部署区而不与其他已占足迹碰撞（见 [rules/landing.md#移动与装置摆放](../../rules/landing.md#移动与装置摆放)）。
 - **跨区传送语义**：两侧翼部署区从 `round: 2` 起开放。若移动起点与终点在同一区域（主部署区或同一侧翼）内，`travelling` 保持不变；只要跨区域到达任一侧翼（含从一侧翼跨至另一侧翼），即置 `travelling: true`，返回主部署区则清除 `travelling`。战斗结算清空所有 `travelling`。
 
 #### `release_contraption`

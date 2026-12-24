@@ -114,7 +114,7 @@ layout = project(fight)
 ### 编队经验（`units`）
 
 - `index` 必须引用本方 `layout.units` 中已声明的编队 `index`，不得重复；
-- `exp` 为该编队战后最终经验值（整数截断，见 [`unit_experience.md#what-a-kill-hands-out`](../../rules/unit_experience.md#what-a-kill-hands-out)），须满足不变式 **`before <= exp <= max`**，其中 `before` 为本方布局中该编队的起始 `exp.current`（省略时为 `0`），`max` 为[单位经验索引](../../rules/unit_experience.md)中该单位当前等级（`1..=9`）的满槽值；
+- `exp` 为该编队战后最终经验值（整数截断，见 [`unit_experience.md#战斗内击杀产经验`](../../rules/unit_experience.md#战斗内击杀产经验)），须满足不变式 **`before <= exp <= max`**，其中 `before` 为本方布局中该编队的起始 `exp.current`（省略时为 `0`），`max` 为[单位经验索引](../../rules/unit_experience.md)中该单位当前等级（`1..=9`）的满槽值；
 - 规范形式采用稀疏表示：**当且仅当战后经验有增长（`exp > before`）时写出**；缺席表示战后经验与开局一致（`exp == before`）。列表按 `index` 严格升序排列。
 
 ### 统一护盾（`shields`）

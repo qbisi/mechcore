@@ -1,131 +1,42 @@
-# Reinforcement cards
+# 增援卡牌（Reinforcement Cards）
 
-Every round from the second on, a match deals both sides the same four cards and
-each side takes one. This document says what the five kinds of card are, what
-taking one changes, and what it costs. The table below names the corresponding
-fields in the [build catalog](../../catalogs/README.md).
+自第 2 回合起，对局每回合向双方发出相同的四张增援卡，双方各选一张（或放弃）。本规则说明五类卡牌的归属、定价与入池过滤；发牌随机逻辑见 [reinforcements.md](reinforcements.md)，配置表位于 [`catalogs/`](../../catalogs/README.md)。
 
-## The five kinds
+## 五类卡牌
 
-| Kind | What taking it changes | Catalogue |
+| 类型 | 选取后的状态变更 | 目录位置 |
 | --- | --- | --- |
-| Commander skill | The skill joins `battle_skills` | `commander_skills.*.card` |
-| Equipment | The item joins the side's `equipments` | `equipments.*.card` |
-| Officer | The officer joins a state's `officers` | `officers.*.card` |
-| Unit | Units arrive | `unit_reinforcements` |
-| Advance team | The round 0 opening, a force or a specialist officer | `advance_teams` and `officers.*.opening_reactor_core` |
+| 指挥官技能 | 技能加入 `battle_skills` 面板 | `commander_skills.*.card` |
+| 装备 | 装备加入库存 `equipments` | `equipments.*.card` |
+| 军官 | 军官加入 `officers` | `officers.*.card` |
+| 单位增援 | 发放指定单位小队到棋盘 | `unit_reinforcements` |
+| 开局队伍（Advance team） | 第 0 回合开局选择（初始部队或专家军官） | `advance_teams` 与 `officers.*.opening_reactor_core` |
 
-The first three grant the thing their own ID names. There is no second mapping
-to look up: taking card `13030001` adds equipment `13030001`, and taking card
-`1100001` puts commander skill `1100001` on the panel.
+前三种卡牌的卡 ID 即所授予对象的 ID（无二次映射）。单位卡的 ID 仅标识卡牌本身，其配置行指定单位类型、小队数量、到达等级与生效回合（且每张卡只发一种单位）。
 
-A unit card is the exception. Its ID names the card and not the units, so its
-table states which unit it hands out, how many squads of it, the level they
-arrive at, and the first round it can be offered. No card mixes two kinds of
-unit; `mechcore-tools/python/mct/pack/extract_prices.py` refuses one that does.
+## 开局选择与定价
 
-## The opening
+- **开局（第 0 回合）**：`BattleInfo.EnableAdvanceTeam` 启用时（标准排位启用，训练场不启用），每方选择一项初始部队或开局专家军官；两者均不消耗补给，而是按 `AdvanceTeamData.reactorCore` 调整初始核心血量。
+- **卡牌定价**：卡牌自带非负 `supply` 时按自带价计费，为 `-1` 时回退到其等级价格 `reinforceItemPrices`（目录 `constants.economy.reinforce_levels`）。
 
-An advance team is the same shape of thing, chosen once in round 0: a side
-takes one, and its round 1 roster is the unit list of the team it took.
+## 不会进入卡池的卡牌
 
-Two kinds share that one choice. A team
-hands out a force of units. A specialist grants the officer its own ID names
-instead: Marksman Specialist unlocks its unit and hands out a squad of it,
-Supply Specialist adds to every round's income, Missile Specialist puts
-commander skills on the panel.
+两项字段共同过滤标准 1v1 增援卡池：
 
-Both move the reactor core by their row's `reactorCore`, and that is how the
-stronger openings are paid for: no opening costs supply.
+- **`limitedScene`**：非空且不含标准 1v1 场景的卡牌不入池；空列表表示不限模式（例如 Field Recovery）。
+- **`scope`**：仅对指挥官技能、装备与军官三类生效（单位卡与开局队伍使用各自独立的 `scope` 值）。以下两类不会由普通增援池发出：
+  - **蓝图授予的指挥官技能**（如 Sticky Oil Bomb、Field Recovery、Mobile Beacon、Interference Beacon），仅能通过激活对应蓝图获得；
+  - **开局专家军官**以及非标准池军官（如 Giant Hunter、Giant Slayer）；开局专家仍保留在 `officers` 目录中以便结算其经济折扣。
 
-`BattleInfo.EnableAdvanceTeam` says whether a match has the opening; a ranked
-match does and a Training Ground one does not, so the opening is part of
-standard play rather than of a mode this format does not describe.
+## 军官的持续经济效果
 
-## What a card costs
+军官是唯一在入场后持续影响对局经济的卡牌（`officers.*.economy`），包括：指定单位的购买/解锁/升级折扣或全局科技研发折扣、每回合/首回合/一次性补给收入、附带发放的技能/装备/开局小队，以及每回合商店购买次数修正（`OfficerData.shopBuyCount`，如 Mining Outpost 的 `-1`，下限为 0）。
 
-Taking a card is not free. A card either carries its own price or is sold at its
-level's price, `reinforceItemPrices`, which
-the catalog stores in `constants.economy.reinforce_levels`.
+## 锚点
 
-A price of `-1` in the game's own data means the level decides, and the
-extracted tables resolve it, so every priced card states a price a ledger
-can charge.
+- 卡牌定价、池归属与模式过滤：`ReinforceItemData.supply`、`ReinforceItemPrice.price`、`ReinforceItemData.scope`、`ItemData.limitedScene`
+- 开局开关、核心血量调整与军官购买次数修正：`AdvanceTeamData.reactorCore`、`BattleInfo.EnableAdvanceTeam`、`OfficerData.shopBuyCount`
 
-## What the pool will not deal
+## 未确立
 
-Two filters decide whether a card is in the tables at all.
-
-`limitedScene` names the modes a card belongs to, and a card that names others
-and not the standard one is left out. An empty list restricts nothing rather
-than everything: that is how Field Recovery is listed, and reading it the other
-way dropped the one skill supply most needs to price.
-
-`scope` says whether the reinforcement pool can deal the card. Only one value
-means it can. Two familiar groups carry another:
-
-- a commander skill a blueprint researches. Every blueprint-granted skill is
-  excluded, among them Sticky Oil Bomb, Field Recovery, Mobile Beacon and
-  Interference Beacon. A side gets them by activating the blueprint, and its
-  `grants_skill` in `blueprints` says which.
-- an officer that belongs to an opening rather than to the pool, which is where
-  the specialists are, and an officer neither route reaches, such as Giant
-  Hunter and Giant Slayer.
-
-The filter is not universal. Unit cards and advance teams carry a different
-value and are dealt all the same, so `scope` is read for the three kinds whose
-ID is the thing they grant and for nothing else. Officers excluded here still
-appear in `officers`, because a side that
-holds one through its opening still gets its discount.
-
-## What an officer does beyond joining the list
-
-An officer is the only kind of card that keeps changing the match after it
-arrives. `officers.*.economy` states the ones
-that do, and the shapes are these:
-
-- a discount on buying, unlocking or upgrading a unit, scoped to an explicit
-  list of units, or on researching a technology, which is not scoped;
-- an addition to every round's income, or to the first round's alone, or a lump
-  sum granted once;
-- a commander skill, an equipment, or an opening unit the officer hands
-  out, which is why taking an officer card can put a skill on the panel;
-- a change to the side's per-round shop purchase allowance (`shopBuyCount`,
-  clamped at zero, such as Mining Outpost's `-1`).
-
-## Where the tables come from
-
-`mechcore-tools/python/mct/pack/extract_prices.py` writes all of them from one build's typed export:
-the officers, unit cards and openings of `ConfigDataContainer`, and the
-commander skill and equipment cards of `CommanderSkillGroupData` and
-`EquipmentGroupData` in `level0`. A card's appear condition can depend on both
-sides' investment, which [reinforcements.md](reinforcements.md) states.
-
-## Evidence
-
-### Replayed
-
-- A card taken puts its own ID into the side's equipment, panel or officers:
-  `mct corpus verify`.
-
-### Read
-
-- A card is priced by its own `supply` or, at `-1`, by its level's:
-  `ReinforceItemData.supply`, `ReinforceItemPrice.price`.
-- Whether the pool can deal a card is its `scope`: `ReinforceItemData.scope`.
-- A card names the modes it belongs to, an empty list restricting nothing:
-  `ItemData.limitedScene`.
-- An opening moves the reactor core by its row's amount:
-  `AdvanceTeamData.reactorCore`.
-- Whether a match has the opening is its battle info's:
-  `BattleInfo.EnableAdvanceTeam`.
-- An officer's round purchase allowance adjustment is `OfficerData.shopBuyCount`.
-
-### Not established
-
-- **That each side takes exactly one opening, whose units are its round 1
-  roster**, and that a ranked match has one and a Training Ground match does
-  not. Seen in the same corpus, not yet in this version's.
-- **That `scope` alone decides the pool.** No card of another value was chosen
-  in that corpus; unit cards and advance teams, which carry another and are
-  dealt all the same, show the filter is not universal.
+- 仅凭 `scope` 字段单独决定全部入池边界尚未在非标准值样本上完整覆盖（单位卡与开局队伍本身即持不同 `scope`）。

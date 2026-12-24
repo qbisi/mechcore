@@ -1,315 +1,59 @@
-# Reinforcement dealing
+# 增援发牌（Reinforcement Dealing）
 
-These rules cover standard versus 1v1 with no game rules, after the
-[opening initialization](opening.md). The seed determines a stream and initial
-pools. Later deals also depend on both players' fielded units, unlocked units,
-active technologies and officers, and previous card choices. Predicting a deal
-does not predict those decisions or combat outcomes.
+本规则覆盖标准 1v1 对局在[开局初始化](opening.md)之后的全部回合增援发牌。种子决定初始随机流与卡池；后续发牌还取决于双方场上单位、已解锁单位、已激活科技/军官及历史选牌。配置来源为 [`catalogs/reinforcements.json`](../../catalogs/README.md)（由 `mct pack catalog` 从构建导出）。
 
-## Stream and pool lifetime
+## 随机流与卡池生命周期
 
-`ReinforcementSystem.OnEnterDeployment` dispatches to
-`GenerateReinforceItems`, which hands the round to the match's reinforcement
-object, `ReinforcementRandomObject_Common.Generate`. Round 1 deals nothing. Subsequent rounds use the
-reinforcement stream left by the opening without reseeding it. A replay's
-`MatchSnapshot.randomState` is the state before that round's generation;
-`reinforceItems` is the resulting ordered deal. The unit round pool selected
-during initialization decides whether to use ordinary or unit reinforcement.
-A unit round bypasses ordinary pool refresh and ordinary dealing.
+- 第 1 回合不发牌；第 2 回合起 `ReinforcementSystem.OnEnterDeployment` 沿用开局遗留的随机流（不重设种子），经 `ReinforcementRandomObject_Common.Generate` 发牌。
+- 开局选定的单位增援回合排期（`UnitReinforceRoundPool`）决定当前回合走**普通增援**还是**单位增援**；单位增援回合跳过普通卡池刷新与抽取。
+- 卡池按“等级升序、ID 升序”排列：
+  - **普通池**（`scope = 1`，`limitedScene` 为空或含场景 `1`）：包含军官、指挥官技能与装备（1–5 级）。正 `typeID` 的军官按类型组仅派一名开局抽出的代表入池，其余变体作为替换池；`typeID = 0` 的军官及所有技能/装备各自独立入池。
+  - **单位池**（`scope = 0`，同场景过滤）：按 `activeRound` 匹配当前单位增援回合。
+- 选取不可重复卡（`!canRepeated`）会将其移出池并清空同正 `typeID` 组的剩余替换变体；放弃或选取可重复卡不改卡池。选牌与放弃均不消耗随机数。
+- 卡池维护自开局起的变更日志 `(0, id)` 移除 / `(1, id)` 加入（刷新按等级和 ID 升序记录每次移除及紧随的替换；选牌按双方选择先后记录移除），回合快照在刷新前整份拷贝，回放恢复时重放日志并重排序。
 
-Ordinary cards have scope 1 and either no scene restriction or scene 1. Each
-positive officer type group initially contributes its selected representative;
-zero-type entries contribute individually. Pools are sorted by level, then ID.
-Choosing a nonrepeatable card removes it from the pool and clears its positive
-type group's remaining replacement variants. Declining and choosing a
-repeatable card leave the pools intact. These operations consume no randomness.
+## 普通增援
 
-The pool keeps a log of what changes it, from the start of the match: `(0, id)`
-for a card removed and `(1, id)` for a card added. A refresh logs each card it
-removes, levels then IDs, each followed by the replacement drawn for it. A
-choice logs the card and every other variant of its group the pool still held,
-and the two players' choices come in the order they were made. Initialization,
-dealing and declining log nothing. A round's snapshot copies the whole log as
-the round opens, before its refresh. Restoring a round replays the log onto the
-pool the seed initializes and sorts the pools again, so the order the players
-chose in is kept without deciding anything.
+1. **条件刷新（`ReinforcePool.OnNewRound`）**：按等级和原始 ID 升序遍历池中全部军官，调用 `CheckReinforeCondition`：
+   - `0 (None)`：恒通过；
+   - `1 (NonexistUnit)`：军官 `unitID` 列表中所有单位类型均未出现在双方场上；
+   - `2 (SupplyPercent)`：满足下节投资占比约束。
+   未通过者被移除，从其类型组剩余通过条件的变体中均匀抽一名替换（仅剩一名时仍消耗一次随机）；无合格变体则不补位。遍历结束后统一追加替换项并重排。
+2. **等级权重与抽牌**：`GetCurrentReinforceItemProbabilityData` 取回合号不超过当前回合的最后一行 `reinforceItemProbabilityDatas`（1–5 级整数权重），`GenLvProbs` 将无可用候选（须满足 `earliestRound` 及正 `latestRound`）的等级权重归零。
+3. **`RoundRand`**：抽取 `Config.reinforceItemCount` 张卡。每张先按剩余等级权重均匀抽等级，再用 `RandOnce` 在该等级候选窗口内抽取并与当前起始位置交换（窗口仅剩 1 张时不消耗随机且不交换）；等级抽空即权重归零，抽完重排。
+4. **4 级指挥官技能互斥**：只要发牌中**出现**任意 4 级指挥官技能（不论双方是否选取），下一数字回合排除全部 4 级指挥官技能（单位增援回合不会顺延该排除）。
 
-## What the pools hold
+## 投资占比条件（`SupplyPercent`）
 
-A round deals from one of two pools, and which one is the unit round pool's
-to say (see [Unit reinforcement](#unit-reinforcement)).
+单位改造类军官携带 `appearCondition = 2` 及参数 `[p0, p1]`（标准卡均为单单位 `[0, 15]`）。`CollectPlayerUnitEconomies` 为每位真实玩家统计回合开始时场上各单位价值：
+- 该类型每支编队累加 `UnitUtility.CalculateUpgradeLevelCost`（购买价 + 每升一级价格；标准单位各等级升级价相同，即购买价 + `(n - 1) × 升级价`）；
+- 累加该类型一次 `CardData.unlockPrice`；
+- 累加该类型已激活科技的 `UnitTechnologyManager.CalculateUpgradeCost`。
 
-**The ordinary pool** holds three kinds of card, filed by level, 1 to 5:
-officers, commander skills and equipment
-([reinforce_items.md](reinforce_items.md) says what taking each changes). A
-card is in it when its `scope` is the ordinary pool's and its `limitedScene` is
-empty or names standard versus. An officer with a positive `typeID` belongs to
-a type group, and the group enters the pool as one representative, drawn as the
-opening initializes; its other variants stay out and arrive only as that
-representative's replacement. An officer whose `typeID` is zero, and every
-commander skill and equipment card, enters on its own.
-[`reinforcements`](../../catalogs/README.md) lists every
-card the ordinary pool can hold, with its level, group, round window and
-whether it may be taken again.
+`TotalValue > 0` 且 `p0 ≤ p1` 时，要求双方均满足 `TotalValue × p0 ≤ 100 × sum ≤ TotalValue × p1`（零投资仅在 `p0 ≤ 0` 时通过）；任一方不满足即淘汰。
 
-**The unit pool** holds the unit reinforcement cards, whose `scope` is the
-unit pool's: each hands out squads of one unit type at a level, and is dealt
-only in the round its `activeRound` names, in a unit round.
+## 单位增援
 
-## What a deal never offers
+`GenerateUnitReinforceItems` 请求 `unit_reinforcement_quantity` 张 `activeRound` 等于当前回合的单位卡；已激活军官的 `preventUnitReinforcements` 列表全程排除对应单位，单次发牌不重复出现同一单位类型。
 
-Whatever the pools hold, a card is left out of a deal for any of these
-reasons, each of which the sections below state in full:
+1. **`UnitFirstRand`**：额外排除双方场上已有单位，按卡 ID 排序后均匀抽取。计数初值为 `min(请求数, 候选数)`，**每次抽取递减一次且每移除一张同单位变体再递减一次**，因此即使仍有其他合格单位也可能提前结束。
+2. **`UnitSecondRand`**：用另一套双边总投资分补足余位（每支场上编队计 `CardData.baseMoney` 不含等级、每个商店已解锁单位计 `unlockPrice`、组合表内单位累加双方已激活科技 `CalculateUpgradeTechnologyCost`，不计军官折扣）。按“投资分升序、卡 ID 升序”排列（未出现单位为 0），每槽从最低分候选中均匀抽一张并移除该单位所有变体（单候选仍消耗一次随机）。
+3. **补给替换**：若当前回合达到或超过排期的 `supplyRound`，将最后一张发牌替换为 `supplyReinforceID[clamp(round - supplyRound)]`（被替换卡的随机抽取已发生）。
 
-- **Outside its round window.** A card is a candidate only from its
-  `earliestRound` and, when its `latestRound` is positive, up to it.
-- **Taken already.** A card that may not be taken again leaves the pool when a
-  side takes it, and takes its group's other variants with it. Declining, and
-  taking a card that may be taken again, remove nothing.
-- **Failing its appearance condition.** An officer that asks for a unit type
-  to be absent leaves while either side fields one, and an officer that asks
-  for a low investment share leaves while either side has more than its share
-  in the unit. Each is replaced from its group when a variant passes, and
-  otherwise not at all.
-- **A level-4 commander skill after one was offered.** A deal that offers one
-  keeps every level-4 commander skill out of the next round's deal.
-- **An empty level.** A level with no candidate left is not drawn.
-- **In a unit round**, a unit type a side fields is left out of the first
-  pass, a type an active officer prevents is left out of both, and no deal
-  offers one unit type twice.
+## 放弃发牌
 
-The cards no deal ever offers are the ones outside both pools:
-the commander skills a blueprint grants, the specialists that belong to the
-opening, the officers neither route reaches, and the cards of other modes;
-[reinforce_items.md](reinforce_items.md#what-the-pool-will-not-deal) names
-them.
+每回合均可放弃发牌换取补给：普通回合发放地图的 `MatchSetting.giveUpSupply`；单位增援回合发放所选排期对应回合的 `UnitReinforceRoundPool.GetGiveUpSupply(round)`。不会被任何卡池发出的卡牌分类见 [reinforce_items.md](reinforce_items.md#不会进入卡池的卡牌)。
 
-## Ordinary reinforcement
+## 锚点
 
-`ReinforcePool.OnNewRound` asks `CheckReinforeCondition` of every officer card
-in the pools. A card that fails is removed. Among its group's remaining
-variants that pass, one replacement is chosen uniformly, including a random
-call when only one remains. No eligible variant means no replacement. Levels
-and original IDs are visited in ascending order; replacements are appended
-only after that traversal, then pools are sorted.
+- 卡池归属、窗口与互斥：`ReinforceItemData.scope`、`ItemData.limitedScene`、`OfficerData.typeID`、`ReinforcementRandomObject_Common.RandomTypeGroup`、`UnitReinforceData`、`ReinforceItemData.earliestRound`、`ReinforceItemData.latestRound`、`ReinforceItemData.canRepeated`、`OfficerData.preventUnitReinforcements`
+- 回合派发与卡池日志：`ReinforcementSystem.OnEnterDeployment`、`ReinforcementSystem.GenerateReinforceItems`、`ReinforcementRandomObject_Common.Generate`、`UnitReinforceRoundPool.RoundGroup`、`ReinforcementRandomObject_Common.GenerateUnitReinforceItems`、`ReinforcePool.OnNewRound`、`ReinforcePool.CheckReinforeCondition`、`ReinforcePool.SelectReinforce`、`ReinforcePool.m_ReinforceOperation`、`ReinforcePool.ApplayOperation`、`ReinforcementSystem.TakeRefinforcePoolSnapshot`、`ReinforcementSystem.ApplyRefinforcePoolSnapshot`
+- 权重抽取与 4 级技能排除：`ReinforcementRandomObject_Common.GetCurrentReinforceItemProbabilityData`、`ReinforcePool.GenLvProbs`、`ReinforcePool.RoundRand`、`ReinforcePool.RandOnce`、`Config.reinforceItemCount`、`ReinforcePool.CheckAppear`
+- 投资占比与单位增援两轮抽取：`ReinforcementRandomObject_Common.CollectPlayerUnitEconomies`、`PlayerUnitEconomy.TotalValue`、`UnitUtility.CalculateUpgradeLevelCost`、`OfficerData.appearConditionParameter`、`ReinforcementRandomObject_Common.UnitFirstRand`、`ReinforcementRandomObject_Common.UnitSecondRand`、`UnitTechnologyManager.CalculateUpgradeCost`、`UnitUtility.CalculateUpgradeTechnologyCost`
+- 补给替换与放弃退款：`UnitReinforceRoundPool.supplyRound`、`UnitReinforceRoundPool.supplyReinforceID`、`MatchSetting.giveUpSupply`、`UnitReinforceRoundPool.GetGiveUpSupply`、`ReinforcementSystem.m_RoundGiveUpSupply`
 
-The condition is the officer's `appearCondition` (`EAppearCondition`):
+## 未确立
 
-- **0, None:** always passes.
-- **1, NonexistUnit:** every type in the officer's `unitID` list must be absent
-  from the union of both players' fielded unit types.
-- **2, SupplyPercent:** see the next section.
-
-`GetCurrentReinforceItemProbabilityData` uses the last
-`reinforceItemProbabilityDatas` row whose round is no greater than the current
-round, whose five columns are relative integer weights of levels 1 to 5.
-`GenLvProbs` sets a level's weight to zero when it has no allowed candidate.
-Candidates satisfy `earliestRound` and, when positive, `latestRound`.
-
-`RoundRand` deals `Config.reinforceItemCount` cards. For each card it draws
-uniformly over the sum of remaining level weights, then `RandOnce` draws within
-that level's candidate window. The window starts at the number already taken
-from that level. Its indices refer to the full pool; a selected index is
-swapped with that pool's current take position. If only one candidate remains
-in the window, selection consumes no random call and performs no swap.
-Exhausting a level zeros its weight. Pools are sorted again after the deal.
-
-If a deal contains a level-4 `CommanderSkillBase`, all level-4 commander skills
-are excluded on the next numeric round. This depends on what was offered,
-regardless of what was chosen. A unit round does not defer this exclusion to a
-later ordinary round. The exclusion names every level-4 commander skill of the
-build, those no standard deal offers among them, and a snapshot records it
-beside the log: each excluded round, with those skills in the build's order.
-
-## Investment share
-
-The unit-modification officers carry `appearCondition` 2, `SupplyPercent`,
-with an `appearConditionParameter` pair `[p0, p1]`.
-`ReinforcementRandomObject_Common.Generate` builds one `PlayerUnitEconomy` per
-real player of the match (`Match.playerManager.realPlayerControllers`, both
-sides) with `CollectPlayerUnitEconomies`, and hands the list to
-`ReinforcePool.OnNewRound`, which passes it to `CheckReinforeCondition`.
-
-A player's economy values each unit type it fields, reading the formations
-the round opened with before its officers deliver, the same ones the unit
-passes below read:
-
-- each of its formations of the type adds
-  `UnitUtility.CalculateUpgradeLevelCost`, the card's `GetMoney` at the first
-  level plus `GetLevelUpSupplyCost` of every level the formation has risen
-  through. A level-`n` formation is `CardLevel` `n − 1`, and every standard
-  unit's `mechExpDatas` row charges one price for all eight levels, so the
-  formation is worth its purchase price plus `n − 1` level prices;
-- the type adds its `CardData.unlockPrice` once;
-- the type adds `UnitTechnologyManager.CalculateUpgradeCost`, its active
-  technologies;
-
-and `TotalValue` is the sum over its types.
-
-`CheckReinforeCondition` sums the values of the officer's `unitID` types in
-each economy. An economy with `TotalValue > 0` requires, when `p0 ≤ p1`,
-`TotalValue × p0 ≤ 100 × sum ≤ TotalValue × p1`; one with nothing invested
-passes only when `p0 ≤ 0`. One economy outside fails the card. So an officer
-that modifies a unit is dealt only while neither player has more than `p1`
-percent of its investment in that unit: every standard card states `[0, 15]`
-over a single unit.
-
-## Unit reinforcement
-
-`GenerateUnitReinforceItems` requests `commonParms.unit_reinforcement_quantity`
-cards whose `activeRound` equals the current round. Eligible rows have scope 0
-and the same scene filter. Active officers with `preventUnitReinforcements`
-exclude their listed unit types. Neither pass can offer a unit type already
-selected by that deal.
-
-`UnitFirstRand` additionally excludes currently fielded unit types, then draws
-uniformly from candidates sorted by card ID. Its counter starts at the lesser
-of the requested count and candidate count. Each draw decrements the counter
-once for selection **and once for each removed variant of the chosen unit**.
-The native loop contains both decrements. Consequently this pass can return
-fewer cards than requested even when more eligible unit types remain.
-
-`UnitSecondRand` fills the remaining slots using an investment score for each
-unit type across both players. It is its own, not the economy the previous
-section describes:
-
-- Each fielded unit adds `CardData.baseMoney`, without level scaling.
-- Each unlocked shop unit adds `CardData.unlockPrice`.
-- For types present in that combined map, each player's active technologies
-  add `UnitTechnologyManager.CalculateUpgradeCost`.
-
-Which player a pass reads as its own is its team's index, with a branch for an
-asynchronous match that standard play does not take.
-
-The technology calculation follows `UnitUtility.CalculateUpgradeTechnologyCost`:
-base upgrade price plus the number of earlier active technologies times the
-unit's positive `techUpgradeIncreaseSupplyPerCount`, or the global
-`Config.upgradeTechnologyCostIncreaseDelta` otherwise. A positive
-`techUpgradeMaxSupplyLimit` caps each term. This is a base investment measure;
-paid prices and officer discounts are not used. Standard unit rows set neither
-override nor cap, so technology ordering does not affect the sum. Each term
-also adds the technology's own `PlayerDataChangeInt.Supply`, which only
-`TDOfficerEffect_DefaultMechTechPrice` writes; no standard officer carries it,
-so the term is zero.
-
-Candidates are ordered by score, then card ID; missing unit scores are zero.
-Each remaining slot draws uniformly among the minimum-score candidates and
-removes every variant of that chosen unit. A singleton still consumes a draw.
-Both passes use the same reinforcement stream.
-
-After both passes, a round at or beyond the selected schedule's `supplyRound`
-replaces the last offer with `supplyReinforceID`, indexed by
-`round - supplyRound` and clamped to the final entry. Random draws for the
-replaced card have already happened.
-
-## Declining
-
-Every round offers a decline beside its deal, and the decline pays supply. An
-ordinary round pays the map's `MatchSetting.giveUpSupply`; the getter is
-inlined wherever it is read, so the match is by name and value, not by call
-chain. A unit round
-pays the selected schedule's `giveUpSupply` at the round's place in
-`roundGroup`: `ReinforcementSystem.m_RoundGiveUpSupply` is built from
-`UnitReinforceRoundPool.GetGiveUpSupply(round)`, which reads exactly that.
-
-## Inputs
-
-[`reinforcements`](../../catalogs/README.md) is written by
-`mechcore-tools/python/mct/pack/extract_reinforcements.py` from the build's typed export: the officer,
-unit card, round pool, probability and card rows of `ConfigDataContainer`, the
-commander skill and equipment cards of `CommanderSkillGroupData` and
-`EquipmentGroupData`, and `Config.reinforceItemCount`. Every value is an
-integer or a flag of the build; there are no fitted weights, stream offsets or
-score coefficients. `level_four_skills` is every level-4 row of
-`CommanderSkillGroupData`, in the build's order. A card's `supply_share` is its `appearConditionParameter`
-and its `unitID` when its condition is `SupplyPercent`, and a unit's `upgrade`
-is its one level price, which the extraction refuses to write when a row's
-levels differ.
-
-## Evidence
-
-### Replayed
-
-- Every ordinary and unit round of this version's corpus is dealt as recorded,
-  offer by offer and in order, from the stream the opening leaves:
-  `mct corpus verify`.
-- Every officer with the investment share is dealt, or replaced from its group,
-  as the corpus recorded: `mct corpus verify`.
-- Every round opens on the pool log and the exclusions its match's deal
-  leaves, but for the order of a round's two choices; conversion refuses a
-  replay otherwise, so every match `mct corpus verify` reads has them.
-- A decline in an ordinary round and in each of the first three unit rounds
-  pays what the next round's supply records: `mct corpus verify`.
-
-### Read
-
-- A card is in the ordinary pool by its scope and scene, an officer type group
-  by one representative, and the unit pool holds the unit cards; a card is a
-  candidate inside its round window, and one that may not be taken again leaves
-  when it is: `ReinforceItemData.scope`, `ItemData.limitedScene`,
-  `OfficerData.typeID`, `ReinforcementRandomObject_Common.RandomTypeGroup`,
-  `UnitReinforceData`, `ReinforceItemData.earliestRound`,
-  `ReinforceItemData.latestRound`, `ReinforceItemData.canRepeated`,
-  `OfficerData.preventUnitReinforcements`.
-- A round's deal is generated as the round's deployment opens, by the match's
-  reinforcement object: `ReinforcementSystem.OnEnterDeployment`,
-  `ReinforcementSystem.GenerateReinforceItems`,
-  `ReinforcementRandomObject_Common.Generate`.
-- A round the unit round pool lists is a unit round and skips ordinary dealing:
-  `UnitReinforceRoundPool.RoundGroup`,
-  `ReinforcementRandomObject_Common.GenerateUnitReinforceItems`.
-- An officer that fails its condition is replaced from its group, chosen
-  uniformly, after the traversal: `ReinforcePool.OnNewRound`,
-  `ReinforcePool.CheckReinforeCondition`.
-- Choosing removes a nonrepeatable card and clears its group:
-  `ReinforcePool.SelectReinforce`.
-- The pool logs each removal and addition, a snapshot copies the log whole,
-  and a restored round replays it and sorts the pools:
-  `ReinforcePool.m_ReinforceOperation`, `ReinforcePool.OnNewRound`,
-  `ReinforcePool.SelectReinforce`, `ReinforcePool.ApplayOperation`,
-  `ReinforcementSystem.TakeRefinforcePoolSnapshot`,
-  `ReinforcementSystem.ApplyRefinforcePoolSnapshot`.
-- The level weights are the last row reached, zeroed for an empty level:
-  `ReinforcementRandomObject_Common.GetCurrentReinforceItemProbabilityData`,
-  `ReinforcePool.GenLvProbs`.
-- A deal draws a level, then a card within that level's window, swapping it to
-  the take position: `ReinforcePool.RoundRand`, `ReinforcePool.RandOnce`,
-  `Config.reinforceItemCount`.
-- A level-4 commander skill offered excludes level-4 skills on the next round:
-  `ReinforcePool.RoundRand`, `ReinforcePool.CheckAppear`.
-- The investment share is each real player's economy, tested against the
-  officer's parameter pair: `ReinforcementRandomObject_Common.CollectPlayerUnitEconomies`,
-  `PlayerUnitEconomy.TotalValue`, `UnitUtility.CalculateUpgradeLevelCost`,
-  `OfficerData.appearConditionParameter`.
-- The first unit pass decrements its counter once for a draw and once for each
-  entry of the drawn unit it removes, the drawn one included:
-  `ReinforcementRandomObject_Common.UnitFirstRand`.
-- The second unit pass draws among the least-invested types:
-  `ReinforcementRandomObject_Common.UnitSecondRand`,
-  `UnitTechnologyManager.CalculateUpgradeCost`,
-  `UnitUtility.CalculateUpgradeTechnologyCost`.
-- A round past the schedule's `supplyRound` replaces the last offer:
-  `UnitReinforceRoundPool.supplyRound`,
-  `UnitReinforceRoundPool.supplyReinforceID`.
-- A decline pays the map's figure, or in a unit round the schedule's:
-  `MatchSetting.giveUpSupply`, `UnitReinforceRoundPool.GetGiveUpSupply`,
-  `ReinforcementSystem.m_RoundGiveUpSupply`.
-
-### Not established
-
-- **Where a round's snapshot is taken.** The call was not traced; that the log
-  is copied before the round's refresh is what every corpus round shows.
-- **A last recorded round's outgoing stream.** It has no following snapshot to
-  check it against.
-- **Which formations the investment walks.** The enumeration goes through an
-  interface the dump does not name; the formations the round opened with are
-  what the corpus agrees with, and no recorded round separates them from sold
-  or lost ones.
-- **A share bounded from above its floor.** The build reads `p0 > p1` as a band
-  the share must stay outside; no standard card has one, and the prediction
-  refuses it.
-- **The supply substitution.** No replay reaches its round.
-- **The last unit round's decline.** No replay reaches it, and it is where the
-  schedules' figures differ.
-- **Modified pools, other modes, negative seeds and nonstandard capped unit
-  types.** Outside the supported scope.
+- 回合快照采集的精确调用点及终局回合发牌后的随机流尚未核对。
+- `CollectPlayerUnitEconomies` 遍历接口在 dump 中未具名，对已出售/阵亡编队的区分未经独立样本分离。
+- `p0 > p1`（排除区间）、`supplyRound` 替换、最后一个单位增援回合放弃退款及非标准模式/负种子尚未在实测样本中触及。

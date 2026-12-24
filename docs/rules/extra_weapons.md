@@ -180,7 +180,7 @@ unit; it does not turn towards its lock.
   entries: Homing Missile's one entry, 2000, is every level's, and Incendiary
   Bomb's shell harms nothing by itself, and is no hit
   at all, so its Hound does not share a kill for having struck the target
-  ([unit_experience.md](unit_experience.md#what-a-kill-hands-out)).
+  ([unit_experience.md](unit_experience.md#战斗内击杀产经验)).
 - **Splash and interval** are the row's.
 - **Its minimum range is its own.** When an attacking check finds its target
   out of its area, `CheckWhenLoseTarget` searches again at once only for a

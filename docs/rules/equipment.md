@@ -1,90 +1,20 @@
-# Equipment
+# 装备（Equipment）
 
-An equipment is an item a formation wears, and an equipment ID is also the ID
-of the card that grants it: taking card `13030001` adds equipment `13030001`,
-and nothing has to be looked up in between. What an item writes onto its unit
-is [equipment_effects.md](equipment_effects.md)'s.
+装备对应 `level0` 中 `EquipmentGroupData` 的配置行（普通属性修正位于 `equipmentDatas`，增益/吸血/护盾/生产线等专项效果位于各自子表）。装备 ID 即增援卡 ID，选取卡牌即入库存（卡牌体系见 [reinforce_items.md](reinforce_items.md)，名称与中英对照见 [docs/terminology/equipment.md](../terminology/equipment.md)，战斗内效果见 [equipment_effects.md](equipment_effects.md)）。
 
-## Where the data is
+## 佩戴与多槽叠加
 
-An equipment is a row of `EquipmentGroupData` in `level0`: the plain
-`ICommonMechDataChangeDataSource` corrections in `equipmentDatas`, and each
-other mechanism in its own list (buff, lifesteal, shield, production line and
-the rest). What taking one costs, and the two amounts an equipment can change
-rather than a stat (`roundSupply`, `upgradeSupplyChangeValue`), are
-[`equipments.*.card`](../../catalogs/README.md), which
-`mechcore-tools/python/mct/pack/extract_prices.py` writes; what an ordinary one writes onto its unit
-is [`equipments.*.effect`](../../catalogs/README.md),
-which `mechcore-tools/python/mct/pack/extract_equipment_effects.py` writes. The card system that deals
-one is [reinforce_items.md](reinforce_items.md).
+- **单位准入**：仅 `CardData.canAddEquipment` 为真的单位可佩戴装备（War Factory、Abyss、Mountain 不可佩戴）。`CanUseEquipment` 依次校验库存未占用、单位归属、可佩戴标志、空余装备槽与装备自身目标限制（`mechType`、`unitID`）。
+- **装备槽数**：编队槽位数为 `1 + UnitDataChangeInt.EquipmentSlotCount`。标准对局中仅 Equipment Expansion（`10540`，`equipmentCountChangeValue = 1`）将槽位提至 2；双装备在布局与状态中按佩戴顺序记入 `equipments`，各自在独立通道生效。
+- **允许佩戴两件同名装备并全额叠加**：`CanUseEquipment` 不与已佩戴列表去重；两件装备作为独立修正写入编队 `DataSet`（编队整型容器中除 `Level` 取最大外其余全部求和）。
+- **升级价格减免**：`CardElement.GetUpgradeSupply` 将基础升级价乘以 `UpGradeSupplyRate` 后加上全部军官与装备的 `UpGradeSupplyChangeValue` 总和，再一次性下限截断至 0（例如两件 Enhancement Module 合计 `-200` 可使 200 补给的升级免费，但绝不倒找补给）。
 
-## Wearing one
+## 锚点
 
-A unit type can wear equipment when its `CardData.canAddEquipment` is set;
-War Factory, Abyss and Mountain's rows do not set it. The native
-`CanUseEquipment` check enforces that, a free slot, ownership, and the item's
-own target restrictions (`mechType`, `unitID`).
+- 准入与佩戴校验：`CardData.canAddEquipment`、`EquipmentManager.CanUseEquipment`、`CardElement.CanAddEquipment`
+- 槽位列表与扩展：`CardElement.equipments`、`CardElement.GetEquipmentSlotCount`、`OfficerData.equipmentCountChangeValue`
+- 编队整型汇总与升级计价：`CardElement.CardElement`、`DataIntGroup.Refresh`、`DataIntSingleMax.Refresh`、`UnitDataChangeInt.Level`、`CardElement.GetUpgradeSupply`、`UnitDataChangeInt.UpGradeSupplyChangeValue`、`UnitDataChangeInt.UpGradeSupplyRate`
 
-**A formation can wear more than one.** `CardElement` holds a list,
-`equipments`, and `CardElement.GetEquipmentSlotCount` is one plus the card's
-`UnitDataChangeInt.EquipmentSlotCount`. An officer writes that through
-`equipmentCountChangeValue`: Equipment Expansion (`10540`) adds one, so a side
-holding it fits two to each formation. Nothing else in a standard match sets
-it. The slot is there as soon as the officer is added, and two items write
-their corrections as an item and an officer do, each in its own channel. Both a
-layout and a match state list each formation's worn items in `equipments`, in
-fitting order. The document compiler gives a formation the slot count above
-from the side's officers.
+## 未确立
 
-**Two of one item may be worn, and both count.** `CanUseEquipment` asks that
-the item is in stock and worn by nobody, that the formation has a free slot, that
-the side holds the formation and that the item may target it; it never compares
-the item with what the formation already wears. The two are two modifiers of the
-formation's data set, which sums every integer it holds but its level.
-
-That is what an Enhancement Module's `upgradeSupplyChangeValue` of −100 does to
-the price of the formation's next level. `CardElement.GetUpgradeSupply` takes the
-level's price, scales it by the set's `UpGradeSupplyRate` and adds its
-`UpGradeSupplyChangeValue`, the officers' and every worn item's together, then
-floors the result at zero once. Two modules take 200 off a Fortress's 200, and
-the level is free; no level is ever paid back.
-
-## Names
-
-See [`docs/terminology/equipment.md`](../terminology/equipment.md) for the generated ID, English/Chinese name, and document name table.
-
-## Evidence
-
-### Recorded
-
-- Under Equipment Expansion a Marksman wears two items, and each writes its
-  correction in its own channel, as an item and an officer do:
-  `tests/equipment/`.
-
-### Read
-
-- A unit type wears equipment only if its card allows it:
-  `CardData.canAddEquipment`.
-- Fitting checks the card, a free slot, ownership and the item's own targets:
-  `EquipmentManager.CanUseEquipment`.
-- A formation holds a list of items, and its slots are one plus its
-  `EquipmentSlotCount`: `CardElement.equipments`,
-  `CardElement.GetEquipmentSlotCount`.
-- An officer adds slots: `OfficerData.equipmentCountChangeValue`.
-- Fitting never compares an item with what the formation already wears:
-  `EquipmentManager.CanUseEquipment`, `CardElement.CanAddEquipment`.
-- A formation's data set sums every integer but its level, which keeps the
-  largest: `CardElement.CardElement`, `DataIntGroup.Refresh`,
-  `DataIntSingleMax.Refresh`, `UnitDataChangeInt.Level`.
-- The next level's price is the level price, scaled by the rate and corrected
-  by the summed value, floored at zero: `CardElement.GetUpgradeSupply`,
-  `UnitDataChangeInt.UpGradeSupplyChangeValue`,
-  `UnitDataChangeInt.UpGradeSupplyRate`.
-
-### Not established
-
-- **Two items of the same kind on one formation in a recording.** That they may
-  be fitted and that two Enhancement Modules stack on the level price are read,
-  not recorded; no replay holds a formation wearing two items.
-- **An item that is not an ordinary correction** worn beside another: a
-  production line, a shield or a buff in a second slot is not recorded.
+- 单编队同时佩戴两件同名装备（含双 Enhancement Module 叠价）以及副槽佩戴非普通属性类装备（生产线/护盾/Buff）均已从代码读出，但尚无真机录制样本。

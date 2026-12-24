@@ -161,7 +161,7 @@ index's text says what each one is:
 a unit gains, `+1` or `+0.75`, which the text reads as "increases EXP Growth
 Rate by 100%". It lands on the unit's card rather than on the unit, and the
 card hands it to the unit's formation;
-[unit_experience.md](unit_experience.md#an-officers-rate) states what it does
+[unit_experience.md](unit_experience.md#军官与科技的经验倍率) states what it does
 to a gain.
 
 ## Evidence

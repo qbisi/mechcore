@@ -133,7 +133,7 @@ after its target: a Scorpion's under Siege Mode. A row's
 `MinAttackRangeValue`, which `FightSkill.GetMinAttackRange` adds to its row's:
 Siege Mode's 75 keeps a Scorpion from firing at a Rhino within 75 metres. Machine Learning's `exp_rate` is no
 correction but a rate on what its unit gains, which
-[unit_experience.md](unit_experience.md#a-technologys-rate) carries.
+[unit_experience.md](unit_experience.md#军官与科技的经验倍率) carries.
 
 ## Buff technologies
 

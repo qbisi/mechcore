@@ -1,63 +1,19 @@
-# Commander skill cooldowns
+# 指挥官技能冷却（Commander Skill Cooldowns）
 
-How a commander skill's cooldown counts, per skill and per round.
+标准 1v1 指挥官技能的两项回合制冷却存储在 [`catalogs/commander_skills.json`](../../catalogs/README.md)（`commander_skills.*.cooldown`）：`initial_cooldown` 对应 `initialCoolDown`，`cooldown` 对应 `releaseInterval`。
 
-[`commander_skills.*.cooldown`](../../catalogs/README.md) holds each
-skill's two cooldowns in rounds, which `mechcore-tools/python/mct/pack/extract_prices.py` reads out of
-the `CommanderSkillGroupData` row of every skill a standard 1v1 side can hold,
-a card the pool deals, a blueprint's or a standard officer's:
-`initial_cooldown` is `initialCoolDown` and `cooldown` is `releaseInterval`.
+## 冷却计数规则
 
-## The rule
+- **加入面板**：技能槽加入面板时以 `initial_cooldown` 计入初始冷却（大于 0 时，自加入回合起满该回合数后才解除）。
+- **回合开始更新**：每回合开启时，上一回合消耗过的槽位重置为 `cooldown`；其余槽位冷却减 1（最低为 0）。部署类技能（如 Intensive Training、Redeploy）同样视为消耗槽位；`cooldown = 0` 的技能（如 Field Recovery、Mobile Beacon）可每回合释放。
+- **回放快照时机**：回合快照采集于本回合冷却递减之前，因此快照记录的是上一回合末的冷却值，并将上一回合消耗的槽位标记为激活态。
+- **施放校验差异**：指向单位或建筑施放时校验槽位不得处于激活或冷却态；指向区域施放时不走此槽位冷却检查。
 
-A slot joins the panel at its skill's `initial_cooldown`. As each round opens,
-a slot the round before spent restarts at its skill's `cooldown`, and every
-other slot drops by one, down to 0. A round spends a slot by releasing its
-skill, and a deployment skill such as Intensive Training or Redeploy spends its
-slot the same way. A skill whose `cooldown` is 0, such as Field Recovery or
-Mobile Beacon, can be spent every round.
+## 锚点
 
-A replay's snapshot of a round is taken before that round's count-down, so the
-cooldowns it records are the previous round's, and it marks active exactly the
-slots the previous round spent, which is what the opening restarts.
+- 冷却字段与初始冷却判断：`CommanderSkillData.initialCoolDown`、`CommanderSkillData.releaseInterval`、`CommanderSkillBase.IsInInitialCoolDown`
+- 施放标记与合法性校验：`CommanderSkillManager.ReleaseCommanderSkill`、`PAP_ReleaseCommanderSkill.Check`、`CommanderSkillManager.CanReleaseCommanderSkill`
 
-Releasing a skill at a unit or a construction is refused while its slot is
-active or cooling down; releasing one at an area is not checked. So a round
-that opened with a slot still active cannot aim that skill at a unit, though
-it can still drop it on an area.
+## 未确立
 
-Some skills join the panel already cooling down, with an `initial_cooldown`
-above 0, and one, Unit Recycle, has a `cooldown` of -1. The getter is inlined
-wherever it is read, so what -1 does is not read, and the rule above is not
-stated for it.
-
-## Evidence
-
-### Replayed
-
-- A spent skill shows its `cooldown` as the next round opens, an unspent slot
-  drops by one, and a slot joins at its `initial_cooldown`, Nuke's and Ion
-  Blast's 1 among them: every panel of this version's corpus:
-  `mct corpus verify`.
-- A snapshot marks active exactly the slots the previous round's actions spent;
-  conversion refuses a replay otherwise, so every match
-  `mct corpus verify` reads has them.
-
-### Read
-
-- A skill's two cooldowns are its row's `initialCoolDown` and
-  `releaseInterval`: `CommanderSkillData.initialCoolDown`,
-  `CommanderSkillData.releaseInterval`.
-- A skill is in its initial cooldown while its `initialCoolDown` is above 0
-  and fewer rounds than that have passed since the round it joined the panel:
-  `CommanderSkillBase.IsInInitialCoolDown`.
-- Releasing marks the slot active: `CommanderSkillManager.ReleaseCommanderSkill`.
-- A release aimed at a unit or a construction is checked for an active or
-  cooling slot, and one aimed at an area is not:
-  `PAP_ReleaseCommanderSkill.Check`,
-  `CommanderSkillManager.CanReleaseCommanderSkill`.
-
-### Not established
-
-- **A `cooldown` of -1.** What it does is not read.
-- **A skill the corpus never spends.** Its cooldowns are read, not observed.
+- `cooldown = -1`（如 Unit Recycle）的 getter 在构建中已内联，其精确行为未确立。

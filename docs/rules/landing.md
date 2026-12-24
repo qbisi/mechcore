@@ -1,107 +1,30 @@
-# Landing
+# 单位落位与摆放（Landing）
 
-Where the board puts a unit that no decision places: a purchase, a
-reinforcement card's squads, an opening's force, and an officer's delivery. A
-match states where a purchase's moves end, so it reads this rule only for the
-other three. And where the board lets a decision put one: a move, and a
-contraption placed. [`action.md`](../spec/document/action.md) and the round-opening
-deliveries of [`match.md`](../spec/document/match.md) rest on it.
+本规则定义无玩家指定坐标的新编队自动落位（购买、增援发牌小队、开局部队、军官发放），以及手动移动与装置摆放的合法区域判定（服务于 [action.md](../spec/document/action.md) 与 [match.md](../spec/document/match.md)）。
 
-## The rule
+## 自动落位规则
 
-A new unit lands on its side's main deployment region, the rectangle of the
-main region of the map's `MapLayout` territory, and the game places it in the
-world frame, where red's region is blue's turned half a turn.
+新单位默认落在己方主部署区（在世界坐标系下计算，红方区域为蓝方旋转半圈）：
 
-1. The preferred position is the region's centre, which
-   [`opening`](../../catalogs/README.md) states per map, with the
-   unit's corner aligned to the ten-metre grid. The corner is the centre
-   less half the footprint, divided by ten and rounded half to even, then
-   multiplied back. A footprint of odd tens therefore shifts the landing by
-   five metres, and the shift is the world's: a unit lands at world `x = 5` on
-   either side, which is local `5` for blue and `-5` for red.
-2. The unit lands at the preferred position when nothing there overlaps
-   it. Otherwise it lands at the free grid position nearest it, searched with
-   world `x` ascending in the outer loop and world `y` ascending in the inner
-   one, and the first position found wins a tie.
+1. **首选位置**：取主部署区中心（见 `catalogs/opening`），将编队最小角对齐 10 m 网格——即 `(中心 - 半足迹) / 10` 后按**奇进偶舍（round half to even）**取整再乘 10。因此宽度为奇数倍 10 m 的足迹会偏移 5 m（世界 `x = 5`，对应蓝方局部 `5`、红方局部 `-5`）。
+2. **冲突搜索**：首选位置空闲则直接落位；否则按世界 `x` 升序为外循环、世界 `y` 升序为内循环遍历全部 10 m 网格点，取距首选位置严格最近的合法空位（等距时先遍历到的点胜出）。
 
-A position is free when the footprint lies inside the region and overlaps no
-unit, construction or contraption already on it, and neither of the side's
-towers, with positive area; edges may touch, and a shield or missile takes no
-part. A tower occupies the square of its `MapData` radius around its centre,
-both of which [`tower`](../../catalogs/README.md) states: a
-placement on it is refused as `RegionLimit`. A unit's footprint exchanges width
-and height when it is rotated. Squads handed out together land one at a time,
-each clear of the ones before it.
+**空闲定义**：旋转后足迹完全落入区域内，且与该区已有单位、建筑、非护盾/非导弹装置及己方两座能量塔（以 `MapData` 半径为半宽的正方形）均无正面积重叠（边线相接不重叠）。同批发放的多支小队逐一落位，后者避让前者。
 
-## Moving and placing
+## 移动与装置摆放
 
-A move is refused unless the unit's footprint, at its new position and facing,
-lies inside the region the position lies in and overlaps nothing standing in
-that region but the unit itself; the refusal is `RegionLimit`. A region is one
-of three: the main deployment region and the two flanks, and a flank faces the
-other way, so a rotation there exchanges width and height the other way round.
-Only the target region is asked: a unit may move between any two regions
-directly, and where it came from does not matter. What stands in a region is
-what the landing rule avoids there, in the same terms: the side's units,
-constructions and contraptions, a shield and a missile excepted, and in the
-main region its two towers. A contraption is placed under the same test.
+- 移动要求目标坐标所在部署区（主区或两侧翼；侧翼朝向不同，旋转交换宽深方向随之改变）完全容纳旋转后的足迹，且不与该区内除本次同批移动单位外的任何物体重叠，否则拒报 `RegionLimit`。
+- 移动仅校验目标部署区，可跨任意两区直达；单次批量移动中的多个编队互不阻挡，允许直接互换位置。
+- 装置（Contraption）摆放遵循同样的区域与重叠检验（护盾与导弹不占碰撞足迹）。
 
-One move may carry several units, and each ignores the others it carries, so
-a batch can trade two units' places where two single moves cannot.
+## 锚点
 
+- 自动落位与网格奇进偶舍对齐：`TerritoryManager.GetAvailiblePositionForNewActor`、`PlayerTerritory.GetStartPosition`、`MapUtility.AlignToGrid`、`MapUtility.WorldToGrid`、`FPoint.RoundToInt`、`FPoint.Round`
+- 最近空位搜索与严格重叠判定：`MapRegion.GetAvailiblePositionForElement`、`MapRegion.IsAvailible`、`MapRect.Overlaps`
+- 移动与装置摆放校验：`PAP_MoveUnit.Check`、`TerritoryManager.CanMoveUnits`、`TerritoryManager.CanMoveUnitToPosition`、`MapUtility.IsAlignToGrid`、`ContraptionManager.CanRelease`
 
-`TerritoryManager.GetAvailiblePositionForNewActor` takes the main region's
-`PlayerTerritory.GetStartPosition`, or another region's centre. Every standard
-1v1 territory uses its main region's centre rather than a custom start position,
-which the opening extraction checks. It builds the element's rectangle around
-that point and passes it to `MapUtility.AlignToGrid`, which aligns the minimum
-corner with `MapUtility.WorldToGrid` and multiplies the grid coordinates by ten.
-`WorldToGrid` is `FPoint.RoundToInt(value / 10)`, and `FPoint.Round` keeps the
-integer part below a half, rounds up above it, and at exactly a half rounds to
-the even integer. It then asks `MapRegion.GetAvailiblePositionForElement` for a
-position, preferring that one. That method walks every grid position of the
-region in steps of ten, `x` outer and `y` inner, keeps those
-`MapRegion.IsAvailible` accepts, and returns the one whose distance to the
-preferred position is strictly least. `MapRect.Overlaps` compares strictly, so
-touching rectangles do not overlap.
+## 未确立
 
-## Evidence
-
-### Replayed
-
-- Every arrival of this version's corpus lands where the rule puts it: a unit
-  card's squads, a side's opening force, and the squads a specialist delivers as
-  a round opens: `mct corpus verify`.
-- Every round of this version's corpus settles into an order in which the rule
-  allows each move, purchase and contraption where it stands, and verification
-  applies each under it: `mct corpus verify`.
-
-### Read
-
-- A new unit's preferred position is the region's centre with its corner
-  aligned to the grid: `TerritoryManager.GetAvailiblePositionForNewActor`,
-  `PlayerTerritory.GetStartPosition`, `MapUtility.AlignToGrid`,
-  `MapUtility.WorldToGrid`.
-- Alignment rounds half to even: `FPoint.RoundToInt`, `FPoint.Round`.
-- The free position is the nearest one, walking `x` outer and `y` inner, the
-  first found winning a tie: `MapRegion.GetAvailiblePositionForElement`,
-  `MapRegion.IsAvailible`.
-- Touching rectangles do not overlap: `MapRect.Overlaps`.
-- A move is refused unless each unit's footprint lies inside the region its
-  target lies in and overlaps nothing of that region the move does not carry:
-  `PAP_MoveUnit.Check`, `TerritoryManager.CanMoveUnits`,
-  `TerritoryManager.CanMoveUnitToPosition`, `MapUtility.IsAlignToGrid`,
-  `MapRegion.IsAvailible`.
-- A contraption is placed under the same test:
-  `ContraptionManager.CanRelease`.
-
-### Not established
-
-- **A full region.** No recording has shown a region with no free position.
-- **A flank's own bounds and the round it opens.** The build keeps both in the
-  map asset; the flank rectangles are this repository's, and no recorded move
-  has fallen outside them.
-- **Inactive grid cells.** `MapRegion.IsAvailible` also asks whether the grid
-  cells under two rectangles are active, and which cells a deployment leaves
-  inactive was not read.
+- 主部署区完全塞满无任何空位时的回退行为未经录制验证。
+- 侧翼矩形边界与开放回合直接存于地图资产中，当前由仓库记录并在已有回放中无越界样本。
+- `MapRegion.IsAvailible` 额外检查的“网格单元激活状态”未追查哪些部署操作会令格子失活。

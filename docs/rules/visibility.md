@@ -1,107 +1,18 @@
-# What a player knows about the other
+# 双方信息可见性（Visibility）
 
-What the game gives a player about the other side, and how information is
-divided across two tiers: what the client holds in data and what the interface
-shows a human player.
+本规则区分游戏对双方的两层可见性：**客户端数据层**与**玩家界面层**。
 
-## Two tiers of visibility
+## 客户端数据层
 
-Information visibility is structured across two distinct layers:
+除当前部署回合中对手尚未提交的进行中操作外，双方所有已提交状态与历史盘面在客户端数据层双向完全透明。任一玩家本地录制的回放均完整携带双方每回合快照（含对手补给、商店已解锁列表 `shop.unlockedUnits`、军官与科技）。因此信息遮蔽纯粹是 UI 呈现层职责，而非网络同步裁剪。
 
-1. **Client data**: fully transparent between both sides, except for the
-   opponent's in-progress decisions in the round currently being deployed.
-2. **Player interface**: what a human sees in the UI, which conceals hidden
-   seeds, unfielded options, and uncommitted deployment actions under the fog of
-   war.
+## 玩家界面层
 
-## The client layer: full transparency except in-progress decisions
+- **部署战争迷雾（`FogOfWarController`）**：提交部署前，对手半场被迷雾覆盖，仅可见上一回合留存盘面（或第 0 回合开局部队）；提交部署触发 `FogOfWarController.OnTeamFinishDeploy` 后迷雾散去，实时显示对手全部叠加操作后的盘面。
+- **单位检视与公开面板**：点击场上敌方单位可查看其完整配置（等级、佩戴装备、全部已解锁单位科技）；增援发牌与选牌、双方军官、指挥官技能面板、库存装备、研究中心蓝图与能量塔技能状态均公开可见。
+- **对玩家隐藏的信息**：三颗随机种子（对局种子与双方各自种子）、对手商店已解锁但未部署的单位列表（`shop.unlockedUnits`）及未上场单位的科技配置；此外 UI 始终将己方半场置于屏幕下方（负 `y`），单看棋盘不易直接辨认红蓝席位。
+- **决策序列与盘面观测的差异**：回放/对局文档保存有序行动序列，而玩家只能通过回合前后盘面差分推断，多种不同顺序的行动可收敛到同一盘面（例如先升后装 vs 先装后升、买研后卖、多次移动 vs 一次落位）。
 
-A locally recorded replay is written by the client that played the match, and
-it carries both players' round snapshots whole. One of those snapshots holds
-what no interface shows an opponent: the other player's supply, the units it
-has unlocked (`shop.unlockedUnits`), its officers, and its research.
+## 锚点
 
-A replay's `Seat` names the seat of the player who recorded it, and the other
-seat's round snapshots carry that player's data in full. Between game clients,
-all committed states and historical positions are bidirectionally transparent.
-The only information withheld from the client is the opponent's in-progress,
-uncommitted actions during the current round.
-
-So hiding is the interface's work, not the client's. A player's machine can
-answer any question about the other side; what the game decides is what it
-draws.
-
-## The player layer: what the interface presents
-
-The interface draws and conceals information according to the following rules:
-
-### Board visibility and deployment fog
-
-The deployment interface covers the other side under a fog volume
-(`FogOfWarController`):
-
-- **Before committing deployment**: A player sees only the opponent's board
-  state from the previous round (standing units from earlier rounds), or in round
-  0, the opening advance team and specialist-delivered units. The opponent's
-  actions during the ongoing round remain hidden.
-- **After committing deployment**: When a player commits deployment, the fog
-  lifts (`FogOfWarController.OnTeamFinishDeploy`). The player can now observe
-  the opponent's entire board in real time, with the opponent's stacked actions
-  applied.
-
-### Unit inspection
-
-Inspecting an enemy unit on the board reveals all of its configuration: its
-current level, its fitted equipment, and all unit technologies unlocked on it.
-
-### Public game state and panels
-
-The following components are mutually visible to both players:
-
-- Reinforcement offers and taken cards.
-- Officers and their statuses.
-- The commander skill panel.
-- The equipment panel and unfitted equipment.
-- Research Center blueprints.
-- Energy Tower skill statuses.
-
-### Concealed from the player
-
-The interface does not present:
-
-- The three random seeds: the match seed and each side's individual seed.
-- The opponent's shop unlocked unit list (`shop.unlockedUnits`).
-- Technology configurations of enemy unit types that have not yet been fielded.
-- Red vs. Blue seat identity is difficult to distinguish from the board alone,
-  as the UI renders each player's view oriented with their own territory toward
-  negative `y`.
-
-Aside from these concealed items, the player's potential knowledge aligns with
-the client data layer.
-
-### Decision lists vs. observed boards
-
-A match document records an ordered list of decisions. A player never saw one:
-the game shows boards, and a human infers what happened by comparing the board
-before a round with the board after it. Two different decision lists can leave
-one board, so an ordered list says more than any interface could:
-
-- a unit upgraded and then given equipment, and the same unit given equipment
-  and then upgraded, stand identically at the end of the round;
-- a unit type unlocked, bought, researched and then sold leaves the unlock and
-  the research in the position and nothing on the board;
-- a purchase moved three times and a purchase placed once stand in one place.
-
-## Evidence
-
-### Replayed
-
-- Every locally recorded replay carries both sides whole: every replay of this
-  version's corpus converts with both sides' snapshots in every round, whether a
-  spectator recorded it or either player: `mct corpus verify`.
-
-### Read
-
-- The deployment fog is a client object shown and hidden over a territory, and
-  a team finishing its deployment is when it hides: `FogOfWarController.Hide`,
-  `FogOfWarController.OnTeamFinishDeploy`.
+- 部署迷雾显隐时机：`FogOfWarController.Hide`、`FogOfWarController.OnTeamFinishDeploy`
