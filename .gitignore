@@ -2,7 +2,6 @@
 *.pyc
 /.venv/
 /apps/mechbench/target/
-/apps/mechbench/crates/tauri/gen/
 /apps/mechbench/web/dist/
 /apps/mechbench/web/dist-pages/
 /apps/mechbench/web/node_modules/

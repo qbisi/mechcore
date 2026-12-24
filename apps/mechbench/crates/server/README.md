@@ -1,6 +1,6 @@
 # mechbench-server
 
-Local Axum HTTP backend and `mechbench` CLI entrypoint (`mechbench serve`).
+Local Axum HTTP backend and `mechbench` CLI entrypoint.
 
 This binary crate owns
 

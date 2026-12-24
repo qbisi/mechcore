@@ -42,7 +42,7 @@ let
       };
       inherit pnpm;
       fetcherVersion = 5;
-      hash = "sha256-WFDeT4lDA83tLY3lFJfIFKIa0hny2XN1c5MVi/FLc3k=";
+      hash = "sha256-InQoZbPtlvEEhntVbx70QjniLWgOVb2tPkFPcYTWi5Y=";
     };
 
     nativeBuildInputs = [

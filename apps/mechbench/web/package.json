@@ -9,16 +9,13 @@
     "build:pages": "node scripts/build-pages.mjs",
     "preview": "vite preview",
     "preview:pages": "vite preview --outDir dist-pages",
-    "typecheck": "tsc --noEmit",
-    "tauri:dev": "cd .. && tauri dev",
-    "tauri:build": "cd .. && tauri build"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.13.1",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^4.4.1",

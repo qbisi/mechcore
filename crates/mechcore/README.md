@@ -30,5 +30,5 @@ contracts.
   configured `ModPack` (and optional overlays); the binary embeds no commercial
   game data, no repository version pin, and no live-game adapter or
   reverse-engineering tools.
-- **Headless CLI only**: no HTTP server, no GUI/Tauri shell, and no embedded
+- **Headless CLI only**: no HTTP server, no GUI shell, and no embedded
   web assets (those live in `apps/mechbench/`).

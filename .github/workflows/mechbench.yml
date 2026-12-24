@@ -1,8 +1,7 @@
 name: mechbench
 
-# Verifies the nested `apps/mechbench` Rust crates (core, server, wasm + wasm32
-# target compilation; excluding `mechbench-tauri` on Linux to avoid GTK/webkit2gtk
-# system packages) and the React/TypeScript/player frontend.
+# Verifies the nested `apps/mechbench` Rust workspace (core, server, wasm +
+# wasm32 target compilation) and the React/TypeScript/player frontend.
 on:
   push:
     branches: [master]
@@ -55,10 +54,10 @@ jobs:
         run: cargo fmt --manifest-path apps/mechbench/Cargo.toml --all -- --check
 
       - name: Lints
-        run: cargo clippy --manifest-path apps/mechbench/Cargo.toml -p mechbench-core -p mechbench-server -p mechbench-wasm --all-targets -- -D warnings
+        run: cargo clippy --manifest-path apps/mechbench/Cargo.toml --workspace --all-targets -- -D warnings
 
       - name: Tests
-        run: cargo test --manifest-path apps/mechbench/Cargo.toml -p mechbench-core -p mechbench-server -p mechbench-wasm
+        run: cargo test --manifest-path apps/mechbench/Cargo.toml --workspace
 
       - name: Check wasm32 target
         run: |

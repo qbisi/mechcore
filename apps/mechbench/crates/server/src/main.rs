@@ -1,31 +1,33 @@
-//! `mechbench` CLI entrypoint and local HTTP web backend (`mechbench serve`).
+//! `mechbench` CLI entrypoint and local HTTP web backend.
 //!
 //! Serves `/api/*` backed by [`mechbench_core::WorkbenchService`] and hosts the
-//! built frontend (`--static-dir`, auto-detected when omitted unless
-//! `--no-static` is set) for single-command local preview and IDE sidebar
-//! debugging.
+//! built frontend (`--static-dir`, compiled-in embedded bundle, or
+//! auto-detected `web/dist` unless `--no-static` is set) for single-command
+//! local preview and IDE sidebar debugging.
 
 mod api;
 mod embedded;
 
 use std::{
     env,
-    net::{IpAddr, SocketAddr},
+    net::{IpAddr, Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
     process::ExitCode,
     sync::Arc,
 };
 
 use api::StaticSource;
-use mechbench_core::{HostMode, WorkbenchConfig, WorkbenchService, library::LibraryRoot};
+use mechbench_core::{WorkbenchConfig, WorkbenchService, library::LibraryRoot};
 use mechcore_engine::MechEngine;
 
+#[derive(Debug, PartialEq, Eq)]
 enum Command {
     Help(String),
-    Serve(ServeOptions),
+    Run(ServerOptions),
 }
 
-struct ServeOptions {
+#[derive(Debug, PartialEq, Eq)]
+struct ServerOptions {
     pack: Option<PathBuf>,
     overlays: Vec<PathBuf>,
     host: IpAddr,
@@ -38,21 +40,13 @@ struct ServeOptions {
 }
 
 fn parse_args() -> Result<Command, String> {
-    let mut args = env::args().skip(1);
-    let Some(subcommand) = args.next() else {
-        return Err(root_usage());
-    };
-    match subcommand.as_str() {
-        "-h" | "--help" | "help" => Ok(Command::Help(root_usage())),
-        "serve" => parse_serve_args(args),
-        other => Err(format!("unknown subcommand {other:?}\n\n{}", root_usage())),
-    }
+    parse_args_from(env::args().skip(1))
 }
 
-fn parse_serve_args(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
+fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
     let mut pack: Option<PathBuf> = None;
     let mut overlays: Vec<PathBuf> = Vec::new();
-    let mut host: IpAddr = "127.0.0.1".parse().expect("valid loopback ip");
+    let mut host = IpAddr::V4(Ipv4Addr::LOCALHOST);
     let mut port: u16 = 3100;
     let mut libraries = Vec::new();
     let mut no_library = false;
@@ -62,7 +56,7 @@ fn parse_serve_args(mut args: impl Iterator<Item = String>) -> Result<Command, S
 
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "-h" | "--help" => return Ok(Command::Help(serve_usage())),
+            "-h" | "--help" => return Ok(Command::Help(usage())),
             "--pack" => {
                 if pack.is_some() {
                     return Err("--pack is duplicated".to_owned());
@@ -130,11 +124,11 @@ fn parse_serve_args(mut args: impl Iterator<Item = String>) -> Result<Command, S
                     .ok_or_else(|| format!("invalid --max-sessions {raw:?}"))?;
             }
             other => {
-                return Err(format!("unknown argument {other:?}\n\n{}", serve_usage()));
+                return Err(format!("unknown argument {other:?}\n\n{}", usage()));
             }
         }
     }
-    Ok(Command::Serve(ServeOptions {
+    Ok(Command::Run(ServerOptions {
         pack,
         overlays,
         host,
@@ -147,17 +141,13 @@ fn parse_serve_args(mut args: impl Iterator<Item = String>) -> Result<Command, S
     }))
 }
 
-fn root_usage() -> String {
-    "Usage: mechbench <command> [options]\n\nCommands:\n  serve    Start the local HTTP API and web UI server\n\nRun `mechbench serve --help` for server options.".to_owned()
-}
-
-fn serve_usage() -> String {
-    "Usage: mechbench serve [options]\n\nOptions:\n  --pack <dir>             ModPack directory (or set MECHCORE_PACK)\n  --overlay <dir>          Apply an RFC 7396 overlay pack (repeatable)\n  --host <ip>              Bind address (default: 127.0.0.1)\n  --port <port>            Bind port (default: 3100)\n  --library [label=]<dir>  Mount a local replay directory (repeatable; defaults to CWD)\n  --no-library             Disable local replay library search\n  --static-dir <dir>       Serve built frontend assets from <dir>\n  --no-static              Run API-only without serving static frontend files\n  --max-sessions <n>       Maximum open sessions kept in memory (default: 24)\n  -h, --help               Show this help".to_owned()
+fn usage() -> String {
+    "Usage: mechbench [options]\n\nOptions:\n  --pack <dir>             ModPack directory (or set MECHCORE_PACK)\n  --overlay <dir>          Apply an RFC 7396 overlay pack (repeatable)\n  --host <ip>              Bind address (default: 127.0.0.1)\n  --port <port>            Bind port (default: 3100)\n  --library [label=]<dir>  Mount a local replay directory (repeatable; defaults to CWD)\n  --no-library             Disable local replay library search\n  --static-dir <dir>       Serve built frontend assets from <dir>\n  --no-static              Run API-only without serving static frontend files\n  --max-sessions <n>       Maximum open sessions kept in memory (default: 24)\n  -h, --help               Show this help".to_owned()
 }
 
 /// Resolves static UI assets: explicit `--static-dir`, compiled-in embedded
 /// bundle when present, or auto-discovered `web/dist` on disk.
-fn resolve_static_source(opts: &ServeOptions) -> Result<Option<StaticSource>, String> {
+fn resolve_static_source(opts: &ServerOptions) -> Result<Option<StaticSource>, String> {
     if opts.no_static {
         return Ok(None);
     }
@@ -199,7 +189,7 @@ async fn main() -> ExitCode {
             println!("{text}");
             return ExitCode::SUCCESS;
         }
-        Ok(Command::Serve(opts)) => opts,
+        Ok(Command::Run(opts)) => opts,
         Err(msg) => {
             eprintln!("{msg}");
             return ExitCode::from(2);
@@ -218,7 +208,7 @@ async fn main() -> ExitCode {
         match LibraryRoot::open(path, label.clone()) {
             Ok(root) => library_roots.push(root),
             Err(err) => {
-                eprintln!("mechbench serve: {}", err.reason());
+                eprintln!("mechbench: {}", err.reason());
                 return ExitCode::from(2);
             }
         }
@@ -227,7 +217,7 @@ async fn main() -> ExitCode {
     let static_source = match resolve_static_source(&opts) {
         Ok(source) => source,
         Err(err) => {
-            eprintln!("mechbench serve: {err}");
+            eprintln!("mechbench: {err}");
             return ExitCode::from(2);
         }
     };
@@ -237,21 +227,18 @@ async fn main() -> ExitCode {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
     }) else {
-        eprintln!(
-            "mechbench serve: missing required ModPack: pass --pack <dir> or set MECHCORE_PACK"
-        );
+        eprintln!("mechbench: missing required ModPack: pass --pack <dir> or set MECHCORE_PACK");
         return ExitCode::from(2);
     };
     let engine = match MechEngine::load_pack_with_overlays(&pack_dir, &opts.overlays) {
         Ok(engine) => Arc::new(engine),
         Err(err) => {
-            eprintln!("mechbench serve: failed to load pack: {}", err.reason());
+            eprintln!("mechbench: failed to load pack: {}", err.reason());
             return ExitCode::from(3);
         }
     };
 
     let service = Arc::new(WorkbenchService::new(WorkbenchConfig {
-        mode: HostMode::Http,
         engine,
         library_roots,
         max_sessions: opts.max_sessions,
@@ -262,7 +249,7 @@ async fn main() -> ExitCode {
     let listener = match tokio::net::TcpListener::bind(addr).await {
         Ok(listener) => listener,
         Err(err) => {
-            eprintln!("mechbench serve: failed to bind {addr}: {err}");
+            eprintln!("mechbench: failed to bind {addr}: {err}");
             return ExitCode::FAILURE;
         }
     };
@@ -282,7 +269,7 @@ async fn main() -> ExitCode {
         .with_graceful_shutdown(shutdown_signal())
         .await
     {
-        eprintln!("mechbench serve: server error: {err}");
+        eprintln!("mechbench: server error: {err}");
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
@@ -290,4 +277,111 @@ async fn main() -> ExitCode {
 
 async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<Command, String> {
+        parse_args_from(args.iter().map(|s| (*s).to_owned()))
+    }
+
+    #[test]
+    fn defaults_with_no_args() {
+        assert_eq!(
+            parse(&[]),
+            Ok(Command::Run(ServerOptions {
+                pack: None,
+                overlays: Vec::new(),
+                host: IpAddr::V4(Ipv4Addr::LOCALHOST),
+                port: 3100,
+                libraries: Vec::new(),
+                no_library: false,
+                static_dir: None,
+                no_static: false,
+                max_sessions: 24,
+            }))
+        );
+    }
+
+    #[test]
+    fn parses_all_server_flags() {
+        assert_eq!(
+            parse(&[
+                "--pack",
+                "packs/reference",
+                "--overlay",
+                "overlays/a",
+                "--overlay",
+                "overlays/b",
+                "--host",
+                "0.0.0.0",
+                "--port",
+                "4200",
+                "--library",
+                "tests",
+                "--library",
+                "custom=/tmp/replays",
+                "--no-library",
+                "--static-dir",
+                "apps/mechbench/web/dist",
+                "--no-static",
+                "--max-sessions",
+                "8",
+            ]),
+            Ok(Command::Run(ServerOptions {
+                pack: Some(PathBuf::from("packs/reference")),
+                overlays: vec![PathBuf::from("overlays/a"), PathBuf::from("overlays/b")],
+                host: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+                port: 4200,
+                libraries: vec![
+                    (PathBuf::from("tests"), None),
+                    (PathBuf::from("/tmp/replays"), Some("custom".to_owned())),
+                ],
+                no_library: true,
+                static_dir: Some(PathBuf::from("apps/mechbench/web/dist")),
+                no_static: true,
+                max_sessions: 8,
+            }))
+        );
+    }
+
+    #[test]
+    fn help_flag_returns_usage() {
+        let Ok(Command::Help(short_help)) = parse(&["-h"]) else {
+            panic!("expected Command::Help for -h");
+        };
+        assert!(short_help.starts_with("Usage: mechbench [options]"));
+        assert!(!short_help.contains("serve"));
+
+        assert_eq!(parse(&["--help"]), Ok(Command::Help(short_help.clone())));
+        assert_eq!(
+            parse(&["--port", "4000", "--help"]),
+            Ok(Command::Help(short_help))
+        );
+    }
+
+    #[test]
+    fn rejects_legacy_serve_and_unknown_args() {
+        let serve_err = parse(&["serve"]).unwrap_err();
+        assert!(serve_err.contains("unknown argument \"serve\""));
+        assert!(serve_err.contains("Usage: mechbench [options]"));
+
+        let serve_with_flags_err = parse(&["serve", "--port", "3100"]).unwrap_err();
+        assert!(serve_with_flags_err.contains("unknown argument \"serve\""));
+
+        let unknown_flag_err = parse(&["--unknown"]).unwrap_err();
+        assert!(unknown_flag_err.contains("unknown argument \"--unknown\""));
+    }
+
+    #[test]
+    fn rejects_invalid_flag_values() {
+        assert!(parse(&["--pack"]).is_err());
+        assert!(parse(&["--pack", ""]).is_err());
+        assert!(parse(&["--pack", "a", "--pack", "b"]).is_err());
+        assert!(parse(&["--port", "not-a-port"]).is_err());
+        assert!(parse(&["--host", "not-an-ip"]).is_err());
+        assert!(parse(&["--max-sessions", "0"]).is_err());
+    }
 }

@@ -1,10 +1,10 @@
 //! Shared headless workbench service layer (`mechbench-core`).
 //!
-//! Shared by the local HTTP backend (`mechbench-server`), the desktop Tauri
-//! wrapper (`mechbench-tauri`), and the static WebAssembly build
-//! (`mechbench-wasm`, with `default-features = false`), keeping session state,
-//! pre-serialized timeline caching, and (on native hosts) background round
-//! simulation and library browsing free of transport dependencies.
+//! Shared by the local HTTP backend (`mechbench-server`) and the static
+//! WebAssembly build (`mechbench-wasm`, with `default-features = false`),
+//! keeping session state, pre-serialized timeline caching, and (on native
+//! hosts) background round simulation and library browsing free of transport
+//! dependencies.
 
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub mod library;
@@ -16,7 +16,7 @@ mod native {
         collections::BTreeSet,
         fs,
         path::Path,
-        sync::{Arc, OnceLock, RwLock},
+        sync::{Arc, OnceLock},
     };
 
     use mechcore_engine::{AssetRef, Error, LoadedAssets, MechEngine, Result};
@@ -28,16 +28,15 @@ mod native {
         session::{SessionManager, SessionSummary, TimelineView},
     };
 
-    /// Active host runtime mode.
+    /// Active native host runtime mode.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
     #[serde(rename_all = "snake_case")]
     pub enum HostMode {
         Http,
-        Tauri,
     }
 
     /// Capabilities advertised to the web frontend so UI controls degrade
-    /// cleanly across HTTP server, Tauri desktop, and static WASM modes.
+    /// cleanly across HTTP server and static WASM modes.
     #[derive(Clone, Debug, Serialize)]
     pub struct HostCapabilities {
         pub mode: HostMode,
@@ -47,13 +46,11 @@ mod native {
         pub fingerprint: String,
         pub has_pack_assets: bool,
         pub local_library: bool,
-        pub native_file_dialog: bool,
     }
 
     /// Configuration for constructing a [`WorkbenchService`].
     #[derive(Clone, Debug)]
     pub struct WorkbenchConfig {
-        pub mode: HostMode,
         pub engine: Arc<MechEngine>,
         pub library_roots: Vec<LibraryRoot>,
         pub max_sessions: usize,
@@ -62,9 +59,8 @@ mod native {
     impl WorkbenchConfig {
         /// Creates a default [`WorkbenchConfig`] bound to `engine`.
         #[must_use]
-        pub const fn with_engine(mode: HostMode, engine: Arc<MechEngine>) -> Self {
+        pub const fn with_engine(engine: Arc<MechEngine>) -> Self {
             Self {
-                mode,
                 engine,
                 library_roots: Vec::new(),
                 max_sessions: 16,
@@ -72,11 +68,10 @@ mod native {
         }
     }
 
-    /// Core transport-agnostic service shared by HTTP and Tauri hosts.
+    /// Core transport-agnostic service backing the local HTTP host.
     pub struct WorkbenchService {
-        mode: HostMode,
         engine: Arc<MechEngine>,
-        library_roots: RwLock<Vec<LibraryRoot>>,
+        library_roots: Vec<LibraryRoot>,
         sessions: SessionManager,
         catalog_cache: OnceLock<Value>,
         assets_cache: OnceLock<Option<Arc<LoadedAssets>>>,
@@ -89,9 +84,8 @@ mod native {
         pub fn new(config: WorkbenchConfig) -> Self {
             let sessions = SessionManager::new(Arc::clone(&config.engine), config.max_sessions);
             Self {
-                mode: config.mode,
                 engine: config.engine,
-                library_roots: RwLock::new(config.library_roots),
+                library_roots: config.library_roots,
                 sessions,
                 catalog_cache: OnceLock::new(),
                 assets_cache: OnceLock::new(),
@@ -108,32 +102,16 @@ mod native {
         /// Returns runtime capabilities for the frontend's transport/UI layer.
         #[must_use]
         pub fn capabilities(&self) -> HostCapabilities {
-            let has_library = !self
-                .library_roots
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .is_empty();
             let info = self.engine.pack_info();
             HostCapabilities {
-                mode: self.mode,
+                mode: HostMode::Http,
                 game_build: info.compat_build,
                 pack_id: info.id,
                 pack_version: info.version,
                 fingerprint: info.fingerprint,
                 has_pack_assets: self.engine.has_assets(),
-                local_library: has_library,
-                native_file_dialog: self.mode == HostMode::Tauri,
+                local_library: !self.library_roots.is_empty(),
             }
-        }
-
-        /// Replaces the mounted local library roots at runtime (used by desktop
-        /// hosts after the user selects a replay directory via native dialog).
-        pub fn set_library_roots(&self, roots: Vec<LibraryRoot>) {
-            let mut guard = self
-                .library_roots
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            *guard = roots;
         }
 
         /// Returns the loaded pack's lossless JSON catalog (cached once).
@@ -258,11 +236,7 @@ mod native {
         /// an optional case-insensitive substring `query`.
         #[must_use]
         pub fn list_library(&self, query: Option<&str>, limit: usize) -> Vec<LibraryEntry> {
-            let roots = self
-                .library_roots
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            scan_roots(&roots, query, limit)
+            scan_roots(&self.library_roots, query, limit)
         }
 
         /// Opens an uploaded/dropped document from raw bytes.
@@ -279,20 +253,6 @@ mod native {
             self.sessions.open_bytes(name, bytes, seed)
         }
 
-        /// Opens a file directly from a local path selected via a native OS file
-        /// dialog (desktop hosts only; bypasses byte-copy over IPC).
-        ///
-        /// # Errors
-        ///
-        /// Propagates I/O, recognition, and session preparation errors.
-        pub fn open_local_path(&self, path: &Path, seed: Option<i32>) -> Result<SessionSummary> {
-            let label = path
-                .file_name()
-                .and_then(|s| s.to_str())
-                .map_or_else(|| path.display().to_string(), ToOwned::to_owned);
-            self.sessions.open_path(label, path, seed)
-        }
-
         /// Opens a file by library entry ID (`<root_label>/<relative_path>`),
         /// rejecting any path outside configured library roots.
         ///
@@ -304,13 +264,7 @@ mod native {
             entry_id: &str,
             seed: Option<i32>,
         ) -> Result<SessionSummary> {
-            let path = {
-                let roots = self
-                    .library_roots
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                resolve_entry(&roots, entry_id)?
-            };
+            let path = resolve_entry(&self.library_roots, entry_id)?;
             self.sessions.open_path(entry_id.to_owned(), &path, seed)
         }
 
@@ -409,10 +363,7 @@ mod tests {
     #[test]
     fn opens_layout_bytes_and_computes_timeline() {
         let engine = pack_engine("reference");
-        let service = WorkbenchService::new(WorkbenchConfig::with_engine(
-            HostMode::Http,
-            Arc::clone(&engine),
-        ));
+        let service = WorkbenchService::new(WorkbenchConfig::with_engine(Arc::clone(&engine)));
         let caps = service.capabilities();
         assert_eq!(caps.game_build, engine.game_build());
         assert_eq!(caps.pack_id, "reference");
@@ -470,10 +421,7 @@ red:
     #[test]
     fn opens_reference_pack_layout_and_computes_timeline() {
         let engine = pack_engine("reference");
-        let service = WorkbenchService::new(WorkbenchConfig::with_engine(
-            HostMode::Http,
-            Arc::clone(&engine),
-        ));
+        let service = WorkbenchService::new(WorkbenchConfig::with_engine(Arc::clone(&engine)));
         let caps = service.capabilities();
         assert_eq!(caps.pack_id, "reference");
         assert_eq!(caps.game_build, "1.0.0");
@@ -500,10 +448,7 @@ red:
 
     #[test]
     fn playback_view_preserves_unit_buff_spans_while_omitting_buff_events() {
-        let service = WorkbenchService::new(WorkbenchConfig::with_engine(
-            HostMode::Http,
-            pack_engine("reference"),
-        ));
+        let service = WorkbenchService::new(WorkbenchConfig::with_engine(pack_engine("reference")));
         let layout = br"
 kind: layout
 round: 1
@@ -570,10 +515,7 @@ red:
 
     #[test]
     fn open_bytes_refuses_mcfr_recordings() {
-        let service = WorkbenchService::new(WorkbenchConfig::with_engine(
-            HostMode::Http,
-            pack_engine("reference"),
-        ));
+        let service = WorkbenchService::new(WorkbenchConfig::with_engine(pack_engine("reference")));
         let err = service
             .open_bytes("fight.mcfr", b"PK\x03\x04fake", None)
             .unwrap_err();
@@ -613,7 +555,7 @@ red:
         let engine = Arc::new(
             MechEngine::load_pack_with_overlays(&ref_dir, &[overlay.path()]).expect("pack loads"),
         );
-        let service = WorkbenchService::new(WorkbenchConfig::with_engine(HostMode::Http, engine));
+        let service = WorkbenchService::new(WorkbenchConfig::with_engine(engine));
         assert!(service.capabilities().has_pack_assets);
 
         let assets = service

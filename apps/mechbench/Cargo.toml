@@ -2,7 +2,6 @@
 members = [
     "crates/core",
     "crates/server",
-    "crates/tauri",
     "crates/wasm",
 ]
 resolver = "3"
@@ -18,9 +17,6 @@ mechbench-core = { path = "crates/core" }
 mechcore-engine = { path = "../../crates/engine", default-features = false, features = ["timeline", "convert"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tauri = "2"
-tauri-build = "2"
-tauri-plugin-dialog = "2"
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal"] }
 tower-http = { version = "0.6", features = ["compression-gzip", "cors", "fs"] }

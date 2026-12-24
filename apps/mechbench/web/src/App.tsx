@@ -199,34 +199,6 @@ function WorkbenchApp() {
     [client, registerOpenedSession],
   );
 
-  const handleOpenNativeFiles = useCallback(async () => {
-    if (!client.openNativeFiles) return;
-    setError(null);
-    try {
-      const opened = await client.openNativeFiles();
-      for (const summary of opened) {
-        registerOpenedSession(summary);
-      }
-    } catch (err) {
-      setError(err instanceof EngineClientError ? `${err.kind}: ${err.message}` : String(err));
-    }
-  }, [client, registerOpenedSession]);
-
-  const handleChooseLibraryDir = useCallback(async () => {
-    if (!client.chooseLibraryDir) return;
-    setError(null);
-    try {
-      const updated = await client.chooseLibraryDir();
-      if (updated) {
-        setCapabilities(updated);
-        setLibrary([]);
-        setSearch('');
-      }
-    } catch (err) {
-      setError(err instanceof EngineClientError ? `${err.kind}: ${err.message}` : String(err));
-    }
-  }, [client]);
-
   // If the active session was closed or evicted, fall back to the next open session.
   useEffect(() => {
     if (activeSessionId && !sessions.some((s) => s.id === activeSessionId)) {
@@ -336,16 +308,6 @@ function WorkbenchApp() {
             onCloseSession={handleCloseSession}
             onOpenLibraryEntry={handleOpenLibraryEntry}
             onUploadFiles={handleUploadFiles}
-            onOpenNativeFiles={
-              capabilities?.native_file_dialog && client.openNativeFiles
-                ? handleOpenNativeFiles
-                : undefined
-            }
-            onChooseLibraryDir={
-              capabilities?.native_file_dialog && client.chooseLibraryDir
-                ? handleChooseLibraryDir
-                : undefined
-            }
           />
         </div>
 

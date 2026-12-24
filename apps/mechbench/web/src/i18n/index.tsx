@@ -64,8 +64,6 @@ export interface Messages {
     noMatches: string;
     clearSearch: string;
     resultsCapped: (limit: number) => string;
-    mountLibraryDir: string;
-    changeLibraryDir: string;
     noLibraryHint: string;
   };
   models: {
@@ -172,9 +170,7 @@ const MESSAGES: Record<Locale, Messages> = {
       noMatches: '没有匹配的录像',
       clearSearch: '清空搜索',
       resultsCapped: (limit) => `仅显示前 ${limit} 条，可输入更具体的关键词。`,
-      mountLibraryDir: '挂载本地录像目录',
-      changeLibraryDir: '切换本地录像目录',
-      noLibraryHint: '启动 mechbench serve --library <dir> 可搜索本地目录，或直接拖拽文件。',
+      noLibraryHint: '启动 mechbench --library <dir> 可搜索本地目录，或直接拖拽文件。',
     },
     models: {
       selectorAria: '单位选择列表',
@@ -284,9 +280,7 @@ const MESSAGES: Record<Locale, Messages> = {
       noMatches: 'No matching replays',
       clearSearch: 'Clear search',
       resultsCapped: (limit) => `Showing first ${limit} matches; refine query to narrow.`,
-      mountLibraryDir: 'Mount Replay Folder',
-      changeLibraryDir: 'Change replay folder',
-      noLibraryHint: 'Start mechbench serve --library <dir> to search local directories, or drop files.',
+      noLibraryHint: 'Start mechbench --library <dir> to search local directories, or drop files.',
     },
     models: {
       selectorAria: 'Unit selector roster',

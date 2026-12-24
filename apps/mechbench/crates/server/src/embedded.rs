@@ -1,4 +1,4 @@
-//! Compile-time embedded frontend assets served by standalone `mechbench serve`.
+//! Compile-time embedded frontend assets served by standalone `mechbench`.
 
 use axum::{
     http::{StatusCode, Uri, header},

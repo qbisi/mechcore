@@ -1,4 +1,4 @@
-export type HostMode = 'http' | 'tauri' | 'wasm';
+export type HostMode = 'http' | 'wasm';
 
 export interface HostCapabilities {
   mode: HostMode;
@@ -8,7 +8,6 @@ export interface HostCapabilities {
   fingerprint?: string;
   has_pack_assets?: boolean;
   local_library: boolean;
-  native_file_dialog: boolean;
 }
 
 export interface AssetRefJson {
