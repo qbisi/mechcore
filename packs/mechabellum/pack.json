@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "kind": "pack",
+  "id": "mechabellum",
+  "version": "2.2.0.0.2409",
+  "name": {
+    "en": "Mechabellum",
+    "zh": "钢铁指挥官"
+  },
+  "compat_build": "2.2.0.0.2409",
+  "data_dir": "data",
+  "compat_dir": "compat",
+  "capabilities": ["builtin_v1"]
+}

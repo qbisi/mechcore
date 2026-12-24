@@ -1,6 +1,6 @@
 # 指挥官技能冷却（Commander Skill Cooldowns）
 
-标准 1v1 指挥官技能的两项回合制冷却存储在 [`catalogs/commander_skills.json`](../../catalogs/README.md)（`commander_skills.*.cooldown`）：`initial_cooldown` 对应 `initialCoolDown`，`cooldown` 对应 `releaseInterval`。
+标准 1v1 指挥官技能的两项回合制冷却存储在 [`catalogs/commander_skills.json`](../../packs/README.md)（`commander_skills.*.cooldown`）：`initial_cooldown` 对应 `initialCoolDown`，`cooldown` 对应 `releaseInterval`。
 
 ## 冷却计数规则
 

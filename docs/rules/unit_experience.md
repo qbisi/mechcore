@@ -1,6 +1,6 @@
 # 单位经验（Unit Experience）
 
-本规则说明单位各等级的满经验阈值、强化训练（Intensive Training）的填满语义，以及战斗内击杀产经验与军官/科技经验倍率的结算规则。各单位每级经验表位于 [`catalogs/units.json`](../../catalogs/README.md)（`units.*.experience`）。
+本规则说明单位各等级的满经验阈值、强化训练（Intensive Training）的填满语义，以及战斗内击杀产经验与军官/科技经验倍率的结算规则。各单位每级经验表位于 [`catalogs/units.json`](../../packs/README.md)（`units.*.experience`）。
 
 ## 满槽阈值与经验表公式
 

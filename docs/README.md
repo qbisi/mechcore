@@ -25,7 +25,7 @@
 规则文档直接面向人类阅读与版本升级核验，遵循以下五条准则：
 
 1. **篇幅受控、便于通读**：单篇规则文档目标控制在 **100–400 行**；超过约 500 行时按稳定机制域拆分，不再向单篇巨型文档末尾无限追加。
-2. **只写机制与边界，不抄数值与调用链**：具体数值留在 [`catalogs/`](../catalogs/README.md)，底层函数体细节按需用 `mct decomp zword decompile` 查阅；正文只陈述**规则语义、生效条件、优先级与明确不覆盖的边界**。
+2. **只写机制与边界，不抄数值与调用链**：具体数值留在 [`catalogs/`](../packs/README.md)，底层函数体细节按需用 `mct decomp zword decompile` 查阅；正文只陈述**规则语义、生效条件、优先级与明确不覆盖的边界**。
 3. **与 `tests/` 解耦**：`docs/rules/` **不维护 `tests/` fixture 逐文件清单**（不再编写或校验 `### Recorded` 路径列表）。行为回归由 `tests/` 全量 CI 守护，底层实现漂移由 `mct decomp rules-anchors` 守护。
 4. **名称表唯一事实源**：`docs/rules/` 禁止嵌入 `<!-- names: ... -->` 生成表格，一律链接至 [`terminology/`](terminology/README.md)。
 5. **不写版本号与本地路径**：全仓只在 [`GAME_VERSION`](../GAME_VERSION) 与 `catalogs/meta.json` 中记录五段式游戏版本号；规则文档禁止引用未追踪的 `work/` 路径或跨构建漂移的资产 `path_id`。
@@ -58,7 +58,7 @@
 
 | 类型 | 文档 | 必备内容 |
 | --- | --- | --- |
-| 文档格式 | [layout](spec/document/layout.md)、[fight](spec/document/fight.md)、[state](spec/document/state.md)、[match](spec/document/match.md)、[action](spec/document/action.md)、[mcfr](spec/mcfr/mcfr.md)、[timeline](spec/engine/timeline.md)、[unit-rules](spec/simulation/unit-rules.md) | 完整字段形态、`规范形式`、`排除字段` |
+| 文档格式 | [pack](spec/document/pack.md)、[layout](spec/document/layout.md)、[fight](spec/document/fight.md)、[state](spec/document/state.md)、[match](spec/document/match.md)、[action](spec/document/action.md)、[mcfr](spec/mcfr/mcfr.md)、[timeline](spec/engine/timeline.md)、[unit-rules](spec/simulation/unit-rules.md) | 完整字段形态、`规范形式`、`排除字段` |
 | 接口契约 | [engine](spec/engine/engine.md)、[cli](spec/mechcore/cli.md)、[rpc](spec/mechcore/rpc.md)、[solve](spec/mechcore/solve.md)、[arena](spec/mechcore/arena.md)、[migrate](spec/mechcore/migrate.md) | 每个操作的参数、返回值、拒绝条件与错误分类 |
 | 架构契约 | [architecture](spec/simulation/architecture.md) | 确定性不变量、保真边界 |
 

@@ -8,7 +8,7 @@
 - [tech_defense_and_summons.md](tech_defense_and_summons.md) — 伤害分摊/网格增伤、反应装甲、产盾、残骸回收、维修阵列、重生、生产线/亡语召唤与单位导弹拦截
 - [tech_movement_and_modes.md](tech_movement_and_modes.md) — 紧急隐身、光学隐匿、潜地减伤、阵地模式、松散阵型、灭火器、空地形态切换与近战模式
 
-归属与研发价格见 [unit_techs.md](unit_techs.md)，数值组合公式见 [officer_effects.md](officer_effects.md#修正组合规则)，目录提取字段见 [`catalogs/README.md`](../../catalogs/README.md)。
+归属与研发价格见 [unit_techs.md](unit_techs.md)，数值组合公式见 [officer_effects.md](officer_effects.md#修正组合规则)，目录提取字段见 [`packs/README.md`](../../packs/README.md)。
 
 ## 等级索引数值修正、溅射与多发弹道
 

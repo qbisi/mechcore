@@ -19,7 +19,8 @@ pub fn read(grbr: &[u8], round: i32) -> Result<Layout, String> {
         return Err("this is not a synthetic layout replay".into());
     }
     let record = crate::record::read(grbr)?;
-    let version = super::build_number(crate::game_build())?.to_string();
+    let catalog = crate::CompiledCatalog::active()?;
+    let version = super::build_number(&catalog.build)?.to_string();
     if record.version != version {
         return Err(format!(
             "layout replay version {} differs from {version}",
@@ -30,7 +31,6 @@ pub fn read(grbr: &[u8], round: i32) -> Result<Layout, String> {
         grbr,
         u32::try_from(round).map_err(|_| "layout replay round must be positive")?,
     )?;
-    let catalog = crate::CompiledCatalog::embedded()?;
     let side = |at: usize, red: bool, standing: Vec<crate::grbr::GrbrStanding>| {
         let turn = record.players.entries[at]
             .rounds
@@ -42,7 +42,7 @@ pub fn read(grbr: &[u8], round: i32) -> Result<Layout, String> {
     };
     let layout = Layout {
         kind: crate::DocumentKind::Layout,
-        game_build: crate::game_build().to_owned(),
+        game_build: catalog.build.clone(),
         map_id: Some(record.info.map_id),
         seed: Some(record.info.system_seed),
         round,
@@ -50,7 +50,7 @@ pub fn read(grbr: &[u8], round: i32) -> Result<Layout, String> {
         red: side(1, true, retained.red)?,
     };
     let plan = crate::compile_layout(layout.clone())?;
-    let encoded = super::layout_replay(&plan, crate::game_build())?;
+    let encoded = super::layout_replay(&plan, &catalog.build)?;
     if crate::record::embedded_xml(&encoded)? != crate::record::embedded_xml(grbr)? {
         return Err(
             "synthetic replay is not a canonical layout replay: its restored layout \

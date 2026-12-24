@@ -43,6 +43,7 @@ pub(crate) mod mobility;
 pub mod names;
 pub mod normalize;
 pub mod opening;
+pub mod pack;
 pub mod project;
 pub mod random;
 pub mod reactor_damage;
@@ -79,6 +80,7 @@ pub use layout::{
     SHIELD_AIRDROP_SKILL, Side, Standing, StaticPlacement, TOWER_COUNT, Techs, UnitPlacement,
     UnitSource, canonical_embedded_yaml, canonical_yaml, parse_embedded_yaml, parse_yaml,
 };
+pub use pack::{ModPack, PackKind, PackManifest};
 pub use rules::{
     BoardGeometry, ShopPrice, SideDeployer, battle_skill_area_legal, evaluate_match_result,
     formation_upgrade_price, unit_shop_price, validate_battle_skill_area,

@@ -5,11 +5,11 @@ description: Orchestrate a full Mechabellum version upgrade across release audit
 
 # Upgrading to a New Game Version
 
-Follow the repository's `AGENTS.md`, `catalogs/README.md`, `docs/README.md`, and `tests/README.md`. Never write five-part game version strings anywhere outside `GAME_VERSION` and `catalogs/meta.json`.
+Follow the repository's `AGENTS.md`, `packs/README.md`, `docs/README.md`, and `tests/README.md`. Never write five-part game version strings anywhere outside `GAME_VERSION`, `packs/mechabellum/pack.json`, and `packs/mechabellum/data/meta.json`.
 
 This skill orchestrates the four focused tool skills:
 1. [decomp](../decomp/SKILL.md) — prepare the installed build, verify Adapter lookups, diff builds, and check rule anchors.
-2. [pack-build](../pack-build/SKILL.md) — regenerate `catalogs/` shards, `docs/` name tables, and player assets.
+2. [pack-build](../pack-build/SKILL.md) — regenerate `packs/mechabellum/data/` shards, `docs/` name tables, and player assets.
 3. [capture-and-align](../capture-and-align/SKILL.md) — re-record and review tracked `tests/` fights and probes against the live game.
 4. [corpus](../corpus/SKILL.md) — sync historical matches and smoke-test migration/verification.
 
@@ -35,7 +35,7 @@ Ignore config rows restricted exclusively to `limitedScene` values `8` and `9` (
 
 ## Stage 2 — Advance `GAME_VERSION` and repack catalogs
 
-1. Record renamed entity slugs in `catalogs/aliases.json` and retired 1v1 reinforcement cards in `catalogs/retired.json`.
+1. Record renamed entity slugs in `packs/mechabellum/compat/aliases.json` and retired 1v1 reinforcement cards in `packs/mechabellum/compat/retired.json`.
 2. Update `GAME_VERSION` to `<new-build>`.
 3. Surface moved rule anchors:
    ```sh

@@ -26,7 +26,7 @@ COMMANDS: dict[str, dict[str, tuple[str, str]]] = {
         "fight-structure": ("mct.decomp.fight_structure", "Summarize GameRiver.Fight architecture from index.sqlite"),
     },
     "pack": {
-        "catalog": ("mct.pack.build_catalog", "Assemble or --check the eight fixed catalog shards under catalogs/"),
+        "catalog": ("mct.pack.build_catalog", "Assemble or --check the eight fixed catalog shards under packs/mechabellum/data/"),
         "rules": ("mct.pack.name_tables", "Regenerate or --check generated name tables in docs/terminology/"),
         "assets": ("mct.pack.hud_assets", "Extract or --check offline player HUD JSON assets"),
         "hud-font": ("mct.pack.hud_font", "Subset Xolonium Regular numeric glyphs into hud-font.css"),

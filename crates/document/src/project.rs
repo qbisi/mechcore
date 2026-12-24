@@ -64,7 +64,7 @@ pub struct ProjectedLayout {
 /// round, fails opening/reinforcement verification, or cannot be projected.
 pub fn match_layout_bytes(bytes: &[u8], round: Option<i32>) -> Result<ProjectedLayout, String> {
     let stated_build = crate::migrate::peek_build(bytes)?;
-    let catalog = crate::CompiledCatalog::embedded()?;
+    let catalog = crate::CompiledCatalog::active()?;
     let economy = &catalog.economy;
     if !crate::migrate::is_current_build(stated_build.as_deref()) {
         let migrated = crate::migrate::migrate_match_turn(bytes, round)?;
@@ -345,14 +345,8 @@ pub fn project(
     map_id: i32,
     seed: i32,
 ) -> Result<Layout, String> {
-    project_standalone(
-        opening,
-        state,
-        round,
-        crate::economy::game_build(),
-        Some(map_id),
-        Some(seed),
-    )
+    let build = crate::CompiledCatalog::with_current(|catalog| catalog.build.clone());
+    project_standalone(opening, state, round, &build, Some(map_id), Some(seed))
 }
 
 /// Projects one round's position onto a layout for standalone `state` inputs

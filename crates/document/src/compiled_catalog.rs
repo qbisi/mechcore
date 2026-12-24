@@ -4,9 +4,24 @@
 //! presentation metadata live in [`CompiledCatalog`] rather than in scattered
 //! hardcoded Rust constants.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, OnceLock};
+
+thread_local! {
+    static ACTIVE_CATALOGS: RefCell<Vec<Arc<CompiledCatalog>>> = const { RefCell::new(Vec::new()) };
+}
+
+struct ActiveCatalogGuard;
+
+impl Drop for ActiveCatalogGuard {
+    fn drop(&mut self) {
+        ACTIVE_CATALOGS.with(|stack| {
+            let _ = stack.borrow_mut().pop();
+        });
+    }
+}
 
 pub use crate::build_catalog::{AliasesCatalog, SemanticBindings};
 use crate::build_catalog::{
@@ -97,9 +112,13 @@ pub struct SkillPresentation {
     pub count: u32,
 }
 
-/// Complete compiled static catalog for one game build.
+/// Complete compiled static catalog for one loaded [`crate::ModPack`].
 pub struct CompiledCatalog {
     pub raw: Arc<BuildCatalog>,
+    pub pack_id: String,
+    pub pack_version: String,
+    pub fingerprint: String,
+    pub aliases: AliasesCatalog,
     pub build: String,
     pub units: BTreeMap<String, UnitCatalogEntry>,
     units_by_id: BTreeMap<i32, String>,
@@ -130,6 +149,8 @@ impl fmt::Debug for CompiledCatalog {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("CompiledCatalog")
+            .field("pack_id", &self.pack_id)
+            .field("pack_version", &self.pack_version)
             .field("build", &self.build)
             .finish_non_exhaustive()
     }
@@ -172,22 +193,294 @@ impl CompiledCatalog {
         Self::embedded().unwrap_or_else(|error| panic!("embedded compiled catalog failed: {error}"))
     }
 
-    /// Runs `f` with a shared reference to the embedded catalog.
+    /// Executes `f` with `catalog` bound as the active thread-local catalog for
+    /// document parsing, serialization, and validation.
+    ///
+    /// Nested scopes are supported; the previous active catalog is always
+    /// restored on return or unwind.
+    pub fn scope<R>(catalog: &Arc<Self>, f: impl FnOnce() -> R) -> R {
+        ACTIVE_CATALOGS.with(|stack| stack.borrow_mut().push(Arc::clone(catalog)));
+        let _guard = ActiveCatalogGuard;
+        f()
+    }
+
+    /// Returns the currently scoped [`CompiledCatalog`] on this thread, or
+    /// falls back to the embedded default catalog during the transitional
+    /// migration window.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if no scope is active and the embedded catalog fails to load.
+    pub fn active() -> Result<Arc<Self>, String> {
+        let scoped = ACTIVE_CATALOGS.with(|stack| stack.borrow().last().cloned());
+        if let Some(catalog) = scoped {
+            return Ok(catalog);
+        }
+        Self::embedded().map(Arc::clone)
+    }
+
+    /// Runs `f` with a shared reference to the currently active catalog
+    /// (thread-local [`Self::scope`] if set, otherwise the embedded catalog).
     ///
     /// # Panics
     ///
-    /// Panics if the embedded catalog fails to load.
+    /// Panics if no scope is active and the embedded catalog fails to load.
     pub fn with_current<R>(f: impl FnOnce(&Self) -> R) -> R {
-        f(Self::current())
+        let catalog = Self::active()
+            .unwrap_or_else(|error| panic!("active compiled catalog failed: {error}"));
+        f(&catalog)
     }
 
     /// Fallible variant of [`Self::with_current`].
     ///
     /// # Errors
     ///
-    /// Returns an error if the embedded catalog fails to load or if `f` returns an error.
+    /// Returns an error if the active catalog fails to load or if `f` returns an error.
     pub fn try_with_current<R>(f: impl FnOnce(&Self) -> Result<R, String>) -> Result<R, String> {
-        f(Self::embedded()?)
+        let catalog = Self::active()?;
+        f(&catalog)
+    }
+
+    /// Validates that an optional document `build` / `game_build` targets this
+    /// catalog's build version.
+    ///
+    /// # Errors
+    ///
+    /// Rejects empty strings and builds other than `self.build`.
+    pub fn require_build(&self, stated: Option<&str>) -> Result<String, String> {
+        match stated {
+            None => Ok(self.build.clone()),
+            Some(build) if build == self.build => Ok(build.to_owned()),
+            Some(build) if build.trim().is_empty() => Err(format!(
+                "game build must not be empty (supported build: {})",
+                self.build
+            )),
+            Some(build) => Err(format!(
+                "unsupported game build {build}: loaded pack {} targets {}; run `mechcore migrate` to migrate older documents",
+                self.pack_id, self.build
+            )),
+        }
+    }
+
+    /// Parses and validates a public layout YAML document against this catalog.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::parse_yaml`] errors.
+    pub fn parse_layout_yaml(self: &Arc<Self>, bytes: &[u8]) -> Result<crate::Layout, String> {
+        Self::scope(self, || crate::parse_yaml(bytes))
+    }
+
+    /// Parses a layout YAML structure against this catalog before full gameplay validation.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::parse_embedded_yaml`] errors.
+    pub fn parse_embedded_layout_yaml(
+        self: &Arc<Self>,
+        bytes: &[u8],
+    ) -> Result<crate::Layout, String> {
+        Self::scope(self, || crate::parse_embedded_yaml(bytes))
+    }
+
+    /// Parses a canonical MCFR `layout.json` against this catalog.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::layout::parse_json`] errors.
+    pub fn parse_layout_json(self: &Arc<Self>, bytes: &[u8]) -> Result<crate::Layout, String> {
+        Self::scope(self, || crate::layout::parse_json(bytes))
+    }
+
+    /// Serializes a validated layout into canonical YAML under this catalog.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::canonical_yaml`] errors.
+    pub fn canonical_layout_yaml(
+        self: &Arc<Self>,
+        layout: &crate::Layout,
+    ) -> Result<String, String> {
+        Self::scope(self, || crate::canonical_yaml(layout.clone()))
+    }
+
+    /// Serializes a validated layout into canonical compact or expanded YAML under this catalog.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::layout::canonical_yaml_with`] errors.
+    pub fn canonical_layout_yaml_with(
+        self: &Arc<Self>,
+        layout: &crate::Layout,
+        format: crate::r#match::MatchFormat,
+    ) -> Result<String, String> {
+        Self::scope(self, || {
+            crate::layout::canonical_yaml_with(layout.clone(), format)
+        })
+    }
+
+    /// Serializes a validated layout into canonical MCFR `layout.json` under this catalog.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::layout::canonical_json`] errors.
+    pub fn canonical_layout_json(
+        self: &Arc<Self>,
+        layout: &crate::Layout,
+    ) -> Result<String, String> {
+        Self::scope(self, || crate::layout::canonical_json(layout))
+    }
+
+    /// Compiles a validated layout into an execution plan under this catalog.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::compile_layout`] errors.
+    pub fn compile_layout(self: &Arc<Self>, layout: crate::Layout) -> Result<crate::Plan, String> {
+        Self::scope(self, || crate::compile_layout(layout))
+    }
+
+    /// Compiles a deployment observation layout (permitting empty sides) under this catalog.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::compile::compile_placement_layout`] errors.
+    pub fn compile_placement_layout(
+        self: &Arc<Self>,
+        layout: crate::Layout,
+    ) -> Result<crate::Plan, String> {
+        Self::scope(self, || crate::compile::compile_placement_layout(layout))
+    }
+
+    /// Compiles a JSON layout value under this catalog.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::compile`] errors.
+    pub fn compile_layout_value(
+        self: &Arc<Self>,
+        value: &serde_json::Value,
+    ) -> Result<crate::Plan, String> {
+        Self::scope(self, || crate::compile(value))
+    }
+
+    /// Parses a standalone `state` YAML document under this catalog.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::standalone::StandaloneState::from_yaml_bytes`] errors.
+    pub fn parse_standalone_state_yaml(
+        self: &Arc<Self>,
+        bytes: &[u8],
+    ) -> Result<crate::standalone::StandaloneState, String> {
+        Self::scope(self, || {
+            crate::standalone::StandaloneState::from_yaml_bytes(bytes)
+        })
+    }
+
+    /// Parses a standalone `state` JSON document under this catalog.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::standalone::StandaloneState::from_json_value`] errors.
+    pub fn parse_standalone_state_json(
+        self: &Arc<Self>,
+        value: &serde_json::Value,
+    ) -> Result<crate::standalone::StandaloneState, String> {
+        Self::scope(self, || {
+            crate::standalone::StandaloneState::from_json_value(value)
+        })
+    }
+
+    /// Captures deployment occupancy geometry for `state` under this catalog.
+    #[must_use]
+    pub fn board_geometry(
+        self: &Arc<Self>,
+        state: &crate::r#match::SideState,
+    ) -> crate::rules::BoardGeometry {
+        Self::scope(self, || crate::rules::BoardGeometry::new(state))
+    }
+
+    /// Validates whether `area` is legal for battle skill `skill_id` under this catalog.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::rules::validate_battle_skill_area`] errors.
+    pub fn validate_battle_skill_area(
+        self: &Arc<Self>,
+        skill_id: i32,
+        area: &[crate::Position],
+    ) -> Result<(), String> {
+        Self::scope(self, || {
+            crate::rules::validate_battle_skill_area(skill_id, area)
+        })
+    }
+
+    /// Migrates a historical layout YAML document onto this catalog's build.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::migrate::migrate_layout_with_report`] errors.
+    pub fn migrate_layout_with_report(
+        self: &Arc<Self>,
+        bytes: &[u8],
+    ) -> Result<(crate::Layout, crate::migrate::MigrationReport), String> {
+        Self::scope(self, || crate::migrate::migrate_layout_with_report(bytes))
+    }
+
+    /// Projects a historical fight YAML document's starting layout onto this catalog's build.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::migrate::migrate_fight_layout`] errors.
+    pub fn migrate_fight_layout(self: &Arc<Self>, bytes: &[u8]) -> Result<crate::Layout, String> {
+        Self::scope(self, || crate::migrate::migrate_fight_layout(bytes))
+    }
+
+    /// Migrates one match round onto this catalog's build.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::migrate::migrate_match_turn_with_report`] errors.
+    pub fn migrate_match_turn_with_report(
+        self: &Arc<Self>,
+        bytes: &[u8],
+        round: Option<i32>,
+    ) -> Result<
+        (
+            crate::migrate::MigratedMatch,
+            crate::migrate::MigrationReport,
+        ),
+        String,
+    > {
+        Self::scope(self, || {
+            crate::migrate::migrate_match_turn_with_report(bytes, round)
+        })
+    }
+
+    /// Adapts all rounds of a match YAML document onto this catalog's build for playback.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::migrate::adapt_match_all_rounds`] errors.
+    pub fn adapt_match_all_rounds(
+        self: &Arc<Self>,
+        bytes: &[u8],
+    ) -> Result<crate::opening::Stated, String> {
+        Self::scope(self, || crate::migrate::adapt_match_all_rounds(bytes))
+    }
+
+    /// Projects one round of a match YAML document into its starting combat layout.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::project::match_layout_bytes`] errors.
+    pub fn project_match_layout_bytes(
+        self: &Arc<Self>,
+        bytes: &[u8],
+        round: Option<i32>,
+    ) -> Result<crate::project::ProjectedLayout, String> {
+        Self::scope(self, || crate::project::match_layout_bytes(bytes, round))
     }
 
     /// Builds a fresh [`CompiledCatalog`] from the build's embedded JSON shards.
@@ -197,7 +490,48 @@ impl CompiledCatalog {
     /// Returns an error if the embedded catalog fails to parse or fails cross-table validation.
     pub fn load_embedded() -> Result<Self, String> {
         let raw = Arc::new(BuildCatalog::embedded()?);
-        Self::from_build_catalog(raw)
+        let aliases = AliasesCatalog::embedded()?;
+        let fingerprint = crate::pack::compute_fingerprint(&raw)?;
+        let version = raw.build.clone();
+        Self::from_parts(raw, "mechabellum".to_owned(), version, fingerprint, aliases)
+    }
+
+    /// Loads and compiles a [`ModPack`](crate::ModPack) directory at runtime.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the pack cannot be read or fails validation.
+    pub fn load_pack(base_dir: impl AsRef<std::path::Path>) -> Result<Self, String> {
+        let pack = crate::pack::ModPack::load_dir(base_dir)?;
+        Self::from_pack(&pack)
+    }
+
+    /// Loads and compiles a [`ModPack`](crate::ModPack) directory with overlays at runtime.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the base pack, any overlay, or compilation fails validation.
+    pub fn load_pack_with_overlays(
+        base_dir: impl AsRef<std::path::Path>,
+        overlays: &[impl AsRef<std::path::Path>],
+    ) -> Result<Self, String> {
+        let pack = crate::pack::ModPack::load_with_overlays(base_dir, overlays)?;
+        Self::from_pack(&pack)
+    }
+
+    /// Compiles a [`CompiledCatalog`] from a loaded [`ModPack`](crate::ModPack).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if cross-table validation fails.
+    pub fn from_pack(pack: &crate::pack::ModPack) -> Result<Self, String> {
+        Self::from_parts(
+            Arc::clone(&pack.catalog),
+            pack.manifest.id.clone(),
+            pack.manifest.version.clone(),
+            pack.fingerprint.clone(),
+            pack.aliases.clone(),
+        )
     }
 
     /// Compiles a [`CompiledCatalog`] from a parsed [`BuildCatalog`].
@@ -205,8 +539,26 @@ impl CompiledCatalog {
     /// # Errors
     ///
     /// Returns an error if any section of `raw` fails cross-table validation.
-    #[allow(clippy::too_many_lines)]
     pub fn from_build_catalog(raw: Arc<BuildCatalog>) -> Result<Self, String> {
+        let fingerprint = crate::pack::compute_fingerprint(&raw)?;
+        let version = raw.build.clone();
+        Self::from_parts(
+            raw,
+            "inline".to_owned(),
+            version,
+            fingerprint,
+            AliasesCatalog::default(),
+        )
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn from_parts(
+        raw: Arc<BuildCatalog>,
+        pack_id: String,
+        pack_version: String,
+        fingerprint: String,
+        aliases: AliasesCatalog,
+    ) -> Result<Self, String> {
         let build = raw.build.clone();
 
         // 1. Units (deployable + spawned-only).
@@ -482,6 +834,10 @@ impl CompiledCatalog {
 
         Ok(Self {
             raw,
+            pack_id,
+            pack_version,
+            fingerprint,
+            aliases,
             build,
             units,
             units_by_id,
@@ -775,8 +1131,9 @@ impl CompiledCatalog {
 ///
 /// Fails closed if `build` mismatches `GAME_VERSION` or serialization fails.
 pub fn catalog_json(build: Option<&str>) -> Result<serde_json::Value, String> {
-    crate::economy::require_current_build(build)?;
-    CompiledCatalog::embedded()?.export_json()
+    let catalog = CompiledCatalog::active()?;
+    catalog.require_build(build)?;
+    catalog.export_json()
 }
 
 #[cfg(test)]

@@ -1,0 +1,41 @@
+{
+  "maps": {
+    "maps": {
+      "1021": "ref_arena_default"
+    },
+    "layouts": {
+      "ref_arena_default": "ref_layout_1v1"
+    },
+    "map_layouts": {
+      "ref_layout_1v1": [
+        {
+          "main_region": 1,
+          "regions": [
+            { "id": 1, "x_min": -300, "y_min": -310, "width": 600, "height": 300, "facing": "forward", "active_round": 2 },
+            { "id": 2, "x_min": -360, "y_min": 10, "width": 60, "height": 300, "facing": "right", "active_round": 2 },
+            { "id": 3, "x_min": 300, "y_min": 10, "width": 60, "height": 300, "facing": "left", "active_round": 2 }
+          ]
+        },
+        {
+          "main_region": 4,
+          "regions": [
+            { "id": 4, "x_min": -300, "y_min": 10, "width": 600, "height": 300, "facing": "back", "active_round": 2 },
+            { "id": 5, "x_min": -360, "y_min": -310, "width": 60, "height": 300, "facing": "right", "active_round": 2 },
+            { "id": 6, "x_min": 300, "y_min": -310, "width": 60, "height": 300, "facing": "left", "active_round": 2 }
+          ]
+        }
+      ]
+    },
+    "map_data": {
+      "ref_arena_default": [
+        { "kind": "tower", "team_id": 0, "building_type_id": 1, "x": -140, "z": -170 },
+        { "kind": "tower", "team_id": 0, "building_type_id": 2, "x": 140, "z": -170 },
+        { "kind": "tower", "team_id": 1, "building_type_id": 2, "x": -140, "z": 170 },
+        { "kind": "tower", "team_id": 1, "building_type_id": 1, "x": 140, "z": 170 }
+      ]
+    },
+    "localization": {
+      "1021": { "en": "Reference Arena", "zh": "参考竞技场" }
+    }
+  }
+}

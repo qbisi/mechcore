@@ -151,4 +151,16 @@ red:
             "{err}"
         );
     }
+
+    #[test]
+    fn reference_pack_compiles_for_simulation() {
+        let pack_dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+        let doc = Arc::new(
+            CompiledCatalog::load_pack(&pack_dir).expect("reference document catalog compiles"),
+        );
+        let sim = SimulationCatalog::from_document(Arc::clone(&doc))
+            .expect("reference simulation catalog compiles");
+        assert_eq!(sim.build(), "1.0.0");
+    }
 }

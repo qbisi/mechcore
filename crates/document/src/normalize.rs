@@ -116,7 +116,7 @@ pub fn match_yaml_with(
     let stated = crate::opening::stated(bytes)?.ok_or("not a match document")?;
     let mut game = crate::r#match::read(bytes)?.ok_or("not a match document")?;
     crate::economy::require_current_build(Some(&game.game_build))?;
-    let catalog = crate::CompiledCatalog::embedded()?;
+    let catalog = crate::CompiledCatalog::active()?;
     let economy = &catalog.economy;
     let last = game.turns.len().saturating_sub(1);
     for (at, turn) in game.turns.iter_mut().enumerate() {

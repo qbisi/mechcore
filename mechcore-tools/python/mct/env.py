@@ -1,7 +1,7 @@
 """Single source of truth for mechcore-tools paths and external binary discovery.
 
 Separates the stable `mechcore-tools/` package root from the versioned game
-data repository (`GAME_VERSION`, `catalogs/`, `tests/`, `docs/{rules,terminology}/`)
+data repository (`GAME_VERSION`, `packs/mechabellum/`, `tests/`, `docs/{rules,terminology}/`)
 and shared local `work/` storage so tools work identically inside the monorepo
 and after splitting `mechcore-tools/` into a standalone repository.
 """
@@ -111,9 +111,14 @@ def decomp_root(data: Path | str | None = None) -> Path:
     return work_root(data) / "decomp"
 
 
+def pack_dir(data: Path | str | None = None, name: str = "mechabellum") -> Path:
+    """Return `<data_root>/packs/<name>`."""
+    return data_root(data) / "packs" / name
+
+
 def catalogs_dir(data: Path | str | None = None) -> Path:
-    """Return `<data_root>/catalogs`."""
-    return data_root(data) / "catalogs"
+    """Return `<data_root>/packs/mechabellum/data` (the active game pack's data shards)."""
+    return pack_dir(data, "mechabellum") / "data"
 
 
 def game_version(data: Path | str | None = None) -> str:

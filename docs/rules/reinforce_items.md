@@ -1,6 +1,6 @@
 # 增援卡牌（Reinforcement Cards）
 
-自第 2 回合起，对局每回合向双方发出相同的四张增援卡，双方各选一张（或放弃）。本规则说明五类卡牌的归属、定价与入池过滤；发牌随机逻辑见 [reinforcements.md](reinforcements.md)，配置表位于 [`catalogs/`](../../catalogs/README.md)。
+自第 2 回合起，对局每回合向双方发出相同的四张增援卡，双方各选一张（或放弃）。本规则说明五类卡牌的归属、定价与入池过滤；发牌随机逻辑见 [reinforcements.md](reinforcements.md)，配置表位于 [`catalogs/`](../../packs/README.md)。
 
 ## 五类卡牌
 

@@ -759,9 +759,11 @@ dependencies = [
 name = "mechcore-document"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "quick-xml 0.42.0",
  "serde",
  "serde_json",
+ "tempfile",
  "yaml_serde",
 ]
 

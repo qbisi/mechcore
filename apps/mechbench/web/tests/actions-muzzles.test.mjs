@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const source = (name) => readFileSync(new URL(`../public/player/${name}.js`, import.meta.url), 'utf8');
-const catalog = JSON.parse(readFileSync(new URL('../../../../catalogs/units.json', import.meta.url), 'utf8'));
+const catalog = JSON.parse(readFileSync(new URL('../../../../packs/mechabellum/data/units.json', import.meta.url), 'utf8'));
 
 function loadRuntime() {
   const scripts = [

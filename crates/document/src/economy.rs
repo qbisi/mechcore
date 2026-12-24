@@ -25,34 +25,23 @@ pub const fn version() -> &'static str {
 
 /// Default build version when a document omits `build`/`game_build`.
 pub(crate) fn this_build() -> String {
-    game_build().to_owned()
+    CompiledCatalog::with_current(|catalog| catalog.build.clone())
 }
 
-/// Whether a layout or fight writer leaves the build out: when it is this
-/// binary's, which a reader takes for one stating nothing, so a version is
-/// written only where it differs from `GAME_VERSION`.
+/// Whether a layout or fight writer leaves the build out: when it matches the
+/// active catalog's build, so a version is written only where it differs.
 pub(crate) fn is_this_build(stated: &str) -> bool {
-    stated == game_build()
+    CompiledCatalog::with_current(|catalog| stated == catalog.build)
 }
 
-/// Validates that an optional document `build` / `game_build` targets the single
-/// active `GAME_VERSION`.
+/// Validates that an optional document `build` / `game_build` targets the
+/// active catalog's build.
 ///
 /// # Errors
 ///
-/// Rejects empty strings and builds other than `GAME_VERSION`.
+/// Rejects empty strings and builds other than the active catalog's build.
 pub fn require_current_build(stated: Option<&str>) -> Result<String, String> {
-    let expected = game_build();
-    match stated {
-        None => Ok(expected.to_owned()),
-        Some(build) if build == expected => Ok(build.to_owned()),
-        Some(build) if build.trim().is_empty() => Err(format!(
-            "game build must not be empty (supported build: {expected})"
-        )),
-        Some(build) => Err(format!(
-            "unsupported game build {build}: this binary targets {expected}; run `mechcore migrate` to migrate older documents"
-        )),
-    }
+    CompiledCatalog::try_with_current(|catalog| catalog.require_build(stated))
 }
 
 /// The prices and payouts of one build.

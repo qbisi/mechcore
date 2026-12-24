@@ -1,6 +1,6 @@
 # 增援发牌（Reinforcement Dealing）
 
-本规则覆盖标准 1v1 对局在[开局初始化](opening.md)之后的全部回合增援发牌。种子决定初始随机流与卡池；后续发牌还取决于双方场上单位、已解锁单位、已激活科技/军官及历史选牌。配置来源为 [`catalogs/reinforcements.json`](../../catalogs/README.md)（由 `mct pack catalog` 从构建导出）。
+本规则覆盖标准 1v1 对局在[开局初始化](opening.md)之后的全部回合增援发牌。种子决定初始随机流与卡池；后续发牌还取决于双方场上单位、已解锁单位、已激活科技/军官及历史选牌。配置来源为 [`catalogs/reinforcements.json`](../../packs/README.md)（由 `mct pack catalog` 从构建导出）。
 
 ## 随机流与卡池生命周期
 

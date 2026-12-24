@@ -1,6 +1,6 @@
 # 能量塔技能（Energy Tower Skills）
 
-能量塔技能在部署期激活，其中仅两项影响战斗（其余三项仅作用于经济或商店次数，见 [`catalogs/energy_tower_skills.json`](../../catalogs/README.md)）：
+能量塔技能在部署期激活，其中仅两项影响战斗（其余三项仅作用于经济或商店次数，见 [`catalogs/energy_tower_skills.json`](../../packs/README.md)）：
 
 | 技能 | 目标类型 | 字段 | 数值 |
 | --- | --- | --- | --- |

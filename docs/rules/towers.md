@@ -1,6 +1,6 @@
 # 能量塔与倒塔减益（Towers）
 
-每方拥有能量塔（Energy Tower）与研究中心（Research Center）两座固定塔，战前可强化、倒塌时施加全队减益，且己方巨型地面单位会自动绕行。配置表位于 [`catalogs/maps.json`](../../catalogs/README.md)（`tower`）。
+每方拥有能量塔（Energy Tower）与研究中心（Research Center）两座固定塔，战前可强化、倒塌时施加全队减益，且己方巨型地面单位会自动绕行。配置表位于 [`catalogs/maps.json`](../../packs/README.md)（`tower`）。
 
 ## 强化与注册顺序
 

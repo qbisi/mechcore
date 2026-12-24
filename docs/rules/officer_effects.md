@@ -1,6 +1,6 @@
 # 军官战斗修正（Officer Effects）
 
-军官（及链式蓝图附带的 `officer_effect`）在开战前向目标单位写入属性修正；经济类效果见 [reinforce_items.md](reinforce_items.md) 与 [officers.md](officers.md)，数值表位于 [`catalogs/officers.json`](../../catalogs/README.md)。`Officer.AddData` 与科技、装备、能量塔技能共享同一套 `ICommonMechDataChangeDataSource` 写入器（`MechDataModifer.TryAddCommonData` / `AddData` 与 `SkillDataModifier.AddData`），以自身作为 `IDataModifier` 标记来源（架构见 [fight_architecture.md](fight_architecture.md)）。
+军官（及链式蓝图附带的 `officer_effect`）在开战前向目标单位写入属性修正；经济类效果见 [reinforce_items.md](reinforce_items.md) 与 [officers.md](officers.md)，数值表位于 [`catalogs/officers.json`](../../packs/README.md)。`Officer.AddData` 与科技、装备、能量塔技能共享同一套 `ICommonMechDataChangeDataSource` 写入器（`MechDataModifer.TryAddCommonData` / `AddData` 与 `SkillDataModifier.AddData`），以自身作为 `IDataModifier` 标记来源（架构见 [fight_architecture.md](fight_architecture.md)）。
 
 ## 数值编码与通道分配
 
