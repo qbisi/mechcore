@@ -1080,7 +1080,7 @@ again (`DoEnable`). The lock is released immediately, including when the
 buff is applied inside a projectile hit before the target dies. Its reserved
 attack no longer counts against that projectile's life as another
 interceptor chooses its target. In
-[`interceptor/emp-before-interceptor-death.yaml`](../../tests/interceptor/emp-before-interceptor-death.yaml)
+[`interceptor/emp-before-interceptor-death.yaml`](../../tests/mechanics/contraptions/emp-before-interceptor-death.yaml)
 the EMP hit disables Mustang 13 just before it dies on tick 1353.
 The recording shows the order of these events. The interceptor's lock
 and reserved damage are internal to the build.
@@ -1204,13 +1204,13 @@ unit's agent to the layer of its new domain at its height
 with its current position to apply that height immediately: a Void Eye with
 Aerial Mode arriving from a flank is recorded at its flying height on the
 tick it arrives
-([`rises-as-it-arrives.yaml`](../../tests/fly/rises-as-it-arrives.yaml)). Everything
+([`rises-as-it-arrives.yaml`](../../tests/mechanics/movement/rises-as-it-arrives.yaml)). Everything
 that asks whether a unit flies asks `FightMech.IsFly`: its own search and
 the searches that find it, its attack range and damage against it, what a
 splash, a projectile or a terrain reaches of it, its agent, and the domain
 the recording holds of it each tick. A Marksman strikes a Wraith with Land
 Cruiser
-([`projectile-strikes-a-landed-wraith.yaml`](../../tests/fly/projectile-strikes-a-landed-wraith.yaml)). As it dies, `DoDeactive` gives it its
+([`projectile-strikes-a-landed-wraith.yaml`](../../tests/mechanics/movement/projectile-strikes-a-landed-wraith.yaml)). As it dies, `DoDeactive` gives it its
 type's domain back. `FightMech.OnDead` calls `ExitFight`, which clears buffs,
 before `FightEffectSystem.DeactiveEffect`. Clearing an EMP can therefore
 enable the flight provider briefly, but the subsequent deactivation still
@@ -1237,7 +1237,7 @@ unit to its type's domain (`LandingCallBack`, `FlyUpCallBack`). A timer created
 inside another timer's callback is appended to the live list and receives
 its first update that same tick (`GRTimerManager.Update`); a chain's EMP can
 therefore start counting the landing delay on its own hit tick
-([`chain-emp-starts-flight-timer-in-callback.yaml`](../../tests/fly/chain-emp-starts-flight-timer-in-callback.yaml)).
+([`chain-emp-starts-flight-timer-in-callback.yaml`](../../tests/mechanics/movement/chain-emp-starts-flight-timer-in-callback.yaml)).
 `EnableEffect`, on a unit in its type's domain, gives it the technology's at
 once and replaces the timer with another callback of the same duration to
 that domain (`DoEnableInFight`). If it is already in the technology's domain,
@@ -1264,14 +1264,14 @@ Cruiser restores Aerial Specialist's rates while the Wraith is still on the
 ground. Aerial Specialist rates units
 that fly, and the units its row lists are not read: a Wraith with Land
 Cruiser lands as the fight starts and loses its rates
-([`aerial-specialist-leaves-a-landed-wraith.yaml`](../../tests/fly/aerial-specialist-leaves-a-landed-wraith.yaml)).
+([`aerial-specialist-leaves-a-landed-wraith.yaml`](../../tests/mechanics/movement/aerial-specialist-leaves-a-landed-wraith.yaml)).
 Adding or removing the officer also visits every skill (`Officer.AddData`,
 `RemoveData`, `FightMech.GetSkills`, `SkillDataModifier.AddData`, `RemoveData`).
 Each calls `FightSkill.RefreshDatas`, even when the officer changes only life
 or damage: the skill reads its composed attack interval without its sampled
 stagger, and a clock exactly at its old interval follows the new interval.
 Other clocks keep their elapsed time. This includes every slot of an extra
-weapon group ([`conditional-officer-arrival-interval.yaml`](../../tests/fly/conditional-officer-arrival-interval.yaml)).
+weapon group ([`conditional-officer-arrival-interval.yaml`](../../tests/mechanics/movement/conditional-officer-arrival-interval.yaml)).
 What a formation gains is still rated on the card by the type's domain alone.
 
 ## Ignoring a buff effect
@@ -1490,7 +1490,7 @@ search measured stands beyond its range, edge to edge
 but an alive-only fallback, including an empty search, makes it true. A
 Phantom Ray therefore does not start counting into cloak while the other
 side has no searchable unit during Field Reassembly
-([`stealth/reassembly-wait-blocks-cloak.yaml`](../../tests/stealth/reassembly-wait-blocks-cloak.yaml)). Counting, a ready unit counts an update and, once the
+([`stealth/reassembly-wait-blocks-cloak.yaml`](../../tests/mechanics/movement/reassembly-wait-blocks-cloak.yaml)). Counting, a ready unit counts an update and, once the
 count reaches 50, cloaks (`ActorVisibility.Disappear`); one not ready counts
 from none. Cloaked, a unit not ready starts to show; showing, it counts 20
 updates whatever happens and is then seen again, and starts counting anew
@@ -1499,7 +1499,7 @@ showing and resets a counting one's enter timer. `AttackPerformer.Update`
 calls `ISkillOwner.PerformSkillAttack` after `TryPerformEffect` succeeds,
 raising `FightMech.OnMechSkillPerformAttack`: each release of a projectile
 burst notifies it, so the last release resets the cloak delay
-([`cloak-after-last-burst-release.yaml`](../../tests/stealth/cloak-after-last-burst-release.yaml)).
+([`cloak-after-last-burst-release.yaml`](../../tests/mechanics/movement/cloak-after-last-burst-release.yaml)).
 A cloaked unit is searched and locked still, and no skill reaches it but one
 moving underground.
 
@@ -1549,7 +1549,7 @@ never reloaded. Its source answers
 before then this skill is absent, rather than a disabled skill. In a running
 fight `AddMeleeSkill` calls the new skill's `EnterFight`, so its clock starts
 ready at its attack interval and updates after the arrival tick
-([`melee-skill-on-arrival.yaml`](../../tests/super_deployment/melee-skill-on-arrival.yaml)).
+([`melee-skill-on-arrival.yaml`](../../tests/mechanics/movement/melee-skill-on-arrival.yaml)).
 
 **The last round brings the melee skill.** Each projectile of a pooled skill
 takes a round (`ReduceLoadingRemainCount`). Once none is left, the melee
@@ -1560,7 +1560,7 @@ blow ends (`SkillAttackController.ChangeToIdle`,
 and after the unit's skills have updated. The immediate check applies to the
 main weapon too: if it spends the last round, incompatible extra skills lock
 before their updates, keeping the weapon poses they held on the previous tick
-([`main-last-round-locks-missile-pose.yaml`](../../tests/extra_weapon/main-last-round-locks-missile-pose.yaml)).
+([`main-last-round-locks-missile-pose.yaml`](../../tests/mechanics/weapons/main-last-round-locks-missile-pose.yaml)).
 The main skill locks for good, the
 body turns to where the unit points (`IFightMechBody.UpdateRotation`) and the
 melee skill disables it (`MeleeModeTech.DisableBody`,
@@ -1692,7 +1692,7 @@ whose own `DisableEffect` it does not mirror.
   A Rhino's disabled Whirlwind
   therefore keeps the intermediate clock produced as Mechanical Rage is
   removed, visible when the tower-loss buff expires
-  ([`technology_disable/disabled-extra-clock-refresh.yaml`](../../tests/technology_disable/disabled-extra-clock-refresh.yaml)).
+  ([`technology_disable/disabled-extra-clock-refresh.yaml`](../../tests/mechanics/buffs/disabled-extra-clock-refresh.yaml)).
   A clock exactly equal to the old interval
   follows the new interval; any other elapsed clock keeps its time. A
   refresh before the skill updates reads the counter before that update's

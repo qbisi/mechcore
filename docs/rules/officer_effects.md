@@ -53,7 +53,7 @@ can lose precision. For example, `1288490188 / 2^32` is approximately
 truncated toward zero once, at the end. The shape is the build's own, and
 [`fight_architecture.md`](fight_architecture.md) reads it out of
 `DataSet`'s aggregation classes. Each fixture in
-[`tests/modifier/`](../../tests/modifier/) isolates one rule on one unit.
+[`tests/modifier/`](../../tests/mechanics/modifiers/) isolates one rule on one unit.
 
 **Enhancements sum.** Two enhancements to the same property add together
 before the resulting factor multiplies the value once.
@@ -69,7 +69,7 @@ an FPoint of the base by `1 + Σ enhance`, then that by `Π (1 − impair)`, eac
 product truncated in FPoint, and truncates only the cast to a whole number. A
 level-6 Crawler's 1500 under `+0.3`, `+0.45` and `−0.4` comes to 1575, where
 one factor of the rates, `1.75 × 0.6` truncated, would leave 1574
-([`life-rates-multiply-in-turn.yaml`](../../tests/modifier/life-rates-multiply-in-turn.yaml)).
+([`life-rates-multiply-in-turn.yaml`](../../tests/mechanics/modifiers/life-rates-multiply-in-turn.yaml)).
 
 **A value is added in the number's own unit**, a range value in metres, and it
 sums across sources: a technology's range value and an officer's are stored as

@@ -15,7 +15,7 @@ ticks, hash and outcome. For a collected match, use
 to record the projected layout. The fixture's comment identifies the match
 sample and states that it pins the game's fight of the projection.
 
-With a local native GRBR, record the replay round directly.
+With a local native GRBR, record the replay round directly:
 
 ```sh
 mechcore-tools capture <replay.grbr> --to mcfr --round <n> /tmp/mechcore/corpus/<id>-r<n>.mcfr
@@ -23,7 +23,5 @@ mechcore convert /tmp/mechcore/corpus/<id>-r<n>.mcfr --to fight tests/corpus/<id
 ```
 
 `<id>` is the match number after `--` in the battle ID and `<n>` is the round.
-The comment at the top of the file names the source and says what the round
-showed. A rule the round bears
-on cites it from [`docs/rules/`](../../docs/rules/); it is not copied into that
-rule's topic.
+The comment at the top of the file names the source and what the round showed.
+Do not copy a corpus round into `tests/units/` or `tests/mechanics/`.

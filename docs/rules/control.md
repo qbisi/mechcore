@@ -49,7 +49,7 @@ removed: Absorption Module heals its Hacker from that power. These are the
 same shared hit effects as a damaging hit's (`BuffCycleController.PerformHitEffect`): a Hacker with
 Electromagnetic Interference writes its buff on the unit each beam's hit
 turns
-([`interference-on-each-beam-hit.yaml`](../../tests/control/interference-on-each-beam-hit.yaml)).
+([`interference-on-each-beam-hit.yaml`](../../tests/mechanics/control/interference-on-each-beam-hit.yaml)).
 
 ## Progress and the turn
 
@@ -104,7 +104,7 @@ The turn (`TeamTranslationSystem.ChangeTeam`):
   alive, `TeamTranslationSystem.ChangeTeam` removes it from
   `translatedMeches`. `FightMech.GetMechTeam` then answers its original
   formation again and its later experience belongs to that formation
-  ([`recaptured-unit-restores-original-formation.yaml`](../../tests/control/recaptured-unit-restores-original-formation.yaml)).
+  ([`recaptured-unit-restores-original-formation.yaml`](../../tests/mechanics/control/recaptured-unit-restores-original-formation.yaml)).
   The [recording](../spec/mcfr/mcfr.md) keeps the deployment identity
   throughout. The current formation is absent while the unit is controlled,
   including after Field Reassembly on the controlling side.
@@ -120,7 +120,7 @@ The turn (`TeamTranslationSystem.ChangeTeam`):
   its weapons naming what they named until it takes another or searches
   again and finds no attackable target. `FightSkill.SearchLockTarget` clears
   the attack target when `IsIdle` is true, even when its lock was already
-  null ([`last-translation-idle-search.yaml`](../../tests/control/last-translation-idle-search.yaml)). A cooling one
+  null ([`last-translation-idle-search.yaml`](../../tests/mechanics/control/last-translation-idle-search.yaml)). A cooling one
   goes on cooling. Any other enters its cooling, naming what it fired at
   (nothing, when it fired at a battlefield shield), or
   without one enters `SkillIdleState` with its targets cleared, unless it is

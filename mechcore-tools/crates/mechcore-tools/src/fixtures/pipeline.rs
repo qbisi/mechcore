@@ -358,11 +358,20 @@ pub(super) fn classify(task: &Task, detail: &mut Value, report: &Value) -> Resul
     } else {
         "trajectory"
     };
-    let topic = task.path.split('/').nth(1).unwrap_or("unknown");
+    let topic = fixture_topic(&task.path);
     detail["group"] = json!(format!("{topic}/{category}"));
     detail["candidate"] = json!(candidate);
     detail["differences"] = json!(differences);
     Ok("REVIEW")
+}
+
+pub(super) fn fixture_topic(path: &str) -> &str {
+    let trimmed = path.strip_prefix("tests/").unwrap_or(path);
+    trimmed
+        .rsplit_once('/')
+        .map(|(dir, _)| dir)
+        .filter(|dir| !dir.is_empty())
+        .unwrap_or("unknown")
 }
 
 pub(super) fn run(

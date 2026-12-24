@@ -469,7 +469,7 @@ the unit carries none.
   attacks, alive, but that building and any other no shield holds: with red's
   Rapid-Fire Turret in reach and its Farseer beyond, the beam locks the
   turret and the barrage the Farseer
-  ([`barrage-passes-over-a-turret.yaml`](../../tests/extra_weapon/barrage-passes-over-a-turret.yaml)).
+  ([`barrage-passes-over-a-turret.yaml`](../../tests/mechanics/weapons/barrage-passes-over-a-turret.yaml)).
 
 ## A preemptive strike about its unit
 

@@ -166,7 +166,7 @@ the start, is no actor, and takes no part in movement. A side's shields are in
 the order `CompareEnergyShield` sorts them at the fight's start: their centre's
 x, then its z, then their energy and radius. A shield a unit carries in while it travels on a flank
 comes after every shield its side stands
-([`carried-shield-numbered-after-its-side.yaml`](../../tests/super_deployment/carried-shield-numbered-after-its-side.yaml)). A shield covers what its sphere
+([`carried-shield-numbered-after-its-side.yaml`](../../tests/mechanics/movement/carried-shield-numbered-after-its-side.yaml)). A shield covers what its sphere
 holds strictly inside, in three dimensions, while it has energy left.
 `FVector3.SqrMagnitude` wraps its finite products and their sum; when this
 square is negative, `FPCSMath.SqrtFastest` returns NaN. A shield's
@@ -234,7 +234,7 @@ is one as a unit is:
   along the line from the shield's centre to its owner. A Mobile Beacon's
   active movement behaviour therefore keeps attack motion through the
   cooling while that surface remains in range
-  ([`shield/cooling-without-lock-keeps-attack-motion.yaml`](../../tests/shield/cooling-without-lock-keeps-attack-motion.yaml)).
+  ([`shield/cooling-without-lock-keeps-attack-motion.yaml`](../../tests/mechanics/shields/cooling-without-lock-keeps-attack-motion.yaml)).
 
 A Shield Airdrop's shield is the same object, made where the skill lands;
 [`battle_skill.md`](battle_skill.md) states when.
