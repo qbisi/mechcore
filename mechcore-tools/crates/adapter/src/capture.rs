@@ -15,10 +15,10 @@ use crate::{
     runtime::Runtime,
 };
 use mechcore_document::{
-    BattleSkillEntry, BattleSkillRelease, ContraptionPlacement, DocumentKind, Experience,
-    FIGHT_VISIBLE_ENERGY_TOWER_SKILLS, Layout, OilArea, Position, Side, Standing, StaticPlacement,
-    TOWER_COUNT, UnitPlacement, battle_skill_type_from_id, chain_blueprint,
-    construction_type_from_id, contraption_type_from_id, unit_type_from_id,
+    BattleSkillEntry, BattleSkillRelease, ContraptionPlacement, DocumentKind, Experience, Layout,
+    OilArea, Position, Side, Standing, StaticPlacement, TOWER_COUNT, UnitPlacement,
+    battle_skill_type_from_id, chain_blueprint, construction_type_from_id,
+    contraption_type_from_id, unit_type_from_id,
 };
 use mechcore_mcfr::{
     AttackPhase, BuffDataKind, BuffDataRef, BuffRemovedReason, BuffState, BuildingSkill,
@@ -4486,9 +4486,10 @@ fn read_blueprint_state(
 /// The tower's other skills buy supply or discount a round's shopping, so they
 /// have nothing to say to a layout and are not read here.
 fn read_native_energy_tower_skills(api: Api, controller: *mut Object) -> Result<Vec<i32>, String> {
+    let catalog = adapter_catalog()?;
     let manager = invoke_object(api, controller, "GetEnergyTowerManager")?;
     let mut active = Vec::new();
-    for id in FIGHT_VISIBLE_ENERGY_TOWER_SKILLS {
+    for &id in catalog.fight_visible_energy_tower_skills() {
         if read_energy_tower_skill(api, manager, id)? {
             active.push(id);
         }

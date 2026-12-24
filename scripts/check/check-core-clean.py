@@ -59,6 +59,37 @@ OPT_IN_MECHABELLUM_CFG_RE = re.compile(
 OPT_IN_MECHABELLUM_IGNORE_RE = re.compile(
     r"""#\[\s*ignore(?:\s*=\s*"[^"]*packs/mechabellum[^"]*")?\s*\]"""
 )
+CFG_TEST_RE = re.compile(
+    r"""#\[\s*cfg\s*\(\s*(?:"""
+    r"""test"""
+    r"""|all\s*\([^)]*\btest\b[^)]*\)"""
+    r"""|any\s*\(\s*(?:test\s*,\s*feature\s*=\s*"mechabellum-tests"|feature\s*=\s*"mechabellum-tests"\s*,\s*test)\s*\)"""
+    r""")\s*\)\s*\]"""
+)
+FILE_CFG_TEST_RE = re.compile(
+    r"""#!\[\s*cfg\s*\(\s*(?:test|all\s*\([^)]*\btest\b[^)]*\))\s*\)\s*\]"""
+)
+
+# Optional `#[cfg(feature = "convert")]` external binary wire-format codec
+# modules. Wire-format tokens (`.NET BinaryFormatter`, `GameRiver.Replay`,
+# `GRCore`, `GRBR`) are inherent to the codec itself and excluded from
+# `reverse_engineering_refs` while still strictly enforcing all hard-fail
+# categories, `hardcoded_commercial_ids`, and `docs_rules_refs`.
+CONVERT_WIRE_FORMAT_MODULES = frozenset(
+    {
+        "crates/document/src/convert.rs",
+        "crates/document/src/grbr.rs",
+        "crates/document/src/layout_replay.rs",
+        "crates/document/src/layout_replay/read.rs",
+        "crates/document/src/match_replay.rs",
+        "crates/document/src/record.rs",
+    }
+)
+ALLOWED_GRBR_IDENT_RE = re.compile(
+    r"""(?:\b(?:DocumentKind|Kind|Self)::Grbr(?:\s*=>\s*"grbr")?(?!\w))"""
+    r"""|(?:^\s*Grbr\s*,?\s*$)"""
+    r"""|(?:^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+grbr\s*;\s*$)"""
+)
 
 # Ratchet patterns
 COMMERCIAL_UNIT_SLUGS = (
@@ -118,7 +149,7 @@ HARDCODED_MAGIC_CONST_RE = re.compile(
 COMMERCIAL_SLUG_LITERAL_RE = re.compile(
     r'"(?:' + "|".join(COMMERCIAL_UNIT_SLUGS + COMMERCIAL_SKILL_SLUGS) + r')"'
 )
-DOCS_RULES_REF_RE = re.compile(r"(?:docs/rules/|\.\./\.\./rules/)")
+DOCS_RULES_REF_RE = re.compile(r"(?:\bdocs/rules(?:/|\b)|(?:\.\./)+rules(?:/|\b))")
 REVERSE_ENGINEERING_RE = re.compile(
     r"\b(?:Unity|UnityEngine|IL2CPP|Il2Cpp|BinaryFormatter|GRBR|GameRiver|GRCore|"
     r"GRClient|Mechabellum|FPCSMath|decompile|dump\.cs|AssetRipper)\b",
@@ -126,94 +157,256 @@ REVERSE_ENGINEERING_RE = re.compile(
 )
 
 
-def strip_rust_line_comment(line: str) -> str:
-    """Return the portion of a Rust line before `//`, preserving string literals."""
-    in_string = False
-    escaped = False
-    i = 0
+def _skip_rust_char_literal(line: str, i: int) -> int | None:
+    """If `line[i]` starts a Rust char literal (e.g. `'x'`, `'\\''`, `'\\u{7f}'`),
+    return the index immediately past its closing quote; otherwise return `None`."""
     n = len(line)
-    while i < n:
-        ch = line[i]
-        if escaped:
-            escaped = False
-        elif ch == "\\" and in_string:
-            escaped = True
-        elif ch == '"':
-            in_string = not in_string
-        elif not in_string and line.startswith("//", i):
-            return line[:i]
-        i += 1
-    return line
+    if i >= n or line[i] != "'":
+        return None
+    if i + 2 < n and line[i + 1] != "\\" and line[i + 1] != "'" and line[i + 2] == "'":
+        return i + 3
+    if i + 1 < n and line[i + 1] == "\\":
+        j = i + 2
+        if j < n:
+            if line[j] == "u" and j + 1 < n and line[j + 1] == "{":
+                close = line.find("}", j + 2)
+                if close != -1 and close + 1 < n and line[close + 1] == "'":
+                    return close + 2
+            elif line[j] == "x" and j + 3 < n and line[j + 3] == "'":
+                return j + 4
+            elif j + 1 < n and line[j + 1] == "'":
+                return j + 2
+    return None
 
 
-def count_braces(code: str) -> tuple[int, int]:
-    """Count `{` and `}` outside string and char literals."""
-    opens = 0
-    closes = 0
+def _match_raw_string_start(line: str, i: int) -> tuple[int, int] | None:
+    """If `line[i:]` starts a Rust raw string (`r"..."`, `r#"..."#`, `br#"..."#`,
+    `cr#"..."#`), return `(end_of_prefix_index, hash_count)`; else `None`."""
+    n = len(line)
+    if i > 0 and (line[i - 1].isalnum() or line[i - 1] == "_"):
+        return None
+    j = i
+    if j < n and line[j] in ("b", "c"):
+        j += 1
+    if j >= n or line[j] != "r":
+        return None
+    j += 1
+    hashes = 0
+    while j < n and line[j] == "#":
+        hashes += 1
+        j += 1
+    if j < n and line[j] == '"':
+        return j + 1, hashes
+    return None
+
+
+def lex_rust_lines(text: str) -> list[tuple[str, str, int, int, int, int]]:
+    """Lex a Rust file line-by-line while preserving multi-line string, raw-string,
+    and nested block-comment state across lines.
+
+    Returns a list of `(raw_line, code_line, brace_opens, brace_closes,
+    paren_opens, paren_closes)` tuples.
+    """
+    results: list[tuple[str, str, int, int, int, int]] = []
     in_string = False
-    escaped = False
-    for ch in code:
-        if escaped:
-            escaped = False
-            continue
-        if ch == "\\" and in_string:
-            escaped = True
-            continue
-        if ch == '"':
-            in_string = not in_string
-            continue
-        if not in_string:
-            if ch == "{":
-                opens += 1
+    raw_hashes: int | None = None
+    block_comment_depth = 0
+
+    for raw in text.splitlines():
+        code_parts: list[str] = []
+        brace_opens = 0
+        brace_closes = 0
+        paren_opens = 0
+        paren_closes = 0
+        escaped = False
+        i = 0
+        n = len(raw)
+
+        while i < n:
+            if block_comment_depth > 0:
+                if raw.startswith("/*", i):
+                    block_comment_depth += 1
+                    i += 2
+                elif raw.startswith("*/", i):
+                    block_comment_depth -= 1
+                    i += 2
+                else:
+                    i += 1
+                continue
+
+            if raw_hashes is not None:
+                ch = raw[i]
+                code_parts.append(ch)
+                if ch == '"':
+                    end_hashes = i + 1 + raw_hashes
+                    if end_hashes <= n and raw[i + 1 : end_hashes] == "#" * raw_hashes:
+                        code_parts.append("#" * raw_hashes)
+                        i = end_hashes
+                        raw_hashes = None
+                        continue
+                i += 1
+                continue
+
+            if in_string:
+                ch = raw[i]
+                code_parts.append(ch)
+                if escaped:
+                    escaped = False
+                elif ch == "\\":
+                    escaped = True
+                elif ch == '"':
+                    in_string = False
+                i += 1
+                continue
+
+            if raw.startswith("//", i):
+                break
+            if raw.startswith("/*", i):
+                block_comment_depth = 1
+                i += 2
+                continue
+
+            raw_start = _match_raw_string_start(raw, i)
+            if raw_start is not None:
+                next_i, hashes = raw_start
+                code_parts.append(raw[i:next_i])
+                raw_hashes = hashes
+                i = next_i
+                continue
+
+            ch = raw[i]
+            if ch == "'":
+                after_char = _skip_rust_char_literal(raw, i)
+                if after_char is not None:
+                    code_parts.append(raw[i:after_char])
+                    i = after_char
+                    continue
+
+            code_parts.append(ch)
+            if ch == '"':
+                in_string = True
+            elif ch == "{":
+                brace_opens += 1
             elif ch == "}":
-                closes += 1
-    return opens, closes
+                brace_closes += 1
+            elif ch in "([":
+                paren_opens += 1
+            elif ch in ")]":
+                paren_closes += 1
+            i += 1
+
+        results.append(
+            (raw, "".join(code_parts), brace_opens, brace_closes, paren_opens, paren_closes)
+        )
+
+    return results
+
+
+def strip_rust_line_comment(line: str) -> str:
+    """Return the portion of a single Rust line before `//`."""
+    lexed = lex_rust_lines(line)
+    return lexed[0][1] if lexed else ""
+
+
+def scrub_allowed_grbr_identifiers(raw: str, code: str) -> str:
+    """Remove only narrow `Grbr` enum-variant / `mod grbr` syntax from code,
+    preserving comments and all other reverse-engineering tokens."""
+    comment = raw[len(code) :]
+    return ALLOWED_GRBR_IDENT_RE.sub("", code) + comment
 
 
 def iter_rust_lines_with_scope(text: str) -> Iterable[tuple[int, str, str, bool, bool]]:
     """Yield `(line_no, raw_line, code_line, in_cfg_test, in_mechabellum_opt_in)`.
 
-    Tracks `#[cfg(test)]` and `#[cfg(feature = "mechabellum-tests")]` blocks
-    using brace depth, as well as file-level `#![cfg(feature = "mechabellum-tests")]`
-    and `#[ignore = "...packs/mechabellum..."]` annotated test functions.
+    Tracks `#[cfg(test)]`, `#[cfg(all(test, ...))]`, `#[cfg(any(test, feature = "mechabellum-tests"))]`,
+    and `#[cfg(feature = "mechabellum-tests")]` items (including their immediately
+    preceding `///` doc comments and sibling outer attributes) using brace-depth
+    and item-terminator awareness so non-test production code following inline
+    tests is never hidden. Also tracks file-level `#![cfg(...)]` and
+    `#[ignore = "...packs/mechabellum..."]` annotated tests.
     """
-    lines = text.splitlines()
+    lexed = lex_rust_lines(text)
+    file_test = any(FILE_CFG_TEST_RE.search(entry[1]) for entry in lexed[:40])
     file_opt_in = any(
-        re.search(r'#!\[\s*cfg\s*\([^)]*feature\s*=\s*"mechabellum-tests"', l)
-        for l in lines[:40]
+        re.search(r'#!\[\s*cfg\s*\([^)]*feature\s*=\s*"mechabellum-tests"', entry[1])
+        for entry in lexed[:40]
     )
+
+    # Mark outer doc comments (`///`) and sibling outer attributes (`#[...]`)
+    # immediately preceding a test or mechabellum-tests `#[cfg(...)]` attribute.
+    n_lines = len(lexed)
+    preamble_test = [False] * n_lines
+    preamble_opt_in = [False] * n_lines
+    for idx, entry in enumerate(lexed):
+        stripped = entry[1].strip()
+        is_test_attr = bool(CFG_TEST_RE.search(stripped))
+        is_opt_in_attr = bool(
+            OPT_IN_MECHABELLUM_CFG_RE.search(stripped)
+            or OPT_IN_MECHABELLUM_IGNORE_RE.search(stripped)
+        )
+        if not (is_test_attr or is_opt_in_attr):
+            continue
+        j = idx - 1
+        while j >= 0:
+            raw_lstrip = lexed[j][0].lstrip()
+            code_strip = lexed[j][1].strip()
+            if raw_lstrip.startswith("///") or code_strip.startswith("#["):
+                if is_test_attr:
+                    preamble_test[j] = True
+                if is_opt_in_attr:
+                    preamble_opt_in[j] = True
+                j -= 1
+            else:
+                break
+
     depth = 0
     pending_cfg_test = False
+    pending_test_parens = 0
     cfg_test_depth: int | None = None
     pending_opt_in = False
+    pending_opt_parens = 0
     opt_in_depth: int | None = None
 
-    for lineno, raw in enumerate(lines, 1):
-        code = strip_rust_line_comment(raw)
+    for idx, (raw, code, opens, closes, p_opens, p_closes) in enumerate(lexed):
+        lineno = idx + 1
         stripped = code.strip()
+        is_attr_line = stripped.startswith("#[")
 
-        if re.search(r"#\[\s*cfg\s*\(\s*test\s*\)\s*\]", stripped):
+        if CFG_TEST_RE.search(stripped):
             pending_cfg_test = True
+            pending_test_parens = 0
         if OPT_IN_MECHABELLUM_CFG_RE.search(stripped) or OPT_IN_MECHABELLUM_IGNORE_RE.search(stripped):
             pending_opt_in = True
+            pending_opt_parens = 0
 
-        in_test = cfg_test_depth is not None or pending_cfg_test
-        in_opt_in = file_opt_in or opt_in_depth is not None or pending_opt_in
+        in_test = file_test or cfg_test_depth is not None or pending_cfg_test or preamble_test[idx]
+        in_opt_in = (
+            file_opt_in or opt_in_depth is not None or pending_opt_in or preamble_opt_in[idx]
+        )
 
         yield lineno, raw, code, in_test, in_opt_in
 
-        opens, closes = count_braces(code)
-        if pending_cfg_test:
+        if pending_cfg_test and stripped and not is_attr_line:
+            pending_test_parens = max(0, pending_test_parens + p_opens - p_closes)
             if opens > 0:
                 cfg_test_depth = depth
                 pending_cfg_test = False
-            elif stripped.endswith(";"):
+                pending_test_parens = 0
+            elif closes > 0 or stripped.endswith(";"):
                 pending_cfg_test = False
-        if pending_opt_in:
+                pending_test_parens = 0
+            elif pending_test_parens == 0 and stripped.endswith(","):
+                pending_cfg_test = False
+        if pending_opt_in and stripped and not is_attr_line:
+            pending_opt_parens = max(0, pending_opt_parens + p_opens - p_closes)
             if opens > 0:
                 opt_in_depth = depth
                 pending_opt_in = False
-            elif stripped.endswith(";"):
+                pending_opt_parens = 0
+            elif closes > 0 or stripped.endswith(";"):
+                pending_opt_in = False
+                pending_opt_parens = 0
+            elif pending_opt_parens == 0 and stripped.endswith(","):
                 pending_opt_in = False
 
         depth += opens - closes
@@ -266,6 +459,8 @@ def scan_repo(root: Path) -> dict[str, list[str]]:
             and rel.parts[2] == "src"
             and not is_test_source_path(rel)
         )
+        rel_posix = rel.as_posix()
+        is_convert_wire_module = rel_posix in CONVERT_WIRE_FORMAT_MODULES
         code_lines: list[str] = []
         for lineno, raw, code, in_test, in_opt_in in iter_rust_lines_with_scope(text):
             code_lines.append(code)
@@ -277,14 +472,16 @@ def scan_repo(root: Path) -> dict[str, list[str]]:
             if COMMERCIAL_PACK_LITERAL_RE.search(code) and not in_opt_in:
                 findings["commercial_pack_literal"].append(f"{loc}: {raw.strip()}")
 
-            # Ratchet checks on non-test crates/*/src/
-            if in_core_src and not in_test:
+            # Ratchet checks on non-test, non-opt-in production crates/*/src/
+            if in_core_src and not in_test and not in_opt_in:
                 if HARDCODED_MAGIC_CONST_RE.search(code) or COMMERCIAL_SLUG_LITERAL_RE.search(code):
                     findings["hardcoded_commercial_ids"].append(f"{loc}: {raw.strip()}")
                 if DOCS_RULES_REF_RE.search(raw):
                     findings["docs_rules_refs"].append(f"{loc}: {raw.strip()}")
-                if REVERSE_ENGINEERING_RE.search(raw):
-                    findings["reverse_engineering_refs"].append(f"{loc}: {raw.strip()}")
+                if not is_convert_wire_module:
+                    re_text = scrub_allowed_grbr_identifiers(raw, code)
+                    if REVERSE_ENGINEERING_RE.search(re_text):
+                        findings["reverse_engineering_refs"].append(f"{loc}: {raw.strip()}")
 
         full_code = "\n".join(code_lines)
         for match in EMBEDDED_INCLUDE_RE.finditer(full_code):

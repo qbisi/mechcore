@@ -83,6 +83,9 @@ def selftest() -> None:
 
 
 def main() -> int:
+    if not FIXTURES.exists():
+        print("root tests/ directory absent; skipping fixture-reader check")
+        return 0
     selftest()
     found = []
     for source in sorted((REPO / "crates").rglob("*.rs")):

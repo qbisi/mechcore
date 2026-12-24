@@ -36,6 +36,19 @@ CATALOG_SHARDS = (
 
 SKIP_WALK_DIRS = {"target", ".git", ".venv", "work", "node_modules"}
 
+# Optional commercial alignment roots that may be absent in a stripped
+# reference-pack-only core export. When one of these roots is present in the
+# repository, links pointing into it are validated strictly; when absent, links
+# targeting that omitted subtree are skipped cleanly.
+OPTIONAL_COMMERCIAL_ROOTS = (
+    Path("packs") / "mechabellum",
+    Path("docs") / "rules",
+    Path("docs") / "terminology",
+    Path("mechcore-tools"),
+    Path("tests"),
+    Path("GAME_VERSION"),
+)
+
 LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 FENCE = re.compile(r"^\s*```")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
@@ -98,14 +111,21 @@ def check_links(paths, fail, root=REPO):
                         fail(f"{where}: no heading for anchor #{anchor}")
                     continue
                 resolved = ((root / path).parent / file_part).resolve()
-                if not resolved.exists():
-                    fail(f"{where}: broken link {target}")
-                    continue
                 try:
-                    key = str(resolved.relative_to(root.resolve()))
+                    rel_target = resolved.relative_to(root.resolve())
                 except ValueError:
                     fail(f"{where}: link escapes repository root: {target}")
                     continue
+                if not resolved.exists():
+                    if any(
+                        (rel_target == opt or opt in rel_target.parents)
+                        and not (root / opt).exists()
+                        for opt in OPTIONAL_COMMERCIAL_ROOTS
+                    ):
+                        continue
+                    fail(f"{where}: broken link {target}")
+                    continue
+                key = str(rel_target)
                 if anchor and key in anchors and anchor not in anchors[key]:
                     fail(f"{where}: {file_part} has no heading for #{anchor}")
 

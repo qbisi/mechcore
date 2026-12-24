@@ -75,10 +75,10 @@ pub use fight::{
 };
 pub use kind::{DocumentKind, GRBR_HEADER, MCFR_HEADER, ReadFileError, identify, read_file};
 pub use layout::{
-    BattleSkillEntry, BattleSkillRelease, ContraptionPlacement, DEFAULT_MAP_ID, Experience,
-    FIGHT_VISIBLE_ENERGY_TOWER_SKILLS, Layout, MAX_TOWER_STRENGTHEN_LEVEL, OilArea, Position,
-    Region, Side, Standing, StaticPlacement, TOWER_COUNT, Techs, UnitPlacement, UnitSource,
-    canonical_embedded_yaml, canonical_yaml, parse_embedded_yaml, parse_yaml,
+    BattleSkillEntry, BattleSkillRelease, ContraptionPlacement, Experience, Layout,
+    MAX_TOWER_STRENGTHEN_LEVEL, OilArea, Position, Region, Side, Standing, StaticPlacement,
+    TOWER_COUNT, Techs, UnitPlacement, UnitSource, canonical_embedded_yaml, canonical_yaml,
+    parse_embedded_yaml, parse_yaml,
 };
 pub use pack::{ModPack, PackKind, PackManifest};
 pub use rules::{

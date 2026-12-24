@@ -15,10 +15,6 @@ pub(crate) const OIL_TERRAIN_GRID_MASK: u32 = (1 << OIL_TERRAIN_GRID_SIZE) - 1;
 pub(crate) const LAYOUT_KIND: &str = "layout";
 pub(crate) const OIL_TERRAIN_POINT_COUNT: u32 = 7;
 
-/// Legacy fallback map ID retained temporarily for downstream crate migration.
-/// Prefer [`crate::CompiledCatalog::default_map_id`].
-pub const DEFAULT_MAP_ID: i32 = 1021;
-
 /// How many fixed towers a side's building list holds.
 ///
 /// A 1v1 side holds exactly this many fixed towers, which `docs/spec/document/state.md`
@@ -39,11 +35,6 @@ pub const TOWER_COUNT: usize = 2;
 ///
 /// The build catalog prices levels 1 through 4 in `tower.levels`.
 pub const MAX_TOWER_STRENGTHEN_LEVEL: i32 = 4;
-
-/// Legacy combat-visible energy tower skill IDs retained temporarily for
-/// downstream crate migration. Prefer
-/// [`crate::CompiledCatalog::fight_visible_energy_tower_skills`].
-pub const FIGHT_VISIBLE_ENERGY_TOWER_SKILLS: [i32; 2] = [5, 6];
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
