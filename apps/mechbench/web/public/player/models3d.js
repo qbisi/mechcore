@@ -25,13 +25,12 @@ const Models3D = (() => {
 
   function resolveUnit(object) {
     if (!object) return undefined;
-    const id = object.unit_type ?? object.id;
-    const byId = id != null ? units.get(id) : undefined;
-    if (byId && (!object.kind || byId.kind === object.kind)) return byId;
     if (object.kind) {
       const mapped = byName.get(object.kind);
       if (mapped != null) return units.get(mapped);
     }
+    const byId = object.id != null ? units.get(object.id) : undefined;
+    if (byId && (!object.kind || byId.kind === object.kind)) return byId;
     return undefined;
   }
 

@@ -104,7 +104,7 @@ const Sprites = (() => {
   };
 
   // Local muzzle mounts in model metres (forward is -y, right is +x), keyed by
-  // authoritative (unit/building kind, skill_id, weapon_index) with slot and
+  // authoritative (unit/building kind, skill_key, weapon_index) with slot and
   // fireIndex fallbacks. Each mount carries its rotation frame (`turret`,
   // `body`, or `weapon`), optional body-frame turret `pivot`, and barrel `tip`.
   // One recorded release can feed more than one visible nozzle (e.g. Vulcan).
@@ -130,7 +130,7 @@ const Sprites = (() => {
   const mnt = (frame, tip, pivot = [0, 0], height = undefined) => (height == null ? { frame, pivot, tip } : { frame, pivot, tip, height });
   const alt = (pair, fireIndex) => pair[(fireIndex || 0) % pair.length];
 
-  function weaponMuzzles(kind, skillId, weapon, slot, fireIndex = 0, mode = 'default') {
+  function weaponMuzzles(kind, skillKey, weapon, slot, fireIndex = 0, mode = 'default') {
     switch (kind) {
       case 'marksman':
         return [mnt('turret', [2.0, -16.6])];
@@ -143,10 +143,10 @@ const Sprites = (() => {
       case 'fire_badger':
         return [mnt('turret', [0, -10.6])];
       case 'sabertooth':
-        if (skillId === 21003) {
+        if (skillKey === 'secondary_armament') {
           return [mnt('weapon', [0, -4.4], weapon === 4 ? [-10.4, 1.1] : [10.4, 1.1])];
         }
-        if (skillId === 21002) {
+        if (skillKey === 'anti_air_missile') {
           return [mnt('turret', [0, -6.0], [0, -1.0])];
         }
         return [mnt('turret',
@@ -158,14 +158,14 @@ const Sprites = (() => {
       case 'scorpion':
         return [mnt('turret', [0, -7.4])];
       case 'typhoon':
-        if (skillId === 22003) return [mnt('turret', [6.6, -2.8])];
+        if (skillKey === 'air_defense_mark') return [mnt('turret', [6.6, -2.8])];
         return [mnt('turret',
           weapon === 0 ? [-4.3, -10.0] : weapon === 2 ? [4.3, -10.0] : alt([[-4.3, -10.0], [4.3, -10.0]], fireIndex),
         )];
       case 'farseer':
         return [mnt('turret', [0, -2.6], [0, -7.4])];
       case 'vulcan':
-        if (skillId === 3002 || skillId === 3003 || weapon === 2 || weapon === 3) {
+        if (skillKey === 'incendiary_bomb' || skillKey === 'sticky_oil_bomb' || weapon === 2 || weapon === 3) {
           return [mnt('turret', weapon === 3 ? [6.4, -6.0] : weapon === 2 ? [-6.4, -6.0] : alt([[-6.4, -6.0], [6.4, -6.0]], fireIndex))];
         }
         return VULCAN_NOZZLES.map((tip) => mnt('turret', tip));
@@ -182,10 +182,10 @@ const Sprites = (() => {
         return [mnt('weapon', [0, -11.2], WAR_FACTORY_TURRETS[idx])];
       }
       case 'mountain':
-        if (skillId === 2002002) {
+        if (skillKey === 'gun_launched_missile') {
           return [mnt('turret', weapon === 1 ? [14.5, -13.9] : [-14.5, -13.9])];
         }
-        if (skillId === 2002003) return [mnt('turret', [0, -14.5])];
+        if (skillKey === 'smoke_bomb') return [mnt('turret', [0, -14.5])];
         return [mnt('turret',
           weapon === 3 ? [-27.5, -19.4]
             : weapon === 4 ? [-6.2, -14.9]
@@ -196,7 +196,7 @@ const Sprites = (() => {
       case 'fang':
         return [mnt('body', [1.27, -2.95])];
       case 'hound':
-        if (skillId === 28002) return [mnt('body', weapon === 1 ? [0.5, -2.75] : [-0.5, -2.75])];
+        if (skillKey === 'incendiary_bomb') return [mnt('body', weapon === 1 ? [0.5, -2.75] : [-0.5, -2.75])];
         return [mnt('body', alt([[-0.5, -2.75], [0.5, -2.75]], fireIndex))];
       case 'wasp':
         return [mnt('body', [0, -3.2])];
@@ -220,28 +220,28 @@ const Sprites = (() => {
         return [mnt('body', claw.tip, [0, 0], claw.height)];
       }
       case 'phantom_ray':
-        if (skillId === 25002) return [mnt('body', [0, -5.6])];
+        if (skillKey === 'sticky_oil_bomb') return [mnt('body', [0, -5.6])];
         return [mnt('body', alt([[-4.4, -4.4], [4.4, -4.4]], fireIndex))];
       case 'centurion':
-        if (skillId === 32003) return [mnt('turret', [-7.6, -17.2])];
-        if (skillId === 32004) return [mnt('turret', [-3.4, 1.0])];
-        if (skillId === 32002) return undefined;
+        if (skillKey === 'dual_wield') return [mnt('turret', [-7.6, -17.2])];
+        if (skillKey === 'homing_missile') return [mnt('turret', [-3.4, 1.0])];
+        if (skillKey === 'melee_mode') return undefined;
         return [mnt('turret', mode === 'dual' ? [7.6, -17.2] : [-1.4, -16.2])];
       case 'fortress':
-        if (skillId === 1003) return [mnt('body', weapon === 5 ? [11.6, -8.3] : [-11.6, -8.3])];
-        if (skillId === 1004) return [mnt('body', weapon === 4 ? [13.5, -12.6] : [-13.5, -12.6])];
+        if (skillKey === 'anti_air_barrage') return [mnt('body', weapon === 5 ? [11.6, -8.3] : [-11.6, -8.3])];
+        if (skillKey === 'rocket_punch') return [mnt('body', weapon === 4 ? [13.5, -12.6] : [-13.5, -12.6])];
         return [mnt('body',
           weapon === 0 ? [-5.6, -17.2] : weapon === 3 ? [5.6, -17.2] : alt([[-5.6, -17.2], [5.6, -17.2]], fireIndex),
         )];
       case 'melting_point':
-        if (skillId === 4003) return [mnt('turret', weapon === 6 ? [7.5, -2.5] : [-7.5, -2.5])];
-        if (skillId === 4004) {
+        if (skillKey === 'electromagnetic_barrage') return [mnt('turret', weapon === 6 ? [7.5, -2.5] : [-7.5, -2.5])];
+        if (skillKey === 'energy_diffraction') {
           const idx = weapon != null && weapon >= 1 && weapon <= 4 ? weapon - 1 : (slot != null ? slot - 1 : -1);
           return idx >= 0 && idx < MELTING_POINT_LEGS.length ? [mnt('body', MELTING_POINT_LEGS[idx])] : undefined;
         }
         return [mnt('turret', [0, 0.25])];
       case 'overlord':
-        if (skillId === 11002) return [mnt('body', weapon === 1 ? [13.8, -13.4] : [-13.8, -13.4])];
+        if (skillKey === 'overlord_artillery') return [mnt('body', weapon === 1 ? [13.8, -13.4] : [-13.8, -13.4])];
         return [mnt('body',
           weapon === 2 ? [-2.8, -37.6] : weapon === 3 ? [2.8, -37.6] : alt([[-2.8, -37.6], [2.8, -37.6]], fireIndex),
         )];
@@ -252,8 +252,8 @@ const Sprites = (() => {
         return [mnt('body', RAIDEN_COILS[idx])];
       }
       case 'abyss':
-        if (skillId === 29003) return [mnt('body', weapon === 1 ? [14.0, -4.0] : [-14.0, -4.0])];
-        if (skillId === 29002) return [mnt('body', [0, -4.0])];
+        if (skillKey === 'swarm_missiles') return [mnt('body', weapon === 1 ? [14.0, -4.0] : [-14.0, -4.0])];
+        if (skillKey === 'disintegration') return [mnt('body', [0, -4.0])];
         return [mnt('body', [0, 5.0])];
       case 'anti_armor_turret':
         return [mnt('turret', [0, -15.2])];
@@ -360,7 +360,7 @@ const Sprites = (() => {
   function pose() {
     return {
       t: 0, team: TEAMS[0], facing: 0, turret: 0, speed: 0, walk: 0, stance: 0,
-      fireAge: Infinity, fireIndex: 0, fireSlot: null, fireWeapon: null, fireSkillId: null,
+      fireAge: Infinity, fireIndex: 0, fireSlot: null, fireWeapon: null, fireSkillKey: null,
       chargeIn: Infinity,
       strike: -1, strikeIndex: 0, strikeReach: 0.4, strikeAir: false,
       spin: -1, burrow: -1, emerge: -1, underground: 0, crater: 0, seed: 0,
@@ -1718,7 +1718,7 @@ const Sprites = (() => {
       paint(c, M.pale);
       const sideWeapon = sx < 0 ? 4 : 5;
       const sideRot = p.weaponRotations?.get(sideWeapon) ?? 0;
-      const sideFiring = p.fireSkillId === 21003 && p.fireWeapon === sideWeapon;
+      const sideFiring = p.fireSkillKey === 'secondary_armament' && p.fireWeapon === sideWeapon;
       const sideKick = sideFiring ? recoil(p.fireAge, 0.35) * 0.65 : 0;
       c.save();
       c.translate(sx * 10.4, 1.1);
@@ -1770,7 +1770,7 @@ const Sprites = (() => {
     c.translate(0, 1.0);
     rr(c, -2.1, -3.6, 4.2, 5.2, 0.5);
     paint(c, M.mid);
-    const mainShot = p.fireSkillId == null || p.fireSkillId === 21001;
+    const mainShot = p.fireSkillKey == null || p.fireSkillKey === 'main';
     for (const sx of [-1, 1]) {
       const mine = mainShot && (p.fireWeapon === 0 ? sx < 0 : p.fireWeapon === 2 ? sx > 0 : p.fireIndex % 2 === (sx > 0 ? 1 : 0));
       const kick = mainShot ? recoil(p.fireAge, 0.6) * (mine ? 1.2 : 0.2) : 0;
@@ -2103,10 +2103,10 @@ const Sprites = (() => {
     }
     c.save();
     c.rotate(p.turret);
-    const spin = p.fireAge < 0.6 && (p.fireSkillId == null || p.fireSkillId === 22001) ? p.t * 40 : 0;
+    const spin = p.fireAge < 0.6 && (p.fireSkillKey == null || p.fireSkillKey === 'main') ? p.t * 40 : 0;
     // the gatlings
     for (const sx of [-1, 1]) {
-      const mine = (p.fireSkillId == null || p.fireSkillId === 22001)
+      const mine = (p.fireSkillKey == null || p.fireSkillKey === 'main')
         && (p.fireWeapon === 0 ? sx < 0 : p.fireWeapon === 2 ? sx > 0 : true);
       rr(c, sx * 4.3 - 0.9, -3.6, 1.8, 2.2, 0.2);
       paint(c, M.darker);
@@ -2120,7 +2120,7 @@ const Sprites = (() => {
       paint(c, M.white);
       if (mine) flash(c, sx * 4.3, -10.0, 1.6, '#ffcf70', p.fireAge, 0.1, p.fireIndex + sx * Math.floor(p.t * 12));
     }
-    if (p.fireSkillId === 22003) flash(c, 6.6, -2.8, 2.0, '#ffae42', p.fireAge, 0.18, p.fireIndex);
+    if (p.fireSkillKey === 'air_defense_mark') flash(c, 6.6, -2.8, 2.0, '#ffae42', p.fireAge, 0.18, p.fireIndex);
     // the shields
     for (const sx of [-1, 1]) {
       rr(c, sx * 6.6 - 1.7, -1.1, 3.4, 4.3, 0.5);
@@ -2570,7 +2570,7 @@ const Sprites = (() => {
       circle(c, mx, -2.4, 0.32);
       paint(c, M.white, null);
     }
-    if (p.fireSkillId === 32004) flash(c, 0, -3.6, 2.2, '#ff9513', p.fireAge, 0.18, p.fireIndex);
+    if (p.fireSkillKey === 'homing_missile') flash(c, 0, -3.6, 2.2, '#ff9513', p.fireAge, 0.18, p.fireIndex);
     c.restore();
 
     // Twin iconic split curved shoulder pauldrons with orange core rings
@@ -2746,8 +2746,8 @@ const Sprites = (() => {
       }
     } else if (cs.isDual) {
       // DUAL-WIELD MODE (32003 + 32001): twin parallel heavy autocannons forward!
-      const rightFiring = p.fireSkillId == null || p.fireSkillId === 32001;
-      const leftFiring = p.fireSkillId === 32003;
+      const rightFiring = p.fireSkillKey == null || p.fireSkillKey === 'main';
+      const leftFiring = p.fireSkillKey === 'dual_wield';
       const rightKick = rightFiring ? recoil(p.fireAge, 0.55) * 1.4 : 0;
       const leftKick = leftFiring ? recoil(p.fireAge, 0.55) * 1.4 : 0;
       for (const [sx, kick, firing] of [[-1, leftKick, leftFiring], [1, rightKick, rightFiring]]) {
@@ -2761,7 +2761,7 @@ const Sprites = (() => {
     } else {
       // DEFAULT RANGED MODE: right arm holds the heavy diagonal autocannon across
       // the front while the left armored forearm reaches across to steady it.
-      const gunShot = p.fireSkillId == null || p.fireSkillId === 32001;
+      const gunShot = p.fireSkillKey == null || p.fireSkillKey === 'main';
       const kick = gunShot ? recoil(p.fireAge, 0.58) * 1.5 : 0;
       // Left support arm reaching across to grip the autocannon foregrip
       c.save();
@@ -2852,7 +2852,7 @@ const Sprites = (() => {
     paint(c, M.glass);
     glow(c, 0, 6.1, 0.8, GLOW.fortress, 0.6);
     // the cannons
-    const mainShot = p.fireSkillId == null || p.fireSkillId === 1001;
+    const mainShot = p.fireSkillKey == null || p.fireSkillKey === 'main';
     for (const sx of [-1, 1]) {
       const mine = mainShot && (p.fireWeapon === 0 ? sx < 0 : p.fireWeapon === 3 ? sx > 0 : p.fireIndex % 2 === (sx > 0 ? 1 : 0));
       const kick = mainShot ? recoil(p.fireAge, 0.7) * (mine ? 1.6 : 0.3) : 0;
@@ -2873,9 +2873,9 @@ const Sprites = (() => {
       if (mine) flash(c, sx * 5.6, -17.2, 2.8, '#ffb347', p.fireAge, 0.16, p.fireIndex + sx);
       c.restore();
     }
-    if (p.fireSkillId === 1003 || p.fireSkillId === 1004) {
+    if (p.fireSkillKey === 'anti_air_barrage' || p.fireSkillKey === 'rocket_punch') {
       const sx = p.fireWeapon === 1 || p.fireWeapon === 2 ? -1 : 1;
-      flash(c, sx * 12.2, p.fireSkillId === 1004 ? -12.6 : -8.3, 2.4, '#ffb347', p.fireAge, 0.18, p.fireIndex);
+      flash(c, sx * 12.2, p.fireSkillKey === 'rocket_punch' ? -12.6 : -8.3, 2.4, '#ffb347', p.fireAge, 0.18, p.fireIndex);
     }
   }
 
@@ -2946,7 +2946,7 @@ const Sprites = (() => {
       poly(c, [sx * 11.3, -17.4, sx * 11.9, -17.4, sx * 11.6, -24.0]);
       paint(c, M.dark);
     }
-    if (p.fireSkillId === 3002 || p.fireSkillId === 3003) {
+    if (p.fireSkillKey === 'incendiary_bomb' || p.fireSkillKey === 'sticky_oil_bomb') {
       const sx = p.fireWeapon === 3 ? 1 : -1;
       flash(c, sx * 6.4, -6.0, 2.8, '#ffb347', p.fireAge, 0.2, p.fireIndex);
     } else {
@@ -3031,12 +3031,12 @@ const Sprites = (() => {
       paint(c, T.accent);
     }
     // the emitter
-    const beamOn = p.strike >= 0 && (p.fireSkillId == null || p.fireSkillId === 4001 || p.fireSkillId === 4004);
+    const beamOn = p.strike >= 0 && (p.fireSkillKey == null || p.fireSkillKey === 'main' || p.fireSkillKey === 'energy_diffraction');
     glow(c, 0, 0.25, 3.0, GLOW.melting_point, 0.5 * pulse + (beamOn || p.fireAge < 0.5 ? 0.5 : 0));
     rr(c, -3.0, -0.5, 6.0, 1.5, 0.2);
     paint(c, '#e8b53c');
     line(c, -2.8, 0.25, 2.8, 0.25, GLOW.melting_point, 0.3);
-    if (p.fireSkillId === 4003) {
+    if (p.fireSkillKey === 'electromagnetic_barrage') {
       const sx = p.fireWeapon === 6 ? 1 : -1;
       flash(c, sx * 7.5, -2.5, 2.4, '#ffcf70', p.fireAge, 0.2, p.fireIndex);
     } else {
@@ -3114,7 +3114,7 @@ const Sprites = (() => {
     poly(c, [0, -31.8, 0.9, -30.2, -0.9, -30.2]);
     paint(c, T.accent);
     // the guns ahead
-    const mainShot = p.fireSkillId == null || p.fireSkillId === 11001;
+    const mainShot = p.fireSkillKey == null || p.fireSkillKey === 'main';
     for (const sx of [-1, 1]) {
       const mine = mainShot && (p.fireWeapon === 2 ? sx < 0 : p.fireWeapon === 3 ? sx > 0 : true);
       rr(c, sx * 2.8 - 0.35, -33.0, 0.7, 3.0, 0.1);
@@ -3123,7 +3123,7 @@ const Sprites = (() => {
       paint(c, T.accent);
       if (mine) flash(c, sx * 2.8, -37.6, 2.6, '#ffb347', p.fireAge, 0.15, p.fireIndex + sx);
     }
-    if (p.fireSkillId === 11002) {
+    if (p.fireSkillKey === 'overlord_artillery') {
       const sx = p.fireWeapon === 1 ? 1 : -1;
       flash(c, sx * 13.8, -13.4, 2.8, '#ffb347', p.fireAge, 0.18, p.fireIndex);
     }

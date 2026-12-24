@@ -34,12 +34,9 @@ pub struct Deployment {
     /// Native MCFR `identities.skills[].skill_id` (`None` only in layout-only preview tests).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skill_id: Option<u64>,
-    /// Native catalog `skill_type_id` from `identities.skills[].skill_type_id`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub skill_type_id: Option<u32>,
     pub team: u32,
     pub ordinal: usize,
-    pub kind: String,
+    pub key: String,
     pub geometry: DeploymentGeometry,
     pub x0: i64,
     pub z0: i64,
@@ -83,10 +80,9 @@ pub(crate) fn deployments_with(
             };
             result.push(Deployment {
                 skill_id: None,
-                skill_type_id: None,
                 team,
                 ordinal,
-                kind: release.type_name.clone(),
+                key: release.type_name.clone(),
                 geometry,
                 x0: i64::from(from.x) * turn,
                 z0: i64::from(from.y) * turn,
@@ -357,7 +353,7 @@ red:
 ",
         );
         assert_eq!(releases.len(), 4);
-        assert_eq!(releases[0].kind, "incendiary_bomb");
+        assert_eq!(releases[0].key, "incendiary_bomb");
         assert_eq!(releases[0].ordinal, 1);
         assert_eq!(
             (

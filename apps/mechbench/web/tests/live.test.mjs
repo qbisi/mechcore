@@ -7,13 +7,14 @@ const source = (name) => readFileSync(new URL(`../public/player/${name}.js`, imp
 
 const makeTimeline = (round, ticks = 4) => ({
   schema: 'mechcore.timeline',
+  schema_version: 2,
   producer: 'simulator',
   round,
   ticks,
   ticks_per_second: 20,
   cores: [
-    { name: 'Blue', begin: 3000, maximum: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
-    { name: 'Red', begin: 3000, maximum: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
+    { seat: 'blue', begin: 3000, maximum: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
+    { seat: 'red', begin: 3000, maximum: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
   ],
   rosters: [[], []],
   arsenals: [{ skills: [], equipment: [] }, { skills: [], equipment: [] }],
@@ -268,11 +269,11 @@ test('3D uses the tightest opening fit for the entire formation even on a mid-fi
   for (const round of rounds) {
     const width = round.round===1 ? 2000 : 5000;
     round.opening.formations = [{
-      team:0, placement_index:0, formation_id:7, unit_type:9, kind:'fang', origin:'legacy',
+      team:0, placement_index:0, formation_id:7, kind:'fang', origin:'legacy',
       stance:{x:0,z:0,width,depth:5000,facing:0,level:1},
     }];
     round.units = [0,920].map((x,i) => ({
-      id:i+1, unit_type:9, kind:'fang', formation:7, original_team:0, air:false, level:1,
+      id:i+1, kind:'fang', formation:7, original_team:0, air:false, level:1,
       radius:210, max_life:100, skills:[],
       teams:[{from:1,to:25,team:0}],
       spans:[{from:1, to:25, rebirth_count:0, x:[x,0,-x], y:[0], z:[i*600],
@@ -317,36 +318,36 @@ test('3D uses the tightest opening fit for the entire formation even on a mid-fi
 test('S(0) opening frame renders annotations and translucent recovered ghosts in 2D SVG and 3D', () => {
   const round = makeTimeline(2, 10);
   round.rosters = [[{ kind: 'sledgehammer', count: 1, investment_supply: 200, techs: [
-    { id: 101, active: true, activated_this_round: false },
-    { id: 102, active: true, activated_this_round: true },
+    { key: 'armor_piercing_bullets', active: true, activated_this_round: false },
+    { key: 'field_maintenance', active: true, activated_this_round: true },
   ] }], []];
   round.opening = {
     sides: [{ opening_supply: 400 }, { opening_supply: 400 }],
     formations: [
       {
-        team: 0, placement_index: 0, formation_id: 8, unit_type: 13, kind: 'sledgehammer', origin: 'legacy',
+        team: 0, placement_index: 0, formation_id: 8, kind: 'sledgehammer', origin: 'legacy',
         stance: { x: 0, z: -6000, width: 5000, depth: 2000, facing: 0, level: 2 },
         moved_from: { x: -4000, z: -6000, width: 5000, depth: 2000, facing: 0, level: 1 },
         level_before: 1,
-        applied_skills: [{ skill_id: 1000001, kind: 'redeployment' }],
+        applied_skills: [{ skill_key: 'redeployment', kind: 'redeployment' }],
       },
       {
-        team: 0, placement_index: 1, unit_type: 5, kind: 'rhino', origin: 'legacy',
+        team: 0, placement_index: 1, kind: 'rhino', origin: 'legacy',
         stance: { x: 8000, z: -6000, width: 3000, depth: 3000, facing: 0, level: 1 },
         recovered: true,
-        applied_skills: [{ skill_id: 900001, kind: 'field_recovery' }],
+        applied_skills: [{ skill_key: 'field_recovery', kind: 'field_recovery' }],
       },
     ],
     recovered_constructions: [
       {
         team: 0, index: 0, kind: 'defensive_wall', x: 0, z: -2000, width: 6000, depth: 1000,
-        facing: 0, segment_offsets: [-2400, -1200, 0, 1200, 2400], skill_id: 900001,
+        facing: 0, segment_offsets: [-2400, -1200, 0, 1200, 2400], skill_key: 'field_recovery',
       },
     ],
     new_contraptions: [],
   };
   round.units = [-2000, -1000, 0, 1000, 2000].map((x, i) => ({
-    id: i + 1, unit_type: 13, kind: 'sledgehammer', formation: 8, original_team: 0, level: 2, air: false,
+    id: i + 1, kind: 'sledgehammer', formation: 8, original_team: 0, level: 2, air: false,
     radius: 350, max_life: 100, skills: [],
     teams: [{ from: 1, to: 10, team: 0 }],
     spans: [{ from: 1, to: 10, rebirth_count: 0, x: [x], y: [0], z: [-6000], vx: [0], vz: [0], body: [0], life: [100], max_life: [100], motion: [0], move_speed: [0] }],
@@ -761,11 +762,11 @@ test('reaching the end of a round pauses when opt-autoplay is off and advances w
 test('match opening actions render in deploy-panel with flank, level, supply deltas, and toggle', () => {
   const round = makeTimeline(2, 100);
   round.opening.sides[0].actions = [
-    { type: 'choose_reinforce_item', name: 'refund_100', supply: 500, spent: -100 },
-    { type: 'unlock_unit', name: 'fortress', unit: 'fortress', supply: 300, spent: 200 },
-    { type: 'buy_unit', name: 'fang', unit: 'fang', flank: true, supply: 200, spent: 100 },
+    { type: 'choose_reinforce_item', key: 'refund_100', supply: 500, spent: -100 },
+    { type: 'unlock_unit', key: 'fortress', unit: 'fortress', supply: 300, spent: 200 },
+    { type: 'buy_unit', key: 'fang', unit: 'fang', flank: true, supply: 200, spent: 100 },
     { type: 'upgrade_unit', unit: 'crawler', level: 2, supply: 100, spent: 100 },
-    { type: 'strengthen_tower', name: 'energy_tower', level: 1, supply: 0, spent: 100 },
+    { type: 'strengthen_tower', key: 'energy_tower', level: 1, supply: 0, spent: 100 },
     { type: 'move_unit', unit: 'crawler', supply: 0, spent: 0 },
   ];
   const { getEl } = bootLivePlayer({ rounds: [round], fetchImpl: async () => ({ ok: false }) });

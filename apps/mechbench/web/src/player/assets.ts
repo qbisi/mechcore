@@ -1,4 +1,4 @@
-import type { CatalogJson, Timeline } from '../types/engine';
+import type { CatalogJson } from '../types/engine';
 
 export interface UnitPanelAsset {
   id: number;
@@ -35,11 +35,15 @@ export interface ArsenalAssetsBundle {
 export interface TowerAssetsBundle {
   energy: Record<string, string>;
   blueprints: Record<string, string>;
+  names?: {
+    energy: Record<string, string>;
+    blueprints: Record<string, string>;
+  };
   images: Record<string, string>;
 }
 
 export interface OfficerAsset {
-  id: number;
+  id?: number;
   name: string;
   effect: string;
 }
@@ -192,9 +196,10 @@ export async function fetchOptionalJson<T>(
 }
 
 /**
- * Hydrates a loaded (or empty fallback) asset bundle with display names, tech
- * labels, base supply prices, and commander skill names from `catalog` so the
- * workbench remains functional with zero commercial artwork files.
+ * Hydrates a loaded (or empty fallback) asset bundle with semantic-keyed
+ * display names, tech labels, base supply prices, commander skills,
+ * equipments, tower cards, and officers from `catalog` so the workbench
+ * consumes Timeline v2 semantic keys cleanly even with zero artwork files.
  */
 export function hydratePlayerAssets(
   bundle: PlayerAssetsBundle,
@@ -211,11 +216,21 @@ export function hydratePlayerAssets(
     images: bundle.arsenal?.images ?? {},
   };
   const towers: TowerAssetsBundle = {
-    energy: bundle.towers?.energy ?? {},
-    blueprints: bundle.towers?.blueprints ?? {},
+    energy: { ...(bundle.towers?.energy ?? {}) },
+    blueprints: { ...(bundle.towers?.blueprints ?? {}) },
+    names: {
+      energy: { ...(bundle.towers?.names?.energy ?? {}) },
+      blueprints: { ...(bundle.towers?.names?.blueprints ?? {}) },
+    },
     images: bundle.towers?.images ?? {},
   };
-  const officers: Record<string, OfficerAsset> = bundle.officers ?? {};
+  const rawOfficers: Record<string, OfficerAsset> = bundle.officers ?? {};
+  const officers: Record<string, OfficerAsset> = {};
+  for (const [k, v] of Object.entries(rawOfficers)) {
+    if (!/^\d+$/.test(k)) {
+      officers[k] = v;
+    }
+  }
   const codex: UnitCodexBundle = {
     units: bundle.codex?.units ?? {},
     techs: bundle.codex?.techs ?? {},
@@ -233,42 +248,75 @@ export function hydratePlayerAssets(
       }
     }
 
-    for (const unitTechs of Object.values(catalog.technologies ?? {})) {
+    const rawRosterTechs = bundle.roster?.techs ?? {};
+    for (const [unitKind, unitTechs] of Object.entries(catalog.technologies ?? {})) {
       for (const [slug, tech] of Object.entries(unitTechs ?? {})) {
-        const key = String(tech.id);
+        const idKey = String(tech.id);
+        const scopedKey = `${unitKind}:${slug}`;
         const displayName = tech.localization?.en || tech.name || humanizeSlug(slug);
-        const existing = roster.techs[key];
-        if (!existing) {
-          roster.techs[key] = {
-            name: displayName,
-            effect: '',
-            icon: '',
-            base_supply: tech.supply,
-          };
-        } else {
-          roster.techs[key] = {
-            ...existing,
-            name: existing.name || displayName,
-            base_supply: existing.base_supply ?? tech.supply,
-          };
+        const exactRaw = rawRosterTechs[scopedKey] ?? rawRosterTechs[idKey];
+        const raw = exactRaw ?? rawRosterTechs[slug];
+        const entry: TechPanelAsset = raw
+          ? {
+              ...raw,
+              name: raw.name || displayName,
+              base_supply: exactRaw ? (exactRaw.base_supply ?? tech.supply) : tech.supply,
+            }
+          : {
+              name: displayName,
+              effect: '',
+              icon: '',
+              base_supply: tech.supply,
+            };
+        roster.techs[idKey] = entry;
+        roster.techs[scopedKey] = entry;
+        if (!roster.techs[slug]) {
+          roster.techs[slug] = entry;
         }
       }
     }
 
     for (const [slug, skill] of Object.entries(catalog.commander_skills ?? {})) {
-      const key = String(skill.id);
-      const displayName = skill.localization?.en || humanizeSlug(slug);
-      const existing = arsenal.skills[key];
-      if (!existing) {
-        arsenal.skills[key] = {
-          kind: slug,
-          name: displayName,
-          effect: '',
-          icon: '',
-        };
-      } else if (!existing.name) {
-        arsenal.skills[key] = { ...existing, name: displayName };
-      }
+      const idKey = String(skill.id);
+      const displayName = skill.localization?.en || skill.name || humanizeSlug(slug);
+      const raw = arsenal.skills[slug] ?? arsenal.skills[idKey];
+      arsenal.skills[slug] = raw
+        ? { ...raw, kind: raw.kind || slug, name: raw.name || displayName }
+        : { kind: slug, name: displayName, effect: '', icon: '' };
+    }
+
+    for (const [slug, eq] of Object.entries(catalog.equipments ?? {})) {
+      const idKey = String(eq.id);
+      const displayName = eq.localization?.en || eq.name || humanizeSlug(slug);
+      const raw = arsenal.equipment[slug] ?? arsenal.equipment[idKey];
+      arsenal.equipment[slug] = raw
+        ? { ...raw, kind: raw.kind || slug, name: raw.name || displayName }
+        : { kind: slug, name: displayName, effect: '', icon: '' };
+    }
+
+    for (const [slug, skill] of Object.entries(catalog.energy_tower_skills ?? {})) {
+      const idKey = String(skill.id);
+      const iconKey = towers.energy[slug] ?? towers.energy[idKey];
+      if (iconKey) towers.energy[slug] = iconKey;
+      towers.names!.energy[slug] = skill.localization?.en || skill.name || humanizeSlug(slug);
+    }
+
+    for (const [slug, bp] of Object.entries(catalog.blueprints ?? {})) {
+      const idKey = String(bp.id);
+      const iconKey = towers.blueprints[slug] ?? towers.blueprints[idKey];
+      if (iconKey) towers.blueprints[slug] = iconKey;
+      towers.names!.blueprints[slug] = bp.localization?.en || bp.name || humanizeSlug(slug);
+    }
+
+    for (const [slug, officer] of Object.entries(catalog.officers ?? {})) {
+      const idKey = String(officer.id);
+      const displayName = officer.localization?.en || officer.name || humanizeSlug(slug);
+      const raw = rawOfficers[slug] ?? rawOfficers[idKey];
+      officers[slug] = {
+        id: officer.id,
+        name: raw?.name || displayName,
+        effect: raw?.effect || '',
+      };
     }
   }
 
@@ -331,29 +379,4 @@ export function loadPlayerAssets(
     : (cachedPromise ??= fetchAll());
 
   return pending.then((bundle) => hydratePlayerAssets(bundle, catalog));
-}
-
-/**
- * Populates officer effect prose from `officers.json` before passing a pure
- * `mechcore-engine` Timeline into the 1:1 player stage.
- */
-export function enrichTimelineOfficers(
-  timeline: Timeline,
-  officers: Record<string, OfficerAsset> | null | undefined,
-): Timeline {
-  const officerMap = officers ?? {};
-  const cores = timeline.cores.map((core) => ({
-    ...core,
-    officers: (core.officers ?? []).map((off) => {
-      const entry = officerMap[String(off.id)];
-      return entry
-        ? { id: off.id, name: entry.name, effect: entry.effect }
-        : {
-            id: off.id,
-            name: off.name,
-            effect: off.effect || 'Description unavailable',
-          };
-    }),
-  })) as [Timeline['cores'][0], Timeline['cores'][1]];
-  return { ...timeline, cores };
 }

@@ -126,16 +126,24 @@ fn match_game_advances_opening_and_combat_with_recording_and_timeline() {
         .recording
         .expect("capture_recording yields MemoryRecording");
     let (timeline, _) = engine.timeline_from_recording(&recording).unwrap();
+    assert_eq!(timeline.schema_version, mechcore_engine::SCHEMA_VERSION);
     assert_eq!(timeline.round, 1);
     assert!(timeline.ticks > 0);
-    assert!(
-        timeline
-            .cores
-            .iter()
-            .flat_map(|c| &c.officers)
-            .all(|o| o.effect.is_empty()),
-        "engine timelines must not embed web/officers.json prose"
-    );
+    assert_eq!(timeline.cores[0].seat, mechcore_engine::Side::Blue);
+    assert_eq!(timeline.cores[1].seat, mechcore_engine::Side::Red);
+    let json = serde_json::to_value(&timeline).unwrap();
+    assert_eq!(json["schema_version"], 2);
+    assert_eq!(json["cores"][0]["seat"], "blue");
+    assert_eq!(json["cores"][1]["seat"], "red");
+    assert!(json["cores"][0].get("name").is_none());
+    for core in json["cores"].as_array().unwrap() {
+        for officer in core["officers"].as_array().unwrap() {
+            assert!(officer["key"].is_string());
+            assert!(officer.get("id").is_none());
+            assert!(officer.get("name").is_none());
+            assert!(officer.get("effect").is_none());
+        }
+    }
 }
 
 #[test]
@@ -162,15 +170,23 @@ red:
         .unwrap();
     assert_eq!(session.specs.len(), 1);
     let computed = compute_round(&session.specs[0]).unwrap();
+    assert_eq!(
+        computed.timeline.schema_version,
+        mechcore_engine::SCHEMA_VERSION
+    );
     assert_eq!(computed.timeline.round, 1);
     assert!(computed.timeline.ticks > 0);
+    assert_eq!(computed.timeline.cores[0].seat, mechcore_engine::Side::Blue);
     assert_eq!(computed.timeline.cores[0].officers.len(), 1);
     assert_eq!(
-        computed.timeline.cores[0].officers[0].name,
-        "Supply Enhancement"
+        computed.timeline.cores[0].officers[0].key,
+        "supply_enhancement"
     );
-    assert_eq!(computed.timeline.cores[0].officers[0].effect, "");
     assert_eq!(computed.timeline.arsenals[0].skills.len(), 1);
+    assert_eq!(
+        computed.timeline.arsenals[0].skills[0].key,
+        "missile_strike"
+    );
 }
 
 #[test]
@@ -277,7 +293,7 @@ red:
         .timeline
         .deployments
         .iter()
-        .find(|d| d.kind == "orbital_bombardment")
+        .find(|d| d.key == "orbital_bombardment")
         .expect("orbital_bombardment deployment present");
     let resolved_ticks: Vec<u32> = computed
         .timeline
@@ -346,8 +362,22 @@ fn assert_sandworm_and_larva_cycles(tl: &mechcore_engine::timeline::Timeline) {
     assert_eq!(sandworm.skills.len(), 1);
     let main = &sandworm.skills[0];
     assert_eq!(
-        (main.slot, main.skill_id, main.role, main.kind, main.melee),
-        (0, 23_001, SkillRole::Main, SkillPathKind::Direct, true)
+        (
+            main.slot,
+            main.skill_key.as_str(),
+            main.tech_key.as_deref(),
+            main.role,
+            main.kind,
+            main.melee
+        ),
+        (
+            0,
+            "main",
+            None,
+            SkillRole::Main,
+            SkillPathKind::Direct,
+            true
+        )
     );
     assert_eq!(main.weapon_indices, [0]);
     assert!(
@@ -368,7 +398,15 @@ fn assert_sandworm_and_larva_cycles(tl: &mechcore_engine::timeline::Timeline) {
         mechcore_mcfr::UnitOrigin::Produced { .. }
     ));
     assert_eq!(larva.level, 1);
-    assert_eq!(larva.skills[0].skill_id, 1_001_001);
+    assert_eq!(larva.skills[0].skill_key, "main");
+    assert!(
+        tl.events.iter().any(|e| matches!(
+            &e.payload,
+            mechcore_engine::timeline::TimelineEventPayload::UnitCreated { unit_key, .. }
+                if unit_key == "larva"
+        )),
+        "expected UnitCreated event carrying semantic unit_key == \"larva\""
+    );
 }
 
 fn assert_rhino_whirlwind_cycles(tl: &mechcore_engine::timeline::Timeline) {
@@ -376,16 +414,23 @@ fn assert_rhino_whirlwind_cycles(tl: &mechcore_engine::timeline::Timeline) {
 
     let rhino = tl.units.iter().find(|u| u.kind == "rhino").unwrap();
     assert_eq!(rhino.skills.len(), 2);
-    assert_eq!(rhino.skills[0].skill_id, 5_001);
+    assert_eq!(rhino.skills[0].skill_key, "main");
     assert_eq!(rhino.skills[0].role, SkillRole::Main);
     assert_eq!(rhino.skills[0].weapon_indices, [0, 1]);
     let ww = &rhino.skills[1];
     assert_eq!(
-        (ww.slot, ww.skill_id, ww.tech_id, ww.role, ww.kind, ww.melee),
+        (
+            ww.slot,
+            ww.skill_key.as_str(),
+            ww.tech_key.as_deref(),
+            ww.role,
+            ww.kind,
+            ww.melee
+        ),
         (
             1,
-            5_002,
-            Some(1_109),
+            "whirlwind",
+            Some("whirlwind"),
             SkillRole::Extra,
             SkillPathKind::Around,
             true
@@ -447,20 +492,28 @@ red:
         .iter()
         .find(|u| u.kind == "melting_point")
         .expect("melting_point present");
-    let slot_summary: Vec<(u16, i32, Option<i32>, &[i32])> = mp
+    let slot_summary: Vec<(u16, &str, Option<&str>, &[i32])> = mp
         .skills
         .iter()
-        .map(|s| (s.slot, s.skill_id, s.tech_id, s.weapon_indices.as_slice()))
+        .map(|s| {
+            (
+                s.slot,
+                s.skill_key.as_str(),
+                s.tech_key.as_deref(),
+                s.weapon_indices.as_slice(),
+            )
+        })
         .collect();
+    let (eb, ed) = ("electromagnetic_barrage", "energy_diffraction");
     assert_eq!(
         slot_summary,
         vec![
-            (0, 4_001, None, &[0][..]),
-            (1, 4_003, Some(1_106), &[5, 6][..]),
-            (2, 4_004, Some(1_107), &[1][..]),
-            (3, 4_004, Some(1_107), &[2][..]),
-            (4, 4_004, Some(1_107), &[3][..]),
-            (5, 4_004, Some(1_107), &[4][..]),
+            (0, "main", None, &[0][..]),
+            (1, eb, Some(eb), &[5, 6][..]),
+            (2, ed, Some(ed), &[1][..]),
+            (3, ed, Some(ed), &[2][..]),
+            (4, ed, Some(ed), &[3][..]),
+            (5, ed, Some(ed), &[4][..]),
         ]
     );
 
@@ -864,8 +917,9 @@ red:
     let melee_meta = cent
         .skills
         .iter()
-        .find(|sk| sk.skill_id == 32_002)
-        .expect("melee_mode skill slot 32002 present");
+        .find(|sk| sk.skill_key == "melee_mode")
+        .expect("melee_mode skill slot present");
+    assert_eq!(melee_meta.tech_key.as_deref(), Some("melee_mode"));
     assert!(melee_meta.preemptive);
     assert!(melee_meta.melee);
     assert_eq!(melee_meta.timing.attack_point_ms, 800);
@@ -875,8 +929,9 @@ red:
     let dual_meta = cent
         .skills
         .iter()
-        .find(|sk| sk.skill_id == 32_003)
-        .expect("dual_wield skill slot 32003 present");
+        .find(|sk| sk.skill_key == "dual_wield")
+        .expect("dual_wield skill slot present");
+    assert_eq!(dual_meta.tech_key.as_deref(), Some("dual_wield"));
     assert_eq!(
         dual_meta.weapon_mode,
         mechcore_document::build_catalog::WeaponMode::SideArm
@@ -888,9 +943,9 @@ red:
         1,
         "centurion should enter permanent preemptive melee mode once ammo empties"
     );
-    let pre = cent.preemptive[0];
+    let pre = &cent.preemptive[0];
     assert_eq!(pre.slot, melee_meta.slot);
-    assert_eq!(pre.skill_id, 32_002);
+    assert_eq!(pre.skill_key, "melee_mode");
     let ready = pre
         .ready_tick
         .expect("centurion survives the 1.5s drop-gun transition");
@@ -944,6 +999,24 @@ red:
         .iter()
         .find(|u| u.kind == "void_eye" && !u.tech_disabled.is_empty())
         .expect("at least one aerial void_eye hit by EMP");
+    assert!(
+        emp_eye
+            .buffs
+            .iter()
+            .any(|b| b.key.as_deref() == Some("electromagnetic_shot")),
+        "EMP BuffSpan must resolve semantic key: {:?}",
+        emp_eye.buffs
+    );
+    assert!(
+        tl.events.iter().any(|e| matches!(
+            &e.payload,
+            mechcore_engine::timeline::TimelineEventPayload::BuffApplied {
+                buff_key: Some(key),
+                ..
+            } if key == "electromagnetic_shot"
+        )),
+        "BuffApplied event must carry semantic buff_key"
+    );
 
     assert!(
         emp_eye.air,
@@ -956,4 +1029,43 @@ red:
     let values = dom.values();
     assert_eq!(values[0], 1, "starts airborne");
     assert!(values.contains(&0), "lands to ground under EMP");
+}
+
+#[test]
+fn production_line_track_resolves_semantic_source_key() {
+    let layout_yaml = br"
+kind: layout
+seed: 42
+round: 1
+blue:
+  techs:
+    fortress: [fang_production]
+  units:
+  - {name: fortress, index: 0, position: {x: 0, y: -150}}
+red:
+  units:
+  - {name: fortress, index: 0, position: {x: 0, y: -150}}
+";
+    let session = engine()
+        .prepare_session(
+            DocumentKind::Layout,
+            Path::new("production.yaml"),
+            layout_yaml,
+            None,
+            None,
+        )
+        .unwrap();
+    let tl = &compute_round(&session.specs[0]).unwrap().timeline;
+    let producer = tl
+        .units
+        .iter()
+        .find(|u| u.kind == "fortress" && u.original_team == 0)
+        .expect("blue fortress present");
+    assert_eq!(producer.production_lines.len(), 1);
+    assert_eq!(producer.production_lines[0].source_key, "fang_production");
+    assert_eq!(producer.custom_states, []);
+    let json = serde_json::to_value(producer).unwrap();
+    assert_eq!(json["production_lines"][0]["source_key"], "fang_production");
+    assert!(json["production_lines"][0].get("source_id").is_none());
+    assert!(json.get("custom_states").is_none());
 }

@@ -77,11 +77,67 @@ red:
 
     let (timeline, warnings) = engine.timeline_from_recording(&recording).unwrap();
     assert_eq!(warnings, Vec::<String>::new());
+    assert_eq!(timeline.schema, mechcore_engine::timeline::SCHEMA);
+    assert_eq!(timeline.schema_version, mechcore_engine::SCHEMA_VERSION);
     assert_eq!(timeline.round, 1);
     assert!(timeline.ticks > 1);
+    assert_eq!(timeline.cores[0].seat, mechcore_engine::Side::Blue);
+    assert_eq!(timeline.cores[1].seat, mechcore_engine::Side::Red);
     assert_eq!(timeline.cores[0].officers.len(), 1);
+    assert_eq!(timeline.cores[0].officers[0].key, "supply_officer");
     assert!(timeline.units.iter().any(|u| u.kind == "sniper"));
     assert!(timeline.units.iter().any(|u| u.kind == "trooper"));
+
+    // Verify Timeline v2 JSON structure: semantic keys, zero prose, no legacy numeric type IDs.
+    let v = serde_json::to_value(&timeline).unwrap();
+    assert_eq!(v["schema"], "mechcore.timeline");
+    assert_eq!(v["schema_version"], 2);
+    assert_eq!(v["cores"][0]["seat"], "blue");
+    assert_eq!(v["cores"][1]["seat"], "red");
+    assert!(v["cores"][0].get("name").is_none());
+    assert_eq!(v["cores"][0]["officers"][0]["key"], "supply_officer");
+    assert!(v["cores"][0]["officers"][0].get("id").is_none());
+    assert!(v["cores"][0]["officers"][0].get("name").is_none());
+    assert!(v["cores"][0]["officers"][0].get("effect").is_none());
+    for tc in v["cores"][0]["tower_cards"]["energy"].as_array().unwrap() {
+        assert!(tc["key"].is_string());
+        assert!(tc.get("id").is_none());
+        assert!(tc.get("name").is_none());
+    }
+    let sniper_roster = v["rosters"][0]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["kind"] == "sniper")
+        .unwrap();
+    assert_eq!(sniper_roster["techs"][0]["key"], "long_barrel");
+    assert!(sniper_roster["techs"][0].get("id").is_none());
+    let sniper_opening = v["opening"]["formations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["kind"] == "sniper")
+        .unwrap();
+    assert!(sniper_opening.get("unit_type").is_none());
+    assert_eq!(sniper_opening["equipments"][0]["key"], "range_optic");
+    assert!(sniper_opening["equipments"][0].get("id").is_none());
+    let sniper_unit = v["units"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|u| u["kind"] == "sniper")
+        .unwrap();
+    assert!(sniper_unit.get("unit_type").is_none());
+    assert!(sniper_unit.get("custom_states").is_none());
+    assert_eq!(sniper_unit["skills"][0]["skill_key"], "main");
+    assert!(sniper_unit["skills"][0].get("skill_id").is_none());
+    assert!(sniper_unit["skills"][0].get("tech_id").is_none());
+    for b in v["buildings"].as_array().unwrap() {
+        assert!(b.get("building_type").is_none());
+    }
+    for f in v["formations"].as_array().unwrap() {
+        assert!(f.get("unit_type").is_none());
+    }
 
     let session = engine
         .prepare_session(

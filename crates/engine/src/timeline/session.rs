@@ -362,7 +362,7 @@ fn prepare_match_session(
         warnings.extend(deployment.warnings.iter().cloned());
         let rosters = match_rosters(catalog, &deployment, turn, &stated, &mut research_history)?;
         let sides = [deployment.state.blue.clone(), deployment.state.red.clone()];
-        let arsenals = [arsenal(&sides[0]), arsenal(&sides[1])];
+        let arsenals = [arsenal(catalog, &sides[0]), arsenal(catalog, &sides[1])];
 
         if round_filter.is_some_and(|target| target != turn.round) {
             continue;
@@ -575,7 +575,6 @@ fn compute_match_round(
     .enumerate()
     {
         let core = &mut timeline.cores[seat];
-        core.name = header.name.clone().unwrap_or_else(|| core.name.clone());
         core.begin = Some(state.reactor_core);
         core.supply = sides[seat].supply;
         core.maximum = header.opening.as_ref().and_then(|opening| {
@@ -662,12 +661,21 @@ fn match_rosters(
                     .count(),
             );
             for tech in &mut row.techs {
-                tech.activated_this_round = tech.active && !opening.techs.contains(&tech.id);
-                tech.purchase_supply = if tech.active {
-                    research_history[seat].get(&tech.id).copied()
-                } else {
-                    mechcore_document::transition::technology_price(economy, sides[seat], tech.id)
-                };
+                let tech_id = catalog
+                    .raw
+                    .technologies
+                    .get(&row.kind)
+                    .and_then(|map| map.get(&tech.key))
+                    .map(|spec| spec.id);
+                tech.activated_this_round =
+                    tech.active && tech_id.is_some_and(|id| !opening.techs.contains(&id));
+                tech.purchase_supply = tech_id.and_then(|id| {
+                    if tech.active {
+                        research_history[seat].get(&id).copied()
+                    } else {
+                        mechcore_document::transition::technology_price(economy, sides[seat], id)
+                    }
+                });
             }
         }
     }

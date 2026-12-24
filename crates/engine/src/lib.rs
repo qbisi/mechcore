@@ -54,13 +54,13 @@ pub use state::{
 #[cfg(feature = "timeline")]
 pub use timeline::{
     AppliedDeploymentSkill, AttackCycle, BuffSpan, Building, BuildingCategory, ComputedRound,
-    ControlSpan, Deployment, DeploymentGeometry, DeploymentSkillKind, EquippedItem,
-    FollowTargetSpan, FormationTrack, NewContraption, Opening, OpeningAction, OpeningFormation,
-    OpeningOrigin, OpeningReinforceChoice, OpeningSide, PersonalShieldTrack, PreemptiveSpan,
-    PreparedSession, ProductionLineTrack, Projectile, Rebirth, RebirthSpan, RecoveredConstruction,
-    RoundSpec, Shield, SkillPathKind, SkillRole, SkillSlotMeta, SkillSlotStatus, SkillStateSpan,
-    SkillTargetSpan, SkillTiming, Stance, StatisticTrack, SweepStroke, TargetSpan, TeamSpan,
-    Terrain, TickSpan, Timeline, TimelineBuilder, TimelineEvent, TimelineEventPayload, Unit,
-    UnitSpan, WeaponRotationTrack, compute_round, compute_round_cancellable, prepare_session_with,
-    timeline_from_recording_with,
+    ControlSpan, CustomStateSpan, Deployment, DeploymentGeometry, DeploymentSkillKind,
+    EquippedItem, FollowTargetSpan, FormationTrack, NewContraption, Opening, OpeningAction,
+    OpeningFormation, OpeningOrigin, OpeningReinforceChoice, OpeningSide, PersonalShieldTrack,
+    PreemptiveSpan, PreparedSession, ProductionLineTrack, Projectile, Rebirth, RebirthSpan,
+    RecoveredConstruction, RoundSpec, SCHEMA_VERSION, Shield, SkillPathKind, SkillRole,
+    SkillSlotMeta, SkillSlotStatus, SkillStateSpan, SkillTargetSpan, SkillTiming, Stance,
+    StatisticTrack, SweepStroke, TargetSpan, TeamSpan, Terrain, TickSpan, Timeline,
+    TimelineBuilder, TimelineEvent, TimelineEventPayload, Unit, UnitSpan, WeaponRotationTrack,
+    compute_round, compute_round_cancellable, prepare_session_with, timeline_from_recording_with,
 };

@@ -8,16 +8,16 @@ const referenceCatalog = JSON.parse(readFileSync(new URL('../../../../packs/refe
 
 // Built-in sprite units that define bespoke weapon muzzle mounts in sprites.js.
 const BUILTIN_RANGED_MUZZLES = [
-  ['marksman', 2001, 0], ['arclight', 15001, 0], ['sledgehammer', 13001, 0],
-  ['mustang', 7001, 0], ['fire_badger', 20001, 0], ['sabertooth', 21001, 0],
-  ['tarantula', 24001, 0], ['scorpion', 19001, 0], ['typhoon', 22001, 0],
-  ['farseer', 26001, 0], ['hound', 28001, 0], ['vulcan', 3001, 0],
-  ['war_factory', 17001, 0], ['wraith', 18001, 0], ['mountain', 2002001, 0],
-  ['fang', 9001, 0], ['wasp', 6001, 0], ['phoenix', 16001, 0],
-  ['void_eye', 30001, 0], ['vortex', 31001, 0], ['steel_ball', 8001, 0],
-  ['stormcaller', 12001, 0], ['hacker', 14001, 0], ['phantom_ray', 25001, 0],
-  ['centurion', 32001, 0], ['fortress', 1001, 0], ['melting_point', 4001, 0],
-  ['overlord', 11001, 0], ['raiden', 27001, 0], ['abyss', 29001, 0],
+  ['marksman', 'main', 0], ['arclight', 'main', 0], ['sledgehammer', 'main', 0],
+  ['mustang', 'main', 0], ['fire_badger', 'main', 0], ['sabertooth', 'main', 0],
+  ['tarantula', 'main', 0], ['scorpion', 'main', 0], ['typhoon', 'main', 0],
+  ['farseer', 'main', 0], ['hound', 'main', 0], ['vulcan', 'main', 0],
+  ['war_factory', 'main', 0], ['wraith', 'main', 0], ['mountain', 'main', 0],
+  ['fang', 'main', 0], ['wasp', 'main', 0], ['phoenix', 'main', 0],
+  ['void_eye', 'main', 0], ['vortex', 'main', 0], ['steel_ball', 'main', 0],
+  ['stormcaller', 'main', 0], ['hacker', 'main', 0], ['phantom_ray', 'main', 0],
+  ['centurion', 'main', 0], ['fortress', 'main', 0], ['melting_point', 'main', 0],
+  ['overlord', 'main', 0], ['raiden', 'main', 0], ['abyss', 'main', 0],
 ];
 
 function loadRuntime() {
@@ -192,14 +192,14 @@ function encodeConst(value, count) {
 function makeBaseTimeline(overrides = {}) {
   return {
     schema: 'mechcore.timeline',
+    schema_version: 2,
     producer: 'simulator',
     round: 1,
-    title: 'Actions & Muzzles',
     ticks_per_second: 20,
     ticks: 60,
     cores: [
-      { name: 'Blue', begin: 3000, maximum: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
-      { name: 'Red', begin: 3000, maximum: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
+      { seat: 'blue', begin: 3000, maximum: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
+      { seat: 'red', begin: 3000, maximum: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
     ],
     rosters: [[], []],
     arsenals: [{ skills: [], equipment: [] }, { skills: [], equipment: [] }],
@@ -229,8 +229,8 @@ test('weaponMuzzles covers every non-melee ranged/beam unit and combat building 
   const { Sprites } = loadRuntime();
   const validFrames = new Set(['body', 'turret', 'weapon']);
 
-  for (const [kind, skillId, weaponIdx] of BUILTIN_RANGED_MUZZLES) {
-    const mounts = Sprites.weaponMuzzles(kind, skillId, weaponIdx, 0, 0);
+  for (const [kind, skillKey, weaponIdx] of BUILTIN_RANGED_MUZZLES) {
+    const mounts = Sprites.weaponMuzzles(kind, skillKey, weaponIdx, 0, 0);
     assert.ok(Array.isArray(mounts) && mounts.length > 0, `${kind} must expose main muzzle mount`);
     for (const m of mounts) {
       assert.ok(validFrames.has(m.frame), `${kind} invalid frame ${m.frame}`);
@@ -240,7 +240,7 @@ test('weaponMuzzles covers every non-melee ranged/beam unit and combat building 
   }
 
   for (const [kind, u] of Object.entries(referenceCatalog.units)) {
-    const mounts = Sprites.weaponMuzzles(kind, u.main_skill, u.attack.weapons.indices[0], 0, 0);
+    const mounts = Sprites.weaponMuzzles(kind, 'main', u.attack.weapons.indices[0], 0, 0);
     assert.equal(mounts, undefined, `reference unit ${kind} gracefully falls back to default muzzle`);
   }
 
@@ -251,42 +251,42 @@ test('weaponMuzzles covers every non-melee ranged/beam unit and combat building 
   }
 
   // Distinct multi-skill and multi-weapon mounts
-  const vulcanMain = Sprites.weaponMuzzles('vulcan', 3001, 0, 0, 0);
-  const vulcanBombL = Sprites.weaponMuzzles('vulcan', 3002, 2, 1, 0);
-  const vulcanBombR = Sprites.weaponMuzzles('vulcan', 3003, 3, 1, 0);
+  const vulcanMain = Sprites.weaponMuzzles('vulcan', 'main', 0, 0, 0);
+  const vulcanBombL = Sprites.weaponMuzzles('vulcan', 'incendiary_bomb', 2, 1, 0);
+  const vulcanBombR = Sprites.weaponMuzzles('vulcan', 'sticky_oil_bomb', 3, 1, 0);
   assert.equal(vulcanMain.length, 2);
   assert.equal(vulcanBombL.length, 1);
   assert.equal(vulcanBombR.length, 1);
   assert.ok(vulcanBombL[0].tip[0] < 0 && vulcanBombR[0].tip[0] > 0);
 
-  const mpMain = Sprites.weaponMuzzles('melting_point', 4001, 0, 0, 0);
-  const mpEmpL = Sprites.weaponMuzzles('melting_point', 4003, 5, 1, 0);
-  const mpEmpR = Sprites.weaponMuzzles('melting_point', 4003, 6, 1, 0);
-  const mpLegs = [1, 2, 3, 4].map((w) => Sprites.weaponMuzzles('melting_point', 4004, w, w, 0)[0]);
+  const mpMain = Sprites.weaponMuzzles('melting_point', 'main', 0, 0, 0);
+  const mpEmpL = Sprites.weaponMuzzles('melting_point', 'electromagnetic_barrage', 5, 1, 0);
+  const mpEmpR = Sprites.weaponMuzzles('melting_point', 'electromagnetic_barrage', 6, 1, 0);
+  const mpLegs = [1, 2, 3, 4].map((w) => Sprites.weaponMuzzles('melting_point', 'energy_diffraction', w, w, 0)[0]);
   assert.equal(mpMain[0].frame, 'turret');
   assert.equal(mpEmpL[0].frame, 'turret');
   assert.ok(mpEmpL[0].tip[0] < 0 && mpEmpR[0].tip[0] > 0);
   assert.equal(new Set(mpLegs.map((m) => m.tip.join(','))).size, 4);
   assert.ok(mpLegs.every((m) => m.frame === 'body'));
 
-  const wfCorners = [0, 1, 2, 3].map((w) => Sprites.weaponMuzzles('war_factory', 17001, w, w, 0)[0]);
+  const wfCorners = [0, 1, 2, 3].map((w) => Sprites.weaponMuzzles('war_factory', 'main', w, w, 0)[0]);
   assert.equal(new Set(wfCorners.map((m) => m.pivot.join(','))).size, 4);
   assert.ok(wfCorners.every((m) => m.frame === 'weapon'));
 
-  const sabSideL = Sprites.weaponMuzzles('sabertooth', 21003, 4, 1, 0)[0];
-  const sabSideR = Sprites.weaponMuzzles('sabertooth', 21003, 5, 2, 0)[0];
+  const sabSideL = Sprites.weaponMuzzles('sabertooth', 'secondary_armament', 4, 1, 0)[0];
+  const sabSideR = Sprites.weaponMuzzles('sabertooth', 'secondary_armament', 5, 2, 0)[0];
   assert.equal(sabSideL.frame, 'weapon');
   near(sabSideL.pivot[0], -10.4, 1e-4, 'sabertooth left side turret x');
   near(sabSideR.pivot[0], 10.4, 1e-4, 'sabertooth right side turret x');
   near(sabSideL.tip[1], -4.4, 1e-4, 'sabertooth side barrel length');
 
-  const wraithAll = Array.from({ length: 8 }, (_, w) => Sprites.weaponMuzzles('wraith', 18001, w, w, 0)[0]);
+  const wraithAll = Array.from({ length: 8 }, (_, w) => Sprites.weaponMuzzles('wraith', 'main', w, w, 0)[0]);
   assert.equal(new Set(wraithAll.map((m) => m.tip.map((v) => v.toFixed(2)).join(','))).size, 8);
 
-  assert.equal(Sprites.weaponMuzzles('centurion', 32002, 0, 1, 0), undefined);
-  assert.equal(Sprites.weaponMuzzles('centurion', 32001, 0, 0, 0, 'default')[0].frame, 'turret');
-  assert.ok(Sprites.weaponMuzzles('centurion', 32001, 0, 0, 0, 'dual')[0].tip[0] > 0);
-  assert.ok(Sprites.weaponMuzzles('centurion', 32003, 2, 1, 0, 'dual')[0].tip[0] < 0);
+  assert.equal(Sprites.weaponMuzzles('centurion', 'melee_mode', 0, 1, 0), undefined);
+  assert.equal(Sprites.weaponMuzzles('centurion', 'main', 0, 0, 0, 'default')[0].frame, 'turret');
+  assert.ok(Sprites.weaponMuzzles('centurion', 'main', 0, 0, 0, 'dual')[0].tip[0] > 0);
+  assert.ok(Sprites.weaponMuzzles('centurion', 'dual_wield', 2, 1, 0, 'dual')[0].tip[0] < 0);
 
   const rf0 = Sprites.weaponMuzzles('rapid_fire_turret', null, 0, 0, 0)[0];
   const rf1 = Sprites.weaponMuzzles('rapid_fire_turret', null, 0, 0, 1)[0];
@@ -300,14 +300,13 @@ test('player projects pivoted turret, independent weapon_rotations, and building
     units: [
       {
         id: 1,
-        unit_type: 26,
         original_team: 0,
         kind: 'farseer',
         air: false,
         level: 1,
         radius: 500,
         max_life: 5000,
-        skills: [{ slot: 0, skill_id: 26001, kind: 'projectile', melee: false, weapon_indices: [0] }],
+        skills: [{ slot: 0, skill_key: 'main', kind: 'projectile', melee: false, weapon_indices: [0] }],
         spans: [{
           from: 1, to: N, rebirth_count: 0,
           x: encodeConst(0, N), y: encodeConst(0, N), z: encodeConst(0, N),
@@ -325,7 +324,6 @@ test('player projects pivoted turret, independent weapon_rotations, and building
       },
       {
         id: 2,
-        unit_type: 17,
         original_team: 0,
         kind: 'war_factory',
         air: false,
@@ -333,8 +331,8 @@ test('player projects pivoted turret, independent weapon_rotations, and building
         radius: 2500,
         max_life: 25000,
         skills: [
-          { slot: 0, skill_id: 17001, kind: 'projectile', melee: false, weapon_indices: [0] },
-          { slot: 1, skill_id: 17001, kind: 'projectile', melee: false, weapon_indices: [1] },
+          { slot: 0, skill_key: 'main', kind: 'projectile', melee: false, weapon_indices: [0] },
+          { slot: 1, skill_key: 'main', kind: 'projectile', melee: false, weapon_indices: [1] },
         ],
         spans: [{
           from: 1, to: N, rebirth_count: 0,
@@ -356,7 +354,6 @@ test('player projects pivoted turret, independent weapon_rotations, and building
       },
       {
         id: 3,
-        unit_type: 3,
         original_team: 0,
         kind: 'vulcan',
         air: false,
@@ -364,8 +361,8 @@ test('player projects pivoted turret, independent weapon_rotations, and building
         radius: 1000,
         max_life: 20000,
         skills: [
-          { slot: 0, skill_id: 3001, kind: 'projectile', melee: false, weapon_indices: [0, 1] },
-          { slot: 1, skill_id: 3002, kind: 'projectile', melee: false, weapon_indices: [2, 3] },
+          { slot: 0, skill_key: 'main', kind: 'projectile', melee: false, weapon_indices: [0, 1] },
+          { slot: 1, skill_key: 'incendiary_bomb', tech_key: 'incendiary_bomb', kind: 'projectile', melee: false, weapon_indices: [2, 3] },
         ],
         spans: [{
           from: 1, to: N, rebirth_count: 0,
@@ -511,7 +508,6 @@ test('player drives Centurion punch, Rhino Whirlwind spin, and beam/direct attac
     units: [
       {
         id: 1,
-        unit_type: 32,
         original_team: 0,
         kind: 'centurion',
         air: false,
@@ -519,8 +515,8 @@ test('player drives Centurion punch, Rhino Whirlwind spin, and beam/direct attac
         radius: 1000,
         max_life: 15000,
         skills: [
-          { slot: 0, skill_id: 32001, kind: 'projectile', melee: false, weapon_mode: 'normal', weapon_indices: [0], timing: { prepare_ms: 100, attack_point_ms: 100, backswing_ms: 0, cooling_ms: 100 } },
-          { slot: 1, skill_id: 32002, kind: 'direct', melee: true, weapon_mode: 'normal', preemptive: true, weapon_indices: [0], timing: { prepare_ms: 100, attack_point_ms: 800, backswing_ms: 200, cooling_ms: 0 } },
+          { slot: 0, skill_key: 'main', kind: 'projectile', melee: false, weapon_mode: 'normal', weapon_indices: [0], timing: { prepare_ms: 100, attack_point_ms: 100, backswing_ms: 0, cooling_ms: 100 } },
+          { slot: 1, skill_key: 'melee_mode', tech_key: 'melee_mode', kind: 'direct', melee: true, weapon_mode: 'normal', preemptive: true, weapon_indices: [0], timing: { prepare_ms: 100, attack_point_ms: 800, backswing_ms: 200, cooling_ms: 0 } },
         ],
         spans: [{
           from: 1, to: N, rebirth_count: 0,
@@ -530,7 +526,7 @@ test('player drives Centurion punch, Rhino Whirlwind spin, and beam/direct attac
           weapon_rotations: [],
         }],
         teams: [{ from: 1, to: N, team: 0 }],
-        preemptive: [{ slot: 1, skill_id: 32002, from: 5, to: N, ready_tick: 15 }],
+        preemptive: [{ slot: 1, skill_key: 'melee_mode', from: 5, to: N, ready_tick: 15 }],
         attack_cycles: [
           { slot: 1, sequence: 0, attack_index: 0, start_tick: 20, impact_tick: 24, end_tick: 30, interval_ticks: 32, cancelled: false, target: { kind: 'unit', id: 4 } },
         ],
@@ -540,7 +536,6 @@ test('player drives Centurion punch, Rhino Whirlwind spin, and beam/direct attac
       },
       {
         id: 2,
-        unit_type: 5,
         original_team: 0,
         kind: 'rhino',
         air: false,
@@ -548,8 +543,8 @@ test('player drives Centurion punch, Rhino Whirlwind spin, and beam/direct attac
         radius: 1000,
         max_life: 18000,
         skills: [
-          { slot: 0, skill_id: 5001, kind: 'direct', melee: true, weapon_indices: [0, 1] },
-          { slot: 1, skill_id: 5002, kind: 'around', melee: true, weapon_indices: [] },
+          { slot: 0, skill_key: 'main', kind: 'direct', melee: true, weapon_indices: [0, 1] },
+          { slot: 1, skill_key: 'whirlwind', tech_key: 'whirlwind', kind: 'around', melee: true, weapon_indices: [] },
         ],
         spans: [{
           from: 1, to: N, rebirth_count: 0,
@@ -568,7 +563,6 @@ test('player drives Centurion punch, Rhino Whirlwind spin, and beam/direct attac
       },
       {
         id: 3,
-        unit_type: 4,
         original_team: 0,
         kind: 'melting_point',
         air: false,
@@ -576,8 +570,8 @@ test('player drives Centurion punch, Rhino Whirlwind spin, and beam/direct attac
         radius: 1500,
         max_life: 30000,
         skills: [
-          { slot: 0, skill_id: 4001, kind: 'laser', melee: false, weapon_indices: [0] },
-          { slot: 1, skill_id: 4004, kind: 'laser', melee: false, weapon_indices: [1] },
+          { slot: 0, skill_key: 'main', kind: 'laser', melee: false, weapon_indices: [0] },
+          { slot: 1, skill_key: 'energy_diffraction', tech_key: 'energy_diffraction', kind: 'laser', melee: false, weapon_indices: [1] },
         ],
         spans: [{
           from: 1, to: N, rebirth_count: 0,
@@ -596,14 +590,13 @@ test('player drives Centurion punch, Rhino Whirlwind spin, and beam/direct attac
       },
       {
         id: 4,
-        unit_type: 1,
         original_team: 1,
         kind: 'fortress',
         air: false,
         level: 1,
         radius: 1500,
         max_life: 40000,
-        skills: [{ slot: 0, skill_id: 1001, kind: 'projectile', melee: false, weapon_indices: [0, 3] }],
+        skills: [{ slot: 0, skill_key: 'main', kind: 'projectile', melee: false, weapon_indices: [0, 3] }],
         spans: [{
           from: 1, to: N, rebirth_count: 0,
           x: encodeConst(0, N), y: encodeConst(0, N), z: encodeConst(5000, N),
@@ -646,10 +639,10 @@ test('player drives Centurion punch, Rhino Whirlwind spin, and beam/direct attac
   const rSpin = player.samplePose(rhino, 23);
   assert.ok(rSpin.spin > 0.3 && rSpin.spin < 0.6, `rhino spin=${rSpin.spin}`);
 
-  // Melting Point laser beam cycle drives both strike & fireAge/fireWeapon/fireSkillId
+  // Melting Point laser beam cycle drives both strike & fireAge/fireWeapon/fireSkillKey
   const mpBeam = player.samplePose(mp, 20);
   assert.ok(mpBeam.strike > 0 && mpBeam.strike < 1, `melting_point beam strike=${mpBeam.strike}`);
-  assert.equal(mpBeam.fireSkillId, 4004);
+  assert.equal(mpBeam.fireSkillKey, 'energy_diffraction');
   assert.equal(mpBeam.fireWeapon, 1);
   assert.ok(mpBeam.fireAge < 0.25, `melting_point beam fireAge=${mpBeam.fireAge}`);
 
@@ -664,7 +657,7 @@ test('player drives Centurion punch, Rhino Whirlwind spin, and beam/direct attac
   const rig = new Scene3D.Rig();
   const drawCent = (overrides) => {
     rig.clear();
-    Models3D.draw(rig, { kind: 'centurion', unit_type: 32, air: false }, Object.assign(Sprites.pose(), overrides), 0, 0, 0, 0, 1, 100);
+    Models3D.draw(rig, { kind: 'centurion', air: false }, Object.assign(Sprites.pose(), overrides), 0, 0, 0, 0, 1, 100);
     return rig.batches.map((b) => b.data.slice(0, b.count * 20));
   };
   const centRest = drawCent({});
@@ -674,8 +667,8 @@ test('player drives Centurion punch, Rhino Whirlwind spin, and beam/direct attac
 
 test('player renders continuous Hacker control beams without damage events and Abyss horizontal vs vertical sweeps', () => {
   const N = 60;
-  const makeUnit = (id, unitType, kind, team, x, z, extra = {}) => ({
-    id, unit_type: unitType, original_team: team, kind, air: kind === 'abyss', level: 1,
+  const makeUnit = (id, kind, team, x, z, extra = {}) => ({
+    id, original_team: team, kind, air: kind === 'abyss', level: 1,
     radius: kind === 'abyss' ? 2000 : 1000, max_life: 10000,
     skills: [],
     spans: [{
@@ -698,10 +691,10 @@ test('player renders continuous Hacker control beams without damage events and A
   const hackerTimeline = makeBaseTimeline({
     ticks: N,
     units: [
-      makeUnit(1, 14, 'hacker', 0, 0, -5000, {
+      makeUnit(1, 'hacker', 0, 0, -5000, {
         skills: [
-          { slot: 0, skill_id: 14001, kind: 'control_beam', melee: false, weapon_indices: [4] },
-          { slot: 1, skill_id: 14002, kind: 'control_beam', melee: false, weapon_indices: [0] },
+          { slot: 0, skill_key: 'main', kind: 'control_beam', melee: false, weapon_indices: [4] },
+          { slot: 1, skill_key: 'multi_control', tech_key: 'multi_control', kind: 'control_beam', melee: false, weapon_indices: [0] },
         ],
         skill_states: [
           { slot: 0, status: 'attack', from: 10, to: 30 },
@@ -712,10 +705,10 @@ test('player renders continuous Hacker control beams without damage events and A
           { slot: 1, from: 10, to: 30, target: { kind: 'unit', id: 3 } },
         ],
       }),
-      makeUnit(2, 10, 'crawler', 1, -1500, 2000, {
+      makeUnit(2, 'crawler', 1, -1500, 2000, {
         controls: [{ from: 10, to: 30, progress: encodeConst(5000, 21), sources: [{ kind: 'unit', id: 1 }] }],
       }),
-      makeUnit(3, 10, 'crawler', 1, 1500, 2000, {
+      makeUnit(3, 'crawler', 1, 1500, 2000, {
         controls: [{ from: 10, to: 30, progress: encodeConst(3000, 21), sources: [{ kind: 'unit', id: 1 }] }],
       }),
     ],
@@ -730,21 +723,21 @@ test('player renders continuous Hacker control beams without damage events and A
   // Verify all 5 Hacker control claw tips are distinct and ordered by native weapon index (0..4):
   // left outer (-10), left inner (-4.6), right inner (+4.6), right outer (+8.2), center claw (0, -9).
   const { Sprites } = loadRuntime();
-  const clawTips = [0, 1, 2, 3, 4].map((w) => Sprites.weaponMuzzles('hacker', w === 4 ? 14001 : 14002, w, 0, 0)[0]);
+  const clawTips = [0, 1, 2, 3, 4].map((w) => Sprites.weaponMuzzles('hacker', w === 4 ? 'main' : 'multi_control', w, 0, 0)[0]);
   assert.ok(clawTips[0].tip[0] < clawTips[1].tip[0] && clawTips[1].tip[0] < 0);
   assert.ok(clawTips[3].tip[0] > clawTips[2].tip[0] && clawTips[2].tip[0] > 0);
   assert.equal(clawTips[4].tip[0], 0, '5th middle control claw must sit on centerline');
   assert.ok(clawTips[4].tip[1] < -5, '5th middle control claw tip must extend forward past the core');
-  // Base Hacker without 14002 emits 5 converging beams (center + 4 auxiliary side claws).
+  // Base Hacker without multi_control emits 5 converging beams (center + 4 auxiliary side claws).
   const baseHackerTimeline = makeBaseTimeline({
     ticks: N,
     units: [
-      makeUnit(1, 14, 'hacker', 0, 0, -5000, {
-        skills: [{ slot: 0, skill_id: 14001, kind: 'control_beam', melee: false, weapon_indices: [4] }],
+      makeUnit(1, 'hacker', 0, 0, -5000, {
+        skills: [{ slot: 0, skill_key: 'main', kind: 'control_beam', melee: false, weapon_indices: [4] }],
         skill_states: [{ slot: 0, status: 'attack', from: 10, to: 30 }],
         skill_targets: [{ slot: 0, from: 10, to: 30, target: { kind: 'unit', id: 2 } }],
       }),
-      makeUnit(2, 10, 'crawler', 1, 0, 2000),
+      makeUnit(2, 'crawler', 1, 0, 2000),
     ],
     events: [],
   });
@@ -756,12 +749,12 @@ test('player renders continuous Hacker control beams without damage events and A
   const clampTimeline = makeBaseTimeline({
     ticks: N,
     units: [
-      makeUnit(1, 14, 'hacker', 0, 0, -5000, {
-        skills: [{ slot: 0, skill_id: 14001, kind: 'control_beam', melee: false, weapon_indices: [4] }],
+      makeUnit(1, 'hacker', 0, 0, -5000, {
+        skills: [{ slot: 0, skill_key: 'main', kind: 'control_beam', melee: false, weapon_indices: [4] }],
         skill_states: [{ slot: 0, status: 'attack', from: 10, to: 30 }],
         skill_targets: [{ slot: 0, from: 10, to: 30, target: { kind: 'unit', id: 2 } }],
       }),
-      makeUnit(2, 10, 'crawler', 1, 0, 2000, {
+      makeUnit(2, 'crawler', 1, 0, 2000, {
         max_life: 250,
         spans: [{
           from: 1, to: N, rebirth_count: 0,
@@ -790,9 +783,9 @@ test('player renders continuous Hacker control beams without damage events and A
   const makeAbyssTimeline = (start, end, withShield = false) => makeBaseTimeline({
     ticks: N,
     units: [
-      makeUnit(1, 29, 'abyss', 0, 0, -10000, {
+      makeUnit(1, 'abyss', 0, 0, -10000, {
         skills: [{
-          slot: 0, skill_id: 29001, kind: 'sweep', melee: false, weapon_mode: 'normal', weapon_indices: [3],
+          slot: 0, skill_key: 'main', kind: 'sweep', melee: false, weapon_mode: 'normal', weapon_indices: [3],
           timing: { prepare_ms: 0, attack_point_ms: 0, backswing_ms: 0, cooling_ms: 0 },
         }],
         attack_cycles: [{
@@ -801,7 +794,7 @@ test('player renders continuous Hacker control beams without damage events and A
           sweep: { start, end, width: 1000, duration_ticks: 40, targets_air: false, crosses_shields: false },
         }],
       }),
-      makeUnit(2, 10, 'crawler', 1, 0, 5000),
+      makeUnit(2, 'crawler', 1, 0, 5000),
     ],
     shields: withShield ? [{
       id: 1, team: 1, source: 'owner_advanced', round_policy: 'remove',
@@ -829,14 +822,14 @@ test('player renders continuous Hacker control beams without damage events and A
   const twinAndEmpTimeline = makeBaseTimeline({
     ticks: N,
     units: [
-      makeUnit(1, 12, 'steel_ball', 0, 0, -3000, {
+      makeUnit(1, 'steel_ball', 0, 0, -3000, {
         air: false,
         skills: [{
-          slot: 0, skill_id: 12001, kind: 'laser', melee: false, weapon_mode: 'normal', weapon_indices: [0, 1],
+          slot: 0, skill_key: 'main', kind: 'laser', melee: false, weapon_mode: 'normal', weapon_indices: [0, 1],
           timing: { prepare_ms: 400, attack_point_ms: 0, backswing_ms: 0, cooling_ms: 0 },
         }],
       }),
-      makeUnit(2, 30, 'void_eye', 1, 0, 3000, {
+      makeUnit(2, 'void_eye', 1, 0, 3000, {
         air: true,
         spans: [{
           from: 1, to: N, rebirth_count: 0,
@@ -930,7 +923,7 @@ test('Centurion 3-stage melee transformation and 4-move pile-bunker choreography
   };
   const draw3D = (ov) => {
     rig.clear();
-    Models3D.draw(rig, { kind: 'centurion', unit_type: 32, air: false }, Object.assign(Sprites.pose(), ov), 0, 0, 0, 0, 1, 100);
+    Models3D.draw(rig, { kind: 'centurion', air: false }, Object.assign(Sprites.pose(), ov), 0, 0, 0, 0, 1, 100);
     assert.equal(rig.depth, 0);
     return rig.batches.map((b) => Array.from(b.data.slice(0, b.count * 20)));
   };
@@ -964,8 +957,8 @@ test('Centurion 3-stage melee transformation and 4-move pile-bunker choreography
 
   // 3. Player timeline integration: Centurion with Dual Wield entering preemptive melee
   const N = 80;
-  const makeTestUnit = (id, unitType, kind, team, x, z, extra = {}) => ({
-    id, unit_type: unitType, original_team: team, kind, air: false, level: 1,
+  const makeTestUnit = (id, kind, team, x, z, extra = {}) => ({
+    id, original_team: team, kind, air: false, level: 1,
     radius: 1000, max_life: 10000,
     skills: [],
     spans: [{
@@ -986,16 +979,16 @@ test('Centurion 3-stage melee transformation and 4-move pile-bunker choreography
   const centTimeline = makeBaseTimeline({
     ticks: N,
     units: [
-      makeTestUnit(1, 32, 'centurion', 0, 0, -2000, {
+      makeTestUnit(1, 'centurion', 0, 0, -2000, {
         skills: [
-          { slot: 0, skill_id: 32001, kind: 'projectile', melee: false, weapon_mode: 'normal', weapon_indices: [0], timing: { prepare_ms: 100, attack_point_ms: 100, backswing_ms: 0, cooling_ms: 100 } },
-          { slot: 1, skill_id: 32003, kind: 'projectile', melee: false, weapon_mode: 'side_arm', weapon_indices: [1], timing: { prepare_ms: 100, attack_point_ms: 100, backswing_ms: 0, cooling_ms: 100 } },
-          { slot: 2, skill_id: 32002, kind: 'melee', melee: true, weapon_mode: 'normal', weapon_indices: [0], timing: { prepare_ms: 0, attack_point_ms: 800, backswing_ms: 200, cooling_ms: 0 } },
+          { slot: 0, skill_key: 'main', kind: 'projectile', melee: false, weapon_mode: 'normal', weapon_indices: [0], timing: { prepare_ms: 100, attack_point_ms: 100, backswing_ms: 0, cooling_ms: 100 } },
+          { slot: 1, skill_key: 'dual_wield', tech_key: 'dual_wield', kind: 'projectile', melee: false, weapon_mode: 'side_arm', weapon_indices: [1], timing: { prepare_ms: 100, attack_point_ms: 100, backswing_ms: 0, cooling_ms: 100 } },
+          { slot: 2, skill_key: 'melee_mode', tech_key: 'melee_mode', kind: 'direct', melee: true, weapon_mode: 'normal', weapon_indices: [0], timing: { prepare_ms: 0, attack_point_ms: 800, backswing_ms: 200, cooling_ms: 0 } },
         ],
-        preemptive: [{ slot: 2, skill_id: 32002, from: 10, to: N, ready_tick: 40 }],
+        preemptive: [{ slot: 2, skill_key: 'melee_mode', from: 10, to: N, ready_tick: 40 }],
         attack_cycles: [{ slot: 2, start_tick: 45, impact_tick: 61, end_tick: 65, sequence: 0, interval_ticks: 32 }],
       }),
-      makeTestUnit(2, 1, 'fortress', 1, 0, 2000),
+      makeTestUnit(2, 'fortress', 1, 0, 2000),
     ],
     events: [],
   });

@@ -33,21 +33,21 @@ const ArsenalPanel=(()=>{
       const list=document.createElement('section');list.className='arsenal-list '+group;
       list.setAttribute('aria-label',group==='skills'?'Battlefield skills':'Unequipped items');
       for(const entry of entries){
-        const asset=safeAssets[group][entry.id];
+        const asset=safeAssets[group][entry.key];
         const skill=group==='skills';
         const state=skill?(entry.released?'deployed':entry.used?'used':entry.cooldown>0?'cooling':'ready'):'inventory';
         const status=skill?(entry.released?'Deployed this round':entry.used?'Used this round':entry.cooldown>0?`Cooldown: ${entry.cooldown} rounds`:'Available'):
           "Unequipped";
-        const name=asset?.name||(entry.kind?humanize(entry.kind):String(entry.id));
+        const name=asset?.name||humanize(entry.key);
         const card=document.createElement('button');card.type='button';card.className='arsenal-card '+state;
-        card.dataset[skill?'skillId':'equipmentId']=String(entry.id);
+        card.dataset[skill?'skillKey':'equipmentKey']=String(entry.key);
         card.setAttribute('aria-label',`${name}: ${status}`);
         if(asset?.icon&&safeAssets.images[asset.icon]){
           const icon=document.createElement('img');icon.src=safeAssets.images[asset.icon];icon.alt='';icon.draggable=false;card.append(icon);
         }else{
           const fallback=document.createElement('span');
           fallback.className='arsenal-fallback-badge';
-          fallback.textContent=badgeText(asset?.name||entry.kind,skill?'SK':'EQ');
+          fallback.textContent=badgeText(asset?.name||entry.key,skill?'SK':'EQ');
           card.append(fallback);
         }
         const label=skill?(state==='cooling'?String(entry.cooldown):entry.released||entry.used?'✓':''):'';

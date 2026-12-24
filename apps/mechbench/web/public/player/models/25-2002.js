@@ -686,7 +686,7 @@ Models3D.unit(32, 'centurion', (m, p, c) => {
           m.box(0.72 * s, -1.13, -0.73, 0.67, 0.87, 1.29, c.white);
         }
       }
-      if (p.fireSkillId === 32004 && m.flash > 0) m.ball(0, -2.8, 0.4, 2.4 * m.flash, 4.6 * m.flash, 2.4 * m.flash, c.hot);
+      if (p.fireSkillKey === 'homing_missile' && m.flash > 0) m.ball(0, -2.8, 0.4, 2.4 * m.flash, 4.6 * m.flash, 2.4 * m.flash, c.hot);
     });
 
     // Right shoulder hinged back pylon (stays on back even after melee deployment).
@@ -824,8 +824,8 @@ Models3D.unit(32, 'centurion', (m, p, c) => {
       }
     } else if (cs.isDual) {
       // DUAL-WIELD MODE (32001 right + 32003 left): twin forward-pointing heavy autocannons.
-      const rightFiring = p.fireSkillId == null || p.fireSkillId === 32001;
-      const leftFiring = p.fireSkillId === 32003;
+      const rightFiring = p.fireSkillKey == null || p.fireSkillKey === 'main';
+      const leftFiring = p.fireSkillKey === 'dual_wield';
       const rightRecoil = rightFiring ? 1.54 * m.kick : 0;
       const leftRecoil = leftFiring ? 1.54 * m.kick : 0;
       for (const [s, rec, firing] of [[-1, leftRecoil, leftFiring], [1, rightRecoil, rightFiring]]) {
@@ -834,7 +834,7 @@ Models3D.unit(32, 'centurion', (m, p, c) => {
       }
     } else {
       // DEFAULT RANGED MODE: off hand closes round the front grip as the gun arm elevates.
-      const gunShot = p.fireSkillId == null || p.fireSkillId === 32001;
+      const gunShot = p.fireSkillKey == null || p.fireSkillKey === 'main';
       const recoil = gunShot ? 1.54 * m.kick : 0;
       const hold = 0.27 * stride + 0.24 * brace;
       m.rod(-6.11, 0, 5.85, -6.27, -2.46, 1.27, 3.31, c.dark);

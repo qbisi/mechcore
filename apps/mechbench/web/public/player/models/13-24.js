@@ -565,7 +565,7 @@ Models3D.unit(21, 'sabertooth', (m, p, c) => {
     m.box(s * 9.3, 1.1, 3.2, 2.6, 1.4, 1.2, c.pale);
     const sideWeapon = s < 0 ? 4 : 5;
     const sideRot = p.weaponRotations?.get(sideWeapon) ?? 0;
-    const sideFiring = p.fireSkillId === 21003 && p.fireWeapon === sideWeapon;
+    const sideFiring = p.fireSkillKey === 'secondary_armament' && p.fireWeapon === sideWeapon;
     const sideKick = sideFiring ? m.kick * 0.9 : 0;
     m.group(s * 10.4, 1.1, 3.2, sideRot, 0, 0, () => {
       m.cyl(0, 0, 0, 2.5, 2.5, 2.1, c.dark);
@@ -594,7 +594,7 @@ Models3D.unit(21, 'sabertooth', (m, p, c) => {
       m.box(0, 0.42, 3.99, 1.27, 0.37, 0.22, c.team);
     }
     for (const s of [-1, 1]) {
-      const mainShot = p.fireSkillId == null || p.fireSkillId === 21001;
+      const mainShot = p.fireSkillKey == null || p.fireSkillKey === 'main';
       const active = mainShot && (p.fireWeapon === 0 ? s < 0 : p.fireWeapon === 2 ? s > 0 : p.fireIndex % 2 === (s > 0 ? 1 : 0));
       const d = mainShot ? m.kick * (active ? 2.12 : 0.12) : 0;
       const x = s * 2.91;
@@ -649,7 +649,7 @@ Models3D.unit(22, 'typhoon', (m, p, c) => {
         m.box(s * 4.14, -2.19, 1.63, 2.64, 3.23, 1.52, c.deep);
         for (let i = 0; i < 3; i++) m.box(s * 8.24, -0.84, 0.28 + i * 0.7, 0.53, 2.5, 0.27, c.deep);
       }
-      const mainShot = p.fireSkillId == null || p.fireSkillId === 22001;
+      const mainShot = p.fireSkillKey == null || p.fireSkillKey === 'main';
       const active = mainShot && (p.fireWeapon === 0 ? s < 0 : p.fireWeapon === 2 ? s > 0 : true);
       const spin = mainShot && p.fireAge < 0.55 ? s * p.t * 37 : 0;
       m.group(s * 4.16, active ? m.kick * 0.44 : 0, 0, 0, 0, spin, () => {
@@ -666,7 +666,7 @@ Models3D.unit(22, 'typhoon', (m, p, c) => {
     }
     m.cyl(6.42, -1.27, 4.84, 1.07, 1.07, 4.73, c.pale, 0, Math.PI / 2);
     m.cone(6.42, -4.34, 4.84, 1.07, 1.07, 1.47, c.team, 0, Math.PI / 2);
-    if (p.fireSkillId === 22003 && m.flash) m.ball(6.42, -5.2, 4.84, 1.8 * m.flash, 4.8 * m.flash, 1.8 * m.flash, c.hot);
+    if (p.fireSkillKey === 'air_defense_mark' && m.flash) m.ball(6.42, -5.2, 4.84, 1.8 * m.flash, 4.8 * m.flash, 1.8 * m.flash, c.hot);
     if (m.detail) rearGrille3D(m, c, 0, 4.33, -0.05, 8.4, 3.7);
   });
 });

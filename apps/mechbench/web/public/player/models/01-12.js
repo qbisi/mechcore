@@ -75,7 +75,7 @@ Models3D.unit(1, 'fortress', (m, p, c) => {
       m.cyl(x, 2, 12, 6.1, 6.1, 5.8, c.steel, 0, 0, Math.PI / 2);
       m.wedge(x, 3, 15, 5.7, 14, 5.2, c.team);
       m.wedge(x, -1, 16.8, 3.5, 4, 0.6, c.white, 0, 0.1);
-      const mainShot = p.fireSkillId == null || p.fireSkillId === 1001;
+      const mainShot = p.fireSkillKey == null || p.fireSkillKey === 'main';
       const active = mainShot && (p.fireWeapon === 0 ? side < 0 : p.fireWeapon === 3 ? side > 0 : true);
       const kick = mainShot ? m.kick * (active ? 1 : 0.25) : 0;
       m.group(x, 2.3 * kick, 15, 0, 0, 0, () => {
@@ -635,7 +635,7 @@ Models3D.unit(11, 'overlord', (m, p, c) => {
         m.rod(side * x, 21, 4.7, side * x, 25, 4.7, 4.3, c.steel);
         m.rod(side * x, 24, 4.7, side * x, 25.6 + m.move, 4.7, 2.8, c.ice);
       }
-      const mainShot = p.fireSkillId == null || p.fireSkillId === 11001;
+      const mainShot = p.fireSkillKey == null || p.fireSkillKey === 'main';
       const active = mainShot && (p.fireWeapon === 2 ? side < 0 : p.fireWeapon === 3 ? side > 0 : side === (p.fireIndex % 2 ? 1 : -1));
       const kick = mainShot ? (active ? m.kick : m.kick * .28) : 0;
       m.group(side * 3.6, -19.2 + kick * 1.5, -10.8, 0, 0, 0, () => {

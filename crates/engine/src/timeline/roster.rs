@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use mechcore_document::layout::Side;
 use serde::{Deserialize, Serialize};
 
+use super::keys::technology_key;
+
 /// One unit type at deployment, independent of combat losses and summons.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct RosterEntry {
@@ -20,7 +22,7 @@ pub struct RosterEntry {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct RosterTechnology {
-    pub id: i32,
+    pub key: String,
     pub active: bool,
     /// Researched during this round's deployment, when match history is known.
     pub activated_this_round: bool,
@@ -31,7 +33,8 @@ pub struct RosterTechnology {
 }
 
 /// Includes known unlocks and researched types even when no formation is held,
-/// reading unit names from an explicit [`mechcore_document::CompiledCatalog`].
+/// reading unit names and technology keys from an explicit
+/// [`mechcore_document::CompiledCatalog`].
 #[must_use]
 pub fn unit_roster_with(
     catalog: &mechcore_document::CompiledCatalog,
@@ -75,7 +78,8 @@ pub fn unit_roster_with(
                         .is_some_and(|(name, _)| name == kind)
                 })
                 .map(|id| RosterTechnology {
-                    id,
+                    key: technology_key(catalog, Some(&kind), id)
+                        .map_or_else(|| format!("tech_{id}"), ToOwned::to_owned),
                     active: side.techs.contains(&id),
                     activated_this_round: false,
                     purchase_supply: None,

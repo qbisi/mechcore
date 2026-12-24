@@ -129,7 +129,7 @@ const OpeningView = (() => {
       for (const row of rosters[team] || []) {
         const active = (row.techs || [])
           .filter((t) => t.active)
-          .map((t) => ({ id: t.id, isNew: Boolean(t.activated_this_round) }));
+          .map((t) => ({ key: t.key, unitKind: row.kind, isNew: Boolean(t.activated_this_round) }));
         if (active.length) map[team].set(row.kind, active);
       }
     }
@@ -168,7 +168,6 @@ const OpeningView = (() => {
         team: f.team,
         placementIndex: f.placement_index,
         source,
-        unitType: f.unit_type,
         kind: f.kind,
         stance,
         origin: f.origin || 'legacy',
@@ -196,7 +195,7 @@ const OpeningView = (() => {
       d: c.depth / 100,
       facing: c.facing ?? (c.team ? 1800 : 0),
       segmentOffsets: (c.segment_offsets || [0]).map((o) => o / 100),
-      skillId: c.skill_id,
+      skillKey: c.skill_key,
     }));
     const newContraptions = (raw.new_contraptions || []).map((c) => ({
       team: c.team,
@@ -677,7 +676,7 @@ const OpeningView = (() => {
           team: rc.team,
           anchor: { x: rc.x - rc.w / 2, z: rc.z + rc.d / 2 },
           alpha: 0.94,
-          items: [{ skill_id: rc.skillId, kind: 'field_recovery' }],
+          items: [{ skill_key: rc.skillKey, kind: 'field_recovery' }],
         });
       }
     }
@@ -711,9 +710,9 @@ const OpeningView = (() => {
     const action = entry.action || entry.type || '';
     const unitKind = entry.unit || '';
     const unitLabel = (unitKind && names[unitKind]) || humanizeSlug(unitKind);
-    const nameLabel = (entry.name && names[entry.name]) || humanizeSlug(entry.name);
+    const keyLabel = (entry.key && names[entry.key]) || humanizeSlug(entry.key);
     let tag = ACTION_TAGS[action] || action.toUpperCase();
-    let label = nameLabel || unitLabel || tag;
+    let label = keyLabel || unitLabel || tag;
     if (action === 'buy_unit') {
       if (entry.flank) tag = 'FLANK';
       label = entry.level && entry.level > 1 ? `${unitLabel || label} Lv.${entry.level}` : (unitLabel || label);
@@ -722,16 +721,19 @@ const OpeningView = (() => {
     } else if (action === 'upgrade_unit') {
       label = entry.level ? `${unitLabel || 'Unit'} Lv.${entry.level}` : (unitLabel || 'Unit');
     } else if (action === 'unlock_unit') {
-      label = unitLabel || nameLabel || 'Unit';
+      label = unitLabel || keyLabel || 'Unit';
     } else if (action === 'upgrade_technology') {
-      const techName = (entry.tech != null && techs[entry.tech]?.name) || nameLabel || 'Tech';
+      const techAsset = entry.tech != null
+        ? ((unitKind && techs[`${unitKind}:${entry.tech}`]) || techs[entry.tech])
+        : null;
+      const techName = techAsset?.name || (entry.tech ? humanizeSlug(entry.tech) : '') || keyLabel || 'Tech';
       label = unitLabel ? `${unitLabel} · ${techName}` : techName;
     } else if (action === 'strengthen_tower') {
-      label = entry.level ? `${nameLabel || 'Tower'} Lv.${entry.level}` : (nameLabel || 'Tower');
+      label = entry.level ? `${keyLabel || 'Tower'} Lv.${entry.level}` : (keyLabel || 'Tower');
     } else if (action === 'use_equipment') {
-      label = unitLabel ? `${nameLabel || 'Equipment'} → ${unitLabel}` : (nameLabel || 'Equipment');
+      label = unitLabel ? `${keyLabel || 'Equipment'} → ${unitLabel}` : (keyLabel || 'Equipment');
     } else if (action === 'release_commander_skill') {
-      label = unitLabel ? `${nameLabel || 'Skill'} · ${unitLabel}` : (nameLabel || 'Skill');
+      label = unitLabel ? `${keyLabel || 'Skill'} · ${unitLabel}` : (keyLabel || 'Skill');
     }
     const spent = Number(entry.spent) || 0;
     const delta = spent > 0 ? `−${spent}` : spent < 0 ? `+${-spent}` : '';

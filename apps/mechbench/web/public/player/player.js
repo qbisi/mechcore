@@ -37,8 +37,13 @@
   const normalizeTowers = (raw) => ({
     energy: raw?.energy || {},
     blueprints: raw?.blueprints || {},
+    names: {
+      energy: raw?.names?.energy || {},
+      blueprints: raw?.names?.blueprints || {},
+    },
     images: raw?.images || {},
   });
+  const normalizeOfficers = (raw) => (raw && typeof raw === 'object' ? raw : {});
   const MODEL_SIZES = typeof MODEL_SIZES_3D !== 'undefined' ? MODEL_SIZES_3D : {};
   const has3dRuntime = typeof Scene3D !== 'undefined' && typeof Board3D !== 'undefined' && typeof Models3D !== 'undefined';
 
@@ -47,6 +52,7 @@
   const rosterAssets = normalizeRoster(hostBoot ? hostBoot.rosterAssets : readEmbeddedJson('roster-assets', null));
   const arsenalAssets = normalizeArsenal(hostBoot ? hostBoot.arsenalAssets : readEmbeddedJson('arsenal-assets', null));
   const towerAssets = normalizeTowers(hostBoot ? hostBoot.towerAssets : readEmbeddedJson('tower-assets', null));
+  const officerAssets = normalizeOfficers(hostBoot ? hostBoot.officerAssets : readEmbeddedJson('officer-assets', null));
   const hostFetchRound = hostBoot && typeof hostBoot.fetchRound === 'function' ? hostBoot.fetchRound : null;
   if (hostBoot && hostBoot.title) document.title = `${hostBoot.title} · mechbench`;
   const isLive = Boolean(embedded && !Array.isArray(embedded) && embedded.live);
@@ -350,7 +356,7 @@
         };
       });
       const o = {
-        what: 'unit', id: u.id, unit_type: u.unit_type,
+        what: 'unit', id: u.id,
         originalTeam: u.original_team, team: u.original_team,
         kind: u.kind, air: u.air, formation: u.formation ?? null,
         level: u.level, radius: u.radius / 100, maxLife: u.max_life,
@@ -414,11 +420,11 @@
       const owner = localRef(p.owner);
       const sk = owner && owner.what === 'unit' && p.skill_slot != null ? owner.skillsBySlot.get(p.skill_slot) : undefined;
       const weaponIndex = p.weapon_index ?? sk?.weapon_indices?.[0] ?? null;
-      const skillId = sk?.skill_id ?? null;
+      const skillKey = sk?.skill_key ?? null;
       const o = {
         what: 'projectile', id: p.id, team: p.team, owner: p.owner ?? null, target: p.target ?? null,
         kind: p.kind ?? null,
-        skillSlot: p.skill_slot ?? null, weaponIndex, skillId, fireIndex: 0,
+        skillSlot: p.skill_slot ?? null, weaponIndex, skillKey, fireIndex: 0,
         fired: p.fired_tick ?? p.from,
         from: p.from, to: p.to, n,
         X: decode(p.x, n, 0.01), Y: decode(p.y, n, 0.01), Z: decode(p.z, n, 0.01),
@@ -426,7 +432,7 @@
       };
       if (owner && (owner.what === 'unit' || owner.what === 'building')) {
         const dual = owner.what === 'unit' && owner.skills.some((s) => s.weapon_mode === 'side_arm');
-        o.mounts = Sprites.weaponMuzzles(owner.kind, skillId, weaponIndex, o.skillSlot, 0, dual ? 'dual' : 'default');
+        o.mounts = Sprites.weaponMuzzles(owner.kind, skillKey, weaponIndex, o.skillSlot, 0, dual ? 'dual' : 'default');
       }
       projectiles.set(p.id, o);
       byRef.set(`p${p.id}`, o);
@@ -466,24 +472,24 @@
           const projectile = e.subject?.kind === 'projectile' ? projectiles.get(e.subject.id) : undefined;
           const sk = owner?.what === 'unit' && e.skill_slot != null ? owner.skillsBySlot.get(e.skill_slot) : undefined;
           const weaponIndex = e.weapon_index ?? projectile?.weaponIndex ?? sk?.weapon_indices?.[0] ?? null;
-          const skillId = sk?.skill_id ?? projectile?.skillId ?? null;
+          const skillKey = sk?.skill_key ?? projectile?.skillKey ?? null;
           let fireIndex = 0;
           if (owner) {
             fireIndex = owner.fires.length;
-            owner.fires.push({ tick: e.tick, slot: e.skill_slot ?? null, weapon: weaponIndex, skillId });
+            owner.fires.push({ tick: e.tick, slot: e.skill_slot ?? null, weapon: weaponIndex, skillKey });
           }
           if (projectile) {
             projectile.by = owner || projectile.by;
             projectile.splash = (e.splash || 0) / 100;
             projectile.skillSlot = e.skill_slot ?? projectile.skillSlot;
             projectile.weaponIndex = weaponIndex;
-            projectile.skillId = skillId;
+            projectile.skillKey = skillKey;
             projectile.fireIndex = fireIndex;
             const dual = projectile.by?.what === 'unit'
               && projectile.by.skills.some((s) => s.weapon_mode === 'side_arm');
             projectile.mounts = Sprites.weaponMuzzles(
               projectile.by?.kind,
-              skillId,
+              skillKey,
               weaponIndex,
               projectile.skillSlot,
               fireIndex,
@@ -550,7 +556,7 @@
             projectile.gone = e;
             e.by = projectile.by;
             e.splash = projectile.splash;
-            e.skillId = projectile.skillId;
+            e.skillKey = projectile.skillKey;
           }
           break;
         }
@@ -812,7 +818,7 @@
       pose.fireIndex = last;
       pose.fireSlot = f.slot;
       pose.fireWeapon = f.weapon;
-      pose.fireSkillId = f.skillId;
+      pose.fireSkillKey = f.skillKey;
     }
     const next = last + 1 < o.fires.length ? o.fires[last + 1].tick - 1 : Infinity;
     pose.chargeIn = (next - tau) / TPS;
@@ -872,7 +878,7 @@
             pose.fireIndex = cycle.sequence ?? cycle.attack_index ?? j;
             pose.fireSlot = cycle.slot;
             pose.fireWeapon = sk.weapon_indices?.[0] ?? null;
-            pose.fireSkillId = sk.skill_id;
+            pose.fireSkillKey = sk.skill_key;
           }
         }
         if (pose.strike < 0) {
@@ -1271,7 +1277,7 @@
     p.fireIndex = 0;
     p.fireSlot = null;
     p.fireWeapon = null;
-    p.fireSkillId = null;
+    p.fireSkillKey = null;
     p.weaponRotations = null;
     p.mode = 'default';
     p.modeBlend = 0;
@@ -1767,26 +1773,29 @@
     anti_armor_turret: { style: 'bolt', colour: '#ff9b3d', trail: 12, head: 1.3, width: 1.1 },
     energy_tower: { style: 'bolt', colour: '#6ff0ff', trail: 14, head: 1.1, width: 0.9 },
   };
-  // Extra-skill projectile overrides keyed by authoritative skill_id, where an
+  // Extra-skill projectile overrides keyed by `(unit_kind, skill_key)`, where an
   // unlocked secondary weapon fires a distinct munition from the unit's main look.
   const SKILL_SHOTS = {
-    1003: { style: 'missile', length: 3.2, width: 0.85, flame: '#ffd480', smoke: 0.8 },
-    1004: { style: 'missile', length: 4.5, width: 1.15, flame: '#ff9a3c', smoke: 1.1 },
-    3002: { style: 'missile', length: 3.4, width: 0.9, flame: '#ff9642', smoke: 0.9 },
-    3003: { style: 'missile', length: 3.4, width: 0.9, flame: '#c8b878', smoke: 0.9 },
-    4003: { style: 'missile', length: 3.2, width: 0.85, flame: '#66d9ff', smoke: 0.8 },
-    11002: { style: 'missile', length: 4.0, width: 1.0, flame: '#99faff', smoke: 0.9 },
-    21002: { style: 'missile', length: 3.8, width: 0.95, flame: '#ffd98a', smoke: 0.9 },
-    21003: { style: 'bolt', colour: '#ffcf66', trail: 10, head: 0.65, width: 0.55 },
-    22003: { style: 'missile', length: 3.6, width: 0.9, flame: '#66d9ff', smoke: 0.85 },
-    25002: { style: 'missile', length: 3.0, width: 0.85, flame: '#c8b878', smoke: 0.8 },
-    28002: { style: 'missile', length: 3.2, width: 0.8, flame: '#ff9642', smoke: 0.8 },
-    29003: { style: 'missile', length: 4.1, width: 1.2, flame: '#f975ff', smoke: 1.0 },
-    32003: { style: 'bolt', colour: '#e0b05c', tail: '#ffffff', trail: 12, head: 0.7, width: 0.6 },
-    32004: { style: 'missile', length: 3.8, width: 0.95, flame: '#ff9513', smoke: 0.9 },
-    2002002: { style: 'missile', length: 4.4, width: 1.1, flame: '#ffb347', smoke: 1.0 },
-    2002003: { style: 'shell', colour: '#cfd8e3', sparks: '#9fb0c4', head: 1.3, smoke: 1.4 },
+    'fortress:anti_air_barrage': { style: 'missile', length: 3.2, width: 0.85, flame: '#ffd480', smoke: 0.8 },
+    'fortress:rocket_punch': { style: 'missile', length: 4.5, width: 1.15, flame: '#ff9a3c', smoke: 1.1 },
+    'vulcan:incendiary_bomb': { style: 'missile', length: 3.4, width: 0.9, flame: '#ff9642', smoke: 0.9 },
+    'vulcan:sticky_oil_bomb': { style: 'missile', length: 3.4, width: 0.9, flame: '#c8b878', smoke: 0.9 },
+    'melting_point:electromagnetic_barrage': { style: 'missile', length: 3.2, width: 0.85, flame: '#66d9ff', smoke: 0.8 },
+    'overlord:overlord_artillery': { style: 'missile', length: 4.0, width: 1.0, flame: '#99faff', smoke: 0.9 },
+    'sabertooth:anti_air_missile': { style: 'missile', length: 3.8, width: 0.95, flame: '#ffd98a', smoke: 0.9 },
+    'sabertooth:secondary_armament': { style: 'bolt', colour: '#ffcf66', trail: 10, head: 0.65, width: 0.55 },
+    'typhoon:air_defense_mark': { style: 'missile', length: 3.6, width: 0.9, flame: '#66d9ff', smoke: 0.85 },
+    'phantom_ray:sticky_oil_bomb': { style: 'missile', length: 3.0, width: 0.85, flame: '#c8b878', smoke: 0.8 },
+    'hound:incendiary_bomb': { style: 'missile', length: 3.2, width: 0.8, flame: '#ff9642', smoke: 0.8 },
+    'abyss:swarm_missiles': { style: 'missile', length: 4.1, width: 1.2, flame: '#f975ff', smoke: 1.0 },
+    'centurion:dual_wield': { style: 'bolt', colour: '#e0b05c', tail: '#ffffff', trail: 12, head: 0.7, width: 0.6 },
+    'centurion:homing_missile': { style: 'missile', length: 3.8, width: 0.95, flame: '#ff9513', smoke: 0.9 },
+    'mountain:gun_launched_missile': { style: 'missile', length: 4.4, width: 1.1, flame: '#ffb347', smoke: 1.0 },
+    'mountain:smoke_bomb': { style: 'shell', colour: '#cfd8e3', sparks: '#9fb0c4', head: 1.3, smoke: 1.4 },
   };
+  function skillShotLook(kind, skillKey) {
+    return (kind && skillKey && SKILL_SHOTS[`${kind}:${skillKey}`]) || null;
+  }
   const DEFAULT_SHOT = { style: 'bolt', colour: '#f4f4f4', trail: 8, head: 0.6, width: 0.5 };
 
   // Use the catalog's base Arclight radius (metres) when the fire cue
@@ -1842,7 +1851,7 @@
         Sprites.drawUnit(ctx, 'sentry_missile', pose, 1);
         continue;
       }
-      const look = (p.skillId != null && SKILL_SHOTS[p.skillId]) || SHOTS[kind] || DEFAULT_SHOT;
+      const look = skillShotLook(kind, p.skillKey) || SHOTS[kind] || DEFAULT_SHOT;
       // a shot in the air casts a shadow, away from the sun by its height
       if (head.y > 1) {
         place(head.x + head.y * AIR_SHADOW[0], head.z + head.y * AIR_SHADOW[1]);
@@ -2403,21 +2412,20 @@
     const sweepFadeTicks = 0.7 * TPS;
     for (const u of units) {
       const s = unitAt(u, tau);
-      // 1. Hacker continuous control beams (`14001` 5th middle claw & `14002`
+      // 1. Hacker continuous control beams (`main` 5th middle claw & `multi_control`
       // four side claws), driven from skill_states == 'attack' + skill_targets
-      // (covering shields, buildings, and immune targets). Mirrors native
-      // `HackerBehaviour.OnWeaponFire`: when `multiple_control` (`14002`) is
-      // absent or EMP-disabled, the four side claws also emit converging
+      // (covering shields, buildings, and immune targets). When `multi_control`
+      // is absent or EMP-disabled, the four side claws also emit converging
       // auxiliary beams onto the main target alongside the center claw.
       if (s && u.hasControlBeams) {
         const kScale = unitScale(u);
         const techOff = u.techDisabled?.some((sp) => tau >= sp.from - 0.5 && tau <= sp.to + 0.5) ?? false;
         const hasExtraGroup = !techOff && u.skills.some((extra) =>
-          extra.skill_id === 14002 && !u.skillStates.some(
+          extra.skill_key === 'multi_control' && !u.skillStates.some(
             (ss) => ss.slot === extra.slot && ss.status === 'disabled' && tau >= ss.from - 0.5 && tau <= ss.to + 0.5,
           ));
-        const emitClawBeam = (weaponIndex, slot, skillId, at, tgtObj, seed, strength) => {
-          const mount = Sprites.weaponMuzzles(u.kind, skillId, weaponIndex, slot, 0)?.[0];
+        const emitClawBeam = (weaponIndex, slot, skillKey, at, tgtObj, seed, strength) => {
+          const mount = Sprites.weaponMuzzles(u.kind, skillKey, weaponIndex, slot, 0)?.[0];
           const from = {
             x: s.x,
             z: s.z,
@@ -2470,11 +2478,11 @@
           const tgtObj = ref(tgtRef);
           const at = placeOfObj(tgtObj, tau);
           if (!at) continue;
-          const weaponIndex = sk.weapon_indices?.length === 1 ? sk.weapon_indices[0] : (sk.skill_id === 14001 ? 4 : undefined);
-          emitClawBeam(weaponIndex, sk.slot, sk.skill_id, at, tgtObj, u.id * 17 + sk.slot, sk.skill_id === 14002 ? 0.85 : 1.15);
-          if (sk.skill_id === 14001 && !hasExtraGroup) {
+          const weaponIndex = sk.weapon_indices?.length === 1 ? sk.weapon_indices[0] : (sk.skill_key === 'main' ? 4 : undefined);
+          emitClawBeam(weaponIndex, sk.slot, sk.skill_key, at, tgtObj, u.id * 17 + sk.slot, sk.skill_key === 'multi_control' ? 0.85 : 1.15);
+          if (sk.skill_key === 'main' && !hasExtraGroup) {
             for (let w = 0; w < 4; w++) {
-              emitClawBeam(w, sk.slot, sk.skill_id, at, tgtObj, u.id * 17 + 100 + w, 0.58);
+              emitClawBeam(w, sk.slot, sk.skill_key, at, tgtObj, u.id * 17 + 100 + w, 0.58);
             }
           }
         }
@@ -2520,7 +2528,7 @@
             shieldRipple(e.interrupted_by.id, x, z, age, e.seed);
           } else if (e.radius > 0) {
             const matched = deployments.find((d) => (d.skill_id != null ? d.skill_id === e.skill_id : (d.team === e.team && d.ordinal === e.layout_ordinal)));
-            const dedicated = matched && (matched.kind === 'orbital_bombardment' || matched.kind === 'lightning_storm');
+            const dedicated = matched && (matched.key === 'orbital_bombardment' || matched.key === 'lightning_storm');
             if (!dedicated) splashRing(x, z, e.radius / 100, age, e.team === 0 ? '#74ceff' : '#ff897c');
           }
           break;
@@ -2535,7 +2543,7 @@
           }
           if (e.intercepted) { burst(x, z, age, 0.35, 2.5, '#ffffff', e.seed, 6); break; }
           const kind = e.by ? e.by.kind : '';
-          if (e.splash > 0 && kind !== 'arclight') splashRing(x, z, e.splash, age, splashColour(e.by, e.skillId));
+          if (e.splash > 0 && kind !== 'arclight') splashRing(x, z, e.splash, age, splashColour(e.by, e.skillKey));
           if (kind === 'sledgehammer') { smoke(x, z, age, 1.6, 4.5, e.seed); burst(x, z, age, 0.55, 5, '#ff8a2a', e.seed, 10); }
           else if (kind === 'anti_armor_turret') { smoke(x, z, age, 1.6, 4, e.seed); burst(x, z, age, 0.6, 4.5, '#ff7a2a', e.seed, 10); }
           else if (kind === 'arclight') arcSplash(x, z, age, e.seed, e.splash || ARCLIGHT_SPLASH);
@@ -2544,7 +2552,7 @@
           else {
             // the rest burst as their shot looks: a missile or a shell with
             // smoke, a ball of light in its own colour, fuel as fire
-            const look = (e.skillId != null && SKILL_SHOTS[e.skillId]) || SHOTS[kind] || DEFAULT_SHOT;
+            const look = skillShotLook(kind, e.skillKey) || SHOTS[kind] || DEFAULT_SHOT;
             if (look.style === 'missile' || look.style === 'shell') {
               const r = look.style === 'missile' ? look.length * 0.7 : look.head * 3.5;
               smoke(x, z, age, 1.4, r, e.seed);
@@ -2591,7 +2599,7 @@
               for (let wi = 0; wi < multiWeapons.length; wi++) {
                 const weaponIndex = multiWeapons[wi];
                 const emitter = { x: from.x, z: from.z, y: from.y };
-                const mount = Sprites.weaponMuzzles(by.kind, sk?.skill_id, weaponIndex, e.skill_slot, e.seed + wi)?.[0];
+                const mount = Sprites.weaponMuzzles(by.kind, sk?.skill_key, weaponIndex, e.skill_slot, e.seed + wi)?.[0];
                 if (mount && uState) {
                   const weaponRot = weaponRotationAt(sp, weaponIndex, e.skill_slot, clamped);
                   const offset = muzzleWorldOffset(mount, uState.body, uState.turret, weaponRot);
@@ -2603,7 +2611,7 @@
             } else if (by && at && by.what === 'unit') {
               slash(at.x, at.z, age, by.kind, e.seed, teamAt(by, e.tick));
             }
-            if (e.ring && at) splashRing(at.x, at.z, e.ring, age, splashColour(by, sk?.skill_id));
+            if (e.ring && at) splashRing(at.x, at.z, e.ring, age, splashColour(by, sk?.skill_key));
           }
           if (numbers) {
             const at = placeOf(e.target, e.tick);
@@ -2797,10 +2805,10 @@
 
   // A splash takes its weapon's colour: its shot's, its beam's, else its
   // side's.
-  function splashColour(by, skillId = null) {
-    if (skillId != null && SKILL_SHOTS[skillId]) {
-      const s = SKILL_SHOTS[skillId];
-      return s.core || s.colour || s.flame;
+  function splashColour(by, skillKey = null) {
+    const skLook = skillShotLook(by?.kind, skillKey);
+    if (skLook) {
+      return skLook.core || skLook.colour || skLook.flame;
     }
     if (!by) return '#ffe08a';
     const shot = SHOTS[by.kind];
@@ -3093,39 +3101,40 @@
     observer.observe(document.getElementById('battle-clock'));
   }
   function renderTowerCards(core,side){
-    const icon=(group,id,fallback)=>{
-      const key=towerAssets[group]?.[id];
-      const src=key?towerAssets.images?.[key]:null;
+    const icon=(group,choiceKey,fallback)=>{
+      const iconKey=towerAssets[group]?.[choiceKey];
+      const src=iconKey?towerAssets.images?.[iconKey]:null;
       if(src)return `<img src="${src}" alt="" draggable="false">`;
-      return `<span class="tower-icon-fallback" aria-hidden="true">${escapeHtml(badgeCode(fallback,String(id)))}</span>`;
+      return `<span class="tower-icon-fallback" aria-hidden="true">${escapeHtml(badgeCode(fallback,String(choiceKey)))}</span>`;
     };
     const data=core.tower_cards||{energy:[],blueprints:[]};
-    const active=(rows,id)=>rows.some(row=>row.id===id&&row.active===true);
-    const attack=active(data.blueprints,401)?2:active(data.blueprints,4)?1:0;
-    const defense=active(data.blueprints,501)?2:active(data.blueprints,5)?1:0;
+    const active=(rows,key)=>rows.some(row=>row.key===key&&row.active===true);
+    const attack=active(data.blueprints,'attack_enhancement_ii')?2:active(data.blueprints,'attack_enhancement')?1:0;
+    const defense=active(data.blueprints,'defense_enhancement_ii')?2:active(data.blueprints,'defense_enhancement')?1:0;
     const cards=document.getElementById(`core-${side}`).querySelector('.core-cards');
     cards.querySelectorAll('.tower-menu').forEach(menu=>menu.remove());
     for(const kind of ['energy','blueprints']){
       const rows=data[kind],menu=document.createElement('div');menu.className='tower-menu';
       const button=document.createElement('button');button.type='button';button.className=`tower-summary ${kind}`;
       const title=kind==='energy'?'Energy Tower skills':'Research Center blueprints';
-      button.setAttribute('aria-label',kind==='energy'?`${title}: Enhanced Range ${active(rows,5)?'active':'inactive'}, High Mobility ${active(rows,6)?'active':'inactive'}`:`${title}: attack level ${attack}, defense level ${defense}`);
+      button.setAttribute('aria-label',kind==='energy'?`${title}: Enhanced Range ${active(rows,'enhanced_range')?'active':'inactive'}, High Mobility ${active(rows,'high_mobility')?'active':'inactive'}`:`${title}: attack level ${attack}, defense level ${defense}`);
       button.setAttribute('aria-controls',`tower-list-${kind}-${side}`);
       if(kind==='energy'){
-        button.innerHTML=[[5,'RG'],[6,'MB']].map(([id,code])=>`<span class="tower-symbol ${active(rows,id)?'active':''}">${icon('energy',id,code)}</span>`).join('');
+        button.innerHTML=[['enhanced_range','RG'],['high_mobility','MB']].map(([choiceKey,code])=>`<span class="tower-symbol ${active(rows,choiceKey)?'active':''}">${icon('energy',choiceKey,code)}</span>`).join('');
       }else{
-        button.innerHTML=[[4,attack,'A'],[5,defense,'D']].map(([id,level,code])=>`<span class="tower-symbol ${level?'active':''}">${icon('blueprints',level===2?(id===4?401:501):id,`${code}${Math.max(1,level)}`)}</span>`).join('');
+        button.innerHTML=[['attack_enhancement','attack_enhancement_ii',attack,'A'],['defense_enhancement','defense_enhancement_ii',defense,'D']].map(([baseKey,upgradeKey,level,code])=>`<span class="tower-symbol ${level?'active':''}">${icon('blueprints',level===2?upgradeKey:baseKey,`${code}${Math.max(1,level)}`)}</span>`).join('');
       }
       const list=document.createElement('section');list.id=`tower-list-${kind}-${side}`;list.className='officer-list tower-list';list.setAttribute('aria-label',title);
       const heading=document.createElement('h3');heading.textContent=title;list.append(heading);
       for(const row of rows){
         const item=document.createElement('article');item.classList.toggle('active',row.active);
-        const name=document.createElement('b');name.textContent=row.name;
-        const label=document.createElement('span');label.className='tower-choice-name';label.innerHTML=icon(kind,row.id,row.name);label.append(name);
+        const choiceName=towerAssets.names?.[kind]?.[row.key]||humanizeKind(row.key);
+        const name=document.createElement('b');name.textContent=choiceName;
+        const label=document.createElement('span');label.className='tower-choice-name';label.innerHTML=icon(kind,row.key,choiceName);label.append(name);
         const price=document.createElement('span');price.className='tower-price';
         price.setAttribute('aria-label',`${row.supply} supply`);
         const supplyIcon=document.getElementById(`supply-card-${side}`).querySelector('svg').cloneNode(true);
-        const maskId=`tower-supply-${side}-${kind}-${row.id}`;
+        const maskId=`tower-supply-${side}-${kind}-${row.key}`;
         supplyIcon.querySelector('mask').id=maskId;
         supplyIcon.querySelector('[mask]').setAttribute('mask',`url(#${maskId})`);
         supplyIcon.setAttribute('aria-hidden','true');
@@ -3159,7 +3168,7 @@
       const items = info.items || [];
       if (!items.length) continue;
       activeKeys.add(info.key);
-      const sig = items.map((x) => `${x.id}:${x.isNew ? 1 : 0}`).join(',');
+      const sig = items.map((x) => `${x.key}:${x.isNew ? 1 : 0}`).join(',');
       let entry = openingOverlayEntries.get(info.key);
       if (!entry) {
         const el = document.createElement('div');
@@ -3172,7 +3181,7 @@
         entry.sig = sig;
         const nodes = [];
         for (const item of items) {
-          const tech = rosterAssets.techs[item.id];
+          const tech = (item.unitKind && rosterAssets.techs[`${item.unitKind}:${item.key}`]) || rosterAssets.techs[item.key];
           const src = tech?.icon && rosterAssets.images[tech.icon];
           const badge = document.createElement('div');
           badge.className = `opening-tech-badge${item.isNew ? ' new' : ''}`;
@@ -3185,7 +3194,7 @@
           } else {
             const span = document.createElement('span');
             span.className = 'opening-fallback-code';
-            span.textContent = badgeCode(tech?.name, `T${String(item.id).slice(-1)}`);
+            span.textContent = badgeCode(tech?.name || item.key, 'T');
             badge.append(span);
           }
           nodes.push(badge);
@@ -3209,7 +3218,7 @@
       const items = info.items || [];
       if (!items.length) continue;
       activeKeys.add(info.key);
-      const sig = items.map((x) => x.skill_id).join(',');
+      const sig = items.map((x) => x.skill_key).join(',');
       let entry = openingOverlayEntries.get(info.key);
       if (!entry) {
         const el = document.createElement('div');
@@ -3222,7 +3231,7 @@
         entry.sig = sig;
         const nodes = [];
         for (const item of items) {
-          const asset = arsenalAssets.skills[item.skill_id];
+          const asset = arsenalAssets.skills[item.skill_key];
           const src = asset?.icon && arsenalAssets.images[asset.icon];
           const badge = document.createElement('div');
           badge.className = 'opening-skill-badge';
@@ -3235,7 +3244,7 @@
           } else {
             const span = document.createElement('span');
             span.className = 'opening-fallback-code';
-            span.textContent = badgeCode(asset?.name || item.kind, 'SK');
+            span.textContent = badgeCode(asset?.name || item.skill_key || item.kind, 'SK');
             badge.append(span);
           }
           nodes.push(badge);
@@ -3354,32 +3363,34 @@
     document.getElementById('battle-round').textContent=`Round ${data.round}`;
     for (const [i,v] of coreViews.entries()) {
       const core=data.cores[i];
-      v.name.textContent=HudFrame.displayName(core.name);
+      const coreLabel=core.seat==='red'?'Red':core.seat==='blue'?'Blue':TEAMS[i].name;
+      v.name.textContent=HudFrame.displayName(coreLabel);
       const length=Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(v.name.textContent)).length;
       v.name.style.setProperty('--name-length',String(Math.max(1,length)));
-      v.name.title=core.name;
-      v.name.setAttribute('aria-label',core.name);
+      v.name.title=coreLabel;
+      v.name.setAttribute('aria-label',coreLabel);
       const supply=document.getElementById(`supply-card-${i}`);
       const investment=core.supply+data.rosters[i].reduce((sum,row)=>sum+(row.investment_supply??0),0);
       document.getElementById(`supply-value-${i}`).textContent=`${core.supply}/${investment}`;
-      supply.setAttribute('aria-label',`${core.name}: ${core.supply} supply available, ${investment} effective investment`);
+      supply.setAttribute('aria-label',`${coreLabel}: ${core.supply} supply available, ${investment} effective investment`);
       supply.title='Available supply / effective investment (available supply + held formation values + researched technology costs)';
       renderTowerCards(core,i);
       const officers=core.officers || [];
       const list=document.getElementById(`officer-list-${i}`);
       document.getElementById(`officer-count-${i}`).textContent=String(officers.length);
-      document.getElementById(`officer-button-${i}`).setAttribute('aria-label',`${core.name}: ${officers.length} officers`);
-      list.setAttribute('aria-label',`${core.name} officers`);
+      document.getElementById(`officer-button-${i}`).setAttribute('aria-label',`${coreLabel}: ${officers.length} officers`);
+      list.setAttribute('aria-label',`${coreLabel} officers`);
       list.replaceChildren();
       for(const officer of officers){
+        const asset=officerAssets[officer.key];
         const card=document.createElement('article');
-        const name=document.createElement('h3');name.textContent=officer.name;
-        const effect=document.createElement('p');effect.textContent=officer.effect;
+        const name=document.createElement('h3');name.textContent=asset?.name||humanizeKind(officer.key);
+        const effect=document.createElement('p');effect.textContent=asset?.effect||'Description unavailable';
         card.append(name,effect);list.append(card);
       }
       if(!officers.length){const empty=document.createElement('p');empty.textContent='No officers';list.append(empty);}
       v.panel.classList.toggle('unknown',core.begin===null || core.maximum===null);
-      v.track.setAttribute('aria-label',`${core.name} reactor core`);
+      v.track.setAttribute('aria-label',`${coreLabel} reactor core`);
     }
   }
   resetHud();
