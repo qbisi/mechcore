@@ -1,7 +1,7 @@
 //! Shared MCFR data model, canonicalization, Parquet writer, reader, validation,
 //! and semantic hashing.
 //!
-//! Recording producers such as the live-game recorder and the deterministic
+//! Recording producers such as an external game recorder and the deterministic
 //! simulation call [`McfrWriter`] directly. Consumers call [`McfrReader`]
 //! directly, or read a fight through [`Recording`], which also supports
 //! timelines kept in memory.
@@ -32,12 +32,7 @@ mod writer;
 pub use error::{Error, Result};
 pub use evidence::{CreatedUnitEvidence, ExpandedEvidence, MissileEvidence, SettlementEvidence};
 pub use identities::*;
-pub use instrument::{
-    CheckedSkill, ExpRange, INSTRUMENT_TICK_COLUMN, InstrumentRow, ProjectileReach, RvoExit,
-    RvoNeighbour, RvoNeighbourKind, RvoSolve, RvoVec, RvoVo, SkillAttackableCheck,
-    TARGET_CANDIDATES, TargetCandidate, TargetRefs, TargetSearch, TargetSearchPath,
-    valid_channel_name,
-};
+pub use instrument::{INSTRUMENT_TICK_COLUMN, InstrumentRow, valid_channel_name};
 pub use metadata::{Meta, Timing};
 pub use model::*;
 pub use numbering::UnitNumbering;

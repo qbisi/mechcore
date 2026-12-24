@@ -8,7 +8,8 @@
 
 use crate::capture::{CaptureState, FixedPoint, FixedVec2, capture_state, object_ref_from_pointer};
 use crate::il2cpp::{Api, FieldInfo, MethodInfo, Object};
-use mechcore_mcfr::{ObjectRef, RvoExit, RvoNeighbour, RvoNeighbourKind, RvoSolve, RvoVec, RvoVo};
+use mechcore_mcfr::ObjectRef;
+use mechcore_protocol::{RvoExit, RvoNeighbour, RvoNeighbourKind, RvoSolve, RvoVec, RvoVo};
 use std::{
     cell::RefCell,
     ffi::c_void,

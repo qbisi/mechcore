@@ -18,7 +18,7 @@ pub struct CreatedUnitEvidence {
     pub position: QVec3,
 }
 
-/// Lifecycle, target, and combat statistics for one triggered sentry missile projectile.
+/// Lifecycle, target, and combat statistics for one triggered missile contraption projectile.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MissileEvidence {
     pub projectile_id: u64,

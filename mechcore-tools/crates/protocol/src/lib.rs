@@ -1,3 +1,11 @@
+mod instrument;
+
+pub use instrument::{
+    CheckedSkill, ExpRange, ProjectileReach, RvoExit, RvoNeighbour, RvoNeighbourKind, RvoSolve,
+    RvoVec, RvoVo, SkillAttackableCheck, TARGET_CANDIDATES, TargetCandidate, TargetRefs,
+    TargetSearch, TargetSearchPath,
+};
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::PathBuf;

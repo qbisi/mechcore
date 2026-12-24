@@ -31,11 +31,10 @@ use mechcore_mcfr::{
     Visibility, WeaponState, WorldSnapshot,
 };
 use mechcore_mcfr::{BuildingDestroyedReason, Identities, UnitDeathReason};
-use mechcore_mcfr::{
-    CheckedSkill, ExpRange, ProjectileReach, RvoNeighbour, RvoSolve, RvoVo, SkillAttackableCheck,
-    TargetCandidate, TargetRefs, TargetSearch,
+use mechcore_protocol::{
+    CheckedSkill, ExpRange, InstrumentChannel, ProjectileReach, RvoNeighbour, RvoSolve, RvoVo,
+    SkillAttackableCheck, TargetCandidate, TargetRefs, TargetSearch,
 };
-use mechcore_protocol::InstrumentChannel;
 use std::{
     cell::Cell,
     collections::{BTreeMap, BTreeSet, VecDeque},

@@ -144,10 +144,6 @@ impl Simulation {
         skill_ref: SkillRef,
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
     ) -> Result<bool> {
-        #[cfg(test)]
-        if let Some(actor_id) = skill_ref.owner.unit_id() {
-            self.replay_group_checker_calls(actor_id);
-        }
         // A grouped core searches as its group's slot 0, around what its
         // siblings hold.
         let slot = self.skill(skill_ref).is_grouped().then_some(0);

@@ -10,7 +10,8 @@
 
 use crate::capture::{capture_state, object_ref_from_pointer};
 use crate::il2cpp::{Api, FieldInfo, MethodInfo, Object};
-use mechcore_mcfr::{ObjectKind, ObjectRef, ProjectileReach, QVec3};
+use mechcore_mcfr::{ObjectKind, ObjectRef, QVec3};
+use mechcore_protocol::ProjectileReach;
 use std::{
     cell::Cell,
     ffi::c_void,
