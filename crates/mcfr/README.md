@@ -21,7 +21,8 @@ This crate owns
   `reader`, `writer`; disabled on lightweight / `wasm32` targets).
 
 [mcfr.md](../../docs/spec/mcfr/mcfr.md) holds the container, schema, hashing,
-and admission contract.
+and admission contract, and [stream.md](../../docs/spec/mcfr/stream.md) holds
+the streaming `FrameStream` / `FrameSink` producer-consumer contract.
 
 ## Boundaries
 

@@ -18,7 +18,8 @@
 - [`rpc.md`](../mechcore/rpc.md) 与 [`arena.md`](../mechcore/arena.md)：定义 JSON-RPC 2.0 线路帧协议、并发计算池及 Bot 子进程调度；其底层目录导出、决策校验、有界模拟与对局推进均委托给本契约；
 - [`state.md`](../document/state.md)、[`action.md`](../document/action.md)、[`layout.md`](../document/layout.md)、[`fight.md`](../document/fight.md) 与 [`match.md`](../document/match.md)：定义各类文档形态、14 种决策转移规则与投影语义；
 - [`mcfr.md`](../mcfr/mcfr.md)：定义 MCFR 录制档案结构、对象标识与内容哈希；
-- [`timeline.md`](timeline.md)：定义 `Timeline`（`schema: "mechcore.timeline"`）的完整字段契约、MCFR 投影规则、规范形式以及引擎层与渲染宿主层的职责边界。
+- [`stream.md`](../mcfr/stream.md)：定义模拟器、外部实时录制器与归档读取器共享的 `FrameStream` / `FrameSink` 流式帧接口契约；
+- [`timeline.md`](timeline.md)：定义 `Timeline`（`schema: "mechcore.timeline"`，`schema_version: 2`）的完整字段契约、语义键与流式投影规则、规范形式以及引擎层与渲染宿主层的职责边界。
 
 明确不在本契约范围内的内容：
 
@@ -173,11 +174,10 @@
   - 非 `Layout` 输入传入 `seed` 按 `Usage` 拒绝；
   - 对历史版本的 `Layout`、`Fight`、`Match` 自动执行透明升级投影；
   - 对 `Match` 与外部整局回放自动排除无完整决策的尾部开局回合与认输回合，并为每个可玩回合生成稳定的 `blake3` 内容缓存键（`RoundSpec.key`）；无任何可玩回合时按 `Refused` 拒绝。
-- `compute_round(spec: &RoundSpec) -> Result<ComputedRound>` / `compute_round_cancellable(spec: &RoundSpec, cancel: &AtomicBool) -> Result<ComputedRound>`：按需运行单回合可取消内存模拟并组装完整 `Timeline` 与非致命降级告警（`warnings`，如幸存者归因失败回退团队总分）。
+- `compute_round(spec: &RoundSpec) -> Result<ComputedRound>` / `compute_round_cancellable(spec: &RoundSpec, cancel: &AtomicBool) -> Result<ComputedRound>`：按需运行单回合可取消模拟（经由 [`FrameSink`](../mcfr/stream.md) 流式驱动 `TimelineBuilder`）并组装完整 `Timeline` 与非致命降级告警（`warnings`，如幸存者归因失败回退团队总分）。
 - `timeline_from_recording(recording: &dyn Recording) -> Result<(Timeline, Vec<String>)>`：直接从任意 `Recording`（例如 `MatchGame::advance_round(..., true, ...)` 或 `advance(..., AdvanceOptions { capture_recording: true, .. }, ...)` 产出的 `MemoryRecording`）生成带部署等级、原生技能 `trigger_tick` 与幸存者归因的 `Timeline`；不二次初始化模拟器。
-- **无视觉资产内嵌约定**：
-  - `arsenal::released_with` 通过 `CompiledCatalog::battle_skill_id` 解析技能 ID，不读取任何前端图标表；
-  - `cores[].officers` 仅从当前 `CompiledCatalog` 填入 `id` 与官方名称 `name`，`effect` 默认为空字符串且序列化时省略；富文本说明与图标由上层应用按 ID 自行关联。
+- **无视觉资产与展示文案内嵌约定**：
+  - `Timeline` 仅输出与 MCFR 同源的逻辑事实与 `ModPack` 语义键（如 `units[].kind`、`units[].skills[].skill_key`、`arsenals` 与 `cores[].officers[].key`），不内嵌前端图标表、视觉样式参数、展示名称或效果说明文案；多语言文案与视觉素材统一由上层宿主按语义键从 [`ModPack` 资产与本地化清单](../document/pack.md#视觉与本地化资产清单assets)关联。
 
 ---
 
