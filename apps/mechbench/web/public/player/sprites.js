@@ -404,7 +404,7 @@ const Sprites = (() => {
     return {
       t: 0, team: TEAMS[0], facing: 0, turret: 0, speed: 0, walk: 0, stance: 0,
       fireAge: Infinity, fireIndex: 0, fireSlot: null, fireWeapon: null, fireSkillKey: null,
-      chargeIn: Infinity,
+      chargeIn: Infinity, mainWindup: null, mainImpactAge: Infinity,
       strike: -1, strikeIndex: 0, strikeReach: 0.4, strikeAir: false,
       spin: -1, burrow: -1, emerge: -1, underground: 0, crater: 0, seed: 0,
       weaponRotations: null, mode: 'default', modeBlend: 0, dualRanged: false,
