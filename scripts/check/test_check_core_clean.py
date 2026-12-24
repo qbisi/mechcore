@@ -184,6 +184,159 @@ class CheckCoreCleanTests(unittest.TestCase):
             self.assertEqual(strict_code, 1)
             self.assertEqual(len(strict_errors), 3)
 
+    def test_cfg_all_test_and_brace_resuming_after_inline_tests(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_clean_repo(root)
+            write(
+                root,
+                "crates/simulation/src/inline_tests.rs",
+                """
+                /// Loads `packs/mechabellum` for opt-in regression tests.
+                #[cfg(feature = "mechabellum-tests")]
+                #[must_use]
+                pub fn test_mechabellum() -> &'static str {
+                    "packs/mechabellum/pack.json"
+                }
+
+                pub struct Sample {
+                    pub a: i32,
+                    #[cfg(all(test, feature = "mechabellum-tests"))]
+                    pub weight_factor: i32,
+                    pub b: &'static str,
+                }
+
+                pub fn make_sample() -> Sample {
+                    Sample {
+                        a: 1,
+                        #[cfg(all(test, feature = "mechabellum-tests"))]
+                        weight_factor: 2,
+                        b: "vulcan",
+                    }
+                }
+
+                #[cfg(all(test, feature = "mechabellum-tests"))]
+                fn helper_with_multiline_braces(
+                    _x: i32,
+                    _y: i32,
+                ) -> &'static str {
+                    // References docs/rules/ and Unity only in test helper
+                    let _ = "line1 {\\n still string }}";
+                    let _ = r#"raw { string } }"#;
+                    "marksman"
+                }
+
+                // Production code AFTER inline test helper must still be scanned!
+                pub fn production_leak() -> &'static str {
+                    "marksman"
+                }
+                """,
+            )
+            findings = check_core_clean.scan_repo(root)
+            counts = check_core_clean.counts_of(findings)
+            self.assertEqual(counts["commercial_pack_literal"], 0)
+            self.assertEqual(counts["docs_rules_refs"], 0)
+            self.assertEqual(counts["reverse_engineering_refs"], 0)
+            self.assertEqual(counts["hardcoded_commercial_ids"], 2)
+            joined = "\n".join(findings["hardcoded_commercial_ids"])
+            self.assertIn('"vulcan"', joined)
+            self.assertIn('"marksman"', joined)
+
+    def test_bare_docs_rules_trailing_slash_caught(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_clean_repo(root)
+            write(
+                root,
+                "crates/document/src/transition.rs",
+                """
+                /// See `docs/rules/` for details.
+                pub fn afford() {}
+                """,
+            )
+            write(
+                root,
+                "docs/spec/document/state.md",
+                "Also check `docs/rules` and `../rules/`.\n",
+            )
+            findings = check_core_clean.scan_repo(root)
+            self.assertEqual(check_core_clean.counts_of(findings)["docs_rules_refs"], 2)
+
+    def test_convert_wire_format_and_grbr_identifier_boundaries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_clean_repo(root)
+            # Wire-format parser modules allow wire-format tokens in reverse_engineering_refs
+            # while still enforcing 0 hardcoded_commercial_ids and 0 docs_rules_refs.
+            write(
+                root,
+                "crates/document/src/grbr.rs",
+                """
+                //! BinaryFormatter reader for GRBR / GameRiver.Replay streams.
+                pub fn decode_grbr(_bytes: &[u8]) -> &'static str {
+                    "GRCore"
+                }
+                """,
+            )
+            # Narrow Grbr enum variant and mod grbr are allowed in core code...
+            write(
+                root,
+                "crates/document/src/kind.rs",
+                """
+                pub enum DocumentKind {
+                    Layout,
+                    Grbr,
+                }
+                impl DocumentKind {
+                    pub fn name(self) -> &'static str {
+                        match self {
+                            Self::Layout => "layout",
+                            Self::Grbr => "grbr",
+                        }
+                    }
+                }
+                """,
+            )
+            write(
+                root,
+                "crates/document/src/lib.rs",
+                """
+                #[cfg(feature = "convert")]
+                mod grbr;
+                pub fn ok() {}
+                """,
+            )
+            findings = check_core_clean.scan_repo(root)
+            code, errors = check_core_clean.evaluate(findings, strict=True)
+            self.assertEqual(code, 0, msg=f"unexpected errors={errors}, findings={findings}")
+
+            # ...but comments mentioning GRBR outside convert modules, or commercial IDs /
+            # docs/rules/ inside convert modules, MUST still fail!
+            write(
+                root,
+                "crates/document/src/grbr.rs",
+                """
+                // See docs/rules/replay.md
+                pub fn bad_wire() -> &'static str {
+                    "marksman"
+                }
+                """,
+            )
+            write(
+                root,
+                "crates/document/src/kind.rs",
+                """
+                pub fn leak(k: DocumentKind) -> bool {
+                    matches!(k, DocumentKind::Grbr) // GRBR comment leak
+                }
+                """,
+            )
+            findings2 = check_core_clean.scan_repo(root)
+            counts2 = check_core_clean.counts_of(findings2)
+            self.assertEqual(counts2["hardcoded_commercial_ids"], 1)
+            self.assertEqual(counts2["docs_rules_refs"], 1)
+            self.assertEqual(counts2["reverse_engineering_refs"], 1)
+
     def test_cli_json_and_baseline_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

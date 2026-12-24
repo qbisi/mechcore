@@ -535,10 +535,7 @@ fn layout_as_fought(
         })
         .map_err(|error| format!("invalid layout: {error}"))?;
     given.seed = plan.seed;
-    given.map_id = Some(
-        plan.map_id
-            .unwrap_or(mechcore_document::layout::DEFAULT_MAP_ID),
-    );
+    given.map_id = Some(plan.map_id.unwrap_or_else(|| catalog.default_map_id()));
     catalog.build.clone_into(&mut given.game_build);
     let differences = mechcore_document::CompiledCatalog::scope(catalog, || {
         mechcore_document::diff::layout_differences(given, fought)

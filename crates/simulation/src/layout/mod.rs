@@ -189,7 +189,9 @@ impl CompiledLayout {
             delivered: BTreeSet::new(),
             travel_time_rates: BTreeMap::new(),
             tower_levels: BTreeMap::new(),
-            map_id: default_map_id(&crate::SimulationCatalog::test_mechabellum().document.raw),
+            map_id: crate::SimulationCatalog::test_mechabellum()
+                .document
+                .default_map_id(),
             death_summons: BTreeMap::new(),
             taken_summon_refusals: BTreeMap::new(),
             production_profiles: BTreeMap::new(),
@@ -515,7 +517,7 @@ fn compile_plan_with_units(
             tower_levels,
             map_id: plan
                 .map_id
-                .unwrap_or_else(|| default_map_id(&catalog.document.raw)),
+                .unwrap_or_else(|| catalog.document.default_map_id()),
             death_summons,
             taken_summon_refusals,
             production_profiles,
@@ -858,16 +860,6 @@ fn compile_contraptions(
             None => {}
         }
     }
-}
-
-/// Resolves the pack's default map ID when a layout omits `map_id`: picks the
-/// map with the fewest neutral map buildings (breaking ties by smallest ID).
-fn default_map_id(raw: &mechcore_document::BuildCatalog) -> i32 {
-    raw.maps
-        .maps
-        .iter()
-        .min_by_key(|&(&id, name)| (raw.maps.map_data.get(name).map_or(usize::MAX, Vec::len), id))
-        .map_or(0, |(&id, _)| id)
 }
 
 /// A side's tower strengthen levels, in the order the side's towers stand in

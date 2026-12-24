@@ -113,7 +113,9 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Core purity gate
-        run: python3 scripts/check/check-core-clean.py
+        run: |
+          python3 scripts/check/check-core-clean.py --strict
+          python3 -m unittest scripts/check/test_check_core_clean.py
 
       - name: Lints
         run: cargo clippy --workspace --all-targets -- -D warnings
