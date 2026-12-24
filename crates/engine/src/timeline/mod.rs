@@ -22,7 +22,7 @@ pub use opening::{
 pub use roster::{RosterEntry, RosterTechnology, unit_roster_with};
 pub use session::{
     ComputedRound, PreparedSession, RoundSpec, compute_round, compute_round_cancellable,
-    prepare_session, timeline_from_recording,
+    prepare_session, prepare_session_with, timeline_from_recording, timeline_from_recording_with,
 };
 pub use skills::{
     AttackCycle, PreemptiveSpan, SkillPathKind, SkillRole, SkillSlotMeta, SkillSlotStatus,

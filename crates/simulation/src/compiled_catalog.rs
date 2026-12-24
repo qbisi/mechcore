@@ -6,9 +6,10 @@
 //! [`SimulationCatalog`] alongside [`mechcore_document::CompiledCatalog`].
 
 use std::fmt;
+use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
-use mechcore_document::CompiledCatalog;
+use mechcore_document::{CompiledCatalog, ModPack};
 
 use crate::fight::ExperienceTable;
 use crate::layout::{CommanderSkillEffects, Constructions, Contraptions};
@@ -60,6 +61,41 @@ impl SimulationCatalog {
             })
             .as_ref()
             .map_err(|message| Error::new(message.clone()))
+    }
+
+    /// Loads a [`SimulationCatalog`] from a `ModPack` directory at runtime.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the pack cannot be read or fails document/simulation validation.
+    pub fn load_pack(base_dir: impl AsRef<Path>) -> Result<Self> {
+        let document = Arc::new(CompiledCatalog::load_pack(base_dir).map_err(Error::new)?);
+        Self::from_document(document)
+    }
+
+    /// Loads a [`SimulationCatalog`] from a `ModPack` directory with overlays at runtime.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the base pack, any overlay, or compilation fails validation.
+    pub fn load_pack_with_overlays(
+        base_dir: impl AsRef<Path>,
+        overlays: &[impl AsRef<Path>],
+    ) -> Result<Self> {
+        let document = Arc::new(
+            CompiledCatalog::load_pack_with_overlays(base_dir, overlays).map_err(Error::new)?,
+        );
+        Self::from_document(document)
+    }
+
+    /// Compiles a [`SimulationCatalog`] from a loaded [`ModPack`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if document or simulation table validation fails.
+    pub fn from_pack(pack: &ModPack) -> Result<Self> {
+        let document = Arc::new(CompiledCatalog::from_pack(pack).map_err(Error::new)?);
+        Self::from_document(document)
     }
 
     /// Loads a fresh [`SimulationCatalog`] from the [`mechcore_document::BuildCatalog`]
@@ -141,6 +177,7 @@ red:
         .expect("parse layout");
         foreign.game_build = "0.0.0.0.1".to_owned();
         let err = crate::simulate(
+            sim,
             &foreign,
             crate::Record::Hash,
             &crate::SimulationOptions::default(),
@@ -153,14 +190,71 @@ red:
     }
 
     #[test]
-    fn reference_pack_compiles_for_simulation() {
+    fn reference_pack_runs_end_to_end_combat_simulation() {
         let pack_dir =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        let doc = Arc::new(
-            CompiledCatalog::load_pack(&pack_dir).expect("reference document catalog compiles"),
-        );
-        let sim = SimulationCatalog::from_document(Arc::clone(&doc))
-            .expect("reference simulation catalog compiles");
+        let sim =
+            SimulationCatalog::load_pack(&pack_dir).expect("reference simulation catalog compiles");
         assert_eq!(sim.build(), "1.0.0");
+
+        let yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  officers: [supply_officer]
+  techs:
+    sniper: [long_barrel]
+  units:
+  - {name: sniper, index: 0, position: {x: 0, y: -50}, equipments: [range_optic]}
+red:
+  units:
+  - {name: trooper, index: 0, position: {x: 5, y: -50}}
+";
+        let layout = sim
+            .document
+            .parse_layout_yaml(yaml)
+            .expect("reference layout parses");
+
+        let result = crate::simulate(
+            &sim,
+            &layout,
+            crate::Record::Memory,
+            &crate::SimulationOptions::default(),
+        )
+        .expect("reference pack combat fight runs cleanly");
+        assert_eq!(result.game_build, "1.0.0");
+        assert!(
+            result.steps > 1,
+            "expected multi-tick combat: {}",
+            result.steps
+        );
+        assert!(
+            result.winner.is_some(),
+            "expected a winner in sniper vs trooper"
+        );
+        let recording = result
+            .recording
+            .as_ref()
+            .expect("memory recording produced");
+        let fight = mechcore_mcfr::outcome::read_with(&sim.document, recording)
+            .expect("outcome reads reference recording")
+            .fight()
+            .expect("reference fight settles cleanly");
+        assert_eq!(fight.game_build, "1.0.0");
+        assert!(
+            fight.outcome.blue.core_damage > 0 || fight.outcome.red.core_damage > 0,
+            "expected non-zero core damage in settled fight"
+        );
+
+        let plan =
+            crate::ObservationPlan::parse(None, Some(serde_json::json!({"damage": "core_damage"})))
+                .expect("plan parses");
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let obs = plan
+            .run(&sim, &layout, &cancel)
+            .expect("observation plan runs against reference pack");
+        assert!(obs.settled);
+        assert!(obs.tick > 1);
+        assert!(obs.values.contains_key("damage"));
     }
 }

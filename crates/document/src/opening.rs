@@ -433,6 +433,32 @@ pub struct Prediction {
     pub constructions: Constructions,
 }
 
+impl Setup {
+    pub(crate) fn map_ids(&self) -> Vec<i32> {
+        self.maps.keys().copied().collect()
+    }
+
+    pub(crate) fn reactor_core_for(&self, map_id: i32, seat: usize) -> Result<i32, String> {
+        let cores = &self
+            .maps
+            .get(&map_id)
+            .ok_or_else(|| format!("map {map_id} has no supported opening initialization"))?
+            .reactor_cores;
+        let at = if cores.len() < 2 { 0 } else { seat };
+        cores
+            .get(at)
+            .copied()
+            .ok_or_else(|| format!("map {map_id} states no reactor core for seat {seat}"))
+    }
+
+    pub(crate) fn max_round_for(&self, map_id: i32) -> Result<i32, String> {
+        self.maps
+            .get(&map_id)
+            .map(|map| map.max_round)
+            .ok_or_else(|| format!("map {map_id} has no supported opening initialization"))
+    }
+}
+
 /// The maps this build has an opening initialization for, in ID order.
 ///
 /// A match dealt on any of them is one [`predict`] can deal, so this is what a
@@ -441,9 +467,7 @@ pub struct Prediction {
 /// # Errors
 /// Returns an error when the embedded initialization cannot be read.
 pub fn maps() -> Result<Vec<i32>, String> {
-    crate::CompiledCatalog::try_with_current(|catalog| {
-        Ok(catalog.opening.maps.keys().copied().collect())
-    })
+    crate::CompiledCatalog::try_with_current(|catalog| Ok(catalog.opening.map_ids()))
 }
 
 /// The reactor core a seat starts a match on `map_id` with, before its

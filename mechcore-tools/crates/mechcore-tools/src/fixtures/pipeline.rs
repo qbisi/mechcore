@@ -32,7 +32,9 @@ impl Drop for Worker {
 }
 impl Worker {
     pub(super) fn start(path: &Path) -> Result<Self> {
-        let mut process = Command::new(path)
+        let mut cmd = Command::new(path);
+        crate::pack::apply_pack_env(&mut cmd);
+        let mut process = cmd
             .args(["verify", "--worker"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -45,8 +47,9 @@ impl Worker {
             broken: false,
         };
         let hello = worker.read()?;
+        let expected_build = crate::pack::pack_game_build().map_err(|e| anyhow::anyhow!("{e}"))?;
         ensure!(
-            hello["protocol"] == 1 && hello["build"] == mechcore_document::game_build(),
+            hello["protocol"] == 1 && hello["build"] == expected_build,
             "incompatible worker: {hello}"
         );
         Ok(worker)

@@ -152,6 +152,7 @@ pub(super) fn diff(opts: &Options, ledger: &Ledger) -> Result<bool> {
         .with_context(|| format!("missing cached simulator recording for {path}"))?;
 
     let mut cmd = Command::new(&opts.binary);
+    crate::pack::apply_pack_env(&mut cmd);
     cmd.arg("diff").arg(&game).arg(&sim);
     if let Some(fields) = &opts.fields {
         cmd.args(["--fields", fields]);
@@ -206,7 +207,9 @@ fn summarize_diff(binary: &Path, root: &Path, entry: &Entry) -> (String, Option<
     if !binary.is_file() {
         return (fallback_field, fallback_tick);
     }
-    let Ok(output) = Command::new(binary)
+    let mut cmd = Command::new(binary);
+    crate::pack::apply_pack_env(&mut cmd);
+    let Ok(output) = cmd
         .args(["diff", "--format", "json"])
         .arg(&game)
         .arg(&sim)

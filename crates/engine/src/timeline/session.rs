@@ -12,14 +12,14 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-use mechcore_document::Layout;
+use mechcore_document::{CompiledCatalog, Layout};
 use mechcore_mcfr::Recording;
+use mechcore_simulation::SimulationCatalog;
 
 use crate::{
-    catalog,
-    document::{self, DocumentKind},
+    document::DocumentKind,
     error::{Error, Result},
-    simulate::{Parallelism, Record, SimulationOptions, simulate},
+    simulate::{Parallelism, Record, SimulationOptions, simulate_with},
     timeline::{
         Arsenal, MARGIN, RosterEntry, ScoreSource, Timeline, arsenal, opening_from_match,
         timeline_with, tower_cards_with_opening, unit_roster_with,
@@ -64,7 +64,7 @@ impl RoundSpec {
 }
 
 struct MatchRoundData {
-    catalog: Arc<mechcore_document::CompiledCatalog>,
+    simulation: Arc<SimulationCatalog>,
     stated: Arc<mechcore_document::opening::Stated>,
     turn_index: usize,
     deployment_layout: Layout,
@@ -75,6 +75,7 @@ struct MatchRoundData {
 
 enum RoundSource {
     Layout {
+        simulation: Arc<SimulationCatalog>,
         layout: Box<Layout>,
         seed: Option<i32>,
         allow_generated_seed: bool,
@@ -108,13 +109,7 @@ fn single_round_session(
     }
 }
 
-/// Prepares a [`PreparedSession`] from a recognized document kind, its path
-/// (used for title fallback and layout relative context), and raw bytes.
-///
-/// Older-build `layout`, `fight`, and `match` documents are transparently
-/// upgraded to `GAME_VERSION`. Offline `.mcfr` recordings are refused:
-/// downstream playback computes timelines strictly by simulating `layout`,
-/// `fight`, `match`, or `grbr` documents.
+/// Prepares a [`PreparedSession`] against an explicit [`SimulationCatalog`].
 ///
 /// # Errors
 ///
@@ -122,7 +117,8 @@ fn single_round_session(
 /// non-layout kind, [`crate::error::ErrorKind::Refused`] if the kind is not
 /// playable, the document is invalid, or no playable round exists, and
 /// [`crate::error::ErrorKind::Failed`] on internal errors.
-pub fn prepare_session(
+pub fn prepare_session_with(
+    simulation: &Arc<SimulationCatalog>,
     kind: DocumentKind,
     input: &Path,
     bytes: &[u8],
@@ -146,25 +142,30 @@ pub fn prepare_session(
         |stem| stem.to_string_lossy().into_owned(),
     );
     let file_hash = blake3::hash(bytes).to_hex();
+    let catalog = &simulation.document;
 
     match kind {
-        DocumentKind::Layout => prepare_layout_session(title, &file_hash, bytes, seed),
-        DocumentKind::Fight => prepare_fight_session(title, &file_hash, bytes),
+        DocumentKind::Layout => prepare_layout_session(simulation, title, &file_hash, bytes, seed),
+        DocumentKind::Fight => prepare_fight_session(simulation, title, &file_hash, bytes),
         DocumentKind::Match => {
             let stated_build =
                 mechcore_document::migrate::peek_build(bytes).map_err(Error::refused)?;
-            if mechcore_document::migrate::is_current_build(stated_build.as_deref()) {
-                let stated = mechcore_document::opening::stated(bytes)
+            if catalog.is_current_build(stated_build.as_deref()) {
+                let stated = catalog
+                    .stated_match(bytes)
                     .map_err(Error::refused)?
                     .ok_or_else(|| Error::refused("the document holds no match"))?;
-                prepare_match_session(title, &file_hash, stated, round_filter, true)
+                prepare_match_session(simulation, title, &file_hash, stated, round_filter, true)
             } else {
-                let stated = mechcore_document::migrate::adapt_match_all_rounds(bytes)
+                let stated = catalog
+                    .adapt_match_all_rounds(bytes)
                     .map_err(Error::refused)?;
-                prepare_match_session(title, &file_hash, stated, round_filter, false)
+                prepare_match_session(simulation, title, &file_hash, stated, round_filter, false)
             }
         }
-        DocumentKind::Grbr => prepare_grbr_session(title, &file_hash, bytes, round_filter),
+        DocumentKind::Grbr => {
+            prepare_grbr_session(simulation, title, &file_hash, bytes, round_filter)
+        }
         DocumentKind::Mcfr => Err(Error::refused(
             "cannot build a playback timeline from an mcfr recording; simulate from layout, fight, match, or grbr",
         )),
@@ -175,17 +176,48 @@ pub fn prepare_session(
     }
 }
 
+/// Prepares a [`PreparedSession`] from a recognized document kind, its path
+/// (used for title fallback and layout relative context), and raw bytes.
+///
+/// Older-build `layout`, `fight`, and `match` documents are transparently
+/// upgraded to `GAME_VERSION`. Offline `.mcfr` recordings are refused:
+/// downstream playback computes timelines strictly by simulating `layout`,
+/// `fight`, `match`, or `grbr` documents.
+///
+/// # Errors
+///
+/// Returns [`crate::error::ErrorKind::Usage`] if `seed` is passed for a
+/// non-layout kind, [`crate::error::ErrorKind::Refused`] if the kind is not
+/// playable, the document is invalid, or no playable round exists, and
+/// [`crate::error::ErrorKind::Failed`] on internal errors.
+pub fn prepare_session(
+    kind: DocumentKind,
+    input: &Path,
+    bytes: &[u8],
+    seed: Option<i32>,
+    round_filter: Option<i32>,
+) -> Result<PreparedSession> {
+    let simulation =
+        SimulationCatalog::embedded().map_err(|error| Error::failed(error.to_string()))?;
+    prepare_session_with(simulation, kind, input, bytes, seed, round_filter)
+}
+
 fn prepare_layout_session(
+    simulation: &Arc<SimulationCatalog>,
     title: String,
     file_hash: &str,
     bytes: &[u8],
     seed: Option<i32>,
 ) -> Result<PreparedSession> {
+    let catalog = &simulation.document;
     let stated_build = mechcore_document::migrate::peek_build(bytes).map_err(Error::refused)?;
-    let layout = if mechcore_document::migrate::is_current_build(stated_build.as_deref()) {
-        mechcore_document::parse_yaml(bytes).map_err(Error::refused)?
+    let layout = if catalog.is_current_build(stated_build.as_deref()) {
+        catalog.parse_layout_yaml(bytes).map_err(Error::refused)?
     } else {
-        mechcore_document::migrate::migrate_layout(bytes).map_err(Error::refused)?
+        catalog
+            .migrate_layout_with_report(bytes)
+            .map(|(layout, _)| layout)
+            .map_err(Error::refused)?
     };
     let round = layout.round;
     Ok(single_round_session(
@@ -194,6 +226,7 @@ fn prepare_layout_session(
         round,
         spec_key("layout", file_hash, 0, round, seed),
         RoundSource::Layout {
+            simulation: Arc::clone(simulation),
             layout: Box::new(layout),
             seed,
             allow_generated_seed: true,
@@ -202,13 +235,21 @@ fn prepare_layout_session(
     ))
 }
 
-fn prepare_fight_session(title: String, file_hash: &str, bytes: &[u8]) -> Result<PreparedSession> {
+fn prepare_fight_session(
+    simulation: &Arc<SimulationCatalog>,
+    title: String,
+    file_hash: &str,
+    bytes: &[u8],
+) -> Result<PreparedSession> {
+    let catalog = &simulation.document;
     let stated_build = mechcore_document::migrate::peek_build(bytes).map_err(Error::refused)?;
-    let layout = if mechcore_document::migrate::is_current_build(stated_build.as_deref()) {
-        let fight = mechcore_document::fight::parse_yaml(bytes).map_err(Error::refused)?;
+    let layout = if catalog.is_current_build(stated_build.as_deref()) {
+        let fight = catalog.parse_fight_yaml(bytes).map_err(Error::refused)?;
         mechcore_document::fight::project(&fight)
     } else {
-        mechcore_document::migrate::migrate_fight_layout(bytes).map_err(Error::refused)?
+        catalog
+            .migrate_fight_layout(bytes)
+            .map_err(Error::refused)?
     };
     let round = layout.round;
     Ok(single_round_session(
@@ -217,6 +258,7 @@ fn prepare_fight_session(title: String, file_hash: &str, bytes: &[u8]) -> Result
         round,
         spec_key("fight", file_hash, 0, round, None),
         RoundSource::Layout {
+            simulation: Arc::clone(simulation),
             layout: Box::new(layout),
             seed: None,
             allow_generated_seed: false,
@@ -227,16 +269,22 @@ fn prepare_fight_session(title: String, file_hash: &str, bytes: &[u8]) -> Result
 
 #[cfg(feature = "convert")]
 fn prepare_grbr_session(
+    simulation: &Arc<SimulationCatalog>,
     title: String,
     file_hash: &str,
     bytes: &[u8],
     round_filter: Option<i32>,
 ) -> Result<PreparedSession> {
-    let selected =
-        mechcore_document::record::select_round(bytes, round_filter).map_err(Error::refused)?;
+    let catalog = &simulation.document;
+    let selected = CompiledCatalog::scope(catalog, || {
+        mechcore_document::record::select_round(bytes, round_filter)
+    })
+    .map_err(Error::refused)?;
     if selected.synthetic {
-        let layout = mechcore_document::layout_replay::read(bytes, selected.round)
-            .map_err(Error::refused)?;
+        let layout = CompiledCatalog::scope(catalog, || {
+            mechcore_document::layout_replay::read(bytes, selected.round)
+        })
+        .map_err(Error::refused)?;
         let round = layout.round;
         return Ok(PreparedSession {
             title,
@@ -246,6 +294,7 @@ fn prepare_grbr_session(
                 round,
                 key: spec_key("grbr-layout", file_hash, 0, round, None),
                 source: RoundSource::Layout {
+                    simulation: Arc::clone(simulation),
                     layout: Box::new(layout),
                     seed: None,
                     allow_generated_seed: false,
@@ -255,14 +304,23 @@ fn prepare_grbr_session(
             warnings: Vec::new(),
         });
     }
-    let catalog = catalog::compiled()?;
-    let converted =
-        mechcore_document::convert::document(&catalog.economy, bytes).map_err(Error::refused)?;
-    prepare_match_session(title, file_hash, converted.stated, round_filter, true)
+    let converted = CompiledCatalog::scope(catalog, || {
+        mechcore_document::convert::document(&catalog.economy, bytes)
+    })
+    .map_err(Error::refused)?;
+    prepare_match_session(
+        simulation,
+        title,
+        file_hash,
+        converted.stated,
+        round_filter,
+        true,
+    )
 }
 
 #[cfg(not(feature = "convert"))]
 fn prepare_grbr_session(
+    _simulation: &Arc<SimulationCatalog>,
     _title: String,
     _file_hash: &str,
     _bytes: &[u8],
@@ -274,21 +332,25 @@ fn prepare_grbr_session(
 }
 
 fn prepare_match_session(
+    simulation: &Arc<SimulationCatalog>,
     title: String,
     file_hash: &str,
     stated: mechcore_document::opening::Stated,
     round_filter: Option<i32>,
     verify_deal: bool,
 ) -> Result<PreparedSession> {
-    catalog::require_current_build(Some(&stated.build))?;
-    let catalog = Arc::clone(catalog::compiled()?);
+    let catalog = &simulation.document;
+    catalog
+        .require_build(Some(&stated.build))
+        .map_err(Error::refused)?;
     let economy = &catalog.economy;
     if verify_deal {
-        mechcore_document::opening::verify(economy, &stated)
-            .and_then(|opening| {
+        CompiledCatalog::scope(catalog, || {
+            mechcore_document::opening::verify(economy, &stated).and_then(|opening| {
                 mechcore_document::reinforcement::verify(economy, &stated, &opening)
             })
-            .map_err(Error::refused)?;
+        })
+        .map_err(Error::refused)?;
     }
 
     let stated = Arc::new(stated);
@@ -312,16 +374,19 @@ fn prepare_match_session(
             continue;
         }
 
-        let deployment = document::project_match(
-            economy,
-            &turn.state,
-            &turn.actions,
-            turn.round,
-            stated.map_id,
-            stated.seed,
-        )?;
+        let deployment = CompiledCatalog::scope(catalog, || {
+            mechcore_document::project::deployment(
+                economy,
+                &turn.state,
+                &turn.actions,
+                turn.round,
+                stated.map_id,
+                stated.seed,
+            )
+        })
+        .map_err(Error::refused)?;
         warnings.extend(deployment.warnings.iter().cloned());
-        let rosters = match_rosters(&catalog, &deployment, turn, &stated, &mut research_history)?;
+        let rosters = match_rosters(catalog, &deployment, turn, &stated, &mut research_history)?;
         let sides = [deployment.state.blue.clone(), deployment.state.red.clone()];
         let arsenals = [arsenal(&sides[0]), arsenal(&sides[1])];
 
@@ -332,7 +397,7 @@ fn prepare_match_session(
             round: turn.round,
             key: spec_key("match", file_hash, turn_index, turn.round, None),
             source: RoundSource::MatchRound(Box::new(MatchRoundData {
-                catalog: Arc::clone(&catalog),
+                simulation: Arc::clone(simulation),
                 stated: Arc::clone(&stated),
                 turn_index,
                 deployment_layout: deployment.layout,
@@ -405,6 +470,7 @@ pub fn compute_round(spec: &RoundSpec) -> Result<ComputedRound> {
 pub fn compute_round_cancellable(spec: &RoundSpec, cancel: &AtomicBool) -> Result<ComputedRound> {
     match &spec.source {
         RoundSource::Layout {
+            simulation,
             layout,
             seed,
             allow_generated_seed,
@@ -417,11 +483,12 @@ pub fn compute_round_cancellable(spec: &RoundSpec, cancel: &AtomicBool) -> Resul
             if *allow_generated_seed {
                 options = options.allow_generated_seed();
             }
-            let result = simulate(layout, Record::Memory, &options)?;
+            let result = simulate_with(simulation, layout, Record::Memory, &options)?;
             let recording = result
                 .recording
                 .ok_or_else(|| Error::failed("the simulator kept no recording of the fight"))?;
-            let (mut timeline, warnings) = timeline_from_recording(&recording)?;
+            let (mut timeline, warnings) =
+                timeline_from_recording_with(&simulation.document, &recording)?;
             if *layout_core_one {
                 for core in &mut timeline.cores {
                     core.begin = Some(1);
@@ -438,7 +505,7 @@ pub fn compute_round_cancellable(spec: &RoundSpec, cancel: &AtomicBool) -> Resul
         }
         RoundSource::MatchRound(data) => {
             let (timeline, warnings) = compute_match_round(
-                &data.catalog,
+                &data.simulation,
                 &data.stated.turns[data.turn_index],
                 &data.stated,
                 &data.deployment_layout,
@@ -460,7 +527,7 @@ pub fn compute_round_cancellable(spec: &RoundSpec, cancel: &AtomicBool) -> Resul
 
 #[allow(clippy::too_many_arguments)]
 fn compute_match_round(
-    catalog: &mechcore_document::CompiledCatalog,
+    simulation: &SimulationCatalog,
     turn: &mechcore_document::r#match::Turn,
     stated: &mechcore_document::opening::Stated,
     deployment_layout: &Layout,
@@ -469,11 +536,19 @@ fn compute_match_round(
     arsenals: [Arsenal; 2],
     cancel: &AtomicBool,
 ) -> Result<(Timeline, Vec<String>)> {
+    let catalog = &simulation.document;
     let economy = &catalog.economy;
-    catalog::require_current_build(Some(&stated.build))?;
-    let (_, recording) =
-        crate::simulate::simulate_recording(deployment_layout, None, Parallelism::Serial, cancel)?;
-    let (mut timeline, warnings) = timeline_from_recording(&recording)?;
+    catalog
+        .require_build(Some(&stated.build))
+        .map_err(Error::refused)?;
+    let (_, recording) = crate::simulate::simulate_recording_with(
+        simulation,
+        deployment_layout,
+        None,
+        Parallelism::Serial,
+        cancel,
+    )?;
+    let (mut timeline, warnings) = timeline_from_recording_with(catalog, &recording)?;
     let formation_ids: BTreeMap<(u32, i32), u64> = recording
         .identities()
         .formations
@@ -529,6 +604,36 @@ fn compute_match_round(
     Ok((timeline, warnings))
 }
 
+/// Builds an enriched [`Timeline`] from any [`Recording`] against an explicit
+/// [`CompiledCatalog`].
+///
+/// # Errors
+///
+/// Returns [`crate::error::ErrorKind::Refused`] on build mismatch or
+/// [`crate::error::ErrorKind::Failed`] when the recording cannot be read into a
+/// timeline.
+pub fn timeline_from_recording_with(
+    catalog: &CompiledCatalog,
+    recording: &dyn Recording,
+) -> Result<(Timeline, Vec<String>)> {
+    catalog
+        .require_build(Some(recording.game_build()))
+        .map_err(Error::refused)?;
+    let mut timeline = timeline_with(catalog, recording)
+        .map_err(|error| Error::failed(format!("cannot read the fight: {error}")))?;
+    let mut warnings = Vec::new();
+    let scores =
+        deployed_levels(recording).and_then(|levels| score_sources(catalog, recording, &levels));
+    match scores {
+        Ok(sources) => timeline.score_sources = sources,
+        Err(error) => warnings.push(format!(
+            "cannot attribute settlement to survivors; showing team totals: {}",
+            error.reason()
+        )),
+    }
+    Ok((timeline, warnings))
+}
+
 /// Builds an enriched [`Timeline`] from any [`Recording`] (including deployed
 /// levels and survivor score attribution). Returns non-fatal degradation
 /// warnings alongside the timeline.
@@ -539,20 +644,8 @@ fn compute_match_round(
 /// [`crate::error::ErrorKind::Failed`] when the recording cannot be read into a
 /// timeline.
 pub fn timeline_from_recording(recording: &dyn Recording) -> Result<(Timeline, Vec<String>)> {
-    catalog::require_current_build(Some(recording.game_build()))?;
-    let doc_catalog = catalog::compiled()?;
-    let mut timeline = timeline_with(doc_catalog, recording)
-        .map_err(|error| Error::failed(format!("cannot read the fight: {error}")))?;
-    let mut warnings = Vec::new();
-    let scores = deployed_levels(recording).and_then(|levels| score_sources(recording, &levels));
-    match scores {
-        Ok(sources) => timeline.score_sources = sources,
-        Err(error) => warnings.push(format!(
-            "cannot attribute settlement to survivors; showing team totals: {}",
-            error.reason()
-        )),
-    }
-    Ok((timeline, warnings))
+    let catalog = crate::catalog::compiled()?;
+    timeline_from_recording_with(catalog, recording)
 }
 
 /// Computes per-side match rosters with opening formation deltas, investment
@@ -598,7 +691,7 @@ fn match_rosters(
         .map_err(Error::refused)?;
         for row in &mut rosters[seat] {
             row.investment_supply =
-                unit_investment(sides[seat], &row.kind, &research_history[seat]);
+                unit_investment(catalog, sides[seat], &row.kind, &research_history[seat]);
             row.count_before = Some(
                 opening
                     .active_units()
@@ -619,6 +712,7 @@ fn match_rosters(
 }
 
 fn unit_investment(
+    catalog: &CompiledCatalog,
     state: &mechcore_document::r#match::SideState,
     kind: &str,
     research_history: &BTreeMap<i32, i32>,
@@ -633,8 +727,9 @@ fn unit_investment(
         .techs
         .iter()
         .filter(|id| {
-            mechcore_document::names::technology_owner(**id)
-                .and_then(mechcore_document::unit_type_from_id)
+            catalog
+                .technology_owner(**id)
+                .and_then(|unit_id| catalog.unit_type_from_id(unit_id))
                 .is_some_and(|(name, _)| name == kind)
         })
         .filter_map(|id| research_history.get(id))
@@ -701,10 +796,11 @@ fn deployed_levels(recording: &dyn Recording) -> Result<BTreeMap<u64, Option<i32
 /// absent, a unit score cannot be evaluated, or the attributed sum disagrees
 /// with recorded settlement.
 fn score_sources(
+    catalog: &CompiledCatalog,
     recording: &dyn Recording,
     levels: &BTreeMap<u64, Option<i32>>,
 ) -> Result<Vec<ScoreSource>> {
-    use mechcore_document::reactor_damage::{Survivor, score};
+    use mechcore_document::reactor_damage::Survivor;
     let tick = recording.terminal_tick();
     let final_state = recording
         .state(tick)
@@ -717,14 +813,15 @@ fn score_sources(
         .filter(|u| u.active && u.life.current > 0)
     {
         let level = levels.get(&unit.unit_id);
-        let value = score(Survivor {
-            unit_type: unit.unit_type_id,
-            level: level.copied().flatten(),
-            support: level.is_none(),
-            reborn: unit.rebirth_count > 0,
-            team_changed: unit.team_id != unit.original_team_id,
-        })
-        .map_err(Error::refused)?;
+        let value = catalog
+            .reactor_damage_score(Survivor {
+                unit_type: unit.unit_type_id,
+                level: level.copied().flatten(),
+                support: level.is_none(),
+                reborn: unit.rebirth_count > 0,
+                team_changed: unit.team_id != unit.original_team_id,
+            })
+            .map_err(Error::refused)?;
         if value > 0 {
             let cm = |v: i64| i64::try_from((i128::from(v) * 100 + (1 << 31)) >> 32).unwrap_or(0);
             sources.push(ScoreSource {

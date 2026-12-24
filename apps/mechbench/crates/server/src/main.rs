@@ -18,6 +18,7 @@ use std::{
 
 use api::StaticSource;
 use mechbench_core::{HostMode, WorkbenchConfig, WorkbenchService, library::LibraryRoot};
+use mechcore_engine::MechEngine;
 
 enum Command {
     Help(String),
@@ -25,6 +26,8 @@ enum Command {
 }
 
 struct ServeOptions {
+    pack: Option<PathBuf>,
+    overlays: Vec<PathBuf>,
     host: IpAddr,
     port: u16,
     libraries: Vec<(PathBuf, Option<String>)>,
@@ -47,6 +50,8 @@ fn parse_args() -> Result<Command, String> {
 }
 
 fn parse_serve_args(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
+    let mut pack: Option<PathBuf> = None;
+    let mut overlays: Vec<PathBuf> = Vec::new();
     let mut host: IpAddr = "127.0.0.1".parse().expect("valid loopback ip");
     let mut port: u16 = 3100;
     let mut libraries = Vec::new();
@@ -58,6 +63,24 @@ fn parse_serve_args(mut args: impl Iterator<Item = String>) -> Result<Command, S
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "-h" | "--help" => return Ok(Command::Help(serve_usage())),
+            "--pack" => {
+                if pack.is_some() {
+                    return Err("--pack is duplicated".to_owned());
+                }
+                let raw = args
+                    .next()
+                    .ok_or_else(|| "--pack requires a directory path".to_owned())?;
+                if raw.is_empty() {
+                    return Err("--pack path must not be empty".to_owned());
+                }
+                pack = Some(PathBuf::from(raw));
+            }
+            "--overlay" => {
+                let raw = args
+                    .next()
+                    .ok_or_else(|| "--overlay requires a directory path".to_owned())?;
+                overlays.push(PathBuf::from(raw));
+            }
             "--host" => {
                 let raw = args
                     .next()
@@ -112,6 +135,8 @@ fn parse_serve_args(mut args: impl Iterator<Item = String>) -> Result<Command, S
         }
     }
     Ok(Command::Serve(ServeOptions {
+        pack,
+        overlays,
         host,
         port,
         libraries,
@@ -127,7 +152,7 @@ fn root_usage() -> String {
 }
 
 fn serve_usage() -> String {
-    "Usage: mechbench serve [options]\n\nOptions:\n  --host <ip>              Bind address (default: 127.0.0.1)\n  --port <port>            Bind port (default: 3100)\n  --library [label=]<dir>  Mount a local replay directory (repeatable; defaults to CWD)\n  --no-library             Disable local replay library search\n  --static-dir <dir>       Serve built frontend assets from <dir>\n  --no-static              Run API-only without serving static frontend files\n  --max-sessions <n>       Maximum open sessions kept in memory (default: 24)\n  -h, --help               Show this help".to_owned()
+    "Usage: mechbench serve [options]\n\nOptions:\n  --pack <dir>             ModPack directory (or set MECHCORE_PACK)\n  --overlay <dir>          Apply an RFC 7396 overlay pack (repeatable)\n  --host <ip>              Bind address (default: 127.0.0.1)\n  --port <port>            Bind port (default: 3100)\n  --library [label=]<dir>  Mount a local replay directory (repeatable; defaults to CWD)\n  --no-library             Disable local replay library search\n  --static-dir <dir>       Serve built frontend assets from <dir>\n  --no-static              Run API-only without serving static frontend files\n  --max-sessions <n>       Maximum open sessions kept in memory (default: 24)\n  -h, --help               Show this help".to_owned()
 }
 
 /// Resolves static UI assets: explicit `--static-dir`, compiled-in embedded
@@ -207,8 +232,27 @@ async fn main() -> ExitCode {
         }
     };
 
+    let Some(pack_dir) = opts.pack.or_else(|| {
+        env::var_os("MECHCORE_PACK")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    }) else {
+        eprintln!(
+            "mechbench serve: missing required ModPack: pass --pack <dir> or set MECHCORE_PACK"
+        );
+        return ExitCode::from(2);
+    };
+    let engine = match MechEngine::load_pack_with_overlays(&pack_dir, &opts.overlays) {
+        Ok(engine) => Arc::new(engine),
+        Err(err) => {
+            eprintln!("mechbench serve: failed to load pack: {}", err.reason());
+            return ExitCode::from(3);
+        }
+    };
+
     let service = Arc::new(WorkbenchService::new(WorkbenchConfig {
         mode: HostMode::Http,
+        engine,
         library_roots,
         max_sessions: opts.max_sessions,
     }));
@@ -230,8 +274,8 @@ async fn main() -> ExitCode {
         None => "api-only".to_owned(),
     };
     println!(
-        "mechbench listening on http://{bound} (build {}, local_library={}, {ui_note})",
-        caps.game_build, caps.local_library
+        "mechbench listening on http://{bound} (pack {}@{}, build {}, local_library={}, {ui_note})",
+        caps.pack_id, caps.pack_version, caps.game_build, caps.local_library
     );
 
     if let Err(err) = axum::serve(listener, app)

@@ -4,8 +4,13 @@
 //! standard output; a failure is one error object on standard error and an
 //! exit code that says who has to fix it.
 
-use std::{path::PathBuf, process::ExitCode};
+use std::{
+    path::{Path, PathBuf},
+    process::ExitCode,
+    sync::Arc,
+};
 
+use mechcore_engine::MechEngine;
 use serde::Serialize;
 
 /// Why an operation did not happen.
@@ -212,6 +217,81 @@ pub(crate) fn emit<T: Serialize>(value: &T, format: Format) -> Result<(), Failur
     Ok(())
 }
 
+/// Global `--pack <path>` / `--overlay <path>...` / `MECHCORE_PACK` specification.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct PackSpec {
+    pack: Option<PathBuf>,
+    overlays: Vec<PathBuf>,
+}
+
+impl PackSpec {
+    /// Extracts global `--pack` and repeatable `--overlay` flags from `args`,
+    /// falling back to `MECHCORE_PACK` when `--pack` is not passed on the CLI.
+    ///
+    /// # Errors
+    ///
+    /// Returns a usage failure if `--pack` is duplicated, an option is missing
+    /// its value, or `--overlay` is supplied without `--pack` or `MECHCORE_PACK`.
+    pub(crate) fn from_args(args: &mut Args) -> Result<Self, Failure> {
+        let cli_pack = args.value("--pack")?.map(PathBuf::from);
+        let overlays: Vec<PathBuf> = args
+            .values("--overlay")?
+            .into_iter()
+            .map(PathBuf::from)
+            .collect();
+        let pack = match cli_pack {
+            Some(path) if path.as_os_str().is_empty() => {
+                return Err(Failure::usage("--pack path must not be empty"));
+            }
+            Some(path) => Some(path),
+            None => std::env::var_os("MECHCORE_PACK")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from),
+        };
+        if !overlays.is_empty() && pack.is_none() {
+            return Err(Failure::usage(
+                "--overlay requires --pack <path> or MECHCORE_PACK",
+            ));
+        }
+        Ok(Self { pack, overlays })
+    }
+
+    /// Path to the resolved base pack directory, if configured.
+    pub(crate) fn pack_path(&self) -> Option<&Path> {
+        self.pack.as_deref()
+    }
+
+    /// Loads the required [`MechEngine`] for commands that depend on a pack.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Kind::Usage`] when neither `--pack` nor `MECHCORE_PACK` is set,
+    /// or propagates pack-loading refusals.
+    pub(crate) fn load_required(&self, command: &str) -> Result<Arc<MechEngine>, Failure> {
+        let Some(pack) = &self.pack else {
+            return Err(Failure::usage(format!(
+                "{command} requires a ModPack: pass --pack <path> or set MECHCORE_PACK"
+            )));
+        };
+        let engine = MechEngine::load_pack_with_overlays(pack, &self.overlays)?;
+        Ok(Arc::new(engine))
+    }
+
+    /// Loads an optional [`MechEngine`] for commands that can run pack-free on
+    /// self-contained MCFR recordings.
+    ///
+    /// # Errors
+    ///
+    /// Propagates pack-loading refusals when a pack was explicitly configured.
+    pub(crate) fn load_optional(&self) -> Result<Option<Arc<MechEngine>>, Failure> {
+        let Some(pack) = &self.pack else {
+            return Ok(None);
+        };
+        let engine = MechEngine::load_pack_with_overlays(pack, &self.overlays)?;
+        Ok(Some(Arc::new(engine)))
+    }
+}
+
 /// A command line, read as the argument object the contract defines.
 ///
 /// Options are taken out wherever they stand, so `--force` before an operand
@@ -225,6 +305,14 @@ impl Args {
     pub(crate) fn new(items: impl IntoIterator<Item = String>) -> Self {
         Self {
             items: items.into_iter().collect(),
+        }
+    }
+
+    /// Pops the subcommand token if the first remaining item is not an option.
+    pub(crate) fn next_command(&mut self) -> Option<String> {
+        match self.items.first() {
+            Some(first) if !first.starts_with('-') => Some(self.items.remove(0)),
+            _ => None,
         }
     }
 

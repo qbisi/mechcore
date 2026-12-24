@@ -71,7 +71,7 @@ jobs:
             echo "::error::Expected a statically linked musl binary"
             exit 1
           fi
-          "$bin" verify tests/corpus/67158166-r5.yaml
+          "$bin" --pack packs/mechabellum verify tests/corpus/67158166-r5.yaml
 
       - name: Upload musl binary artifact
         uses: actions/upload-artifact@v4
@@ -119,6 +119,8 @@ jobs:
           cargo build --release --locked -p mechcore
 
       - name: Compare glibc vs musl (mimalloc)
+        env:
+          MECHCORE_PACK: packs/mechabellum
         run: |
           python3 scripts/benchmark_ci.py target/release/mechcore \
             dist/musl/mechcore benchmark-results.json | tee -a "$GITHUB_STEP_SUMMARY"

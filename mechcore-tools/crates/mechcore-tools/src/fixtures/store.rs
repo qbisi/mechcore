@@ -23,13 +23,15 @@ pub(super) struct Inputs {
     pub sim: String,
     pub game: Option<String>,
     installed: Option<String>,
+    #[serde(default)]
+    pack_build: String,
 }
 impl Inputs {
     pub fn load(binary: &Path, offline: bool) -> Result<Self> {
-        let build = mechcore_document::game_build();
+        let build = crate::pack::pack_game_build().map_err(|e| anyhow::anyhow!("{e}"))?;
         ensure!(
             fs::read_to_string("GAME_VERSION")?.trim() == build,
-            "rebuild mechcore-tools for GAME_VERSION"
+            "GAME_VERSION disagrees with active pack build {build}"
         );
         let sim = file_hash(binary)?;
         if offline {
@@ -37,6 +39,7 @@ impl Inputs {
                 sim,
                 game: None,
                 installed: None,
+                pack_build: build,
             });
         }
         let executable = crate::acquire::game_executable().map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -72,19 +75,22 @@ impl Inputs {
             sim,
             game: Some(game),
             installed: Some(installed),
+            pack_build: build,
         })
     }
     pub fn ready(&self) -> bool {
         self.installed
             .as_deref()
-            .is_none_or(|v| v == mechcore_document::game_build())
+            .is_none_or(|v| v == self.pack_build)
     }
     #[cfg(test)]
     pub fn for_test(sim: &str, game: Option<&str>) -> Self {
+        let build = crate::pack::pack_game_build().expect("load active pack build");
         Self {
             sim: sim.into(),
             game: game.map(Into::into),
-            installed: game.map(|_| mechcore_document::game_build().into()),
+            installed: game.map(|_| build.clone()),
+            pack_build: build,
         }
     }
 }

@@ -38,6 +38,7 @@ A side with nothing that hits air facing flyers buys only what does.
 import argparse
 from bot_round import serve
 import json
+import os
 import pathlib
 import random
 import sys
@@ -68,7 +69,21 @@ MAX_ROUND = 10
 SHOPPING_STEPS = 20
 
 
-def load_catalog():
+def resolve_pack_dir(explicit=None):
+    raw = explicit or os.environ.get("MECHCORE_PACK")
+    if not raw:
+        sys.exit("game-ai-player.py requires a ModPack: pass --pack <dir> or set MECHCORE_PACK")
+    return pathlib.Path(raw)
+
+
+def load_catalog(pack_dir):
+    manifest_path = pack_dir / "pack.json"
+    if not manifest_path.is_file():
+        sys.exit(f"missing pack manifest: {manifest_path}")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if manifest.get("data_file"):
+        return json.loads((pack_dir / manifest["data_file"]).read_text(encoding="utf-8"))
+    data_dir = pack_dir / manifest.get("data_dir", "data")
     merged = {}
     for name in (
         "meta.json",
@@ -80,9 +95,7 @@ def load_catalog():
         "officers.json",
         "reinforcements.json",
     ):
-        merged.update(
-            json.loads((ROOT / "packs" / "mechabellum" / "data" / name).read_text(encoding="utf-8"))
-        )
+        merged.update(json.loads((data_dir / name).read_text(encoding="utf-8")))
     return merged
 
 
@@ -123,9 +136,9 @@ def decision_state(view):
 
 
 class Player:
-    def __init__(self, seed):
+    def __init__(self, seed, pack_dir):
         self.draw = random.Random(seed)
-        cat = load_catalog()
+        cat = load_catalog(pack_dir)
         self.units = catalogue(cat)
         self.blueprints = blueprints(cat)
         self.skills = set(cat["commander_skills"].keys())
@@ -426,8 +439,10 @@ class Player:
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--seed", type=int, help="the bot's random seed; independent of the player seed, random when omitted")
+    parser.add_argument("--pack", help="ModPack directory (falls back to MECHCORE_PACK)")
     args = parser.parse_args()
-    return Player(args.seed).play()
+    pack_dir = resolve_pack_dir(args.pack)
+    return Player(args.seed, pack_dir).play()
 
 
 if __name__ == "__main__":

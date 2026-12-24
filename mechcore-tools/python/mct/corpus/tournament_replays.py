@@ -444,7 +444,8 @@ def download_one(adapter: Adapter, replay_path: str, output: Path, mechcore: Pat
     destination = output / f"{battle_id}.yaml"
     with tempfile.TemporaryDirectory(prefix=".match-", dir=output) as pending:
         temporary = Path(pending) / destination.name
-        converted = subprocess.run([str(mechcore), "convert", str(native), "--to", "match", str(temporary)],
+        pack = mechcore_rpc.pack_args()
+        converted = subprocess.run([str(mechcore), *pack, "convert", str(native), "--to", "match", str(temporary)],
                                    capture_output=True, text=True, cwd=env.data_root())
         if converted.returncode:
             try:
@@ -461,7 +462,7 @@ def download_one(adapter: Adapter, replay_path: str, output: Path, mechcore: Pat
         recorded_result, skipped = append_result(temporary, native, scores)
         if skipped:
             return skip(skipped, recorded_result)
-        checked = subprocess.run([str(mechcore), "format", str(temporary), "--write"], capture_output=True, text=True, cwd=env.data_root())
+        checked = subprocess.run([str(mechcore), *pack, "format", str(temporary), "--write"], capture_output=True, text=True, cwd=env.data_root())
         if checked.returncode:
             raise RuntimeError(f"invalid tournament result: {checked.stderr.strip()}")
         if refresh:

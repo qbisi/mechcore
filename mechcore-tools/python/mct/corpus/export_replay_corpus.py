@@ -23,6 +23,7 @@ import sys
 import tempfile
 
 from .. import build_data, env
+from . import rpc as mechcore_rpc
 
 
 def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
@@ -50,9 +51,10 @@ def round_trip(executable: Path, root: Path, match_doc: Path) -> str | None:
     with tempfile.TemporaryDirectory() as scratch:
         replay = Path(scratch) / "written.grbr"
         again = Path(scratch) / "again.yaml"
+        pack = mechcore_rpc.pack_args()
         for command in (
-            [str(executable), "convert", str(match_doc), "--to", "grbr", str(replay), "--force"],
-            [str(executable), "convert", str(replay), "--to", "match", str(again), "--force"],
+            [str(executable), *pack, "convert", str(match_doc), "--to", "grbr", str(replay), "--force"],
+            [str(executable), *pack, "convert", str(replay), "--to", "match", str(again), "--force"],
         ):
             step = subprocess.run(command, cwd=root, text=True, capture_output=True, check=False)
             if step.returncode != 0:
@@ -84,7 +86,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[{index}/{len(sources)}] {source.name}", flush=True)
         match_doc = match_dir / f"{source.stem}.yaml"
         converted = subprocess.run(
-            [str(executable), "convert", str(source), "--to", "match", str(match_doc), "--force"],
+            [
+                str(executable),
+                *mechcore_rpc.pack_args(),
+                "convert",
+                str(source),
+                "--to",
+                "match",
+                str(match_doc),
+                "--force",
+            ],
             cwd=root,
             text=True,
             capture_output=True,

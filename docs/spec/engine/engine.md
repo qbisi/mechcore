@@ -4,6 +4,7 @@
 
 本契约定义 `mechcore-engine`（`crates/engine`）作为 `mechcore` 规则、模拟、结算与时间轴投影的统一 Rust 库门面接口：
 
+- 显式 `ModPack` 数据包加载与实例门面（`MechEngine`、`PackInfo`），覆盖运行时外部目录与 RFC 7396 overlay 叠加（数据包规范见 [`pack.md`](../document/pack.md)）；
 - 单版本静态目录读取与导出（`catalog`）；
 - 基于内容的文档类型识别、流式文件读取与对局布局投影（`document`）；
 - 无状态部署决策校验与状态转移（`StateContext`）、跨回合无状态推进（`advance`），以及内存内 1v1 整场回合推进（`MatchGame`）（`state`）；
@@ -31,7 +32,8 @@
 
 | 模块 | 核心类型 / 入口 | 职责 |
 | :--- | :--- | :--- |
-| `catalog` | `game_build`、`require_current_build`、`compiled`、`export_json` | 读取内嵌的当前 `GAME_VERSION` 编译目录与无损 JSON 静态目录（底层由 `mechcore-document` 提供） |
+| 根模块（`engine`） | `MechEngine`、`PackInfo` | 持有 `Arc<SimulationCatalog>` 的显式数据包门面：`load_pack`、`load_pack_with_overlays`、`from_pack`、`from_pack_json`、`from_simulation_catalog`，并将文档解析、决策推演、战斗模拟、战果提取与时间轴计算绑定到显式注入的数据包 |
+| `catalog` | `game_build`、`require_current_build`、`compiled`、`export_json` | 兼容过渡期目录辅助入口（底层由 `mechcore-document` 提供；生产路径统一改用 `MechEngine`） |
 | `document` | `DocumentKind`、`identify`、`read_file`、`parse_layout`、`fight_to_json`、`project_match` | 纯内容识别 7 类文档（委托 `mechcore-document::identify`）、流式识别 MCFR 文件、布局解析与对局回合投影 |
 | `rules` | `ShopPrice`、`unit_shop_price`、`formation_upgrade_price`、`BoardGeometry`、`battle_skill_area_legal`、`SideDeployer`、`evaluate_match_result` | 重导出 `mechcore-document::rules` 的无战斗模拟确定性规则：商店动态定价、10 m 网格与技能区域合法性查询、单边部署校验状态机与终局判定 |
 | `side` | `Side` | 1v1 双方阵营枚举（`Blue` / `Red`），统一席位索引与镜像部署标记 |
@@ -40,6 +42,29 @@
 | `outcome` | `Reading`、`open`、`read`、`read_expanded`、`fight`、`fight_expanded`、`observed`、`observed_expanded` | 委托 `mechcore-mcfr::outcome` 从 MCFR 录制或结算证据提取紧凑/展开态 `Fight` 战果并映射统一 `Error` |
 | `timeline` | `Timeline`、`PreparedSession`、`RoundSpec`、`ComputedRound`、`prepare_session`、`compute_round`、`compute_round_cancellable`、`timeline_from_recording` | （受 `timeline` Cargo feature 控制，GRBR 回放受 `convert` feature 控制）将可回放文档准备为回合清单并按需模拟产出纯数据 `Timeline` |
 | `error` | `Error`、`ErrorKind`、`Result<T>` | 统一可判定错误分类、模拟器拒绝位置（`sites`）与结构化详情（`details`） |
+
+---
+
+## 显式数据包门面（`MechEngine`）
+
+`MechEngine` 持有单个已编译的 `Arc<SimulationCatalog>`（内部封装 `Arc<CompiledCatalog>` 与全部战斗规则表），是所有上层宿主（`mechcore` CLI、`mechbench`、外部 Rust 集成方）的统一入口：
+
+- **构造与叠加**：
+  - `MechEngine::load_pack(path)`：从磁盘 `ModPack` 目录（见 [`pack.md`](../document/pack.md)）加载并编译；
+  - `MechEngine::load_pack_with_overlays(path, overlays)`：在基础数据包之上按序应用零个或多个 RFC 7396 JSON Merge Patch overlay 后编译；
+  - `MechEngine::from_pack(pack)` / `MechEngine::from_pack_json(manifest, data, compat)`：从已加载内存 `ModPack` 或纯 JSON 字符串（用于 WASM / 沙盒环境）构建引擎；
+  - `MechEngine::from_simulation_catalog(Arc<SimulationCatalog>)`：包装外部预编译目录。
+- **元数据与目录查询**：
+  - `catalog()` / `simulation_catalog()` / `game_build()` / `pack_info() -> PackInfo`（返回 `id`、`version`、`compat_build` 与内容指纹 `fingerprint`）；
+  - `export_catalog_json(build: Option<&str>)`：校验可选 `build` 后导出当前数据包的无损 JSON 静态目录；
+  - `scope(f)`：在当前线程为 `mechcore-document` 的 serde 与辅助调用绑定该数据包的 RAII 作用域（Rayon 并行模拟工作线程一律显式传递 `&SimulationCatalog`，不依赖线程局部状态）。
+- **门面方法**：
+  - 文档与投影：`parse_layout`、`fight_to_json`、`project_match`、`require_build`；
+  - 模拟与战果：`simulate`、`fight_outcome`、`simulate_recording`、`compare_recording`（`archive`）、`preview_layout`、`simulate_observed`、`recording_fight`、`recording_fight_expanded`、`read_outcome`、`read_outcome_expanded`、`observed_outcome`、`observed_outcome_expanded`；
+  - 状态与对局：`state_context`、`state_context_from_json`、`advance`、`new_match`、`load_match_file`、`reopen_match`；
+  - 时间轴（`timeline` feature）：`prepare_session`、`compute_round`、`compute_round_cancellable`、`timeline_from_recording`。
+
+下文中 `catalog`、`state`、`simulate`、`outcome`、`timeline` 各模块保留的无 `MechEngine` 顶层自由函数为向后过渡包装，新调用方统一经由 `MechEngine` 实例访问。
 
 ---
 

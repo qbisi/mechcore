@@ -10,8 +10,13 @@ use std::{
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+fn mechabellum_pack() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum")
+}
+
 fn cli(dir: &Path, args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .env("MECHCORE_PACK", mechabellum_pack())
         .current_dir(dir)
         .args(args)
         .output()
@@ -20,6 +25,7 @@ fn cli(dir: &Path, args: &[&str]) -> std::process::Output {
 
 fn spawn_rpc(args: &[&str]) -> Child {
     Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .env("MECHCORE_PACK", mechabellum_pack())
         .args(["rpc"])
         .args(args)
         .stdin(Stdio::piped())

@@ -17,8 +17,8 @@ use std::{
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 use mechcore_engine::read_file;
 use mechcore_engine::{
-    ComputedRound, DocumentKind, Error, PreparedSession, Result, RoundSpec, TimelineEventPayload,
-    compute_round, identify, prepare_session,
+    ComputedRound, DocumentKind, Error, MechEngine, PreparedSession, Result, RoundSpec,
+    TimelineEventPayload, compute_round, identify,
 };
 use serde::{Deserialize, Serialize};
 
@@ -214,6 +214,7 @@ impl SessionRecord {
 /// Used directly by `mechbench-wasm` on `wasm32-unknown-unknown` and wrapped by
 /// [`SessionManager`] on native hosts with a background prefetch worker.
 pub struct SessionStore {
+    engine: Arc<MechEngine>,
     id_prefix: &'static str,
     next_id: u64,
     sessions: HashMap<String, SessionRecord>,
@@ -228,11 +229,17 @@ pub struct SessionStore {
 }
 
 impl SessionStore {
-    /// Creates a new session store with bounded session and timeline cache
-    /// capacity.
+    /// Creates a new session store bound to `engine` with bounded session and
+    /// timeline cache capacity.
     #[must_use]
-    pub fn new(id_prefix: &'static str, max_sessions: usize, max_cache_bytes: usize) -> Self {
+    pub fn new(
+        engine: Arc<MechEngine>,
+        id_prefix: &'static str,
+        max_sessions: usize,
+        max_cache_bytes: usize,
+    ) -> Self {
         Self {
+            engine,
             id_prefix,
             next_id: 1,
             sessions: HashMap::new(),
@@ -247,7 +254,7 @@ impl SessionStore {
 
     /// Opens a playable document (`layout`, `fight`, `match`, or `grbr`) from
     /// in-memory bytes. Offline `.mcfr` archives are refused by
-    /// `mechcore_engine::prepare_session`.
+    /// [`MechEngine::prepare_session`].
     ///
     /// # Errors
     ///
@@ -260,7 +267,9 @@ impl SessionStore {
         seed: Option<i32>,
     ) -> Result<SessionSummary> {
         let kind = identify(bytes)?;
-        let prepared = prepare_session(kind, Path::new(name), bytes, seed, None)?;
+        let prepared = self
+            .engine
+            .prepare_session(kind, Path::new(name), bytes, seed, None)?;
         let (summary, _) = self.insert_prepared(kind, name.to_owned(), prepared);
         Ok(summary)
     }
@@ -513,18 +522,25 @@ struct SharedState {
 /// hosts.
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub struct SessionManager {
+    engine: Arc<MechEngine>,
     inner: Arc<(Mutex<SharedState>, Condvar)>,
     worker: Option<thread::JoinHandle<()>>,
 }
 
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 impl SessionManager {
-    /// Creates a new manager with a dedicated background computation worker.
+    /// Creates a new manager bound to `engine` with a dedicated background
+    /// computation worker.
     #[must_use]
-    pub fn new(max_sessions: usize) -> Self {
+    pub fn new(engine: Arc<MechEngine>, max_sessions: usize) -> Self {
         let inner = Arc::new((
             Mutex::new(SharedState {
-                store: SessionStore::new("s", max_sessions, DEFAULT_TIMELINE_CACHE_BYTES),
+                store: SessionStore::new(
+                    Arc::clone(&engine),
+                    "s",
+                    max_sessions,
+                    DEFAULT_TIMELINE_CACHE_BYTES,
+                ),
                 priority_queue: VecDeque::new(),
                 prefetch_queue: VecDeque::new(),
                 shutdown: false,
@@ -536,12 +552,16 @@ impl SessionManager {
             .name("mechbench-round-worker".into())
             .spawn(move || worker_loop(&worker_inner))
             .ok();
-        Self { inner, worker }
+        Self {
+            engine,
+            inner,
+            worker,
+        }
     }
 
     /// Opens a playable document (`layout`, `fight`, `match`, or `grbr`) from
     /// in-memory bytes. Offline `.mcfr` archives are refused by
-    /// `mechcore-engine::prepare_session`.
+    /// [`MechEngine::prepare_session`].
     ///
     /// # Errors
     ///
@@ -554,7 +574,9 @@ impl SessionManager {
         seed: Option<i32>,
     ) -> Result<SessionSummary> {
         let kind = identify(bytes)?;
-        let prepared = prepare_session(kind, Path::new(name), bytes, seed, None)?;
+        let prepared = self
+            .engine
+            .prepare_session(kind, Path::new(name), bytes, seed, None)?;
         Ok(self.insert_session(kind, name.to_owned(), prepared))
     }
 
@@ -571,7 +593,9 @@ impl SessionManager {
         seed: Option<i32>,
     ) -> Result<SessionSummary> {
         let (kind, bytes) = read_file(path)?;
-        let prepared = prepare_session(kind, path, &bytes, seed, None)?;
+        let prepared = self
+            .engine
+            .prepare_session(kind, path, &bytes, seed, None)?;
         Ok(self.insert_session(kind, source_label, prepared))
     }
 
@@ -825,10 +849,18 @@ fn worker_loop(inner: &(Mutex<SharedState>, Condvar)) {
 mod tests {
     use super::*;
     use serde_json::Value;
+    use std::path::PathBuf;
+
+    fn test_engine() -> Arc<MechEngine> {
+        let pack_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../..")
+            .join("packs/mechabellum");
+        Arc::new(MechEngine::load_pack(&pack_dir).expect("load mechabellum pack"))
+    }
 
     #[test]
     fn session_store_opens_simulates_and_caches_synchronously() {
-        let mut store = SessionStore::new("t", 4, 16 * 1024 * 1024);
+        let mut store = SessionStore::new(test_engine(), "t", 4, 16 * 1024 * 1024);
         let layout = br"
 kind: layout
 round: 1

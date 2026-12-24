@@ -17,7 +17,7 @@ use arrow_array::{
 use arrow_buffer::{NullBuffer, OffsetBuffer, ScalarBuffer};
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef};
 use bytes::Bytes;
-use mechcore_document::Layout;
+use mechcore_document::{CompiledCatalog, Layout};
 use parquet::{
     arrow::{
         ArrowWriter, arrow_reader::ParquetRecordBatchReaderBuilder,
@@ -309,6 +309,7 @@ impl StorageWriter {
 
     pub(crate) fn finish(
         mut self,
+        catalog: &Arc<CompiledCatalog>,
         meta: &Meta,
         layout: &Layout,
         identities: &Identities,
@@ -337,7 +338,8 @@ impl StorageWriter {
             ("meta.json", encode_json(meta)?),
             (
                 "layout.json",
-                mechcore_document::layout::canonical_json(layout)
+                catalog
+                    .canonical_layout_json(layout)
                     .map_err(Error::invalid)?
                     .into_bytes(),
             ),
@@ -1810,10 +1812,19 @@ fn read_meta(members: &BTreeMap<String, MemberSlice>) -> Result<Meta> {
     Ok(meta)
 }
 
-fn read_headers(members: &BTreeMap<String, MemberSlice>) -> Result<(Meta, Layout, Identities)> {
+fn read_headers(
+    members: &BTreeMap<String, MemberSlice>,
+    catalog: Option<&Arc<CompiledCatalog>>,
+) -> Result<(Meta, Layout, Identities)> {
     let meta = read_meta(members)?;
-    let layout = mechcore_document::layout::parse_json(&read_json(members, "layout.json")?)
-        .map_err(Error::invalid)?;
+    let layout_bytes = read_json(members, "layout.json")?;
+    let layout = match catalog {
+        Some(catalog) => catalog
+            .parse_layout_json(&layout_bytes)
+            .map_err(Error::invalid)?,
+        None => mechcore_document::layout::parse_json_self_contained(&layout_bytes)
+            .map_err(Error::invalid)?,
+    };
     if meta.game_build != layout.game_build
         || u32::try_from(layout.round).ok() != Some(meta.durable_context.combat_round)
     {
@@ -1823,7 +1834,7 @@ fn read_headers(members: &BTreeMap<String, MemberSlice>) -> Result<(Meta, Layout
     }
     let identities: Identities =
         decode_json(&read_json(members, "identities.json")?, "identities.json")?;
-    identities.validate(&layout, &meta)?;
+    identities.validate(catalog.map(Arc::as_ref), &layout, &meta)?;
     Ok((meta, layout, identities))
 }
 
@@ -1885,6 +1896,7 @@ fn instrument_channel(member: &str) -> Option<&str> {
 pub(crate) struct StorageReader {
     pub(crate) metadata: Meta,
     pub(crate) layout: Layout,
+    pub(crate) layout_json: String,
     pub(crate) identities: Identities,
     member_sizes: BTreeMap<String, u64>,
     tick_hashes: Vec<[u8; canonical::HASH_BYTES]>,
@@ -1905,22 +1917,33 @@ pub(crate) fn published(path: &Path) -> Result<(Hashes, BTreeMap<String, u64>)> 
 }
 
 impl StorageReader {
-    pub(crate) fn open(path: &Path) -> Result<Self> {
-        Self::read(path, true)
+    pub(crate) fn open_with(path: &Path, catalog: &Arc<CompiledCatalog>) -> Result<Self> {
+        Self::read(path, Some(catalog), true)
+    }
+
+    pub(crate) fn open_self_contained(path: &Path) -> Result<Self> {
+        Self::read(path, None, true)
     }
 
     /// Publication checks the entire timeline but has no subsequent reader.
-    pub(crate) fn verify(path: &Path) -> Result<Hashes> {
-        Self::read(path, false).map(|storage| storage.metadata.hashes())
+    pub(crate) fn verify_with(path: &Path, catalog: &Arc<CompiledCatalog>) -> Result<Hashes> {
+        Self::read(path, Some(catalog), false).map(|storage| storage.metadata.hashes())
     }
 
-    fn read(path: &Path, retain_units: bool) -> Result<Self> {
+    fn read(
+        path: &Path,
+        catalog: Option<&Arc<CompiledCatalog>>,
+        retain_units: bool,
+    ) -> Result<Self> {
         let members = open_members(path)?;
         let member_sizes = members
             .iter()
             .map(|(name, member)| (name.clone(), member.len()))
             .collect();
-        let (metadata, layout, identities) = read_headers(&members)?;
+        let (metadata, layout, identities) = read_headers(&members, catalog)?;
+        let layout_json = std::str::from_utf8(&read_json(&members, "layout.json")?)
+            .map(str::to_owned)
+            .map_err(|error| Error::invalid(format!("layout.json is not UTF-8: {error}")))?;
         let tick_hashes = read_ticks(member(&members, "ticks.parquet")?, &metadata)?;
         let mut ticks = vec![
             (
@@ -1981,6 +2004,7 @@ impl StorageReader {
         Ok(Self {
             metadata,
             layout,
+            layout_json,
             identities,
             member_sizes,
             tick_hashes,

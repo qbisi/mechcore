@@ -73,10 +73,19 @@ fn recording(path: &Path, producer: Producer, seed: i32, rate: u32, ticks: u32) 
         .unwrap();
 }
 
+fn mechcore_cmd() -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_mechcore"));
+    cmd.env(
+        "MECHCORE_PACK",
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
+    );
+    cmd
+}
+
 fn verify(dir: &Path, template: &str, pair: bool, valid: bool) -> Value {
     let path = dir.join("fight.yaml");
     fs::write(&path, template).unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_mechcore"));
+    let mut command = mechcore_cmd();
     command.args(["verify", "--candidate"]).arg(&path);
     if pair {
         command
@@ -172,7 +181,7 @@ struct WorkerClient {
 
 impl WorkerClient {
     fn start() -> (Self, Value) {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        let mut child = mechcore_cmd()
             .args(["verify", "--worker"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

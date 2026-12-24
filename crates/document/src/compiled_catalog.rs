@@ -1110,6 +1110,92 @@ impl CompiledCatalog {
             .map(UnitRow::as_category)
     }
 
+    /// Returns whether an optional stated build matches this catalog's build.
+    #[must_use]
+    pub fn is_current_build(&self, stated: Option<&str>) -> bool {
+        stated.is_none_or(|build| build == self.build)
+    }
+
+    /// Parses a `kind: fight` YAML document against this catalog.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::fight::parse_yaml`] errors.
+    pub fn parse_fight_yaml(self: &Arc<Self>, bytes: &[u8]) -> Result<crate::Fight, String> {
+        Self::scope(self, || crate::fight::parse_yaml(bytes))
+    }
+
+    /// Validates a [`crate::Fight`] against this catalog.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::fight::validate`] errors.
+    pub fn validate_fight(self: &Arc<Self>, fight: &crate::Fight) -> Result<(), String> {
+        Self::scope(self, || crate::fight::validate(fight))
+    }
+
+    /// Serializes a [`crate::Fight`] into canonical compact or expanded YAML under this catalog.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::fight::canonical_yaml_with`] errors.
+    pub fn canonical_fight_yaml_with(
+        self: &Arc<Self>,
+        fight: crate::Fight,
+        format: crate::r#match::MatchFormat,
+    ) -> Result<String, String> {
+        Self::scope(self, || crate::fight::canonical_yaml_with(fight, format))
+    }
+
+    /// Serializes a [`crate::Fight`] into a JSON value under this catalog.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::fight::to_json_value`] errors.
+    pub fn fight_to_json_value(
+        self: &Arc<Self>,
+        fight: crate::Fight,
+        format: crate::r#match::MatchFormat,
+    ) -> Result<serde_json::Value, String> {
+        Self::scope(self, || crate::fight::to_json_value(fight, format))
+    }
+
+    /// Parses a `kind: match` YAML document against this catalog.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::r#match::read`] errors.
+    pub fn parse_match_yaml(
+        self: &Arc<Self>,
+        bytes: &[u8],
+    ) -> Result<Option<crate::r#match::Match>, String> {
+        Self::scope(self, || crate::r#match::read(bytes))
+    }
+
+    /// Serializes a [`crate::r#match::Match`] into canonical YAML under this catalog.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::r#match::canonical_yaml`] errors.
+    pub fn canonical_match_yaml(
+        self: &Arc<Self>,
+        document: &crate::r#match::Match,
+    ) -> Result<String, String> {
+        Self::scope(self, || crate::r#match::canonical_yaml(document))
+    }
+
+    /// Reads a match document's stated opening and turns under this catalog.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::opening::stated`] errors.
+    pub fn stated_match(
+        self: &Arc<Self>,
+        bytes: &[u8],
+    ) -> Result<Option<crate::opening::Stated>, String> {
+        Self::scope(self, || crate::opening::stated(bytes))
+    }
+
     /// Experience bar threshold for `(type_name, level)`.
     #[must_use]
     pub fn experience_full(&self, type_name: &str, level: i32) -> Option<i32> {
@@ -1121,6 +1207,66 @@ impl CompiledCatalog {
             .ok()?
             .min(row.len().checked_sub(1)?);
         row.get(at).copied()
+    }
+
+    /// Evaluates one surviving unit's reactor score against this catalog.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the unit type has no score table or requires a level.
+    pub fn reactor_damage_score(
+        &self,
+        unit: crate::reactor_damage::Survivor,
+    ) -> Result<i64, String> {
+        self.reactor_damage.score(unit)
+    }
+
+    /// Returns the Lv1..Lv9 per-member reactor damage scores for `unit_id`.
+    #[must_use]
+    pub fn reactor_damage_scores(&self, unit_id: u32) -> Option<&[i32]> {
+        self.reactor_damage.scores(unit_id)
+    }
+
+    /// Static summon schedule and spawn geometry for an airdrop support skill.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if landing ticks fail validation.
+    pub fn summon_skill_info(
+        &self,
+        skill_id: i32,
+    ) -> Result<Option<crate::skill_effects::SummonSkillInfo>, String> {
+        self.skill_effects.summon_skill_info(skill_id)
+    }
+
+    /// Supported 1v1 opening map IDs in ascending order.
+    #[must_use]
+    pub fn opening_maps(&self) -> Vec<i32> {
+        self.opening.map_ids()
+    }
+
+    /// Opening reactor core for `seat` (`0` blue, `1` red) on `map_id`.
+    ///
+    /// # Errors
+    ///
+    /// Refuses unsupported maps or missing seat entries.
+    pub fn opening_reactor_core(&self, map_id: i32, seat: usize) -> Result<i32, String> {
+        self.opening.reactor_core_for(map_id, seat)
+    }
+
+    /// Round limit of `map_id`'s opening preset.
+    ///
+    /// # Errors
+    ///
+    /// Refuses unsupported maps.
+    pub fn opening_max_round(&self, map_id: i32) -> Result<i32, String> {
+        self.opening.max_round_for(map_id)
+    }
+
+    /// Unit type ID owning technology `tech_id`, if any.
+    #[must_use]
+    pub fn technology_owner(&self, tech_id: i32) -> Option<i32> {
+        self.economy.technology_owner(tech_id)
     }
 }
 

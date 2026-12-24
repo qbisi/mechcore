@@ -190,14 +190,15 @@ impl From<mechcore_mcfr::Error> for Error {
 
 type Result<T> = std::result::Result<T, Error>;
 
-/// Simulates a validated [`mechcore_document::Layout`], recording its timeline
-/// according to `record` and `options`.
+/// Simulates a validated [`mechcore_document::Layout`] against `catalog`,
+/// recording its timeline according to `record` and `options`.
 ///
 /// # Errors
 ///
 /// Returns an error for build mismatches, invalid static layouts, missing or
 /// sentinel (`0`) seeds, unsupported mechanics, cancellation, or MCFR failures.
 pub fn simulate(
+    catalog: &SimulationCatalog,
     layout: &mechcore_document::Layout,
     record: Record<'_>,
     options: &SimulationOptions<'_>,
@@ -208,9 +209,10 @@ pub fn simulate(
     {
         return Err(Error::cancelled("simulation cancelled"));
     }
-    mechcore_document::economy::require_current_build(Some(&layout.game_build))
+    catalog
+        .document
+        .require_build(Some(&layout.game_build))
         .map_err(Error::new)?;
-    let catalog = SimulationCatalog::embedded()?;
     let (layout_seed, compiled, replay_layout) = layout::prepare(layout.clone(), catalog)?;
     let (seed, source) = match (options.seed, layout_seed) {
         (Some(0), _) => {
@@ -251,15 +253,17 @@ pub fn simulate(
 /// cancellation, or a simulation/MCFR failure.
 #[cfg(feature = "archive")]
 pub fn compare_recording(
+    catalog: &SimulationCatalog,
     recording: &mechcore_mcfr::McfrReader,
     cancel: Option<&AtomicBool>,
 ) -> Result<SimulationComparison> {
     if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
         return Err(Error::cancelled("simulation cancelled"));
     }
-    mechcore_document::economy::require_current_build(Some(recording.game_build()))
+    catalog
+        .document
+        .require_build(Some(recording.game_build()))
         .map_err(Error::new)?;
-    let catalog = SimulationCatalog::embedded()?;
     let (seed, layout) = layout::compile_deployment(recording.layout().clone(), catalog, false)
         .map_err(|error| error.context("cannot simulate embedded layout"))?;
     let seed = seed.ok_or_else(|| {

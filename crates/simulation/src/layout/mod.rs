@@ -220,7 +220,10 @@ pub(crate) fn prepare(
             catalog.build()
         )));
     }
-    let mut plan = mechcore_document::compile_layout(parsed.clone()).map_err(Error::new)?;
+    let mut plan = catalog
+        .document
+        .compile_layout(parsed.clone())
+        .map_err(Error::new)?;
     for side in [&mut plan.blue, &mut plan.red] {
         side.techs.units.sort_unstable();
         side.energy_tower_skills.sort_unstable();
@@ -360,9 +363,9 @@ fn compile_deployment_with_units(
         )));
     }
     let plan = if preview {
-        mechcore_document::compile::compile_placement_layout(layout)
+        catalog.document.compile_placement_layout(layout)
     } else {
-        mechcore_document::compile_layout(layout)
+        catalog.document.compile_layout(layout)
     }
     .map_err(Error::new)?;
     compile_plan_with_units(&plan, units, catalog)

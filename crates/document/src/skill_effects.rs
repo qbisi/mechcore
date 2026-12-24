@@ -173,19 +173,12 @@ pub fn is_expandable_release_skill(skill_id: i32) -> Result<bool, String> {
     Ok(expandable_skill_spec(skill_id)?.is_some())
 }
 
-/// Returns static summon schedule and spawn geometry for an airdrop support skill.
-///
-/// # Errors
-///
-/// Returns an error if the embedded skill effects table or landing ticks fail validation.
-pub fn summon_skill_info(skill_id: i32) -> Result<Option<SummonSkillInfo>, String> {
-    CompiledCatalog::try_with_current(|catalog| {
-        let Some(row) = catalog
-            .skill_effects
-            .support_skills
-            .iter()
-            .find(|r| r.id == skill_id)
-        else {
+impl EffectsTable {
+    pub(crate) fn summon_skill_info(
+        &self,
+        skill_id: i32,
+    ) -> Result<Option<SummonSkillInfo>, String> {
+        let Some(row) = self.support_skills.iter().find(|r| r.id == skill_id) else {
             return Ok(None);
         };
         let lands_tick = skill_lands_on(
@@ -209,7 +202,16 @@ pub fn summon_skill_info(skill_id: i32) -> Result<Option<SummonSkillInfo>, Strin
             interval_ticks,
             spawn_radius_q32,
         }))
-    })
+    }
+}
+
+/// Returns static summon schedule and spawn geometry for an airdrop support skill.
+///
+/// # Errors
+///
+/// Returns an error if the embedded skill effects table or landing ticks fail validation.
+pub fn summon_skill_info(skill_id: i32) -> Result<Option<SummonSkillInfo>, String> {
+    CompiledCatalog::try_with_current(|catalog| catalog.summon_skill_info(skill_id))
 }
 
 /// `CalculateAttackPositions`' line: the `step`th of `count` points

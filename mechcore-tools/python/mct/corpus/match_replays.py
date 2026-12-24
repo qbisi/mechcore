@@ -132,7 +132,7 @@ def fight_leaves(mechcore: Path, rpc: mechcore_rpc.MechcoreRpc, recording: str, 
     if number not in cores or number + 1 not in cores:
         missing = f"the match holds no state for round {number} and the next"
         return {field: missing for field in FIELDS}
-    result = run([str(mechcore), "convert", recording, "--to", "fight"])
+    result = run([str(mechcore), *mechcore_rpc.pack_args(), "convert", recording, "--to", "fight"])
     if result.returncode != 0:
         refused = "not converted: " + reason(result.stdout + result.stderr)
         return {field: refused for field in FIELDS}
@@ -395,6 +395,7 @@ def main(argv: list[str] | None = None) -> int:
             converted = run(
                 [
                     str(arguments.mechcore),
+                    *mechcore_rpc.pack_args(),
                     "convert",
                     str(match_doc),
                     "--to",

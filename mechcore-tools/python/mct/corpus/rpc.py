@@ -3,11 +3,22 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 
 from .. import env
+
+
+def pack_args(pack: Path | str | None = None) -> list[str]:
+    """Return ``["--pack", <dir>]`` for a `mechcore` subprocess."""
+    if pack is not None:
+        return ["--pack", str(pack)]
+    env_pack = os.environ.get("MECHCORE_PACK")
+    if env_pack:
+        return ["--pack", env_pack]
+    return ["--pack", str(env.pack_dir())]
 
 
 class RpcCallError(RuntimeError):
@@ -48,14 +59,21 @@ def launch_game(
 class MechcoreRpc:
     """Persistent `mechcore rpc` child session over stdio JSONL."""
 
-    def __init__(self, binary: Path | str | None = None, *, parallel: int | None = None):
+    def __init__(
+        self,
+        binary: Path | str | None = None,
+        *,
+        parallel: int | None = None,
+        pack: Path | str | None = None,
+    ):
         self.binary = find_binary(binary)
         self.parallel = parallel
+        self.pack = pack
         self._proc: subprocess.Popen[str] | None = None
         self._next_id = 0
 
     def __enter__(self) -> MechcoreRpc:
-        cmd = [str(self.binary), "rpc"]
+        cmd = [str(self.binary), *pack_args(self.pack), "rpc"]
         if self.parallel is not None:
             cmd.extend(["--parallel", str(self.parallel)])
         self._proc = subprocess.Popen(

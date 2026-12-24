@@ -10,7 +10,9 @@ fn recording_with_seed(directory: &Path, seed: u32) -> PathBuf {
     let output = directory.join(format!("fight-{seed}.mcfr"));
     let layout =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/marksman-vs-arclight.yaml");
+    let pack = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum");
     let command = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .env("MECHCORE_PACK", pack)
         .args(["convert", "--to", "mcfr"])
         .arg(layout)
         .args(["--seed", &seed.to_string()])

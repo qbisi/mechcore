@@ -16,6 +16,7 @@
 use std::collections::BTreeMap;
 #[cfg(feature = "archive")]
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::ExpandedEvidence;
 #[cfg(feature = "archive")]
@@ -25,9 +26,9 @@ use crate::{
     TerrainOrigin, TerrainType, WorldSnapshot,
 };
 use mechcore_document::{
-    BattleSkillEntry, Fight, FightHash, FightKind, FightOutcome, InterceptorOutcome, Layout,
-    MissileOutcome, OilOutcome, OutcomeSide, ShieldOutcome, ShieldSource, Source, Standing,
-    UnitOutcome, reactor_damage,
+    BattleSkillEntry, CompiledCatalog, Fight, FightHash, FightKind, FightOutcome,
+    InterceptorOutcome, Layout, MissileOutcome, OilOutcome, OutcomeSide, ShieldOutcome,
+    ShieldSource, Source, Standing, UnitOutcome, reactor_damage,
 };
 
 use crate::{
@@ -41,6 +42,7 @@ const ONE: i64 = 1 << 32;
 
 /// A recording read for what its fight decided.
 pub struct Reading {
+    catalog: Arc<CompiledCatalog>,
     layout: Layout,
     source: Source,
     ticks: u32,
@@ -76,6 +78,17 @@ struct SideReading {
     battle_skills: Vec<Option<BattleSkillOutcomeReading>>,
 }
 
+/// Opens a recording on disk against an explicit [`CompiledCatalog`].
+///
+/// # Errors
+///
+/// Returns a refusal when the file is not a recording this catalog reads.
+#[cfg(feature = "archive")]
+pub fn open_with(catalog: &Arc<CompiledCatalog>, path: &Path) -> Result<McfrReader, Error> {
+    McfrReader::open_with(path, catalog)
+        .map_err(|error| Error::invalid(format!("cannot read {}: {error}", path.display())))
+}
+
 /// Opens a recording on disk.
 ///
 /// # Errors
@@ -83,8 +96,19 @@ struct SideReading {
 /// Returns a refusal when the file is not a recording this build reads.
 #[cfg(feature = "archive")]
 pub fn open(path: &Path) -> Result<McfrReader, Error> {
-    McfrReader::open(path)
-        .map_err(|error| Error::invalid(format!("cannot read {}: {error}", path.display())))
+    let catalog = CompiledCatalog::active().map_err(Error::invalid)?;
+    open_with(&catalog, path)
+}
+
+/// The fight document a recording on disk converts to, using an explicit [`CompiledCatalog`].
+///
+/// # Errors
+///
+/// Returns a refusal when the file is not a recording this catalog reads, and
+/// one naming everything the recording does not answer.
+#[cfg(feature = "archive")]
+pub fn fight_with(catalog: &Arc<CompiledCatalog>, path: &Path) -> Result<Fight, Error> {
+    read_with(catalog, &open_with(catalog, path)?)?.fight()
 }
 
 /// The fight document a recording on disk converts to.
@@ -95,7 +119,20 @@ pub fn open(path: &Path) -> Result<McfrReader, Error> {
 /// one naming everything the recording does not answer.
 #[cfg(feature = "archive")]
 pub fn fight(path: &Path) -> Result<Fight, Error> {
-    read(&open(path)?)?.fight()
+    let catalog = CompiledCatalog::active().map_err(Error::invalid)?;
+    fight_with(&catalog, path)
+}
+
+/// The expanded fight document a recording on disk converts to, using an explicit
+/// [`CompiledCatalog`].
+///
+/// # Errors
+///
+/// Returns a refusal when the file is not a readable recording for this catalog
+/// or leaves required settlement fields unresolved.
+#[cfg(feature = "archive")]
+pub fn fight_expanded_with(catalog: &Arc<CompiledCatalog>, path: &Path) -> Result<Fight, Error> {
+    read_expanded_with(catalog, &open_with(catalog, path)?)?.fight_expanded()
 }
 
 /// The expanded fight document a recording on disk converts to.
@@ -106,7 +143,19 @@ pub fn fight(path: &Path) -> Result<Fight, Error> {
 /// or leaves required settlement fields unresolved.
 #[cfg(feature = "archive")]
 pub fn fight_expanded(path: &Path) -> Result<Fight, Error> {
-    read_expanded(&open(path)?)?.fight_expanded()
+    let catalog = CompiledCatalog::active().map_err(Error::invalid)?;
+    fight_expanded_with(&catalog, path)
+}
+
+/// Reads a recording, open on disk or kept in memory, against an explicit
+/// [`CompiledCatalog`].
+///
+/// # Errors
+///
+/// Returns a failure when the recording's scene cannot be matched to the
+/// layout it embeds.
+pub fn read_with(catalog: &Arc<CompiledCatalog>, reader: &dyn Recording) -> Result<Reading, Error> {
+    read_recording(catalog, reader, false)
 }
 
 /// Reads a recording, open on disk or kept in memory, for what its fight
@@ -117,7 +166,22 @@ pub fn fight_expanded(path: &Path) -> Result<Fight, Error> {
 /// Returns a failure when the recording's scene cannot be matched to the
 /// layout it embeds.
 pub fn read(reader: &dyn Recording) -> Result<Reading, Error> {
-    read_recording(reader, false)
+    let catalog = CompiledCatalog::active().map_err(Error::invalid)?;
+    read_with(&catalog, reader)
+}
+
+/// Reads a recording with full per-tick expanded outcome evidence against an
+/// explicit [`CompiledCatalog`].
+///
+/// # Errors
+///
+/// Returns an error when the recording cannot be read or matched against its
+/// embedded layout.
+pub fn read_expanded_with(
+    catalog: &Arc<CompiledCatalog>,
+    reader: &dyn Recording,
+) -> Result<Reading, Error> {
+    read_recording(catalog, reader, true)
 }
 
 /// Reads a recording with full per-tick expanded outcome evidence.
@@ -127,11 +191,17 @@ pub fn read(reader: &dyn Recording) -> Result<Reading, Error> {
 /// Returns an error when the recording cannot be read or matched against its
 /// embedded layout.
 pub fn read_expanded(reader: &dyn Recording) -> Result<Reading, Error> {
-    read_recording(reader, true)
+    let catalog = CompiledCatalog::active().map_err(Error::invalid)?;
+    read_expanded_with(&catalog, reader)
 }
 
-fn read_recording(reader: &dyn Recording, expanded: bool) -> Result<Reading, Error> {
-    mechcore_document::economy::require_current_build(Some(reader.game_build()))
+fn read_recording(
+    catalog: &Arc<CompiledCatalog>,
+    reader: &dyn Recording,
+    expanded: bool,
+) -> Result<Reading, Error> {
+    catalog
+        .require_build(Some(reader.game_build()))
         .map_err(Error::invalid)?;
     let layout = reader.layout().clone();
     let last = reader.terminal_tick();
@@ -154,6 +224,7 @@ fn read_recording(reader: &dyn Recording, expanded: bool) -> Result<Reading, Err
         }
     };
     read_parts(
+        catalog,
         layout,
         &opened,
         ended,
@@ -166,19 +237,23 @@ fn read_recording(reader: &dyn Recording, expanded: bool) -> Result<Reading, Err
     )
 }
 
-/// Builds a compact [`Fight`] from simulator settlement evidence.
+/// Builds a compact [`Fight`] from simulator settlement evidence against an
+/// explicit [`CompiledCatalog`].
 ///
 /// # Errors
 ///
 /// Returns a refusal if the build mismatches or settlement evidence is incomplete.
-pub fn observed(
+pub fn observed_with(
+    catalog: &Arc<CompiledCatalog>,
     layout: Layout,
     facts: crate::SettlementEvidence,
     tick: u32,
 ) -> Result<Fight, Error> {
-    mechcore_document::economy::require_current_build(Some(&layout.game_build))
+    catalog
+        .require_build(Some(&layout.game_build))
         .map_err(Error::invalid)?;
     read_parts(
+        catalog,
         layout,
         &facts.first,
         facts.last,
@@ -195,20 +270,37 @@ pub fn observed(
     .fight()
 }
 
-/// Builds an expanded [`Fight`] (with entity statistics) from simulator
-/// settlement evidence.
+/// Builds a compact [`Fight`] from simulator settlement evidence.
 ///
 /// # Errors
 ///
 /// Returns a refusal if the build mismatches or settlement evidence is incomplete.
-pub fn observed_expanded(
+pub fn observed(
     layout: Layout,
     facts: crate::SettlementEvidence,
     tick: u32,
 ) -> Result<Fight, Error> {
-    mechcore_document::economy::require_current_build(Some(&layout.game_build))
+    let catalog = CompiledCatalog::active().map_err(Error::invalid)?;
+    observed_with(&catalog, layout, facts, tick)
+}
+
+/// Builds an expanded [`Fight`] (with entity statistics) from simulator
+/// settlement evidence against an explicit [`CompiledCatalog`].
+///
+/// # Errors
+///
+/// Returns a refusal if the build mismatches or settlement evidence is incomplete.
+pub fn observed_expanded_with(
+    catalog: &Arc<CompiledCatalog>,
+    layout: Layout,
+    facts: crate::SettlementEvidence,
+    tick: u32,
+) -> Result<Fight, Error> {
+    catalog
+        .require_build(Some(&layout.game_build))
         .map_err(Error::invalid)?;
     read_parts(
+        catalog,
         layout,
         &facts.first,
         facts.last,
@@ -225,8 +317,24 @@ pub fn observed_expanded(
     .fight_expanded()
 }
 
+/// Builds an expanded [`Fight`] (with entity statistics) from simulator
+/// settlement evidence.
+///
+/// # Errors
+///
+/// Returns a refusal if the build mismatches or settlement evidence is incomplete.
+pub fn observed_expanded(
+    layout: Layout,
+    facts: crate::SettlementEvidence,
+    tick: u32,
+) -> Result<Fight, Error> {
+    let catalog = CompiledCatalog::active().map_err(Error::invalid)?;
+    observed_expanded_with(&catalog, layout, facts, tick)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn read_parts(
+    catalog: &Arc<CompiledCatalog>,
     layout: Layout,
     opened: &WorldSnapshot,
     mut ended: WorldSnapshot,
@@ -259,7 +367,7 @@ fn read_parts(
         let mut unresolved_here = Vec::new();
         let reading = SideReading {
             core_damage: damage[side.seat()],
-            exp: experience(&layout, side, &scene, &mut unresolved_here),
+            exp: experience(catalog, &layout, side, &scene, &mut unresolved_here),
             contraptions: contraptions(&layout, side, settlement),
             battle_skills: battle_skills(&layout, side, &scene, &mut unresolved_here),
         };
@@ -278,6 +386,7 @@ fn read_parts(
         expanded: exp,
     });
     Ok(Reading {
+        catalog: Arc::clone(catalog),
         layout,
         source,
         ticks: last,
@@ -345,6 +454,7 @@ impl Reading {
                 red: red.clone(),
             };
             let ctx = ExpandedContext {
+                catalog: &self.catalog,
                 identities: &bundle.identities,
                 layout: &layout_for_ctx,
                 formations: &bundle.formations,
@@ -385,7 +495,7 @@ impl Reading {
             blue,
             red,
         };
-        mechcore_document::fight::validate(&fight).map_err(|error| {
+        self.catalog.validate_fight(&fight).map_err(|error| {
             Error::internal(format!("the fight read is not a valid fight: {error}"))
         })?;
         Ok(fight.normalized())
@@ -609,6 +719,7 @@ fn scores(settlement: &crate::Settlement) -> Result<[Option<i64>; 2], Error> {
 /// The first snapshot checks the layout pairing; no final value is inferred
 /// from a combat snapshot or truncated by the consumer.
 fn experience(
+    catalog: &CompiledCatalog,
     layout: &Layout,
     side: Side,
     scene: &Scene,
@@ -633,6 +744,7 @@ fn experience(
                 placement.type_name
             );
             let answer = unit_experience(
+                catalog,
                 placement,
                 side,
                 scene,
@@ -647,6 +759,7 @@ fn experience(
 }
 
 fn unit_experience(
+    catalog: &CompiledCatalog,
     placement: &mechcore_document::UnitPlacement,
     side: Side,
     scene: &Scene,
@@ -668,7 +781,8 @@ fn unit_experience(
         ));
     };
     let level = placement.level.unwrap_or(1);
-    let bar = mechcore_document::experience::full(&placement.type_name, level)
+    let bar = catalog
+        .experience_full(&placement.type_name, level)
         .ok_or_else(|| format!("the table holds no bar for level {level}"))?;
     let before = placement.exp.map_or(0, |exp| exp.current);
     let to_i32 = |value: i64| i32::try_from(value).ok();

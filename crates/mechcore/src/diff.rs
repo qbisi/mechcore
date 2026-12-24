@@ -5,13 +5,15 @@
 //! also expose differences in layout and identities.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use mechcore_document::diff::{FieldDifference, document_differences, layout_differences};
+use mechcore_engine::MechEngine;
 use mechcore_mcfr::McfrReader;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::cli::{Args, Failure, Format, Outcome};
+use crate::cli::{Args, Failure, Format, Outcome, PackSpec};
 use crate::difference::{self, Selection};
 use crate::kind::{Kind, KindExt};
 
@@ -23,7 +25,7 @@ const COMPARE_SCHEMA: &str = "mechcore.fight-compare-result";
 ///
 /// Returns a usage failure for a command the contract does not define, and
 /// a refusal for two files of different kinds or a kind `diff` does not take.
-pub(crate) fn run(mut arguments: Args) -> Outcome {
+pub(crate) fn run(mut arguments: Args, pack: &PackSpec) -> Outcome {
     let format = arguments.format()?;
     let fields = arguments
         .value("--fields")?
@@ -32,7 +34,7 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
     let left = arguments.path("the file on the left")?;
     let right = arguments.path("the file on the right")?;
     arguments.finish()?;
-    let (verdict, report) = diff(&left, &right, fields, tick)?;
+    let (verdict, report) = diff(&left, &right, fields, tick, pack)?;
     if format == Format::Text {
         if report["schema"] != COMPARE_SCHEMA {
             return Err(Failure::usage("a document diff has no text rendering"));
@@ -58,6 +60,7 @@ pub(crate) fn diff(
     right: &Path,
     fields: Option<Vec<String>>,
     tick: Option<u32>,
+    pack: &PackSpec,
 ) -> Result<(bool, Value), Failure> {
     let (kind, left_bytes) = Kind::read(left)?;
     let (other, right_bytes) = Kind::read(right)?;
@@ -72,33 +75,40 @@ pub(crate) fn diff(
     }
     kind.require("diff")?;
     if kind == Kind::Mcfr {
+        let engine = pack.load_optional()?;
         let selection = Selection::of(fields.unwrap_or_default());
-        return compare(left, right, &selection, tick).map_err(Failure::refused);
+        return compare(left, right, &selection, tick, engine.as_ref()).map_err(Failure::refused);
     }
     if fields.is_some() || tick.is_some() {
         return Err(Failure::usage(
             "--fields and --tick select the groups of a recording; a document has none",
         ));
     }
-    let (schema, differences) = if kind == Kind::Fight {
-        let parse = |bytes: &[u8]| {
-            mechcore_document::fight::parse_yaml(bytes)
-                .map(mechcore_document::Fight::normalized)
-                .map_err(Failure::refused)
-        };
-        (
-            "mechcore.fight-diff-result",
-            document_differences(&parse(&left_bytes)?, &parse(&right_bytes)?)
-                .map_err(Failure::failed)?,
-        )
-    } else {
-        let parse = |bytes: &[u8]| mechcore_document::parse_yaml(bytes).map_err(Failure::refused);
-        (
-            "mechcore.layout-diff-result",
-            layout_differences(parse(&left_bytes)?, parse(&right_bytes)?)
-                .map_err(Failure::failed)?,
-        )
-    };
+    let engine = pack.load_required("diff")?;
+    let (schema, differences) = engine.scope(
+        || -> Result<(&'static str, Vec<FieldDifference>), Failure> {
+            if kind == Kind::Fight {
+                let parse = |bytes: &[u8]| {
+                    mechcore_document::fight::parse_yaml(bytes)
+                        .map(mechcore_document::Fight::normalized)
+                        .map_err(Failure::refused)
+                };
+                Ok((
+                    "mechcore.fight-diff-result",
+                    document_differences(&parse(&left_bytes)?, &parse(&right_bytes)?)
+                        .map_err(Failure::failed)?,
+                ))
+            } else {
+                let parse =
+                    |bytes: &[u8]| mechcore_document::parse_yaml(bytes).map_err(Failure::refused);
+                Ok((
+                    "mechcore.layout-diff-result",
+                    layout_differences(parse(&left_bytes)?, parse(&right_bytes)?)
+                        .map_err(Failure::failed)?,
+                ))
+            }
+        },
+    )?;
     let equal = differences.is_empty();
     let report = DiffReport {
         schema,
@@ -155,9 +165,14 @@ pub(crate) fn compare(
     right_path: &Path,
     selection: &Selection,
     tick: Option<u32>,
+    engine: Option<&Arc<MechEngine>>,
 ) -> Result<(bool, serde_json::Value), String> {
-    let left = McfrReader::open(left_path).map_err(|error| error.to_string())?;
-    let right = McfrReader::open(right_path).map_err(|error| error.to_string())?;
+    let open = |path: &Path| match engine {
+        Some(engine) => McfrReader::open_with(path, engine.catalog()),
+        None => McfrReader::open_self_contained(path),
+    };
+    let left = open(left_path).map_err(|error| error.to_string())?;
+    let right = open(right_path).map_err(|error| error.to_string())?;
     let first_divergence = left
         .first_divergence(&right)
         .map_err(|error| error.to_string())?;
@@ -166,11 +181,16 @@ pub(crate) fn compare(
         "settlement",
         document_differences(left.settlement(), right.settlement())?,
     );
-    let layout = selected(
-        selection,
-        "layout",
-        layout_differences(left.layout().clone(), right.layout().clone())?,
-    );
+    let layout_diffs = if let Some(engine) = engine {
+        engine.scope(|| layout_differences(left.layout().clone(), right.layout().clone()))
+    } else {
+        let left_val: Value = serde_json::from_str(left.layout_json())
+            .map_err(|error| format!("invalid left layout.json: {error}"))?;
+        let right_val: Value = serde_json::from_str(right.layout_json())
+            .map_err(|error| format!("invalid right layout.json: {error}"))?;
+        document_differences(&left_val, &right_val)
+    }?;
+    let layout = selected(selection, "layout", layout_diffs);
     let identities = selected(
         selection,
         "identities",

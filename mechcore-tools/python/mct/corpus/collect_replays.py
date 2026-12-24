@@ -98,7 +98,7 @@ def export_match(mechcore: Path, captured: dict, root: Path) -> bool:
         with tempfile.TemporaryDirectory(prefix=".watch-match-", dir=destination.parent) as pending:
             temporary = Path(pending) / destination.name
             converted = subprocess.run(
-                [str(mechcore), "convert", str(native), "--to", "match", str(temporary)],
+                [str(mechcore), *corpus_rpc.pack_args(), "convert", str(native), "--to", "match", str(temporary)],
                 capture_output=True, text=True, cwd=root,
             )
             if converted.returncode != 0:

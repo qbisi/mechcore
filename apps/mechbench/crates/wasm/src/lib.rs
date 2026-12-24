@@ -5,8 +5,10 @@
 //! filesystem access, delegating all session state, pre-serialized timeline
 //! caching, and round computation to `mechbench-core` (`default-features = false`).
 
+use std::sync::Arc;
+
 use mechbench_core::session::{SessionStore, SessionSummary, TimelineView};
-use mechcore_engine::{Error, Result, catalog};
+use mechcore_engine::{Error, MechEngine, Result};
 use serde::Serialize;
 use serde_json::json;
 use wasm_bindgen::prelude::*;
@@ -16,21 +18,47 @@ const MAX_TIMELINE_CACHE_BYTES: usize = 128 * 1024 * 1024;
 
 /// Pure-Rust single-threaded workbench state backing [`MechbenchWasmEngine`].
 struct WasmWorkbench {
+    engine: Arc<MechEngine>,
     sessions: SessionStore,
     catalog_json: Option<String>,
 }
 
 impl WasmWorkbench {
-    fn new() -> Self {
+    fn from_engine(engine: Arc<MechEngine>) -> Self {
+        let sessions = SessionStore::new(
+            Arc::clone(&engine),
+            "w",
+            MAX_SESSIONS,
+            MAX_TIMELINE_CACHE_BYTES,
+        );
         Self {
-            sessions: SessionStore::new("w", MAX_SESSIONS, MAX_TIMELINE_CACHE_BYTES),
+            engine,
+            sessions,
             catalog_json: None,
         }
     }
 
+    fn from_pack_json(
+        manifest_json: Option<&str>,
+        catalog_json: &str,
+        aliases_json: Option<&str>,
+    ) -> Result<Self> {
+        let engine = Arc::new(MechEngine::from_pack_json(
+            manifest_json,
+            catalog_json,
+            aliases_json,
+        )?);
+        Ok(Self::from_engine(engine))
+    }
+
+    fn embedded() -> Result<Self> {
+        let engine = Arc::new(MechEngine::embedded()?);
+        Ok(Self::from_engine(engine))
+    }
+
     fn catalog_json(&mut self) -> Result<&str> {
         if self.catalog_json.is_none() {
-            let exported = catalog::export_json(None)?;
+            let exported = self.engine.export_catalog_json(None)?;
             let serialized = serde_json::to_string(&exported)
                 .map_err(|err| Error::failed(format!("failed to serialize catalog: {err}")))?;
             self.catalog_json = Some(serialized);
@@ -99,23 +127,64 @@ pub struct MechbenchWasmEngine {
 
 #[wasm_bindgen]
 impl MechbenchWasmEngine {
-    /// Creates a new in-memory WASM workbench engine.
+    /// Transitional constructor creating an in-memory WASM workbench engine
+    /// from the embedded catalog. Prefer [`Self::from_pack_json`] for runtime
+    /// `ModPack` loading.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the transitional embedded catalog fails to initialize.
     #[wasm_bindgen(constructor)]
     #[must_use]
     pub fn new() -> Self {
         Self {
-            inner: WasmWorkbench::new(),
+            inner: WasmWorkbench::embedded().expect("embedded catalog loads"),
         }
     }
 
-    /// Returns the embedded active `GAME_VERSION` build string.
+    /// Creates a new in-memory WASM workbench engine from runtime `ModPack`
+    /// JSON strings (`pack.json`, assembled `BuildCatalog` JSON, and optional
+    /// `aliases.json`).
+    ///
+    /// # Errors
+    ///
+    /// Returns a JSON-encoded [`mechcore_engine::Error`] string if any JSON
+    /// payload fails validation.
+    #[wasm_bindgen(js_name = fromPackJson)]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn from_pack_json(
+        manifest_json: Option<String>,
+        catalog_json: &str,
+        aliases_json: Option<String>,
+    ) -> std::result::Result<Self, JsValue> {
+        let inner = WasmWorkbench::from_pack_json(
+            manifest_json.as_deref(),
+            catalog_json,
+            aliases_json.as_deref(),
+        )
+        .map_err(|err| encode_js_error(&err))?;
+        Ok(Self { inner })
+    }
+
+    /// Returns the loaded pack's effective `game_build` string.
     #[wasm_bindgen(js_name = gameBuild)]
     #[must_use]
     pub fn game_build(&self) -> String {
-        catalog::game_build().to_owned()
+        self.inner.engine.game_build().to_owned()
     }
 
-    /// Exports the active `GAME_VERSION` lossless catalog as a JSON string.
+    /// Returns the loaded pack's metadata (`id`, `version`, `compat_build`,
+    /// `fingerprint`) as a JSON string.
+    ///
+    /// # Errors
+    ///
+    /// Returns a JSON-encoded error string if serialization fails.
+    #[wasm_bindgen(js_name = packInfoJson)]
+    pub fn pack_info_json(&self) -> std::result::Result<String, JsValue> {
+        to_json_string(&self.inner.engine.pack_info())
+    }
+
+    /// Exports the loaded pack's lossless catalog as a JSON string.
     ///
     /// # Errors
     ///
@@ -214,13 +283,28 @@ impl Default for MechbenchWasmEngine {
 mod tests {
     use super::*;
     use mechbench_core::session::RoundStatusKind;
+    use mechcore_engine::ModPack;
     use serde_json::Value;
+    use std::path::Path;
+
+    fn pack_workbench(name: &str) -> WasmWorkbench {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../packs")
+            .join(name);
+        let pack = ModPack::load_dir(&dir).expect("pack loads");
+        let manifest_json = serde_json::to_string(&pack.manifest).unwrap();
+        let catalog_json = serde_json::to_string(pack.catalog.as_ref()).unwrap();
+        let aliases_json = serde_json::to_string(&pack.aliases).unwrap();
+        WasmWorkbench::from_pack_json(Some(&manifest_json), &catalog_json, Some(&aliases_json))
+            .expect("wasm workbench loads from pack json")
+    }
 
     #[test]
     fn wasm_workbench_opens_simulates_and_caches_layout_round() {
-        let mut wb = WasmWorkbench::new();
+        let mut wb = pack_workbench("mechabellum");
+        let expected_build = wb.engine.game_build().to_owned();
         let cat: Value = serde_json::from_str(wb.catalog_json().unwrap()).unwrap();
-        assert_eq!(cat["build"], catalog::game_build());
+        assert_eq!(cat["build"], expected_build);
 
         let layout = br"
 kind: layout
@@ -265,8 +349,34 @@ red:
     }
 
     #[test]
+    fn wasm_workbench_from_pack_json_runs_reference_pack() {
+        let mut wb = pack_workbench("reference");
+        assert_eq!(wb.engine.pack_info().id, "reference");
+        assert_eq!(wb.engine.game_build(), "1.0.0");
+
+        let layout = br"
+kind: layout
+round: 1
+seed: 42
+blue:
+  units:
+  - {name: sniper, index: 0, position: {x: 0, y: -50}}
+red:
+  units:
+  - {name: trooper, index: 0, position: {x: 5, y: -50}}
+";
+        let summary = wb.open_bytes("ref.yaml", layout, None).unwrap();
+        let raw = wb
+            .get_round_timeline_json(&summary.id, 0, TimelineView::Playback)
+            .unwrap();
+        let payload: Value = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(payload["round"], 1);
+        assert!(payload["timeline"]["ticks"].as_u64().unwrap() > 0);
+    }
+
+    #[test]
     fn wasm_workbench_refuses_mcfr_recordings() {
-        let mut wb = WasmWorkbench::new();
+        let mut wb = pack_workbench("reference");
         let err = wb
             .open_bytes("fight.mcfr", b"PK\x03\x04fake", None)
             .unwrap_err();
