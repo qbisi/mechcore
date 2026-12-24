@@ -119,7 +119,7 @@ rustPlatform.buildRustPackage {
   };
 
   meta = {
-    description = "Interactive Mechabellum battle workbench and local web server";
+    description = "Interactive battle workbench and local web server";
     homepage = "https://github.com/qbisi/mechcore";
     mainProgram = "mechbench";
     platforms = [

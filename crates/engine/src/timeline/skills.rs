@@ -17,7 +17,7 @@ use serde::Serialize;
 use super::{TICKS_PER_SECOND, centimetres};
 
 /// Whether a skill slot belongs to the unit's main skill or a technology extra
-/// weapon (mirroring `GameRiver.Client.Skill.isMainskill`).
+/// weapon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SkillRole {
@@ -56,8 +56,7 @@ impl From<&AttackPath> for SkillPathKind {
 }
 
 /// Static attack timing milestones from the build catalog, in milliseconds
-/// (mirroring `Skill.GetDefaultAttackPoint`, `GetDefaultAttackBackswing`,
-/// `prepare`, and `cooling`).
+/// (`prepare`, `attack_point`, `backswing`, and `cooling`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct SkillTiming {
     pub prepare_ms: u32,
@@ -86,8 +85,7 @@ fn seconds_to_ms(seconds: f64) -> u32 {
     (seconds.max(0.0) * 1_000.0).round() as u32
 }
 
-/// Runtime geometry of one sweep attack stroke, mirroring native
-/// `FightSweepSkill.CreateAttackArea` and `CreateSweepEffectEvent`.
+/// Runtime geometry of one sweep attack stroke.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct SweepStroke {
     /// Sweep strip start point `[x, z]` in centimetres.
@@ -98,7 +96,7 @@ pub struct SweepStroke {
     pub width: i64,
     /// Nominal visual sweep duration in logic ticks (`damage_interval * damage_times`).
     pub duration_ticks: u32,
-    /// Whether the sweep targets airborne units (`SweepAttackPerformer.m_isTargetFly`).
+    /// Whether the sweep targets airborne units.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub targets_air: bool,
     /// Whether the sweep passes through blocking energy shields.
@@ -106,7 +104,7 @@ pub struct SweepStroke {
     pub crosses_shields: bool,
 }
 
-/// Static authoritative metadata for one slot of `FightMech.GetSkills()`.
+/// Static authoritative metadata for one unit skill slot.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SkillSlotMeta {
     pub slot: u16,
@@ -130,7 +128,7 @@ pub struct SkillSlotMeta {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct AttackCycle {
     pub slot: u16,
-    /// Monotonic per-slot cycle index across the fight (`SkillAttackController.totalAttackCount`).
+    /// Monotonic per-slot cycle index across the fight.
     pub sequence: u32,
     pub start_tick: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -181,9 +179,9 @@ pub struct SkillTargetSpan {
     pub target: ObjectRef,
 }
 
-/// Active window of a permanent preemptive skill (such as Centurion's
-/// `melee_mode` or Fire Badger's `scorching_charge`), projected from MCFR
-/// main/preemptive slot `SkillMachineState::Lock` transitions.
+/// Active window of a permanent preemptive skill (such as a melee mode or
+/// charge stance), projected from MCFR main/preemptive slot
+/// `SkillMachineState::Lock` transitions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct PreemptiveSpan {
     pub slot: u16,
@@ -200,10 +198,10 @@ pub struct PreemptiveSpan {
 }
 
 /// Static sweep parameters for either the base sweep skill or its intensified
-/// technology variant (such as Abyss's Vertical Sweep).
+/// technology variant.
 #[allow(
     clippy::struct_excessive_bools,
-    reason = "mirrors native SweepSkillData and SweepSkillIntensifyTechDatas flags 1:1"
+    reason = "sweep skill flags are independent boolean configuration fields"
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SweepParams {
@@ -226,7 +224,7 @@ pub(crate) struct SweepRuntimeConfig {
     pub intensify_emp_immune: bool,
 }
 
-/// Minimal actor snapshot needed to compute `FightSweepSkill.CreateAttackArea`.
+/// Minimal actor snapshot needed to compute sweep attack area geometry.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SweepActorPos {
     pub x_q32: i64,
@@ -315,7 +313,7 @@ pub(crate) fn collect_emp_buff_ids(catalog: &CompiledCatalog) -> HashSet<u32> {
     ids
 }
 
-/// Resolves the deterministic `FightMech.GetSkills()` slot table and optional
+/// Resolves the deterministic unit skill slot table and optional
 /// runtime sweep configuration for a unit type on its `original_team`.
 #[must_use]
 pub(crate) fn resolve_unit_skills(
@@ -442,8 +440,7 @@ fn resolve_sweep_runtime_config(
     })
 }
 
-/// Computes the exact sweep stroke mirroring `FightSweepSkill.CreateAttackArea`
-/// and `SweepAttackPerformer.FirstPrepare`.
+/// Computes the deterministic sweep stroke geometry for a sweep attack.
 #[allow(
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,
@@ -618,8 +615,8 @@ pub(crate) struct SkillTrackerOutput {
 pub(crate) struct UnitSkillTracker {
     prev: BTreeMap<u16, PrevSlotSample>,
     next_sequence: BTreeMap<u16, u32>,
-    /// Mirrors `SkillAttackController.totalAttackCount` (1-based on release,
-    /// reset only on rebirth/re-initialization via `close_all`).
+    /// 1-based attack release counter per slot (reset only on rebirth or
+    /// re-initialization via `close_all`).
     released_count: BTreeMap<u16, i32>,
     open_cycles: BTreeMap<u16, OpenCycle>,
     open_states: BTreeMap<u16, SkillStateSpan>,

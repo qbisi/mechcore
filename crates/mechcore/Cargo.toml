@@ -3,13 +3,16 @@ name = "mechcore"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "Deterministic Mechabellum simulator and recording toolkit"
+description = "Deterministic battle simulator and recording toolkit"
 homepage = "https://github.com/qbisi/mechcore"
 repository = "https://github.com/qbisi/mechcore"
 
 [features]
-default = []
+default = ["convert", "profile"]
+convert = ["mechcore-document/convert", "mechcore-engine/convert"]
+profile = ["dep:pprof"]
 mechabellum-tests = [
+    "convert",
     "mechcore-document/mechabellum-tests",
     "mechcore-engine/mechabellum-tests",
 ]
@@ -18,8 +21,8 @@ mechabellum-tests = [
 arrow-array.workspace = true
 arrow-schema.workspace = true
 blake3.workspace = true
-mechcore-document = { workspace = true, features = ["convert"] }
-mechcore-engine = { workspace = true, default-features = false, features = ["archive", "parallel", "convert"] }
+mechcore-document.workspace = true
+mechcore-engine = { workspace = true, default-features = false, features = ["archive", "parallel"] }
 mechcore-mcfr.workspace = true
 rayon.workspace = true
 rusqlite = { version = "0.40.2", features = ["bundled", "hooks", "functions"] }
@@ -32,7 +35,7 @@ yaml_serde.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
-pprof = { version = "0.15", default-features = false, features = ["flamegraph"] }
+pprof = { version = "0.15", default-features = false, features = ["flamegraph"], optional = true }
 
 [target.'cfg(target_env = "musl")'.dependencies]
 mimalloc = "0.1.52"

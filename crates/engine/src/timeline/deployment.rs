@@ -112,7 +112,8 @@ pub(crate) fn deployments_with(
     result
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
+#[cfg(feature = "mechabellum-tests")]
 mod tests {
     use super::{CompiledCatalog, DeploymentGeometry, deployments_with};
 

@@ -212,11 +212,11 @@ pub struct OpeningSide {
     /// Unit kinds newly unlocked in the shop during this round.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unlocked_units: Vec<String>,
-    /// Tower strengthen levels `[energy_tower, research_center]` at combat start
-    /// (omitted when all zero or absent).
+    /// Tower strengthen levels (indexed by pack tower slot order) at combat
+    /// start (omitted when all zero or absent).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tower_strengthen_levels: Vec<i32>,
-    /// Net tower strengthen level increases `[energy_tower, research_center]`
+    /// Net tower strengthen level increases (indexed by pack tower slot order)
     /// during this round (omitted when all zero).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tower_strengthened: Vec<i32>,
@@ -685,14 +685,7 @@ fn record_opening_action(
             tech = Some(*tech_id);
         }
         Action::StrengthenTower { tower } => {
-            name = Some(
-                match *tower {
-                    0 => "energy_tower",
-                    1 => "research_center",
-                    _ => "tower",
-                }
-                .to_owned(),
-            );
+            name = Some(tower_name_for_slot(catalog, *tower).to_owned());
             level = usize::try_from(*tower)
                 .ok()
                 .and_then(|slot| after.tower_strengthen_levels.get(slot).copied());
@@ -732,6 +725,16 @@ fn record_opening_action(
         supply: after.supply,
         spent: before.supply - after.supply,
     })
+}
+
+fn tower_name_for_slot(catalog: &CompiledCatalog, slot: i32) -> &str {
+    catalog
+        .raw
+        .tower
+        .local_positions
+        .iter()
+        .find(|entry| entry.index == slot)
+        .map_or("tower", |entry| entry.name.as_str())
 }
 
 fn deployment_skill_kind(catalog: &CompiledCatalog, skill_id: i32) -> Option<DeploymentSkillKind> {
@@ -858,7 +861,8 @@ pub fn placement_stance(
     })
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
+#[cfg(feature = "mechabellum-tests")]
 mod tests {
     use super::*;
     use mechcore_document::{

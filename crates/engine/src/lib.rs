@@ -13,7 +13,7 @@
 //! - [`simulate`] and [`outcome`]: cancellable battle simulation, zero-tick
 //!   deployment previews, and fight settlement extraction;
 //! - [`timeline`]: HTML-free playback [`timeline::Timeline`] assembly from
-//!   recordings, layouts, fights, matches, and native replays.
+//!   recordings, layouts, fights, matches, and optional external replays.
 
 pub mod document;
 pub mod engine;

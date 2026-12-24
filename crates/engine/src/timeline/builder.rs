@@ -357,10 +357,11 @@ impl<'a> Builder<'a> {
         let pos = centimetres3(state.position);
         self.reach(pos.0, pos.2);
         let identity = self.building_ids.get(&state.building_id);
+        let catalog = self.catalog;
         let building = self
             .buildings
             .entry(state.building_id)
-            .or_insert_with(|| BuildingBuilder::new(tick, state, pos, identity));
+            .or_insert_with(|| BuildingBuilder::new(catalog, tick, state, pos, identity));
         building.push(tick, state);
     }
 
@@ -368,10 +369,13 @@ impl<'a> Builder<'a> {
         let pos = centimetres3(state.position);
         let target_pos = centimetres3(state.cached_target_position);
         let missile_contraption = self.missile_ids.get(&state.projectile_id).copied();
+        let missile_kind = missile_contraption.and_then(|_| missile_contraption_kind(self.catalog));
         let projectile = self
             .projectiles
             .entry(state.projectile_id)
-            .or_insert_with(|| ProjectileBuilder::new(tick, state, missile_contraption));
+            .or_insert_with(|| {
+                ProjectileBuilder::new(tick, state, missile_contraption, missile_kind)
+            });
         projectile.push(tick, state, pos, target_pos);
     }
 
@@ -1440,8 +1444,59 @@ struct BuildingBuilder {
     lock_targets: Vec<TargetSpan>,
 }
 
+fn fallback_building_identity(
+    catalog: &CompiledCatalog,
+    building_type_id: u32,
+) -> (BuildingCategory, String, Option<i32>, Option<u64>) {
+    if let Some(tower) = catalog
+        .raw
+        .tower
+        .buildings
+        .iter()
+        .find(|b| b.team_id == 0 && b.building_type_id == building_type_id)
+    {
+        let name = catalog
+            .raw
+            .tower
+            .local_positions
+            .iter()
+            .find(|lp| {
+                (f64::from(lp.position.x) - tower.position.x).abs() < 1e-6
+                    && (f64::from(lp.position.y) - tower.position.z).abs() < 1e-6
+            })
+            .or_else(|| {
+                let slot = i32::try_from(building_type_id.checked_sub(1)?).ok()?;
+                catalog
+                    .raw
+                    .tower
+                    .local_positions
+                    .iter()
+                    .find(|lp| lp.index == slot)
+            })
+            .map_or_else(|| format!("tower_{building_type_id}"), |lp| lp.name.clone());
+        return (BuildingCategory::Tower, name, None, None);
+    }
+    (
+        BuildingCategory::Construction,
+        format!("building_{building_type_id}"),
+        None,
+        None,
+    )
+}
+
+fn missile_contraption_kind(catalog: &CompiledCatalog) -> Option<String> {
+    catalog.raw.contraptions.iter().find_map(|(name, spec)| {
+        matches!(
+            spec,
+            mechcore_document::build_catalog::ContraptionSpec::Missile { .. }
+        )
+        .then(|| name.clone())
+    })
+}
+
 impl BuildingBuilder {
     fn new(
+        catalog: &CompiledCatalog,
         tick: u32,
         state: &BuildingState,
         pos: (i64, i64, i64),
@@ -1454,26 +1509,7 @@ impl BuildingBuilder {
                 entry.group,
                 entry.recorder_id,
             ),
-            None => match state.building_type_id {
-                1 => (
-                    BuildingCategory::Tower,
-                    "energy_tower".to_owned(),
-                    None,
-                    None,
-                ),
-                2 => (
-                    BuildingCategory::Tower,
-                    "research_center".to_owned(),
-                    None,
-                    None,
-                ),
-                other => (
-                    BuildingCategory::Construction,
-                    format!("building_{other}"),
-                    None,
-                    None,
-                ),
-            },
+            None => fallback_building_identity(catalog, state.building_type_id),
         };
         Self {
             id: state.building_id,
@@ -1633,13 +1669,18 @@ struct ProjectileBuilder {
 }
 
 impl ProjectileBuilder {
-    fn new(tick: u32, state: &ProjectileState, missile_contraption: Option<i32>) -> Self {
+    fn new(
+        tick: u32,
+        state: &ProjectileState,
+        missile_contraption: Option<i32>,
+        missile_kind: Option<String>,
+    ) -> Self {
         Self {
             id: state.projectile_id,
             team: state.team_id,
             owner: state.owner,
             target: state.target,
-            kind: missile_contraption.map(|_| "missile".to_owned()),
+            kind: missile_kind,
             contraption_index: missile_contraption,
             from: tick,
             to: tick,

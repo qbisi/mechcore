@@ -15,6 +15,7 @@ fn reference_pack_catalog_and_document_recognition_work() {
     let engine = reference_engine();
     assert_eq!(engine.game_build(), "1.0.0");
     assert_eq!(engine.pack_info().id, "reference");
+    assert_eq!(engine.default_map_id(), Some(1021));
     assert_eq!(engine.require_build(None).unwrap(), "1.0.0");
     assert_eq!(engine.require_build(Some("1.0.0")).unwrap(), "1.0.0");
     assert_eq!(

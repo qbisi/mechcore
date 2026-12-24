@@ -1,9 +1,9 @@
 //! Multi-input timeline session preparation and round computation.
 //!
-//! Turns any playable document (`layout`, `fight`, `match`, or `grbr`)
+//! Turns any playable document (`layout`, `fight`, `match`, or external replay)
 //! into a [`PreparedSession`] of [`RoundSpec`]s, then simulates each round's
 //! [`Timeline`] on demand (with `S(0)` opening deployment diffs, rosters,
-//! arsenals, tower cards, survivor score sources, and native MCFR skill
+//! arsenals, tower cards, survivor score sources, and MCFR skill
 //! resolutions) without any HTML, web asset, or `.mcfr` archive dependencies.
 
 use std::{
@@ -164,10 +164,10 @@ pub fn prepare_session_with(
             }
         }
         DocumentKind::Grbr => {
-            prepare_grbr_session(simulation, title, &file_hash, bytes, round_filter)
+            prepare_replay_session(simulation, title, &file_hash, bytes, round_filter)
         }
         DocumentKind::Mcfr => Err(Error::refused(
-            "cannot build a playback timeline from an mcfr recording; simulate from layout, fight, match, or grbr",
+            "cannot build a playback timeline from an mcfr recording; simulate from layout, fight, match, or external replay",
         )),
         DocumentKind::State | DocumentKind::Action => Err(Error::refused(format!(
             "cannot build a playback timeline from a {} document",
@@ -242,7 +242,7 @@ fn prepare_fight_session(
 }
 
 #[cfg(feature = "convert")]
-fn prepare_grbr_session(
+fn prepare_replay_session(
     simulation: &Arc<SimulationCatalog>,
     title: String,
     file_hash: &str,
@@ -266,7 +266,7 @@ fn prepare_grbr_session(
             single_round: true,
             specs: vec![RoundSpec {
                 round,
-                key: spec_key("grbr-layout", file_hash, 0, round, None),
+                key: spec_key("replay-layout", file_hash, 0, round, None),
                 source: RoundSource::Layout {
                     simulation: Arc::clone(simulation),
                     layout: Box::new(layout),
@@ -293,7 +293,7 @@ fn prepare_grbr_session(
 }
 
 #[cfg(not(feature = "convert"))]
-fn prepare_grbr_session(
+fn prepare_replay_session(
     _simulation: &Arc<SimulationCatalog>,
     _title: String,
     _file_hash: &str,
@@ -301,7 +301,7 @@ fn prepare_grbr_session(
     _round_filter: Option<i32>,
 ) -> Result<PreparedSession> {
     Err(Error::refused(
-        "native GRBR replay support requires the `convert` Cargo feature",
+        "external replay support requires the `convert` Cargo feature",
     ))
 }
 
@@ -813,7 +813,8 @@ fn score_sources(
     Ok(sources)
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
+#[cfg(feature = "mechabellum-tests")]
 mod tests {
     use super::*;
     use mechcore_document::r#match::{Action, Offers, ReinforceChoice, SideState};
