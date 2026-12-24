@@ -1638,7 +1638,7 @@ impl Simulation {
                     if !self.actors[&unit_id].summoned {
                         self.deactive_effect(unit_id)?;
                     }
-                    self.try_process_dead_important_unit(unit_id)?;
+                    self.try_process_dead_important_unit(unit_id);
                 }
             }
         }
