@@ -120,7 +120,7 @@ changed files before replacing a same-version dump.
      Reconcile status counts with the plan. Every fight must be UNCHANGED or
      APPLIED and every layout PROBE_OK. Reclaim stale cached recordings with
      `"$tools" fixtures gc [--dry-run]`, and keep `work/fixtures/` local.
-   - Record new `tests/<topic>/*.yaml` fixtures for newly introduced mechanics.
+   - Record new `tests/units/<unit>/*.yaml` or `tests/mechanics/<domain>/*.yaml` fixtures for newly introduced mechanics.
 5. Final verification:
    - `cargo fmt --all -- --check` and `cargo fmt --manifest-path mechcore-tools/Cargo.toml --all -- --check` and `git diff --check`
    - `cargo clippy --workspace --all-targets -- -D warnings`

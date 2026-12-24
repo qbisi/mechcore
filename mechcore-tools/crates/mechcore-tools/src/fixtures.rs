@@ -193,7 +193,7 @@ impl Options {
 
 fn discover() -> Result<Vec<String>> {
     let list = Command::new("git")
-        .args(["ls-files", "-z", "--", "tests/*/*.yaml"])
+        .args(["ls-files", "-z", "--", "tests/*.yaml"])
         .output()?;
     ensure!(list.status.success(), "git ls-files failed");
     let paths: Vec<_> = String::from_utf8(list.stdout)?
@@ -762,5 +762,22 @@ mod tests {
         ledger.save(&path_str, "PUBLISHING", &detail).unwrap();
         assert!(review::apply_approved_for_test(&apply_opts, &ledger, &tracked, &inputs).unwrap());
         assert_eq!(status("upgrade-test"), "APPLIED");
+    }
+
+    #[test]
+    fn fixture_topic_preserves_nested_bucket_path() {
+        assert_eq!(
+            pipeline::fixture_topic("tests/units/marksman/m1-mirror-4242.yaml"),
+            "units/marksman"
+        );
+        assert_eq!(
+            pipeline::fixture_topic("tests/mechanics/damage/chain.yaml"),
+            "mechanics/damage"
+        );
+        assert_eq!(
+            pipeline::fixture_topic("tests/corpus/1234-r5.yaml"),
+            "corpus"
+        );
+        assert_eq!(pipeline::fixture_topic("tests/standalone.yaml"), "unknown");
     }
 }

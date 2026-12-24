@@ -488,7 +488,7 @@ which scores from that facing. It then takes the place of the unit's
   turns to that lock on the killing tick too
   (`MotionController.CalculateTargetDirection`), rather than continuing to
   face the fallen wall
-  ([`beacon-turns-past-fallen-wall.yaml`](../../tests/battle_skill/beacon-turns-past-fallen-wall.yaml)).
+  ([`beacon-turns-past-fallen-wall.yaml`](../../tests/mechanics/battle_skills/beacon-turns-past-fallen-wall.yaml)).
 - An extra skill that holds the motion (`MotionController.attacker`) is what
   the command's motion asks for range, as the main skill is otherwise. A
   Rhino on a beacon whose spin starts, its main skill locked, changes to

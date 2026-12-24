@@ -3,7 +3,7 @@
 #
 # This is what `.github/workflows/ci.yml` runs, given to a checkout, so a
 # branch is held to the same pins before it is pushed. The pins are the fight
-# documents under `tests/*/`, each fought again by the simulator and
+# documents under `tests/`, each fought again by the simulator and
 # compared with what the game recorded. `xargs -0 -P "$jobs" -n 1` hands each
 # fixture path to its own `mechcore verify` process across every processor, or
 # `JOBS` processes when it is set. The checker fails after every fixture
@@ -32,7 +32,7 @@ report_root=$(cd "$report_root" && pwd)
 fixture_reports=$(mktemp -d "$report_root/run.XXXXXX")
 fixture_bin=$bin
 export fixture_bin fixture_reports
-git ls-files -z 'tests/*/*.yaml' > "$fixture_reports/fixtures.paths"
+git ls-files -z 'tests/*.yaml' > "$fixture_reports/fixtures.paths"
 tr '\000' '\n' < "$fixture_reports/fixtures.paths" > "$fixture_reports/fixtures.txt"
 if [ ! -s "$fixture_reports/fixtures.txt" ]; then
     echo 'No tracked fight fixtures were found' >&2

@@ -230,7 +230,7 @@ equals the old interval, in which case it becomes the new interval. A clock
 already past its old interval can therefore have to wait again when a buff
 lengthens that interval: a Stormcaller whose interval grows from 82 to 132
 ticks on tick 27 still waits with attack time 113 on tick 31
-([`longer-interval-postpones-ready-clock.yaml`](../../tests/attack_timing/longer-interval-postpones-ready-clock.yaml)).
+([`longer-interval-postpones-ready-clock.yaml`](../../tests/mechanics/weapons/longer-interval-postpones-ready-clock.yaml)).
 
 **A blow is fitted into its interval.** A blow starts by drawing its interval
 and then converts its attack point and its backswing to whole ticks, each
@@ -278,7 +278,7 @@ movement direction.
 An extra skill passes this direction through the same motion interface: a
 Centurion in Melee Mode whose Hound target occupies its own position also
 keeps its root facing, rather than converting the zero vector into angle 0
-([`extra_weapon/coincident-target-keeps-facing.yaml`](../../tests/extra_weapon/coincident-target-keeps-facing.yaml)).
+([`extra_weapon/coincident-target-keeps-facing.yaml`](../../tests/mechanics/weapons/coincident-target-keeps-facing.yaml)).
 
 ## A unit beside a flanked tower faces the flank
 
@@ -448,7 +448,7 @@ keeps the other skills' order, including repeated locks; it is not a filter
 of the opponent list (`SkillSearchTargetController.PerformGroupedSkillSearch`).
 Equal scores keep the first of those held locks, so the main row's lock can
 precede an equally scored lock of a row that joined its group
-([`search/group-shared-lock-order.yaml`](../../tests/search/group-shared-lock-order.yaml)).
+([`search/group-shared-lock-order.yaml`](../../tests/mechanics/targeting/group-shared-lock-order.yaml)).
 A successful held-target selection replaces the first answer; without one, the
 first answer is retained. Sharing therefore does not promise equal numbers of
 slots per target. A wall redirecting a slot's attack target does not change the
@@ -474,7 +474,7 @@ not the ordinary search's sibling-exclusion loop. It passes over the slot
 itself and the owner's main skill's first skill, the core of a main skill's
 group; an extra skill's group, which does not hold that skill, passes over
 none of its own ([extra_weapons.md](extra_weapons.md#a-group-of-beams)). The fixtures
-that separated the rest are [the Wraith fixtures](../../tests/wraith/).
+that separated the rest are [the Wraith fixtures](../../tests/units/wraith/).
 
 Redistribution compares `FightSkill.GetAttackCount`, the number of blows
 started, including a blow still winding up before its attack point. A sibling
@@ -601,14 +601,14 @@ callbacks create summons. Those summons enter the trees when created;
 assigning their recording IDs preserves their nodes and enumeration order.
 Keeping the dead parent until after its summons can split a node at a
 different time and reorder later splash hits
-([`buff-summons-enter-after-parent-leaves.yaml`](../../tests/dead_summon/buff-summons-enter-after-parent-leaves.yaml)).
+([`buff-summons-enter-after-parent-leaves.yaml`](../../tests/mechanics/summons/buff-summons-enter-after-parent-leaves.yaml)).
 
 A standalone main gun that takes motion back from an extra skill replaces
 the motion's attacker with itself. An extra skill is no main target
 provider, so it cannot retain motion by pointing to another main gun's
 lock. The unit then turns its turret towards the accepted main gun's
 target
-([`main-gun-retakes-motion.yaml`](../../tests/extra_weapon/main-gun-retakes-motion.yaml)).
+([`main-gun-retakes-motion.yaml`](../../tests/mechanics/weapons/main-gun-retakes-motion.yaml)).
 
 Skills update before the motion reads its attacker. When the main skill
 finishes and an extra skill takes over on that update, the motion follows
@@ -622,28 +622,28 @@ visibility and distance, while selection and attackability ask whether the
 target lives. A standalone gun still releasing at a fallen construction
 therefore keeps its unit's attack motion while that construction is in
 range
-([`standalone-fallen-target-range.yaml`](../../tests/construction/standalone-fallen-target-range.yaml)).
+([`standalone-fallen-target-range.yaml`](../../tests/mechanics/constructions/standalone-fallen-target-range.yaml)).
 
 `SkillIdleState.TryPerform` returns after the lock search when `IsIdle` is
 set: an alive-only fallback supplies a movement lock, and the skill does
 not run the wall or shield attack-target search. A War Factory gun with no
 normal candidate therefore retains its Raiden lock rather than replacing
 it with a wall
-([`idle-gun-keeps-alive-fallback-lock.yaml`](../../tests/search/idle-gun-keeps-alive-fallback-lock.yaml)).
+([`idle-gun-keeps-alive-fallback-lock.yaml`](../../tests/mechanics/targeting/idle-gun-keeps-alive-fallback-lock.yaml)).
 
 An attack-angle check that finds a weapon held at an endpoint of its
 limited rotation range can search again once that skill's search timer
 allows it. This applies to standalone main guns as well as extra weapons.
 If the replacement still cannot be attacked, cooling retains that newly
 checked target rather than the old one
-([`main-gun-arc-edge-refresh.yaml`](../../tests/search/main-gun-arc-edge-refresh.yaml)).
+([`main-gun-arc-edge-refresh.yaml`](../../tests/mechanics/targeting/main-gun-arc-edge-refresh.yaml)).
 
 The unit-level selector asks the unit as `IAttacker`, while a weapon's
 selector asks its skill. `FightMech` accepts a visible replacement only
 strictly inside its main range minus one metre; `FightSkill` checks its
 minimum and maximum range. Thus a War Factory of range 100 metres keeps
 its hidden Sandworm over a visible Mustang 99.087 metres away
-([`mech-search-range-margin.yaml`](../../tests/search/mech-search-range-margin.yaml)).
+([`mech-search-range-margin.yaml`](../../tests/mechanics/targeting/mech-search-range-margin.yaml)).
 
 Among currently visible, fully rotated, unsplit-quadtree ordinary ground targets
 with a unique optimum, the build picks by Q32 edge distance, strict
@@ -655,7 +655,7 @@ uses `FightUtility.CalculateAngle`, which first compares the two horizontal
 positions with `FVector2` equality and returns angle zero when they match.
 Each coordinate uses `FPoint`'s 43-raw-unit equality tolerance. Such a target
 has no world bearing to compare with the searcher's facing
-([`search/coincident-target-has-zero-angle.yaml`](../../tests/search/coincident-target-has-zero-angle.yaml)).
+([`search/coincident-target-has-zero-angle.yaml`](../../tests/mechanics/targeting/coincident-target-has-zero-angle.yaml)).
 
 **Relative angles keep the native comparison tolerance.**
 `FightUtility.CalculateAngle` passes bearing minus facing through
@@ -692,7 +692,7 @@ check sends the search over all live enemies rather than retaining the hidden
 winner ([`2344-r5.yaml`](../../tests/corpus/2344-r5.yaml)). A Sandstorm that
 halves a Sledgehammer's range after preparation can leave its hidden tower selected even though the visible
 Sandworm was in its prepared range
-([`prepared-search-live-replacement-range.yaml`](../../tests/search/prepared-search-live-replacement-range.yaml)).
+([`prepared-search-live-replacement-range.yaml`](../../tests/mechanics/targeting/prepared-search-live-replacement-range.yaml)).
 A registered job whose answer has died since, a tower that fell that tick
 among them, or whose result selects nothing, sends the search to `Select` over
 every enemy the skill attacks, with no square: a Crawler walking on a tower
@@ -784,7 +784,7 @@ stays idle; acquiring an attackable target still enters `SkillAttackState`
 before that state starts a new blow on its following update
 (`SkillIdleState.Update`). An elapsed backswing retained while no target was
 available does not let the next acquisition skip that entry
-([`attack_timing/idle-backswing-keeps-attack-entry.yaml`](../../tests/attack_timing/idle-backswing-keeps-attack-entry.yaml)).
+([`attack_timing/idle-backswing-keeps-attack-entry.yaml`](../../tests/mechanics/weapons/idle-backswing-keeps-attack-entry.yaml)).
 
 `FightPrepareState` completes the first acquisition and syncs initial facing
 before the first persisted state S(1).
@@ -856,7 +856,7 @@ leaves for where its target stood the tick before
 This recalculation applies to buildings too: even a stationary tower's
 clamped aiming point changes as its attacker moves between releases
 (`ProjectileMultiAttackPerformer.PerformEffect`,
-[`projectile/building-aim-refreshes-on-release.yaml`](../../tests/projectile/building-aim-refreshes-on-release.yaml)).
+[`projectile/building-aim-refreshes-on-release.yaml`](../../tests/mechanics/weapons/building-aim-refreshes-on-release.yaml)).
 
 **Where a burst aims is held within the skill's reach.** Every projectile
 performer asks `ProjectileAttackPerformer.CalculateAttackPosition` where to
@@ -921,7 +921,7 @@ When every allocated target has died, the controller keeps `lastAttackPos`
 (`EvenlyAllocatedAttackTargetPositionController.GetTargetPosition`); the
 remaining missiles measure their climb to that last point too, even when
 `Create` falls back to the skill's dead attack target for their target reference.
-[`extra_weapon/swarm-missiles-exhausted-climb.yaml`](../../tests/extra_weapon/swarm-missiles-exhausted-climb.yaml)
+[`extra_weapon/swarm-missiles-exhausted-climb.yaml`](../../tests/mechanics/weapons/swarm-missiles-exhausted-climb.yaml)
 holds a burst whose allocated targets die after its first release.
 
 **A projectile may climb before it flies.** A skill with a pre-flight height
@@ -1133,7 +1133,7 @@ The manager is selected when `AutoRecoverySystem.AddMech` registers the unit;
 control does not move that controller to the unit's new side. A controlled
 unit therefore still repairs among its former side's controllers in its
 registration position, even though it fights for the other side
-([`control/recovery-keeps-registration-team.yaml`](../../tests/control/recovery-keeps-registration-team.yaml)).
+([`control/recovery-keeps-registration-team.yaml`](../../tests/mechanics/control/recovery-keeps-registration-team.yaml)).
 
 A fixed-point comparison counts 43 raw units as equal, and the tick is a few
 raw units short of 0.05 second: twenty hurt ticks reach the second and two
@@ -1448,12 +1448,12 @@ At final exit, each team clears its live units' buffs and then its standing
 constructions' buffs before the next team exits. Thus a defeated blue team's
 surviving construction loses its tower debuff before red's surviving units
 lose Photon Emission
-([`final-buffs-clear-by-team.yaml`](../../tests/endgame/final-buffs-clear-by-team.yaml)).
+([`final-buffs-clear-by-team.yaml`](../../tests/mechanics/settlement/final-buffs-clear-by-team.yaml)).
 The final tick's projectile victims still receive their `DeadEffectSystem`
 callbacks before `FightingState.Update` changes to the over state. Even when
 that tick publishes older torn-down buildings, the final victim's death and
 buff clearing precede the survivors' whole-fight buff cleanup
-([`final-drain-kill-before-buff-cleanup.yaml`](../../tests/endgame/final-drain-kill-before-buff-cleanup.yaml)).
+([`final-drain-kill-before-buff-cleanup.yaml`](../../tests/mechanics/settlement/final-drain-kill-before-buff-cleanup.yaml)).
 
 Torn-down constructions follow their usual death cleanup: their buffs are
 cleared immediately before `building_destroyed`, even while the fight waits
@@ -1549,7 +1549,7 @@ on naming the Vortex it fired at, as its core lets its lock go. A skill that was
 still holds its lock, leaves the fight, and names nothing.
 An already-idle skill with no lock also stops updating. This includes a
 grouped slot: its core leaving does not clear the idle slot's retained
-attack target ([`idle-grouped-target-after-last-kill.yaml`](../../tests/endgame/idle-grouped-target-after-last-kill.yaml)). If a controlled
+attack target ([`idle-grouped-target-after-last-kill.yaml`](../../tests/mechanics/settlement/idle-grouped-target-after-last-kill.yaml)). If a controlled
 unit's return to its side stopped the idle skill, it keeps the actor target
 that `StopAttack` left while the won fight runs on. The final exit clears it.
 When the fight ends, every skill leaves it, an extra skill's slots with it:

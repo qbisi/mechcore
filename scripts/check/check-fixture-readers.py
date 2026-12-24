@@ -66,14 +66,14 @@ def selftest() -> None:
     """The cases the rule turns on, against a source file of the document crate."""
     source = REPO / "crates/document/src/lib.rs"
     passes = [
-        '/// `tests/marksman/vs-arclight.yaml` pins it.',
-        'let x = 1; // read tests/marksman/vs-arclight.yaml by hand',
+        '/// `tests/units/marksman/vs-arclight.yaml` pins it.',
+        'let x = 1; // read tests/units/marksman/vs-arclight.yaml by hand',
         'include_str!("../tests/fixtures/invalid-unit-collision.yaml")',
     ]
     caught = [
-        'include_bytes!("../../../tests/marksman/vs-arclight.yaml")',
-        'PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/marksman/vs-arclight.yaml")',
-        'repository().join("tests/marksman/vs-arclight.yaml")',
+        'include_bytes!("../../../tests/units/marksman/vs-arclight.yaml")',
+        'PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/units/marksman/vs-arclight.yaml")',
+        'repository().join("tests/units/marksman/vs-arclight.yaml")',
         'root.join("tests")',
     ]
     for line in passes:

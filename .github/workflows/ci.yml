@@ -170,7 +170,7 @@ jobs:
       - name: Build mechcore (release-fast)
         run: cargo build --profile release-fast -p mechcore
 
-      # Every fight document under `tests/*/` is fought again by the
+      # Every fight document under `tests/` is fought again by the
       # simulator and compared with what the game recorded, while recording
       # them stays a thing only a machine with the game can do.
       - name: Every pinned fight verifies
