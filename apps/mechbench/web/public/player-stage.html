@@ -114,7 +114,12 @@ window.setMechbenchDrawerState = function setMechbenchDrawerState(open, label) {
 window.bootMechbenchPlayer = function bootMechbenchPlayer(config) {
   if (window.__MECHBENCH_BOOTED__) return;
   window.__MECHBENCH_BOOTED__ = true;
-  window.__MECHBENCH_BOOT__ = config;
+  window.__MECHBENCH_BOOT__ = {
+    ...config,
+    rosterAssets: config?.rosterAssets || { units: {}, techs: {}, images: {} },
+    arsenalAssets: config?.arsenalAssets || { skills: {}, equipment: {}, images: {} },
+    towerAssets: config?.towerAssets || { energy: {}, blueprints: {}, images: {} },
+  };
   const drawerBtn = document.getElementById('toggle-drawer');
   if (drawerBtn && typeof config.onToggleDrawer === 'function') {
     drawerBtn.hidden = false;

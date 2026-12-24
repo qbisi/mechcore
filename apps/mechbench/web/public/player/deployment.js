@@ -142,14 +142,41 @@ const SkillPreview = (() => {
     }
   }
 
+  function fallbackSkillGlyph(kind) {
+    const words = String(kind || 'skill').split(/[\s_-]+/).filter(Boolean);
+    const badge = words.length >= 2
+      ? (words[0][0] + words[1][0]).toUpperCase()
+      : String(kind || 'SK').slice(0, 2).toUpperCase();
+    return (c, colour) => {
+      c.strokeStyle = colour;
+      c.lineWidth = 2.6;
+      c.beginPath();
+      c.moveTo(0, -18); c.lineTo(18, 0); c.lineTo(0, 18); c.lineTo(-18, 0);
+      c.closePath();
+      c.stroke();
+      c.beginPath();
+      c.moveTo(-22, 0); c.lineTo(-14, 0);
+      c.moveTo(14, 0); c.lineTo(22, 0);
+      c.moveTo(0, -22); c.lineTo(0, -14);
+      c.moveTo(0, 14); c.lineTo(0, 22);
+      c.stroke();
+      c.fillStyle = colour;
+      c.font = 'bold 13px sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(badge, 0, 1);
+    };
+  }
+
   function draw(c, d, tick, tps, team, pixelsPerMetre = 1) {
     if (d.geometry === 'path') {
       drawFlow(c,d,tick,tps,team,pixelsPerMetre);
       return;
     }
     const stage = state(d, tick, tps);
-    const glyph = NativeSkillIcons[d.kind];
-    if (!stage || !glyph || d.r <= 0) return;
+    if (!stage || d.r <= 0) return;
+    const icons = typeof NativeSkillIcons !== 'undefined' ? NativeSkillIcons : null;
+    const glyph = icons?.[d.kind] || fallbackSkillGlyph(d.kind);
     const pixel = 1 / Math.max(0.3, pixelsPerMetre);
     // Badge geometry stays in world metres, so glyph, ring and ring weight
     // scale together with the battlefield rather than cancelling camera zoom.

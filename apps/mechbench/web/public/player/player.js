@@ -14,11 +14,39 @@
 'use strict';
 
 (() => {
+  const readEmbeddedJson = (id, fallback) => {
+    try {
+      const el = document.getElementById(id);
+      if (!el || !el.textContent) return fallback;
+      const parsed = JSON.parse(el.textContent);
+      return parsed && typeof parsed === 'object' ? parsed : fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  const normalizeRoster = (raw) => ({
+    units: raw?.units || {},
+    techs: raw?.techs || {},
+    images: raw?.images || {},
+  });
+  const normalizeArsenal = (raw) => ({
+    skills: raw?.skills || {},
+    equipment: raw?.equipment || {},
+    images: raw?.images || {},
+  });
+  const normalizeTowers = (raw) => ({
+    energy: raw?.energy || {},
+    blueprints: raw?.blueprints || {},
+    images: raw?.images || {},
+  });
+  const MODEL_SIZES = typeof MODEL_SIZES_3D !== 'undefined' ? MODEL_SIZES_3D : {};
+  const has3dRuntime = typeof Scene3D !== 'undefined' && typeof Board3D !== 'undefined' && typeof Models3D !== 'undefined';
+
   const hostBoot = window.__MECHBENCH_BOOT__ || null;
   const embedded = hostBoot ? hostBoot.embedded : JSON.parse(document.getElementById('timeline').textContent);
-  const rosterAssets = hostBoot ? hostBoot.rosterAssets : JSON.parse(document.getElementById('roster-assets').textContent);
-  const arsenalAssets = hostBoot ? hostBoot.arsenalAssets : JSON.parse(document.getElementById('arsenal-assets').textContent);
-  const towerAssets = hostBoot ? hostBoot.towerAssets : JSON.parse(document.getElementById('tower-assets').textContent);
+  const rosterAssets = normalizeRoster(hostBoot ? hostBoot.rosterAssets : readEmbeddedJson('roster-assets', null));
+  const arsenalAssets = normalizeArsenal(hostBoot ? hostBoot.arsenalAssets : readEmbeddedJson('arsenal-assets', null));
+  const towerAssets = normalizeTowers(hostBoot ? hostBoot.towerAssets : readEmbeddedJson('tower-assets', null));
   const hostFetchRound = hostBoot && typeof hostBoot.fetchRound === 'function' ? hostBoot.fetchRound : null;
   if (hostBoot && hostBoot.title) document.title = `${hostBoot.title} · mechbench`;
   const isLive = Boolean(embedded && !Array.isArray(embedded) && embedded.live);
@@ -75,6 +103,27 @@
     rapid_fire_turret: 'Rapid-Fire Cannon', defensive_wall: 'Defensive Wall',
     interceptor: 'Missile Interceptor',
   };
+  function humanizeKind(kind) {
+    if (!kind) return '';
+    return String(kind).replaceAll('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+  function displayKindName(kind) {
+    return rosterAssets.units[kind]?.name || NAMES[kind] || humanizeKind(kind);
+  }
+  function badgeCode(label, fallback = '?') {
+    const clean = String(label || '').trim();
+    if (!clean) return fallback;
+    const words = clean.split(/[\s_-]+/).filter(Boolean);
+    if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+    return clean.slice(0, 2).toUpperCase();
+  }
+  function escapeHtml(text) {
+    return String(text)
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;');
+  }
   const MOTION = ['idle', 'moving', 'attacking', 'stopped', 'transitioning'];
   // A spin that strikes all about its unit, as a Rhino's Whirlwind does: the
   // skill slot that strikes it, how long before the blow it starts and how
@@ -937,16 +986,20 @@
   const exportButton = document.getElementById('export-svg');
   const project = (x,z,y=0) => camera ? camera.point(x,z,y) : {x:sx(x),y:sy(z)};
   const delta = (dx,dy) => camera ? camera.delta(dx,dy) : {x:dx/view.s,z:-dy/view.s};
-  function unavailable() {
+  function unavailable(reason = '3D requires WebGL 2') {
     setMode(false);
     renderer = null;
     orbitButton.disabled = true;
-    orbitButton.title = '3D requires WebGL 2';
+    orbitButton.title = reason;
   }
   function setMode(enable) {
     if (enable === Boolean(camera) || (enable && orbitButton.disabled)) return;
     const zoom = view.s / fittedScale();
     if (enable) {
+      if (!has3dRuntime) {
+        unavailable('3D view unavailable');
+        return;
+      }
       try {
         renderer ??= Scene3D.renderer(unavailable);
       } catch (err) {
@@ -1198,10 +1251,10 @@
 
   // ------------------------------------------------------------ the scene
   function inView(kind,x,z,altitude,scale) {
-    if (!camera || !MODEL_SIZES_3D[kind]) return true;
+    if (!camera || !MODEL_SIZES[kind]) return true;
     const p = camera.point(x,z);
     // Include the projected shadow, tall rigs and extended attack poses.
-    const {width,depth,height}=MODEL_SIZES_3D[kind];
+    const {width,depth,height}=MODEL_SIZES[kind];
     const pad = (altitude + Math.max(width,depth,height)*scale*2.5)*view.s;
     return p.x >= -pad && p.y >= -pad && p.x <= view.w+pad && p.y <= view.h+pad;
   }
@@ -3040,7 +3093,12 @@
     observer.observe(document.getElementById('battle-clock'));
   }
   function renderTowerCards(core,side){
-    const icon=(group,id)=>`<img src="${towerAssets.images[towerAssets[group][id]]}" alt="" draggable="false">`;
+    const icon=(group,id,fallback)=>{
+      const key=towerAssets[group]?.[id];
+      const src=key?towerAssets.images?.[key]:null;
+      if(src)return `<img src="${src}" alt="" draggable="false">`;
+      return `<span class="tower-icon-fallback" aria-hidden="true">${escapeHtml(badgeCode(fallback,String(id)))}</span>`;
+    };
     const data=core.tower_cards||{energy:[],blueprints:[]};
     const active=(rows,id)=>rows.some(row=>row.id===id&&row.active===true);
     const attack=active(data.blueprints,401)?2:active(data.blueprints,4)?1:0;
@@ -3054,16 +3112,16 @@
       button.setAttribute('aria-label',kind==='energy'?`${title}: Enhanced Range ${active(rows,5)?'active':'inactive'}, High Mobility ${active(rows,6)?'active':'inactive'}`:`${title}: attack level ${attack}, defense level ${defense}`);
       button.setAttribute('aria-controls',`tower-list-${kind}-${side}`);
       if(kind==='energy'){
-        button.innerHTML=[5,6].map(id=>`<span class="tower-symbol ${active(rows,id)?'active':''}">${icon('energy',id)}</span>`).join('');
+        button.innerHTML=[[5,'RG'],[6,'MB']].map(([id,code])=>`<span class="tower-symbol ${active(rows,id)?'active':''}">${icon('energy',id,code)}</span>`).join('');
       }else{
-        button.innerHTML=[[4,attack],[5,defense]].map(([id,level])=>`<span class="tower-symbol ${level?'active':''}">${icon('blueprints',level===2?(id===4?401:501):id)}</span>`).join('');
+        button.innerHTML=[[4,attack,'A'],[5,defense,'D']].map(([id,level,code])=>`<span class="tower-symbol ${level?'active':''}">${icon('blueprints',level===2?(id===4?401:501):id,`${code}${Math.max(1,level)}`)}</span>`).join('');
       }
       const list=document.createElement('section');list.id=`tower-list-${kind}-${side}`;list.className='officer-list tower-list';list.setAttribute('aria-label',title);
       const heading=document.createElement('h3');heading.textContent=title;list.append(heading);
       for(const row of rows){
         const item=document.createElement('article');item.classList.toggle('active',row.active);
         const name=document.createElement('b');name.textContent=row.name;
-        const label=document.createElement('span');label.className='tower-choice-name';label.innerHTML=icon(kind,row.id);label.append(name);
+        const label=document.createElement('span');label.className='tower-choice-name';label.innerHTML=icon(kind,row.id,row.name);label.append(name);
         const price=document.createElement('span');price.className='tower-price';
         price.setAttribute('aria-label',`${row.supply} supply`);
         const supplyIcon=document.getElementById(`supply-card-${side}`).querySelector('svg').cloneNode(true);
@@ -3098,7 +3156,7 @@
     const activeKeys = new Set();
 
     for (const info of techs) {
-      const items = info.items.filter((item) => rosterAssets.images[rosterAssets.techs[item.id]?.icon]);
+      const items = info.items || [];
       if (!items.length) continue;
       activeKeys.add(info.key);
       const sig = items.map((x) => `${x.id}:${x.isNew ? 1 : 0}`).join(',');
@@ -3115,15 +3173,21 @@
         const nodes = [];
         for (const item of items) {
           const tech = rosterAssets.techs[item.id];
-          const src = tech && rosterAssets.images[tech.icon];
-          if (!src) continue;
+          const src = tech?.icon && rosterAssets.images[tech.icon];
           const badge = document.createElement('div');
           badge.className = `opening-tech-badge${item.isNew ? ' new' : ''}`;
-          const img = document.createElement('img');
-          img.src = src;
-          img.alt = '';
-          img.draggable = false;
-          badge.append(img);
+          if (src) {
+            const img = document.createElement('img');
+            img.src = src;
+            img.alt = '';
+            img.draggable = false;
+            badge.append(img);
+          } else {
+            const span = document.createElement('span');
+            span.className = 'opening-fallback-code';
+            span.textContent = badgeCode(tech?.name, `T${String(item.id).slice(-1)}`);
+            badge.append(span);
+          }
           nodes.push(badge);
         }
         entry.el.replaceChildren(...nodes);
@@ -3142,7 +3206,7 @@
     }
 
     for (const info of skills) {
-      const items = info.items.filter((item) => arsenalAssets.images[arsenalAssets.skills[item.skill_id]?.icon]);
+      const items = info.items || [];
       if (!items.length) continue;
       activeKeys.add(info.key);
       const sig = items.map((x) => x.skill_id).join(',');
@@ -3159,15 +3223,21 @@
         const nodes = [];
         for (const item of items) {
           const asset = arsenalAssets.skills[item.skill_id];
-          const src = asset && arsenalAssets.images[asset.icon];
-          if (!src) continue;
+          const src = asset?.icon && arsenalAssets.images[asset.icon];
           const badge = document.createElement('div');
           badge.className = 'opening-skill-badge';
-          const img = document.createElement('img');
-          img.src = src;
-          img.alt = '';
-          img.draggable = false;
-          badge.append(img);
+          if (src) {
+            const img = document.createElement('img');
+            img.src = src;
+            img.alt = '';
+            img.draggable = false;
+            badge.append(img);
+          } else {
+            const span = document.createElement('span');
+            span.className = 'opening-fallback-code';
+            span.textContent = badgeCode(asset?.name || item.kind, 'SK');
+            badge.append(span);
+          }
           nodes.push(badge);
         }
         entry.el.replaceChildren(...nodes);
@@ -3235,8 +3305,12 @@
       st.bar.hidden = true;
       return;
     }
+    const displayNames = { ...NAMES };
+    for (const [k, u] of Object.entries(rosterAssets.units)) {
+      if (u?.name) displayNames[k] = u.name;
+    }
     for (const entry of items) {
-      const info = OpeningView.describeAction(entry, NAMES, rosterAssets.techs);
+      const info = OpeningView.describeAction(entry, displayNames, rosterAssets.techs);
       if (!info) continue;
       const li = document.createElement('li');
       const tag = document.createElement('span');
@@ -3447,7 +3521,7 @@
       const anchor = project(s.x,s.z,o.air ? s.y : o.radius*unitScale(o)*.65);
       ctx.arc(anchor.x, anchor.y, Math.max(8, o.radius * (camera ? unitScale(o) : 1) * 1.4 * view.s), 0, Math.PI * 2);
       ctx.stroke();
-      const name = NAMES[o.kind] || o.kind;
+      const name = displayKindName(o.kind);
       const aim = s.aim ? `${s.aim.kind} ${s.aim.id}` : 'nothing';
       let motionText = MOTION[s.motion] || s.motion;
       if (o.underground) {
@@ -3465,7 +3539,7 @@
     } else {
       const s = slot(o, tau);
       if (!s) { tooltip.hidden = true; return; }
-      const name = NAMES[o.kind] || o.kind;
+      const name = displayKindName(o.kind);
       lines = [
         `<b>${name}</b> <span class="dim">#${o.id} · ${TEAMS[o.team].name}</span>`,
         `life ${Math.round(o.L[s[0]])} / ${o.maxLife}`,

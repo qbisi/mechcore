@@ -21,6 +21,9 @@ interface ModelStageWindow extends Window {
       travel: number;
       direct: boolean;
       level: number;
+      width?: number;
+      depth?: number;
+      radius?: number;
     }): void;
     setLevel(level: number): void;
     setViewMode(mode: '3d' | '2d'): void;
@@ -90,6 +93,16 @@ function formatDecimal(n: number): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
 }
 
+function makeMonogram(label: string, fallback = '?'): string {
+  const clean = label.trim();
+  if (!clean) return fallback;
+  const words = clean.split(/[\s_-]+/).filter(Boolean);
+  if (words.length >= 2) {
+    return (words[0][0] + words[1][0]).toUpperCase();
+  }
+  return Array.from(clean).slice(0, 2).join('').toUpperCase();
+}
+
 function SupplyCoinIcon() {
   const maskId = useId();
   return (
@@ -155,7 +168,7 @@ export function UnitModelsView({ catalog, assets, active }: UnitModelsViewProps)
   const presetSelectId = useId();
   const [filter, setFilter] = useState('');
   const [domainFilter, setDomainFilter] = useState<DomainFilter>('all');
-  const [selectedKind, setSelectedKind] = useState<string>('crawler');
+  const [selectedKind, setSelectedKind] = useState<string>('');
   const [unitLevel, setUnitLevel] = useState<number>(1);
   const [showMoreStats, setShowMoreStats] = useState<boolean>(false);
   const [pickerOpen, setPickerOpen] = useState<boolean>(false);
@@ -179,17 +192,20 @@ export function UnitModelsView({ catalog, assets, active }: UnitModelsViewProps)
   // Exclude non-deployable summoned / contraption units (larva, spider_mine).
   const allUnits = useMemo<UnitEntry[]>(() => {
     if (!catalog) return [];
-    return Object.entries(catalog.units)
+    const rosterUnits = assets?.roster?.units ?? {};
+    const rosterImages = assets?.roster?.images ?? {};
+    const codexUnits = assets?.codex?.units ?? {};
+    return Object.entries(catalog.units ?? {})
       .filter(([, spec]) => spec.deployable !== false)
       .map(([kind, spec]) => {
-        const panelUnit = assets?.roster.units[kind];
-        const portraitSrc = panelUnit ? assets?.roster.images[panelUnit.portrait] ?? null : null;
-        const codex = assets?.codex.units[kind] ?? null;
+        const panelUnit = rosterUnits[kind];
+        const portraitSrc = panelUnit?.portrait ? rosterImages[panelUnit.portrait] ?? null : null;
+        const codex = codexUnits[kind] ?? null;
         return {
           kind,
           spec,
           en: spec.localization?.en ?? panelUnit?.name ?? kind,
-          zh: spec.localization?.zh ?? spec.localization?.en ?? kind,
+          zh: spec.localization?.zh ?? spec.localization?.en ?? panelUnit?.name ?? kind,
           sort: codex?.sort ?? spec.id,
           codex,
           portraitSrc,
@@ -270,6 +286,9 @@ export function UnitModelsView({ catalog, assets, active }: UnitModelsViewProps)
       travel: selected.spec.move_speed,
       direct: selected.spec.attack.path?.type !== 'projectile',
       level: unitLevelRef.current,
+      width: selected.spec.footprint?.width ?? selected.spec.formation?.footprint?.width,
+      depth: selected.spec.footprint?.depth ?? selected.spec.formation?.footprint?.depth,
+      radius: selected.spec.collision_radius,
     });
     return () => {
       win.modelStage?.setListener(null);
@@ -294,24 +313,27 @@ export function UnitModelsView({ catalog, assets, active }: UnitModelsViewProps)
 
   const selectedTechs = useMemo<TechDisplayEntry[]>(() => {
     if (!catalog || !selected) return [];
-    const group = catalog.technologies[selected.kind] ?? {};
+    const group = catalog.technologies?.[selected.kind] ?? {};
+    const rosterTechs = assets?.roster?.techs ?? {};
+    const rosterImages = assets?.roster?.images ?? {};
+    const codexTechs = assets?.codex?.techs ?? {};
     const defaultSet = new Set(selected.codex?.default_loadout ?? []);
     const orderMap = new Map<number, number>();
     (selected.codex?.tech_order ?? []).forEach((id, idx) => orderMap.set(id, idx));
 
     return Object.entries(group)
       .map(([slug, tech]) => {
-        const panelTech = assets?.roster.techs[String(tech.id)];
-        const codexTech = assets?.codex.techs[String(tech.id)];
-        const iconSrc = panelTech ? assets?.roster.images[panelTech.icon] ?? null : null;
+        const panelTech = rosterTechs[String(tech.id)];
+        const codexTech = codexTechs[String(tech.id)];
+        const iconSrc = panelTech?.icon ? rosterImages[panelTech.icon] ?? null : null;
         return {
           slug,
           id: tech.id,
           en: tech.localization?.en ?? tech.name,
-          zh: tech.localization?.zh ?? tech.name,
+          zh: tech.localization?.zh ?? tech.localization?.en ?? tech.name,
           supply: tech.supply,
-          effectEn: codexTech?.effect.en ?? panelTech?.effect ?? '',
-          effectZh: codexTech?.effect.zh ?? panelTech?.effect ?? '',
+          effectEn: codexTech?.effect?.en ?? panelTech?.effect ?? '',
+          effectZh: codexTech?.effect?.zh ?? panelTech?.effect ?? '',
           iconSrc,
           isDefault: defaultSet.has(tech.id),
         };
@@ -413,14 +435,16 @@ export function UnitModelsView({ catalog, assets, active }: UnitModelsViewProps)
 
   // Live role tags derived directly from native `cardData.tag` + currently equipped loadout techs.
   const activeRoleTags = useMemo(() => {
-    if (!selected?.codex?.tags || !assets?.codex.tags) return [];
+    const unitTags = selected?.codex?.tags;
+    const tagCatalog = assets?.codex?.tags;
+    if (!unitTags || !tagCatalog) return [];
     const activeSet = new Set(activeLoadoutIds);
     const seen = new Set<number>();
     const out: Array<{ id: number; name: string; desc: string; fromTech: boolean }> = [];
-    for (const ref of selected.codex.tags) {
+    for (const ref of unitTags) {
       if (ref.tech_id !== 0 && !activeSet.has(ref.tech_id)) continue;
       if (seen.has(ref.id)) continue;
-      const meta = assets.codex.tags[String(ref.id)];
+      const meta = tagCatalog?.[String(ref.id)];
       if (!meta) continue;
       seen.add(ref.id);
       out.push({
@@ -535,7 +559,7 @@ export function UnitModelsView({ catalog, assets, active }: UnitModelsViewProps)
                 >
                   <span className="hangar-unit-title">{primaryName(selected)}</span>
                   <span className="hangar-unit-subtitle">
-                    {selected.codex ? pick(selected.codex.subtitle) : secondaryName(selected)}
+                    {selected.codex?.subtitle ? pick(selected.codex.subtitle) : secondaryName(selected)}
                   </span>
                 </button>
                 <button
@@ -735,7 +759,7 @@ export function UnitModelsView({ catalog, assets, active }: UnitModelsViewProps)
                     ))}
                   </div>
                 )}
-                {selected.codex && (
+                {selected.codex?.description && (
                   <p className="hangar-unit-desc">{pick(selected.codex.description)}</p>
                 )}
               </div>
@@ -852,8 +876,12 @@ export function UnitModelsView({ catalog, assets, active }: UnitModelsViewProps)
                               onBlur={() => setHoveredTechId((cur) => (cur === tech.id ? null : cur))}
                             >
                               <span className="hangar-tech-icon-box">
-                                {tech.iconSrc && (
+                                {tech.iconSrc ? (
                                   <img src={tech.iconSrc} alt="" className="hangar-tech-icon" />
+                                ) : (
+                                  <span className="hangar-tech-icon-fallback" aria-hidden="true">
+                                    {makeMonogram(label, 'T')}
+                                  </span>
                                 )}
                               </span>
                               <span className="hangar-tech-name">{label}</span>
@@ -919,8 +947,12 @@ export function UnitModelsView({ catalog, assets, active }: UnitModelsViewProps)
                               onFocus={() => setHoveredTechId(tech.id)}
                               onBlur={() => setHoveredTechId((cur) => (cur === tech.id ? null : cur))}
                             >
-                              {tech.iconSrc && (
+                              {tech.iconSrc ? (
                                 <img src={tech.iconSrc} alt="" className="hangar-equipped-icon" />
+                              ) : (
+                                <span className="hangar-tech-icon-fallback" aria-hidden="true">
+                                  {makeMonogram(techLabel, 'T')}
+                                </span>
                               )}
                             </button>
                           ) : (
@@ -1034,7 +1066,9 @@ export function UnitModelsView({ catalog, assets, active }: UnitModelsViewProps)
                         {u.portraitSrc ? (
                           <img src={u.portraitSrc} alt="" className="hangar-picker-thumb" />
                         ) : (
-                          <span className="hangar-picker-thumb unit-thumb-fallback">{u.spec.id}</span>
+                          <span className="hangar-picker-thumb unit-thumb-fallback">
+                            {makeMonogram(primaryName(u), String(u.spec.id))}
+                          </span>
                         )}
                         <span className="hangar-picker-name">{primaryName(u)}</span>
                         <span className="hangar-picker-sub">

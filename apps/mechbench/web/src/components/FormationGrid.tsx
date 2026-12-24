@@ -176,13 +176,20 @@ export function FormationGrid({
     }
     ctx.stroke();
 
-    // 4. Project native 2D top-down unit sprites onto each member slot
+    // 4. Project native 2D top-down unit sprites onto each member slot, or
+    // draw clean geometric tokens when Sprites is unavailable.
     const Sprites = window.Sprites;
     const cellW = layout.colStep * sx;
     const cellH = layout.rowStep * sy;
 
-    if (Sprites && typeof Sprites.drawUnit === 'function') {
-      const [sw, sh] = Sprites.SIZE[kind] || [10, 10];
+    if (
+      Sprites &&
+      typeof Sprites.drawUnit === 'function' &&
+      typeof Sprites.pose === 'function' &&
+      Array.isArray(Sprites.TEAMS) &&
+      Sprites.TEAMS[0]
+    ) {
+      const [sw, sh] = Sprites.SIZE?.[kind] || [10, 10];
       const spriteScale = Math.min(
         (cellW * 0.88) / Math.max(sw, 1),
         (cellH * 0.88) / Math.max(sh, 1),
@@ -190,7 +197,9 @@ export function FormationGrid({
       const p = Sprites.pose();
       p.team = Sprites.TEAMS[0];
       p.t = 0.6;
-      Sprites.setScale(1 / Math.max(0.25, spriteScale * dpr));
+      if (typeof Sprites.setScale === 'function') {
+        Sprites.setScale(1 / Math.max(0.25, spriteScale * dpr));
+      }
 
       for (const pt of layout.points) {
         const px = pt.x * sx;
@@ -201,6 +210,47 @@ export function FormationGrid({
         if (kind === 'marksman') ctx.translate(-0.7, 2.2);
         if (kind === 'wasp') ctx.translate(0, -0.5);
         Sprites.drawUnit(ctx, kind, p, Math.max(sw, sh) * 0.45, Math.max(1, Math.min(9, level)));
+        ctx.restore();
+      }
+    } else {
+      const tokenR = Math.max(3, Math.min(cellW, cellH) * 0.34);
+      const badge = kind
+        .split(/[\s_-]+/)
+        .filter(Boolean)
+        .map((w) => w[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase() || kind.slice(0, 2).toUpperCase();
+      for (const pt of layout.points) {
+        const px = pt.x * sx;
+        const py = pt.y * sy;
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.beginPath();
+        ctx.arc(0, 0, tokenR, 0, Math.PI * 2);
+        ctx.fillStyle = '#232b36';
+        ctx.fill();
+        ctx.strokeStyle = '#74b9ff';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, tokenR * 0.72, 0, Math.PI * 2);
+        ctx.fillStyle = '#3d8dff';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(0, -tokenR * 0.95);
+        ctx.lineTo(tokenR * 0.32, -tokenR * 0.45);
+        ctx.lineTo(-tokenR * 0.32, -tokenR * 0.45);
+        ctx.closePath();
+        ctx.fillStyle = '#e6e9ee';
+        ctx.fill();
+        if (tokenR >= 7) {
+          ctx.fillStyle = '#f4f8ff';
+          ctx.font = `700 ${Math.round(tokenR * 0.8)}px system-ui, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(badge, 0, 1);
+        }
         ctx.restore();
       }
     }

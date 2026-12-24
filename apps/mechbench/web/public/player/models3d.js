@@ -11,36 +11,85 @@ const Models3D = (() => {
     byName.set(kind,id);
   }
 
+  const FALLBACK_COLORS = {
+    white: '#e6e9ee', pale: '#c3c9d1', mid: '#7f8691', steel: '#575e68',
+    dark: '#363b43', darker: '#23272d', black: '#121418', line: '#0a0c0f',
+    glass: '#9cc6e6', sand: '#b7a47a', caution: '#f2a640', gold: '#e8c23a',
+    team: '#3d8dff', deep: '#1d4fa6', light: '#a6d2ff', glow: '#a6d2ff',
+    ice: '#58edff', hot: '#ff9a2e',
+  };
+
+  function modelSizes() {
+    return typeof MODEL_SIZES_3D !== 'undefined' ? MODEL_SIZES_3D : null;
+  }
+
+  function resolveUnit(object) {
+    if (!object) return undefined;
+    const id = object.unit_type ?? object.id;
+    const byId = id != null ? units.get(id) : undefined;
+    if (byId && (!object.kind || byId.kind === object.kind)) return byId;
+    if (object.kind) {
+      const mapped = byName.get(object.kind);
+      if (mapped != null) return units.get(mapped);
+    }
+    return undefined;
+  }
+
   // Compare each original rig to the measured resting pose once. Correct
   // its local axes before turning the body, then keep that size through
   // every animation and both levels of detail.
   let reference;
   function calibrate(model) {
-    const {width,depth,height,air}=MODEL_SIZES_3D[model.kind];
-    const rig=reference ??= new Scene3D.Rig();
+    const dims = modelSizes()?.[model.kind];
+    if (!dims || typeof Scene3D === 'undefined' || typeof Sprites === 'undefined') return null;
+    const {width,depth,height,air} = dims;
+    const rig = reference ??= new Scene3D.Rig();
     rig.clear();
-    const p=Sprites.pose(), colors=Sprites.materials(model.kind,1,p.team);
+    const p = Sprites.pose(), colors = Sprites.materials(model.kind,1,p.team);
     rig.start(p,colors,0,0,0,0,1,true);
     model.draw(rig,p,colors,{kind:model.kind,air});
-    const b=rig.bounds();
-    return {x:width/(b.maxX-b.minX), d:depth/(b.maxD-b.minD), h:height/(b.high-(air ? b.low : 0))};
+    const b = rig.bounds();
+    const spanX = b.maxX-b.minX, spanD = b.maxD-b.minD, spanH = b.high-(air ? b.low : 0);
+    if (!(spanX > 0 && spanD > 0 && spanH > 0)) return null;
+    return {x:width/spanX, d:depth/spanD, h:height/spanH};
+  }
+
+  function drawFallbackUnit(m, p, c, object, radius) {
+    const r = Math.max(1.5, Number(radius) || 4);
+    const stride = m.move ? Math.sin(p.walk * 0.65) * r * 0.08 : 0;
+    const swing = p.strike >= 0 ? Math.sin(Math.min(1, p.strike) * Math.PI) * r * 0.28 : 0;
+    const kick = m.kick * r * 0.25;
+    if (object.air) {
+      const bob = Math.sin(p.t * 3 + (p.walk || 0) * 0.25) * r * 0.08;
+      m.keel(0, -swing * 0.4, r * 0.45 + bob, r * 1.4, r * 2.1, r * 0.65, c.white);
+      m.box(0, r * 0.08, r * 0.4 + bob, r * 2.2, r * 0.55, r * 0.16, c.team);
+      m.wedge(0, -r * 0.72 + kick - swing, r * 0.48 + bob, r * 0.55, r * 0.7, r * 0.34, c.pale);
+      if (m.flash) m.ball(0, -r * 1.15, r * 0.48 + bob, r * 0.25, r * 0.6 * m.flash, r * 0.25, c.hot);
+      return;
+    }
+    m.cyl(0, 0, r * 0.25 + Math.abs(stride) * 0.4, r * 1.9, r * 1.9, r * 0.5, c.dark);
+    m.cyl(0, 0, r * 0.58 + stride * 0.3, r * 1.5, r * 1.5, r * 0.24, c.team);
+    m.group(0, 0, r * 0.82 + Math.abs(stride) * 0.25, p.turret || 0, 0, 0, () => {
+      m.box(0, 0, 0, r * 0.95, r * 1.05, r * 0.48, c.pale);
+      m.wedge(0, -r * 0.62 + kick - swing, 0, r * 0.46, r * 0.72, r * 0.34, c.white);
+      if (m.flash) m.ball(0, -r * 1.05, 0, r * 0.22, r * 0.55 * m.flash, r * 0.22, c.hot);
+    });
   }
 
   function draw(m, object, p, x, z, height, yaw, scale, pixels, alpha=1, clip=null) {
     if (alpha <= 0 || scale <= 0) return;
-    const {kind,level,radius=4} = object;
-    const colors = Sprites.materials(kind,level,p.team);
-    const unit = units.get(object.unit_type ?? byName.get(kind));
-    const size = MODEL_SIZES_3D[kind];
+    const {kind,level = 1,radius = 4} = object;
+    const colors = typeof Sprites !== 'undefined' && typeof Sprites.materials === 'function'
+      ? Sprites.materials(kind,level,p.team || Sprites.TEAMS[0])
+      : FALLBACK_COLORS;
+    const unit = resolveUnit(object);
+    const size = modelSizes()?.[kind];
     const detail = pixels * scale * (size ? Math.max(size.width,size.depth,size.height) : radius*2) > 38;
-    if (unit) unit.axes ??= calibrate(unit);
-    m.start(p,colors,x,z,height,yaw,scale,detail,alpha,clip,unit?.axes);
+    if (unit && unit.axes === undefined) unit.axes = calibrate(unit);
+    m.start(p,colors,x,z,height,yaw,scale,detail,alpha,clip,unit?.axes ?? null);
     const model = unit?.draw ?? structures.get(kind);
     if (model) model(m,p,colors,object);
-    else {
-      m.cyl(0,0,radius*.35,radius*2,radius*2,radius*.7,colors.team);
-      m.cone(0,0,radius,radius,radius,radius,colors.pale);
-    }
+    else drawFallbackUnit(m,p,colors,object,radius);
   }
 
   // Available space is different on all four sides of an actual member.
@@ -132,5 +181,5 @@ const Models3D = (() => {
     });
   }
   for (const kind of ['rapid_fire_turret','anti_armor_turret','interceptor']) structures.set(kind,turret);
-  return {units,unit,draw,fit};
+  return {units,unit,resolve:resolveUnit,draw,fit};
 })();

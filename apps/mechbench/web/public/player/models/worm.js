@@ -1,7 +1,13 @@
 // Both burrowers share the pose sampler with the top-down view. Its spine,
 // wrists and saw normals are already in local (right, back, up) coordinates.
 function burrower(m,p,c,young=false) {
-  const sw = SANDWORM_MOTION;
+  const sw = typeof SANDWORM_MOTION !== 'undefined' ? SANDWORM_MOTION : null;
+  if (!sw) {
+    const r = young ? 4 : 7;
+    m.cyl(0,0,r*.5,r*2,r*2,r,c.dark);
+    m.cone(0,0,r*1.4,r*1.2,r*1.2,r*1.2,c.team);
+    return;
+  }
   if (p.underground && p.emerge < 0 && p.burrow < 0) {
     for (let i=0; i<9; i++) {
       const a = i*2.4, r = Math.sqrt(i)*2;
@@ -76,8 +82,10 @@ function burrower(m,p,c,young=false) {
   }
 }
 
-Models3D.unit(23,'sandworm',(m,p,c)=>burrower(m,p,c));
-Models3D.unit(1001,'larva',(m,p,c)=>{
-  // Scale about the local origin, preserving the world translation.
-  m.group(0,0,0,0,0,0,()=>burrower(m,p,c,true),.52);
-});
+if (typeof Models3D !== 'undefined') {
+  Models3D.unit(23,'sandworm',(m,p,c)=>burrower(m,p,c));
+  Models3D.unit(1001,'larva',(m,p,c)=>{
+    // Scale about the local origin, preserving the world translation.
+    m.group(0,0,0,0,0,0,()=>burrower(m,p,c,true),.52);
+  });
+}

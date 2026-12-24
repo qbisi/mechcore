@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
-const catalog = JSON.parse(read('../../../../packs/mechabellum/data/units.json'));
+const referenceCatalog = JSON.parse(read('../../../../packs/reference/data/units.json'));
 const scripts = ['sandworm-motion', 'sprites', 'scene3d', 'model-sizes', 'models3d',
   'models/01-12', 'models/13-24', 'models/worm', 'models/25-2002'];
 const { Sprites, Scene3D, Models3D, MODEL_SIZES_3D } = vm.runInNewContext(
@@ -68,26 +68,43 @@ function render(object, state, pixels) {
   return parts;
 }
 
-const units = Object.entries(catalog.units).sort(([,a],[,b]) => a.id-b.id);
+const registeredModels = [...Models3D.units.entries()].sort(([a],[b]) => a-b);
+const referenceUnits = Object.entries(referenceCatalog.units).sort(([,a],[,b]) => a.id-b.id);
+
 test('the detailed resting rigs match the measured width, depth and height in metres', () => {
-  assert.deepEqual(Object.keys(MODEL_SIZES_3D), units.map(([kind]) => kind));
-  for (const [kind,u] of units) {
-    const air = u.domain === 'air';
-    render({kind,unit_type:u.id,air},{},100);
-    const b = rig.bounds(), size = MODEL_SIZES_3D[kind];
-    assert.equal(Boolean(size.air),air);
+  assert.deepEqual(Object.keys(MODEL_SIZES_3D), registeredModels.map(([,m]) => m.kind));
+  for (const [id, model] of registeredModels) {
+    const size = MODEL_SIZES_3D[model.kind];
+    const air = Boolean(size.air);
+    render({kind:model.kind,unit_type:id,air},{},100);
+    const b = rig.bounds();
     const measured = [b.maxX-b.minX,b.maxD-b.minD,b.high-(air ? b.low : 0)];
     for (const [i,expected] of [size.width,size.depth,size.height].entries()) {
-      assert.ok(Math.abs(measured[i]-expected)<.0001,kind+' axis '+i);
+      assert.ok(Math.abs(measured[i]-expected)<.0001,model.kind+' axis '+i);
     }
   }
 });
 
-test('every deployable model fits asymmetric margins with both meshes and either footprint orientation', () => {
-  for (const [kind,u] of units) {
-    if (!u.deployable) continue;
-    const object = {kind, unit_type:u.id};
-    const {width,depth} = u.formation.footprint;
+test('every reference unit and registered model fits asymmetric margins with both meshes and either footprint orientation', () => {
+  const fitCases = [
+    ...referenceUnits.map(([kind, u]) => ({
+      kind,
+      object: {kind, unit_type: u.id, radius: u.collision_radius, air: u.domain === 'air'},
+      width: u.formation.footprint.width,
+      depth: u.formation.footprint.depth,
+    })),
+    ...registeredModels.map(([id, model]) => {
+      const size = MODEL_SIZES_3D[model.kind];
+      return {
+        kind: model.kind,
+        object: {kind: model.kind, unit_type: id, air: Boolean(size.air)},
+        width: Math.max(20, Math.ceil(size.width / 10) * 10 + 10),
+        depth: Math.max(20, Math.ceil(size.depth / 10) * 10 + 10),
+      };
+    }),
+  ];
+
+  for (const {kind, object, width, depth} of fitCases) {
     for (const turned of [false,true]) {
       const box = {x:-105,z:70,w:turned ? depth : width,d:turned ? width : depth};
       // Off-centre and partly turned at tick 1, including the red flank.
@@ -108,16 +125,43 @@ test('every deployable model fits asymmetric margins with both meshes and either
   }
 });
 
-for (const [kind,u] of units) {
-  test('model '+u.id+' '+kind+' moves, attacks and returns to its original pose', () => {
-    assert.equal(Models3D.units.get(u.id)?.kind,kind);
-    const object = {kind, unit_type:u.id, air:u.domain==='air'};
+for (const [kind, u] of referenceUnits) {
+  test('reference unit '+u.id+' '+kind+' uses geometric fallback without colliding on numeric ID', () => {
+    assert.equal(Models3D.resolve({kind, unit_type: u.id}), undefined);
+    const object = {kind, unit_type: u.id, radius: u.collision_radius, air: u.domain === 'air'};
+    for (const pixels of [.25, 100]) {
+      const rest = render(object, {}, pixels);
+      const move = {speed: u.move_speed, walk: 2.71};
+      const attack = u.attack.path.type === 'projectile'
+        ? {fireAge: .052, fireIndex: 1}
+        : {strike: .4, strikeIndex: 1, strikeReach: .7};
+      assert.notDeepEqual(render(object, move, pixels), rest, 'travel');
+      assert.notDeepEqual(render(object, {...attack, attacking: true}, pixels), rest, 'attack');
+      assert.notDeepEqual(render(object, {team: Sprites.TEAMS[1]}, pixels), rest, 'team');
+      assert.deepEqual(render(object, {}, pixels), rest, 'rewind');
+    }
+  });
+}
+
+const UNDERGROUND_KINDS = new Set(['sandworm', 'larva']);
+const DIRECT_ATTACK_KINDS = new Set([
+  'crawler', 'rhino', 'sandworm', 'larva', 'spider_mine', 'centurion',
+  'melting_point', 'steel_ball', 'raiden', 'vortex',
+]);
+
+for (const [id, model] of registeredModels) {
+  const { kind } = model;
+  const air = Boolean(MODEL_SIZES_3D[kind]?.air);
+  test('model '+id+' '+kind+' moves, attacks and returns to its original pose', () => {
+    assert.equal(Models3D.units.get(id)?.kind, kind);
+    const object = {kind, unit_type: id, air};
     for (const pixels of [.25,100]) {
       const rest = render(object,{},pixels);
-      const move = {speed:u.move_speed,walk:2.71};
-      if (u.underground) Object.assign(move,{underground:1});
-      const attack = u.attack.path.type === 'projectile'
-        ? {fireAge:.052,fireIndex:1} : {strike:.4,strikeIndex:1,strikeReach:.7};
+      const move = {speed: 10, walk: 2.71};
+      if (UNDERGROUND_KINDS.has(kind)) Object.assign(move,{underground:1});
+      const attack = DIRECT_ATTACK_KINDS.has(kind)
+        ? {strike:.4,strikeIndex:1,strikeReach:.7}
+        : {fireAge:.052,fireIndex:1};
       assert.notDeepEqual(render(object,move,pixels),rest,'travel');
       assert.notDeepEqual(render(object,{...attack,attacking:true},pixels),rest,'attack');
       assert.notDeepEqual(render(object,{team:Sprites.TEAMS[1]},pixels),rest,'team');

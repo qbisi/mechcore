@@ -57,23 +57,25 @@ test('labels and titles are escaped without duplicate style attributes', () => {
   assert.match(c.snapshot('<fight>', 100, 100), /<title>&lt;fight&gt;<\/title>/);
 });
 
-test('every catalog unit, sentry missile, and building sprite draws finite SVG', () => {
+test('every reference pack unit, built-in unit, and building sprite draws finite SVG', () => {
   const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
-  const catalog = JSON.parse(read('../../../../packs/mechabellum/data/units.json'));
+  const referenceCatalog = JSON.parse(read('../../../../packs/reference/data/units.json'));
   const Sprites = vm.runInNewContext(
     `${read('../public/player/sandworm-motion.js')}\n${read('../public/player/sprites.js')}\nSprites;`,
     { Math },
   );
-  const units = [...Object.keys(catalog.units), 'sentry_missile'];
-  const buildings = [
+  const buildings = new Set([
     'energy_tower', 'research_center', 'anti_armor_turret',
     'rapid_fire_turret', 'defensive_wall', 'interceptor',
-  ];
-  assert.deepEqual([...units, ...buildings].sort(), Object.keys(Sprites.SIZE).sort());
+  ]);
+  const builtinUnits = Object.keys(Sprites.SIZE).filter((kind) => !buildings.has(kind));
+  const referenceUnits = Object.keys(referenceCatalog.units);
+  assert.ok(referenceUnits.length > 0, 'reference pack must declare units');
   Sprites.setScale(0.1);
-  for (const kind of units) {
+  for (const kind of [...builtinUnits, ...referenceUnits]) {
     const c = new SnapshotContext();
-    Sprites.drawUnit(c, kind, Sprites.pose(), 4);
+    const radius = referenceCatalog.units[kind]?.collision_radius ?? 4;
+    Sprites.drawUnit(c, kind, Sprites.pose(), radius);
     const svg = c.snapshot(kind);
     assert.match(svg, /<path\b/, `${kind} rendered no SVG paths`);
     assert.doesNotMatch(svg, /NaN|Infinity/, `${kind} rendered non-finite SVG`);

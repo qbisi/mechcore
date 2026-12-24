@@ -60,24 +60,30 @@ html, body {
   const ctx = canvas.getContext('2d');
   const errorEl = document.getElementById('webgl-error');
   const v = { x: 0, z: 0, w: 1, h: 1, dpr: 1, s: 1 };
-  const cam = new Scene3D.Camera(v);
+  const has3dRuntime = typeof Scene3D !== 'undefined' && typeof Board3D !== 'undefined' && typeof Models3D !== 'undefined';
+  const modelSizes = typeof MODEL_SIZES_3D !== 'undefined' ? MODEL_SIZES_3D : {};
+  const cam = has3dRuntime ? new Scene3D.Camera(v) : null;
   let renderer = null;
-  let webglAvailable = true;
-  try {
-    renderer = Scene3D.renderer(() => {
+  let webglAvailable = has3dRuntime;
+  if (has3dRuntime) {
+    try {
+      renderer = Scene3D.renderer(() => {
+        webglAvailable = false;
+        renderer = null;
+        viewMode = '2d';
+        errorEl.hidden = false;
+        notify();
+      });
+    } catch {
       webglAvailable = false;
       renderer = null;
-      viewMode = '2d';
       errorEl.hidden = false;
-      notify();
-    });
-  } catch {
-    webglAvailable = false;
-    renderer = null;
+    }
+  } else {
     errorEl.hidden = false;
   }
 
-  let current = { id: 10, kind: 'crawler', air: false, travel: 16, direct: true, level: 1 };
+  let current = { id: 1, kind: 'unit', air: false, travel: 10, direct: true, level: 1 };
   let viewMode = webglAvailable ? '3d' : '2d';
   let mode = 'idle';
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -91,21 +97,36 @@ html, body {
   let onStateChange = null;
   let lastEmit = 0;
 
-  function dimensionsOf(kind) {
-    return MODEL_SIZES_3D[kind] || { width: 10, depth: 10, height: 8 };
+  function resolve3dModel(unit) {
+    if (!has3dRuntime) return null;
+    if (typeof Models3D.resolve === 'function') return Models3D.resolve(unit);
+    const byId = Models3D.units?.get(unit.id);
+    return byId && (!unit.kind || byId.kind === unit.kind) ? byId : null;
+  }
+
+  function dimensionsOf(unit) {
+    const measured = modelSizes[unit.kind];
+    if (measured) return measured;
+    const baseRadius = Math.max(4, Number(unit.radius) || 6);
+    const width = Math.max(4, Number(unit.width) || baseRadius * 2);
+    const depth = Math.max(4, Number(unit.depth) || baseRadius * 2);
+    return { width, depth, height: Math.max(6, Math.min(width, depth) * 0.8) };
   }
 
   function fitCamera() {
-    cam.orbit(current.id === 9 ? 0.63 : -0.63, 0.54);
+    if (cam) cam.orbit(current.id === 9 && current.kind === 'fang' ? 0.63 : -0.63, 0.54);
     zoom = 1;
   }
 
   function calibrateUnit() {
-    const dims = dimensionsOf(current.kind);
+    const dims = dimensionsOf(current);
     span = Math.max(dims.width, dims.depth, dims.height, 4);
-    if (Models3D.units.get(current.id)) {
+    if (resolve3dModel(current)) {
       const probe = new Scene3D.Rig();
-      Models3D.draw(probe, current, Sprites.pose(), 0, 0, 0, 0, 1, 100);
+      const pose = typeof Sprites !== 'undefined' && typeof Sprites.pose === 'function'
+        ? Sprites.pose()
+        : { t: 0, team: { accent: '#3d8dff', deep: '#1d4fa6', light: '#a6d2ff', rgb: '61,141,255' }, fireAge: Infinity };
+      Models3D.draw(probe, current, pose, 0, 0, 0, 0, 1, 100);
       const bounds = probe.bounds();
       altitude = current.air ? Math.max(0.32 * span, 0.17 * span - bounds.low) : 0;
       focus = (Math.max(0, bounds.low + altitude) + bounds.high + altitude) / 2;
@@ -118,10 +139,14 @@ html, body {
   }
 
   function makePose() {
-    const p = Sprites.pose();
+    const p = typeof Sprites !== 'undefined' && typeof Sprites.pose === 'function'
+      ? Sprites.pose()
+      : { t: 0, level: 1, team: { accent: '#3d8dff', deep: '#1d4fa6', light: '#a6d2ff', rgb: '61,141,255' }, speed: 0, walk: 0, turret: 0, fireAge: Infinity, fireIndex: 0, strike: -1, strikeIndex: 0, strikeReach: 0.4, strikeAir: false, facing: 0 };
     p.t = t;
     p.level = current.level || 1;
-    p.team = Sprites.TEAMS[0];
+    p.team = typeof Sprites !== 'undefined' && Sprites.TEAMS?.[0]
+      ? Sprites.TEAMS[0]
+      : { accent: '#3d8dff', deep: '#1d4fa6', light: '#a6d2ff', rgb: '61,141,255' };
     const phase = t % 2;
     if (mode === 'walk') {
       p.speed = current.travel || 8;
@@ -152,8 +177,8 @@ html, body {
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, v.w, v.h);
 
-    const dims = dimensionsOf(current.kind);
-    const spriteBox = Sprites.SIZE[current.kind] || [dims.width, dims.depth];
+    const dims = dimensionsOf(current);
+    const spriteBox = (typeof Sprites !== 'undefined' && Sprites.SIZE?.[current.kind]) || [dims.width, dims.depth];
     const extent = Math.max(dims.width, dims.depth, spriteBox[0], spriteBox[1], 6);
     const scale = zoom * Math.min(v.w, v.h) * 0.42 / extent;
     const cx = v.w / 2;
@@ -183,15 +208,36 @@ html, body {
     ctx.setLineDash([]);
     ctx.restore();
 
-    // Draw the canonical 2D battlefield sprite
+    // Draw the canonical 2D battlefield sprite, or a clean geometric badge
     ctx.save();
     ctx.setTransform(scale * v.dpr, 0, 0, scale * v.dpr, cx * v.dpr, cy * v.dpr);
-    Sprites.setScale(1 / (scale * v.dpr));
-    Sprites.drawUnit(ctx, current.kind, p, Math.max(dims.width, dims.depth) * 0.45, current.level || 1);
+    const drawRadius = Math.max(dims.width, dims.depth) * 0.45;
+    if (typeof Sprites !== 'undefined' && typeof Sprites.drawUnit === 'function') {
+      Sprites.setScale(1 / (scale * v.dpr));
+      Sprites.drawUnit(ctx, current.kind, p, drawRadius, current.level || 1);
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, drawRadius, 0, Math.PI * 2);
+      ctx.fillStyle = '#243448';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 0, drawRadius * 0.72, 0, Math.PI * 2);
+      ctx.fillStyle = '#3d8dff';
+      ctx.fill();
+      ctx.fillStyle = '#f4f8ff';
+      ctx.font = `bold ${(drawRadius * 0.7).toFixed(2)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(current.kind || 'U').slice(0, 2).toUpperCase(), 0, 0);
+    }
     ctx.restore();
   }
 
   function draw3D(p) {
+    if (!cam || !renderer || !has3dRuntime) {
+      draw2D(p);
+      return;
+    }
     v.s = zoom * Math.min(v.w * 0.46, v.h * 0.56) / span;
     const center = (focus * cam.lift - (v.h * 0.03) / v.s) / cam.rise;
     v.x = -cam.s * center;
@@ -220,9 +266,10 @@ html, body {
       ctx.moveTo(-1, i / 10); ctx.lineTo(1, i / 10);
     }
     ctx.stroke();
+    const tickLight = (typeof Sprites !== 'undefined' && Sprites.TEAMS?.[0]?.light) || '#a6d2ff';
     for (let i = 0; i < 120; i++) {
       ctx.rotate(Math.PI / 60);
-      ctx.fillStyle = i % 10 ? '#7690a3' : Sprites.TEAMS[0].light;
+      ctx.fillStyle = i % 10 ? '#7690a3' : tickLight;
       ctx.fillRect(-0.002, 0.945, 0.004, i % 10 ? -0.014 : -0.055);
     }
     ctx.restore();
@@ -233,7 +280,7 @@ html, body {
   function draw() {
     if (v.w <= 0 || v.h <= 0) return;
     const p = makePose();
-    if (viewMode === '3d' && renderer && Models3D.units.get(current.id)) {
+    if (viewMode === '3d' && renderer && resolve3dModel(current)) {
       draw3D(p);
     } else {
       draw2D(p);
@@ -257,11 +304,12 @@ html, body {
     const now = performance.now();
     if (!force && now - lastEmit < 60) return;
     lastEmit = now;
+    const has3d = Boolean(resolve3dModel(current));
     onStateChange({
-      viewMode,
+      viewMode: viewMode === '3d' && has3d ? '3d' : '2d',
       mode,
       webglAvailable,
-      has3d: Boolean(Models3D.units.get(current.id)),
+      has3d,
     });
   }
 
@@ -272,7 +320,7 @@ html, body {
   });
   canvas.addEventListener('pointermove', (e) => {
     if (!drag) return;
-    if (viewMode === '3d') {
+    if (viewMode === '3d' && cam) {
       cam.orbit(cam.yaw - (e.clientX - drag[0]) * 0.007, cam.pitch + (e.clientY - drag[1]) * 0.006);
       draw();
     }
