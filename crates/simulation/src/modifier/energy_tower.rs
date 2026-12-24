@@ -1,18 +1,10 @@
-//! What an Energy Tower skill writes onto the units of the side that activated
-//! it.
+//! Energy Tower skill combat modifiers applied to the activating side's units.
 //!
-//! The active catalog supplies the
-//! optional `effect` on each `energy_tower_skills` entry in [`BuildCatalog`].
-//! `docs/rules/energy_tower_skills.md` states what each field means.
-//! `EnergyTowerSkill` answers the interfaces a technology answers and writes
-//! through the same writers, `MechDataModifer.TryAddCommonData` and
-//! `SkillDataModifier.AddData`, so a row becomes the corrections
-//! [`super::effects`] makes of an officer's, in the same channels.
-//!
-//! A skill reaches a fight only when `EnergyTowerSkill.IsCommonEffect` holds,
-//! which reads its speed value and its attack range value and nothing else, so
-//! the table holds those skills and those two fields alone. A skill with no row
-//! writes nothing onto a unit.
+//! The active catalog supplies the optional `effect` on each
+//! `energy_tower_skills` entry in [`BuildCatalog`]. Combat-active Energy Tower
+//! skills emit flat speed and attack-range corrections through
+//! [`super::effects`] into the same unit and skill overlay channels as other
+//! modifiers. Skills without an `effect` entry write nothing onto units.
 
 use std::collections::BTreeMap;
 use std::ops::Deref;

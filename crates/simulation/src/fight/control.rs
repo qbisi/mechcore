@@ -1,52 +1,44 @@
-//! The Hacker's control beam: `ControllEffect` and `TeamTranslationSystem`.
+//! Control-beam conversion system and team-translation tracking.
 //!
-//! A control beam's skill attacks through `NormalAttackPerformer` as a blow
-//! does, and the performer takes its effect from
-//! `FightControllBeamSkill.GetAttackEffect` when the attack state is entered
-//! (`Enter`) and again when the attack target changes: `ControllEffect` for a
-//! mech the beam may turn, `DamageEffect` for anything else. The control
-//! effect's `Start` adds the skill to its target's entry of
-//! `TeamTranslationSystem.translatingDatas`, its `Stop`, on `Exit` or a change
-//! of target, takes it away, and an entry with no skill left goes, its
-//! progress with it.
+//! A control-beam skill selects either a control effect (for convertible units
+//! without a covering shield target) or a scaled damage effect (for immune
+//! units, buildings, or shields) upon entering the attack state or switching
+//! attack targets. Active control beams register on their target's translation
+//! entry; leaving attack or switching targets unregisters them, and an entry
+//! with no remaining beams is dropped along with its accumulated progress.
 //!
-//! Each hit of a control effect adds the skill's damage to the entry of the
-//! skill's lock (`TeamTranslationSystem.Translate`), and the damage of its
-//! first hits is all but nothing (`ControlBeamDamageCalculator`). Before the
-//! units update, `TeamTranslationSystem.Update` turns every unit whose entry
-//! has reached its life to the side of its first skill's owner
-//! (`ChangeTeam`), and every skill locked on it stops its attack
-//! (`FightSkill.OnChangeTeam`). `docs/rules/control.md` says what the
-//! recordings showed.
+//! Each control-beam hit adds its current beam damage (reduced during warmup
+//! hits) to the locked unit's translation progress. Before units update each
+//! tick, any living unit whose progress reaches or exceeds its remaining life
+//! switches to the team of its first registered beam's owner, and all skills
+//! locked onto it stop attacking.
 
 use super::damage::Stroke;
 use super::skill::SkillState;
 use super::*;
 
-/// `FightControllBeamSkill.DAMAGE_MODIFIER`: what a beam's damage effect
-/// deals of its damage, 0.3 in `FPoint`.
+/// Damage multiplier applied when a control beam deals direct damage instead
+/// of converting (0.3 in Q32.32).
 const DAMAGE_EFFECT_RATE_Q32: i64 = 0x4ccc_cccc;
 
-/// `FightControllBeamSkill.GetDamage` for what the beam does not turn: its
-/// damage times [`DAMAGE_EFFECT_RATE_Q32`], rounded down. A full hit of 600
-/// deals 179, and a warmup hit of 1 deals nothing.
+/// Direct damage dealt by a control beam against non-convertible targets:
+/// `floor(damage * DAMAGE_EFFECT_RATE_Q32)` in Q32.32.
 fn damage_effect(damage: i64) -> i64 {
     q32_mul(damage << 32, DAMAGE_EFFECT_RATE_Q32) >> 32
 }
 
-/// One entry of `TeamTranslationSystem.translatingDatas`.
+/// Active conversion progress entry for a single target unit.
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct Translation {
     pub(in crate::fight) target: u64,
-    /// `TranslationData.progress`: the power its beams have added.
+    /// Accumulated conversion power applied by active beams.
     pub(in crate::fight) progress: i32,
-    /// The skills whose beams hold it, in the order they started.
+    /// Active beam skills holding this target, in registration order.
     pub(in crate::fight) sources: Vec<BeamSource>,
 }
 
-/// One skill of `TranslationData`'s list: a unit's skill, and the place in
-/// its group of the one whose beam holds the entry. A unit whose several
-/// beams hold one unit is listed once for each.
+/// Identifier for one control-beam skill slot (and group offset) holding a
+/// translation entry; multiple beams from the same unit are listed separately.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::fight) struct BeamSource {
     pub(in crate::fight) owner: u64,
@@ -54,9 +46,8 @@ pub(in crate::fight) struct BeamSource {
     pub(in crate::fight) offset: usize,
 }
 
-/// What a control beam's `NormalAttackPerformer` holds while its skill
-/// attacks: the attack target its effect was taken for, and whether that
-/// effect is `ControllEffect`.
+/// Active beam binding held while a control-beam skill is attacking: its
+/// attack target and whether it is applying conversion (`true`) or direct damage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::fight) struct Beam {
     pub(in crate::fight) target: FightActorRef,
@@ -64,27 +55,23 @@ pub(in crate::fight) struct Beam {
 }
 
 impl Simulation {
-    /// `TeamTranslationSystem.IsIgnoredMech`: a unit the beam may not turn,
-    /// which wears an item whose `IgnoreControllerBeam` is true.
+    /// Returns whether `unit_id` is immune to control-beam conversion.
     fn ignores_control(&self, unit_id: u64) -> bool {
         self.actors
             .get(&unit_id)
             .is_some_and(|actor| actor.placement.effects.ignores_control_beam)
     }
 
-    /// `NormalAttackPerformer.Enter`, `Exit` and the change of attack target
-    /// between them, for every skill of a unit that fires a control beam, in
-    /// the order its skills update: the effect each holds follows its attack
-    /// state and its target.
+    /// Synchronizes active beam bindings for all control-beam skills on
+    /// `actor_id` in skill update order whenever attack state or target changes.
     pub(in crate::fight) fn sync_beam(&mut self, actor_id: u64) {
         for source in self.beam_skills(actor_id) {
             self.sync_skill_beam(source);
         }
     }
 
-    /// A unit's skills that fire a control beam, each skill of a group its
-    /// own, in the order `SkillManager.Update` runs them: by skill ID, the
-    /// skills of a group after their core.
+    /// Lists all control-beam skill instances (including group siblings) on
+    /// `actor_id` in ascending skill update order.
     fn beam_skills(&self, actor_id: u64) -> Vec<BeamSource> {
         let actor = &self.actors[&actor_id];
         let (before, after) = self.extra_skills_around_main(actor_id);
@@ -115,9 +102,8 @@ impl Simulation {
         };
         let alive = self.actors[&source.owner].alive();
         let skill = self.skill(skill_ref).group_skill(source.offset);
-        // `FightControllBeamSkill.GetAttackEffect`: the control effect for a
-        // unit that may be turned, the skill's damage effect for anything
-        // else, a shield the skill fires at in place of its lock among it.
+        // Select conversion for convertible units without an intercepting
+        // shield target; otherwise use the beam's direct damage effect.
         let wanted = (alive && matches!(skill.state, SkillState::Attack(_)))
             .then(|| skill.attack_target())
             .flatten()
@@ -138,7 +124,7 @@ impl Simulation {
             return;
         };
         if let (true, FightActorRef::Unit(id)) = (control, target) {
-            // `ControllEffect.Start` and `TeamTranslationSystem.Add`.
+            // Register this beam on the target's active translation entry.
             match self
                 .translations
                 .iter_mut()
@@ -157,7 +143,8 @@ impl Simulation {
             .beam = Some(Beam { target, control });
     }
 
-    /// `ControllEffect.Stop` and `TeamTranslationSystem.Remove`.
+    /// Detaches a beam source from its target's translation entry, removing
+    /// the entry if no sources remain.
     fn stop_beam(&mut self, source: BeamSource) {
         let skill_ref = SkillRef {
             owner: FightActorRef::Unit(source.owner),
@@ -183,12 +170,8 @@ impl Simulation {
         }
     }
 
-    /// `ControlBeamDamageCalculator.GetAttackDamage`: the skill's damage,
-    /// and for the hits up to `warmup_attack_count`, counted from zero, that
-    /// damage times the warm-up multiplier ([`warm_up`]). The damage is the
-    /// skill's own, which a technology's `DamageReduceRateBase` has lowered
-    /// already: Multi Control's beams turn by 102 a hit of a Hacker's 600,
-    /// and by 1 a warm-up hit.
+    /// Computes control-beam damage for `attack_count` (0-based), scaling by
+    /// the warm-up multiplier ([`warm_up`]) while `attack_count <= warmup_attack_count`.
     fn beam_damage(&self, skill_ref: SkillRef, offset: usize, attack_count: i32) -> i64 {
         let attacker = self
             .skill_attacker(skill_ref)
@@ -216,11 +199,9 @@ impl Simulation {
         warm_up(damage, warmup_damage_multiplier)
     }
 
-    /// What a recording reads as a beam's damage: its damage calculator
-    /// with the default attack count, zero, which is the first warmup hit
-    /// whatever the beam is on, over the unit's damage as `GetNormalDamage`
-    /// reads it, including `DamageReduceRateBase`. A level 5 Hacker with
-    /// Advanced Power System reads 2, or 1 on all five beams with Multi Control.
+    /// Snapshot attack damage reported for a control-beam skill: warm-up
+    /// damage computed over the unit's normal attack damage (including base
+    /// damage reduction rates).
     pub(in crate::fight) fn beam_snapshot_damage(&self, skill_ref: SkillRef) -> Option<i32> {
         if self.skill(skill_ref).kind != SkillKind::ControlBeam {
             return None;
@@ -244,11 +225,10 @@ impl Simulation {
         Some(i32::try_from(warm).unwrap_or(i32::MAX))
     }
 
-    /// `NormalAttackPerformer.TryPerformEffect` for a control beam, the
-    /// skill at `offset` of its group: `ControllEffect.Perform` adds the
-    /// hit's power to the entry of that skill's lock, and
-    /// `DamageEffect.Perform` strikes with the damage the beam's damage
-    /// effect deals.
+    /// Executes one control-beam attack effect at `offset`: adds conversion
+    /// power to the locked unit's translation entry (plus attacker credit,
+    /// reactive `BeHit`, and hit-effect dispatch), or deals direct scaled
+    /// damage when not converting.
     pub(in crate::fight) fn control_effect(
         &mut self,
         skill_ref: SkillRef,
@@ -264,23 +244,19 @@ impl Simulation {
         let (attack_count, lock, beam) = (skill.attack_count, skill.lock_target, skill.beam);
         let damage = self.beam_damage(skill_ref, offset, attack_count);
         if !beam.is_some_and(|beam| beam.control) {
-            // `DamageEffect.Perform` reads the skill's current attack target,
-            // falling back to its lock, after the wind-up's target checks.
+            // Read the skill's current attack target, falling back to its lock.
             let Some(target) = skill.attack_target().or(lock) else {
                 return Ok(());
             };
-            // A hit that deals nothing strikes nothing: the warmup hits on a
-            // unit wearing the Anti-Interference Module write no damage.
+            // Skip zero-damage hits (e.g., warmup hits against immune targets).
             let amount = damage_effect(damage);
             if amount < 1 {
                 return Ok(());
             }
-            // `FightControllBeamSkill.GetAttackEffect` answers its
-            // `DamageEffect` for any skill of the class, an extra row's
-            // among them, which strikes as its own `SkillDamageProvider`.
+            // Deal scaled direct damage through the skill's direct-effect path.
             return self.direct_effect_dealing((skill_ref, offset), target, amount, events);
         }
-        // `ControllEffect.Perform` turns the skill's lock.
+        // Conversion effect targets the skill's locked unit.
         let Some(FightActorRef::Unit(lock)) = lock else {
             return Ok(());
         };
@@ -295,24 +271,18 @@ impl Simulation {
         {
             entry.progress = entry.progress.saturating_add(power);
         }
-        // `Translate` lists the beam's owner among the unit's attackers
-        // (`ExpSystem.AddAttackData`), as a hit does.
+        // Record the beam owner on the target's experience attacker list.
         let owner = self.actors[&actor_id].object_ref();
         let team = self.actors[&actor_id].placement.team;
         self.count_experience(Some(owner), team, FightActorRef::Unit(lock), false)?;
-        // Then the unit it turns raises `OnMechBeHit` with the beam's owner
-        // as the attacker, as a hit's `FightMech.OnHitted` does: a Void Eye
-        // with Electromagnetic Armor switches the Hacker's technologies off.
+        // Trigger reactive on-be-hit effects on the target with the beam owner as attacker.
         self.on_mech_be_hit(
             lock,
             owner,
             self.can_disable_target_tech(skill_ref, false),
             events,
         )?;
-        // And the hit's effects are performed on it, as any hit's
-        // (`BuffCycleController.PerformHitEffect`): a Hacker with
-        // Electromagnetic Interference writes its buff on the unit each of
-        // its beams turns.
+        // Dispatch on-hit effects (such as hit buffs) onto the target.
         let lock = FightActorRef::Unit(lock);
         let center = self
             .position_3d(lock)
@@ -330,19 +300,17 @@ impl Simulation {
         Ok(())
     }
 
-    /// `TeamTranslationSystem.Update`: every unit whose progress has reached
-    /// its life changes to the side of its first beam's owner. The keys are
-    /// taken first and each is asked again as it comes: turning one unit
-    /// stops the beams locked on it and its own, which may take another's
-    /// entry away or change the side its owner stands on. Two Hackers that
-    /// turn each other on one tick leave both on the side of the first one
-    /// turned.
+    /// Steps active team-conversion entries before unit updates: converts any
+    /// living unit whose progress reached its current life to its first beam
+    /// owner's team. Targets are snapshotted up front and re-checked each
+    /// iteration because earlier conversions stop beams and may remove or
+    /// re-team subsequent entries.
     pub(in crate::fight) fn update_translations(
         &mut self,
         step: u64,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        // `TeamTranslationSystem.OnMechDead`: a dead unit's entry goes.
+        // Drop translation entries for dead targets.
         let actors = &self.actors;
         self.translations
             .retain(|entry| actors.get(&entry.target).is_some_and(Actor::alive));
@@ -374,8 +342,7 @@ impl Simulation {
                     };
                     (owner.placement.team, kept)
                 });
-            // The first source whose skill carries a rate of life to bring
-            // the unit up to (`CBLifeRecoveryRate` above `FPoint.Epsilon`).
+            // First source whose skill grants post-conversion life recovery.
             let recovery_q32 = entry
                 .sources
                 .iter()
@@ -392,8 +359,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// A stroke that killed a turned unit: `DeadEffectSystem` queues it, and
-    /// its `OnDead` waits until every unit and projectile has updated.
+    /// Queues a killed converted unit for deferred team restoration during the
+    /// dead-effect phase at the end of the tick.
     pub(in crate::fight) fn turned_unit_fell(&mut self, target: FightActorRef, stroke: &Stroke) {
         if let (FightActorRef::Unit(unit_id), true) = (target, stroke.killed)
             && self
@@ -405,11 +372,9 @@ impl Simulation {
         }
     }
 
-    /// `TeamTranslationSystem.OnMechDead` for a unit a beam turned, from
-    /// `DeadEffectSystem` after the tick's updates: it goes back to the side
-    /// it was deployed on, and every skill still locked on it stops its
-    /// attack (`FightSkill.OnChangeTeam`). A Crawler that updated after the
-    /// blow has met the death in its own update already.
+    /// Returns a dead converted non-summon unit to its original team and
+    /// formation during end-of-tick death cleanup, stopping any skills still
+    /// locked on it.
     pub(in crate::fight) fn turned_unit_died(
         &mut self,
         unit_id: u64,
@@ -418,8 +383,7 @@ impl Simulation {
         let Some(actor) = self.actors.get(&unit_id) else {
             return Ok(());
         };
-        // `TeamTranslationSystem.IsMechInFightGroup`: a summon stands in no
-        // side's `FightTeam`, and dies on the side that turned it.
+        // Summoned units remain on the team that converted them on death.
         if actor.placement.team == actor.original_team || actor.summoned {
             return Ok(());
         }
@@ -431,17 +395,16 @@ impl Simulation {
             .expect("actor identity is stable")
             .placement
             .formation_id = formation_id;
-        // OnMechDead restores membership for death effects. Only a
-        // TeamTranslationSystem.Update capture emits UnitTeamChanged.
+        // Death return restores team membership for dead effects without
+        // emitting a `UnitTeamChanged` capture event.
         self.returned_dead.insert(unit_id);
         self.important_unit_change_team(unit_id, old_team, events)?;
         Ok(())
     }
 
-    /// `FightActor.ChangeTeam`: the unit leaves its side's lists and trees
-    /// for the other's (`FightTeamController.RemoveActor`, `AddActor`),
-    /// after every unit of it, and every skill still locked on it stops its
-    /// attack (`OnChangeTeam`, `FightSkill.OnChangeTeam`).
+    /// Moves `unit_id` from its current team's spatial trees and lists to
+    /// `team`, cancels any active waypoint command, and notifies all skills
+    /// locked onto it.
     pub(in crate::fight) fn actor_change_team(&mut self, unit_id: u64, team: u32) {
         let actor = &self.actors[&unit_id];
         let (old_team, x_q32, z_q32, radius) = (
@@ -465,8 +428,8 @@ impl Simulation {
             .get_mut(&unit_id)
             .expect("actor identity is stable");
         actor.placement.team = team;
-        // CSRC_WayPoint.OnMechChangeTeam cancels the path and immediately
-        // calls ChangeToAutoMove, including when a dead unit returns.
+        // Changing teams cancels any active path command and restores
+        // automatic movement (including when a dead unit returns).
         actor.command = None;
         self.team_change_epoch = self.team_change_epoch.wrapping_add(1);
         self.unit_recorder_changes_side(unit_id, old_team, team);
@@ -479,27 +442,15 @@ impl Simulation {
         }
     }
 
-    /// `FightSkill.OnChangeTeam`, for a skill whose lock changed side:
-    /// `StopAttack`, which drops the lock and keeps the attack target, and
-    /// then, unless the skill is idle already or cooling, its cooling, or
-    /// `SkillIdleState` with its targets cleared when it has none. So the
-    /// weapons of a skill that was idle go on naming what they named until
-    /// it takes another, and a cooling's until the idle state it ends in
-    /// clears them, as the Hacker's do; a Crawler that was striking a turned
-    /// Crawler names nothing from the tick it falls. The motion is left to
-    /// its own update.
-    ///
-    /// Each skill of a group hears it as its own `FightSkill`, `offset` its
-    /// place in the group; one of the main skill's group that searches for
-    /// the unit (`FightSkillBase.IsMainSearcher`) hands the unit the dropped
-    /// lock too, as `StopAttack` does.
+    /// Handles a skill whose lock (or owner) changed teams: drops the lock,
+    /// stops the performer, and transitions to cooling (if `cooling_steps > 0`
+    /// and not already idle/cooling) or idle with cleared targets. Grouped
+    /// main-searcher siblings also clear the unit-level lock.
     fn lock_changed_team(&mut self, skill_ref: SkillRef, offset: usize, cooling_from: u64) {
         let cooling_steps =
             native_time_units_to_steps(self.skill_rules(skill_ref).cooling_time_units());
-        // `OnChangeTeam` returns after `StopAttack` for a permanent
-        // preemptive skill not yet active, and for the main skill while one
-        // is active: the main skill that one has locked stays locked. A main
-        // skill a running preemptive skill has locked leaves its lock state.
+        // Inactive permanent preemptive skills and a main skill currently
+        // locked by an active permanent preemptive skill stay in `Locked`.
         let manager = self.skills(skill_ref.owner);
         let permanent_holds = match skill_ref.slot {
             SkillSlot::Main => manager.preemptive_active,
@@ -515,8 +466,7 @@ impl Simulation {
             core.set_mech_lock(None);
         }
         let skill = core.group_skill_mut(offset);
-        // A skill firing at a shield has no attack target to go on naming,
-        // as at the end of an attack (`SkillAttackState.Finish`).
+        // A skill firing at a shield retains no named attack target.
         let fired_at = skill
             .attack_target()
             .filter(|_| skill.shield_target().is_none());
@@ -548,8 +498,8 @@ impl Simulation {
         }
         let entered_idle = !was_idle && matches!(skill.state, SkillState::Idle { .. });
         if let FightActorRef::Unit(actor_id) = skill_ref.owner {
-            // SkillIdleState.Enter executes its behaviour even when an
-            // external OnChangeTeam callback, rather than Update, enters it.
+            // Entering idle from a team-change callback still triggers
+            // preemptive idle cleanup immediately.
             if notifies_preemptive_idle && entered_idle {
                 self.preemptive_enters_idle(actor_id);
             }
@@ -557,12 +507,8 @@ impl Simulation {
         }
     }
 
-    /// Every owner's skill locked on a unit, the main skill's and each extra
-    /// skill's, each skill of a group its own, each a `FightSkill` that
-    /// hears its lock change side (`FightSkill.OnChangeTeam`), including a
-    /// construction's skills: a Tarantula's
-    /// Spider Mine skill drops a turned Crawler that dies and goes back to
-    /// its side. `except` leaves one unit's out.
+    /// Lists every unit and construction skill (including grouped siblings)
+    /// currently locked onto `unit`, optionally excluding skills owned by `except`.
     fn skills_locked_on(&self, unit: FightActorRef, except: Option<u64>) -> Vec<(SkillRef, usize)> {
         self.actors
             .keys()
@@ -594,10 +540,8 @@ impl Simulation {
             .collect()
     }
 
-    /// `SkillDataChangeFloat.CBLifeRecoveryRate` of a beam's skill: what a
-    /// `ControllBeamLifeRecoveryTech` of its owner writes on the skills it
-    /// reaches, by the owner's level, none while the owner's technologies are
-    /// disabled and the technology `CanDisable`.
+    /// Returns the level-indexed post-conversion life recovery rate (Q32.32)
+    /// for `source`, or 0 if not applicable or disabled.
     fn control_recovery_q32(&self, source: &BeamSource) -> i64 {
         let Some(owner) = self.actors.get(&source.owner) else {
             return 0;
@@ -615,10 +559,8 @@ impl Simulation {
         super::burrow::level_value(&recovery.rate, owner.placement.level)
     }
 
-    /// The end of `TeamTranslationSystem.ChangeTeam` with a rate above
-    /// `FPoint.Epsilon`: the unit turned is brought up to that rate of its
-    /// maximum life, the `FPoint` product's whole part, by
-    /// `FightMech.RecoveryLife` of what it lacks.
+    /// Heals a newly converted unit up to `floor(max_life * rate_q32)` if its
+    /// current life is below that threshold.
     fn recover_turned(
         &mut self,
         unit_id: u64,
@@ -634,9 +576,9 @@ impl Simulation {
         Ok(())
     }
 
-    /// `TeamTranslationSystem.ChangeTeam` and `FightActor.ChangeTeam`: the
-    /// unit leaves its side's lists for the other's, and every skill locked
-    /// on it stops its attack (`FightSkill.OnChangeTeam`).
+    /// Converts `unit_id` to `team`, distributing conversion experience,
+    /// stripping non-kept buffs, moving spatial/subsystem memberships, stopping
+    /// affected skills, and emitting `UnitTeamChanged`.
     fn change_team(
         &mut self,
         unit_id: u64,
@@ -660,7 +602,7 @@ impl Simulation {
         // The unit is handed out while it still stands on its old side, as a
         // kill with no killer: the beam's owner shares it as an attacker.
         let _ = self.hand_out_turned(team, unit_id);
-        // `TeamTranslationSystem.ChangeTeam` first takes its buffs off.
+        // Strip non-exempt buffs before changing teams.
         self.remove_buffs_on_turn(unit_id, kept, events)?;
         let unit = FightActorRef::Unit(unit_id);
         self.remove_opponent_actor(unit);
@@ -672,7 +614,7 @@ impl Simulation {
                 tree.insert(unit, x_q32, z_q32, radius);
             }
         }
-        // GetMechTeam returns the original formation only on the deployment side.
+        // A unit belongs to its original formation only while on its deployment side.
         let formation_id = if team == self.actors[&unit_id].original_team {
             self.actors[&unit_id].original_formation
         } else {
@@ -684,19 +626,19 @@ impl Simulation {
             .expect("actor identity is stable");
         actor.placement.team = team;
         actor.placement.formation_id = formation_id;
-        // CSRC_WayPoint.OnMechChangeTeam cancels the old side's command
-        // and restores automatic movement before MotionController updates.
+        // Cancel the previous team's waypoint command and restore auto movement.
         actor.command = None;
         self.team_change_epoch = self.team_change_epoch.wrapping_add(1);
-        // `OnChangeTeam` reaches `MechGrounpSystem.ChangeMechGroup`.
+        // Move unit grouping, recorder, interceptor, shield, and actor lists.
         self.change_group_side(unit_id, old_team);
         self.unit_recorder_changes_side(unit_id, old_team, team);
         self.interceptors_change_side(unit_id);
         self.shields_change_side(unit_id);
         self.add_opponent_actor(unit, team);
         self.joins_side_last(unit_id);
-        // `FightSkill.EnterFight` subscribes each skill to its owner's
-        // OnChangeTeam, including every grouped main and extra skill.
+        // Every skill owned by the converted unit (main, extra, and grouped
+        // siblings) reacts to its owner's team change, along with all skills
+        // locked onto it.
         let manager = &self.actors[&unit_id].skills;
         let mut locked: Vec<_> = std::iter::once((SkillSlot::Main, &manager.main))
             .chain(
@@ -733,9 +675,7 @@ impl Simulation {
     }
 }
 
-/// A warm-up hit's damage: `damage` times the multiplier in `FPoint`, whose
-/// raw falls short of a thousandth, rounded down and at least one. A Hacker
-/// of 3000 warms up at 2, not 3.
+/// Warm-up hit damage: `floor(damage * multiplier_q32)` in Q32.32, clamped to at least 1.
 fn warm_up(damage: i64, multiplier: f64) -> i64 {
     #[allow(
         clippy::cast_possible_truncation,

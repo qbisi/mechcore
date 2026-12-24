@@ -1,15 +1,9 @@
-//! `SuperDeploymentSystem`: the units a side deployed into an ambush zone,
-//! which open the fight travelling and arrive together.
+//! Delayed flank/ambush deployment travel state.
 //!
-//! A travelling unit is on the field from the first tick, where its layout
-//! put it: it counts alive, it can be found and struck, and it can die. It is
-//! not updated (`FightCoreSystem.TeamUpdate` skips `FightMech.Update`) and it
-//! has no RVO agent (`MotionController.EnterFight` skips
-//! `RVOControllerFixed.Active`). `SuperDeploymentController.EnterTravel`
-//! starts it on part of its life, and the side's controller heals it once a
-//! second until the travel time is up. Then `FinishTranvel` activates each
-//! unit's movement where it stands and takes it out of travel.
-//! `docs/rules/super_deployment.md` is the rule.
+//! Travelling units start on the battlefield with reduced life, no RVO agent,
+//! and withheld effect providers. They can be targeted and damaged while
+//! travelling, recover life once per second during transit, and activate
+//! movement and effect providers together when their team's travel timer completes.
 
 use std::collections::BTreeMap;
 
@@ -21,30 +15,26 @@ use super::{
     math::{fpoint_greater_or_equal, q32_div, q32_raw_mul as q32_mul},
 };
 
-/// One side's `SuperDeploymentController`.
+/// Per-team delayed deployment travel state.
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct Travel {
-    /// `fightMeches`: the side's units still travelling, in the order the
-    /// fight activated them.
+    /// Units still travelling for this team, in activation order.
     units: Vec<u64>,
-    /// `travelTime`, Q32.32 seconds.
+    /// Elapsed travel time in Q32.32 seconds.
     travelled_q32: i64,
-    /// `recoveryTime`, Q32.32 seconds.
+    /// Periodic healing accumulator in Q32.32 seconds.
     recovery_q32: i64,
-    /// `TravelTime()`: the travel time scaled by the side's
-    /// `superDeploymentTimeChangeRate`.
+    /// Total travel duration scaled by the team's travel-time rate.
     duration_q32: i64,
-    /// `superDeploymentLifeRate`.
+    /// Initial life fraction on fight start.
     life_rate_q32: i64,
-    /// What each unit's effect providers write, which
-    /// `FightEffectSystem.ActiveEffect` enables only as the unit leaves its
-    /// travel (`ExitTravel`): its armour and the search provider's domain
-    /// ranges and offsets.
+    /// Overlay entries withheld while travelling (armor and search-range
+    /// modifiers), restored upon arrival.
     withheld: BTreeMap<u64, Vec<(Channel, Entry)>>,
 }
 
-/// `SuperDeploymentController.EnterTravel` for every travelling unit: each
-/// side's controller, and each unit on the share of its life it starts with.
+/// Initializes travel state for all flank/ambush deployed units, withholding
+/// their active effect overlays and setting their initial life share.
 pub(in crate::fight) fn enter_travel(
     actors: &mut ActorMap,
     travel_time_rates: &BTreeMap<u32, i64>,
@@ -57,15 +47,11 @@ pub(in crate::fight) fn enter_travel(
         }
         actor.travelling = true;
         actor.searched_attack = false;
-        // Its effects are deactivated as it is placed, and its own shield
-        // closes with them (`EnergyShieldProvider.DoDeactive`): it holds
-        // nothing until the unit arrives.
+        // Carried energy shield stays empty until arrival activates effects.
         if let Some(shield) = actor.shield.as_mut() {
             shield.energy = 0;
         }
-        // Its repair leaves its side's with them
-        // (`AutoRecoveryEffectProvider.DoDeactive`, `AutoRecoverySystem.
-        // RemoveMech`) and comes back as it arrives.
+        // Auto-recovery is inactive during travel and registers upon arrival.
         actor.recovery = None;
         let mut withheld = actor
             .stats
@@ -93,7 +79,7 @@ pub(in crate::fight) fn enter_travel(
                 units: Vec::new(),
                 travelled_q32: 0,
                 recovery_q32: 0,
-                // `TravelTime()`: the time scaled by one plus the side's rate.
+                // Travel duration scaled by (1 + side travel-time rate).
                 duration_q32: q32_mul(
                     travel_time << 32,
                     Q32_ONE.saturating_add(
@@ -118,10 +104,8 @@ pub(in crate::fight) fn enter_travel(
 }
 
 impl Simulation {
-    /// `SuperDeploymentSystem.Update`: each side's controller, while it holds
-    /// a unit still travelling. It counts the travel and the recovery time,
-    /// heals every travelling unit once a second, and brings them all in once
-    /// the travel time is up.
+    /// Advances travel timers, applies 1-second transit healing to living
+    /// travelling units, and finishes travel when duration is reached.
     pub(in crate::fight) fn step_super_deployment(&mut self) -> Result<()> {
         let teams = self.travels.keys().copied().collect::<Vec<_>>();
         for team in teams {
@@ -146,8 +130,8 @@ impl Simulation {
                         .actors
                         .get_mut(&unit_id)
                         .expect("a travelling unit is an actor");
-                    // The controller keeps zero-life units until OnMechDead,
-                    // but its recovery loop checks IsAlive before AddLife.
+                    // Zero-life units remain listed until death callbacks run,
+                    // but transit healing skips dead units.
                     if !actor.alive() {
                         continue;
                     }
@@ -165,8 +149,7 @@ impl Simulation {
         Ok(())
     }
 
-    /// `SuperDeploymentController.OnMechDead`: exit travel and remove the
-    /// unit only when its death callback runs, after this tick's travel update.
+    /// Exits travel and removes a unit when its death callback runs.
     pub(in crate::fight) fn super_deployment_on_dead(&mut self, unit: u64) -> Result<()> {
         let team = self
             .travels
@@ -183,8 +166,7 @@ impl Simulation {
         Ok(())
     }
 
-    /// `FinishTranvel`: activates movement, exits travel, and notifies the
-    /// travel-finished listener. Fight exit instead uses `ExitTravel` alone.
+    /// Activates RVO agents and exits travel for all arriving units on `team`.
     fn finish_travel(&mut self, team: u32) -> Result<()> {
         let units = std::mem::take(
             &mut self
@@ -209,8 +191,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `SuperDeploymentController.OnExitFight`: exits every remaining unit's
-    /// travel and clears the list, without activating its movement.
+    /// Exits travel for all remaining travelling units on fight end without
+    /// activating RVO agents.
     pub(in crate::fight) fn end_super_deployment(&mut self) -> Result<()> {
         let teams = self.travels.keys().copied().collect::<Vec<_>>();
         for team in teams {
@@ -228,9 +210,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `SuperDeploymentController.ExitTravel`: enables the unit's effects
-    /// and takes it out of travel. Providers read its current side, which may
-    /// differ from the side whose travel list holds it.
+    /// Restores withheld overlays, activates effect providers, and clears the
+    /// unit's travelling flag (using the unit's current team).
     fn exit_travel(&mut self, team: u32, unit_id: u64) -> Result<()> {
         let withheld = self
             .travels

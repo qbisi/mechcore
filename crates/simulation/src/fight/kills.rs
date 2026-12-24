@@ -1,24 +1,22 @@
-//! `FightCoreSystem`'s kill count: whom a target's death credits.
+//! Kill-credit tracking for damage-per-kill scaling.
 //!
-//! `FightCoreSystem.OnActorHitted` hears every hit, as `ExpSystem`'s does. It
-//! keeps each target's list of the skill owners that hit it, each once, and
-//! when a hit leaves the target dead it calls `ISkillOwner.AddKillCount` on
-//! every one of them still alive, the killer or not, then forgets the list.
-//! A unit's `FightMech.AddKillCount` reaches its skills' `DamageCalculator`,
-//! whose count a kill-count damage rate multiplies; a building's count is
-//! read by nothing here.
+//! Records every distinct attacker that hits a target in first-hit order. When
+//! a hit kills the target, every surviving unit in that target's attacker list
+//! receives kill credit (whether or not it dealt the fatal blow), and the list
+//! is cleared. Kill counts scale unit skills carrying a kill-count damage rate;
+//! building attackers do not use kill counts.
 
 use super::*;
 
-/// `FightCoreSystem.attackData`: each target's attackers, first hit first.
+/// Per-target list of unique attackers in first-hit order.
 #[derive(Default)]
 pub(in crate::fight) struct KillCounts {
     attackers: BTreeMap<ObjectRef, Vec<ObjectRef>>,
 }
 
 impl Simulation {
-    /// `FightCoreSystem.OnActorHitted`: the hit's source joins the target's
-    /// list, and a death credits everyone on it who is alive.
+    /// Records `source` as an attacker of `target`, and on kill credits every
+    /// surviving unit attacker on `target`'s list.
     pub(in crate::fight) fn count_kill(
         &mut self,
         source: Option<ObjectRef>,
@@ -56,8 +54,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `DamageCalculator.Clear` on every unit's skills as the fight ends: the
-    /// last state reads each unit's damage without its kills.
+    /// Resets kill counts across all units when combat ends so final state
+    /// reports base attack damage without battle kill bonuses.
     pub(in crate::fight) fn clear_kills(&mut self) -> Result<()> {
         for actor in self.actors.values_mut() {
             actor.stats.clear_kills(&actor.rules)?;

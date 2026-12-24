@@ -1,60 +1,56 @@
-//! `CloakSystem`: a unit that a technology cloaks while it fights at a
-//! distance.
+//! Distance-gated cloaking state machine.
 //!
-//! `MoveAbilityDynamicProvider.DoActive` hands each unit whose technology
-//! is an `IMoveAbilityDynamicSource` a `CloakController` of its side's
-//! `TeamCloakManager` (`CloakSystem.Active`), as the fight starts or as it
-//! lands, joins or rises again, in state `None`. `CloakSystem` is the first
-//! module `FightController.AddModules` adds, so it updates before every
-//! other, each side's units in the order `OnFightStart` sorts them
-//! (`FightUtility.SkillOwnerComparer`). A unit is ready to cloak while the
-//! main searcher is not idle and the nearest actor its search measured
-//! stands beyond its range, edge to edge (`IsMainSearcherSkillIdle` and
-//! `IsNothingAround`). `CloakController.Update` moves it on: from `None`, a
-//! ready unit starts counting (`IsTransitionCloak`); counting, a ready
-//! unit counts a step, which once it reaches the source's delay cloaks it
-//! (`Cloak`, `ActorVisibility.Disappear`), and a unit not ready counts from
-//! none again; cloaked, a unit not ready starts to show (`IsTransitionNone`);
-//! showing, it counts a step whatever happens, which once it reaches the
-//! exit delay makes it seen again (`None`, `Normal`). Each successful effect of any of its
-//! skills (`FightMech.OnMechSkillPerformAttack`) starts a cloaked unit
-//! showing and sends a counting one back to none. Its technologies switched
-//! off start it showing, or a counting one from none, and it holds still
-//! until they come back, in `None` (`Disable`, `Enable`); its death shows it
-//! at once (`Deactive`). A unit that cannot be seen is still searched and
-//! locked, and is out of every skill's range but the one moving
-//! underground. `docs/rules/technology_effects.md` states the rule.
+//! Units with a cloak modifier update first each tick, ordered by
+//! `(team, z_q32, x_q32)`. A unit is ready to cloak while its main searcher
+//! skill is not idle and its nearest detected actor (if any) lies strictly
+//! beyond its main attack range edge-to-edge.
+//!
+//! State transitions:
+//! - `None` -> `Entering` when ready;
+//! - `Entering` increments `enter` while ready (resetting to 0 when not
+//!   ready) and enters `Cloaked` (`Visibility::Disappear`) upon reaching
+//!   `enter_steps`;
+//! - `Cloaked` -> `Leaving` when not ready;
+//! - `Leaving` increments `exit` unconditionally and returns to `None`
+//!   (`Visibility::Normal`) upon reaching `exit_steps`.
+//!
+//! Performing any skill attack breaks cloak (`Cloaked` -> `Leaving`, or resets
+//! `Entering` progress to 0). Disabling technologies breaks cloak and halts
+//! transitions until re-enabled in `None`; dying immediately restores
+//! `Visibility::Normal` if cloaked. Cloaked units remain searchable and
+//! lockable, but are out of range for normal skills other than underground
+//! movement.
 
 use super::*;
 
-/// `CloakController.State`.
+/// Cloak transition state for a single unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CloakState {
     None,
-    /// `IsTransitionCloak`: counting towards the cloak.
+    /// Counting up toward cloaking.
     Entering,
     Cloaked,
-    /// `IsTransitionNone`: counting towards being seen.
+    /// Counting up toward returning to normal visibility.
     Leaving,
 }
 
-/// A unit's `CloakController`.
+/// Per-unit cloak controller state.
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct Cloak {
     state: CloakState,
-    /// `enterTimer` and `exitTimer`, in updates.
+    /// Elapsed enter and exit transition steps.
     enter: u64,
     exit: u64,
-    /// `delayEnterConfig` and `delayExitConfig`, in updates.
+    /// Configured enter and exit transition durations, in steps.
     enter_steps: u64,
     exit_steps: u64,
-    /// `isEnable`.
+    /// Whether cloak transitions are currently enabled.
     enabled: bool,
 }
 
 impl Cloak {
-    /// `BreakCloak`: a cloaked unit starts showing, a counting one counts
-    /// from none.
+    /// Breaks cloak: a cloaked unit begins leaving, and an entering unit
+    /// resets its enter counter to zero.
     fn break_cloak(&mut self) {
         match self.state {
             CloakState::Cloaked => {
@@ -68,10 +64,10 @@ impl Cloak {
 }
 
 impl Simulation {
-    /// `TeamCloakManager.OnEnterFight` of every unit the fight starts with on
-    /// board, including inactive travellers. Deployment made their controllers;
-    /// `ResetData` fills their enter timer even while disabled. Activation on
-    /// arrival resets the state to None but retains that filled timer.
+    /// Initializes cloak state at battle start for all units with a cloak
+    /// modifier, including inactive travellers. The enter timer starts pre-filled
+    /// even while disabled; activation on arrival resets state to `None` while
+    /// retaining that pre-filled timer.
     pub(in crate::fight) fn enter_cloak_fight(&mut self) {
         let held = self
             .actors
@@ -93,8 +89,7 @@ impl Simulation {
         }
     }
 
-    /// `CloakController.Active`, made on first need (`TeamCloakManager.
-    /// GetCtr`): `None`, enabled.
+    /// Creates (if needed) and activates the cloak controller in `None`.
     pub(in crate::fight) fn activate_cloak(&mut self, unit: u64) {
         let actor = self
             .actors
@@ -115,8 +110,8 @@ impl Simulation {
         cloak.enabled = true;
     }
 
-    /// `CloakController.Deactive`, as the unit dies: a cloaked unit is seen
-    /// at once.
+    /// Deactivates cloak on unit death, restoring normal visibility immediately
+    /// if currently cloaked.
     pub(in crate::fight) fn deactivate_cloak(&mut self, unit: u64) {
         let actor = self
             .actors
@@ -136,7 +131,7 @@ impl Simulation {
         cloak.enabled = false;
     }
 
-    /// `CloakController.Disable` and `Enable`.
+    /// Enables or disables cloak transitions for `unit`.
     pub(in crate::fight) fn switch_cloak(&mut self, unit: u64, on: bool) {
         let actor = self
             .actors
@@ -154,8 +149,8 @@ impl Simulation {
         }
     }
 
-    /// `CloakController.OnISkillOwnerAttack`, after each successful effect
-    /// of any of the unit's skills, including every projectile of a burst.
+    /// Interrupts cloak after each successful attack effect of any of the
+    /// unit's skills, including every projectile of a burst.
     pub(in crate::fight) fn cloak_on_attack(&mut self, unit: u64) {
         if let Some(cloak) = self
             .actors
@@ -166,8 +161,7 @@ impl Simulation {
         }
     }
 
-    /// `CloakSystem.Update`: each side's units, by the second coordinate
-    /// where each stands, then the first.
+    /// Steps all cloak controllers in `(team, z_q32, x_q32)` order.
     pub(in crate::fight) fn step_cloaks(&mut self) {
         let mut order = self
             .actors
@@ -220,11 +214,11 @@ impl Simulation {
         }
     }
 
-    /// `!IsMainSearcherSkillIdle() && IsNothingAround()`: the main searcher's
-    /// `FightSkillBase.IsIdle` must be false, and its nearest actor, if any,
-    /// beyond range, edge to edge (`FightActor.Distance2D`). The initial flag
-    /// is false; a search falling back on alive-only targets makes it true,
-    /// including an empty search while the enemy waits for reassembly.
+    /// Returns whether `unit` is eligible to cloak: its main searcher skill
+    /// must not be idle, and its nearest detected actor (if any) must be
+    /// strictly beyond its main attack range edge-to-edge. The idle flag starts
+    /// false and becomes true when target search falls back to alive-only
+    /// targets (including an empty search while enemies await reassembly).
     fn cloak_ready(&self, unit: u64) -> bool {
         let actor = &self.actors[&unit];
         let main = SkillRef::main(FightActorRef::Unit(unit));

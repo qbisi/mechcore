@@ -1,44 +1,19 @@
-//! `DeadRebirthController`: a unit that a technology brings back a while
-//! after it dies.
+//! Delayed unit rebirth after death (in-place or following a surviving ally).
 //!
-//! `DeadEffectProvider.DoActive` hands `DeadEffectSystem` each unit whose
-//! technology is an `IRebirthData`. As one dies, `DeadEffectSystem.Update`
-//! hands it to the rebirth controller (`PerformDeadEffect`) before its
-//! `OnDead`: the first time, its count is the source's
-//! (`CostRebirthCount`, `GetRebirthCount`), and while any is left one is
-//! spent and a task starts (`RebirthTask.StartTask`) where the unit fell. A
-//! unit that does not follow an ally is marked rising
-//! (`FightMech.isRebirthing`), which holds its side standing
-//! (`FightCoreSystem.TryDstroyTower`, `IsStepFinish`) while it waits; one
-//! that does sends its pilot (`RebirthSurvival`) after the nearest ally of
-//! its type (`TryGetNearestTeamMech`, `SetFollowTarget`).
-//!
-//! Each update after, the same tick first, every task counts one
-//! (`RebirthTask.Update`; a task that ends leaves the one after it uncounted
-//! on that update). A pilot whose ally died turns to the nearest other, and
-//! one left with none fails, its unit gone (`UpdateReadyRebirth`). Once a
-//! task has counted the source's whole seconds over a tick the unit stands
-//! again (`RebirthTask.RebirthMech`) where it fell, or where its pilot flies,
-//! facing as the ally it rises behind: its life refilled
-//! (`FightMech.ForceRecoveryLife`), back among its side's active units
-//! (`FightTeam.ActiveMech`), its effects active again
-//! (`FightEffectSystem.ActiveEffect`), entering the fight
-//! (`FightMech.EnterFight`), and counted reborn (`AddRebirthCount`).
-//!
-//! After the tasks, each ally followed moves its pilots
-//! (`FollowPointManager.Update`): its points behind it, rows of five, the
-//! nearest first, and each pilot not yet rising flies to its point
-//! (`RebirthSurvival.DoMoveSurvival`). The fight's end drops every task
-//! (`OnFightExit`). `docs/rules/technology_effects.md` states the rule.
+//! When a unit carrying a rebirth technology dies with rebirth charges left,
+//! a rebirth task begins. In-place rebirth keeps the team's victory check
+//! alive while waiting; follow-ally rebirth launches a pilot toward the
+//! nearest living same-type ally (failing if none remain). Once the timer
+//! expires, the unit revives with full life, re-activated effects, refreshed
+//! RVO agent, and newly sampled skill intervals.
 
 use super::*;
 use crate::modifier::RebirthFollow;
 use mechcore_mcfr::RebirthState;
 
-/// `FollowPointManager.colMax`: the points in a row.
+/// Formation slots per follow row behind a surviving ally.
 const COLUMNS: i64 = 5;
-/// `FollowPointManager.survivalX` and `survivalZ`, Q32.32 metres: a pilot's
-/// room in a row, and between rows.
+/// Spacing between follow slots within a row and between rows (Q32.32 metres).
 const ROOM_X_Q32: i64 = 12 << 32;
 const ROOM_Z_Q32: i64 = 5 << 32;
 /// The points `CreateNearestPoints` makes at a time.
@@ -49,10 +24,10 @@ const TIME_MAX_Q32: i64 = 3 << 32;
 const TRANSFER_TIME_Q32: i64 = 0xC000_0000;
 const FIRST_R_SUM_Q32: i64 = 0x6_4CCC_CCCC;
 const FOLLOW_RANGE_Q32: i64 = 0x8000_0000;
-/// `FPoint.PiTimes2`.
+/// `2 * pi` in Q32.32 radians.
 const PI_TIMES_2_Q32: i64 = 0x6_487E_D511;
 
-/// `RebirthTask.ActionState`.
+/// Phase of a pending rebirth task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Action {
     None,
@@ -61,7 +36,7 @@ enum Action {
     Rebirthing,
 }
 
-/// `RebirthSurvival.MoveState`.
+/// Flight phase of a rebirth pilot following a surviving ally.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Flight {
     None,
@@ -100,7 +75,7 @@ struct Task {
     /// `rebirthingTime`: the last of them, in ticks, in which the unit rises.
     rebirthing: i64,
     action: Action,
-    /// `RebirthSurvival.worldPos`: where the unit will stand.
+    /// World position where the unit will revive.
     position: [i64; 3],
     pilot: Option<Pilot>,
     /// `rebirthToTeam`: the side that had turned the unit as it died, which
@@ -137,9 +112,7 @@ pub(in crate::fight) struct RebirthSystem {
 }
 
 impl Simulation {
-    /// `DeadRebirthController.PerformDeadEffect` for each unit that died
-    /// this tick and is brought back, in the order they died, and then its
-    /// `Update`.
+    /// Starts rebirth tasks for newly dead eligible units and steps active tasks.
     pub(in crate::fight) fn step_rebirths(&mut self, dead: &[u64]) -> Result<()> {
         for &unit in dead {
             self.start_rebirth(unit)?;
@@ -191,10 +164,8 @@ impl Simulation {
         if !self.technology_dead_effect_held(unit) {
             return Ok(());
         }
-        // `StartTask` keeps the side that turned it, which its death hands
-        // back to the side it was deployed on after this
-        // (`TeamTranslationSystem.OnMechDead`). A summon dies on that side
-        // and rises through `SummonSystem.RebirthMech`, which is not read.
+        // Preserve the unit's current converted team so it revives on that team
+        // even after death temporarily returns it to its deployed team.
         let rebirth_to =
             (actor.placement.team != actor.original_team).then_some(actor.placement.team);
         if rebirth_to.is_some() && actor.summoned {
@@ -253,9 +224,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `RebirthTask.UpdateReadyRebirth`: a unit that rises where it fell is
-    /// always ready; a pilot keeps an ally alive on its side, turns to the
-    /// nearest other, or, with none left, lets go and fails.
+    /// Ensures a rebirth task has a valid revival anchor (always true for
+    /// in-place rebirth; retargets to the nearest same-type ally for pilots).
     fn ready_rebirth(&mut self, index: usize) -> bool {
         let mut task = self.rebirth.tasks[index].clone();
         let Some(pilot) = &task.pilot else {
@@ -298,10 +268,8 @@ impl Simulation {
         ready
     }
 
-    /// `RebirthTask.TryGetNearestTeamMech`: the units of the side alive, last
-    /// first, of the unit's own type and not itself, by their distance from
-    /// the ally it follows or else from where it fell, the nearest first
-    /// (`List.Sort`, whose comparison never answers equal).
+    /// Finds the nearest living same-type ally on the unit's team using
+    /// introspective sort matching the deterministic tie behavior.
     fn nearest_ally(&self, task: &Task) -> Option<u64> {
         let dead = &self.actors[&task.unit];
         let team = task.rebirth_to.unwrap_or(dead.placement.team);
@@ -344,8 +312,7 @@ impl Simulation {
         found.first().map(|&(id, _)| id)
     }
 
-    /// `RebirthTask.SetFollowTarget`: the pilot leaves the ally it followed
-    /// for `ally` (`FollowPointManager.RemoveFollow`, `AddFollow`).
+    /// Switches a rebirth pilot's followed ally from its previous anchor to `ally`.
     fn set_follow_target(&mut self, task: &mut Task, ally: u64) {
         let pilot = task.pilot.as_mut().expect("only a pilot follows");
         if pilot.target == Some(ally) {
@@ -362,9 +329,7 @@ impl Simulation {
         task.pilot.as_mut().expect("only a pilot follows").target = Some(ally);
     }
 
-    /// `DeadRebirthController.GetFollowMgr`: the ally's manager, made with
-    /// its first points (`CreateNearestPoints`) the first time it is asked
-    /// for.
+    /// Returns or initializes the follow-point manager for `target`.
     fn manager(&mut self, target: u64) -> &mut Manager {
         if let Some(index) = self
             .rebirth
@@ -392,7 +357,7 @@ impl Simulation {
             .expect("a manager was just added")
     }
 
-    /// `FollowPointManager.RemoveFollow` of the ally's manager.
+    /// Detaches `unit` from `target`'s follow-point manager.
     fn leave_follow(&mut self, target: u64, unit: u64) {
         if let Some(manager) = self
             .rebirth
@@ -404,9 +369,8 @@ impl Simulation {
         }
     }
 
-    /// `FollowPointManager.Update`: each point stands behind the ally
-    /// (`FollowPoint.UpdatePoint`), and each pilot not yet rising flies to
-    /// its own, the first to the nearest (`Follow`).
+    /// Updates follow-slot world positions behind an ally and advances each
+    /// attached pilot toward its assigned slot.
     fn update_follow_points(&mut self, index: usize) -> Result<()> {
         let target = self.rebirth.managers[index].target;
         let ally = &self.actors[&target];
@@ -437,7 +401,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `RebirthSurvival.DoMoveSurvival`, its pilot flying to `end`.
+    /// Advances a rebirth pilot toward `end` (flying directly or transferring
+    /// when beyond transfer distance).
     fn do_move_survival(&mut self, index: usize, end: [i64; 3], target: u64) -> Result<()> {
         let team = self.actors[&self.rebirth.tasks[index].unit].original_team;
         let mut task = self.rebirth.tasks[index].clone();
@@ -468,11 +433,8 @@ impl Simulation {
                 }
             }
         } else {
-            // A flight at speed to an ally near, or `DoTransfer` to one far,
-            // where the pilot waits and then stands; either way its landing
-            // is drawn, the point moved by the start's range times -1 or 0
-            // on each axis (`GRRandom.Next(-1, 1)`, whose upper bound it
-            // never draws).
+            // Direct flight for nearby anchors, or timed transfer for distant
+            // anchors; both draw an initial landing offset of -1 or 0 per axis.
             pilot.flight = if fpoint_greater_or_equal(distance_to_end, source.transfer_distance_q32)
             {
                 Flight::EnterTransfer
@@ -513,12 +475,9 @@ impl Simulation {
         Ok(())
     }
 
-    /// `RebirthTask.RebirthMech`: the unit stands where its task says, facing
-    /// as the ally it rises behind, if it follows one.
+    /// Revives the unit at its task position, facing the followed ally if any.
     fn rebirth_mech(&mut self, task: &Task, follow: Option<u64>) -> Result<()> {
-        // `FightActor.ChangeTeam` to the side that had turned it, and
-        // `TeamTranslationSystem.AddTranslatedMech`: it rises turned again,
-        // with no native formation until it returns to its own side.
+        // Restore team conversion if the unit died while mind-controlled.
         if let Some(team) = task.rebirth_to {
             self.actor_change_team(task.unit, team);
             self.returned_dead.remove(&task.unit);
@@ -537,9 +496,7 @@ impl Simulation {
             actor.set_position(task.position[0], task.position[2]);
             actor.face(facing);
         }
-        // RebirthTask routes a summoned unit through SummonSystem.RebirthMech,
-        // whose AddEffect restores its team's sources before ForceRecoveryLife.
-        // The creator's MAKE_SOURCE data survived RemoveMech and stays in place.
+        // Restore team-sourced overlays cleared when a summoned unit died.
         if let Some(effects) = actor.cleared_summon_effects.take() {
             for &(channel, entry) in &effects.corrections {
                 if entry.source != crate::modifier::MAKE_SOURCE {
@@ -552,27 +509,18 @@ impl Simulation {
         actor.life = actor.stats.max_life();
         actor.rebirthing = false;
         actor.rebirth_count += 1;
-        // `MotionController.EnterFight` makes its agent again
-        // (`RVOControllerFixed.Active`): the first tree built after reads it
-        // at zero, and it reaches its first solve with no speed to take, as a
-        // summon's does, unless entering a state hands it one.
-        // Active also refreshes the controller's cached maximum from the
-        // current move speed; StopMove uses this activation's cached value.
+        // Re-create the unit's RVO agent and refresh its cached max speed.
         actor.rvo_max_speed_q32 = actor.stats.move_speed_q32();
         actor.motion.rvo_new_agent = true;
         actor.motion.next_max_speed_q32 = 0;
-        // `FightMech.EnterFight`: each skill draws its interval again, and
-        // its clock stands at it.
+        // Resample initial attack intervals on revival.
         self.draw_owner_first_intervals(FightActorRef::Unit(task.unit))?;
         self.actors
             .get_mut(&task.unit)
             .expect("actor identity is stable")
             .skills
             .ready_attack_clocks(self.step_now);
-        // `FightTeam.DeactiveMech` and `ActiveMech`: it updates after every
-        // unit of its side, as one joining it does, and stands in its trees
-        // where it rises; a unit `ChangeTeam` put in them as it stood dead
-        // leaves them first.
+        // Re-insert the revived unit at the end of its team's update order and trees.
         self.joins_side_last(task.unit);
         if task.rebirth_to.is_some() {
             let (team, unit) = (
@@ -629,14 +577,14 @@ impl Simulation {
         states
     }
 
-    /// `DeadRebirthController.OnFightExit`: every task and follow goes.
+    /// Clears all pending rebirth tasks and follow managers at fight end.
     pub(in crate::fight) fn end_rebirths_as_the_fight_ends(&mut self) {
         self.rebirth.tasks.clear();
         self.rebirth.managers.clear();
     }
 }
 
-/// `RebirthTask.UpdateMoveState`: the last of the wait is spent rising.
+/// Transitions a task into its rising phase near the end of the wait window.
 fn update_move_state(task: &mut Task) {
     if task.action == Action::None {
         return;
@@ -655,10 +603,7 @@ fn update_move_state(task: &mut Task) {
     };
 }
 
-/// `FollowPointManager.CreateNearestPoints`: fifty points
-/// (`CreateFollowPoint`), rows of five behind the ally, a row's middle
-/// point the source's distance behind it, then sorted by their distance
-/// from it, the nearest first.
+/// Builds 50 follow slots in 10 rows of 5 behind an ally, sorted nearest first.
 fn nearest_points(source: Option<&RebirthFollow>) -> Vec<Point> {
     let interval_x = source.map_or(0, |source| source.interval_x_q32);
     let interval_z = source.map_or(0, |source| source.interval_z_q32);
@@ -688,12 +633,11 @@ fn nearest_points(source: Option<&RebirthFollow>) -> Vec<Point> {
     points
 }
 
-/// `RebirthSurvival.MakeRandomOffest`: the swing's angle moves on, and each
-/// time it comes round the offset is drawn again, each axis its range at
-/// the swing times -1 or 0.
+/// Advances the pilot's oscillation angle and redraws its random axis offsets
+/// each full revolution.
 fn make_random_offset(pilot: &mut Pilot, random: &mut GrRandom) {
     pilot.r_sum_q32 = pilot.r_sum_q32.saturating_add(pilot.source.per_r_q32);
-    let swing = math::fpcs_cos_fastest(pilot.r_sum_q32);
+    let swing = math::q32_cos(pilot.r_sum_q32);
     let range = pilot
         .source
         .random_offset_q32
@@ -711,7 +655,7 @@ fn add(left: [i64; 3], right: [i64; 3]) -> [i64; 3] {
     [0, 1, 2].map(|axis| left[axis].saturating_add(right[axis]))
 }
 
-/// `FVector3.Distance`.
+/// 3D Q32.32 Euclidean distance.
 fn distance(left: [i64; 3], right: [i64; 3]) -> i64 {
     math::native_q32_magnitude_3d(
         left[0].saturating_sub(right[0]),
@@ -720,8 +664,7 @@ fn distance(left: [i64; 3], right: [i64; 3]) -> i64 {
     )
 }
 
-/// `FVector3.Lerp`: the amount held to 0 and 1, then each axis the start's
-/// share and the end's.
+/// Component-wise 3D Q32.32 linear interpolation clamped to `[0, 1]`.
 fn lerp(start: [i64; 3], end: [i64; 3], amount_q32: i64) -> [i64; 3] {
     let amount = amount_q32.clamp(0, 1 << 32);
     let rest = (1_i64 << 32) - amount;
@@ -730,7 +673,7 @@ fn lerp(start: [i64; 3], end: [i64; 3], amount_q32: i64) -> [i64; 3] {
     })
 }
 
-/// `FVector3.MoveTowards`.
+/// Moves `current` toward `target` by at most `maximum_q32` in 3D Q32.32 space.
 fn move_towards(current: [i64; 3], target: [i64; 3], maximum_q32: i64) -> [i64; 3] {
     let delta = [0, 1, 2].map(|axis| target[axis].saturating_sub(current[axis]));
     let square = delta.iter().fold(0_i64, |sum, &axis| {
@@ -742,14 +685,12 @@ fn move_towards(current: [i64; 3], target: [i64; 3], maximum_q32: i64) -> [i64; 
     {
         return target;
     }
-    let scale = math::q32_div(maximum_q32, math::fpcs_sqrt_fastest(square));
+    let scale = math::q32_div(maximum_q32, math::q32_sqrt(square));
     [0, 1, 2].map(|axis| current[axis].saturating_add(math::q32_mul(delta[axis], scale)))
 }
 
-/// `List.Sort` with a comparison (`ArraySortHelper.IntrospectiveSort`): a
-/// run of sixteen or fewer by insertion, a longer one partitioned about the
-/// median of its first, middle and last. It is not stable, which a
-/// comparison that never answers equal makes visible.
+/// Unstable introspective sort (insertion sort up to 16 elements, median-of-3
+/// quicksort above) preserving deterministic tie ordering for strict comparators.
 fn list_sort<T: Copy>(items: &mut [T], compare: impl Fn(&T, &T) -> i32) {
     if items.len() < 2 {
         return;

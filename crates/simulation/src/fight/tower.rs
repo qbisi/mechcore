@@ -1,36 +1,27 @@
-//! What strengthening a tower does to it, and what losing one writes on its
-//! side.
+//! Tower strengthening and tower-loss team buff mechanics.
 //!
-//! The build catalog's `tower` table, read as [`TowersConfig`], holds the
-//! map's towers and the strengthen and buff rows. `docs/rules/towers.md`
-//! states the rule.
-//! A tower's strengthen level adds life and chooses the buff its loss writes:
-//! `buffDatas` 1 to 5, one buff that differs only in how long it lasts.
+//! The catalog's `tower` table, read as [`TowersConfig`], holds the map's
+//! towers along with strengthen and loss-buff rows. A tower's strengthen level
+//! increases its life and selects the duration row of the buff applied when it
+//! falls.
 //!
-//! The loss is `FightTeamController.OnTowerDestoryed`: when a tower falls,
-//! `BuffSystem.TryAddSpecialBuffForTeam` hands its buff to `BuffSystem.AddBuff`
-//! for every live object of the side, `FightTeam.activeActors`, and each
-//! reaches `BuffManager.AddBuff`. A buff already running in the same
-//! `buffDivide` is not added again: `Buff.Reset` lengthens it by the new row's
-//! duration in additive mode, and restarts it otherwise. `BuffManager.Update`
-//! runs last in `FightMech.Update` and `FightConstruction.Update`, after the
-//! skill and the motion, and a buff ends on the update its elapsed ticks reach
-//! its duration. The side's objects are its units and its constructions whose
-//! row lets a tower's buff reach them, in the order they joined the side: the
-//! units deployed, the constructions, then every unit made since.
+//! When a tower falls, its buff is applied to every live eligible actor on its
+//! side (deployed units, eligible constructions, then spawned units in join
+//! order). A buff already running in the same `buff_divide` group is refreshed
+//! (extending duration in additive mode or restarting otherwise) rather than
+//! duplicated. Buff updates run last on each unit and construction tick,
+//! expiring once elapsed ticks reach duration.
 //!
-//! Each of these is an event: `buff_applied` for every object the loss
-//! reaches, after the tower's `building_destroyed`, naming the running buff's
-//! row and the ticks left on it; `buff_removed` when its time is up, and,
-//! `cleared`, right after the `unit_died` of a unit that dies with it or right
-//! before the `building_destroyed` of a construction that falls with it.
+//! Events emitted: `buff_applied` after `building_destroyed`, `buff_removed`
+//! on expiration, and `cleared` right after `unit_died` or right before
+//! `building_destroyed`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     Error, Result,
     data::{Channel, Correction, Entry, Index, Overlays},
-    rules::{TowerLevel, TowersConfig, UnitDomain},
+    rules::{BuffSpec, TowerLevel, TowersConfig, UnitDomain},
 };
 
 use super::{
@@ -42,8 +33,7 @@ use mechcore_mcfr::{BuffRemovedReason, Event, EventPayload, ObjectKind, ObjectRe
 /// What tags a tower's loss writes, so that its end takes it away.
 pub(in crate::fight) const SOURCE: &str = "BuffSystem";
 
-/// A buff running on a unit: `Buff.durationTime` against `maxDurationtime`,
-/// both in ticks.
+/// An active buff on an actor, tracking elapsed ticks against duration ticks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(
     clippy::struct_excessive_bools,
@@ -60,14 +50,12 @@ pub(in crate::fight) struct RunningBuff {
     additive: bool,
     elapsed: u32,
     duration: u32,
-    /// `Buff.stepTime`, counting each update to `stepTimeConfig`, the row's
-    /// `stepTime` in ticks, at which it goes back to none and the buff's
-    /// controllers update.
+    /// Elapsed ticks in the current periodic step cycle; resets to zero and
+    /// fires periodic controllers on reaching `step_ticks`.
     step: u32,
     step_ticks: u32,
-    /// The side of `Buff.sourceTeamController`, which `Buff.Reset` does not
-    /// change: what a sourceless buff is from, and the side its life change
-    /// is dealt under.
+    /// Owning team of the buff (preserved across refreshes), credited for
+    /// sourceless buffs and periodic life-change damage.
     team: u32,
     /// What tags the entries it writes.
     source: &'static str,
@@ -75,36 +63,28 @@ pub(in crate::fight) struct RunningBuff {
     /// when it stacks. Its end takes away these and leaves every other
     /// buff's, whatever module wrote them.
     entries: Vec<Entry>,
-    /// Of its row's entries, those it left unwritten because its unit
-    /// ignored their kind of effect as it was written (`Buff.AddEffect`
-    /// passes over a `BuffDataFloatRate` whose `BuffManager.stateDatas` is
-    /// above zero, its `avaliableBuffEffectRecord` left false).
-    /// `Buff.Reset` writes each once the unit no longer ignores it.
+    /// Entries left unwritten at application because the target ignored their
+    /// effect type; applied on a subsequent refresh once no longer ignored.
     held: Vec<Entry>,
-    /// `Buff.source`: the actor that first added it, which `Buff.Reset`
-    /// keeps unless the buff summons.
+    /// Actor that originally applied the buff (preserved across refreshes
+    /// unless the buff triggers death summons).
     source_actor: Option<ObjectRef>,
     /// Causal source fixed when the life-change controller is initialized.
     cause: Option<ObjectRef>,
-    /// `IsDisableTechnology`: while it runs, `BuffManager` holds the unit's
-    /// `DisableTechnology` count above zero.
+    /// Disables the unit's switchable technologies while this buff runs.
     disables_technology: bool,
-    /// `IsInvincible`: while it runs, `BuffManager` holds the unit's
-    /// `Invincible` count above zero.
+    /// Grants invincibility while this buff runs.
     invincible: bool,
-    /// `IsDisableRecover`: while it runs, `BuffManager` holds the unit's
-    /// `DisableRecover` count above zero.
+    /// Disables life recovery while this buff runs.
     disables_recover: bool,
-    /// `lifeChangeRate`, an `FPoint` raw rate: a nonzero one gives the buff
-    /// `IBEC_ChangeLIfe`.
+    /// Periodic life-change rate in Q32.32 (nonzero enables periodic life
+    /// damage/healing).
     life_change_rate: i64,
-    /// `IBEC_ChangeMaxLife`'s rate, which it writes into the unit's own life
-    /// rate as it enters.
+    /// Maximum-life change rate applied to the unit's own life rate on entry.
     max_life_rate: i64,
-    /// `IBEC_AdditiveEffectBuff`, the controller of a buff that stacks.
+    /// Stacking-buff controller state, when the buff accumulates stacks.
     stack: Option<StackStep>,
-    /// `IBEC_DeadSummon`, the controller of a buff that summons as its unit
-    /// dies, and what it summons.
+    /// Death-summon controller state, when the buff summons units on death.
     summons: Option<DeadSummon>,
     /// `IsClearSelfBuffWhenDisableTech`: a buff its own unit added is
     /// cleared as that unit's technologies are disabled.
@@ -133,7 +113,7 @@ impl RunningBuff {
         }
     }
 
-    /// Its `IBEC_DeadSummon`'s summon and the buff's source.
+    /// Death-summon configuration and source actor for this buff.
     pub(in crate::fight) const fn dead_summon(&self) -> Option<(DeadSummon, Option<ObjectRef>)> {
         match self.summons {
             Some(summon) => Some((summon, self.source_actor)),
@@ -147,9 +127,9 @@ impl RunningBuff {
         self.stack.map_or(1, |stack| stack.written)
     }
 
-    /// What `IBEC_ChangeMaxLife` holds in the unit's own life rate: its rate
-    /// as it entered, and the rate times the stack written at its last step,
-    /// none at a stack of none.
+    /// Effective maximum-life rate currently applied to the unit's own life
+    /// rate (initial rate on entry, then `rate * stack` on each step, or zero
+    /// at stack 0).
     fn life_entry(&self) -> Option<Entry> {
         self.life_entry_at(
             self.stack
@@ -186,11 +166,10 @@ impl RunningBuff {
     }
 }
 
-/// A stacking buff as it runs: the stack it has reached (`additiveStack`), the stack its rates are
-/// written at (`additiveStackRecord`), which a disable clears while the
-/// stack stays, the stack `IBEC_ChangeMaxLife.maxLifeChangeRate` holds its
-/// rate at, one as it enters, and whether a disable has taken that rate out
-/// (`isDisableTech`).
+/// Runtime state for a stacking buff: current stack count, applied stat stack
+/// (zeroed while disabled without clearing `stack`), applied max-life stack
+/// (starts at 1 on entry), and whether a technology disable currently withholds
+/// the max-life rate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct StackStep {
     rule: StackRule,
@@ -210,56 +189,78 @@ pub(in crate::fight) struct StackRule {
     pub(in crate::fight) resets_on_projectile_hit: bool,
 }
 
-/// A buff source's chance that is never drawn: `BuffSystem.DoAddBuff` adds
-/// the buff outright when `GetProbablity` is above 999.
+/// Guaranteed buff probability threshold: chances above 999 skip RNG draws.
 pub(in crate::fight) const CERTAIN: i32 = 1_000;
 
-/// One `buffDatas` row as `BuffManager.AddBuff` adds it: which it is, how it
-/// merges with one already running, how long it lasts, and what it writes.
+/// Runtime buff application descriptor wrapping a shared [`BuffSpec`] with
+/// resolved tick timing, overlay entries, probability, stacking, and exclusions.
 #[derive(Debug, Clone)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "the buff row's flags are independent fields"
-)]
 pub(in crate::fight) struct BuffRow {
-    pub(in crate::fight) buff_id: u32,
-    /// Whether `buff_id` names a technology that is its own buff data.
+    pub(in crate::fight) spec: BuffSpec,
+    /// Whether `spec.id` names a technology that acts as its own buff row.
     pub(in crate::fight) technology: bool,
-    /// `IsClearSelfBuffWhenDisableTech`.
-    pub(in crate::fight) clears_when_technologies_disabled: bool,
-    pub(in crate::fight) divide: i32,
-    pub(in crate::fight) additive: bool,
     pub(in crate::fight) ticks: u32,
-    /// `stepTime` in ticks, `Buff.Init`'s `stepTimeConfig`.
+    /// Periodic step interval in ticks.
     pub(in crate::fight) step_ticks: u32,
     pub(in crate::fight) source: &'static str,
     pub(in crate::fight) entries: Vec<Entry>,
-    pub(in crate::fight) disables_technology: bool,
-    /// `IsDebuff`: a unit a buff makes invincible does not take it.
-    pub(in crate::fight) debuff: bool,
-    /// Its source's `GetProbablity`, in thousandths: [`CERTAIN`] or more is
-    /// never drawn.
+    /// Application probability in thousandths ([`CERTAIN`] or more is never drawn).
     pub(in crate::fight) probability: i32,
-    /// `IsInvincible`.
-    pub(in crate::fight) invincible: bool,
-    /// `IsDisableRecover`.
-    pub(in crate::fight) disables_recover: bool,
-    /// `lifeChangeRate`, an `FPoint` raw rate of the unit's maximum life it
-    /// changes by every step.
-    pub(in crate::fight) life_change_rate: i64,
-    /// `currentLifeDisposableChangeRate`, an `FPoint` raw rate.
-    pub(in crate::fight) current_life_rate: i64,
-    /// `maxLifeChangeRate`, Q32.32, which `IBEC_ChangeMaxLife` writes into
-    /// the unit's own life rate rather than among the buffs'.
-    pub(in crate::fight) max_life_rate: i64,
-    /// How it stacks, when `IsAdditiveEffect`: its `entries` are then one
-    /// stack's, of which `IBEC_AdditiveEffectBuff.GetData` answers the stack
-    /// times as many, none before the first step.
+    /// Optional stacking rule for additive-effect buffs.
     pub(in crate::fight) stacking: Option<StackRule>,
-    /// What its unit summons as it dies, when `IsSummoning`.
+    /// Optional unit summoned on death while this buff is active.
     pub(in crate::fight) summons: Option<DeadSummon>,
-    /// `BuffData.excludeMechIDs` (`IBuffData.IsExcludedMech`).
+    /// Unit type IDs excluded before probability evaluation.
     pub(in crate::fight) exclude_mechs: Vec<i32>,
+}
+
+impl BuffRow {
+    pub(in crate::fight) fn from_spec(
+        spec: BuffSpec,
+        ticks: u32,
+        step_ticks: u32,
+        source: &'static str,
+        entries: Vec<Entry>,
+    ) -> Self {
+        Self {
+            spec,
+            technology: false,
+            ticks,
+            step_ticks,
+            source,
+            entries,
+            probability: CERTAIN,
+            stacking: None,
+            summons: None,
+            exclude_mechs: Vec::new(),
+        }
+    }
+
+    /// Builds standard stat modifier entries from `spec`'s rate and range-value fields.
+    pub(in crate::fight) fn spec_entries(spec: &BuffSpec, source: &'static str) -> Vec<Entry> {
+        [
+            (Index::MoveSpeed, spec.move_speed_rate),
+            (Index::AttackDamage, spec.damage_rate),
+            (Index::AmplifyDamage, spec.amplify_damage_rate),
+            (Index::AttackRange, spec.attack_range_rate),
+            (Index::ExtraAttackRange, spec.extra_attack_range_rate),
+        ]
+        .into_iter()
+        .filter(|&(_, value)| value != 0)
+        .map(|(index, value)| Entry {
+            index,
+            source,
+            correction: rate(value),
+        })
+        .chain((spec.attack_range_value != 0).then(|| Entry {
+            index: Index::AttackRange,
+            source,
+            correction: Correction::Value(
+                spec.attack_range_value * crate::rules::SPACE_UNITS_PER_METER_SCALE,
+            ),
+        }))
+        .collect()
+    }
 }
 
 /// The towers of both sides: what their table says and what each loss
@@ -273,14 +274,14 @@ pub(in crate::fight) struct TowerSystem {
     pub(in crate::fight) buffed_constructions: BTreeSet<u64>,
 }
 
-/// `BuffManager`'s state the fight keeps outside the units: the buffs on
-/// constructions, and the buff events a tick holds back.
+/// Fight-level buff state kept outside individual units: construction buffs
+/// and deferred buff events.
 #[derive(Default)]
 pub(in crate::fight) struct BuffState {
     /// The buffs on constructions, by building.
     pub(in crate::fight) building_buffs: BTreeMap<u64, BuildingBuffs>,
-    /// The buffs `BuffManager.Update` dropped from a unit dead this tick, to
-    /// name in the `cleared` that follows its `unit_died`.
+    /// Buffs dropped during a dead unit's tick update, emitted in the
+    /// `cleared` event following `unit_died`.
     pub(in crate::fight) dropped: BTreeMap<u64, Vec<u32>>,
     /// The `buff_applied` events a tower's loss wrote this tick, by tower, to
     /// follow its `building_destroyed`.
@@ -352,14 +353,12 @@ impl TowersConfig {
 }
 
 impl super::Actor {
-    /// `BuffManager.IsInvincible`: whether a running buff makes the unit
-    /// invincible.
+    /// Whether any active buff renders this actor invincible.
     pub(in crate::fight) fn invincible(&self) -> bool {
         self.buffs.iter().any(|running| running.invincible)
     }
 
-    /// `FightMech.IsTechnologyDisabled`: whether a running buff holds the
-    /// unit's technologies off.
+    /// Whether any active buff currently disables this unit's technologies.
     pub(in crate::fight) fn technology_disabled(&self) -> bool {
         self.buffs.iter().any(|running| running.disables_technology)
     }
@@ -372,16 +371,10 @@ impl super::Actor {
 }
 
 impl super::Actor {
-    /// `IBEC_AdditiveEffectBuff.Update` on the step of the `index`th running
-    /// buff, below its bound: the stack its condition's `TryAddStack` answers,
-    /// and, when that moved, its rates written at the stack
-    /// (`Buff.RefreshEffect`), since a stack's enhancements sum. A buff its
-    /// unit added that a disable clears adds no stack while the unit's
-    /// technologies are disabled (`AddAdditiveStack`). Its life rate then
-    /// follows ([`Self::step_max_life`]). A Rhino with Combat Evolvement
-    /// deals 4.5% more a second and, from its second second, has 2.5% more
-    /// life a second; a Steel Ball with Kinetic Charge reaches a metre further
-    /// for every 7 it has rolled.
+    /// Advances the `index`th stacking buff on its periodic step: evaluates
+    /// stack gain up to its cap, rewrites stacked stat rates when changed,
+    /// pauses self-cleared stacks while technologies are disabled, and updates
+    /// its max-life rate via [`Self::step_max_life`].
     fn step_stack(&mut self, index: usize) -> Result<()> {
         let moved_q32 = self.moved_q32;
         let held = self.technology_disabled() && self.buffs[index].cleared_from(self.object_ref());
@@ -395,9 +388,8 @@ impl super::Actor {
             }
             let count = match stack.rule.condition {
                 StackCondition::Time => stack.count + 1,
-                // `BuffAdditiveStackConditionDistanceController.TryAddStack`:
-                // the whole part of the distance over the condition's metres,
-                // at most the bound.
+                // Distance stack condition: floor(distance / metres), capped
+                // at max stacks.
                 StackCondition::Distance { metres_q32 } => {
                     u32::try_from(q32_div(moved_q32, metres_q32) >> 32)
                         .unwrap_or(0)
@@ -416,14 +408,11 @@ impl super::Actor {
         self.step_max_life(index, held)
     }
 
-    /// `IBEC_ChangeMaxLife.DoAdditiveEffect`: the rate it holds taken out of
-    /// the unit's own life rate and put back times the stack written, each
-    /// `MechDataModifer` call refreshing the life, so the share is taken
-    /// through the maximum without the buff. On the first step its unit's
-    /// technologies hold it, it takes the rate out alone and refreshes the
-    /// life once more at that maximum (`FightMech.RefreshLifeData`), which
-    /// takes the share again; while they hold it, a step does nothing; on the
-    /// first after, it puts back the rate it took out before it steps.
+    /// Updates a stacking buff's maximum-life modifier by removing the old
+    /// rate, refreshing life, and re-applying `rate * applied_stack` with
+    /// another life refresh. On the first step while disabled, removes the
+    /// rate and refreshes life; skips subsequent disabled steps; restores the
+    /// rate on the first step after re-enabling.
     fn step_max_life(&mut self, index: usize, held: bool) -> Result<()> {
         let Some(stack) = self.buffs[index].stack else {
             return Ok(());
@@ -459,8 +448,7 @@ impl super::Actor {
         Ok(())
     }
 
-    /// `IBEC_AdditiveEffectBuff.RefreshAdditiveEffect`: the `index`th running
-    /// buff's rates written at `stacks`, among the buffs'.
+    /// Rewrites the `index`th active buff's stat rates at `stacks`.
     fn write_stacks(&mut self, index: usize, stacks: u32) {
         let running = &mut self.buffs[index];
         let Some(stack) = running.stack.as_mut() else {
@@ -480,11 +468,9 @@ impl super::Actor {
         }
     }
 
-    /// `FightMech.PerformSkillHitted` after a projectile deals damage.
-    /// Each stacking buff whose `BuffAdditiveStackResetHittedController`
-    /// registered with it runs `IBEC_AdditiveEffectBuff.ResetAdditiveStackNormal`,
-    /// its stack and the stack it is written at back to none and its rates
-    /// written at none (`Buff.RefreshEffect`). Its step runs on.
+    /// Resets stacking buffs configured to clear on hit after a projectile
+    /// deals damage, zeroing stack counts and applied rates while letting the
+    /// periodic step timer continue.
     pub(in crate::fight) fn reset_stacks_on_projectile_hit(&mut self) -> Result<()> {
         let mut reset = false;
         for index in 0..self.buffs.len() {
@@ -504,17 +490,11 @@ impl super::Actor {
         Ok(())
     }
 
-    /// `BuffManager.ClearSelfResourceBuffByDisableTech`, which
-    /// `FightMech.DisableTechnology` raises after the unit's effects are
-    /// switched off: each buff the unit added itself whose row clears it
-    /// (`IsClearSelfBuffWhenDisableTech`), last first. One that stacks
-    /// (`IsAdditiveEffect`) is written at no stack
-    /// (`ResetAdditiveEffectStackByDisableTech`), which leaves its stack and
-    /// its life rate until its next step; any other is removed
-    /// (`BuffManager.RemoveBuff`), what it wrote taken away and the life
-    /// refreshed (`Buff.Exit`), as a buff that runs out is, and recorded
-    /// `technology_disabled`: a Vortex's Mobile Power Station buff that an
-    /// Electromagnetic Shot clears reads so.
+    /// Clears self-applied buffs marked for removal when technologies are
+    /// disabled, in reverse order. Stacking buffs zero their applied stat
+    /// rates while retaining their stack count and max-life rate until the
+    /// next step; non-stacking buffs are removed immediately with life
+    /// refreshed and recorded as `technology_disabled`.
     pub(in crate::fight) fn clear_self_buffs(&mut self, events: &mut Vec<Event>) -> Result<()> {
         let unit = self.object_ref();
         for index in (0..self.buffs.len()).rev() {
@@ -542,9 +522,8 @@ impl super::Actor {
         let before = self.stats.max_life();
         buff.withdraw_from(&mut self.stats.overlays);
         if buff.max_life_rate != 0 {
-            // IBEC_ChangeMaxLife.Exit calls RemoveData even if a disable
-            // already withdrew its rate. That call refreshes the life share
-            // and personal shield even when the maximum stays unchanged.
+            // Removing a max-life buff still refreshes life share and personal
+            // shield even if a disable already withdrew its rate.
             self.stats.refresh(&self.rules)?;
             self.share_life(before, self.stats.max_life())?;
             self.refresh_shield();
@@ -552,19 +531,17 @@ impl super::Actor {
         Ok(())
     }
 
-    /// The numbers again, and `FightMech.RefreshLifeData` when the maximum
-    /// life moved: a unit at its whole life keeps its whole life, and any
-    /// other keeps its share of it, an `FPoint` quotient times the new
-    /// maximum, at least 1 while it lives.
+    /// Recomputes unit stats and scales current life when max life changes:
+    /// full life stays full, otherwise preserves the Q32.32 life ratio
+    /// (minimum 1 while alive).
     pub(in crate::fight) fn refresh_life_data(&mut self) -> Result<()> {
         let before = self.stats.max_life();
         self.stats.refresh(&self.rules)?;
         self.life_to_new_maximum(before)
     }
 
-    /// `RefreshLifeData` from a maximum of `before` to the one the numbers
-    /// hold now: the share is an `FPoint` quotient, rounded, and the life its
-    /// product with the maximum, truncated.
+    /// Rescales current life from `before` max life to the current max life
+    /// via rounded Q32.32 ratio multiplied and truncated.
     fn life_to_new_maximum(&mut self, before: i64) -> Result<()> {
         let after = self.stats.max_life();
         if after == before {
@@ -575,15 +552,12 @@ impl super::Actor {
         Ok(())
     }
 
-    /// `EnergyShieldController.Refresh`, which `RefreshLifeData` runs when
-    /// asked to (`needRefreshShield`, which every caller but a stacking
-    /// buff's step passes, `IBEC_ChangeMaxLife.DoAdditiveEffect`): an active
-    /// shield with a maximum takes its new one from the unit's maximum life
-    /// times its life rate (`RefreshMaxEnergy`), full where it was full, and
-    /// otherwise its share of the old, an `FPoint` quotient, rounded, times
-    /// the new, truncated. The shield is active once its provider activated
-    /// it and until its unit dies (`EnergyShieldBehaviour.Active`,
-    /// `Deactive`), whether enabled or not.
+    /// Refreshes a unit's personal shield capacity and energy after a max-life
+    /// change (skipped only by stacking-buff max-life steps): derives the new
+    /// max from max life times shield rate, keeping full energy if full or
+    /// preserving the rounded Q32.32 energy ratio truncated to the new max.
+    /// Applies while the shield is active (from activation until unit death),
+    /// regardless of whether it is currently enabled.
     fn refresh_shield(&mut self) {
         let active = self.alive() && !self.travelling;
         let max_life = self.stats.max_life();
@@ -612,10 +586,9 @@ impl super::Actor {
         shield.maximum = maximum;
     }
 
-    /// The life `FightMech.RefreshLifeData` leaves as the maximum moves from
-    /// `before` to `after`: the whole of `after` for a unit at its whole
-    /// life, and its share of it for any other, which a maximum that did not
-    /// move can take one off.
+    /// Computes rescaled life when maximum life changes from `before` to
+    /// `after`: full life maps to `after`, otherwise scales by the rounded
+    /// Q32.32 ratio (which can drop by 1 even if `before == after`).
     fn share_life(&mut self, before: i64, after: i64) -> Result<()> {
         self.life = if self.life >= before {
             after
@@ -631,50 +604,27 @@ impl super::Actor {
 }
 
 impl Simulation {
-    /// Whether this target is one of the map's towers (`FightCrystal.IsTower`),
-    /// which is an actor of its own rather than one block of a construction.
+    /// Whether this target is one of the map's towers (an independent actor
+    /// rather than a construction block).
     pub(in crate::fight) fn is_tower(&self, target: super::FightActorRef) -> bool {
         matches!(target, super::FightActorRef::Building(id) if self.towers.losses.contains_key(&id))
     }
 
-    /// `FightTeamController.OnTowerDestoryed`: the fallen building's buff, on
-    /// every live object of its side, `FightTeam.activeActors`, in the order
-    /// they joined it: its units, and its constructions whose row lets a
-    /// tower's buff reach them.
+    /// Applies a fallen tower's loss buff to every live eligible actor on its
+    /// side in join order (units, then eligible constructions).
     pub(in crate::fight) fn lose_tower(&mut self, building_id: u64) -> Result<()> {
         let Some(loss) = self.towers.losses.get(&building_id).copied() else {
             return Ok(());
         };
-        // An interceptor is a plain `FightCrystal`, no buff target
-        // (`FightActor.IsBuffTarget`) and neither a `FightConstruction` nor a
-        // `FightTower`, so `BuffSystem.DoAddBuff` writes nothing on it.
-        let row = BuffRow {
-            buff_id: loss.buff_id,
-            technology: false,
-            clears_when_technologies_disabled: self
-                .towers
-                .config
-                .destroyed_buff
-                .clear_when_technologies_disabled,
-            max_life_rate: 0,
-            stacking: None,
-            summons: None,
-            divide: self.towers.config.destroyed_buff.buff_divide,
-            additive: self.towers.config.destroyed_buff.additive,
-            ticks: loss.ticks,
-            // `extract-towers.py` refuses a tower buff that steps.
-            step_ticks: 0,
-            source: SOURCE,
-            entries: self.towers.config.entries(),
-            disables_technology: false,
-            debuff: self.towers.config.destroyed_buff.debuff,
-            probability: CERTAIN,
-            invincible: false,
-            disables_recover: false,
-            life_change_rate: 0,
-            current_life_rate: 0,
-            exclude_mechs: Vec::new(),
-        };
+        // Non-tower, non-construction buildings (such as interceptors) are not
+        // buff targets and receive nothing.
+        let row = BuffRow::from_spec(
+            BuffSpec::from_destroyed_buff(loss.buff_id, &self.towers.config.destroyed_buff),
+            loss.ticks,
+            0,
+            SOURCE,
+            self.towers.config.entries(),
+        );
         let mut applied = Vec::new();
         // `activeActors` holds a side's units and constructions in the order
         // they joined it: the units deployed, then the constructions, then
@@ -732,24 +682,22 @@ impl Simulation {
         Ok(())
     }
 
-    /// `BuffSystem.DoAddBuff` rejects an explicitly ignored buff or a
-    /// source with no chance, adds a certain one outright, and otherwise
-    /// draws from the target's side (`GRRandom.IsProbabilityFail`). Only
-    /// after that does `BuffManager.AddBuff` reject a debuff under
-    /// invincibility; the attempt still consumed its draw.
+    /// Rejects ignored buffs or zero-probability sources, applies guaranteed
+    /// buffs outright, and otherwise rolls against the target side's RNG
+    /// stream. Invincibility rejects harmful buffs only after the probability
+    /// roll, so the attempt still consumes its RNG draw.
     pub(in crate::fight) fn buff_reaches(&mut self, actor_id: u64, row: &BuffRow) -> Result<bool> {
         let actor = &self.actors[&actor_id];
-        if (!row.technology && actor.placement.effects.ignored_buffs.contains(&row.buff_id))
+        if (!row.technology && actor.placement.effects.ignored_buffs.contains(&row.spec.id))
             || i32::try_from(actor.rules.unit_type_id)
                 .is_ok_and(|unit_id| row.exclude_mechs.contains(&unit_id))
             || row.probability <= 0
         {
             return Ok(false);
         }
-        // DoAddBuff rolls before BuffManager.AddBuff rejects a debuff under
-        // invincibility. The failed application still advances this side's
-        // random stream, which the next skill's attack interval also reads.
-        let blocked = row.debuff && actor.invincible();
+        // Probability roll runs before debuff/invincibility filtering so the
+        // side's random stream advances identically even when blocked.
+        let blocked = row.spec.debuff && actor.invincible();
         if row.probability >= CERTAIN {
             return Ok(!blocked);
         }
@@ -760,10 +708,8 @@ impl Simulation {
         Ok(draw < row.probability && !blocked)
     }
 
-    /// `BuffManager.AddBuff` of a buff that reaches the unit, recorded with
-    /// the object that wrote it when one did, after what the buff did as it
-    /// was written: a new buff's `Enter` and a running one's
-    /// `ReEnableDisposableEffect` both perform its once-only effects.
+    /// Applies or refreshes a buff on a unit and emits `buff_applied` after
+    /// running entry / re-enable one-shot effects.
     pub(in crate::fight) fn write_buff(
         &mut self,
         actor_id: u64,
@@ -772,8 +718,8 @@ impl Simulation {
         row: &BuffRow,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        // `Buff.Reset` of a buff that summons: the unit that adds it again
-        // becomes its source when its level is above the source's.
+        // Refreshing a death-summon buff replaces its source only when the new
+        // applicator has a strictly higher level.
         let level = |unit: Option<ObjectRef>| {
             unit.filter(|unit| unit.kind == ObjectKind::Unit)
                 .and_then(|unit| self.actors.get(&unit.id))
@@ -792,11 +738,11 @@ impl Simulation {
             .effects
             .technology_disable
             .unmeasured;
-        if row.disables_technology && !unmeasured.is_empty() {
+        if row.spec.disables_technology && !unmeasured.is_empty() {
             return Err(Error::new(format!(
                 "buff {} disables the technologies of unit {actor_id}, which carries {}, and \
                  switching that off mid-fight is not measured",
-                row.buff_id,
+                row.spec.id,
                 unmeasured.join(" and ")
             )));
         }
@@ -810,17 +756,15 @@ impl Simulation {
         {
             return Err(Error::new(format!(
                 "buff {} stacks a speed rate on unit {actor_id}, which ignores speed rates, \
-                 and `Buff.RefreshEffect` passing over it is not measured",
-                row.buff_id
+                 and refreshing over it is not measured",
+                row.spec.id
             )));
         }
         let was_disabled = actor.technology_disabled();
-        // `BuffManager.AddBuff` raises the unit's `DisableTechnology` count,
-        // and with it switches its technologies off
-        // (`TryAddCommonEffectController`), before `Buff.AddEffect`: a buff
-        // that disables an ignoring technology writes what it ignored.
+        // Technology disable activates before buff effects are written so a
+        // disabling buff still writes effects that a disabled technology ignored.
         let ignores_speed_rate = actor.ignores_speed_rate
-            && !(row.disables_technology
+            && !(row.spec.disables_technology
                 && !was_disabled
                 && actor
                     .placement
@@ -844,15 +788,15 @@ impl Simulation {
             }
         }
         if added {
-            // `IBEC_ChangeMaxLife.Enter`: the rate once, into the unit's own
-            // `DataSet`, whether the buff stacks or not.
+            // Apply the max-life rate once into the unit's own stat set on
+            // entry, regardless of whether the buff stacks.
             if let Some(entry) = running.life_entry() {
                 actor.stats.overlays.channel(Channel::Unit).write(entry);
             }
             actor.refresh_life_data()?;
         }
-        // The first buff that disables technology switches the unit's
-        // technologies off as it enters (`CBEC_DisableTechnology.Enter`).
+        // The first technology-disabling buff switches the unit's technologies
+        // off on entry.
         if !was_disabled && self.actors[&actor_id].technology_disabled() {
             self.switch_technologies(actor_id, false)?;
             self.actors
@@ -860,14 +804,13 @@ impl Simulation {
                 .expect("actor identity is stable")
                 .clear_self_buffs(events)?;
         }
-        if row.current_life_rate != 0 {
-            // Buff.ReEnableDisposableEffect runs before Buff.Reset. The
-            // controller still belongs to the first wave. Only the
-            // application event below names the wave renewing the buff.
+        if row.spec.current_life_rate != 0 {
+            // One-shot life change runs before reset, so it attributes to the
+            // existing buff's team/cause while the event below records the renewal.
             self.change_current_life(
                 actor_id,
                 (running.team, running.cause),
-                row.current_life_rate,
+                row.spec.current_life_rate,
                 events,
             )?;
         }
@@ -877,11 +820,9 @@ impl Simulation {
         Ok(())
     }
 
-    /// `IBEC_ChangeCurrentLife.Perform`: the unit's life now times the rate,
-    /// its whole part. A loss is a hit of no object under the buff's side,
-    /// unaffected by damage amplification (`PerformHitTargetEffect` with
-    /// `isAmplifyDamageAffected` false): a Rhino of 19297 loses 3860 to
-    /// Disintegration's −0.2.
+    /// Applies an immediate current-life percentage change (truncated to an
+    /// integer): losses bypass damage amplification and are applied as
+    /// sourceless hits under the buff's side.
     fn change_current_life(
         &mut self,
         actor_id: u64,
@@ -934,9 +875,8 @@ impl Simulation {
         }
     }
 
-    /// `BuffManager.Update`, last in `FightConstruction.Update`: a
-    /// construction's buffs one tick older, and those whose time is up taken
-    /// away.
+    /// Advances a construction's active buffs by one tick (at the end of its
+    /// update) and removes expired buffs.
     pub(in crate::fight) fn update_construction_buffs(
         &mut self,
         building_id: u64,
@@ -963,11 +903,11 @@ impl Simulation {
         Ok(())
     }
 
-    /// The buffs a construction had when it fell, `cleared`, to precede its
-    /// `building_destroyed`: last first, as `BuffManager.Clear` removes them.
+    /// Clears a fallen construction's buffs in reverse order and emits
+    /// `cleared` events prior to `building_destroyed`.
     pub(in crate::fight) fn construction_buffs_cleared(&mut self, building_id: u64) -> Vec<Event> {
-        // `BuffManager.Clear` withdraws each effect from the construction's
-        // data too. Its in-flight projectiles read that damage when they hit.
+        // Clearing withdraws each buff modifier from the construction's stats
+        // as well, so its in-flight projectiles read the unbuffed damage.
         if let Some(construction) = self.constructions.get_mut(&building_id) {
             construction.attack_damage = construction.attack.base_damage;
         }
@@ -986,13 +926,10 @@ impl Simulation {
             .unwrap_or_default()
     }
 
-    /// `BuffManager.RemoveBuffEffect` as a beam turns the unit: every running
-    /// buff, last first, but those `kept` names, is removed (`RemoveBuff`)
-    /// and recorded `team_changed`. What each wrote goes, the life is
-    /// refreshed, and the last that disabled technology switches them on
-    /// again as it leaves (`CBEC_DisableTechnology.Exit`). The build keeps a
-    /// buff `IsSameBuff` matches with a kept one; none of the kept rows
-    /// shares a divide here, so their ids are what is matched.
+    /// Removes every active buff (in reverse order) except those listed in
+    /// `kept` when a unit changes teams, recording `team_changed`, refreshing
+    /// life, and re-enabling technologies if the last disabling buff leaves.
+    /// Kept rows have distinct divides so matching by ID is equivalent.
     pub(in crate::fight) fn remove_buffs_on_turn(
         &mut self,
         actor_id: u64,
@@ -1029,9 +966,9 @@ impl Simulation {
         Ok(())
     }
 
-    /// The buffs a unit that died this tick had, `cleared`, to follow its
-    /// `unit_died`: the ones it still runs, or the ones its update already
-    /// dropped, last first, as `BuffManager.Clear` removes them.
+    /// Emits `cleared` events (in reverse order) after `unit_died` for buffs
+    /// still active on a unit that died this tick or already dropped during
+    /// its update.
     pub(in crate::fight) fn buffs_cleared_by_death(&mut self, actor_id: u64) -> Vec<Event> {
         let running = self
             .actors
@@ -1058,11 +995,8 @@ impl Simulation {
             .collect()
     }
 
-    /// Every buff a live unit still runs, taken off and written as cleared
-    /// in each team's unit order and then its construction order, before
-    /// the next team exits (`FightTeam.ExitFight`): each actor's `BuffManager.Clear`
-    /// as the fight's objects are let go, which removes an actor's buffs last
-    /// first.
+    /// Clears all remaining buffs on surviving actors at fight end (in team
+    /// order: units then constructions, each actor's buffs in reverse order).
     pub(in crate::fight) fn clear_buffs_as_the_fight_ends(
         &mut self,
         events: &mut Vec<Event>,
@@ -1070,9 +1004,8 @@ impl Simulation {
         let unit_order = self.units_in_update_order();
         let teams = self.team_random.keys().copied().collect::<Vec<_>>();
         for team in teams {
-            // Each side's units in the order they joined it (`activeActors`): the
-            // Crawlers a Steel Ball's death summoned, in the order they joined,
-            // whatever their identities.
+            // Each side's units in join order (including death-summoned units
+            // in the order they joined, regardless of identity).
             for actor_id in unit_order.iter().copied() {
                 let actor = self
                     .actors
@@ -1091,15 +1024,14 @@ impl Simulation {
                     ));
                     actor.withdraw_buff(&buff)?;
                     if was_disabled && !actor.technology_disabled() {
-                        // `BuffManager.RemoveBuff` exits its common disable
-                        // controller before removing the next buff. Restored
-                        // effects still see that buff and its life modifier.
+                        // Removing a technology-disabling buff re-enables
+                        // technologies before the next buff is removed, so
+                        // restored effects still see subsequent buffs' rates.
                         self.switch_technologies(actor_id, true)?;
                     }
                 }
-                // `IBEC_ChangeMaxLife.Exit` takes its rate out, and the life is
-                // refreshed: a Rhino with Combat Evolvement ends the fight at its
-                // share of its bare maximum.
+                // Removing a max-life buff withdraws its rate and refreshes
+                // life against the unit's bare maximum.
                 self.actors
                     .get_mut(&actor_id)
                     .unwrap()
@@ -1134,17 +1066,10 @@ impl Simulation {
         Ok(())
     }
 
-    /// `BuffManager.Clear` in the dead unit's `FightMech.ExitFight`, after
-    /// the tick's projectiles and death explosions but before deactivation.
-    /// A Fang of the two-tower fight
-    /// killed by a Steel Ball's beam lands its projectile the same tick for
-    /// the debuffed 6; one that died two ticks before its projectile landed
-    /// lands it for the full 63; and a Vulcan of 67158166 r4 killed before its
-    /// own update lands its shell that tick for the debuffed 7, not 74. The
-    /// last buff that disabled technology switches them on again as it goes
-    /// (`CBEC_DisableTechnology.Exit`): a Vulcan with Scorching Fire that an
-    /// Electromagnetic Shot struck deals 97 while they are off, and the shot
-    /// it left in the air as it died lands for its 161.
+    /// Clears a dead unit's buffs at fight exit, after the tick's projectiles
+    /// and death explosions resolve but before deactivation, so same-tick
+    /// projectiles see the unit's active buffs while later-tick projectiles
+    /// see cleared stats and re-enabled technologies.
     pub(in crate::fight) fn drop_buffs_of_the_dead(&mut self, actor_id: u64) -> Result<()> {
         let actor = self
             .actors
@@ -1168,17 +1093,16 @@ impl Simulation {
         Ok(())
     }
 
-    /// `Buff.Update` of one buff: its duration and `stepTime` a tick on, and at
-    /// `stepTimeConfig` back to zero and each of the buff's controllers
-    /// updated, of which only `IBEC_ChangeLIfe` acts here. `Buff.Reset` leaves
-    /// the step where it was.
+    /// Advances one buff's duration and periodic step timer by one tick;
+    /// triggers periodic life-change effects when the step counter reaches
+    /// `step_ticks` (refreshes preserve the step timer).
     fn update_buff(&mut self, actor_id: u64, index: usize, events: &mut Vec<Event>) -> Result<()> {
         let actor = self
             .actors
             .get_mut(&actor_id)
             .expect("actor identity is stable");
-        // `Buff.Update`: its step one tick on, and its controllers'
-        // update as the step comes round.
+        // Advance the periodic step counter and trigger periodic controllers
+        // when it reaches `step_ticks`.
         let running = &mut actor.buffs[index];
         running.elapsed = running.elapsed.saturating_add(1);
         running.step += 1;
@@ -1192,10 +1116,9 @@ impl Simulation {
         if rate == 0 {
             return Ok(());
         }
-        // `IBEC_ChangeLIfe.Update`: the unit's maximum life times the
-        // rate, its whole part. A loss is a hit of no object under the
-        // buff's side that the rate on damage taken does not affect,
-        // marked `isDirectHit` to bypass the unit's personal shield.
+        // Periodic life change: truncated `max_life * rate`; losses apply as
+        // direct sourceless hits under the buff's side, bypassing damage-taken
+        // rates and personal shields.
         let change = actor.stats.max_life().saturating_mul(rate) >> 32;
         match change.cmp(&0) {
             std::cmp::Ordering::Less => {
@@ -1212,8 +1135,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `BuffManager.Update`: every running buff one tick older, and those
-    /// whose time is up taken away.
+    /// Advances every running buff on a unit by one tick and removes expired
+    /// buffs.
     pub(in crate::fight) fn update_buffs(
         &mut self,
         actor_id: u64,
@@ -1232,8 +1155,7 @@ impl Simulation {
                 // unit's own life rate, and every other buff's entries stay.
                 actor.withdraw_buff(&buff)?;
                 actor.refresh_life_data()?;
-                // The last buff that disables technology switches them on again
-                // as it leaves (`CBEC_DisableTechnology.Exit`).
+                // Re-enable technologies when the last disabling buff expires.
                 if was_disabled && !actor.technology_disabled() {
                     self.switch_technologies(actor_id, true)?;
                 }
@@ -1247,18 +1169,12 @@ impl Simulation {
         Ok(())
     }
 
-    /// `FightEffectSystem.DisableEffect` and `EnableEffect` of a unit's
-    /// technologies: what they wrote taken away or written again
-    /// (`IEffectProviderDataSource.RemoveData`, `AddData`), its life
-    /// refreshed to the maximum that leaves it (`FightMech.RefreshLifeData`),
-    /// and its skill's current interval made again without its stagger
-    /// (`FightSkill.RefreshAttackInterval`): a Rhino with Mechanical Rage
-    /// waits 18 ticks between blows where it waited 12, and a Marksman with
-    /// Assault Mode's drawn 69 becomes its plain 62.
+    /// Disables or re-enables a unit's switchable technologies, removing or
+    /// re-applying their stat modifiers, refreshing current life to the new
+    /// maximum, and refreshing skill attack intervals without stagger.
     pub(in crate::fight) fn switch_technologies(&mut self, actor_id: u64, on: bool) -> Result<()> {
-        // EffectProvider.EnableCheck calls ActiveCheck first. During super
-        // deployment only permanent sources pass; Technology's
-        // IsPermanentEffect is false, so neither switching direction acts.
+        // During super deployment only permanent effects are active;
+        // technologies are non-permanent so neither direction acts.
         if self.actors[&actor_id].travelling {
             return Ok(());
         }
@@ -1268,12 +1184,9 @@ impl Simulation {
             .actors
             .get_mut(&actor_id)
             .expect("actor identity is stable");
-        // `PreemptiveSkillController.Update` gives an active permanent
-        // preemptive skill back up while its source can be disabled
-        // (`IEffectProviderDataSource.CanDisable` and
-        // `OnPermanentPreemptiveSkillDeactive`), which is not measured.
-        // A melee-mode source has ignoreElectricEffect set and remains
-        // active: TechnologyDisable already keeps only switchable sources.
+        // Permanent preemptive skills backed by switchable sources are
+        // disabled alongside their sources; sources ignoring EMP stay active
+        // because `TechnologyDisable` holds only switchable sources.
         let preemptive_switches = actor
             .skills
             .extras
@@ -1294,8 +1207,7 @@ impl Simulation {
                  skill is active, and giving it up is not measured"
             )));
         }
-        // `FightEffectMananger.DisableEffect` and `EnableEffect`: every
-        // provider beside the numbers' its technologies reach.
+        // Toggle every non-stat provider attached to the unit's technologies.
         for provider in actor.placement.effects.technology_disable.providers.clone() {
             self.switch_provider(actor_id, provider, on)?;
         }
@@ -1311,9 +1223,9 @@ impl Simulation {
         if sources.is_empty() {
             return Ok(());
         }
-        // FightEffectMananger.EnableEffect first visits IUnitStateModifiler
-        // sources, then the rest; DisableEffect visits them last. FlyTech
-        // changes conditional officer data before ordinary life rates return.
+        // Re-enabling visits unit-state modifiers (such as flight toggles)
+        // first so conditional officer stats update before ordinary life rates
+        // return; disabling visits them last.
         sources.sort_by_key(|source| source.changes_domain != on);
         for source in sources {
             let actor = self
@@ -1332,8 +1244,8 @@ impl Simulation {
                 } else {
                     channel.remove(entry);
                 }
-                // FightMech.AddData/RemoveData for a life-rate modifier refresh
-                // the gauge immediately, before the next source changes it.
+                // Life-rate modifiers refresh the life gauge immediately
+                // before the next source modifies it.
                 if entry.index == Index::MaxLife {
                     actor.refresh_life_data()?;
                 }
@@ -1362,10 +1274,9 @@ impl Simulation {
                 actor.refresh_domain_effects(on, self.step_now);
             }
             actor.refresh_life_data()?;
-            // Technology.AddData/RemoveData visits GetSkills through
-            // SkillDataModifier.AvaliableCheck: inherited-data extras refresh
-            // even while disabled; independent extras require the source's
-            // IsExtraSkillEffect.
+            // Inherited-data extra skills refresh even while disabled;
+            // independent extra skills refresh only when the source targets
+            // extra skills.
             actor.refresh_common_skill_data(self.step_now, source.inverse_air_extra_skills)?;
         }
         self.refresh_projectile_performers(projectile_counts);
@@ -1389,21 +1300,18 @@ pub(in crate::fight) const fn rate(raw: i64) -> Correction {
     }
 }
 
-/// A construction's running buffs and what they write: the `BuffManager`
-/// a `FightConstruction` carries, which a unit's stats hold for it.
+/// A construction's running buffs and the stat modifiers they apply.
 #[derive(Debug, Clone, Default)]
 pub(in crate::fight) struct BuildingBuffs {
     buffs: Vec<RunningBuff>,
     pub(in crate::fight) overlays: Overlays,
 }
 
-/// `BuffManager.AddBuff`: a buff already running that `IsSameBuff` matches,
-/// the same row or one of the same nonzero divide, is `Buff.Reset`,
-/// lengthened by the new row's duration when additive and started over
-/// otherwise; any other is added. The running buff is returned, with whether
-/// it is new and the entries to write now: a new buff's that its unit does
-/// not ignore (`Buff.AddEffect`), and those a reset one held that its unit
-/// no longer ignores (`Buff.Reset`).
+/// Adds a new buff or refreshes an existing matching buff (same row ID or
+/// same nonzero `buff_divide`), extending duration in additive mode or
+/// restarting otherwise. Returns the running buff, whether it is new, and the
+/// entries to apply now (skipping ignored effect types on new buffs, and
+/// applying previously deferred entries once no longer ignored on refresh).
 fn add_buff(
     buffs: &mut Vec<RunningBuff>,
     row: &BuffRow,
@@ -1432,10 +1340,10 @@ fn add_buff(
         .iter()
         .partition::<Vec<Entry>, _>(|entry| ignores_speed_rate && is_speed_rate(entry));
     let running = RunningBuff {
-        buff_id: row.buff_id,
+        buff_id: row.spec.id,
         technology: row.technology,
-        divide: row.divide,
-        additive: row.additive,
+        divide: row.spec.divide,
+        additive: row.spec.additive,
         elapsed: 0,
         duration: row.ticks,
         step: 0,
@@ -1447,11 +1355,11 @@ fn add_buff(
         cause: source_actor,
         source_actor: source_actor
             .filter(|source| matches!(source.kind, ObjectKind::Unit | ObjectKind::Building)),
-        disables_technology: row.disables_technology,
-        invincible: row.invincible,
-        disables_recover: row.disables_recover,
-        life_change_rate: row.life_change_rate,
-        max_life_rate: row.max_life_rate,
+        disables_technology: row.spec.disables_technology,
+        invincible: row.spec.invincible,
+        disables_recover: row.spec.disables_recover,
+        life_change_rate: row.spec.life_change_rate,
+        max_life_rate: row.spec.max_life_rate,
         summons: row.summons,
         stack: row.stacking.map(|rule| StackStep {
             rule,
@@ -1460,26 +1368,25 @@ fn add_buff(
             life: 1,
             life_held: false,
         }),
-        clears_when_technologies_disabled: row.clears_when_technologies_disabled,
+        clears_when_technologies_disabled: row.spec.clears_when_technologies_disabled,
     };
     buffs.push(running.clone());
     (running, true, entries)
 }
 
-/// Whether an entry is a buff's `BuffDataFloatRate.MoveSpeedChangeRate`,
-/// which a unit that ignores `BuffEffectType.SpeedChangeRate` leaves
-/// unwritten.
+/// Whether an entry modifies movement speed rate, which units ignoring
+/// movement-speed buffs leave unwritten.
 fn is_speed_rate(entry: &Entry) -> bool {
     entry.index == Index::MoveSpeed && matches!(entry.correction, Correction::Rate { .. })
 }
 
-/// `Buff.IsSameBuff`: the same row, or one of the same nonzero divide.
+/// Two buffs match when they share the same row ID or the same nonzero divide.
 fn same_buff(running: &RunningBuff, row: &BuffRow) -> bool {
-    (running.technology == row.technology && running.buff_id == row.buff_id)
-        || (row.divide != 0 && running.divide == row.divide)
+    (running.technology == row.technology && running.buff_id == row.spec.id)
+        || (row.spec.divide != 0 && running.divide == row.spec.divide)
 }
 
-/// `BuffManager.Update` removes the buff immediately after its own update.
+/// Immediately removes a zero-duration buff after its own update.
 fn take_expired_buff(
     buffs: &mut Vec<RunningBuff>,
     index: usize,

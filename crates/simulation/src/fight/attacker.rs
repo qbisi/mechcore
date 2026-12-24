@@ -1,45 +1,32 @@
-//! What a skill asks of whoever owns it: `ISkillOwner` and `IAttacker`.
+//! Owner-agnostic combat view ([`Attacker`]) consumed by skill state machines.
 //!
-//! The build runs one skill machine for every owner. `FightMech.Update` and
-//! `FightConstruction.Update` both call `SkillManager.Update` and then
-//! `SkillManager.UpdateWeaponRotateion`, and the machine's states
-//! (`SkillIdleState`, `SkillAttackState`, `SkillReloadingState`, the
-//! checkers) never ask what kind of owner they serve. What differs between a
-//! unit and a construction reaches them only through the two interfaces: where
-//! the owner stands and how big it is (`GetMainTransform`, `GetRadius`), how
-//! far it reaches (`GetAttackRange`, `GetMinAttackRange`), what its attack
-//! angle is measured against (`GetAttackAngle`), how fast its weapons turn
-//! (`GetRotateSpeed`), and whether it searches at all
-//! (`IsMechSearchTargetEnabled`).
-//!
-//! [`Attacker`] is that answer, read once from the owner. Everything the skill
-//! decides from it is written once, here and in `skill/`; a question that
-//! needs an owner's kind is a question these interfaces do not ask.
+//! Units and firing constructions share a single skill update and weapon
+//! rotation machine. Differences between owner kinds—world position and
+//! collision radius, attack/minimum range, attack-angle reference facing,
+//! weapon rotation speed, and search eligibility—are projected into
+//! [`Attacker`] once per query so `skill/` logic remains uniform.
 
 use super::*;
 use crate::data::{
     Index, Overlay, ProjectileBurstAdd, ProjectileLifeRate, lock_target, switched_targets,
 };
 
-/// `ProjectileMultiAttackPerformer.PROJECTILE_INTERVAL`: the time between two
-/// projectiles of a burst whose own is zero or less, 0.2 seconds in Q32.32.
+/// Fallback interval between projectiles in a burst when the configured
+/// release interval is non-positive: 0.2 seconds in Q32.32.
 const PROJECTILE_INTERVAL_Q32: i64 = 0x3333_3333;
 
-/// What an owner's attack angle is measured against.
+/// Reference facing against which attack-angle checks are measured.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::fight) enum Facing<'a> {
-    /// The owner's own rotation: a unit without a body, whose weapon has no
-    /// transform of its own, falls back to the `FightMech` transform in
-    /// `SkillAttackAngleChecker`.
+    /// Owner's root body rotation (units without an independent turret/body).
     Root(i64),
-    /// Every weapon's rotation: a unit with a body, and a construction.
+    /// Per-weapon rotations (bodied units and constructions).
     Weapons(&'a [i64]),
 }
 
 impl Facing<'_> {
-    /// Whether a point `dx`, `dz` off the owner is within half an attack
-    /// angle of the root, or of every weapon, by `FightUtility.CalculateAngle`;
-    /// an owner with no weapon faces nothing.
+    /// Returns whether offset `(dx, dz)` lies within `half_angle_mdeg` of the
+    /// root rotation or every weapon rotation; empty weapon slices return false.
     pub(in crate::fight) fn faces_offset(self, dx: i64, dz: i64, half_angle_mdeg: i64) -> bool {
         let half_angle_q32 = mdeg_to_degrees_q32(half_angle_mdeg);
         match self {
@@ -54,12 +41,12 @@ impl Facing<'_> {
     }
 }
 
-/// The range test supplied by the native `IAttacker` implementation.
+/// Edge-to-edge distance check semantics for range queries.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::fight) enum RangeCheck {
-    /// `FightSkill.IsActorInAttackRange`: between minimum and maximum.
+    /// Skill range check: inclusive `[min_range, attack_range]`.
     Skill,
-    /// `FightMech.IAttacker.IsActorInAttackRange`: strictly inside range - 1m.
+    /// Unit self-search range check: strictly inside `attack_range - 1 m`.
     Mech,
 }
 
@@ -84,75 +71,55 @@ pub(in crate::fight) struct Attacker<'a> {
     pub(in crate::fight) query_x_q32: i64,
     pub(in crate::fight) query_z_q32: i64,
     pub(in crate::fight) query_rotation_q32: i64,
-    /// `ISkillOwner.GetRadius`: reach is measured edge to edge from it.
+    /// Collision radius used for edge-to-edge reach calculations, in space units.
     pub(in crate::fight) radius: i64,
-    /// How high its shots leave from.
+    /// Launch altitude for shots, in space units.
     pub(in crate::fight) y: i64,
-    /// The skill row.
+    /// Static skill configuration.
     pub(in crate::fight) attack: &'a AttackConfig,
-    /// Which domains it attacks: the row's, switched by its `DataSet`
-    /// (`FightSkill.IsAirAttack`, `IsGroundAttack`).
+    /// Effective targetable domains after overlay modifiers.
     pub(in crate::fight) targets: AttackTargets,
-    /// What its `ProjectileSpeedValue` adds to the row's projectile speed,
-    /// millimetres a second.
+    /// Additive projectile speed bonus from overlays, in space units per second.
     pub(in crate::fight) projectile_speed_add: i64,
-    /// Its `ProjectileLifeRate`.
+    /// Projectile lifetime multiplier from overlays.
     pub(in crate::fight) projectile_life_rate: ProjectileLifeRate,
-    /// What its `DataSet` adds to its projectiles' count, the time between
-    /// two and how far each may land from its target.
+    /// Additive burst count, interval, and scatter modifiers from overlays.
     pub(in crate::fight) projectile_burst_add: ProjectileBurstAdd,
-    /// `FightSkill.IsLockTarget`: the row's flag, turned over by what its
-    /// `DataSet` holds.
+    /// Effective homing/target-lock flag after overlay overrides.
     pub(in crate::fight) lock_target: bool,
-    /// `IAttacker.GetMinAttackRange`: the row's minimum range with its
-    /// `DataSet`'s `MinAttackRangeValue` added, millimetres.
+    /// Effective minimum attack range (base plus overlay bonus), in space units.
     pub(in crate::fight) min_range: i64,
-    /// `IAttacker.GetAttackRange`, with whatever corrects it.
+    /// Effective maximum attack range after overlays, in space units.
     pub(in crate::fight) attack_range: i64,
     range_check: RangeCheck,
-    /// What one blow deals, with whatever corrects it.
+    /// Effective per-hit damage after overlays.
     pub(in crate::fight) attack_damage: i64,
-    /// `FightSkill.GetSplashRange`: the description's splash with the
-    /// skill's `SplashRangeValue` added.
+    /// Effective splash radius (base plus overlay bonus), in space units.
     pub(in crate::fight) splash_radius: i64,
-    /// The attack interval, in Q32.32 seconds, with whatever corrects it.
+    /// Effective attack interval after overlays, in Q32.32 seconds.
     pub(in crate::fight) attack_interval_q32: i64,
     pub(in crate::fight) facing: Facing<'a>,
-    /// Whether its weapons turn on a transform of their own, which the attack
-    /// angle is then measured from: a unit with a body, and a construction.
-    /// A unit without one falls back to its root.
+    /// Whether weapons rotate on their own transform (bodied units and
+    /// constructions); non-bodied units measure attack angles from root facing.
     pub(in crate::fight) has_body: bool,
-    /// `ISkillOwner.GetRotateSpeed`, as one update's turn in Q32.32 degrees.
+    /// Per-tick weapon turn speed in Q32.32 degrees.
     pub(in crate::fight) turn_q32: i64,
-    /// The rotation window `Selector.CalculateRotationData` hands
-    /// `CalculateScore`, as how far it reaches to the left and to the right
-    /// of the rotation it scores against: a candidate in range outside it
-    /// takes the out-of-range penalty. A unit's window is the whole turn,
-    /// `Angle0` to `Angle360`, which `CalculateScore` does not check; a
-    /// construction's skill's is its attack angle either side of its weapon,
-    /// at every rotation, as the recorded `CalculateScore` arguments show,
-    /// and a weapon turning within an arc has the arc widened by the attack
-    /// angle. The construction's own search, whose lock nothing aims or fires
-    /// from, has none.
+    /// Optional `(left, right)` angular search window around `query_rotation_q32`:
+    /// candidates in range outside this window receive the out-of-range score
+    /// penalty. `None` represents a full 360-degree window (standard units);
+    /// constructions use `±attack_half_angle`, and arc-limited weapons use
+    /// their arc widened by `attack_half_angle`.
     pub(in crate::fight) rotation_window_q32: Option<(i64, i64)>,
-    /// Whether its skill searches at all: a construction without a
-    /// `ConstructionSearchTargetController`, which its row's
-    /// `IsEnableSearchTarget` decides, never finds a target.
+    /// Whether target searching is enabled for this owner.
     pub(in crate::fight) searches: bool,
-    /// Whether its selector is a `LifePriorityTargetSelector` of
-    /// `CurrentLifeHighestFirst`, which a technology turned its unit's main
-    /// skill to (`SkillSearchTargetProvider`).
+    /// Whether the main skill uses highest-current-life target selection.
     pub(in crate::fight) life_priority: bool,
-    /// What its search counts off a candidate's distance by the candidate's
-    /// domain, millimetres: the `airTargetDistanceScoreOffset` and
-    /// `groundTargetDistanceScoreOffset` that
-    /// `SearchTargetController.SetTargetSelector` hands a `DistanceIntensify`
-    /// selector from the skill's `AttackRangeValueAir` and
-    /// `AttackRangeValueGround`, and none a `Normal` one gets.
+    /// Per-domain distance score offsets (in space units) applied by
+    /// distance-intensified target selectors; zero for standard selectors.
     pub(in crate::fight) score_offsets: ScoreOffsets,
 }
 
-/// A selector's distance offsets by domain, millimetres.
+/// Per-domain distance score offsets in space units.
 #[derive(Debug, Clone, Copy, Default)]
 pub(in crate::fight) struct ScoreOffsets {
     air: i64,
@@ -160,10 +127,9 @@ pub(in crate::fight) struct ScoreOffsets {
 }
 
 impl ScoreOffsets {
-    /// What `Selector.Calculate` hands `DistanceScoreCalculator.Calculate`
-    /// for a candidate, which counts it off the distance: the offset for its
-    /// domain, less `ScoreRatingTargetSelector.invisibleActorDistanceScoreOffset`
-    /// for one that is not visible, which is minus 40 metres.
+    /// Returns the distance score offset for a candidate of `domain` and
+    /// `visible` state, subtracting `INVISIBLE_DISTANCE_SCORE_OFFSET` (40 m)
+    /// when not visible.
     pub(in crate::fight) fn for_candidate(self, domain: UnitDomain, visible: bool) -> i64 {
         let offset = match domain {
             UnitDomain::Air => self.air,
@@ -178,21 +144,20 @@ impl ScoreOffsets {
 }
 
 impl Attacker<'_> {
-    /// Whether a target of this radius at this point is within reach, edge to
-    /// edge: `IAttacker.IsActorInAttackRange`.
+    /// Returns whether a target of `radius` at `(x_q32, z_q32)` is within
+    /// edge-to-edge attack range.
     pub(in crate::fight) fn reaches(&self, x_q32: i64, z_q32: i64, radius: i64) -> bool {
         self.reaches_within(x_q32, z_q32, radius, self.attack_range)
     }
 
-    /// Whether a point of a shield's surface is within reach: the range with
-    /// the skill's `extraShieldAttackRange` added (`FightSkill.IsInAttackRange`
-    /// with `useExtraRange`, as `SkillAttackRangeChecker` asks it of a shield).
+    /// Returns whether a shield surface point at `(x_q32, z_q32)` lies within
+    /// `shield_range()` of the owner's edge.
     pub(in crate::fight) fn reaches_shield(&self, x_q32: i64, z_q32: i64) -> bool {
         self.reaches_within(x_q32, z_q32, 0, self.shield_range())
     }
 
-    /// The range a shield is reached within: `IAttacker.GetAttackRange` and
-    /// the skill's `extraShieldAttackRange`.
+    /// Effective attack range against shields (`attack_range + extra_shield_range`),
+    /// in space units.
     pub(in crate::fight) fn shield_range(&self) -> i64 {
         self.attack_range
             .saturating_add(self.attack.extra_shield_range())
@@ -218,9 +183,8 @@ impl Attacker<'_> {
         }
     }
 
-    /// Whether a point is within the attack angle: `FightUtility.CalculateAngle`
-    /// of two transforms reads a target standing on the owner's own position
-    /// as angle 0, straight ahead of every weapon.
+    /// Returns whether `(x_q32, z_q32)` lies within the attack half-angle; a
+    /// co-located point yields angle 0 and is always in front.
     pub(in crate::fight) fn faces_point(&self, x_q32: i64, z_q32: i64) -> bool {
         self.facing.faces_offset(
             x_q32.saturating_sub(self.x_q32),
@@ -237,16 +201,14 @@ impl Attacker<'_> {
         )
     }
 
-    /// `FightProjectileSkill.GetProjectileCount`: how many projectiles a
-    /// burst fires.
+    /// Effective number of projectiles fired in one burst.
     pub(in crate::fight) fn projectile_count(&self) -> usize {
         self.projectile_burst_add
             .count(self.attack.projectile_count())
     }
 
-    /// `ProjectileMultiAttackPerformer.OnStartFirstPerform`'s
-    /// `performIntervalTime`: the skill's `GetProjectileDuration`, or
-    /// `PROJECTILE_INTERVAL` when that is zero or less, in whole updates.
+    /// Inter-projectile burst delay in whole logic steps (falling back to
+    /// `PROJECTILE_INTERVAL_Q32` when non-positive).
     pub(in crate::fight) fn projectile_interval_steps(&self) -> u64 {
         let duration = self
             .projectile_burst_add
@@ -260,8 +222,7 @@ impl Attacker<'_> {
         })
     }
 
-    /// `FightSkill.GetRandomTargetRange`: the radius its projectiles land
-    /// within about their target, millimetres.
+    /// Random target landing scatter radius around the target, in space units.
     pub(in crate::fight) fn projectile_target_offset_radius(&self) -> i64 {
         self.projectile_burst_add
             .random_range(self.attack.projectile_target_offset_radius())
@@ -293,26 +254,24 @@ impl Attacker<'_> {
 }
 
 impl Simulation {
-    /// A side's `FightTeam.random`.
+    /// Returns the deterministic PRNG stream for `team`.
     pub(in crate::fight) fn side_random(&mut self, team: u32) -> Result<&mut GrRandom> {
         self.team_random
             .get_mut(&team)
             .ok_or_else(|| Error::new(format!("side {team} has no random stream")))
     }
 
-    /// `FightActor.ChangeTeam`: a unit changing side leaves its old side's
-    /// list and `FightTeamController.AddActor` appends it to its new one's,
-    /// so it updates after every unit already there.
+    /// Moves `unit_id` to the end of `active_actors` when it changes teams so
+    /// it updates after units already on its new side.
     pub(in crate::fight) fn joins_side_last(&mut self, unit_id: u64) {
         let unit = FightActorRef::Unit(unit_id);
         self.active_actors.retain(|&actor| actor != unit);
         self.active_actors.push(unit);
     }
 
-    /// Every unit in the order its side updates it (`activeActors`): the
-    /// deployed ones in the fight's update order, then each summon and each
-    /// unit turned in the order it joined, and anything else made since in
-    /// identity order.
+    /// Returns all units in deterministic update order: initially deployed
+    /// units, followed by summoned and team-converted units in join order,
+    /// then any other dynamically created units in ID order.
     pub(in crate::fight) fn units_in_update_order(&self) -> Vec<u64> {
         let active_units = self
             .active_actors
@@ -334,10 +293,9 @@ impl Simulation {
         listed.chain(made).collect()
     }
 
-    /// The owner of a skill, as its skill sees it.
-    /// The unit itself as the attacker its own search scores for
-    /// (`FightMech` as `IAttacker`): its root's transform where it stands as
-    /// it updates, the whole turn its window, and its main skill's range.
+    /// Builds the unit-level [`Attacker`] view used for self-search: live
+    /// position and body rotation, 360-degree window, `RangeCheck::Mech`, and
+    /// default score selector (no distance offsets or life-priority override).
     pub(in crate::fight) fn mech_attacker(&self, actor_id: u64) -> Option<Attacker<'_>> {
         let actor = self.actors.get(&actor_id)?;
         let mut source = self.attacker(FightActorRef::Unit(actor_id))?;
@@ -346,16 +304,15 @@ impl Simulation {
         source.query_rotation_q32 = actor.body_rotation_q32;
         source.rotation_window_q32 = None;
         source.range_check = RangeCheck::Mech;
-        // `MechSearchTargetController` keeps the selector it was made with.
+        // Unit-level self-search retains default scoring without skill overrides.
         source.score_offsets = ScoreOffsets::default();
         source.life_priority = false;
         Some(source)
     }
 
-    /// `FightSkill.GetAttackRange` of a unit's main skill, which
-    /// `FightMech.GetAttackRange` answers too: its `AttackRangeAirProperty`
-    /// while it locks a unit that flies, and its `AttackRangeGroundProperty`
-    /// otherwise.
+    /// Effective attack range of `actor_id`'s main skill against its currently
+    /// locked target's domain (air range when locking an air target, ground
+    /// range otherwise), in space units.
     pub(in crate::fight) fn main_attack_range(&self, actor_id: u64) -> i64 {
         let actor = &self.actors[&actor_id];
         actor
@@ -363,8 +320,7 @@ impl Simulation {
             .attack_range_against(self.main_lock_domain(actor))
     }
 
-    /// `FightSkill.GetMinAttackRange` of a unit's main skill: its row's
-    /// minimum range with its `MinAttackRangeValue` added, millimetres.
+    /// Effective minimum attack range of `actor_id`'s main skill, in space units.
     pub(in crate::fight) fn main_min_range(&self, actor_id: u64) -> i64 {
         let actor = &self.actors[&actor_id];
         actor
@@ -382,10 +338,9 @@ impl Simulation {
             .attack_range_q32_against(self.main_lock_domain(actor))
     }
 
-    /// `DamageCalculator.GetAttackDamage` of a unit's main skill: its
-    /// `AirDamageProperty` while it attacks a unit that flies, and its
-    /// `GroundDamageProperty` otherwise. The native attack target can remain
-    /// through cooling after the lock has gone.
+    /// Effective attack damage of `actor_id`'s main skill against its named
+    /// attack target's domain (which can persist through cooling after the
+    /// lock clears).
     pub(in crate::fight) fn main_attack_damage(&self, actor_id: u64) -> i64 {
         let actor = &self.actors[&actor_id];
         actor
@@ -393,7 +348,7 @@ impl Simulation {
             .attack_damage_against(self.attack_domain(actor.skills.main.named_attack_target()))
     }
 
-    /// Whether what a unit's main skill locks flies (`lockTarget.IsFly`).
+    /// Returns the domain of `actor`'s main-skill lock target (defaulting to ground).
     fn main_lock_domain(&self, actor: &Actor) -> UnitDomain {
         self.attack_domain(actor.skills.main.lock_target)
     }
@@ -526,10 +481,10 @@ impl Simulation {
         }
     }
 
-    /// `ExtraSkillSystem.AddMech` writes the source's base damage reduction
-    /// onto each extra skill. `ExtraSkillProvider.DisableEffect` removes it
-    /// from the main skill alone; a disabled extra finishing its pending blow
-    /// still reads its own entry.
+    /// Returns effective damage stats for `skill_ref` at group offset `slot`.
+    /// When a technology is disabled, its base damage reduction is removed
+    /// from the main skill only; a disabled extra skill finishing an in-flight
+    /// attack still retains its own base damage-reduction entry.
     pub(in crate::fight) fn skill_damage_stats(
         &self,
         skill_ref: SkillRef,
@@ -682,11 +637,12 @@ impl Simulation {
         )
     }
 
-    /// The main skill uses [`Self::attacker`]. An extra skill uses its own
-    /// weapon transform and the range, damage, splash and interval specified
-    /// by its row. A row can inherit the main skill's range. A skill with a
-    /// damage rate reads the main skill's `DataSet` for damage, interval and
-    /// splash. Other extra skills read their own `DataSet`.
+    /// Builds an [`Attacker`] view for `skill_ref`.
+    ///
+    /// Main skills delegate to [`Self::attacker`]. Extra skills use their own
+    /// weapon transform and configured range, damage, splash, and interval;
+    /// rows with `damage_rate > 0.0` inherit the main skill's stat overlays,
+    /// while independent extra skills read their own `skill_corrections`.
     #[allow(
         clippy::too_many_lines,
         reason = "one answer per field of the owner's, each with why it differs"
@@ -704,8 +660,8 @@ impl Simulation {
         let mut attacker = self.attacker(skill_ref.owner)?;
         attacker.skill = skill_ref;
         attacker.attack = &rules.attack;
-        // A skill with a damage rate holds the main skill's `DataSet`; any
-        // other holds what reaches it alone.
+        // Extra skills with `damage_rate > 0.0` share the main skill's stat
+        // overlays; independent extras read only their own corrections.
         (
             attacker.targets,
             attacker.projectile_speed_add,
@@ -745,31 +701,19 @@ impl Simulation {
                     .saturating_add(own.value(Index::MinAttackRange)),
             )
         };
-        // Only the main skill's search is turned to `DistanceIntensify`.
+        // Only the main skill uses distance-intensified or life-priority selectors.
         attacker.score_offsets = ScoreOffsets::default();
         attacker.life_priority = false;
-        // A row that uses the main skill's range reaches its own range
-        // beyond it: the Secondary Armament's 2 metres past the main gun's,
-        // 107 against 105 in the recorded searches. So does every skill of a
-        // grouped row, whose `ParentSkill` is the main skill
-        // (`FightSkillFactory.PrepareGroupedSkill`) and whose
-        // `FightSkill.GetAttackRange` is its parent's with its own
-        // `SkillDataFloat.AttackRange` added: Energy Diffraction's beams
-        // reach 10 metres past the Melting Point's 85.
-        // A grouped row of one skill makes no group, and has no parent:
-        // Gun-launched Missile reaches its own 180 metres.
-        // A skill of its own range without a damage rate holds what reaches
-        // it alone, an Energy Tower skill's among it: Enhanced Range takes a
-        // Homing Missile's 160 metres to 175. A melee skill's
-        // `AttackRangeProperty` reads no correction.
+        // Effective range is computed via `slot_attack_range_q32` (covering
+        // main-range inheritance, grouped-skill parent offsets, independent
+        // extra-skill overlays, and uncorrected melee ranges).
         attacker.attack_range = q32_to_space_rounded(self.slot_attack_range_q32(skill_ref, 0));
         let against = self.attack_domain(extra.skill.named_attack_target());
         attacker.attack_damage = self
             .extra_skill_damage(actor, extra, skill_ref, Some(against))
             .ok()?;
-        // Its splash and interval are its row's through its own `DataSet`,
-        // read as the main skill's are: the main skill's corrections for a
-        // skill with a damage rate, its own otherwise.
+        // Splash and interval inherit main overlays when `damage_rate > 0.0`,
+        // or use the extra skill's own corrections otherwise.
         let own = (rules.damage_rate <= 0.0).then_some(extra.skill_corrections.as_slice());
         attacker.splash_radius = actor
             .stats
@@ -780,11 +724,8 @@ impl Simulation {
             .stats
             .interval_of(rules.attack.interval_time_units(), own)
             .ok()?;
-        // A weapon without a transform of its own points where what it is
-        // mounted on points: the turret it is mounted on, or the unit. The
-        // Hound's bombs score from the unit's rotation, as its main skill
-        // does. One with a transform scores from its first weapon's
-        // (`FightSkill.GetMainTransform`): the Naval Gun's turned guns.
+        // Weapons with an independent transform face along their own first
+        // weapon rotation; others inherit their mount rotation (turret or root).
         let mount_rotation = actor.mount_rotation_q32(rules.attack.weapons.mount);
         let rotation = if extra.own_transform() {
             attacker.facing = Facing::Weapons(&extra.skill.weapon_rotations_q32);
@@ -794,12 +735,9 @@ impl Simulation {
             attacker.facing = Facing::Root(mount_rotation);
             mount_rotation
         };
-        // `SkillSearchTargetController.PrepareSearch` does nothing: an extra
-        // skill's search scores where everything stands as it updates, from
-        // its own weapon's rotation. A weapon held to an arc passes over what
-        // lies outside the arc widened by the attack angle either side, the
-        // arc about its rest as the unit stands now, whichever way the
-        // weapon points: the window is stated about the weapon's rotation.
+        // Extra skills score from the actor's live position and weapon
+        // rotation; arc-limited weapons bound the search window to the arc
+        // around their rest angle widened by the attack half-angle on each side.
         attacker.query_x_q32 = actor.x_q32;
         attacker.query_z_q32 = actor.z_q32;
         attacker.query_rotation_q32 = rotation;
@@ -816,11 +754,10 @@ impl Simulation {
         Some(attacker)
     }
 
-    /// `FightSkill.IsTowerAttackable`: a main skill may take a crystal; an
-    /// extra skill needs damage of its own or a share of its unit's, or shield
-    /// damage while the target is covered. `AttackTargetFilter.Visit` asks it
-    /// for crystals, including interceptors; constructions have their own
-    /// visitor. A block in the line of fire also asks it through its checker.
+    /// Returns whether `skill_ref` may attack a tower or crystal `target`:
+    /// main skills always may; extra skills require explosion behavior,
+    /// nonzero attack damage, or bonus shield damage while `target` is inside
+    /// a battlefield shield.
     pub(in crate::fight) fn tower_attackable(
         &self,
         skill_ref: SkillRef,
@@ -841,9 +778,8 @@ impl Simulation {
                 && self.shield_around(target).is_some())
     }
 
-    /// A skill's index in its owner's `FightMech.GetSkills()`, which a
-    /// recording names it by: the main skill, or each of its group's skills,
-    /// comes first, and the extra skills after it in their order.
+    /// Returns the flat skill slot index (main skill and its group first,
+    /// followed by extra skills) used in MCFR skill snapshots.
     pub(in crate::fight) fn skill_slot(&self, skill_ref: SkillRef) -> usize {
         match skill_ref.slot {
             SkillSlot::Main => 0,
@@ -851,8 +787,7 @@ impl Simulation {
         }
     }
 
-    /// The skill a slot of an owner's `GetSkills()` names: one of the main
-    /// skill's for a slot among its group's, an extra skill's after them.
+    /// Maps a flat skill slot index back to its [`SkillRef`].
     pub(in crate::fight) fn skill_at_slot(&self, owner: FightActorRef, slot: usize) -> SkillRef {
         SkillRef {
             owner,
@@ -898,8 +833,7 @@ impl Simulation {
             .attack
     }
 
-    /// `ISkillData`'s quick switch: whether the skill takes the next target
-    /// in the middle of its attack.
+    /// Returns whether `skill_ref` may switch targets mid-attack.
     pub(in crate::fight) fn quick_switch_target(&self, skill_ref: SkillRef) -> bool {
         self.skill_attacker(skill_ref)
             .expect("skill owner identity is stable")
@@ -907,19 +841,9 @@ impl Simulation {
             .quick_switch_target
     }
 
-    /// The unit whose motion a skill's decisions reach, if the owner has
-    /// motion that runs.
-    ///
-    /// `FightConstruction` builds a `MotionController` but its `Update` never
-    /// runs one (`ConstructionSearchTargetController`, `SkillManager`,
-    /// `BuffManager`, and nothing else): a construction's motion never leaves
-    /// idle, and nothing it would publish moves anything. The skill machine
-    /// itself asks no motion anything; what reaches the motion here is the
-    /// kernel's, where a unit's motion stops with its attack.
-    ///
-    /// Only the main skill's decisions reach the motion: `ChangeLockTarget`
-    /// hands the owner a lock only from its main searcher
-    /// (`FightSkillBase.IsMainSearcher`), and an extra skill is not one.
+    /// Returns a mutable reference to the owning unit if `skill_ref` is a
+    /// unit's main skill (the only skill that drives unit motion; constructions
+    /// do not run motion and extra skills do not act as main searchers).
     pub(in crate::fight) fn moving_mut(&mut self, skill_ref: SkillRef) -> Option<&mut Actor> {
         match (skill_ref.owner, skill_ref.slot) {
             (FightActorRef::Unit(id), SkillSlot::Main) => self.actors.get_mut(&id),
@@ -935,8 +859,8 @@ impl Simulation {
         }
     }
 
-    /// Whether a target is alive, targetable and within the owner's reach:
-    /// `SkillAttackRangeChecker`.
+    /// Returns whether `target` is alive, targetable (or covered by the
+    /// skill's current shield target), and within attack range.
     pub(in crate::fight) fn target_in_attack_range(
         &self,
         skill_ref: SkillRef,
@@ -952,10 +876,9 @@ impl Simulation {
             && self.attack_target_in_range(skill_ref, target)
     }
 
-    /// `SkillAttackRangeChecker.IsAttackTargetInAttackRange` itself, which
-    /// asks the target's visibility and distance and not whether it lives:
-    /// a command's motion, never idle and always active, keeps attacking a
-    /// target dead in range.
+    /// Checks target visibility and distance without checking target liveness
+    /// (allowing command-driven motion to remain in attack state against a
+    /// target that died in range).
     pub(in crate::fight) fn attack_target_in_range(
         &self,
         skill_ref: SkillRef,
@@ -980,10 +903,9 @@ impl Simulation {
             && attacker.reaches(view.x_q32, view.z_q32, view.radius)
     }
 
-    /// `FightSkillBase.IAttacker.IsAttackTargetInAttackRange`: the motion
-    /// asks the running preemptive skill while one is set, even when a
-    /// different skill owns the motion. Ordinary skill checks keep asking
-    /// their own target through `attack_target_in_range`.
+    /// Checks whether the skill driving motion has its current target (or
+    /// cached shield target) in attack range, redirecting to any running or
+    /// active permanent preemptive skill while one is active.
     pub(in crate::fight) fn skill_attacker_target_in_range(&self, skill_ref: SkillRef) -> bool {
         let skills = self.skills(skill_ref.owner);
         let running = skills.running_preemptive.or_else(|| {
@@ -1000,18 +922,16 @@ impl Simulation {
             slot: SkillSlot::Extra(index),
         });
         let skill = self.skill(checked);
-        // `SkillAttackRangeChecker` asks the cached shield before the
-        // actor target. A preemptive skill can retain that shield while
-        // `GetAttackTarget` is null after it takes the main skill's place.
+        // Check a cached shield target before the actor target: a preemptive
+        // skill can retain a shield target even after its actor attack target clears.
         if let Some((shield, _)) = skill.target_shield {
             return self
                 .shield_attack_point(shield, checked, skill.lock_target)
                 .zip(self.skill_attacker(checked))
                 .is_some_and(|((x, z), attacker)| attacker.reaches_shield(x, z));
         }
-        // FightSkill's range checker keeps the target found by its last
-        // search through Cooling, even after GetLockTarget becomes null.
-        // The motion asks the same checker for main and extra skills.
+        // Retain the target found by the previous search while cooling, even
+        // after `lock_target` has cleared.
         skill
             .cooling()
             .and_then(|(_, target)| target)
@@ -1019,10 +939,9 @@ impl Simulation {
             .is_some_and(|target| self.attack_target_in_range(checked, target))
     }
 
-    /// The visibility half of `SkillAttackRangeChecker.IsActorInAttackRange`:
-    /// a target that is not visible is out of range, except to a unit whose
-    /// own `MechData` moves underground, which reaches one hidden the way it
-    /// is, though not one in stealth.
+    /// Visibility gate for range checks: non-normal visibility is out of range
+    /// except for units with underground movement, which can reach non-stealth
+    /// hidden targets.
     pub(in crate::fight) fn reaches_hidden(
         &self,
         owner: FightActorRef,
@@ -1034,9 +953,8 @@ impl Simulation {
                     if self.actors[&id].rules.underground.is_some()))
     }
 
-    /// `SkillAttackRangeChecker.IsActorInAttackRange`'s visibility branch:
-    /// a self-splash checks distance to its retained target even while that
-    /// target is hidden or in stealth. Target selection keeps its own filter.
+    /// Skill-level visibility gate: self-splash skills still check distance to
+    /// their retained target even while hidden or stealthed.
     pub(in crate::fight) fn skill_reaches_hidden(
         &self,
         skill_ref: SkillRef,
@@ -1045,8 +963,7 @@ impl Simulation {
         self.skill_rules(skill_ref).self_splash || self.reaches_hidden(skill_ref.owner, visibility)
     }
 
-    /// Whether a target is within the owner's attack angle:
-    /// `SkillAttackAngleChecker`.
+    /// Returns whether `target` is alive and within the skill's attack half-angle.
     pub(in crate::fight) fn target_in_attack_angle(
         &self,
         skill_ref: SkillRef,
@@ -1060,7 +977,7 @@ impl Simulation {
         view.alive && attacker.faces_point(view.x_q32, view.z_q32)
     }
 
-    /// Both: `FightSkill.IsAttackTargetInAttackArea`.
+    /// Returns whether `target` is both in attack range and within attack angle.
     pub(in crate::fight) fn target_in_attack_area(
         &self,
         skill_ref: SkillRef,
@@ -1070,8 +987,8 @@ impl Simulation {
             && self.target_in_attack_angle(skill_ref, target)
     }
 
-    /// `FightSkill.IsActorInAttackArea` tests the actor itself, even when a
-    /// shield surface is the skill's current attack target.
+    /// Tests whether `target` itself is in attack range and angle, bypassing
+    /// any cached shield target override.
     pub(in crate::fight) fn actor_in_attack_area(
         &self,
         skill_ref: SkillRef,
@@ -1088,8 +1005,8 @@ impl Simulation {
             && attacker.faces_point(view.x_q32, view.z_q32)
     }
 
-    /// `SkillManager.UpdateWeaponRotateion`: every weapon turns towards a
-    /// bearing at the owner's rotate speed.
+    /// Rotates every weapon of `skill_ref` toward `bearing_q32` by one tick's
+    /// rotation step.
     pub(in crate::fight) fn turn_weapons_towards(&mut self, skill_ref: SkillRef, bearing_q32: i64) {
         let turn_q32 = self
             .skill_attacker(skill_ref)
@@ -1118,9 +1035,7 @@ impl Simulation {
 }
 
 impl Simulation {
-    /// `FightTeam.random`: every side's stream starts with the fight, from
-    /// the round and the side, whether or not anything of the side draws
-    /// from it before the fight has begun.
+    /// Seeds each side's deterministic PRNG stream from `(round, team)` at battle start.
     pub(in crate::fight) fn start_side_streams(&mut self, round: u32) {
         for team in [0_u32, 1] {
             self.team_random
@@ -1129,16 +1044,8 @@ impl Simulation {
         }
     }
 
-    /// Every skill's first interval, drawn at deployment from its side's
-    /// stream: one draw per skill the owner runs, units in identity order and
-    /// then constructions, and the first draw kept as the owner's current
-    /// interval. Nothing schedules an attack yet, so the draw is kept rather
-    /// than consumed and discarded.
-    ///
-    /// A side's stream is seeded `(round + team) × 4444`. The Anti-Armor
-    /// Turret's shots in `tests/turret/` are 49 48 52 50 50 ticks apart, which
-    /// is blue's stream past the Marksman's draw and one more: the
-    /// construction draws after every unit.
+    /// Draws the initial staggered attack interval for every unit (in update
+    /// order) and then every firing construction, seeded from `(round + team) * 4444`.
     pub(in crate::fight) fn deploy_attack_intervals(&mut self) -> Result<()> {
         let owners = self
             .units_in_update_order()
@@ -1156,9 +1063,7 @@ impl Simulation {
         Ok(())
     }
 
-    /// Every skill of one owner draws its first interval in its
-    /// `SkillManager`'s order, ascending skill ID: the extra skills an extra
-    /// weapon technology adds draw before or after the main one.
+    /// Draws initial intervals for every skill on `owner` in ascending skill ID order.
     pub(in crate::fight) fn draw_owner_first_intervals(
         &mut self,
         owner: FightActorRef,
@@ -1181,26 +1086,22 @@ impl Simulation {
         Ok(())
     }
 
-    /// One owner's first intervals: one draw per skill it runs, the first
-    /// kept as its current interval.
+    /// Draws initial intervals for one skill (and any grouped sibling skills)
+    /// and initializes each skill clock as ready to attack immediately.
     pub(in crate::fight) fn draw_first_intervals(&mut self, skill_ref: SkillRef) -> Result<()> {
         let attacker = self
             .skill_attacker(skill_ref)
             .expect("skill owner identity is stable");
-        // A row's skill is one `FightSkill` whatever its weapons, unless the
-        // row is grouped: `FightSkillFactory.Create` then makes one for each
-        // `weaponCountPerSkill` of its weapons, a main row's or an extra
-        // row's, and each draws its own. A main row's standalone skills are
-        // one skill here and draw for each; an extra row's are skills of
-        // their own already.
+        // Grouped rows draw once per `per_skill` weapons; standalone extra
+        // rows are already split into individual `ExtraSkill` entries.
         let weapons = &attacker.attack.weapons;
         let skills = match (weapons.mode, skill_ref.slot) {
             (WeaponMode::Normal | WeaponMode::SideArm, _)
             | (WeaponMode::Standalone, SkillSlot::Extra(_)) => 1,
             _ => weapons.count() / weapons.per_skill,
         };
-        // Each skill's clock stands at its interval, ready to attack, before
-        // the first update it joins in adds one to it.
+        // Position each skill's clock at its sampled interval so it is ready
+        // to attack on its first update.
         let step = self.step_now;
         let now = i64::try_from(step).unwrap_or(i64::MAX);
         for index in 0..skills {
@@ -1217,19 +1118,15 @@ impl Simulation {
             skill.current_attack_interval = interval;
             skill.attack_time_anchor = now - 1 - i64::try_from(interval).unwrap_or(i64::MAX);
             skill.attack_time_step = now - 1;
-            // EnterFight refreshes attackTime to the sampled interval. Data
-            // changes before entry may have scheduled a future deadline;
-            // that wait is replaced by the ready clock as well.
+            // Entering combat resets any pre-entry wait deadline so the skill is ready immediately.
             skill.next_attack_step = step;
         }
         Ok(())
     }
 }
 
-/// An interval of `interval_steps` staggered by a draw in
-/// `[-offset_steps, offset_steps]` (`FightSkill.RefreshAttackInterval`): a
-/// drawn one is never under one tick, and one with no offset is the
-/// interval, which its property already holds to one tick.
+/// Samples a staggered attack interval in `interval_steps + [-offset_steps, offset_steps]`,
+/// clamped to at least 1 tick (or returns `interval_steps` untouched when `offset_steps == 0`).
 pub(in crate::fight) fn draw_interval(
     random: &mut GrRandom,
     interval_steps: u64,
@@ -1247,8 +1144,8 @@ pub(in crate::fight) fn draw_interval(
 }
 
 impl Actor {
-    /// `SearchTargetSpecificProvider` activates `DistanceIntensify` after it
-    /// writes the offsets. Travel's `DoDeactive` restores Normal until arrival.
+    /// Returns per-domain distance score offsets for the main skill while
+    /// distance-intensified targeting is active and the unit is not travelling.
     pub(in crate::fight) fn main_score_offsets(&self) -> ScoreOffsets {
         if self.placement.effects.distance_intensify && !self.travelling {
             ScoreOffsets {
@@ -1260,14 +1157,12 @@ impl Actor {
         }
     }
 
-    /// `FightSkill.IsMelee` of the skill at a slot of `GetSkills()`: its
-    /// owner's row for the main skill's slots, its technology's for an extra
-    /// skill's.
+    /// Returns whether the skill at flat slot index `slot` is melee.
     pub(in crate::fight) fn skill_melee(&self, slot: u16) -> bool {
         self.skill_attack(slot).melee
     }
 
-    /// `FightSkill.GetSkillData` of the skill at a slot of `GetSkills()`.
+    /// Returns the static [`AttackConfig`] for the skill at flat slot index `slot`.
     pub(in crate::fight) fn skill_attack(&self, slot: u16) -> &AttackConfig {
         match self.skills.at_slot(usize::from(slot)).0 {
             SkillSlot::Main => &self.rules.attack,

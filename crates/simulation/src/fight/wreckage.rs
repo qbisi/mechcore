@@ -1,56 +1,37 @@
-//! `WreckageRecoverySystem`: a unit that a technology heals as an enemy it
-//! struck dies.
+//! Wreckage-recovery healing triggered when recently damaged enemies die nearby.
 //!
-//! `WreckageRecoveryEffectProvider.DoActive` hands each unit whose technology
-//! is an `IWreckageRecovery` to its side's `TeamWreckageRecoveryManager`
-//! (`Add`), which hands the skills the source names a hit effect
-//! (`SkillManager.AddHitEffect`). Each unit a hit of one of them strikes is
-//! recorded against the unit, its time at none again when it is already
-//! (`PerformHitEffect`). Disabling its technology removes the holder and
-//! its remembered hits; enabling it registers a fresh holder. The
-//! manager's `Update`, after `DeadEffectSystem`, counts every record's
-//! updates and drops it once they reach the source's time over a tick. As a
-//! recorded unit dies (`FightMech.OnDead`, `OnMechDead`), each holder alive
-//! and short of its maximum life drops its last record of it, and those
-//! within the source's distance of it share its maximum life, each taking
-//! the whole part of it over their count and at least 1
-//! (`PerformTargetDeadEffect`, `PerformRecoveryEffect`).
-//! `docs/rules/technology_effects.md` states the rule.
+//! Registered holders record enemy units struck by in-scope skills and age
+//! those records each tick until expiry. When a recorded unit dies, living
+//! holders below max life within level-scaled distance split the fallen unit's
+//! max life equally (minimum 1 each). Disabling the technology clears the
+//! holder and its hit history until re-enabled.
 
 use super::*;
 use crate::modifier::WreckageRecovery;
 
-/// One holder's `RecoveryInfo`.
+/// Per-holder hit history for wreckage recovery.
 #[derive(Debug, Clone)]
 struct Holder {
     source: WreckageRecovery,
-    /// `recoverTime`: the whole part of the source's time over a tick
-    /// (`FPoint.op_Division`).
+    /// Expiry window in whole logic ticks.
     recover_updates: i64,
-    /// `attackInfos`: each unit struck and the updates since, in the order
-    /// they were first struck.
+    /// Struck target unit IDs and elapsed ticks since last hit, in first-hit order.
     struck: Vec<(u64, i64)>,
 }
 
-/// The sides' `TeamWreckageRecoveryManager`s.
+/// Active wreckage-recovery holders and buffered death-triggered healing events.
 #[derive(Debug, Clone, Default)]
 pub(in crate::fight) struct WreckageSystem {
     holders: BTreeMap<u64, Holder>,
-    /// `recoveryInfos`' order: the units the fight starts with by where they
-    /// stand (`OnFightStart` sorts them by `FightUtility.SkillOwnerComparer`),
-    /// then those that arrive later.
+    /// Evaluation order: initial units sorted by `(z, x)`, followed by later arrivals.
     order: Vec<u64>,
-    /// The healing each unit that died this tick gave, which the record
-    /// reads after its death.
+    /// Healing events emitted after each fallen unit's death event.
     healing: BTreeMap<u64, Vec<Event>>,
 }
 
 impl Simulation {
-    /// `TeamWreckageRecoveryManager.Add` for every unit the fight starts
-    /// with whose technologies hand it a source, then `OnFightStart`'s sort
-    /// (`FightUtility.SkillOwnerComparer`): by the second coordinate where
-    /// each stands, then the first. A unit travelling in is handed over as
-    /// it arrives ([`Self::add_wreckage_unit`]).
+    /// Registers non-travelling wreckage-recovery holders sorted by `(z, x)` at
+    /// fight start. Travelling units register on arrival via [`Self::add_wreckage_unit`].
     pub(in crate::fight) fn enter_wreckage_fight(&mut self) {
         let mut held = self
             .actors
@@ -67,8 +48,7 @@ impl Simulation {
         }
     }
 
-    /// `TeamWreckageRecoveryManager.Add` during the fight, including
-    /// `WreckageRecoveryEffectProvider.EnableEffect`: a fresh record set.
+    /// Registers a unit with an empty wreckage-recovery record list mid-fight.
     pub(in crate::fight) fn add_wreckage_unit(&mut self, unit: u64) {
         if let Some(source) = self.actors[&unit].placement.effects.single.wreckage.clone() {
             self.hold_wreckage(unit, source);
@@ -91,12 +71,8 @@ impl Simulation {
         self.wreckage.order.push(unit);
     }
 
-    /// `TeamWreckageRecoveryManager.PerformHitEffect`: each unit a hit of
-    /// the holder's skill struck, recorded or its time set back to none. A
-    /// skill the source names is one its main/extra effect scope admits,
-    /// through `SkillDataModifier.AvaliableCheck`; disabled, nothing is
-    /// recorded (`WreckageRecoveryEffectProvider.DisableEffect` takes the
-    /// effect off its skills).
+    /// Records unit targets struck by an in-scope skill on `owner`, refreshing
+    /// existing entries' timers back to zero.
     pub(in crate::fight) fn record_wreckage_hit(
         &mut self,
         owner: u64,
@@ -109,7 +85,7 @@ impl Simulation {
         let actor = &self.actors[&owner];
         let slot = usize::from(slot);
         let (held_by, _) = actor.skills.at_slot(slot);
-        // WreckageRecoveryTech.IsEquipmentEffect reads extraSkillEffect too.
+        // Extra skills that ignore equipment also ignore extra-skill-scoped wreckage tracking.
         let ignored = holder.source.extra_skill_effect
             && matches!(held_by, SkillSlot::Extra(index)
                 if actor.skills.extras[index].rules.ignore_equipment);
@@ -143,8 +119,7 @@ impl Simulation {
         }
     }
 
-    /// `TeamWreckageRecoveryManager.Update`: every record counts the update,
-    /// last first, and goes once its count reaches the holder's time.
+    /// Ages all recorded hit entries in reverse order and drops expired records.
     pub(in crate::fight) fn step_wreckage(&mut self) {
         for unit in self.wreckage.order.clone() {
             let Some(holder) = self.wreckage.holders.get_mut(&unit) else {
@@ -160,12 +135,8 @@ impl Simulation {
         }
     }
 
-    /// `TeamWreckageRecoveryManager.PerformTargetDeadEffect`, as a unit dies:
-    /// each holder alive and short of its maximum life drops its last record
-    /// of it and, within its source's distance of it at the dead unit's
-    /// level (`FightActor.Distance2D`, `FPoint.op_LessThanOrEqual`), takes
-    /// its share of its maximum life (`PerformRecoveryEffect`,
-    /// `FightMech.RecoveryLife`).
+    /// Distributes wreckage-recovery healing among eligible living holders
+    /// within distance when `dead` dies.
     pub(in crate::fight) fn wreckage_on_dead(&mut self, dead: u64) -> Result<()> {
         let level = self.actors[&dead].placement.level;
         let mut healed = Vec::new();
@@ -210,16 +181,14 @@ impl Simulation {
         self.wreckage.healing.remove(&dead).unwrap_or_default()
     }
 
-    /// `TeamWreckageRecoveryManager.Remove`, as a holder dies or its
-    /// technology is disabled (`WreckageRecoveryEffectProvider.DoDeactive`,
-    /// `DisableEffect`): its recorded hits go with its registration.
+    /// Unregisters a holder and clears its hit history on death or tech disable.
     pub(in crate::fight) fn remove_wreckage_unit(&mut self, unit: u64) {
         if self.wreckage.holders.remove(&unit).is_some() {
             self.wreckage.order.retain(|&held| held != unit);
         }
     }
 
-    /// `TeamWreckageRecoveryManager.OnFightEnd`: every record goes.
+    /// Clears all recorded hits at fight end.
     pub(in crate::fight) fn end_wreckage_as_the_fight_ends(&mut self) {
         for holder in self.wreckage.holders.values_mut() {
             holder.struck.clear();

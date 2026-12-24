@@ -1,38 +1,21 @@
 use super::*;
 
-/// The combined half-width and block radius of the native line/circle check,
-/// in space units. Its squared cross product uses finite `FPoint` arithmetic
-/// and can wrap on long diagonal lines.
-///
-/// `docs/rules/constructions.md` carries the measurement: 94 decisions over
-/// six unit types leave it in `[10.8, 11.8]` metres, and a Steel Ball of
-/// `wall-laser.yaml`, closing on block 3 a few centimetres a tick, narrows it
-/// to `[11.447, 11.507)` — it passes the block by at 11.507 for nine ticks and
-/// takes it the tick after 11.447. 11.5 is the value inside that. It is not
-/// the attacker's: a Fang of radius 2, a Marksman of 8, a Steel Ball of 6 and
-/// a Wraith of 11 use the same one.
+/// Combined half-width and block radius of the line/circle blocking-wall check,
+/// in space units. Uses finite Q32.32 squared cross-product arithmetic.
 pub(in crate::fight) const WALL_IN_THE_WAY_WIDTH: i64 = 11_500;
 
 impl Simulation {
-    /// Asks again which construction, if any, stands in this actor's line of
-    /// fire, and hands it to the weapons.
-    ///
-    /// The lock is left alone. `FightSkill.SearchAttackTarget` asks
-    /// `WallConstructionTargetChecker` wherever a search settles and every
-    /// tick the skill is idle, and a block that is no longer in the way stops
-    /// being the attack target the next time it is asked. Nothing changes in a
-    /// fight that places no enemy construction.
+    /// Refreshes which enemy construction block, if any, obstructs this
+    /// skill's line of fire without modifying its lock target.
     pub(in crate::fight) fn search_attack_target(&mut self, skill_ref: SkillRef) {
         // `SearchTargetShield` first: a lock its side's shield covers makes
         // the shield what the skill fires at.
         let lock = self.skill(skill_ref).lock_target;
         let range = self.skill_shield_range(skill_ref);
         let shield = lock.and_then(|target| self.search_target_shield_in(skill_ref, target, range));
-        // Then `CheckWallConstruction`, whatever the lock is, a unit or a
-        // building: toward the lock, or, when the skill fires at a shield,
-        // toward the shield's centre, passing over a block inside it. A Fire
-        // Badger whose lock stands in a shield beyond a wall off the line to
-        // the shield keeps firing at the shield.
+        // Check obstructing walls regardless of lock type: toward the lock, or
+        // toward the shield's centre when targeting a shield, skipping blocks
+        // inside that shield.
         let found = lock.and_then(|target| {
             let wall = if let Some(wall) = self.skill(skill_ref).nearest_wall {
                 Some(wall)
@@ -59,8 +42,8 @@ impl Simulation {
         self.skill_mut(skill_ref).in_the_way = found;
         self.skill_mut(skill_ref).target_shield = shield;
         self.skill_mut(skill_ref).kept_attack_target = None;
-        // A skill with no native SkillGroup also replaces its lock with the
-        // wall when ISkillOwner.IsMechSearchTargetEnabled is true.
+        // Non-grouped skills also replace their lock with the blocking wall
+        // when owner target search is enabled.
         if let Some((wall, _)) = found
             && self.skill_owner_mech_search_enabled(skill_ref)
             && (!self.skill(skill_ref).is_grouped() || self.skill(skill_ref).standalone())
@@ -112,33 +95,14 @@ impl Simulation {
         }
     }
 
-    /// `SkillAttackableChecker.Check`: whether the skill can go on with its
-    /// attack, deciding its lock and what it fires at again on the way.
+    /// Checks whether a skill can continue attacking, re-evaluating its lock
+    /// and blocking targets as needed.
     ///
-    /// A live lock is kept and `SearchAttackTarget` asked again; a dead one
-    /// is searched for, and a skill that cannot switch quickly fails if that
-    /// changes what it fires at. What it fires at must then be in the attack
-    /// area.
-    ///
-    /// A target out of the area is searched for again only when
-    /// `IsAttackTargetInAttackArea` reports `isMissingDistance`, and that is
-    /// `FightSkill.IsInAttackRange`'s `isMissing`: the target stands nearer
-    /// than the skill's minimum range (vtable 1088), not beyond its range
-    /// (1104). Then `CheckWhenLoseTarget` searches (`SearchLockTarget`) and the
-    /// check passes if the answer is in the area. A target beyond the range
-    /// fails the check, for every skill, whether it switches quickly or not.
-    /// The Stormcaller, the one unit with a minimum range (70 m), is the one
-    /// whose lock walking inside it takes the next target in reach; a Crawler
-    /// or a Marksman whose live lock walks out of reach ends its attack
-    /// (`tests/turret/anti-armor-head-on.yaml`, tick 1027).
-    ///
-    /// The build reads the quick-switch flag (`ISkillData` slot 24) in one
-    /// place, the research branch above. An earlier stand-in let a
-    /// quick-switching skill search again beyond its range; every pinned fight
-    /// plays back the same without it, and the Anti-Armor Crawler fight only
-    /// without it. Grouped skills are checked against all 4,188 captured slot
-    /// calls plus 344 in the two-target fallback capture, on return value,
-    /// lock and attack target (`grouped_checker_matches_every_captured_call`).
+    /// A live lock is retained while attack targets refresh; a dead lock
+    /// triggers a replacement search (failing if the skill cannot quick-switch
+    /// and its actor target changes). Targets closer than minimum range
+    /// trigger a re-search; targets beyond maximum range fail the check even
+    /// for quick-switching skills.
     pub(in crate::fight) fn check_attackable(
         &mut self,
         skill_ref: SkillRef,
@@ -158,15 +122,12 @@ impl Simulation {
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
     ) -> Result<bool> {
         let lock = self.slot_lock_target(skill_ref, slot);
-        // `SkillAttackableChecker.Check` of a `FightSupportSkill`: its lock
-        // lives.
+        // Support skills stay attackable as long as their lock is alive.
         if self.skill(skill_ref).kind == SkillKind::Support {
             return Ok(lock.is_some_and(|lock| self.fight_actor_is_alive(lock)));
         }
-        // The quick-switch comparison reads FightSkill.attackTarget itself,
-        // not the lock used for range and angle. SearchAttackTarget writes
-        // null there when a shield replaces the actor, so changing locks
-        // behind a shield need not change this field.
+        // Quick-switch compares the raw actor attack target (which is cleared
+        // when firing at a shield, so switching locks behind a shield keeps it null).
         let actor_target = |simulation: &Self| {
             let skill = simulation.skill(skill_ref).group_skill(slot.unwrap_or(0));
             skill.checked_actor_target()
@@ -208,12 +169,8 @@ impl Simulation {
             return Ok(true);
         }
         if self.slot_target_in_attack_range(skill_ref, slot, target) {
-            // `IsActorInAttackAngle`'s `isMissing`: a weapon held at the
-            // edge of its arc cannot turn onto a target beyond it, and the
-            // check searches again once the search timer allows it
-            // (`SearchTargetController.CanStartSearch`). A Sabertooth's
-            // Secondary Armament gun whose Crawler walks out of its arc takes
-            // the next one in it.
+            // A weapon clamped at the edge of its firing arc re-searches once
+            // its search cooldown expires.
             if !(self.weapon_at_arc_edge(skill_ref, slot)
                 && self
                     .skill(skill_ref)
@@ -242,15 +199,9 @@ impl Simulation {
         Ok(attackable && !self.skill(skill_ref).group_skill(slot.unwrap_or(0)).idle)
     }
 
-    /// The `ResetAttackData` of `CheckWhenLoseTarget`, which an attacking
-    /// check of the main searcher calls while a blow is under way
-    /// (`SkillAttackController.currentController` set): it draws the interval
-    /// again (`RefreshAttackInterval` with `addOffsetTime`), and gives the
-    /// wait back whole (`refreshAttackTime`) when no blow of this attack state
-    /// has run its cycle out, unless the blow is still winding up on a target
-    /// it can attack. Recorded: a Stormcaller whose target walked inside its
-    /// minimum range two ticks into the wind-up read `attackTime` 3 before
-    /// the check and 132, its interval, after it.
+    /// Resets the main searcher's attack interval when losing a target during
+    /// an active blow, restoring the full wait if no blow in this attack cycle
+    /// has completed (unless still winding up on an attackable target).
     fn reset_attack_data_on_losing_target(
         &mut self,
         skill_ref: SkillRef,
@@ -287,12 +238,9 @@ impl Simulation {
         Ok(())
     }
 
-    /// Main child skills read their parent's range plus Q32 `0xA00000000`
-    /// (10 metres) in the build's `FightSkill.GetAttackRange`. The first
-    /// grouped skill has no parent and keeps the ordinary range, as does
-    /// every standalone weapon's skill, which no `SkillGroup` parents. Every
-    /// skill of an extra skill's group is parented by the main skill and
-    /// reads its own range past the main skill's, as its first does.
+    /// Effective attack range for a skill slot: non-standalone main-skill
+    /// sibling slots add their configured child range bonus (10 m by default)
+    /// over the parent skill's range.
     pub(in crate::fight) fn slot_attack_range(
         &self,
         skill_ref: SkillRef,
@@ -301,9 +249,7 @@ impl Simulation {
         let range = self
             .skill_attack_range(skill_ref)
             .expect("skill owner identity is stable");
-        // A main skill's slot reaches beyond its parent's range by what its
-        // row adds (`FightSkill.GetAttackRange`); an extra row's own group
-        // is checked against its own range already.
+        // Main sibling slots extend beyond the parent range by their slot bonus.
         range.saturating_add(match (slot, skill_ref.slot) {
             (Some(slot), SkillSlot::Main) if slot > 0 && !self.skill(skill_ref).standalone() => {
                 self.skill(skill_ref)
@@ -329,10 +275,9 @@ impl Simulation {
             .expect("only a unit's skill is grouped");
         let source = &self.actors[&actor_id];
         let min_range = self.skill_rules(skill_ref).min_range();
-        // A slot firing at a shield reaches it once the shield's surface on
-        // its way to the lock is in its range, as the core does; any other
-        // target is measured to itself: a Wraith's gun whose lock stood in a
-        // shield reaches the Crawler beside it its search offers.
+        // A slot firing at a shield checks range to the shield's surface along
+        // the line to its lock, as the core does; any other target is measured
+        // directly.
         let sibling = self.skill(skill_ref).sibling(slot.unwrap_or(0));
         if let Some(shield) = sibling.shield_target()
             && Some(target) == sibling.lock_target
@@ -374,10 +319,8 @@ impl Simulation {
                 .saturating_sub(space_to_q32(source.radius))
                 .saturating_sub(space_to_q32(target.radius))
                 .max(0);
-        // `IsActorInAttackRange` asks every skill of the group, as the core,
-        // whether it sees the target.
-        // SkillAttackRangeChecker measures a retained dead target too.
-        // Selection and attackability, rather than the range test, ask life.
+        // Range check tests visibility and bounds only (dead targets are
+        // filtered by selection and attackability checks).
         self.skill_reaches_hidden(skill_ref, target.visibility)
             && distance >= space_to_q32(source.min_range)
             && distance <= space_to_q32(self.slot_attack_range(skill_ref, slot))
@@ -417,8 +360,7 @@ impl Simulation {
         let skill = self.skill(skill_ref);
         let attack = self.skill_rules(skill_ref);
         let slot = slot.unwrap_or(0);
-        // A joined row's slot measures the angle its own row gives it
-        // (`FightSkill.Init`).
+        // Joined extra-row slots use their own attack half-angle.
         let half_angle = skill
             .joined(slot)
             .map_or(attack.attack_half_angle_mdeg(), |joined| {
@@ -504,13 +446,9 @@ impl Simulation {
         Ok(selected.is_some())
     }
 
-    /// Whether `SkillAttackState` asks `CheckAttackable` on this update.
-    ///
-    /// It asks while no attack phase runs between two blows, through the wait
-    /// before a blow, and on the update the blow lands, before it is
-    /// performed; not through a burst after its first shot, nor during the
-    /// backswing. Every `Check` call the game made across the unit pairings
-    /// (each unit's `vs-*.yaml`) falls on one of these updates.
+    /// Returns whether attack state runs an attackability check on this tick:
+    /// true between blows, during attack-point windup, and on the landing tick
+    /// before release; false mid-burst or during backswing.
     pub(in crate::fight) fn between_blows(
         &self,
         skill_ref: SkillRef,
@@ -529,11 +467,8 @@ impl Simulation {
         skill.phase() == FightSkillPhase::Attack && (waiting || winding_up)
     }
 
-    /// Whether a skill that splashes about itself is in the wait before its
-    /// blow, which checks nothing: `SkillAttackController` makes that wait
-    /// (`AttackWaitController`) with `isEnableCheckTarget` set to
-    /// `!IsSelfSplash`. A Whirlwind winding up goes on naming a lock another
-    /// unit kills, and its motion idles on the dead lock until it strikes.
+    /// Returns whether a self-splash skill is currently winding up its blow
+    /// (self-splash windups skip target checks until release).
     pub(in crate::fight) fn self_splash_winding_up(&self, skill_ref: SkillRef, step: u64) -> bool {
         self.skill_attack_rules(skill_ref)
             .is_some_and(|attack| attack.self_splash)
@@ -543,12 +478,11 @@ impl Simulation {
                 .is_some_and(|pending| step <= pending.step)
     }
 
-    /// `AttackingController.Update` interrupts the first perform when its
-    /// lock fails `IsValidTarget(Normal)`, even while its attack target is a
-    /// live wall. The projectile performer interrupts, as does a burst before
-    /// its first release. A normal performer only interrupts for `Hide` and
-    /// never for self-splash; a sweep never interrupts. A target shield permits
-    /// the perform to continue.
+    /// Returns whether the first perform of a blow is interrupted because the
+    /// lock is no longer normally visible (even when aiming at a live wall).
+    /// Projectiles and pre-burst launches interrupt on non-Normal visibility;
+    /// direct performers only interrupt on `Hide` (never for self-splash);
+    /// sweeps never interrupt; active target shields allow performing.
     pub(in crate::fight) fn attack_start_interrupted(
         &self,
         skill_ref: SkillRef,
@@ -572,20 +506,10 @@ impl Simulation {
             }
     }
 
-    /// `SkillAttackState.CheckAttackable`: an attack on a construction that
-    /// has fallen is over; otherwise `FightSkill.CheckAttackable(true)`.
-    ///
-    /// The construction test is the build's own: the state tests the attack
-    /// target for `FightConstruction`, the class `FightTeamController.RemoveActor`
-    /// hands to `RemoveConstruction`, and rejects a dead one before asking the
-    /// checker. A dead unit goes on to the checker and may be switched from,
-    /// and so do a tower, a `FightTower`, and an interceptor, a plain
-    /// `FightCrystal`: the Marksman of `crawlers-vs-marksman.yaml` stays
-    /// attacking onto the next Crawler, the one of `anti-armor-head-on.yaml`
-    /// onto a Crawler the tick after it fells red's tower, the Fortress of
-    /// `intercepted-control.yaml` cools naming red's tower after it fells red's
-    /// interceptor, and the Marksman of `wall-line-of-fire.yaml` finishes when
-    /// its block falls.
+    /// Attack-state attackability check: ends immediately if attacking a
+    /// fallen construction block, if a preemptive skill already fired once, or
+    /// if [`Self::check_attackable_slot`] returns false. Dead units, towers,
+    /// and interceptors proceed to replacement checking.
     pub(in crate::fight) fn attack_state_check_attackable(
         &mut self,
         skill_ref: SkillRef,
@@ -599,8 +523,7 @@ impl Simulation {
         if skill.disabled && skill.pending().is_none() {
             return Ok(false);
         }
-        // A preemptive skill attacks once: its check fails once it has
-        // performed (`SkillAttackController.IsPerformedOnce`).
+        // Preemptive skills attack once and fail the check after performing.
         if self.skill_is_preemptive(skill_ref) && skill.performed() {
             return Ok(false);
         }
@@ -615,11 +538,8 @@ impl Simulation {
         }
     }
 
-    /// `SkillAttackState.CheckAttackable`'s own test, before it asks the
-    /// checker: an attack on a construction that has fallen is over. Every
-    /// skill of a group is in a state of its own and asks it of what it
-    /// fires at: a Wraith's gun whose block falls stops with its lock
-    /// dropped, though the unit it was found for lives.
+    /// Returns whether the skill slot's raw actor target is a fallen
+    /// construction block.
     pub(in crate::fight) fn attacks_fallen_construction(
         &self,
         skill_ref: SkillRef,
@@ -629,9 +549,8 @@ impl Simulation {
             Some(slot) => self.slot_attack_target(skill_ref, Some(slot)),
             None => self.skill(skill_ref).attack_target(),
         };
-        // `SkillAttackState.CheckAttackable` reads the raw actor field.
-        // A shield occupies the weapon target but leaves attackTarget null;
-        // its dead lock must reach the ordinary replacement checker.
+        // Read the raw actor target field; shield targets leave it empty so
+        // dead locks reach the normal replacement check.
         let skill = self.skill(skill_ref).group_skill(slot.unwrap_or(0));
         target
             .filter(|_| skill.shield_target().is_none())
@@ -640,11 +559,8 @@ impl Simulation {
             })
     }
 
-    /// Whether a skill's weapon stands at an edge of its arc
-    /// (`SkillAttackAngleChecker.IsWeaponInAttackAngle` with
-    /// `isCheckMissing`): `CalculateRotationRange` gives a range narrower than
-    /// the full turn and the weapon's rotation about what it is mounted on is
-    /// one of its ends.
+    /// Returns whether an arc-constrained weapon is currently clamped at
+    /// either boundary of its firing arc.
     fn weapon_at_arc_edge(&self, skill_ref: SkillRef, slot: Option<usize>) -> bool {
         let FightActorRef::Unit(actor_id) = skill_ref.owner else {
             return false;
@@ -690,9 +606,8 @@ impl Simulation {
             && (fpoint_equal(rotation, min) || fpoint_equal(rotation, max))
     }
 
-    /// `SkillAttackState.Finish`: `StopAttack` drops the lock, the weapons
-    /// keeping what they fired at; the skill then cools for its cooling time
-    /// and enters `SkillIdleState` with its targets cleared.
+    /// Ends an active attack: drops the lock while preserving cooling aim,
+    /// then enters cooling (or idle immediately when cooling duration is zero).
     pub(in crate::fight) fn finish_attack(
         &mut self,
         skill_ref: SkillRef,
@@ -736,14 +651,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// The motion as the skill cools without a lock. `AutoMoveBehaviour`
-    /// is no longer active and the motion stops idle, publishing the stop
-    /// once as `MotionIdleState.Enter` does: a unit whose motion is idle
-    /// already keeps the point it stopped at. A command stays active
-    /// (`MoveAttackCommand.IsActive` answers true): an attack motion goes on
-    /// in its own update while the cooling names a target
-    /// ([`Self::attack_under_command`]), and otherwise changes to
-    /// `MotionMoveState`.
+    /// Transitions unit motion to idle when a skill cools without a lock,
+    /// leaving units with an active waypoint command to update in motion.
     pub(in crate::fight) fn cool_motion(&mut self, skill_ref: SkillRef) {
         if let Some(actor) = self.moving_mut(skill_ref) {
             // TransitionState updates its ability and enters the queued state;
@@ -751,9 +660,7 @@ impl Simulation {
             if actor.motion.state == MotionState::Transitioning {
                 return;
             }
-            // The command keeps the move behaviour active. Its motion
-            // update changes state through MotionController, including a
-            // move ability's transition; the skill does not change it here.
+            // Waypoint commands manage their own motion transitions.
             if actor.command.is_some() {
                 return;
             }
@@ -762,18 +669,10 @@ impl Simulation {
         }
     }
 
-    /// What `SearchLockTarget` answers in the middle of an update.
-    ///
-    /// `ScoreRatingTargetSelector.TrySelect` answers from the scores
-    /// `FightCoreSystem.PreCalculate` worked out on the tick's query snapshot,
-    /// but only for a skill whose state asked for them there; any other
-    /// skill's search is `PerformSearch`, which scores every candidate where
-    /// it stands now. `SkillAttackState.PreCalculate` asks only while the
-    /// lock is absent or dead, and `SkillPrepareState` never does. So a
-    /// Stormcaller whose live lock walks inside its minimum range searches
-    /// past it: the lock was alive when the tick began. A prepared answer
-    /// that has itself died since sends the search to every enemy
-    /// ([`Simulation::select_normal_target_with_order`]).
+    /// Resolves a mid-tick lock replacement search: reuses pre-calculated
+    /// tick-start scores when prepared for this skill (falling back to a live
+    /// full search via [`Simulation::select_normal_target_with_order`] if the
+    /// prepared candidate died), or scores live positions otherwise.
     pub(in crate::fight) fn select_lock_replacement(
         &mut self,
         skill_ref: SkillRef,
@@ -797,12 +696,8 @@ impl Simulation {
         Ok(true)
     }
 
-    /// `FightSkill.SearchLockTarget`: the lock changes to what the search
-    /// finds and the owner's motion is handed on; the attack target is left
-    /// as it was unless nothing is found. A preemptive skill leaving its idle
-    /// state runs this alone, and goes on firing at the attack target its
-    /// idle state took: a Tarantula's Spider Mine skill that locks a new
-    /// enemy keeps its turret on the one it held.
+    /// Updates a skill's lock target and forwards it to unit motion while
+    /// preserving the existing attack target unless no lock is found.
     pub(in crate::fight) fn search_skill_lock_target(
         &mut self,
         skill_ref: SkillRef,
@@ -837,10 +732,9 @@ impl Simulation {
         Ok(true)
     }
 
-    /// Enters `SkillIdleState` with `needClearTarget`, as a failed check does:
-    /// the targets clear, then an owner with a move ability and an active
-    /// move behaviour without a live lock searches (`SkillIdleState.Enter`).
-    /// A command stays active without a lock; the automatic behaviour does not.
+    /// Enters idle state clearing all actor and shield targets; if the unit
+    /// has an underground move ability with an active move behaviour and no
+    /// live lock, performs an immediate re-search and resets the search timer.
     pub(in crate::fight) fn enter_idle_clearing_targets(
         &mut self,
         skill_ref: SkillRef,
@@ -848,9 +742,7 @@ impl Simulation {
     ) -> Result<()> {
         let skill = self.skill_mut(skill_ref);
         skill.drop_lock();
-        // `SkillIdleState.Enter(needClearTarget)` calls ClearAttackTarget,
-        // which clears the shield as well as the actor target. Cooling
-        // retains its shield until this entry runs.
+        // Clear any retained shield target alongside actor targets.
         skill.target_shield = None;
         skill.set_phase(FightSkillPhase::Idle);
         skill.search_target_time = 0;
@@ -862,8 +754,7 @@ impl Simulation {
         });
         if command_active {
             self.search_skill_lock_target(skill_ref, target_search_order)?;
-            // `SkillIdleState.Enter` resets the search timer after its
-            // immediate search, keeping the new lock while the body turns.
+            // Reset search timer after immediate search to hold the new lock while turning.
             self.skill_mut(skill_ref).search_target_time = SEARCH_TARGET_RESET_TICKS;
             if self.skill(skill_ref).lock_target.is_some() {
                 self.search_attack_target(skill_ref);
@@ -877,20 +768,9 @@ impl Simulation {
         Ok(())
     }
 
-    /// Which enemy construction stands between this actor and its target.
-    ///
-    /// `docs/rules/constructions.md` states the rule and the readings behind
-    /// it: of the enemy's constructions, the ones within reach edge to edge and
-    /// within the width of the line of fire, the **nearest to the attacker** —
-    /// not the nearest construction and not the one nearest the line, and
-    /// none nearer centre to centre than the skill's minimum range.
-    /// `WallConstructionTargetChecker.CheckWallConstruction` then asks the
-    /// skill's `IsTowerAttackable` of the block it found, and an extra skill
-    /// that deals nothing, a Sticky Oil Bomb's, fires past it.
-    ///
-    /// `slot` names a grouped slot, which asks with its own range
-    /// (`FightSkill.GetAttackRange`): a Wraith's sibling gun meets a block
-    /// ten metres further off than its core does.
+    /// Returns the nearest enemy construction block obstructing the line of
+    /// fire between the attacker and `target` within the slot's range (and
+    /// beyond minimum range), skipping skills that cannot attack buildings.
     pub(in crate::fight) fn wall_in_the_way(
         &self,
         skill_ref: SkillRef,
@@ -919,18 +799,16 @@ impl Simulation {
         slot: Option<usize>,
         (aimed_x_q32, aimed_z_q32): (i64, i64),
     ) -> Option<u64> {
-        // The skill's own reach: a Centurion's Homing Missile meets a block
-        // its main gun is too short for.
+        // Evaluated against the calling skill's own reach (which may differ
+        // from the unit's main weapon).
         let actor = self.skill_attacker(skill_ref)?;
-        // `CheckWallConstruction` first asks `FightSkill.IsGroundAttack`.
+        // Only ground-targeting skills are obstructed by wall constructions.
         if !actor.targets.ground {
             return None;
         }
         let range = self.slot_attack_range(skill_ref, slot);
-        // A wall is considered when it is within reach edge to edge: the
-        // attacker's range plus its own radius and the block's. A constant
-        // allowance fits a Crawler and not a Wraith, which attacks a block 73.8
-        // metres off with a reach of 60.
+        // A wall is considered when within edge-to-edge reach: the attacker's
+        // range plus its own radius and the block's radius.
         let reach = space_to_q32(range.saturating_add(actor.radius));
         let width = space_to_q32(WALL_IN_THE_WAY_WIDTH);
         let min_range = space_to_q32(actor.min_range);
@@ -956,10 +834,8 @@ impl Simulation {
             if distance > reach.saturating_add(building.bounds_width / 2) {
                 continue;
             }
-            // `GetNearestWall` passes over a block whose centre stands nearer
-            // than the skill's minimum range (vtable 1088), when it has one:
-            // a Stormcaller closing on a wall takes the next block along it
-            // once the one ahead is inside 70 metres.
+            // Skip blocks whose centre lies closer than the skill's minimum
+            // range when one is configured.
             if min_range > 0 && distance < min_range {
                 continue;
             }
@@ -981,8 +857,8 @@ impl Simulation {
             ) {
                 continue;
             }
-            // GetNearestWall skips only a strictly farther block. Equal
-            // distances (under FPoint's comparison) replace the previous wall.
+            // Skip only strictly farther blocks; ties under tolerant Q32.32
+            // comparison replace the previous candidate.
             if nearest.is_none_or(|(best, _)| !fpoint_less_than(best, distance)) {
                 nearest = Some((distance, building.building_id));
             }

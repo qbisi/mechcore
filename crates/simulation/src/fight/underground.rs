@@ -1,71 +1,53 @@
-//! `UndergroundMoveAbility`: a unit that burrows to move and surfaces to
-//! attack, and the `TransitionState` its motion holds while it does.
+//! Underground burrowing movement ability and motion transition state.
 //!
-//! `MotionController` changes to `MotionMoveState`, and from it, through the
-//! `TransitionState` of its `MotionFSM` whenever the unit has a move ability
-//! (`ChangeToMoveState` unless already underground, `ChangeToAttackState`
-//! always, `MotionMoveState.ChangeToIdle` always). The state's `Enter` hands
-//! the ability the state left and the one to come (`OnTransitionBegin`): into
-//! the move state it burrows (`EnterMoveBegin`), out of it it surfaces
-//! (`ExitMoveBegin`), and otherwise it does nothing. The state's `Update`
-//! asks the ability's `Update` whether its time is up, and its `Exit` ends
-//! the burrow or the surfacing (`OnTransitionEnd`) before the next state is
-//! entered, which is not updated on that tick.
-//!
-//! Both ends stop the unit's skills (`SkillManager.Deactive`) and lock its
-//! agent, and a burrowed unit is hidden, which makes it no target. Neither is
-//! updated by the motion while it lasts. `docs/rules/mobility.md` says what
-//! the recordings showed.
+//! Units with underground mobility transition into and out of `Moving` via
+//! `MotionState::Transitioning`: burrowing when entering movement and surfacing
+//! when leaving movement for attacking or idling. While transitioning, skills
+//! are deactivated and the RVO agent is locked; while underground, the unit is
+//! hidden and untargetable.
 
 use super::skill::{Flow, SkillState};
 use super::*;
 use crate::modifier::RecoveryState;
 
-/// `MoveAbility.MoveState`.
+/// Phase of a unit's underground movement ability.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::fight) enum AbilityState {
     None,
-    /// Burrowing: `EnterMoveBegin` to `EnterMoveEnd`.
+    /// Burrowing into underground state.
     Enter,
-    /// Underground.
+    /// Moving underground.
     Moving,
-    /// Surfacing: `ExitMoveBegin` to `ExitMoveEnd`.
+    /// Surfacing back to ground level.
     Exit,
 }
 
-/// `RVOControllerFixed.Lock(false, false)`: the agent stands still on collider
-/// priority 11 at full priority until the move ability lets it go.
+/// Collider priority applied while the move ability locks a unit's RVO agent.
 const LOCKED_COLLIDER_PRIORITY: i32 = 11;
 
-/// One unit's `UndergroundMoveAbility`.
+/// Per-unit underground movement ability state.
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct Underground {
     enter_q32: i64,
     exit_q32: i64,
     exit_keep_q32: i64,
-    /// `undergroundExitRange`, space units: how near its lock a unit moving
-    /// below surfaces.
+    /// Distance (in space units) at which a burrowed unit surfaces to attack.
     exit_range: i64,
     pub(in crate::fight) state: AbilityState,
-    /// `time`, Q32.32 seconds since the burrow or the surfacing began.
+    /// Elapsed transition time in Q32.32 seconds.
     time_q32: i64,
-    /// `translationTime`: how long the burrow or the surfacing lasts.
+    /// Total duration of the current burrow or surfacing transition.
     translation_q32: i64,
-    /// `NormalExitMoveBehviour.exitKeepTime` while one is surfacing: the unit
-    /// shows itself once `time` reaches it.
+    /// Elapsed threshold at which a surfacing unit becomes visible again.
     showing_q32: Option<i64>,
-    /// `RVOControllerFixed`'s collider record: the agent is locked.
+    /// Whether the move ability currently locks the unit's RVO agent.
     pub(in crate::fight) agent_locked: bool,
-    /// `RVOAgentFixed.mainLayer` is `Underground`.
+    /// Whether the unit currently occupies the underground RVO layer.
     pub(in crate::fight) below: bool,
 }
 
 impl Underground {
-    /// `UndergroundMoveAbility.GetMoveAbilityExitTime` and `GetExitKeepTime`:
-    /// both times are the row's times the remainder of the unit's
-    /// `MechDataChangeFloatRate.MoveAbilityExitTimeChangeRate`, which a rate
-    /// below zero impairs, and which `MoveAbilityAttackIntensifyProvider.
-    /// DoActive` writes.
+    /// Scales surfacing and visibility-reveal durations by an impairment rate.
     fn with_exit_time_rate(mut self, rate_q32: i64) -> Self {
         let remaining_q32 = Q32_ONE + rate_q32.min(0);
         self.exit_q32 = q32_mul(self.exit_q32, remaining_q32);
@@ -73,15 +55,14 @@ impl Underground {
         self
     }
 
-    /// `UndergroundMoveAbility.IsLockTargetInRange` for a unit moving below:
-    /// whether its lock, `edge_distance_q32` off, is within the exit range.
+    /// Returns whether a burrowed unit's lock lies within surfacing exit range.
     pub(in crate::fight) fn lock_in_exit_range(&self, edge_distance_q32: i64) -> Option<bool> {
         (self.state == AbilityState::Moving)
             .then(|| !fpoint_greater_than(edge_distance_q32, space_to_q32(self.exit_range)))
     }
 
-    /// The move ability `MoveAbility.Create` gives a unit whose row moves
-    /// underground, none otherwise.
+    /// Builds underground movement state for units configured with underground
+    /// transit timings.
     pub(in crate::fight) fn of_unit(rules: &UnitConfig, placement: &Placement) -> Option<Self> {
         let config = rules.underground.as_ref()?;
         Some(Self::of(config, placement.effects.move_ability_attack))
@@ -127,12 +108,8 @@ pub(in crate::fight) struct AgentOverride {
 }
 
 impl Actor {
-    /// How far a lock may stand, edge to edge in whole metres, and be in
-    /// touch (`AutoMoveBehaviour.IsLockTargetInTouchRange`): twice the unit's
-    /// radius, and ten times it for a unit with a move ability standing idle
-    /// (`MotionController.moveAbility` set, the state a `MotionIdleState`).
-    /// An idle Sandworm whose only enemies are aircraft stays where it is
-    /// with one 49 metres off, where a walking one closes to 26.
+    /// Edge-to-edge touch range in Q32.32 metres: 10x collision radius for an
+    /// idle unit with an underground move ability, and 2x otherwise.
     pub(in crate::fight) fn touch_range_q32(&self, state: MotionState) -> i64 {
         let radii = if self.underground.is_some() && state == MotionState::Idle {
             10
@@ -142,12 +119,10 @@ impl Actor {
         space_to_q32(self.rules.collision_radius()).saturating_mul(radii)
     }
 
-    /// The agent overrides the move ability or a stopped motion holds, if
-    /// any.
+    /// Active RVO layer and lock overrides from underground or stopped motion.
     pub(in crate::fight) fn agent_override(&self) -> AgentOverride {
-        // `MotionStopState.Enter` locks the agent where it keeps its own
-        // collider priority, at full priority
-        // (`RVOControllerFixed.Lock(true, false)`), and `Exit` lets it go.
+        // Stopped state locks the agent at its own collider priority and full
+        // RVO priority.
         let stopped = (self.motion.state == MotionState::Stopped).then(|| {
             (
                 super::motion::rvo_profile(&self.rules).collider_priority,
@@ -169,10 +144,8 @@ impl Actor {
         }
     }
 
-    /// `TeamAutoRecoveryManager.MechEnterMoveEnd` and `MechExitMoveBegin`,
-    /// which `AddMech` registers with the move ability of a unit whose
-    /// repair is `AutoRecoveryStateType.Underground`: its controller's
-    /// `isCondition` set or cleared.
+    /// Updates underground auto-recovery condition when entering or leaving
+    /// underground state.
     fn set_underground_recovery(&mut self, below: bool) {
         let underground = self
             .placement
@@ -184,7 +157,7 @@ impl Actor {
         }
     }
 
-    /// Whether the unit's agent is locked: it stands where it is.
+    /// Whether the unit's RVO agent is currently locked in place.
     pub(in crate::fight) fn agent_locked(&self) -> bool {
         self.motion.state == MotionState::Stopped
             || self
@@ -193,10 +166,8 @@ impl Actor {
                 .is_some_and(|underground| underground.agent_locked)
     }
 
-    /// `SkillManager.Deactive`: every skill stops its attack and is left idle
-    /// with no lock, and none updates until the manager is active again.
-    /// `StopAttack` leaves the actor attack target. A skill already idle
-    /// keeps it; every other state enters Idle with `needClearTarget` true.
+    /// Deactivates skills for a burrow/surfacing transition, stopping active
+    /// attacks and clearing locks while preserving an already-idle attack target.
     fn deactivate_skills(&mut self) {
         self.skills_active = false;
         let was_idle = matches!(self.skills.main.state, SkillState::Idle { .. });
@@ -215,12 +186,8 @@ impl Actor {
 }
 
 impl Actor {
-    /// `UndergroundMoveAbility.Clear` ends a burrow there and then
-    /// (`DoExitMoveBegin(false)` and `DoExitMoveEnd(false)`): the unit shows
-    /// itself and its agent is back on the ground. `DoExitMoveBegin` locked the agent, and `DoExitMoveEnd`
-    /// lets it go only on a normal exit, so a cleared burrow stays locked.
-    /// `SimpleFSM.ChangeState` has already exited any transition before this
-    /// is called from `MotionController.ExitFight`.
+    /// Clears underground state on fight exit: reveals a burrowed unit and
+    /// returns it to the ground layer while keeping the agent locked.
     pub(in crate::fight) fn clear_move_ability(&mut self) {
         if self.underground.is_none() {
             return;
@@ -239,10 +206,8 @@ impl Actor {
 }
 
 impl Simulation {
-    /// Whether changing the motion from `from` to `to` passes through the
-    /// `TransitionState`: `MotionController.ChangeToMoveState` unless the unit
-    /// is already underground, `ChangeToAttackState` always, and
-    /// `MotionMoveState.ChangeToIdle`.
+    /// Returns whether switching motion from `from` to `to` must pass through
+    /// `MotionState::Transitioning`.
     pub(in crate::fight) fn transits(
         &self,
         actor_id: u64,
@@ -260,8 +225,7 @@ impl Simulation {
         }
     }
 
-    /// `MotionFSM`'s change into its `TransitionState`, whose `Enter` hands
-    /// the ability the state left and the one to come.
+    /// Enters `MotionState::Transitioning` for a burrow or surfacing step.
     pub(in crate::fight) fn begin_transition(
         &mut self,
         actor_id: u64,
@@ -280,16 +244,15 @@ impl Simulation {
             .as_mut()
             .expect("only a unit with a move ability transits");
         if to == MotionState::Moving {
-            // `UndergroundMoveAbility.EnterMoveBegin`.
+            // Begin burrowing.
             underground.state = AbilityState::Enter;
             underground.translation_q32 = underground.enter_q32;
             underground.time_q32 = 0;
             underground.agent_locked = true;
             actor.deactivate_skills();
-            // `OnEnterMoveBegin`.
             actor.attack_count_condition(false);
         } else if from == MotionState::Moving {
-            // `MoveAbility.ExitMoveBegin` and `DoExitMoveBegin(true)`.
+            // Begin surfacing.
             underground.state = AbilityState::Exit;
             underground.time_q32 = 0;
             underground.translation_q32 = underground.exit_q32;
@@ -297,8 +260,7 @@ impl Simulation {
             underground.showing_q32 = Some(underground.exit_keep_q32);
             actor.deactivate_skills();
             actor.set_underground_recovery(false);
-            // `OnExitMoveBegin`: `MoveAbilitySummonSystem` hands the side a
-            // creator of the unit's surfacing line.
+            // Queue a surfacing production creator if the surfacing line is active.
             if let Some(production) = actor
                 .placement
                 .surfacing
@@ -311,9 +273,8 @@ impl Simulation {
         }
     }
 
-    /// `TransitionState.Update`: the ability's `Update`, and once its time is
-    /// up the change to the next state. `Done` while the unit is in the
-    /// state, which is the whole of its motion's update.
+    /// Advances an active burrow or surfacing transition, returning `Flow::Done`
+    /// while the motion tick is consumed by the transition.
     pub(in crate::fight) fn update_transition(&mut self, actor_id: u64) -> Result<Flow> {
         let actor = self
             .actors
@@ -326,7 +287,6 @@ impl Simulation {
             .underground
             .as_mut()
             .expect("only a unit with a move ability transits");
-        // `UndergroundMoveAbility.Update`.
         underground.time_q32 = underground.time_q32.saturating_add(NATIVE_LOGIC_DELTA_Q32);
         if let Some(showing_q32) = underground.showing_q32
             && fpoint_greater_or_equal(underground.time_q32, showing_q32)
@@ -341,7 +301,7 @@ impl Simulation {
         Ok(Flow::Done)
     }
 
-    /// Finish the queued change after exiting the transition.
+    /// Completes the transition and switches to the queued target motion state.
     fn end_transition(&mut self, actor_id: u64) -> Result<()> {
         self.exit_transition(actor_id)?;
         let actor = self
@@ -354,8 +314,7 @@ impl Simulation {
             .take()
             .expect("a transition knows the state it leads to");
         actor.motion.state = next;
-        // `MotionIdleState.Enter` and `MotionAttackState.Enter` stop the
-        // agent where it stands after the old transition has exited.
+        // Stop the RVO target when entering Idle or Attacking after transition.
         if matches!(next, MotionState::Idle | MotionState::Attacking) {
             actor.motion.next_target_x_q32 = actor.x_q32;
             actor.motion.next_target_z_q32 = actor.z_q32;
@@ -365,9 +324,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `TransitionState.Exit` invokes the ability's `OnTransitionEnd`, even
-    /// when death interrupts the transition before its queued state enters.
-    /// `OnExitMoveEnd` leaves sand fog while its provider is still registered.
+    /// Finalizes the active burrow or surfacing transition (also invoked if
+    /// death interrupts the transition) and spawns surfacing terrain if active.
     pub(in crate::fight) fn exit_transition(&mut self, actor_id: u64) -> Result<()> {
         let actor = self
             .actors
@@ -401,11 +359,7 @@ impl Simulation {
 }
 
 impl Simulation {
-    /// `MoveAbilityRangeItemProvider.DisableEffect` and `EnableEffect`: off,
-    /// `MoveAbilityRangeItemSystem.RemoveMech` takes the sand fog's action off
-    /// the unit's move ability (and the provider stops hearing the unit's
-    /// ability change); on, `AddMech` puts it back, so a surfacing that ends
-    /// while the technologies are off leaves no sand fog.
+    /// Enables or disables surfacing terrain creation when technologies toggle.
     pub(in crate::fight) fn switch_sand_fog(&mut self, actor_id: u64, on: bool) {
         self.actors
             .get_mut(&actor_id)
@@ -413,11 +367,7 @@ impl Simulation {
             .sand_fog_held = on;
     }
 
-    /// `MoveAbilitySummonProvider.DisableEffect` and `EnableEffect`: off, it
-    /// stops hearing the unit's ability change and
-    /// `MoveAbilitySummonSystem` takes the line's action off the move
-    /// ability; on, both are put back, so a surfacing that begins while the
-    /// technologies are off makes no creator.
+    /// Enables or disables surfacing unit production when technologies toggle.
     pub(in crate::fight) fn switch_surfacing_line(&mut self, actor_id: u64, on: bool) {
         self.actors
             .get_mut(&actor_id)
@@ -427,8 +377,8 @@ impl Simulation {
 }
 
 impl Actor {
-    /// `MoveAbility.IStateTransitionBehaviour.OnTransitionEnd`, called by
-    /// `TransitionState.Exit` before the next motion state is entered.
+    /// Completes burrow or surfacing state flags before entering the next
+    /// motion state.
     pub(in crate::fight) fn end_move_ability_transition(&mut self) {
         let alive = self.alive();
         let underground = self
@@ -437,17 +387,15 @@ impl Actor {
             .expect("only a unit with a move ability transits");
         match underground.state {
             AbilityState::Exit => {
-                // `ExitMoveEnd` and `DoExitMoveEnd(true)`: the agent let go
-                // and back on the ground.
+                // Finish surfacing: release agent lock and restore ground layer.
                 underground.state = AbilityState::None;
                 underground.agent_locked = false;
                 underground.below = false;
                 self.skills_active = true;
-                // `OnExitMoveEnd`.
                 self.attack_count_condition(true);
             }
             AbilityState::Enter => {
-                // `UndergroundMoveAbility.EnterMoveEnd(IsAlive)`.
+                // Finish burrowing: hide living unit on underground layer.
                 self.skills_active = true;
                 underground.agent_locked = false;
                 if alive {
@@ -455,7 +403,6 @@ impl Actor {
                     underground.below = true;
                     self.visibility = Visibility::Hide;
                 }
-                // `OnEnterMoveEnd`, invoked alive or not.
                 self.set_underground_recovery(true);
             }
             AbilityState::None | AbilityState::Moving => {}

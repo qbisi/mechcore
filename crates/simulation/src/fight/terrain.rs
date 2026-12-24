@@ -1,20 +1,14 @@
-//! `RangeItemSystem`: the terrains battle skills leave, and the units
-//! standing in them.
+//! Battlefield terrain patches and the units standing in them.
 //!
-//! A terrain skill's sub-effect lands through `RangeItemEffectController`,
-//! whose `RangeItemSystem.AddItem` hands a `RangeItem` to the controller of
-//! its kind. Each tick, after `MineSystem` and before `FightCoreSystem`, each
-//! controller holding items runs `RangeItemController.Update`: its items
-//! age and the ones whose time is up go (`UpdateItemStatus`), then it works
-//! out who stands in them (`UpdateAffectedActorChange`), then it runs the
-//! periodic effects. `docs/rules/terrain.md` states the rule.
+//! Landing terrain effects register a terrain item with the controller for its
+//! kind. Each tick, after mines and before core combat updates, each active
+//! controller ages and expires its items, recomputes which units overlap them,
+//! and applies periodic effects.
 //!
-//! A recording names opening standing oils in `(terrain_type, item_index)`
-//! order before combat, and names every terrain added during combat in native
-//! creation order (`RangeItemSystem.OnAddRangeItem` / `DoAddItem`), including
-//! terrains removed within the same tick. `terrain_created` and
-//! `terrain_removed` come last in their tick: the made, then the gone, each in
-//! identity order.
+//! Opening standing oils are numbered in `(terrain_type, item_index)` order
+//! before combat, and combat-created terrains are numbered in creation order,
+//! including terrains removed within the same tick. `terrain_created` and
+//! `terrain_removed` are emitted last in their tick, each in identity order.
 
 use super::*;
 use crate::{
@@ -37,24 +31,23 @@ const FOG_SOURCE: &str = "FogController";
 /// What tags the entries a sand fog writes, as [`FOG_SOURCE`] a fog's.
 const FOG_SAND_SOURCE: &str = "FogSandController";
 
-/// `RangeItemController`'s `FightQuadtree<RangeItem>` is made with
-/// `MaxDepth` 7 (and 20 elements to a node before it splits, as every fight
-/// quadtree).
+/// Terrain quadtree maximum depth (with 20 elements per node before splitting,
+/// matching all fight quadtrees).
 const TERRAIN_QUADTREE_MAX_DEPTH: u8 = 7;
 
-/// `RangeItemSystem`: every terrain, and a controller per kind in play.
+/// Holds all active terrains and one controller per terrain kind in play.
 #[derive(Default)]
 pub(in crate::fight) struct TerrainSystem {
     /// Every terrain made, by `terrain_id`, the gone ones too: a unit a
     /// controller still holds may name one its controller no longer does.
     terrains: BTreeMap<u64, Terrain>,
-    /// In the order `RangeItemSystem.Init` makes them.
+    /// Controllers in deterministic initialization rank order.
     controllers: Vec<TerrainController>,
     /// `1..=M` for opening standing oils, then each combat-created terrain in
     /// native creation order.
     next_id: u64,
-    /// `GroundFireController.fireMeches`: each unit's provider is made once,
-    /// from the numbers its `DataSet` holds when a hit first asks for fire.
+    /// Cached per-unit ground-fire provider specs, initialized once from the
+    /// unit's current stats when a hit first requests ground fire.
     unit_fires: BTreeMap<u64, TerrainSpec>,
     /// Terrains created during the current tick, in creation (`terrain_id`)
     /// order.
@@ -66,9 +59,9 @@ pub(in crate::fight) struct TerrainSystem {
 /// A `RangeItem`.
 struct Terrain {
     origin: TerrainOrigin,
-    /// The skill that left it, for a refusal, and with `provider_team` and
-    /// `provider_area` its `IRangeItemProvider`: a fire an oil turns to keeps
-    /// the oil's.
+    /// Originating skill name (for refusal reporting), paired with
+    /// `provider_team` and `provider_area` to form the provider identity;
+    /// a fire converted from oil retains the oil's provider identity.
     name: String,
     provider_team: u32,
     /// The standing area it was restored from: each is restored with a
@@ -86,12 +79,12 @@ struct Terrain {
     round: i32,
     /// Its cells, when it is laid out as a grid (`IsGridMode`).
     grid: Option<GridBlock>,
-    /// `m_isConvertFromOtherType`: turned from another kind, a fire burnt
-    /// from oil.
+    /// Whether this terrain was converted from another kind (e.g. fire
+    /// ignited from oil).
     converted: bool,
 }
 
-/// How `RangeItemEffectLayerGrid.OnAddRangeItem` lays a new terrain out.
+/// How a newly created terrain lays out its grid or circle footprint.
 #[derive(Debug, Clone, Copy)]
 enum Layout {
     /// `useGrid` with no cells given: a grid when a shield reaches it, its
@@ -105,15 +98,14 @@ enum Layout {
     Circle,
 }
 
-/// A `RangeItemController`: its items in the order they were added, and the
-/// units it affects in the order they entered (`affectedUnits` and
-/// `affectedUnitTimes`).
+/// Per-kind terrain controller: active items in insertion order, spatial
+/// quadtree, and affected units in entry order.
 struct TerrainController {
     kind: TerrainKind,
-    /// `rangeItems`, in the order they were added.
+    /// Item keys in insertion order.
     items: Vec<u64>,
-    /// `quadtree`: the same items by their bounds (`RangeItem.GetBounds`),
-    /// which `UpdateAffectedActorChange` walks.
+    /// Spatial quadtree of items by their bounding squares, queried during
+    /// affected-unit updates.
     tree: FightQuadtree<u64>,
     affected: Vec<Affected>,
     /// `effectTimeDuration` in ticks: how often a periodic effect repeats,
@@ -127,9 +119,8 @@ struct Affected {
     time: i32,
 }
 
-/// `RangeItem.GetBounds`: a square about where the item stands, as wide as
-/// its range (`IRangeItemProvider.GetRangeItemRange`), where a unit's bounds
-/// are twice its radius wide.
+/// Bounding square for a terrain item, as wide as its range (whereas a unit's
+/// bounds are twice its radius wide).
 fn item_bounds(x_q32: i64, z_q32: i64, range_q32: i64) -> TargetActorRect {
     let low = range_q32 / 2;
     let high = range_q32 - low;
@@ -141,8 +132,8 @@ fn item_bounds(x_q32: i64, z_q32: i64, range_q32: i64) -> TargetActorRect {
     }
 }
 
-/// A controller's place in `RangeItemSystem.Init`, which `Update` keeps:
-/// fire, oil, fog, sand fog, acid, recovery zone.
+/// Deterministic controller update rank: fire, oil, fog, sand fog, acid,
+/// recovery zone.
 const fn controller_rank(kind: TerrainKind) -> u8 {
     match kind {
         TerrainKind::Fire => 0,
@@ -164,9 +155,9 @@ const fn terrain_type(kind: TerrainKind) -> TerrainType {
 }
 
 impl Simulation {
-    /// `GroundFireController.GetFireMech` and `FireMech`'s constructor: cache
-    /// the unit's current fire range and life on the first request. A summon
-    /// whose effects were cleared before its first shot lands supplies zero.
+    /// Caches a unit's current ground-fire range and lifetime on first
+    /// request. A summon whose effects were cleared before its first shot
+    /// lands supplies zero.
     pub(in crate::fight) fn unit_fire(
         &mut self,
         owner: u64,
@@ -212,13 +203,10 @@ impl Simulation {
         }
     }
 
-    /// `RangeItemSystem.AddItem` from a landing sub-effect: the terrain
-    /// joins its kind's controller. The provider's identity is independent
-    /// of the side it lands under: an explosion uses shared skill data.
-    /// `interactiveInfos` holds one interaction,
-    /// a fire with oil: an oil a fire reaches as it lands turns at once to a
-    /// fire of the oil's, under the oil's side, which takes every oil it
-    /// reaches in turn.
+    /// Adds a terrain item from a landing sub-effect to its kind's controller.
+    /// Provider identity is independent of the side it lands under (explosions
+    /// use shared skill data). A landing fire immediately converts any oil it
+    /// reaches into a fire under the oil's side, chaining to adjacent oils.
     pub(in crate::fight) fn add_terrain(
         &mut self,
         provider: (u32, &str),
@@ -228,9 +216,8 @@ impl Simulation {
         origin: TerrainOrigin,
     ) -> Result<()> {
         let layout = match spec.kind {
-            // `FogSandController.CreateRangeItemEffectLayer` overrides to
-            // `RangeItemEffectLayerNormal`, whose `OnAddRangeItem` generates no
-            // grid cells; other controllers use `RangeItemEffectLayerGrid`.
+            // Sand fog uses a plain circular footprint without grid cells;
+            // other terrain kinds use a shield-cut grid footprint.
             TerrainKind::FogSand => Layout::Circle,
             _ => Layout::Cut { converted: false },
         };
@@ -310,11 +297,10 @@ impl Simulation {
         Ok(())
     }
 
-    /// `RangeItemSystem.DoAddItem`. A fire of a provider that already has
-    /// one standing where it lands is not made again: the standing one burns
-    /// from the start (`FightGroundFire.Reset`). Any other terrain joins its
-    /// kind's controller, which is made the first time, and a fire then takes
-    /// the oils it reaches (`CheckInteractableItems`).
+    /// Inserts a terrain item. If the same provider already has a fire
+    /// standing at the same position, resets its lifetime instead of creating
+    /// a duplicate. Otherwise registers the item in its kind's controller and,
+    /// for fire, ignites any overlapping oils.
     fn add_item(
         &mut self,
         (provider_team, name, provider_area): (u32, &str, Option<usize>),
@@ -335,9 +321,8 @@ impl Simulation {
                         terrain.provider_team == provider_team
                             && terrain.provider_area == provider_area
                             && terrain.name == name
-                            // `FVector3.op_Equality`, each axis as tolerant
-                            // as `FPoint`'s: a Fire Badger's shots at one
-                            // building land a few raw apart and keep one fire.
+                            // Tolerant per-axis Q32.32 equality merges shots
+                            // landing a few raw units apart into one fire.
                             && fpoint_equal(terrain.x_q32, x_q32)
                             && fpoint_equal(terrain.y_q32, y_q32)
                             && fpoint_equal(terrain.z_q32, z_q32)
@@ -408,17 +393,11 @@ impl Simulation {
         )
     }
 
-    /// `RangeItemSystem.TriggerInteractableItem` for a hit that deals fire
-    /// (`DamagePerformer.PerformHitTargetsEffect`, `EDamageType.Fire`): every
-    /// oil its splash reaches from where it lands burns, for the hitting
-    /// side, as a new fire's do. The oils it reaches are taken together
-    /// before any burns, so the first fire's own reach takes the rest of a
-    /// line first: a Fire Badger's shot that lands among the first three
-    /// oils of a line burns the first, then the line beyond the third, then
-    /// the second and the third. An oil that lies wholly within an active
-    /// battlefield shield of either side with energy left
-    /// (`AdvancedEnergyShieldSystem.GetActiveEnergyShields`,
-    /// `FightCalculator.IsInEnergyShield`) is passed over and stays.
+    /// Ignites every oil patch reached by a fire-damage splash for the hitting
+    /// side. Reached oils are collected together before any ignites, so the
+    /// first ignited fire chains outward before the remaining oils in the
+    /// initial batch ignite. Oils lying wholly within an active energy shield
+    /// with remaining energy are skipped.
     pub(in crate::fight) fn ignite_oils_hit(
         &mut self,
         circle: Circle,
@@ -445,9 +424,8 @@ impl Simulation {
         let Some(index) = self.controller_of(TerrainKind::Oil) else {
             return Ok(());
         };
-        // `RangeItemController.GetItems`: the oils' quadtree answers the
-        // circle node by node, and each answered oil overlapping the fire's
-        // grid or circle is taken.
+        // Query the oil quadtree by circle and keep each oil whose grid or
+        // circle overlaps the fire's footprint.
         let mut reached = Vec::new();
         let answered = self.terrain.controllers[index]
             .tree
@@ -501,8 +479,7 @@ impl Simulation {
         Ok(())
     }
 
-    /// `RangeItemController.IsInteractable` of the fire controller: whether
-    /// any fire reaches a circle.
+    /// Whether any active fire terrain reaches `circle`.
     fn fire_reaches(&self, circle: Circle) -> Result<Option<u64>> {
         let Some(index) = self.controller_of(TerrainKind::Fire) else {
             return Ok(None);
@@ -521,10 +498,8 @@ impl Simulation {
         Ok(None)
     }
 
-    /// Whether a terrain reaches a circle, as `GetItems` and `IsInteractable`
-    /// ask it: a grid by its cells (`GridBlockInt.Overlaps`), a circle by
-    /// `CircleRange.Overlaps`, the centres no further apart than the radii
-    /// together by `FPoint`'s tolerant comparison.
+    /// Whether a terrain overlaps a circle: by grid cells when gridded, or by
+    /// circle overlap with tolerant Q32.32 distance comparison otherwise.
     fn terrain_reaches(&self, key: u64, circle: Circle) -> Result<bool> {
         let terrain = &self.terrain.terrains[&key];
         if let Some(grid) = &terrain.grid {
@@ -536,10 +511,9 @@ impl Simulation {
         ))
     }
 
-    /// `RangeItemEffectLayerGrid.OnAddRangeItem` and `GenerateGrid`: a new
-    /// terrain's cells, or none for a circle. Every shield of every side
-    /// cuts, and the first that reaches the terrain says whether its centre
-    /// stands inside one (`FightCalculator.IsInRange3D`).
+    /// Computes grid cells for a new terrain (or `None` for circular
+    /// terrains), cutting out active energy shields and checking whether the
+    /// centre falls inside a shield in 3D.
     fn lay_out(&self, circle: Circle, y_q32: i64, layout: Layout) -> Result<Option<GridBlock>> {
         let converted = match layout {
             Layout::Held(grid) => return Ok(Some(grid)),
@@ -602,10 +576,8 @@ impl Simulation {
         index
     }
 
-    /// `TeamClearRangeItemManager.RemoveRangeItemGrids` for one kind: the
-    /// kind's quadtree answers the circle (`RangeItemController.Query`), and
-    /// each answered terrain whose own circle the circle reaches
-    /// (`CircleRange.Overlaps`, a grid's too) loses the cells under it.
+    /// Clears cells of a terrain kind overlapping `circle`: queries the kind's
+    /// quadtree and clears every terrain whose circle overlaps `circle`.
     pub(in crate::fight) fn clear_terrain(
         &mut self,
         kind: TerrainKind,
@@ -629,12 +601,9 @@ impl Simulation {
         Ok(())
     }
 
-    /// `RangeItemController.RemoveGrids`. A circle becomes a grid of its
-    /// circle first (`RangeItemEffectLayerGrid.ConvertToGrid`), which every
-    /// active shield of every group cuts unless it was turned from another
-    /// kind (`GenerateGrid`, `AdvancedEnergyShieldSystem.
-    /// GetActiveEnergyShields`). The cells under the circle go
-    /// (`GridBlockInt.TryDisableGrid`), and a grid that loses its last goes.
+    /// Disables grid cells under `circle` for a terrain item, lazily
+    /// converting an ungridded circle into a shield-cut grid (unless converted
+    /// from another kind) and removing the terrain if no cells remain.
     fn remove_grids(&mut self, index: usize, key: u64, circle: Circle) -> Result<()> {
         if self.terrain.terrains[&key].grid.is_none() {
             let shields = self
@@ -739,8 +708,8 @@ impl Simulation {
         created.into_iter().chain(removed).collect()
     }
 
-    /// `RangeItemSystem.Update`: each controller holding items, in the
-    /// order the system made them.
+    /// Advances every terrain controller holding items in initialization rank
+    /// order.
     pub(in crate::fight) fn step_terrains(&mut self, events: &mut Vec<Event>) -> Result<()> {
         for index in 0..self.terrain.controllers.len() {
             if self.terrain.controllers[index].items.is_empty() {
@@ -780,9 +749,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `RangeItemController` registers its virtual `OnActorExit` with
-    /// `FightMech.OnMechDead`. A fog takes its range modifier back as well
-    /// as removing the unit from its affected list, before any rebirth.
+    /// Removes a dying unit from every terrain controller's affected list and
+    /// reverts entry modifiers (such as fog range modifiers) before rebirth.
     pub(in crate::fight) fn exit_terrains_on_dead(&mut self, unit: u64) -> Result<()> {
         for index in 0..self.terrain.controllers.len() {
             if self.terrain.controllers[index]
@@ -816,8 +784,8 @@ impl Simulation {
         }
     }
 
-    /// `RangeItemController.Remove`: the terrain leaves its controller,
-    /// which still holds any unit that stood in it until it next updates.
+    /// Removes a terrain from its controller; units currently affected stay
+    /// recorded until the controller's next update.
     fn remove_terrain(&mut self, index: usize, key: u64, reason: TerrainRemovedReason) {
         let controller = &mut self.terrain.controllers[index];
         let before = controller.items.len();
@@ -825,22 +793,16 @@ impl Simulation {
         if controller.items.len() == before {
             return;
         }
-        // `RangeItem.Remove` raises `OnDestroyed`, which takes it out of the
-        // quadtree, keeping the order of the rest.
+        // Remove from the quadtree while preserving the order of remaining items.
         controller.tree.remove(key);
         self.terrain.removed.push((key, reason));
     }
 
-    /// `UpdateAffectedActorChange`. Side by side, the item tree's nodes the
-    /// side's units' tree is interactable with
-    /// (`FightQuadtree.GetInteractableNodes`), and for each, each of its
-    /// items against every unit found by querying the units' tree with the
-    /// node's rect: a ground unit valid as a target whose edge the item's
-    /// range reaches, in two dimensions. While the item tree holds its items
-    /// in its root, that is every item against every unit of the side.
-    /// Every affected unit not found leaves, last first; every unit found
-    /// that is not affected enters the first item it was found in, and one
-    /// already affected keeps its own.
+    /// Recomputes which ground units overlap each controller's items by
+    /// intersecting the item quadtree with each side's unit quadtree in 2D.
+    /// Previously affected units no longer overlapping exit in reverse order;
+    /// newly overlapping units enter the first matching item, while already
+    /// affected units keep their existing item.
     fn update_affected(&mut self, index: usize, events: &mut Vec<Event>) -> Result<()> {
         let mut found = Vec::<(u64, u64)>::new();
         for team in [0_u32, 1] {
@@ -912,8 +874,8 @@ impl Simulation {
                     actor.z_q32.saturating_sub(terrain.z_q32),
                 )
                 .saturating_sub(radius);
-                // A grid's unit must also meet one of its cells with its
-                // bounds circle (`RangeItemEffectLayerGrid.IsInRange`).
+                // A gridded terrain also requires the unit's bounds circle to
+                // overlap at least one active cell.
                 if fpoint_less_or_equal(edge, terrain.spec.radius_q32)
                     && terrain.grid.map_or(Ok(true), |grid| {
                         grid.overlaps((actor.x_q32, actor.z_q32, radius))
@@ -926,9 +888,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `RangeItemController.OnActorEnter` and `FogSandController.OnActorEnter`:
-    /// invokes `PerformItemEffect` and, for `FogSandController` (2.2+), adds
-    /// the `DamageDataConditionType.Remote` modifier once on entry.
+    /// Applies a terrain's entry effect and, for sand fog, registers the
+    /// remote-damage reduction modifier once on entry.
     fn enter_terrain(&mut self, item: u64, unit: u64, events: &mut Vec<Event>) -> Result<()> {
         self.perform_terrain_effect(item, unit, events)?;
         if let TerrainEffect::FogSandBuff {
@@ -961,14 +922,13 @@ impl Simulation {
         let team = self.terrain.terrains[&item].team;
         let cause = Some(ObjectRef::new(ObjectKind::Terrain, item));
         match self.terrain.terrains[&item].spec.effect {
-            // `BuffItemController.PerformItemEffect`: the buff, written by no
-            // object under the terrain's side, `BuffSystem.AddBuff`.
+            // Apply the terrain's buff under the terrain's side without a
+            // source actor.
             TerrainEffect::Buff { buff, .. } | TerrainEffect::FogSandBuff { buff, .. } => {
                 self.write_skill_buff(team, cause, &buff, &[unit], events)
             }
-            // `GroundFireController.PerformItemEffect`: a hit of the fire's
-            // damage through `PerformHitTargetEffect`, with no owner, under
-            // the fire's side.
+            // Apply ground-fire damage under the fire's side without a source
+            // actor.
             TerrainEffect::Fire { damage, .. } => self.hit_with_no_object(
                 FightActorRef::Unit(unit),
                 (team, cause),
@@ -976,8 +936,7 @@ impl Simulation {
                 false,
                 events,
             ),
-            // `FogController.PerformItemEffect`: the rate on every skill
-            // that is not a melee attack, the controller its modifier.
+            // Fog: apply the range rate to every non-melee skill.
             TerrainEffect::Fog { attack_range_rate } => {
                 let actor = self
                     .actors
@@ -986,10 +945,8 @@ impl Simulation {
                 write_range_rate(actor, FOG_SOURCE, attack_range_rate);
                 actor.stats.refresh(&actor.rules)
             }
-            // `FogSandController.PerformItemEffect`: a fog's rate on every
-            // skill that is not a melee attack, and the rate on remote hits
-            // in the unit's `MechDataChangeFloatRate.ReduceDamageFromRemote`,
-            // whatever its attack, the controller the modifier of both.
+            // Sand fog: apply the range rate to every non-melee skill and the
+            // remote-damage reduction rate on the unit regardless of attack.
             TerrainEffect::FogSand {
                 attack_range_rate,
                 remote_damage_rate,
@@ -1040,10 +997,9 @@ impl Simulation {
         Ok(())
     }
 
-    /// `RangeItemController.OnExitFight`: every unit leaves, taking back
-    /// what the terrain did to it, and every terrain counts a round and goes,
-    /// `round_expired`, once it has stood its rounds, or at once for a fire,
-    /// whose controller ignores them (`IsIgnoreRoundDuration`).
+    /// Exits all affected units at fight end and ages terrains by one round,
+    /// expiring those that reach their round limit (and immediately expiring
+    /// fires, which ignore round duration).
     pub(in crate::fight) fn clear_terrains_as_the_fight_ends(&mut self) -> Result<()> {
         for index in 0..self.terrain.controllers.len() {
             let affected = self.terrain.controllers[index]
@@ -1122,10 +1078,7 @@ impl Simulation {
     }
 }
 
-/// `CircleRange.Overlaps`: the centres no further apart than the radii
-/// together, by `FPoint`'s tolerant comparison.
-/// A rate as an entry carries it: an enhancement above zero, an impairment
-/// below.
+/// Converts a signed Q32.32 rate into an enhancement or impairment correction.
 const fn rate(raw: i64) -> Correction {
     if raw < 0 {
         Correction::Rate {
@@ -1147,9 +1100,9 @@ fn write_range_rate(actor: &mut Actor, source: &'static str, attack_range_rate: 
         source,
         correction: rate(attack_range_rate),
     };
-    // Both controllers walk GetSkills and skip each melee skill. Skills
-    // sharing the main DataSet write the same modifier into that one set;
-    // independent skills need their own copy.
+    // Both fog controllers visit all skills and skip melee skills. Skills
+    // sharing the main stat set write one modifier there; independent skills
+    // require their own copy.
     let reaches_main = !actor.rules.attack.melee
         || actor
             .skills

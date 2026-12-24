@@ -1,71 +1,54 @@
-//! `BuffSystem`: the buffs a unit's technologies and equipment add on a
-//! trigger.
+//! Triggered and periodic unit buff controllers (from technologies and equipment).
 //!
-//! A `BuffTech` or a `BuffEquipment` hands its unit's `BuffEffectProvider` a
-//! source, and
-//! `BuffEffectProvider.RegisterEffectEvent` a `BuffCycleController` in its
-//! side's `TeamBuffCycleManager`. A controller whose listener is a hit or the
-//! unit's losing life never cycles; one whose listener is the fight's start
-//! does: `BuffCycleController.OnEnterFight` starts the controller of a unit not
-//! travelling, and `BuffSystem` updates it on every tick, first in the tick
-//! and before `CommanderSkillSystem`, while its unit lives and its
-//! technologies are not disabled (`isAvailable`). Under
-//! `BuffTargetUpdateModel.All` its `UpdateModel1` counts the updates: once
-//! they reach its delay it triggers, and when it cycles, again every interval
-//! after; each trigger adds the buff through `BuffSystem.AddBuffByCheck` to
-//! the unit itself, or to the units in reach. Under `Each` its
-//! `RangeUnitCycle` leaves its delay on its first update and, from its eighth
-//! update on, takes every update the units in reach and adds the buff to each
-//! of them again. `docs/rules/equipment_effects.md` and
-//! `docs/rules/technology_effects.md` state the rule.
+//! Event-driven buff sources (`Hit`, `BeHit`, `Damaged`) fire directly on
+//! their triggering events and do not cycle. Battle-start buff sources cycle
+//! on each tick—first in the tick, before commander skills—while their unit is
+//! available (alive and technologies enabled):
+//! - `All`: counts elapsed ticks to its initial delay, fires once, and (if an
+//!   interval is configured) fires repeatedly at each interval thereafter,
+//!   applying the buff to self or all units within reach.
+//! - `Around`: exits its initial delay on the first tick, then from frame
+//!   `SELECT_RANGE_INTERVAL` onward refreshes the set of units in reach every
+//!   tick and reapplies the buff to each member.
 
 use super::{
     tower::{BuffRow, StackRule},
     *,
 };
-use crate::{
-    data::{Entry, Index},
-    modifier::{AllCycle, BuffReach, BuffSource, BuffTrigger},
-};
+use crate::modifier::{AllCycle, BuffReach, BuffSource, BuffTrigger};
 
 /// What tags the entries a technology's or an equipment's buff writes.
 const SOURCE: &str = "BuffEffectProvider";
 
-/// `RangeUnitCycle.selectRangeInterval`: the updates its `currentFrame`
-/// counts before it first selects, which it never sets back.
+/// Warm-up ticks before an `Around` range-unit cycle begins selecting targets
+/// (never reset once started).
 const SELECT_RANGE_INTERVAL: u32 = 8;
 
-/// `FPoint`'s equality tolerance, in raw units: `get_IsCycle` takes an
-/// interval within it of zero for none.
+/// Q32.32 equality tolerance in raw units: intervals within this bound of zero
+/// are treated as non-repeating.
 const FPOINT_EQUALITY_RAW: i64 = 43;
 
-/// A `BuffCycleController` as it runs.
+/// Runtime state of a single buff cycle controller.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::fight) enum BuffCycle {
-    /// Its listener the fight's start, not started: its unit was travelling
-    /// as the fight began (`OnEnterFight` passes over it), until its effects
-    /// are activated (`BuffCycleController.Active`).
+    /// Battle-start trigger awaiting activation (unit started travelling and
+    /// has not yet arrived).
     Waiting,
-    /// Under `Each`, started by `TriggerCycleStart` or `Active`
-    /// (`BuffCycleState.Delaying`), before its next update: its
-    /// `RangeUnitCycle`'s `currentFrame` and `fightMeches`, which starting
-    /// again does not set back.
+    /// `Around` cycle in its initial delay phase before its first tick;
+    /// preserves `frame` and `members` across reactivation.
     Starting { frame: u32, members: Vec<u64> },
-    /// Under `All`, counting: `timeSum`, and whether it is past its delay
-    /// (`BuffCycleState.Cycleing`).
+    /// `All` cycle counting ticks (`time_sum`) toward delay or interval (`cycling`).
     Counting { cycling: bool, time_sum: u32 },
-    /// Under `All`, triggered and not cycling; or never started, its
-    /// listener not being the fight's start.
+    /// One-shot `All` cycle completed, or non-cycling event-driven trigger.
     Done,
-    /// Under `Each`, its `RangeUnitCycle` past its delay: `currentFrame`, and
-    /// `fightMeches`, the units it holds in the order it took them.
+    /// Active `Around` cycle past its initial delay, tracking `frame` and
+    /// currently held member units in insertion order.
     Running { frame: u32, members: Vec<u64> },
 }
 
 impl BuffCycle {
-    /// A unit's controllers as it is placed: `OnEnterFight` starts each
-    /// whose listener is the fight's start on a unit not travelling, and no
-    /// other; a unit made or summoned later starts them as it joins.
+    /// Initializes cycle controllers for a unit's buff sources: non-travelling
+    /// battle-start sources start immediately; travelling units wait until arrival.
     pub(in crate::fight) fn of(sources: &[BuffSource], travelling: bool) -> Vec<Self> {
         sources
             .iter()
@@ -86,10 +69,9 @@ impl BuffCycle {
 }
 
 impl Simulation {
-    /// `SecondaryDamageIntensifyEffectProvider.DoActive`: enable secondary
-    /// damage, then append a buff controller if its dictionary holds none.
-    /// The buff manager still holds the origin controller from preparation, a different
-    /// object after this restoration.
+    /// Activates secondary-damage amplification and appends a secondary-damage
+    /// buff hit provider if none is currently tracked (distinct from the
+    /// initial buff-provider registration created during preparation).
     pub(in crate::fight) fn activate_secondary_damage(&mut self, unit: u64) {
         let actor = self
             .actors
@@ -116,10 +98,9 @@ impl Simulation {
         }
     }
 
-    /// `SecondaryDamageIntensifyEffectProvider.DoDeactive`: disable secondary
-    /// damage and remove exactly the controller the dictionary names, then
-    /// forget its entry. An origin
-    /// controller restored separately by `BuffEffectProvider` is not that one.
+    /// Disables secondary-damage amplification and removes only the specific
+    /// secondary-damage buff controller tracked on the actor, leaving any
+    /// origin controller restored by the buff provider untouched.
     pub(in crate::fight) fn deactivate_secondary_damage(&mut self, unit: u64) {
         let actor = self
             .actors
@@ -139,11 +120,9 @@ impl Simulation {
         }
     }
 
-    /// `BuffEffectProvider.DoDisableCycle` and `DoEnableCycle`, which its
-    /// `DisableEffect` and `EnableEffect` run for every source it holds:
-    /// each controller of a source that can be disabled stops, its listener taken off
-    /// (`RemoveListener`), and starts again with its listener and its
-    /// `timeSum` at zero; a `RangeUnitCycle` keeps where it stood.
+    /// Enables or disables every disableable buff cycle on `unit`. Re-enabling
+    /// resets `time_sum` to zero on `Counting` cycles while leaving `Around`
+    /// cycle progress intact.
     pub(in crate::fight) fn switch_buff_cycles(&mut self, unit: u64, on: bool) {
         let actor = self
             .actors
@@ -160,12 +139,10 @@ impl Simulation {
         }
     }
 
-    /// `BuffEffectProvider.Active` of a unit landing, joining or rising
-    /// again: each controller's `BuffCycleController.Active`. One not
-    /// available is made so, its listener back and its `timeSum` at zero;
-    /// then, the fight under way, each whose listener is the fight's start
-    /// runs again from its delay (`running`, `BuffCycleState.Delaying`), a
-    /// range cycle's `RangeUnitCycle` back in its delay where it stood.
+    /// Activates buff cycles when `unit` arrives, spawns, or revives: marks
+    /// cycles available, resets `time_sum` for previously unavailable `All`
+    /// cycles, and re-enters the delay phase for battle-start triggers while
+    /// preserving `Around` cycle frame and members.
     pub(in crate::fight) fn activate_buff_cycles(&mut self, unit: u64) {
         let actor = self
             .actors
@@ -174,8 +151,8 @@ impl Simulation {
         let sources = &actor.placement.effects.buff_sources;
         for (index, (source, cycle)) in sources.iter().zip(actor.buff_cycles.iter_mut()).enumerate()
         {
-            // TryGetFightEffectMananger cannot use a translated unit's
-            // MechTeam, so ActiveCycle sees only its type manager's sources.
+            // Skip unit-owned sources when a converted unit no longer belongs
+            // to its original team.
             if source.mech_unit_owned && actor.placement.team != actor.original_team {
                 continue;
             }
@@ -208,8 +185,7 @@ impl Simulation {
         }
     }
 
-    /// `BuffEffectProvider.Deactive` of a unit that died: each controller
-    /// not available, its listener taken off (`BuffCycleController.Deactive`).
+    /// Marks all buff cycles on a dead unit unavailable.
     pub(in crate::fight) fn deactivate_buff_cycles(&mut self, unit: u64) {
         self.actors
             .get_mut(&unit)
@@ -218,10 +194,10 @@ impl Simulation {
             .fill(false);
     }
 
-    /// `TeamBuffCycleManager.Update`: every available controller of a
-    /// unit, blue's origin manager first, each unit's in the order its sources
-    /// came. Control does not move its registered controllers; the buffs it
-    /// writes still use the unit's current side.
+    /// Steps every available buff cycle controller in `(original_team, unit_id)`
+    /// order, visiting each unit's sources in configuration order. Team
+    /// conversion keeps the origin-team update slot while writing buffs under
+    /// the unit's current team.
     pub(in crate::fight) fn step_buff_cycles(
         &mut self,
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
@@ -230,9 +206,8 @@ impl Simulation {
         let mut owners = self
             .actors
             .iter()
-            // A timer can kill the source before this module runs. Its
-            // controller remains available until `DeadEffectSystem` calls
-            // `BuffEffectProvider.Deactive` at the end of the tick.
+            // A timer earlier in the tick can kill the source; its controller
+            // stays available until death deactivation runs at end of tick.
             .filter(|(_, actor)| {
                 actor
                     .buff_cycles_available
@@ -254,7 +229,7 @@ impl Simulation {
         Ok(())
     }
 
-    /// `BuffCycleController.Update` of the `index`th source of unit `id`.
+    /// Advances the `index`th buff cycle controller on unit `id`.
     fn update_buff_cycle(
         &mut self,
         id: u64,
@@ -281,8 +256,8 @@ impl Simulation {
                     }
                 }
             }
-            // `RangeUnitCycle.Update` in `Delay`: a delay never set is over
-            // on the first update, which selects nothing.
+            // Initial delay of an `Around` cycle completes on its first tick
+            // without selecting targets yet.
             (BuffTrigger::Around(_), BuffCycle::Starting { frame, members }) => {
                 (BuffCycle::Running { frame, members }, Vec::new())
             }
@@ -321,14 +296,10 @@ impl Simulation {
         Ok(())
     }
 
-    /// `RangeUnitCycle.UpdateSelector`: the units `CalculateRangeActors`
-    /// finds within the source's reach of its unit that `AvailableCheck`
-    /// passes. A unit it held that is no longer among them is let go, the
-    /// rest keep their places, and a new one comes after them. Its
-    /// `intervalTimeConfig` is never set, so every unit it holds triggers
-    /// (`OnActorTrigger`) on every update: a Vortex with Mobile Power Station
-    /// adds its buff to itself and a Marksman beside it on every tick from
-    /// the fight's ninth.
+    /// Refreshes the member list of an `Around` cycle: drops units no longer
+    /// in reach, preserves order of continuing members, and appends newly
+    /// reached units. Every retained member triggers on each tick from frame
+    /// `SELECT_RANGE_INTERVAL` onward.
     fn select_in_reach(
         &self,
         id: u64,
@@ -346,9 +317,7 @@ impl Simulation {
         members
     }
 
-    /// `RangeTargetCalculator.CalculateRangeActors` around unit `id` within
-    /// the source's reach, in the order it finds them, of those
-    /// `BuffCycleController.AvailableCheck` passes.
+    /// Finds eligible units within `reach` of unit `id` in target-search order.
     fn units_reached(
         &self,
         id: u64,
@@ -367,10 +336,8 @@ impl Simulation {
         .filter(|&target| {
             let same_side = self.actors[&target].placement.team == team;
             let targets = reach.targets;
-            // `AvailableCheck`: a source of a distance type passes only a
-            // unit whose main skill's `IsMeleeAttack` answers for it, and
-            // then `MechUnit` the unit itself, `OtherSelfUnits` its team's
-            // others, and `OpponentUnits` the other side's.
+            // Filter by melee/ranged requirement (when set) and target relationship
+            // (self, other allies, or enemies).
             reach
                 .melee
                 .is_none_or(|melee| self.actors[&target].rules.attack.melee == melee)
@@ -382,13 +349,10 @@ impl Simulation {
     }
 }
 
-/// `BuffCycleController.UpdateModel1`'s count: `timeSum` a tick on, and the
-/// controller's next state with whether it triggers. Before its delay is
-/// over (`delayTimeConfig`, the delay in whole ticks) it waits; then it
-/// triggers, keeps what the delay left over, and cycles if it has an
-/// interval (`IsCycle`, `FPoint`'s tolerant inequality to zero) or is done.
-/// Cycling, it triggers each time `timeSum` reaches `intervalTimeConfig`
-/// and keeps the rest.
+/// Advances an `All` buff cycle counter by one tick, returning the next state
+/// and whether it triggered on this tick. Waits until `delay_q32` (in whole
+/// ticks), retains any remainder, and either repeats every `interval_q32` (if
+/// exceeding `FPOINT_EQUALITY_RAW`) or finishes in `Done`.
 fn count_all(all: &AllCycle, cycling: bool, time_sum: u32) -> (BuffCycle, bool) {
     let ticks = |seconds_q32| u32::try_from(seconds_q32_to_steps(seconds_q32)).unwrap_or(u32::MAX);
     let time_sum = time_sum.saturating_add(1);
@@ -413,18 +377,10 @@ fn count_all(all: &AllCycle, cycling: bool, time_sum: u32) -> (BuffCycle, bool) 
 }
 
 impl Simulation {
-    /// `BuffCycleController.PerformHitEffect` of each source of the skill's
-    /// owner whose listener is `Hit`, after a hit of its skill in `slot`:
-    /// `RegisterMechEvent` made it a hit effect of each skill
-    /// `SkillDataModifier.AvaliableCheck` passes, and a source that
-    /// `CanDisable` does nothing while the owner's technologies are disabled.
-    /// `BuffSystem.AddBuff` then adds the buff, under the owner's side and
-    /// as written by it, to every unit the hit struck, in the order it
-    /// struck them, a dead one only when the buff summons; a construction
-    /// takes none, the buff not reaching one. A
-    /// Void Eye with Suppression Shots cuts a struck Fortress's range from
-    /// 100 to 70, and a struck Rhino's melee reach not at all. On a second
-    /// damage's hit (`secondary`) only a second damage's own source writes.
+    /// Applies on-hit buff sources for `owner_id`'s skill in `slot` to every
+    /// struck unit in hit order (skipping constructions; dead units are only
+    /// affected by summoning or technology-disabling buffs). On secondary
+    /// damage hits (`secondary`), only secondary-damage buff sources apply.
     pub(in crate::fight) fn add_hit_buffs(
         &mut self,
         owner_id: u64,
@@ -463,16 +419,15 @@ impl Simulation {
                 let FightActorRef::Unit(id) = *target else {
                     continue;
                 };
-                // `BuffSystem.IsAvaliableWhenActorDead`: a buff that summons
-                // or disables technology reaches a unit the hit killed.
-                let reaches_the_dead = row.summons.is_some() || row.disables_technology;
+                // Buffs that summon or disable technologies still apply to units
+                // killed by the triggering hit.
+                let reaches_the_dead = row.summons.is_some() || row.spec.disables_technology;
                 if (self.actors[&id].alive() || reaches_the_dead) && self.buff_reaches(id, &row)? {
                     self.write_buff(id, Some(source), team, &row, events)?;
                 }
             }
-            // `GetBuffRangeItem`: what the hit leaves where it lands, under
-            // the owner's side, when what the skill fires at
-            // (`attackTarget`, or its lock) stands on the ground.
+            // Spawn any terrain attached to the hit buff under the owner's
+            // team when the aimed/locked target is on the ground.
             if let Some(terrain) = buff.range_item {
                 let skill = self
                     .skill(self.skill_at_slot(FightActorRef::Unit(owner_id), usize::from(slot)));
@@ -495,7 +450,8 @@ impl Simulation {
 }
 
 impl Simulation {
-    /// `FightSkill.CanDisableTargetTech` of the skill's registered hit providers.
+    /// Returns whether `skill` currently has an active hit buff that disables
+    /// target technologies.
     pub(in crate::fight) fn can_disable_target_tech(
         &self,
         skill: SkillRef,
@@ -516,19 +472,15 @@ impl Simulation {
                 .any(|(index, source)| {
                     owner.buff_cycles_available[index]
                         && source.trigger == BuffTrigger::Hit
-                        && source.disables_technology
+                        && source.spec.disables_technology
                         && (!secondary || source.on_second_damage)
                 })
     }
 
-    /// `BuffCycleController.OnBeHit` of each source of unit `id` whose
-    /// listener is `BeHit`, as `FightMech.OnHitted` raises `OnMechBeHit`
-    /// after a hit of `attacker`'s took what it took: a source that
-    /// `CanDisable` does nothing while the unit's technologies are disabled,
-    /// and one aimed at `OpponentUnits` reaches the attacker when it is a
-    /// live unit. A buff that disables technology waits on the attacker's
-    /// `BuffManager.AddBeHitDelayBuffInfo` until its next update; any other
-    /// `BuffSystem.AddBuffByCheck` adds at once, as written by the unit hit.
+    /// Fires `BeHit` reactive buff sources on unit `id` after being hit by
+    /// `attacker`. Technology-disabling counter-buffs are queued on `attacker`
+    /// to apply at the end of `attacker`'s next buff update; other counter-buffs
+    /// apply immediately if `attacker` is a living unit.
     pub(in crate::fight) fn on_mech_be_hit(
         &mut self,
         id: u64,
@@ -539,15 +491,12 @@ impl Simulation {
         let Some(owner) = self.actors.get(&id) else {
             return Ok(());
         };
-        // `AddDisableTechnologyMark` called `DisableTechnologyBegin` on the
-        // targets before the hit: an invincible unit is left unmarked.
-        // `OnBeHit` returns for that mark when the incoming provider can
-        // disable technology. The mark ends after this hit's dispatch.
+        // Non-invincible targets struck by a technology-disabling hit are
+        // pre-marked before hit dispatch, suppressing reactive `BeHit` triggers.
         if can_disable_tech && !owner.invincible() {
             return Ok(());
         }
-        // `OnBeHit` returns while `SuperDeploymentSystem.IsTravelling`
-        // still holds, before selecting targets or queuing a reaction.
+        // Units still travelling do not trigger reactive `BeHit` buffs.
         if owner.travelling {
             return Ok(());
         }
@@ -570,7 +519,7 @@ impl Simulation {
         }
         let (source, team) = (owner.object_ref(), owner.placement.team);
         for buff in sources {
-            if buff.disables_technology {
+            if buff.spec.disables_technology {
                 self.actors
                     .get_mut(&attacker.id)
                     .expect("actor identity is stable")
@@ -586,11 +535,9 @@ impl Simulation {
         Ok(())
     }
 
-    /// `BuffManager.InvokeDelayAddBuff` as unit `id`'s `BuffManager.Update`
-    /// ends: each buff queued on it, in the order it was queued, through
-    /// `BuffSystem.DoAddBuff`, as written by the unit that queued it and
-    /// under that unit's side, while it lives or when the buff reaches the
-    /// dead; then the queue is emptied.
+    /// Flushes and applies reactive buffs queued on unit `id` in FIFO order
+    /// at the end of its buff update (applying to dead units only for buffs
+    /// that summon or disable technologies).
     pub(in crate::fight) fn invoke_delayed_buffs(
         &mut self,
         id: u64,
@@ -605,7 +552,7 @@ impl Simulation {
         );
         for (writer, buff) in delayed {
             let row = buff_row(&buff)?;
-            let reaches_the_dead = row.summons.is_some() || row.disables_technology;
+            let reaches_the_dead = row.summons.is_some() || row.spec.disables_technology;
             if !(self.actors[&id].alive() || reaches_the_dead) {
                 continue;
             }
@@ -618,22 +565,15 @@ impl Simulation {
         Ok(())
     }
 
-    /// `BuffCycleController.OnGetDamage` of each source of unit `id` whose
-    /// listener is `GetDamage`, after `FightActor.ReduceLife` took life from
-    /// it and invoked its `OnLifeChange`: a source that `CanDisable` does
-    /// nothing while the unit's technologies are disabled, and
-    /// `BuffSystem.AddBuffByCheck` adds the buff to the unit itself, as
-    /// written by it, while it lives or when the buff reaches the dead. A
-    /// Fire Badger with Counter-Fire hit while not travelling reaches 70 m further
-    /// for the next 20 seconds.
+    /// Fires `Damaged` self-buff sources on unit `id` after life is deducted
+    /// (skipped while travelling or when technologies are disabled).
     pub(in crate::fight) fn add_damaged_buffs(
         &mut self,
         id: u64,
         events: &mut Vec<Event>,
     ) -> Result<()> {
         let owner = &self.actors[&id];
-        // `OnGetDamage` returns before selecting targets while its owner
-        // is still in `SuperDeploymentSystem.IsTravelling`.
+        // Units still travelling do not trigger on-damaged buffs.
         if owner.travelling {
             return Ok(());
         }
@@ -651,8 +591,8 @@ impl Simulation {
         let (source, team) = (owner.object_ref(), owner.placement.team);
         for buff in sources {
             let row = buff_row(&buff)?;
-            // `BuffSystem.IsAvaliableWhenActorDead`.
-            let reaches_the_dead = row.summons.is_some() || row.disables_technology;
+            // Summoning and technology-disabling buffs still apply on lethal hits.
+            let reaches_the_dead = row.summons.is_some() || row.spec.disables_technology;
             if (self.actors[&id].alive() || reaches_the_dead) && self.buff_reaches(id, &row)? {
                 self.write_buff(id, Some(source), team, &row, events)?;
             }
@@ -661,69 +601,28 @@ impl Simulation {
     }
 }
 
-/// The `buffDatas` row a source adds, as `BuffManager.AddBuff` adds it.
+/// Converts a [`BuffSource`] into a runtime [`BuffRow`].
 fn buff_row(buff: &BuffSource) -> Result<BuffRow> {
-    let step_ticks = u32::try_from(seconds_q32_to_steps(buff.step_q32))
+    let step_ticks = u32::try_from(seconds_q32_to_steps(buff.spec.step_q32))
         .map_err(|_| Error::new("a buff's step outlasts a fight"))?;
-    Ok(BuffRow {
-        buff_id: buff.buff_id,
-        technology: false,
-        clears_when_technologies_disabled: buff.clears_when_technologies_disabled,
-        max_life_rate: buff.max_life_rate,
-        summons: buff.summons,
-        exclude_mechs: buff.exclude_mechs.clone(),
-        stacking: buff.stacking.map(|stacking| StackRule {
-            max: stacking.max,
-            condition: stacking.condition,
-            resets_on_projectile_hit: stacking.resets_on_projectile_hit,
-        }),
-        divide: buff.divide,
-        additive: buff.additive,
-        ticks: u32::try_from(seconds_q32_to_steps(buff.duration_q32))
-            .map_err(|_| Error::new("a source's buff outlasts a fight"))?,
+    let ticks = u32::try_from(seconds_q32_to_steps(buff.spec.duration_q32))
+        .map_err(|_| Error::new("a source's buff outlasts a fight"))?;
+    let mut row = BuffRow::from_spec(
+        buff.spec,
+        ticks,
         step_ticks,
-        source: SOURCE,
-        entries: [
-            (Index::MoveSpeed, buff.speed_rate),
-            (Index::AttackDamage, buff.damage_rate),
-            (Index::AmplifyDamage, buff.amplify_damage_rate),
-        ]
-        .into_iter()
-        .filter(|&(_, rate)| rate != 0)
-        .map(|(index, rate)| Entry {
-            index,
-            source: SOURCE,
-            correction: super::tower::rate(rate),
-        })
-        // `attackRangeChangeRate`: a rate on the main skill's range.
-        .chain((buff.attack_range_rate != 0).then(|| Entry {
-            index: Index::AttackRange,
-            source: SOURCE,
-            correction: super::tower::rate(buff.attack_range_rate),
-        }))
-        // `extraAttackRangeChangeRate`: a rate on extra skills' range.
-        .chain((buff.extra_attack_range_rate != 0).then(|| Entry {
-            index: Index::ExtraAttackRange,
-            source: SOURCE,
-            correction: super::tower::rate(buff.extra_attack_range_rate),
-        }))
-        // `attackRangeChangeValue`: whole metres on the main skill's range.
-        .chain((buff.attack_range_value != 0).then(|| Entry {
-            index: Index::AttackRange,
-            source: SOURCE,
-            correction: crate::data::Correction::Value(
-                buff.attack_range_value * crate::rules::SPACE_UNITS_PER_METER_SCALE,
-            ),
-        }))
-        .collect(),
-        disables_technology: buff.disables_technology,
-        debuff: buff.debuff,
-        probability: buff.probability,
-        invincible: buff.invincible,
-        disables_recover: buff.disables_recover,
-        life_change_rate: buff.life_change_rate,
-        current_life_rate: 0,
-    })
+        SOURCE,
+        BuffRow::spec_entries(&buff.spec, SOURCE),
+    );
+    row.probability = buff.probability;
+    row.summons = buff.summons;
+    row.exclude_mechs.clone_from(&buff.exclude_mechs);
+    row.stacking = buff.stacking.map(|stacking| StackRule {
+        max: stacking.max,
+        condition: stacking.condition,
+        resets_on_projectile_hit: stacking.resets_on_projectile_hit,
+    });
+    Ok(row)
 }
 
 #[cfg(test)]

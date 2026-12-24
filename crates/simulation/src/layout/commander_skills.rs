@@ -1,8 +1,8 @@
-//! What a layout's battle skills do once released.
+//! Battle skill effects compiled from a layout and the active [`BuildCatalog`].
 //!
-//! The active catalog supplies each
-//! `commander_skills` entry's `effect` in [`BuildCatalog`].
-//! `docs/rules/battle_skill.md` describes the supported effects.
+//! Translates each side's released battle skills and standing terrain/shield
+//! placements into scheduled sub-effects, terrains, summons, shields, and
+//! waypoint paths.
 
 pub(crate) use mechcore_document::build_catalog::TerrainKind;
 use mechcore_document::build_catalog::{
@@ -16,15 +16,16 @@ use mechcore_document::{BattleSkill, OilArea};
 use super::contraptions::{ShieldKind, ShieldPlacement};
 use crate::{
     Error, Result,
-    rules::{BuffConfig, SPACE_UNITS_PER_METER_SCALE as SPACE, UnitConfig, UnitConfigs},
+    rules::{BuffSpec, SPACE_UNITS_PER_METER_SCALE as SPACE, UnitConfig, UnitConfigs},
 };
 
-/// A terrain skill's row: a line of sub-effects, each leaving a `RangeItem`
+/// A terrain skill's row: a line of sub-effects, each leaving a terrain
 /// of its kind where it lands.
 #[derive(Debug, Clone)]
 pub(crate) struct TerrainSkillRow {
     pub(crate) id: i32,
     pub(crate) name: String,
+    pub(crate) layout_name: String,
     pub(crate) kind: TerrainKind,
     pub(crate) effect_range_type: i32,
     pub(crate) effect_type: i32,
@@ -44,52 +45,51 @@ pub(crate) struct TerrainSkillRow {
     pub(crate) buff: Option<BuffRow>,
 }
 
-/// What a terrain does to the units standing in it, read off its row.
+/// Effect applied by a terrain area to units standing within it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TerrainEffect {
-    /// `FogController`: an attack range rate on every ranged skill.
+    /// Fog terrain: applies an attack-range rate to every ranged skill.
     Fog { attack_range_rate: i64 },
-    /// `FogSandController`: an attack range rate on every ranged skill, as
-    /// a fog's, and a rate on the remote hits every unit takes (pre-2.1).
+    /// Direct sand-fog terrain: applies an attack-range rate to every ranged
+    /// skill and a remote-damage impairment rate to units inside.
     FogSand {
         attack_range_rate: i64,
         remote_damage_rate: i64,
     },
-    /// `FogSandController` (2.1+): inherits `BuffItemController` to write its
-    /// buff (`4008`) on units standing in the sand fog while holding a rate on
-    /// remote hits in the unit's `DataSet`.
+    /// Buff-backed sand-fog terrain: periodically applies its buff to units
+    /// inside while applying a remote-damage rate in the unit overlay.
     FogSandBuff {
         buff: SkillBuff,
         period_ticks: i32,
         remote_damage_rate: i64,
     },
-    /// `GroundFireController`: `Config.groundFireDamage` on entering, and
-    /// again every `fireAttackInterval`, in ticks.
+    /// Ground fire terrain: deals `damage` on entry and every `period_ticks`
+    /// ticks thereafter.
     Fire { damage: i64, period_ticks: i32 },
-    /// `BuffItemController`: the row's buff on entering, and again every
-    /// tick short of its duration, so that it runs while the unit stays.
+    /// Buff terrain (oil or acid): applies `buff` on entry and refreshes it
+    /// every `period_ticks` ticks while the unit stays inside.
     Buff { buff: SkillBuff, period_ticks: i32 },
 }
 
-/// A terrain one sub-effect leaves where it lands.
+/// Terrain spawned where a sub-effect lands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TerrainSpec {
     pub(crate) kind: TerrainKind,
-    /// `GetRangeItemRange`, `FPoint` raw metres.
+    /// Terrain radius in Q32.32 metres.
     pub(crate) radius_q32: i64,
-    /// `lifeTime` in ticks, when it burns out within a fight.
+    /// Lifetime in ticks, or `None` when the terrain does not expire by timer
+    /// during the round.
     pub(crate) life_ticks: Option<i32>,
-    /// `GetRoundDuration`: the rounds it stands, which a fire ignores.
+    /// Round persistence duration (ignored by fire terrain).
     pub(crate) rounds: i32,
     pub(crate) effect: TerrainEffect,
-    /// The fire it turns to when a fire reaches it, an oil's alone.
+    /// Ignition parameters when a fire touches this terrain (oil only).
     pub(crate) burns: Option<Burning>,
 }
 
-/// The fire an oil turns to: `RangeItemSystem.CheckInteractableItems` makes
-/// it with the oil's provider, so it takes the oil's range and rounds and
-/// burns the oil row's `fireLifeTime` (`CS_Oil.GetFireLifeTime`), dealing
-/// `Config`'s fire as any fire does.
+/// Fire parameters produced when an oil terrain ignites: inherits the oil's
+/// radius and round duration, burns for `life_ticks`, and deals standard
+/// ground-fire `damage` every `period_ticks`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Burning {
     pub(crate) life_ticks: i32,
@@ -117,8 +117,8 @@ impl TerrainSpec {
     }
 }
 
-/// A standard skill of a kind the fight does not release: which
-/// `CommanderSkillGroupData` list it comes from, which its refusal names.
+/// Unsupported battle skill entry retained so compilation fails closed with
+/// its catalog kind name.
 #[derive(Debug, Clone)]
 struct OtherSkillRow {
     id: i32,
@@ -126,8 +126,7 @@ struct OtherSkillRow {
     kind: String,
 }
 
-/// A `CSD_WayPoint` row: the width of its path. Every standard beacon walks
-/// its own side's units and writes no buff, which the extraction checks.
+/// Waypoint battle skill row specifying the path selection width.
 #[derive(Debug, Clone)]
 pub(crate) struct WaypointSkillRow {
     pub(crate) id: i32,
@@ -153,7 +152,7 @@ pub(crate) struct DamageSkillRow {
     pub(crate) sub_effect_interval_time: i64,
     pub(crate) cross_advanced_shield: bool,
     pub(crate) direct_hit: bool,
-    /// The `buffDatas` row its `subEffectBuffID` names, when it names one.
+    /// Optional buff definition referenced by `sub_effect_buff_id`.
     pub(crate) buff: Option<BuffRow>,
 }
 
@@ -170,23 +169,21 @@ pub(crate) struct ShieldSkillRow {
     pub(crate) sub_effect_move_time: i64,
 }
 
-/// The oil a Sticky Oil Bomb of an earlier round left on a side: the line it
-/// was released along, and which of the points that line expands into still
-/// stand.
+/// Standing oil terrain persisting from an earlier round: the line along which
+/// it was deployed and which expanded segments remain active.
 #[derive(Debug, Clone)]
 pub(crate) struct StandingOil {
     pub(crate) layout_ordinal: u32,
     pub(crate) team: u32,
     pub(crate) name: String,
     pub(crate) spec: TerrainSpec,
-    /// The two control points, Q32.32 world metres.
+    /// Control points of the deployment line, in Q32.32 world metres.
     pub(crate) from_q32: (i64, i64),
     pub(crate) to_q32: (i64, i64),
-    /// The row's `subEffectCount`, the points the line expands into.
+    /// Total number of sub-effect points expanded along the line.
     pub(crate) count: usize,
-    /// The native indices of the points that still stand, in order, each
-    /// with the cells it still holds when a shield cut it, as a recording
-    /// reads them in the world's frame.
+    /// Indices of remaining active points in order, each paired with remaining
+    /// grid cell bitmasks in world orientation when clipped by a shield.
     pub(crate) points: Vec<(u32, Option<Vec<u32>>)>,
 }
 
@@ -224,105 +221,92 @@ pub(crate) struct BuffSkillRow {
     pub(crate) buff: BuffRow,
 }
 
-/// One battle skill a side releases, as `CommanderSkillReleaseState` carries
-/// it to the tick its sub-effect lands.
+/// One battle skill release scheduled for combat execution.
 #[derive(Debug, Clone)]
 pub(crate) struct SkillRelease {
     pub(crate) skill_id: u64,
     pub(crate) team: u32,
-    /// The skill's name, for a refusal the fight makes.
+    /// Skill name used in diagnostic messages.
     pub(crate) name: String,
-    /// Where it lands, in space units, a thousand to the metre.
+    /// Target position in space units (millimetres).
     pub(crate) x: i64,
     pub(crate) z: i64,
-    /// The tick its sub-effect lands on, the fight's first update being 1.
+    /// Logic tick on which the final sub-effect lands (first tick is 1).
     pub(crate) lands_on: u64,
-    /// What its sub-effect does where it lands.
+    /// Effect payload executed upon landing.
     pub(crate) effect: SkillEffect,
 }
 
-/// What a sub-effect does where it lands: the controller its skill's kind
-/// creates.
+/// Effect executed when a battle skill sub-effect lands.
 #[derive(Debug, Clone)]
 pub(crate) enum SkillEffect {
-    /// `SupportUnitEffectController`: a creator of summons.
+    /// Spawns reinforcement units via a summon creator.
     Summon(Box<Summon>),
-    /// `CommanderSkillSubEffectController`, which `CS_Damage` and `CS_Buff`
-    /// both create: the skill's damage over each sub-effect's circle, and
-    /// its buff on the units the circle reaches.
+    /// Area strike applying damage and/or a buff over each sub-effect circle.
     Strike {
-        /// `FPoint` raw metres, each circle's radius: `subEffectRange`, which
-        /// `CommanderSkillData.PreProcess` makes a circle's `effectRange`.
+        /// Sub-effect circle radius in Q32.32 metres.
         range_q32: i64,
         damage: i64,
-        /// `isCrossAdvancedShield`: it passes shields, falling and landing.
+        /// When `true`, falling and landing sub-effects bypass energy shields.
         crosses_shields: bool,
-        /// `ICommanderSkill.IsDirectHit` selects `ReduceLife` instead of `OnHitted`.
+        /// When `true`, deducts life directly instead of running normal hit
+        /// mitigation.
         direct_hit: bool,
-        /// `CS_Buff`'s `energyShieldDamage`, as its damage modifier holds
-        /// it; none for a skill that is no damage modifier. A modifier makes
-        /// the sub-effect a hit even when its damage is nothing
-        /// (`IsDamageEffect`), and adds this to what the hit deals a shield
-        /// when it is above zero (`ChangeHitEnergyShieldDamage`).
+        /// Optional explicit shield damage override for buff-based strike
+        /// skills. When `Some`, the sub-effect triggers shield-hit resolution
+        /// even if `damage == 0`, adding positive values to shield damage.
         shield_damage: Option<i64>,
-        /// `ICommanderSkill.IsHarmful`: the circle reaches either side, and
-        /// strikes; a skill that is not reaches its own side's units with its
-        /// buff alone (`PerformHitEffect`). `CS_Damage` always is, and
-        /// `CS_Buff` is as its buff is.
+        /// When `true`, affects units of either side; when `false`, applies
+        /// only its buff to friendly units.
         harmful: bool,
-        /// What each sub-effect writes on the units it reaches, after its
-        /// damage.
+        /// Optional buff applied to reached units after damage resolution.
         buff: Option<SkillBuff>,
-        /// Where `CommanderSkillManager.CalculateAttackPositions` puts the
-        /// sub-effects about the release.
+        /// Spatial distribution of sub-effects relative to the release point.
         scatter: Scatter,
-        /// The sub-effects still to land, in the order they are activated.
+        /// Scheduled sub-effects in activation order.
         sub_effects: Vec<SubEffect>,
     },
-    /// `RangeItemEffectController`: each sub-effect leaves a terrain where
-    /// it lands, `RangeItemSystem.AddItem`.
+    /// Spawns a terrain area where each sub-effect lands.
     Terrain {
         spec: TerrainSpec,
-        /// `isCrossAdvancedShield`: whether a falling sub-effect passes a
-        /// shield it comes inside.
+        /// Whether a falling sub-effect passes through energy shields.
         crosses_shields: bool,
         scatter: Scatter,
-        /// The sub-effects still to land, in the order they are activated.
+        /// Scheduled sub-effects in activation order.
         sub_effects: Vec<SubEffect>,
     },
-    /// `CS_EnergyShield`'s: a shield of the side, standing where it lands.
+    /// Places a team energy shield where the release lands.
     Shield {
-        /// `FPoint` raw metres.
+        /// Shield radius in Q32.32 metres.
         radius_q32: i64,
         energy: i64,
     },
-    /// `CSRC_WayPoint`: a path the side's units near its first point walk.
+    /// Waypoint path assigned at combat start to nearby friendly units.
     Path {
-        /// The release's positions in the world, `FPoint` raw metres.
+        /// Path control points in world space units (millimetres).
         points: Vec<(i64, i64)>,
-        /// `subEffectRange`, `FPoint` raw metres: how near the first point a
-        /// unit is selected, and how wide each segment is.
+        /// Selection radius around the first point and corridor width, in
+        /// Q32.32 metres.
         width_q32: i64,
     },
 }
 
-/// How `CommanderSkillManager.CalculateAttackPositions` places a skill's
-/// sub-effects about its release.
+/// Spatial placement rule for a battle skill's sub-effects around its release
+/// position.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Scatter {
-    /// A circle: its one sub-effect on the release.
+    /// Single sub-effect centred on the release point.
     Point,
-    /// A random circle: each sub-effect drawn within `radius_q32`, the row's
-    /// `effectRange` less its `subEffectRange`, of the release, from the
-    /// side's stream at the fight's start.
+    /// Sub-effects sampled uniformly within `radius_q32` (outer effect radius
+    /// minus sub-effect radius) from the side's RNG stream at combat start.
     RandomCircle { radius_q32: i64 },
-    /// A line: the sub-effects evenly from the release to its second
-    /// position, `FPoint` raw metres in the world.
+    /// Sub-effects spaced evenly from the release point to `to_q32` in Q32.32
+    /// world metres.
     Line { to_q32: (i64, i64) },
 }
 
-/// One sub-effect, `CommanderSkillSubEffectAgent`: where it lands, `FPoint`
-/// raw metres in the world, when, and how it falls there.
+/// One scheduled sub-effect: world impact coordinates (Q32.32 metres), landing
+/// tick, and vertical descent parameters.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct SubEffect {
     pub(crate) sub_index: u32,
@@ -332,28 +316,26 @@ pub(crate) struct SubEffect {
     pub(crate) fall: Fall,
 }
 
-/// A sub-effect's fall, `CommanderSkillSubEffectAgent`: from the tick after
-/// its activation it drops a step a tick from its height above where it
-/// lands, and lands once it has fallen the whole of it.
+/// Vertical descent trajectory of a falling sub-effect: starting the tick
+/// after activation it drops by `step_q32` per tick from `start_q32` down to
+/// `floor_q32`.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Fall {
-    /// The tick it first moves on.
+    /// First tick on which the sub-effect moves downward.
     pub(crate) first_move_on: u64,
-    /// `FPoint` raw metres: where it starts above the ground, and where it
-    /// lands.
+    /// Starting and landing heights in Q32.32 metres.
     pub(crate) start_q32: i64,
     pub(crate) floor_q32: i64,
-    /// `FPoint` raw metres a tick.
+    /// Vertical descent per logic tick in Q32.32 metres.
     pub(crate) step_q32: i64,
-    /// Whether its row gives it a speed: `CommanderSkillSubEffectAgent.Update`
-    /// finishes one with none where it stands, without moving it or testing
-    /// it against a shield.
+    /// Whether the sub-effect has non-zero fall speed; stationary sub-effects
+    /// complete in place without descending or intersecting shields mid-air.
     pub(crate) moves: bool,
 }
 
 impl Fall {
-    /// Where it stands on a tick of its fall, `FPoint` raw metres up: none
-    /// before it moves, and none ever for one that does not move.
+    /// Height above ground on `tick` in Q32.32 metres, or `None` before
+    /// descent begins or for stationary sub-effects.
     pub(crate) fn height_on(&self, tick: u64) -> Option<i64> {
         if !self.moves {
             return None;
@@ -367,87 +349,63 @@ impl Fall {
     }
 }
 
-/// What a support skill's `SupportUnitCreator` makes, read off its row.
+/// Unit-summoning payload for a support battle skill.
 #[derive(Debug, Clone)]
 pub(crate) struct Summon {
-    /// The unit it summons, `unitID`, as `IFightSetting.GetMechData` reads it.
+    /// Unit specification for summoned units.
     pub(crate) rules: UnitConfig,
-    /// `maxCount`: how many it summons in all.
+    /// Total number of units summoned.
     pub(crate) count: u32,
-    /// `createCountPerTime`: how many one creation makes.
+    /// Number of units spawned per creation tick.
     pub(crate) per_time: u32,
-    /// `createInterval` in whole ticks: how long between two creations.
+    /// Ticks between successive creations.
     pub(crate) interval_ticks: u32,
-    /// Support skill's effect radius, or production scatter radius.
-    /// A single support unit still has an effect radius but never scatters.
+    /// Support skill effect radius, or scatter radius when summoning multiple
+    /// units (a single summoned unit never scatters).
     pub(crate) range_q32: i64,
-    /// Whether a summon deals its life around it as it lands:
-    /// `appearType` 2, an air drop.
+    /// Whether landing units deal their life as area drop damage (`appear_type == 2`).
     pub(crate) drop_damage: bool,
-    /// `SupportUnitData.GetStartTime` + `GetLifeTime`, Q32.32; none for a
-    /// continuous `SpecialSupportUnitData` creator.
+    /// Creator expiration time (`start_time + lifetime`) in Q32.32 seconds, or
+    /// `None` for a continuous creator.
     pub(crate) finish_time_q32: Option<i64>,
-    /// What its side's loadout hands it: `FightEffectSystem.AddEffect`
-    /// looks up what the side registered for its mech, as for a unit of its
-    /// type deployed without equipment. The layout fills it in, where the
-    /// side is known.
+    /// Side-level loadout effects (officers, technologies, Energy Tower skills,
+    /// without equipment) populated during layout compilation.
     pub(crate) effects: crate::layout::UnitEffects,
-    /// The lines it runs of its own, as it joins.
+    /// Production lines run by each summoned unit upon joining combat.
     pub(crate) productions: Vec<crate::layout::Production>,
 }
 
-/// The buff a released skill writes: the Electromagnetic Impact's slow,
-/// Lightning Storm's, or Photon Emission's protection.
+/// Tick-resolved buff applied by a battle skill, terrain, weapon, or contraption.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "the buff row's flags are independent fields"
-)]
 pub(crate) struct SkillBuff {
-    pub(crate) id: u32,
-    pub(crate) divide: i32,
-    pub(crate) additive: bool,
+    pub(crate) spec: BuffSpec,
     pub(crate) ticks: u32,
-    /// `speedChangeRate`, an `FPoint` raw rate.
-    pub(crate) move_speed_rate: i64,
-    /// `disableTechnology`: it switches off the technologies of what it is
-    /// written on.
-    pub(crate) disable_technology: bool,
-    /// `debuff`: a unit a buff makes invincible does not take it.
-    pub(crate) debuff: bool,
-    /// `invincible`: while it runs, no debuff reaches the unit.
-    pub(crate) invincible: bool,
-    /// `amplifyDamageRate`, an `FPoint` raw rate on the damage the unit takes.
-    pub(crate) amplify_damage_rate: i64,
-    /// `lifeChangeRate`, an `FPoint` raw rate of the unit's maximum life it
-    /// changes by every step.
-    pub(crate) life_change_rate: i64,
-    /// `stepTime` in ticks, `Buff.Init`'s `stepTimeConfig`.
     pub(crate) step_ticks: u32,
-    /// `attackRangeChangeValue`, whole metres the main skill's range changes
-    /// by (`BuffManager.GetAttackRangeAddValue`, `GetAttackRangeReduceValue`).
-    pub(crate) attack_range_value: i64,
-    /// `currentLifeDisposableChangeRate`, an `FPoint` raw rate of the unit's
-    /// life it changes by once, as it is written.
-    pub(crate) current_life_rate: i64,
-    /// `attackRangeChangeRate`, an `FPoint` raw rate on the main skill's range.
-    pub(crate) attack_range_rate: i64,
-    /// `extraAttackRangeChangeRate`, an `FPoint` raw rate on extra skills' range.
-    pub(crate) extra_attack_range_rate: i64,
 }
 
 impl SkillBuff {
-    /// `BuffData.IsHarmful` over the fields the table carries: a loss of
-    /// life, a slower speed or more damage taken. A harmful buff is written
-    /// on every unit in reach, of either side (`PerformNegativeEffect`), and
-    /// any other on the releasing side's alone (`PerformPositiveEffect`).
+    /// Resolves a [`BuffSpec`]'s Q32.32 duration and step interval into ticks.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when duration or step interval exceeds fight tick bounds.
+    pub(crate) fn from_spec(named: &str, spec: BuffSpec) -> Result<Self> {
+        let duration_ticks = u32::try_from(ticks(spec.duration_q32)?)
+            .map_err(|_| Error::new(format!("{named}'s buff outlasts a fight")))?;
+        let step_ticks = u32::try_from(ticks(spec.step_q32)?)
+            .map_err(|_| Error::new(format!("{named}'s buff steps beyond a fight")))?;
+        Ok(Self {
+            spec,
+            ticks: duration_ticks,
+            step_ticks,
+        })
+    }
+
+    /// Whether any represented stat/life modifier on this buff is negative.
+    /// Harmful buffs affect units of either side; beneficial buffs affect only
+    /// the releasing side.
     pub(crate) const fn harmful(&self) -> bool {
-        self.life_change_rate < 0
-            || self.move_speed_rate < 0
-            || self.amplify_damage_rate > 0
-            || self.attack_range_value < 0
-            || self.attack_range_rate < 0
-            || self.extra_attack_range_rate < 0
+        self.spec.harmful()
     }
 }
 
@@ -477,7 +435,7 @@ impl CommanderSkillEffects {
         let mut waypoints = Vec::new();
         let mut terrains = Vec::new();
         let mut others = Vec::new();
-        for skill in raw.commander_skills.values() {
+        for (layout_name, skill) in &raw.commander_skills {
             match &skill.effect {
                 CommanderSkillEffectSpec::Buff {
                     effect_range_type,
@@ -614,6 +572,7 @@ impl CommanderSkillEffects {
                 } => terrains.push(TerrainSkillRow {
                     id: skill.id,
                     name: skill.name.clone(),
+                    layout_name: layout_name.clone(),
                     kind: *kind,
                     effect_range_type: *effect_range_type,
                     effect_type: *effect_type,
@@ -666,15 +625,12 @@ impl CommanderSkillEffects {
         Ok(Self::from_build_catalog(&doc.raw))
     }
 
-    /// The fire a unit's extra weapon leaves where its shot lands
-    /// (`GroundFireController.GetFireMech`): of the range and the lifetime its
-    /// technology wrote onto the unit, the skill's splash and its row's
-    /// `fireLifeTime`, dealing `Config`'s fire as any fire does.
+    /// Builds a ground-fire [`TerrainSpec`] for a unit's weapon or technology
+    /// using the catalog's shared ground-fire damage and tick interval.
     ///
     /// # Errors
     ///
-    /// Returns an error when a time is no whole number of ticks within a
-    /// fight.
+    /// Returns an error when a duration exceeds fight tick bounds.
     pub(crate) fn unit_fire(&self, radius_q32: i64, life_seconds_raw: i64) -> Result<TerrainSpec> {
         let period_ticks = i32::try_from(ticks(self.ground_fire.interval)?)
             .map_err(|_| Error::new("a fire's interval outlasts a fight"))?;
@@ -693,16 +649,15 @@ impl CommanderSkillEffects {
         })
     }
 
-    /// The oil a unit's extra weapon leaves where its shot lands
-    /// (`ExtraWeaponTech` as its `IRangeItemProvider`): as wide as the
-    /// skill's splash, standing for no set time and one round, writing the
-    /// row's buff on what stands in it, and burning its `fireLifeTime` once a
-    /// fire reaches it, dealing `Config`'s fire as any fire does.
+    /// Builds an ignitable oil [`TerrainSpec`] for a unit's extra weapon:
+    /// radius matches `radius_q32`, persists for one round with no fixed combat
+    /// timer, applies `buff` to units standing in it, and burns for
+    /// `fire_life_seconds_raw` once ignited.
     ///
     /// # Errors
     ///
-    /// Returns an error when a time is no whole number of ticks within a
-    /// fight.
+    /// Returns an error when a duration is non-positive or exceeds fight tick
+    /// bounds.
     pub(crate) fn unit_oil(
         &self,
         named: &str,
@@ -731,12 +686,13 @@ impl CommanderSkillEffects {
         })
     }
 
-    /// A Shield Airdrop an earlier round left standing, full: the shield
-    /// resets to its maximum as each round's fight ends.
+    /// Builds a standing skill shield carried over from an earlier round,
+    /// starting at full energy.
     ///
     /// # Errors
     ///
-    /// Returns an error when the table does not hold its row.
+    /// Returns an error when the standing shield skill is absent from the
+    /// catalog.
     pub(crate) fn standing_shield(
         &self,
         team: u32,
@@ -764,19 +720,20 @@ impl CommanderSkillEffects {
         })
     }
 
-    /// The oil a Sticky Oil Bomb of an earlier round left on a side. A
-    /// point's cells are the side's, so red's turn half a turn.
+    /// Builds standing oil terrain carried over from an earlier round; red's
+    /// local grid masks are rotated 180 degrees into world orientation.
     ///
     /// # Errors
     ///
-    /// Returns an error when the table does not hold the skill.
+    /// Returns an error when the standing oil skill is absent from the catalog
+    /// or `area` does not have exactly two control points.
     pub(crate) fn standing_oil(&self, team: u32, area: &OilArea) -> Result<StandingOil> {
         let row = self
             .terrains
             .iter()
             .find(|row| row.id == self.standing_oil_skill)
-            .ok_or_else(|| Error::new("the Sticky Oil Bomb is not in the table"))?;
-        let name = "sticky_oil_bomb";
+            .ok_or_else(|| Error::new("the standing oil skill is not in the table"))?;
+        let name = row.layout_name.as_str();
         let SkillEffect::Terrain {
             spec, sub_effects, ..
         } = terrain_effect(name, row, self.ground_fire)?
@@ -828,18 +785,17 @@ impl CommanderSkillEffects {
         })
     }
 
-    /// A released battle skill, as `CSRC_Common` releases it: its
-    /// sub-effects falling about the release's position, on its side's half.
+    /// Compiles a released battle skill into a scheduled [`SkillRelease`] on
+    /// its side's half of the board.
     ///
-    /// Every kind but a damage skill is a circle, `effectRangeType` 0, which
-    /// `CommanderSkillData.PreProcess` makes one sub-effect reaching
-    /// `effectRange`. A damage skill's random circle or line scatters its
-    /// row's `subEffectCount`, `subEffectIntervalTime` apart.
+    /// Circle skills (`effect_range_type == 0`) emit one sub-effect of radius
+    /// `effect_range`. Line and random-circle skills scatter `sub_effect_count`
+    /// sub-effects spaced by `sub_effect_interval_time`.
     ///
     /// # Errors
     ///
-    /// Returns an error naming the skill when the table does not hold it, or
-    /// when its row asks for what no recording has measured.
+    /// Returns an error naming the skill when it is absent from the catalog or
+    /// uses an unsupported effect configuration.
     pub(crate) fn release(
         &self,
         team: u32,
@@ -938,10 +894,8 @@ fn released(
             common.effect_type, common.effect_range_type
         )));
     }
-    // A support skill's sub-effect that falls would be tested against the
-    // shields it comes inside (`CommanderSkillSubEffectAgent.Update`), and
-    // stopped there by `InterruptEffect`; every row gives it no speed, so it
-    // lands where it is released.
+    // A support skill with non-zero fall speed would need mid-air shield
+    // interception; all supported support skills are stationary on release.
     if matches!(effect, SkillEffect::Summon(_)) && common.move_speed != 0 {
         return Err(Error::new(format!(
             "{named}'s sub-effect falls, which no support skill's does"
@@ -1087,9 +1041,8 @@ fn terrain_effect(named: &str, row: &TerrainSkillRow, fire: GroundFire) -> Resul
     })
 }
 
-/// A damage skill's strike: its sub-effects, scattered as its range type
-/// says, each timed off its row and striking `subEffectRange` about where it
-/// lands.
+/// Compiles a damage skill row into a strike effect with scheduled sub-effects
+/// scattered according to `effect_range_type`.
 fn strike_effect(named: &str, row: &DamageSkillRow) -> Result<SkillEffect> {
     let buff = match (&row.buff, row.sub_effect_buff_id) {
         (None, 0) => None,
@@ -1195,9 +1148,8 @@ impl Common {
     }
 }
 
-/// A buff skill's sub-effect: its buff on every unit within its range, which
-/// `CommanderSkillData.PreProcess` made the circle's one sub-effect's, and
-/// its damage modifier's hit over it.
+/// Compiles a buff skill row into a single-circle strike effect applying its
+/// buff and optional shield damage over `effect_range`.
 fn buff_effect(named: &str, row: &BuffSkillRow) -> Result<SkillEffect> {
     if row.sub_effect_damage != 0 {
         return Err(Error::new(format!(
@@ -1233,13 +1185,12 @@ fn buff_effect(named: &str, row: &BuffSkillRow) -> Result<SkillEffect> {
     })
 }
 
-/// The buff a sub-effect writes, as `BuffSystem.AddBuff` reads its row.
-/// A terrain that writes its buff on what stands in it.
+/// Builds a buff-applying [`TerrainEffect`] that refreshes `buff` every
+/// `duration_ticks - 1` ticks (floored at 1) while a unit stays inside.
 pub(crate) fn buff_terrain(named: &str, buff: SkillBuff) -> Result<TerrainEffect> {
     Ok(TerrainEffect::Buff {
         buff,
-        // `BuffItemController.Add`: the buff's duration in ticks, less one,
-        // and never under one.
+        // Refresh one tick before expiration, floored at 1 tick.
         period_ticks: i32::try_from(buff.ticks)
             .map_err(|_| Error::new(format!("{named}'s buff outlasts a fight")))?
             .saturating_sub(1)
@@ -1247,58 +1198,7 @@ pub(crate) fn buff_terrain(named: &str, buff: SkillBuff) -> Result<TerrainEffect
     })
 }
 
-/// A buff source's range item's buff, its fields as `buffDatas` writes them.
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "the buff row's flags are independent fields"
-)]
-pub(crate) struct ItemBuff {
-    pub(crate) id: u32,
-    pub(crate) divide: i32,
-    pub(crate) additive: bool,
-    /// `duration` and `stepTime`, `FPoint` raw seconds.
-    pub(crate) duration_raw: i64,
-    pub(crate) debuff: bool,
-    pub(crate) invincible: bool,
-    pub(crate) disable_technology: bool,
-    pub(crate) amplify_damage_rate: i64,
-    pub(crate) move_speed_rate: i64,
-    pub(crate) life_change_rate: i64,
-    pub(crate) step_time_raw: i64,
-    pub(crate) attack_range_value: i64,
-    pub(crate) attack_range_rate: i64,
-    pub(crate) extra_attack_range_rate: i64,
-}
-
-/// Convert an [`ItemBuff`] into a [`SkillBuff`].
-pub(crate) fn item_skill_buff(named: &str, buff: &ItemBuff) -> Result<SkillBuff> {
-    let fight_ticks = |raw: i64, what: &str| -> Result<u32> {
-        u32::try_from(ticks(raw)?)
-            .map_err(|_| Error::new(format!("{named}'s {what} outlasts a fight")))
-    };
-    Ok(SkillBuff {
-        id: buff.id,
-        divide: buff.divide,
-        additive: buff.additive,
-        ticks: fight_ticks(buff.duration_raw, "buff")?,
-        move_speed_rate: buff.move_speed_rate,
-        disable_technology: buff.disable_technology,
-        debuff: buff.debuff,
-        invincible: buff.invincible,
-        amplify_damage_rate: buff.amplify_damage_rate,
-        life_change_rate: buff.life_change_rate,
-        step_ticks: fight_ticks(buff.step_time_raw, "buff's step")?,
-        attack_range_value: buff.attack_range_value,
-        current_life_rate: 0,
-        attack_range_rate: buff.attack_range_rate,
-        extra_attack_range_rate: buff.extra_attack_range_rate,
-    })
-}
-
-/// A buff source's `BuffRangeItem` as the terrain it leaves: an acid of
-/// `range` whole metres, `life` `FPoint` raw seconds and `rounds`, whose
-/// `BuffItemController` keeps its buff on the units in it as a battle
-/// skill's acid does.
+/// A buff source's terrain item as the acid terrain it leaves.
 ///
 /// # Errors
 ///
@@ -1328,38 +1228,20 @@ pub(crate) fn buff_item_terrain(
     })
 }
 
-/// A technology's skill's buff, as a battle skill's is written.
+/// Converts a technology skill's [`BuffSpec`] into a tick-resolved [`SkillBuff`].
 ///
 /// # Errors
 ///
-/// Returns an error naming the buff when it corrects a speed by a value,
-/// which a skill's buff here does not write, or outlasts a fight.
-pub(crate) fn technology_buff(named: &str, buff: &BuffConfig) -> Result<SkillBuff> {
+/// Returns an error naming the buff when it adds a flat move speed value,
+/// which a skill buff does not apply, or outlasts a fight.
+pub(crate) fn technology_buff(named: &str, buff: &BuffSpec) -> Result<SkillBuff> {
     if buff.move_speed_value != 0 {
         return Err(Error::new(format!(
             "{named}'s buff {} adds a move speed value, which a skill's buff here does not write",
             buff.id
         )));
     }
-    Ok(SkillBuff {
-        id: buff.id,
-        divide: buff.divide,
-        additive: buff.additive,
-        ticks: u32::try_from(ticks(crate::rules::metres_q32(buff.duration))?)
-            .map_err(|_| Error::new(format!("{named}'s buff outlasts a fight")))?,
-        move_speed_rate: buff.move_speed_rate,
-        disable_technology: buff.disable_technology,
-        debuff: buff.debuff,
-        invincible: buff.invincible,
-        amplify_damage_rate: buff.amplify_damage_rate,
-        life_change_rate: 0,
-        step_ticks: u32::try_from(ticks(crate::rules::metres_q32(buff.step_time))?)
-            .map_err(|_| Error::new(format!("{named}'s buff steps beyond a fight")))?,
-        attack_range_value: buff.attack_range_value,
-        current_life_rate: buff.current_life_rate,
-        attack_range_rate: buff.attack_range_rate,
-        extra_attack_range_rate: buff.extra_attack_range_rate,
-    })
+    SkillBuff::from_spec(named, *buff)
 }
 
 fn skill_buff(named: &str, buff: &BuffRow) -> Result<SkillBuff> {
@@ -1375,33 +1257,13 @@ fn skill_buff(named: &str, buff: &BuffRow) -> Result<SkillBuff> {
             buff.id, buff.name
         )));
     }
-    Ok(SkillBuff {
-        id: buff.id,
-        divide: buff.divide,
-        additive: buff.additive,
-        ticks: u32::try_from(ticks(buff.duration)?)
-            .map_err(|_| Error::new(format!("{named}'s buff outlasts a fight")))?,
-        move_speed_rate: buff.move_speed_rate,
-        disable_technology: buff.disable_technology,
-        debuff: buff.debuff,
-        invincible: buff.invincible,
-        amplify_damage_rate: buff.amplify_damage_rate,
-        life_change_rate: buff.life_change_rate,
-        step_ticks: u32::try_from(ticks(buff.step_time)?)
-            .map_err(|_| Error::new(format!("{named}'s buff steps beyond a fight")))?,
-        attack_range_value: 0,
-        current_life_rate: 0,
-        attack_range_rate: buff.attack_range_rate,
-        extra_attack_range_rate: buff.extra_attack_range_rate,
-    })
+    SkillBuff::from_spec(named, BuffSpec::from_skill_buff_row(buff))
 }
 
-/// A support skill's creator, as `SupportUnitCreator` is built over its row.
+/// Builds a [`Summon`] creator from a support skill row.
 ///
-/// `CSD_SupportUnit.PreProcess` gives the creator a life of the creations it
-/// needs times their interval, after the skill's `startTime`, and
-/// `CS_SupportUnit.CreateSubEffectController` hands it the skill's range to
-/// scatter in only when it summons two or more.
+/// Creator finish time equals `start_time + ceil(max_count / per_time) *
+/// create_interval`; multiple summoned units scatter within `effect_range`.
 fn summon(named: &str, row: &SupportSkillRow, units: &UnitConfigs) -> Result<Summon> {
     if row.max_batch != 0 {
         return Err(Error::new(format!(
@@ -1436,16 +1298,12 @@ fn summon(named: &str, row: &SupportSkillRow, units: &UnitConfigs) -> Result<Sum
     })
 }
 
-/// The tick a released skill's first sub-effect lands on.
+/// Computes the tick on which a released skill's first sub-effect lands.
 ///
-/// `CSRS_Prepare` counts ticks from the release's first update and hands over
-/// once it has counted `startTime - subEffectMoveTime`, never before its first
-/// tick. `CSRS_Perform` starts its count there and activates the sub-effect on
-/// its own first update, after that tick's agents have moved, so the
-/// sub-effect falls from the next. It falls from `speed x min(startTime,
-/// moveTime)` above where it lands by `speed x LogicDeltaTime` a tick, and a
-/// tick's step is a hair under a twentieth of a second's, so a fall of a whole
-/// number of twentieths takes one step more.
+/// Preparation runs for `max(1, ticks(start) - ticks(move_time))` ticks, then
+/// activates the sub-effect on the next tick so descent begins the tick after.
+/// Descent drops from `speed * min(start, move_time)` above the floor by
+/// `speed * LOGIC_DELTA_RAW` per tick.
 fn lands_on(start_raw: i64, move_time_raw: i64, speed_raw: i64) -> Result<u64> {
     skill_lands_on(start_raw, move_time_raw, speed_raw).map_err(Error::new)
 }
@@ -1527,9 +1385,9 @@ impl Timing {
     }
 }
 
-/// The fall `lands_on` counts: `CSRS_Perform` activates the sub-effect on
-/// the tick after preparing hands over, and it moves from the next, from
-/// `speed x min(startTime, moveTime)` above its default height.
+/// Builds the descent parameters for a sub-effect: activation occurs the tick
+/// after preparation finishes, and downward movement begins on the tick after
+/// that from `speed * min(start_raw, move_time_raw)` above `floor_raw`.
 fn fall(start_raw: i64, move_time_raw: i64, speed_raw: i64, floor_raw: i64) -> Result<Fall> {
     let prepare = (ticks(start_raw)? - ticks(move_time_raw)?).max(1);
     Ok(Fall {
@@ -1542,17 +1400,13 @@ fn fall(start_raw: i64, move_time_raw: i64, speed_raw: i64, floor_raw: i64) -> R
     })
 }
 
-/// A time in seconds as whole ticks, `(int)(time / LogicDeltaTime)` in `FPoint`
-/// division: `FPoint.RawDiv` rounds the quotient's magnitude to the nearest
-/// raw unit, and the cast keeps the whole part below it, so -1.5 seconds is
-/// -31 ticks.
-/// The sand fog a move ability's technology leaves: its row's range and
-/// life, one round (`MoveAbilityRangeItemTech.GetRoundDuration`), and its
-/// two rates.
+/// Builds a sand-fog [`TerrainSpec`] left by a movement-ability terrain
+/// technology: uses the source's radius, lifetime, 1-round duration, and
+/// remote-damage/range or buff effects.
 ///
 /// # Errors
 ///
-/// Returns an error when its life outlasts a fight.
+/// Returns an error when the lifetime or buff duration exceeds fight tick bounds.
 pub(crate) fn sand_fog(source: crate::modifier::MoveAbilityRangeItem) -> Result<TerrainSpec> {
     let life_ticks = i32::try_from(ticks(source.life_time)?)
         .map_err(|_| Error::new("a sand fog outlasts a fight"))?;
@@ -1582,12 +1436,15 @@ pub(crate) fn sand_fog(source: crate::modifier::MoveAbilityRangeItem) -> Result<
     })
 }
 
+/// Converts a Q32.32 duration in seconds to whole logic ticks using Q32.32
+/// fixed-point division by `LOGIC_DELTA_RAW` (truncating toward negative
+/// infinity after nearest-raw magnitude rounding, e.g. -1.5 s -> -31 ticks).
 pub(crate) fn ticks(seconds_raw: i64) -> Result<i64> {
     skill_ticks(seconds_raw).map_err(Error::new)
 }
 
-/// A waypoint skill's release, `CSRC_WayPoint`: no sub-effect lands. The
-/// fight gives its path to the units it selects as it starts.
+/// Compiles a waypoint battle skill release: no sub-effect lands; instead the
+/// path is assigned to nearby friendly units at combat start.
 fn path_release(
     named: &str,
     team: u32,
@@ -1732,8 +1589,11 @@ mod tests {
         else {
             panic!("an acid writes a buff");
         };
-        assert_eq!((buff.id, buff.ticks, period_ticks), (500_001, 20, 19));
-        assert_eq!((buff.step_ticks, buff.life_change_rate), (10, -64_424_509));
+        assert_eq!((buff.spec.id, buff.ticks, period_ticks), (500_001, 20, 19));
+        assert_eq!(
+            (buff.step_ticks, buff.spec.life_change_rate),
+            (10, -64_424_509)
+        );
         assert!(buff.harmful());
     }
 }

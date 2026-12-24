@@ -4,8 +4,7 @@ use super::*;
 pub(in crate::fight) struct InitialBuildings {
     /// The interceptors, each side's in the order its layout releases them.
     pub(in crate::fight) interceptors: Vec<Interceptor>,
-    /// The interceptors' buildings: a side's crystals (`FightCrystal`), which
-    /// are no construction.
+    /// Interceptor buildings (distinct from combat constructions).
     pub(in crate::fight) crystals: BTreeSet<u64>,
     pub(in crate::fight) states: Vec<BuildingState>,
     /// The ones a unit looking for a target may not find.
@@ -46,8 +45,7 @@ pub(in crate::fight) struct RawBuilding {
     pub(in crate::fight) loss: Option<(u32, u32)>,
     /// Whether a tower's loss reaches this construction.
     pub(in crate::fight) tower_buff: bool,
-    /// Whether its own side passes through it: a construction whose row
-    /// answers `IsEnableBlock`.
+    /// Whether friendly units can pass through this construction.
     pub(in crate::fight) enable_block: bool,
     /// The construction a block belongs to; none for a tower.
     pub(in crate::fight) group: Option<usize>,
@@ -102,11 +100,8 @@ pub(in crate::fight) fn generate_formation_positions(
             rules.type_name
         )));
     }
-    // `MechPositionManager.CalculateMechLocalPosition` counts the grid once,
-    // on the unrotated footprint, and lays the rotated grid on the swapped
-    // footprint with the two counts exchanged: its rows are the unrotated
-    // columns. Counting again on the swapped footprint would stand a Fang
-    // in two columns of nine rather than three of six.
+    // Compute row/column counts once on the unrotated footprint, then swap
+    // `(width, depth)` and `(rows, max_columns)` when the formation is rotated.
     let (width, depth, rows, max_columns) = if placement.rotated {
         (depth, width, max_columns, rows)
     } else {
@@ -123,8 +118,7 @@ pub(in crate::fight) fn generate_formation_positions(
 
     let formation_seed = seed.wrapping_add(placement.formation_index);
     let mut layout_random = GrRandom::new(i64::from(formation_seed).cast_unsigned());
-    // `MechPositionManager` lays the grid out facing +z and turns it with the
-    // formation: a quarter turn stands it across a flank.
+    // Build local grid coordinates facing `+Z`, then rotate by the formation facing.
     let turn = |x: i64, z: i64| -> Result<(i64, i64)> {
         match placement.rotation {
             0 => Ok((x, z)),
@@ -249,9 +243,8 @@ pub(in crate::fight) fn initialize_actors(
     Ok(actors)
 }
 
-/// A side's main deployment region, `x=[-300,300), y=[-310,-10)` in its own
-/// frame, whole metres, half open as `MapRect.Contains` is; its towers stand
-/// at `x = ±TOWER_X, y = TOWER_Y`, `TOWER_SIZE` square.
+/// Team-local main deployment rectangle `x in [-300, 300)`, `y in [-310, -10)`
+/// in whole metres (half-open); towers sit at `(±TOWER_X, TOWER_Y)` with size `TOWER_SIZE`.
 const MAIN_MIN_X: i64 = -300;
 const MAIN_MAX_X: i64 = 300;
 const MAIN_MIN_Y: i64 = -310;
@@ -259,18 +252,12 @@ const MAIN_MAX_Y: i64 = -10;
 const TOWER_X: i64 = 140;
 const TOWER_Y: i64 = -170;
 const TOWER_SIZE: i64 = 20;
-/// `PlayerTerritory.MAIN_DEFENSE_AREA_HEIGHT_OFFSET`.
+/// Front-edge inset of each side's rear flank-defence area, in metres.
 const DEFENSE_AREA_HEIGHT_OFFSET: i64 = 150;
 
-/// Which of each side's two defence regions hold something, as
-/// `(team, left)`: a side's left, in its own frame, holds something when the
-/// other side has a formation on the flank beside it.
-///
-/// `TerritoryManager.PrepareDefenseRegion` gives each of a side's two
-/// defence areas the region beside it, the other side's flank there, and
-/// `MapRegion.IsDefenseRegionEmpty` asks whether it holds anything. A side's
-/// left is beside the other's right flank, and its right beside the other's
-/// left one.
+/// Returns the set of `(team, is_left_defense_area)` flags where the opposing
+/// team has deployed at least one formation on the adjacent flank (a team's
+/// left defence area faces the opponent's right flank, and vice versa).
 fn flanked_sides(
     placements: &[Placement],
     document: &mechcore_document::CompiledCatalog,
@@ -300,20 +287,15 @@ fn flanked_sides(
     flanked
 }
 
-/// `PlayerTerritory.GetAttackFacing`, which `TerritoryManager.RefreshMechDiretion`
-/// turns each unit to as the fight starts: a unit of the main region standing
-/// in one of its side's two defence areas, whose defence region holds
-/// something, faces a quarter turn towards that side, left or right of its
-/// formation; any other faces as its formation does.
+/// Computes initial battle-start facing for a unit based on flank occupancy.
 ///
-/// It reads the unit's own position, in whole metres, so the members of one
-/// formation can face two ways. `CreateLeftDefenseAreaLocal` makes the left
-/// area the main region from its left edge to the left tower's right edge and
-/// from its back edge to `DEFENSE_AREA_HEIGHT_OFFSET` short of its front, and
-/// `DefenseArea.Contains` takes of it what lies no further forward than the
-/// tower's front edge, beyond which a triangle is added that a standard map's
-/// towers leave empty: their front edge is the area's. The right area mirrors
-/// the left.
+/// A main-region unit whose floored whole-metre coordinates fall inside its
+/// team's left or right rear defence area (from the rear edge up to
+/// `min(MAIN_MAX_Y - DEFENSE_AREA_HEIGHT_OFFSET, TOWER_Y + TOWER_SIZE / 2)`
+/// and outside `±(TOWER_X - TOWER_SIZE / 2)`) turns 90 degrees toward an
+/// occupied adjacent flank; otherwise it keeps its formation facing. Because
+/// each member's floored position is tested individually, members of one
+/// formation can face different directions.
 fn attack_facing(
     placement: &Placement,
     x_q32: i64,
@@ -324,8 +306,7 @@ fn attack_facing(
     if placement.rotation != main {
         return placement.rotation;
     }
-    // A `MapVector` keeps each coordinate's floor, and the main region's
-    // bound is held in world coordinates.
+    // Floor Q32.32 coordinates to whole metres and test main-region bounds in world space.
     let (world_x, world_z) = (x_q32 >> 32, z_q32 >> 32);
     let (x, y) = if placement.team == 0 {
         (world_x, world_z)
@@ -408,18 +389,12 @@ pub(in crate::fight) struct MapCrystal {
     pub(in crate::fight) destroyed: bool,
 }
 
-/// The lowest collider priority a neutral crystal takes part in movement
-/// with. Every crystal of priority 1 is left out of the RVO tree: with the
-/// Training Ground's nineteen that overlap a deployment region in the tree,
-/// 29 of the pinned fights part from the game, and with none they all hold.
-/// On every standard 1v1 map a crystal's priority is above 1 exactly when its
-/// life and its strength are, so which of the three the build asks is not
-/// separated; `docs/rules/map.md` says so.
+/// Minimum collider priority for a neutral crystal to enter the RVO obstacle
+/// tree; priority-1 crystals are excluded from RVO while still participating
+/// in ground crushing and projectile hits.
 pub(in crate::fight) const CRYSTAL_MIN_COLLIDER_PRIORITY: i32 = 2;
 
-/// A crystal stands where `CrystalElement.GetPosition` puts it: its map
-/// position as a `MapVector`, whose `FVector2` constructor keeps each
-/// coordinate's integer part, which for an `FPoint` is its floor.
+/// Floors a Q32.32 coordinate to whole metres.
 const fn whole_metres(raw: i64) -> i64 {
     raw & !0xFFFF_FFFF
 }
@@ -522,10 +497,8 @@ fn construction_building(building: &ConstructionBuilding) -> RawBuilding {
         z: building.z,
         radius: building.radius,
         life: i64::from(building.life),
-        // `BuildingData.EnableCollision` as the capture reads it, which is
-        // true for a construction as it is for a tower. Whether the object is
-        // an obstacle is a different question, and [`rvo_collides`] answers
-        // it.
+        // Constructions report collision enabled in state snapshots; RVO
+        // obstacle participation is decided separately by [`rvo_collides`].
         collision_enabled: true,
         searchable: building.searchable,
         collider_priority: Some(building.collider_priority),
@@ -537,10 +510,9 @@ fn construction_building(building: &ConstructionBuilding) -> RawBuilding {
     }
 }
 
-/// An interceptor as the fight builds it: `BuildingType.Special` as a
-/// construction is, a building of its side that units may shoot and that
-/// stands on its collider layer, but one that belongs to no construction and
-/// that no tower's loss is read on.
+/// Builds an interceptor building record: targetable special-type building on
+/// its collider layer, not part of a construction group and unaffected by
+/// tower-loss buffs.
 fn interceptor_building(building: &InterceptorBuilding) -> RawBuilding {
     RawBuilding {
         team_id: building.team,
@@ -560,20 +532,10 @@ fn interceptor_building(building: &InterceptorBuilding) -> RawBuilding {
     }
 }
 
-/// Every building the fight starts with: the map's own, and the ones this
-/// layout's constructions place.
+/// Converts a [`RawBuilding`] into its initial [`BuildingState`].
 ///
-/// Identity is the capture's: a building's id is its place in `(team, type,
-/// x, z)` order over both sources together, one-based, which is how a
-/// recording numbers them and therefore the only numbering the two backends
-/// can be compared under.
-///
-/// A side's towers take their strengthen levels in the order the map lists
-/// them, which is `BuildingManager.buildings`' order and the key
-/// `tower_strengthen_levels` is written in: a level adds its life and chooses
-/// the buff the tower's loss writes.
-/// What a recording holds of a building as the fight starts; a searching
-/// construction's skill is read with each snapshot.
+/// Building IDs are assigned 1-based in `(team, type, x, z)` order across all
+/// map and placed buildings. Tower strengthen levels apply in map-listing order.
 fn building_state(building: &RawBuilding, building_id: u64) -> Result<BuildingState> {
     let life = i32::try_from(building.life).map_err(|_| Error::new("building life exceeds i32"))?;
     Ok(BuildingState {
@@ -689,38 +651,31 @@ pub(in crate::fight) fn initialize_buildings(
     })
 }
 
-/// Whether a building takes part in RVO as a tower, which is not the same as
-/// whether its data says collision is enabled.
+/// Whether a building participates in RVO as a tower obstacle.
 ///
-/// The map's towers push every unit around. Buildings of type
-/// `BuildingType.Special` use [`RvoState::construction_colliders`] instead.
-/// [`RvoState::passable_constructions`] determines which of these let
-/// friendly units through.
+/// Map towers push all ground units around; special-type buildings
+/// (`CONSTRUCTION_BUILDING_TYPE`) use [`RvoState::construction_colliders`]
+/// instead, with [`RvoState::passable_constructions`] allowing friendly units
+/// through.
 pub(in crate::fight) const fn rvo_collides(building: &BuildingState) -> bool {
     building.collision_enabled && building.building_type_id != CONSTRUCTION_BUILDING_TYPE
 }
 
 impl Simulation {
     pub(in crate::fight) fn initialize_presearch_targets(&mut self) -> Result<()> {
-        // Deployment effects may already have changed flight from the unit
-        // row, as Land Cruiser does, before presearch gathers its targets.
+        // Deployment effects may already have toggled a unit's domain before
+        // presearch gathers targets.
         for actor in self.actors.values_mut() {
             actor.target_query_domain = actor.domain;
         }
-        // `PresearchTargetController.CreateMechDatas` takes each side's
-        // mechs in their team's order, the order they update in
-        // ([`prepare_actors`]), not their identities': a Mustang a few raw
-        // units behind its neighbour in `z` and left of it in `x` falls in
-        // the earlier batch and searches a tick sooner.
+        // Iterate units in deterministic update order ([`prepare_actors`]) so
+        // presearch batch assignment follows spatial update order rather than ID.
         let actor_ids = self.units_in_update_order();
-        // The build's PresearchTargetController::CalculateCountPerTime returns
-        // ceil(mech_count / 10). SearchTarget assigns the zero-based batch
-        // ordinal to the main FightSkill search controller before selecting
-        // its initial target.
+        // Split initial units into up to 10 presearch batches of size
+        // `ceil(unit_count / 10)` and assign each unit's zero-based batch
+        // ordinal as its initial `search_target_time`.
         let count_per_time = actor_ids.len().div_ceil(10).max(1);
-        // The selector answers whatever stands nearest, and a building is an
-        // answer: a Defensive Wall in front of a deployment is what the other
-        // side presearches, which is what it does in the game.
+        // Presearch considers both enemy units and targetable buildings.
         let target_search_order = self.target_search_order();
         // Presearch selects all locks before applying them. The nearest
         // actor written to each skill does not change any candidate's
@@ -772,14 +727,11 @@ impl Simulation {
                 actor.aim_rotation = actor.body_rotation;
                 actor.set_weapon_rotation(target_rotation_q32);
             }
-            // Presearch sets the lock and facing, not the attack target.
-            // The skill's first update runs SearchAttackTarget; doing it
-            // here too can replace a batch gun's wall lock twice.
+            // Presearch sets the lock and facing, not the attack target; the
+            // first skill update runs attack-target search.
         }
-        // A weapon fixed to the body enters the fight with the body's
-        // rotation, and an extra skill's weapon at its rest: what it is
-        // mounted on plus its default angle, a child of it that turned with
-        // it (`RotationLimitFightTransform`).
+        // Body-fixed weapons inherit body rotation at start; arc-limited extra
+        // weapons start at their mount rotation plus their default rest angle.
         for actor in self.actors.values_mut() {
             let rotation_q32 = actor.body_rotation_q32;
             if let Some(group) = &mut actor.skills.main.group {
@@ -808,16 +760,10 @@ impl Simulation {
 }
 
 impl Simulation {
-    /// `TerritoryManager.RefreshConstructionDirection` as the fight starts:
-    /// `UnitDirectionCalculator.Calculate` turns each construction that fires
-    /// onto the best of the targets it finds of the other side, scored as its
-    /// skill's selector scores them from where the construction stands and
-    /// points. It finds the other side's towers, the constructions a search
-    /// finds, and its old units (`MechTeam.IsOldUnit`, a round count above
-    /// zero): its legacy units, which `UnitSystem.OnEnterDeployment` counts as
-    /// the round opens, and a squad an officer delivered, which
-    /// `UnitOfficerController.AddExtraUnit` counts as it arrives. Joined units,
-    /// the first round's advance team among them, have a round count of `0`.
+    /// Orients searchable constructions at battle start toward their highest-
+    /// scoring opposing target among enemy towers, searchable constructions,
+    /// legacy formations, and officer-delivered formations (newly deployed
+    /// formations from the current round are excluded).
     pub(in crate::fight) fn face_constructions_at_fight_start(
         &mut self,
         legacy: &BTreeSet<(u32, i32)>,
@@ -876,11 +822,8 @@ impl Simulation {
                     && actor.alive()
                     && source.targets.accepts(actor.domain)
                 {
-                    // A squad an officer delivered as the round opened still
-                    // stands at the origin for this: the selector scores it
-                    // there and `CalculateMechDirection` turns towards its
-                    // `FightTransform.recordPosition`, which the delivery
-                    // leaves unset.
+                    // Officer-delivered squads have unset recorded positions at
+                    // battle start and are scored at the origin `(0, 0)`.
                     let (x_q32, z_q32) = if delivered_squad {
                         (0, 0)
                     } else {
@@ -896,8 +839,7 @@ impl Simulation {
                 tx.saturating_sub(source.x_q32),
                 tz.saturating_sub(source.z_q32),
             );
-            // FightConstruction.UpdateRotation assigns the facing and
-            // refreshes its weapons; this is not a tolerance-limited turn.
+            // Assign initial facing directly without turn-rate or tolerance clamping.
             self.skill_mut(SkillRef::main(FightActorRef::Building(id)))
                 .weapon_rotations_q32
                 .fill(bearing);
@@ -905,18 +847,14 @@ impl Simulation {
     }
 }
 
-/// `FightTeam.PrepareActors`: each side's `activeActors` as the fight starts,
-/// its units, then its crystals (the interceptors), then its constructions,
-/// each sorted by `FightUtility.ActorComparer` on where it stands. A side's
-/// towers lead the list while they are shown, and nothing that walks it here
-/// acts on a tower, so they are left out. Whatever joins the side later is
-/// appended (`FightTeam.AddActor`, `ActiveMech`), after every construction.
+/// Builds the initial active-actor ordering per team: units, then interceptor
+/// buildings, then other constructions, each sorted by [`sort_by_actor_comparer`].
+/// Towers are omitted because nothing iterating this list acts on towers; actors
+/// spawned later are appended at the end.
 ///
-/// The units' part is the order the fight updates its deployed units in.
-/// Identities follow `z` strictly, so two units a few raw units apart in `z`
-/// update in the order their `x` gives, not their identities': recorded in
-/// replays 201370830 and 67152171, round 1, where two such units draw their
-/// first intervals, and act each tick, in that order.
+/// Because unit IDs sort strictly by raw `z` while this list uses tolerant `z`
+/// comparison (falling back to `x` within 43 raw Q32.32 units), two units nearly
+/// aligned in `z` update in `x` order rather than ID order.
 pub(in crate::fight) fn prepare_actors(
     actors: &ActorMap,
     buildings: &[BuildingState],
@@ -941,12 +879,9 @@ pub(in crate::fight) fn prepare_actors(
     units.chain(placed(true)).chain(placed(false)).collect()
 }
 
-/// `List.Sort` by `FightUtility.ActorComparer` (`PositionComparer` on where
-/// each stands), after a key that comes first: world `z` unless `FPoint`'s
-/// tolerant inequality finds two within 43 raw of each other, and world `x`
-/// then. The comparison is no total order, which `sort_by` may refuse, so
-/// each item is inserted after every item it does not precede. `key` answers
-/// an item's leading key (its side, say), `z` and `x`.
+/// Stable insertion sort ordered by `(leading_key, z, x)` where `z` values
+/// within 43 raw Q32.32 units compare equal and tie-break by `x`. Insertion
+/// sort is used because the tolerant comparison is non-transitive.
 pub(in crate::fight) fn sort_by_actor_comparer<T: Copy, K: Ord>(
     items: impl IntoIterator<Item = T>,
     key: impl Fn(T) -> (K, i64, i64),

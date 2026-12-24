@@ -1,46 +1,29 @@
-//! `RecoveryEffectSystem`: the units a repair technology's unit repairs
-//! about it every so often (a Typhoon's Maintenance Array).
+//! Periodic area-of-effect repair aura for units carrying a repair technology.
 //!
-//! `RecoveryEffectProvider.DoActive` adds the unit to the system's
-//! `recoveryOwnerInfos` (`AddRecoveryOwner`), whose clock counts once the
-//! fight is on: `OnEnterFight` sets every clock at zero and enables it, and
-//! one added during the fight, a unit arriving from its travel, rising again
-//! or made, starts at zero and enabled. `DoDeactive`, as the unit dies,
-//! takes it away. Each update while fighting, one module after
-//! `StealthTechSystem`, each clock in the dictionary's order adds
-//! `FightUtility.DeltaTime`, and on reaching the source's interval
-//! (`FPoint.op_GreaterThanOrEqual`) goes back to zero and repairs
-//! (`RecoveryDataInfo.Update`, `DoRecover`): every unit
-//! `RangeTargetCalculator.CalculateRangeActors` finds within the source's
-//! range of where the unit stands, its own radius counted and no building,
-//! of its own side unless the source repairs enemies, and not aerial unless
-//! it repairs those, gains the source's life at the repairing unit's level
-//! and the source's rate of its own maximum life, the whole part of the sum
-//! (`FightActor.RecoveryLife`). A disabled clock (`DisableEffect`) stays at
-//! zero until it is enabled again. `docs/rules/technology_effects.md`
-//! states the rule.
+//! Active owners are sorted by `(z, x)` on fight start (with later arrivals
+//! appended). Each tick after stealth updates, enabled owners advance their
+//! interval timer and, upon reaching the source's interval, heal eligible
+//! nearby units by the truncated sum of level-scaled flat life and max-life
+//! rate. Disabled clocks stay reset at zero until re-enabled.
 
 use super::*;
 use crate::modifier::Repair;
 
-/// `RecoveryEffectSystem.RecoveryDataInfo`.
+/// Per-owner area repair timer state.
 #[derive(Debug, Clone, Copy)]
 struct Info {
     owner: u64,
-    /// `intervalTimeCounter`, Q32.32 seconds.
+    /// Elapsed interval time in Q32.32 seconds.
     time_q32: i64,
-    /// `isEnabled`.
     enabled: bool,
 }
 
-/// `recoveryOwnerInfos`, a `SyncDictionary` whose entries enumerate in
-/// insertion order (compacting on removal), sorted by
-/// `FightUtility.SkillOwnerComparer` (`(z, x)`) on `OnFightStart`.
+/// Registered area-repair owners in insertion order, sorted by `(z, x)` at
+/// fight start.
 #[derive(Debug, Default)]
 pub(in crate::fight) struct RepairSystem {
     entries: Vec<Info>,
-    /// The repairs this tick, which follow its deaths: `DeadEffectSystem`
-    /// updates before it.
+    /// Healing events buffered for emission after death events on the same tick.
     events: Vec<Event>,
 }
 
@@ -49,7 +32,7 @@ impl RepairSystem {
         self.entries.iter().position(|info| info.owner == owner)
     }
 
-    /// `AddRecoveryOwner`: an owner it holds already is left as it is.
+    /// Registers an owner if not already present.
     fn add(&mut self, owner: u64, enabled: bool) {
         if self.position(owner).is_some() {
             return;
@@ -63,10 +46,7 @@ impl RepairSystem {
 }
 
 impl Simulation {
-    /// `DoActive` of every unit the fight starts with and not travelling,
-    /// then `RecoveryEffectSystem.OnFightStart` sorting `recoveryOwnerInfos`
-    /// by `FightUtility.SkillOwnerComparer` (`(z, x)`), then `OnEnterFight`:
-    /// each clock at zero and enabled.
+    /// Registers non-travelling repair owners sorted by `(z, x)` at fight start.
     pub(in crate::fight) fn enter_repair_fight(&mut self) {
         let mut owners = self
             .actors
@@ -85,28 +65,26 @@ impl Simulation {
         }
     }
 
-    /// `RecoveryEffectProvider.DoActive` during the fight: the unit's clock
-    /// at zero and enabled.
+    /// Registers a unit's area repair timer mid-fight.
     pub(in crate::fight) fn add_repair_unit(&mut self, unit: u64) {
         if self.actors[&unit].placement.effects.single.repair.is_some() {
             self.repair.add(unit, true);
         }
     }
 
-    /// `RecoveryEffectProvider.DoDeactive` (`RemoveRecoveryOwner`).
+    /// Unregisters a unit's area repair timer on deactivation or death.
     pub(in crate::fight) fn remove_repair_unit(&mut self, unit: u64) {
         self.repair.entries.retain(|info| info.owner != unit);
     }
 
-    /// `RecoveryEffectProvider.DisableEffect` and `EnableEffect`
-    /// (`DisableRecovery`, `EnableRecovery`).
+    /// Enables or disables a unit's area repair timer.
     pub(in crate::fight) fn switch_repair(&mut self, unit: u64, on: bool) {
         if let Some(slot) = self.repair.position(unit) {
             self.repair.entries[slot].enabled = on;
         }
     }
 
-    /// `RecoveryEffectSystem.Update`.
+    /// Steps all active area-repair timers for the current tick.
     pub(in crate::fight) fn step_repair(&mut self) -> Result<()> {
         let mut events = Vec::new();
         for slot in 0..self.repair.entries.len() {
@@ -124,7 +102,6 @@ impl Simulation {
                 continue;
             }
             info.time_q32 = info.time_q32.saturating_add(NATIVE_LOGIC_DELTA_Q32);
-            // `FPoint.op_GreaterThanOrEqual`, as tolerant as its `<=`.
             if !fpoint_less_or_equal(source.interval_q32, info.time_q32) {
                 continue;
             }
@@ -135,12 +112,11 @@ impl Simulation {
         Ok(())
     }
 
-    /// The tick's repairs, as [`Self::step_repair`] made them.
+    /// Drains the healing events produced by [`Self::step_repair`].
     pub(in crate::fight) fn take_repair_events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.repair.events)
     }
 
-    /// `RecoveryEffectSystem.DoRecover`.
     fn repair_about(&mut self, owner: u64, source: &Repair, events: &mut Vec<Event>) -> Result<()> {
         let actor = &self.actors[&owner];
         let (position, team, level) = (
@@ -169,7 +145,7 @@ impl Simulation {
                     && (source.air || target.domain != crate::rules::UnitDomain::Air)
             })
             .collect::<Vec<_>>();
-        // `RecoveryTech.GetLife`: the level's entry, the last past the list.
+        // Level-indexed flat repair value, clamping to the last entry for higher levels.
         let life = usize::try_from(level - 1)
             .ok()
             .and_then(|index| source.life.get(index))

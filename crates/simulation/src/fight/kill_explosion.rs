@@ -1,38 +1,24 @@
-//! `KillExplosionEffectProvider`: the units a hit of a kill-explosion
-//! technology's unit's skill kills explode (a Typhoon's Wreckage
-//! Detonation).
+//! On-kill explosion hit effect.
 //!
-//! `KillExplosionEffectProvider.EnableEffect` hands the skills
-//! `SkillDataModifier.AvaliableCheck` admits a hit effect
-//! (`SkillManager.AddHitEffect`). After a hit of one of them
-//! (`PerformHitEffect`), unless the unit's technologies are disabled and the
-//! source `CanDisable`, the units the hit struck, in the order it struck
-//! them and passing over what is not a unit, explode while each is dead and
-//! its death the skill's unit's (`FightActor.deadSourceSkillOwner`): the
-//! first alive, or another's to have killed, ends the walk, and those after
-//! it do not explode however they died. Each explodes in `DamagePerformer.Perform`
-//! with a `KillExplosionDamageProvider` aimed at it, owned by the skill's
-//! unit and of its side as it now stands (`GetTeamController`), dealing the
-//! source's damage at the unit's level, raised by its tower buffs where the
-//! source says so (`GetDamage`), to everything of the domain the dead unit
-//! was of (`GetTargetType`, `IsFly`) within the source's range of where it
-//! fell (`CalculateDamagePosition`, `GetSplashRange`), the unit's own side
-//! too where the source hits allies (`GetEffectTargetType`). A unit an
-//! explosion kills that the hit struck later explodes in its turn, its death
-//! the skill's unit's. Where the source chains
-//! (`CanExplosionTriggerExplosion`), the units an explosion struck explode
-//! in turn, walked as the hit's are while each died of that explosion
-//! (`deadSourceDamageProvider`,
-//! `KillExplosionDamageProvider.DispatchHitDamageEvent`).
-//! `docs/rules/technology_effects.md` states the rule.
+//! After a hit from an eligible skill on a unit with a kill-explosion modifier
+//! (unless technologies are disabled and the source can be disabled), iterates
+//! struck targets in hit order, skipping non-units. While each visited unit is
+//! dead and its last damage source is the skill owner, it explodes; the first
+//! surviving unit or unit killed by another source terminates the walk, so
+//! later targets do not explode.
+//!
+//! Each explosion deals the level-indexed explosion damage (optionally scaled
+//! by tower attack-damage buffs) in the dead unit's domain within `source.range`
+//! around its death position, hitting enemies (or both sides if `hits_allies`
+//! is set). If `chains` is enabled, units struck by an explosion are walked in
+//! hit order and explode in turn while dead and killed by that explosion.
 
 use super::*;
 use crate::{data::Index, modifier::KillExplosion};
 
 impl Simulation {
-    /// `KillExplosionEffectProvider.PerformHitEffect` after a hit of the
-    /// unit's skill in `slot`: the deaths and falls its explosions dealt,
-    /// which follow the hit's own.
+    /// Triggers kill explosions for targets killed by `owner`'s skill in
+    /// `slot`, returning all resulting deaths and building falls.
     pub(in crate::fight) fn explode_kills(
         &mut self,
         owner: u64,
@@ -66,8 +52,8 @@ impl Simulation {
         Ok(ends)
     }
 
-    /// `DamagePerformer.Perform` of one `KillExplosionDamageProvider`, and
-    /// the explosions it sets off in turn where the source chains.
+    /// Resolves a single kill explosion around `unit`, recursively chaining
+    /// explosions if `source.chains` is enabled.
     fn explode_kill(
         &mut self,
         owner: u64,
@@ -77,8 +63,7 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<()> {
         let actor = &self.actors[&owner];
-        // `KillExplosionTech.GetExplosionDamage`: the level's entry, the last
-        // past the list.
+        // Level-indexed damage (1-based), clamping to the last entry if above range.
         let damage = usize::try_from(actor.placement.level - 1)
             .ok()
             .and_then(|index| source.damage.get(index))

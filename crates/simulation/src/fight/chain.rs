@@ -1,55 +1,43 @@
-//! `IterationHitEffectProvider`: a technology whose unit's hits jump on to
-//! another enemy.
+//! Chained secondary hit effect that jumps between nearby enemies.
 //!
-//! An `IterationHitTech` answers `IIterationHit`, Chain's: within 60 metres,
-//! preferring 25, after 0.2 seconds, once, for a quarter of the skill's
-//! damage. Its provider, a `SingleEffectProvider`, is a hit effect of the
-//! main skill (`IHitEffectPerformer.PerformHitEffect`). A first hit, not a
-//! second damage's, records everything it struck as passed over by its
-//! skill's jumps (`FightMechIgnoreTargetManager.AddIgnoreBySkillHit`), and,
-//! unless a jump of the same skill is already under way
-//! (`IterationEffectSystem.IsIteration`), starts one from where the hit
-//! landed (`HitEffectControl.Init`, `Perform`): a `GRTimer` of the delay,
-//! which strikes nothing yet. When it fires (`OnTimerOver`) it draws an
-//! enemy unit or construction at random, from the owner's side's stream,
-//! among those within the preferred range of the point that its records do not pass over, or
-//! failing any, within the range (`GetTarget`): fully visible, of either
-//! domain, its edge within the range. It strikes the one drawn with the
-//! skill's damage now times the rate to the jump's number, the `FPoint`
-//! product's whole part, as the owner's hit (`DamagePerformer.Perform`,
-//! `HitEffectControl` as its provider), which the skill's hit effects then
-//! take as a first hit; and jumps again from it until it has jumped its
-//! count. With none drawn, or its count done, it ends
-//! (`OnIterationEnd`): the skill stops attacking in the records, and once no
-//! skill of the unit is, every record goes. A jump at a unit a battlefield
-//! shield covers that does not cover the owner is refused, which is not
-//! measured. `docs/rules/technology_effects.md` states the rule.
+//! On a first hit (not a secondary damage hit) from the unit's main skill, all
+//! struck targets are added to the unit's per-skill exclusion records. If no
+//! chain jump is already active for that skill, a delayed jump timer starts
+//! from the impact point. When the timer fires, it randomly draws (from the
+//! owner side's RNG stream) one fully visible enemy unit or construction of
+//! either domain not yet in the exclusion records—preferring targets whose
+//! edge is within `preferred_range_q32`, or falling back to `select_range_q32`.
+//! It deals the integer part of the skill's current damage times
+//! `damage_rate_q32^(jump_index + 1)` in Q32.32 arithmetic as a hit attributed
+//! to the owner, then schedules the next jump from that target until `count`
+//! jumps have started or no valid target remains. When a chain finishes, its
+//! skill is removed from the active list; once no skill on the unit has an
+//! active chain, all exclusion records are cleared.
 
 use super::*;
 
-/// One `HitEffectControl` under way: the timer of its next jump.
+/// One active chain jump timer awaiting its next hop.
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct ChainJump {
     timer: u64,
     owner: u64,
-    /// The skill's index among its owner's skills.
+    /// Index of the skill among its owner's skills.
     slot: u16,
-    /// `teamControllerCache`: the owner's side as the chain started.
+    /// Owner's team cached when the chain started.
     team: u32,
-    /// `triggerPos`, where it jumps from.
+    /// Origin coordinates in Q32.32 for the next jump search.
     from_q32: (i64, i64),
-    /// `index`: the jump's place in the chain, from none.
+    /// Zero-based hop index within the chain.
     index: u32,
-    /// `curIterationCount`: the jumps started.
+    /// Number of hops started so far.
     started: u32,
-    /// `GRTimer.CurrentTime` and `Interval`.
+    /// Elapsed steps and target delay interval for the hop timer.
     time: u64,
     interval: u64,
 }
 
-/// `FightMechIgnoreTargetManager` of a unit: what each skill's hits struck,
-/// in the order the skills first struck, and the skills whose chain is
-/// under way.
+/// Per-unit target exclusion records for active chain effects, tracking targets
+/// struck per skill slot and which skill slots still have active chains.
 #[derive(Debug, Clone, Default)]
 pub(in crate::fight) struct ChainRecords {
     struck: Vec<(u16, Vec<FightActorRef>)>,
@@ -57,15 +45,14 @@ pub(in crate::fight) struct ChainRecords {
 }
 
 impl ChainRecords {
-    /// `FightMechIgnoreTargetManager.OnExitFight`: the owner's skill manager
-    /// clears its records, without cancelling jumps already under way.
+    /// Clears exclusion records when the owner exits combat without cancelling
+    /// jump timers already in flight.
     pub(in crate::fight) fn exit_fight(&mut self) {
         self.struck.clear();
         self.attacking.clear();
     }
 
-    /// `AddIgnoreBySkillHit`: a skill's first record makes it one that
-    /// attacks.
+    /// Records a struck target for `slot`, marking `slot` active on its first entry.
     fn add(&mut self, slot: u16, target: FightActorRef) {
         if let Some((_, list)) = self.struck.iter_mut().find(|(skill, _)| *skill == slot) {
             list.push(target);
@@ -75,13 +62,12 @@ impl ChainRecords {
         }
     }
 
-    /// `IsContains`: whether any skill's record holds it.
+    /// Returns whether any skill's exclusion list contains `target`.
     fn contains(&self, target: FightActorRef) -> bool {
         self.struck.iter().any(|(_, list)| list.contains(&target))
     }
 
-    /// `ClearIgnoreByHitEffectEnd`: the skill no longer attacks, and once
-    /// none does every record goes (`ClearTargetRecord`).
+    /// Marks `slot` as finished and clears all records once no skill remains active.
     fn end(&mut self, slot: u16) {
         self.attacking.retain(|&skill| skill != slot);
         if self.attacking.is_empty() {
@@ -91,8 +77,8 @@ impl ChainRecords {
 }
 
 impl Simulation {
-    /// `IterationHitEffectProvider.PerformHitEffect` of a first hit of the
-    /// unit's skill at `slot` on `targets`, landed at `point`.
+    /// Records targets from a first hit of `owner`'s skill at `slot` landed at
+    /// `point`, and starts a chain timer if one is not already active for that slot.
     pub(in crate::fight) fn start_chain(
         &mut self,
         owner: u64,
@@ -137,8 +123,7 @@ impl Simulation {
         });
     }
 
-    /// The `GRTimerManager` update of every chain's timer, in the order the
-    /// chains started: each one due jumps (`OnTimerOver`).
+    /// Advances one chain timer step and triggers its jump when the interval elapses.
     pub(in crate::fight) fn update_chain(
         &mut self,
         timer: u64,
@@ -164,8 +149,8 @@ impl Simulation {
         Ok(false)
     }
 
-    /// `HitEffectControl.OnTimerOver`: the jump drawn and struck, and the
-    /// next one started, or the chain ended.
+    /// Resolves one chain hop, deals its damage, and returns the next hop if
+    /// more jumps remain, otherwise ends the chain.
     fn jump(&mut self, jump: &ChainJump, events: &mut Vec<Event>) -> Result<Option<ChainJump>> {
         let source = self.actors[&jump.owner]
             .placement
@@ -184,8 +169,7 @@ impl Simulation {
         let owner = &self.actors[&jump.owner];
         let skill = self.skill_at_slot(FightActorRef::Unit(jump.owner), usize::from(jump.slot));
         let damage = self.skill_damage_against(skill, self.domain_of(aimed))?;
-        let rate_q32 =
-            math::fpcs_pow_fastest(source.damage_rate_q32, i64::from(jump.index + 1) << 32);
+        let rate_q32 = math::q32_pow(source.damage_rate_q32, i64::from(jump.index + 1) << 32);
         let amount = q32_mul(damage << 32, rate_q32) >> 32;
         let struck_actor = self
             .fight_actor(aimed)
@@ -233,12 +217,9 @@ impl Simulation {
         Ok(None)
     }
 
-    /// `HitEffectControl.GetTarget`: the enemy units and constructions within
-    /// `range` of the point, their edge as `RangeTargetCalculator.CalculateRangeTargets`
-    /// measures it, fully visible, of either domain, in the order each side's
-    /// objects are searched; of them those within `preferred` the owner's
-    /// records do not pass over, or failing any those within `range`, and
-    /// one of them drawn from the chain's side's stream (`RandomElementSync`).
+    /// Selects a random eligible enemy unit or construction in target-search
+    /// order using the chain's side RNG stream, preferring targets whose edge
+    /// lies within `preferred_q32` before falling back to `range_q32`.
     fn chain_target(
         &mut self,
         jump: &ChainJump,
@@ -287,7 +268,7 @@ impl Simulation {
         ))
     }
 
-    /// `HitEffectControl.OnIterationEnd`.
+    /// Finalizes a chain and updates the owner's exclusion records.
     fn end_chain(&mut self, jump: &ChainJump) {
         if let Some(actor) = self.actors.get_mut(&jump.owner) {
             actor.chain_records.end(jump.slot);

@@ -1,6 +1,5 @@
-//! `FightSweepSkill` and its `SweepAttackPerformer`: a strip swept across
-//! the target, one stretch of it struck every few updates, each unit struck
-//! as often as its radius allows.
+//! Sweeping strip attack performer: sweeps a segmented corridor across a
+//! target over multiple ticks, capping hits per target by collision radius.
 
 use std::collections::VecDeque;
 
@@ -9,36 +8,31 @@ use super::skill::Performer;
 use super::*;
 use crate::modifier::SweepIntensify;
 
-/// One stretch of the strip, `LineRange`: from `start` to `end`, the sweep's
-/// width wide.
+/// One segment of a sweep corridor from `start` to `end`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::fight) struct SweepStretch {
     start: FixedVec2,
     end: FixedVec2,
 }
 
-/// A sweep under way, `SweepAttackPerformer`'s state.
+/// Active sweep attack state across its ticks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::fight) struct Sweep {
-    /// `m_currentAttackArea`, the stretches still to strike; laid out on the
-    /// performer's first update (`FirstPrepare`).
+    /// Remaining segments to strike, initialized on the first update.
     stretches: VecDeque<SweepStretch>,
     prepared: bool,
-    /// `m_prevArea`, the stretch struck last.
+    /// Previous segment struck, merged with the current segment for overlap.
     previous: Option<SweepStretch>,
-    /// `m_damagedTargets`: how often each unit has been struck, in the order
-    /// first struck.
+    /// Per-target hit counts in first-hit order.
     struck: Vec<(FightActorRef, u32)>,
     delay_q32: i64,
     delta_frame: u32,
     damage_frame: u32,
-    /// What the skill aimed at as the sweep started (`m_currentAttackTarget`,
-    /// else `m_currentLockTarget`): its domain is the only one struck.
+    /// Target aimed at when the sweep started (determines struck domain).
     aimed: Option<FightActorRef>,
     targets_air: bool,
     attack_count: i32,
-    /// The update it last ran on: the attack controller updates the
-    /// attacking phase it enters on the update it enters it.
+    /// Step on which this sweep last updated to avoid double-stepping on entry.
     updated_step: Option<u64>,
 }
 
@@ -66,19 +60,17 @@ struct SweepShape {
     hit_caps: Vec<(i64, u32)>,
 }
 
-/// A decimal as `FPoint` truncates it: the extractor writes the shortest
-/// decimal whose truncation is the build's raw value.
+/// Truncates a catalog decimal directly to Q32.32.
 #[allow(
     clippy::cast_possible_truncation,
-    reason = "the extractor writes values whose Q32.32 truncation is the build's raw value"
+    reason = "catalog decimals truncate directly to exact Q32.32 values"
 )]
 fn truncated_q32(value: f64) -> i64 {
     (value * 4_294_967_296.0) as i64
 }
 
-/// The unit's sweep as its technologies leave it: `FightSweepSkill`'s
-/// `ChangeLength` and `ChangeWidth` add their metres, none below nothing, and
-/// the rest set how the strip lies and runs.
+/// Resolves effective sweep geometry combining base attack parameters with any
+/// active sweep-intensify modifier.
 fn shape_of(attack: &AttackConfig, intensify: Option<SweepIntensify>) -> Option<SweepShape> {
     let AttackPath::Sweep {
         perpendicular,
@@ -113,8 +105,8 @@ fn shape_of(attack: &AttackConfig, intensify: Option<SweepIntensify>) -> Option<
     })
 }
 
-/// `SweepSkillData.GetMaxDamageTimesByRadius`: the cap of the first radius
-/// in the list at least as large as the unit's, and no cap past the list.
+/// Returns the per-target hit cap for `radius_q32` (first matching threshold,
+/// or effectively uncapped if past the table).
 fn hit_cap(hit_caps: &[(i64, u32)], radius_q32: i64) -> u32 {
     hit_caps
         .iter()
@@ -123,7 +115,7 @@ fn hit_cap(hit_caps: &[(i64, u32)], radius_q32: i64) -> u32 {
 }
 
 impl Sweep {
-    /// `m_damagedTargets` counting each of these once more.
+    /// Increments hit counts for each target in `targets`.
     fn count_struck(&mut self, targets: &[FightActorRef]) {
         for &target in targets {
             match self.struck.iter_mut().find(|(struck, _)| *struck == target) {
@@ -133,12 +125,12 @@ impl Sweep {
         }
     }
 
-    /// Whether every stretch has been struck.
+    /// Whether every segment has been struck.
     pub(in crate::fight) fn over(&self) -> bool {
         self.prepared && self.stretches.is_empty()
     }
 
-    /// `SweepAttackPerformer.Start`.
+    /// Starts a new sweep performer for `attack`.
     pub(in crate::fight) fn starting(
         attack: &AttackConfig,
         intensify: Option<SweepIntensify>,
@@ -189,9 +181,8 @@ impl Simulation {
             .map(|shield| (shield.x_q32, shield.z_q32))
     }
 
-    /// `FightSweepSkill.CreateAttackArea`: the strip `length` long across
-    /// the target, `damage_times` stretches of it, laid out from the end the
-    /// attack count picks.
+    /// Lays out `damage_times` sweep segments of total `length` across the
+    /// target, flipping direction on even attacks unless fixed.
     fn sweep_stretches(
         &self,
         actor_id: u64,
@@ -200,7 +191,7 @@ impl Simulation {
     ) -> VecDeque<SweepStretch> {
         let actor = &self.actors[&actor_id];
         let skill = &actor.skills.main;
-        // Its construction target where it fires at one, its lock otherwise.
+        // Prefer construction attack target when firing at one, else lock target.
         let center_of = skill
             .attack_target()
             .filter(|target| matches!(target, FightActorRef::Building(_)))
@@ -213,12 +204,11 @@ impl Simulation {
             x: actor.x_q32,
             y: actor.z_q32,
         };
-        // `CreateAttackArea` keeps the direction from the original target;
-        // a nearer shield shifts the centre without turning that direction.
+        // Keep direction from the original target even if a nearer shield shifts
+        // the corridor centre.
         let mut direction = owner.sub(center);
-        // `CreateAttackArea` substitutes the negative of the owner's look
-        // direction when target and owner positions coincide, before the
-        // perpendicular, reverse and even-attack transformations.
+        // Fall back to the negated look direction when target and owner coincide,
+        // before perpendicular, reverse, and alternating-sweep flips.
         if center == owner {
             let (x, z) = super::support_unit::turn_about_vertical(
                 actor.body_rotation_q32,
@@ -228,9 +218,8 @@ impl Simulation {
             );
             direction = FixedVec2 { x: -x, y: -z };
         }
-        // `FightSweepSkill.CheckIsLockTargetInEnergyShield`: a lock inside a
-        // shield of its side, for a sweep that does not cross shields, has
-        // the strip centred on the shield where that is nearer the unit.
+        // When a non-crossing sweep locks a target inside a nearer enemy shield,
+        // re-center the corridor on that shield.
         if let Some(shield) = self.lock_shield(actor_id) {
             let shield_center = FixedVec2 {
                 x: shield.0,
@@ -249,8 +238,7 @@ impl Simulation {
         if shape.reverse {
             direction = FixedVec2::ZERO.sub(direction);
         }
-        // `isEvenAttack`: an even attack sweeps the other way, unless the
-        // direction is kept.
+        // Alternate sweep direction on even attacks unless direction is fixed.
         if !shape.fixed_direction && attack_count.rem_euclid(2) == 0 {
             direction = FixedVec2::ZERO.sub(direction);
         }
@@ -275,13 +263,8 @@ impl Simulation {
         stretches
     }
 
-    /// `SweepSkillIntensifyEffectProvider.DisableEffect` and `EnableEffect`
-    /// (`TryApply`): off, the unit's sweep skill is reset to its own length,
-    /// width, perpendicular and reverse and its row's direction change
-    /// (`FightSweepSkill.ResetLength`, `ResetWidth`, `ResetPerpendicular`,
-    /// `ResetReverse`); on, the technology's changes are applied again
-    /// (`AppliedChange`). The skill holds them, so a sweep under way reads
-    /// them from its next update.
+    /// Enables or disables sweep-intensify overrides on `actor_id`. Active
+    /// sweeps observe the updated state on their next tick.
     pub(in crate::fight) fn switch_sweep(&mut self, actor_id: u64, on: bool) {
         self.actors
             .get_mut(&actor_id)
@@ -289,10 +272,9 @@ impl Simulation {
             .sweep_intensified = on;
     }
 
-    /// `SweepAttackPerformer.TryPerformEffect`, once an update while the
-    /// sweep lasts: the strip laid out on the first, then a stretch struck
-    /// every `damage_frame` updates once the delay is out. Answers whether
-    /// the sweep is over.
+    /// Steps an active sweep once per tick: prepares segments on first tick,
+    /// then strikes one segment every `damage_frame` ticks after the initial
+    /// delay. Returns whether the sweep has completed.
     pub(in crate::fight) fn update_sweep(
         &mut self,
         actor_id: u64,
@@ -331,8 +313,6 @@ impl Simulation {
             }
         }
         let over = sweep.stretches.is_empty();
-        // A sweep over is `m_isComplete`: the skill's checks resume on its
-        // next update, which ends it.
         self.actors
             .get_mut(&actor_id)
             .expect("actor identity is stable")
@@ -345,9 +325,8 @@ impl Simulation {
         Ok(over)
     }
 
-    /// `SweepAttackPerformer.Perform`: the stretch and the one before it,
-    /// struck at every enemy of the aimed domain it reaches but those already
-    /// struck as often as their radius allows or no longer on this stretch.
+    /// Strikes enemies in the aimed domain overlapped by the combined previous
+    /// and current sweep segments, respecting per-radius hit caps and shields.
     fn strike_stretch(
         &mut self,
         actor_id: u64,
@@ -395,10 +374,9 @@ impl Simulation {
         };
         let crosses = self.actors[&actor_id].rules.attack.crosses_shields;
         let owner = FightActorRef::Unit(actor_id);
-        // `FightCalculator.IsFightRangeInEnergyShield`: the area's end, its
-        // middle or its start, at the aimed domain's height, inside a shield
-        // of the other side. A sweep that does not cross shields strikes that
-        // shield in place of every unit, unless the unit stands inside it.
+        // If the segment's end, midpoint, or start (at target domain height)
+        // lies inside an enemy shield that does not contain the attacker,
+        // a non-crossing sweep strikes that shield instead of units.
         let height = space_to_q32(unit_height(domain));
         let middle = area.start.add(area.end).div(2_i64 << 32);
         let shield_struck = if crosses {
@@ -446,9 +424,7 @@ impl Simulation {
                     && circle(self, *candidate).is_some_and(|(center, radius)| {
                         line_overlaps_circle_q32(area.start, area.end, shape.width_q32, center, radius)
                     })
-                    // `FightSkill.IsActorProtectedByEnergyShield`: a unit a
-                    // shield of its side covers, and the owner is outside of,
-                    // is passed over.
+                    // Skip targets protected by an enemy shield outside the attacker.
                     && (crosses || self.blow_shield(actor_id, *candidate).is_none())
             })
             .collect::<Vec<_>>();
@@ -458,8 +434,7 @@ impl Simulation {
             }
         }
         sweep.previous = Some(stretch);
-        // `DamageEffect.PerformInRange` adds what it struck to the list of
-        // those passed over, and `Perform` counts every one of them.
+        // Count both excluded and newly struck targets on this segment.
         let mut counted = excluded;
         counted.extend(hits);
         sweep.count_struck(&counted);

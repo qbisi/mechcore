@@ -1,19 +1,18 @@
-//! Formation experience, `ExpSystem` as the build runs it inside the tick.
+//! Formation experience accumulation and kill/assist distribution.
 //!
-//! Every hit adds its attacker to the target's attack list, first hit first
-//! and once. A kill hands out the target's experience at once:
+//! Every hit records its attacker on the target's unique attacker list in
+//! first-hit order. When a target dies, its experience bounty is distributed
+//! immediately:
 //!
-//! - the killer's formation takes the whole of it, when the killer is a unit
-//!   that may take experience; a kill by anything else doubles the pool below
-//!   instead;
-//! - a pool of the same size (`assistKillExpRate` of it, which is 1.0) is
-//!   split evenly between every formation that hit the target and every
-//!   formation of the killer's side standing within `assistExpRange` of it,
-//!   each formation once.
+//! - if the killer is an eligible unit, its formation receives the full bounty;
+//!   otherwise the bounty is added to the assist pool;
+//! - an assist pool of `bounty * assist_kill_exp_rate` is split evenly across
+//!   every eligible formation that hit the target plus every eligible friendly
+//!   formation within `assist_exp_range` of the target, each counted once.
 //!
-//! A formation starts at -1.0, the build's reset value, and then at the
-//! experience the layout brings it when that is above zero; its first gain
-//! starts from zero, and no gain carries it past its bar.
+//! Formations initialize to `-1.0` Q32.32 (or their positive starting layout
+//! experience). The first gain starts from `0`, and totals clamp at the
+//! formation's level bar.
 
 use std::sync::Arc;
 
@@ -22,8 +21,7 @@ use mechcore_document::BuildCatalog;
 use super::*;
 use crate::data::ExperienceRate;
 
-/// `ExpSystem`: what each formation has gained, who has hit what, and what
-/// a kill hands out.
+/// Formation experience state, per-target attacker lists, and building bounties.
 pub(in crate::fight) struct ExpSystem {
     /// The bars and loot of every unit type.
     pub(in crate::fight) table: Arc<ExperienceTable>,
@@ -90,8 +88,8 @@ impl ExperienceTable {
             .ok_or_else(|| Error::new(format!("{type_name:?} has no experience row")))
     }
 
-    /// The bar a formation of this level fills at: `GetUpgradeExp(level + 1)`,
-    /// level 9's being level 8's.
+    /// Experience required to level up from `level` (levels 1..=8, with level 9
+    /// clamping to level 8's threshold).
     fn bar(&self, type_name: &str, level: i64) -> Result<i64> {
         let row = self.row(type_name)?;
         let index = usize::try_from(level.clamp(1, 8) - 1).unwrap_or_default();
@@ -112,13 +110,13 @@ impl ExperienceTable {
     }
 }
 
-/// One formation's experience, `FPoint` raw.
+/// One formation's experience state in raw Q32.32 fixed-point.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::fight) struct FormationExperience {
     team: u32,
     experience: i64,
     bar: i64,
-    /// `MechTeam.expAddRate` and `expReduceRate`, from the unit's card.
+    /// Card-level additive and multiplicative experience rate modifiers.
     rate: ExperienceRate,
 }
 
@@ -129,11 +127,10 @@ impl FormationExperience {
 }
 
 impl Simulation {
-    /// Every formation's bar, and the experience it opens the fight with.
+    /// Seeds every formation's level threshold and initial experience.
     ///
-    /// `MechTeam` is built at -1.0, and `MapPlayerDataReader.LoadUnitDatas`
-    /// then hands it the unit's experience through `MechTeam.SetExpInt`,
-    /// which takes a value above zero whole and leaves -1.0 otherwise.
+    /// Formations default to `-1.0` Q32.32 and load any positive integer
+    /// layout experience as `exp << 32`.
     pub(in crate::fight) fn seed_experience(&mut self) -> Result<()> {
         for actor in self.actors.values() {
             if self
@@ -204,8 +201,8 @@ impl Simulation {
         .then_some(formation)
     }
 
-    /// `MechTeam.PruneExp`, as the fight ends: a formation's gain is held to
-    /// a whole number, and one that has never gained keeps -1.0.
+    /// Truncates positive formation experience down to whole integers at
+    /// battle end, preserving `-1.0` for formations that never gained experience.
     pub(in crate::fight) fn prune_experience(&mut self) {
         for state in self.exp.formations.values_mut() {
             if state.experience > 0 {
@@ -214,16 +211,12 @@ impl Simulation {
         }
     }
 
-    /// `MechTeam.AddExp`: the amount times the formation's rate, from zero
-    /// for a formation below it, and the bar caps it.
+    /// Adds `amount` scaled by the formation's and unit's experience rates,
+    /// starting from 0 if the formation was at `-1.0` and capping at its bar.
     ///
-    /// The rate is `(1 + expAddRate + add) × expReduceRate × reduce`, where
-    /// `add` and `reduce` are the `MechDataChangeFloatRate.ExpChangeRate` of
-    /// the unit the gain is for: the killer, or for a share none, and then
-    /// the formation's first (`meches[0]`). Only a technology writes that
-    /// one, and a formation's units share their type and so their
-    /// technologies; an officer's `GetExpChangeRate` answers zero, and its
-    /// rate is the card's.
+    /// Effective rate is `(1 + formation.add + own.add) * formation.remaining * own.remaining`,
+    /// where `own` comes from `unit` (or the formation's first unit for assist
+    /// shares) while its technologies are enabled.
     fn gain(&mut self, formation: u64, amount: i64, unit: Option<u64>) {
         let own = unit
             .or_else(|| {
@@ -247,8 +240,7 @@ impl Simulation {
                 ),
                 own.remaining,
             );
-            // `FPoint.Min` caps it: a formation that comes within 43 raw of
-            // its bar reaches it.
+            // Q32.32 min with 43-raw-unit epsilon tolerance clamps near the bar.
             state.experience = fpoint_min(
                 state
                     .experience
@@ -259,8 +251,8 @@ impl Simulation {
         }
     }
 
-    /// `ExpSystem.OnActorHitted`: the hit's attacker joins the target's list,
-    /// and a kill hands the target's experience out.
+    /// Records `source` as an attacker of `target` and distributes experience
+    /// immediately if `killed` is true.
     pub(in crate::fight) fn count_experience(
         &mut self,
         source: Option<ObjectRef>,
@@ -285,17 +277,15 @@ impl Simulation {
         self.hand_out(source, source_team, target, provided)
     }
 
-    /// What turning a unit hands out: `TeamTranslationSystem.ChangeTeam`
-    /// calls `ExpSystem.CalculateExp` with the side it goes to and no
-    /// killer, so the beam's owner takes no loot of its own and the whole
-    /// of it is shared with the assist pool.
+    /// Distributes experience when `unit` is converted to `team`: awards no
+    /// direct killer share, routing the entire bounty through the assist pool.
     pub(in crate::fight) fn hand_out_turned(&mut self, team: u32, unit: u64) -> Result<()> {
         let target = FightActorRef::Unit(unit);
         let provided = self.provided(target)?;
         self.hand_out(None, team, target, provided)
     }
 
-    /// `ExpSystem.DoCalculateExp`.
+    /// Computes and distributes kill and assist experience for `target`.
     fn hand_out(
         &mut self,
         source: Option<ObjectRef>,
@@ -333,18 +323,14 @@ impl Simulation {
                 shared.push(formation);
             }
         }
-        // A missile's projectile is no one's: the side the hit is recorded
-        // under is the killer's. An air drop has no owner at all, and what it
-        // kills counts for the dead one's enemies, whichever side dropped
-        // it: a Vulcan landing among its own Crawlers hands the other side
-        // their experience.
+        // Unowned projectile hits use `source_team`; completely unattributed
+        // kills (such as landing drop impacts) credit the opposing side of
+        // the killed target regardless of who triggered the drop.
         let side = match source {
             Some(source) => self.side_of(source).or(Some(source_team)),
             None => self.side_of(target.object_ref()).map(|team| team ^ 1),
         };
-        // A kill by the target's own side shares with that side's opponents
-        // standing near (`GroupManager.GetOpponentGroups`): the Fire Badger
-        // an ally's explosion fells hands its loot to the enemies about it.
+        // Friendly-fire kills award assist proximity to the victim's enemies.
         let side = side.map(|side| {
             if Some(side) == self.side_of(target.object_ref()) {
                 side ^ 1
@@ -399,12 +385,10 @@ impl Simulation {
         }
     }
 
-    /// `ExpSystem.AddRangeUnit`: every formation of the side with a unit its
-    /// unit quadtree finds for a square `assistExpRange` wide around the
-    /// target, and whose edge stands within `assistExpRange` of the target's
-    /// centre by `FPoint.op_LessThanOrEqual`. The quadtree answers with whole
-    /// nodes, so what it finds depends on how the side's tree has split; alive
-    /// or dead is not asked, only whether the unit is still in the tree.
+    /// Appends every eligible formation on `side` with a unit found in the
+    /// unit quadtree query square of width `assist_exp_range` around `target`
+    /// whose edge distance is `<= assist_exp_range` (with Q32.32 epsilon).
+    /// Matches quadtree membership without rechecking unit liveness.
     fn add_nearby(&self, side: u32, target: FightActorRef, shared: &mut Vec<u64>) -> Result<()> {
         let (x, z) = match target {
             FightActorRef::Unit(id) => {
@@ -429,9 +413,8 @@ impl Simulation {
             let Some(actor) = self.actors.get(&id) else {
                 continue;
             };
-            // `ExpSystem.IsValidOwner`: a summon has no formation to take a
-            // share, nor has a unit a beam turned (`IsTranslatedMech`), and
-            // neither thins the others'.
+            // Summons and team-converted units have no eligible formation and
+            // do not dilute the assist pool.
             if actor.summoned || actor.placement.team != actor.original_team {
                 continue;
             }

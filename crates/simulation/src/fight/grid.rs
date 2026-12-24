@@ -1,14 +1,9 @@
-//! `GridBlockInt`: a terrain cut into five-metre cells, as a battlefield
-//! shield leaves it.
+//! 32x32 bitmask grid of 5-metre terrain cells.
 //!
-//! A circle's cells are a template the build caches by radius
-//! (`FightCacheData.GetGridBlockInt`): the cells of a circle centred at
-//! `(r, r)` whose centre the circle contains. A grid of the circle where it
-//! stands is that template placed on the world's five-metre lattice
-//! (`GridBlockInt.Create`), its first cell where `CalculateGridDataForCheck`
-//! rounds the circle's lower corner to. Comparing two grids shifts one into
-//! the other's cells (`ConvertToLocalSpace`). `docs/rules/terrain.md` states
-//! the rule.
+//! Circular terrain areas are quantized onto a world-aligned 5-metre lattice
+//! using a radius-keyed circle template whose origin is snapped to the circle's
+//! rounded lower corner. Overlap and cutout operations shift one grid's bitmask
+//! rows into the other's local cell coordinates.
 
 use mechcore_document::skill_effects::{
     GRID_TEMPLATE_ROWS, GridTemplate, circle_grid_template, grid_data,
@@ -18,16 +13,15 @@ use mechcore_mcfr::TerrainGridState;
 use super::{q32_div, q32_mul};
 use crate::{Error, Result};
 
-/// `RangeItemEffectLayerGrid.gridSize`, five metres.
+/// Terrain grid cell size: 5 metres in Q32.32.
 const GRID_SIZE: i64 = 5 << 32;
-/// `GridBlockInt.MAX_SIZE_HALF`: sixteen cells. A circle this wide or wider
-/// is compared as a `GridBlockLong`, which is not read.
+/// Maximum supported half-extent (16 cells = 80 metres); larger circles fail closed.
 const MAX_SIZE_HALF: i64 = GRID_SIZE << 4;
-/// A grid's 32 rows of 32 cells.
+/// Grid row count (32 rows of 32 cells).
 const ROWS: usize = GRID_TEMPLATE_ROWS;
 
-/// A `GridBlockInt`: the centre of its first cell, its size in cells, and its
-/// rows, `grids[y]` holding cell `x` at bit `31 - x`.
+/// 32x32 terrain cell bitmask: origin of the first cell, active cell dimensions,
+/// and bitmask rows where `rows[y]` stores cell `x` at bit `31 - x`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::fight) struct GridBlock {
     position_x: i64,
@@ -39,8 +33,8 @@ pub(in crate::fight) struct GridBlock {
 /// A circle: its centre and radius, Q32.32 metres.
 pub(in crate::fight) type Circle = (i64, i64, i64);
 
-/// `FightRange.Overlaps` of a circle and a rectangle: the rectangle's point
-/// nearest the circle's centre strictly inside the circle.
+/// Returns whether a circle strictly overlaps an axis-aligned rectangle
+/// (the rectangle's nearest point to the circle centre lies strictly inside).
 fn circle_overlaps_rect((x, y, radius): Circle, (centre_x, centre_y, width, height): Rect) -> bool {
     let (half_width, half_height) = (q32_div(width, 2 << 32), q32_div(height, 2 << 32));
     let nearest_x = x.min(centre_x + half_width).max(centre_x - half_width);
@@ -49,19 +43,18 @@ fn circle_overlaps_rect((x, y, radius): Circle, (centre_x, centre_y, width, heig
     q32_mul(dx, dx) + q32_mul(dy, dy) < q32_mul(radius, radius)
 }
 
-/// `RectRange.Overlaps(RectRange)`: strict overlap on both axes.
+/// Returns whether two axis-aligned rectangles strictly overlap on both axes.
 fn rects_overlap((ax, ay, aw, ah): Rect, (bx, by, bw, bh): Rect) -> bool {
     const HALF: i64 = 1 << 31;
     (ax - bx).abs() < q32_mul(aw + bw, HALF) && (ay - by).abs() < q32_mul(ah + bh, HALF)
 }
 
-/// A `RectRange`: its centre and its size.
+/// Axis-aligned rectangle represented as `(center_x, center_y, width, height)` in Q32.32.
 type Rect = (i64, i64, i64, i64);
 
 impl GridBlock {
-    /// `GridBlockInt..ctor`, the template `FightCacheData` keeps for a
-    /// radius: the circle centred at `(r, r)`, each cell set whose centre it
-    /// contains, and the size the set cells span.
+    /// Builds the local cell template for `radius` centred at `(r, r)`,
+    /// marking every cell whose centre falls inside the circle.
     fn template(radius: i64) -> Result<Self> {
         let tmpl = circle_grid_template(radius).map_err(Error::new)?;
         Ok(Self {
@@ -72,8 +65,7 @@ impl GridBlock {
         })
     }
 
-    /// `FightCacheData.GetGridBlockInt` then `GridBlockInt.Create`: the
-    /// template of a circle's radius, placed where the circle stands.
+    /// Places the circle's radius template onto the world 5-metre lattice.
     pub(in crate::fight) fn of_circle(circle: Circle) -> Result<Self> {
         let template = Self::template(circle.2)?;
         let (position_x, position_y, _) = grid_data(circle);
@@ -84,8 +76,8 @@ impl GridBlock {
         })
     }
 
-    /// The grid a recording's rows leave of a circle's
-    /// (`GridBlockInt.Sync`): its cells the recording does not hold go.
+    /// Constructs a circle grid masked to retain only the cells present in
+    /// `recorded`.
     pub(in crate::fight) fn of_circle_holding(circle: Circle, recorded: &[u32]) -> Result<Self> {
         let mut grid = Self::of_circle(circle)?;
         let mut held = [0_u32; ROWS];
@@ -102,7 +94,7 @@ impl GridBlock {
         Ok(grid)
     }
 
-    /// `GridBlockInt.CalculateBounds`.
+    /// Bounding rectangle of the active cell region in world Q32.32 coordinates.
     fn bounds(&self) -> Rect {
         let width = q32_mul(i64::from(self.size.0) << 32, GRID_SIZE);
         let height = q32_mul(i64::from(self.size.1) << 32, GRID_SIZE);
@@ -114,8 +106,8 @@ impl GridBlock {
         )
     }
 
-    /// `GridBlockInt.ConvertToLocalSpace`: `target`'s cells shifted onto
-    /// this grid's. A column shift is masked to five bits, as C#'s is.
+    /// Shifts `target`'s cell bitmask into `self`'s local cell coordinate
+    /// space. Horizontal bit shifts wrap modulo 32 (5-bit mask).
     fn convert_to_local(&self, target: &mut Self) {
         let cells = |from: i64, to: i64| q32_div(to - from, GRID_SIZE) >> 32;
         let dx = cells(self.position_x, target.position_x);
@@ -141,7 +133,7 @@ impl GridBlock {
         if !circle_overlaps_rect(circle, self.bounds()) {
             return Ok(None);
         }
-        // `FPoint.op_GreaterThanOrEqual`, which counts 43 raw short as equal.
+        // Q32.32 comparison with 43-raw-unit epsilon tolerance.
         if circle.2.saturating_add(43) >= MAX_SIZE_HALF {
             return Err(Error::new(
                 "a circle of 80 metres or more meets a terrain's grid, which is not read"
@@ -153,8 +145,8 @@ impl GridBlock {
         Ok(Some(target))
     }
 
-    /// `GridBlockInt.TryDisableGrid`: the cells a circle's own grid covers
-    /// go, and whether any did.
+    /// Clears all cells covered by `circle`'s grid and returns whether any
+    /// cell was cleared.
     pub(in crate::fight) fn disable(&mut self, circle: Circle) -> Result<bool> {
         let mut changed = false;
         if let Some(target) = self.local_circle(circle)? {
@@ -167,13 +159,13 @@ impl GridBlock {
         Ok(changed)
     }
 
-    /// Whether no cell is left, every row of `grids` zero.
+    /// Returns whether no cells remain set across all rows.
     pub(in crate::fight) fn is_empty(&self) -> bool {
         self.rows.iter().all(|&row| row == 0)
     }
 
-    /// `GridBlockInt.Overlaps` of a circle: whether the circle's own grid
-    /// shares a cell with this one.
+    /// Returns whether `circle`'s quantized grid shares at least one set cell
+    /// with `self`.
     pub(in crate::fight) fn overlaps(&self, circle: Circle) -> Result<bool> {
         Ok(self.local_circle(circle)?.is_some_and(|target| {
             self.rows
@@ -183,7 +175,7 @@ impl GridBlock {
         }))
     }
 
-    /// `GridBlockInt.Overlaps(GridBlockInt)`: whether two grids share a set cell.
+    /// Returns whether two quantized grids share at least one set cell.
     pub(in crate::fight) fn overlaps_grid(&self, other: &Self) -> bool {
         if !rects_overlap(self.bounds(), other.bounds()) {
             return false;
@@ -196,8 +188,8 @@ impl GridBlock {
             .any(|(row, other)| row & other != 0)
     }
 
-    /// The grid as a recording reads it: the native rows taken as columns,
-    /// so its row `i` holds cell `(i, j)` at bit `j`.
+    /// Converts the grid to MCFR recording format (transposed so row `i`
+    /// stores cell `(i, j)` at bit `j`).
     pub(in crate::fight) fn recorded(&self) -> TerrainGridState {
         let rows = GridTemplate {
             position_x: self.position_x,

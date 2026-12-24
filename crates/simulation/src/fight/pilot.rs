@@ -1,15 +1,10 @@
-//! `PilotAI` with a `MoveAttackCommand`: the path a Mobile Beacon gives the
-//! units it selects.
+//! Waypoint movement commands issued by path-based battle skills.
 //!
-//! `CSRC_WayPoint.OnFightStart` selects its side's units whose bounds meet a
-//! circle of `subEffectRange` around the release's first position, and hands
-//! each a command that walks the path, keeping the unit's offset from that
-//! position. The command is the unit's `MotionController.moveBehaviour` until
-//! it arrives at the path's end: a unit with a command moves towards the
-//! command's point rather than towards its lock, and may walk on while it
-//! fires. `PilotAI.Update` runs after the unit's motion and moves the command
-//! on once the unit is near its point. `docs/rules/battle_skill.md` is the
-//! rule.
+//! At fight start, each waypoint release selects allied units overlapping its
+//! starting circle and assigns them a multi-segment path preserving their
+//! initial offset. While active, the unit steers toward the current segment's
+//! projected waypoint instead of its combat lock and may attack-move along the
+//! path until reaching the final waypoint.
 
 use super::{
     FightActorRef, Q32_ONE, Simulation,
@@ -22,26 +17,26 @@ use super::{
 };
 use crate::layout::{SkillEffect, SkillRelease};
 
-/// `MoveAttackCommand`'s reach, `FPoint` metres: its point stands this far
-/// past a segment's end, and a unit this near it has arrived.
+/// Waypoint lead/arrival reach in Q32.32 metres: targets project this far past
+/// each segment end, and arrival triggers within this distance.
 const REACH_Q32: i64 = 20 * Q32_ONE;
-/// `FVector3.get_normalized`'s epsilon.
+/// Normalization epsilon below which a 2D vector normalizes to zero.
 const NORMALIZE_EPSILON: i64 = 0xA7C5;
-/// The farthest `IsEnableAttackMove` looks for an enemy near the path.
+/// Maximum distance (in space units) checked for enemies blocking attack-move.
 const ATTACK_MOVE_REACH: i64 = 140_000;
 
-/// One unit's `MoveAttackCommand`.
+/// Active multi-segment movement command for one unit.
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct MoveCommand {
-    /// Each segment's start and end, `FPoint` raw metres.
+    /// Segment `(start, end)` endpoints in Q32.32 metres.
     segments: Vec<((i64, i64), (i64, i64))>,
-    /// `LineRange.width`.
+    /// Corridor width in Q32.32 metres.
     width_q32: i64,
-    /// Where the unit stood from the first position when it was selected.
+    /// Unit's initial offset from the path's first point.
     offset: (i64, i64),
-    /// `currentIndex`.
+    /// Current segment index.
     index: usize,
-    /// `RefreshCurrentTargetInfo`'s point for the current segment.
+    /// Projected target point for the current segment.
     point: (i64, i64),
 }
 
@@ -58,8 +53,8 @@ impl MoveCommand {
         command
     }
 
-    /// `RefreshCurrentTargetInfo`: from the segment's start, moved by the
-    /// unit's offset, along the segment for its length and `REACH` more.
+    /// Recomputes the projected target point along the current segment, shifted
+    /// by the unit's offset and extended by `REACH_Q32`.
     fn refresh_point(&mut self) {
         let ((start_x, start_z), (end_x, end_z)) = self.segments[self.index];
         let (from_x, from_z) = (
@@ -70,7 +65,6 @@ impl MoveCommand {
             end_x.saturating_add(self.offset.0).saturating_sub(from_x),
             end_z.saturating_add(self.offset.1).saturating_sub(from_z),
         );
-        // `FVector3.get_normalized` and `get_magnitude`.
         let length = native_q32_magnitude(along_x, along_z);
         let (unit_x, unit_z) = if length < NORMALIZE_EPSILON {
             (0, 0)
@@ -87,8 +81,8 @@ impl MoveCommand {
 }
 
 impl Simulation {
-    /// `CSRC_WayPoint.OnFightStart` for every path released: the releases
-    /// left for the fight to land are the others.
+    /// Assigns waypoint commands for all path releases at fight start and
+    /// returns the remaining non-path releases to be scheduled during combat.
     pub(in crate::fight) fn start_paths(
         &mut self,
         releases: Vec<SkillRelease>,
@@ -140,8 +134,8 @@ impl Simulation {
         landing
     }
 
-    /// Where `MotionController.Move` sends a unit with a command: towards
-    /// the command's point, stopping `REACH` short of it.
+    /// Computes the movement destination for a unit following a waypoint command,
+    /// stopping `REACH_Q32` short of the projected target point.
     pub(in crate::fight) fn command_move_point(&self, actor_id: u64) -> Option<(i64, i64)> {
         let actor = &self.actors[&actor_id];
         let command = actor.command.as_ref()?;
@@ -159,9 +153,9 @@ impl Simulation {
         ))
     }
 
-    /// `MoveAttackCommand.IsEnableAttackMove`: whether a unit attacking
-    /// walks on. A melee unit stops; a ranged one stops only for an enemy
-    /// near what is left of its segment and within its reach.
+    /// Returns whether a unit following a waypoint command continues moving
+    /// while attacking. Melee units stop; ranged units stop only when an enemy
+    /// lies near the remaining segment within their reach.
     pub(in crate::fight) fn command_attack_moves(&self, actor_id: u64) -> bool {
         let actor = &self.actors[&actor_id];
         let Some(command) = actor.command.as_ref() else {
@@ -179,8 +173,8 @@ impl Simulation {
             .filter(|view| view.alive)
             .any(|view| {
                 let radius = space_to_q32(view.radius);
-                // `LineRange.Overlaps` measures from the segment half its
-                // width out; the point past its end is the whole width out.
+                // Line overlap tests half the corridor width along the segment;
+                // the endpoint circle extends out to the full corridor width.
                 let near_line = (start != end
                     && line_overlaps_circle_q32(
                         FixedVec2 {
@@ -202,7 +196,7 @@ impl Simulation {
                         ),
                         radius.saturating_add(command.width_q32),
                     );
-                // `FightActor.Distance2D`: edge to edge, never below zero.
+                // Edge-to-edge 2D distance, clamped at zero.
                 let distance = native_q32_magnitude(
                     view.x_q32.saturating_sub(actor.x_q32),
                     view.z_q32.saturating_sub(actor.z_q32),
@@ -214,9 +208,8 @@ impl Simulation {
             })
     }
 
-    /// `PilotAI.Update`, after the unit's motion: `MoveAttackCommand.Perform`
-    /// moves the command on once the unit is near its point, and a finished
-    /// command leaves the unit to `AutoMoveBehaviour`.
+    /// Advances or completes the unit's waypoint command once it comes within
+    /// `REACH_Q32` of its current target point.
     pub(in crate::fight) fn perform_command(&mut self, actor_id: u64) {
         let actor = self
             .actors
@@ -233,7 +226,6 @@ impl Simulation {
         let Some(command) = actor.command.as_mut() else {
             return;
         };
-        // `FightCalculator.IsInRange2D`: the distance less the unit's radius.
         let distance = native_q32_magnitude(
             command.point.0.saturating_sub(x),
             command.point.1.saturating_sub(z),
@@ -266,8 +258,8 @@ impl Simulation {
 }
 
 impl MoveCommand {
-    /// `CalculateMoveLineRange`: the current segment from where the unit's
-    /// foot falls on it to its end, or the end alone once the unit is past.
+    /// Projects `(x, z)` onto the current segment and returns the remaining
+    /// sub-segment to the endpoint (or the endpoint itself if already past it).
     fn remaining_segment(&self, x: i64, z: i64) -> ((i64, i64), (i64, i64)) {
         let (start, end) = self.segments[self.index];
         let along = (start.0.saturating_sub(end.0), start.1.saturating_sub(end.1));

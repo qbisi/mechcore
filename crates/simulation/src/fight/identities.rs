@@ -70,12 +70,14 @@ impl Simulation {
                 building_type_id: tower.building_type_id,
                 kind: BuildingKind::Tower,
                 members: vec![tower.building_id],
-                name: match tower.building_type_id {
-                    1 => "energy_tower",
-                    2 => "research_center",
-                    _ => unreachable!("unknown tower type"),
-                }
-                .into(),
+                name: self
+                    .towers
+                    .config
+                    .building_name(tower.building_type_id)
+                    .map_or_else(
+                        || format!("building_type_{}", tower.building_type_id),
+                        str::to_owned,
+                    ),
                 team_id: tower.team_id,
             });
         }
@@ -118,7 +120,7 @@ impl Simulation {
                     contraption_index: placement.deployment_index,
                 },
                 members: vec![state.building_id],
-                name: "interceptor".into(),
+                name: placement.type_name.clone(),
             });
         }
         ids.sort_by_key(|entry| entry.members.iter().min().copied());

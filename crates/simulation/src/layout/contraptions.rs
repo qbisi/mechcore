@@ -1,8 +1,5 @@
-//! What a layout's contraptions put on the board.
-//!
-//! The active catalog supplies the interceptor, missile
-//! and shield rows in [`BuildCatalog`]. `docs/rules/contraptions.md` states
-//! what they do.
+//! Compiles layout contraptions (interceptors, missiles, and shields) from the
+//! active [`BuildCatalog`].
 
 use mechcore_document::build_catalog::{BuildCatalog, ContraptionSpec, MissileBuffRow};
 use mechcore_document::fixed::Q32_ONE;
@@ -10,9 +7,18 @@ use mechcore_document::{NativeFormation, Placement};
 
 use crate::{
     Error, Result,
+    layout::SkillBuff,
     modifier::{ContraptionRates, fixed_to_space},
-    rules::SPACE_UNITS_PER_METER_SCALE as SPACE,
+    rules::{BuffSpec, SPACE_UNITS_PER_METER_SCALE as SPACE},
 };
+
+/// Typed contraption role resolved from the active pack's contraption table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ContraptionKind {
+    Interceptor,
+    Missile,
+    Shield,
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct ShieldRow {
@@ -68,41 +74,41 @@ pub(crate) struct InterceptorRow {
     pub(crate) judgment_probability: i64,
 }
 
-/// How an interceptor intercepts, in the units `InterceptEffectBase` counts
-/// in: ticks for its times, whole points of attack for its numbers, and the
-/// `FPoint` raw integer for its reach.
+/// Compiled interception parameters: tick durations, whole attack points, and
+/// Q32.32 reach bounds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Interception {
-    /// `attackNum`: what a hit takes off a projectile at full strength.
+    /// Initial interception attack power subtracted per hit at full strength.
     pub(crate) attack: i64,
-    /// What each hit takes off the attack, `attackNum × decline`.
+    /// Attack power lost per interception hit (`attack * decline`, truncated).
     pub(crate) decline: i64,
-    /// The attack never falls below this, `attackNum × lowerLimit`.
+    /// Minimum interception attack power floor (`attack * lower_limit`, truncated).
     pub(crate) lower: i64,
-    /// What each rise gives back, `attackNum × rise`.
+    /// Attack power restored per recovery tick (`attack * rise`, truncated).
     pub(crate) rise: i64,
-    /// A projectile is in reach from `range_min` up to, not including,
-    /// `range_max`, both `FPoint` raw metres.
+    /// Projectile reach interval `[range_min_q32, range_max_q32)` in Q32.32
+    /// metres.
     pub(crate) range_min_q32: i64,
     pub(crate) range_max_q32: i64,
     pub(crate) prepare_ticks: u32,
     pub(crate) interval_ticks: u32,
     pub(crate) cooling_ticks: u32,
     pub(crate) rise_ticks: u32,
-    /// `Utility.ConvertProbability` of `judgmentProbability`, in thousandths,
-    /// which a draw of `Next(1000)` has to fall under for a hit.
+    /// Hit probability in thousandths (0..=1000) compared against a `[0, 1000)`
+    /// random draw.
     pub(crate) probability: i32,
 }
 
-/// One interceptor a layout places: a building of its side.
+/// One interceptor contraption placed on the board as a team building.
 #[derive(Debug, Clone)]
 pub(crate) struct InterceptorBuilding {
     pub(crate) deployment_index: i32,
+    pub(crate) type_name: String,
     pub(crate) team: u32,
-    /// Its centre in space units, a thousand to the metre.
+    /// Centre coordinates in space units (millimetres).
     pub(crate) x: i64,
     pub(crate) z: i64,
-    /// Half the box a recording reports: the row's `pathRadius`.
+    /// Collision radius in space units derived from `path_radius`.
     pub(crate) radius: i64,
     pub(crate) life: i32,
     pub(crate) exp: i32,
@@ -110,16 +116,16 @@ pub(crate) struct InterceptorBuilding {
     pub(crate) interception: Interception,
 }
 
-/// One missile a layout places: `FightLandMine`, standing where the layout
-/// puts it until it fires.
+/// One missile contraption standing on the board until it fires.
 #[derive(Debug, Clone)]
 pub(crate) struct MissileMine {
     pub(crate) deployment_index: i32,
+    pub(crate) type_name: String,
     pub(crate) team: u32,
     /// Where it stands, in space units, a thousand to the metre.
     pub(crate) x: i64,
     pub(crate) z: i64,
-    /// An enemy's edge nearer than this, `FPoint` raw metres, sets it off.
+    /// An enemy's edge nearer than this, Q32.32 metres, sets it off.
     pub(crate) trigger_range_q32: i64,
     /// What it fires.
     pub(crate) shot: MissileShot,
@@ -135,45 +141,31 @@ pub(crate) struct MissileShot {
     pub(crate) speed: i64,
     pub(crate) life: i64,
     pub(crate) interceptible: bool,
-    /// The `buffDatas` row its hit writes on every unit it strikes.
-    pub(crate) buff: MissileBuff,
+    /// The buff its hit writes on every unit it strikes.
+    pub(crate) buff: SkillBuff,
 }
 
-/// The one buff a missile's hit writes: a slow.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct MissileBuff {
-    pub(crate) id: u32,
-    pub(crate) divide: i32,
-    pub(crate) additive: bool,
-    pub(crate) ticks: u32,
-    /// `speedChangeRate`, an `FPoint` raw rate.
-    pub(crate) move_speed_rate: i64,
-    /// `debuff`: a unit a buff makes invincible does not take it.
-    pub(crate) debuff: bool,
-}
-
-/// One shield a layout places: `FightEnergyShield`, a sphere of its side
-/// standing on the ground where the layout puts it.
+/// One energy shield sphere placed on the battlefield for a side.
 #[derive(Debug, Clone)]
 pub(crate) struct ShieldPlacement {
     pub(crate) deployment_index: Option<i32>,
     pub(crate) team: u32,
-    /// Its centre, in space units, a thousand to the metre.
+    /// Centre coordinates in space units (millimetres).
     pub(crate) x: i64,
     pub(crate) z: i64,
-    /// `FPoint` raw metres.
+    /// Shield radius in Q32.32 metres.
     pub(crate) radius_q32: i64,
-    /// `GetAdvancedEnergyShieldValue`: its energy, full.
+    /// Maximum initial shield energy.
     pub(crate) energy: i64,
     pub(crate) kind: ShieldKind,
 }
 
-/// What made a shield: `get_EnergyShieldData()`'s runtime type.
+/// Origin category of a battlefield energy shield.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ShieldKind {
-    /// `EnergyShieldContraption`.
+    /// Deployed as a shield contraption.
     Contraption,
-    /// `CS_EnergyShield`, a Shield Airdrop.
+    /// Placed by a commander battle skill.
     CommanderSkill,
 }
 
@@ -297,6 +289,31 @@ impl Contraptions {
         }
     }
 
+    /// Resolves the typed role of a contraption by its pack layout slug.
+    pub(crate) fn kind(&self, layout_name: &str) -> Option<ContraptionKind> {
+        if self
+            .interceptors
+            .iter()
+            .any(|row| row.layout_name == layout_name)
+        {
+            Some(ContraptionKind::Interceptor)
+        } else if self
+            .missiles
+            .iter()
+            .any(|row| row.layout_name == layout_name)
+        {
+            Some(ContraptionKind::Missile)
+        } else if self
+            .shields
+            .iter()
+            .any(|row| row.layout_name == layout_name)
+        {
+            Some(ContraptionKind::Shield)
+        } else {
+            None
+        }
+    }
+
     #[cfg(all(test, feature = "mechabellum-tests"))]
     #[allow(clippy::unnecessary_wraps)]
     pub(crate) fn load() -> Result<Self> {
@@ -304,15 +321,13 @@ impl Contraptions {
         Ok(Self::from_build_catalog(&doc.raw))
     }
 
-    /// The shield a placement puts on the board, as `CRC_EnergyShield`
-    /// releases it: a sphere of its side at the placement's centre, on the
-    /// ground, `range` across and holding its row's `energy` raised by its
-    /// side's `energyRate`.
+    /// Compiles a shield contraption placement on its side's half, scaling
+    /// its base energy by `rates.shield_energy`.
     ///
     /// # Errors
     ///
-    /// Returns an error naming the shield when its row asks for what this
-    /// build does not read.
+    /// Returns an error naming the shield when its catalog row specifies an
+    /// unsupported effect configuration.
     pub(crate) fn shield(
         &self,
         team: u32,
@@ -367,13 +382,13 @@ impl Contraptions {
         })
     }
 
-    /// The missile a placement puts on the board, as `CRC_Mine` releases it:
-    /// at the placement's centre, on its side's half.
+    /// Compiles a missile contraption placement on its side's half, scaling
+    /// its base damage by `rates.missile_damage`.
     ///
     /// # Errors
     ///
-    /// Returns an error naming the missile when its row asks for what no
-    /// recording has measured.
+    /// Returns an error naming the missile when its catalog row uses an
+    /// unsupported effect or buff configuration.
     pub(crate) fn missile(
         &self,
         team: u32,
@@ -428,6 +443,7 @@ impl Contraptions {
             deployment_index: placement
                 .index
                 .ok_or_else(|| Error::new("contraption has no deployment index"))?,
+            type_name: row.layout_name.clone(),
             team,
             x: x * SPACE,
             z: z * SPACE,
@@ -438,26 +454,21 @@ impl Contraptions {
                 speed: fixed_to_space(row.speed),
                 life: i64::from(row.max_life),
                 interceptible: row.interceptible,
-                buff: MissileBuff {
-                    id: row.buff.id,
-                    divide: row.buff.divide,
-                    additive: row.buff.additive,
+                buff: SkillBuff {
+                    spec: BuffSpec::from_missile_buff_row(&row.buff),
                     ticks: ticks(row.buff.duration)?,
-                    move_speed_rate: row.buff.move_speed_rate,
-                    debuff: row.buff.debuff,
+                    step_ticks: 0,
                 },
             },
         })
     }
 
-    /// The interceptor a placement puts on the board, as `CRC_Interceptor`
-    /// releases it: at the placement's centre, on its side's half.
+    /// Compiles an interceptor contraption placement on its side's half.
     ///
     /// # Errors
     ///
-    /// Returns an error naming the interceptor when its row asks for what no
-    /// recording has measured: a hit that can miss, or an effect this reads
-    /// differently.
+    /// Returns an error naming the interceptor when its row specifies
+    /// sub-100% hit probability or an unsupported effect configuration.
     pub(crate) fn interceptor(
         &self,
         team: u32,
@@ -519,6 +530,7 @@ impl Contraptions {
             deployment_index: placement
                 .index
                 .ok_or_else(|| Error::new("contraption has no deployment index"))?,
+            type_name: row.layout_name.clone(),
             team,
             x: x * SPACE,
             z: z * SPACE,
@@ -531,10 +543,9 @@ impl Contraptions {
     }
 }
 
-/// What a source answers `IInterceptData` with, as its row stores it: whole
-/// points of attack, and `FPoint` raw seconds, metres and rates. An
-/// interceptor's `InterceptContraption` and a technology's
-/// `InterceptMissileTech` both answer from their row.
+/// Raw interception parameters shared by interceptor contraptions and unit
+/// interception technologies: integer attack power plus Q32.32 seconds, metres,
+/// and rates.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct InterceptNumbers {
     pub(crate) attack: i32,
@@ -551,13 +562,13 @@ pub(crate) struct InterceptNumbers {
 }
 
 impl InterceptNumbers {
-    /// `InterceptEffectBase.Init`'s numbers: times in ticks, and the rates
-    /// times the attack, truncated.
+    /// Converts raw interception parameters into tick counts and truncated
+    /// attack-point deltas.
     ///
     /// # Errors
     ///
-    /// Returns an error naming the source when a hit can miss, which no
-    /// recording has measured, or a time is no tick count.
+    /// Returns an error naming the source when hit probability is below 1.0
+    /// (`Q32_ONE`) or a duration cannot be represented as a tick count.
     pub(crate) fn interception(&self, named: &str) -> Result<Interception> {
         if self.judgment_probability != Q32_ONE {
             return Err(Error::new(format!(
@@ -582,25 +593,22 @@ impl InterceptNumbers {
     }
 }
 
-/// A whole number of points times an `FPoint` rate, truncated as the build casts
-/// the product back to an integer: `attackNum × 0.3` is 18149, not 18150,
-/// because the rate the build stores is a hair under 0.3.
+/// Multiplies whole points by a Q32.32 rate and truncates toward negative
+/// infinity (`>> 32`), preserving exact fixed-point rounding of rates slightly
+/// below their decimal representations.
 fn scaled(points: i64, rate_raw: i64) -> i64 {
     let product = i128::from(points) * i128::from(rate_raw);
     i64::try_from(product >> 32).unwrap_or(i64::MAX)
 }
 
-/// A contraption's number raised by its side's rate, as
-/// `EnergyShieldContraption.GetAdvancedEnergyShieldValue` and
-/// `LandMineContraption.GetDamage` read it: the number times `1 + rate` in
-/// `FPoint`, cut back to an integer. Advanced Shield Device's `+0.4` is a hair
-/// under it, so a shield of 40000 holds 55999.
+/// Scales a contraption's base energy or damage by `(1 + rate_raw)` in Q32.32
+/// and truncates back to an integer.
 fn raised(points: i64, rate_raw: i64) -> i64 {
     scaled(points, Q32_ONE.saturating_add(rate_raw))
 }
 
-/// A time in seconds as whole ticks, `(int)(time / LogicDeltaTime)` in `FPoint`
-/// division: 0.1 s is two ticks.
+/// Converts a Q32.32 duration in seconds to whole logic ticks (e.g. 0.1 s = 2
+/// ticks at 20 Hz).
 fn ticks(seconds_raw: i64) -> Result<u32> {
     let whole = super::commander_skills::ticks(seconds_raw).map_err(|_| {
         Error::new(format!(

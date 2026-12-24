@@ -21,12 +21,11 @@ use crate::{
 pub(crate) use commander_skills::CommanderSkillEffects;
 pub(crate) use commander_skills::ticks as terrain_ticks;
 pub(crate) use commander_skills::{
-    ItemBuff, Scatter, SkillBuff, SkillEffect, SkillRelease, StandingOil, SubEffect, Summon,
-    TerrainEffect, TerrainKind, TerrainSpec, buff_item_terrain, item_skill_buff, technology_buff,
+    Scatter, SkillBuff, SkillEffect, SkillRelease, StandingOil, SubEffect, Summon, TerrainEffect,
+    TerrainKind, TerrainSpec, buff_item_terrain, technology_buff,
 };
 pub(crate) use constructions::{ConstructionBuilding, Constructions};
-pub(crate) use contraptions::Contraptions;
-pub(crate) use contraptions::ShieldKind;
+pub(crate) use contraptions::{ContraptionKind, Contraptions, ShieldKind};
 pub(crate) use contraptions::{
     InterceptNumbers, Interception, InterceptorBuilding, MissileMine, MissileShot, ShieldPlacement,
 };
@@ -36,9 +35,9 @@ pub(crate) struct Placement {
     pub(crate) team: u32,
     pub(crate) unit_id: u64,
     pub(crate) formation_id: u64,
-    /// The native side-local `UnitIndex`, which seeds the formation's layout
-    /// stream: the document's `index`, which a sold unit leaves a gap in,
-    /// and the declaration order only for a document that states none.
+    /// Side-local formation index seeding the formation's RNG stream: the
+    /// layout's explicit `index` (preserving gaps from sold formations), or
+    /// declaration order when omitted.
     pub(crate) formation_index: i32,
     pub(crate) type_name: String,
     pub(crate) world_x: i64,
@@ -46,57 +45,49 @@ pub(crate) struct Placement {
     pub(crate) world_z: i64,
     pub(crate) rotation: i64,
     pub(crate) rotated: bool,
-    /// The formation's level, 1 to 9: its `IMechLevelData` rating.
+    /// Formation level (1 to 9), scaling base life and damage linearly.
     pub(crate) level: i64,
-    /// The experience the formation brings into the fight, whole: the
-    /// layout's `exp` within its level, 0 when it has none.
+    /// Starting experience points within the current level (0 if omitted).
     pub(crate) exp: i64,
-    /// The rate its side's officers put on what its formation gains.
+    /// Formation-level experience multiplier rate contributed by officers.
     pub(crate) experience_rate: ExperienceRate,
-    /// The rate its technologies put on what it gains: the unit's own
-    /// `MechDataChangeFloatRate.ExpChangeRate`.
+    /// Unit-level experience multiplier rate contributed by technologies.
     pub(crate) unit_experience_rate: ExperienceRate,
-    /// What its side's loadout and its equipment hand it: the copy of its
-    /// side's `FightEffectMananger` for its type that it is created with
-    /// (`TeamFightEffectManager.CreateMechUnitEffectMananger`), with its
-    /// equipment's sources added.
+    /// Combined side-loadout and equipment effects attached to this unit.
     pub(crate) effects: UnitEffects,
-    /// The production lines its equipment, its technologies and its extra
-    /// weapons make it run, in the order they reach it: one
-    /// `SupportUnitCreator` each, whose sources `EffectProvider.Sort` keeps
-    /// in the order they came, every one of the same priority.
+    /// Production lines attached by equipment, technologies, and extra weapon
+    /// skills, preserved in registration order.
     pub(crate) productions: Vec<Production>,
-    /// Whether it opens the fight travelling: a unit deployed into an ambush
-    /// zone, which `SuperDeploymentSystem` holds until its side arrives.
+    /// Whether this unit opens the round in delayed flank/ambush travel before
+    /// arriving on the board.
     pub(crate) travelling: bool,
-    /// The line its technology runs once each time it begins to surface,
-    /// and what it makes (`MoveAbilitySummonTech`).
+    /// Production line triggered once each time an underground unit begins to
+    /// surface.
     pub(crate) surfacing: Option<Production>,
 }
 
-/// An extra weapon a unit's technology adds, and the fire its hit leaves.
+/// An extra weapon unlocked by a unit technology, together with any impact
+/// terrain, buff, death fire, and independent skill overlay corrections.
 #[derive(Debug, Clone)]
 pub(crate) struct ExtraWeapon {
     pub(crate) rules: ExtraWeaponConfig,
-    /// The terrain its hit leaves: a fire or an oil.
+    /// Terrain left on impact (fire, oil, or fog).
     pub(crate) terrain: Option<TerrainSpec>,
-    /// The buff its hit writes on what it struck.
+    /// Buff written on struck targets.
     pub(crate) buff: Option<SkillBuff>,
-    /// The fire an explosion skill's unit's death leaves.
+    /// Ground fire left on death for an explosion skill.
     pub(crate) dead_fire: Option<TerrainSpec>,
-    /// Whether its skills join the main skill's group: a grouped row on a
-    /// unit whose main skill is grouped (`FightSkillFactory.PrepareGroupedSkill`).
+    /// Whether this skill's weapons join the main skill's weapon group.
     pub(crate) joins_main_group: bool,
-    /// What its own `DataSet` holds, for a skill without a damage rate: the
-    /// skill corrections of the equipment and Energy Tower skills that reach
-    /// it. A skill with a damage rate holds the main skill's.
+    /// Independent skill overlay corrections for skills without a damage rate
+    /// (equipment and Energy Tower skill modifiers reaching this skill). Skills
+    /// with a damage rate share the main skill's overlay.
     pub(crate) skill_corrections: Vec<Entry>,
 }
 
-/// A production line a unit runs, with what it makes resolved: the unit's
-/// description and what its side's officers, technologies and Energy Tower
-/// skills write onto that type, as `FightEffectSystem` registers them for a
-/// unit of it deployed with no equipment.
+/// A resolved production line: its unit configuration and side-loadout effects
+/// (officers, technologies, and Energy Tower skills, without equipment) for the
+/// units it spawns.
 #[derive(Debug, Clone)]
 pub(crate) struct Production {
     pub(crate) line: ProductionLine,
@@ -144,14 +135,14 @@ pub(crate) struct CompiledLayout {
     /// The formations an officer delivered as the round opened, by side and
     /// layout index: its units whose source is `delivered`.
     pub(crate) delivered: BTreeSet<(u32, i32)>,
-    /// Each side's `superDeploymentTimeChangeRate`, Q32.32, where an officer
-    /// sets one.
+    /// Per-side Q32.32 rate modifying ambush/travel arrival time when set by
+    /// an officer.
     pub(crate) travel_time_rates: BTreeMap<u32, i64>,
     /// Each side's tower strengthen levels, in the order the side's towers
     /// stand in the map; a side that strengthened none has none.
     pub(crate) tower_levels: BTreeMap<u32, Vec<u8>>,
-    /// The map the fight is on: the layout's, or the Training Ground's when
-    /// it names none, as a layout replay loads it.
+    /// Map ID for this round, defaulting to the catalog's minimal-building map
+    /// when omitted.
     pub(crate) map_id: i32,
     /// What each side's buffs and technologies make a unit summon as it
     /// dies, by side, the summoned unit's type id and its level
@@ -198,7 +189,7 @@ impl CompiledLayout {
             delivered: BTreeSet::new(),
             travel_time_rates: BTreeMap::new(),
             tower_levels: BTreeMap::new(),
-            map_id: mechcore_document::layout::DEFAULT_MAP_ID,
+            map_id: default_map_id(&crate::SimulationCatalog::test_mechabellum().document.raw),
             death_summons: BTreeMap::new(),
             taken_summon_refusals: BTreeMap::new(),
             production_profiles: BTreeMap::new(),
@@ -247,11 +238,8 @@ fn compile(bytes: &[u8], units: &UnitConfigs) -> Result<CompiledLayout> {
     .map(|(_, layout)| layout)
 }
 
-/// The tables a side's corrections are read from.
-///
-/// One per source of an `ICommonMechDataChangeDataSource`: officers,
-/// technologies, equipment and the energy tower's skills; and the battle
-/// skills', whose `Config` fire an extra weapon's fire deals.
+/// Pre-battle modifier tables: officers, technologies, equipment, Energy Tower
+/// skills, and commander/battle skill effects (including shared ground fire).
 struct Loadouts<'a> {
     document: &'a mechcore_document::CompiledCatalog,
     officers: &'a OfficerEffects,
@@ -527,7 +515,7 @@ fn compile_plan_with_units(
             tower_levels,
             map_id: plan
                 .map_id
-                .unwrap_or(mechcore_document::layout::DEFAULT_MAP_ID),
+                .unwrap_or_else(|| default_map_id(&catalog.document.raw)),
             death_summons,
             taken_summon_refusals,
             production_profiles,
@@ -552,9 +540,10 @@ fn collect_production_lines(
     }
 }
 
-/// `SpecialSupportUnitData.GetTeamController` uses the parent's current
-/// side. Its line remains in its original manager, but `CreateMech` describes
-/// each make from that current side's loadout, including its own lines.
+/// Compiles production profiles for both sides so that if a producing unit is
+/// team-converted mid-battle, newly spawned units resolve their loadout from
+/// the parent's current team while the creator remains owned by its original
+/// manager.
 fn compile_production_profiles(
     sides: &[(&str, u32, &SidePlan); 2],
     placements: &[Placement],
@@ -649,12 +638,9 @@ fn death_summoned(
         .collect()
 }
 
-/// The placement every unit of one type and level summoned as a unit dies
-/// takes, before where it stands: what its side's loadout hands it. It faces
-/// the world's 0 on either side: `IBEC_DeadSummon.OnMechDead` hands
-/// `SummonSystem.CreateMech` a rotation of 0, which
-/// `FightController.CreateMech` sets as it is, and a technology's summon
-/// is turned to its dead unit's facing after.
+/// Template placement for a unit summoned on death before position and ID
+/// assignment. Buff-driven summons spawn at world rotation 0 on either side;
+/// technology-driven death summons copy the dying unit's facing afterward.
 fn death_summon_template(team: u32, rules: &UnitConfig, level: i64, worn: Worn) -> Placement {
     Placement {
         team,
@@ -718,18 +704,14 @@ fn compile_taken_loadouts(
     )
 }
 
-/// The units a side's buffs and technologies make a unit summon as it dies
-/// (`IBEC_DeadSummon`, `DeadSummonTech`), by side and type id: each type one
-/// of the side's placements, a unit its lines make or one its battle skills
-/// summon does, and each one of these summons summons in turn. `SummonSystem.DoCreateMech` makes it at `CardLevel.Level1` with no
-/// equipment, and `FightController.CreateMech` gives it its side's
-/// technologies when its parent `IsChildInheritTechnologyEffect`, which
-/// `MechData` answers for every unit but types 4001 and 5203.
+/// Precompiles death-summon templates keyed by `(team, unit_type_id, level)`
+/// for all buff-driven and technology-driven death summons reachable from
+/// `parents`' units (transitively through summoned and produced units).
 ///
-/// The summons sought are those of `parents`' units: the side's own, and the
-/// other side's, which a control can hand the side. `IBEC_DeadSummon` makes its
-/// summon for its parent's `currentTeamController`, and
-/// `FightController.CreateMech` describes it from that side's technologies.
+/// Buff-driven summons spawn at level 1 without equipment and inherit their
+/// current team's technologies (except unit types that do not inherit parent
+/// technologies, which fail closed). Compiling for both own and opposing
+/// `parents` handles units that change sides via team conversion.
 #[allow(clippy::too_many_lines)]
 fn compile_death_summons(
     (name, team, side): (&str, u32, &SidePlan),
@@ -840,9 +822,8 @@ fn travel_time_rates(
         .collect()
 }
 
-/// A side's contraptions: an interceptor released as `CRC_Interceptor`
-/// releases it, a missile as `CRC_Mine` does, and a shield as
-/// `CRC_EnergyShield`.
+/// Compiles a side's contraption placements into interceptors, missiles, and
+/// shields, applying side-wide officer contraption rates.
 fn compile_contraptions(
     name: &str,
     team: u32,
@@ -859,24 +840,34 @@ fn compile_contraptions(
     let rates = officers.contraption_rates(&side.techs.officers);
     for placement in &side.contraptions {
         let located = |error: Error| error.context(format!("side {name}"));
-        match placement.type_name.as_str() {
-            "interceptor" => interceptors
+        match contraptions.kind(&placement.type_name) {
+            Some(ContraptionKind::Interceptor) => interceptors
                 .extend(refused.hold(contraptions.interceptor(team, placement).map_err(located))),
-            "missile" => missiles.extend(
+            Some(ContraptionKind::Missile) => missiles.extend(
                 refused.hold(
                     contraptions
                         .missile(team, placement, rates)
                         .map_err(located),
                 ),
             ),
-            "shield" => {
+            Some(ContraptionKind::Shield) => {
                 shields.extend(
                     refused.hold(contraptions.shield(team, placement, rates).map_err(located)),
                 );
             }
-            _ => {}
+            None => {}
         }
     }
+}
+
+/// Resolves the pack's default map ID when a layout omits `map_id`: picks the
+/// map with the fewest neutral map buildings (breaking ties by smallest ID).
+fn default_map_id(raw: &mechcore_document::BuildCatalog) -> i32 {
+    raw.maps
+        .maps
+        .iter()
+        .min_by_key(|&(&id, name)| (raw.maps.map_data.get(name).map_or(usize::MAX, Vec::len), id))
+        .map_or(0, |(&id, _)| id)
 }
 
 /// A side's tower strengthen levels, in the order the side's towers stand in
@@ -891,9 +882,8 @@ fn tower_strengthen_levels(side: &SidePlan) -> Result<Vec<u8>> {
         .collect()
 }
 
-/// What earlier rounds left standing on a side: its Shield Airdrops,
-/// installed before any release as shields of the side, and its oil,
-/// restored before the fight.
+/// Compiles standing shields and oil areas carried over from earlier rounds
+/// before combat starts.
 fn compile_standing(
     name: &str,
     team: u32,
@@ -945,7 +935,7 @@ fn compile_battle_skills(
             continue;
         };
         if let SkillEffect::Summon(summon) = &mut release.effect {
-            // `SummonSystem` makes a summon at level 1, with no equipment.
+            // Battle-skill summons spawn at level 1 without equipment.
             let Some(worn) = loadout(
                 name,
                 &summon.rules.type_name,
@@ -1175,8 +1165,8 @@ fn production_of(
             )?,
         );
     }
-    // A researched technology's line runs beside them, as its
-    // `SupportUnitTech` or its support skill hands it.
+    // Append production lines from researched support technologies and support
+    // extra weapons.
     lines.extend(
         refused.hold(
             loadouts
@@ -1197,8 +1187,8 @@ fn production_of(
                     .map(|production| technology_line(weapon.technology, production))
             }),
     );
-    // A unit that joins the fight runs no line of its own type
-    // (`SupportUnitProvider.AvaliableCheck` for `FightMech.mechCreateType`).
+    // Units that join mid-combat cannot run production lines that spawn their
+    // own unit type.
     if joining.is_some() {
         lines.retain(|line| line.unit_type_id != rules.unit_type_id);
     }
@@ -1227,8 +1217,7 @@ fn production_of(
         .collect()
 }
 
-/// How deep a unit's makes may make units in turn: no line of this version
-/// goes past a Vulcan's Marksman making Fangs.
+/// Maximum nesting depth allowed for recursive production chains.
 const MAKES_IN_TURN: usize = 4;
 
 /// The lines a unit that joins the fight runs of its own, made by a line,
@@ -1314,9 +1303,9 @@ fn made_by(
     })
 }
 
-/// The line a unit's technology runs once each time it begins to surface
-/// (`MoveAbilitySummonTech`), and what it makes. A technology this build
-/// cannot apply is refused by the unit's loadout.
+/// Resolves the production line a unit's surfacing-summon technology runs each
+/// time it begins to surface. Unsupported technologies are rejected during
+/// loadout compilation.
 #[allow(clippy::option_option, reason = "a refusal is kept apart from no line")]
 fn surfacing_of(
     side_name: &str,
@@ -1374,46 +1363,41 @@ fn technology_line(
     }
 }
 
-/// What a buff that disables technology takes from a unit while it runs
-/// (`CBEC_DisableTechnology`, `FightEffectSystem.DisableEffect`): of its
-/// sources, only its technologies, whose `Technology.CanDisable` answers
-/// `ignoreElectricEffect` false, and none of its officers', equipment's or
-/// Energy Tower skills', which answer false.
+/// Technology effects suppressed while a technology-disabling buff (EMP) is
+/// active on a unit. Only disableable technologies switch off; officers,
+/// equipment, and Energy Tower skills are unaffected.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct TechnologyDisable {
-    /// Sources admitted by their providers, kept separate because each
-    /// `SkillDataModifier.RemoveData`/`AddData` refreshes the skill's clock.
+    /// Per-technology overlay corrections kept separate so disabling or
+    /// re-enabling each source refreshes skill clocks individually.
     pub(crate) sources: Vec<TechnologySwitch>,
-    /// The providers beside the numbers' its technologies reach, each of
-    /// which `FightEffectMananger.DisableEffect` switches.
+    /// Non-numeric effect providers switched alongside overlay corrections.
     pub(crate) providers: Vec<EffectProvider>,
-    /// What it carries whose switching off is not measured, by name: an
-    /// extra skill of a shape the fight does not fight disabled.
+    /// Extra weapon technologies on this unit whose disabled behavior is not
+    /// supported, causing a fail-closed refusal if EMP hits.
     pub(crate) unmeasured: Vec<String>,
 }
 
-/// One source's `IEffectProviderDataSource.RemoveData`/`AddData` call.
+/// Overlay corrections and domain/targeting flags toggled for a single
+/// disableable technology.
 #[derive(Debug, Clone)]
 pub(crate) struct TechnologySwitch {
     pub(crate) technology: i32,
     pub(crate) corrections: Vec<(Channel, Entry)>,
-    /// Its unit-state data refreshes domain-dependent sources immediately,
-    /// independently of the `FlyTech` provider's physical transition timer.
+    /// Whether this technology toggles unit domain (ground/air), refreshing
+    /// domain-dependent modifiers immediately rather than waiting for the
+    /// physical landing timer.
     pub(crate) changes_domain: bool,
-    /// Whether this source writes separate extra-skill inverse-air data.
+    /// Whether this technology also writes air-target inversion entries onto
+    /// independent extra skills.
     pub(crate) inverse_air_extra_skills: bool,
 }
 
-/// The interceptors a unit's technologies make it, from the one that makes
-/// any: a second is refused, which is not measured.
-/// What a unit that joins the fight carries that the fight does not read on
-/// one: made by a line, summoned by a battle skill or summoned as another
-/// dies, it is handed its side's loadout for its type whole
-/// (`TeamFightEffectManager.CreateMechUnitEffectMananger`) and its effects
-/// are activated as it joins (`Simulation::active_effect`), it runs the
-/// lines it is handed of other types ([`joining_productions`]), and what it
-/// summons as it dies has its template ([`compile_death_summons`]), but its
-/// placement carries no line it runs as it surfaces.
+/// Checks for unsupported traits on units joining mid-combat (produced units,
+/// battle-skill summons, or death summons): joining units inherit their side's
+/// full unit-type loadout, non-self production lines ([`joining_productions`]),
+/// and death-summon templates ([`compile_death_summons`]), but surfacing
+/// summon lines are not supported on joining units.
 fn unread_on_a_joining_unit(
     rules: &UnitConfig,
     side: &SidePlan,
@@ -1445,95 +1429,74 @@ fn one_interception(
     }
 }
 
-/// What a side's loadout and a unit's equipment hand one unit beyond where
-/// it stands and who it is: what its technologies, officers, equipment and
-/// Energy Tower skills write onto its numbers, and the sources each of its
-/// effect providers holds.
+/// Pre-battle loadout and equipment effects attached to a single unit beyond
+/// its base configuration and placement.
 #[derive(Debug, Clone, Default)]
 #[allow(
     clippy::struct_excessive_bools,
     reason = "each flag is an independent fact the unit's loadout gives it"
 )]
 pub(crate) struct UnitEffects {
-    /// Registration order of hit providers: `FightEffectMananger.Sort` compares
-    /// the `GetID` of each provider's first source before `RegisterMechEvent`.
+    /// Deterministic registration order for hit-event providers, sorted by the
+    /// smallest source ID attached to each provider.
     pub(crate) hit_provider_order: Vec<EffectProvider>,
-    /// What the side's loadout wrote onto this formation, in the channel each
-    /// correction belongs to. The entries are verified to resolve while the
-    /// layout is compiled, which is the only place that can name the side and
-    /// the officer in a refusal.
+    /// Verified overlay corrections written onto this unit by its side's
+    /// loadout and equipment.
     pub(crate) corrections: Vec<(Channel, Entry)>,
-    /// For a unit a technology turns, what the side's officers that name
-    /// their units by whether they fly write onto it, each with the domain
-    /// it holds in: the fight writes and takes them away as the technology's
-    /// unit-state data changes (`FightEffectMananger.RefreshOtherEffect`),
-    /// independently of the physical domain transition timer.
+    /// Domain-conditional officer corrections for units whose technology
+    /// changes their domain (ground vs. air); toggled immediately when the
+    /// domain-changing technology toggles, independent of physical landing time.
     pub(crate) domain_corrections: Vec<(UnitDomain, Channel, Entry)>,
-    /// The `ILifeSteal` its `LifeStealEffectProvider` enables, if its
-    /// technologies or equipment hand it one.
+    /// Active lifesteal source selected by highest priority.
     pub(crate) lifesteal: Option<LifeSteal>,
-    /// The `IAutoRecovery` its `AutoRecoveryEffectProvider` enables, if its
-    /// technologies or equipment hand it one.
+    /// Active periodic self-recovery source selected by highest priority.
     pub(crate) auto_recovery: Option<AutoRecovery>,
-    /// The `IEnergyShieldSource` its `EnergyShieldProvider` enables, if its
-    /// technologies or equipment hand it one.
+    /// Active personal energy-shield source selected by highest priority.
     pub(crate) energy_shield: Option<EnergyShield>,
-    /// The sources of which it holds one, the first its technologies hand
-    /// it.
+    /// Single-source technology effects (first active technology per provider).
     pub(crate) single: SingleSources,
-    /// What its technologies hand its sweep (`SweepSkillIntensifyTech`).
+    /// Sweep skill dimension and direction modifiers.
     pub(crate) sweep: Option<SweepIntensify>,
-    /// Whether its technologies turn its main skill's search to
-    /// `DistanceIntensify` (`SearchTargetSpecificTech`).
+    /// Whether technologies switch the main skill to distance-intensified
+    /// target scoring.
     pub(crate) distance_intensify: bool,
-    /// The second damage its technologies make its main skill deal around
-    /// each hit (`SecondaryDamageIntensifyTech`).
+    /// Secondary splash damage applied around main-skill hits.
     pub(crate) secondary_damage: Option<SecondaryDamage>,
-    /// The life at or under which its main skill destroys what it hits
-    /// (`DeadLineTech`).
+    /// Life threshold at or below which main-skill hits execute the target.
     pub(crate) dead_line: Option<DeadLine>,
-    /// How it links with the other units its technology reaches into a
-    /// group, and what the group does (`DamageShareTech`).
+    /// Linked unit-group behavior (damage sharing or group damage scaling).
     pub(crate) mech_group: Option<MechGroup>,
-    /// What its technologies do to its surfacing and the attacks after it
-    /// (`MoveAbilityAttackIntensifyTech`).
+    /// Surfacing speed and post-surfacing attack empowerment parameters.
     pub(crate) move_ability_attack: Option<MoveAbilityAttack>,
-    /// The rate its technology puts on the damage it takes for its first
-    /// hits (`ReactiveArmorTech`).
+    /// Incoming damage reduction for the first several hits taken.
     pub(crate) reactive_armor: Option<ReactiveArmor>,
-    /// The sand fog its technologies leave as it ends a surfacing
-    /// (`MoveAbilityRangeItemTech`).
+    /// Sand-fog terrain spawned when surfacing completes.
     pub(crate) move_ability_range_item: Option<TerrainSpec>,
-    /// The fire each hit of its main skill leaves, when a technology is an
-    /// `IFireIntensify` (`FireIntensifyEffectProvider`): the unit's fire,
-    /// `GroundFireController.GetFireMech`.
+    /// Ground fire left by each hit of the main skill.
     pub(crate) main_fire: Option<TerrainSpec>,
-    /// The interceptors its technologies make it (`InterceptMissileTech`).
+    /// Unit-mounted missile interception parameters.
     pub(crate) interception: Option<UnitInterception>,
-    /// The battlefield shield its equipment makes it carry.
+    /// Carried battlefield barrier shield selected by highest priority.
     pub(crate) carried_shield: Option<CarriedShield>,
-    /// The buffs its equipment adds to it as the fight starts.
+    /// Buff sources attached by technologies and equipment.
     pub(crate) buff_sources: Vec<BuffSource>,
-    /// The `buffDatas` rows its equipment makes it ignore,
-    /// `BuffManager.ignoredBuffs`.
+    /// Buff IDs ignored by this unit due to equipment immunity.
     pub(crate) ignored_buffs: Vec<u32>,
-    /// Whether its equipment makes it an important unit
-    /// (`FightMech.IsImportant`): its side does not outlive it.
+    /// Whether equipment marks this unit as critical (its death ends the round
+    /// for its side).
     pub(crate) important: bool,
-    /// Whether its equipment keeps every control beam from turning it,
-    /// `TeamTranslationSystem.IsIgnoredMech`.
+    /// Whether equipment makes this unit immune to control-beam conversion.
     pub(crate) ignores_control_beam: bool,
-    /// Whether its technologies make it ignore buffs' speed rates
-    /// (`IgnoreBuffEffectTech`).
+    /// Whether technologies make this unit ignore buff speed-rate modifiers.
     pub(crate) ignores_speed_rate: bool,
-    /// Whether its equipment makes it ignore buffs' speed rates
-    /// (`IgnoreBuffEquipment`), which EMP does not switch off.
+    /// Whether equipment makes this unit ignore buff speed-rate modifiers (not
+    /// suppressed by EMP).
     pub(crate) equipment_ignores_speed_rate: bool,
-    /// The extra weapons its technologies add beside its main skill.
+    /// Extra weapon skills added by technologies alongside the main skill.
     pub(crate) extra_weapons: Vec<ExtraWeapon>,
-    /// What a buff that disables technology switches off on it.
+    /// Technology effects suppressed while EMP/technology-disable is active.
     pub(crate) technology_disable: TechnologyDisable,
-    /// What its technology summons where it dies (`DeadSummonTech`).
+    /// Unit type, count, and level summoned on death by technology.
     pub(crate) dead_summon: Option<DeadSummonOnDeath>,
 }
 
@@ -1667,13 +1630,12 @@ fn technology_disable(
     refused: &mut Refusals,
 ) -> Option<TechnologyDisable> {
     let technologies = &loadouts.technologies;
-    // Only a technology that `CanDisable` switches: a Centurion's Dual
-    // Wield keeps its gun and its range.
+    // Only technologies that can be disabled are switched off by EMP.
     let mut switched = technologies.switched(&side.techs.units, type_name);
     let mut providers = technologies.providers(&switched, type_name);
-    // EffectProvider.EnableCheck calls SingleEffectProvider.IsAvaliableEffect:
-    // only Current passes. A superseded technology is not disabled,
-    // including its common data.
+    // Single-source providers only disable the currently selected highest-priority
+    // source; a technology superseded by higher-priority equipment stays inactive
+    // and its common overlay entries are not stripped.
     for (provider, selected_can_disable) in [
         (
             EffectProvider::LifeSteal,
@@ -1745,20 +1707,13 @@ fn technology_disable(
         unmeasured: effects
             .extra_weapons
             .iter()
-            // An extra skill switched off neither searches nor starts from
-            // idle and ends its attack between blows (`FightSkill.Disable`
-            // clears `isEnable` and does more only for a side arm): an
-            // around skill, Whirlwind Slash's, then returns to its idle
-            // state and hands the main skill back. A permanent preemptive
-            // explosion, Scorching Charge's, does not activate and its death
-            // does not explode while its unit's technologies are off. Each
-            // skill of a grouped row, and of one that joined the main skill's
-            // group, is disabled on its own and fails as a lone skill does,
-            // a control beam's effect stopping as its attack is exited
-            // (`ControllEffect.Stop`). A support skill takes its line's
-            // creator with it. Any other
-            // explosion's or preemptive skill's paths are not measured
-            // switched off.
+            // Disabled extra skills stop searching, do not start from idle, and
+            // end attacks between cycles: around skills return to idle and hand
+            // control back to the main skill; permanent preemptive explosions do
+            // not activate or explode on death while disabled; grouped skills
+            // disable individually (stopping active control beams on exit); and
+            // support skills pause their production creators. Other explosion or
+            // preemptive skill shapes fail closed if disabled.
             .filter(|weapon| held.contains(&weapon.rules.technology))
             .filter(|weapon| {
                 let rules = &weapon.rules;
@@ -1856,8 +1811,9 @@ fn worn(
         if let Some(provider) =
             refused.hold(loadouts.equipment.hit_provider(id, rules).map_err(on_side))?
         {
-            // EffectProvider.Sort orders the full source list by GetID, even
-            // when SingleEffectProvider.Current selects a higher-priority item.
+            // Provider ordering uses the minimum source ID across all attached
+            // sources for that provider, even when a higher-priority source is
+            // selected.
             hit_provider_ids
                 .entry(provider)
                 .and_modify(|first| *first = (*first).min(id))
@@ -2041,19 +1997,17 @@ fn joins_as_main_slots(weapon: &ExtraWeaponConfig, rules: &UnitConfig) -> bool {
         && weapon.explosion.is_none()
 }
 
-/// The fire an extra weapon's hit leaves: the unit's, as wide and as long as
-/// the unit's `DataSet` says. `ExtraSkillProvider.AddEffect` adds each
-/// burning extra weapon's splash and first `fireLifeTime` there through
-/// `MechDataModifer.AddData`, each under its own source, so a Vulcan with
-/// Incendiary Bomb and Sticky Oil Bomb burns its fires twice as wide and
-/// twice as long as either row alone. `unit_fire` is that sum
-/// ([`unit_ground_fire`]).
+/// Builds the ground-fire terrain left by a burning extra weapon using the
+/// unit's summed ground-fire radius and lifetime (`unit_fire`, computed by
+/// [`unit_ground_fire`]). Multiple burning extra weapons on the same unit sum
+/// their splash radii and lifetimes onto the unit overlay.
 fn extra_weapon_fire(unit_fire: [i64; 2], loadouts: &Loadouts) -> Result<TerrainSpec> {
     let [range, life] = unit_fire;
     loadouts.skill_effects.unit_fire(range, life)
 }
 
-/// The fire range and life time a unit's burning extra weapons sum on it.
+/// Sums ground-fire radius and burn lifetime across all burning extra weapons
+/// on a unit.
 fn unit_ground_fire<'a>(weapons: impl Iterator<Item = &'a ExtraWeaponConfig>) -> [i64; 2] {
     weapons.map(ground_fire).filter(|[_, life]| *life > 0).fold(
         [0, 0],
@@ -2066,11 +2020,9 @@ fn unit_ground_fire<'a>(weapons: impl Iterator<Item = &'a ExtraWeaponConfig>) ->
     )
 }
 
-/// The terrain an extra weapon's hit leaves: the unit's fire, the
-/// technology's oil, which writes the row's buff, or the technology's fog,
-/// which rates the attack range of what stands in it, as wide as the skill
-/// splashes and standing one round (`ExtraWeaponTech`'s `IRangeItemProvider`
-/// and `IFogProvider`).
+/// Builds the terrain left on impact by an extra weapon: shared unit fire,
+/// buff-applying ignitable oil, or attack-range-modifying fog (each with radius
+/// equal to splash radius and 1-round duration for oil/fog).
 fn extra_weapon_terrain(
     weapon: &ExtraWeaponConfig,
     named: &str,
@@ -2116,9 +2068,8 @@ fn extra_weapon_terrain(
     }
 }
 
-/// The fire's range and life time, Q32.32 metres and seconds, as
-/// `ExtraSkillProvider.AddEffect` writes them onto the unit: the skill's
-/// splash, and the row's first `fireLifeTime`, a fire's or an oil's.
+/// Returns `[radius_q32, life_q32]` for a burning extra weapon's fire or oil
+/// (splash radius and first burn-duration entry).
 fn ground_fire(weapon: &ExtraWeaponConfig) -> [i64; 2] {
     let life = weapon
         .fire
@@ -2133,9 +2084,8 @@ fn ground_fire(weapon: &ExtraWeaponConfig) -> [i64; 2] {
     ]
 }
 
-/// What an extra weapon writes onto its unit's `DataSet`: where its row burns
-/// (`GetFireLifeTime` above zero), `ExtraSkillProvider.AddEffect` adds the
-/// fire's range and life time through `MechDataModifer.AddData`.
+/// Unit overlay entries written by a burning extra weapon (positive burn
+/// lifetime): ground-fire radius and lifetime.
 fn extra_weapon_corrections(weapon: &ExtraWeaponConfig) -> Vec<(Channel, Entry)> {
     let [range, life] = ground_fire(weapon);
     if life <= 0 {
@@ -2159,13 +2109,10 @@ fn extra_weapon_corrections(weapon: &ExtraWeaponConfig) -> Vec<(Channel, Entry)>
     .collect()
 }
 
-/// The fire a unit's technology makes each hit of its main skill leave
-/// (`FireIntensifyEffectProvider`). `AddEffect` writes the fire's range and
-/// life time onto the unit (`MechDataModifer.AddData`), and
-/// `PerformHitEffect` leaves the unit's fire, which
-/// `GroundFireController.GetFireMech` makes of those numbers. An extra weapon
-/// writes its own fire's numbers there too, which would sum with them; a unit
-/// with both is not measured.
+/// Builds the ground-fire terrain left by main-skill hits when a fire-intensify
+/// technology is active, writing its radius and lifetime onto the unit overlay.
+/// Fails closed if combined with a burning extra weapon whose fire values would
+/// sum with it.
 fn main_fire(
     type_name: &str,
     level: i64,
@@ -2210,16 +2157,14 @@ fn main_fire(
     loadouts.skill_effects.unit_fire(range, life).map(Some)
 }
 
-/// The extra weapons a unit's technologies add beside its main skill
-/// (`ExtraWeaponTech`), or `None` with a refusal kept.
+/// Compiles researched extra weapon technologies for a unit, or returns `None`
+/// with refusals recorded.
 ///
-/// What a source writes onto a skill reaches an extra skill only where
-/// `SkillDataModifier.AvaliableCheck` lets it ([`reaching_extra_skill`]):
-/// an officer and a technology of the units these weapons serve only a skill
-/// with a damage rate, and an equipment through its `extraSkillEffect` and
-/// an Energy Tower skill always. An extra skill reads its damage, its range,
-/// its interval and its splash through that `DataSet` as the main skill does;
-/// a unit another correction reaches is refused.
+/// Skill modifiers reach an extra weapon only when permitted by
+/// [`reaching_extra_skill`]: officers and unit technologies apply to skills
+/// with a positive damage rate; equipment with `extra_skill_effect` (unless
+/// ignored) and Energy Tower skills apply to all extra skills. Unsupported
+/// modifier indices on an extra skill fail closed.
 fn extra_weapons(
     side_name: &str,
     (type_name, level): (&str, i64),
@@ -2276,11 +2221,10 @@ fn extra_weapons(
             ));
             return None;
         }
-        // A grouped row on a unit whose main skill holds a group joins that
-        // group (`FightSkillFactory.PrepareGroupedSkill`): its skills are the
-        // group's next slots, which run on the main skill's numbers here, so
-        // a row joins only where its numbers are those but for its range, its
-        // attack angle and its weapons.
+        // A grouped extra weapon on a unit whose main skill is grouped joins
+        // that weapon group as additional slots sharing the main skill's
+        // numbers; reject if it differs beyond range, attack angle, and weapon
+        // indices.
         let joins_main_group = weapon
             .attack
             .weapons
@@ -2307,11 +2251,9 @@ fn extra_weapons(
     Some(weapons)
 }
 
-/// `MeleeModeEffectSystem.UpdateMainSkillAmmoCapacity`: the rounds a melee
-/// mode gives its unit's main skill, its `GetAmmoCount`, and its
-/// `GetExtraAmmoCount` more when the unit holds an extra skill its melee
-/// skill names incompatible (`HasIncompatibleSkill`): a Centurion with Dual
-/// Wield holds forty.
+/// Computes the main skill's total ammunition capacity for a melee-mode unit:
+/// base `melee.ammo`, plus `melee.extra_ammo` when the unit also holds an
+/// extra weapon listed as incompatible with the melee skill.
 pub(crate) fn melee_rounds(melee: &crate::modifier::MeleeMode, weapons: &[ExtraWeapon]) -> u32 {
     let incompatible = weapons
         .iter()
@@ -2329,13 +2271,10 @@ pub(crate) fn melee_rounds(melee: &crate::modifier::MeleeMode, weapons: &[ExtraW
     }
 }
 
-/// `AirAttackEffectProvider.SwitchMechAirAttackEnabled`: an air-attack
-/// technology adds -1 to the main skill's `AirAttackValue` if its row attacks
-/// aircraft and 1 otherwise, so a Fang with Grenade Launcher attacks none and
-/// an Arclight with Anti-Aircraft Ammunition attacks them. Where the row's
-/// `extraSkillEffect` says so, each extra skill holding its own `DataSet`
-/// gains the same, as a Tarantula's Spider Mine does; one with a damage rate
-/// holds the main skill's.
+/// Applies an air-attack toggle technology: adds -1 to
+/// [`Index::AttackValueFor`]`(Air)` if the main skill targets air by default
+/// and +1 otherwise, and writes the same entry onto independent extra skills
+/// when `extra_skills` is set.
 fn switch_air_attack(
     main_skill: &MainSkill,
     rules: &UnitConfig,
@@ -2361,9 +2300,10 @@ fn switch_air_attack(
     }
 }
 
-/// `AirAttackEffectProvider.Active` for an `AirAttackEquipment`: adds +1 to
-/// `AirAttackValue` under `EQUIPMENT_SOURCE` when `inverse` is set and the
-/// skill does not already attack air (or -1 when it does and `keep` is false).
+/// Applies an equipment air-attack toggle: adds +1 to
+/// [`Index::AttackValueFor`]`(Air)` under [`EQUIPMENT_SOURCE`] when `inverse`
+/// is set and the skill does not already target air, or -1 when it does and
+/// `keep` is false.
 fn apply_equipment_air_attack(
     air_attack: EquipmentAirAttack,
     rules: &UnitConfig,
@@ -2398,14 +2338,11 @@ fn apply_equipment_air_attack(
     }
 }
 
-/// What a `FlyTech` writes onto its unit's skills
-/// (`SkillDataModifier.AddData`, `FlyTechData.GetIsInverseAirAttack`): its
-/// `canAttackAir` is set where its type is on the ground
-/// (`FlyTechData.PreProcess`), and when that differs from whether the main
-/// skill attacks aircraft, each skill it reaches has its `AirAttackValue`
-/// turned the other way by its own row, -1 for one that attacks aircraft and
-/// +1 for one that does not: a Void Eye in the air attacks aircraft too, and
-/// a Wraith on the ground and its extra skills no longer do.
+/// Applies air-targeting inversion for a domain-toggling flight technology:
+/// ground units gaining flight gain air targeting, while air units landing
+/// lose air targeting; when that differs from the main skill's base air flag,
+/// each affected skill's air-attack flag is inverted according to its own base
+/// targeting.
 fn invert_air_attack(
     fly: crate::modifier::FlyTech,
     rules: &UnitConfig,
@@ -2433,17 +2370,15 @@ fn invert_air_attack(
     }
 }
 
-/// What writes onto one extra skill's numbers (`SkillDataModifier.AvaliableCheck`):
-/// an equipment through its `extraSkillEffect`, unless the skill ignores
-/// equipment, and an Energy Tower skill always, and, onto a skill with a damage rate, what reaches the main skill
-/// too (`IsMainSkillEffect`), which every officer, technology of a unit and
-/// equipment answers: the skill corrections that reach a skill without a
-/// damage rate, and the sources that write it a number other than damage and
-/// range, which no skill here reads. A skill whose range is the main skill's
-/// with its own added (`useMainSkillRange`, or a grouped row's `ParentSkill`)
-/// never reads its own range property, and a melee skill's reads no
-/// correction, so a range reaching either changes nothing; one of its own
-/// range without a damage rate composes it, and one with a rate is refused.
+/// Collects skill overlay entries reaching an extra weapon and names any
+/// source writing an unsupported modifier index to it.
+///
+/// Equipment with `extra_skill_effect` (unless ignored by the skill) and
+/// Energy Tower skills reach all extra skills; officers and unit technologies
+/// also reach skills with a positive `damage_rate`. Skills inheriting parent
+/// range (`use_main_skill_range` or grouped) and melee skills ignore own-range
+/// corrections; non-rated skills compose own-range corrections, while rated
+/// skills with own-range corrections fail closed.
 fn reaching_extra_skill(
     weapon: &ExtraWeaponConfig,
     (type_name, level): (&str, i64),
@@ -2454,11 +2389,11 @@ fn reaching_extra_skill(
 ) -> (Vec<Entry>, Vec<String>) {
     let rated = weapon.damage_rate > 0.0;
     let parent_range = weapon.use_main_skill_range || weapon.attack.weapons.makes_group();
-    // A range reaches a skill of its own range without a damage rate, which
-    // holds what reaches it alone; a melee skill's range reads no correction.
+    // Range corrections apply to independent non-rated skills; parent-range
+    // and melee skills do not read their own range overlay.
     let range_read = parent_range || weapon.attack.melee || !rated;
-    // Its damage, interval and splash read its `DataSet` as the main skill's
-    // do ([`crate::data::Stats::interval_of`], [`crate::data::Stats::splash_of`]).
+    // Damage, interval, and splash read the skill overlay uniformly
+    // ([`crate::data::Stats::interval_of`], [`crate::data::Stats::splash_of`]).
     let read = |index: Index| {
         matches!(
             index,

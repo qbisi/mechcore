@@ -241,14 +241,17 @@ pub(crate) fn preview(
                 format!("{}/contraption/{}", side(c.team), c.deployment_index),
                 "contraption",
                 Some(c.deployment_index),
-                "interceptor".into(),
+                c.type_name.clone(),
             )
         } else {
-            let name = match building.building_type_id {
-                1 => "energy_tower".to_owned(),
-                2 => "research_center".to_owned(),
-                other => format!("building_type_{other}"),
-            };
+            let name = simulation
+                .towers
+                .config
+                .building_name(building.building_type_id)
+                .map_or_else(
+                    || format!("building_type_{}", building.building_type_id),
+                    str::to_owned,
+                );
             (
                 format!("{}/building/{name}", side(building.team_id)),
                 "building",
@@ -296,7 +299,7 @@ pub(crate) fn preview(
             "contraption",
             mine.team,
             Some(mine.deployment_index),
-            "missile".into(),
+            mine.type_name.clone(),
         );
         node.lock_basis = "initial_trigger_forecast";
         node.members.push(json!({"position":position(QVec3{x:space_to_q32(mine.x),y:0,z:space_to_q32(mine.z)},mine.team),

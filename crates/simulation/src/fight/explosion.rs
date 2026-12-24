@@ -1,22 +1,14 @@
-//! An explosion skill's unit's death (`FightExplosionSkill`,
-//! `DeadExplosiveController`), and a dead-explosion technology's
-//! (`DeadExplosiveTech`).
+//! On-death explosion skills and on-death explosion technologies.
 //!
-//! `FightExplosionSkill.EnterFight` hands its unit to `DeadEffectSystem` with
-//! the skill's data as its dead effect, so the unit explodes however it dies.
-//! The skill's own blow is `SuicideEffect`: the unit takes its own life, and
-//! `FightActor.lastLifeBeforeSuicide` keeps what it had. When
-//! `DeadEffectSystem` updates, `DeadExplosiveController.PerformDeadEffect`
-//! strikes everything within the skill's splash of where the unit stood with
-//! that life times the skill's multiplier (`DeadExplosiveDamageProvider`,
-//! `explosiveDamageCondition` 2), its own side too where the skill enables
-//! friendly fire, and leaves a fire there (`RangeItemSystem.AddItem`).
+//! Units with an explosion skill register their death blast on entering combat
+//! so they explode however they die. Triggering the suicide skill sets the
+//! unit's life to zero while preserving `last_life_before_suicide`; during the
+//! dead-effect phase, the blast damages targets within its splash radius (plus
+//! the unit's collision radius), optionally including allies, and optionally
+//! spawns fire terrain at the death position.
 //!
-//! A `DeadExplosiveTech` is an `IDeadExplosive` its `DeadEffectProvider`
-//! hands the same controller, so its unit's death strikes as an explosion
-//! skill's does, with the technology's numbers: Final Blitz strikes with the
-//! unit's maximum life (`explosiveDamageCondition` 1) within 48 metres of its
-//! edge, its own side too, and leaves no fire.
+//! On-death explosion technologies use the same dead-effect pipeline with
+//! level-indexed range and damage multiplier (e.g. scaled from max life).
 
 use super::*;
 
@@ -58,15 +50,9 @@ impl Simulation {
         })
     }
 
-    /// Whether the unit's death queues its explosion:
-    /// `DeadEffectController.IsAvaliable` as the unit dies. An invincible
-    /// unit's death and that of a unit whose technologies are on can enter
-    /// the queue; a disabled unit has no eligible effect that is a
-    /// technology's (`IDeadEffect.IsTechnologyEffect`), as an extra skill's
-    /// explosion is: a Fire Badger with Scorching Charge that dies switched
-    /// off neither explodes nor burns, nor does a Rhino with Final Blitz.
-    /// An explosion skill's technology flag is the inverse of isMainSkill
-    /// (`ExplosionSkillData.IsTechnologyEffect`).
+    /// Returns whether `actor_id`'s death queues its explosion. Main-skill
+    /// explosions always queue; technology and extra-skill explosions require
+    /// either invincibility or technologies to be enabled at the moment of death.
     pub(in crate::fight) fn explodes_on_death(&self, actor_id: u64) -> bool {
         let actor = &self.actors[&actor_id];
         self.explosion_of(actor_id).is_some_and(|blast| {
@@ -76,11 +62,10 @@ impl Simulation {
         })
     }
 
-    /// `SuicideEffect.Perform`: the unit's blow takes its whole life, from
-    /// itself. Who last hurt it keeps the credit for its death: the blow is
-    /// its own. Its agent still moves on this update, as it was moving
-    /// (`RVOControllerFixed` updates after the unit), and it dies, explodes
-    /// and burns where that leaves it.
+    /// Executes a suicide skill attack: records remaining life and sets life
+    /// to zero without overwriting prior damage attribution. The unit's RVO
+    /// agent still completes its movement step for this tick, and the death
+    /// position, explosion, and fire resolve where that movement ends.
     pub(in crate::fight) fn suicide(
         &mut self,
         skill_ref: SkillRef,
@@ -106,16 +91,14 @@ impl Simulation {
             z: unit.z_q32,
         };
         self.dead_explosions.push((actor_id, true));
-        // ReduceLife queues every death in DeadEffectSystem.deadActors,
-        // including a suicide. Its OnDead runs after the explosion and
-        // clears buffs before deactivating its effects.
+        // Queue every death (including suicide) for deferred death cleanup,
+        // which runs after the explosion and clears buffs before deactivating effects.
         self.dead_actors.push(FightActorRef::Unit(actor_id));
-        // `DeadEffectSystem` calls a turned unit's `OnDead` however it died:
-        // `TeamTranslationSystem.OnMechDead` takes it back to its side.
+        // Converted units return to their original side on death regardless of cause.
         if turned {
             self.turned_fallen.push(actor_id);
         }
-        // `ExpSystem.OnActorHitted` of a hit with no side hands nothing out.
+        // Unattributed suicide awards no experience.
         let subject = ObjectRef::new(ObjectKind::Unit, actor_id);
         events.push(event(
             Some(subject),
@@ -135,9 +118,8 @@ impl Simulation {
         self.dead_explosions.contains(&(actor_id, true))
     }
 
-    /// `DeadEffectSystem.Update` for the units with an explosion that died
-    /// this tick, in the order they died: one its explosion kills explodes in
-    /// turn, on the same update.
+    /// Steps all queued on-death explosions in death order; any exploding unit
+    /// killed by an explosion chains on the same tick.
     pub(in crate::fight) fn step_dead_explosions(&mut self, events: &mut Vec<Event>) -> Result<()> {
         let mut next = 0;
         while next < self.dead_explosions.len() {
@@ -149,7 +131,7 @@ impl Simulation {
         Ok(())
     }
 
-    /// `DeadExplosiveController.PerformDeadEffect` for one unit.
+    /// Executes one queued on-death explosion.
     fn explode(&mut self, actor_id: u64, suicide: bool, events: &mut Vec<Event>) -> Result<()> {
         // Keep admission before the suicide's death cleanup; an unregistered
         // suicide still takes its final movement and publishes its death.
@@ -174,9 +156,8 @@ impl Simulation {
             return Ok(());
         };
         let actor = &self.actors[&actor_id];
-        // `DeadEffectController<T>.PerformDeadEffect` rechecks each effect
-        // at execution, after the lethal hit's post-hit effects. Admission
-        // through IsAvaliable, even its invincibility branch, is not enough.
+        // Recheck technology disable status at execution time (after post-hit
+        // effects on the lethal hit); earlier queuing alone is not sufficient.
         if blast != DeadBlast::Skill(SkillSlot::Main) && actor.technology_disabled() {
             return Ok(());
         }
@@ -188,22 +169,18 @@ impl Simulation {
             skill_ref,
             dead_fire,
         } = blast_numbers(actor, actor_id, blast);
-        // `DeadExplosiveDamageProvider.GetSplashRange`: the unit's radius and
-        // the explosion's range.
+        // Explosion splash radius is the unit's collision radius plus the blast range.
         let splash_radius = splash_radius.saturating_add(actor.rules.collision_radius());
         let reach = Reach::Targets(
             self.skill_attacker(skill_ref)
                 .map_or(actor.rules.attack.targets, |attacker| attacker.targets),
         );
-        // `DeadExplosiveDamageProvider.GetTeamController`: the side the unit
-        // was deployed on, a beam having turned it or not.
+        // Blast damage uses the unit's original deployment team even if converted.
         let team = actor.original_team;
         let center_y_q32 = space_to_q32(unit_height(actor.domain));
         let (x_q32, z_q32) = (actor.x_q32, actor.z_q32);
-        // `explosiveDamageCondition` 2: the life the unit had before it took
-        // its own, which a unit any other blow killed never had; 1: its
-        // maximum life as it died (`lifeGauge`'s maximum); 0: the skill's
-        // attack damage, a Spider Mine's 2500 at level one.
+        // Base damage source: pre-suicide life (0 if killed externally),
+        // current max life, or the explosion skill's attack damage.
         let base = match damage {
             crate::rules::ExplosionDamage::CurrentLife if suicide => actor.last_life_before_suicide,
             crate::rules::ExplosionDamage::CurrentLife => 0,
@@ -243,18 +220,17 @@ impl Simulation {
                 skill_damage: None,
             };
             let struck = self.perform_damage(hit, events)?;
-            // What it kills and fells comes after what the tick's shots did,
-            // as `DeadEffectSystem` takes them after `ProjectileSystem`.
+            // Deaths and falls caused by dead-effect explosions are recorded
+            // after projectile hits of the same tick.
             let mut ends = Vec::new();
             self.record_ends(struck.ends, &mut ends);
             self.fallen_buildings.extend(ends);
         }
-        // `RangeItemSystem.AddItem` under the unit's own side as it died,
-        // `currentTeamController`: a turned unit's fire is its new side's.
+        // Spawn on-death fire under the unit's current team at death (so a
+        // converted unit leaves fire belonging to its new team).
         if let Some(fire) = dead_fire {
-            // The IRangeItemProvider is the shared ExplosionSkillData,
-            // not this unit's GroundFireController.FireMech. Its identity
-            // has no owning side; the fire still belongs to the dying side.
+            // The terrain provider key is the shared explosion skill ID
+            // (team-neutral key 0), while the spawned terrain belongs to the dying unit's team.
             let actor = &self.actors[&actor_id];
             let skill = match skill_ref.slot {
                 SkillSlot::Main => actor.rules.main_skill,
@@ -330,9 +306,8 @@ fn blast_numbers(actor: &Actor, actor_id: u64, blast: DeadBlast) -> Blast {
                 dead_fire,
             }
         }
-        // `DeadExplosiveTech.GetRange` and `GetDamageMultiplier` by the
-        // unit's level, and `DeadExplosiveDamageProvider.GetTargetType` the
-        // unit's own (`FightMech.GetAttackTargetType`).
+        // Level-indexed range and damage multiplier, using the unit's main
+        // skill target domains.
         DeadBlast::Technology => {
             let source = actor
                 .placement

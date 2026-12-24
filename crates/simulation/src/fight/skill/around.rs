@@ -1,23 +1,17 @@
-//! A preemptive skill about its unit (`FightAroundSkill`).
+//! Preemptive proximity/trigger skills (self-centered area-of-effect, support, rocket punch).
 //!
-//! An around skill starts only through `AroundSkillStartAttackChecker`: the
-//! preemptive checker first (`PreemptiveSkillStartAttackChecker`), which
-//! asks for no preemptive skill running, the main skill at rest and the
-//! skill's own target in its attack area, and then for enough enemies within
-//! its select radius. Leaving its idle state it takes the main skill's place
-//! (`PreemptiveSkillExitIdleBehaviour`): the main skill locks and the skill
-//! searches, taking the motion. It strikes once, about its unit
-//! (`SkillDamageProvider.CalculateDamagePosition` of a self splash), and its
-//! attack check fails once it has (`SkillAttackState.CheckAttackable`), so it
-//! returns to its idle state and hands the main skill back
-//! (`PreemptiveSkillEnterIdleBehaviour`).
+//! A non-permanent preemptive skill starts only when no preemptive skill is
+//! already running, the main skill is at rest, its own target is in range, and
+//! any kind-specific condition (enemy count within radius, life threshold, or
+//! production gate) is met. Upon leaving idle it temporarily locks the main
+//! skill, takes control of movement/search, performs its attack, and restores
+//! the main skill upon returning to idle.
 
 use super::*;
 
 impl Simulation {
-    /// The skill's `SkillStartAttackChecker.Check`: an around skill's
-    /// `AroundSkillStartAttackChecker`, a support skill's
-    /// `SupportSkillStartAttackChecker`, every other skill's none.
+    /// Checks kind-specific start preconditions for a skill (around, rocket
+    /// punch, or support); all other skills pass unconditionally.
     pub(in crate::fight) fn may_start_attack(&mut self, skill_ref: SkillRef) -> bool {
         match (self.skill(skill_ref).kind, skill_ref.owner) {
             (SkillKind::Around, _) => self.around_may_start(skill_ref),
@@ -28,8 +22,8 @@ impl Simulation {
         }
     }
 
-    /// `FightSkill.IsPreemptive`: an around, a support or a rocket punch
-    /// skill, or a permanent preemptive one.
+    /// Returns whether `skill_ref` is any preemptive skill (around, support,
+    /// rocket punch, or permanent preemptive).
     pub(in crate::fight) fn skill_is_preemptive(&self, skill_ref: SkillRef) -> bool {
         let SkillSlot::Extra(index) = skill_ref.slot else {
             return false;
@@ -40,10 +34,8 @@ impl Simulation {
             || extra.rules.rocket_punch.is_some()
     }
 
-    /// Whether a preemptive skill that is not permanent takes the main
-    /// skill's place as it leaves its idle state, and hands it back as it
-    /// returns (`PreemptiveSkillExitIdleBehaviour`,
-    /// `PreemptiveSkillEnterIdleBehaviour`).
+    /// Returns whether a non-permanent preemptive skill temporarily replaces
+    /// the main skill while active and restores it on returning to idle.
     pub(in crate::fight) fn takes_main_place(&self, skill_ref: SkillRef) -> bool {
         matches!(
             self.skill(skill_ref).kind,
@@ -51,7 +43,7 @@ impl Simulation {
         ) || self.rocket_punch(skill_ref).is_some()
     }
 
-    /// A skill's rocket punch, if it is one.
+    /// Returns the rocket-punch config if `skill_ref` is a rocket-punch skill.
     fn rocket_punch(&self, skill_ref: SkillRef) -> Option<&crate::rules::RocketPunch> {
         let SkillSlot::Extra(index) = skill_ref.slot else {
             return None;
@@ -62,9 +54,8 @@ impl Simulation {
             .as_ref()
     }
 
-    /// `PreemptiveSkillStartAttackChecker.Check`: no preemptive skill
-    /// running, since only a permanent one may start while one is set, the
-    /// main skill at rest, and the skill's own target in its attack area.
+    /// Shared preemptive start check: no preemptive skill active, main skill
+    /// at rest, and the skill's own target within attack range.
     fn preemptive_may_start(&self, skill_ref: SkillRef) -> bool {
         let FightActorRef::Unit(actor_id) = skill_ref.owner else {
             return false;
@@ -80,10 +71,8 @@ impl Simulation {
                 .is_some_and(|target| self.target_in_attack_range(skill_ref, target))
     }
 
-    /// `RocketPunchAttackChecker.Check`: the preemptive checker's, a punch
-    /// left of `triggerCount`, and the unit's life over its maximum, as
-    /// `FPoint`s, at or below the condition for the punch it is at, the
-    /// first condition for the first and the second for the second.
+    /// Rocket-punch start check: shared preemptive check, remaining trigger
+    /// charges, and current life ratio at or below this trigger's threshold.
     fn rocket_punch_may_start(&self, skill_ref: SkillRef) -> bool {
         let (FightActorRef::Unit(actor_id), SkillSlot::Extra(index)) =
             (skill_ref.owner, skill_ref.slot)
@@ -116,7 +105,8 @@ impl Simulation {
         fpoint_less_or_equal(share_q32, condition_q32)
     }
 
-    /// `AroundSkillStartAttackChecker.Check`.
+    /// Proximity-AoE start check: requires at least `target_count` eligible
+    /// enemies within `select_radius` of the unit.
     fn around_may_start(&self, skill_ref: SkillRef) -> bool {
         let FightActorRef::Unit(actor_id) = skill_ref.owner else {
             return false;
@@ -135,11 +125,8 @@ impl Simulation {
         else {
             return false;
         };
-        // The enemy units that `FightTeam`'s unit quadtree answers for a square
-        // of the select radius about the unit (`RectRange`), in its order:
-        // each alive and of a type the skill takes, whose edge is within the
-        // radius, `FightUtility.CalculateDistance3D` less its radius, counts,
-        // up to the condition.
+        // Query enemy unit quadtrees in a square of `select_radius` and count
+        // visible live targets whose 3D edge distance is within `select_radius`.
         let radius_q32 = crate::rules::metres_q32(select_radius);
         let own_y = space_to_q32(unit_height(actor.domain));
         let found = self
@@ -169,10 +156,8 @@ impl Simulation {
         u32::try_from(count).is_ok_and(|count| count >= target_count)
     }
 
-    /// `PreemptiveSkillExitIdleBehaviour.Execute`: the skill is set as the
-    /// unit's preemptive skill, the main skill locks
-    /// (`ChangeToLockState`), and the skill searches its lock
-    /// (`SearchLockTarget`), taking the motion as the main skill holds none.
+    /// Activates a non-permanent preemptive skill upon leaving idle: locks the
+    /// main skill and searches a fresh lock for the preemptive skill.
     pub(in crate::fight) fn preemptive_leaves_idle(
         &mut self,
         skill_ref: SkillRef,
@@ -193,10 +178,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `PreemptiveSkillEnterIdleBehaviour.Execute`: the unit's preemptive
-    /// skill is removed and the main skill returns to its idle state
-    /// (`ChangeToIdleState`), `SkillLockState.Exit` restarting its search
-    /// timer.
+    /// Restores the main skill to idle when a non-permanent preemptive skill
+    /// finishes and re-enters idle.
     pub(in crate::fight) fn preemptive_enters_idle(&mut self, actor_id: u64) {
         let actor = self
             .actors
@@ -206,10 +189,7 @@ impl Simulation {
         super::preemptive::unlock(&mut actor.skills.main);
     }
 
-    /// An around skill's blow: `DamageEffect` from its unit's own position,
-    /// `SkillDamageProvider.CalculateDamagePosition` of a self splash, at
-    /// the skill's splash, dealing the skill's damage, of the skill that
-    /// struck.
+    /// Resolves a self-centered area-of-effect splash hit from the owner's position.
     pub(in crate::fight) fn around_effect(
         &mut self,
         skill_ref: SkillRef,
@@ -247,18 +227,9 @@ impl Simulation {
     }
 }
 
-/// `PreemptiveSkillStartAttackChecker.IsMainSkillIdleState` for a skill that
-/// is not permanent: the main skill idle, or attacking between two blows
-/// after its first completed cycle (`performCount` above zero and no
-/// `currentController`): a projectile burst still running is not at rest.
-///
-/// A backswing that ends on this update has ended for the build: the Rhino of
-/// `whirlwind-rhinos.yaml` whose first backswing runs out as its Whirlwind
-/// checks starts the Whirlwind then. An idle main skill whose target is in
-/// its attack area has started its attack in its own update
-/// (`SkillIdleState.TryPerform`), before the Whirlwind checks: the same Rhino,
-/// handed back its main skill, does not start its Whirlwind again as the main
-/// skill takes its target.
+/// Returns whether the main skill is at rest for starting a non-permanent
+/// preemptive skill: idle, waiting between blows after completing at least one
+/// cycle with its performer finished, or finishing backswing on this tick.
 impl Simulation {
     pub(in crate::fight) fn main_skill_at_rest(&self, actor_id: u64) -> bool {
         let main = &self.actors[&actor_id].skills.main;

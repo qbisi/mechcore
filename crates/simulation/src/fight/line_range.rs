@@ -1,4 +1,4 @@
-//! `LineRange`'s rectangle overlap, used by a sweep's target-tree query.
+//! Oriented line-strip (`LineRange`) rectangle overlap test for sweep target queries.
 
 use super::{
     Q32_ONE, fpoint_equal, fpoint_greater_or_equal, fpoint_greater_than, path_finding, q32_div,
@@ -13,7 +13,8 @@ pub(in crate::fight) struct LineRange {
 }
 
 impl LineRange {
-    /// `LineRange.ctor`: its four vertices, from the normalized perpendicular.
+    /// Builds a line strip from `start` to `end` with total `width`, computing
+    /// its four corner vertices from the normalized perpendicular vector.
     pub(in crate::fight) fn new(start: FixedVec2, end: FixedVec2, width: i64) -> Self {
         let direction = end.sub(start);
         let half = FixedVec2 {
@@ -36,8 +37,9 @@ impl LineRange {
         }
     }
 
-    /// `LineRange.Overlaps(RectRange)`: contained corners, contained strip
-    /// vertices, then the two long edges crossing the rectangle.
+    /// Tests whether the line strip overlaps `rect`: checks rectangle corners
+    /// inside the strip, strip vertices inside the rectangle, then the two
+    /// long strip edges crossing the rectangle.
     pub(in crate::fight) fn overlaps_rect(&self, rect: TargetActorRect) -> bool {
         let corners = [
             FixedVec2 {
@@ -76,8 +78,9 @@ impl LineRange {
     }
 }
 
-/// `FightUtility.IsLinePassThroughRect`: its slope, intercept and vertical
-/// coordinate are converted to integers before the corner-side tests.
+/// Tests whether the line through `start` and `end` separates any of the four
+/// rectangle corners; slope, intercept, and vertical coordinate are truncated
+/// to signed 32-bit integers before the half-plane sign tests.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "native FPoint-to-int conversion keeps the signed upper 32 bits"

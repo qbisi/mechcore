@@ -1,29 +1,24 @@
-//! `MineSystem`: a missile waits where it was released and fires once.
+//! Triggered land-mine missile system.
 //!
-//! A missile is `FightLandMine`, not a building: nothing targets it and it
-//! takes no part in movement. `MineSystem` updates before `FightCoreSystem`,
-//! so on every tick, before any unit has moved, `TeamMineManager.Update` asks
-//! each missile of each side whether an enemy has come into its trigger
-//! range: the nearest object of the other side by its edge, a unit of either
-//! domain or a building that is not a tower, under the range by the missile's
-//! own two-dimensional distance. Hidden actors cannot trigger it. One that
-//! has fires a projectile at it from
-//! `mineFlyHeight` above where it stands and is spent. The projectile follows
-//! its target, carries the missile's own damage and splash, and its hit writes
-//! the missile's buff on every unit it strikes. `docs/rules/contraptions.md`
-//! states the rule.
+//! A mine waits at its placed coordinates and fires once. It is neither
+//! targetable nor part of unit locomotion. Mines update before core unit
+//! combat each tick: each mine scans for the nearest enemy unit (either domain)
+//! or non-tower building whose edge lies strictly within its 2D trigger range,
+//! ignoring stealth/hidden actors. Once triggered, the mine launches a homing
+//! projectile from `MINE_FLY_HEIGHT` above its position and is consumed. The
+//! projectile deals its configured damage and splash and applies its buff to
+//! every surviving unit it strikes.
 
 use super::*;
 use crate::data::{Entry, Index};
 
-/// `Config.mineFlyHeight`, which the export does not carry: the missiles of
-/// `tests/missile/` leave from 60 metres above where they stand.
+/// Launch altitude for triggered mine projectiles: 60 metres in space units.
 const MINE_FLY_HEIGHT: i64 = 60_000;
 
-/// What tags a missile's buff, so that its end takes it away.
+/// Overlay source key tagging buffs applied by mine projectiles.
 const MISSILE_SOURCE: &str = "BuffSystem.LandMine";
 
-/// One missile standing, `FightLandMine`.
+/// One armed mine waiting on the battlefield.
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct Mine {
     pub(in crate::fight) deployment_index: i32,
@@ -56,9 +51,8 @@ impl Mine {
 }
 
 impl Simulation {
-    /// `MineSystem`'s update: each side's `TeamMineManager.Update`, which
-    /// walks the side's missiles from the last released to the first, each
-    /// fired at most once.
+    /// Steps all armed mines per team in reverse placement order, firing each
+    /// mine at most once when a valid enemy enters trigger range.
     pub(in crate::fight) fn step_mines(&mut self, events: &mut Vec<Event>) -> Result<()> {
         let teams = self
             .mines
@@ -81,10 +75,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `TeamMineManager.GetNearestTarget`: the nearest object of the other
-    /// side whose edge is under the trigger range, the first of equals. The
-    /// admitted missile's `CanAttackConstruction` is true; a tower never
-    /// sets a missile off.
+    /// Finds the nearest enemy unit or non-tower building whose edge lies
+    /// strictly within `mine.trigger_range_q32` (breaking ties by first visited).
     pub(in crate::fight) fn nearest_mine_target(&self, mine: &Mine) -> Option<FightActorRef> {
         let mut chosen = None;
         let mut nearest = i64::MAX;
@@ -93,25 +85,24 @@ impl Simulation {
             .iter()
             .filter(|(team, _)| **team != mine.team)
         {
-            // GetNearestTarget first queries a square twice the trigger
-            // range wide. Whole intersecting nodes are returned, not every
-            // actor whose radius could reach the missile's trigger circle.
+            // Query a square twice the trigger range wide; whole intersecting
+            // quadtree nodes are returned, not every actor whose radius alone
+            // reaches the trigger circle.
             for candidate in tree.query_square(
                 mine.x_q32,
                 mine.z_q32,
                 mine.trigger_range_q32.saturating_mul(2),
             ) {
-                // GetNearestTarget reads the queried tree without another life
-                // check. A summon that died landing is removed later by
-                // DeadEffectSystem, and can still trigger the missile here.
+                // Do not re-check liveness here: an actor still present in the
+                // quadtree before deferred death removal can still trigger the mine.
                 if self.is_tower(candidate) {
                     continue;
                 }
                 let Some(view) = self.fight_actor(candidate) else {
                     continue;
                 };
-                // `GetNearestTarget` requires visibility below Stealth:
-                // neither a cloaked nor a burrowed unit can trigger it.
+                // Require visibility below `Stealth`: neither stealthed nor
+                // hidden units can trigger a mine.
                 if matches!(view.visibility, Visibility::Stealth | Visibility::Hide) {
                     continue;
                 }
@@ -129,8 +120,8 @@ impl Simulation {
         chosen
     }
 
-    /// `MineSystem.ActiveMine`: a projectile the missile's own, from
-    /// `mineFlyHeight` above it, locked on what set it off.
+    /// Spawns a homing mine projectile from `MINE_FLY_HEIGHT` above `mine`
+    /// locked onto `target`.
     fn fire_mine(
         &mut self,
         mine: &Mine,
@@ -182,7 +173,7 @@ impl Simulation {
             offset_x_q32: 0,
             offset_z_q32: 0,
             climb_to_q32: None,
-            // `ProjectileController.inEnergyShields`, as for any projectile.
+            // Enemy shields already containing the launch point.
             spawn_shields: self.enemy_shields_at(
                 mine.team,
                 mine.x_q32,
@@ -210,9 +201,9 @@ impl Simulation {
         Ok(())
     }
 
-    /// A missile's projectile landing: the missile's own damage and splash,
-    /// credited to the projectile, and then its buff on every unit it struck
-    /// that still stands, as `FightLandMine.DispatchHitDamageEvent` adds it.
+    /// Resolves a mine projectile impact: applies its damage and splash
+    /// attributed to the projectile, then applies its debuff to every
+    /// surviving struck unit.
     pub(in crate::fight) fn missile_hit(
         &mut self,
         projectile: &Projectile,
@@ -221,12 +212,10 @@ impl Simulation {
         reach: Reach,
         events: &mut Vec<Event>,
     ) -> Result<super::damage::Struck> {
-        // A missile's hits cross no shield (`FightLandMine` answers
-        // `CanCrossAdvancedEnergyShield` no): the shield it flew into takes
-        // it, and one without a splash is taken by the shield covering its
-        // target, as a unit's shot is. No owner stands inside a shield.
-        // One without a splash whose target is gone does nothing, as any
-        // projectile's (`FightProjectile.Update`).
+        // Mine projectiles cannot cross enemy shields: an intercepting shield
+        // absorbs the hit, and a zero-splash hit is absorbed by any shield
+        // covering its target. A zero-splash projectile whose target is gone
+        // or hidden deals no damage.
         if shot.splash_radius == 0
             && projectile.absorbed_by.is_none()
             && !self
@@ -245,33 +234,17 @@ impl Simulation {
             ..DamageHit::of_projectile(projectile, aimed, shot.damage, reach)
         };
         let struck = self.perform_damage(hit, events)?;
-        let row = super::tower::BuffRow {
-            clears_when_technologies_disabled: false,
-            technology: false,
-            buff_id: shot.buff.id,
-            max_life_rate: 0,
-            stacking: None,
-            summons: None,
-            divide: shot.buff.divide,
-            additive: shot.buff.additive,
-            ticks: shot.buff.ticks,
-            // `extract-contraptions.py` refuses a missile buff that steps.
-            step_ticks: 0,
-            source: MISSILE_SOURCE,
-            entries: vec![Entry {
+        let row = super::tower::BuffRow::from_spec(
+            shot.buff.spec,
+            shot.buff.ticks,
+            0,
+            MISSILE_SOURCE,
+            vec![Entry {
                 index: Index::MoveSpeed,
                 source: MISSILE_SOURCE,
-                correction: super::tower::rate(shot.buff.move_speed_rate),
+                correction: super::tower::rate(shot.buff.spec.move_speed_rate),
             }],
-            disables_technology: false,
-            debuff: shot.buff.debuff,
-            probability: super::tower::CERTAIN,
-            invincible: false,
-            disables_recover: false,
-            life_change_rate: 0,
-            current_life_rate: 0,
-            exclude_mechs: Vec::new(),
-        };
+        );
         for &target in &struck.targets {
             if let FightActorRef::Unit(id) = target
                 && self.actors[&id].alive()
