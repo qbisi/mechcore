@@ -16,7 +16,22 @@ Crate code, comments, diagnostics and tests describe the contracts they own.
 Keep references to consuming projects and their maintenance commands outside
 these crates and the core specifications.
 
-## What a test reads
+## Testing
+
+- **Focused feature gates**: Keep `#[cfg(feature = "...")]` on the specific
+  tests that require that feature so default `cargo test` exercises all pure
+  logic (math, codecs, formatting, hashing, spatial search).
+- **Fast, isolated setups**: Share read-only pack/catalog/recording fixtures
+  through `OnceLock`, inject small thresholds under `#[cfg(test)]` to reach
+  batch/window boundaries quickly, and allocate scratch directories with
+  `tempfile::tempdir()`.
+- **Catalog-derived and structural assertions**: Derive expected limits, IDs,
+  or base values from the loaded catalog or baseline fixture (for example
+  `catalog.research_limit(unit)` or `base.catalog.units[...]` instead of magic
+  literals), and match structured error kinds or key tokens rather than full
+  prose sentences.
+
+### What a test reads
 
 A test reads nothing under the repository's root `tests/`. A fixture there is
 the game's evidence, recorded again whenever the rules or the version move,

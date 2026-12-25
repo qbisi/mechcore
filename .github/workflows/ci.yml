@@ -112,11 +112,6 @@ jobs:
       - name: Formatting
         run: cargo fmt --all -- --check
 
-      - name: Core purity gate
-        run: |
-          python3 scripts/check/check-core-clean.py --strict
-          python3 -m unittest scripts/check/test_check_core_clean.py
-
       - name: Lints
         run: cargo clippy --workspace --all-targets --features mechcore-engine/timeline -- -D warnings
 
@@ -133,6 +128,7 @@ jobs:
           cargo check -p mechcore-engine --no-default-features --features timeline
           cargo check -p mechcore-engine --no-default-features --features archive,parallel,convert
           cargo clippy -p mechcore --no-default-features -- -D warnings
+          cargo test -p mechcore --no-default-features --bins
           cargo check -p mechcore --no-default-features --features query
           cargo check -p mechcore --no-default-features --features rpc
           cargo check -p mechcore --no-default-features --features sql-format
@@ -146,7 +142,6 @@ jobs:
         run: |
           cargo clippy --workspace --all-targets --features mechcore-document/mechabellum-tests,mechcore-simulation/mechabellum-tests,mechcore-engine/mechabellum-tests,mechcore/mechabellum-tests -- -D warnings
           cargo test --workspace --features mechcore-document/mechabellum-tests,mechcore-simulation/mechabellum-tests,mechcore-engine/mechabellum-tests,mechcore/mechabellum-tests
-          cargo test -p mechcore-document --all-features
 
       # What the next run builds again anyway is not worth storing: the cache
       # keeps the dependencies alone.

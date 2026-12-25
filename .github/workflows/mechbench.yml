@@ -12,6 +12,7 @@ on:
       - crates/simulation/**
       - crates/engine/**
       - packs/**
+      - rust-toolchain.toml
       - .github/workflows/mechbench.yml
   pull_request:
     paths:
@@ -21,6 +22,7 @@ on:
       - crates/simulation/**
       - crates/engine/**
       - packs/**
+      - rust-toolchain.toml
       - .github/workflows/mechbench.yml
 
 permissions:
@@ -57,7 +59,9 @@ jobs:
         run: cargo clippy --manifest-path apps/mechbench/Cargo.toml --workspace --all-targets -- -D warnings
 
       - name: Tests
-        run: cargo test --manifest-path apps/mechbench/Cargo.toml --workspace
+        run: |
+          cargo test --manifest-path apps/mechbench/Cargo.toml --workspace
+          cargo test --manifest-path apps/mechbench/Cargo.toml -p mechbench-core --no-default-features
 
       - name: Check wasm32 target
         run: |
@@ -105,4 +109,4 @@ jobs:
         run: pnpm --dir apps/mechbench/web build
 
       - name: Player tests
-        run: node --test apps/mechbench/web/tests/*.test.mjs
+        run: pnpm --dir apps/mechbench/web test
