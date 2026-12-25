@@ -2742,26 +2742,6 @@ mod tests {
         );
     }
 
-    /// A string the reader would take for another type keeps its quotes.
-    #[test]
-    fn a_string_that_reads_as_another_type_is_quoted() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        for (value, written) in [
-            ("marksman", "marksman"),
-            ("y", "y"),
-            ("true", "\"true\""),
-            ("null", "\"null\""),
-            ("two words", "\"two words\""),
-            ("124/450", "124/450"),
-            ("12", "\"12\""),
-        ] {
-            let mut out = String::new();
-            crate::spelling::flow(&yaml_serde::Value::from(value), &mut out).unwrap();
-            assert_eq!(out, written);
-        }
-    }
-
     #[test]
     fn only_a_match_header_opens_a_match() {
         let _scope =

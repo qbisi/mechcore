@@ -55,8 +55,7 @@ test('board: inverse pan and projected drawing plane agree at every camera angle
   }
 });
 
-const rig = new Scene3D.Rig();
-function render(object, state, pixels) {
+function render(object, state, pixels, rig = new Scene3D.Rig()) {
   const p = Object.assign(Sprites.pose(), state);
   rig.clear();
   Models3D.draw(rig, object, p, 0,0,object.air ? 70 : 0,0,1,pixels);
@@ -72,11 +71,12 @@ const registeredModels = [...Models3D.units.entries()].sort(([a],[b]) => a-b);
 const referenceUnits = Object.entries(referenceCatalog.units).sort(([,a],[,b]) => a.id-b.id);
 
 test('the detailed resting rigs match the measured width, depth and height in metres', () => {
+  const rig = new Scene3D.Rig();
   assert.deepEqual(Object.keys(MODEL_SIZES_3D), registeredModels.map(([,m]) => m.kind));
   for (const [, model] of registeredModels) {
     const size = MODEL_SIZES_3D[model.kind];
     const air = Boolean(size.air);
-    render({kind:model.kind,air},{},100);
+    render({kind:model.kind,air},{},100,rig);
     const b = rig.bounds();
     const measured = [b.maxX-b.minX,b.maxD-b.minD,b.high-(air ? b.low : 0)];
     for (const [i,expected] of [size.width,size.depth,size.height].entries()) {
@@ -86,6 +86,7 @@ test('the detailed resting rigs match the measured width, depth and height in me
 });
 
 test('every reference unit and registered model fits asymmetric margins with both meshes and either footprint orientation', () => {
+  const rig = new Scene3D.Rig();
   const fitCases = [
     ...referenceUnits.map(([kind, u]) => ({
       kind,
@@ -180,10 +181,11 @@ test('a spin, a dive, an emergence and different bite targets change the rig its
 });
 
 test('all 35 models calibrate isotropically and ground units keep low >= -0.05 across idle and walk', () => {
+  const rig = new Scene3D.Rig();
   for (const [, model] of registeredModels) {
     const size = MODEL_SIZES_3D[model.kind];
     const air = Boolean(size.air);
-    render({kind:model.kind,air},{},100);
+    render({kind:model.kind,air},{},100,rig);
     assert.ok(model.axes, `${model.kind} must calibrate axes`);
     const vals = [model.axes.x, model.axes.d, model.axes.h];
     const aniso = Math.max(...vals) / Math.min(...vals);
@@ -193,7 +195,7 @@ test('all 35 models calibrate isotropically and ground units keep low >= -0.05 a
       for (const pixels of [.25, 100]) {
         const floorTol = pixels >= 1 ? -0.05 : -0.10;
         for (const pose of [{}, {speed: 10, walk: .7}, {speed: 10, walk: 2.1}, {speed: 10, walk: 4.3}]) {
-          render({kind:model.kind,air:false},pose,pixels);
+          render({kind:model.kind,air:false},pose,pixels,rig);
           const { low } = rig.bounds();
           assert.ok(low >= floorTol, `${model.kind} ground clip low=${low.toFixed(4)} at walk=${pose.walk ?? 0} px=${pixels}`);
         }
@@ -203,6 +205,7 @@ test('all 35 models calibrate isotropically and ground units keep low >= -0.05 a
 });
 
 test('3D structures expose sentry_missile with nose-up positive pitch and combat buildings', () => {
+  const rig = new Scene3D.Rig();
   for (const kind of ['sentry_missile','interceptor','anti_armor_turret','rapid_fire_turret','energy_tower','research_center','defensive_wall']) {
     assert.ok(Models3D.structures.has(kind), `Models3D.structures must expose ${kind}`);
     const obj = {kind, width: 30, depth: 10};
@@ -266,8 +269,9 @@ test('has_body:false hulls ignore p.turret while multi-weapon units and worms ro
 });
 
 test('weapon alignment invariants: Centurion straight gun, Fang level rifle, Phantom Ray L/R parity, Farseer forward wheels', () => {
+  const rig = new Scene3D.Rig();
   // 1. Centurion default autocannon barrel points straight forward (-D), not sideways
-  render({kind:'centurion',air:false},{fireAge:.05},100);
+  render({kind:'centurion',air:false},{fireAge:.05},100,rig);
   let foundForwardBarrel = false;
   for (const batch of rig.batches) {
     if (batch.kind !== 'cyl' && batch.kind !== 'box') continue;
@@ -291,17 +295,17 @@ test('weapon alignment invariants: Centurion straight gun, Fang level rifle, Pha
   assert.ok(foundForwardBarrel, 'must inspect centurion default autocannon barrel');
 
   // 2. Fang rifle stays horizontal (not pitched skyward)
-  render({kind:'fang',air:false},{},100);
+  render({kind:'fang',air:false},{},100,rig);
   const fangBounds = rig.bounds();
   assert.ok(fangBounds.high <= 5.6, `fang rifle must not poke skyward, got high=${fangBounds.high.toFixed(2)}`);
   assert.ok(fangBounds.minD <= -2.1, `fang rifle must extend forward along -D, got minD=${fangBounds.minD.toFixed(2)}`);
 
   // 3. Phantom Ray resting symmetry and L/R muzzle flash parity (fireIndex 0 = LEFT, 1 = RIGHT)
-  render({kind:'phantom_ray',air:true},{},100);
+  render({kind:'phantom_ray',air:true},{},100,rig);
   const prRest = rig.bounds();
   assert.ok(Math.abs(prRest.minX + prRest.maxX) < 0.05, `phantom_ray resting rig must be symmetric, minX=${prRest.minX} maxX=${prRest.maxX}`);
   const hotFlashX = (fireIndex) => {
-    render({kind:'phantom_ray',air:true},{fireAge:.02, fireIndex},100);
+    render({kind:'phantom_ray',air:true},{fireAge:.02, fireIndex},100,rig);
     const xs = [];
     for (const batch of rig.batches) {
       if (batch.kind !== 'ball') continue;
@@ -317,7 +321,7 @@ test('weapon alignment invariants: Centurion straight gun, Fang level rifle, Pha
   assert.ok(rightFlashes.some((x) => x > 3), `phantom_ray fireIndex=1 must flash RIGHT wing, got ${rightFlashes}`);
 
   // 4. Farseer wheels roll forward (positive pitch around X-axis so top moves toward -D)
-  render({kind:'farseer',air:false},{speed:10, walk:.6},100);
+  render({kind:'farseer',air:false},{speed:10, walk:.6},100,rig);
   let checkedWheelSpokes = 0;
   for (const batch of rig.batches) {
     if (batch.kind !== 'box') continue;

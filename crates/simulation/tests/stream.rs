@@ -8,9 +8,11 @@ use std::{
 };
 
 use mechcore_document::Layout;
+#[cfg(feature = "archive")]
+use mechcore_mcfr::TeeSink;
 use mechcore_mcfr::{
-    AbortReason, FrameHeader, FrameSink, HashSink, Identities, Settlement, TeeSink,
-    TransitionEvents, WorldSnapshot,
+    AbortReason, FrameHeader, FrameSink, HashSink, Identities, Settlement, TransitionEvents,
+    WorldSnapshot,
 };
 use mechcore_simulation::{
     Record, SimulationCatalog, SimulationOptions, simulate, simulate_into, simulate_into_pipelined,

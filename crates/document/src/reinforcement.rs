@@ -1656,30 +1656,6 @@ mod tests {
         }
     }
 
-    /// A unit-modification officer is dealt while its unit holds at most its
-    /// ceiling of every player's investment, and a player who has invested
-    /// nothing never stops it.
-    #[test]
-    fn a_share_of_investment_bounds_every_player() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let share = SupplyShare {
-            low: 0,
-            high: 15,
-            units: vec![1],
-        };
-        let investment = |fortress: i64, marksman: i64| Investment {
-            values: BTreeMap::from([(1, fortress), (2, marksman)]),
-            total: fortress + marksman,
-        };
-        assert!(share.admits(&investment(150, 850)));
-        assert!(!share.admits(&investment(151, 849)));
-        assert!(share.admits(&investment(0, 400)));
-        assert!(share.admits(&Investment::default()));
-        let floored = SupplyShare { low: 1, ..share };
-        assert!(!floored.admits(&Investment::default()));
-    }
-
     /// A unit round's decline pays its pool's figure for that round, and any
     /// other round the ordinary one.
     #[test]
@@ -1697,5 +1673,32 @@ mod tests {
         // Pool 22's first unit round is 3, and it pays more than round 2 would.
         assert_eq!(paid(22, 3), 100);
         assert!(decline_supply(economy, 0, 2).is_err());
+    }
+}
+
+#[cfg(test)]
+mod pure_tests {
+    use super::{BTreeMap, Investment, SupplyShare};
+
+    /// A unit-modification officer is dealt while its unit holds at most its
+    /// ceiling of every player's investment, and a player who has invested
+    /// nothing never stops it.
+    #[test]
+    fn a_share_of_investment_bounds_every_player() {
+        let share = SupplyShare {
+            low: 0,
+            high: 15,
+            units: vec![1],
+        };
+        let investment = |unit_a: i64, unit_b: i64| Investment {
+            values: BTreeMap::from([(1, unit_a), (2, unit_b)]),
+            total: unit_a + unit_b,
+        };
+        assert!(share.admits(&investment(150, 850)));
+        assert!(!share.admits(&investment(151, 849)));
+        assert!(share.admits(&investment(0, 400)));
+        assert!(share.admits(&Investment::default()));
+        let floored = SupplyShare { low: 1, ..share };
+        assert!(!floored.admits(&Investment::default()));
     }
 }

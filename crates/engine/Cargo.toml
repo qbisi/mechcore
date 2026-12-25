@@ -30,8 +30,11 @@ blake3 = { workspace = true, optional = true }
 mechcore-document.workspace = true
 mechcore-mcfr = { workspace = true, default-features = false }
 mechcore-simulation = { workspace = true, default-features = false }
-serde.workspace = true
-serde_json.workspace = true
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

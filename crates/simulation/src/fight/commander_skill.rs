@@ -496,21 +496,13 @@ impl Simulation {
     }
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
-mod tests {
-    use mechcore_document::r#match::MatchFormat;
+#[cfg(test)]
+mod pure_tests {
     use mechcore_document::rotate_oil_grid_rows;
-    use mechcore_document::skill_effects::{ExpandedSubEffect, oil_circle_template_mask};
-    use mechcore_document::standalone::{StandaloneBody, StandaloneState};
-    use serde_json::json;
-
-    use super::*;
+    use mechcore_document::skill_effects::oil_circle_template_mask;
 
     #[test]
     fn oil_template_mask_matches_grid_block_recorded_rows_bit_for_bit() {
-        let _scope = mechcore_document::CompiledCatalog::enter_scope(
-            mechcore_document::CompiledCatalog::test_mechabellum(),
-        );
         let radius_q32 = 30 << 32;
         let recorded = super::super::grid::GridBlock::of_circle((-60 << 32, -40 << 32, radius_q32))
             .unwrap()
@@ -521,6 +513,16 @@ mod tests {
         assert_eq!(total, 112);
         assert_eq!(rotate_oil_grid_rows(&mask), mask);
     }
+}
+
+#[cfg(all(test, feature = "mechabellum-tests"))]
+mod tests {
+    use mechcore_document::r#match::MatchFormat;
+    use mechcore_document::skill_effects::ExpandedSubEffect;
+    use mechcore_document::standalone::{StandaloneBody, StandaloneState};
+    use serde_json::json;
+
+    use super::*;
 
     #[allow(
         clippy::cast_precision_loss,

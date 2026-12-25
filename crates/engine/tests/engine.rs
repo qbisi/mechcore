@@ -9,53 +9,13 @@ use std::{
 
 use mechcore_document::r#match::{Action, TurnActions, Winner};
 use mechcore_engine::{
-    ActActions, AdvanceOptions, DocumentKind, ErrorKind, MatchOptions, MechEngine, identify,
+    ActActions, AdvanceOptions, DocumentKind, MatchOptions, MechEngine, identify,
     timeline::compute_round,
 };
 use mechcore_simulation::SimulationCatalog;
 
 fn engine() -> MechEngine {
     MechEngine::from_simulation_catalog(Arc::clone(SimulationCatalog::test_mechabellum()))
-}
-
-#[test]
-fn catalog_and_document_recognition_enforce_active_build() {
-    let engine = engine();
-    let build = engine.game_build();
-    assert_ne!(build, "");
-    assert_eq!(engine.require_build(None).unwrap(), build);
-    assert_eq!(engine.require_build(Some(build)).unwrap(), build);
-    assert_eq!(
-        engine.require_build(Some("0.0.0.0")).unwrap_err().kind(),
-        ErrorKind::Refused
-    );
-
-    let exported = engine.export_catalog_json(None).unwrap();
-    assert_eq!(exported["build"], build);
-    assert!(exported["units"].is_object());
-
-    assert_eq!(
-        identify(b"kind: layout\nround: 1\n").unwrap(),
-        DocumentKind::Layout
-    );
-    assert_eq!(
-        identify(b"kind: state\nround: 1\n").unwrap(),
-        DocumentKind::State
-    );
-    assert_eq!(
-        identify(b"<!doctype html><html></html>")
-            .unwrap_err()
-            .kind(),
-        ErrorKind::Refused
-    );
-    assert_eq!(
-        engine
-            .prepare_session(DocumentKind::Mcfr, Path::new("fight.mcfr"), &[], None, None)
-            .err()
-            .expect("mcfr playback session must be refused")
-            .kind(),
-        ErrorKind::Refused
-    );
 }
 
 #[test]

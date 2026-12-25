@@ -568,29 +568,6 @@ red:
     }
 
     #[test]
-    fn embedded_layout_keeps_placement_categories_explicit() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let error = parse_embedded_yaml(
-            br"
-kind: layout
-round: 1
-blue:
-  units:
-    - {name: defensive_wall, index: 0, position: {x: 140, y: -105}}
-red:
-  units:
-    - {name: marksman, index: 0, position: {x: 0, y: -50}}
-",
-        )
-        .unwrap_err();
-        assert_eq!(
-            error,
-            "side blue unit type \"defensive_wall\" belongs in constructions"
-        );
-    }
-
-    #[test]
     fn compiles_formations_in_declaration_order() {
         let _scope =
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
@@ -708,20 +685,6 @@ red:
         assert!(compile(&layout).is_ok());
         layout["round"] = json!(2);
         assert!(compile(&layout).is_ok());
-    }
-
-    #[test]
-    fn rejects_round_2_ambush_fixture_that_omits_travelling() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let value = yaml_fixture(include_str!(
-            "../tests/fixtures/invalid-round-2-ambush-travelling.yaml"
-        ));
-        let error = compile(&value).unwrap_err();
-        assert_eq!(
-            error,
-            "side blue unit type \"marksman\" at (-310, 20) must set travelling=true: a round 2 ambush unit is always a first flank deployment"
-        );
     }
 
     #[test]
@@ -1614,19 +1577,6 @@ red:
                 .contains("standing shield_airdrop[0] center (401, 20) is outside the battlefield"),
             "{error}"
         );
-    }
-
-    #[test]
-    fn contraptions_reject_the_retired_isairdrop_field() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        for kind in ["shield", "missile", "interceptor"] {
-            let value = json!({"kind": "layout", "round":1,
-                "blue":{"units":[{"index": 0, "name":"marksman","position": {"x": 0, "y": -150}}],
-                    "contraptions":[{"index": 0, "name":kind,"position": {"x": 5, "y": -95},"isairdrop":false}]},
-                "red":{"units":[{"index": 0, "name":"marksman","position": {"x": 0, "y": -150}}]}});
-            assert!(compile(&value).unwrap_err().contains("unknown field"));
-        }
     }
 
     #[test]

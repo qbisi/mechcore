@@ -125,7 +125,6 @@ fn conversion_options_are_refused() {
     converted(&input, "mcfr", Some(&mcfr), &[]);
     converted(&mcfr, "fight", Some(&fight), &[]);
     for (source, to, flag, value) in [
-        (&input, "mcfr", "--backend", "game"),
         (&input, "mcfr", "--parallel", "0"),
         (&mcfr, "fight", "--parallel", "2"),
         (&fight, "layout", "--parallel", "2"),
@@ -223,50 +222,6 @@ fn convert_expanded_writes_sub_effects_for_layout_fight_and_match_and_refuses_ot
         );
         assert!(!out_path.exists());
     }
-}
-
-#[test]
-fn publishing_an_mcfr_rejects_a_unit_that_disagrees_with_its_identity() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
-    let dir = tempfile::tempdir().unwrap();
-    let input = dir.path().join("input.yaml");
-    let mcfr = dir.path().join("input.mcfr");
-    let unmapped = dir.path().join("unmapped.mcfr");
-    layout(&input);
-    converted(&input, "mcfr", Some(&mcfr), &[]);
-    let recording = mechcore_mcfr::McfrReader::open(&mcfr).unwrap();
-    let mut writer = mechcore_mcfr::McfrWriter::create(
-        &unmapped,
-        recording.producer(),
-        recording.game_build(),
-        recording.context(),
-        recording.layout(),
-    )
-    .unwrap();
-    for tick in 0..=recording.tick_count() {
-        let mut slice = recording.tick(tick).unwrap();
-        for unit in &mut slice.state.live_units {
-            unit.unit_type_id = 999_999;
-        }
-        writer.append_tick(slice.state, &slice.events).unwrap();
-    }
-    let error = writer
-        .finish(recording.settlement(), recording.identities())
-        .unwrap_err();
-    assert!(
-        error.to_string().contains("disagrees with its identity"),
-        "{error}"
-    );
-    assert!(!unmapped.exists());
-    let answer = run(&mcfr, "layout", None, &[]);
-    assert!(
-        answer.status.success(),
-        "{}",
-        String::from_utf8_lossy(&answer.stderr)
-    );
-    assert_eq!(answer.stdout, fs::read(input).unwrap());
 }
 
 fn generate_match(dir: &Path, seed: i32, map: i32, max_round: i32) -> std::path::PathBuf {

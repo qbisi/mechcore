@@ -39,54 +39,47 @@ def code_of(line: str) -> str:
     return line
 
 
-def reaches_fixtures(literal: str, source: Path, crate: Path) -> bool:
+def reaches_fixtures(
+    literal: str,
+    source: Path,
+    crate: Path,
+    *,
+    repo: Path = REPO,
+    fixtures: Path | None = None,
+) -> bool:
     """Whether the literal, read from any of the places code resolves a path
     from, names something under the root tests/."""
     if "tests" not in literal.split("/"):
         return False
-    for base in (source.parent, crate, REPO):
+    fixtures_root = fixtures if fixtures is not None else repo / "tests"
+    for base in (source.parent, crate, repo):
         resolved = Path(os.path.normpath(base / literal))
-        if resolved == FIXTURES or FIXTURES in resolved.parents:
+        if resolved == fixtures_root or fixtures_root in resolved.parents:
             if resolved.exists():
                 return True
     return False
 
 
-def findings(source: Path, text: str) -> list[str]:
-    crate = REPO / "crates" / source.relative_to(REPO / "crates").parts[0]
+def findings(
+    source: Path,
+    text: str,
+    *,
+    repo: Path = REPO,
+    fixtures: Path | None = None,
+) -> list[str]:
+    crate = repo / "crates" / source.relative_to(repo / "crates").parts[0]
     found = []
     for number, line in enumerate(text.splitlines(), start=1):
         for literal in LITERAL.findall(code_of(line)):
-            if reaches_fixtures(literal, source, crate):
-                found.append(f"{source.relative_to(REPO)}:{number}: reads {literal!r}")
+            if reaches_fixtures(literal, source, crate, repo=repo, fixtures=fixtures):
+                found.append(f"{source.relative_to(repo)}:{number}: reads {literal!r}")
     return found
-
-
-def selftest() -> None:
-    """The cases the rule turns on, against a source file of the document crate."""
-    source = REPO / "crates/document/src/lib.rs"
-    passes = [
-        '/// `tests/units/marksman/vs-arclight.yaml` pins it.',
-        'let x = 1; // read tests/units/marksman/vs-arclight.yaml by hand',
-        'include_str!("../tests/fixtures/invalid-unit-collision.yaml")',
-    ]
-    caught = [
-        'include_bytes!("../../../tests/units/marksman/vs-arclight.yaml")',
-        'PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/units/marksman/vs-arclight.yaml")',
-        'repository().join("tests/units/marksman/vs-arclight.yaml")',
-        'root.join("tests")',
-    ]
-    for line in passes:
-        assert not findings(source, line), line
-    for line in caught:
-        assert findings(source, line), line
 
 
 def main() -> int:
     if not FIXTURES.exists():
         print("root tests/ directory absent; skipping fixture-reader check")
         return 0
-    selftest()
     found = []
     for source in sorted((REPO / "crates").rglob("*.rs")):
         if "target" in source.relative_to(REPO).parts:

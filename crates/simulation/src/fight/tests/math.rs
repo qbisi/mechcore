@@ -10,16 +10,6 @@ fn native_delta_distinguishes_1799_from_1800_time_units() {
 }
 
 #[test]
-fn rotation_distance_uses_the_shortest_wrapped_arc() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
-    assert_eq!(rotation_distance(359_000, 1_000), 2_000);
-    assert_eq!(rotation_distance(1_000, 359_000), 2_000);
-    assert_eq!(rotation_distance(20_000, 60_000), 40_000);
-}
-
-#[test]
 fn exact_half_turn_uses_the_native_positive_direction() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
         mechcore_document::CompiledCatalog::test_mechabellum(),

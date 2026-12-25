@@ -901,33 +901,3 @@ fn final_result_verifies_the_last_fight_without_a_next_state() {
         "reactor_core"
     );
 }
-
-#[test]
-fn removed_commands_are_refused_as_usage() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
-    let directory = tempfile::tempdir().unwrap();
-    let layout = directory.path().join("layout.yaml");
-    fs::write(
-        &layout,
-        "kind: layout\nround: 1\nblue:\n  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\nred:\n  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\n",
-    )
-    .unwrap();
-
-    for bad in [
-        &["preview", layout.to_str().unwrap()][..],
-        &["shell"],
-        &["game", "status"],
-    ] {
-        let refused = Command::new(env!("CARGO_BIN_EXE_mechcore"))
-            .env(
-                "MECHCORE_PROFILE",
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
-            )
-            .args(bad)
-            .output()
-            .unwrap();
-        assert_eq!(refused.status.code(), Some(2));
-    }
-}

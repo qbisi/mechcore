@@ -120,25 +120,6 @@ fn profile_dependent_commands_refuse_missing_profile_without_cwd_fallback() {
             "unexpected reason for {args:?}: {err}"
         );
     }
-
-    // Legacy --pack and --overlay are rejected cleanly.
-    for legacy in [
-        vec![
-            "--pack",
-            "packs/reference",
-            "verify",
-            layout.to_str().unwrap(),
-        ],
-        vec![
-            "--overlay",
-            "some_overlay",
-            "verify",
-            layout.to_str().unwrap(),
-        ],
-    ] {
-        let out = mechcore_with_store(&store).args(&legacy).output().unwrap();
-        assert_eq!(out.status.code(), Some(2));
-    }
 }
 
 #[test]

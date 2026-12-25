@@ -551,14 +551,12 @@ fn render(value: &Value) -> String {
     }
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
-mod tests {
+#[cfg(test)]
+mod pure_tests {
     use super::*;
 
     #[test]
     fn a_warning_passes_but_does_not_hide_a_later_failure() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut fights = Fights {
             rounds: vec![Fought::Warning {
                 round: 5,
@@ -574,6 +572,11 @@ mod tests {
         assert!(!fights.complete());
         assert_eq!(fights.first_stop().unwrap().round(), 6);
     }
+}
+
+#[cfg(all(test, feature = "mechabellum-tests"))]
+mod tests {
+    use super::*;
 
     /// Every field a side's position can hold, as the dotted path a leaf is
     /// grouped under, read off a fully populated sample position.

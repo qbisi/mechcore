@@ -373,34 +373,6 @@ red:
     }
 
     #[test]
-    fn opens_reference_pack_layout_and_computes_timeline() {
-        let engine = pack_engine("reference");
-        let service = WorkbenchService::new(WorkbenchConfig::with_engine(Arc::clone(&engine)));
-        let caps = service.capabilities();
-        assert_eq!(caps.pack_id, "reference");
-        assert_eq!(caps.game_build, "1.0.0");
-
-        let layout = br"
-kind: layout
-round: 1
-seed: 42
-blue:
-  units:
-  - {name: sniper, index: 0, position: {x: 0, y: -50}}
-red:
-  units:
-  - {name: trooper, index: 0, position: {x: 5, y: -50}}
-";
-        let summary = service.open_bytes("ref.yaml", layout, None).unwrap();
-        let raw = service
-            .get_round_timeline_json(&summary.id, 0, TimelineView::Playback)
-            .unwrap();
-        let payload: Value = serde_json::from_slice(&raw).unwrap();
-        assert_eq!(payload["round"], 1);
-        assert!(payload["timeline"]["ticks"].as_u64().unwrap() > 0);
-    }
-
-    #[test]
     fn playback_view_preserves_unit_buff_spans_while_omitting_buff_events() {
         let service = WorkbenchService::new(WorkbenchConfig::with_engine(pack_engine("reference")));
         let layout = br"

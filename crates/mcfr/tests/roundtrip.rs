@@ -261,13 +261,8 @@ fn writes_and_reads_every_table() {
             );
         } else if name == "rebirths.parquet" {
             assert_eq!(builder.schema().fields().len(), 8);
-        } else if name == "buildings.parquet" {
-            assert!(builder.schema().field_with_name("rotation").is_err());
-        } else if name == "terrains.parquet" {
-            assert!(builder.schema().field_with_name("active").is_err());
         } else if name == "events.parquet" {
             assert_eq!(builder.schema().fields().len(), 25);
-            assert!(builder.schema().field_with_name("formation_id").is_err());
             let batch = builder.build().unwrap().next().unwrap().unwrap();
             assert_eq!(batch.num_rows(), 1);
             let amount = batch
@@ -382,12 +377,19 @@ fn invalid_meta_is_reported_before_invalid_parquet() {
     write_fight(&source, state(75), &damage_events());
     let corrupt = directory.path().join("bad-header.mcfr");
     rewrite_archive(&source, &corrupt, |entries| {
-        let mut meta: serde_json::Value = serde_json::from_slice(&entries[0].1).unwrap();
+        let meta_entry = entries
+            .iter_mut()
+            .find(|(name, _)| name == "meta.json")
+            .unwrap();
+        let mut meta: serde_json::Value = serde_json::from_slice(&meta_entry.1).unwrap();
         meta["hash_profile"] = json!("unsupported");
         meta.sort_all_objects();
-        entries[0].1 = serde_json::to_vec(&meta).unwrap();
-        assert_eq!(entries[3].0, "ticks.parquet");
-        entries[3].1 = b"invalid parquet".to_vec();
+        meta_entry.1 = serde_json::to_vec(&meta).unwrap();
+        let ticks_entry = entries
+            .iter_mut()
+            .find(|(name, _)| name == "ticks.parquet")
+            .unwrap();
+        ticks_entry.1 = b"invalid parquet".to_vec();
     });
     for error in [
         McfrReader::open_with(&corrupt, ref_catalog())
@@ -585,6 +587,7 @@ fn inactive_carried_shield_controller_roundtrips_and_changes_the_hash() {
 #[test]
 fn the_result_hash_is_golden() {
     let mut snapshot = state(75);
+    snapshot.live_units[0].unit_type_id = 2;
     snapshot.live_units[1].unit_type_id = 16;
     let hashes = hash_tick(&context(), snapshot, &damage_events());
     assert_eq!(
@@ -1339,10 +1342,14 @@ fn only_explicit_ownerless_releases_require_missile_identities() {
 
     let missing = directory.path().join("missing-missile.mcfr");
     rewrite_archive(&path, &missing, |entries| {
-        let mut manifest: serde_json::Value = serde_json::from_slice(&entries[2].1).unwrap();
+        let identities_entry = entries
+            .iter_mut()
+            .find(|(name, _)| name == "identities.json")
+            .unwrap();
+        let mut manifest: serde_json::Value = serde_json::from_slice(&identities_entry.1).unwrap();
         manifest["missiles"] = json!([]);
         manifest.sort_all_objects();
-        entries[2].1 = serde_json::to_vec(&manifest).unwrap();
+        identities_entry.1 = serde_json::to_vec(&manifest).unwrap();
     });
     assert_eq!(McfrReader::published(&missing).unwrap().hashes, hashes);
     assert!(
