@@ -9,6 +9,7 @@
 use super::skill::{Flow, SkillState};
 use super::*;
 use crate::modifier::RecoveryState;
+use mechcore_document::FsmEvent;
 
 /// Phase of a unit's underground movement ability.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,11 +49,10 @@ pub(in crate::fight) struct Underground {
 
 impl Underground {
     /// Scales surfacing and visibility-reveal durations by an impairment rate.
-    fn with_exit_time_rate(mut self, rate_q32: i64) -> Self {
-        let remaining_q32 = Q32_ONE + rate_q32.min(0);
-        self.exit_q32 = q32_mul(self.exit_q32, remaining_q32);
-        self.exit_keep_q32 = q32_mul(self.exit_keep_q32, remaining_q32);
-        self
+    pub(in crate::fight) fn reduce_exit_time(&mut self, rate_q32: i64) {
+        let remaining = Q32_ONE + rate_q32.clamp(-Q32_ONE, 0);
+        self.translation_q32 = q32_mul(self.translation_q32, remaining);
+        self.showing_q32 = self.showing_q32.map(|time| q32_mul(time, remaining));
     }
 
     /// Returns whether a burrowed unit's lock lies within surfacing exit range.
@@ -63,15 +63,8 @@ impl Underground {
 
     /// Builds underground movement state for units configured with underground
     /// transit timings.
-    pub(in crate::fight) fn of_unit(rules: &UnitConfig, placement: &Placement) -> Option<Self> {
+    pub(in crate::fight) fn of_unit(rules: &UnitConfig) -> Option<Self> {
         let config = rules.underground.as_ref()?;
-        Some(Self::of(config, placement.effects.move_ability_attack))
-    }
-
-    fn of(
-        config: &crate::rules::UndergroundConfig,
-        attack: Option<crate::modifier::MoveAbilityAttack>,
-    ) -> Self {
         // Time units, two thousand a second, as Q32.32 seconds.
         let seconds = |units: u64| {
             i64::try_from(
@@ -80,7 +73,7 @@ impl Underground {
             )
             .expect("a configured time fits Q32.32")
         };
-        let underground = Self {
+        Some(Self {
             enter_q32: seconds(config.enter_time_units()),
             exit_q32: seconds(config.exit_time_units()),
             exit_keep_q32: seconds(config.exit_keep_time_units()),
@@ -91,11 +84,7 @@ impl Underground {
             showing_q32: None,
             agent_locked: false,
             below: false,
-        };
-        match attack {
-            Some(attack) => underground.with_exit_time_rate(attack.exit_time_rate_q32),
-            None => underground,
-        }
+        })
     }
 }
 
@@ -231,7 +220,7 @@ impl Simulation {
         actor_id: u64,
         from: MotionState,
         to: MotionState,
-    ) {
+    ) -> Result<()> {
         let actor = self
             .actors
             .get_mut(&actor_id)
@@ -250,7 +239,7 @@ impl Simulation {
             underground.time_q32 = 0;
             underground.agent_locked = true;
             actor.deactivate_skills();
-            actor.attack_count_condition(false);
+            self.fsm_notify(actor_id, FsmEvent::MoveEnterStarted)?;
         } else if from == MotionState::Moving {
             // Begin surfacing.
             underground.state = AbilityState::Exit;
@@ -270,7 +259,9 @@ impl Simulation {
                 let creator = super::support_unit::Creator::surfacing(actor, production);
                 self.support.creators.push(creator);
             }
+            self.fsm_notify(actor_id, FsmEvent::MoveExitStarted)?;
         }
+        Ok(())
     }
 
     /// Advances an active burrow or surfacing transition, returning `Flow::Done`
@@ -336,6 +327,10 @@ impl Simulation {
             .as_ref()
             .is_some_and(|underground| underground.state == AbilityState::Exit);
         actor.end_move_ability_transition();
+        if surfaced {
+            self.fsm_notify(actor_id, FsmEvent::MoveExitFinished)?;
+        }
+        let actor = &self.actors[&actor_id];
         let fog = actor
             .placement
             .effects
@@ -392,7 +387,6 @@ impl Actor {
                 underground.agent_locked = false;
                 underground.below = false;
                 self.skills_active = true;
-                self.attack_count_condition(true);
             }
             AbilityState::Enter => {
                 // Finish burrowing: hide living unit on underground layer.

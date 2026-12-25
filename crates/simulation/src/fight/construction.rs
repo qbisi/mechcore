@@ -182,7 +182,7 @@ impl Simulation {
             entered_attack,
             in_attack_angle,
             update.prepare_finished,
-        );
+        )?;
         if self
             .skill(skill_ref)
             .pending()

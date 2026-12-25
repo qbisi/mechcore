@@ -48,20 +48,6 @@ pub(crate) struct AutoRecovery {
     pub(crate) priority: i32,
 }
 
-/// Surfacing-speed modifier and post-surfacing attack empowerment for
-/// underground units.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct MoveAbilityAttack {
-    /// Multiplier rate modifying surfacing duration, in Q32.32.
-    pub(crate) exit_time_rate_q32: i64,
-    /// Number of attacks after each surfacing that receive the bonus.
-    pub(crate) trigger_count: i32,
-    /// Bonus damage rate on empowered attacks, in Q32.32.
-    pub(crate) damage_rate_q32: i64,
-    /// Flat splash radius bonus on empowered attacks, in Q32.32 metres.
-    pub(crate) splash_range_q32: i64,
-}
-
 /// Sand-fog terrain spawned when an underground unit finishes surfacing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct MoveAbilityRangeItem {

@@ -37,8 +37,8 @@ use super::{
     sources::{
         AdditionalDamage, AutoRecovery, BuffSource, Burrow, CarriedShield, Chain, ClearRangeItem,
         ControlRecovery, DeadExplosion, EnergyShield, FlyTech, KillExplosion, LifeSteal, MeleeMode,
-        MoveAbilityAttack, MoveAbilityRangeItem, ProductionLine, Rebirth, RebirthFollow,
-        RecoveryState, Repair, RvoRadiusChange, SpawnShield, SweepIntensify, WreckageRecovery,
+        MoveAbilityRangeItem, ProductionLine, Rebirth, RebirthFollow, RecoveryState, Repair,
+        RvoRadiusChange, SpawnShield, SweepIntensify, WreckageRecovery,
     },
 };
 
@@ -80,9 +80,6 @@ const MULTI_ATTACK: &str = "multiAttackTechnologies";
 
 /// Catalog kind for execute-threshold technologies.
 const DEAD_LINE: &str = "deadLineTechDatas";
-
-/// Catalog kind for surfacing-speed and post-surfacing attack technologies.
-const MOVE_ABILITY_ATTACK: &str = "moveAbilityAttackIntensifyTechDatas";
 
 /// Catalog kind for movement-ability terrain-spawning technologies.
 const MOVE_ABILITY_RANGE_ITEM: &str = "moveAbilityRangeItemTechDatas";
@@ -138,7 +135,7 @@ const SPAWN_SHIELD: &str = "spawnAdvancedShieldTechDatas";
 const MELEE: &str = "meleeModeTechData";
 
 /// Technology kinds implemented by this module.
-const IMPLEMENTED: [&str; 41] = [
+const IMPLEMENTED: [&str; 40] = [
     PLAIN,
     LIFESTEAL,
     AUTO_RECOVERY,
@@ -158,7 +155,6 @@ const IMPLEMENTED: [&str; 41] = [
     MOVE_SUMMON,
     MULTI_ATTACK,
     DEAD_LINE,
-    MOVE_ABILITY_ATTACK,
     MOVE_ABILITY_RANGE_ITEM,
     DAMAGE_SHARE,
     BARRIER,
@@ -310,8 +306,6 @@ pub(crate) struct Technology {
     pub(crate) burrow: Option<Burrow>,
     /// Acid terrain left on death, or fail-closed refusal reason.
     pub(crate) dead_acid: Option<std::result::Result<TerrainSpec, String>>,
-    /// Surfacing-speed and post-surfacing attack empowerment source.
-    pub(crate) move_ability_attack: Option<MoveAbilityAttack>,
     /// Sand-fog terrain spawned upon surfacing completion.
     pub(crate) move_ability_range_item: Option<MoveAbilityRangeItem>,
     /// Sweep skill dimension and direction modifiers.
@@ -1115,14 +1109,6 @@ impl TechnologyEffects {
                     .then(|| (row.barrier_energy.clone(), row.barrier_radius.clone())),
                 fire_intensify: (row.kind == FIRE_INTENSIFY)
                     .then(|| (row.fire_range.clone(), row.fire_life_time.clone())),
-                move_ability_attack: (row.kind == MOVE_ABILITY_ATTACK).then_some(
-                    MoveAbilityAttack {
-                        exit_time_rate_q32: row.exit_time_rate,
-                        trigger_count: row.strike_trigger_count,
-                        damage_rate_q32: row.strike_damage_rate,
-                        splash_range_q32: row.strike_splash_range,
-                    },
-                ),
                 move_ability_range_item: if row.kind == MOVE_ABILITY_RANGE_ITEM {
                     let buff = row
                         .buff
@@ -1384,25 +1370,6 @@ impl TechnologyEffects {
             .filter_map(|id| self.technologies.get(id))
             .filter(|technology| technology.unit == unit_type)
             .find_map(|technology| technology.move_ability_range_item))
-    }
-
-    /// Returns the first post-surfacing attack empowerment source granted to
-    /// `unit_type`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error [`Self::corrections`] does.
-    pub(crate) fn move_ability_attack(
-        &self,
-        held: &[i32],
-        unit_type: &str,
-    ) -> Result<Option<MoveAbilityAttack>> {
-        self.effects(held, unit_type)?;
-        Ok(held
-            .iter()
-            .filter_map(|id| self.technologies.get(id))
-            .filter(|technology| technology.unit == unit_type)
-            .find_map(|technology| technology.move_ability_attack))
     }
 
     /// Returns the first execute-threshold source granted to `unit_type`,
@@ -1717,7 +1684,6 @@ fn provider_of(
         MOVE_SUMMON => EffectProvider::MoveAbilitySummon,
         EXTRA_WEAPON => EffectProvider::ExtraSkill,
         DEAD_LINE => EffectProvider::DeadLine,
-        MOVE_ABILITY_ATTACK => EffectProvider::MoveAbilityAttackIntensify,
         MOVE_ABILITY_RANGE_ITEM => EffectProvider::MoveAbilityRangeItem,
         DAMAGE_SHARE => EffectProvider::MechGroup,
         BARRIER => EffectProvider::AdvancedEnergyShield,

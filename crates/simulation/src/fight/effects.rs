@@ -52,7 +52,6 @@ impl Simulation {
                 | EffectProvider::MoveAbilitySummon
                 | EffectProvider::ExtraSkill
                 | EffectProvider::DeadLine
-                | EffectProvider::MoveAbilityAttackIntensify
                 | EffectProvider::MoveAbilityRangeItem
                 | EffectProvider::AdvancedEnergyShield
                 | EffectProvider::FireIntensify
@@ -113,7 +112,6 @@ impl Simulation {
                 | EffectProvider::MoveAbilitySummon
                 | EffectProvider::ExtraSkill
                 | EffectProvider::DeadLine
-                | EffectProvider::MoveAbilityAttackIntensify
                 | EffectProvider::MoveAbilityRangeItem
                 | EffectProvider::FireIntensify
                 | EffectProvider::RvoRadiusChange
@@ -163,7 +161,6 @@ impl Simulation {
                 | EffectProvider::MoveAbilitySummon
                 | EffectProvider::ExtraSkill
                 | EffectProvider::DeadLine
-                | EffectProvider::MoveAbilityAttackIntensify
                 | EffectProvider::MoveAbilityRangeItem
                 | EffectProvider::FireIntensify
                 | EffectProvider::RvoRadiusChange
@@ -207,7 +204,6 @@ impl Simulation {
     ///   rebirth while disabled.
     /// - Auto-recovery and repair pause timers while disabled; missile
     ///   interceptors release locks and idle; sweep modifiers reset/reapply;
-    ///   attack-count linkers withdraw overlays while still counting attacks;
     ///   underground fog/summon hooks detach/reattach; support production
     ///   keeps ticking without spawning while disabled; burrowing surfaces
     ///   and pauses updates until re-enabled.
@@ -302,11 +298,6 @@ impl Simulation {
             EffectProvider::MoveAbilityRangeItem => self.switch_sand_fog(actor_id, on),
             EffectProvider::SupportUnit => self.switch_production(actor_id, on),
             EffectProvider::MoveAbilitySummon => self.switch_surfacing_line(actor_id, on),
-            EffectProvider::MoveAbilityAttackIntensify => self
-                .actors
-                .get_mut(&actor_id)
-                .expect("actor identity is stable")
-                .switch_attack_count(on),
             EffectProvider::Buff => {
                 self.switch_buff_cycles(actor_id, on);
                 self.actors.get_mut(&actor_id).expect("actor identity is stable")

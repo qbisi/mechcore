@@ -642,8 +642,6 @@ pub(in crate::fight) struct Skill {
     /// Whether a multi-projectile burst was still releasing when this skill's
     /// last update began (keeping its target name active on the final shot).
     pub(in crate::fight) burst_releasing: bool,
-    /// Attack-count effect linker attached to the main skill by a technology.
-    pub(in crate::fight) attack_count_linker: Option<super::attack_count::AttackCountLinker>,
     /// Remaining rounds in a magazine-fed skill, or `None` for non-magazine
     /// skills.
     pub(in crate::fight) rounds: Option<u32>,
@@ -725,7 +723,6 @@ impl Skill {
             perform_count: 0,
             attacking_unfinished: false,
             burst_releasing: false,
-            attack_count_linker: None,
             rounds: magazine.map(|magazine| magazine.capacity),
             attack_target_left: None,
             idle: false,
@@ -1645,7 +1642,7 @@ impl Simulation {
             )
             && let Some(update) = update
         {
-            self.start_standalone_core(actor_id, step, false, update.prepare_finished);
+            self.start_standalone_core(actor_id, step, false, update.prepare_finished)?;
             if self.actors[&actor_id]
                 .skills
                 .main
@@ -1817,8 +1814,8 @@ impl Simulation {
             // cooling target enters range. A newly entered move state waits
             // until next tick to advance; a burst still naming a dead target
             // keeps rotating toward that retained lock while moving.
-            if let Flow::Next = self.move_into_cooled_target(actor_id) {
-                self.follow_command(actor_id);
+            if let Flow::Next = self.move_into_cooled_target(actor_id)? {
+                self.follow_command(actor_id)?;
             }
         }
         Ok(())
@@ -1966,7 +1963,7 @@ impl Simulation {
         entered_attack: bool,
         in_attack_angle: bool,
         prepare_finished: bool,
-    ) {
+    ) -> Result<()> {
         let attack = self
             .skill_attack_rules(skill_ref)
             .expect("skill owner identity is stable");
@@ -2031,18 +2028,15 @@ impl Simulation {
                 .draw_attack_interval(skill_ref)
                 .expect("every skill owner's team owns one attack random stream");
             let timing = fitted_attack_timing(attack_point_steps, backswing_steps, interval);
-            // Evaluate the attack-count effect linker first so this blow sees
-            // any triggered effect.
+            // Apply listener corrections before this blow reads its stats.
             if let (SkillSlot::Main, Some(actor_id)) = (skill_ref.slot, skill_ref.owner.unit_id()) {
-                self.actors
-                    .get_mut(&actor_id)
-                    .expect("actor identity is stable")
-                    .try_attack_count_effect();
+                self.fsm_notify(actor_id, mechcore_document::FsmEvent::MainAttackStarted)?;
             }
             self.skill_mut(skill_ref)
                 .schedule_blow(step, interval, timing, target);
             self.set_fire_turns_mark(skill_ref);
         }
+        Ok(())
     }
 
     /// The checks the skill's state runs at the start of its update:
@@ -2131,15 +2125,14 @@ impl Simulation {
             // `ExitFight` calls `ResetInFightAttackData`, including the
             // total count that chooses a resumed sweep's direction.
             skill.total_attack_count = 0;
-            // `ExitFight` resets its `AttackCountEffectLinker` too.
             if let (FightActorRef::Unit(actor_id), SkillSlot::Main) =
                 (skill_ref.owner, skill_ref.slot)
             {
+                self.fsm_notify(actor_id, mechcore_document::FsmEvent::MainSkillReset)?;
                 let actor = self
                     .actors
                     .get_mut(&actor_id)
                     .expect("actor identity is stable");
-                actor.reset_attack_count();
                 // Fight exit clears each extra skill's kill counter too.
                 actor.stats.clear_kills(&actor.rules)?;
             }

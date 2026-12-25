@@ -764,7 +764,7 @@ impl Simulation {
                 .expect("actor identity is stable")
                 .motion
                 .set_agent_request(request);
-            self.begin_transition(actor_id, before, after);
+            self.begin_transition(actor_id, before, after)?;
         }
         Ok(())
     }
@@ -921,7 +921,7 @@ impl Simulation {
             ..
         } = update;
         if let SkillSlot::Extra(index) = self.actors[&actor_id].motion.attacker {
-            self.follow_extra_attacker(actor_id, index);
+            self.follow_extra_attacker(actor_id, index)?;
             return Ok(());
         }
         // `Stopped` motion (e.g. siege mode) stays stationary while still
@@ -997,11 +997,11 @@ impl Simulation {
             if let Flow::Done = self.attack_under_command(actor_id) {
                 return Ok(());
             }
-            if let Flow::Done = self.move_into_cooled_target(actor_id) {
+            if let Flow::Done = self.move_into_cooled_target(actor_id)? {
                 return Ok(());
             }
             // Active waypoint command without a target: stay in or enter `Moving`.
-            self.follow_command(actor_id);
+            self.follow_command(actor_id)?;
             return Ok(());
         }
         let Some(target) = target else {
@@ -1140,7 +1140,7 @@ impl Simulation {
         }
         Ok(match below {
             Some(true) => {
-                self.begin_transition(actor_id, MotionState::Moving, MotionState::Attacking);
+                self.begin_transition(actor_id, MotionState::Moving, MotionState::Attacking)?;
                 None
             }
             Some(false) => Some(false),
@@ -1321,7 +1321,7 @@ impl Simulation {
         clippy::too_many_lines,
         reason = "the build's move, attack and stop states read the same current attacker"
     )]
-    fn follow_extra_attacker(&mut self, actor_id: u64, index: usize) {
+    fn follow_extra_attacker(&mut self, actor_id: u64, index: usize) -> Result<()> {
         let skill_ref = SkillRef {
             owner: FightActorRef::Unit(actor_id),
             slot: SkillSlot::Extra(index),
@@ -1359,17 +1359,17 @@ impl Simulation {
                     ));
                 }
             }
-            return;
+            return Ok(());
         }
         if self.actors[&actor_id].command.is_some() {
             let aimed = aimed.map(|aimed| (aimed.x_q32, aimed.z_q32));
-            self.follow_extra_attacker_under_command(actor_id, in_range, aimed);
-            return;
+            self.follow_extra_attacker_under_command(actor_id, in_range, aimed)?;
+            return Ok(());
         }
         let Some(lock) = lock else {
             // No living lock: transition to `Idle`.
             self.enter_motion_idle(actor_id);
-            return;
+            return Ok(());
         };
         let actor = &self.actors[&actor_id];
         let state = actor.motion.state;
@@ -1438,6 +1438,7 @@ impl Simulation {
             }
             MotionState::Stopped | MotionState::Transitioning => {}
         }
+        Ok(())
     }
 
     /// Extra-skill motion under an active waypoint command: switches to
@@ -1448,11 +1449,11 @@ impl Simulation {
         actor_id: u64,
         in_range: bool,
         aimed: Option<(i64, i64)>,
-    ) {
+    ) -> Result<()> {
         let state = self.actors[&actor_id].motion.state;
         if !in_range {
-            self.follow_command(actor_id);
-            return;
+            self.follow_command(actor_id)?;
+            return Ok(());
         }
         match state {
             MotionState::Attacking => {
@@ -1490,6 +1491,7 @@ impl Simulation {
             }
             MotionState::Stopped | MotionState::Transitioning => {}
         }
+        Ok(())
     }
 
     /// Schedules and (if due immediately) releases a blow for a plain main
@@ -1552,7 +1554,7 @@ impl Simulation {
             false,
             in_attack_angle,
             update.prepare_finished,
-        );
+        )?;
         if self
             .skill(skill_ref)
             .pending()
@@ -1668,24 +1670,24 @@ impl Simulation {
     /// Transitions a command-driven moving unit into `Attacking` (publishing a
     /// stop point immediately) when its lockless cooling skill's retained
     /// target enters range; newly entered `Attacking` updates on the next tick.
-    pub(in crate::fight) fn move_into_cooled_target(&mut self, actor_id: u64) -> Flow {
+    pub(in crate::fight) fn move_into_cooled_target(&mut self, actor_id: u64) -> Result<Flow> {
         let actor = &self.actors[&actor_id];
         if actor.skills.main.mech_searches() {
-            return Flow::Next;
+            return Ok(Flow::Next);
         }
         let main = &actor.skills.main;
         let slot = main.group.as_ref().map_or(0, |group| group.motion_slot);
         let Some((_, target)) = main.group_skill(slot).cooling() else {
-            return Flow::Next;
+            return Ok(Flow::Next);
         };
         if actor.motion.state != MotionState::Moving
             || self.command_target_in_reach(actor_id, target).is_none()
         {
-            return Flow::Next;
+            return Ok(Flow::Next);
         }
         if self.transits(actor_id, MotionState::Moving, MotionState::Attacking) {
-            self.begin_transition(actor_id, MotionState::Moving, MotionState::Attacking);
-            return Flow::Done;
+            self.begin_transition(actor_id, MotionState::Moving, MotionState::Attacking)?;
+            return Ok(Flow::Done);
         }
         let actor = self
             .actors
@@ -1696,7 +1698,7 @@ impl Simulation {
         actor.motion.next_target_z_q32 = actor.z_q32;
         actor.motion.next_speed_q32 = 0;
         actor.motion.next_max_speed_q32 = actor.rvo_max_speed_q32;
-        Flow::Done
+        Ok(Flow::Done)
     }
 
     /// Rotates body and weapons (or root for bodyless units) toward current
@@ -1970,13 +1972,13 @@ impl Simulation {
         step: u64,
         entered_attack: bool,
         prepare_finished: bool,
-    ) {
+    ) -> Result<()> {
         let owner = FightActorRef::Unit(actor_id);
         let Some(own) = self.actors[&actor_id].skills.main.attack_target() else {
-            return;
+            return Ok(());
         };
         if !self.slot_target_in_attack_range(SkillRef::main(owner), Some(0), own) {
-            return;
+            return Ok(());
         }
         let actor = &self.actors[&actor_id];
         let in_own_angle = self.fight_actor(own).is_some_and(|view| {
@@ -1995,7 +1997,8 @@ impl Simulation {
             entered_attack,
             in_own_angle,
             prepare_finished,
-        );
+        )?;
+        Ok(())
     }
 
     #[allow(
@@ -2079,7 +2082,7 @@ impl Simulation {
                     entered_attack,
                     in_attack_angle,
                     prepare_finished,
-                );
+                )?;
             }
             self.start_standalone_slots(actor_id, step);
             (
@@ -2230,11 +2233,11 @@ impl Simulation {
     /// transitions to `Moving` (without stepping on the entry tick) and walks
     /// toward the current waypoint while aiming weapons toward the attacker's
     /// target direction (or velocity when lockless).
-    pub(in crate::fight) fn follow_command(&mut self, actor_id: u64) {
+    pub(in crate::fight) fn follow_command(&mut self, actor_id: u64) -> Result<()> {
         let state = self.actors[&actor_id].motion.state;
         if state != MotionState::Moving && self.transits(actor_id, state, MotionState::Moving) {
-            self.begin_transition(actor_id, state, MotionState::Moving);
-            return;
+            self.begin_transition(actor_id, state, MotionState::Moving)?;
+            return Ok(());
         }
         let actor = self
             .actors
@@ -2243,7 +2246,7 @@ impl Simulation {
         if actor.motion.state != MotionState::Moving {
             actor.motion.state = MotionState::Moving;
             actor.motion.attack_hold_fire = false;
-            return;
+            return Ok(());
         }
         self.move_to_command_point(actor_id);
         // Aim weapons along the current attacker's target direction (falling
@@ -2267,6 +2270,7 @@ impl Simulation {
                     .unwrap_or(actor.body_rotation_q32),
             );
         }
+        Ok(())
     }
 
     /// Rotates body toward velocity and submits the active waypoint to RVO.

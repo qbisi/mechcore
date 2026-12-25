@@ -299,6 +299,10 @@ impl Simulation {
         self.dispatch_unit_event(unit, FsmEvent::LifeChanged, 0)
     }
 
+    pub(in crate::fight) fn fsm_notify(&mut self, unit: u64, event: FsmEvent) -> Result<()> {
+        self.dispatch_unit_event(unit, event, 0)
+    }
+
     fn dispatch_unit_event(&mut self, unit: u64, event: FsmEvent, actual: i64) -> Result<()> {
         let Some(indices) = self.fsm.by_unit.get(&unit).cloned() else {
             return Ok(());
@@ -597,6 +601,15 @@ impl Simulation {
                 if self.actors.get(&unit).is_some_and(Actor::alive) {
                     self.enter_motion_idle(unit);
                 }
+            }
+            CompiledAction::ReduceMoveExitTime { rate_q32 } => {
+                let rate = self.resolve_fsm_value(inst_idx, rate_q32);
+                let movement = self
+                    .actors
+                    .get_mut(&unit)
+                    .and_then(|actor| actor.underground.as_mut())
+                    .ok_or_else(|| Error::new("movement exit requires a movement ability"))?;
+                movement.reduce_exit_time(rate);
             }
             CompiledAction::ScheduleTimer { delay_q32 } => {
                 if !self.actors.get(&unit).is_some_and(Actor::alive) {

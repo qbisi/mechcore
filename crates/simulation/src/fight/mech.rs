@@ -55,7 +55,7 @@ impl Actor {
                 record_rate_q32: 0,
             }
         });
-        let underground = underground::Underground::of_unit(&rules, &placement);
+        let underground = underground::Underground::of_unit(&rules);
         let original_team = placement.team;
         let original_formation = placement.formation_id;
         let path_finding = path_finding::PathFinding::of(&rules);
@@ -485,7 +485,6 @@ impl Actor {
     }
 
     pub(in crate::fight) fn exit_fight_on_death(&mut self) {
-        self.reset_attack_count();
         self.motion.state = MotionState::Idle;
         // Clear combat state across main and extra skills on death.
         for skill in std::iter::once(&mut self.skills.main)
@@ -522,7 +521,6 @@ impl Actor {
     /// publishing a new stop point, clears any move ability only when leaving
     /// a non-idle state, cancels commands, and restores normal visibility.
     pub(in crate::fight) fn exit_fight(&mut self) {
-        self.reset_attack_count();
         for skill in std::iter::once(&mut self.skills.main)
             .chain(self.skills.extras.iter_mut().map(|extra| &mut extra.skill))
         {
@@ -1036,7 +1034,6 @@ fn main_skill(rules: &UnitConfig, placement: &Placement) -> Skill {
             }))
             .collect();
     }
-    skill.attack_count_linker = super::attack_count::AttackCountLinker::of(rules, placement);
     skill.secondary_damage_enabled =
         !placement.travelling && placement.effects.secondary_damage.is_some();
     skill

@@ -12,9 +12,9 @@ use crate::{
     modifier::{
         AutoRecovery, BuffSource, CarriedShield, DeadLine, DeadSummon, EQUIPMENT_SOURCE,
         EffectProvider, EnergyShield, EnergyTowerSkillEffects, EquipmentAirAttack,
-        EquipmentEffects, LifeSteal, MainSkill, MechGroup, MoveAbilityAttack, OfficerEffects,
-        ProductionLine, SecondaryDamage, SingleSources, SweepIntensify, TECHNOLOGY_SOURCE,
-        TechnologyEffects, UnitInterception, current_source,
+        EquipmentEffects, LifeSteal, MainSkill, MechGroup, OfficerEffects, ProductionLine,
+        SecondaryDamage, SingleSources, SweepIntensify, TECHNOLOGY_SOURCE, TechnologyEffects,
+        UnitInterception, current_source,
     },
     rules::{ExtraWeaponConfig, UnitConfig, UnitConfigs, UnitDomain},
 };
@@ -1458,8 +1458,6 @@ pub(crate) struct UnitEffects {
     pub(crate) dead_line: Option<DeadLine>,
     /// Linked unit-group behavior (damage sharing or group damage scaling).
     pub(crate) mech_group: Option<MechGroup>,
-    /// Surfacing speed and post-surfacing attack empowerment parameters.
-    pub(crate) move_ability_attack: Option<MoveAbilityAttack>,
     /// Researched technology IDs on this unit's side (used by `ModPack` FSM
     /// bindings; inherited by summoned/produced units alongside other effects).
     pub(crate) researched_tech_ids: Vec<i32>,
@@ -1919,12 +1917,6 @@ fn worn(
             loadouts
                 .technologies
                 .mech_group(&side.techs.units, type_name, level)
-                .map_err(on_side),
-        )?,
-        move_ability_attack: refused.hold(
-            loadouts
-                .technologies
-                .move_ability_attack(&side.techs.units, type_name)
                 .map_err(on_side),
         )?,
         researched_tech_ids: side.techs.units.clone(),
