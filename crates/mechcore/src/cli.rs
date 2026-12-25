@@ -1,4 +1,5 @@
-//! What every command shares: how a result leaves, and how a failure is named.
+//! What every command shares: how a result leaves, how a failure is named,
+//! how arguments are parsed, and how the active `ModPack` profile is resolved.
 //!
 //! `docs/spec/mechcore/cli.md` is the contract. A result is one JSON object on
 //! standard output; a failure is one error object on standard error and an
@@ -6,11 +7,11 @@
 
 use std::{path::PathBuf, process::ExitCode, sync::Arc};
 
-use mechcore_document::PackKind;
+use mechcore_document::pack_profile::{
+    ProfileError, ProfileErrorKind, ResolvedProfile, resolve_effective_profile,
+};
 use mechcore_engine::MechEngine;
 use serde::Serialize;
-
-use crate::pack_store::resolve_pack_target;
 
 /// Why an operation did not happen.
 ///
@@ -95,9 +96,6 @@ impl Failure {
     }
 
     /// Writes the failure as the contract's error object.
-    ///
-    /// A prompt writes one and reads the next line; a command writes one and
-    /// exits, and both say the same thing in the same place.
     pub(crate) fn write(&self, operation: &str) {
         eprintln!("{}", self.object(operation));
     }
@@ -124,6 +122,16 @@ impl Failure {
     fn report(&self, operation: &str) -> ExitCode {
         self.write(operation);
         ExitCode::from(self.kind.code())
+    }
+}
+
+impl From<ProfileError> for Failure {
+    fn from(error: ProfileError) -> Self {
+        match error.kind {
+            ProfileErrorKind::Usage => Self::usage(error.message),
+            ProfileErrorKind::Refused => Self::refused(error.message),
+            ProfileErrorKind::Failed => Self::failed(error.message),
+        }
     }
 }
 
@@ -216,89 +224,54 @@ pub(crate) fn emit<T: Serialize>(value: &T, format: Format) -> Result<(), Failur
     Ok(())
 }
 
-/// Global `--pack <path|id[@ver]>` / `--overlay <path|id[@ver]>...` /
-/// `MECHCORE_PACK` specification.
+/// Global `--profile <target>` / `MECHCORE_PROFILE` / `<pack_home>/active-profile`
+/// specification.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct PackSpec {
-    pack_raw: Option<String>,
-    overlay_raws: Vec<String>,
+pub(crate) struct ProfileSpec {
+    cli_profile: Option<String>,
 }
 
-impl PackSpec {
-    /// Extracts global `--pack` and repeatable `--overlay` flags from `args`,
-    /// falling back to `MECHCORE_PACK` when `--pack` is not passed on the CLI.
-    ///
-    /// Note: when invoking the `pack` management subcommand (e.g.
-    /// `mechcore pack remove --overlay foo`), `--overlay` is left untouched for
-    /// the subcommand to parse as a boolean flag.
+impl ProfileSpec {
+    /// Extracts global `--profile <target>` from `args`.
     ///
     /// # Errors
     ///
-    /// Returns a usage failure if `--pack` is duplicated, an option is missing
-    /// its value, or `--overlay` is supplied without `--pack` or `MECHCORE_PACK`.
+    /// Returns a usage failure if `--profile` is duplicated, missing its value,
+    /// or empty.
     pub(crate) fn from_args(args: &mut Args) -> Result<Self, Failure> {
-        if args.peek_command() == Some("pack") {
-            return Ok(Self::default());
-        }
-        let cli_pack = args.value("--pack")?;
-        let overlay_raws = args.values("--overlay")?;
-        let pack_raw = match cli_pack {
+        let cli_profile = match args.value("--profile")? {
             Some(raw) if raw.trim().is_empty() => {
-                return Err(Failure::usage("--pack target must not be empty"));
+                return Err(Failure::usage("--profile target must not be empty"));
             }
-            Some(raw) => Some(raw),
-            None => std::env::var("MECHCORE_PACK")
-                .ok()
-                .filter(|value| !value.trim().is_empty()),
+            other => other,
         };
-        if !overlay_raws.is_empty() && pack_raw.is_none() {
-            return Err(Failure::usage(
-                "--overlay requires --pack <path|id[@ver]> or MECHCORE_PACK",
-            ));
-        }
-        Ok(Self {
-            pack_raw,
-            overlay_raws,
-        })
+        Ok(Self { cli_profile })
     }
 
-    /// Resolves the configured base pack (directory, `.mpack`, or local Pack
-    /// Store `<id>[@<version>]`) and any ordered overlays into concrete paths.
-    pub(crate) fn resolve_paths(&self) -> Result<Option<(PathBuf, Vec<PathBuf>)>, Failure> {
-        let Some(raw) = &self.pack_raw else {
-            return Ok(None);
-        };
-        let base = resolve_pack_target(raw, PackKind::Pack)?;
-        let overlays = self
-            .overlay_raws
-            .iter()
-            .map(|item| resolve_pack_target(item, PackKind::Overlay))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(Some((base, overlays)))
+    /// Resolves the effective profile according to precedence:
+    /// `--profile` > `MECHCORE_PROFILE` > `<pack_home>/active-profile`.
+    pub(crate) fn resolve(&self) -> Result<Option<ResolvedProfile>, Failure> {
+        resolve_effective_profile(self.cli_profile.as_deref()).map_err(Failure::from)
     }
 
-    /// Resolved path to the configured base pack, if any.
-    pub(crate) fn resolved_pack_path(&self) -> Result<Option<PathBuf>, Failure> {
-        self.pack_raw
-            .as_deref()
-            .map(|raw| resolve_pack_target(raw, PackKind::Pack))
-            .transpose()
+    /// Resolved path to propagate to child Bot processes via `MECHCORE_PROFILE`.
+    pub(crate) fn env_profile_path(&self) -> Result<Option<PathBuf>, Failure> {
+        Ok(self.resolve()?.map(|resolved| resolved.env_value()))
     }
 
-    /// Loads the required [`MechEngine`] for commands that depend on a pack.
+    /// Loads the required [`MechEngine`] for commands that depend on a `ModPack` profile.
     ///
     /// # Errors
     ///
-    /// Returns [`Kind::Usage`] when neither `--pack` nor `MECHCORE_PACK` is set
-    /// (or when a logical Pack Store reference is not installed), or propagates
-    /// pack-loading refusals.
+    /// Returns [`Kind::Usage`] when no profile is configured or found in Pack
+    /// Store, or propagates pack-loading refusals.
     pub(crate) fn load_required(&self, command: &str) -> Result<Arc<MechEngine>, Failure> {
-        let Some((pack, overlays)) = self.resolve_paths()? else {
+        let Some(resolved) = self.resolve()? else {
             return Err(Failure::usage(format!(
-                "{command} requires a ModPack: pass --pack <path|id[@ver]> or set MECHCORE_PACK"
+                "{command} requires a ModPack profile: pass --profile <path|name|id[@ver]>, set MECHCORE_PROFILE, or activate one with `mechcore pack profile use <name>`"
             )));
         };
-        let engine = MechEngine::load_pack_with_overlays(&pack, &overlays)?;
+        let engine = MechEngine::load_resolved_profile(&resolved)?;
         Ok(Arc::new(engine))
     }
 
@@ -307,55 +280,101 @@ impl PackSpec {
     ///
     /// # Errors
     ///
-    /// Propagates Pack Store lookup failures or pack-loading refusals when a
-    /// pack was explicitly configured.
+    /// Propagates resolution or pack-loading errors when a profile is configured.
     pub(crate) fn load_optional(&self) -> Result<Option<Arc<MechEngine>>, Failure> {
-        let Some((pack, overlays)) = self.resolve_paths()? else {
+        let Some(resolved) = self.resolve()? else {
             return Ok(None);
         };
-        let engine = MechEngine::load_pack_with_overlays(&pack, &overlays)?;
+        let engine = MechEngine::load_resolved_profile(&resolved)?;
         Ok(Some(Arc::new(engine)))
     }
 }
 
 /// A command line, read as the argument object the contract defines.
 ///
-/// Options are taken out wherever they stand, so `--force` before an operand
-/// and after it are the same command, and what is left over are the operands
-/// in order.
+/// Options are taken out wherever they stand before `--`, supporting both
+/// `--opt value` and `--opt=value`, while everything after `--` is preserved
+/// verbatim as positional operands.
 pub(crate) struct Args {
     items: Vec<String>,
+    /// Index of the first `--` separator, or `items.len()` if none is present.
+    options_end: usize,
 }
 
 impl Args {
     pub(crate) fn new(items: impl IntoIterator<Item = String>) -> Self {
-        Self {
-            items: items.into_iter().collect(),
-        }
+        let items: Vec<String> = items.into_iter().collect();
+        let options_end = items
+            .iter()
+            .position(|item| item == "--")
+            .unwrap_or(items.len());
+        Self { items, options_end }
     }
 
-    /// Peeks the leading subcommand token if the first item is not an option.
-    pub(crate) fn peek_command(&self) -> Option<&str> {
-        match self.items.first() {
-            Some(first) if !first.starts_with('-') => Some(first.as_str()),
-            _ => None,
-        }
+    /// Returns whether `-h` or `--help` appears in the option region.
+    pub(crate) fn has_help_flag(&self) -> bool {
+        self.items[..self.options_end]
+            .iter()
+            .any(|item| item == "-h" || item == "--help")
     }
 
-    /// Pops the subcommand token if the first remaining item is not an option.
-    pub(crate) fn next_command(&mut self) -> Option<String> {
-        match self.items.first() {
-            Some(first) if !first.starts_with('-') => Some(self.items.remove(0)),
-            _ => None,
-        }
+    /// Returns whether the entire argument list is `-V` or `--version`.
+    pub(crate) fn is_version_only(&self) -> bool {
+        self.options_end == 1
+            && self.items.len() == 1
+            && matches!(self.items[0].as_str(), "-V" | "--version")
     }
 
-    /// The next operand, which is never an option.
-    pub(crate) fn operand(&mut self, what: &str) -> Result<String, Failure> {
-        match self.items.first() {
-            Some(first) if first.starts_with('-') => {
-                Err(Failure::usage(format!("expected {what}, found {first:?}")))
+    /// Returns the leading non-option tokens (up to `max`) without consuming
+    /// them, used to select subcommand help pages when `--help` is present.
+    pub(crate) fn peek_commands(&self, max: usize) -> Vec<String> {
+        let mut out = Vec::new();
+        for item in &self.items[..self.options_end] {
+            if item.starts_with('-') {
+                continue;
             }
+            out.push(item.clone());
+            if out.len() >= max {
+                break;
+            }
+        }
+        out
+    }
+
+    /// Pops the leading subcommand token if the first remaining item is not an option.
+    pub(crate) fn next_command(&mut self) -> Option<String> {
+        if self.options_end == 0 {
+            return None;
+        }
+        match self.items.first() {
+            Some(first) if !first.starts_with('-') => {
+                self.options_end -= 1;
+                Some(self.items.remove(0))
+            }
+            _ => None,
+        }
+    }
+
+    /// Drops a leading `--` separator if present at position 0.
+    fn strip_leading_separator(&mut self) {
+        if self.options_end == 0 && self.items.first().is_some_and(|item| item == "--") {
+            self.items.remove(0);
+        }
+    }
+
+    /// The next positional operand, which is never an unescaped option.
+    pub(crate) fn operand(&mut self, what: &str) -> Result<String, Failure> {
+        self.strip_leading_separator();
+        if self.options_end > 0 {
+            if let Some(first) = self.items.first()
+                && first.starts_with('-')
+            {
+                return Err(Failure::usage(format!("expected {what}, found {first:?}")));
+            }
+            self.options_end -= 1;
+            return Ok(self.items.remove(0));
+        }
+        match self.items.first() {
             Some(_) => Ok(self.items.remove(0)),
             None => Err(Failure::usage(format!("expected {what}"))),
         }
@@ -367,51 +386,84 @@ impl Args {
 
     /// Every remaining operand, which leaves the options to be read first.
     pub(crate) fn operands(&mut self) -> Result<Vec<String>, Failure> {
-        if let Some(option) = self.items.iter().find(|item| item.starts_with('-')) {
+        if let Some(option) = self.items[..self.options_end]
+            .iter()
+            .find(|item| item.starts_with('-'))
+        {
             return Err(Failure::usage(format!("unknown option {option:?}")));
         }
+        if self.options_end < self.items.len() && self.items[self.options_end] == "--" {
+            self.items.remove(self.options_end);
+        }
+        self.options_end = 0;
         Ok(std::mem::take(&mut self.items))
     }
 
     /// Whether a boolean option was given, taking it out of the line.
     pub(crate) fn flag(&mut self, name: &str) -> Result<bool, Failure> {
         let mut found = false;
-        while let Some(at) = self.items.iter().position(|item| item == name) {
-            if found {
-                return Err(Failure::usage(format!("option {name} is duplicated")));
+        let mut idx = 0;
+        while idx < self.options_end {
+            let item = &self.items[idx];
+            if item == name {
+                if found {
+                    return Err(Failure::usage(format!("option {name} is duplicated")));
+                }
+                self.items.remove(idx);
+                self.options_end -= 1;
+                found = true;
+                continue;
             }
-            self.items.remove(at);
-            found = true;
+            if name.starts_with("--")
+                && item
+                    .strip_prefix(name)
+                    .is_some_and(|rest| rest.starts_with('='))
+            {
+                return Err(Failure::usage(format!("flag {name} does not take a value")));
+            }
+            idx += 1;
         }
         Ok(found)
     }
 
-    /// An option's value, taking both out of the line.
+    /// An option's value, taking both out of the line (supports `--opt val` and
+    /// `--opt=val`).
     pub(crate) fn value(&mut self, name: &str) -> Result<Option<String>, Failure> {
-        let Some(at) = self.items.iter().position(|item| item == name) else {
-            return Ok(None);
-        };
-        self.items.remove(at);
-        if self.items.len() <= at {
-            return Err(Failure::usage(format!("option {name} requires a value")));
+        let mut values = self.values(name)?;
+        match values.len() {
+            0 => Ok(None),
+            1 => Ok(values.pop()),
+            _ => Err(Failure::usage(format!("option {name} is duplicated"))),
         }
-        let value = self.items.remove(at);
-        if self.items.iter().any(|item| item == name) {
-            return Err(Failure::usage(format!("option {name} is duplicated")));
-        }
-        Ok(Some(value))
     }
 
     /// Every value of an option that may be given more than once, such as
-    /// `--param a=1 --param b=2`, in the order given.
+    /// `--param a=1 --param=b=2`, in the order given.
     pub(crate) fn values(&mut self, name: &str) -> Result<Vec<String>, Failure> {
         let mut values = Vec::new();
-        while let Some(at) = self.items.iter().position(|item| item == name) {
-            self.items.remove(at);
-            if self.items.len() <= at {
-                return Err(Failure::usage(format!("option {name} requires a value")));
+        let mut idx = 0;
+        while idx < self.options_end {
+            if self.items[idx] == name {
+                self.items.remove(idx);
+                self.options_end -= 1;
+                if idx >= self.options_end {
+                    return Err(Failure::usage(format!("option {name} requires a value")));
+                }
+                values.push(self.items.remove(idx));
+                self.options_end -= 1;
+                continue;
             }
-            values.push(self.items.remove(at));
+            if name.starts_with("--")
+                && let Some(inline) = self.items[idx]
+                    .strip_prefix(name)
+                    .and_then(|rest| rest.strip_prefix('='))
+            {
+                values.push(inline.to_owned());
+                self.items.remove(idx);
+                self.options_end -= 1;
+                continue;
+            }
+            idx += 1;
         }
         Ok(values)
     }
@@ -438,17 +490,23 @@ impl Args {
         }
     }
 
-    /// Whether anything is left to read.
+    /// Whether anything is left to read (ignoring a lone trailing `--`).
     pub(crate) fn is_empty(&self) -> bool {
-        self.items.is_empty()
+        self.items.is_empty() || (self.options_end == 0 && self.items == ["--"])
     }
 
     /// Refuses whatever is left, so a mistyped option is never ignored.
-    pub(crate) fn finish(self) -> Result<(), Failure> {
+    pub(crate) fn finish(mut self) -> Result<(), Failure> {
+        if self.options_end < self.items.len() && self.items[self.options_end] == "--" {
+            self.items.remove(self.options_end);
+        }
+        if let Some(option) = self.items[..self.options_end]
+            .iter()
+            .find(|item| item.starts_with('-'))
+        {
+            return Err(Failure::usage(format!("unknown option {option:?}")));
+        }
         match self.items.first() {
-            Some(item) if item.starts_with('-') => {
-                Err(Failure::usage(format!("unknown option {item:?}")))
-            }
             Some(item) => Err(Failure::usage(format!("unexpected argument {item:?}"))),
             None => Ok(()),
         }
@@ -466,7 +524,7 @@ mod tests {
     /// An option is read wherever it stands, and the operands keep their order.
     #[test]
     fn options_are_taken_out_wherever_they_stand() {
-        let mut arguments = args(&["--seed", "7", "left.mcfr", "--force", "right.mcfr"]);
+        let mut arguments = args(&["--seed=7", "left.mcfr", "--force", "right.mcfr"]);
         assert_eq!(
             arguments.parsed::<i32>("--seed", "an integer").unwrap(),
             Some(7)
@@ -481,14 +539,33 @@ mod tests {
     }
 
     #[test]
+    fn equals_syntax_and_double_dash_separator_work() {
+        let mut arguments = args(&[
+            "--param=a=1",
+            "--param",
+            "b=2",
+            "--",
+            "--not-a-flag.yaml",
+            "-other.yaml",
+        ]);
+        assert_eq!(
+            arguments.values("--param").unwrap(),
+            vec!["a=1".to_owned(), "b=2".to_owned()]
+        );
+        assert!(!arguments.flag("--not-a-flag.yaml").unwrap());
+        assert_eq!(
+            arguments.operands().unwrap(),
+            vec!["--not-a-flag.yaml".to_owned(), "-other.yaml".to_owned()]
+        );
+    }
+
+    #[test]
     fn a_duplicated_option_a_missing_value_and_a_stray_argument_are_usage() {
         assert!(args(&["--force", "--force"]).flag("--force").is_err());
+        assert!(args(&["--force=true"]).flag("--force").is_err());
         assert!(args(&["--seed"]).value("--seed").is_err());
-        assert!(
-            args(&["--seed", "1", "--seed", "2"])
-                .value("--seed")
-                .is_err()
-        );
+        assert!(args(&["--seed", "--", "1"]).value("--seed").is_err());
+        assert!(args(&["--seed", "1", "--seed=2"]).value("--seed").is_err());
         assert!(
             args(&["--seed", "x"])
                 .parsed::<i32>("--seed", "an integer")
@@ -502,7 +579,7 @@ mod tests {
     #[test]
     fn a_format_is_one_of_three() {
         assert_eq!(args(&[]).format().unwrap(), Format::Json);
-        assert_eq!(args(&["--format", "yaml"]).format().unwrap(), Format::Yaml);
+        assert_eq!(args(&["--format=yaml"]).format().unwrap(), Format::Yaml);
         assert!(args(&["--format", "toml"]).format().is_err());
     }
 }

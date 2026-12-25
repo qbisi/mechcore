@@ -39,8 +39,8 @@ codegen-units = 1
 lto = "thin"
 strip = "symbols"
 
-# The release build with its symbols kept, so `convert --profile` names the
-# functions it samples: `cargo build --profile profiling --features profile`.
+# The release build with its symbols kept for external profilers (e.g.
+# `samply record` or `cargo flamegraph`): `cargo build --profile profiling`.
 [profile.profiling]
 inherits = "release"
 debug = "line-tables-only"

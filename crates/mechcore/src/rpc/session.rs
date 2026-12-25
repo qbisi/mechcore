@@ -147,13 +147,13 @@ impl<'a> BotProcess<'a> {
         cmd: &str,
         side: Side,
         log: Option<&'a WireLog>,
-        pack_path: Option<&Path>,
+        profile_path: Option<&Path>,
     ) -> Result<Self, Failure> {
         let mut command = Command::new("sh");
         #[cfg(unix)]
         command.process_group(0);
-        if let Some(pack) = pack_path {
-            command.env("MECHCORE_PACK", pack);
+        if let Some(profile) = profile_path {
+            command.env("MECHCORE_PROFILE", profile);
         }
         command
             .args(["-c", cmd])

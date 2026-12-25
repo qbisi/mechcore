@@ -7,7 +7,8 @@ The `mechcore` CLI and external Rust hosts use this crate via `MechEngine`
 (explicitly constructed from a `ModPack` directory, `.mpack` bytes, overlays,
 or JSON strings) for
 
-- active pack metadata (`pack_info`), static catalog export
+- active pack metadata (`pack_info`), declarative `ModPack` profile resolution
+  (`pack_profile`, `load_resolved_profile`), static catalog export
   (`export_catalog_json`), and opt-in `ModPack` visual/i18n asset loading and
   JSON export (`has_assets`, `load_assets`, `export_assets_json`,
   `with_loaded_assets`),

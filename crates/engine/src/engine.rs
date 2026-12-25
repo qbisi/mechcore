@@ -103,6 +103,16 @@ impl MechEngine {
         Self::from_pack(&pack)
     }
 
+    /// Loads a [`mechcore_document::ResolvedProfile`] (base pack + ordered overlays).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] if loading, merging, or
+    /// validation fails.
+    pub fn load_resolved_profile(profile: &mechcore_document::ResolvedProfile) -> Result<Self> {
+        Self::load_pack_with_overlays(&profile.base, &profile.overlays)
+    }
+
     /// Compiles a [`MechEngine`] from an already-loaded [`ModPack`].
     ///
     /// # Errors

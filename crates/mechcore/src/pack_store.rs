@@ -1,7 +1,6 @@
 //! Local `ModPack` store, static source index management, and `.mpack`
 //! installation/resolution (`docs/spec/document/pack.md`).
 
-use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::Read;
@@ -9,9 +8,16 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use mechcore_document::{
-    PackInspection, PackKind, extract_archive_to_dir, inspect_pack, sha256_bytes, sha256_file,
+    PackInspection, PackKind, extract_archive_to_dir, inspect_pack,
+    pack_profile::{
+        bucket_dir, cmp_versions, installed_versions_for_id, is_explicit_path, parse_pack_ref,
+        validate_pack_id, validate_version_segment,
+    },
+    sha256_bytes, sha256_file,
 };
 use serde::{Deserialize, Serialize};
+
+pub(crate) use mechcore_document::pack_profile::{resolve_pack_target, store_root};
 
 use crate::cli::Failure;
 
@@ -157,88 +163,6 @@ pub(crate) struct RemovedPack {
     pub(crate) version: String,
     pub(crate) kind: PackKind,
     pub(crate) path: PathBuf,
-}
-
-/// Resolves the local Pack Store root directory per `docs/spec/document/pack.md`.
-pub(crate) fn store_root() -> Result<PathBuf, Failure> {
-    if let Some(home) = std::env::var_os("MECHCORE_PACK_HOME").filter(|v| !v.is_empty()) {
-        return Ok(PathBuf::from(home));
-    }
-    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
-        return Ok(PathBuf::from(xdg).join("mechcore").join("packs"));
-    }
-    #[cfg(windows)]
-    if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
-        return Ok(PathBuf::from(local).join("mechcore").join("packs"));
-    }
-    if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
-        return Ok(PathBuf::from(home)
-            .join(".local")
-            .join("share")
-            .join("mechcore")
-            .join("packs"));
-    }
-    Err(Failure::failed(
-        "cannot determine local Pack Store directory: set MECHCORE_PACK_HOME or HOME",
-    ))
-}
-
-/// Returns whether `raw` should be treated as an explicit filesystem path
-/// rather than a logical `<id>[@<version>]` Pack Store reference.
-pub(crate) fn is_explicit_path(raw: &str) -> bool {
-    raw.contains('/')
-        || raw.contains('\\')
-        || raw.starts_with('.')
-        || Path::new(raw)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("mpack"))
-        || Path::new(raw).exists()
-}
-
-/// Resolves a `--pack` or `--overlay` CLI argument to a concrete filesystem
-/// path (directory or `.mpack` archive). Never hits the network and never falls
-/// back to the current working directory.
-pub(crate) fn resolve_pack_target(raw: &str, kind: PackKind) -> Result<PathBuf, Failure> {
-    if raw.trim().is_empty() {
-        return Err(Failure::usage("pack target must not be empty"));
-    }
-    if is_explicit_path(raw) {
-        return Ok(PathBuf::from(raw));
-    }
-    let (id, version) = parse_pack_ref(raw)?;
-    let store = store_root()?;
-    resolve_in_store(&store, id, version, kind)
-}
-
-/// Resolves `<id>[@<version>]` inside an explicit `store` root.
-pub(crate) fn resolve_in_store(
-    store: &Path,
-    id: &str,
-    version: Option<&str>,
-    kind: PackKind,
-) -> Result<PathBuf, Failure> {
-    let bucket = bucket_dir(store, kind);
-    let id_dir = bucket.join(id);
-    if let Some(ver) = version {
-        let candidate = id_dir.join(ver);
-        if candidate.join("pack.json").is_file() {
-            return Ok(candidate);
-        }
-        return Err(Failure::usage(format!(
-            "{} {id}@{ver} is not installed in Pack Store ({}); pass a path or install it with `mechcore pack add`",
-            kind_label(kind),
-            store.display()
-        )));
-    }
-    let versions = installed_versions_for_id(&id_dir)?;
-    let Some(latest) = versions.last() else {
-        return Err(Failure::usage(format!(
-            "{} {id:?} is not installed in Pack Store ({}); pass a path or install it with `mechcore pack add`",
-            kind_label(kind),
-            store.display()
-        )));
-    };
-    Ok(id_dir.join(latest))
 }
 
 /// Lists all locally installed base packs and overlays in `store` (purely offline).
@@ -917,13 +841,6 @@ fn read_installed_entry(pack_dir: &Path, kind: PackKind) -> Result<InstalledPack
     })
 }
 
-fn bucket_dir(store: &Path, kind: PackKind) -> PathBuf {
-    match kind {
-        PackKind::Pack => store.join("packs"),
-        PackKind::Overlay => store.join("overlays"),
-    }
-}
-
 const fn kind_label(kind: PackKind) -> &'static str {
     match kind {
         PackKind::Pack => "pack",
@@ -1167,33 +1084,6 @@ fn validate_source_name(name: &str) -> Result<(), Failure> {
     )))
 }
 
-fn validate_pack_id(id: &str) -> Result<(), Failure> {
-    if !id.is_empty()
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
-    {
-        return Ok(());
-    }
-    Err(Failure::usage(format!(
-        "invalid pack id {id:?}: must be non-empty lowercase ASCII alphanumeric, '-' or '_'"
-    )))
-}
-
-fn validate_version_segment(ver: &str) -> Result<(), Failure> {
-    if ver.is_empty()
-        || ver.contains('/')
-        || ver.contains('\\')
-        || ver.contains('\0')
-        || ver.contains("..")
-        || ver == "."
-        || ver.chars().any(char::is_whitespace)
-    {
-        return Err(Failure::usage(format!("invalid pack version {ver:?}")));
-    }
-    Ok(())
-}
-
 fn validate_sha256_hex(label: &str, hex: &str) -> Result<(), Failure> {
     if hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Ok(());
@@ -1201,30 +1091,6 @@ fn validate_sha256_hex(label: &str, hex: &str) -> Result<(), Failure> {
     Err(Failure::usage(format!(
         "{label} must be a 64-character hexadecimal digest, got {hex:?}"
     )))
-}
-
-/// Parses `<id>` or `<id>@<version>`.
-pub(crate) fn parse_pack_ref(raw: &str) -> Result<(&str, Option<&str>), Failure> {
-    if let Some((id, version)) = raw.split_once('@') {
-        validate_pack_id(id)?;
-        validate_version_segment(version)?;
-        Ok((id, Some(version)))
-    } else {
-        validate_pack_id(raw)?;
-        Ok((raw, None))
-    }
-}
-
-fn installed_versions_for_id(id_dir: &Path) -> Result<Vec<String>, Failure> {
-    if !id_dir.is_dir() {
-        return Ok(Vec::new());
-    }
-    let mut versions: Vec<String> = read_sorted_subdirs(id_dir)?
-        .into_iter()
-        .filter(|ver| id_dir.join(ver).join("pack.json").is_file())
-        .collect();
-    versions.sort_by(|left, right| cmp_versions(left, right));
-    Ok(versions)
 }
 
 fn read_sorted_subdirs(dir: &Path) -> Result<Vec<String>, Failure> {
@@ -1246,54 +1112,6 @@ fn read_sorted_subdirs(dir: &Path) -> Result<Vec<String>, Failure> {
     Ok(names)
 }
 
-/// Compares dotted version strings numerically per segment (e.g. `1.10.0 > 1.2.0`,
-/// `1.2.0.10 > 1.2.0.2`), falling back to lexicographic order for
-/// non-numeric segments.
-pub(crate) fn cmp_versions(left: &str, right: &str) -> Ordering {
-    let mut a = left.split('.');
-    let mut b = right.split('.');
-    loop {
-        match (a.next(), b.next()) {
-            (Some(sa), Some(sb)) => {
-                let ord = match (sa.parse::<u64>(), sb.parse::<u64>()) {
-                    (Ok(na), Ok(nb)) => na.cmp(&nb),
-                    _ => sa.cmp(sb),
-                };
-                if ord != Ordering::Equal {
-                    return ord;
-                }
-            }
-            (Some(_), None) => return Ordering::Greater,
-            (None, Some(_)) => return Ordering::Less,
-            (None, None) => return left.cmp(right),
-        }
-    }
-}
-
 fn format_io_failure(context: &str, error: &std::io::Error) -> Failure {
     Failure::failed(format!("{context}: {error}"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn version_ordering_handles_numeric_and_multi_segment_versions() {
-        assert_eq!(cmp_versions("1.2.0", "1.10.0"), Ordering::Less);
-        assert_eq!(cmp_versions("1.2.0.10", "1.2.0.2"), Ordering::Greater);
-        assert_eq!(cmp_versions("1.0.0", "1.0.0"), Ordering::Equal);
-    }
-
-    #[test]
-    fn parse_pack_ref_validates_id_and_version() {
-        assert_eq!(parse_pack_ref("reference").unwrap(), ("reference", None));
-        assert_eq!(
-            parse_pack_ref("reference@1.0.0").unwrap(),
-            ("reference", Some("1.0.0"))
-        );
-        assert!(parse_pack_ref("../evil").is_err());
-        assert!(parse_pack_ref("RefUpper").is_err());
-        assert!(parse_pack_ref("reference@../1.0").is_err());
-    }
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A pack-driven heuristic reference opponent for `mechcore arena` and `mechcore solve`.
 
-    mechcore --pack packs/reference arena new \
+    mechcore --profile packs/reference arena new \
         --blue 'python3 scripts/arena/game-ai-player.py --seed 1' \
         --red 'python3 scripts/arena/random-player.py --seed 2' > m.yaml
 
@@ -9,9 +9,10 @@ Communicates over bidirectional JSON-RPC 2.0 JSON Lines using only the Python 3
 standard library.
 
 Its random seed comes from `--seed`, independently of the match's player
-seed; when omitted, Python initializes it from system randomness. The active
-`ModPack` comes from `--pack`, falling back to `MECHCORE_PACK` and then
-`packs/reference`.
+seed; when omitted, Python initializes it from system randomness. Static unit,
+blueprint, and commander-skill metadata is fetched directly from the host's
+merged `catalog` JSON-RPC endpoint so named profiles, `.mpack` archives, and
+overlays always stay aligned with the engine.
 
 This bot is a lightweight rule-driven reference opponent over the JSON-RPC
 request stream: commander-skill deployments are skipped and legality is
@@ -38,13 +39,9 @@ A side with nothing that hits air facing flyers buys only what does.
 
 import argparse
 from bot_round import serve
-import json
 import os
-import pathlib
 import random
 import sys
-
-ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 # The side's own half, in its own coordinates, its territory toward
 # negative y; the board refuses what does not fit and a nearby place is tried.
@@ -68,39 +65,6 @@ WEIGHTS = {
 UNLOCK_WEIGHTS = (60, 0)
 MAX_ROUND = 10
 SHOPPING_STEPS = 20
-
-
-def resolve_pack_dir(explicit=None):
-    raw = explicit or os.environ.get("MECHCORE_PACK")
-    if raw:
-        return pathlib.Path(raw)
-    default_ref = ROOT / "packs" / "reference"
-    if (default_ref / "pack.json").is_file():
-        return default_ref
-    sys.exit("game-ai-player.py requires a ModPack: pass --pack <dir> or set MECHCORE_PACK")
-
-
-def load_catalog(pack_dir):
-    manifest_path = pack_dir / "pack.json"
-    if not manifest_path.is_file():
-        sys.exit(f"missing pack manifest: {manifest_path}")
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if manifest.get("data_file"):
-        return json.loads((pack_dir / manifest["data_file"]).read_text(encoding="utf-8"))
-    data_dir = pack_dir / manifest.get("data_dir", "data")
-    merged = {}
-    for name in (
-        "meta.json",
-        "units.json",
-        "technologies.json",
-        "maps.json",
-        "commander_skills.json",
-        "equipments.json",
-        "officers.json",
-        "reinforcements.json",
-    ):
-        merged.update(json.loads((data_dir / name).read_text(encoding="utf-8")))
-    return merged
 
 
 def catalogue(cat):
@@ -142,13 +106,23 @@ def decision_state(view):
 
 
 class Player:
-    def __init__(self, seed, pack_dir, shunned_equipment=DEFAULT_SHUNNED_EQUIPMENT):
+    def __init__(self, seed, shunned_equipment=DEFAULT_SHUNNED_EQUIPMENT):
         self.draw = random.Random(seed)
-        cat = load_catalog(pack_dir)
+        self.units = None
+        self.blueprints = None
+        self.skills = None
+        self.shunned_equipment = set(shunned_equipment)
+
+    def ensure_catalog(self, problem):
+        if self.units is not None:
+            return
+        reply = problem.ask("catalog", {})
+        if "error" in reply:
+            raise RuntimeError(f"catalog RPC failed: {reply['error']}")
+        cat = reply["result"]
         self.units = catalogue(cat)
         self.blueprints = blueprints(cat)
         self.skills = set(cat["commander_skills"].keys())
-        self.shunned_equipment = set(shunned_equipment)
 
     # The stream.
 
@@ -430,6 +404,7 @@ class Player:
     # The match.
 
     def solve_round(self, problem):
+        self.ensure_catalog(problem)
         self.problem = problem
         self.side = problem.side
         view = {"state": dict(problem.state), "round": problem.number}
@@ -446,7 +421,6 @@ class Player:
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--seed", type=int, help="the bot's random seed; independent of the player seed, random when omitted")
-    parser.add_argument("--pack", help="ModPack directory (defaults to MECHCORE_PACK or packs/reference)")
     parser.add_argument(
         "--shun-equipment",
         action="append",
@@ -454,14 +428,13 @@ def main():
         help="equipment slug to avoid picking or equipping (repeatable)",
     )
     args = parser.parse_args()
-    pack_dir = resolve_pack_dir(args.pack)
     env_shun = [
         item.strip()
         for item in os.environ.get("MECHCORE_AI_SHUN_EQUIPMENT", "").split(",")
         if item.strip()
     ]
     shunned = set(DEFAULT_SHUNNED_EQUIPMENT) | set(env_shun) | set(args.shun_equipment)
-    return Player(args.seed, pack_dir, shunned_equipment=shunned).play()
+    return Player(args.seed, shunned_equipment=shunned).play()
 
 
 if __name__ == "__main__":

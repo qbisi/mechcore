@@ -1,5 +1,5 @@
-//! Integration tests for explicit `--pack` / `--overlay` / `MECHCORE_PACK`
-//! CLI injection and Option A strict missing-pack rejection.
+//! Integration tests for `--profile` / `MECHCORE_PROFILE` / `pack profile`,
+//! standardized `--help` / `--version`, Pack Store, and strict missing-profile rejection.
 
 use std::{
     fs,
@@ -15,9 +15,11 @@ fn reference_pack() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference")
 }
 
-fn mechcore_no_pack() -> Command {
+fn mechcore_with_store(store: &Path) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_mechcore"));
-    cmd.env_remove("MECHCORE_PACK");
+    cmd.env_remove("MECHCORE_PROFILE");
+    cmd.env("MECHCORE_PACK_HOME", store);
+    cmd.env_remove("MECHCORE_PACK_SOURCES");
     cmd
 }
 
@@ -37,8 +39,59 @@ red:
 ";
 
 #[test]
-fn pack_dependent_commands_refuse_missing_pack_without_cwd_fallback() {
+fn help_and_version_work_without_any_profile() {
     let tmp = TempDir::new().unwrap();
+    let store = tmp.path().join("empty-store");
+
+    for args in [
+        vec!["-h"],
+        vec!["--help"],
+        vec!["help"],
+        vec!["help", "convert"],
+        vec!["help", "pack", "profile"],
+        vec!["convert", "--help"],
+        vec!["pack", "--help"],
+        vec!["pack", "profile", "-h"],
+        vec!["arena", "new", "--help"],
+        vec!["--profile", "nonexistent", "convert", "--help"],
+    ] {
+        let out = mechcore_with_store(&store).args(&args).output().unwrap();
+        assert!(
+            out.status.success(),
+            "expected exit 0 for {args:?}, stderr={}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        assert!(
+            stdout.contains("USAGE:"),
+            "missing USAGE for {args:?}: {stdout}"
+        );
+        assert!(out.stderr.is_empty(), "unexpected stderr for {args:?}");
+    }
+
+    for flag in ["-V", "--version"] {
+        let out = mechcore_with_store(&store).arg(flag).output().unwrap();
+        assert!(out.status.success());
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        assert!(stdout.starts_with("mechcore "), "{stdout}");
+    }
+
+    // Unknown command prints human-friendly usage on stderr and exits 2.
+    let unknown = mechcore_with_store(&store)
+        .arg("nonexistent-command")
+        .output()
+        .unwrap();
+    assert_eq!(unknown.status.code(), Some(2));
+    assert_eq!(unknown.stdout, b"");
+    let stderr = String::from_utf8(unknown.stderr).unwrap();
+    assert!(stderr.contains("unknown command"), "{stderr}");
+    assert!(stderr.contains("USAGE:"), "{stderr}");
+}
+
+#[test]
+fn profile_dependent_commands_refuse_missing_profile_without_cwd_fallback() {
+    let tmp = TempDir::new().unwrap();
+    let store = tmp.path().join("empty-store");
     let layout = tmp.path().join("ref.yaml");
     fs::write(&layout, REFERENCE_LAYOUT).unwrap();
 
@@ -50,7 +103,7 @@ fn pack_dependent_commands_refuse_missing_pack_without_cwd_fallback() {
         vec!["diff", layout.to_str().unwrap(), layout.to_str().unwrap()],
         vec!["rpc"],
     ] {
-        let out = mechcore_no_pack().args(&args).output().unwrap();
+        let out = mechcore_with_store(&store).args(&args).output().unwrap();
         assert_eq!(
             out.status.code(),
             Some(2),
@@ -63,38 +116,45 @@ fn pack_dependent_commands_refuse_missing_pack_without_cwd_fallback() {
         assert!(
             err["reason"]
                 .as_str()
-                .is_some_and(|r| r.contains("--pack") && r.contains("MECHCORE_PACK")),
+                .is_some_and(|r| r.contains("--profile") && r.contains("MECHCORE_PROFILE")),
             "unexpected reason for {args:?}: {err}"
         );
     }
 
-    // --overlay without --pack / MECHCORE_PACK also fails with exit code 2.
-    let out = mechcore_no_pack()
-        .args([
+    // Legacy --pack and --overlay are rejected cleanly.
+    for legacy in [
+        vec![
+            "--pack",
+            "packs/reference",
+            "verify",
+            layout.to_str().unwrap(),
+        ],
+        vec![
             "--overlay",
             "some_overlay",
             "verify",
             layout.to_str().unwrap(),
-        ])
-        .output()
-        .unwrap();
-    assert_eq!(out.status.code(), Some(2));
+        ],
+    ] {
+        let out = mechcore_with_store(&store).args(&legacy).output().unwrap();
+        assert_eq!(out.status.code(), Some(2));
+    }
 }
 
 #[test]
 #[allow(clippy::too_many_lines)]
-fn reference_pack_works_end_to_end_across_verify_convert_format_diff_query_and_rpc() {
+fn reference_profile_works_end_to_end_across_verify_convert_format_diff_query_and_rpc() {
     let tmp = TempDir::new().unwrap();
+    let store = tmp.path().join("store");
     let layout = tmp.path().join("ref.yaml");
     let fight_path = tmp.path().join("fight.yaml");
     let mcfr_path = tmp.path().join("fight.mcfr");
     fs::write(&layout, REFERENCE_LAYOUT).unwrap();
     let pack = reference_pack();
 
-    // 1. verify with --pack before subcommand
-    let verified = mechcore_no_pack()
-        .arg("--pack")
-        .arg(&pack)
+    // 1. verify with --profile=<path> before subcommand
+    let verified = mechcore_with_store(&store)
+        .arg(format!("--profile={}", pack.display()))
         .args(["verify"])
         .arg(&layout)
         .output()
@@ -108,9 +168,9 @@ fn reference_pack_works_end_to_end_across_verify_convert_format_diff_query_and_r
     assert_eq!(report["valid"], true);
     assert_eq!(report["kind"], "layout");
 
-    // 2. format with --pack after subcommand
-    let formatted = mechcore_no_pack()
-        .args(["format", "--pack"])
+    // 2. format with --profile after subcommand
+    let formatted = mechcore_with_store(&store)
+        .args(["format", "--profile"])
         .arg(&pack)
         .arg(&layout)
         .output()
@@ -125,9 +185,9 @@ fn reference_pack_works_end_to_end_across_verify_convert_format_diff_query_and_r
     assert!(formatted_text.contains("name: sniper"), "{formatted_text}");
     assert!(formatted_text.contains("name: trooper"), "{formatted_text}");
 
-    // 3. convert layout -> fight -> verify fight
-    let converted = mechcore_no_pack()
-        .arg("--pack")
+    // 3. convert layout -> fight -> verify fight via MECHCORE_PROFILE
+    let converted = mechcore_with_store(&store)
+        .arg("--profile")
         .arg(&pack)
         .args(["convert"])
         .arg(&layout)
@@ -140,8 +200,8 @@ fn reference_pack_works_end_to_end_across_verify_convert_format_diff_query_and_r
         "{}",
         String::from_utf8_lossy(&converted.stderr)
     );
-    let fight_verified = mechcore_no_pack()
-        .env("MECHCORE_PACK", &pack)
+    let fight_verified = mechcore_with_store(&store)
+        .env("MECHCORE_PROFILE", &pack)
         .args(["verify"])
         .arg(&fight_path)
         .output()
@@ -152,9 +212,9 @@ fn reference_pack_works_end_to_end_across_verify_convert_format_diff_query_and_r
         String::from_utf8_lossy(&fight_verified.stderr)
     );
 
-    // 4. convert layout -> mcfr, verify mcfr, diff mcfr, query mcfr with --pack
-    let mcfr = mechcore_no_pack()
-        .arg("--pack")
+    // 4. convert layout -> mcfr, diff mcfr, query mcfr without requiring a profile
+    let mcfr = mechcore_with_store(&store)
+        .arg("--profile")
         .arg(&pack)
         .args(["convert"])
         .arg(&layout)
@@ -167,7 +227,7 @@ fn reference_pack_works_end_to_end_across_verify_convert_format_diff_query_and_r
         "{}",
         String::from_utf8_lossy(&mcfr.stderr)
     );
-    let mcfr_diff = mechcore_no_pack()
+    let mcfr_diff = mechcore_with_store(&store)
         .args(["diff"])
         .arg(&mcfr_path)
         .arg(&mcfr_path)
@@ -178,10 +238,10 @@ fn reference_pack_works_end_to_end_across_verify_convert_format_diff_query_and_r
         "{}",
         String::from_utf8_lossy(&mcfr_diff.stderr)
     );
-    let mcfr_query = mechcore_no_pack()
+    let mcfr_query = mechcore_with_store(&store)
         .args(["query"])
         .arg(&mcfr_path)
-        .args(["--no-cache", "--sql", "SELECT count(*) FROM units"])
+        .args(["--no-cache", "--sql=SELECT count(*) FROM units"])
         .output()
         .unwrap();
     assert!(
@@ -190,7 +250,7 @@ fn reference_pack_works_end_to_end_across_verify_convert_format_diff_query_and_r
         String::from_utf8_lossy(&mcfr_query.stderr)
     );
 
-    // 5. rpc initialize + catalog with --overlay
+    // 5. rpc initialize + catalog with a standalone declarative *.profile.json
     let overlay = tmp.path().join("fast_sniper");
     fs::create_dir_all(overlay.join("data")).unwrap();
     fs::write(
@@ -203,12 +263,21 @@ fn reference_pack_works_end_to_end_across_verify_convert_format_diff_query_and_r
         r#"{"units":{"sniper":{"max_life":2500}}}"#,
     )
     .unwrap();
+    let profile_file = tmp.path().join("custom.profile.json");
+    fs::write(
+        &profile_file,
+        serde_json::to_string_pretty(&json!({
+            "schema_version": 1,
+            "base": pack.canonicalize().unwrap().display().to_string(),
+            "overlays": ["./fast_sniper"]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
 
-    let mut rpc = mechcore_no_pack()
-        .arg("--pack")
-        .arg(&pack)
-        .arg("--overlay")
-        .arg(&overlay)
+    let mut rpc = mechcore_with_store(&store)
+        .arg("--profile")
+        .arg(&profile_file)
         .arg("rpc")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -249,8 +318,9 @@ fn reference_pack_works_end_to_end_across_verify_convert_format_diff_query_and_r
 }
 
 #[test]
-fn solve_with_reference_pack_serializes_actions_inside_catalog_scope() {
+fn solve_with_reference_profile_propagates_env_and_supports_text_format() {
     let tmp = TempDir::new().unwrap();
+    let store = tmp.path().join("store");
     let pack = reference_pack();
     let state_path = tmp.path().join("state.yaml");
     fs::write(
@@ -279,7 +349,8 @@ red:
     let bot_path = tmp.path().join("bot.py");
     fs::write(
         &bot_path,
-        r#"import json, sys
+        r#"import json, os, sys
+assert os.environ.get("MECHCORE_PROFILE"), "MECHCORE_PROFILE was not propagated"
 for line in sys.stdin:
     if not line.strip():
         continue
@@ -292,8 +363,8 @@ for line in sys.stdin:
     )
     .unwrap();
 
-    let out = mechcore_no_pack()
-        .arg("--pack")
+    let out = mechcore_with_store(&store)
+        .arg("--profile")
         .arg(&pack)
         .args([
             "solve",
@@ -315,18 +386,33 @@ for line in sys.stdin:
     let reply: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(reply["actions"][0]["type"], "buy_unit");
     assert_eq!(reply["actions"][0]["name"], "sniper");
-}
 
-fn mechcore_with_store(store: &Path) -> Command {
-    let mut cmd = mechcore_no_pack();
-    cmd.env("MECHCORE_PACK_HOME", store);
-    cmd.env_remove("MECHCORE_PACK_SOURCES");
-    cmd
+    let text_out = mechcore_with_store(&store)
+        .arg("--profile")
+        .arg(&pack)
+        .args([
+            "solve",
+            state_path.to_str().unwrap(),
+            "--side=blue",
+            "--bot",
+            &format!("exec python3 {}", bot_path.display()),
+            "--format=text",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        text_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&text_out.stderr)
+    );
+    let text = String::from_utf8(text_out.stdout).unwrap();
+    assert!(text.contains("bot=ref-bot side=blue round=1"), "{text}");
+    assert!(text.contains("sniper"), "{text}");
 }
 
 #[test]
 #[allow(clippy::too_many_lines)]
-fn pack_bundle_inspect_store_sources_and_mpack_overlays_work_end_to_end() {
+fn pack_bundle_inspect_store_sources_and_profiles_work_end_to_end() {
     let tmp = TempDir::new().unwrap();
     let store = tmp.path().join("store");
     let ref_dir = reference_pack();
@@ -336,7 +422,7 @@ fn pack_bundle_inspect_store_sources_and_mpack_overlays_work_end_to_end() {
 
     // 1. Missing logical reference in empty store fails closed (exit 2, no CWD fallback).
     let missing = mechcore_with_store(&store)
-        .args(["--pack", "reference", "verify"])
+        .args(["--profile", "reference", "verify"])
         .arg(&layout_path)
         .output()
         .unwrap();
@@ -380,9 +466,9 @@ fn pack_bundle_inspect_store_sources_and_mpack_overlays_work_end_to_end() {
     assert_eq!(inspect_json["fingerprint"], fingerprint);
     assert_eq!(inspect_json["has_assets"], true);
 
-    // 3. Direct `--pack <file.mpack>` verify works without installing into store.
+    // 3. Direct `--profile <file.mpack>` verify works without installing into store.
     let direct_verify = mechcore_with_store(&store)
-        .arg("--pack")
+        .arg("--profile")
         .arg(&mpack_path)
         .arg("verify")
         .arg(&layout_path)
@@ -450,7 +536,7 @@ fn pack_bundle_inspect_store_sources_and_mpack_overlays_work_end_to_end() {
     assert_eq!(avail_json["packs"][0]["id"], "reference");
     assert_eq!(avail_json["packs"][0]["installed"], false);
 
-    // Add a second source offering the same pack -> multi-source ambiguity fails closed!
+    // Multi-source ambiguity fails closed.
     let src_add_2 = mechcore_with_store(&store)
         .args(["pack", "source", "add", "mirror-repo", &index_url])
         .output()
@@ -470,7 +556,7 @@ fn pack_bundle_inspect_store_sources_and_mpack_overlays_work_end_to_end() {
         "{amb_err}"
     );
 
-    // Disambiguate with --source local-repo -> verifies sha256 + fingerprint and installs!
+    // Disambiguate with --source local-repo.
     let install_out = mechcore_with_store(&store)
         .args(["pack", "add", "reference@1.0.0", "--source", "local-repo"])
         .output()
@@ -484,9 +570,9 @@ fn pack_bundle_inspect_store_sources_and_mpack_overlays_work_end_to_end() {
     assert_eq!(install_json["pack"]["id"], "reference");
     assert_eq!(install_json["pack"]["source"], "source:local-repo");
 
-    // 6. Now `--pack reference` (logical name) resolves from local Pack Store!
+    // 6. Direct `--profile reference` resolves the installed pack from Pack Store.
     let logical_verify = mechcore_with_store(&store)
-        .args(["--pack", "reference", "verify"])
+        .args(["--profile", "reference", "verify"])
         .arg(&layout_path)
         .output()
         .unwrap();
@@ -496,7 +582,7 @@ fn pack_bundle_inspect_store_sources_and_mpack_overlays_work_end_to_end() {
         String::from_utf8_lossy(&logical_verify.stderr)
     );
 
-    // 7. Bundle & install a pure asset-only overlay .mpack and verify fingerprint stays identical.
+    // 7. Bundle & install a pure asset-only overlay .mpack.
     let asset_overlay_dir = tmp.path().join("hd_skin");
     fs::create_dir_all(asset_overlay_dir.join("assets/i18n")).unwrap();
     fs::write(
@@ -522,25 +608,94 @@ fn pack_bundle_inspect_store_sources_and_mpack_overlays_work_end_to_end() {
         .arg(&overlay_mpack)
         .output()
         .unwrap();
-    assert!(
-        ov_bundle.status.success(),
-        "{}",
-        String::from_utf8_lossy(&ov_bundle.stderr)
-    );
+    assert!(ov_bundle.status.success());
     let ov_install = mechcore_with_store(&store)
         .args(["pack", "add"])
         .arg(&overlay_mpack)
         .output()
         .unwrap();
+    assert!(ov_install.status.success());
+
+    // 8. Create a named declarative profile combining `reference` + `hd-skin`,
+    //    inspect it, activate it with `pack profile use`, and run `rpc` & `verify`
+    //    WITHOUT passing `--profile` or `MECHCORE_PROFILE`!
+    let prof_set = mechcore_with_store(&store)
+        .args([
+            "pack",
+            "profile",
+            "set",
+            "ref-hd",
+            "--base",
+            "reference",
+            "--overlay",
+            "hd-skin",
+        ])
+        .output()
+        .unwrap();
     assert!(
-        ov_install.status.success(),
+        prof_set.status.success(),
         "{}",
-        String::from_utf8_lossy(&ov_install.stderr)
+        String::from_utf8_lossy(&prof_set.stderr)
+    );
+    let prof_set_json: Value = serde_json::from_slice(&prof_set.stdout).unwrap();
+    assert_eq!(prof_set_json["schema"], "mechcore.pack-profile");
+    assert_eq!(prof_set_json["profile"]["name"], "ref-hd");
+    assert_eq!(prof_set_json["pack_info"]["fingerprint"], fingerprint);
+    assert_eq!(prof_set_json["has_assets"], true);
+
+    let prof_use = mechcore_with_store(&store)
+        .args(["pack", "profile", "use", "ref-hd"])
+        .output()
+        .unwrap();
+    assert!(
+        prof_use.status.success(),
+        "{}",
+        String::from_utf8_lossy(&prof_use.stderr)
+    );
+    let prof_use_json: Value = serde_json::from_slice(&prof_use.stdout).unwrap();
+    assert_eq!(prof_use_json["active"], "ref-hd");
+
+    let prof_list = mechcore_with_store(&store)
+        .args(["pack", "profile", "list"])
+        .output()
+        .unwrap();
+    assert!(prof_list.status.success());
+    let prof_list_json: Value = serde_json::from_slice(&prof_list.stdout).unwrap();
+    assert_eq!(prof_list_json["active"], "ref-hd");
+    assert_eq!(prof_list_json["profiles"][0]["active"], true);
+
+    // Decoy directory in CWD sharing the active profile's name must NOT hijack
+    // `pack profile show` (with no operand) or implicit profile resolution.
+    let decoy_cwd = tmp.path().join("decoy-cwd");
+    fs::create_dir_all(decoy_cwd.join("ref-hd")).unwrap();
+    let prof_show = mechcore_with_store(&store)
+        .current_dir(&decoy_cwd)
+        .args(["pack", "profile", "show"])
+        .output()
+        .unwrap();
+    assert!(
+        prof_show.status.success(),
+        "{}",
+        String::from_utf8_lossy(&prof_show.stderr)
+    );
+    let prof_show_json: Value = serde_json::from_slice(&prof_show.stdout).unwrap();
+    assert_eq!(prof_show_json["pack_info"]["fingerprint"], fingerprint);
+    assert_eq!(prof_show_json["overlays"].as_array().unwrap().len(), 1);
+
+    // Implicit active-profile works with zero --profile flag and zero MECHCORE_PROFILE!
+    let active_verify = mechcore_with_store(&store)
+        .arg("verify")
+        .arg(&layout_path)
+        .output()
+        .unwrap();
+    assert!(
+        active_verify.status.success(),
+        "{}",
+        String::from_utf8_lossy(&active_verify.stderr)
     );
 
-    // Run `rpc initialize` with logical base pack + logical asset-only overlay!
     let mut rpc = mechcore_with_store(&store)
-        .args(["--pack", "reference", "--overlay", "hd-skin", "rpc"])
+        .arg("rpc")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -564,7 +719,24 @@ fn pack_bundle_inspect_store_sources_and_mpack_overlays_work_end_to_end() {
     let init_reply: Value = serde_json::from_slice(&rpc_out.stdout).unwrap();
     assert_eq!(init_reply["result"]["pack"]["fingerprint"], fingerprint);
 
-    // 8. `pack list` lists both base pack and overlay; `pack remove` removes them cleanly.
+    // Removing the active profile clears `active-profile` cleanly.
+    let rm_prof = mechcore_with_store(&store)
+        .args(["pack", "profile", "remove", "ref-hd"])
+        .output()
+        .unwrap();
+    assert!(rm_prof.status.success());
+    let rm_prof_json: Value = serde_json::from_slice(&rm_prof.stdout).unwrap();
+    assert_eq!(rm_prof_json["cleared_active"], true);
+
+    // After removal, verify without --profile refuses again (exit 2).
+    let after_clear = mechcore_with_store(&store)
+        .arg("verify")
+        .arg(&layout_path)
+        .output()
+        .unwrap();
+    assert_eq!(after_clear.status.code(), Some(2));
+
+    // 9. `pack list` & `pack remove` clean up base pack, overlay, and source.
     let list_out = mechcore_with_store(&store)
         .args(["pack", "list"])
         .output()
@@ -577,20 +749,12 @@ fn pack_bundle_inspect_store_sources_and_mpack_overlays_work_end_to_end() {
         .args(["pack", "remove", "--overlay", "hd-skin@1.0.0"])
         .output()
         .unwrap();
-    assert!(
-        rm_overlay.status.success(),
-        "{}",
-        String::from_utf8_lossy(&rm_overlay.stderr)
-    );
+    assert!(rm_overlay.status.success());
     let rm_pack = mechcore_with_store(&store)
         .args(["pack", "remove", "reference"])
         .output()
         .unwrap();
-    assert!(
-        rm_pack.status.success(),
-        "{}",
-        String::from_utf8_lossy(&rm_pack.stderr)
-    );
+    assert!(rm_pack.status.success());
     let rm_src = mechcore_with_store(&store)
         .args(["pack", "source", "remove", "mirror-repo"])
         .output()

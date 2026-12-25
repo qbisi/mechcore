@@ -48,6 +48,7 @@ pub mod opening;
 pub mod pack;
 #[cfg(feature = "archive-memory")]
 pub mod pack_archive;
+pub mod pack_profile;
 pub mod project;
 pub mod random;
 pub mod reactor_damage;
@@ -108,6 +109,10 @@ pub use pack_archive::{
 #[cfg(feature = "archive-memory")]
 pub use pack_archive::{
     MAX_ARCHIVE_ENTRIES, MAX_ARCHIVE_UNCOMPRESSED_BYTES, MAX_JSON_ENTRY_BYTES, sha256_bytes,
+};
+pub use pack_profile::{
+    PROFILE_SCHEMA_VERSION, PackProfile, ProfileError, ProfileErrorKind, ProfileOrigin,
+    RemovedProfile, ResolvedProfile, StoredProfile,
 };
 pub use rules::{
     BoardGeometry, ShopPrice, SideDeployer, battle_skill_area_legal, evaluate_match_result,

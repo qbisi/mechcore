@@ -88,7 +88,7 @@ def encode(value):
 
 def conversion(binary, workers, args):
     pack = str(mechcore_rpc.find_pack())
-    command = [binary, "--pack", pack, "convert", args.input, "--to", args.to]
+    command = [binary, "--profile", pack, "convert", args.input, "--to", args.to]
     for option, value in [("--parallel", workers), ("--seed", args.seed), ("--round", args.round)]:
         if value is not None:
             command.extend([option, str(value)])
@@ -187,7 +187,7 @@ def simulation(binary, workers, args, stack, *, fight=None):
     pack = str(mechcore_rpc.find_pack())
     process = stack.enter_context(
         subprocess.Popen(
-            [binary, "--pack", pack, "rpc", "--parallel", str(workers or 1)],
+            [binary, "--profile", pack, "rpc", "--parallel", str(workers or 1)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
         )

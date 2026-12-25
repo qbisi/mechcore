@@ -10,7 +10,6 @@ repository = "https://github.com/qbisi/mechcore"
 [features]
 default = ["convert", "pack-manager"]
 convert = ["mechcore-document/convert", "mechcore-engine/convert"]
-profile = ["dep:pprof"]
 pack-manager = ["dep:rustls", "dep:ureq"]
 mechabellum-tests = [
     "convert",
@@ -39,7 +38,6 @@ yaml_serde.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
-pprof = { version = "0.15", default-features = false, features = ["flamegraph"], optional = true }
 
 [target.'cfg(target_env = "musl")'.dependencies]
 mimalloc = "0.1.52"

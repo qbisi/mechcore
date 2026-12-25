@@ -4,7 +4,16 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use mechcore_document::{PackKind, bundle_pack_dir, inspect_pack};
+use mechcore_document::{
+    PROFILE_SCHEMA_VERSION, PackKind, PackProfile, ProfileOrigin, StoredProfile, bundle_pack_dir,
+    inspect_pack,
+    pack_profile::{
+        clear_active_profile, list_profiles, normalize_stored_entry, read_active_profile,
+        remove_profile, resolve_pack_profile, resolve_profile_target_in, resolve_stored_profile,
+        save_profile, set_active_profile,
+    },
+};
+use mechcore_engine::{MechEngine, PackInfo};
 use serde::Serialize;
 
 use crate::cli::{Args, Failure, Format, Outcome, Verdict, emit};
@@ -100,9 +109,56 @@ struct PackSourceRemoveOutput {
     url: String,
 }
 
+#[derive(Serialize)]
+struct PackProfileOutput {
+    schema: &'static str,
+    profile: StoredProfile,
+    pack_info: PackInfo,
+    has_assets: bool,
+}
+
+#[derive(Serialize)]
+struct PackProfilesOutput {
+    schema: &'static str,
+    store: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    active: Option<String>,
+    profiles: Vec<StoredProfile>,
+}
+
+#[derive(Serialize)]
+struct PackProfileShowOutput {
+    schema: &'static str,
+    origin: ProfileOrigin,
+    base: String,
+    overlays: Vec<String>,
+    pack_info: PackInfo,
+    has_assets: bool,
+}
+
+#[derive(Serialize)]
+struct PackProfileUseOutput {
+    schema: &'static str,
+    active: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    previous: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    profile: Option<StoredProfile>,
+}
+
+#[derive(Serialize)]
+struct PackProfileRemoveOutput {
+    schema: &'static str,
+    name: String,
+    path: String,
+    cleared_active: bool,
+}
+
 pub(crate) fn run(mut args: Args) -> Outcome {
-    let verb = args.operand("a pack subcommand: list, inspect, bundle, add, remove, or source")?;
+    let verb =
+        args.operand("a pack subcommand: profile, list, inspect, bundle, add, remove, or source")?;
     match verb.as_str() {
+        "profile" => run_profile(args),
         "list" => run_list(args),
         "inspect" => run_inspect(args),
         "bundle" => run_bundle(args),
@@ -110,7 +166,7 @@ pub(crate) fn run(mut args: Args) -> Outcome {
         "remove" => run_remove(args),
         "source" => run_source(args),
         other => Err(Failure::usage(format!(
-            "pack has no verb {other:?}; expected list, inspect, bundle, add, remove, or source"
+            "pack has no verb {other:?}; expected profile, list, inspect, bundle, add, remove, or source"
         ))),
     }
 }
@@ -435,6 +491,252 @@ fn format_available_text(packs: &[AvailablePack]) -> String {
             item.version,
             item.kind,
             item.fingerprint.as_deref().unwrap_or("-"),
+        );
+    }
+    out
+}
+
+fn run_profile(mut args: Args) -> Outcome {
+    let verb = args.operand("a pack profile subcommand: set, list, show, use, or remove")?;
+    let store = store_root()?;
+    match verb.as_str() {
+        "set" => run_profile_set(args, &store),
+        "list" => run_profile_list(args, &store),
+        "show" => run_profile_show(args, &store),
+        "use" => run_profile_use(args, &store),
+        "remove" => run_profile_remove(args, &store),
+        other => Err(Failure::usage(format!(
+            "pack profile has no verb {other:?}; expected set, list, show, use, or remove"
+        ))),
+    }
+}
+
+fn run_profile_set(mut args: Args, store: &Path) -> Outcome {
+    let format = args.format()?;
+    let force = args.flag("--force")?;
+    let base_raw = args
+        .value("--base")?
+        .ok_or_else(|| Failure::usage("pack profile set requires --base <pack>"))?;
+    let overlay_raws = args.values("--overlay")?;
+    let name = args.operand("a profile name")?;
+    args.finish()?;
+
+    let base = normalize_stored_entry(&base_raw, PackKind::Pack)?;
+    let overlays = overlay_raws
+        .iter()
+        .map(|item| normalize_stored_entry(item, PackKind::Overlay))
+        .collect::<Result<Vec<_>, _>>()?;
+    let spec = PackProfile {
+        schema_version: PROFILE_SCHEMA_VERSION,
+        base,
+        overlays,
+    };
+
+    // Fail-closed validation: resolve and compile the full pack stack before
+    // persisting the profile into the store.
+    let resolved = resolve_pack_profile(
+        Some(store),
+        None,
+        &spec,
+        ProfileOrigin::DirectPack {
+            target: name.clone(),
+        },
+    )?;
+    let engine = MechEngine::load_resolved_profile(&resolved)?;
+    let pack_info = engine.pack_info();
+    let has_assets = engine.has_assets();
+
+    let saved = save_profile(store, &name, &spec, force)?;
+    if format == Format::Text {
+        println!(
+            "saved profile {} -> {} (base={}, overlays={}, fingerprint={})",
+            saved.name,
+            saved.path.display(),
+            saved.base,
+            saved.overlays.len(),
+            pack_info.fingerprint
+        );
+    } else {
+        emit(
+            &PackProfileOutput {
+                schema: "mechcore.pack-profile",
+                profile: saved,
+                pack_info,
+                has_assets,
+            },
+            format,
+        )?;
+    }
+    Ok(Verdict::Yes)
+}
+
+fn run_profile_list(mut args: Args, store: &Path) -> Outcome {
+    let format = args.format()?;
+    args.finish()?;
+
+    let active = read_active_profile(store)?;
+    let profiles = list_profiles(store)?;
+    if format == Format::Text {
+        print!("{}", format_profiles_text(&profiles));
+    } else {
+        emit(
+            &PackProfilesOutput {
+                schema: "mechcore.pack-profiles",
+                store: store.display().to_string(),
+                active,
+                profiles,
+            },
+            format,
+        )?;
+    }
+    Ok(Verdict::Yes)
+}
+
+fn run_profile_show(mut args: Args, store: &Path) -> Outcome {
+    let format = args.format()?;
+    let target = if args.is_empty() {
+        None
+    } else {
+        Some(args.operand("a profile name, profile file, or pack reference")?)
+    };
+    args.finish()?;
+
+    let resolved = if let Some(t) = target {
+        resolve_profile_target_in(Some(store), &t)?
+    } else {
+        let active_name = read_active_profile(store)?.ok_or_else(|| {
+            Failure::usage(
+                "no active profile is set; pass <name|file> or run `mechcore pack profile use <name>`",
+            )
+        })?;
+        resolve_stored_profile(store, &active_name)?
+    };
+    let engine = MechEngine::load_resolved_profile(&resolved)?;
+    let pack_info = engine.pack_info();
+    let has_assets = engine.has_assets();
+    let out = PackProfileShowOutput {
+        schema: "mechcore.pack-profile-show",
+        origin: resolved.origin,
+        base: resolved.base.display().to_string(),
+        overlays: resolved
+            .overlays
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect(),
+        pack_info,
+        has_assets,
+    };
+    if format == Format::Text {
+        println!(
+            "pack={}@{} compat_build={} fingerprint={} assets={} fsm={}",
+            out.pack_info.id,
+            out.pack_info.version,
+            out.pack_info.compat_build,
+            out.pack_info.fingerprint,
+            out.has_assets,
+            out.pack_info.behavior_machines.len()
+        );
+        println!("base={}", out.base);
+        for (i, ov) in out.overlays.iter().enumerate() {
+            println!("overlay[{i}]={ov}");
+        }
+    } else {
+        emit(&out, format)?;
+    }
+    Ok(Verdict::Yes)
+}
+
+fn run_profile_use(mut args: Args, store: &Path) -> Outcome {
+    let format = args.format()?;
+    let clear = args.flag("--clear")?;
+    if clear {
+        args.finish()?;
+        let previous = clear_active_profile(store)?;
+        if format == Format::Text {
+            match &previous {
+                Some(prev) => println!("cleared active profile (was {prev})"),
+                None => println!("no active profile was set"),
+            }
+        } else {
+            emit(
+                &PackProfileUseOutput {
+                    schema: "mechcore.pack-profile-use",
+                    active: None,
+                    previous,
+                    profile: None,
+                },
+                format,
+            )?;
+        }
+        return Ok(Verdict::Yes);
+    }
+    let name = args.operand("a profile name (or --clear)")?;
+    args.finish()?;
+
+    let previous = read_active_profile(store)?;
+    let profile = set_active_profile(store, &name)?;
+    if format == Format::Text {
+        println!(
+            "active profile set to {} (base={}, overlays={})",
+            profile.name,
+            profile.base,
+            profile.overlays.len()
+        );
+    } else {
+        emit(
+            &PackProfileUseOutput {
+                schema: "mechcore.pack-profile-use",
+                active: Some(profile.name.clone()),
+                previous,
+                profile: Some(profile),
+            },
+            format,
+        )?;
+    }
+    Ok(Verdict::Yes)
+}
+
+fn run_profile_remove(mut args: Args, store: &Path) -> Outcome {
+    let format = args.format()?;
+    let name = args.operand("a profile name")?;
+    args.finish()?;
+
+    let removed = remove_profile(store, &name)?;
+    let out = PackProfileRemoveOutput {
+        schema: "mechcore.pack-profile-remove",
+        name: removed.name,
+        path: removed.path.display().to_string(),
+        cleared_active: removed.cleared_active,
+    };
+    if format == Format::Text {
+        let note = if out.cleared_active {
+            " (cleared active profile)"
+        } else {
+            ""
+        };
+        println!("removed profile {}{note}", out.name);
+    } else {
+        emit(&out, format)?;
+    }
+    Ok(Verdict::Yes)
+}
+
+fn format_profiles_text(profiles: &[StoredProfile]) -> String {
+    if profiles.is_empty() {
+        return "no profiles defined\n".to_owned();
+    }
+    let mut out = String::new();
+    for item in profiles {
+        let marker = if item.active { "* " } else { "  " };
+        let overlays = if item.overlays.is_empty() {
+            "-".to_owned()
+        } else {
+            item.overlays.join(", ")
+        };
+        let _ = writeln!(
+            &mut out,
+            "{marker}{}  base={}  overlays={overlays}",
+            item.name, item.base
         );
     }
     out

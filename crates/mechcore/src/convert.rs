@@ -63,7 +63,6 @@ pub(crate) fn run(mut arguments: Args, engine: &Arc<MechEngine>) -> Outcome {
     let round = arguments.parsed::<i32>("--round", "a round number")?;
     let parallel =
         arguments.parsed::<NonZeroUsize>("--parallel", "a positive number of worker threads")?;
-    let profile = arguments.value("--profile")?.map(PathBuf::from);
     let to = arguments
         .value("--to")?
         .ok_or_else(|| Failure::usage("expected --to <kind>: the kind to convert to"))?;
@@ -87,17 +86,7 @@ pub(crate) fn run(mut arguments: Args, engine: &Arc<MechEngine>) -> Outcome {
     };
     let (from, bytes) = Kind::read(&request.input)?;
     validate(&request, from)?;
-    let mut answer = crate::profile::sampled(profile.as_deref(), force, || {
-        convert(engine, &request, from, &bytes)
-    })?;
-    if let (Some(profile), Answer::Report { value, .. }) = (&profile, &mut answer)
-        && let Some(fields) = value.as_object_mut()
-    {
-        fields.insert(
-            "flamegraph".to_owned(),
-            Value::String(profile.display().to_string()),
-        );
-    }
+    let answer = convert(engine, &request, from, &bytes)?;
     match answer {
         Answer::Document(text) => print!("{text}"),
         Answer::Report {

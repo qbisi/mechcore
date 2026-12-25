@@ -35,14 +35,14 @@ def find_binary(explicit: Path | str | None = None) -> Path:
     return ROOT / "target/release/mechcore"
 
 
-def find_pack(explicit: Path | str | None = None) -> Path:
-    """Locate the ModPack directory (explicit path, MECHCORE_PACK, or repo packs/mechabellum)."""
+def find_pack(explicit: Path | str | None = None) -> str:
+    """Locate the ModPack profile target (explicit value, MECHCORE_PROFILE, or repo packs/mechabellum)."""
     if explicit is not None:
-        return Path(explicit)
-    env_pack = os.environ.get("MECHCORE_PACK")
-    if env_pack:
-        return Path(env_pack)
-    return ROOT / "packs/mechabellum"
+        return str(explicit)
+    env_profile = os.environ.get("MECHCORE_PROFILE")
+    if env_profile:
+        return env_profile
+    return str(ROOT / "packs/mechabellum")
 
 
 class MechcoreRpc:
@@ -62,7 +62,7 @@ class MechcoreRpc:
         self._next_id = 0
 
     def __enter__(self) -> MechcoreRpc:
-        cmd = [str(self.binary), "--pack", str(self.pack), "rpc"]
+        cmd = [str(self.binary), "--profile", str(self.pack), "rpc"]
         if self.parallel is not None:
             cmd.extend(["--parallel", str(self.parallel)])
         self._proc = subprocess.Popen(
