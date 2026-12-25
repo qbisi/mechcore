@@ -360,6 +360,15 @@ def check_mechabellum_pack(fail, root=REPO, skipped=None):
     for path in sorted(mech_allowed - mech_tracked):
         fail(f"packs/mechabellum/: missing required file {path}")
     for path in sorted(mech_tracked - mech_allowed):
+        if path.startswith("packs/mechabellum/behaviors/") and path.endswith(".json") and path.count("/") == 3:
+            try:
+                beh = json.loads((root / path).read_text(encoding="utf-8"))
+            except json.JSONDecodeError as exc:
+                fail(f"{path}: invalid JSON ({exc})")
+                continue
+            if not isinstance(beh, dict) or beh.get("schema_version") != 1:
+                fail(f"{path}: behavior file must be a JSON object with schema_version 1")
+            continue
         fail(f"{path}: unexpected file under packs/mechabellum/")
 
     meta_path = root / "packs" / "mechabellum" / "data" / "meta.json"

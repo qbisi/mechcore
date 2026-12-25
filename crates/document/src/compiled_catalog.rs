@@ -23,6 +23,7 @@ impl Drop for ActiveCatalogGuard {
     }
 }
 
+use crate::behaviors::CompiledBehaviorSet;
 pub use crate::build_catalog::{AliasesCatalog, ContraptionKind, SemanticBindings};
 use crate::build_catalog::{
     BattleSkillMapRuleSpec, BattleSkillShapeSpec, BuildCatalog, CommanderSkillEffectSpec,
@@ -163,6 +164,7 @@ pub struct CompiledCatalog {
     pub pack_version: String,
     pub fingerprint: String,
     pub aliases: AliasesCatalog,
+    pub behaviors: Arc<CompiledBehaviorSet>,
     pub build: String,
     pub units: BTreeMap<String, UnitCatalogEntry>,
     units_by_id: BTreeMap<i32, String>,
@@ -578,12 +580,14 @@ impl CompiledCatalog {
     ///
     /// Returns an error if cross-table validation fails.
     pub fn from_pack(pack: &crate::pack::ModPack) -> Result<Self, String> {
+        let behaviors = Arc::new(pack.behaviors.compile_for_catalog(&pack.catalog)?);
         Self::from_parts(
             Arc::clone(&pack.catalog),
             pack.manifest.id.clone(),
             pack.manifest.version.clone(),
             pack.fingerprint.clone(),
             pack.aliases.clone(),
+            behaviors,
         )
     }
 
@@ -601,6 +605,7 @@ impl CompiledCatalog {
             version,
             fingerprint,
             AliasesCatalog::default(),
+            Arc::new(CompiledBehaviorSet::default()),
         )
     }
 
@@ -611,6 +616,7 @@ impl CompiledCatalog {
         pack_version: String,
         fingerprint: String,
         aliases: AliasesCatalog,
+        behaviors: Arc<CompiledBehaviorSet>,
     ) -> Result<Self, String> {
         let build = raw.build.clone();
 
@@ -895,6 +901,7 @@ impl CompiledCatalog {
             pack_version,
             fingerprint,
             aliases,
+            behaviors,
             build,
             units,
             units_by_id,

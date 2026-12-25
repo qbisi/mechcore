@@ -164,11 +164,9 @@ impl Simulation {
         }
         self.count_experience(source, source_team, target, stroke.killed)?;
         self.count_kill(source, target, stroke.killed)?;
-        // Notify reactive armor tracking of actual life lost.
-        if let FightActorRef::Unit(id) = target
-            && let Some(actor) = self.actors.get_mut(&id)
-        {
-            actor.reactive_armor_hit(stroke.actual);
+        // Notify declarative FSM behaviors of actual life lost.
+        if let FightActorRef::Unit(id) = target {
+            self.fsm_on_damaged(id, stroke.actual)?;
         }
         let narrow =
             |value: i64| i32::try_from(value).map_err(|_| Error::new("a counted hit exceeds i32"));

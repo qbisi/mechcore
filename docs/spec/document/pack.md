@@ -12,7 +12,7 @@
   - `mechcore-document` 同时负责 `data/`、`compat/` 与 `assets/`（清单结构校验、源包路径重定基与 RFC 7396 叠层合并）的静态解析；
   - `mechcore-simulation` 与 `mechcore-mcfr` 只读取编译后的规则目录，完全忽略 `assets/`；`assets/` 的任何变更均**不影响** `fingerprint`；
   - 既支持自创完整包将 `data/` 与 `assets/` 一体化打包，也支持在纯规则基础包之上叠加**纯资产叠层包（Asset-only Overlay）**。
-- **行为扩展预留**：本规范仅定义包容器、清单、数据分片、资产清单、叠层合并语义与扩展声明位；自定义声明式状态机（`behaviors`）的指令集与运行时执行契约由后续仿真契约单独定义。
+- **声明式行为扩展（`behaviors_v1`）**：规则包可在 `capabilities` 中声明 `"behaviors_v1"` 并通过 `behaviors` 字段指向声明式状态机目录（按文件名排序合并目录下全部 `*.json`）或单文件 JSON；状态机定义参与 `fingerprint` 计算，并在包编译阶段绑定 `data/technologies.json` 参数。
 
 与本格式族其余文档的分工：
 
@@ -48,6 +48,8 @@
 ├── compat/                 # 可选：跨版本迁移与退役卡清单
 │   ├── aliases.json
 │   └── retired.json
+├── behaviors/              # 可选：声明式状态机目录（也可为单文件，需声明 behaviors_v1 能力）
+│   └── *.json
 └── assets/                 # 可选：前端视觉与本地化资产（仿真内核与指纹忽略）
     ├── manifest.json       # 视觉/动作/VFX/图集语义绑定清单
     ├── i18n/               # 多语言展示名称与效果说明
@@ -131,8 +133,8 @@
 | `data_file` | 字符串 | 可选 | 相对包根目录的单文件完整目录 JSON 路径；不得包含 `..` 或绝对路径。与 `data_dir` 互斥。 |
 | `compat_dir` | 字符串 | 可选 | 相对包根目录的兼容清单目录路径（若存在则读取其中可选的 `aliases.json` 与 `retired.json`）。 |
 | `assets_manifest` | 字符串 | 可选 | 相对包根目录的前端视觉与本地化清单路径（惯例为 `"assets/manifest.json"`）；不得包含 `..` 或绝对路径。仿真内核与规则指纹忽略该路径内容。 |
-| `capabilities` | 字符串数组 | 可选 | 声明本包依赖的引擎能力集（默认 `["builtin_v1"]`）。出现当前引擎不支持的能力名时在加载阶段严格拒绝（fail-closed）。 |
-| `behaviors` | 字符串 | 可选 | **预留扩展位**：相对包根目录的声明式自定义状态机目录/文件路径。在行为状态机运行时契约落地前，若声明非空 `behaviors` 且未获当前引擎能力集支持，加载器必须显式拒绝。 |
+| `capabilities` | 字符串数组 | 可选 | 声明本包依赖的引擎能力集（默认 `["builtin_v1"]`；支持 `"behaviors_v1"`）。出现当前引擎不支持的能力名时在加载阶段严格拒绝（fail-closed）。 |
+| `behaviors` | 字符串 | 可选 | 相对包根目录的声明式状态机目录（合并其下全部 `*.json`）或单文件路径；声明非空 `behaviors` 时须在 `capabilities` 中包含 `"behaviors_v1"`，否则加载器显式拒绝。 |
 
 完整基础包 `pack.json` 示例：
 

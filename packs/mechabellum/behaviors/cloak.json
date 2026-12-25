@@ -1,0 +1,239 @@
+{
+  "schema_version": 1,
+  "machines": [
+    {
+      "id": "cloak_fsm",
+      "bind": { "kind": "tech_kind", "effect_kind": "moveAbilityDynamicTechDatas" },
+      "phase": "tick_start",
+      "vars": { "enter": 0, "exit": 0, "enabled": 0 },
+      "initial": "uninit",
+      "states": [
+        { "name": "uninit" },
+        { "name": "none" },
+        { "name": "entering" },
+        { "name": "cloaked", "visibility": "disappear" },
+        { "name": "leaving" }
+      ],
+      "transitions": [
+        {
+          "on": "fight_start",
+          "from": ["uninit"],
+          "guard": { "op": "not_travelling" },
+          "to": "entering",
+          "actions": [
+            { "op": "set_var", "var": "enter", "value": "steps(tech:cloak_delay)" },
+            { "op": "set_var", "var": "exit", "value": 0 },
+            { "op": "set_var", "var": "enabled", "value": 1 }
+          ]
+        },
+        {
+          "on": "fight_start",
+          "from": ["uninit"],
+          "guard": { "op": "is_travelling" },
+          "to": "entering",
+          "actions": [
+            { "op": "set_var", "var": "enter", "value": "steps(tech:cloak_delay)" },
+            { "op": "set_var", "var": "exit", "value": 0 },
+            { "op": "set_var", "var": "enabled", "value": 0 }
+          ]
+        },
+        {
+          "on": "mid_join",
+          "from": ["uninit", "none", "entering", "cloaked", "leaving"],
+          "to": "none",
+          "actions": [
+            { "op": "set_var", "var": "enabled", "value": 1 }
+          ]
+        },
+        {
+          "on": "tick",
+          "from": ["leaving"],
+          "actions": [
+            { "op": "add_var", "var": "exit", "value": 1 }
+          ],
+          "stop": false
+        },
+        {
+          "on": "tick",
+          "from": ["leaving"],
+          "guard": { "op": "var_cmp", "var": "exit", "cmp": "ge", "rhs": "steps(tech:cloak_exit_delay)" },
+          "to": "none",
+          "actions": [
+            { "op": "set_var", "var": "exit", "value": 0 },
+            { "op": "set_visibility", "visibility": "normal" }
+          ]
+        },
+        {
+          "on": "tick",
+          "from": ["none"],
+          "guard": {
+            "op": "all",
+            "guards": [
+              { "op": "var_cmp", "var": "enabled", "cmp": "eq", "rhs": 1 },
+              { "op": "main_searcher_active" },
+              { "op": "nearest_detected_beyond_main_range" }
+            ]
+          },
+          "to": "entering"
+        },
+        {
+          "on": "tick",
+          "from": ["entering"],
+          "guard": {
+            "op": "all",
+            "guards": [
+              { "op": "var_cmp", "var": "enabled", "cmp": "eq", "rhs": 1 },
+              { "op": "main_searcher_active" },
+              { "op": "nearest_detected_beyond_main_range" }
+            ]
+          },
+          "actions": [
+            { "op": "add_var", "var": "enter", "value": 1 }
+          ],
+          "stop": false
+        },
+        {
+          "on": "tick",
+          "from": ["entering"],
+          "guard": {
+            "op": "all",
+            "guards": [
+              { "op": "var_cmp", "var": "enabled", "cmp": "eq", "rhs": 1 },
+              { "op": "main_searcher_active" },
+              { "op": "nearest_detected_beyond_main_range" },
+              { "op": "var_cmp", "var": "enter", "cmp": "ge", "rhs": "steps(tech:cloak_delay)" }
+            ]
+          },
+          "to": "cloaked",
+          "actions": [
+            { "op": "set_var", "var": "enter", "value": 0 }
+          ]
+        },
+        {
+          "on": "tick",
+          "from": ["entering"],
+          "guard": {
+            "op": "all",
+            "guards": [
+              { "op": "var_cmp", "var": "enabled", "cmp": "eq", "rhs": 1 },
+              {
+                "op": "not",
+                "guard": {
+                  "op": "all",
+                  "guards": [
+                    { "op": "main_searcher_active" },
+                    { "op": "nearest_detected_beyond_main_range" }
+                  ]
+                }
+              }
+            ]
+          },
+          "actions": [
+            { "op": "set_var", "var": "enter", "value": 0 }
+          ],
+          "stop": true
+        },
+        {
+          "on": "tick",
+          "from": ["cloaked"],
+          "guard": {
+            "op": "all",
+            "guards": [
+              { "op": "var_cmp", "var": "enabled", "cmp": "eq", "rhs": 1 },
+              {
+                "op": "not",
+                "guard": {
+                  "op": "all",
+                  "guards": [
+                    { "op": "main_searcher_active" },
+                    { "op": "nearest_detected_beyond_main_range" }
+                  ]
+                }
+              }
+            ]
+          },
+          "to": "leaving",
+          "actions": [
+            { "op": "set_var", "var": "exit", "value": 0 }
+          ]
+        },
+        {
+          "on": "attack_performed",
+          "from": ["cloaked"],
+          "to": "leaving",
+          "actions": [
+            { "op": "set_var", "var": "exit", "value": 0 }
+          ]
+        },
+        {
+          "on": "attack_performed",
+          "from": ["entering"],
+          "actions": [
+            { "op": "set_var", "var": "enter", "value": 0 }
+          ],
+          "stop": true
+        },
+        {
+          "on": "tech_disable",
+          "from": ["cloaked"],
+          "to": "leaving",
+          "actions": [
+            { "op": "set_var", "var": "exit", "value": 0 },
+            { "op": "set_var", "var": "enabled", "value": 0 }
+          ]
+        },
+        {
+          "on": "tech_disable",
+          "from": ["entering"],
+          "actions": [
+            { "op": "set_var", "var": "enter", "value": 0 },
+            { "op": "set_var", "var": "enabled", "value": 0 }
+          ],
+          "stop": true
+        },
+        {
+          "on": "tech_disable",
+          "from": ["none", "leaving"],
+          "actions": [
+            { "op": "set_var", "var": "enabled", "value": 0 }
+          ],
+          "stop": true
+        },
+        {
+          "on": "tech_enable",
+          "from": ["none", "entering", "cloaked", "leaving"],
+          "to": "none",
+          "actions": [
+            { "op": "set_var", "var": "enabled", "value": 1 }
+          ]
+        },
+        {
+          "on": "death",
+          "from": ["cloaked"],
+          "to": "none",
+          "actions": [
+            { "op": "set_visibility", "visibility": "normal" },
+            { "op": "set_var", "var": "enabled", "value": 0 }
+          ]
+        },
+        {
+          "on": "death",
+          "from": ["entering"],
+          "actions": [
+            { "op": "set_var", "var": "enter", "value": 0 },
+            { "op": "set_var", "var": "enabled", "value": 0 }
+          ],
+          "stop": true
+        },
+        {
+          "on": "death",
+          "from": ["none", "leaving"],
+          "actions": [
+            { "op": "set_var", "var": "enabled", "value": 0 }
+          ],
+          "stop": true
+        }
+      ]
+    }
+  ]
+}

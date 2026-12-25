@@ -10,5 +10,6 @@
   "compat_build": "2.2.0.0.2409",
   "data_dir": "data",
   "compat_dir": "compat",
-  "capabilities": ["builtin_v1"]
+  "capabilities": ["builtin_v1", "behaviors_v1"],
+  "behaviors": "behaviors"
 }

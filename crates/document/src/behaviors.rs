@@ -1,0 +1,1046 @@
+//! Declarative finite-state machine (`behaviors_v1`) schema, validation, and
+//! compilation for `ModPack` unit/technology behaviors.
+//!
+//! All numeric values use deterministic Q32.32 fixed-point (`i64`) or integer
+//! counters—no floating-point values, dynamic scripts, or unbounded loops are
+//! admitted. Packs declaring `behaviors` must opt into the `"behaviors_v1"`
+//! capability in `pack.json`.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::build_catalog::BuildCatalog;
+
+/// Capability string required in `pack.json` when declaring `behaviors`.
+pub const BEHAVIORS_V1_CAPABILITY: &str = "behaviors_v1";
+
+/// Current schema version for behavior JSON documents.
+pub const BEHAVIORS_SCHEMA_VERSION: u32 = 1;
+
+/// Maximum number of inline `i64` register slots per FSM instance.
+pub const MAX_FSM_VARS: usize = 4;
+
+/// Maximum number of states per FSM machine (indexed into a `u32` bitmask).
+pub const MAX_FSM_STATES: usize = 32;
+
+/// Root JSON document referenced by `pack.json`'s `behaviors` field (either a
+/// single file or one file inside a `behaviors/` directory).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BehaviorSet {
+    #[serde(default = "default_schema_version")]
+    pub schema_version: u32,
+    #[serde(default)]
+    pub machines: Vec<FsmMachineSpec>,
+}
+
+impl Default for BehaviorSet {
+    fn default() -> Self {
+        Self {
+            schema_version: BEHAVIORS_SCHEMA_VERSION,
+            machines: Vec::new(),
+        }
+    }
+}
+
+const fn default_schema_version() -> u32 {
+    BEHAVIORS_SCHEMA_VERSION
+}
+
+impl BehaviorSet {
+    /// Returns `true` when no FSM machines are declared.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.machines.is_empty()
+    }
+
+    /// Parses and validates a behavior JSON document.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the JSON is malformed or violates schema/compile
+    /// invariants.
+    pub fn from_json(text: &str) -> Result<Self, String> {
+        let set: Self = serde_json::from_str(text)
+            .map_err(|error| format!("invalid behaviors JSON: {error}"))?;
+        set.validate()?;
+        Ok(set)
+    }
+
+    /// Extends `self` with machines from another file within the same pack,
+    /// rejecting duplicate machine `id`s.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any incoming machine `id` duplicates an existing one.
+    pub fn extend_unique(&mut self, other: Self) -> Result<(), String> {
+        for incoming in other.machines {
+            if self.machines.iter().any(|m| m.id == incoming.id) {
+                return Err(format!("duplicate FSM machine id {:?}", incoming.id));
+            }
+            self.machines.push(incoming);
+        }
+        Ok(())
+    }
+
+    /// Merges an overlay [`BehaviorSet`] into `self`, replacing machines with
+    /// matching `id` in place and appending new machines in declaration order.
+    pub fn merge_overlay(&mut self, overlay: Self) {
+        for incoming in overlay.machines {
+            if let Some(existing) = self.machines.iter_mut().find(|m| m.id == incoming.id) {
+                *existing = incoming;
+            } else {
+                self.machines.push(incoming);
+            }
+        }
+    }
+
+    /// Validates every declared machine and ensures standalone compilation
+    /// succeeds (without binding to a specific catalog).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first violated invariant.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.schema_version != BEHAVIORS_SCHEMA_VERSION {
+            return Err(format!(
+                "unsupported behaviors schema_version {}, expected {BEHAVIORS_SCHEMA_VERSION}",
+                self.schema_version
+            ));
+        }
+        let _ = self.compile()?;
+        Ok(())
+    }
+
+    /// Compiles all declared machines into dense index/bitmask tables ready for
+    /// zero-allocation per-tick execution (unbound to a specific catalog).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any machine has duplicate IDs, unknown state/var/param
+    /// references, or exceeds slot limits.
+    pub fn compile(&self) -> Result<CompiledBehaviorSet, String> {
+        let mut seen_ids = BTreeSet::new();
+        let mut machines = Vec::with_capacity(self.machines.len());
+        for spec in &self.machines {
+            if spec.id.trim().is_empty() {
+                return Err("FSM machine `id` must not be empty".to_owned());
+            }
+            if !seen_ids.insert(spec.id.clone()) {
+                return Err(format!("duplicate FSM machine id {:?}", spec.id));
+            }
+            machines.push(compile_machine(spec)?);
+        }
+        Ok(CompiledBehaviorSet { machines })
+    }
+
+    /// Compiles all declared machines and binds every `tech:*` parameter
+    /// reference against the pack's [`BuildCatalog`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if standalone compilation fails, a `tech` binding
+    /// names an unknown unit/technology, or a referenced `tech:<path>` field is
+    /// missing or non-integer on any matched technology.
+    pub fn compile_for_catalog(
+        &self,
+        catalog: &BuildCatalog,
+    ) -> Result<CompiledBehaviorSet, String> {
+        let mut compiled = self.compile()?;
+        compiled.bind_catalog(catalog)?;
+        Ok(compiled)
+    }
+}
+
+/// Which units/technologies an FSM machine attaches to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum BehaviorBind {
+    /// Attaches to every unit carrying a researched technology whose
+    /// `effect.kind` equals `effect_kind`.
+    TechKind { effect_kind: String },
+    /// Attaches to every unit matching `unit` that has researched `tech`.
+    Tech { unit: String, tech: String },
+    /// Attaches to every unit matching the catalog unit slug.
+    Unit { unit: String },
+}
+
+/// Tick execution phase and deterministic iteration ordering for `on: "tick"`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FsmPhase {
+    /// Event-driven only; never stepped on `tick`.
+    #[default]
+    None,
+    /// Runs at the beginning of each tick, sorted by `(team, z_q32, x_q32)`.
+    TickStart,
+    /// Runs after terrain clearing, in reverse activation order.
+    PostTerrain,
+}
+
+/// Events delivered to FSM instances during a fight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FsmEvent {
+    FightStart,
+    MidJoin,
+    Tick,
+    Damaged,
+    AttackPerformed,
+    MainAttackPerformed,
+    TechDisable,
+    TechEnable,
+    TimerFired,
+    Death,
+    FightEnd,
+}
+
+/// Overlay target channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FsmOverlayChannel {
+    Unit,
+    Skill,
+}
+
+/// Stat index addressed by an FSM overlay entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FsmOverlayStat {
+    AmplifyDamage,
+    Damage,
+    AttackRange,
+    MaxLife,
+    MoveSpeed,
+    AttackInterval,
+    SplashRange,
+    ProjectileSpeed,
+}
+
+/// Correction mode for an FSM overlay entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FsmOverlayMode {
+    /// Q32.32 multiplicative rate (positive adds, negative reduces; 0 is a no-op).
+    Rate,
+    /// Raw additive integer / Q32.32 seconds delta (0 is a no-op).
+    Value,
+    /// Q32.32 metres delta quantized to simulator millimetres (0 is a no-op).
+    MetersQ32,
+}
+
+/// Visibility level assignable by an FSM state or action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FsmVisibility {
+    Normal,
+    Disappear,
+    Stealth,
+}
+
+/// Comparison operator for integer/Q32.32 register guards.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FsmCmpOp {
+    Eq,
+    Ne,
+    Gt,
+    Ge,
+    Lt,
+    Le,
+    /// Epsilon-tolerant Q32.32 `>=` (`fpoint_greater_or_equal`).
+    FpointGe,
+}
+
+/// Source of an `i64` scalar value inside a guard, action, or overlay.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ValueExprSpec {
+    Literal(i64),
+    Named(String),
+}
+
+/// Declarative stat overlay applied while an FSM resides in a state.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FsmOverlaySpec {
+    pub channel: FsmOverlayChannel,
+    pub stat: FsmOverlayStat,
+    pub mode: FsmOverlayMode,
+    pub value: ValueExprSpec,
+}
+
+/// Declarative state specification.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct FsmStateSpec {
+    pub name: String,
+    #[serde(default)]
+    pub overlays: Vec<FsmOverlaySpec>,
+    /// Refresh unit life scaling upon entering this state.
+    #[serde(default)]
+    pub refresh_life_on_enter: bool,
+    /// Refresh unit life scaling upon leaving this state.
+    #[serde(default)]
+    pub refresh_life_on_exit: bool,
+    /// Optional visibility applied upon entering this state.
+    #[serde(default)]
+    pub visibility: Option<FsmVisibility>,
+    /// Lock unit motion into `MotionState::Stopped` upon entering this state.
+    #[serde(default)]
+    pub motion_stop: bool,
+    /// Mark this state as exporting `export_elapsed_var` in unit snapshots.
+    #[serde(default)]
+    pub export_elapsed: bool,
+}
+
+/// Declarative transition guard expression.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum FsmGuardSpec {
+    All {
+        guards: Vec<Self>,
+    },
+    Any {
+        guards: Vec<Self>,
+    },
+    Not {
+        guard: Box<Self>,
+    },
+    NotTravelling,
+    IsTravelling,
+    Alive,
+    DamageGtZero,
+    /// True while the unit's main searcher skill is not idle.
+    MainSearcherActive,
+    /// True when the unit has no detected nearest actor, or its nearest
+    /// detected actor lies strictly beyond the unit's main attack range
+    /// edge-to-edge.
+    NearestDetectedBeyondMainRange,
+    /// True when at least one non-construction enemy stands within main-skill
+    /// range.
+    HasEnemyInMainRange,
+    /// True when `current_life * (1 << 32) <= max_life * ratio_q32` (Q32.32).
+    LifeRatioLe {
+        ratio_q32: i64,
+    },
+    VarCmp {
+        var: String,
+        cmp: FsmCmpOp,
+        rhs: ValueExprSpec,
+    },
+}
+
+/// Declarative side-effect action executed when a transition fires.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum FsmActionSpec {
+    SetVar {
+        var: String,
+        value: ValueExprSpec,
+    },
+    AddVar {
+        var: String,
+        value: ValueExprSpec,
+    },
+    SubVar {
+        var: String,
+        value: ValueExprSpec,
+    },
+    SetVisibility {
+        visibility: FsmVisibility,
+    },
+    EnterMotionIdle,
+    /// Schedules a deterministic timer that delivers `FsmEvent::TimerFired`.
+    ScheduleTimer {
+        delay_q32: ValueExprSpec,
+    },
+    CancelTimers,
+    RefreshLife,
+}
+
+/// Declarative transition rule evaluated linearly in declaration order.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FsmTransitionSpec {
+    pub on: FsmEvent,
+    pub from: Vec<String>,
+    #[serde(default)]
+    pub guard: Option<FsmGuardSpec>,
+    #[serde(default)]
+    pub to: Option<String>,
+    #[serde(default)]
+    pub actions: Vec<FsmActionSpec>,
+    /// Whether firing this transition stops evaluating subsequent rules for the
+    /// same event delivery. Defaults to `true` when `to` is `Some(_)`, `false`
+    /// for in-place `to: None` rules unless explicitly overridden.
+    #[serde(default)]
+    pub stop: Option<bool>,
+}
+
+/// Declarative FSM machine specification.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FsmMachineSpec {
+    pub id: String,
+    pub bind: BehaviorBind,
+    #[serde(default)]
+    pub phase: FsmPhase,
+    #[serde(default)]
+    pub vars: BTreeMap<String, i64>,
+    #[serde(default)]
+    pub params: BTreeMap<String, i64>,
+    pub initial: String,
+    pub states: Vec<FsmStateSpec>,
+    pub transitions: Vec<FsmTransitionSpec>,
+    /// Optional register name exported to unit snapshots while in a state with
+    /// `export_elapsed: true`.
+    #[serde(default)]
+    pub export_elapsed_var: Option<String>,
+}
+
+/// Runtime value source resolved at compile time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompiledValue {
+    Literal(i64),
+    Var(u8),
+    /// Built-in Q32.32 logic tick delta (`1/20 s`).
+    LogicDeltaQ32,
+    /// Parameter read from the bound technology's `effect` JSON (`tech:<path>`).
+    TechParam(u16),
+    /// Q32.32 seconds parameter from the bound technology converted to logic
+    /// steps (`steps(tech:<path>)`).
+    TechParamSteps(u16),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompiledOverlay {
+    pub channel: FsmOverlayChannel,
+    pub stat: FsmOverlayStat,
+    pub mode: FsmOverlayMode,
+    pub value: CompiledValue,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct CompiledState {
+    pub overlays: Vec<CompiledOverlay>,
+    pub refresh_life_on_enter: bool,
+    pub refresh_life_on_exit: bool,
+    pub visibility: Option<FsmVisibility>,
+    pub motion_stop: bool,
+    pub export_elapsed: bool,
+    pub has_any_overlay: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CompiledGuard {
+    All(Vec<Self>),
+    Any(Vec<Self>),
+    Not(Box<Self>),
+    NotTravelling,
+    IsTravelling,
+    Alive,
+    DamageGtZero,
+    MainSearcherActive,
+    NearestDetectedBeyondMainRange,
+    HasEnemyInMainRange,
+    LifeRatioLe(i64),
+    VarCmp {
+        var: u8,
+        cmp: FsmCmpOp,
+        rhs: CompiledValue,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompiledAction {
+    SetVar { var: u8, value: CompiledValue },
+    AddVar { var: u8, value: CompiledValue },
+    SubVar { var: u8, value: CompiledValue },
+    SetVisibility(FsmVisibility),
+    EnterMotionIdle,
+    ScheduleTimer { delay_q32: CompiledValue },
+    CancelTimers,
+    RefreshLife,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompiledTransition {
+    pub on: FsmEvent,
+    pub from_mask: u32,
+    pub guard: Option<CompiledGuard>,
+    pub to: Option<u8>,
+    pub actions: Vec<CompiledAction>,
+    pub stop: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompiledMachine {
+    pub id: String,
+    pub bind: BehaviorBind,
+    pub phase: FsmPhase,
+    pub initial: u8,
+    pub initial_vars: [i64; MAX_FSM_VARS],
+    pub states: Vec<CompiledState>,
+    pub transitions: Vec<CompiledTransition>,
+    pub export_elapsed_var: Option<u8>,
+    /// Ordered dot-paths referenced via `tech:<path>` or `steps(tech:<path>)`.
+    pub tech_param_paths: Vec<String>,
+    /// Catalog technology IDs bound to this machine, scoped by owning unit slug
+    /// (populated by `bind_catalog`).
+    pub bound_unit_techs: BTreeMap<String, BTreeSet<i32>>,
+    /// All bound technology IDs across units (populated by `bind_catalog`).
+    pub bound_tech_ids: BTreeSet<i32>,
+    /// Pre-resolved `tech_param_paths` values per bound technology ID.
+    pub tech_params: BTreeMap<i32, Vec<i64>>,
+}
+
+/// Dense compiled set of all `ModPack` FSM machines.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CompiledBehaviorSet {
+    pub machines: Vec<CompiledMachine>,
+}
+
+impl CompiledBehaviorSet {
+    /// Returns `true` when no FSM machines are compiled.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.machines.is_empty()
+    }
+
+    /// Returns `true` if any compiled machine binds `effect_kind` via
+    /// [`BehaviorBind::TechKind`].
+    #[must_use]
+    pub fn claims_effect_kind(&self, effect_kind: &str) -> bool {
+        self.machines.iter().any(
+            |m| matches!(&m.bind, BehaviorBind::TechKind { effect_kind: k } if k == effect_kind),
+        )
+    }
+
+    /// Returns `true` if any compiled machine binds the catalog technology `tech_id`.
+    #[must_use]
+    pub fn claims_tech_id(&self, tech_id: i32) -> bool {
+        self.machines
+            .iter()
+            .any(|m| m.bound_tech_ids.contains(&tech_id))
+    }
+
+    /// Binds every machine's technology selectors and `tech:<path>` parameters
+    /// against `catalog`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a `tech` binding refers to an unknown unit or
+    /// technology, or if any matched technology is missing a required
+    /// `tech:<path>` integer field.
+    pub fn bind_catalog(&mut self, catalog: &BuildCatalog) -> Result<(), String> {
+        for machine in &mut self.machines {
+            machine.bound_unit_techs.clear();
+            machine.bound_tech_ids.clear();
+            machine.tech_params.clear();
+            let matched: Vec<(String, String, i32, Value)> = match &machine.bind {
+                BehaviorBind::TechKind { effect_kind } => {
+                    let mut rows = Vec::new();
+                    for (unit, tbl) in &catalog.technologies {
+                        for (tech_slug, spec) in tbl {
+                            if spec.effect.kind == *effect_kind {
+                                let eff_val = serde_json::to_value(&spec.effect).map_err(|err| {
+                                    format!(
+                                        "FSM {:?}: cannot serialize effect for {unit}.{tech_slug}: {err}",
+                                        machine.id
+                                    )
+                                })?;
+                                rows.push((
+                                    unit.clone(),
+                                    format!("{unit}.{tech_slug}"),
+                                    spec.id,
+                                    eff_val,
+                                ));
+                            }
+                        }
+                    }
+                    rows
+                }
+                BehaviorBind::Tech { unit, tech } => {
+                    let Some(spec) = catalog.technologies.get(unit).and_then(|tbl| tbl.get(tech))
+                    else {
+                        return Err(format!(
+                            "FSM {:?}: bound technology {unit}.{tech} does not exist in catalog",
+                            machine.id
+                        ));
+                    };
+                    let eff_val = serde_json::to_value(&spec.effect).map_err(|err| {
+                        format!(
+                            "FSM {:?}: cannot serialize effect for {unit}.{tech}: {err}",
+                            machine.id
+                        )
+                    })?;
+                    vec![(unit.clone(), format!("{unit}.{tech}"), spec.id, eff_val)]
+                }
+                BehaviorBind::Unit { unit } => {
+                    if !machine.tech_param_paths.is_empty() {
+                        return Err(format!(
+                            "FSM {:?}: unit-bound machine cannot reference `tech:*` parameters",
+                            machine.id
+                        ));
+                    }
+                    if !catalog.units.contains_key(unit) {
+                        return Err(format!(
+                            "FSM {:?}: bound unit {unit:?} does not exist in catalog",
+                            machine.id
+                        ));
+                    }
+                    Vec::new()
+                }
+            };
+
+            for (unit_slug, label, tech_id, eff_val) in matched {
+                let mut resolved = Vec::with_capacity(machine.tech_param_paths.len());
+                for path in &machine.tech_param_paths {
+                    let val = extract_i64_path(&eff_val, path).ok_or_else(|| {
+                        format!(
+                            "FSM {:?}: technology {label} (id={tech_id}) is missing integer field `tech:{path}`",
+                            machine.id
+                        )
+                    })?;
+                    resolved.push(val);
+                }
+                machine
+                    .bound_unit_techs
+                    .entry(unit_slug)
+                    .or_default()
+                    .insert(tech_id);
+                machine.bound_tech_ids.insert(tech_id);
+                machine.tech_params.insert(tech_id, resolved);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn extract_i64_path(root: &Value, dot_path: &str) -> Option<i64> {
+    let mut cur = root;
+    for seg in dot_path.split('.') {
+        cur = cur.get(seg)?;
+    }
+    cur.as_i64()
+}
+
+struct CompileCtx<'a> {
+    machine_id: &'a str,
+    var_index: &'a BTreeMap<String, u8>,
+    params: &'a BTreeMap<String, i64>,
+    tech_param_index: BTreeMap<String, u16>,
+    tech_param_paths: Vec<String>,
+}
+
+impl CompileCtx<'_> {
+    fn intern_tech_param(&mut self, path: &str) -> Result<u16, String> {
+        if path.is_empty()
+            || path
+                .split('.')
+                .any(|seg| seg.is_empty() || seg.contains(char::is_whitespace))
+        {
+            return Err(format!(
+                "FSM {:?}: invalid tech parameter path {:?}",
+                self.machine_id, path
+            ));
+        }
+        if let Some(&slot) = self.tech_param_index.get(path) {
+            return Ok(slot);
+        }
+        let slot = u16::try_from(self.tech_param_paths.len())
+            .map_err(|_| format!("FSM {:?}: too many tech parameters", self.machine_id))?;
+        self.tech_param_paths.push(path.to_owned());
+        self.tech_param_index.insert(path.to_owned(), slot);
+        Ok(slot)
+    }
+
+    fn compile_value(&mut self, expr: &ValueExprSpec) -> Result<CompiledValue, String> {
+        match expr {
+            ValueExprSpec::Literal(v) => Ok(CompiledValue::Literal(*v)),
+            ValueExprSpec::Named(raw) => {
+                if let Some(name) = raw.strip_prefix("var:") {
+                    let Some(&slot) = self.var_index.get(name) else {
+                        return Err(format!(
+                            "FSM {:?}: unknown var reference {raw:?}",
+                            self.machine_id
+                        ));
+                    };
+                    return Ok(CompiledValue::Var(slot));
+                }
+                if let Some(name) = raw.strip_prefix("param:") {
+                    let Some(&val) = self.params.get(name) else {
+                        return Err(format!(
+                            "FSM {:?}: unknown param reference {raw:?}",
+                            self.machine_id
+                        ));
+                    };
+                    return Ok(CompiledValue::Literal(val));
+                }
+                if let Some(path) = raw.strip_prefix("tech:") {
+                    let slot = self.intern_tech_param(path)?;
+                    return Ok(CompiledValue::TechParam(slot));
+                }
+                if let Some(inner) = raw
+                    .strip_prefix("steps(tech:")
+                    .and_then(|s| s.strip_suffix(')'))
+                {
+                    let slot = self.intern_tech_param(inner)?;
+                    return Ok(CompiledValue::TechParamSteps(slot));
+                }
+                if raw == "const:logic_delta_q32" {
+                    return Ok(CompiledValue::LogicDeltaQ32);
+                }
+                Err(format!(
+                    "FSM {:?}: unsupported value expression {raw:?}",
+                    self.machine_id
+                ))
+            }
+        }
+    }
+
+    fn compile_guard(&mut self, spec: &FsmGuardSpec) -> Result<CompiledGuard, String> {
+        Ok(match spec {
+            FsmGuardSpec::All { guards } => CompiledGuard::All(
+                guards
+                    .iter()
+                    .map(|g| self.compile_guard(g))
+                    .collect::<Result<Vec<_>, _>>()?,
+            ),
+            FsmGuardSpec::Any { guards } => CompiledGuard::Any(
+                guards
+                    .iter()
+                    .map(|g| self.compile_guard(g))
+                    .collect::<Result<Vec<_>, _>>()?,
+            ),
+            FsmGuardSpec::Not { guard } => CompiledGuard::Not(Box::new(self.compile_guard(guard)?)),
+            FsmGuardSpec::NotTravelling => CompiledGuard::NotTravelling,
+            FsmGuardSpec::IsTravelling => CompiledGuard::IsTravelling,
+            FsmGuardSpec::Alive => CompiledGuard::Alive,
+            FsmGuardSpec::DamageGtZero => CompiledGuard::DamageGtZero,
+            FsmGuardSpec::MainSearcherActive => CompiledGuard::MainSearcherActive,
+            FsmGuardSpec::NearestDetectedBeyondMainRange => {
+                CompiledGuard::NearestDetectedBeyondMainRange
+            }
+            FsmGuardSpec::HasEnemyInMainRange => CompiledGuard::HasEnemyInMainRange,
+            FsmGuardSpec::LifeRatioLe { ratio_q32 } => CompiledGuard::LifeRatioLe(*ratio_q32),
+            FsmGuardSpec::VarCmp { var, cmp, rhs } => {
+                let Some(&slot) = self.var_index.get(var) else {
+                    return Err(format!(
+                        "FSM {:?}: guard references unknown var {var:?}",
+                        self.machine_id
+                    ));
+                };
+                CompiledGuard::VarCmp {
+                    var: slot,
+                    cmp: *cmp,
+                    rhs: self.compile_value(rhs)?,
+                }
+            }
+        })
+    }
+
+    fn compile_action(&mut self, spec: &FsmActionSpec) -> Result<CompiledAction, String> {
+        Ok(match spec {
+            FsmActionSpec::SetVar { var, value } => {
+                let Some(&slot) = self.var_index.get(var) else {
+                    return Err(format!(
+                        "FSM {:?}: action references unknown var {var:?}",
+                        self.machine_id
+                    ));
+                };
+                CompiledAction::SetVar {
+                    var: slot,
+                    value: self.compile_value(value)?,
+                }
+            }
+            FsmActionSpec::AddVar { var, value } => {
+                let Some(&slot) = self.var_index.get(var) else {
+                    return Err(format!(
+                        "FSM {:?}: action references unknown var {var:?}",
+                        self.machine_id
+                    ));
+                };
+                CompiledAction::AddVar {
+                    var: slot,
+                    value: self.compile_value(value)?,
+                }
+            }
+            FsmActionSpec::SubVar { var, value } => {
+                let Some(&slot) = self.var_index.get(var) else {
+                    return Err(format!(
+                        "FSM {:?}: action references unknown var {var:?}",
+                        self.machine_id
+                    ));
+                };
+                CompiledAction::SubVar {
+                    var: slot,
+                    value: self.compile_value(value)?,
+                }
+            }
+            FsmActionSpec::SetVisibility { visibility } => {
+                CompiledAction::SetVisibility(*visibility)
+            }
+            FsmActionSpec::EnterMotionIdle => CompiledAction::EnterMotionIdle,
+            FsmActionSpec::ScheduleTimer { delay_q32 } => CompiledAction::ScheduleTimer {
+                delay_q32: self.compile_value(delay_q32)?,
+            },
+            FsmActionSpec::CancelTimers => CompiledAction::CancelTimers,
+            FsmActionSpec::RefreshLife => CompiledAction::RefreshLife,
+        })
+    }
+}
+
+fn compile_transition(
+    tr: &FsmTransitionSpec,
+    state_count: usize,
+    state_index: &BTreeMap<String, u8>,
+    ctx: &mut CompileCtx<'_>,
+) -> Result<CompiledTransition, String> {
+    if tr.from.is_empty() {
+        return Err(format!(
+            "FSM {:?}: transition on {:?} must specify at least one `from` state",
+            ctx.machine_id, tr.on
+        ));
+    }
+    let mut from_mask = 0u32;
+    for name in &tr.from {
+        if name == "*" {
+            from_mask = if state_count == 32 {
+                u32::MAX
+            } else {
+                (1u32 << state_count) - 1
+            };
+        } else {
+            let Some(&sid) = state_index.get(name) else {
+                return Err(format!(
+                    "FSM {:?}: transition references unknown `from` state {name:?}",
+                    ctx.machine_id
+                ));
+            };
+            from_mask |= 1u32 << sid;
+        }
+    }
+    let to = match &tr.to {
+        Some(target) => {
+            let Some(&sid) = state_index.get(target) else {
+                return Err(format!(
+                    "FSM {:?}: transition references unknown `to` state {target:?}",
+                    ctx.machine_id
+                ));
+            };
+            Some(sid)
+        }
+        None => None,
+    };
+    let guard = tr
+        .guard
+        .as_ref()
+        .map(|g| ctx.compile_guard(g))
+        .transpose()?;
+    let actions = tr
+        .actions
+        .iter()
+        .map(|a| ctx.compile_action(a))
+        .collect::<Result<Vec<_>, _>>()?;
+    let stop = tr.stop.unwrap_or(to.is_some());
+    Ok(CompiledTransition {
+        on: tr.on,
+        from_mask,
+        guard,
+        to,
+        actions,
+        stop,
+    })
+}
+
+#[allow(clippy::too_many_lines)]
+fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
+    if spec.vars.len() > MAX_FSM_VARS {
+        return Err(format!(
+            "FSM {:?}: declares {} vars, exceeding limit {MAX_FSM_VARS}",
+            spec.id,
+            spec.vars.len()
+        ));
+    }
+    if spec.states.is_empty() || spec.states.len() > MAX_FSM_STATES {
+        return Err(format!(
+            "FSM {:?}: state count {} must be in 1..={MAX_FSM_STATES}",
+            spec.id,
+            spec.states.len()
+        ));
+    }
+
+    let mut var_index = BTreeMap::new();
+    let mut initial_vars = [0i64; MAX_FSM_VARS];
+    for (idx, (name, &init)) in spec.vars.iter().enumerate() {
+        let slot = u8::try_from(idx).expect("checked <= MAX_FSM_VARS");
+        var_index.insert(name.clone(), slot);
+        initial_vars[idx] = init;
+    }
+
+    let mut ctx = CompileCtx {
+        machine_id: &spec.id,
+        var_index: &var_index,
+        params: &spec.params,
+        tech_param_index: BTreeMap::new(),
+        tech_param_paths: Vec::new(),
+    };
+
+    let mut state_index = BTreeMap::new();
+    let mut states = Vec::with_capacity(spec.states.len());
+    for (idx, state) in spec.states.iter().enumerate() {
+        let state_id = u8::try_from(idx).expect("checked <= MAX_FSM_STATES");
+        if state_index.insert(state.name.clone(), state_id).is_some() {
+            return Err(format!(
+                "FSM {:?}: duplicate state name {:?}",
+                spec.id, state.name
+            ));
+        }
+        let overlays = state
+            .overlays
+            .iter()
+            .map(|ov| {
+                Ok(CompiledOverlay {
+                    channel: ov.channel,
+                    stat: ov.stat,
+                    mode: ov.mode,
+                    value: ctx.compile_value(&ov.value)?,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let has_any_overlay = !overlays.is_empty();
+        states.push(CompiledState {
+            overlays,
+            refresh_life_on_enter: state.refresh_life_on_enter,
+            refresh_life_on_exit: state.refresh_life_on_exit,
+            visibility: state.visibility,
+            motion_stop: state.motion_stop,
+            export_elapsed: state.export_elapsed,
+            has_any_overlay,
+        });
+    }
+
+    let Some(&initial) = state_index.get(&spec.initial) else {
+        return Err(format!(
+            "FSM {:?}: initial state {:?} is not declared",
+            spec.id, spec.initial
+        ));
+    };
+
+    let transitions = spec
+        .transitions
+        .iter()
+        .map(|tr| compile_transition(tr, states.len(), &state_index, &mut ctx))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let export_elapsed_var = match &spec.export_elapsed_var {
+        Some(name) => Some(var_index.get(name).copied().ok_or_else(|| {
+            format!(
+                "FSM {:?}: export_elapsed_var references unknown var {name:?}",
+                spec.id
+            )
+        })?),
+        None => None,
+    };
+
+    if matches!(spec.bind, BehaviorBind::Unit { .. }) && !ctx.tech_param_paths.is_empty() {
+        return Err(format!(
+            "FSM {:?}: unit-bound machine cannot reference `tech:*` parameters",
+            spec.id
+        ));
+    }
+
+    Ok(CompiledMachine {
+        id: spec.id.clone(),
+        bind: spec.bind.clone(),
+        phase: spec.phase,
+        initial,
+        initial_vars,
+        states,
+        transitions,
+        export_elapsed_var,
+        tech_param_paths: ctx.tech_param_paths,
+        bound_unit_techs: BTreeMap::new(),
+        bound_tech_ids: BTreeSet::new(),
+        tech_params: BTreeMap::new(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compiles_neutral_tech_kind_and_rejects_bad_references() {
+        let json = r#"{
+            "schema_version": 1,
+            "machines": [
+                {
+                    "id": "demo_shield_fsm",
+                    "bind": { "kind": "tech_kind", "effect_kind": "demoShieldData" },
+                    "vars": { "charges": 0 },
+                    "initial": "idle",
+                    "states": [
+                        { "name": "idle" },
+                        {
+                            "name": "active",
+                            "overlays": [
+                                { "channel": "unit", "stat": "amplify_damage", "mode": "rate", "value": "tech:damage_rate" }
+                            ]
+                        }
+                    ],
+                    "transitions": [
+                        {
+                            "on": "fight_start",
+                            "from": ["idle"],
+                            "guard": { "op": "not_travelling" },
+                            "to": "active",
+                            "actions": [
+                                { "op": "set_var", "var": "charges", "value": "tech:hit_count" }
+                            ]
+                        },
+                        {
+                            "on": "damaged",
+                            "from": ["active"],
+                            "guard": { "op": "damage_gt_zero" },
+                            "actions": [
+                                { "op": "sub_var", "var": "charges", "value": 1 }
+                            ]
+                        },
+                        {
+                            "on": "damaged",
+                            "from": ["active"],
+                            "guard": { "op": "var_cmp", "var": "charges", "cmp": "le", "rhs": 0 },
+                            "to": "idle"
+                        }
+                    ]
+                }
+            ]
+        }"#;
+        let set = BehaviorSet::from_json(json).expect("valid behaviors_v1");
+        let compiled = set.compile().expect("compiles cleanly");
+        assert!(compiled.claims_effect_kind("demoShieldData"));
+        assert_eq!(
+            compiled.machines[0].tech_param_paths,
+            vec!["damage_rate", "hit_count"]
+        );
+
+        let bad_var = json.replace("\"var\": \"charges\"", "\"var\": \"missing\"");
+        assert!(BehaviorSet::from_json(&bad_var).is_err());
+
+        let bad_state = json.replace("\"to\": \"idle\"", "\"to\": \"nowhere\"");
+        assert!(BehaviorSet::from_json(&bad_state).is_err());
+
+        let bad_unit_tech_param = json.replace(
+            r#""bind": { "kind": "tech_kind", "effect_kind": "demoShieldData" }"#,
+            r#""bind": { "kind": "unit", "unit": "brawler" }"#,
+        );
+        assert!(BehaviorSet::from_json(&bad_unit_tech_param).is_err());
+    }
+}

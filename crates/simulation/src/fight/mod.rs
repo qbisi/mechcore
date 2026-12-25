@@ -48,7 +48,6 @@ mod building_damage;
 mod burrow;
 mod chain;
 mod clear_range_item;
-mod cloak;
 mod commander_skill;
 mod construction;
 mod control;
@@ -60,6 +59,7 @@ mod effects;
 mod experience;
 mod explosion;
 mod fly;
+mod fsm;
 mod grid;
 mod identities;
 mod ignore_buff;
@@ -79,7 +79,6 @@ mod path_finding;
 mod pilot;
 mod preview;
 mod projectile;
-mod reactive_armor;
 mod rebirth;
 mod recovery;
 mod repair;
@@ -87,7 +86,6 @@ mod run;
 mod rvo;
 mod search;
 mod shield;
-mod siege;
 mod skill;
 mod spawn_shield;
 mod statistics;
@@ -354,8 +352,6 @@ struct Actor {
     life_priority: bool,
     /// Target exclusion records for active chain-hit effects.
     chain_records: chain::ChainRecords,
-    /// Cloak state machine when the unit has a cloak modifier.
-    cloak: Option<cloak::Cloak>,
     /// Hit and spawn counters for attack-triggered battlefield shield spawning.
     shield_hits: u32,
     spawned_shields: u32,
@@ -385,8 +381,6 @@ struct Actor {
     move_mark_q32: (i64, i64),
     /// Auto-recovery healing clock state, if present.
     recovery: Option<recovery::RecoveryClock>,
-    /// Reactive-armor hit-reduction state, if present.
-    reactive_armor: Option<reactive_armor::ReactiveArmorState>,
     /// Initial RVO max speed captured on activation (used as the speed cap
     /// published on stop; later speed buffs only affect moving publishes).
     rvo_max_speed_q32: i64,
@@ -760,8 +754,8 @@ struct Simulation {
     clear_range_item_time: i32,
     /// Damage-triggered stealth subsystem.
     stealth: stealth::StealthSystem,
-    /// Siege-mode entrenchment subsystem.
-    siege: siege::SiegeModeSystem,
+    /// Declarative `ModPack` FSM behavior runtime (`behaviors_v1`).
+    fsm: fsm::FsmRuntime,
     /// On-kill wreckage-recovery healing subsystem.
     wreckage: wreckage::WreckageSystem,
     /// Distance-triggered defensive burrowing subsystem.
@@ -970,6 +964,7 @@ impl Simulation {
             buffs: tower::BuffState::default(),
             statistics: statistics::StatisticsSystem::default(),
             exp: experience::ExpSystem::new(experience, building_exp),
+            fsm: fsm::FsmRuntime::new(&document),
             document,
             kills: kills::KillCounts::default(),
             terrain: terrain::TerrainSystem::default(),
@@ -977,7 +972,6 @@ impl Simulation {
             next_recovery_order: 0,
             clear_range_item_time: 0,
             stealth: stealth::StealthSystem::default(),
-            siege: siege::SiegeModeSystem::default(),
             wreckage: wreckage::WreckageSystem::default(),
             burrow: burrow::BurrowSystem::default(),
             rebirth: rebirth::RebirthSystem::default(),
@@ -988,7 +982,7 @@ impl Simulation {
         };
         simulation.seed_identities(layout);
         simulation.number_joiners();
-        simulation.enter_effects_fight();
+        simulation.enter_effects_fight()?;
         simulation.restore_standing_oil(&layout.standing_oil)?;
         // Distribute waypoint path commands before the first combat tick.
         let releases = std::mem::take(&mut simulation.commander.releases);
@@ -1010,7 +1004,7 @@ impl Simulation {
     /// snapshots search ranges.
     pub(in crate::fight) fn prepare_and_enter_fight(&mut self) -> Result<()> {
         self.initialize_presearch_targets()?;
-        self.enter_siege_fight()?;
+        self.enter_fsm_fight_post_presearch()?;
         self.start_interceptions_fight();
         self.shield.number_initial()?;
         self.snapshot_search_ranges(false);
@@ -1026,11 +1020,7 @@ impl Simulation {
     pub(in crate::fight) fn unit_snapshot(&self, id: u64) -> LiveUnitState {
         let mut state = self.actors[&id].snapshot(self.skill_states(id));
         state.production_lines = self.production_line_states(id);
-        state.siege_elapsed = self
-            .siege
-            .active
-            .contains(&id)
-            .then(|| self.siege.owners[&id].1);
+        state.siege_elapsed = self.fsm.exported_elapsed(id);
         state.control = self
             .translations
             .iter()
@@ -1442,8 +1432,8 @@ impl Simulation {
                 });
         }
         // Step pre-core subsystems in deterministic tick order:
-        // 1. Cloaking
-        self.step_cloaks();
+        // 1. Tick-start FSM behaviors (e.g. dynamic cloaking)
+        self.step_fsm_phase(mechcore_document::FsmPhase::TickStart)?;
         // 2. Periodic buff cycles
         self.step_buff_cycles(&target_search_order, &mut events)?;
         // 3. Commander battle skills and mines (evaluating against tick-start positions)
@@ -1664,7 +1654,7 @@ impl Simulation {
         self.step_burrows()?;
         self.step_building_collisions();
         self.step_clear_range_items()?;
-        self.step_siege()?;
+        self.step_fsm_phase(mechcore_document::FsmPhase::PostTerrain)?;
         self.step_stealth();
         self.step_repair()?;
         // Tear down the defeated team's towers and constructions when its last
@@ -2084,9 +2074,9 @@ impl Simulation {
         }
         self.settle_intervals_if_finishing();
         if self.ready_to_finish() {
-            // Skills exit and refresh their clocks before siege modifiers are
-            // removed so removing siege does not re-refresh the current cycle.
-            self.end_siege_as_the_fight_ends()?;
+            // Skills exit and refresh their clocks before post-terrain FSM
+            // overlays are removed so withdrawal does not re-refresh the cycle.
+            self.fsm_on_fight_end()?;
             // Remove melee-mode stat overlays on battle end.
             for actor in self.actors.values_mut() {
                 actor.exit_melee_mode()?;
@@ -2120,7 +2110,7 @@ impl Simulation {
         self.clear_buffs_as_the_fight_ends(&mut ignored)?;
         self.clear_terrains_as_the_fight_ends()?;
         self.end_stealth_as_the_fight_ends();
-        self.end_siege_as_the_fight_ends()?;
+        self.fsm_on_fight_end()?;
         self.end_wreckage_as_the_fight_ends();
         self.end_burrows_as_the_fight_ends()?;
         self.end_rebirths_as_the_fight_ends();

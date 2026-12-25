@@ -8,9 +8,9 @@ pub(in crate::fight) enum Callback {
     Summon,
     Diffusion,
     Chain,
-    Trench,
     Fly(u64),
     Melee(u64),
+    Fsm(usize),
 }
 
 /// Active callbacks ordered strictly by monotonic registration sequence. Each
@@ -50,9 +50,9 @@ impl Simulation {
                 Callback::Summon => self.join_summon(timer, step, events)?,
                 Callback::Diffusion => self.update_diffusion(timer, events)?,
                 Callback::Chain => self.update_chain(timer, events)?,
-                Callback::Trench => self.idle_after_trench(timer, step),
                 Callback::Fly(unit) => self.finish_fly_transition(unit, step),
                 Callback::Melee(unit) => self.finish_melee_transition(unit, step)?,
+                Callback::Fsm(inst) => self.fsm_timer_tick(inst, timer, step)?,
             };
             if running {
                 self.timers.active.insert(timer, callback);

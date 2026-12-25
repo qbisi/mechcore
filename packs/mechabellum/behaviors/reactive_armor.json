@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "machines": [
+    {
+      "id": "reactive_armor_fsm",
+      "bind": { "kind": "tech_kind", "effect_kind": "reactiveArmorTechDatas" },
+      "phase": "none",
+      "vars": { "remaining": 0 },
+      "initial": "unlisted",
+      "states": [
+        { "name": "unlisted" },
+        {
+          "name": "active",
+          "overlays": [
+            {
+              "channel": "unit",
+              "stat": "amplify_damage",
+              "mode": "rate",
+              "value": "tech:reactive_armor_rate"
+            }
+          ]
+        },
+        { "name": "suspended" },
+        { "name": "depleted" }
+      ],
+      "transitions": [
+        {
+          "on": "fight_start",
+          "from": ["unlisted"],
+          "guard": { "op": "not_travelling" },
+          "to": "active",
+          "actions": [
+            { "op": "set_var", "var": "remaining", "value": "tech:reactive_armor_count" }
+          ]
+        },
+        {
+          "on": "mid_join",
+          "from": ["unlisted"],
+          "to": "active",
+          "actions": [
+            { "op": "set_var", "var": "remaining", "value": "tech:reactive_armor_count" }
+          ]
+        },
+        {
+          "on": "damaged",
+          "from": ["active"],
+          "guard": {
+            "op": "all",
+            "guards": [
+              { "op": "damage_gt_zero" },
+              { "op": "var_cmp", "var": "remaining", "cmp": "gt", "rhs": 0 }
+            ]
+          },
+          "actions": [
+            { "op": "sub_var", "var": "remaining", "value": 1 }
+          ],
+          "stop": false
+        },
+        {
+          "on": "damaged",
+          "from": ["active"],
+          "guard": {
+            "op": "all",
+            "guards": [
+              { "op": "damage_gt_zero" },
+              { "op": "var_cmp", "var": "remaining", "cmp": "le", "rhs": 0 }
+            ]
+          },
+          "to": "depleted"
+        },
+        {
+          "on": "tech_disable",
+          "from": ["active"],
+          "to": "suspended"
+        },
+        {
+          "on": "tech_enable",
+          "from": ["suspended"],
+          "guard": { "op": "var_cmp", "var": "remaining", "cmp": "ge", "rhs": 1 },
+          "to": "active"
+        },
+        {
+          "on": "death",
+          "from": ["active", "suspended", "depleted"],
+          "to": "unlisted",
+          "actions": [
+            { "op": "set_var", "var": "remaining", "value": 0 }
+          ]
+        }
+      ]
+    }
+  ]
+}

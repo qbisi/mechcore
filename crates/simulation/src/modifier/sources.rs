@@ -190,14 +190,6 @@ pub(crate) struct SpawnShield {
     pub(crate) can_disable: bool,
 }
 
-/// Dynamic cloaking delays: time before entering stealth (`enter_q32`) and time
-/// remaining visible after revealing (`exit_q32`), in Q32.32 seconds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct CloakSource {
-    pub(crate) enter_q32: i64,
-    pub(crate) exit_q32: i64,
-}
-
 /// Chained-hit bouncing parameters for main-skill hits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Chain {
@@ -315,23 +307,6 @@ pub(crate) struct ClearRangeItem {
     pub(crate) radius: i32,
     /// Terrain kinds cleared, in catalog order.
     pub(crate) kinds: Vec<crate::layout::TerrainKind>,
-}
-
-/// Stationary siege-mode parameters: starts dug in at combat start and exits
-/// after no enemy has stood in main-skill range for `duration_q32`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SiegeMode {
-    /// Overlay corrections active while dug in (skill rates/values and unit
-    /// life rate).
-    pub(crate) written: Vec<(
-        crate::data::Channel,
-        crate::data::Index,
-        crate::data::Correction,
-    )>,
-    /// Time without an enemy in range before exiting siege mode, in Q32.32 seconds.
-    pub(crate) duration_q32: i64,
-    /// Post-exit transition delay before resuming movement, in Q32.32 seconds.
-    pub(crate) animation_delay_q32: i64,
 }
 
 /// A buff-granting equipment or technology source: its embedded core
@@ -496,14 +471,6 @@ pub(crate) struct EquipmentAirAttack {
     pub(crate) inverse: bool,
     pub(crate) keep: bool,
     pub(crate) extra_skills: bool,
-}
-
-/// Damage-reduction armor active for the first `count` damaging hits taken.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ReactiveArmor {
-    /// Incoming damage reduction rate in Q32.32 (typically -0.8).
-    pub(crate) rate_q32: i64,
-    pub(crate) count: i32,
 }
 
 /// Unit-mounted production line spawning subordinate units at configured offsets.

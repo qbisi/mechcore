@@ -14,8 +14,9 @@ This crate owns
   assembly (`modifier/`),
 - the deterministic combat kernel (`fight/`): fixed-order tick loop, Q32.32
   fixed-point math, spatial search, motion and RVO steering, unified weapon
-  skill state machines, single-pipeline damage resolution, shields, terrains,
-  buffs, rebirths, and battle statistics, and
+  skill state machines, declarative `ModPack` FSM runtime (`fight/fsm.rs`),
+  single-pipeline damage resolution, shields, terrains, buffs, rebirths, and
+  battle statistics, and
 - optional Cargo features: `archive` (default, enables on-disk MCFR archive
   output via `mechcore-mcfr/archive`) and `parallel` (enables Rayon worker
   parallelism without altering combat determinism or content hashes).

@@ -12,10 +12,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::assets::LoadedAssets;
+use crate::behaviors::{BEHAVIORS_V1_CAPABILITY, BehaviorSet};
 use crate::build_catalog::{AliasesCatalog, BuildCatalog, RetiredCatalog, SCHEMA_VERSION};
 use crate::compiled_catalog::CompiledCatalog;
+#[cfg(feature = "archive-memory")]
+use crate::pack_archive::PackArchive;
 #[cfg(feature = "archive")]
-use crate::pack_archive::{PackArchive, count_pack_dir_files};
+use crate::pack_archive::count_pack_dir_files;
 
 /// Current supported `pack.json` schema version.
 pub const PACK_SCHEMA_VERSION: u32 = SCHEMA_VERSION;
@@ -165,16 +168,23 @@ impl PackManifest {
                 validate_relative_path(field, raw)?;
             }
         }
+        let mut has_behaviors_v1 = false;
         for capability in &self.capabilities {
-            if capability != BUILTIN_CAPABILITY {
-                return Err(format!(
-                    "unsupported pack capability {capability:?} (supported: {BUILTIN_CAPABILITY:?})"
-                ));
+            match capability.as_str() {
+                BUILTIN_CAPABILITY => {}
+                BEHAVIORS_V1_CAPABILITY => has_behaviors_v1 = true,
+                _ => {
+                    return Err(format!(
+                        "unsupported pack capability {capability:?} (supported: {BUILTIN_CAPABILITY:?}, {BEHAVIORS_V1_CAPABILITY:?})"
+                    ));
+                }
             }
         }
-        if let Some(behaviors) = &self.behaviors {
+        if let Some(behaviors) = &self.behaviors
+            && !has_behaviors_v1
+        {
             return Err(format!(
-                "pack declares custom behaviors ({behaviors:?}), which are not supported by this engine version"
+                "pack declares custom behaviors ({behaviors:?}) without listing {BEHAVIORS_V1_CAPABILITY:?} in `capabilities`"
             ));
         }
         Ok(())
@@ -184,11 +194,20 @@ impl PackManifest {
 /// Unified read-only handle over a pack directory or `.mpack` archive.
 pub(crate) enum PackSource {
     Dir(PathBuf),
-    #[cfg(feature = "archive")]
+    #[cfg(feature = "archive-memory")]
     Archive(Box<PackArchive>),
 }
 
 impl PackSource {
+    #[cfg(feature = "archive-memory")]
+    pub(crate) fn from_mpack_bytes(
+        label: impl Into<PathBuf>,
+        bytes: Vec<u8>,
+    ) -> Result<Self, String> {
+        let archive = PackArchive::from_bytes(label.into(), bytes)?;
+        Ok(Self::Archive(Box::new(archive)))
+    }
+
     pub(crate) fn open(path: &Path) -> Result<Self, String> {
         let canonical = fs::canonicalize(path)
             .map_err(|error| format!("cannot resolve pack path {}: {error}", path.display()))?;
@@ -196,15 +215,15 @@ impl PackSource {
             return Ok(Self::Dir(canonical));
         }
         if canonical.is_file() {
-            #[cfg(feature = "archive")]
+            #[cfg(feature = "archive-memory")]
             {
                 let archive = PackArchive::open(canonical)?;
                 return Ok(Self::Archive(Box::new(archive)));
             }
-            #[cfg(not(feature = "archive"))]
+            #[cfg(not(feature = "archive-memory"))]
             {
                 return Err(format!(
-                    "pack path {} is a file; enable the `archive` feature to load .mpack archives",
+                    "pack path {} is a file; enable the `archive-memory` or `archive` feature to load .mpack archives",
                     canonical.display()
                 ));
             }
@@ -218,7 +237,7 @@ impl PackSource {
     pub(crate) fn path(&self) -> &Path {
         match self {
             Self::Dir(path) => path,
-            #[cfg(feature = "archive")]
+            #[cfg(feature = "archive-memory")]
             Self::Archive(archive) => archive.path(),
         }
     }
@@ -230,7 +249,7 @@ impl PackSource {
                 fs::read_to_string(&full)
                     .map_err(|error| format!("cannot read {}: {error}", full.display()))
             }
-            #[cfg(feature = "archive")]
+            #[cfg(feature = "archive-memory")]
             Self::Archive(archive) => archive.read_text(rel_path),
         }
     }
@@ -238,7 +257,7 @@ impl PackSource {
     pub(crate) fn has_file(&self, rel_path: &Path) -> bool {
         match self {
             Self::Dir(root) => root.join(rel_path).is_file(),
-            #[cfg(feature = "archive")]
+            #[cfg(feature = "archive-memory")]
             Self::Archive(archive) => archive.has_file(rel_path),
         }
     }
@@ -246,8 +265,36 @@ impl PackSource {
     pub(crate) fn has_dir(&self, rel_path: &Path) -> bool {
         match self {
             Self::Dir(root) => root.join(rel_path).is_dir(),
-            #[cfg(feature = "archive")]
+            #[cfg(feature = "archive-memory")]
             Self::Archive(archive) => archive.has_dir(rel_path),
+        }
+    }
+
+    pub(crate) fn list_json_files(&self, rel_dir: &Path) -> Result<Vec<PathBuf>, String> {
+        match self {
+            Self::Dir(root) => {
+                let full_dir = root.join(rel_dir);
+                let entries = fs::read_dir(&full_dir).map_err(|error| {
+                    format!("cannot read directory {}: {error}", full_dir.display())
+                })?;
+                let mut files = Vec::new();
+                for entry in entries {
+                    let entry = entry.map_err(|error| {
+                        format!("cannot list directory {}: {error}", full_dir.display())
+                    })?;
+                    let path = entry.path();
+                    if path.is_file()
+                        && path.extension().and_then(|ext| ext.to_str()) == Some("json")
+                        && let Some(name) = path.file_name()
+                    {
+                        files.push(rel_dir.join(name));
+                    }
+                }
+                files.sort();
+                Ok(files)
+            }
+            #[cfg(feature = "archive-memory")]
+            Self::Archive(archive) => archive.list_json_files(rel_dir),
         }
     }
 
@@ -266,6 +313,13 @@ struct PackSourceDirs {
     overlay_dirs: Vec<PathBuf>,
 }
 
+#[cfg(feature = "archive-memory")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PackSourceBytes {
+    base: Vec<u8>,
+    overlays: Vec<Vec<u8>>,
+}
+
 /// A loaded, merged, and schema-validated runtime `ModPack`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModPack {
@@ -273,8 +327,11 @@ pub struct ModPack {
     pub overlays: Vec<PackManifest>,
     pub catalog: Arc<BuildCatalog>,
     pub aliases: AliasesCatalog,
+    pub behaviors: Arc<BehaviorSet>,
     pub fingerprint: String,
     source_dirs: Option<PackSourceDirs>,
+    #[cfg(feature = "archive-memory")]
+    source_bytes: Option<PackSourceBytes>,
 }
 
 impl ModPack {
@@ -311,7 +368,55 @@ impl ModPack {
         base_dir: impl AsRef<Path>,
         overlay_dirs: &[impl AsRef<Path>],
     ) -> Result<Self, String> {
-        let mut base_source = PackSource::open(base_dir.as_ref())?;
+        let base_source = PackSource::open(base_dir.as_ref())?;
+        let base_path = base_source.path().to_path_buf();
+        let mut overlay_sources = Vec::with_capacity(overlay_dirs.len());
+        let mut canonical_overlay_dirs = Vec::with_capacity(overlay_dirs.len());
+        for overlay_ref in overlay_dirs {
+            let source = PackSource::open(overlay_ref.as_ref())?;
+            canonical_overlay_dirs.push(source.path().to_path_buf());
+            overlay_sources.push(source);
+        }
+        let mut pack = Self::load_from_sources(base_source, overlay_sources)?;
+        pack.source_dirs = Some(PackSourceDirs {
+            base_dir: base_path,
+            overlay_dirs: canonical_overlay_dirs,
+        });
+        Ok(pack)
+    }
+
+    /// Loads a base `.mpack` archive and ordered overlay `.mpack` archives
+    /// purely from in-memory byte slices (works in `wasm32-unknown-unknown`
+    /// with zero filesystem access).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any archive, manifest, catalog shard, or behavior
+    /// specification fails validation.
+    #[cfg(feature = "archive-memory")]
+    pub fn load_mpack_bytes(base_bytes: &[u8], overlay_bytes: &[&[u8]]) -> Result<Self, String> {
+        let base_owned = base_bytes.to_vec();
+        let overlays_owned: Vec<Vec<u8>> = overlay_bytes.iter().map(|b| (*b).to_vec()).collect();
+        let base_source = PackSource::from_mpack_bytes("base.mpack", base_owned.clone())?;
+        let mut overlay_sources = Vec::with_capacity(overlays_owned.len());
+        for (idx, bytes) in overlays_owned.iter().enumerate() {
+            overlay_sources.push(PackSource::from_mpack_bytes(
+                format!("overlay-{idx}.mpack"),
+                bytes.clone(),
+            )?);
+        }
+        let mut pack = Self::load_from_sources(base_source, overlay_sources)?;
+        pack.source_bytes = Some(PackSourceBytes {
+            base: base_owned,
+            overlays: overlays_owned,
+        });
+        Ok(pack)
+    }
+
+    fn load_from_sources(
+        mut base_source: PackSource,
+        overlay_sources: Vec<PackSource>,
+    ) -> Result<Self, String> {
         let base_path = base_source.path().to_path_buf();
         let manifest = PackManifest::from_source(&mut base_source)?;
         if manifest.kind != PackKind::Pack {
@@ -326,15 +431,14 @@ impl ModPack {
             load_optional_compat_value(&mut base_source, &manifest, "aliases.json")?;
         let mut merged_retired =
             load_optional_compat_value(&mut base_source, &manifest, "retired.json")?;
-        let mut overlays = Vec::with_capacity(overlay_dirs.len());
-        let mut canonical_overlay_dirs = Vec::with_capacity(overlay_dirs.len());
+        let mut merged_behaviors =
+            load_optional_behaviors(&mut base_source, &manifest)?.unwrap_or_default();
+        let mut overlays = Vec::with_capacity(overlay_sources.len());
         let mut seen_ids = BTreeSet::new();
         seen_ids.insert(manifest.id.clone());
         let mut has_rule_overlay = false;
 
-        for overlay_ref in overlay_dirs {
-            let mut overlay_source = PackSource::open(overlay_ref.as_ref())?;
-            let overlay_path = overlay_source.path().to_path_buf();
+        for mut overlay_source in overlay_sources {
             let overlay_manifest =
                 load_overlay_manifest(&mut overlay_source, &manifest.id, &mut seen_ids)?;
 
@@ -353,8 +457,12 @@ impl ModPack {
             {
                 merge_optional_patch(&mut merged_retired, Some(patch_retired));
             }
+            if let Some(patch_behaviors) =
+                load_optional_behaviors(&mut overlay_source, &overlay_manifest)?
+            {
+                merged_behaviors.merge_overlay(patch_behaviors);
+            }
             overlays.push(overlay_manifest);
-            canonical_overlay_dirs.push(overlay_path);
         }
 
         let mut catalog: BuildCatalog = serde_json::from_value(merged_data)
@@ -383,19 +491,19 @@ impl ModPack {
                 .map_err(|error| format!("invalid compat/aliases.json: {error}"))?,
             None => AliasesCatalog::default(),
         };
+        merged_behaviors.validate()?;
 
-        let fingerprint = compute_fingerprint(&catalog)?;
-        let source_dirs = Some(PackSourceDirs {
-            base_dir: base_path,
-            overlay_dirs: canonical_overlay_dirs,
-        });
+        let fingerprint = compute_fingerprint_with_behaviors(&catalog, &merged_behaviors)?;
         Ok(Self {
             manifest,
             overlays,
             catalog: Arc::new(catalog),
             aliases,
+            behaviors: Arc::new(merged_behaviors),
             fingerprint,
-            source_dirs,
+            source_dirs: None,
+            #[cfg(feature = "archive-memory")]
+            source_bytes: None,
         })
     }
 
@@ -404,10 +512,33 @@ impl ModPack {
     /// # Errors
     ///
     /// Returns an error if any provided JSON fails validation.
+    /// Builds a `ModPack` from in-memory JSON strings (no behaviors).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the manifest, catalog, or aliases fail validation,
+    /// or if `manifest_json` declares `behaviors` (use
+    /// [`Self::from_json_with_behaviors`] in that case).
     pub fn from_json(
         manifest_json: Option<&str>,
         catalog_json: &str,
         aliases_json: Option<&str>,
+    ) -> Result<Self, String> {
+        Self::from_json_with_behaviors(manifest_json, catalog_json, aliases_json, None)
+    }
+
+    /// Builds a `ModPack` from in-memory JSON strings, including an optional
+    /// pre-merged `behaviors` JSON document.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the manifest, catalog, aliases, or behaviors fail
+    /// validation.
+    pub fn from_json_with_behaviors(
+        manifest_json: Option<&str>,
+        catalog_json: &str,
+        aliases_json: Option<&str>,
+        behaviors_json: Option<&str>,
     ) -> Result<Self, String> {
         let catalog = BuildCatalog::from_json(catalog_json)?;
         let manifest = match manifest_json {
@@ -448,14 +579,38 @@ impl ModPack {
                 .map_err(|error| format!("invalid aliases JSON: {error}"))?,
             None => AliasesCatalog::default(),
         };
-        let fingerprint = compute_fingerprint(&catalog)?;
+        let behaviors = if let Some(text) = behaviors_json {
+            if !manifest
+                .capabilities
+                .iter()
+                .any(|cap| cap == BEHAVIORS_V1_CAPABILITY)
+            {
+                return Err(format!(
+                    "pack {:?}: behaviors payload requires capability {BEHAVIORS_V1_CAPABILITY:?}",
+                    manifest.id
+                ));
+            }
+            BehaviorSet::from_json(text)?
+        } else {
+            if manifest.behaviors.is_some() {
+                return Err(format!(
+                    "pack {:?}: manifest declares `behaviors` but no behaviors JSON was supplied",
+                    manifest.id
+                ));
+            }
+            BehaviorSet::default()
+        };
+        let fingerprint = compute_fingerprint_with_behaviors(&catalog, &behaviors)?;
         Ok(Self {
             manifest,
             overlays: Vec::new(),
             catalog: Arc::new(catalog),
             aliases,
+            behaviors: Arc::new(behaviors),
             fingerprint,
             source_dirs: None,
+            #[cfg(feature = "archive-memory")]
+            source_bytes: None,
         })
     }
 
@@ -486,13 +641,18 @@ impl ModPack {
         if !self.has_assets() {
             return Ok(None);
         }
-        let Some(sources) = &self.source_dirs else {
-            return Err(
-                "cannot load disk assets for an in-memory ModPack; use LoadedAssets::from_json"
-                    .to_owned(),
-            );
-        };
-        LoadedAssets::load_with_overlays(&sources.base_dir, &sources.overlay_dirs)
+        if let Some(sources) = &self.source_dirs {
+            return LoadedAssets::load_with_overlays(&sources.base_dir, &sources.overlay_dirs);
+        }
+        #[cfg(feature = "archive-memory")]
+        if let Some(bytes) = &self.source_bytes {
+            let overlay_slices: Vec<&[u8]> = bytes.overlays.iter().map(Vec::as_slice).collect();
+            return LoadedAssets::load_mpack_bytes(&bytes.base, &overlay_slices);
+        }
+        Err(
+            "cannot load disk assets for an in-memory ModPack; use LoadedAssets::from_json"
+                .to_owned(),
+        )
     }
 
     /// Explicitly loads, RFC 7396-merges, rebases, and validates `assets/`
@@ -568,6 +728,68 @@ pub fn compute_fingerprint(catalog: &BuildCatalog) -> Result<String, String> {
     Ok(blake3::hash(&bytes).to_hex().to_string())
 }
 
+fn compute_fingerprint_with_behaviors(
+    catalog: &BuildCatalog,
+    behaviors: &BehaviorSet,
+) -> Result<String, String> {
+    if behaviors.is_empty() {
+        return compute_fingerprint(catalog);
+    }
+    let catalog_bytes = serde_json::to_vec(catalog)
+        .map_err(|error| format!("cannot serialize catalog for fingerprint: {error}"))?;
+    let behavior_bytes = serde_json::to_vec(behaviors)
+        .map_err(|error| format!("cannot serialize behaviors for fingerprint: {error}"))?;
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&catalog_bytes);
+    hasher.update(b"\0behaviors_v1\0");
+    hasher.update(&behavior_bytes);
+    Ok(hasher.finalize().to_hex().to_string())
+}
+
+pub(crate) fn load_optional_behaviors(
+    source: &mut PackSource,
+    manifest: &PackManifest,
+) -> Result<Option<BehaviorSet>, String> {
+    let Some(raw) = manifest.behaviors.as_deref() else {
+        return Ok(None);
+    };
+    let rel = validate_relative_path("behaviors", raw)?;
+    if source.has_dir(&rel) {
+        let files = source.list_json_files(&rel)?;
+        if files.is_empty() {
+            return Err(format!(
+                "{}/{}: behaviors directory contains no .json files",
+                source.path().display(),
+                rel.display()
+            ));
+        }
+        let mut combined = BehaviorSet::default();
+        for file_rel in files {
+            let text = source.read_text(&file_rel)?;
+            let parsed = BehaviorSet::from_json(&text).map_err(|error| {
+                format!(
+                    "{}/{}: {error}",
+                    source.path().display(),
+                    file_rel.display()
+                )
+            })?;
+            combined.extend_unique(parsed).map_err(|error| {
+                format!(
+                    "{}/{}: {error}",
+                    source.path().display(),
+                    file_rel.display()
+                )
+            })?;
+        }
+        combined.validate()?;
+        return Ok(Some(combined));
+    }
+    let text = source.read_text(&rel)?;
+    let parsed = BehaviorSet::from_json(&text)
+        .map_err(|error| format!("{}/{}: {error}", source.path().display(), rel.display()))?;
+    Ok(Some(parsed))
+}
+
 fn is_valid_pack_id(id: &str) -> bool {
     !id.is_empty()
         && id.bytes().all(|byte| {
@@ -622,12 +844,13 @@ pub(crate) fn ensure_overlay_non_empty(
     let has_declared_payload = manifest.data_dir.is_some()
         || manifest.data_file.is_some()
         || manifest.compat_dir.is_some()
-        || manifest.assets_manifest.is_some();
+        || manifest.assets_manifest.is_some()
+        || manifest.behaviors.is_some();
     let has_implicit_payload =
         source.has_dir(Path::new("data")) || source.has_dir(Path::new("compat"));
     if !has_declared_payload && !has_implicit_payload {
         return Err(format!(
-            "overlay {:?} is empty: must declare `data_dir`, `data_file`, `compat_dir`, or `assets_manifest`, or provide a `data/` or `compat/` directory",
+            "overlay {:?} is empty: must declare `data_dir`, `data_file`, `compat_dir`, `assets_manifest`, or `behaviors`, or provide a `data/` or `compat/` directory",
             manifest.id
         ));
     }

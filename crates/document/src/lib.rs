@@ -15,6 +15,7 @@
 //! write external replay streams.
 
 pub mod assets;
+pub mod behaviors;
 mod board;
 pub mod build_catalog;
 pub mod catalog;
@@ -45,7 +46,7 @@ pub mod names;
 pub mod normalize;
 pub mod opening;
 pub mod pack;
-#[cfg(feature = "archive")]
+#[cfg(feature = "archive-memory")]
 pub mod pack_archive;
 pub mod project;
 pub mod random;
@@ -68,6 +69,13 @@ pub use assets::{
     ModifierVisualSpec, SkillBindingVisual, SkillPathKind, SkillVisualSpec, TechVisualSpec,
     UnitVisualSpec, VfxRef, interpolate_template, interpolate_template_value,
     interpolate_template_with, prettify_key,
+};
+pub use behaviors::{
+    BEHAVIORS_SCHEMA_VERSION, BEHAVIORS_V1_CAPABILITY, BehaviorBind, BehaviorSet, CompiledAction,
+    CompiledBehaviorSet, CompiledGuard, CompiledMachine, CompiledOverlay, CompiledState,
+    CompiledTransition, CompiledValue, FsmActionSpec, FsmCmpOp, FsmEvent, FsmGuardSpec,
+    FsmMachineSpec, FsmOverlayChannel, FsmOverlayMode, FsmOverlaySpec, FsmOverlayStat, FsmPhase,
+    FsmStateSpec, FsmTransitionSpec, FsmVisibility, MAX_FSM_STATES, MAX_FSM_VARS, ValueExprSpec,
 };
 pub use build_catalog::{BuildCatalog, ContraptionKind};
 pub use catalog::{
@@ -94,9 +102,12 @@ pub use layout::{
 pub use pack::{ModPack, PackKind, PackManifest};
 #[cfg(feature = "archive")]
 pub use pack_archive::{
-    BundleReport, MAX_ARCHIVE_ENTRIES, MAX_ARCHIVE_UNCOMPRESSED_BYTES, MAX_JSON_ENTRY_BYTES,
-    PackInspection, bundle_pack_dir, extract_archive_to_dir, inspect_pack, sha256_bytes,
+    BundleReport, PackInspection, bundle_pack_dir, extract_archive_to_dir, inspect_pack,
     sha256_file,
+};
+#[cfg(feature = "archive-memory")]
+pub use pack_archive::{
+    MAX_ARCHIVE_ENTRIES, MAX_ARCHIVE_UNCOMPRESSED_BYTES, MAX_JSON_ENTRY_BYTES, sha256_bytes,
 };
 pub use rules::{
     BoardGeometry, ShopPrice, SideDeployer, battle_skill_area_legal, evaluate_match_result,

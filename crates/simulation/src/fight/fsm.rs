@@ -1,0 +1,688 @@
+//! Generic, zero-allocation declarative FSM runtime executing `ModPack`
+//! `behaviors_v1` machines inside a battle [`Simulation`].
+//!
+//! Each bound unit owns an inline [`FsmInstance`] with at most
+//! [`MAX_FSM_VARS`] Q32.32/integer registers. Machines run strictly in
+//! deterministic phase and registration order and drive only neutral engine
+//! primitives (stat overlays, visibility, motion state, and `GRTimer`).
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use mechcore_document::{
+    BehaviorBind, CompiledAction, CompiledBehaviorSet, CompiledGuard, CompiledValue, FsmCmpOp,
+    FsmEvent, FsmOverlayChannel, FsmOverlayMode, FsmOverlayStat, FsmPhase, FsmVisibility,
+    MAX_FSM_VARS,
+};
+
+use super::*;
+use crate::data::{Channel, Correction, Entry, Index};
+
+const FSM_SOURCES: [&str; 16] = [
+    "ModFsm0", "ModFsm1", "ModFsm2", "ModFsm3", "ModFsm4", "ModFsm5", "ModFsm6", "ModFsm7",
+    "ModFsm8", "ModFsm9", "ModFsm10", "ModFsm11", "ModFsm12", "ModFsm13", "ModFsm14", "ModFsm15",
+];
+
+fn source_tag(machine_idx: usize) -> &'static str {
+    FSM_SOURCES.get(machine_idx).copied().unwrap_or("ModFsmN")
+}
+
+/// One live FSM instance attached to a unit.
+#[derive(Debug, Clone)]
+struct FsmInstance {
+    machine_idx: usize,
+    unit: u64,
+    /// Bound catalog technology ID (when attached via `TechKind` or `Tech`).
+    tech_id: Option<i32>,
+    state: u8,
+    vars: [i64; MAX_FSM_VARS],
+    overlays_applied: bool,
+    active_timer: Option<(u64, u64)>,
+}
+
+/// Runtime registry of all `ModPack` FSM instances in a battle.
+#[derive(Debug, Clone)]
+pub(in crate::fight) struct FsmRuntime {
+    behaviors: Arc<CompiledBehaviorSet>,
+    instances: Vec<FsmInstance>,
+    by_unit: BTreeMap<u64, Vec<usize>>,
+}
+
+impl FsmRuntime {
+    pub(in crate::fight) fn new(document: &mechcore_document::CompiledCatalog) -> Self {
+        Self {
+            behaviors: Arc::clone(&document.behaviors),
+            instances: Vec::new(),
+            by_unit: BTreeMap::new(),
+        }
+    }
+
+    pub(in crate::fight) fn is_empty(&self) -> bool {
+        self.behaviors.is_empty()
+    }
+
+    /// Exports `export_elapsed_var` when an active FSM instance resides in a
+    /// state with `export_elapsed: true`.
+    pub(in crate::fight) fn exported_elapsed(&self, unit: u64) -> Option<i64> {
+        let indices = self.by_unit.get(&unit)?;
+        for &idx in indices {
+            let inst = &self.instances[idx];
+            let machine = &self.behaviors.machines[inst.machine_idx];
+            if let Some(var_slot) = machine.export_elapsed_var
+                && machine.states[usize::from(inst.state)].export_elapsed
+            {
+                return Some(inst.vars[usize::from(var_slot)]);
+            }
+        }
+        None
+    }
+}
+
+const fn map_visibility(vis: FsmVisibility) -> Visibility {
+    match vis {
+        FsmVisibility::Normal => Visibility::Normal,
+        FsmVisibility::Disappear => Visibility::Disappear,
+        FsmVisibility::Stealth => Visibility::Stealth,
+    }
+}
+
+const fn map_channel(ch: FsmOverlayChannel) -> Channel {
+    match ch {
+        FsmOverlayChannel::Unit => Channel::Unit,
+        FsmOverlayChannel::Skill => Channel::Skill,
+    }
+}
+
+const fn map_stat(stat: FsmOverlayStat) -> Index {
+    match stat {
+        FsmOverlayStat::AmplifyDamage => Index::AmplifyDamage,
+        FsmOverlayStat::Damage => Index::AttackDamage,
+        FsmOverlayStat::AttackRange => Index::AttackRange,
+        FsmOverlayStat::MaxLife => Index::MaxLife,
+        FsmOverlayStat::MoveSpeed => Index::MoveSpeed,
+        FsmOverlayStat::AttackInterval => Index::AttackInterval,
+        FsmOverlayStat::SplashRange => Index::SplashRange,
+        FsmOverlayStat::ProjectileSpeed => Index::ProjectileSpeed,
+    }
+}
+
+#[derive(Clone, Copy)]
+enum FsmMatch {
+    Unit,
+    Tech(i32),
+}
+
+impl FsmMatch {
+    const fn tech_id(self) -> Option<i32> {
+        match self {
+            Self::Unit => None,
+            Self::Tech(id) => Some(id),
+        }
+    }
+}
+
+impl Simulation {
+    /// Returns `Some(FsmMatch)` when `actor` binds to compiled machine
+    /// `machine_idx`.
+    fn fsm_unit_matches(&self, unit: u64, machine_idx: usize) -> Option<FsmMatch> {
+        let actor = self.actors.get(&unit)?;
+        let machine = &self.fsm.behaviors.machines[machine_idx];
+        match &machine.bind {
+            BehaviorBind::TechKind { .. } | BehaviorBind::Tech { .. } => {
+                let allowed = machine.bound_unit_techs.get(&actor.placement.type_name)?;
+                actor
+                    .placement
+                    .effects
+                    .researched_tech_ids
+                    .iter()
+                    .find(|tid| allowed.contains(tid))
+                    .copied()
+                    .map(FsmMatch::Tech)
+            }
+            BehaviorBind::Unit { unit: slug } => {
+                (actor.placement.type_name == *slug).then_some(FsmMatch::Unit)
+            }
+        }
+    }
+
+    fn ensure_fsm_instance(
+        &mut self,
+        unit: u64,
+        machine_idx: usize,
+        tech_id: Option<i32>,
+    ) -> usize {
+        if let Some(existing) = self.fsm.by_unit.get(&unit) {
+            for &idx in existing {
+                if self.fsm.instances[idx].machine_idx == machine_idx {
+                    return idx;
+                }
+            }
+        }
+        let machine = &self.fsm.behaviors.machines[machine_idx];
+        let idx = self.fsm.instances.len();
+        self.fsm.instances.push(FsmInstance {
+            machine_idx,
+            unit,
+            tech_id,
+            state: machine.initial,
+            vars: machine.initial_vars,
+            overlays_applied: false,
+            active_timer: None,
+        });
+        self.fsm.by_unit.entry(unit).or_default().push(idx);
+        idx
+    }
+
+    /// Initializes early-phase FSM machines (all machines whose phase is not
+    /// `PostTerrain`) during `enter_effects_fight`.
+    pub(in crate::fight) fn enter_fsm_fight_early(&mut self) -> Result<()> {
+        if self.fsm.is_empty() {
+            return Ok(());
+        }
+        let unit_ids: Vec<u64> = self.actors.keys().copied().collect();
+        let machine_count = self.fsm.behaviors.machines.len();
+        for machine_idx in 0..machine_count {
+            if self.fsm.behaviors.machines[machine_idx].phase == FsmPhase::PostTerrain {
+                continue;
+            }
+            for &unit in &unit_ids {
+                if let Some(matched) = self.fsm_unit_matches(unit, machine_idx) {
+                    let inst = self.ensure_fsm_instance(unit, machine_idx, matched.tech_id());
+                    self.dispatch_fsm_event(inst, FsmEvent::FightStart, 0)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Initializes `PostTerrain`-phase FSM machines after initial attack
+    /// intervals and presearch targets have been computed.
+    pub(in crate::fight) fn enter_fsm_fight_post_presearch(&mut self) -> Result<()> {
+        if self.fsm.is_empty() {
+            return Ok(());
+        }
+        let unit_ids: Vec<u64> = self.actors.keys().copied().collect();
+        let machine_count = self.fsm.behaviors.machines.len();
+        for machine_idx in 0..machine_count {
+            if self.fsm.behaviors.machines[machine_idx].phase != FsmPhase::PostTerrain {
+                continue;
+            }
+            for &unit in &unit_ids {
+                if let Some(matched) = self.fsm_unit_matches(unit, machine_idx) {
+                    let inst = self.ensure_fsm_instance(unit, machine_idx, matched.tech_id());
+                    self.dispatch_fsm_event(inst, FsmEvent::FightStart, 0)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Activates matching FSM machines when a unit lands, spawns, or revives
+    /// mid-fight.
+    pub(in crate::fight) fn fsm_mid_join(&mut self, unit: u64) -> Result<()> {
+        if self.fsm.is_empty() {
+            return Ok(());
+        }
+        let machine_count = self.fsm.behaviors.machines.len();
+        for machine_idx in 0..machine_count {
+            if let Some(matched) = self.fsm_unit_matches(unit, machine_idx) {
+                let inst = self.ensure_fsm_instance(unit, machine_idx, matched.tech_id());
+                self.dispatch_fsm_event(inst, FsmEvent::MidJoin, 0)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Steps all FSM instances belonging to `phase` in deterministic order.
+    pub(in crate::fight) fn step_fsm_phase(&mut self, phase: FsmPhase) -> Result<()> {
+        if self.fsm.is_empty() || self.fsm.instances.is_empty() {
+            return Ok(());
+        }
+        match phase {
+            FsmPhase::None => Ok(()),
+            FsmPhase::TickStart => {
+                let mut order: Vec<((u32, i64, i64), u64, usize)> = self
+                    .fsm
+                    .instances
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, inst)| {
+                        self.fsm.behaviors.machines[inst.machine_idx].phase == FsmPhase::TickStart
+                    })
+                    .filter_map(|(idx, inst)| {
+                        let actor = self.actors.get(&inst.unit)?;
+                        Some((
+                            (actor.placement.team, actor.z_q32, actor.x_q32),
+                            inst.unit,
+                            idx,
+                        ))
+                    })
+                    .collect();
+                order.sort_unstable();
+                for (_, _, idx) in order {
+                    self.dispatch_fsm_event(idx, FsmEvent::Tick, 0)?;
+                }
+                Ok(())
+            }
+            FsmPhase::PostTerrain => {
+                let indices: Vec<usize> = self
+                    .fsm
+                    .instances
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, inst)| {
+                        self.fsm.behaviors.machines[inst.machine_idx].phase == FsmPhase::PostTerrain
+                    })
+                    .map(|(idx, _)| idx)
+                    .collect();
+                for idx in indices.into_iter().rev() {
+                    self.dispatch_fsm_event(idx, FsmEvent::Tick, 0)?;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Delivers `FsmEvent::Damaged` to all FSM instances attached to `unit`.
+    pub(in crate::fight) fn fsm_on_damaged(&mut self, unit: u64, actual: i64) -> Result<()> {
+        let Some(indices) = self.fsm.by_unit.get(&unit).cloned() else {
+            return Ok(());
+        };
+        for idx in indices {
+            self.dispatch_fsm_event(idx, FsmEvent::Damaged, actual)?;
+        }
+        Ok(())
+    }
+
+    /// Delivers `AttackPerformed` (and `MainAttackPerformed` when `is_main`) to
+    /// all FSM instances attached to `unit`.
+    pub(in crate::fight) fn fsm_on_attack(&mut self, unit: u64, is_main: bool) -> Result<()> {
+        let Some(indices) = self.fsm.by_unit.get(&unit).cloned() else {
+            return Ok(());
+        };
+        for idx in indices {
+            self.dispatch_fsm_event(idx, FsmEvent::AttackPerformed, 0)?;
+            if is_main {
+                self.dispatch_fsm_event(idx, FsmEvent::MainAttackPerformed, 0)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Delivers `TechDisable` or `TechEnable` to technology-bound FSM instances
+    /// on `unit` whose owning technology is in `technology_disable.sources`.
+    pub(in crate::fight) fn fsm_on_tech_switch(&mut self, unit: u64, on: bool) -> Result<()> {
+        let Some(indices) = self.fsm.by_unit.get(&unit).cloned() else {
+            return Ok(());
+        };
+        let event = if on {
+            FsmEvent::TechEnable
+        } else {
+            FsmEvent::TechDisable
+        };
+        for idx in indices {
+            let tech_id = self.fsm.instances[idx].tech_id;
+            let switchable = tech_id.is_some_and(|tid| {
+                self.actors.get(&unit).is_some_and(|actor| {
+                    actor
+                        .placement
+                        .effects
+                        .technology_disable
+                        .sources
+                        .iter()
+                        .any(|source| source.technology == tid)
+                })
+            });
+            if switchable {
+                self.dispatch_fsm_event(idx, event, 0)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Delivers `FsmEvent::Death` to all FSM instances attached to `unit`.
+    pub(in crate::fight) fn fsm_on_death(&mut self, unit: u64) -> Result<()> {
+        let Some(indices) = self.fsm.by_unit.get(&unit).cloned() else {
+            return Ok(());
+        };
+        for idx in indices {
+            self.dispatch_fsm_event(idx, FsmEvent::Death, 0)?;
+        }
+        Ok(())
+    }
+
+    /// Delivers `FsmEvent::FightEnd` to all live FSM instances.
+    pub(in crate::fight) fn fsm_on_fight_end(&mut self) -> Result<()> {
+        if self.fsm.instances.is_empty() {
+            return Ok(());
+        }
+        for idx in 0..self.fsm.instances.len() {
+            self.dispatch_fsm_event(idx, FsmEvent::FightEnd, 0)?;
+        }
+        Ok(())
+    }
+
+    /// Timer callback driving `FsmEvent::TimerFired`.
+    pub(in crate::fight) fn fsm_timer_tick(
+        &mut self,
+        inst_idx: usize,
+        timer: u64,
+        step: u64,
+    ) -> Result<bool> {
+        let Some(inst) = self.fsm.instances.get(inst_idx) else {
+            return Ok(false);
+        };
+        let Some((active_id, due)) = inst.active_timer else {
+            return Ok(false);
+        };
+        if active_id != timer {
+            return Ok(false);
+        }
+        if due > step {
+            return Ok(true);
+        }
+        self.fsm.instances[inst_idx].active_timer = None;
+        self.dispatch_fsm_event(inst_idx, FsmEvent::TimerFired, 0)?;
+        Ok(false)
+    }
+
+    fn dispatch_fsm_event(
+        &mut self,
+        inst_idx: usize,
+        event: FsmEvent,
+        damage_actual: i64,
+    ) -> Result<()> {
+        let machine_idx = self.fsm.instances[inst_idx].machine_idx;
+        let transition_count = self.fsm.behaviors.machines[machine_idx].transitions.len();
+        for tr_idx in 0..transition_count {
+            let state = self.fsm.instances[inst_idx].state;
+            let (matches_event, from_mask, to, stop) = {
+                let tr = &self.fsm.behaviors.machines[machine_idx].transitions[tr_idx];
+                (tr.on == event, tr.from_mask, tr.to, tr.stop)
+            };
+            if !matches_event || (from_mask & (1u32 << state)) == 0 {
+                continue;
+            }
+            let guard = self.fsm.behaviors.machines[machine_idx].transitions[tr_idx]
+                .guard
+                .clone();
+            if let Some(ref g) = guard
+                && !self.eval_fsm_guard(inst_idx, g, damage_actual)
+            {
+                continue;
+            }
+
+            let actions = self.fsm.behaviors.machines[machine_idx].transitions[tr_idx]
+                .actions
+                .clone();
+            let changing_state = to.is_some_and(|next| next != state);
+            if changing_state {
+                self.exit_fsm_state(inst_idx, state)?;
+            }
+            for action in &actions {
+                self.exec_fsm_action(inst_idx, *action)?;
+            }
+            if let Some(next) = to
+                && next != state
+            {
+                self.fsm.instances[inst_idx].state = next;
+                self.enter_fsm_state(inst_idx, next)?;
+            }
+            if stop {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    fn resolve_fsm_value(&self, inst_idx: usize, val: CompiledValue) -> i64 {
+        let inst = &self.fsm.instances[inst_idx];
+        match val {
+            CompiledValue::Literal(v) => v,
+            CompiledValue::Var(slot) => inst.vars[usize::from(slot)],
+            CompiledValue::LogicDeltaQ32 => NATIVE_LOGIC_DELTA_Q32,
+            CompiledValue::TechParam(slot) => inst
+                .tech_id
+                .and_then(|tid| {
+                    self.fsm.behaviors.machines[inst.machine_idx]
+                        .tech_params
+                        .get(&tid)
+                })
+                .and_then(|vals| vals.get(usize::from(slot)))
+                .copied()
+                .unwrap_or(0),
+            CompiledValue::TechParamSteps(slot) => {
+                let raw = self.resolve_fsm_value(inst_idx, CompiledValue::TechParam(slot));
+                i64::try_from(seconds_q32_to_steps(raw)).unwrap_or(i64::MAX)
+            }
+        }
+    }
+
+    fn eval_fsm_guard(&self, inst_idx: usize, guard: &CompiledGuard, damage_actual: i64) -> bool {
+        let unit = self.fsm.instances[inst_idx].unit;
+        match guard {
+            CompiledGuard::All(guards) => guards
+                .iter()
+                .all(|g| self.eval_fsm_guard(inst_idx, g, damage_actual)),
+            CompiledGuard::Any(guards) => guards
+                .iter()
+                .any(|g| self.eval_fsm_guard(inst_idx, g, damage_actual)),
+            CompiledGuard::Not(inner) => !self.eval_fsm_guard(inst_idx, inner, damage_actual),
+            CompiledGuard::NotTravelling => self.actors.get(&unit).is_some_and(|a| !a.travelling),
+            CompiledGuard::IsTravelling => self.actors.get(&unit).is_some_and(|a| a.travelling),
+            CompiledGuard::Alive => self.actors.get(&unit).is_some_and(Actor::alive),
+            CompiledGuard::DamageGtZero => damage_actual > 0,
+            CompiledGuard::MainSearcherActive => {
+                !self.skill(SkillRef::main(FightActorRef::Unit(unit))).idle
+            }
+            CompiledGuard::NearestDetectedBeyondMainRange => {
+                self.fsm_nearest_detected_beyond_main_range(unit)
+            }
+            CompiledGuard::HasEnemyInMainRange => self.fsm_has_enemy_in_main_range(unit),
+            CompiledGuard::LifeRatioLe(ratio_q32) => {
+                let Some(actor) = self.actors.get(&unit) else {
+                    return false;
+                };
+                if !actor.alive() {
+                    return false;
+                }
+                let max_life = actor.stats.max_life();
+                max_life > 0
+                    && i128::from(actor.life) * (1i128 << 32)
+                        <= i128::from(max_life) * i128::from(*ratio_q32)
+            }
+            CompiledGuard::VarCmp { var, cmp, rhs } => {
+                let lhs = self.fsm.instances[inst_idx].vars[usize::from(*var)];
+                let rhs = self.resolve_fsm_value(inst_idx, *rhs);
+                match cmp {
+                    FsmCmpOp::Eq => lhs == rhs,
+                    FsmCmpOp::Ne => lhs != rhs,
+                    FsmCmpOp::Gt => lhs > rhs,
+                    FsmCmpOp::Ge => lhs >= rhs,
+                    FsmCmpOp::Lt => lhs < rhs,
+                    FsmCmpOp::Le => lhs <= rhs,
+                    FsmCmpOp::FpointGe => fpoint_greater_or_equal(lhs, rhs),
+                }
+            }
+        }
+    }
+
+    fn fsm_nearest_detected_beyond_main_range(&self, unit: u64) -> bool {
+        let Some(actor) = self.actors.get(&unit) else {
+            return false;
+        };
+        let skill = self.skill(SkillRef::main(FightActorRef::Unit(unit)));
+        let Some(nearest) = skill.nearest_actor else {
+            return true;
+        };
+        let Some(view) = self.fight_actor(nearest) else {
+            return true;
+        };
+        let distance = target_edge_distance_q32(
+            actor.x_q32,
+            actor.z_q32,
+            actor.rules.collision_radius(),
+            view.x_q32,
+            view.z_q32,
+            view.radius,
+        );
+        distance > space_to_q32(self.main_attack_range(unit))
+    }
+
+    fn fsm_has_enemy_in_main_range(&self, unit: u64) -> bool {
+        let Some(attacker) = self.skill_attacker(SkillRef::main(FightActorRef::Unit(unit))) else {
+            return false;
+        };
+        let enemies = self.range_targets(
+            attacker.team,
+            (attacker.x_q32, attacker.z_q32),
+            space_to_q32(attacker.radius),
+            space_to_q32(attacker.attack_range),
+            attacker.targets,
+        );
+        enemies.into_iter().any(|candidate| match candidate {
+            FightActorRef::Building(id) => !self.construction_blocks.contains(&id),
+            FightActorRef::Unit(_) => true,
+        })
+    }
+
+    fn exec_fsm_action(&mut self, inst_idx: usize, action: CompiledAction) -> Result<()> {
+        let unit = self.fsm.instances[inst_idx].unit;
+        match action {
+            CompiledAction::SetVar { var, value } => {
+                let resolved = self.resolve_fsm_value(inst_idx, value);
+                self.fsm.instances[inst_idx].vars[usize::from(var)] = resolved;
+            }
+            CompiledAction::AddVar { var, value } => {
+                let resolved = self.resolve_fsm_value(inst_idx, value);
+                let slot = &mut self.fsm.instances[inst_idx].vars[usize::from(var)];
+                *slot = slot.saturating_add(resolved);
+            }
+            CompiledAction::SubVar { var, value } => {
+                let resolved = self.resolve_fsm_value(inst_idx, value);
+                let slot = &mut self.fsm.instances[inst_idx].vars[usize::from(var)];
+                *slot = slot.saturating_sub(resolved);
+            }
+            CompiledAction::SetVisibility(vis) => {
+                if let Some(actor) = self.actors.get_mut(&unit) {
+                    actor.visibility = map_visibility(vis);
+                }
+            }
+            CompiledAction::EnterMotionIdle => {
+                if self.actors.get(&unit).is_some_and(Actor::alive) {
+                    self.enter_motion_idle(unit);
+                }
+            }
+            CompiledAction::ScheduleTimer { delay_q32 } => {
+                if !self.actors.get(&unit).is_some_and(Actor::alive) {
+                    return Ok(());
+                }
+                let delay = self.resolve_fsm_value(inst_idx, delay_q32);
+                if delay > 0 {
+                    let due = self.step_now
+                        + math::seconds_q32_to_steps(delay)
+                            .saturating_sub(u64::from(self.updating_timers));
+                    let timer = self.timers.start(timers::Callback::Fsm(inst_idx));
+                    self.fsm.instances[inst_idx].active_timer = Some((timer, due));
+                } else {
+                    self.enter_motion_idle(unit);
+                }
+            }
+            CompiledAction::CancelTimers => {
+                self.fsm.instances[inst_idx].active_timer = None;
+                self.timers.stop(timers::Callback::Fsm(inst_idx));
+            }
+            CompiledAction::RefreshLife => {
+                if let Some(actor) = self.actors.get_mut(&unit) {
+                    actor.refresh_life_data()?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn enter_fsm_state(&mut self, inst_idx: usize, state_id: u8) -> Result<()> {
+        let (machine_idx, unit) = {
+            let inst = &self.fsm.instances[inst_idx];
+            (inst.machine_idx, inst.unit)
+        };
+        let state = self.fsm.behaviors.machines[machine_idx].states[usize::from(state_id)].clone();
+        let tag = source_tag(machine_idx);
+
+        if state.has_any_overlay {
+            let mut resolved_overlays = Vec::with_capacity(state.overlays.len());
+            for ov in &state.overlays {
+                let raw = self.resolve_fsm_value(inst_idx, ov.value);
+                if raw == 0 {
+                    continue;
+                }
+                let correction = match ov.mode {
+                    FsmOverlayMode::Rate => super::tower::rate(raw),
+                    FsmOverlayMode::Value => Correction::Value(raw),
+                    FsmOverlayMode::MetersQ32 => {
+                        Correction::Value(crate::modifier::fixed_to_space(raw))
+                    }
+                };
+                resolved_overlays.push((map_channel(ov.channel), map_stat(ov.stat), correction));
+            }
+            if let Some(actor) = self.actors.get_mut(&unit) {
+                for (channel, index, correction) in resolved_overlays {
+                    actor.stats.overlays.channel(channel).write(Entry {
+                        index,
+                        source: tag,
+                        correction,
+                    });
+                }
+                if state.refresh_life_on_enter {
+                    actor.refresh_life_data()?;
+                } else {
+                    actor.stats.refresh(&actor.rules)?;
+                }
+            }
+            self.fsm.instances[inst_idx].overlays_applied = true;
+        } else if state.refresh_life_on_enter
+            && let Some(actor) = self.actors.get_mut(&unit)
+        {
+            actor.refresh_life_data()?;
+        }
+
+        if let Some(vis) = state.visibility
+            && let Some(actor) = self.actors.get_mut(&unit)
+        {
+            actor.visibility = map_visibility(vis);
+        }
+        if state.motion_stop
+            && let Some(actor) = self.actors.get_mut(&unit)
+        {
+            actor.motion.state = MotionState::Stopped;
+        }
+        Ok(())
+    }
+
+    fn exit_fsm_state(&mut self, inst_idx: usize, state_id: u8) -> Result<()> {
+        let (machine_idx, unit, had_overlays) = {
+            let inst = &self.fsm.instances[inst_idx];
+            (inst.machine_idx, inst.unit, inst.overlays_applied)
+        };
+        let refresh_life = self.fsm.behaviors.machines[machine_idx].states[usize::from(state_id)]
+            .refresh_life_on_exit;
+        let tag = source_tag(machine_idx);
+
+        if had_overlays {
+            if let Some(actor) = self.actors.get_mut(&unit) {
+                for channel in [Channel::Unit, Channel::Skill] {
+                    actor.stats.overlays.channel(channel).withdraw(tag);
+                }
+                if refresh_life {
+                    actor.refresh_life_data()?;
+                } else {
+                    actor.stats.refresh(&actor.rules)?;
+                }
+            }
+            self.fsm.instances[inst_idx].overlays_applied = false;
+        } else if refresh_life && let Some(actor) = self.actors.get_mut(&unit) {
+            actor.refresh_life_data()?;
+        }
+        Ok(())
+    }
+}

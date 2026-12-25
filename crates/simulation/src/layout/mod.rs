@@ -13,8 +13,8 @@ use crate::{
         AutoRecovery, BuffSource, CarriedShield, DeadLine, DeadSummon, EQUIPMENT_SOURCE,
         EffectProvider, EnergyShield, EnergyTowerSkillEffects, EquipmentAirAttack,
         EquipmentEffects, LifeSteal, MainSkill, MechGroup, MoveAbilityAttack, OfficerEffects,
-        ProductionLine, ReactiveArmor, SecondaryDamage, SingleSources, SweepIntensify,
-        TECHNOLOGY_SOURCE, TechnologyEffects, UnitInterception, current_source,
+        ProductionLine, SecondaryDamage, SingleSources, SweepIntensify, TECHNOLOGY_SOURCE,
+        TechnologyEffects, UnitInterception, current_source,
     },
     rules::{ExtraWeaponConfig, UnitConfig, UnitConfigs, UnitDomain},
 };
@@ -1460,8 +1460,9 @@ pub(crate) struct UnitEffects {
     pub(crate) mech_group: Option<MechGroup>,
     /// Surfacing speed and post-surfacing attack empowerment parameters.
     pub(crate) move_ability_attack: Option<MoveAbilityAttack>,
-    /// Incoming damage reduction for the first several hits taken.
-    pub(crate) reactive_armor: Option<ReactiveArmor>,
+    /// Researched technology IDs on this unit's side (used by `ModPack` FSM
+    /// bindings; inherited by summoned/produced units alongside other effects).
+    pub(crate) researched_tech_ids: Vec<i32>,
     /// Sand-fog terrain spawned when surfacing completes.
     pub(crate) move_ability_range_item: Option<TerrainSpec>,
     /// Ground fire left by each hit of the main skill.
@@ -1926,12 +1927,7 @@ fn worn(
                 .move_ability_attack(&side.techs.units, type_name)
                 .map_err(on_side),
         )?,
-        reactive_armor: refused.hold(
-            loadouts
-                .technologies
-                .reactive_armor(&side.techs.units, type_name)
-                .map_err(on_side),
-        )?,
+        researched_tech_ids: side.techs.units.clone(),
         main_fire,
         move_ability_range_item: refused.hold(
             loadouts
