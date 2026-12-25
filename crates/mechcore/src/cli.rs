@@ -582,6 +582,7 @@ mod tests {
     fn a_format_is_one_of_three() {
         assert_eq!(args(&[]).format().unwrap(), Format::Json);
         assert_eq!(args(&["--format=yaml"]).format().unwrap(), Format::Yaml);
+        assert_eq!(args(&["--format", "text"]).format().unwrap(), Format::Text);
         assert!(args(&["--format", "toml"]).format().is_err());
     }
 }

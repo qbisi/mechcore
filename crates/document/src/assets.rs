@@ -960,7 +960,7 @@ mod tests {
         .unwrap();
         fs::write(
             overlay.join("assets/i18n/en.json"),
-            r#"{"units":{"sniper":{"name":"Rail Sniper"}}}"#,
+            r#"{"units":{"sniper":{"name":"Rail Sniper"},"trooper":{"name":null}}}"#,
         )
         .unwrap();
         fs::write(
@@ -972,7 +972,15 @@ mod tests {
               "visuals": {
                 "units": {
                   "sniper": {
-                    "skills": { "main": { "vfx": { "preset": "custom:skin/rail", "fallback": "builtin:beam" } } }
+                    "skills": {
+                      "main": {
+                        "vfx": {
+                          "preset": "custom:skin/rail",
+                          "fallback": "builtin:beam",
+                          "params": { "fade_s": null }
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -993,11 +1001,17 @@ mod tests {
             b"\x89PNG\r\n\x1a\n"
         );
         assert_eq!(loaded.i18n["en"]["units"]["sniper"]["name"], "Rail Sniper");
+        assert!(loaded.i18n["en"]["units"]["trooper"].get("name").is_none());
         assert_eq!(loaded.i18n["en"]["units"]["brawler"]["name"], "Brawler");
         assert_eq!(loaded.i18n["zh"]["units"]["sniper"]["name"], "狙击手");
         assert_eq!(
             loaded.manifest.visuals["units"]["sniper"]["skills"]["main"]["vfx"]["preset"],
             "custom:skin/rail"
+        );
+        assert!(
+            loaded.manifest.visuals["units"]["sniper"]["skills"]["main"]["vfx"]["params"]
+                .get("fade_s")
+                .is_none()
         );
     }
 

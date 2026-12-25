@@ -89,7 +89,3 @@ pub(super) fn set_actor_position_q32(actor: &mut Actor, x_q32: i64, z_q32: i64) 
     actor.motion.published_target_x_q32 = actor.x_q32;
     actor.motion.published_target_z_q32 = actor.z_q32;
 }
-
-pub(super) fn micrometers_to_q32(value: i64) -> i64 {
-    i64::try_from(i128::from(value) * i128::from(Q32_ONE) / 1_000_000).unwrap()
-}

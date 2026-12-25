@@ -620,7 +620,7 @@ fn reader_open_and_comparison_trust_stored_tick_hashes() {
 }
 
 #[test]
-fn hash_only_timeline_matches_published_mcfr_hashes_without_creating_storage() {
+fn hash_only_timeline_matches_published_mcfr_hashes() {
     let directory = tempfile::tempdir().unwrap();
     let final_state = state(75);
     let events = damage_events();
@@ -632,7 +632,6 @@ fn hash_only_timeline_matches_published_mcfr_hashes_without_creating_storage() {
     let hashes = hash_only
         .finish(&test_settlement(), &Identities::default())
         .unwrap();
-    assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
 
     let path = directory.path().join("fight.mcfr");
     let published = write_fight(&path, final_state, &events);

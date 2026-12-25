@@ -1058,12 +1058,28 @@ mod tests {
     /// The stream is the one thing here with no tolerance at all.
     #[test]
     fn the_stream_is_lua_54_seeded_the_way_lua_seeds_it() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut stream = Stream::seeded(1);
-        let first = stream.state();
-        stream.skip(1);
-        assert_ne!(first, stream.state());
+        // Lua 5.4 `math.randomseed(1, 0)` xoshiro256** state after 16 warm-up draws.
+        assert_eq!(
+            stream.state(),
+            [
+                0xc2a9_7c4e_b6c8_bd1e,
+                0xc8a8_9186_f9b9_5c3f,
+                0x9926_46ac_d103_1a35,
+                0x6bff_63fd_ae17_18d7,
+            ]
+        );
+        let draw = stream.value();
+        assert_eq!(draw, 0xd0ca_5cf2_ca9b_8d9d);
+        assert_eq!(
+            stream.state(),
+            [
+                0x61fe_8e35_e166_f9f6,
+                0x9327_ab64_9e72_fb14,
+                0x7882_c990_dfb5_a72b,
+                0xc89d_146a_fe4f_6af5,
+            ]
+        );
         let mut again = Stream::seeded(1);
         again.skip(1);
         assert_eq!(stream.state(), again.state());

@@ -436,7 +436,7 @@ red:
             .count();
         assert!(
             full_buff_events > 0,
-            "expected scanning_radar buff_applied events in full view"
+            "expected buff_applied events in full view"
         );
         assert!(
             playback["timeline"]["events"]

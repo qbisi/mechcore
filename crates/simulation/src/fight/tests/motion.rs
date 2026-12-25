@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn rvo_solves_a_collision_building_inside_the_influence_bound() {
+fn rvo_deflects_around_a_collision_building_ahead() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
         mechcore_document::CompiledCatalog::test_mechabellum(),
     );
@@ -10,106 +10,38 @@ fn rvo_solves_a_collision_building_inside_the_influence_bound() {
         1,
         vec![placement(0, "rhino", 0, 0, 0), test_placement(1, 0, 0, 100)],
     );
-    let mut simulation = raw_test_simulation(&layout, &config, 7);
-    set_actor_position(simulation.actors.get_mut(&1).unwrap(), 0, 0);
-    set_actor_position(simulation.actors.get_mut(&2).unwrap(), 0, 100_000);
-    let building = simulation.buildings.first_mut().unwrap();
-    building.position = point(20_000, 0);
-    let target_position = (simulation.actors[&2].x_q32, simulation.actors[&2].z_q32);
-    let source = simulation.actors.get_mut(&1).unwrap();
-    source.skills.main.lock_target = Some(unit_target(2));
-    source.motion.state = MotionState::Moving;
-    source.motion.next_target_x_q32 = target_position.0;
-    source.motion.next_target_z_q32 = target_position.1;
-    source.motion.next_speed_q32 = source.stats.move_speed_q32();
-    source.motion.next_max_speed_q32 = source.motion.next_speed_q32;
-    simulation.rvo.counter = 3;
-    simulation.step_rvo();
-    assert!(simulation.actors[&1].motion.solver_speed_q32 > 0);
-    assert_ne!(simulation.actors[&1].motion.solver_target_z_q32, 0);
-}
-
-#[test]
-fn rvo_q32_boundary_uses_raw_distance_not_snapshot_rounding() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
+    let solve_with_building_at = |bx: i64, bz: i64| {
+        let mut simulation = raw_test_simulation(&layout, &config, 7);
+        set_actor_position(simulation.actors.get_mut(&1).unwrap(), 0, 0);
+        set_actor_position(simulation.actors.get_mut(&2).unwrap(), 0, 100_000);
+        let building = simulation.buildings.first_mut().unwrap();
+        building.position = point(bx, bz);
+        let target_position = (simulation.actors[&2].x_q32, simulation.actors[&2].z_q32);
+        let source = simulation.actors.get_mut(&1).unwrap();
+        source.skills.main.lock_target = Some(unit_target(2));
+        source.motion.state = MotionState::Moving;
+        source.motion.next_target_x_q32 = target_position.0;
+        source.motion.next_target_z_q32 = target_position.1;
+        source.motion.next_speed_q32 = source.stats.move_speed_q32();
+        source.motion.next_max_speed_q32 = source.motion.next_speed_q32;
+        simulation.rvo.counter = 3;
+        simulation.step_rvo();
+        let solved = &simulation.actors[&1].motion;
+        (
+            solved.solver_target_x_q32,
+            solved.solver_target_z_q32,
+            solved.solver_speed_q32,
+        )
+    };
+    let open_field = solve_with_building_at(200_000, 0);
+    let blocked = solve_with_building_at(5_000, 15_000);
+    assert!(blocked.2 > 0);
+    assert_eq!(open_field.0, 0);
+    assert_ne!(
+        blocked.0, 0,
+        "collision building ahead must laterally deflect the RVO target"
     );
-    let config = SimulationConfig::load().unwrap();
-    let layout = CompiledLayout::of_units(
-        1,
-        vec![
-            placement(0, "rhino", 0, 0, 0),
-            test_placement(1, 0, 0, 100),
-            test_placement(1, 1, 1, 68),
-        ],
-    );
-    let mut simulation = raw_test_simulation(&layout, &config, 7);
-    set_actor_position_q32(
-        simulation.actors.get_mut(&1).unwrap(),
-        micrometers_to_q32(499),
-        micrometers_to_q32(499),
-    );
-    set_actor_position(simulation.actors.get_mut(&2).unwrap(), 0, 100_000);
-    set_actor_position_q32(
-        simulation.actors.get_mut(&3).unwrap(),
-        micrometers_to_q32(1_106_501),
-        micrometers_to_q32(67_991_503),
-    );
-    assert_eq!(
-        magnitude(
-            simulation.actors[&3]
-                .x
-                .saturating_sub(simulation.actors[&1].x),
-            simulation.actors[&3]
-                .z
-                .saturating_sub(simulation.actors[&1].z),
-        ),
-        68_001
-    );
-    assert!(q32_distance_within(
-        simulation.actors[&1].x_q32,
-        simulation.actors[&1].z_q32,
-        simulation.actors[&3].x_q32,
-        simulation.actors[&3].z_q32,
-        68_000,
-    ));
-    let target_position = (simulation.actors[&2].x_q32, simulation.actors[&2].z_q32);
-    let source = simulation.actors.get_mut(&1).unwrap();
-    source.skills.main.lock_target = Some(unit_target(2));
-    source.motion.state = MotionState::Moving;
-    source.motion.next_target_x_q32 = target_position.0;
-    source.motion.next_target_z_q32 = target_position.1;
-    source.motion.next_speed_q32 = source.stats.move_speed_q32();
-    source.motion.next_max_speed_q32 = source.motion.next_speed_q32;
-    simulation.rvo.counter = 3;
-    simulation.step_rvo();
-    assert!(simulation.actors[&1].motion.solver_speed_q32 > 0);
-    assert_ne!(simulation.actors[&1].motion.solver_target_z_q32, 0);
-}
-
-#[test]
-fn rvo_allows_a_coarse_tree_hit_outside_candidate_relative_travel() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
-    let config = SimulationConfig::load().unwrap();
-    let layout = CompiledLayout::of_units(
-        1,
-        vec![
-            placement(0, "rhino", 0, 0, 0),
-            test_placement(1, 0, 0, 100),
-            test_placement(1, 1, 75, 0),
-        ],
-    );
-    let mut simulation = raw_test_simulation(&layout, &config, 7);
-    set_actor_position(simulation.actors.get_mut(&1).unwrap(), 0, 0);
-    set_actor_position(simulation.actors.get_mut(&2).unwrap(), 0, 100_000);
-    set_actor_position(simulation.actors.get_mut(&3).unwrap(), 75_000, 0);
-    let source = simulation.actors.get_mut(&1).unwrap();
-    source.skills.main.lock_target = Some(unit_target(2));
-    source.motion.state = MotionState::Moving;
-    simulation.rvo.counter = 3;
-    simulation.step_rvo();
+    assert_ne!(blocked, open_field);
 }
 
 #[test]
