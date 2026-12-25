@@ -8,11 +8,11 @@ import {
 } from '../src/player/assets.ts';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
-const refUnits = JSON.parse(read('../../../../packs/reference/data/units.json'));
-const refTechs = JSON.parse(read('../../../../packs/reference/data/technologies.json'));
-const refSkills = JSON.parse(read('../../../../packs/reference/data/commander_skills.json'));
-const refOfficers = JSON.parse(read('../../../../packs/reference/data/officers.json'));
-const refMeta = JSON.parse(read('../../../../packs/reference/data/meta.json'));
+const refUnits = JSON.parse(read('./fixtures/reference/data/units.json'));
+const refTechs = JSON.parse(read('./fixtures/reference/data/technologies.json'));
+const refSkills = JSON.parse(read('./fixtures/reference/data/commander_skills.json'));
+const refOfficers = JSON.parse(read('./fixtures/reference/data/officers.json'));
+const refMeta = JSON.parse(read('./fixtures/reference/data/meta.json'));
 
 function makeReferenceCatalog() {
   return {

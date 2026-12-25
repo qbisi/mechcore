@@ -1,0 +1,164 @@
+{
+  "units": {
+    "brawler": {
+      "name": "重锤机甲",
+      "summary": "高护甲近战突击单位，擅长承伤与突破前排。"
+    },
+    "guardian": {
+      "name": "守护泰坦",
+      "summary": "超重型远程火力单位，具备范围溅射压制能力。"
+    },
+    "gunship": {
+      "name": "武装艇",
+      "summary": "高速空中编队，可同时打击地面与空中目标。"
+    },
+    "sniper": {
+      "name": "狙击手",
+      "summary": "超远射程精准单位，擅长单点高额爆发。"
+    },
+    "tank": {
+      "name": "主战坦克",
+      "summary": "装甲中型编队，以溅射炮火清理集群单位。"
+    },
+    "trooper": {
+      "name": "步兵班",
+      "summary": "廉价轻型泛用编队，用于掩护与持续输出。"
+    }
+  },
+  "technologies": {
+    "brawler": {
+      "armor_plates": {
+        "name": "重型装甲",
+        "effect": "每次受击降低 {reduce_damage_value} 点伤害。"
+      },
+      "heavy_plating": {
+        "name": "强化护板",
+        "effect": "按 {life_rate} 比例提升最大生命值。"
+      }
+    },
+    "guardian": {
+      "field_optics": {
+        "name": "远距光学",
+        "effect": "攻击射程提升 {attack_range_value}。"
+      }
+    },
+    "gunship": {
+      "afterburner": {
+        "name": "加力引擎",
+        "effect": "移动速度提升 {speed_value}。"
+      }
+    },
+    "sniper": {
+      "double_burst": {
+        "name": "双发连射",
+        "effect": "主武器单次齐射额外发射 {projectile_count} 枚弹药。"
+      },
+      "long_barrel": {
+        "name": "加长枪管",
+        "effect": "攻击射程提升 {attack_range_value}。"
+      }
+    },
+    "tank": {
+      "high_explosive": {
+        "name": "高爆弹药",
+        "effect": "溅射范围扩大 {splash_range}。"
+      }
+    },
+    "trooper": {
+      "long_barrel": {
+        "name": "加长枪管",
+        "effect": "攻击射程提升 {attack_range_value}。"
+      },
+      "rapid_fire": {
+        "name": "速射机构",
+        "effect": "缩短攻击间隔以提升持续射速。"
+      }
+    }
+  },
+  "equipments": {
+    "jump_thruster": {
+      "name": "跃迁推进器",
+      "effect": "提升 {speed_value} 移动速度并支持快速转场。"
+    },
+    "range_optic": {
+      "name": "增程瞄具",
+      "effect": "攻击射程提升 {attack_range_value}。"
+    },
+    "vital_core": {
+      "name": "生命核心",
+      "effect": "提升所穿戴编队的最大生命值。"
+    }
+  },
+  "commander_skills": {
+    "oil_drop": {
+      "name": "空投油污",
+      "effect": "在目标区域部署减速油污地形。"
+    },
+    "orbital_strike": {
+      "name": "轨道打击",
+      "effect": "召唤轨道轰炸对目标区域造成高额伤害。"
+    },
+    "recover": {
+      "name": "战场回收",
+      "effect": "回收己方编队或防御建筑以换取补给。"
+    },
+    "redeploy": {
+      "name": "战术重部署",
+      "effect": "将己方编队重新部署到新位置。"
+    },
+    "shield_drop": {
+      "name": "空投护盾",
+      "effect": "在目标区域部署能量防护罩。"
+    },
+    "training": {
+      "name": "实战训练",
+      "effect": "使目标己方编队立即获得战斗经验。"
+    }
+  },
+  "officers": {
+    "command_officer": {
+      "name": "指挥专家",
+      "effect": "每回合额外获得 1 次招募次数。"
+    },
+    "elite_sniper_officer": {
+      "name": "狙击专精",
+      "effect": "提升狙击手编队的攻击伤害。"
+    },
+    "supply_officer": {
+      "name": "后勤专精",
+      "effect": "每回合额外提供 +{supply_per_round} 补给。"
+    },
+    "tactical_officer": {
+      "name": "战术专家",
+      "effect": "提升全体己方单位的攻击伤害。"
+    }
+  },
+  "energy_tower_skills": {
+    "enhanced_range": {
+      "name": "强化射程",
+      "effect": "本回合提升远程单位攻击射程。"
+    },
+    "high_mobility": {
+      "name": "高速机动",
+      "effect": "本回合提升全体己方单位移动速度。"
+    },
+    "mass_recruit": {
+      "name": "扩编征召",
+      "effect": "本回合额外获得 1 次单位招募次数。"
+    }
+  },
+  "buildings": {
+    "defensive_wall": {
+      "name": "防御城墙"
+    },
+    "energy_tower": {
+      "name": "能量塔"
+    },
+    "interceptor": {
+      "name": "导弹拦截器"
+    },
+    "research_center": {
+      "name": "研究中心"
+    }
+  }
+}

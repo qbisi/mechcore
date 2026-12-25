@@ -1,0 +1,43 @@
+{
+  "equipments": {
+    "jump_thruster": {
+      "id": 13040001,
+      "name": "Jump Thruster",
+      "localization": { "en": "Jump Thruster", "zh": "跃迁推进器" },
+      "card": { "supply": 100 },
+      "effect": {
+        "kind": "equipmentDatas",
+        "mech_type": [0],
+        "main_skill_effect": true,
+        "extra_skill_effect": false,
+        "speed_value": 4
+      }
+    },
+    "range_optic": {
+      "id": 1300001,
+      "name": "Range Optic",
+      "localization": { "en": "Range Optic", "zh": "增程瞄具" },
+      "card": { "supply": 100 },
+      "effect": {
+        "kind": "equipmentDatas",
+        "mech_type": [4],
+        "main_skill_effect": true,
+        "extra_skill_effect": false,
+        "attack_range_value": 85899345920
+      }
+    },
+    "vital_core": {
+      "id": 1300002,
+      "name": "Vital Core",
+      "localization": { "en": "Vital Core", "zh": "生命核心" },
+      "card": { "supply": 100 },
+      "effect": {
+        "kind": "equipmentDatas",
+        "mech_type": [0],
+        "main_skill_effect": true,
+        "extra_skill_effect": false,
+        "life_rate": 1288490188
+      }
+    }
+  }
+}

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 
 const source = (name) => readFileSync(new URL(`../public/player/${name}.js`, import.meta.url), 'utf8');
 const privateManifestJson = readFileSync(new URL('../public/player/manifest.json', import.meta.url), 'utf8');
-const referenceCatalog = JSON.parse(readFileSync(new URL('../../../../packs/reference/data/units.json', import.meta.url), 'utf8'));
+const referenceCatalog = JSON.parse(readFileSync(new URL('./fixtures/reference/data/units.json', import.meta.url), 'utf8'));
 
 // Built-in sprite units that define bespoke weapon muzzle mounts in sprites.js.
 const BUILTIN_RANGED_MUZZLES = [

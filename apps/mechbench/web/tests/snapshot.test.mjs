@@ -59,7 +59,7 @@ test('labels and titles are escaped without duplicate style attributes', () => {
 
 test('every reference pack unit, built-in unit, and building sprite draws finite SVG', () => {
   const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
-  const referenceCatalog = JSON.parse(read('../../../../packs/reference/data/units.json'));
+  const referenceCatalog = JSON.parse(read('./fixtures/reference/data/units.json'));
   const Sprites = vm.runInNewContext(
     `${read('../public/player/sandworm-motion.js')}\n${read('../public/player/sprites.js')}\nSprites;`,
     { Math },

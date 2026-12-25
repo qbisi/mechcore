@@ -16,15 +16,15 @@ import {
 } from '../src/player/assets.ts';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
-const refManifest = JSON.parse(read('../../../../packs/reference/assets/manifest.json'));
-const refI18nEn = JSON.parse(read('../../../../packs/reference/assets/i18n/en.json'));
-const refI18nZh = JSON.parse(read('../../../../packs/reference/assets/i18n/zh.json'));
-const refUnits = JSON.parse(read('../../../../packs/reference/data/units.json'));
-const refTechs = JSON.parse(read('../../../../packs/reference/data/technologies.json'));
-const refEquips = JSON.parse(read('../../../../packs/reference/data/equipments.json'));
-const refSkills = JSON.parse(read('../../../../packs/reference/data/commander_skills.json'));
-const refOfficers = JSON.parse(read('../../../../packs/reference/data/officers.json'));
-const refMeta = JSON.parse(read('../../../../packs/reference/data/meta.json'));
+const refManifest = JSON.parse(read('./fixtures/reference/assets/manifest.json'));
+const refI18nEn = JSON.parse(read('./fixtures/reference/assets/i18n/en.json'));
+const refI18nZh = JSON.parse(read('./fixtures/reference/assets/i18n/zh.json'));
+const refUnits = JSON.parse(read('./fixtures/reference/data/units.json'));
+const refTechs = JSON.parse(read('./fixtures/reference/data/technologies.json'));
+const refEquips = JSON.parse(read('./fixtures/reference/data/equipments.json'));
+const refSkills = JSON.parse(read('./fixtures/reference/data/commander_skills.json'));
+const refOfficers = JSON.parse(read('./fixtures/reference/data/officers.json'));
+const refMeta = JSON.parse(read('./fixtures/reference/data/meta.json'));
 const privateManifest = JSON.parse(read('../public/player/manifest.json'));
 
 function loadVisuals() {
