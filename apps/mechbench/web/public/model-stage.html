@@ -185,12 +185,11 @@ html, body {
       p.strikeIndex = p.fireIndex = Math.floor(t / 2);
       if (current.direct) {
         p.strike = phase / 2;
-        // Demonstrate the full mechanical cycle in the hangar, without
-        // synthesizing a gameplay windup in the replay reader.
+        // Feed the same causal post-attack age as the replay reader (4.6s cycle)
+        // so AttackA -> PreAttackA -> ReadyAttackA runs identically in hangar and replay.
         if (current.kind === 'raiden') {
-          const age = t % 4;
-          p.mainImpactAge = age;
-          p.mainWindup = Math.min(1, Math.max(0, age - 1.92));
+          p.mainImpactAge = t % 4.6;
+          p.mainWindup = 0;
         }
         p.strikeAir = p.strikeIndex === 2;
         p.strikeReach = 0.22;

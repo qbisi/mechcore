@@ -34,8 +34,9 @@ use super::{
     Projectile, Rebirth, RebirthSpan, SCHEMA, SCHEMA_VERSION, ScoreSource, Shield, StatisticTrack,
     TICKS_PER_SECOND, TargetSpan, TeamSpan, Terrain, TerrainFrame, TerrainShape, TickSpan,
     Timeline, TimelineEvent, TimelineEventPayload, TowerCards, Track, Unit, UnitSpan,
-    WeaponRotationTrack, centimetres, centimetres3, deployment_regions, released_arsenal_with,
-    scaled, tenths_of_a_degree, terrain_grid, underground_for_unit, unit_kind_with,
+    WeaponRotationTrack, centimetres, centimetres3, custom_states_for_unit, deployment_regions,
+    fly_transitions_for_unit, released_arsenal_with, scaled, tenths_of_a_degree, terrain_grid,
+    underground_for_unit, unit_death_explosion_radius, unit_kind_with,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -865,6 +866,13 @@ impl<'a> TimelineBuilder<'a> {
         let layout = self.layout.as_ref().expect("checked above");
         let releases = &self.projectile_releases;
 
+        let units: Vec<Unit> = self
+            .units
+            .into_values()
+            .map(|u| u.finish(catalog, layout))
+            .collect();
+        annotate_unit_death_explosions(catalog, layout, &units, &mut self.events);
+
         let mut timeline = Timeline {
             schema: SCHEMA,
             schema_version: SCHEMA_VERSION,
@@ -891,11 +899,7 @@ impl<'a> TimelineBuilder<'a> {
             },
             regions,
             opening: Opening::default(),
-            units: self
-                .units
-                .into_values()
-                .map(|u| u.finish(catalog, layout))
-                .collect(),
+            units,
             rebirths: self
                 .rebirths
                 .into_values()
@@ -1505,6 +1509,17 @@ impl UnitBuilder {
             &spans,
             Some(layout),
         );
+        let fly_transitions = fly_transitions_for_unit(
+            catalog,
+            &self.kind,
+            self.original_team,
+            self.air,
+            &spans,
+            &self.tech_disabled,
+            layout,
+        );
+        let custom_states =
+            custom_states_for_unit(catalog, &self.kind, self.original_team, &spans, layout);
         Unit {
             id: self.id,
             kind: self.kind,
@@ -1529,7 +1544,8 @@ impl UnitBuilder {
             controls: self.controls,
             production_lines: self.production_lines,
             underground,
-            custom_states: Vec::new(),
+            fly_transitions,
+            custom_states,
         }
     }
 }
@@ -2467,6 +2483,33 @@ impl StatisticBuilder {
     }
 }
 
+fn annotate_unit_death_explosions(
+    catalog: &CompiledCatalog,
+    layout: &Layout,
+    units: &[Unit],
+    events: &mut [TimelineEvent],
+) {
+    let units_by_id: HashMap<u64, &Unit> = units.iter().map(|u| (u.id, u)).collect();
+    for event in events {
+        if let TimelineEventPayload::UnitDied {
+            reason,
+            explosion_radius,
+            ..
+        } = &mut event.payload
+            && let Some(subject) = event.subject
+            && subject.kind == ObjectKind::Unit
+            && let Some(&unit) = units_by_id.get(&subject.id)
+        {
+            *explosion_radius =
+                unit_death_explosion_radius(catalog, layout, unit, event.tick, *reason);
+        }
+    }
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "1:1 stateless MCFR event payload conversion across variants"
+)]
 fn convert_stateless_event_payload(
     catalog: &CompiledCatalog,
     buff_keys: &BuffKeyTable,
@@ -2504,7 +2547,13 @@ fn convert_stateless_event_payload(
         }
         EventPayload::UnitDied { position, reason } => {
             let (x, y, z) = centimetres3(position);
-            TimelineEventPayload::UnitDied { x, y, z, reason }
+            TimelineEventPayload::UnitDied {
+                x,
+                y,
+                z,
+                reason,
+                explosion_radius: None,
+            }
         }
         EventPayload::BuildingDestroyed { position, reason } => {
             let (x, y, z) = centimetres3(position);

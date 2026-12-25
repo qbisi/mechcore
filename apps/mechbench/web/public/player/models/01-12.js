@@ -291,8 +291,16 @@ Models3D.unit(5, 'rhino', (m, p, c) => {
   const cut = striking ? Sprites.ease((p.strike - 0.22) / 0.19) *
     (1 - Sprites.ease((p.strike - 0.46) / 0.54)) : 0;
   const spread = spinning ? Math.sin(Math.PI * p.spin) : 0;
+  // Match 2D RHINO_SPIN whip: coiled gather (0..0.29), fast 360° whip (0.29..0.49), settle (0.49..1).
+  const spinAngle = !spinning
+    ? 0
+    : p.spin < 0.29
+      ? -0.35 * Sprites.ease(p.spin / 0.29)
+      : p.spin < 0.49
+        ? -0.35 + (2 * Math.PI + 0.5) * Sprites.ease((p.spin - 0.29) / 0.2)
+        : 2 * Math.PI + 0.15 * (1 - Sprites.ease((p.spin - 0.49) / 0.51));
   const twist = spinning
-    ? Sprites.ease(p.spin) * 2 * Math.PI
+    ? spinAngle
     : hand * (windup * 0.62 - cut * 0.92);
   const hipTwist = spinning ? 0 : hand * (windup * 0.28 - cut * 0.38);
   const pace = m.move * (1 - p.stance);

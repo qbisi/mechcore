@@ -218,6 +218,8 @@ pub struct Unit {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub underground: Option<Underground>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fly_transitions: Vec<FlyTransition>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub custom_states: Vec<CustomStateSpan>,
 }
 
@@ -356,6 +358,25 @@ pub enum UndergroundTransitionKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct UndergroundTransition {
     pub kind: UndergroundTransitionKind,
+    pub from: u32,
+    pub to: u32,
+    pub duration: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FlyTransitionKind {
+    Ascend,
+    Descend,
+}
+
+/// One contiguous vertical domain transition `[from, to)` in world ticks for
+/// domain-toggling technologies (`flyTechDatas`), capturing both the EMP-on
+/// lead window before the physical domain snap and the EMP-off landing/ascent
+/// window after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct FlyTransition {
+    pub kind: FlyTransitionKind,
     pub from: u32,
     pub to: u32,
     pub duration: u32,
@@ -665,12 +686,21 @@ impl Serialize for TimelineEvent {
                 map.serialize_entry("team", team)?;
                 map.serialize_entry("unit_key", unit_key)?;
             }
-            TimelineEventPayload::UnitDied { x, y, z, reason } => {
+            TimelineEventPayload::UnitDied {
+                x,
+                y,
+                z,
+                reason,
+                explosion_radius,
+            } => {
                 map.serialize_entry("kind", "unit_died")?;
                 map.serialize_entry("x", x)?;
                 map.serialize_entry("y", y)?;
                 map.serialize_entry("z", z)?;
                 map.serialize_entry("reason", reason)?;
+                if let Some(radius) = explosion_radius {
+                    map.serialize_entry("explosion_radius", radius)?;
+                }
             }
             TimelineEventPayload::BuildingDestroyed { x, y, z, reason } => {
                 map.serialize_entry("kind", "building_destroyed")?;
@@ -829,6 +859,8 @@ pub enum TimelineEventPayload {
         y: i64,
         z: i64,
         reason: UnitDeathReason,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        explosion_radius: Option<i64>,
     },
     BuildingDestroyed {
         x: i64,
@@ -955,10 +987,23 @@ pub(crate) fn scaled(raw: i64, scale: i64) -> i64 {
     clippy::cast_sign_loss,
     reason = "clamped positive tick duration fits comfortably in u32"
 )]
-fn ticks_from_seconds(seconds: f64) -> u32 {
+pub(crate) fn ticks_from_seconds(seconds: f64) -> u32 {
     (seconds * f64::from(TICKS_PER_SECOND))
         .round()
         .clamp(1.0, f64::from(u32::MAX)) as u32
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "non-negative Q32.32 tick duration fits comfortably in u32"
+)]
+pub(crate) fn q32_seconds_to_ticks(raw: i64) -> u32 {
+    if raw <= 0 {
+        0
+    } else {
+        scaled(raw, i64::from(TICKS_PER_SECOND)).clamp(1, i64::from(u32::MAX)) as u32
+    }
 }
 
 pub(crate) fn unit_kind_with(catalog: &CompiledCatalog, unit_type: u32) -> String {
@@ -1073,13 +1118,308 @@ fn classify_underground_transitions(
     out
 }
 
+/// Projects declarative custom state machines (`behaviors_v1`) from catalog
+/// metadata and recorded tracks (currently `siege_mode_fsm`: `entrenched`,
+/// `unpacking`, `mobile`).
+pub(crate) fn custom_states_for_unit(
+    catalog: &CompiledCatalog,
+    unit_kind: &str,
+    original_team: u32,
+    spans: &[UnitSpan],
+    layout: &Layout,
+) -> Vec<CustomStateSpan> {
+    let side_techs = match original_team {
+        0 => layout.blue.techs.as_slice(),
+        1 => layout.red.techs.as_slice(),
+        _ => return Vec::new(),
+    };
+    let Some(siege_block) = catalog.raw.technologies.get(unit_kind).and_then(|map| {
+        map.values()
+            .find(|t| side_techs.contains(&t.id) && t.effect.siege_mode.is_some())
+            .and_then(|t| t.effect.siege_mode)
+    }) else {
+        return Vec::new();
+    };
+    let unpack_ticks = q32_seconds_to_ticks(siege_block.animation_delay);
+    let mut out = Vec::new();
+    for span in spans {
+        out.extend(classify_siege_mode_states(
+            span.siege_elapsed.as_ref().map(Track::values),
+            span.motion.values(),
+            span.from,
+            unpack_ticks,
+        ));
+    }
+    out.sort_by(|a, b| {
+        a.machine
+            .cmp(&b.machine)
+            .then_with(|| a.from.cmp(&b.from))
+            .then_with(|| a.state.cmp(&b.state))
+    });
+    out
+}
+
+fn classify_siege_mode_states(
+    siege_elapsed: Option<&[i64]>,
+    motion: &[i64],
+    from: u32,
+    unpack_ticks: u32,
+) -> Vec<CustomStateSpan> {
+    const STOPPED: i64 = 3;
+
+    let n = motion.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let elapsed_at = |idx: usize| {
+        siege_elapsed
+            .and_then(|track| track.get(idx))
+            .copied()
+            .unwrap_or(-1)
+    };
+    let mut out: Vec<CustomStateSpan> = Vec::new();
+    let mut saw_entrenched = false;
+    let mut unpack_seen: u32 = 0;
+
+    for (i, &m) in motion.iter().enumerate() {
+        let tick = from + u32::try_from(i).unwrap_or(0);
+        let state = if elapsed_at(i) >= 0 {
+            saw_entrenched = true;
+            unpack_seen = 0;
+            "entrenched"
+        } else if saw_entrenched && unpack_seen < unpack_ticks && m == STOPPED {
+            unpack_seen += 1;
+            "unpacking"
+        } else {
+            if saw_entrenched {
+                unpack_seen = unpack_ticks;
+            }
+            "mobile"
+        };
+        if let Some(last) = out.last_mut()
+            && last.state == state
+            && last.to + 1 == tick
+        {
+            last.to = tick;
+        } else {
+            out.push(CustomStateSpan {
+                machine: "siege_mode_fsm".to_owned(),
+                state: state.to_owned(),
+                from: tick,
+                to: tick,
+            });
+        }
+    }
+    out
+}
+
+/// Projects vertical domain transitions (`fly_transitions`) for units with an
+/// active domain-toggling technology (`flyTechDatas`), reconciling EMP-on
+/// delayed domain flips and EMP-off immediate domain snaps.
+pub(crate) fn fly_transitions_for_unit(
+    catalog: &CompiledCatalog,
+    unit_kind: &str,
+    original_team: u32,
+    unit_air: bool,
+    spans: &[UnitSpan],
+    tech_disabled: &[TickSpan],
+    layout: &Layout,
+) -> Vec<FlyTransition> {
+    let side_techs = match original_team {
+        0 => layout.blue.techs.as_slice(),
+        1 => layout.red.techs.as_slice(),
+        _ => return Vec::new(),
+    };
+    let Some(spec) = catalog.raw.units.get(unit_kind) else {
+        return Vec::new();
+    };
+    let Some(duration) = catalog.raw.technologies.get(unit_kind).and_then(|map| {
+        map.values()
+            .find(|t| side_techs.contains(&t.id) && t.effect.fly_landing_duration > 0)
+            .map(|t| q32_seconds_to_ticks(t.effect.fly_landing_duration))
+    }) else {
+        return Vec::new();
+    };
+    let base_air = spec.domain == mechcore_document::build_catalog::UnitDomain::Air;
+    let mut out = Vec::new();
+    for span in spans {
+        out.extend(classify_fly_transitions(
+            span.domain.as_ref().map(Track::values),
+            unit_air,
+            base_air,
+            span.from,
+            span.to,
+            tech_disabled,
+            duration,
+        ));
+    }
+    out
+}
+
+fn classify_fly_transitions(
+    domain: Option<&[i64]>,
+    unit_air: bool,
+    base_air: bool,
+    span_from: u32,
+    span_to: u32,
+    tech_disabled: &[TickSpan],
+    duration: u32,
+) -> Vec<FlyTransition> {
+    if duration == 0 || span_to < span_from {
+        return Vec::new();
+    }
+    let is_air_at = |tick: u32| -> bool {
+        let idx = usize::try_from(tick.saturating_sub(span_from)).unwrap_or(usize::MAX);
+        domain
+            .and_then(|track| track.get(idx))
+            .map_or(unit_air, |&v| v != 0)
+    };
+    let mut out: Vec<FlyTransition> = Vec::new();
+    let revert_kind = if base_air {
+        FlyTransitionKind::Ascend
+    } else {
+        FlyTransitionKind::Descend
+    };
+    let restore_kind = if base_air {
+        FlyTransitionKind::Descend
+    } else {
+        FlyTransitionKind::Ascend
+    };
+
+    for td in tech_disabled {
+        if td.to < span_from || td.from > span_to {
+            continue;
+        }
+        // EMP onset inside this span: native `FlyTechBehaviour.DoDisableTech`
+        // begins the 1.0s tween immediately while `FlyTechEffectProvider`
+        // delays the physical domain flip by `duration`.
+        if td.from >= span_from && is_air_at(td.from) != base_air {
+            if let Some(prev) = out.last_mut()
+                && prev.to > td.from
+            {
+                prev.to = td.from;
+            }
+            let end = td.from.saturating_add(duration).min(span_to + 1);
+            if end > td.from {
+                out.push(FlyTransition {
+                    kind: revert_kind,
+                    from: td.from,
+                    to: end,
+                    duration,
+                });
+            }
+        }
+        // EMP release inside this span: native `DoEnableInFight` snaps physical
+        // domain back to `!base_air` immediately on `t_end` ONLY if the unit
+        // had already flipped to `base_air`; `FlyTechBehaviour.DoEnableTech`
+        // simultaneously begins its 1.0s tween to `!base_air`.
+        let t_end = td.to.saturating_add(1);
+        if t_end > span_from
+            && t_end <= span_to
+            && is_air_at(t_end - 1) == base_air
+            && is_air_at(t_end) != base_air
+        {
+            if let Some(prev) = out.last_mut()
+                && prev.to > t_end
+            {
+                prev.to = t_end;
+            }
+            let end = t_end.saturating_add(duration).min(span_to + 1);
+            if end > t_end {
+                out.push(FlyTransition {
+                    kind: restore_kind,
+                    from: t_end,
+                    to: end,
+                    duration,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Computes the on-death detonation splash radius (in centimetres, including
+/// unit collision radius) when `unit`'s death triggers an explosion skill or
+/// `deadExplosiveTechDatas` technology.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "explosion radii in centimetres stay well within i64"
+)]
+pub(crate) fn unit_death_explosion_radius(
+    catalog: &CompiledCatalog,
+    layout: &Layout,
+    unit: &Unit,
+    tick: u32,
+    reason: UnitDeathReason,
+) -> Option<i64> {
+    let spec = catalog.raw.units.get(&unit.kind)?;
+    let side_techs = match unit.original_team {
+        0 => layout.blue.techs.as_slice(),
+        1 => layout.red.techs.as_slice(),
+        _ => &[],
+    };
+    let emp_disabled = unit
+        .tech_disabled
+        .iter()
+        .any(|td| tick >= td.from && tick <= td.to);
+    let collision_cm = (spec.collision_radius * 100.0).round() as i64;
+
+    // 1. Main-skill explosion (suicide-attack units): always detonates.
+    if spec.explosion.is_some() {
+        let splash_cm = (spec.attack.splash_radius * 100.0).round() as i64;
+        return Some(splash_cm.saturating_add(collision_cm));
+    }
+    // 2. Extra-skill explosion (e.g. a suicide charge tech): detonates on
+    // suicide or any non-EMP death (or when the tech is EMP-immune).
+    if let Some(extra) = spec
+        .extra_weapons
+        .iter()
+        .find(|ew| ew.explosion.is_some() && side_techs.contains(&ew.technology))
+    {
+        let extra_emp_immune = catalog
+            .raw
+            .technologies
+            .get(&unit.kind)
+            .and_then(|map| map.values().find(|t| t.id == extra.technology))
+            .is_some_and(|t| t.effect.ignore_electric_effect);
+        if reason == UnitDeathReason::Suicide || !emp_disabled || extra_emp_immune {
+            let splash_cm = (extra.attack.splash_radius * 100.0).round() as i64;
+            return Some(splash_cm.saturating_add(collision_cm));
+        }
+        return None;
+    }
+    // 3. On-death explosion technology (`deadExplosiveTechDatas`).
+    if let Some(tech) = catalog.raw.technologies.get(&unit.kind).and_then(|map| {
+        map.values().find(|t| {
+            side_techs.contains(&t.id)
+                && !t.effect.dead_explosion_range.is_empty()
+                && (!emp_disabled || t.effect.ignore_electric_effect)
+        })
+    }) {
+        let level_idx = usize::try_from(unit.level.saturating_sub(1)).unwrap_or(0);
+        let range_q32 = tech
+            .effect
+            .dead_explosion_range
+            .get(level_idx)
+            .or_else(|| tech.effect.dead_explosion_range.last())
+            .copied()
+            .unwrap_or(0);
+        if range_q32 > 0 {
+            return Some(centimetres(range_q32).saturating_add(collision_cm));
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     #[cfg(feature = "mechabellum-tests")]
     use super::{CompiledCatalog, ticks_from_seconds, unit_kind_with};
     use super::{
-        UndergroundTransition, UndergroundTransitionKind, centimetres,
-        classify_underground_transitions, tenths_of_a_degree, terrain_grid,
+        CustomStateSpan, FlyTransition, FlyTransitionKind, TickSpan, UndergroundTransition,
+        UndergroundTransitionKind, centimetres, classify_fly_transitions,
+        classify_siege_mode_states, classify_underground_transitions, tenths_of_a_degree,
+        terrain_grid,
     };
     use mechcore_mcfr::TerrainGridState;
 
@@ -1203,6 +1543,104 @@ mod tests {
                 from: 50,
                 to: 60,
                 duration: 30,
+            }]
+        );
+    }
+
+    #[test]
+    fn classify_siege_mode_states_emits_entrenched_unpacking_and_mobile() {
+        let mut siege_elapsed = vec![-1_i64; 20];
+        let mut motion = vec![1_i64; 20];
+        for i in 0..8 {
+            siege_elapsed[i] = i64::try_from(i).unwrap() * 50;
+            motion[i] = 3;
+        }
+        // 6-tick unpack window where siege_elapsed drops to -1 while motion stays Stopped (3).
+        for cell in &mut motion[8..14] {
+            *cell = 3;
+        }
+        assert_eq!(
+            classify_siege_mode_states(Some(&siege_elapsed), &motion, 0, 6),
+            vec![
+                CustomStateSpan {
+                    machine: "siege_mode_fsm".to_owned(),
+                    state: "entrenched".to_owned(),
+                    from: 0,
+                    to: 7,
+                },
+                CustomStateSpan {
+                    machine: "siege_mode_fsm".to_owned(),
+                    state: "unpacking".to_owned(),
+                    from: 8,
+                    to: 13,
+                },
+                CustomStateSpan {
+                    machine: "siege_mode_fsm".to_owned(),
+                    state: "mobile".to_owned(),
+                    from: 14,
+                    to: 19,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn classify_fly_transitions_handles_full_and_short_emp() {
+        // Base Air unit with ground-cruiser tech: starts Ground (0), EMP at 10..=50
+        // delays physical flip to Air (1) until tick 30, EMP ends at 51 and snaps back to Ground.
+        let mut domain = vec![0_i64; 80];
+        for cell in &mut domain[30..51] {
+            *cell = 1;
+        }
+        let full_emp = classify_fly_transitions(
+            Some(&domain),
+            false,
+            true,
+            0,
+            79,
+            &[TickSpan { from: 10, to: 50 }],
+            20,
+        );
+        assert_eq!(
+            full_emp,
+            vec![
+                FlyTransition {
+                    kind: FlyTransitionKind::Ascend,
+                    from: 10,
+                    to: 30,
+                    duration: 20,
+                },
+                FlyTransition {
+                    kind: FlyTransitionKind::Descend,
+                    from: 51,
+                    to: 71,
+                    duration: 20,
+                },
+            ]
+        );
+
+        // Short <1s EMP (ticks 10..=18): domain still flips to Air at tick 30,
+        // and no spurious Descend is emitted at tick 19.
+        let mut short_domain = vec![0_i64; 50];
+        for cell in &mut short_domain[30..50] {
+            *cell = 1;
+        }
+        let short_emp = classify_fly_transitions(
+            Some(&short_domain),
+            false,
+            true,
+            0,
+            49,
+            &[TickSpan { from: 10, to: 18 }],
+            20,
+        );
+        assert_eq!(
+            short_emp,
+            vec![FlyTransition {
+                kind: FlyTransitionKind::Ascend,
+                from: 10,
+                to: 30,
+                duration: 20,
             }]
         );
     }

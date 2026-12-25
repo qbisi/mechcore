@@ -408,6 +408,7 @@ const Sprites = (() => {
       strike: -1, strikeIndex: 0, strikeReach: 0.4, strikeAir: false,
       spin: -1, burrow: -1, emerge: -1, underground: 0, crater: 0, seed: 0,
       weaponRotations: null, mode: 'default', modeBlend: 0, dualRanged: false,
+      attackMode: 0, flyBlend: 0, invincible: false, emp: false,
       attacking: false, altitude: 0, life: 1,
     };
   }
@@ -3913,6 +3914,11 @@ const Sprites = (() => {
     const T = p.team;
     const bob = Math.sin(p.t * 1.6 + p.walk) * 0.02;
     c.scale(1 + bob, 1 + bob);
+    const age = p.mainImpactAge;
+    const hasCycle = Number.isFinite(age) && age >= 0;
+    const recharge = hasCycle ? ease((age - 1.917) / 0.978) : 0;
+    const ready = hasCycle ? Math.max(recharge, 1 - ease(age / 0.3)) : 0;
+    const slide = 2.4 * ready;
     const pulse = 0.7 + 0.3 * Math.sin(p.t * 7);
     // the engines astern
     rr(c, -2.0, 12.5, 4.0, 8.5, 0.4);
@@ -3953,14 +3959,14 @@ const Sprites = (() => {
         circle(c, sx * 9.9, y, 0.9);
         paint(c, M.darker);
       }
-      poly(c, [sx * 9.2, -21.0, sx * 6.4, -21.0, sx * 4.9, -13.0, sx * 4.5, -6.0, sx * 5.8, -3.8, sx * 9.8, -3.8, sx * 11.2, -8.0, sx * 10.6, -14.0]);
+      poly(c, [sx * 9.2, -21.0 - slide, sx * 6.4, -21.0 - slide, sx * 4.9, -13.0 - slide * 0.5, sx * 4.5, -6.0, sx * 5.8, -3.8, sx * 9.8, -3.8, sx * 11.2, -8.0, sx * 10.6, -14.0 - slide * 0.5]);
       paint(c, M.white);
-      poly(c, [sx * 6.8, -20.2, sx * 5.8, -20.2, sx * 5.1, -6.4, sx * 6.2, -5.2]);
+      poly(c, [sx * 6.8, -20.2 - slide, sx * 5.8, -20.2 - slide, sx * 5.1, -6.4, sx * 6.2, -5.2]);
       paint(c, T.accent, null);
-      rr(c, sx * 4.6 - 0.5, -21.2, 1.0, 19.0, 0.3);
+      rr(c, sx * 4.6 - 0.5, -21.2 - slide, 1.0, 19.0, 0.3);
       paint(c, M.white);
-      rr(c, sx * 4.6 - 0.25, -16.4, 0.5, 6.4, 0.1);
-      paint(c, GLOW.raiden, null);
+      rr(c, sx * 4.6 - 0.25, -16.4 - slide, 0.5, 6.4, 0.1);
+      paint(c, ready > 0.2 ? '#d8f6ff' : GLOW.raiden, null);
       for (let y = -8.4; y < -2.6; y += 0.9) {
         rr(c, sx * 4.6 - 0.5, y, 1.0, 0.4, 0.05);
         paint(c, M.dark, null);
@@ -3971,8 +3977,14 @@ const Sprites = (() => {
       circle(c, sx * 10.6, -10.0, 0.5);
       paint(c, GLOW.raiden, null);
       glow(c, sx * 10.6, -10.0, 1.2, GLOW.raiden, 0.45 * pulse);
-      glow(c, sx * 4.6, -13.2, 1.2, GLOW.raiden, 0.4 * pulse);
-      flash(c, sx * 4.6, -21.7, 2.4, GLOW.raiden, p.fireAge, 0.2, p.fireIndex + sx);
+      glow(c, sx * 4.6, -13.2 - slide * 0.6, 1.2 + 0.9 * ready, GLOW.raiden, (0.4 + 0.55 * ready) * pulse);
+      flash(c, sx * 4.6, -21.7 - slide, 2.4, GLOW.raiden, p.fireAge, 0.2, p.fireIndex + sx);
+    }
+    if (ready > 0.75) {
+      const tipY = -20.8 - slide;
+      const jitter = Math.sin(Math.floor(p.t * 28) * 19) * 0.8;
+      line(c, -4.6, tipY, 0, tipY + jitter, '#d8f6ff', 0.45 * ready);
+      line(c, 0, tipY + jitter, 4.6, tipY, '#d8f6ff', 0.45 * ready);
     }
     // the dome and its central coil emitter (w=2 at [0, -8.4])
     rr(c, -0.5, -8.4, 1.0, 7.4, 0.2);

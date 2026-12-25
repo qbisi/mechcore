@@ -151,17 +151,22 @@ function discharge3D(p) {
   return Math.max(0, 1 - Math.abs(p.strike * 0.6 - 0.25) / 0.21);
 }
 
-// Raiden. Main-cycle windup drives the coils. A same-tick impact discharges
-// immediately, with no lookahead at the next target or damage event.
+// Raiden. Causal post-attack presentation chain matching native Unity Animator:
+// BattleIdle -> AttackA (0..1.917s flash/recoil/vent) -> PreAttackA (1.917..2.895s
+// rail extension & sequential coil ignition) -> ReadyAttackA (2.895s+ charged loop).
 Models3D.unit(27, 'raiden', (m, p, c) => {
   const half = Math.PI / 2;
   const age = p.mainImpactAge;
-  // Standalone strike poses lack a timeline. A sampled zero is authoritative.
-  const windup = p.mainWindup ?? discharge3D(p);
-  const flash = 1 - Sprites.ease(age / 0.16);
-  const charge = Math.max(Sprites.ease(windup), 1 - Sprites.ease(age / 0.24));
-  const open = Math.max(Sprites.ease(windup), 1 - Sprites.ease(age / 0.42));
-  const vent = Sprites.ease(age / 0.45) * (1 - Sprites.ease((age - 1.05) / 0.87));
+  const hasCycle = Number.isFinite(age) && age >= 0;
+  const recharge = hasCycle ? Sprites.ease((age - 1.917) / 0.978) : 0;
+  // Standalone strike poses lack a timeline; a sampled zero is authoritative.
+  const windup = hasCycle
+    ? Math.max(p.mainWindup || 0, recharge)
+    : (p.mainWindup ?? discharge3D(p));
+  const flash = hasCycle ? 1 - Sprites.ease(age / 0.16) : 0;
+  const charge = Math.max(Sprites.ease(windup), hasCycle ? 1 - Sprites.ease(age / 0.24) : 0);
+  const open = Math.max(Sprites.ease(windup), hasCycle ? 1 - Sprites.ease(age / 0.42) : 0);
+  const vent = hasCycle ? Sprites.ease(age / 0.45) * (1 - Sprites.ease((age - 1.05) / 0.87)) : 0;
   const slide = 3.2 * open - 1.7 * vent;
 
   // Segment endpoints are fixed to the emitters. Sampling time instead of

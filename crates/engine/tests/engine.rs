@@ -1308,3 +1308,156 @@ red:
     assert_eq!(m0["triggered_tick"], 1);
     assert_eq!(m0["resolved_tick"], 1);
 }
+
+fn compute_layout_timeline_json(engine: &MechEngine, name: &str, yaml: &str) -> serde_json::Value {
+    let session = engine
+        .prepare_session(
+            DocumentKind::Layout,
+            Path::new(name),
+            yaml.as_bytes(),
+            None,
+            None,
+        )
+        .unwrap();
+    let computed = compute_round(&session.specs[0]).unwrap();
+    serde_json::to_value(&computed.timeline).unwrap()
+}
+
+#[test]
+fn timeline_projects_emp_immune_preemptive_duration_and_custom_states() {
+    let engine = engine();
+    let layout_modes = "\
+kind: layout
+map_id: 1021
+seed: 4242
+round: 1
+blue:
+  techs:
+    centurion: [dual_wield, melee_mode]
+    scorpion: [siege_mode]
+    sabertooth: [field_entrenchment]
+  units:
+  - {name: centurion, index: 0, position: {x: 5, y: -75}}
+  - {name: scorpion, index: 1, position: {x: -245, y: -255}}
+  - {name: sabertooth, index: 2, position: {x: 245, y: -255}}
+red:
+  techs:
+    marksman: [electromagnetic_shot]
+  units:
+  - {name: arclight, index: 0, position: {x: 0, y: -30}}
+  - {name: marksman, index: 1, position: {x: 0, y: -260}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: 0, y: -100}}
+";
+    let tl_json = compute_layout_timeline_json(&engine, "modes.yaml", layout_modes);
+
+    let blue_roster = tl_json["rosters"][0].as_array().unwrap();
+    let cent_roster = blue_roster
+        .iter()
+        .find(|r| r["kind"] == "centurion")
+        .unwrap();
+    for tech in cent_roster["techs"].as_array().unwrap() {
+        assert_eq!(tech["emp_immune"], true, "centurion tech={tech}");
+    }
+    let scorp_roster = blue_roster
+        .iter()
+        .find(|r| r["kind"] == "scorpion")
+        .unwrap();
+    assert!(
+        scorp_roster["techs"][0].get("emp_immune").is_none(),
+        "scorpion siege_mode should omit emp_immune when false: {scorp_roster}"
+    );
+
+    let units = tl_json["units"].as_array().unwrap();
+    let cent = units.iter().find(|u| u["kind"] == "centurion").unwrap();
+    let melee_skill = cent["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["skill_key"] == "melee_mode")
+        .unwrap();
+    assert_eq!(melee_skill["emp_immune"], true);
+    let pre = cent["preemptive"].as_array().unwrap();
+    assert!(!pre.is_empty(), "centurion should enter melee preemptive");
+    assert_eq!(pre[0]["duration_ticks"], 30);
+
+    let saber = units.iter().find(|u| u["kind"] == "sabertooth").unwrap();
+    let cs = saber["custom_states"].as_array().unwrap();
+    assert!(
+        cs.iter()
+            .any(|s| s["machine"] == "siege_mode_fsm" && s["state"] == "entrenched"),
+        "sabertooth custom_states={cs:?}"
+    );
+}
+
+#[test]
+fn timeline_projects_fly_transitions_and_death_explosion_radius() {
+    let engine = engine();
+    let layout_fly = "\
+kind: layout
+map_id: 1021
+seed: 202
+round: 1
+blue:
+  techs:
+    wraith: [land_cruiser]
+  units:
+  - {name: wraith, index: 0, position: {x: 5, y: -55}}
+red:
+  techs:
+    marksman: [electromagnetic_shot]
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -50}}
+";
+    let fly_json = compute_layout_timeline_json(&engine, "fly.yaml", layout_fly);
+    let wraith = fly_json["units"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|u| u["kind"] == "wraith")
+        .unwrap();
+    let fts = wraith["fly_transitions"].as_array().unwrap();
+    assert!(
+        fts.iter()
+            .any(|ft| ft["kind"] == "ascend" && ft["duration"] == 20),
+        "expected ascend fly_transition on EMP'd land_cruiser wraith: {fts:?}"
+    );
+
+    let layout_suicide = "\
+kind: layout
+map_id: 1021
+seed: 303
+round: 1
+blue:
+  techs:
+    fire_badger: [scorching_charge]
+  units:
+  - {name: fire_badger, index: 0, position: {x: 5, y: -30}}
+red:
+  units:
+  - {name: fortress, index: 0, position: {x: 0, y: -40}}
+";
+    let su_json = compute_layout_timeline_json(&engine, "suicide.yaml", layout_suicide);
+    let badger = su_json["units"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|u| u["kind"] == "fire_badger")
+        .unwrap();
+    let pre_su = badger["preemptive"].as_array().unwrap();
+    assert!(
+        pre_su
+            .iter()
+            .any(|p| p["skill_key"] == "scorching_charge" && p["duration_ticks"] == 0),
+        "expected scorching_charge preemptive with duration_ticks=0: {pre_su:?}"
+    );
+    let died_expl = su_json["events"].as_array().unwrap().iter().find(|e| {
+        e["kind"] == "unit_died"
+            && e["reason"] == "suicide"
+            && e["explosion_radius"].as_i64().is_some_and(|r| r > 0)
+    });
+    assert!(
+        died_expl.is_some(),
+        "expected unit_died with reason=suicide and explosion_radius > 0"
+    );
+}

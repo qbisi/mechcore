@@ -160,6 +160,7 @@
   const visualResolver = visualRegistry
     ? Visuals.createResolver(assetsManifest, visualRegistry)
     : createFallbackVisualResolver();
+  const visualsRoot = assetsManifest?.visuals || assetsManifest || null;
 
   function normalizeProjectileLook(vfx) {
     if (typeof Visuals !== 'undefined') return Visuals.normalizeProjectileLook(vfx);
@@ -209,14 +210,16 @@
   }
 
   let activeTechsByTeamKind = new Map();
+  let empImmuneTechsByTeamKind = new Map();
   let equipmentsByFormation = new Map();
   let rigResolutionCache = new Map();
 
   function activeModifiersAt(u, tick) {
     if (!u || u.what !== 'unit') return null;
+    const key = `${u.originalTeam}:${u.kind}`;
     const technologies = isTechDisabledAt(u, tick)
-      ? []
-      : (activeTechsByTeamKind.get(`${u.originalTeam}:${u.kind}`) || []);
+      ? (empImmuneTechsByTeamKind.get(key) || [])
+      : (activeTechsByTeamKind.get(key) || []);
     const equipments = (u.formation != null ? equipmentsByFormation.get(u.formation) : null) || [];
     const buffs = [];
     if (u.buffs && u.buffs.length) {
@@ -291,6 +294,7 @@
     return {
       windup: res.anim?.windup_s ?? DEFAULT_SPIN.windup,
       length: res.anim?.duration_s ?? DEFAULT_SPIN.length,
+      nonInterruptible: res.anim?.params?.non_interruptible ?? true,
     };
   }
 
@@ -447,15 +451,20 @@
       return k ? byRef.get(k) : undefined;
     };
 
-    // Index active technologies and formation equipments for Layer 4 `visual_overrides`.
+    // Index active technologies (including EMP-immune subset) and formation
+    // equipments for Layer 4 `visual_overrides` and causal tech stances.
     rigResolutionCache = new Map();
     activeTechsByTeamKind = new Map();
+    empImmuneTechsByTeamKind = new Map();
     if (Array.isArray(data.rosters)) {
       for (let side = 0; side < data.rosters.length; side++) {
         for (const row of data.rosters[side] || []) {
-          const activeKeys = (row.techs || []).filter((t) => t.active && t.key).map((t) => t.key);
-          if (activeKeys.length) {
-            activeTechsByTeamKind.set(`${side}:${row.kind}`, activeKeys);
+          const activeRows = (row.techs || []).filter((t) => t.active && t.key);
+          if (activeRows.length) {
+            const key = `${side}:${row.kind}`;
+            activeTechsByTeamKind.set(key, activeRows.map((t) => t.key));
+            const immune = activeRows.filter((t) => t.emp_immune).map((t) => t.key);
+            if (immune.length) empImmuneTechsByTeamKind.set(key, immune);
           }
         }
       }
@@ -479,6 +488,7 @@
           Sact: sp.personal_shield ? decode(sp.personal_shield.active, n) : null,
           Mo: decode(sp.motion, n),
           Dom: sp.domain ? decode(sp.domain, n) : null,
+          Act: sp.active ? decode(sp.active, n) : null,
           Siege: sp.siege_elapsed ? decode(sp.siege_elapsed, n) : null,
           V: sp.visibility ? decode(sp.visibility, n) : null,
           weaponRotations: (sp.weapon_rotations || []).map((wr) => ({
@@ -535,6 +545,8 @@
         preemptive: u.preemptive || [],
         techDisabled: u.tech_disabled || [],
         buffs: u.buffs || [],
+        flyTransitions: u.fly_transitions || [],
+        customStates: u.custom_states || [],
         // First-span aliases for opening S(0) bounds, Mobile Beacon bindPaths, and 3D fit.
         from: first ? first.from : Infinity,
         to: last ? last.to : 0,
@@ -749,6 +761,9 @@
       }
     }
 
+    for (const u of units) {
+      u.spinImpactSet = new Set(u.spins);
+    }
     const terrains = (data.terrains || []).map((t) => ({
       id: t.id, frames: t.frames.map(TerrainEffects.prepare),
     }));
@@ -824,6 +839,7 @@
       shield: sp.S && (!sp.Sact || sp.Sact[i] > 0) ? sp.S[i] : 0,
       motion: sp.Mo[i], aim: aimAt(u, k),
       air: sp.Dom ? sp.Dom[i] > 0 : u.air,
+      active: sp.Act ? sp.Act[i] > 0 : true,
       siege: sp.Siege ? sp.Siege[i] >= 0 : false,
       emp: isTechDisabledAt(u, k),
       visibility: sp.V ? sp.V[i] : 0,
@@ -992,24 +1008,28 @@
     };
   }
 
-  // How a unit or building is moving its weapons at `tau`.
-  function weaponState(o, tau, pose) {
+  // How a unit or building is moving its weapons at `tau` (strictly causal,
+  // scoped to `span` so rebirth resets animation state cleanly).
+  function weaponState(o, tau, pose, span = null) {
+    const spanFrom = span ? span.from : 0;
     // A shot leaves between the tick before its release event and the event's tick.
     const last = before(o.fires, tau + 1);
     if (last >= 0) {
       const f = o.fires[last];
-      pose.fireAge = (tau - (f.tick - 1)) / TPS;
-      pose.fireIndex = last;
-      pose.fireSlot = f.slot;
-      pose.fireWeapon = f.weapon;
-      pose.fireSkillKey = f.skillKey;
+      if (f.tick >= spanFrom) {
+        pose.fireAge = (tau - (f.tick - 1)) / TPS;
+        pose.fireIndex = last;
+        pose.fireSlot = f.slot;
+        pose.fireWeapon = f.weapon;
+        pose.fireSkillKey = f.skillKey;
+      }
     }
-    const next = last + 1 < o.fires.length ? o.fires[last + 1].tick - 1 : Infinity;
-    pose.chargeIn = (next - tau) / TPS;
+    pose.chargeIn = Infinity;
 
     if (o.what === 'unit') {
       for (const ss of o.skillStates) {
         if (ss.from > tau) break;
+        if (ss.to < spanFrom) continue;
         if (tau <= ss.to + 1 && ss.status === 'prepare') {
           pose.attacking = true;
           pose.chargeIn = Math.min(pose.chargeIn, Math.max(0, (ss.to + 1 - tau) / TPS));
@@ -1017,11 +1037,17 @@
       }
       for (let j = o.attackCycles.length - 1; j >= 0; j--) {
         const cycle = o.attackCycles[j];
+        if (cycle.start_tick < spanFrom) break;
         if (cycle.start_tick - 0.5 > tau) continue;
         if (tau - cycle.start_tick > 15 * TPS) break;
-        if (!cycle.cancelled && cycle.impact_tick != null && tau <= cycle.impact_tick - 0.5) {
-          pose.attacking = true;
-          pose.chargeIn = Math.min(pose.chargeIn, Math.max(0, (cycle.impact_tick - 0.5 - tau) / TPS));
+        const sk = o.skillsBySlot.get(cycle.slot);
+        if (sk?.timing?.attack_point_ms > 0) {
+          const [windup] = skillSwingTiming(sk, cycle);
+          const remaining = windup - (tau - (cycle.start_tick - 0.5)) / TPS;
+          if (remaining >= 0 && tau <= cycle.end_tick + 0.5) {
+            pose.attacking = true;
+            pose.chargeIn = Math.min(pose.chargeIn, remaining);
+          }
         }
       }
     }
@@ -1030,6 +1056,7 @@
     if (o.what === 'unit' && o.hasMeleeCycles) {
       for (let j = o.attackCycles.length - 1; j >= 0; j--) {
         const cycle = o.attackCycles[j];
+        if (cycle.start_tick < spanFrom) break;
         const sk = o.skillsBySlot.get(cycle.slot);
         if (!sk || !sk.melee || sk.kind === 'around') continue;
         if (cycle.start_tick - 0.5 > tau) continue;
@@ -1050,25 +1077,33 @@
       }
     } else if (o.what === 'unit' && o.hasBeamCycles) {
       let sampledMain = false;
+      const hasSlot0Main = o.skillsBySlot.get(0)?.kind === 'direct' && o.skillsBySlot.get(0)?.skill_key === 'main';
+      // Sample the latest main direct cycle within the current life span with
+      // NO arbitrary 15s cutoff, so post-attack recharge chains (e.g. Raiden
+      // AttackA -> PreAttackA -> ReadyAttackA) persist across long chases.
       for (let j = o.attackCycles.length - 1; j >= 0; j--) {
         const cycle = o.attackCycles[j];
+        if (cycle.start_tick < spanFrom) break;
         const sk = o.skillsBySlot.get(cycle.slot);
         if (!sk || sk.melee || !(sk.kind === 'direct' || sk.kind === 'laser' || sk.kind === 'control_beam' || sk.kind === 'sweep')) continue;
         if (cycle.start_tick - 0.5 > tau) continue;
-        if (tau - cycle.start_tick > 15 * TPS) break;
-        // Sample the latest main direct cycle independently of other slots,
-        // projectile releases and the generic strike pose's default timing.
-        if (!sampledMain && sk.kind === 'direct' && sk.skill_key === 'main') {
+        if (!sampledMain && sk.kind === 'direct' && sk.skill_key === 'main' && (!hasSlot0Main || cycle.slot === 0)) {
           sampledMain = true;
           const elapsed = tau - (cycle.start_tick - 0.5);
-          if (cycle.impact_tick != null) {
+          if (cycle.impact_tick != null && cycle.impact_tick > cycle.start_tick) {
             const duration = cycle.impact_tick - cycle.start_tick;
             if (elapsed < duration) pose.mainWindup = elapsed / duration;
             else pose.mainImpactAge = (elapsed - duration) / TPS;
+          } else if (cycle.impact_tick != null) {
+            pose.mainImpactAge = elapsed / TPS;
           } else if (tau <= cycle.end_tick + 0.5 && sk.timing?.attack_point_ms > 0) {
             const [windup] = skillSwingTiming(sk, cycle);
             pose.mainWindup = Math.min(1, elapsed / (windup * TPS));
           }
+        }
+        if (tau - cycle.start_tick > 15 * TPS) {
+          if (sampledMain) break;
+          continue;
         }
         if (cycle.impact_tick != null && tau >= cycle.impact_tick - 1) {
           const age = (tau - (cycle.impact_tick - 1)) / TPS;
@@ -1101,13 +1136,13 @@
     } else if (o.strikes && o.strikes.length) {
       const mainSk = o.skillsBySlot?.get(0);
       const hit = before(o.strikes, tau + 0.5);
-      if (hit >= 0 && mainSk?.kind === 'direct' && !mainSk.melee) {
+      if (hit >= 0 && o.strikes[hit] >= spanFrom && mainSk?.kind === 'direct' && !mainSk.melee) {
         pose.mainImpactAge = (tau + 0.5 - o.strikes[hit]) / TPS;
       }
       const [windup, total] = skillSwingTiming(mainSk, null);
       const k = before(o.strikes, tau + windup * TPS + 0.5);
       for (const j of [k, k - 1]) {
-        if (j < 0) continue;
+        if (j < 0 || o.strikes[j] < spanFrom) continue;
         const blow = o.strikes[j] - 0.5;
         const s = ((tau - blow) / TPS + windup) / total;
         if (s >= 0 && s <= 1) {
@@ -1126,29 +1161,34 @@
     if (o.what === 'unit' && o.hasSpinCycles) {
       for (let j = o.attackCycles.length - 1; j >= 0; j--) {
         const cycle = o.attackCycles[j];
+        if (cycle.start_tick < spanFrom) break;
         const sk = o.skillsBySlot.get(cycle.slot);
         if (!sk || sk.kind !== 'around') continue;
         if (cycle.start_tick - 0.5 > tau) continue;
         if (tau - cycle.start_tick > 15 * TPS) break;
-        const { windup, length } = spinTimingFor(o, sk.skill_key, tau);
-        const s = attackCyclePhase(cycle, tau, windup, length);
-        const after = pose.strike >= 0 && strikeStart > cycle.start_tick;
-        if (s >= 0 && !after) { pose.spin = s; break; }
+        const { length, nonInterruptible } = spinTimingFor(o, sk.skill_key, tau);
+        // Native `TechAttack` plays at a fixed unscaled rate from `start_tick`
+        // and cannot be interrupted by EMP, movement, or follow-up main strikes.
+        const s = (tau - (cycle.start_tick - 0.5)) / (length * TPS);
+        const after = !nonInterruptible && pose.strike >= 0 && strikeStart > cycle.start_tick;
+        if (s >= 0 && s <= 1 && !after) {
+          pose.spin = s;
+          break;
+        }
       }
     } else if (o.spins && o.spins.length) {
       const spinSk = (o.skills || []).find((sk) => sk.kind === 'around');
-      const { windup, length } = spinTimingFor(o, spinSk?.skill_key, tau);
+      const { windup, length, nonInterruptible } = spinTimingFor(o, spinSk?.skill_key, tau);
       const k = before(o.spins, tau + windup * TPS + 0.5);
       for (const j of [k, k - 1]) {
-        if (j < 0) continue;
+        if (j < 0 || o.spins[j] < spanFrom) continue;
         const s = ((tau - (o.spins[j] - 0.5)) / TPS + windup) / length;
-        // a strike after its blow cuts the spin's settling short
-        const after = pose.strike >= 0 && strikeStart > o.spins[j];
+        const after = !nonInterruptible && pose.strike >= 0 && strikeStart > o.spins[j];
         if (s >= 0 && s <= 1 && !after) { pose.spin = s; break; }
       }
     }
     const hit = before(o.hits, tau);
-    pose.hurt = hit >= 0 ? Math.max(0, 1 - (tau - o.hits[hit]) / (0.15 * TPS)) : 0;
+    pose.hurt = hit >= 0 && o.hits[hit] >= spanFrom ? Math.max(0, 1 - (tau - o.hits[hit]) / (0.15 * TPS)) : 0;
   }
 
   // Where a turret construction points: native recorded weapon rotation when
@@ -1486,6 +1526,10 @@
     p.mode = 'default';
     p.modeBlend = 0;
     p.dualRanged = false;
+    p.attackMode = 0;
+    p.flyBlend = 0;
+    p.invincible = false;
+    p.emp = false;
     p.chargeIn = Infinity;
     p.mainWindup = 0;
     p.mainImpactAge = Infinity;
@@ -1699,34 +1743,92 @@
     }
   }
 
+  function causalTechBlend(u, span, techKey, time, fadeSec = 0.3) {
+    const key = `${u.originalTeam}:${u.kind}`;
+    const techs = activeTechsByTeamKind.get(key);
+    if (!techs || !techs.includes(techKey)) return 0;
+    const immune = empImmuneTechsByTeamKind.get(key);
+    if (immune && immune.includes(techKey)) return 1;
+    const tds = u.techDisabled;
+    if (!tds || !tds.length) return 1;
+    const fadeTicks = Math.max(1, fadeSec * TPS);
+    const spanFrom = span ? span.from : 0;
+    let lastEnd = -Infinity;
+    for (const td of tds) {
+      if (td.to < spanFrom) continue;
+      if (td.from > time) break;
+      if (time <= td.to + 1) {
+        return 1 - Sprites.ease((time - td.from) / fadeTicks);
+      }
+      lastEnd = td.to + 1;
+    }
+    if (lastEnd > -Infinity) {
+      return Sprites.ease((time - lastEnd) / fadeTicks);
+    }
+    return 1;
+  }
+
+  function altitudeState(u, s, time) {
+    const trs = u.flyTransitions;
+    if (!trs || !trs.length) {
+      const y = s.air ? s.y : 0;
+      return { y, flyBlend: s.air ? 1 : 0 };
+    }
+    const airH = 70;
+    for (const tr of trs) {
+      if (time >= tr.from && time < tr.to) {
+        const phase = Sprites.ease((time - tr.from) / Math.max(1, tr.duration));
+        const flyBlend = tr.kind === 'ascend' ? phase : 1 - phase;
+        return { y: airH * flyBlend, flyBlend };
+      }
+    }
+    const y = s.air ? s.y : 0;
+    return { y, flyBlend: s.air ? 1 : 0 };
+  }
+
   function unitMode(u, s, time) {
     const sideArm = u.skills.find((sk) => sk.weapon_mode === 'side_arm');
     const dualRanged = Boolean(sideArm);
     for (const pre of u.preemptive) {
-      if (time >= pre.from - 0.5 && time <= pre.to + 1) {
+      if (time >= pre.from && time <= pre.to + 1) {
         const sk = u.skillsBySlot.get(pre.slot);
-        const mode = sk?.melee ? 'melee' : 'preemptive';
-        let modeBlend = 1;
-        if (pre.ready_tick == null) {
-          modeBlend = Math.max(0, Math.min(1, (time - (pre.from - 0.5)) / (1.5 * TPS)));
-        } else if (pre.ready_tick > pre.from) {
-          modeBlend = Math.max(0, Math.min(1, (time - (pre.from - 0.5)) / (pre.ready_tick - pre.from)));
-        }
+        const mode = sk?.kind === 'suicide' ? 'suicide_charge' : (sk?.melee ? 'melee' : 'preemptive');
+        const duration = pre.ready_tick != null
+          ? (pre.ready_tick - pre.from)
+          : (pre.duration_ticks ?? 1.5 * TPS);
+        const modeBlend = duration > 0
+          ? Math.max(0, Math.min(1, (time - pre.from) / duration))
+          : 1;
         return { mode, modeBlend, dualRanged };
       }
     }
     if (sideArm) {
-      const techOff = u.techDisabled?.some((sp) => time >= sp.from - 0.5 && time <= sp.to + 0.5) ?? false;
+      const techOff = !sideArm.emp_immune
+        && (u.techDisabled?.some((sp) => time >= sp.from && time <= sp.to + 1) ?? false);
       const disabled = techOff || u.skillStates.some(
-        (ss) => ss.slot === sideArm.slot && (ss.status === 'disabled' || ss.status === 'lock') && time >= ss.from - 0.5 && time <= ss.to + 0.5,
+        (ss) => ss.slot === sideArm.slot && (ss.status === 'disabled' || ss.status === 'lock') && time >= ss.from && time <= ss.to + 1,
       );
       if (!disabled) return { mode: 'dual', modeBlend: 1, dualRanged: true };
     }
-    if (s?.siege) return { mode: 'siege', modeBlend: 1, dualRanged };
+    if (u.customStates && u.customStates.length) {
+      for (const cs of u.customStates) {
+        if (cs.machine !== 'siege_mode_fsm') continue;
+        if (time >= cs.from && time < cs.to + 1) {
+          if (cs.state === 'entrenched') return { mode: 'siege', modeBlend: 1, dualRanged };
+          if (cs.state === 'unpacking') {
+            const blend = 1 - Math.max(0, Math.min(1, (time - cs.from) / Math.max(1, cs.to - cs.from + 1)));
+            return { mode: 'siege_unpack', modeBlend: blend, dualRanged };
+          }
+          break;
+        }
+      }
+    } else if (s?.siege) {
+      return { mode: 'siege', modeBlend: 1, dualRanged };
+    }
     return { mode: 'default', modeBlend: 0, dualRanged };
   }
 
-  function unitPose(u, s, ug, time) {
+  function unitPose(u, s, ug, time, altInfo = null) {
     const p = resetPose(s.team, time);
     p.facing = rad(s.body);
     p.turret = rad(s.turret - s.body);
@@ -1740,13 +1842,24 @@
     p.mode = modeInfo.mode;
     p.modeBlend = modeInfo.modeBlend;
     p.dualRanged = Boolean(modeInfo.dualRanged);
+    const attackModeTech = visualsRoot?.units?.[u.kind]?.attack_mode_tech || (u.kind === 'scorpion' ? 'siege_mode' : null);
+    p.attackMode = attackModeTech ? causalTechBlend(u, s.span, attackModeTech, time, 0.3) : 0;
+    const resolvedAlt = altInfo || altitudeState(u, s, time);
+    p.flyBlend = resolvedAlt.flyBlend;
+    p.altitude = resolvedAlt.y;
+    p.emp = Boolean(s.emp);
+    p.invincible = Boolean(u.buffs?.some((b) => (
+      visualsRoot?.buffs?.[b.key]?.vfx?.params?.shader === 'invincible' || b.key === 'scorching_charge'
+    ) && time >= b.from && time <= b.to + 1));
     if (ug) {
       p.burrow = ug.burrow;
       p.emerge = ug.emerge;
       p.underground = ug.underground;
       p.crater = 1;
     }
-    weaponState(u, time, p);
+    if (s.active && time <= LAST) {
+      weaponState(u, time, p, s.span);
+    }
     if (s.span.weaponRotations.length) {
       const clamped = Math.min(Math.max(time, s.span.from), s.span.to);
       const k = Math.floor(clamped);
@@ -1779,9 +1892,47 @@
     return p;
   }
   function drawUnits(air, bars, isS0 = false) {
-    const drawOne = (u, s, ug) => {
+    const drawStatusOverlays = (u, s, p, alt, big, opacity) => {
+      if (isS0) return;
+      if (p.invincible) {
+        const pulse = 0.72 + 0.28 * Math.sin(p.t * 14 + u.id);
+        place(s.x, s.z, s.body, big, alt);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.75 * pulse * opacity;
+        ctx.strokeStyle = '#ffd15c';
+        ctx.lineWidth = 0.75;
+        ctx.beginPath();
+        ctx.arc(0, 0, u.radius * 1.18, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 0.22 * pulse * opacity;
+        ctx.fillStyle = '#ff9f2e';
+        ctx.beginPath();
+        ctx.arc(0, 0, u.radius * 1.05, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      if (p.emp) {
+        const phase = Math.floor(p.t * 18) + u.id * 7;
+        place(s.x, s.z, 0, big, alt);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.65 * opacity;
+        ctx.strokeStyle = '#6fe7ff';
+        ctx.lineWidth = 0.4;
+        const r = u.radius * 1.12;
+        for (let k = 0; k < 2; k++) {
+          const a0 = ((phase * 1.3 + k * 3.1) % (Math.PI * 2));
+          ctx.beginPath();
+          ctx.arc(0, 0, r, a0, a0 + 0.85);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    };
+    const drawOne = (u, s, ug, altInfo) => {
       const big = unitScale(u, isS0 ? 0 : tau);
-      const p = isS0 ? openingUnitPose(u, s) : unitPose(u, s, ug, tau);
+      const p = isS0 ? openingUnitPose(u, s) : unitPose(u, s, ug, tau, altInfo);
       // a unit fades out over the tick its current life span dies in
       const diedHere = !isS0 && u.deaths.some((d) => d.tick >= s.span.to && d.tick <= s.span.to + 1);
       const dying = diedHere && tau > s.span.to ? 1 - (tau - s.span.to) : 1;
@@ -1791,10 +1942,11 @@
         place(s.x, s.z); ctx.globalAlpha = 1;
         SpawnEffects.draw(ctx, birth, u.radius * big, air, TEAMS[s.team], view.s, u.id);
       }
-      const alt = air ? s.y : 0;
+      const alt = altInfo ? altInfo.y : (air ? s.y : 0);
       const ctrlProg = isS0 ? -1 : controlProgressAt(u, tau);
       if (camera) {
         Models3D.draw(renderer.rig, u, p, s.x, s.z, alt, p.facing, bodySize, view.s, opacity);
+        drawStatusOverlays(u, s, p, alt, bodySize, opacity);
         if (s.shield > 0) {
           place(s.x, s.z, s.body, bodySize, alt);
           ctx.strokeStyle = TEAMS[s.team].light;
@@ -1836,6 +1988,7 @@
       place(s.x, s.z, s.body, bodySize);
       Sprites.setScale(1 / (view.s * bodySize));
       Sprites.drawUnit(ctx, u.kind, p, u.radius, u.level);
+      drawStatusOverlays(u, s, p, 0, bodySize, opacity);
       if (!isS0 && p.hurt > 0) hurtFlash(u.radius * 0.9, p.hurt);
       if (s.shield > 0) {
         ctx.globalAlpha = 0.5 * opacity;
@@ -1855,14 +2008,19 @@
     for (const u of units) {
       if (isS0 && u.from !== 0) continue;
       const s = unitAt(u, tau);
-      if (!s || s.air !== air || !inView(u.kind,s.x,s.z,s.y,unitScale(u, isS0 ? 0 : tau))) continue;
+      if (!s) continue;
+      const altInfo = isS0
+        ? { y: s.air ? s.y : 0, flyBlend: s.air ? 1 : 0 }
+        : altitudeState(u, s, tau);
+      const inAirPass = u.flyTransitions && u.flyTransitions.length ? altInfo.y > 0.5 : s.air;
+      if (inAirPass !== air || !inView(u.kind, s.x, s.z, altInfo.y, unitScale(u, isS0 ? 0 : tau))) continue;
       const ug = !isS0 && !air && u.underground ? undergroundState(u, tau, s) : null;
       const inUnder = ug && (ug.underground > 0.5 || ug.burrow > 0.78 || (ug.emerge >= 0 && ug.emerge < 0.25));
-      if (inUnder) under.push([u, s, ug]);
-      else above.push([u, s, ug]);
+      if (inUnder) under.push([u, s, ug, altInfo]);
+      else above.push([u, s, ug, altInfo]);
     }
-    for (const [u, s, ug] of under) drawOne(u, s, ug);
-    for (const [u, s, ug] of above) drawOne(u, s, ug);
+    for (const [u, s, ug, altInfo] of under) drawOne(u, s, ug, altInfo);
+    for (const [u, s, ug, altInfo] of above) drawOne(u, s, ug, altInfo);
   }
 
   function ghostUnitPose(f, member) {
@@ -2872,13 +3030,23 @@
         case 'unit_died': {
           if (age < 0) break;
           const u = e.unit;
-          const r = Math.max(2.5, (u ? u.radius : 3) * 1.5);
           const x = e.x / 100;
           const z = e.z / 100;
           const y = camera ? (e.y || 0) / 100 : 0;
-          smoke(x, z, age, 2.4, r * 1.1, e.seed, y);
-          burst(x, z, age, 0.9, r, '#ff9a3a', e.seed, 14, y);
-          burst(x, z, age - 0.08, 0.6, r * 0.6, '#fff1b0', e.seed + 1, 0, y);
+          if (e.explosion_radius > 0 || e.reason === 'suicide') {
+            const blastR = e.explosion_radius > 0
+              ? e.explosion_radius / 100
+              : Math.max(12, (u ? u.radius * 5 : 15));
+            splashRing(x, z, blastR, age, '#ff7a2a', y);
+            smoke(x, z, age, 2.8, blastR * 0.75, e.seed, y);
+            burst(x, z, age, 0.95, blastR * 0.85, '#ff7a2a', e.seed, 20, y);
+            burst(x, z, age - 0.06, 0.65, blastR * 0.5, '#fff1b0', e.seed + 1, 10, y);
+          } else {
+            const r = Math.max(2.5, (u ? u.radius : 3) * 1.5);
+            smoke(x, z, age, 2.4, r * 1.1, e.seed, y);
+            burst(x, z, age, 0.9, r, '#ff9a3a', e.seed, 14, y);
+            burst(x, z, age - 0.08, 0.6, r * 0.6, '#fff1b0', e.seed + 1, 0, y);
+          }
           break;
         }
         case 'building_destroyed': {
@@ -2923,6 +3091,31 @@
           break;
         }
         default:
+      }
+    }
+    // Causal `around` (spin) impact VFX fallback when an AttackCycle lands its
+    // blow without emitting a `damage` event (e.g. fully absorbed by a shield).
+    for (const u of units) {
+      if (!u.hasSpinCycles) continue;
+      for (const cycle of u.attackCycles) {
+        if (cycle.cancelled || cycle.impact_tick == null) continue;
+        const sk = u.skillsBySlot.get(cycle.slot);
+        if (!sk || sk.kind !== 'around') continue;
+        if (u.spinImpactSet?.has(cycle.impact_tick)) continue;
+        const age = (tau - cycle.impact_tick) / TPS;
+        if (age < 0 || age > 0.9) continue;
+        const from = placeOfObj(u, cycle.impact_tick);
+        if (!from) continue;
+        const ring = Math.max(8, (u.radius || 8) * 1.6);
+        const spinRes = resolveEntitySkillVisual(u, sk.skill_key || 'whirlwind', 'around', cycle.impact_tick, { radius: ring });
+        const ringColor = spinRes.vfx.params?.color || '#ffc46b';
+        const seed = u.id * 37 + cycle.impact_tick;
+        if (spinRes.vfx.isCustom && typeof spinRes.vfx.handler === 'function') {
+          spinRes.vfx.handler(from.x, from.z, ring, age, seed, spinRes.vfx.params);
+        } else {
+          whirlwind(from.x, from.z, ring, age, seed, spinRes.vfx.params);
+        }
+        splashRing(from.x, from.z, ring, age, ringColor);
       }
     }
   }

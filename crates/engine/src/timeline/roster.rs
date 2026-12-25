@@ -26,6 +26,9 @@ pub struct RosterTechnology {
     pub active: bool,
     /// Researched during this round's deployment, when match history is known.
     pub activated_this_round: bool,
+    /// Whether this technology ignores EMP (`ignore_electric_effect` in catalog).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub emp_immune: bool,
     /// Actual historical cost when active, current quote otherwise.
     /// Absent when the input does not carry enough deployment history.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -77,12 +80,21 @@ pub fn unit_roster_with(
                         .and_then(|owner| catalog.unit_type_from_id(owner))
                         .is_some_and(|(name, _)| name == kind)
                 })
-                .map(|id| RosterTechnology {
-                    key: technology_key(catalog, Some(&kind), id)
-                        .map_or_else(|| format!("tech_{id}"), ToOwned::to_owned),
-                    active: side.techs.contains(&id),
-                    activated_this_round: false,
-                    purchase_supply: None,
+                .map(|id| {
+                    let emp_immune = catalog
+                        .raw
+                        .technologies
+                        .get(&kind)
+                        .and_then(|map| map.values().find(|t| t.id == id))
+                        .is_some_and(|t| t.effect.ignore_electric_effect);
+                    RosterTechnology {
+                        key: technology_key(catalog, Some(&kind), id)
+                            .map_or_else(|| format!("tech_{id}"), ToOwned::to_owned),
+                        active: side.techs.contains(&id),
+                        activated_this_round: false,
+                        emp_immune,
+                        purchase_supply: None,
+                    }
                 })
                 .collect();
             let count = side
