@@ -23,15 +23,13 @@ export class EngineClientError extends Error {
 }
 
 /**
- * Mode-agnostic transport contract implemented identically by:
- *   - HttpEngineClient (local Axum web backend / AGY sidebar debugging)
- *   - WasmEngineClient (static GitHub Pages Web Worker)
+ * Transport contract implemented by HttpEngineClient against the local
+ * `mechbench` RPC shell.
  */
 export interface EngineClient {
   getCapabilities(): Promise<HostCapabilities>;
   getCatalog(): Promise<CatalogJson>;
   getAssets(): Promise<ModPackAssetsJson | null>;
-  loadMpackBytes?(baseBytes: Uint8Array, overlayBytes?: Uint8Array[]): Promise<HostCapabilities>;
   resolveAssetUrl?(ref: AssetRefJson): Promise<string | null>;
   listLibrary(query?: string, limit?: number): Promise<LibraryEntry[]>;
   listSessions(): Promise<SessionSummary[]>;

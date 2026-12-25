@@ -1,15 +1,11 @@
 import { createContext, useContext } from 'react';
 import type { EngineClient } from './client';
 import { HttpEngineClient } from './http';
-import { WasmEngineClient } from './wasm';
 
 export type { EngineClient } from './client';
 export { EngineClientError } from './client';
 
 export function createEngineClient(): EngineClient {
-  if (import.meta.env.VITE_TRANSPORT === 'wasm') {
-    return new WasmEngineClient();
-  }
   const apiBase = import.meta.env.VITE_API_BASE ?? '';
   return new HttpEngineClient(apiBase);
 }

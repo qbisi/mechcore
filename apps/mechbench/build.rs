@@ -11,7 +11,7 @@ use std::{
 
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
-    let dist_dir = manifest_dir.join("../../web/dist");
+    let dist_dir = manifest_dir.join("web/dist");
     println!("cargo:rerun-if-changed={}", dist_dir.display());
 
     let mut files: Vec<(String, PathBuf)> = Vec::new();
@@ -93,7 +93,6 @@ fn mime_for(path: &str) -> &'static str {
         "ico" => "image/x-icon",
         "woff2" => "font/woff2",
         "woff" => "font/woff",
-        "wasm" => "application/wasm",
         _ => "application/octet-stream",
     }
 }

@@ -113,6 +113,33 @@ function WorkbenchApp() {
     [client],
   );
 
+  const focusSession = useCallback(
+    async (
+      sessionId: string,
+      options?: { round?: number; autoplay?: boolean },
+    ): Promise<void> => {
+      try {
+        const refreshed = await client.getSession(sessionId);
+        const nonce = ++launchNonceRef.current;
+        setSessionLaunchOptions((prev) => ({
+          ...prev,
+          [refreshed.id]: {
+            initialRound: options?.round,
+            autoPlay: options?.autoplay,
+            nonce,
+          },
+        }));
+        setSessions((prev) => [refreshed, ...prev.filter((s) => s.id !== refreshed.id)]);
+        setActiveSessionId(refreshed.id);
+        setActiveTab('player');
+        setError(null);
+      } catch (err) {
+        setError(formatClientError(err));
+      }
+    },
+    [client],
+  );
+
   // Boot capabilities, catalog, visual asset bundles, and open sessions.
   useEffect(() => {
     let cancelled = false;
@@ -153,12 +180,33 @@ function WorkbenchApp() {
         if (cancelled) return;
         setBaseAssets(loadedAssets);
 
-        // Optional `#doc=<base64url>` inline payload (works on both Axum server and static WASM).
+        // Optional `#doc=<base64url>` inline payload.
         const hasHashDoc = await openFromHash(window.location.hash);
         if (cancelled) return;
 
-        // Optional `?replay=<entry>` deep-link (e.g. sharing a qbisi/mechcore-replay match).
-        const requestedReplay = new URLSearchParams(window.location.search).get('replay')?.trim();
+        // Optional `?session=<id>&round=<n>&autoplay=<0|1>` deep-link (used by `mechbench mcp`).
+        const searchParams = new URLSearchParams(window.location.search);
+        const requestedSession = searchParams.get('session')?.trim();
+        if (!hasHashDoc && requestedSession) {
+          const rawRound = searchParams.get('round')?.trim();
+          const parsedRound =
+            rawRound && /^\d+$/.test(rawRound) ? Number(rawRound) : undefined;
+          const rawAutoplay = searchParams.get('autoplay')?.trim().toLowerCase();
+          const parsedAutoplay =
+            rawAutoplay === '1' || rawAutoplay === 'true'
+              ? true
+              : rawAutoplay === '0' || rawAutoplay === 'false'
+                ? false
+                : undefined;
+          await focusSession(requestedSession, {
+            round: parsedRound,
+            autoplay: parsedAutoplay,
+          });
+          return;
+        }
+
+        // Optional `?replay=<entry>` local library deep-link.
+        const requestedReplay = searchParams.get('replay')?.trim();
         if (!hasHashDoc && requestedReplay && caps.local_library) {
           try {
             const opened = await client.openLibraryPath(requestedReplay);
@@ -182,7 +230,7 @@ function WorkbenchApp() {
     return () => {
       cancelled = true;
     };
-  }, [client, openFromHash]);
+  }, [client, openFromHash, focusSession]);
 
   // Allow live switching by updating `#doc=...` without reloading the page or 3D assets.
   useEffect(() => {
@@ -192,6 +240,30 @@ function WorkbenchApp() {
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, [openFromHash]);
+
+  // Allow in-place session focus from the Antigravity MCP App host frame (`mechbench mcp`).
+  useEffect(() => {
+    const onMessage = (event: MessageEvent<unknown>) => {
+      const data = event.data;
+      if (!data || typeof data !== 'object') return;
+      const msg = data as {
+        type?: unknown;
+        sessionId?: unknown;
+        round?: unknown;
+        autoplay?: unknown;
+      };
+      if (msg.type !== 'mechbench:focus' || typeof msg.sessionId !== 'string' || !msg.sessionId) {
+        return;
+      }
+      const round = typeof msg.round === 'number' && Number.isInteger(msg.round) && msg.round >= 0
+        ? msg.round
+        : undefined;
+      const autoplay = typeof msg.autoplay === 'boolean' ? msg.autoplay : undefined;
+      void focusSession(msg.sessionId, { round, autoplay });
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [focusSession]);
 
   // Query local library entries only when the user types a search term.
   useEffect(() => {
@@ -303,64 +375,12 @@ function WorkbenchApp() {
     setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
   }, []);
 
-  const handleLoadMpackFiles = useCallback(
-    async (files: FileList) => {
-      if (!client.loadMpackBytes) return;
-      try {
-        setError(null);
-        const buffers = await Promise.all(
-          Array.from(files).map(async (f) => ({
-            name: f.name,
-            bytes: new Uint8Array(await f.arrayBuffer()),
-          })),
-        );
-        buffers.sort((a, b) => {
-          const aOverlay = /overlay|fsm/i.test(a.name) ? 1 : 0;
-          const bOverlay = /overlay|fsm/i.test(b.name) ? 1 : 0;
-          return aOverlay - bOverlay || a.name.localeCompare(b.name);
-        });
-        const [base, ...rest] = buffers;
-        const caps = await client.loadMpackBytes(
-          base.bytes,
-          rest.map((item) => item.bytes),
-        );
-        const [cat, modPackAssets] = await Promise.all([
-          client.getCatalog(),
-          client.getAssets().catch(() => null),
-        ]);
-        setCapabilities(caps);
-        setCatalog(cat);
-        setPackAssets(modPackAssets);
-        setSessions([]);
-        setActiveSessionId(null);
-        setSessionLaunchOptions({});
-        const loadedAssets = await loadRawPlayerAssets({
-          packAssets: modPackAssets,
-          resolveAssetUrl: client.resolveAssetUrl
-            ? (ref) => client.resolveAssetUrl!(ref)
-            : undefined,
-        });
-        setBaseAssets(loadedAssets);
-      } catch (err) {
-        setError(
-          err instanceof EngineClientError
-            ? `${err.kind}: ${err.message}`
-            : err instanceof Error
-              ? err.message
-              : String(err),
-        );
-      }
-    },
-    [client],
-  );
-
   return (
     <div className="app-shell">
       <HeaderBar
         activeTab={activeTab}
         capabilities={capabilities}
         onTabChange={setActiveTab}
-        onLoadMpackFiles={client.loadMpackBytes ? handleLoadMpackFiles : undefined}
       />
 
       {error && (

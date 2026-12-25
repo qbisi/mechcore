@@ -81,7 +81,7 @@ export function ReplayDrawer({
           id="open-replay-file"
           type="file"
           className="visually-hidden"
-          accept=".yaml,.yml,.grbr"
+          accept=".yaml,.yml"
           multiple
           onChange={(e) => {
             if (e.target.files && e.target.files.length > 0) {
@@ -105,7 +105,7 @@ export function ReplayDrawer({
             />
           </svg>
           <span>{t.nav.openFile}</span>
-          <span className="drawer-open-exts">.yaml · .grbr</span>
+          <span className="drawer-open-exts">.yaml</span>
         </button>
 
         <section className="sidebar-section sidebar-section-grow">
@@ -162,9 +162,7 @@ export function ReplayDrawer({
               <div
                 className="drawer-search-popover"
                 role="region"
-                aria-label={
-                  capabilities.mode === 'wasm' ? t.drawer.remoteSearchLabel : t.drawer.searchLabel
-                }
+                aria-label={t.drawer.searchLabel}
               >
                 <div className="drawer-search-popover-head">
                   <span>
@@ -225,19 +223,13 @@ export function ReplayDrawer({
                   <path d="m13 13 4 4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
                 </svg>
                 <label htmlFor={searchId} className="visually-hidden">
-                  {capabilities.mode === 'wasm'
-                    ? t.drawer.remoteSearchLabel
-                    : t.drawer.searchLabel}
+                  {t.drawer.searchLabel}
                 </label>
                 <input
                   id={searchId}
                   type="search"
                   className="search-input drawer-search-input"
-                  placeholder={
-                    capabilities.mode === 'wasm'
-                      ? t.drawer.remoteSearchPlaceholder
-                      : t.drawer.searchPlaceholder
-                  }
+                  placeholder={t.drawer.searchPlaceholder}
                   value={search}
                   onChange={(e) => onSearchChange(e.target.value)}
                   onKeyDown={(e) => {

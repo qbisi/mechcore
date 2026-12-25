@@ -48,13 +48,13 @@ test('decodeHashDoc round-trips deflate-raw, gzip, raw, and plain UTF-8 fallback
   assert.equal(decodedGzip.autoplay, false);
   assert.equal(new TextDecoder().decode(decodedGzip.bytes), SAMPLE_YAML);
 
-  // 3. explicit raw=1 with arbitrary binary bytes (e.g. .grbr)
+  // 3. explicit raw=1 with arbitrary bytes
   const binary = new Uint8Array([0x00, 0x01, 0x02, 0xff, 0xfe, 0x7f]);
-  const rawHash = `#doc=${encodeBase64Url(binary)}&name=clip.grbr&raw=1`;
+  const rawHash = `#doc=${encodeBase64Url(binary)}&name=raw.yaml&raw=1`;
   const parsedRaw = parseHashDoc(rawHash);
   assert.ok(parsedRaw);
   const decodedRaw = await decodeHashDoc(parsedRaw);
-  assert.equal(decodedRaw.name, 'clip.grbr');
+  assert.equal(decodedRaw.name, 'raw.yaml');
   assert.deepEqual(decodedRaw.bytes, binary);
 
   // 4. uncompressed UTF-8 YAML without raw=1 falls back cleanly

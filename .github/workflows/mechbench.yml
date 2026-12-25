@@ -1,16 +1,12 @@
 name: mechbench
 
-# Verifies the nested `apps/mechbench` Rust workspace (core, server, wasm +
-# wasm32 target compilation) and the React/TypeScript/player frontend.
+# Verifies the lightweight `apps/mechbench` RPC shell and React/TypeScript/player frontend.
 on:
   push:
     branches: [master]
     paths:
       - apps/mechbench/**
       - crates/document/**
-      - crates/mcfr/**
-      - crates/simulation/**
-      - crates/engine/**
       - packs/**
       - rust-toolchain.toml
       - .github/workflows/mechbench.yml
@@ -18,9 +14,6 @@ on:
     paths:
       - apps/mechbench/**
       - crates/document/**
-      - crates/mcfr/**
-      - crates/simulation/**
-      - crates/engine/**
       - packs/**
       - rust-toolchain.toml
       - .github/workflows/mechbench.yml
@@ -56,21 +49,14 @@ jobs:
         run: cargo fmt --manifest-path apps/mechbench/Cargo.toml --all -- --check
 
       - name: Lints
-        run: cargo clippy --manifest-path apps/mechbench/Cargo.toml --workspace --all-targets -- -D warnings
+        run: cargo clippy --manifest-path apps/mechbench/Cargo.toml --all-targets -- -D warnings
 
       - name: Tests
-        run: |
-          cargo test --manifest-path apps/mechbench/Cargo.toml --workspace
-          cargo test --manifest-path apps/mechbench/Cargo.toml -p mechbench-core --no-default-features
-
-      - name: Check wasm32 target
-        run: |
-          rustup target add wasm32-unknown-unknown
-          cargo check --manifest-path apps/mechbench/Cargo.toml -p mechbench-wasm --target wasm32-unknown-unknown
+        run: cargo test --manifest-path apps/mechbench/Cargo.toml
 
       - name: Leave workspace crates out of the cache
         if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
-        run: cargo clean --manifest-path apps/mechbench/Cargo.toml -p mechbench-core -p mechbench-server -p mechbench-wasm -p mechcore-document -p mechcore-engine -p mechcore-mcfr -p mechcore-simulation
+        run: cargo clean --manifest-path apps/mechbench/Cargo.toml -p mechbench -p mechcore-document
 
       - uses: actions/cache/save@v4
         if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'

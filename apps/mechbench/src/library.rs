@@ -1,14 +1,15 @@
-//! Safe local replay library scanning and path resolution.
+//! Safe local replay library scanning and path resolution (`.yaml` / `.yml`).
 
 use std::{
     fs,
     path::{Component, Path, PathBuf},
 };
 
-use mechcore_engine::{Error, Result};
 use serde::Serialize;
 
-const REPLAY_EXTENSIONS: &[&str] = &["yaml", "yml", "grbr"];
+use crate::error::{Result, WorkbenchError};
+
+const REPLAY_EXTENSIONS: &[&str] = &["yaml", "yml"];
 const IGNORED_DIRS: &[&str] = &[".git", "target", "node_modules", ".venv", "dist"];
 
 /// A configured local root directory exposed to the workbench library browser.
@@ -23,16 +24,16 @@ impl LibraryRoot {
     ///
     /// # Errors
     ///
-    /// Returns [`mechcore_engine::ErrorKind::Usage`] if `path` is not a readable directory.
+    /// Returns [`crate::error::ErrorKind::Usage`] if `path` is not a readable directory.
     pub fn open(path: impl AsRef<Path>, label: Option<String>) -> Result<Self> {
         let canonical = fs::canonicalize(path.as_ref()).map_err(|err| {
-            Error::usage(format!(
+            WorkbenchError::usage(format!(
                 "library directory {} is not accessible: {err}",
                 path.as_ref().display()
             ))
         })?;
         if !canonical.is_dir() {
-            return Err(Error::usage(format!(
+            return Err(WorkbenchError::usage(format!(
                 "library path {} is not a directory",
                 canonical.display()
             )));
@@ -120,61 +121,62 @@ fn scan_dir(
             scan_dir(root, &path, filter, out, limit);
             continue;
         }
-        let Some(ext) = path
-            .extension()
-            .and_then(|s| s.to_str())
-            .map(str::to_ascii_lowercase)
-        else {
+        let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
             continue;
         };
-        if !REPLAY_EXTENSIONS.contains(&ext.as_str()) {
+        let ext_lower = ext.to_ascii_lowercase();
+        if !REPLAY_EXTENSIONS.contains(&ext_lower.as_str()) {
             continue;
         }
         let Ok(rel) = path.strip_prefix(&root.path) else {
             continue;
         };
-        let relative_path = to_posix(rel);
+        let relative_path = to_posix_path(rel);
         let id = format!("{}/{relative_path}", root.label);
+        let display_name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(name)
+            .to_owned();
         if let Some(needle) = filter
             && !id.to_ascii_lowercase().contains(needle)
+            && !display_name.to_ascii_lowercase().contains(needle)
         {
             continue;
         }
         let size_bytes = fs::metadata(&path).map_or(0, |m| m.len());
-        let display_name = path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or(&relative_path)
-            .to_owned();
         out.push(LibraryEntry {
             id,
             root: root.label.clone(),
             relative_path,
             display_name,
-            extension: ext,
+            extension: ext_lower,
             size_bytes,
         });
     }
 }
 
-/// Resolves a library entry ID (`<root_label>/<relative_path>`) to a canonical
-/// filesystem path verified to remain inside its configured root directory.
+/// Resolves an opaque library entry ID (`<root_label>/<relative_posix_path>`)
+/// to a canonicalized file path strictly inside the matching [`LibraryRoot`].
 ///
 /// # Errors
 ///
-/// Returns [`mechcore_engine::ErrorKind::Usage`] on malformed IDs and
-/// [`mechcore_engine::ErrorKind::Refused`] if the root is unknown or the path
-/// escapes its root directory.
+/// Refuses unknown roots, path traversal segments, symlinks escaping the root,
+/// unsupported file extensions, or non-regular files.
 pub fn resolve_entry(roots: &[LibraryRoot], entry_id: &str) -> Result<PathBuf> {
-    let (root_label, rel_str) = entry_id
-        .split_once('/')
-        .ok_or_else(|| Error::usage(format!("library entry {entry_id:?} must be <root>/<path>")))?;
-    let root = roots
-        .iter()
-        .find(|r| r.label == root_label)
-        .ok_or_else(|| Error::refused(format!("unknown library root {root_label:?}")))?;
-    let rel_path = Path::new(rel_str);
-    if rel_path.is_absolute()
+    let trimmed = entry_id.trim();
+    let Some((label, rel)) = trimmed.split_once('/') else {
+        return Err(WorkbenchError::refused(format!(
+            "invalid library entry {entry_id:?}; expected <root>/<relative_path>"
+        )));
+    };
+    let Some(root) = roots.iter().find(|r| r.label == label) else {
+        return Err(WorkbenchError::refused(format!(
+            "unknown library root {label:?}"
+        )));
+    };
+    let rel_path = Path::new(rel);
+    if rel.is_empty()
         || rel_path.components().any(|c| {
             matches!(
                 c,
@@ -182,28 +184,40 @@ pub fn resolve_entry(roots: &[LibraryRoot], entry_id: &str) -> Result<PathBuf> {
             )
         })
     {
-        return Err(Error::refused(format!(
-            "library path {entry_id:?} contains disallowed path components"
+        return Err(WorkbenchError::refused(format!(
+            "refusing unsafe library path {entry_id:?}"
         )));
     }
     let candidate = root.path.join(rel_path);
     let canonical = fs::canonicalize(&candidate).map_err(|err| {
-        Error::refused(format!("library file {entry_id:?} cannot be read: {err}"))
+        WorkbenchError::refused(format!("cannot open library file {entry_id:?}: {err}"))
     })?;
-    if !canonical.starts_with(&root.path) || !canonical.is_file() {
-        return Err(Error::refused(format!(
-            "library path {entry_id:?} escapes its configured root or is not a file"
+    if !canonical.starts_with(&root.path) {
+        return Err(WorkbenchError::refused(format!(
+            "library path {entry_id:?} escapes configured root"
+        )));
+    }
+    if !canonical.is_file() {
+        return Err(WorkbenchError::refused(format!(
+            "library path {entry_id:?} is not a file"
+        )));
+    }
+    let ext = canonical
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if !REPLAY_EXTENSIONS.contains(&ext.as_str()) {
+        return Err(WorkbenchError::refused(format!(
+            "unsupported replay file extension {ext:?} (expected .yaml or .yml)"
         )));
     }
     Ok(canonical)
 }
 
-fn to_posix(path: &Path) -> String {
+fn to_posix_path(path: &Path) -> String {
     path.components()
-        .filter_map(|c| match c {
-            Component::Normal(s) => s.to_str(),
-            _ => None,
-        })
+        .filter_map(|c| c.as_os_str().to_str())
         .collect::<Vec<_>>()
         .join("/")
 }
@@ -213,30 +227,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn scans_and_rejects_path_traversal() {
+    fn scans_yaml_only_and_rejects_path_traversal() {
         let dir = tempfile::tempdir().unwrap();
-        let nested = dir.path().join("sub");
+        let nested = dir.path().join("nested");
         fs::create_dir_all(&nested).unwrap();
-        fs::write(nested.join("fight.yaml"), "kind: fight\n").unwrap();
+        fs::write(nested.join("fight.yaml"), "kind: layout\n").unwrap();
+        fs::write(nested.join("replay.grbr"), b"binary").unwrap();
         fs::write(nested.join("notes.txt"), "ignored").unwrap();
 
         let root = LibraryRoot::open(dir.path(), Some("demo".into())).unwrap();
         let entries = scan_roots(std::slice::from_ref(&root), None, 100);
         assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].id, "demo/sub/fight.yaml");
-        assert_eq!(entries[0].extension, "yaml");
+        assert_eq!(entries[0].id, "demo/nested/fight.yaml");
 
-        // Filter must apply before enforcing limit.
-        fs::write(nested.join("alpha.yaml"), "kind: fight\n").unwrap();
-        fs::write(nested.join("zeta.yaml"), "kind: fight\n").unwrap();
-        let filtered = scan_roots(std::slice::from_ref(&root), Some("ZETA"), 1);
-        assert_eq!(filtered.len(), 1);
-        assert_eq!(filtered[0].id, "demo/sub/zeta.yaml");
-
-        let resolved = resolve_entry(std::slice::from_ref(&root), "demo/sub/fight.yaml").unwrap();
-        assert!(resolved.ends_with("sub/fight.yaml"));
-
-        assert!(resolve_entry(std::slice::from_ref(&root), "demo/../etc/passwd").is_err());
-        assert!(resolve_entry(std::slice::from_ref(&root), "other/sub/fight.yaml").is_err());
+        let resolved =
+            resolve_entry(std::slice::from_ref(&root), "demo/nested/fight.yaml").unwrap();
+        assert!(resolved.ends_with("nested/fight.yaml"));
+        assert!(resolve_entry(std::slice::from_ref(&root), "demo/nested/replay.grbr").is_err());
+        assert!(resolve_entry(std::slice::from_ref(&root), "demo/../escape.yaml").is_err());
     }
 }

@@ -1,5 +1,5 @@
-//! Builds `#doc=<base64url>` deep-links for opening a layout, match, or
-//! compact replay directly in `mechbench` (local server or static WASM page).
+//! Builds `#doc=<base64url>` deep-links for opening a layout, fight, or match
+//! YAML directly in `mechbench`.
 
 use std::{
     fmt::Write as _,
@@ -51,8 +51,8 @@ pub fn link_usage() -> String {
     "\
 Usage: mechbench link <file | -> [options]
 
-Encodes a layout/match YAML (or small .grbr) into a `#doc=` URL that opens
-directly in any mechbench web server or static WASM page.
+Encodes a layout/fight/match YAML into a `#doc=` URL that opens directly in
+any `mechbench` web server.
 
 Options:
   --base <url>         Base URL of mechbench (default: http://127.0.0.1:3100)
@@ -405,7 +405,7 @@ mod tests {
         assert_eq!(
             parse(&[
                 "-",
-                "--base=https://qbisi.github.io/mechcore/",
+                "--base=http://127.0.0.1:4100/",
                 "--name",
                 "debug match.yaml",
                 "--seed",
@@ -417,7 +417,7 @@ mod tests {
             ]),
             Ok(LinkCommand::Run(LinkOptions {
                 input: LinkInput::Stdin,
-                base_url: "https://qbisi.github.io/mechcore/".to_owned(),
+                base_url: "http://127.0.0.1:4100/".to_owned(),
                 name: Some("debug match.yaml".to_owned()),
                 seed: Some(-7),
                 round: Some(2),
