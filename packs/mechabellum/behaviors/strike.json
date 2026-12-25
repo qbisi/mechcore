@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "machines": [
+    {
+      "id": "strike_fsm",
+      "bind": { "kind": "tech_kind", "effect_kind": "moveAbilityAttackIntensifyTechDatas" },
+      "vars": { "attacks": 0, "enabled": 1 },
+      "initial": "inactive",
+      "states": [
+        { "name": "inactive" },
+        { "name": "ready" },
+        {
+          "name": "enhanced",
+          "overlays": [
+            { "channel": "skill", "stat": "damage", "mode": "rate", "value": "tech:strike_damage_rate" },
+            { "channel": "skill", "stat": "splash_range", "mode": "meters_q32", "value": "tech:strike_splash_range" }
+          ]
+        }
+      ],
+      "transitions": [
+        {
+          "on": "move_enter_started",
+          "from": ["*"],
+          "to": "inactive",
+          "actions": [{ "op": "set_var", "var": "attacks", "value": 0 }]
+        },
+        {
+          "on": "move_exit_started",
+          "from": ["*"],
+          "actions": [{ "op": "reduce_move_exit_time", "rate_q32": "tech:exit_time_rate" }]
+        },
+        {
+          "on": "move_exit_finished",
+          "from": ["*"],
+          "to": "ready",
+          "actions": [{ "op": "set_var", "var": "attacks", "value": 0 }]
+        },
+        {
+          "on": "main_attack_started",
+          "from": ["ready", "enhanced"],
+          "actions": [{ "op": "add_var", "var": "attacks", "value": 1 }]
+        },
+        {
+          "on": "main_attack_started",
+          "from": ["ready", "enhanced"],
+          "guard": { "op": "var_cmp", "var": "attacks", "cmp": "gt", "rhs": "tech:strike_trigger_count" },
+          "to": "inactive"
+        },
+        {
+          "on": "main_attack_started",
+          "from": ["ready"],
+          "guard": { "op": "var_cmp", "var": "enabled", "cmp": "eq", "rhs": 1 },
+          "to": "enhanced"
+        },
+        {
+          "on": "tech_disable",
+          "from": ["*"],
+          "actions": [{ "op": "set_var", "var": "enabled", "value": 0 }]
+        },
+        { "on": "tech_disable", "from": ["enhanced"], "to": "ready" },
+        {
+          "on": "tech_enable",
+          "from": ["*"],
+          "actions": [{ "op": "set_var", "var": "enabled", "value": 1 }]
+        },
+        {
+          "on": "main_skill_reset",
+          "from": ["*"],
+          "to": "inactive",
+          "actions": [{ "op": "set_var", "var": "enabled", "value": 1 }]
+        },
+        {
+          "on": "death",
+          "from": ["*"],
+          "to": "inactive",
+          "actions": [{ "op": "set_var", "var": "enabled", "value": 1 }]
+        },
+        { "on": "fight_ending", "from": ["*"], "to": "inactive" }
+      ]
+    }
+  ]
+}

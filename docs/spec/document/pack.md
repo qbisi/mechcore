@@ -208,6 +208,8 @@
 - 每个实例最多持有一个计时器。`schedule_timer` 替换原计时器，`cancel_timers` 取消待触发的计时器。延迟按逻辑步长向下取整，在计时器更新期间登记时扣除当前步，最终至少等待一步。零延迟、负延迟及不足一步的延迟均在下一步投递 `timer_fired`。调度本身不改变运动状态，回调中重新调度也不会在同一步再次触发。
 - `life_changed` 在扣血回调处理完受击增益后立即投递，早于命中统计阶段的 `damaged`。只有后者携带实际伤害量。`before_repair` 阶段在 `post_terrain` 结束后、持续维修前按实例注册顺序投递 `tick`。`fight_ending` 在战斗结束清理地形后投递，早于 `fight_end`。
 - `fpoint_life_ratio_le` 仅对存活单位计算当前生命与最大生命之比，按 Q32.32 舍入后与 `ratio_q32` 表达式进行容差比较。`life_ratio_le` 保留精确交叉乘法语义。`var_cmp` 的 `fpoint_gt` 仅在左值大于右值且超出定点容差时成立。
+- `move_enter_started` 在移动能力开始进入时投递。`move_exit_started` 在退出过渡的基础时长和显形延迟设定后投递，只有此事件允许使用 `reduce_move_exit_time`。动作将 `rate_q32` 限制在 [−1, 0]，把本次过渡的两项时间分别乘以 1 加上该值，不改写下次过渡的基础值。`move_exit_finished` 在退出过渡完成、恢复技能后投递。
+- `main_attack_started` 在主技能确定攻击间隔后、安排本次攻击前投递一次。此时写入的属性修正对本次攻击生效。它与每次释放后投递的 `main_attack_performed` 分开。`main_skill_reset` 在主技能退出战斗并释放锁定目标、重置攻击计数时投递。
 - `conceal` 按 `normal`、`disappear`、`stealth`、`hide` 的顺序只提高隐蔽程度，保留已有的更高隐蔽状态。`set_visibility` 直接覆盖当前可见性。
 
 ## 视觉与本地化资产清单（`assets/`）

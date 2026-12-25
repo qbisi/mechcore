@@ -192,6 +192,12 @@ pub enum FsmEvent {
     /// After life-change buffs, before hit accounting.
     LifeChanged,
     Damaged,
+    /// A main blow is committed, before scheduling its release.
+    MainAttackStarted,
+    MainSkillReset,
+    MoveEnterStarted,
+    MoveExitStarted,
+    MoveExitFinished,
     AttackPerformed,
     MainAttackPerformed,
     TechDisable,
@@ -370,6 +376,10 @@ pub enum FsmActionSpec {
         visibility: FsmVisibility,
     },
     EnterMotionIdle,
+    /// Shorten the current movement exit and its reveal delay together.
+    ReduceMoveExitTime {
+        rate_q32: ValueExprSpec,
+    },
     /// Schedules a deterministic timer that delivers `FsmEvent::TimerFired`.
     ScheduleTimer {
         delay_q32: ValueExprSpec,
@@ -481,6 +491,7 @@ pub enum CompiledAction {
     SetVisibility(FsmVisibility),
     Conceal(FsmVisibility),
     EnterMotionIdle,
+    ReduceMoveExitTime { rate_q32: CompiledValue },
     ScheduleTimer { delay_q32: CompiledValue },
     CancelTimers,
     RefreshLife,
@@ -809,6 +820,9 @@ impl CompileCtx<'_> {
             }
             FsmActionSpec::Conceal { visibility } => CompiledAction::Conceal(*visibility),
             FsmActionSpec::EnterMotionIdle => CompiledAction::EnterMotionIdle,
+            FsmActionSpec::ReduceMoveExitTime { rate_q32 } => CompiledAction::ReduceMoveExitTime {
+                rate_q32: self.compile_value(rate_q32)?,
+            },
             FsmActionSpec::ScheduleTimer { delay_q32 } => CompiledAction::ScheduleTimer {
                 delay_q32: self.compile_value(delay_q32)?,
             },
@@ -865,6 +879,17 @@ fn compile_transition(
         .as_ref()
         .map(|g| ctx.compile_guard(g))
         .transpose()?;
+    if tr.on != FsmEvent::MoveExitStarted
+        && tr
+            .actions
+            .iter()
+            .any(|action| matches!(action, FsmActionSpec::ReduceMoveExitTime { .. }))
+    {
+        return Err(format!(
+            "FSM {:?}: reduce_move_exit_time requires move_exit_started",
+            ctx.machine_id
+        ));
+    }
     let actions = tr
         .actions
         .iter()
@@ -997,6 +1022,29 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exit_timing_action_requires_the_start_of_a_movement_exit() {
+        let json = r#"{
+            "schema_version": 1,
+            "machines": [{
+                "id": "timing", "bind": {"kind":"tech_kind","effect_kind":"demo"},
+                "initial": "idle", "states": [{"name":"idle"}],
+                "transitions": [{
+                    "on":"move_exit_started", "from":["*"],
+                    "actions":[{"op":"reduce_move_exit_time","rate_q32":"tech:rate"}]
+                }]
+            }]
+        }"#;
+        let compiled = BehaviorSet::from_json(json).unwrap().compile().unwrap();
+        assert_eq!(compiled.machines[0].tech_param_paths, ["rate"]);
+        let late = json.replace("move_exit_started", "move_exit_finished");
+        assert!(
+            BehaviorSet::from_json(&late)
+                .unwrap_err()
+                .contains("requires move_exit_started")
+        );
+    }
 
     #[test]
     fn life_ratio_expression_requires_a_resolvable_threshold() {

@@ -28,8 +28,8 @@ pub(crate) use providers::EffectProvider;
 pub(crate) use sources::{
     AllCycle, Arrival, AutoRecovery, BuffReach, BuffSource, BuffTrigger, Burrow, CarriedShield,
     DeadSummon, EnergyShield, EquipmentAirAttack, FlyTech, KillExplosion, LifeSteal, MeleeMode,
-    MoveAbilityAttack, MoveAbilityRangeItem, ProductionLine, RebirthFollow, RecoveryState, Repair,
-    RvoRadiusChange, StackCondition, SweepIntensify, WreckageRecovery, current as current_source,
+    MoveAbilityRangeItem, ProductionLine, RebirthFollow, RecoveryState, Repair, RvoRadiusChange,
+    StackCondition, SweepIntensify, WreckageRecovery, current as current_source,
 };
 pub(crate) use technologies::{
     ARMOR_SOURCE, DeadLine, GroupPurpose, MAKE_SOURCE, MainSkill, MechGroup, SEARCH_TARGET_SOURCE,
