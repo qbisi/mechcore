@@ -13,7 +13,20 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use crate::cli::{Args, Failure, Outcome, Verdict};
 use engine::{ComputeJob, ComputePool, RefStore};
-use wire::{IncomingMessage, ParsedFrame, RequestId, RpcError, ok_response, parse_line};
+use wire::{
+    IncomingMessage, ParsedFrame, RequestId, RpcError, ok_response, ok_response_ref, parse_line,
+};
+
+pub(crate) const fn supported_methods() -> &'static [&'static str] {
+    #[cfg(feature = "timeline")]
+    {
+        &["catalog", "convert", "act", "simulate", "timeline"]
+    }
+    #[cfg(not(feature = "timeline"))]
+    {
+        &["catalog", "convert", "act", "simulate"]
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -82,7 +95,10 @@ pub(crate) fn run(mut args: Args, engine: Arc<MechEngine>) -> Outcome {
         .map(|()| Verdict::Yes)
 }
 
-async fn write_response(stdout: &mut tokio::io::Stdout, value: &Value) -> Result<(), Failure> {
+async fn write_response<T: serde::Serialize + ?Sized>(
+    stdout: &mut tokio::io::Stdout,
+    value: &T,
+) -> Result<(), Failure> {
     let mut line = serde_json::to_vec(value).map_err(|e| Failure::failed(e.to_string()))?;
     line.push(b'\n');
     stdout
@@ -111,11 +127,14 @@ async fn serve(parallel: usize, engine: Arc<MechEngine>) -> Result<(), Failure> 
             completed = pool.next_completed(), if !pool.is_running_empty() => {
                 let Some(joined) = completed else { continue };
                 let (id, result) = joined.map_err(|e| Failure::failed(e.to_string()))?;
-                let response = match result {
-                    Ok(output) => ok_response(&id, output),
-                    Err(err) => err.to_response(Some(&id)),
-                };
-                write_response(&mut stdout, &response).await?;
+                match result {
+                    Ok(output) => {
+                        write_response(&mut stdout, &ok_response_ref(&id, &output)).await?;
+                    }
+                    Err(err) => {
+                        write_response(&mut stdout, &err.to_response(Some(&id))).await?;
+                    }
+                }
             }
             segment = lines.next_segment(), if !eof => {
                 match segment.map_err(|e| Failure::failed(e.to_string()))? {
@@ -193,7 +212,7 @@ async fn handle_item(
                     "pack": engine.pack_info(),
                     "parallel": parallel,
                     "capabilities": {
-                        "methods": ["catalog", "convert", "act", "simulate"],
+                        "methods": supported_methods(),
                     }
                 });
                 write_response(stdout, &ok_response(&id, result)).await?;
@@ -211,6 +230,11 @@ async fn handle_item(
                     refs: Arc::clone(empty_refs),
                 },
                 "simulate" => ComputeJob::Simulate {
+                    params,
+                    refs: Arc::clone(empty_refs),
+                },
+                #[cfg(feature = "timeline")]
+                "timeline" => ComputeJob::Timeline {
                     params,
                     refs: Arc::clone(empty_refs),
                 },

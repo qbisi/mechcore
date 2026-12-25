@@ -348,8 +348,8 @@ OPTIONS:
 
 DESCRIPTION:
   Reads JSON-RPC 2.0 JSONL requests from stdin (`initialize`, `catalog`,
-  `convert`, `act`, `simulate`, `$/cancel`) and writes responses to stdout.
-  See docs/spec/mechcore/rpc.md for the wire protocol."
+  `convert`, `act`, `simulate`, `timeline`, `$/cancel`) and writes responses
+  to stdout. See docs/spec/mechcore/rpc.md for the wire protocol."
         ),
         ["solve"] => format!(
             "\

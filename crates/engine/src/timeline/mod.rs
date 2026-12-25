@@ -25,7 +25,10 @@ pub use roster::{RosterEntry, RosterTechnology, unit_roster_with};
 pub use session::{
     ComputedRound, PreparedSession, RoundSpec, compute_round, compute_round_cancellable,
 };
-pub(crate) use session::{prepare_session_with, timeline_from_recording_with};
+pub(crate) use session::{
+    prepare_session_with, timeline_from_layout_with, timeline_from_recording_with,
+    timeline_from_state_with,
+};
 pub use skills::{
     AttackCycle, PreemptiveSpan, SkillPathKind, SkillRole, SkillSlotMeta, SkillSlotStatus,
     SkillStateSpan, SkillTargetSpan, SkillTiming, SweepStroke,
@@ -76,6 +79,31 @@ impl From<String> for Error {
     }
 }
 
+/// Controls how much of the MCFR event stream is retained in a [`Timeline`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TimelineView {
+    /// Default view for interactive playback: preserves all entity tracks
+    /// (including `Unit.buffs` `BuffSpan` intervals) while omitting
+    /// high-frequency per-pulse `buff_applied` / `buff_removed` events from
+    /// `events[]`.
+    #[default]
+    Playback,
+    /// Lossless `Timeline` payload retaining all 15 MCFR event variants.
+    Full,
+}
+
+impl TimelineView {
+    /// Canonical lowercase name matching JSON serde encoding.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Playback => "playback",
+            Self::Full => "full",
+        }
+    }
+}
+
 /// Complete playback timeline projected from an MCFR [`Recording`] and
 /// optional match context (`docs/spec/engine/timeline.md`).
 #[derive(Debug, Serialize)]
@@ -108,6 +136,21 @@ pub struct Timeline {
     pub formations: Vec<FormationTrack>,
     pub statistics: Vec<StatisticTrack>,
     pub events: Vec<TimelineEvent>,
+}
+
+impl Timeline {
+    /// Applies a [`TimelineView`] projection in place.
+    pub fn apply_view(&mut self, view: TimelineView) {
+        if view == TimelineView::Playback {
+            self.events.retain(|event| {
+                !matches!(
+                    event.payload,
+                    TimelineEventPayload::BuffApplied { .. }
+                        | TimelineEventPayload::BuffRemoved { .. }
+                )
+            });
+        }
+    }
 }
 
 /// Player core health, supply, officers, and tower cards.

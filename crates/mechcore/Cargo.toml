@@ -8,18 +8,20 @@ homepage = "https://github.com/qbisi/mechcore"
 repository = "https://github.com/qbisi/mechcore"
 
 [features]
-default = ["convert", "pack-manager", "query", "sql-format", "rpc", "parallel"]
+default = ["convert", "pack-manager", "query", "sql-format", "rpc", "timeline", "parallel"]
 convert = ["mechcore-document/convert", "mechcore-engine/convert"]
 pack-manager = ["dep:rustls", "dep:ureq"]
 query = ["dep:rusqlite"]
 sql-format = ["dep:syntaqlite"]
 rpc = ["dep:tokio", "dep:libc", "parallel"]
+timeline = ["mechcore-engine/timeline"]
 parallel = ["dep:rayon", "mechcore-engine/parallel"]
 mechabellum-tests = [
     "convert",
     "query",
     "sql-format",
     "rpc",
+    "timeline",
     "parallel",
     "mechcore-document/mechabellum-tests",
     "mechcore-engine/mechabellum-tests",
