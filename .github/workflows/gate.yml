@@ -5,9 +5,9 @@ name: gate
 # master requires; whoever merges, an agent or a person, asks GitHub to merge
 # once the gate is green (`gh pr merge --auto --rebase`), and GitHub does.
 #
-# Runs after ci, docs, mechbench, or mechcore-tools finishes rather than on the
-# pull request itself, so the answer is taken with the run's result already in
-# hand, and whichever finishes last answers for all active workflows.
+# Runs after ci, docs, or mechbench finishes rather than on the pull request
+# itself, so the answer is taken with the run's result already in hand, and
+# whichever finishes last answers for all active workflows.
 # `workflow_run` runs this file as master holds it, whichever workflow woke it,
 # which keeps the write token out of anything a pull request's own branch can
 # change.
@@ -16,7 +16,7 @@ name: gate
 # issue: green checks are the whole answer.
 on:
   workflow_run:
-    workflows: [ci, docs, mechbench, mechcore-tools]
+    workflows: [ci, docs, mechbench]
     types: [completed]
 
 jobs:
@@ -61,13 +61,13 @@ jobs:
 
           # Required checks that run on every PR: ci's Linux Rust and fixture
           # jobs, plus docs'. Nix packages run only on master and do not gate
-          # PRs. Path-filtered checks (`mechbench`'s `rust`/`web` and
-          # `mechcore-tools`) are gated conditionally: when a PR triggers them,
-          # they must finish green before the gate passes; when a PR's paths
-          # skip them, their absence does not block merge. Only each name's
-          # latest run counts, so a re-run replaces the attempt before it.
+          # PRs. Path-filtered checks (`mechbench`'s `rust`/`web`) are gated
+          # conditionally: when a PR triggers them, they must finish green
+          # before the gate passes; when a PR's paths skip them, their absence
+          # does not block merge. Only each name's latest run counts, so a
+          # re-run replaces the attempt before it.
           expected='["test", "scripts", "docs"]'
-          optional='["rust", "web", "mechcore-tools"]'
+          optional='["rust", "web"]'
           checks=$(gh api "repos/$REPOSITORY/commits/$HEAD_SHA/check-runs?per_page=100" \
             --jq '[.check_runs[]] | group_by(.name) | map(max_by(.id))')
           failed=$(jq -r --argjson expected "$expected" --argjson optional "$optional" \

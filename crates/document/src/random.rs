@@ -124,7 +124,7 @@ mod tests {
     /// first three draws in that range, in spawn order, which is what says the
     /// stagger comes from the team stream seeded `(round + team) * 4444` and
     /// not from the match seed — the same layout answers the same numbers
-    /// under any seed. `docs/rules/combat.md` carries the measurement.
+    /// under any seed.
     #[test]
     fn the_first_interval_stagger_is_this_stream() {
         // Round one, team zero: `(round + teamIndex) * 4444`.

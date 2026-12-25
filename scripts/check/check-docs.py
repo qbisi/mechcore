@@ -5,9 +5,8 @@ Relative links resolve, section anchors exist, readmes are spelled README.md,
 no document repeats a paragraph unintentionally, packs/reference/ satisfies the
 ModPack manifest and shard contract, and no tracked file carries stray 5-part
 version pins. When the optional commercial alignment directories
-(packs/mechabellum/, docs/rules/, docs/terminology/, mechcore-tools/) are
-present, this script also validates generated name tables, Mechabellum pack
-alignment to GAME_VERSION, player HUD assets, and docs/rules/ build anchors;
+(packs/mechabellum/, apps/mechbench/web/public/player/) are present, this script
+also validates Mechabellum pack alignment to GAME_VERSION and player HUD assets;
 when those directories are absent (such as in a clean reference-pack-only core
 export), the commercial checks auto-skip cleanly.
 
@@ -34,6 +33,8 @@ CATALOG_SHARDS = (
     "reinforcements.json",
 )
 
+CATALOG_COMPAT_FILES = ("aliases.json", "retired.json")
+
 SKIP_WALK_DIRS = {"target", ".git", ".venv", "work", "node_modules"}
 
 # Optional commercial alignment roots that may be absent in a stripped
@@ -42,9 +43,6 @@ SKIP_WALK_DIRS = {"target", ".git", ".venv", "work", "node_modules"}
 # targeting that omitted subtree are skipped cleanly.
 OPTIONAL_COMMERCIAL_ROOTS = (
     Path("packs") / "mechabellum",
-    Path("docs") / "rules",
-    Path("docs") / "terminology",
-    Path("mechcore-tools"),
     Path("tests"),
     Path("GAME_VERSION"),
 )
@@ -52,6 +50,14 @@ OPTIONAL_COMMERCIAL_ROOTS = (
 LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 FENCE = re.compile(r"^\s*```")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
+
+
+def _load_catalog_shards(data_dir: Path) -> dict:
+    catalog = {}
+    for name in CATALOG_SHARDS:
+        shard = json.loads((data_dir / name).read_text(encoding="utf-8"))
+        catalog.update(shard)
+    return catalog
 
 
 def tracked_markdown(root=REPO):
@@ -138,15 +144,7 @@ def check_readme_naming(fail, root=REPO):
 
 
 def check_repeated_paragraphs(paths, fail, root=REPO):
-    """Refuse a document that says the same paragraph twice.
-
-    A document is prose written once. The same paragraph appearing again is a
-    paste gone wrong, or a script's replacement that matched more than it
-    meant to: an empty search string replaced into every gap of a file once
-    turned a 101-line readme into 55,000 lines of its own paragraphs, and the
-    link check had nothing to say about it. Short lines and fenced code are
-    left alone, because a table row or a snippet can honestly repeat.
-    """
+    """Refuse a document that says the same paragraph twice."""
     for path in paths:
         text = (root / path).read_text(encoding="utf-8")
         seen = set()
@@ -172,101 +170,6 @@ def check_repeated_paragraphs(paths, fail, root=REPO):
                 fail(f"{path}: a paragraph appears twice: {block[:60]}...")
                 break
             seen.add(block)
-
-
-# What a rules document may not cite, by docs/README.md's "Evidence a rule may
-# cite": an untracked path or an asset path id, both of which move between
-# builds or machines.
-UNREPRODUCIBLE = (
-    (re.compile(r"(?<![\w/.-])work/"), "a path under work/, which is not tracked"),
-    (re.compile(r"\bpath[ _]id\b", re.I), "an asset path id, which moves between builds"),
-)
-
-
-def rules_markdown(root=REPO):
-    rules_dir = root / "docs" / "rules"
-    if not rules_dir.is_dir():
-        return []
-    return [
-        path
-        for path in sorted(rules_dir.rglob("*.md"))
-        if path.name != "README.md"
-    ]
-
-
-NAME_TABLE_MARKER = re.compile(r"^<!-- names:\s+\w+\s+-->", re.M)
-
-
-def check_rules_evidence(fail, root=REPO, skipped=None):
-    rules = rules_markdown(root)
-    if not rules:
-        if skipped is not None:
-            skipped.append("docs-rules")
-        return
-    for path in rules:
-        text = path.read_text(encoding="utf-8")
-        if NAME_TABLE_MARKER.search(text):
-            fail(f"{path.relative_to(root)}: generated name tables belong only in docs/terminology/")
-        for number, line in outside_fences(text):
-            for pattern, why in UNREPRODUCIBLE:
-                if pattern.search(line):
-                    fail(f"{path.relative_to(root)}:{number}: cites {why}")
-
-
-# A rules document ends in `## 锚点` (optionally followed by `## 未确立`),
-# listing the `Class.member` build anchors each rule rests on for
-# `mct decomp rules-anchors`.
-ANCHOR = re.compile(r"`[A-Z][A-Za-z0-9_]*(?:\.[A-Z][A-Za-z0-9_]*)*\.[A-Za-z_][A-Za-z0-9_]*`")
-
-
-def parse_anchor_tail(text):
-    """Parse trailing `## 锚点` (+ optional `## 未确立`), returning (anchors, unresolved) or None."""
-    sections, current = [], None
-    for line in text.splitlines():
-        if line.startswith("## "):
-            current = (line[3:].strip(), [])
-            sections.append(current)
-        elif current is not None:
-            current[1].append(line)
-    if not sections:
-        return None
-    if sections[-1][0] == "锚点":
-        anchor_lines, unresolved_lines = sections[-1][1], None
-    elif len(sections) >= 2 and sections[-2][0] == "锚点" and sections[-1][0] == "未确立":
-        anchor_lines, unresolved_lines = sections[-2][1], sections[-1][1]
-    else:
-        return None
-
-    def extract_bullets(lines):
-        bullets = []
-        for line in lines:
-            if line.startswith("- "):
-                bullets.append(line[2:])
-            elif line.startswith("  ") and bullets:
-                bullets[-1] += " " + line.strip()
-        return bullets
-
-    anchors = extract_bullets(anchor_lines)
-    unresolved = extract_bullets(unresolved_lines) if unresolved_lines is not None else None
-    return anchors, unresolved
-
-
-def check_rules_evidence_sections(fail, root=REPO):
-    for path in rules_markdown(root):
-        name = path.relative_to(root)
-        text = path.read_text(encoding="utf-8")
-        tail = parse_anchor_tail(text)
-        if tail is None:
-            fail(f"{name}: must end in `## 锚点` (with optional `## 未确立`)")
-            continue
-        anchors, unresolved = tail
-        if not anchors:
-            fail(f"{name}: `## 锚点` must contain at least one bullet with a `Class.member` anchor")
-        for item in anchors:
-            if not ANCHOR.search(item):
-                fail(f"{name}: an anchor item names no `Class.member` it rests on: {item[:80]}")
-        if unresolved is not None and not unresolved:
-            fail(f"{name}: `## 未确立` is empty; omit it when nothing is unresolved")
 
 
 # The game version is written once, in GAME_VERSION; everything else reads it.
@@ -306,12 +209,6 @@ def check_version_pins(fail, root=REPO):
             match = VERSION_PIN.search(line)
             if match and not match.group(0).startswith("0.0.0.0."):
                 fail(f"{name}:{number}: names a game version ({match.group(0)}); GAME_VERSION is the only place")
-
-
-def _ensure_mct_path(root=REPO):
-    tools_python = str(root / "mechcore-tools" / "python")
-    if tools_python not in sys.path:
-        sys.path.insert(0, tools_python)
 
 
 def check_reference_pack(fail, root=REPO):
@@ -425,40 +322,17 @@ def check_reference_pack(fail, root=REPO):
                         fail(f"{locale_path.relative_to(root)}: i18n table must be a JSON object")
 
 
-def check_name_tables(fail, root=REPO, skipped=None):
-    """The name tables of docs/terminology/ match packs/mechabellum/ (optional commercial check)."""
-    if not (
-        (root / "docs" / "terminology").is_dir()
-        and (root / "packs" / "mechabellum").is_dir()
-        and (root / "mechcore-tools" / "python").is_dir()
-    ):
-        if skipped is not None:
-            skipped.append("name-tables")
-        return
-    _ensure_mct_path(root)
-    from mct.pack import name_tables
-
-    for path in name_tables.stale(root):
-        fail(f"{path.relative_to(root)}: a name table is stale; run `mct pack rules`")
-
-
 def check_mechabellum_pack(fail, root=REPO, skipped=None):
     """Verify packs/mechabellum/ alignment to GAME_VERSION (optional commercial check)."""
     if not (
         (root / "packs" / "mechabellum").is_dir()
         and (root / "GAME_VERSION").is_file()
-        and (root / "mechcore-tools" / "python").is_dir()
     ):
         if skipped is not None:
             skipped.append("mechabellum-pack")
         return
-    _ensure_mct_path(root)
-    from mct import build_data
 
     version = (root / "GAME_VERSION").read_text(encoding="utf-8").strip()
-    builder = root / "mechcore-tools" / "python" / "mct" / "pack" / "build_catalog.py"
-    if not builder.is_file():
-        fail("packs/README.md: mechcore-tools/python/mct/pack/build_catalog.py does not exist")
 
     if (root / ".git").exists():
         mech_tracked = {
@@ -480,8 +354,8 @@ def check_mechabellum_pack(fail, root=REPO, skipped=None):
         }
     mech_allowed = (
         {"packs/mechabellum/pack.json"}
-        | {f"packs/mechabellum/data/{name}" for name in build_data.CATALOG_SHARDS}
-        | {f"packs/mechabellum/compat/{name}" for name in build_data.CATALOG_COMPAT_FILES}
+        | {f"packs/mechabellum/data/{name}" for name in CATALOG_SHARDS}
+        | {f"packs/mechabellum/compat/{name}" for name in CATALOG_COMPAT_FILES}
     )
     for path in sorted(mech_allowed - mech_tracked):
         fail(f"packs/mechabellum/: missing required file {path}")
@@ -508,16 +382,13 @@ def check_player_hud_assets(fail, root=REPO, skipped=None):
     web = root / "apps" / "mechbench" / "web" / "public" / "player"
     if not (
         (data_dir / "meta.json").is_file()
-        and (root / "mechcore-tools" / "python").is_dir()
         and (web / "officers.json").is_file()
     ):
         if skipped is not None:
             skipped.append("player-hud-assets")
         return
-    _ensure_mct_path(root)
-    from mct import build_data
 
-    cat = build_data.load_catalog(data_dir)
+    cat = _load_catalog_shards(data_dir)
 
     def load_web(name):
         path = web / name
@@ -577,11 +448,8 @@ def main(argv=None):
     check_reference_pack(problems.append, root)
     check_version_pins(problems.append, root)
 
-    check_name_tables(problems.append, root, skipped)
     check_mechabellum_pack(problems.append, root, skipped)
     check_player_hud_assets(problems.append, root, skipped)
-    check_rules_evidence(problems.append, root, skipped)
-    check_rules_evidence_sections(problems.append, root)
 
     for problem in problems:
         print(f"error: {problem}", file=sys.stderr)

@@ -97,7 +97,7 @@ A finding leaves in one of five ways, and the closing comment says which and
 where its content went:
 
 1. **to a spec's `Unresolved`**, when it is a design choice nobody made;
-2. **to `docs/rules/`**, when the game works that way and the belief was ours;
+2. **to external alignment rules (`mechtools`)**, when the game works that way and the belief was ours;
 3. **to research**, when it is worth pursuing as a question;
 4. **into an assertion**, when a fix lands and a test holds it, closed by the
    pull request's `Closes #n`;

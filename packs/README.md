@@ -9,10 +9,10 @@
 
 ## 校验与重新生成
 
-重新生成或校验 `packs/mechabellum/data/` 分片及 `pack.json`：
+重新生成或校验 `packs/mechabellum/data/` 分片及 `pack.json`（使用外部 `mechtools` 提供的 `mct` CLI）：
 
 ```sh
-uv run --project mechcore-tools mct pack catalog --check
+mct pack catalog --check
 ```
 
 `scripts/check/check-docs.py` 自动校验 `packs/mechabellum/` 与 `packs/reference/` 的清单与分片结构完整，并确认 `packs/mechabellum/pack.json` 与 `packs/mechabellum/data/meta.json` 与 `GAME_VERSION` 保持一致。

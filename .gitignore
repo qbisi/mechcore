@@ -6,7 +6,6 @@
 /apps/mechbench/web/dist-pages/
 /apps/mechbench/web/node_modules/
 /apps/mechbench/web/*.tsbuildinfo
-/mechcore-tools/target/
 /reports/
 /target/
 /work/
