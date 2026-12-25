@@ -107,6 +107,44 @@ fn match_game_advances_opening_and_combat_with_recording_and_timeline() {
             assert!(officer.get("effect").is_none());
         }
     }
+
+    // Preparing a match session on an unscoped worker thread must bind the
+    // engine's CompiledCatalog scope internally (no ambient scope required).
+    assert_unscoped_match_session_round_ticks(
+        &engine,
+        &game.canonical_yaml().unwrap(),
+        1,
+        timeline.ticks,
+    );
+}
+
+fn assert_unscoped_match_session_round_ticks(
+    engine: &MechEngine,
+    match_yaml: &str,
+    round: i32,
+    expected_ticks: u32,
+) {
+    let worker_engine = engine.clone();
+    let bytes = match_yaml.as_bytes().to_vec();
+    let session = std::thread::spawn(move || {
+        worker_engine.prepare_session(
+            DocumentKind::Match,
+            Path::new("match.yaml"),
+            &bytes,
+            None,
+            None,
+        )
+    })
+    .join()
+    .expect("prepare_session on unscoped thread must not panic")
+    .expect("prepare_session should prepare a match document");
+    let spec = session
+        .specs
+        .iter()
+        .find(|spec| spec.round == round)
+        .expect("match session includes target round");
+    let computed = compute_round(spec).unwrap();
+    assert_eq!(computed.timeline.ticks, expected_ticks);
 }
 
 #[test]
