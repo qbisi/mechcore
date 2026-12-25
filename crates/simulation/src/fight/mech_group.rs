@@ -673,7 +673,7 @@ impl Simulation {
             skill.withdraw(SOURCE);
             skill.write(Entry {
                 index: Index::AttackDamage,
-                source: SOURCE,
+                source: SOURCE.into(),
                 correction: super::tower::rate(rate),
             });
             actor

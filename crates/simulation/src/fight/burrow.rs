@@ -169,7 +169,7 @@ impl Simulation {
         let rate_q32 = level_value(&source.amplify_damage_rate, actor.placement.level);
         actor.stats.overlays.channel(Channel::Unit).write(Entry {
             index: Index::AmplifyDamage,
-            source: SOURCE,
+            source: SOURCE.into(),
             correction: rate(rate_q32),
         });
         actor.stats.refresh(&actor.rules)

@@ -1,4 +1,4 @@
-//! Generic, zero-allocation declarative FSM runtime executing `ModPack`
+//! Generic declarative FSM runtime executing `ModPack`
 //! `behaviors_v1` machines inside a battle [`Simulation`].
 //!
 //! Each bound unit owns an inline [`FsmInstance`] with at most
@@ -16,16 +16,16 @@ use mechcore_document::{
 };
 
 use super::*;
-use crate::data::{Channel, Correction, Entry, Index};
+use crate::data::{Channel, Correction, Entry, Index, OverlaySource};
 
-const FSM_SOURCES: [&str; 16] = [
-    "ModFsm0", "ModFsm1", "ModFsm2", "ModFsm3", "ModFsm4", "ModFsm5", "ModFsm6", "ModFsm7",
-    "ModFsm8", "ModFsm9", "ModFsm10", "ModFsm11", "ModFsm12", "ModFsm13", "ModFsm14", "ModFsm15",
-];
-
-fn source_tag(machine_idx: usize) -> &'static str {
-    FSM_SOURCES.get(machine_idx).copied().unwrap_or("ModFsmN")
+/// Timer callbacks may register more timers during the same queue pass.
+/// Always leave at least one tick before the new callback can fire.
+fn timer_due(now: u64, delay: i64, updating: bool) -> u64 {
+    let steps = math::seconds_q32_to_steps(delay.max(0));
+    now.saturating_add(steps.saturating_sub(u64::from(updating)).max(1))
 }
+
+type TickOrder = ((u32, i64, i64), u64, usize);
 
 /// One live FSM instance attached to a unit.
 #[derive(Debug, Clone)]
@@ -45,7 +45,8 @@ struct FsmInstance {
 pub(in crate::fight) struct FsmRuntime {
     behaviors: Arc<CompiledBehaviorSet>,
     instances: Vec<FsmInstance>,
-    by_unit: BTreeMap<u64, Vec<usize>>,
+    by_unit: BTreeMap<u64, Arc<Vec<usize>>>,
+    tick_order: Vec<TickOrder>,
 }
 
 impl FsmRuntime {
@@ -54,6 +55,7 @@ impl FsmRuntime {
             behaviors: Arc::clone(&document.behaviors),
             instances: Vec::new(),
             by_unit: BTreeMap::new(),
+            tick_order: Vec::new(),
         }
     }
 
@@ -65,7 +67,7 @@ impl FsmRuntime {
     /// state with `export_elapsed: true`.
     pub(in crate::fight) fn exported_elapsed(&self, unit: u64) -> Option<i64> {
         let indices = self.by_unit.get(&unit)?;
-        for &idx in indices {
+        for &idx in indices.iter() {
             let inst = &self.instances[idx];
             let machine = &self.behaviors.machines[inst.machine_idx];
             if let Some(var_slot) = machine.export_elapsed_var
@@ -152,7 +154,7 @@ impl Simulation {
         tech_id: Option<i32>,
     ) -> usize {
         if let Some(existing) = self.fsm.by_unit.get(&unit) {
-            for &idx in existing {
+            for &idx in existing.iter() {
                 if self.fsm.instances[idx].machine_idx == machine_idx {
                     return idx;
                 }
@@ -169,7 +171,7 @@ impl Simulation {
             overlays_applied: false,
             active_timer: None,
         });
-        self.fsm.by_unit.entry(unit).or_default().push(idx);
+        Arc::make_mut(self.fsm.by_unit.entry(unit).or_default()).push(idx);
         idx
     }
 
@@ -241,42 +243,38 @@ impl Simulation {
         match phase {
             FsmPhase::None => Ok(()),
             FsmPhase::TickStart => {
-                let mut order: Vec<((u32, i64, i64), u64, usize)> = self
-                    .fsm
-                    .instances
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, inst)| {
-                        self.fsm.behaviors.machines[inst.machine_idx].phase == FsmPhase::TickStart
-                    })
-                    .filter_map(|(idx, inst)| {
-                        let actor = self.actors.get(&inst.unit)?;
-                        Some((
-                            (actor.placement.team, actor.z_q32, actor.x_q32),
-                            inst.unit,
-                            idx,
-                        ))
-                    })
-                    .collect();
+                let mut order = std::mem::take(&mut self.fsm.tick_order);
+                order.extend(
+                    self.fsm
+                        .instances
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, inst)| {
+                            self.fsm.behaviors.machines[inst.machine_idx].phase
+                                == FsmPhase::TickStart
+                        })
+                        .filter_map(|(idx, inst)| {
+                            let actor = self.actors.get(&inst.unit)?;
+                            Some((
+                                (actor.placement.team, actor.z_q32, actor.x_q32),
+                                inst.unit,
+                                idx,
+                            ))
+                        }),
+                );
                 order.sort_unstable();
-                for (_, _, idx) in order {
+                for (_, _, idx) in order.drain(..) {
                     self.dispatch_fsm_event(idx, FsmEvent::Tick, 0)?;
                 }
+                self.fsm.tick_order = order;
                 Ok(())
             }
             FsmPhase::PostTerrain => {
-                let indices: Vec<usize> = self
-                    .fsm
-                    .instances
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, inst)| {
-                        self.fsm.behaviors.machines[inst.machine_idx].phase == FsmPhase::PostTerrain
-                    })
-                    .map(|(idx, _)| idx)
-                    .collect();
-                for idx in indices.into_iter().rev() {
-                    self.dispatch_fsm_event(idx, FsmEvent::Tick, 0)?;
+                for idx in (0..self.fsm.instances.len()).rev() {
+                    let machine = self.fsm.instances[idx].machine_idx;
+                    if self.fsm.behaviors.machines[machine].phase == FsmPhase::PostTerrain {
+                        self.dispatch_fsm_event(idx, FsmEvent::Tick, 0)?;
+                    }
                 }
                 Ok(())
             }
@@ -288,7 +286,7 @@ impl Simulation {
         let Some(indices) = self.fsm.by_unit.get(&unit).cloned() else {
             return Ok(());
         };
-        for idx in indices {
+        for &idx in indices.iter() {
             self.dispatch_fsm_event(idx, FsmEvent::Damaged, actual)?;
         }
         Ok(())
@@ -300,7 +298,7 @@ impl Simulation {
         let Some(indices) = self.fsm.by_unit.get(&unit).cloned() else {
             return Ok(());
         };
-        for idx in indices {
+        for &idx in indices.iter() {
             self.dispatch_fsm_event(idx, FsmEvent::AttackPerformed, 0)?;
             if is_main {
                 self.dispatch_fsm_event(idx, FsmEvent::MainAttackPerformed, 0)?;
@@ -312,15 +310,15 @@ impl Simulation {
     /// Delivers `TechDisable` or `TechEnable` to technology-bound FSM instances
     /// on `unit` whose owning technology is in `technology_disable.sources`.
     pub(in crate::fight) fn fsm_on_tech_switch(&mut self, unit: u64, on: bool) -> Result<()> {
-        let Some(indices) = self.fsm.by_unit.get(&unit).cloned() else {
-            return Ok(());
-        };
         let event = if on {
             FsmEvent::TechEnable
         } else {
             FsmEvent::TechDisable
         };
-        for idx in indices {
+        let Some(indices) = self.fsm.by_unit.get(&unit).cloned() else {
+            return Ok(());
+        };
+        for &idx in indices.iter() {
             let tech_id = self.fsm.instances[idx].tech_id;
             let switchable = tech_id.is_some_and(|tid| {
                 self.actors.get(&unit).is_some_and(|actor| {
@@ -345,7 +343,7 @@ impl Simulation {
         let Some(indices) = self.fsm.by_unit.get(&unit).cloned() else {
             return Ok(());
         };
-        for idx in indices {
+        for &idx in indices.iter() {
             self.dispatch_fsm_event(idx, FsmEvent::Death, 0)?;
         }
         Ok(())
@@ -393,42 +391,31 @@ impl Simulation {
         damage_actual: i64,
     ) -> Result<()> {
         let machine_idx = self.fsm.instances[inst_idx].machine_idx;
-        let transition_count = self.fsm.behaviors.machines[machine_idx].transitions.len();
-        for tr_idx in 0..transition_count {
+        let behaviors = Arc::clone(&self.fsm.behaviors);
+        for tr in &behaviors.machines[machine_idx].transitions {
             let state = self.fsm.instances[inst_idx].state;
-            let (matches_event, from_mask, to, stop) = {
-                let tr = &self.fsm.behaviors.machines[machine_idx].transitions[tr_idx];
-                (tr.on == event, tr.from_mask, tr.to, tr.stop)
-            };
-            if !matches_event || (from_mask & (1u32 << state)) == 0 {
+            if tr.on != event || (tr.from_mask & (1u32 << state)) == 0 {
                 continue;
             }
-            let guard = self.fsm.behaviors.machines[machine_idx].transitions[tr_idx]
-                .guard
-                .clone();
-            if let Some(ref g) = guard
+            if let Some(g) = &tr.guard
                 && !self.eval_fsm_guard(inst_idx, g, damage_actual)
             {
                 continue;
             }
-
-            let actions = self.fsm.behaviors.machines[machine_idx].transitions[tr_idx]
-                .actions
-                .clone();
-            let changing_state = to.is_some_and(|next| next != state);
+            let changing_state = tr.to.is_some_and(|next| next != state);
             if changing_state {
                 self.exit_fsm_state(inst_idx, state)?;
             }
-            for action in &actions {
+            for action in &tr.actions {
                 self.exec_fsm_action(inst_idx, *action)?;
             }
-            if let Some(next) = to
+            if let Some(next) = tr.to
                 && next != state
             {
                 self.fsm.instances[inst_idx].state = next;
                 self.enter_fsm_state(inst_idx, next)?;
             }
-            if stop {
+            if tr.stop {
                 break;
             }
         }
@@ -578,15 +565,13 @@ impl Simulation {
                     return Ok(());
                 }
                 let delay = self.resolve_fsm_value(inst_idx, delay_q32);
-                if delay > 0 {
-                    let due = self.step_now
-                        + math::seconds_q32_to_steps(delay)
-                            .saturating_sub(u64::from(self.updating_timers));
-                    let timer = self.timers.start(timers::Callback::Fsm(inst_idx));
-                    self.fsm.instances[inst_idx].active_timer = Some((timer, due));
-                } else {
-                    self.enter_motion_idle(unit);
+                let due = timer_due(self.step_now, delay, self.updating_timers);
+                let callback = timers::Callback::Fsm(inst_idx);
+                if self.fsm.instances[inst_idx].active_timer.is_some() {
+                    self.timers.stop(callback);
                 }
+                let timer = self.timers.start(callback);
+                self.fsm.instances[inst_idx].active_timer = Some((timer, due));
             }
             CompiledAction::CancelTimers => {
                 self.fsm.instances[inst_idx].active_timer = None;
@@ -606,11 +591,10 @@ impl Simulation {
             let inst = &self.fsm.instances[inst_idx];
             (inst.machine_idx, inst.unit)
         };
-        let state = self.fsm.behaviors.machines[machine_idx].states[usize::from(state_id)].clone();
-        let tag = source_tag(machine_idx);
+        let state = &self.fsm.behaviors.machines[machine_idx].states[usize::from(state_id)];
+        let tag = OverlaySource::Machine(machine_idx);
 
         if state.has_any_overlay {
-            let mut resolved_overlays = Vec::with_capacity(state.overlays.len());
             for ov in &state.overlays {
                 let raw = self.resolve_fsm_value(inst_idx, ov.value);
                 if raw == 0 {
@@ -623,16 +607,19 @@ impl Simulation {
                         Correction::Value(crate::modifier::fixed_to_space(raw))
                     }
                 };
-                resolved_overlays.push((map_channel(ov.channel), map_stat(ov.stat), correction));
+                if let Some(actor) = self.actors.get_mut(&unit) {
+                    actor
+                        .stats
+                        .overlays
+                        .channel(map_channel(ov.channel))
+                        .write(Entry {
+                            index: map_stat(ov.stat),
+                            source: tag,
+                            correction,
+                        });
+                }
             }
             if let Some(actor) = self.actors.get_mut(&unit) {
-                for (channel, index, correction) in resolved_overlays {
-                    actor.stats.overlays.channel(channel).write(Entry {
-                        index,
-                        source: tag,
-                        correction,
-                    });
-                }
                 if state.refresh_life_on_enter {
                     actor.refresh_life_data()?;
                 } else {
@@ -666,7 +653,7 @@ impl Simulation {
         };
         let refresh_life = self.fsm.behaviors.machines[machine_idx].states[usize::from(state_id)]
             .refresh_life_on_exit;
-        let tag = source_tag(machine_idx);
+        let tag = OverlaySource::Machine(machine_idx);
 
         if had_overlays {
             if let Some(actor) = self.actors.get_mut(&unit) {
@@ -684,5 +671,95 @@ impl Simulation {
             actor.refresh_life_data()?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod runtime_tests {
+    use super::*;
+
+    #[test]
+    fn timers_never_reenter_the_current_queue_pass() {
+        for updating in [false, true] {
+            for delay in [-1, 0, 1, NATIVE_LOGIC_DELTA_Q32] {
+                assert_eq!(timer_due(7, delay, updating), 8);
+            }
+        }
+        let delay = 4 * NATIVE_LOGIC_DELTA_Q32;
+        assert_eq!(timer_due(7, delay, false), 11);
+        assert_eq!(timer_due(7, delay, true), 10);
+    }
+
+    #[test]
+    fn overlay_owners_remain_distinct_beyond_sixteen_machines() {
+        let mut overlay = crate::data::Overlay::default();
+        for source in [
+            OverlaySource::Machine(16),
+            OverlaySource::Machine(17),
+            "ModFsmN".into(),
+        ] {
+            overlay.write(Entry {
+                index: Index::AttackRange,
+                source,
+                correction: Correction::Value(10),
+            });
+        }
+        overlay.withdraw(OverlaySource::Machine(16));
+        assert_eq!(overlay.value(Index::AttackRange), 20);
+        overlay.withdraw(OverlaySource::Machine(17));
+        assert_eq!(overlay.value(Index::AttackRange), 10);
+    }
+
+    #[cfg(feature = "mechabellum-tests")]
+    #[test]
+    fn attack_listener_propagates_invalid_stats_and_zero_timer_preserves_motion() {
+        use crate::fight::tests::{raw_test_simulation, test_placement};
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
+        let config = SimulationConfig::load().unwrap();
+        let layout = CompiledLayout::of_units(
+            1,
+            vec![test_placement(0, 0, 0, 0), test_placement(1, 0, 0, 100)],
+        );
+        let mut sim = raw_test_simulation(&layout, &config, 7);
+        let set = mechcore_document::BehaviorSet::from_json(r#"{
+            "schema_version": 1,
+            "machines": [{
+                "id": "probe",
+                "bind": {"kind": "unit", "unit": "probe"},
+                "initial": "waiting",
+                "states": [
+                    {"name": "waiting"},
+                    {"name": "ready"},
+                    {"name": "invalid", "overlays": [
+                        {"channel":"skill","stat":"attack_interval","mode":"value","value":-429496729600}
+                    ]}
+                ],
+                "transitions": [
+                    {"on":"fight_start","from":["waiting"],"actions":[
+                        {"op":"schedule_timer","delay_q32":0}
+                    ]},
+                    {"on":"timer_fired","from":["waiting"],"to":"ready"},
+                    {"on":"main_attack_performed","from":["ready"],"to":"invalid"}
+                ]
+            }]
+        }"#).unwrap();
+        sim.fsm.behaviors = Arc::new(set.compile().unwrap());
+        let idx = sim.ensure_fsm_instance(1, 0, None);
+        sim.actors.get_mut(&1).unwrap().motion.state = MotionState::Stopped;
+        sim.dispatch_fsm_event(idx, FsmEvent::FightStart, 0)
+            .unwrap();
+        assert_eq!(sim.actors[&1].motion.state, MotionState::Stopped);
+        sim.update_timers(1, &mut Vec::new()).unwrap();
+        assert_eq!(sim.fsm.instances[idx].state, 1);
+        let err = sim
+            .perform_skill_attack(SkillRef::main(FightActorRef::Unit(1)), 0)
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("attack interval resolved below zero"),
+            "{err}"
+        );
     }
 }

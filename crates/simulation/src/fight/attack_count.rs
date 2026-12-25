@@ -106,12 +106,12 @@ impl Actor {
         let skill = self.stats.overlays.channel(Channel::Skill);
         skill.write(Entry {
             index: Index::AttackDamage,
-            source: SOURCE,
+            source: SOURCE.into(),
             correction: super::tower::rate(source.damage_rate_q32),
         });
         skill.write(Entry {
             index: Index::SplashRange,
-            source: SOURCE,
+            source: SOURCE.into(),
             correction: Correction::Value(splash),
         });
         self.stats

@@ -277,7 +277,7 @@ impl EquipmentEffects {
                         channel,
                         Entry {
                             index,
-                            source: RELATED_SOURCE,
+                            source: RELATED_SOURCE.into(),
                             correction,
                         },
                     ));
@@ -310,7 +310,8 @@ impl EquipmentEffects {
                             IMPORTANT_SOURCE
                         } else {
                             SOURCE
-                        },
+                        }
+                        .into(),
                         correction: *correction,
                     },
                 )

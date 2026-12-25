@@ -207,12 +207,31 @@ impl Correction {
     }
 }
 
+/// Stable owner of an overlay entry within one compiled catalog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OverlaySource {
+    Module(&'static str),
+    Machine(usize),
+}
+
+impl From<&'static str> for OverlaySource {
+    fn from(name: &'static str) -> Self {
+        Self::Module(name)
+    }
+}
+
+impl PartialEq<&str> for OverlaySource {
+    fn eq(&self, other: &&str) -> bool {
+        matches!(self, Self::Module(name) if name == other)
+    }
+}
+
 /// One entry of an overlay: what it corrects, and what put it there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Entry {
     pub(crate) index: Index,
     /// The module that wrote it, which is how it is taken away again.
-    pub(crate) source: &'static str,
+    pub(crate) source: OverlaySource,
     pub(crate) correction: Correction,
 }
 
@@ -264,7 +283,8 @@ impl Overlay {
     }
 
     /// Takes away everything one module wrote.
-    pub(crate) fn withdraw(&mut self, source: &str) {
+    pub(crate) fn withdraw(&mut self, source: impl Into<OverlaySource>) {
+        let source = source.into();
         self.entries.retain(|entry| entry.source != source);
     }
 
@@ -1377,7 +1397,7 @@ mod pure_tests {
         let rated = |add, reduce| {
             Overlay::of(&[Entry {
                 index: Index::ProjectileLife,
-                source: "test",
+                source: "test".into(),
                 correction: Correction::Rate { add, reduce },
             }])
             .projectile_life_rate()
@@ -1454,7 +1474,7 @@ mod tests {
             Channel::Skill,
             Entry {
                 index: Index::DamagePerKill,
-                source: "test",
+                source: "test".into(),
                 correction: Correction::Rate {
                     add: 429_496_729,
                     reduce: 0,
@@ -1517,7 +1537,7 @@ mod tests {
         let rules = marksman();
         let officer = Entry {
             index: Index::AttackDamage,
-            source: "Modifier",
+            source: "Modifier".into(),
             correction: Correction::Rate {
                 add: THIRTY_PERCENT,
                 reduce: 0,
@@ -1551,7 +1571,7 @@ mod tests {
 
         let officer = Entry {
             index: Index::AttackDamage,
-            source: "Modifier",
+            source: "Modifier".into(),
             correction: Correction::Rate {
                 add: THIRTY_PERCENT,
                 reduce: 0,
@@ -1576,7 +1596,7 @@ mod tests {
         let mut stats = Stats::of(&rules).unwrap();
         stats.overlays.channel(Channel::Buff).write(Entry {
             index: Index::MoveSpeed,
-            source: "Modifier",
+            source: "Modifier".into(),
             correction: Correction::Rate { add: 0, reduce: 0 },
         });
         stats.refresh(&rules).unwrap();
@@ -1599,7 +1619,7 @@ mod tests {
         for _ in 0..2 {
             stats.overlays.channel(Channel::Skill).write(Entry {
                 index: Index::AttackRange,
-                source: "Modifier",
+                source: "Modifier".into(),
                 correction: Correction::Value(10_000),
             });
         }
@@ -1612,7 +1632,7 @@ mod tests {
 
         stats.overlays.channel(Channel::Skill).write(Entry {
             index: Index::AttackRange,
-            source: "Modifier",
+            source: "Modifier".into(),
             correction: Correction::Rate {
                 add: THIRTY_PERCENT,
                 reduce: 0,
@@ -1643,7 +1663,7 @@ mod tests {
         let eleven_percent = 472_446_402_i64;
         let impair = Entry {
             index: Index::AttackDamage,
-            source: "Modifier",
+            source: "Modifier".into(),
             correction: Correction::Rate {
                 add: 0,
                 reduce: eleven_percent,
@@ -1688,7 +1708,7 @@ mod tests {
         for channel in [Channel::Skill, Channel::Buff] {
             stats.overlays.channel(channel).write(Entry {
                 index: Index::AttackInterval,
-                source: "Modifier",
+                source: "Modifier".into(),
                 correction: Correction::Rate {
                     add: THIRTY_PERCENT,
                     reduce: 0,
@@ -1716,7 +1736,7 @@ mod tests {
         let mut stats = Stats::of(&rules).unwrap();
         stats.overlays.channel(Channel::Skill).write(Entry {
             index: Index::AttackDamage,
-            source: "Modifier",
+            source: "Modifier".into(),
             correction: Correction::Rate {
                 add: THIRTY_PERCENT,
                 reduce: 0,
@@ -1724,7 +1744,7 @@ mod tests {
         });
         stats.overlays.channel(Channel::Buff).write(Entry {
             index: Index::AttackDamage,
-            source: "BuffSystem",
+            source: "BuffSystem".into(),
             correction: Correction::Rate {
                 add: 0,
                 reduce: 3_865_470_566,
@@ -1748,7 +1768,7 @@ mod tests {
         for channel in [Channel::Unit, Channel::Skill, Channel::Buff] {
             stats.overlays.channel(channel).write(Entry {
                 index: Index::SplashRange,
-                source: "CommanderSkillSystem",
+                source: "CommanderSkillSystem".into(),
                 correction: Correction::Value(40),
             });
         }

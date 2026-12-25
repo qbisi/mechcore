@@ -904,7 +904,7 @@ impl Simulation {
             own.withdraw(FOG_SAND_SOURCE);
             own.write(Entry {
                 index: Index::RemoteDamage,
-                source: FOG_SAND_SOURCE,
+                source: FOG_SAND_SOURCE.into(),
                 correction: rate(remote_damage_rate),
             });
             actor.stats.refresh(&actor.rules)?;
@@ -960,7 +960,7 @@ impl Simulation {
                 own.withdraw(FOG_SAND_SOURCE);
                 own.write(Entry {
                     index: Index::RemoteDamage,
-                    source: FOG_SAND_SOURCE,
+                    source: FOG_SAND_SOURCE.into(),
                     correction: rate(remote_damage_rate),
                 });
                 actor.stats.refresh(&actor.rules)
@@ -1097,7 +1097,7 @@ const fn rate(raw: i64) -> Correction {
 fn write_range_rate(actor: &mut Actor, source: &'static str, attack_range_rate: i64) {
     let entry = Entry {
         index: Index::AttackRange,
-        source,
+        source: source.into(),
         correction: rate(attack_range_rate),
     };
     // Both fog controllers visit all skills and skip melee skills. Skills

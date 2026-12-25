@@ -141,7 +141,7 @@ impl RunningBuff {
     fn life_entry_at(&self, stacks: u32) -> Option<Entry> {
         (self.max_life_rate != 0 && stacks > 0).then(|| Entry {
             index: Index::MaxLife,
-            source: self.source,
+            source: self.source.into(),
             correction: rate(self.max_life_rate.saturating_mul(i64::from(stacks))),
         })
     }
@@ -249,12 +249,12 @@ impl BuffRow {
         .filter(|&(_, value)| value != 0)
         .map(|(index, value)| Entry {
             index,
-            source,
+            source: source.into(),
             correction: rate(value),
         })
         .chain((spec.attack_range_value != 0).then(|| Entry {
             index: Index::AttackRange,
-            source,
+            source: source.into(),
             correction: Correction::Value(
                 spec.attack_range_value * crate::rules::SPACE_UNITS_PER_METER_SCALE,
             ),
@@ -345,7 +345,7 @@ impl TowersConfig {
         .filter(|(_, raw)| *raw != 0)
         .map(|(index, raw)| Entry {
             index,
-            source: SOURCE,
+            source: SOURCE.into(),
             correction: rate(raw),
         })
         .collect()

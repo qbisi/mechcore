@@ -216,7 +216,7 @@ impl Simulation {
             }
         }
         if !matches!(kind, SkillKind::Projectile | SkillKind::Sweep) {
-            self.perform_skill_attack(skill_ref, 0);
+            self.perform_skill_attack(skill_ref, 0)?;
         }
         self.finish_attacking(skill_ref);
         Ok(false)
@@ -224,12 +224,17 @@ impl Simulation {
 
     /// Notifies unit attack listeners after each successful skill effect
     /// (on each burst release, or upon sweep completion).
-    pub(in crate::fight) fn perform_skill_attack(&mut self, skill_ref: SkillRef, slot: usize) {
+    pub(in crate::fight) fn perform_skill_attack(
+        &mut self,
+        skill_ref: SkillRef,
+        slot: usize,
+    ) -> Result<()> {
         let is_main = matches!(skill_ref.slot, SkillSlot::Main)
             && self.skill(skill_ref).joined(slot).is_none();
         if let FightActorRef::Unit(unit) = skill_ref.owner {
-            let _ = self.fsm_on_attack(unit, is_main);
+            self.fsm_on_attack(unit, is_main)?;
         }
+        Ok(())
     }
 
     /// Increments the rocket-punch usage counter when the blow starts.
@@ -1022,7 +1027,7 @@ impl Simulation {
                 pending.targetless = false;
             } else {
                 self.release_targetless(skill_ref, pending, events)?;
-                self.perform_skill_attack(skill_ref, pending.skill_slot);
+                self.perform_skill_attack(skill_ref, pending.skill_slot)?;
                 return Ok(());
             }
         }
@@ -1112,7 +1117,7 @@ impl Simulation {
             | ObjectKind::BattleSkill => Err(Error::new("projectile target kind is unsupported")),
         };
         result?;
-        self.perform_skill_attack(skill_ref, pending.skill_slot);
+        self.perform_skill_attack(skill_ref, pending.skill_slot)?;
         Ok(())
     }
 

@@ -728,7 +728,7 @@ fn support_block_line(
                 channel,
                 Entry {
                     index,
-                    source: MAKE_SOURCE,
+                    source: MAKE_SOURCE.into(),
                     correction,
                 },
             )
@@ -1218,7 +1218,8 @@ impl TechnologyEffects {
                                 SEARCH_TARGET_SOURCE
                             }
                             _ => SOURCE,
-                        },
+                        }
+                        .into(),
                         correction: *correction,
                     },
                 ));
@@ -1640,7 +1641,7 @@ impl TechnologyEffects {
                     Channel::Unit,
                     Entry {
                         index: Index::ReduceDamage,
-                        source: ARMOR_SOURCE,
+                        source: ARMOR_SOURCE.into(),
                         correction: Correction::Value(*at_level),
                     },
                 ))

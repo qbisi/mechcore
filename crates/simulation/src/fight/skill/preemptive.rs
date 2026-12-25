@@ -153,7 +153,7 @@ impl Simulation {
             .filter(|correction| !correction.neutral())
             .map(|correction| Entry {
                 index: Index::MoveSpeed,
-                source: PREEMPTIVE_SOURCE,
+                source: PREEMPTIVE_SOURCE.into(),
                 correction,
             })
             .collect(),
@@ -271,7 +271,7 @@ fn melee_entries(melee: crate::modifier::MeleeMode) -> [(Channel, Entry); 3] {
             Channel::Unit,
             Entry {
                 index: Index::MaxLife,
-                source: MELEE_SOURCE,
+                source: MELEE_SOURCE.into(),
                 correction: super::super::tower::rate(melee.life_rate_q32),
             },
         ),
@@ -279,7 +279,7 @@ fn melee_entries(melee: crate::modifier::MeleeMode) -> [(Channel, Entry); 3] {
             Channel::Unit,
             Entry {
                 index: Index::MoveSpeed,
-                source: MELEE_SOURCE,
+                source: MELEE_SOURCE.into(),
                 correction: Correction::Value(
                     melee.speed_value * crate::rules::SPACE_UNITS_PER_METER_SCALE,
                 ),
@@ -289,7 +289,7 @@ fn melee_entries(melee: crate::modifier::MeleeMode) -> [(Channel, Entry); 3] {
             Channel::Skill,
             Entry {
                 index: Index::AttackDamage,
-                source: MELEE_SOURCE,
+                source: MELEE_SOURCE.into(),
                 correction: super::super::tower::rate(melee.damage_rate_q32),
             },
         ),
