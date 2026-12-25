@@ -99,10 +99,10 @@ button {
 .workbench-header {
   display: flex;
   align-items: safe center;
-  gap: 14px;
-  min-block-size: 46px;
-  padding-inline: 14px;
-  padding-block: 6px;
+  gap: 10px;
+  min-block-size: 38px;
+  padding-inline: 10px;
+  padding-block: 4px;
   background: var(--bg-panel);
   border-block-end: 1px solid var(--border);
   min-inline-size: 0;
@@ -112,13 +112,13 @@ button {
 .brand-group {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 10px;
   min-inline-size: 0;
 }
 
 .brand-title {
   margin: 0;
-  font-size: 0.9375rem;
+  font-size: 0.84rem;
   font-weight: 700;
   letter-spacing: 0.06em;
   color: #f2f7ff;
@@ -131,14 +131,14 @@ button {
 }
 
 .nav-tab {
-  min-block-size: 32px;
-  padding-inline: 14px;
-  padding-block: 5px;
-  border-radius: 6px;
+  min-block-size: 28px;
+  padding-inline: 11px;
+  padding-block: 3px;
+  border-radius: 5px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-muted);
-  font-size: 0.84rem;
+  font-size: 0.8rem;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -191,12 +191,12 @@ button {
 }
 
 .seg-btn {
-  min-block-size: 30px;
-  padding-inline: 10px;
+  min-block-size: 26px;
+  padding-inline: 8px;
   border: 0;
   background: transparent;
   color: var(--text-muted);
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   font-weight: 600;
 }
 
@@ -206,24 +206,24 @@ button {
 }
 
 .lang-switch .seg-btn {
-  min-block-size: 30px;
-  padding-inline: 9px;
+  min-block-size: 25px;
+  padding-inline: 8px;
 }
 
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-block-size: 32px;
-  min-inline-size: 32px;
-  padding-inline: 11px;
-  padding-block: 4px;
-  border-radius: 6px;
+  gap: 5px;
+  min-block-size: 28px;
+  min-inline-size: 28px;
+  padding-inline: 9px;
+  padding-block: 3px;
+  border-radius: 5px;
   border: 1px solid var(--border-strong);
   background: var(--bg-elevated);
   color: var(--text);
-  font-size: 0.8125rem;
+  font-size: 0.78rem;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -296,6 +296,7 @@ button {
 
 /* --------------------------------------- Tab 1: Replay Player + Right Drawer */
 .player-workspace {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 0px;
   inline-size: 100%;
@@ -305,7 +306,7 @@ button {
 }
 
 .player-workspace-drawer-open {
-  grid-template-columns: minmax(0, 1fr) 320px;
+  grid-template-columns: minmax(0, 1fr) 268px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -439,7 +440,7 @@ button {
   flex-direction: column;
   min-inline-size: 0;
   min-block-size: 0;
-  inline-size: 320px;
+  inline-size: 268px;
   background: var(--bg-panel);
   border-inline-start: 1px solid var(--border);
   overflow: clip;
@@ -462,14 +463,14 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-inline: 12px;
-  padding-block: 10px;
+  padding-inline: 10px;
+  padding-block: 7px;
   border-block-end: 1px solid var(--border);
 }
 
 .drawer-title {
   margin: 0;
-  font-size: 0.84rem;
+  font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.03em;
 }
@@ -479,8 +480,8 @@ button {
   min-block-size: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px;
+  gap: 9px;
+  padding: 9px;
 }
 
 .sidebar-section {
@@ -1675,14 +1676,74 @@ button {
 
 @media (max-width: 1040px) {
   .hangar-left-hud {
-    inline-size: 244px;
+    inline-size: 232px;
   }
 
   .hangar-right-hud {
-    inline-size: 288px;
+    inline-size: 268px;
   }
 
   .hangar-tech-tooltip {
-    inline-size: 248px;
+    inline-size: 236px;
+  }
+}
+
+@media (max-width: 900px) {
+  .workbench-header {
+    min-block-size: 34px;
+    padding-inline: 8px;
+    padding-block: 3px;
+    gap: 6px;
+  }
+
+  .nav-tab {
+    min-block-size: 25px;
+    padding-inline: 9px;
+    font-size: 0.76rem;
+  }
+
+  .player-workspace-drawer-open {
+    grid-template-columns: minmax(0, 1fr) 0px;
+  }
+
+  .replay-drawer {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    inline-size: min(248px, 80vw);
+    z-index: 12;
+    transform: translateX(100%);
+    transition: transform 0.18s ease, opacity 0.16s ease;
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.55);
+  }
+
+  .replay-drawer-open {
+    transform: translateX(0);
+  }
+}
+
+@media (max-width: 780px) {
+  .pill-fsm {
+    display: none;
+  }
+
+  .hangar-left-hud {
+    inline-size: min(196px, 44vw);
+  }
+
+  .hangar-right-hud {
+    inline-size: min(216px, 46vw);
+  }
+}
+
+@media (max-width: 640px) {
+  .pill-pack {
+    display: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .brand-title {
+    display: none;
   }
 }
