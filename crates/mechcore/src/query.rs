@@ -25,7 +25,7 @@ use rusqlite::{
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::cli::{Args, Failure, Format, Outcome, PackSpec, Verdict};
+use crate::cli::{Args, Failure, Format, Outcome, ProfileSpec, Verdict};
 use crate::kind::{Kind, KindExt};
 
 mod events;
@@ -56,7 +56,7 @@ const QUERIES: &[(&str, &str)] = &[
 /// Returns a usage failure for a command the contract does not define, a
 /// refusal for a kind `query` does not take, and a failure for a recording
 /// that does not read or a query SQLite does not run.
-pub(crate) fn run(mut arguments: Args, pack: &PackSpec) -> Outcome {
+pub(crate) fn run(mut arguments: Args, profile: &ProfileSpec) -> Outcome {
     let format = arguments.format()?;
     let sql = arguments.value("--sql")?;
     let sql_file = arguments.value("--sql-file")?.map(PathBuf::from);
@@ -80,7 +80,7 @@ pub(crate) fn run(mut arguments: Args, pack: &PackSpec) -> Outcome {
     let operands = arguments.operands()?;
     let inputs = Inputs::of(&operands)?;
     let asked = Asked::of(sql, sql_file.as_deref(), named, schema)?;
-    let engine = pack.load_optional()?;
+    let engine = profile.load_optional()?;
     if format == Format::Text {
         print!(
             "{}",

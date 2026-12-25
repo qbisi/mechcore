@@ -91,16 +91,29 @@
 <pack_home>/
 ├── packs/<id>/<version>/          # 已安装完整包（目录形态 + .mechcore-install.json 元数据）
 ├── overlays/<id>/<version>/       # 已安装叠层包（目录形态 + .mechcore-install.json 元数据）
+├── profiles/<name>.json           # 声明式组合配置（1 个基础包 + 0..N 个有序叠层）
+├── active-profile                 # 可选默认激活的命名 profile 名称（由 `pack profile use` 维护）
 ├── sources.json                   # 已登记远程源清单（默认空数组，零内置商业源）
 └── cache/sources/<name>.json      # 显式刷新缓存的静态源索引快照
 ```
 
-### 逻辑引用解析规则
+### 声明式 Profile 与逻辑引用解析规则
 
-命令行 `--pack <target>`、`--overlay <target>` 与 `MECHCORE_PACK` 同时接受**本地路径**与**已安装逻辑引用**：
+命令行 `--profile <target>`、环境变量 `MECHCORE_PROFILE` 与 `<pack_home>/active-profile` 按顺序生效（`--profile` > `MECHCORE_PROFILE` > `active-profile`），统一承载「1 个基础包 + 0..N 个有序叠层」的配置栈。Profile JSON 文件格式如下：
 
-- 若 `<target>` 含路径分隔符（`/` 或 `\`）、以 `.` 开头、以 `.mpack` 结尾或本地文件系统已存在对应文件/目录，则作为路径直接加载（支持目录或 `.mpack` 归档）；
-- 否则按 `<id>` 或 `<id>@<version>` 在本地 Pack Store 中查找（`--pack` 查 `packs/`，`--overlay` 查 `overlays/`）；省略 `@<version>` 时按分段版本号选取最新已安装版本；
+```json
+{
+  "schema_version": 1,
+  "base": "my-pack@1.0.0",
+  "overlays": ["hd-assets@1.0.0"]
+}
+```
+
+`<target>` 按以下规则无歧义解析：
+
+- 若 `<target>` 为 `.json` 文件路径，则读取为声明式 Profile JSON（文件内显式相对路径相对该 `.json` 所在目录解析，逻辑引用从 Pack Store 解析）；
+- 否则若 `<target>` 含路径分隔符（`/` 或 `\`）、以 `.` 开头、以 `.mpack` 结尾或本地文件系统已存在对应文件/目录，则作为单包路径直接加载（等价于 `{base: <target>, overlays: []}`）；
+- 否则先在 `<pack_home>/profiles/<target>.json` 中查找同名声明式 Profile；若不存在，再按 `<id>` 或 `<id>@<version>` 在 `<pack_home>/packs/` 中查找已安装基础包（省略 `@<version>` 时按分段版本号选取最新已安装版本）；
 - 未命中时严格 fail-closed 报错（退出码 `2`），**绝不隐式联网下载，也绝不回退扫描当前工作目录**。
 
 ### 静态源配置与索引格式
@@ -340,7 +353,7 @@ IconVisualSpec     = { portrait?: rel_path, icon?: rel_path }
 
 ## 叠层合并语义（Overlay）
 
-引擎支持在 1 个基础包之上按顺序叠加 `0..N` 个叠层包（如 CLI `--pack <base> --overlay <mod1> --overlay <mod2>`）：
+引擎支持在 1 个基础包之上按顺序叠加 `0..N` 个叠层包（通过声明式 Profile 或 `mechcore pack profile set <name> --base <base> --overlay <mod1> --overlay <mod2>` 组合，并用 `--profile <name|file>` 加载）：
 
 1. **基础校验**：基础包必须为 `kind: "pack"`，每个叠层包必须为 `kind: "overlay"`；若叠层包声明了 `extends`，须与基础包的 `id` 完全相等。
 2. **规则数据合并（JSON Merge Patch，RFC 7396）**：

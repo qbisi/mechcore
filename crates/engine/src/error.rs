@@ -143,6 +143,16 @@ impl From<mechcore_mcfr::Error> for Error {
     }
 }
 
+impl From<mechcore_document::ProfileError> for Error {
+    fn from(error: mechcore_document::ProfileError) -> Self {
+        match error.kind {
+            mechcore_document::ProfileErrorKind::Usage => Self::usage(error.message),
+            mechcore_document::ProfileErrorKind::Refused => Self::refused(error.message),
+            mechcore_document::ProfileErrorKind::Failed => Self::failed(error.message),
+        }
+    }
+}
+
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.reason)

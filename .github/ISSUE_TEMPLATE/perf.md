@@ -15,7 +15,7 @@ measurements does not qualify. See .github/CONTRIBUTING.md.
 ## Measurement
 
 Commit: `<commit>`
-Build profile: `--release` / `--profile profiling --features profile`
+Build profile: `--release` / `--profile profiling`
 Environment: `<CPU / OS>`
 
 ```sh
@@ -23,9 +23,8 @@ cargo build --release -p mechcore
 target/release/mechcore convert <input> --to mcfr
 ```
 
-<!-- Include baseline timings and/or profile samples (for example from
-`cargo build --profile profiling --features profile -p mechcore` and
-`convert --profile <svg>`). -->
+<!-- Include baseline timings and/or profiler samples (for example from
+`cargo build --profile profiling -p mechcore` under `samply` or `cargo flamegraph`). -->
 
 ```text
 <baseline timings or profile hotspot summary>

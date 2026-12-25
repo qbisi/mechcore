@@ -5,14 +5,13 @@ runner built on `mechcore-engine`.
 
 This binary crate owns
 
-- local `ModPack` store management, deterministic `.mpack` bundling, and
-  optional remote static-source fetching behind the `pack-manager` Cargo
-  feature (`pack`),
+- local `ModPack` store management, declarative profiles (`pack profile`),
+  deterministic `.mpack` bundling, and optional remote static-source fetching
+  behind the `pack-manager` Cargo feature (`pack`),
 - document inspection, formatting, structural diffing, verification, and static
   cross-version migration (`format`, `diff`, `verify`, `migrate`),
-- document conversion and combat simulation (`convert`, plus opt-in flamegraph
-  profiling behind the `profile` Cargo feature and optional external replay
-  transcoding),
+- document conversion and combat simulation (`convert`, plus optional external
+  replay transcoding),
 - SQL querying over MCFR Parquet recordings via an embedded SQLite virtual
   table layer (`query`), and
 - headless bot evaluation and 1v1 self-play orchestration over bidirectional

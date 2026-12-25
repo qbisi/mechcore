@@ -4,11 +4,11 @@ mod convert;
 mod diff;
 mod difference;
 mod format;
+mod help;
 mod kind;
 mod migrate;
 mod pack_cmd;
 mod pack_store;
-mod profile;
 mod query;
 mod rpc;
 mod side;
@@ -23,103 +23,111 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use std::process::ExitCode;
 
-use cli::{Args, Outcome, PackSpec};
+use cli::{Args, Outcome, ProfileSpec};
 
-fn usage(program: &str) {
-    eprintln!(
-        "usage: {program} [--pack <path|id[@ver]>] [--overlay <path|id[@ver]>...] <command> [options]"
-    );
-    eprintln!();
-    eprintln!("       {program} pack list [--available] [--source <name>] [--refresh]");
-    eprintln!("       {program} pack inspect <path|id[@ver]> [--overlay]");
-    eprintln!("       {program} pack bundle <dir> -o <out.mpack> [--force]");
-    eprintln!(
-        "       {program} pack add <dir|.mpack|url|id[@ver]> [--source <name>] [--sha256 <hex>] [--force]"
-    );
-    eprintln!("       {program} pack remove <id[@ver]> [--overlay]");
-    eprintln!(
-        "       {program} pack source add <name> <url> [--no-fetch] | list | update [<name>] | remove <name>"
-    );
-    eprintln!("       {program} verify [<file>...] | verify --worker");
-    eprintln!(
-        "       {program} verify --candidate <fight> [--game-recording <file> --simulator-recording <file>]"
-    );
-    eprintln!(
-        "       {program} convert <file> --to <kind> [<out>] [--parallel <n>] [--seed <i32>] [--round <n>] [--profile <svg>] [--force] [--expanded]"
-    );
-    eprintln!("       {program} diff <left> <right> [--fields <group>,...] [--tick <n>]");
-    eprintln!(
-        "       {program} query <file>... (--sql <sql> | --sql-file <path> | --query <name> | --schema) [--param name=value] [--no-cache]"
-    );
-    eprintln!("       {program} format <document.yaml> [--write] [--expanded]");
-    eprintln!(
-        "       {program} migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report <path>]"
-    );
-    eprintln!(
-        "       {program} arena new --blue <command> --red <command> [--seed <n>] [--map <id>] [--max-round <n>] [--base-core <n>] [--no-reinforce] [--full-tech] [--timeout <seconds>] [--parallel <n>] [--log <file.jsonl>]"
-    );
-    eprintln!(
-        "       {program} arena load <match.yaml> [--round <n>] --blue <command> --red <command> [--max-round <n>] [--base-core <n>] [--timeout <seconds>] [--parallel <n>] [--log <file.jsonl>]"
-    );
-    eprintln!("       {program} rpc [--parallel <n>]");
-    eprintln!(
-        "       {program} solve <match.yaml|state.yaml> --side blue|red --bot <command> [--round <n>] [--timeout <seconds>] [--parallel <n>] [--log <file.jsonl>]"
-    );
-    eprintln!();
-    eprintln!(
-        "Pack-dependent commands require --pack <path|id[@ver]> or MECHCORE_PACK (optional repeatable --overlay)."
-    );
-    eprintln!("verify reads paths from stdin when no files are given.");
-    eprintln!("convert, diff, query and solve accept --format json|yaml|text.");
-    eprintln!("See docs/spec/mechcore/cli.md for supported options and output formats.");
+fn print_usage_stderr(program: &str, message: Option<&str>) -> ExitCode {
+    if let Some(msg) = message {
+        eprintln!("{program}: {msg}\n");
+    }
+    if let Some(text) = help::render(program, &[]) {
+        eprintln!("{text}");
+    }
+    ExitCode::from(2)
+}
+
+fn handle_help_command(program: &str, rest: &mut Args) -> ExitCode {
+    let mut topic = Vec::new();
+    while let Some(tok) = rest.next_command() {
+        topic.push(tok);
+    }
+    let refs: Vec<&str> = topic.iter().map(String::as_str).collect();
+    if let Some(text) = help::render(program, &refs) {
+        println!("{text}");
+        ExitCode::SUCCESS
+    } else {
+        print_usage_stderr(
+            program,
+            Some(&format!("unknown help topic {:?}", topic.join(" "))),
+        )
+    }
+}
+
+fn handle_help_flag(program: &str, mut rest: Args) -> ExitCode {
+    let _ = rest.value("--profile");
+    let tokens = rest.peek_commands(2);
+    let refs: Vec<&str> = tokens.iter().map(String::as_str).collect();
+    // Try exact two-level topic (e.g. `pack profile`, `arena new`), then
+    // one-level topic (e.g. `convert`), then top-level help.
+    for len in (0..=refs.len()).rev() {
+        if let Some(text) = help::render(program, &refs[..len]) {
+            println!("{text}");
+            return ExitCode::SUCCESS;
+        }
+    }
+    ExitCode::SUCCESS
 }
 
 fn main() -> ExitCode {
     let mut arguments = std::env::args();
     let program = arguments.next().unwrap_or_else(|| "mechcore".into());
     let mut rest = Args::new(arguments);
-    let pack = match PackSpec::from_args(&mut rest) {
-        Ok(pack) => pack,
+
+    if rest.is_version_only() {
+        println!("{}", help::version_line());
+        return ExitCode::SUCCESS;
+    }
+
+    if rest.has_help_flag() {
+        return handle_help_flag(&program, rest);
+    }
+
+    let profile = match ProfileSpec::from_args(&mut rest) {
+        Ok(profile) => profile,
         Err(failure) => return cli::exit("mechcore", Err(failure)),
     };
+
     let Some(command) = rest.next_command() else {
-        usage(&program);
-        return ExitCode::from(2);
+        return print_usage_stderr(&program, None);
     };
-    if let Some(outcome) = dispatch(&command, rest, &pack) {
+
+    if command == "help" {
+        return handle_help_command(&program, &mut rest);
+    }
+
+    if let Some(outcome) = dispatch(&command, rest, &profile) {
         return cli::exit(&command, outcome);
     }
-    usage(&program);
-    ExitCode::from(2)
+
+    print_usage_stderr(&program, Some(&format!("unknown command {command:?}")))
 }
 
-fn dispatch(command: &str, arguments: Args, pack: &PackSpec) -> Option<Outcome> {
+fn dispatch(command: &str, arguments: Args, profile: &ProfileSpec) -> Option<Outcome> {
     Some(match command {
         "pack" => pack_cmd::run(arguments),
-        "verify" => pack
+        "verify" => profile
             .load_required("verify")
             .and_then(|engine| verify::run(arguments, &engine)),
-        "convert" => pack
+        "convert" => profile
             .load_required("convert")
             .and_then(|engine| convert::run(arguments, &engine)),
-        "diff" => diff::run(arguments, pack),
-        "query" => query::run(arguments, pack),
-        "format" => pack
+        "diff" => diff::run(arguments, profile),
+        "query" => query::run(arguments, profile),
+        "format" => profile
             .load_required("format")
             .and_then(|engine| format::run(arguments, &engine)),
-        "migrate" => pack
+        "migrate" => profile
             .load_required("migrate")
             .and_then(|engine| migrate::run(arguments, &engine)),
-        "arena" => pack.load_required("arena").and_then(|engine| {
-            let resolved = pack.resolved_pack_path()?;
-            arena::run(arguments, &engine, resolved.as_deref())
+        "arena" => profile.load_required("arena").and_then(|engine| {
+            let env_profile = profile.env_profile_path()?;
+            arena::run(arguments, &engine, env_profile.as_deref())
         }),
-        "rpc" => pack
+        "rpc" => profile
             .load_required("rpc")
             .and_then(|engine| rpc::run(arguments, engine)),
-        "solve" => pack.load_required("solve").and_then(|engine| {
-            let resolved = pack.resolved_pack_path()?;
-            solve::run(arguments, &engine, resolved.as_deref())
+        "solve" => profile.load_required("solve").and_then(|engine| {
+            let env_profile = profile.env_profile_path()?;
+            solve::run(arguments, &engine, env_profile.as_deref())
         }),
         _ => return None,
     })

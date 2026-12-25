@@ -15,15 +15,29 @@
 ## 命令形态
 
 ```sh
-mechcore [--pack <path|id[@ver]>] [--overlay <path|id[@ver]>]... <verb> <file>... [--options]
-mechcore [--pack <path|id[@ver]>] [--overlay <path|id[@ver]>]... <namespace> <verb> [operands] [--options]
+mechcore [--profile <target>] <verb> <file>... [--options]
+mechcore [--profile <target>] <namespace> <verb> [operands] [--options]
+mechcore help [command [subcommand]]
+mechcore --version
 ```
 
-**显式数据包选项（`--pack`、`--overlay` 与 `MECHCORE_PACK`）。** 全局选项 `--pack <path|id[@ver]>`（或环境变量 `MECHCORE_PACK`）指定要加载的 [ModPack](../document/pack.md)（支持本地目录、`.mpack` 单文件归档，或已在本地 Pack Store 安装的 `<id>` / `<id>@<version>` 逻辑引用），可出现在命令行的任意位置（动词之前或之后），且命令行 `--pack` 优先于 `MECHCORE_PACK`；`--overlay <path|id[@ver]>` 可重复传入，按出现顺序叠加目录、`.mpack` 或本地 Pack Store 中的叠层包。
+**帮助、版本与选项语法约定。**
 
-- **依赖目录的命令严格要求显式数据包**：`verify`、`convert`、`format`、`migrate`、`arena`、`rpc`、`solve`，以及比较 YAML（`layout` / `fight`）时的 `diff`，必须通过 `--pack` 或 `MECHCORE_PACK` 指定有效数据包（路径或已安装逻辑引用）；缺省或本地 Pack Store 未命中时不隐式扫描当前工作目录也不隐式联网下载，直接返回 `usage` 错误（退出码 `2`）。传入 `--overlay` 而未提供 `--pack` / `MECHCORE_PACK` 同样返回 `usage` 错误。
-- **包管理与自包含 MCFR 命令可免包运行**：`pack` 命名空间与仅操作 `.mcfr` 录制档案的 `diff`、`query` 在未提供 `--pack` 时照常运行；显式传入 `--pack` 时 `diff` / `query` 也会绑定该数据包加载录制。
-- **子进程透传**：`arena` 与 `solve` 在命令行显式指定 `--pack` 时，会自动向启动的 Bot 子进程环境注入解析后的 `MECHCORE_PACK` 路径。
+- `-h` / `--help` 在任意命令层级均可使用（无需加载数据包），`mechcore help [command [subcommand]]` 提供同等的分层帮助，均写往标准输出并以退出码 `0` 结束；`-V` / `--version` 输出版本号与已启用的 Cargo 构建特性并退出 `0`。
+- 长选项同时支持 `--opt value` 与 `--opt=value` 两种写法，并支持 `--` 终结选项解析（其后所有参数均视为位置操作数）。
+
+**声明式数据包配置选项（`--profile`、`MECHCORE_PROFILE` 与激活配置）。** 全局选项 `--profile <target>` 指定要加载的 [ModPack](../document/pack.md#声明式-profile-与逻辑引用解析规则) 配置栈，可出现在命令行选项区的任意位置（动词之前或之后）。生效优先级依次为：
+
+1. 命令行 `--profile <target>`；
+2. 环境变量 `MECHCORE_PROFILE`；
+3. 本地 Pack Store 中通过 `mechcore pack profile use <name>` 设定的默认激活配置（`<pack_home>/active-profile`）。
+
+`<target>` 统一接受：声明式 Profile JSON 文件（含 `base` 与有序 `overlays`）、Pack Store 中已保存的命名 Profile、本地数据包目录、`.mpack` 归档，或已安装的逻辑基础包引用 `<id>[@<version>]`。
+
+- **依赖目录的命令严格要求有效配置**：`verify`、`convert`、`format`、`migrate`、`arena`、`rpc`、`solve`，以及比较 YAML（`layout` / `fight`）时的 `diff`，必须能按上述优先级解析出有效配置；缺省或本地 Pack Store 未命中时不隐式扫描当前工作目录也不隐式联网下载，直接返回 `usage` 错误（退出码 `2`）。
+- **包管理与自包含 MCFR 命令可免配置运行**：`pack` 命名空间与仅操作 `.mcfr` 录制档案的 `diff`、`query` 在未配置 Profile 时照常运行；若已配置 Profile，`diff` / `query` 也会绑定该配置加载录制。
+- **子进程透传**：`arena` 与 `solve` 会自动向启动的 Bot 子进程环境注入解析后的 `MECHCORE_PROFILE` 路径（保留完整基础包与叠层组合）。
+- **其他环境变量**：`MECHCORE_PACK_HOME` 覆写本地 Pack Store 根目录，`MECHCORE_PACK_SOURCES` 注入临时只读源（`name=url,...`），`MECHCORE_QUERY_CACHE` 指定 `query` 的 SQLite 缓存目录。
 
 四条规则决定命令属于哪一种形态及其语义：
 
@@ -145,9 +159,7 @@ mechcore [--pack <path|id[@ver]>] [--overlay <path|id[@ver]>]... <namespace> <ve
 
 **`layout` 转 `mcfr`（计算）。** 从布局出发运行单场战斗模拟，可用 `--seed <i32>` 覆盖布局自带种子。返回模拟结果，包含终局结构、各类哈希以及性能剖析数据；提供 `<out>` 时同步写出符合 [mcfr.md](../mcfr/mcfr.md) 的录制文件。
 
-性能剖析数据用于跨改动追踪模拟器耗时，包含总耗时、相对战斗游戏时间的倍率，以及可加总至总耗时的五个阶段耗时：`prepare`（构建场景）、`step`（逐帧推进规则）、`snapshot`（读出每帧状态）、`record`（对每帧计算哈希并在留存录制时写入）和 `finish`（关闭录制并在落盘时回读各帧哈希校核结果哈希）。此外还报告战斗规模指标 `unit_ticks`（每帧存活机甲数累计之和）、`peak_live_units`（峰值存活机甲数）、单帧与单 `unit_tick` 的 `step` 耗时，以及 `step` 耗时最长的帧号与其当时机甲数。
-
-**`--profile <svg>` 采样热点分布（可选 `profile` 特性）。** 阶段耗时展示时间在各阶段间的切分，`--profile` 进一步定位函数级热点：在转换运行期间以每秒 1000 次采样调用栈并输出火焰图至 `<svg>`，报告中以 `flamegraph` 字段记录该路径。该选项需在构建 `mechcore` 时启用可选 `profile` Cargo 特性（否则命令返回 `refused` 错误）；未传 `--force` 时拒绝覆盖已有 `<svg>`。普通 release 构建会剥离符号表导致仅显示地址；使用 `cargo build --profile profiling --features profile` 可构建保留符号表的优化版本用于剖析。
+性能剖析数据用于跨改动追踪模拟器耗时，包含总耗时、相对战斗游戏时间的倍率，以及可加总至总耗时的五个阶段耗时：`prepare`（构建场景）、`step`（逐帧推进规则）、`snapshot`（读出每帧状态）、`record`（对每帧计算哈希并在留存录制时写入）和 `finish`（关闭录制并在落盘时回读各帧哈希校核结果哈希）。此外还报告战斗规模指标 `unit_ticks`（每帧存活机甲数累计之和）、`peak_live_units`（峰值存活机甲数）、单帧与单 `unit_tick` 的 `step` 耗时，以及 `step` 耗时最长的帧号与其当时机甲数。需要函数级火焰图采样时，可使用 `cargo build --profile profiling -p mechcore` 构建保留符号表的优化版本，并配合外部采样器（如 `samply` 或 `cargo flamegraph`）。
 
 **`fight` 转 `mcfr` 或 `fight`（计算）。** 以战斗文档自身声明的种子模拟其投影起始布局，因此不接受 `--seed`。转换为 `fight` 时产出重新模拟的 `source: simulator` 战斗文档（并对旧构建起始布局经由当前 `ModPack` 的 `compat/aliases.json` 执行透明静态迁移）。
 
@@ -247,9 +259,14 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 ## `pack`
 
 ```sh
+mechcore pack profile set <name> --base <pack> [--overlay <ov>]... [--force] [--format json|yaml|text]
+mechcore pack profile list [--format json|yaml|text]
+mechcore pack profile show [<name|file>] [--format json|yaml|text]
+mechcore pack profile use (<name> | --clear) [--format json|yaml|text]
+mechcore pack profile remove <name> [--format json|yaml|text]
 mechcore pack list [--available] [--source <name>] [--refresh] [--format json|yaml|text]
 mechcore pack inspect <path|id[@ver]> [--overlay] [--format json|yaml|text]
-mechcore pack bundle <dir> -o <out.mpack> [--force] [--format json|yaml|text]
+mechcore pack bundle <dir> (-o | --output) <out.mpack> [--force] [--format json|yaml|text]
 mechcore pack add <dir|.mpack|url|id[@ver]> [--source <name>] [--sha256 <hex>] [--force] [--format json|yaml|text]
 mechcore pack remove <id[@ver]> [--overlay] [--format json|yaml|text]
 mechcore pack source add <name> <url> [--no-fetch] [--format json|yaml|text]
@@ -258,7 +275,9 @@ mechcore pack source update [<name>] [--format json|yaml|text]
 mechcore pack source remove <name> [--format json|yaml|text]
 ```
 
-管理本地 [ModPack](../document/pack.md#本地包库pack-store与静态源索引) 包库、打包 `.mpack` 归档与维护静态源索引，无需传入全局 `--pack`。
+管理本地 [ModPack](../document/pack.md#本地包库pack-store与静态源索引) 包库、声明式 Profile 组合、打包 `.mpack` 归档与维护静态源索引，无需传入全局 `--profile`。
+
+- **`pack profile {set,list,show,use,remove}`**：管理 `<pack_home>/profiles/<name>.json` 与默认激活标记 `<pack_home>/active-profile`。`set` 在落盘前完整解析并编译基础包与全部叠层（fail-closed），显式文件系统路径规范化为绝对路径以确保任意工作目录可用，逻辑 `<id>[@<version>]` 引用原样保留；`show` 解析并打印合成后的 `pack_info`（含 `fingerprint`、`behavior_machines`、`has_assets`）与实际路径；`use <name>` / `use --clear` 设定或清除默认激活配置；`remove` 删除命名配置（若当前激活该配置则同步清除激活标记）。
 
 - **`pack list`**：默认纯离线列出本地 Pack Store 中已安装的完整包与叠层包；传入 `--available` 时查询已登记源的本地缓存索引（仅显式传入 `--refresh` 时联网刷新缓存，可用 `--source <name>` 限定单一源）。
 - **`pack inspect`**：读取本地目录、`.mpack` 归档或本地 Pack Store 引用，执行完整清单校验、规则编译（完整包）与可选资产清单校验，输出 `id`、`version`、`kind`、`compat_build`、`extends`、`capabilities`、`fingerprint`、`has_assets` 与文件计数。

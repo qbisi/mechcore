@@ -31,7 +31,9 @@ pub use error::{Error, ErrorKind, Result};
 #[cfg(feature = "pack-archive")]
 pub use mechcore_document::{BundleReport, bundle_pack_dir};
 pub use mechcore_document::{
-    CompiledCatalog, Fight, Layout, ModPack, PackKind, PackManifest,
+    CompiledCatalog, Fight, Layout, ModPack, PROFILE_SCHEMA_VERSION, PackKind, PackManifest,
+    PackProfile, ProfileError, ProfileErrorKind, ProfileOrigin, RemovedProfile, ResolvedProfile,
+    StoredProfile,
     assets::{
         self, ASSETS_SCHEMA_VERSION, AnimSpec, AssetBundleKind, AssetBundleRef, AssetLayerInput,
         AssetRef, AssetsManifest, BuffVisualSpec, BuildingVisualSpec, DefaultsVisualSpec,
@@ -41,6 +43,7 @@ pub use mechcore_document::{
         interpolate_template_with, prettify_key,
     },
     r#match::{Action, Match, MatchFormat, TurnActions},
+    pack_profile,
     rules::{
         self, BoardGeometry, ShopPrice, SideDeployer, battle_skill_area_legal,
         evaluate_match_result, formation_upgrade_price, unit_shop_price,

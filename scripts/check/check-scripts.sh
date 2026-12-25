@@ -18,7 +18,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 bin=${MECHCORE:-target/release/mechcore}
-pack=${MECHCORE_PACK:-packs/mechabellum}
+pack=${MECHCORE_PROFILE:-packs/mechabellum}
 jobs=${JOBS:-$(getconf _NPROCESSORS_ONLN)}
 case "$jobs" in
     ''|*[!0-9]*) echo 'JOBS must be a positive integer' >&2; exit 2 ;;
@@ -51,7 +51,7 @@ xargs -0 -P "$jobs" -n 1 sh -c '
     report="$fixture_reports/$fixture"
     mkdir -p "$(dirname "$report")"
     status=0
-    "$fixture_bin" --pack "$fixture_pack" verify "$fixture" > "$report.json" 2> "$report.stderr" || status=$?
+    "$fixture_bin" --profile "$fixture_pack" verify "$fixture" > "$report.json" 2> "$report.stderr" || status=$?
     printf "%s\n" "$status" > "$report.status"
 ' fixture-worker < "$fixture_reports/fixtures.paths" || workers_status=$?
 

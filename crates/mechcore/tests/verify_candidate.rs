@@ -84,7 +84,7 @@ fn recording(path: &Path, producer: Producer, seed: i32, rate: u32, ticks: u32) 
 fn mechcore_cmd() -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_mechcore"));
     cmd.env(
-        "MECHCORE_PACK",
+        "MECHCORE_PROFILE",
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
     );
     cmd

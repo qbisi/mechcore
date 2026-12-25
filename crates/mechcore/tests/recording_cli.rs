@@ -14,7 +14,7 @@ fn converting_a_layout_to_mcfr_writes_it_and_prints_the_result() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/marksman-vs-arclight.yaml");
     let command = Command::new(env!("CARGO_BIN_EXE_mechcore"))
         .env(
-            "MECHCORE_PACK",
+            "MECHCORE_PROFILE",
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
         )
         .args(["convert", "--to", "mcfr"])
@@ -72,7 +72,7 @@ fn converting_without_an_output_answers_the_result_and_writes_nothing() {
     .unwrap();
     let command = Command::new(env!("CARGO_BIN_EXE_mechcore"))
         .env(
-            "MECHCORE_PACK",
+            "MECHCORE_PROFILE",
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
         )
         .args(["convert", "--to", "mcfr"])
@@ -134,7 +134,7 @@ fn verify_reports_the_first_divergent_tick_of_each_recording() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/marksman-vs-arclight.yaml");
     let generated = Command::new(env!("CARGO_BIN_EXE_mechcore"))
         .env(
-            "MECHCORE_PACK",
+            "MECHCORE_PROFILE",
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
         )
         .args(["convert", "--to", "mcfr"])
@@ -175,7 +175,7 @@ fn verify_reports_the_first_divergent_tick_of_each_recording() {
 
     let compared = Command::new(env!("CARGO_BIN_EXE_mechcore"))
         .env(
-            "MECHCORE_PACK",
+            "MECHCORE_PROFILE",
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
         )
         .arg("verify")
@@ -250,7 +250,7 @@ red:
     let mechcore = |arguments: &[&std::ffi::OsStr]| {
         Command::new(env!("CARGO_BIN_EXE_mechcore"))
             .env(
-                "MECHCORE_PACK",
+                "MECHCORE_PROFILE",
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
             )
             .args(arguments)
@@ -332,7 +332,7 @@ fn a_formation_opens_the_simulated_fight_with_the_experience_its_layout_brings()
     let recording = directory.path().join("fight.mcfr");
     let recorded = Command::new(env!("CARGO_BIN_EXE_mechcore"))
         .env(
-            "MECHCORE_PACK",
+            "MECHCORE_PROFILE",
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
         )
         .args(["convert".as_ref(), layout.as_os_str()])
@@ -348,7 +348,7 @@ fn a_formation_opens_the_simulated_fight_with_the_experience_its_layout_brings()
     );
     let read = Command::new(env!("CARGO_BIN_EXE_mechcore"))
         .env(
-            "MECHCORE_PACK",
+            "MECHCORE_PROFILE",
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
         )
         .arg("convert")
@@ -399,7 +399,7 @@ red:
     .unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mechcore"))
         .env(
-            "MECHCORE_PACK",
+            "MECHCORE_PROFILE",
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
         )
         .args([
@@ -424,7 +424,7 @@ fn verify_text(
     fs::write(&path, text).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mechcore"))
         .env(
-            "MECHCORE_PACK",
+            "MECHCORE_PROFILE",
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
         )
         .arg("verify")
@@ -586,7 +586,7 @@ fn a_fight_converts_to_the_recording_it_pins() {
     fs::write(&fight, simulated_fight(directory.path())).unwrap();
     let command = Command::new(env!("CARGO_BIN_EXE_mechcore"))
         .env(
-            "MECHCORE_PACK",
+            "MECHCORE_PROFILE",
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
         )
         .args(["convert", "--to", "mcfr"])
@@ -609,7 +609,7 @@ fn a_fight_converts_to_the_recording_it_pins() {
     );
     let seeded = Command::new(env!("CARGO_BIN_EXE_mechcore"))
         .env(
-            "MECHCORE_PACK",
+            "MECHCORE_PROFILE",
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
         )
         .args(["convert", "--to", "mcfr", "--seed", "7"])
@@ -644,7 +644,7 @@ fn game_options_are_rejected_as_usage() {
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_mechcore"))
             .env(
-                "MECHCORE_PACK",
+                "MECHCORE_PROFILE",
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
             )
             .args(arguments)

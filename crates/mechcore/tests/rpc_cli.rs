@@ -27,7 +27,7 @@ fn mechabellum_pack() -> std::path::PathBuf {
 
 fn cli(dir: &Path, args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_mechcore"))
-        .env("MECHCORE_PACK", mechabellum_pack())
+        .env("MECHCORE_PROFILE", mechabellum_pack())
         .current_dir(dir)
         .args(args)
         .output()
@@ -36,7 +36,7 @@ fn cli(dir: &Path, args: &[&str]) -> std::process::Output {
 
 fn spawn_rpc(args: &[&str]) -> Child {
     Command::new(env!("CARGO_BIN_EXE_mechcore"))
-        .env("MECHCORE_PACK", mechabellum_pack())
+        .env("MECHCORE_PROFILE", mechabellum_pack())
         .args(["rpc"])
         .args(args)
         .stdin(Stdio::piped())

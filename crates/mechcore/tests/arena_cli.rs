@@ -14,7 +14,7 @@ fn mechabellum_pack() -> std::path::PathBuf {
 
 fn cli(directory: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_mechcore"))
-        .env("MECHCORE_PACK", mechabellum_pack())
+        .env("MECHCORE_PROFILE", mechabellum_pack())
         .current_dir(directory)
         .args(args)
         .output()

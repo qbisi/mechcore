@@ -12,7 +12,7 @@ const OLD_BUILD: &str = "0.0.0.0.1";
 fn mechcore() -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_mechcore"));
     cmd.env(
-        "MECHCORE_PACK",
+        "MECHCORE_PROFILE",
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
     );
     cmd

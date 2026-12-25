@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::{
-    cli::{Args, Failure, Outcome, Verdict, emit},
+    cli::{Args, Failure, Format, Outcome, Verdict, emit},
     kind::{Kind, KindExt},
     rpc::{
         engine::{ComputeRuntime, StateContext},
@@ -114,7 +114,24 @@ pub(crate) fn run(mut args: Args, engine: &Arc<MechEngine>, pack_path: Option<&P
         log.as_ref(),
     ))?;
 
-    engine.scope(|| emit(&result, format))?;
+    if format == Format::Text {
+        let actions_yaml = engine.scope(|| {
+            yaml_serde::to_string(&result.actions)
+                .map_err(|error| Failure::failed(format!("cannot format actions: {error}")))
+        })?;
+        println!(
+            "bot={} side={} round={} actions={}",
+            result.bot,
+            result.side.name(),
+            result.round,
+            result.actions.len()
+        );
+        if !result.actions.is_empty() {
+            print!("{actions_yaml}");
+        }
+    } else {
+        engine.scope(|| emit(&result, format))?;
+    }
     Ok(Verdict::Yes)
 }
 
