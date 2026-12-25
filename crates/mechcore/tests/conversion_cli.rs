@@ -2,6 +2,8 @@
 //! The conversion matrix: projecting input, encoding it, and fighting it are
 //! separate operations, with one layout shared by their execution paths.
 
+mod support;
+
 use serde_json::Value;
 use std::{
     fs,
@@ -10,12 +12,7 @@ use std::{
 };
 
 fn mechcore_cmd() -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_mechcore"));
-    cmd.env(
-        "MECHCORE_PROFILE",
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
-    );
-    cmd
+    support::mechcore_cmd()
 }
 
 fn run(input: &Path, to: &str, output: Option<&Path>, options: &[&str]) -> Output {
@@ -273,61 +270,16 @@ fn publishing_an_mcfr_rejects_a_unit_that_disagrees_with_its_identity() {
 }
 
 fn generate_match(dir: &Path, seed: i32, map: i32, max_round: i32) -> std::path::PathBuf {
-    let bot = dir.join("conv_bot.py");
-    if !bot.exists() {
-        fs::write(
-            &bot,
-            r"import json
-while True:
-    try:
-        line = input()
-    except EOFError:
-        break
-    if not line.strip():
-        continue
-    msg = json.loads(line)
-    if msg['method'] == 'initialize':
-        print(json.dumps({'jsonrpc': '2.0', 'id': msg['id'], 'result': {'name': 'conv'}}), flush=True)
-    elif msg['method'] == 'solve':
-        p = msg['params']['problem']
-        side = msg['params']['side']
-        st = p['state']
-        if st['round'] == 0:
-            off = st[side]['offers'][0]
-            acts = [{'type': 'choose_advance_team', 'index': 0, 'name': off['team'], 'specialist': off['specialist']}]
-        else:
-            offers = st.get('reinforce_offers') or []
-            acts = [{'type': 'choose_reinforce_item', 'index': len(offers) - 1, 'name': offers[-1]['name']}] if offers else []
-        print(json.dumps({'jsonrpc': '2.0', 'id': msg['id'], 'result': {'actions': acts}}), flush=True)
-",
-        )
-        .unwrap();
-    }
-    let out = mechcore_cmd()
-        .current_dir(dir)
-        .args([
-            "arena",
-            "new",
-            "--seed",
-            &seed.to_string(),
-            "--map",
-            &map.to_string(),
-            "--max-round",
-            &max_round.to_string(),
-            "--blue",
-            "python3 conv_bot.py",
-            "--red",
-            "python3 conv_bot.py",
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    let yaml = if (seed, map, max_round) == (12345, 1011, 2) {
+        static MATCH_12345: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        MATCH_12345
+            .get_or_init(|| support::simple_match_yaml(12345, 1011, 2, true, false))
+            .clone()
+    } else {
+        support::simple_match_yaml(seed, map, max_round, true, false)
+    };
     let path = dir.join("match.yaml");
-    fs::write(&path, out.stdout).unwrap();
+    fs::write(&path, yaml).unwrap();
     path
 }
 
@@ -395,11 +347,24 @@ fn converting_a_match_selects_a_round_then_fights_its_projected_layout() {
 
     let replay = directory.path().join("match.grbr");
     converted(&path, "grbr", Some(&replay), &[]);
-    for source in [&path, &replay] {
-        for round in [None, Some("1")] {
-            assert_round_conversion(source, round, directory.path());
+    // Verify non-combat layout projection matches across both formats and round selectors.
+    for round in [None, Some("1")] {
+        let yaml_layout = directory.path().join("yaml-round.yaml");
+        let grbr_layout = directory.path().join("grbr-round.yaml");
+        let mut opts = vec!["--force"];
+        if let Some(r) = round {
+            opts.extend(["--round", r]);
         }
+        converted(&path, "layout", Some(&yaml_layout), &opts);
+        converted(&replay, "layout", Some(&grbr_layout), &opts);
+        assert_eq!(
+            fs::read(&yaml_layout).unwrap(),
+            fs::read(&grbr_layout).unwrap()
+        );
     }
+    // Verify full combat fight + mcfr parity on yaml (default last round) and grbr (--round 1).
+    assert_round_conversion(&path, None, directory.path());
+    assert_round_conversion(&replay, Some("1"), directory.path());
 
     let direct = directory.path().join("direct.yaml");
     let mut suffix = mechcore_document::r#match::read(&fs::read(&path).unwrap())

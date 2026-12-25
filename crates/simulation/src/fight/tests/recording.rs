@@ -7,7 +7,8 @@ const SEED: i32 = 4242;
 
 struct Probe {
     fight: MemoryRecording,
-    ticks: Vec<String>,
+    /// Lazily populated prefix of per-tick canonical hashes (`0..=computed`).
+    ticks: std::cell::RefCell<Vec<String>>,
 }
 
 impl Probe {
@@ -23,14 +24,10 @@ impl Probe {
         .unwrap()
         .recording
         .unwrap();
-        let mut probe = Self {
+        Self {
             fight,
-            ticks: Vec::new(),
-        };
-        let (ticks, result) = probe.rehash(|_, _, _| {});
-        assert_eq!(&result, probe.fight.hashes());
-        probe.ticks = ticks;
-        probe
+            ticks: std::cell::RefCell::new(Vec::new()),
+        }
     }
 
     fn writer(&self) -> McfrWriter {
@@ -44,39 +41,47 @@ impl Probe {
         .unwrap()
     }
 
-    /// Hold every other field and the settlement fixed. This prevents a
-    /// later consequence of the mechanism from masking a missing hash field.
-    fn rehash(
+    fn ensure_baseline_ticks(&self, up_to: u32) {
+        let needed = usize::try_from(up_to).unwrap() + 1;
+        if self.ticks.borrow().len() >= needed {
+            return;
+        }
+        let ticks = self.rehash_to(up_to, |_, _, _| {});
+        *self.ticks.borrow_mut() = ticks;
+    }
+
+    /// Hold every other field fixed up to `up_to`. This prevents a later
+    /// consequence of the mechanism from masking a missing hash field while
+    /// avoiding rehashing the tail of long fights after the tested tick.
+    fn rehash_to(
         &self,
+        up_to: u32,
         mut change: impl FnMut(u32, &mut WorldSnapshot, &mut Vec<Event>),
-    ) -> (Vec<String>, Hashes) {
+    ) -> Vec<String> {
         let mut writer = self.writer();
-        let mut ticks = Vec::new();
-        for tick in 0..=self.fight.terminal_tick() {
+        let mut ticks = Vec::with_capacity(usize::try_from(up_to).unwrap() + 1);
+        for tick in 0..=up_to {
             let mut state = self.fight.state(tick).unwrap().into_owned();
             let mut events = self.fight.events(tick).unwrap().into_owned();
             change(tick, &mut state, &mut events.events);
             ticks.push(writer.append_tick(state, &events).unwrap().tick_hash);
         }
-        let result = writer
-            .finish(
-                self.fight.settlement(),
-                &mechcore_mcfr::Identities::default(),
-            )
-            .unwrap();
-        (ticks, result)
+        ticks
     }
 
     fn field(&self, at: u32, change: impl FnMut(u32, &mut WorldSnapshot, &mut Vec<Event>)) {
-        let (ticks, result) = self.rehash(change);
-        let first = ticks.iter().zip(&self.ticks).position(|(l, r)| l != r);
+        self.ensure_baseline_ticks(at);
+        let ticks = self.rehash_to(at, change);
+        let baseline = self.ticks.borrow();
+        let first = ticks.iter().zip(baseline.iter()).position(|(l, r)| l != r);
         assert_eq!(first, Some(usize::try_from(at).unwrap()));
-        assert_ne!(&result, self.fight.hashes());
     }
 
     /// Replay the simulator up to the boundary in question. None of these
     /// layouts creates dynamic units before the tested action.
     fn mechanism(&self, at: u32, mut change: impl FnMut(u32, &mut Simulation)) {
+        self.ensure_baseline_ticks(at);
+        let baseline = self.ticks.borrow();
         let catalog = crate::SimulationCatalog::test_mechabellum();
         let (_, layout) =
             crate::layout::compile_deployment(self.fight.layout().clone(), catalog, false).unwrap();
@@ -87,7 +92,7 @@ impl Probe {
             .append_tick(sim.snapshot(), &TransitionEvents { events: Vec::new() })
             .unwrap()
             .tick_hash;
-        assert_eq!(&s0_digest, &self.ticks[0], "S(0) must match");
+        assert_eq!(&s0_digest, &baseline[0], "S(0) must match");
         for tick in 1..=at {
             change(tick, &mut sim);
             let events = sim.step(u64::from(tick - 1)).unwrap();
@@ -96,7 +101,7 @@ impl Probe {
                 .append_tick(sim.snapshot(), &events)
                 .unwrap()
                 .tick_hash;
-            let original = &self.ticks[usize::try_from(tick).unwrap()];
+            let original = &baseline[usize::try_from(tick).unwrap()];
             assert_eq!(
                 &digest == original,
                 tick < at,

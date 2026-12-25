@@ -1072,3 +1072,279 @@ red:
     assert!(json["production_lines"][0].get("source_id").is_none());
     assert!(json.get("custom_states").is_none());
 }
+
+fn simulate_expanded_outcome_json(layout_yaml: &str) -> serde_json::Value {
+    let engine = engine();
+    let layout = engine.parse_layout(layout_yaml.as_bytes()).unwrap();
+    let cancel = AtomicBool::new(false);
+    let (_, rec) = engine
+        .simulate_recording(&layout, None, mechcore_engine::Parallelism::Serial, &cancel)
+        .unwrap();
+    let fight = engine
+        .read_outcome_expanded(&rec)
+        .unwrap()
+        .fight_expanded()
+        .unwrap();
+    serde_json::to_value(&fight.outcome).unwrap()
+}
+
+#[test]
+fn expanded_outcome_rebirth_mind_control_and_score_conservation() {
+    let layout = "\
+kind: layout
+map_id: 1021
+seed: 536648839
+round: 2
+blue:
+  officers: [fortified_hacker]
+  techs:
+    phoenix: [quantum_reassembly]
+  units:
+  - {name: hacker, index: 0, position: {x: 5, y: -25}, level: 9}
+  - {name: phoenix, index: 1, position: {x: -60, y: -40}}
+  - {name: phoenix, index: 2, position: {x: 120, y: -260}}
+red:
+  techs:
+    fortress: [anti_air_barrage]
+  units:
+  - {name: hacker, index: 0, position: {x: 5, y: -25}, equipments: [dominion_core]}
+  - {name: steel_ball, index: 1, position: {x: 105, y: -50}}
+  - {name: fortress, index: 2, position: {x: -40, y: -40}}
+";
+    let outcome = simulate_expanded_outcome_json(layout);
+    for (side, opp) in [("blue", "red"), ("red", "blue")] {
+        let s = &outcome[side];
+        let u_sum: i64 = s["units"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|u| u["score"].as_i64().unwrap())
+            .sum();
+        let sum_sum: i64 = s
+            .get("summons")
+            .and_then(serde_json::Value::as_array)
+            .map_or(0, |arr| {
+                arr.iter().map(|m| m["score"].as_i64().unwrap()).sum()
+            });
+        let expected = u_sum
+            + sum_sum
+            + s["dynamic_score"].as_i64().unwrap()
+            + s["turned_score"].as_i64().unwrap();
+        assert_eq!(s["score"].as_i64().unwrap(), expected, "{side}: {s}");
+        assert_eq!(s["score"], outcome[opp]["core_damage"], "{side}: {s}");
+    }
+
+    let blue_turned_from_units: i64 = outcome["blue"]["units"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| u["turned_score"].as_i64().unwrap())
+        .sum();
+    let red_turned_from_units: i64 = outcome["red"]["units"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| u["turned_score"].as_i64().unwrap())
+        .sum();
+    assert!(
+        blue_turned_from_units > 0 || red_turned_from_units > 0,
+        "expected mind-control turnover in {outcome}"
+    );
+    assert_eq!(
+        outcome["red"]["turned_score"].as_i64().unwrap(),
+        blue_turned_from_units
+    );
+    assert_eq!(
+        outcome["blue"]["turned_score"].as_i64().unwrap(),
+        red_turned_from_units
+    );
+
+    for unit in outcome["blue"]["units"].as_array().unwrap() {
+        let idx = unit["index"].as_i64().unwrap();
+        if idx == 1 || idx == 2 {
+            let alive = usize::try_from(unit["alive"].as_u64().unwrap()).unwrap();
+            let alive_reborn = usize::try_from(unit["alive_reborn"].as_u64().unwrap()).unwrap();
+            let deaths = unit["death_ticks"].as_array().unwrap().len();
+            let rebirth_deaths = unit
+                .get("rebirth_death_ticks")
+                .and_then(serde_json::Value::as_array)
+                .map_or(0, Vec::len);
+            let reborn_deaths = unit
+                .get("reborn_death_ticks")
+                .and_then(serde_json::Value::as_array)
+                .map_or(0, Vec::len);
+            assert_eq!(alive + deaths + reborn_deaths, 2, "unit={unit}");
+            assert_eq!(rebirth_deaths, alive_reborn + reborn_deaths, "unit={unit}");
+        }
+    }
+}
+
+#[test]
+fn expanded_outcome_rebirth_death_ticks() {
+    let layout = "\
+kind: layout
+map_id: 1021
+seed: 4242
+round: 1
+blue:
+  techs:
+    phoenix: [quantum_reassembly]
+  units:
+  - {name: phoenix, index: 0, position: {x: -60, y: -40}}
+  - {name: phoenix, index: 1, position: {x: 120, y: -260}}
+red:
+  techs:
+    fortress: [anti_air_barrage]
+  units:
+  - {name: fortress, index: 0, position: {x: 0, y: -40}}
+";
+    let outcome = simulate_expanded_outcome_json(layout);
+    let near = &outcome["blue"]["units"][0];
+    let far = &outcome["blue"]["units"][1];
+    assert_eq!(near["index"], 0);
+    assert_eq!(far["index"], 1);
+    assert_eq!(near["alive"], 0);
+    assert_eq!(near["alive_reborn"], 0);
+    assert_eq!(near["death_ticks"].as_array().unwrap().len(), 0);
+    let near_rebirth = near["rebirth_death_ticks"].as_array().unwrap();
+    let near_reborn_deaths = near["reborn_death_ticks"].as_array().unwrap();
+    assert_eq!(near_rebirth.len(), 2, "near={near}");
+    assert_eq!(near_reborn_deaths.len(), 2, "near={near}");
+    assert!(
+        near_rebirth[0].as_u64().unwrap() < near_reborn_deaths[0].as_u64().unwrap(),
+        "near={near}"
+    );
+    assert_eq!(far["alive"], 0);
+    assert_eq!(far["alive_reborn"], 0);
+    assert_eq!(far["death_ticks"].as_array().unwrap().len(), 2, "far={far}");
+    assert!(far.get("rebirth_death_ticks").is_none(), "far={far}");
+    assert!(far.get("reborn_death_ticks").is_none(), "far={far}");
+}
+
+#[test]
+fn expanded_outcome_constructions_shields_missiles_summons_and_oils() {
+    let layout = "\
+kind: layout
+map_id: 1021
+seed: 4242
+round: 3
+blue:
+  units:
+  - {name: crawler, index: 0, position: {x: 5, y: -80}}
+  - {name: mustang, index: 1, position: {x: 55, y: -120}}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 0, y: -35}}
+  - {name: rapid_fire_turret, index: 1, position: {x: 80, y: -60}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -50, y: -110}}
+  - {name: interceptor, index: 1, position: {x: 55, y: -65}}
+  - {name: missile, index: 2, position: {x: 5, y: -65}}
+  - {name: missile, index: 3, position: {x: 205, y: -255}}
+  battle_skills:
+  - {name: shield_airdrop, standing: {position: {x: -140, y: -140}}}
+  - {name: wasp_swarm, positions: [{x: 0, y: -90}]}
+  - {name: sticky_oil_bomb, positions: [{x: -30, y: -120}, {x: 60, y: -120}]}
+red:
+  units:
+  - {name: crawler, index: 0, position: {x: 5, y: -40}}
+  - {name: marksman, index: 1, position: {x: -60, y: -180}}
+  constructions:
+  - {name: anti_armor_turret, index: 0, position: {x: -80, y: -60}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -55, y: -65}}
+  - {name: missile, index: 1, position: {x: -5, y: -65}}
+  battle_skills:
+  - {name: shield_airdrop, positions: [{x: 40, y: -90}]}
+";
+    let outcome = simulate_expanded_outcome_json(layout);
+    assert_eq!(
+        outcome["blue"]["constructions"].as_array().unwrap().len(),
+        2
+    );
+    assert_eq!(outcome["red"]["constructions"].as_array().unwrap().len(), 1);
+    assert_eq!(outcome["blue"]["shields"].as_array().unwrap().len(), 2);
+    assert_eq!(outcome["red"]["shields"].as_array().unwrap().len(), 1);
+    assert_eq!(outcome["blue"]["interceptors"].as_array().unwrap().len(), 1);
+    let blue_missiles = outcome["blue"]["missiles"].as_array().unwrap();
+    assert_eq!(blue_missiles.len(), 2);
+    assert_eq!(blue_missiles[1]["index"], 3);
+    assert_eq!(blue_missiles[1]["retained"], true);
+    assert_eq!(blue_missiles[1]["status"], "untriggered");
+    assert_ne!(blue_missiles[0]["status"], "untriggered");
+    assert!(blue_missiles[0]["triggered_tick"].is_u64());
+    assert!(blue_missiles[0]["target"].is_object());
+    assert!(blue_missiles[0]["damage_real"].is_i64());
+    assert!(blue_missiles[0]["kills"].is_i64());
+    let summons = outcome["blue"]["summons"].as_array().unwrap();
+    assert_eq!(summons.len(), 1);
+    assert!(summons[0]["spawned"].as_u64().unwrap() <= 12);
+    assert_eq!(
+        summons[0]["alive"].as_u64().unwrap()
+            + summons[0]["death_ticks"].as_array().unwrap().len() as u64,
+        summons[0]["spawned"].as_u64().unwrap()
+    );
+    let oils = outcome["blue"]["oils"].as_array().unwrap();
+    assert_eq!(oils.len(), 1);
+    assert!(oils[0]["retained"].is_boolean());
+}
+
+#[test]
+fn expanded_outcome_summon_square_scatter_all_assigned() {
+    let layout = "\
+kind: layout
+map_id: 1021
+seed: 4242
+round: 3
+blue:
+  units:
+  - {name: fortress, index: 0, position: {x: 0, y: -260}}
+  battle_skills:
+  - {name: wasp_swarm, positions: [{x: -180, y: -200}]}
+  - {name: underground_threat, positions: [{x: 180, y: -200}]}
+red:
+  units:
+  - {name: fortress, index: 0, position: {x: 0, y: -260}}
+";
+    let outcome = simulate_expanded_outcome_json(layout);
+    let blue = &outcome["blue"];
+    let summons = blue["summons"].as_array().unwrap();
+    assert_eq!(summons.len(), 2, "blue={blue}");
+    assert_eq!(summons[0]["spawned"], 12, "wasp_swarm={}", summons[0]);
+    assert_eq!(
+        summons[1]["spawned"], 36,
+        "underground_threat={}",
+        summons[1]
+    );
+    assert_eq!(blue["dynamic_score"], 0, "blue={blue}");
+}
+
+#[test]
+fn expanded_outcome_same_tick_missile_absorbed_on_spawn() {
+    let layout = "\
+kind: layout
+map_id: 1021
+seed: 4242
+round: 3
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -150}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 290, y: -10}}
+  battle_skills:
+  - {name: lightning_storm, positions: [{x: 0, y: 100}]}
+red:
+  units:
+  - {name: crawler, index: 0, position: {x: -275, y: -20}}
+  battle_skills:
+  - {name: shield_airdrop, standing: {position: {x: -255, y: -10}}}
+";
+    let outcome = simulate_expanded_outcome_json(layout);
+    let missiles = outcome["blue"]["missiles"].as_array().unwrap();
+    assert_eq!(missiles.len(), 1, "missiles={missiles:?}");
+    let m0 = &missiles[0];
+    assert_eq!(m0["index"], 0);
+    assert_eq!(m0["retained"], false);
+    assert_eq!(m0["status"], "absorbed");
+    assert_eq!(m0["triggered_tick"], 1);
+    assert_eq!(m0["resolved_tick"], 1);
+}

@@ -1385,12 +1385,17 @@ mod tests {
         let _scope =
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut opened = side();
-        while let Some(position) = crate::landing::landing(&opened, "marksman", false) {
-            let mut held = opened.units[0].clone();
-            held.index = opened.next_index.unit;
-            held.position = Some(position);
-            opened.next_index.unit += 1;
-            opened.units.push(held);
+        // Fill the main zone quickly with large footprints first, then close
+        // remaining gaps with marksmen so default purchase has zero space.
+        for filler in ["fortress", "marksman"] {
+            while let Some(position) = crate::landing::landing(&opened, filler, false) {
+                let mut held = opened.units[0].clone();
+                held.index = opened.next_index.unit;
+                held.type_name = filler.into();
+                held.position = Some(position);
+                opened.next_index.unit += 1;
+                opened.units.push(held);
+            }
         }
         let history = [moved(0, 310, 50), default_purchase(2)];
         let closed = close(&opened, &history);

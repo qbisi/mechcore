@@ -70,11 +70,48 @@ const TABLE_MEMBERS: [&str; 9] = [
 ];
 
 const TICKS_PER_ROW_GROUP: u64 = 1024;
+#[cfg(not(test))]
 const ROWS_PER_TICK_GROUP: usize = 1024;
 
 /// Hand each table to Arrow in bounded batches while the simulation is
 /// running. Only tick boundaries and the Parquet row limit end a row group.
 const ROWS_PER_BATCH: usize = 8192;
+
+#[cfg(not(test))]
+const fn ticks_per_row_group() -> u64 {
+    TICKS_PER_ROW_GROUP
+}
+
+#[cfg(not(test))]
+const fn rows_per_tick_group() -> usize {
+    ROWS_PER_TICK_GROUP
+}
+
+#[cfg(not(test))]
+const fn rows_per_batch() -> usize {
+    ROWS_PER_BATCH
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_LIMITS: std::cell::Cell<(u64, usize)> =
+        const { std::cell::Cell::new((TICKS_PER_ROW_GROUP, ROWS_PER_BATCH)) };
+}
+
+#[cfg(test)]
+fn ticks_per_row_group() -> u64 {
+    TEST_LIMITS.with(|limits| limits.get().0)
+}
+
+#[cfg(test)]
+fn rows_per_tick_group() -> usize {
+    usize::try_from(ticks_per_row_group()).unwrap()
+}
+
+#[cfg(test)]
+fn rows_per_batch() -> usize {
+    TEST_LIMITS.with(|limits| limits.get().1)
+}
 
 pub(crate) struct StorageWriter {
     directory: TempDir,
@@ -163,7 +200,7 @@ impl StorageWriter {
             ));
         }
         self.tick_hashes.push(tick_hash);
-        self.write_batches((u64::from(tick) + 1).is_multiple_of(TICKS_PER_ROW_GROUP))
+        self.write_batches((u64::from(tick) + 1).is_multiple_of(ticks_per_row_group()))
     }
 
     fn write_batches(&mut self, end_group: bool) -> Result<()> {
@@ -287,8 +324,9 @@ impl StorageWriter {
             Arc::new(Schema::new(tick_fields())),
             Track::Ticks,
         )?;
-        for start in (0..self.tick_hashes.len()).step_by(ROWS_PER_TICK_GROUP) {
-            let end = (start + ROWS_PER_TICK_GROUP).min(self.tick_hashes.len());
+        let tick_group = rows_per_tick_group();
+        for start in (0..self.tick_hashes.len()).step_by(tick_group) {
+            let end = (start + tick_group).min(self.tick_hashes.len());
             let batch = tick_batch(start, &self.tick_hashes[start..end])?;
             ticks.write(&batch)?;
             ticks.flush()?;
@@ -308,7 +346,7 @@ fn write_buffer<T>(
     encode: fn(&[T]) -> Result<Option<RecordBatch>>,
     end_group: bool,
 ) -> Result<()> {
-    if !end_group && rows.len() < ROWS_PER_BATCH {
+    if !end_group && rows.len() < rows_per_batch() {
         return Ok(());
     }
     if let Some(batch) = encode(rows)? {
@@ -2715,7 +2753,7 @@ fn checked_builder(
         )));
     }
     check_physical(&builder, label)?;
-    Ok(builder.with_batch_size(ROWS_PER_BATCH))
+    Ok(builder.with_batch_size(rows_per_batch()))
 }
 
 fn check_physical(
@@ -2760,7 +2798,8 @@ fn check_physical(
                     u64::from(min.cast_unsigned()),
                     u64::from(max.cast_unsigned()),
                 );
-                let window = |t: u64| t / TICKS_PER_ROW_GROUP;
+                let window_size = ticks_per_row_group();
+                let window = |t: u64| t / window_size;
                 if (label == "events" && min == 0)
                     || min > max
                     || window(min) != window(max)
@@ -3169,5 +3208,322 @@ mod tests {
         assert!(read_u32_list(&numbers, 0, "ids").is_err());
         assert_eq!(read_u32_list(&numbers, 1, "ids").unwrap(), [] as [u32; 0]);
         assert_eq!(read_u32_list(&numbers, 2, "ids").unwrap(), [2, 3]);
+    }
+
+    fn with_batch_limits<R>(
+        ticks_per_group: u64,
+        rows_per_batch: usize,
+        f: impl FnOnce() -> R,
+    ) -> R {
+        struct Reset((u64, usize));
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                super::TEST_LIMITS.with(|limits| limits.set(self.0));
+            }
+        }
+        let previous =
+            super::TEST_LIMITS.with(|limits| limits.replace((ticks_per_group, rows_per_batch)));
+        let _guard = Reset(previous);
+        f()
+    }
+
+    fn ref_catalog() -> &'static std::sync::Arc<mechcore_document::CompiledCatalog> {
+        static CATALOG: std::sync::OnceLock<std::sync::Arc<mechcore_document::CompiledCatalog>> =
+            std::sync::OnceLock::new();
+        CATALOG.get_or_init(|| {
+            let dir =
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+            std::sync::Arc::new(
+                mechcore_document::CompiledCatalog::load_pack(dir).expect("packs/reference loads"),
+            )
+        })
+    }
+
+    fn sample_context() -> crate::DurableContext {
+        crate::DurableContext {
+            combat_round: 1,
+            logic_step: crate::Rational {
+                numerator: 1,
+                denominator: 10,
+            },
+            time_units_per_second: 10,
+            match_seed: 42,
+        }
+    }
+
+    fn sample_layout() -> mechcore_document::Layout {
+        let catalog = ref_catalog();
+        let yaml = format!(
+            "kind: layout\ngame_build: {}\nseed: 42\nround: 1\nblue:\n  units:\n  - {{name: sniper, index: 0, position: {{x: 0, y: -50}}}}\nred:\n  units:\n  - {{name: trooper, index: 0, position: {{x: 5, y: -50}}}}\n",
+            catalog.build
+        );
+        catalog.parse_layout_yaml(yaml.as_bytes()).unwrap()
+    }
+
+    fn sample_unit(unit_id: u64, team_id: u32, unit_type_id: u32) -> crate::LiveUnitState {
+        crate::LiveUnitState {
+            active: true,
+            body_rotation: 0,
+            buffs: vec![],
+            collision_radius: 1,
+            control: None,
+            domain: crate::Domain::Ground,
+            formation_id: Some(u64::from(team_id) + 1),
+            life: crate::GaugeI32 {
+                current: 100,
+                maximum: 100,
+            },
+            mech_lock_target: None,
+            motion_state: crate::MotionState::Idle,
+            move_speed: 0,
+            original_team_id: team_id,
+            personal_shield: crate::PersonalShieldState {
+                active: false,
+                enabled: false,
+                energy: crate::GaugeI32 {
+                    current: 0,
+                    maximum: 0,
+                },
+            },
+            position: crate::QVec3 {
+                x: i64::try_from(unit_id).unwrap() * 100,
+                y: 0,
+                z: if team_id == 0 { -50 } else { 50 } << 32,
+            },
+            production_lines: vec![],
+            rebirth_count: 0,
+            siege_elapsed: None,
+            skills: vec![],
+            targetable: true,
+            team_id,
+            turret_rotation: None,
+            unit_id,
+            unit_type_id,
+            velocity: crate::QPlanar { x: 0, z: 0 },
+            visibility: crate::Visibility::Normal,
+        }
+    }
+
+    fn sample_formations() -> Vec<FormationState> {
+        (0..=1)
+            .map(|team_id| FormationState {
+                formation_id: u64::from(team_id) + 1,
+                team_id,
+                experience: 0,
+                max_experience: 1150_i64 << 32,
+            })
+            .collect()
+    }
+
+    fn sample_statistics() -> Vec<crate::DamageStatistics> {
+        (0..=1)
+            .map(|team_id| crate::DamageStatistics {
+                team_id,
+                recorder: crate::RecorderKind::Formation,
+                recorder_id: u64::from(team_id) + 1,
+                damage: 0,
+                damage_real: 0,
+                damage_taken: 0,
+                kills: 0,
+            })
+            .collect()
+    }
+
+    fn sample_settlement() -> crate::Settlement {
+        crate::Settlement {
+            formations: sample_formations(),
+            teams: vec![
+                crate::TeamSettlement {
+                    retained_contraptions: Vec::new(),
+                    score: 0,
+                    team_id: 0,
+                },
+                crate::TeamSettlement {
+                    retained_contraptions: Vec::new(),
+                    score: 0,
+                    team_id: 1,
+                },
+            ],
+        }
+    }
+
+    fn sample_identities(snapshot: &WorldSnapshot) -> crate::Identities {
+        let mut ids = crate::Identities::default();
+        for (team_id, name) in [(0_u32, "sniper"), (1_u32, "trooper")] {
+            let formation_id = u64::from(team_id) + 1;
+            let mut members = Vec::new();
+            let mut unit_type_id = 0;
+            for u in snapshot.live_units.iter().filter(|u| u.team_id == team_id) {
+                unit_type_id = u.unit_type_id;
+                members.push(u.unit_id);
+                ids.units.push(crate::UnitIdentity {
+                    initial_max_life: None,
+                    unit_id: u.unit_id,
+                    unit_type_id: u.unit_type_id,
+                    original_team_id: u.team_id,
+                    level: 1,
+                    origin: crate::UnitOrigin::Deployed { formation_id },
+                });
+            }
+            ids.formations.push(crate::FormationIdentity {
+                formation_id,
+                members,
+                name: name.into(),
+                placement_index: 0,
+                unit_type_id,
+                team_id,
+                level: 1,
+            });
+        }
+        ids
+    }
+
+    #[test]
+    fn table_batches_stay_in_their_tick_window() {
+        use std::io::Read as _;
+        with_batch_limits(8, 16, || {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("tick-window.mcfr");
+            let catalog = ref_catalog();
+            let sniper_id = u32::try_from(catalog.unit_id_from_type("sniper").unwrap()).unwrap();
+            let trooper_id = u32::try_from(catalog.unit_id_from_type("trooper").unwrap()).unwrap();
+            let snapshot = WorldSnapshot {
+                live_units: vec![sample_unit(1, 0, sniper_id), sample_unit(2, 1, trooper_id)],
+                formations: sample_formations(),
+                statistics: sample_statistics(),
+                ..WorldSnapshot::default()
+            };
+            let ids = sample_identities(&snapshot);
+            let empty = TransitionEvents { events: Vec::new() };
+            let one = TransitionEvents {
+                events: vec![crate::Event {
+                    subject: None,
+                    source: Some(ObjectRef::new(ObjectKind::Unit, 1)),
+                    source_team_id: Some(0),
+                    target: Some(ObjectRef::new(ObjectKind::Unit, 2)),
+                    payload: crate::EventPayload::Damage {
+                        amount: 25,
+                        skill_slot: Some(0),
+                    },
+                }],
+            };
+            let batch = TransitionEvents {
+                events: vec![one.events[0].clone(); 16],
+            };
+            let mut writer = crate::McfrWriter::create_with(
+                &path,
+                crate::Producer::Game,
+                catalog,
+                &sample_context(),
+                &sample_layout(),
+            )
+            .unwrap();
+            // Two full batches in the first window (`0..=7`), then one event in
+            // the next window at tick 8.
+            writer.append_canonical_tick_ref(&snapshot, &empty).unwrap();
+            for tick in 1..=8 {
+                let events = match tick {
+                    1 | 2 => &batch,
+                    8 => &one,
+                    _ => &empty,
+                };
+                writer.append_canonical_tick_ref(&snapshot, events).unwrap();
+            }
+            writer.finish(&sample_settlement(), &ids).unwrap();
+            let reader = crate::McfrReader::open_with(&path, catalog).unwrap();
+            assert_eq!(reader.events(2).unwrap(), batch);
+            assert_eq!(reader.events(7).unwrap(), empty);
+            assert_eq!(reader.events(8).unwrap(), one);
+            let mut archive = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+            for (member, expected) in [
+                ("ticks.parquet", [8, 1]),
+                ("units.parquet", [2 * 8, 2]),
+                ("events.parquet", [32, 1]),
+            ] {
+                let mut bytes = Vec::new();
+                archive
+                    .by_name(member)
+                    .unwrap()
+                    .read_to_end(&mut bytes)
+                    .unwrap();
+                let builder =
+                    parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder::try_new(
+                        bytes::Bytes::from(bytes),
+                    )
+                    .unwrap();
+                assert_eq!(
+                    builder
+                        .metadata()
+                        .row_groups()
+                        .iter()
+                        .map(parquet::file::metadata::RowGroupMetaData::num_rows)
+                        .collect::<Vec<_>>(),
+                    expected,
+                    "{member}"
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn publication_checks_a_split_unit_tick_and_preserves_empty_ticks() {
+        with_batch_limits(32, 16, || {
+            let directory = tempfile::tempdir().unwrap();
+            let catalog = ref_catalog();
+            let sniper_id = u32::try_from(catalog.unit_id_from_type("sniper").unwrap()).unwrap();
+            let trooper_id = u32::try_from(catalog.unit_id_from_type("trooper").unwrap()).unwrap();
+            let mut full = WorldSnapshot {
+                live_units: vec![sample_unit(1, 0, sniper_id)],
+                formations: sample_formations(),
+                statistics: sample_statistics(),
+                ..WorldSnapshot::default()
+            };
+            for unit_id in 2..=6 {
+                full.live_units.push(sample_unit(unit_id, 1, trooper_id));
+            }
+            let ids = sample_identities(&full);
+            let mut empty = full.clone();
+            empty.live_units.clear();
+            let events = TransitionEvents { events: Vec::new() };
+            for invalid in [false, true] {
+                let path = directory.path().join(format!("split-{invalid}.mcfr"));
+                let mut writer = crate::McfrWriter::create_with(
+                    &path,
+                    crate::Producer::Game,
+                    catalog,
+                    &sample_context(),
+                    &sample_layout(),
+                )
+                .unwrap();
+                // Ticks 0, 1, 2 hold 6 units each (18 rows across batch size 16):
+                // ticks 0..=1 fill 12 rows, and tick 2 splits with unit 6 in the
+                // second batch.
+                writer.append_canonical_tick_ref(&full, &events).unwrap();
+                writer.append_canonical_tick_ref(&full, &events).unwrap();
+                let mut split = full.clone();
+                if invalid {
+                    split.live_units.last_mut().unwrap().formation_id = Some(1);
+                }
+                for state in [&split, &empty, &empty, &full, &empty] {
+                    writer.append_canonical_tick_ref(state, &events).unwrap();
+                }
+                let result = writer.finish(&sample_settlement(), &ids);
+                if invalid {
+                    let error = result.unwrap_err().to_string();
+                    assert!(
+                        error.contains("tick 2") && error.contains("unit 6"),
+                        "{error}"
+                    );
+                    assert!(!path.exists());
+                } else {
+                    let hashes = result.unwrap();
+                    let reader = crate::McfrReader::open_with(&path, catalog).unwrap();
+                    assert_eq!(reader.hashes(), &hashes);
+                    for (tick, expected) in (2..).zip([&full, &empty, &empty, &full, &empty]) {
+                        assert_eq!(&reader.state(tick).unwrap(), expected);
+                    }
+                }
+            }
+        });
     }
 }

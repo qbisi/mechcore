@@ -387,7 +387,7 @@ fn deadline_and_illegal_deploy_adjudicate_as_concede() {
             &format!("exec python3 bot.py {flag}"),
             "--no-reinforce",
             "--timeout",
-            "1",
+            "0.2",
             "--log",
             "adj.jsonl",
         ];

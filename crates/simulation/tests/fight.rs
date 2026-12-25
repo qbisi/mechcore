@@ -681,6 +681,46 @@ red:
 #[test]
 fn prepared_search_parallel_matches_serial_when_turned_unit_regains_life_priority() {
     use std::sync::{Arc, atomic::AtomicUsize};
+    struct PrefixHashSink {
+        max_tick: u32,
+        writer: Option<mechcore_mcfr::McfrWriter>,
+        hashes: Vec<String>,
+    }
+    impl mechcore_mcfr::FrameSink for &mut PrefixHashSink {
+        type Output = ();
+        fn on_start(&mut self, header: &mechcore_mcfr::FrameHeader) -> mechcore_mcfr::Result<()> {
+            self.writer = Some(mechcore_mcfr::McfrWriter::hash_only(&header.context)?);
+            Ok(())
+        }
+        fn on_tick(
+            &mut self,
+            tick: u32,
+            state: &mechcore_mcfr::WorldSnapshot,
+            events: &mechcore_mcfr::TransitionEvents,
+        ) -> mechcore_mcfr::Result<std::ops::ControlFlow<()>> {
+            let hash = self
+                .writer
+                .as_mut()
+                .unwrap()
+                .append_tick(state.clone(), events)?
+                .tick_hash;
+            self.hashes.push(hash);
+            Ok(if tick >= self.max_tick {
+                std::ops::ControlFlow::Break(())
+            } else {
+                std::ops::ControlFlow::Continue(())
+            })
+        }
+        fn on_finish(
+            self,
+            _identities: &mechcore_mcfr::Identities,
+            _settlement: &mechcore_mcfr::Settlement,
+        ) -> mechcore_mcfr::Result<()> {
+            Ok(())
+        }
+        fn on_abort(self, _reason: mechcore_mcfr::AbortReason) {}
+    }
+
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
         mechcore_document::CompiledCatalog::test_mechabellum(),
     );
@@ -721,23 +761,27 @@ red:
   - {name: arclight, index: 7, level: 2, position: {x: -260, y: -80}, source: joined}
 ";
     let parsed = mechcore_document::parse_yaml(layout).unwrap();
-    let serial = simulate(
-        catalog(),
-        &parsed,
-        Record::Hash,
-        &SimulationOptions::default().with_parallelism(Parallelism::Serial),
-    )
-    .unwrap();
-    let parallel = simulate(
-        catalog(),
-        &parsed,
-        Record::Hash,
-        &SimulationOptions::default().with_parallelism(Parallelism::Adaptive {
-            active_jobs: Arc::new(AtomicUsize::new(1)),
-            max_threads: 4,
-        }),
-    )
-    .unwrap();
-    assert_eq!(parallel.steps, serial.steps);
-    assert_eq!(parallel.hashes, serial.hashes);
+    // Run through tick 100 (well past the tick-61 turn and re-acquisition window)
+    // and stop early via cooperative sink ControlFlow::Break to keep test time bounded.
+    let run_prefix = |parallelism: Parallelism| {
+        let mut sink = PrefixHashSink {
+            max_tick: 100,
+            writer: None,
+            hashes: Vec::new(),
+        };
+        let _ = mechcore_simulation::simulate_into(
+            catalog(),
+            &parsed,
+            &SimulationOptions::default().with_parallelism(parallelism),
+            &mut sink,
+        );
+        sink.hashes
+    };
+    let serial = run_prefix(Parallelism::Serial);
+    let parallel = run_prefix(Parallelism::Adaptive {
+        active_jobs: Arc::new(AtomicUsize::new(1)),
+        max_threads: 4,
+    });
+    assert_eq!(serial.len(), 101);
+    assert_eq!(parallel, serial);
 }
