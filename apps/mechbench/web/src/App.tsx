@@ -38,11 +38,20 @@ function formatClientError(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+function initialDrawerOpen(): boolean {
+  if (typeof window === 'undefined') return true;
+  if (window.innerWidth < 960) return false;
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('session')) return false;
+  if (parseHashDoc(window.location.hash)) return false;
+  return true;
+}
+
 function WorkbenchApp() {
   const { locale, t } = useI18n();
   const client = useEngineClient();
   const [activeTab, setActiveTab] = useState<TopTab>('player');
-  const [drawerOpen, setDrawerOpen] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState<boolean>(initialDrawerOpen);
 
   const [capabilities, setCapabilities] = useState<HostCapabilities | null>(null);
   const [catalog, setCatalog] = useState<CatalogJson | null>(null);
@@ -106,6 +115,7 @@ function WorkbenchApp() {
         setSessions((prev) => [opened, ...prev.filter((s) => s.id !== opened.id)]);
         setActiveSessionId(opened.id);
         setActiveTab('player');
+        if (window.innerWidth < 960) setDrawerOpen(false);
         setError(null);
         return true;
       } catch (err) {
@@ -137,6 +147,7 @@ function WorkbenchApp() {
         setSessions((prev) => [refreshed, ...prev.filter((s) => s.id !== refreshed.id)]);
         setActiveSessionId(refreshed.id);
         setActiveTab('player');
+        if (window.innerWidth < 960) setDrawerOpen(false);
         setError(null);
       } catch (err) {
         setError(formatClientError(err));

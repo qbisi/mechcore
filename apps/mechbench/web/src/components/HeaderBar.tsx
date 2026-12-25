@@ -45,14 +45,18 @@ export function HeaderBar({
       <div className="header-actions">
         {fsms.length > 0 && (
           <span
-            className="pill"
+            className="pill pill-fsm"
             title={`Active ModPack FSMs: ${fsms.join(', ')}`}
           >
             FSM: {fsms.length}
           </span>
         )}
 
-        <span className={`pill pill-${mode}`} aria-label={t.nav.runtimeMode(mode)}>
+        <span
+          className={`pill pill-pack pill-${mode}`}
+          aria-label={t.nav.runtimeMode(mode)}
+          title={`${mode.toUpperCase()}${capabilities?.pack_id ? ` · ${capabilities.pack_id}` : ''}${capabilities ? ` · ${capabilities.game_build}` : ''}`}
+        >
           {mode.toUpperCase()}
           {capabilities?.pack_id ? ` · ${capabilities.pack_id}` : ''}
           {capabilities ? ` · ${capabilities.game_build}` : ''}
