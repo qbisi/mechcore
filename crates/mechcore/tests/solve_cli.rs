@@ -1,6 +1,8 @@
 #![cfg(feature = "mechabellum-tests")]
 //! Integration tests for `mechcore solve`.
 
+mod support;
+
 use std::{fs, path::Path, process::Command};
 
 use serde_json::{Value, json};
@@ -19,58 +21,8 @@ fn cli(dir: &Path, args: &[&str]) -> std::process::Output {
         .unwrap()
 }
 
-fn make_open_match(dir: &Path) -> String {
-    let bot = r#"import json, sys
-for line in sys.stdin:
-    if not line.strip():
-        continue
-    msg = json.loads(line)
-    if msg["method"] == "initialize":
-        print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"name": "prep"}}), flush=True)
-    elif msg["method"] == "solve":
-        p = msg["params"]["problem"]
-        side = msg["params"]["side"]
-        st = p["state"]
-        r = st["round"]
-        if r == 0:
-            off = st[side]["offers"][0]
-            acts = [{"type": "choose_advance_team", "index": 0, "name": off["team"], "specialist": off["specialist"]}]
-        elif r == 1:
-            unlocked = set(st[side]["unlocked_units"])
-            pick = next(u for u in ("crawler", "fang", "marksman", "arclight", "mustang") if u not in unlocked)
-            acts = [{"type": "unlock_unit", "name": pick}]
-        else:
-            offers = st.get("reinforce_offers") or []
-            if offers:
-                acts = [{"type": "choose_reinforce_item", "index": len(offers) - 1, "name": offers[-1]["name"]}]
-            else:
-                acts = []
-            if side == "red" and r == 2:
-                acts.append({"type": "concede"})
-        print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"actions": acts}}), flush=True)
-"#;
-    fs::write(dir.join("prep.py"), bot).unwrap();
-    let out = cli(
-        dir,
-        &[
-            "arena",
-            "new",
-            "--seed",
-            "7",
-            "--map",
-            "1011",
-            "--blue",
-            "exec python3 prep.py",
-            "--red",
-            "exec python3 prep.py",
-        ],
-    );
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout).unwrap()
+fn make_open_match(_dir: &Path) -> String {
+    support::sample_rpc_match_yaml().to_owned()
 }
 
 const REVERSE_RPC_SOLVER: &str = r#"import json, sys

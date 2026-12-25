@@ -1,4 +1,6 @@
 #![cfg(feature = "mechabellum-tests")]
+mod support;
+
 use std::{fs, path::PathBuf, process::Command};
 
 #[test]
@@ -644,60 +646,18 @@ with [values](n, [order]) as (values (1, 'FROM WHERE'), (2, 'a''b')) select n, [
     assert_eq!(fs::read_to_string(&path).unwrap(), invalid);
 }
 
-fn simple_arena_match(directory: &std::path::Path, extra_args: &[&str], out_name: &str) -> PathBuf {
-    let bot = directory.join("simple_bot.py");
-    if !bot.exists() {
-        fs::write(
-            &bot,
-            r"import json
-while True:
-    try:
-        line = input()
-    except EOFError:
-        break
-    if not line.strip():
-        continue
-    msg = json.loads(line)
-    if msg['method'] == 'initialize':
-        print(json.dumps({'jsonrpc': '2.0', 'id': msg['id'], 'result': {'name': 'simple'}}), flush=True)
-    elif msg['method'] == 'solve':
-        p = msg['params']['problem']
-        side = msg['params']['side']
-        st = p['state']
-        if st['round'] == 0:
-            off = st[side]['offers'][0]
-            acts = [{'type': 'choose_advance_team', 'index': 0, 'name': off['team'], 'specialist': off['specialist']}]
-        else:
-            offers = st.get('reinforce_offers') or []
-            acts = [{'type': 'choose_reinforce_item', 'index': len(offers) - 1, 'name': offers[-1]['name']}] if offers else []
-        print(json.dumps({'jsonrpc': '2.0', 'id': msg['id'], 'result': {'actions': acts}}), flush=True)
-",
-        )
-        .unwrap();
-    }
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_mechcore"));
-    cmd.env(
-        "MECHCORE_PROFILE",
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
-    )
-    .current_dir(directory)
-    .args([
-        "arena",
-        "new",
-        "--blue",
-        "python3 simple_bot.py",
-        "--red",
-        "python3 simple_bot.py",
-    ])
-    .args(extra_args);
-    let out = cmd.output().unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+fn simple_arena_match(
+    directory: &std::path::Path,
+    seed: i32,
+    map: i32,
+    max_round: i32,
+    reinforce: bool,
+    full_tech_loadout: bool,
+    out_name: &str,
+) -> PathBuf {
+    let yaml = support::simple_match_yaml(seed, map, max_round, reinforce, full_tech_loadout);
     let path = directory.join(out_name);
-    fs::write(&path, out.stdout).unwrap();
+    fs::write(&path, yaml).unwrap();
     path
 }
 
@@ -758,37 +718,13 @@ fn format_expanded_writes_mapping_loadout_and_round_trips_compact() {
             );
         };
 
-    let path = simple_arena_match(
-        directory.path(),
-        &[
-            "--seed",
-            "7",
-            "--map",
-            "1001",
-            "--max-round",
-            "1",
-            "--no-reinforce",
-        ],
-        "match.yaml",
-    );
+    let path = simple_arena_match(directory.path(), 7, 1001, 1, false, false, "match.yaml");
     let compact_text = fs::read_to_string(&path).unwrap();
     assert!(!compact_text.contains("tech_loadout: full"));
     assert!(compact_text.contains("tech_loadout:\n    fortress: ["));
     assert_expanded_round_trip(&path, &compact_text, false);
 
-    let full_path = simple_arena_match(
-        directory.path(),
-        &[
-            "--seed",
-            "7",
-            "--map",
-            "1001",
-            "--max-round",
-            "1",
-            "--full-tech",
-        ],
-        "full.yaml",
-    );
+    let full_path = simple_arena_match(directory.path(), 7, 1001, 1, true, true, "full.yaml");
     let full_text = fs::read_to_string(&full_path).unwrap();
     assert!(full_text.contains("tech_loadout: full"));
     assert_expanded_round_trip(&full_path, &full_text, true);
@@ -841,8 +777,12 @@ fn partial_and_opening_match_documents_verify() {
     let directory = tempfile::tempdir().unwrap();
     let full_path = simple_arena_match(
         directory.path(),
-        &["--seed", "12345", "--map", "1011", "--max-round", "3"],
-        "two_rounds.yaml",
+        12345,
+        1011,
+        3,
+        true,
+        false,
+        "three_rounds.yaml",
     );
     let (ok, report) = verify_doc(&full_path);
     assert!(ok, "{report}");
@@ -895,11 +835,7 @@ fn final_result_verifies_the_last_fight_without_a_next_state() {
         mechcore_document::CompiledCatalog::test_mechabellum(),
     );
     let directory = tempfile::tempdir().unwrap();
-    let base_path = simple_arena_match(
-        directory.path(),
-        &["--seed", "12345", "--map", "1011", "--max-round", "1"],
-        "base.yaml",
-    );
+    let base_path = simple_arena_match(directory.path(), 12345, 1011, 1, true, false, "base.yaml");
     let mut weak = mechcore_document::r#match::read(&fs::read(&base_path).unwrap())
         .unwrap()
         .unwrap();
@@ -908,39 +844,24 @@ fn final_result_verifies_the_last_fight_without_a_next_state() {
     weak.turns.truncate(1);
     weak.turns[0].state.blue.reactor_core = 1;
     weak.turns[0].state.blue.units.truncate(1);
-    let seed_path = directory.path().join("weak.yaml");
-    fs::write(
-        &seed_path,
-        mechcore_document::r#match::canonical_yaml(&weak).unwrap(),
+    let mut game = mechcore_engine::MatchGame::reopen_match_with(
+        std::sync::Arc::clone(mechcore_engine::SimulationCatalog::test_mechabellum()),
+        weak,
+        1,
+        None,
+        None,
     )
     .unwrap();
-    let loaded_out = Command::new(env!("CARGO_BIN_EXE_mechcore"))
-        .env(
-            "MECHCORE_PROFILE",
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
-        )
-        .current_dir(directory.path())
-        .args([
-            "arena",
-            "load",
-            seed_path.to_str().unwrap(),
-            "--round",
-            "1",
-            "--blue",
-            "python3 simple_bot.py",
-            "--red",
-            "python3 simple_bot.py",
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        loaded_out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&loaded_out.stderr)
-    );
+    game.advance_round(
+        mechcore_document::r#match::TurnActions::default(),
+        false,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .unwrap();
+    let terminal_yaml = game.canonical_yaml().unwrap();
     let terminal_path = directory.path().join("terminal.yaml");
-    fs::write(&terminal_path, &loaded_out.stdout).unwrap();
-    let mut term = mechcore_document::r#match::read(&loaded_out.stdout)
+    fs::write(&terminal_path, &terminal_yaml).unwrap();
+    let mut term = mechcore_document::r#match::read(terminal_yaml.as_bytes())
         .unwrap()
         .unwrap();
     let result = term.result.as_ref().unwrap();

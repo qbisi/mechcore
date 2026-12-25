@@ -14,11 +14,36 @@ fn ref_catalog() -> &'static std::sync::Arc<CompiledCatalog> {
     })
 }
 
+fn shared_seed7_recording() -> &'static Path {
+    static SHARED: std::sync::OnceLock<(tempfile::TempDir, PathBuf)> = std::sync::OnceLock::new();
+    &SHARED
+        .get_or_init(|| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = build_recording_with_seed(dir.path(), 7);
+            (dir, path)
+        })
+        .1
+}
+
+fn shared_query_cache() -> &'static Path {
+    static CACHE: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| tempfile::tempdir().unwrap()).path()
+}
+
 fn recording(directory: &Path) -> PathBuf {
-    recording_with_seed(directory, 7)
+    let dest = directory.join("fight-7.mcfr");
+    fs::copy(shared_seed7_recording(), &dest).unwrap();
+    dest
 }
 
 fn recording_with_seed(directory: &Path, seed: u32) -> PathBuf {
+    if seed == 7 {
+        return recording(directory);
+    }
+    build_recording_with_seed(directory, seed)
+}
+
+fn build_recording_with_seed(directory: &Path, seed: u32) -> PathBuf {
     let output = directory.join(format!("fight-{seed}.mcfr"));
     let layout = directory.join("reference-sniper-vs-guardian.yaml");
     if !layout.exists() {
@@ -50,8 +75,7 @@ fn query(recording: &Path, arguments: &[&str]) -> (i32, serde_json::Value) {
 }
 
 fn queries(recordings: &[&std::ffi::OsStr], arguments: &[&str]) -> (i32, serde_json::Value) {
-    let cache = tempfile::tempdir().unwrap();
-    queries_in(cache.path(), recordings, arguments)
+    queries_in(shared_query_cache(), recordings, arguments)
 }
 
 fn queries_in(
