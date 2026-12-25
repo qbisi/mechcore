@@ -4,7 +4,7 @@
 //! Common numeric attributes are mapped via [`super::effects`], while
 //! specialized technology kinds also attach combat mechanisms (lifesteal,
 //! auto-recovery, shields, armor, domain bonuses, air-attack toggles,
-//! secondary damage, buffs, interception, production lines, bursts, stealth,
+//! secondary damage, buffs, interception, production lines, bursts,
 //! execute thresholds, siege mode, wreckage recovery, rebirth, burrow, repair,
 //! terrain clearing, kill explosions, flight/landing, buff immunity, target
 //! priority, death explosions, percent-life damage, chaining, cloaking,
@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Deref;
 
 use mechcore_document::build_catalog::{
-    BuildCatalog, InterceptBlock, StealthBlock, SupportBlock, TechnologyEffectRow,
+    BuildCatalog, InterceptBlock, SupportBlock, TechnologyEffectRow,
 };
 
 use crate::{
@@ -38,8 +38,7 @@ use super::{
         AdditionalDamage, AutoRecovery, BuffSource, Burrow, CarriedShield, Chain, ClearRangeItem,
         ControlRecovery, DeadExplosion, EnergyShield, FlyTech, KillExplosion, LifeSteal, MeleeMode,
         MoveAbilityAttack, MoveAbilityRangeItem, ProductionLine, Rebirth, RebirthFollow,
-        RecoveryState, Repair, RvoRadiusChange, SpawnShield, Stealth, SweepIntensify,
-        WreckageRecovery,
+        RecoveryState, Repair, RvoRadiusChange, SpawnShield, SweepIntensify, WreckageRecovery,
     },
 };
 
@@ -78,9 +77,6 @@ const MOVE_SUMMON: &str = "moveAbilitySummonTechDatas";
 
 /// Catalog kind for multi-projectile burst-modifying technologies.
 const MULTI_ATTACK: &str = "multiAttackTechnologies";
-
-/// Catalog kind for low-life stealth technologies.
-const STEALTH: &str = "stealthTechData";
 
 /// Catalog kind for execute-threshold technologies.
 const DEAD_LINE: &str = "deadLineTechDatas";
@@ -142,7 +138,7 @@ const SPAWN_SHIELD: &str = "spawnAdvancedShieldTechDatas";
 const MELEE: &str = "meleeModeTechData";
 
 /// Technology kinds implemented by this module.
-const IMPLEMENTED: [&str; 42] = [
+const IMPLEMENTED: [&str; 41] = [
     PLAIN,
     LIFESTEAL,
     AUTO_RECOVERY,
@@ -161,7 +157,6 @@ const IMPLEMENTED: [&str; 42] = [
     DEAD_SUMMON,
     MOVE_SUMMON,
     MULTI_ATTACK,
-    STEALTH,
     DEAD_LINE,
     MOVE_ABILITY_ATTACK,
     MOVE_ABILITY_RANGE_ITEM,
@@ -271,8 +266,6 @@ pub(crate) struct Technology {
     pub(crate) auto_recovery: Option<AutoRecovery>,
     /// Personal energy shield source, if this technology grants one.
     pub(crate) energy_shield: Option<EnergyShield>,
-    /// Low-life stealth source, if this technology grants one.
-    pub(crate) stealth: Option<Stealth>,
     /// Per-level execute threshold life table and shield-ignore flag.
     pub(crate) dead_line: Option<(Vec<i64>, bool)>,
     /// Per-level link distance table (Q32.32 metres) and group configuration.
@@ -433,8 +426,6 @@ pub(crate) struct UnitSources {
 /// on death.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SingleSources {
-    /// Low-life stealth source.
-    pub(crate) stealth: Option<Stealth>,
     /// Wreckage-recovery on-kill healing source.
     pub(crate) wreckage: Option<WreckageRecovery>,
     /// Post-death rebirth source.
@@ -739,14 +730,6 @@ fn support_block_line(
     })
 }
 
-const fn stealth_block_source(block: StealthBlock, can_disable: bool) -> Stealth {
-    Stealth {
-        trigger_life_rate_q32: block.trigger_life_rate,
-        duration_q32: block.duration,
-        can_disable,
-    }
-}
-
 /// Decodes the terrain kinds cleared by a terrain-clearing technology.
 fn clear_range_item_of(
     row: &Row<'_>,
@@ -1039,9 +1022,6 @@ impl TechnologyEffects {
                 lifesteal,
                 auto_recovery,
                 energy_shield,
-                stealth: row
-                    .stealth
-                    .map(|block| stealth_block_source(block, can_disable)),
                 wreckage: row.wreckage.clone().map(|block| WreckageRecovery {
                     time_q32: block.time,
                     distance: block.distance,
@@ -1267,7 +1247,6 @@ impl TechnologyEffects {
             sources.lifesteal.extend(technology.lifesteal);
             sources.auto_recovery.extend(technology.auto_recovery);
             sources.energy_shield.extend(technology.energy_shield);
-            sources.single.stealth = sources.single.stealth.or(technology.stealth);
             if sources.single.wreckage.is_none() {
                 sources.single.wreckage.clone_from(&technology.wreckage);
             }
@@ -1737,7 +1716,6 @@ fn provider_of(
         DEAD_SUMMON | REBIRTH | DEAD_ACID | DEAD_EXPLOSIVE => EffectProvider::DeadEffect,
         MOVE_SUMMON => EffectProvider::MoveAbilitySummon,
         EXTRA_WEAPON => EffectProvider::ExtraSkill,
-        STEALTH => EffectProvider::StealthTech,
         DEAD_LINE => EffectProvider::DeadLine,
         MOVE_ABILITY_ATTACK => EffectProvider::MoveAbilityAttackIntensify,
         MOVE_ABILITY_RANGE_ITEM => EffectProvider::MoveAbilityRangeItem,
@@ -1981,8 +1959,8 @@ mod tests {
     use std::collections::BTreeSet;
 
     use mechcore_document::build_catalog::{
-        BuffBlock, CycleBlock, DeadAcidBlock, RebirthBlock, StealthBlock, SupportBlock,
-        SupportOffset, TechnologyEffectRow, WreckageBlock,
+        BuffBlock, CycleBlock, DeadAcidBlock, RebirthBlock, SupportBlock, SupportOffset,
+        TechnologyEffectRow, WreckageBlock,
     };
 
     use super::{Row, TechnologyEffects};
@@ -2343,38 +2321,6 @@ mod tests {
         assert!(crate::data::lock_target(&skill, false, false));
         // A skill that locks under a main skill that does not is written 1.
         assert!(!crate::data::lock_target(&skill, false, true));
-    }
-
-    /// A stealth technology hands its unit the share of its life and the
-    /// duration `StealthTechSystem` reads, and nothing else.
-    #[test]
-    fn a_stealth_technology_hands_its_unit_a_source() {
-        let _scope = mechcore_document::CompiledCatalog::enter_scope(
-            mechcore_document::CompiledCatalog::test_mechabellum(),
-        );
-        let table = probe("vortex", "stealthTechData", |effect| {
-            effect.stealth = Some(StealthBlock {
-                trigger_life_rate: 2_147_483_648,
-                duration: 17_179_869_184,
-            });
-        });
-        assert_eq!(table.corrections(&[9], "vortex", 1).unwrap().as_slice(), []);
-        let sources = table.sources(&[9], "vortex").unwrap();
-        assert_eq!(
-            sources.single.stealth,
-            Some(super::Stealth {
-                trigger_life_rate_q32: 1 << 31,
-                duration_q32: 4 << 32,
-                can_disable: true,
-            })
-        );
-        assert_eq!(
-            table
-                .providers(&[9], "vortex")
-                .into_keys()
-                .collect::<Vec<_>>(),
-            [super::EffectProvider::StealthTech]
-        );
     }
 
     /// A technology kind claimed by a `ModPack` `behaviors_v1` FSM writes no

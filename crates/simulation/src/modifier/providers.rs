@@ -38,8 +38,6 @@ pub(crate) enum EffectProvider {
     MoveAbilitySummon,
     /// Extra weapon skill attachment.
     ExtraSkill,
-    /// Low-life stealth activation.
-    StealthTech,
     /// Execute threshold on main-skill hits.
     DeadLine,
     /// Surfacing speed and post-surfacing attack empowerment.
@@ -85,9 +83,8 @@ pub(crate) enum EffectProvider {
 impl EffectProvider {
     /// Canonical deterministic order in which providers are activated,
     /// deactivated, and switched on a unit.
-    pub(crate) const ALL: [Self; 35] = [
+    pub(crate) const ALL: [Self; 34] = [
         Self::InterceptMissile,
-        Self::StealthTech,
         Self::MechGroup,
         Self::WreckageRecovery,
         Self::Burrow,

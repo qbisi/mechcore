@@ -1,7 +1,7 @@
 //! Periodic area-of-effect repair aura for units carrying a repair technology.
 //!
 //! Active owners are sorted by `(z, x)` on fight start (with later arrivals
-//! appended). Each tick after stealth updates, enabled owners advance their
+//! appended). Each tick after late FSM updates, enabled owners advance their
 //! interval timer and, upon reaching the source's interval, heal eligible
 //! nearby units by the truncated sum of level-scaled flat life and max-life
 //! rate. Disabled clocks stay reset at zero until re-enabled.

@@ -89,7 +89,6 @@ mod shield;
 mod skill;
 mod spawn_shield;
 mod statistics;
-mod stealth;
 mod super_deployment;
 mod support_unit;
 mod sweep;
@@ -752,8 +751,6 @@ struct Simulation {
     next_recovery_order: u64,
     /// Tick counter since the last terrain-clearing sweep.
     clear_range_item_time: i32,
-    /// Damage-triggered stealth subsystem.
-    stealth: stealth::StealthSystem,
     /// Declarative `ModPack` FSM behavior runtime (`behaviors_v1`).
     fsm: fsm::FsmRuntime,
     /// On-kill wreckage-recovery healing subsystem.
@@ -971,7 +968,6 @@ impl Simulation {
             repair: repair::RepairSystem::default(),
             next_recovery_order: 0,
             clear_range_item_time: 0,
-            stealth: stealth::StealthSystem::default(),
             wreckage: wreckage::WreckageSystem::default(),
             burrow: burrow::BurrowSystem::default(),
             rebirth: rebirth::RebirthSystem::default(),
@@ -1648,14 +1644,13 @@ impl Simulation {
         self.drop_dead_owners_lines();
         self.deactivate_dead_interceptions();
         // Post-death subsystems in deterministic order: wreckage recovery,
-        // burrowing, neutral crystal collisions, terrain clearing, siege mode,
-        // stealth, and continuous repair.
+        // burrowing, neutral crystal collisions, terrain clearing, late FSM phases, and continuous repair.
         self.step_wreckage();
         self.step_burrows()?;
         self.step_building_collisions();
         self.step_clear_range_items()?;
         self.step_fsm_phase(mechcore_document::FsmPhase::PostTerrain)?;
-        self.step_stealth();
+        self.step_fsm_phase(mechcore_document::FsmPhase::BeforeRepair)?;
         self.step_repair()?;
         // Tear down the defeated team's towers and constructions when its last
         // standing unit dies or converts this tick (skipped if the fight was
@@ -1861,7 +1856,7 @@ impl Simulation {
             self.clear_buffs_as_the_fight_ends(&mut events)?;
             self.score_the_fight()?;
             self.clear_terrains_as_the_fight_ends()?;
-            self.end_stealth_as_the_fight_ends();
+            self.fsm_on_fight_ending()?;
             self.end_wreckage_as_the_fight_ends();
             self.end_burrows_as_the_fight_ends()?;
             self.end_rebirths_as_the_fight_ends();
@@ -2109,7 +2104,7 @@ impl Simulation {
         let mut ignored = Vec::new();
         self.clear_buffs_as_the_fight_ends(&mut ignored)?;
         self.clear_terrains_as_the_fight_ends()?;
-        self.end_stealth_as_the_fight_ends();
+        self.fsm_on_fight_ending()?;
         self.fsm_on_fight_end()?;
         self.end_wreckage_as_the_fight_ends();
         self.end_burrows_as_the_fight_ends()?;

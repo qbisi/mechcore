@@ -16,7 +16,6 @@ impl Simulation {
         for provider in EffectProvider::ALL {
             match provider {
                 EffectProvider::InterceptMissile => self.activate_interceptions(),
-                EffectProvider::StealthTech => self.enter_stealth_fight(),
                 EffectProvider::MechGroup => self.start_groups(),
                 EffectProvider::WreckageRecovery => self.enter_wreckage_fight(),
                 EffectProvider::Burrow => self.enter_burrow_fight(),
@@ -75,7 +74,6 @@ impl Simulation {
         for provider in EffectProvider::ALL {
             match provider {
                 EffectProvider::InterceptMissile => self.activate_interception(unit),
-                EffectProvider::StealthTech => self.add_stealth_unit(unit),
                 EffectProvider::MechGroup => self.activate_group_unit(unit),
                 EffectProvider::WreckageRecovery => self.add_wreckage_unit(unit),
                 EffectProvider::Burrow => self.add_burrow_unit(unit),
@@ -143,15 +141,18 @@ impl Simulation {
                 EffectProvider::SkillSearchTarget => self.switch_life_priority(unit, false),
                 EffectProvider::Buff => self.deactivate_buff_cycles(unit),
                 EffectProvider::SecondaryDamageIntensify => self.deactivate_secondary_damage(unit),
-                EffectProvider::DeadEffect => self.actors.get_mut(&unit).expect("actor identity is stable").dead_effects_active = false,
+                EffectProvider::DeadEffect => {
+                    self.actors
+                        .get_mut(&unit)
+                        .expect("actor identity is stable")
+                        .dead_effects_active = false;
+                }
                 EffectProvider::AdvancedEnergyShield => self.deactivate_carried_shield(unit),
                 EffectProvider::Fsm => self.fsm_on_death(unit)?,
                 // Every dead unit's interceptors are deactivated together,
                 // after the summons the deaths make
                 // (`Simulation::deactivate_dead_interceptions`).
                 EffectProvider::InterceptMissile
-                // A dead unit's stealth ends with it.
-                | EffectProvider::StealthTech
                 | EffectProvider::LifeSteal
                 | EffectProvider::EnergyShield
                 | EffectProvider::SweepSkillIntensify
@@ -190,7 +191,6 @@ impl Simulation {
     ///   skills (and joined main-group siblings) plus support-skill lines.
     /// - Self-sourced buffs are cleared on disable; periodic buff cycles
     ///   halt and restart from zero elapsed time on re-enable.
-    /// - Stealth reveals the unit and marks it triggered on disable.
     /// - Mech-group providers remove/re-add the unit from/to team groups.
     /// - Carried battlefield shields deactivate preserving energy on disable
     ///   and reactivate with that energy on enable; personal energy shields
@@ -281,7 +281,6 @@ impl Simulation {
                     self.switch_support_skill_line(actor_id, technology, on);
                 }
             }
-            EffectProvider::StealthTech => self.switch_stealth(actor_id, on),
             EffectProvider::MechGroup => self.switch_group_unit(actor_id, on),
             EffectProvider::AdvancedEnergyShield => self.switch_carried_shield(actor_id, on),
             EffectProvider::RvoRadiusChange => self.switch_rvo_radius_change(actor_id, on),

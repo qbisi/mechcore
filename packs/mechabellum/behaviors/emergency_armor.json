@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "machines": [
+    {
+      "id": "emergency_armor_fsm",
+      "bind": { "kind": "tech_kind", "effect_kind": "stealthTechData" },
+      "phase": "before_repair",
+      "vars": { "elapsed": 0, "disables": 0 },
+      "initial": "unlisted",
+      "states": [
+        { "name": "unlisted" },
+        { "name": "pending" },
+        { "name": "suppressed", "visibility": "normal" },
+        { "name": "active" },
+        { "name": "spent", "visibility": "normal" }
+      ],
+      "transitions": [
+        {
+          "on": "fight_start",
+          "from": ["unlisted"],
+          "guard": { "op": "not_travelling" },
+          "to": "pending"
+        },
+        {
+          "on": "mid_join",
+          "from": ["unlisted"],
+          "guard": { "op": "fpoint_life_ratio_le", "ratio_q32": "tech:stealth.trigger_life_rate" },
+          "to": "active",
+          "actions": [{ "op": "conceal", "visibility": "stealth" }]
+        },
+        {
+          "on": "mid_join",
+          "from": ["unlisted"],
+          "to": "pending"
+        },
+        {
+          "on": "life_changed",
+          "from": ["pending"],
+          "guard": { "op": "fpoint_life_ratio_le", "ratio_q32": "tech:stealth.trigger_life_rate" },
+          "to": "active",
+          "actions": [{ "op": "conceal", "visibility": "stealth" }]
+        },
+        {
+          "on": "tech_disable",
+          "from": ["pending", "suppressed"],
+          "to": "suppressed",
+          "actions": [{ "op": "add_var", "var": "disables", "value": 1 }]
+        },
+        {
+          "on": "tech_enable",
+          "from": ["suppressed"],
+          "actions": [{ "op": "sub_var", "var": "disables", "value": 1 }]
+        },
+        {
+          "on": "tech_enable",
+          "from": ["suppressed"],
+          "guard": { "op": "var_cmp", "var": "disables", "cmp": "gt", "rhs": 0 },
+          "stop": true
+        },
+        {
+          "on": "tech_enable",
+          "from": ["suppressed"],
+          "guard": { "op": "fpoint_life_ratio_le", "ratio_q32": "tech:stealth.trigger_life_rate" },
+          "to": "active",
+          "actions": [{ "op": "conceal", "visibility": "stealth" }]
+        },
+        {
+          "on": "tech_enable",
+          "from": ["suppressed"],
+          "to": "pending"
+        },
+        {
+          "on": "tech_disable",
+          "from": ["active"],
+          "to": "spent"
+        },
+        {
+          "on": "tick",
+          "from": ["active"],
+          "guard": { "op": "var_cmp", "var": "elapsed", "cmp": "fpoint_gt", "rhs": "tech:stealth.duration" },
+          "to": "spent"
+        },
+        {
+          "on": "tick",
+          "from": ["active"],
+          "actions": [{ "op": "add_var", "var": "elapsed", "value": "const:logic_delta_q32" }]
+        },
+        {
+          "on": "fight_ending",
+          "from": ["active", "suppressed", "spent"],
+          "actions": [{ "op": "set_visibility", "visibility": "normal" }]
+        }
+      ]
+    }
+  ]
+}
