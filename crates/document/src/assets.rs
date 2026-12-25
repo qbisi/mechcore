@@ -5,7 +5,7 @@
 //! asset-directory containment safety, and uniform file reading across
 //! directory packs and `.mpack` archives. Client-specific rendering/VFX/HUD
 //! schemas live in the opaque `visuals` JSON object and are owned by host
-//! clients (`mechbench`).
+//! clients.
 //!
 //! Pure simulation loading (`ModPack::load` / `ModPack::load_with_overlays`)
 //! performs zero asset file I/O; hosts opt in via [`ModPack::load_assets`].

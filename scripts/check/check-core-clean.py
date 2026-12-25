@@ -445,10 +445,9 @@ def is_test_source_path(rel_path: Path) -> bool:
 def scan_repo(root: Path) -> dict[str, list[str]]:
     findings: dict[str, list[str]] = {cat: [] for cat in ALL_CATEGORIES}
 
-    # 1. Hard-fail scan: crates/, apps/mechbench/crates/, package.nix, apps/mechbench/package.nix
-    rust_files = iter_files(root, ("crates", "apps/mechbench/crates"), (".rs",))
-    nix_files = iter_files(root, ("package.nix", "apps/mechbench/package.nix"), (".nix",))
-    web_files = iter_files(root, ("apps/mechbench/web/src", "apps/mechbench/web/tests"), (".ts", ".tsx", ".js", ".mjs"))
+    # 1. Hard-fail scan of core sources and packaging.
+    rust_files = iter_files(root, ("crates",), (".rs",))
+    nix_files = iter_files(root, ("package.nix",), (".nix",))
 
     for path in rust_files:
         rel = path.relative_to(root)
@@ -495,13 +494,6 @@ def scan_repo(root: Path) -> dict[str, list[str]]:
         for lineno, raw in enumerate(text.splitlines(), 1):
             code = raw.split("#", 1)[0]
             if GAME_VERSION_RE.search(code):
-                findings["game_version_ref"].append(f"{rel}:{lineno}: {raw.strip()}")
-
-    for path in web_files:
-        rel = path.relative_to(root)
-        text = path.read_text(encoding="utf-8", errors="replace")
-        for lineno, raw in enumerate(text.splitlines(), 1):
-            if GAME_VERSION_RE.search(raw):
                 findings["game_version_ref"].append(f"{rel}:{lineno}: {raw.strip()}")
 
     # 2. Ratchet scan on docs/spec/

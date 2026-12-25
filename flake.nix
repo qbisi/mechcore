@@ -30,9 +30,6 @@
         mechcore = final.callPackage ./package.nix {
           gitRev = self.shortRev or self.dirtyShortRev or "unknown";
         };
-        mechbench = final.callPackage ./apps/mechbench/package.nix {
-          gitRev = self.shortRev or self.dirtyShortRev or "unknown";
-        };
       };
 
       packages = forAllSystems (
@@ -44,13 +41,13 @@
           };
         in
         {
-          inherit (pkgs) mechcore mechbench;
+          inherit (pkgs) mechcore;
           default = pkgs.mechcore;
         }
       );
 
       checks = forAllSystems (system: {
-        inherit (self.packages.${system}) mechcore mechbench;
+        inherit (self.packages.${system}) mechcore;
       });
 
       formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixfmt-tree);

@@ -47,7 +47,7 @@
 
 ## 显式数据包门面（`MechEngine`）
 
-`MechEngine` 持有单个已编译的 `Arc<SimulationCatalog>`（内部封装 `Arc<CompiledCatalog>` 与全部战斗规则表），是所有上层宿主（`mechcore` CLI、`mechbench`、外部 Rust 集成方）的统一入口：
+`MechEngine` 持有单个已编译的 `Arc<SimulationCatalog>`（内部封装 `Arc<CompiledCatalog>` 与全部战斗规则表），是所有上层宿主（`mechcore` CLI、外部 Rust 集成方）的统一入口：
 
 - **构造与叠加**：
   - `MechEngine::load_pack(path)`：从磁盘 `ModPack` 目录或 `.mpack` 归档（见 [`pack.md`](../document/pack.md)）加载并编译；

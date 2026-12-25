@@ -2,11 +2,6 @@
 
 A deterministic Mechabellum simulator and recording toolkit.
 
-Interactive battle playback and the 3D/2D unit codex are developed in
-[`apps/mechbench`](apps/mechbench/README.md) (local web workbench and MCP App
-shell backed by `mechcore rpc`) on top of
-[`mechcore-engine`](crates/engine/README.md).
-
 ## Downloads
 
 Latest static Linux `musl` binaries built from `master` (via nightly.link):

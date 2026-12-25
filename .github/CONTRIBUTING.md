@@ -112,8 +112,8 @@ that matters enough to cite has already earned its exit.
 
 While `mechcore` is in its reverse-alignment and modularization transition
 phase, this repository remains *All Rights Reserved* (see [`LICENSE`](../LICENSE)).
-Once decoupling is complete—stripping reverse-alignment tooling, game-specific
-`catalogs/`, and `mechbench`, and moving catalogs and unit/card mechanics to
+Once decoupling is complete—removing remaining game-specific data
+and moving catalogs and unit/card mechanics to
 external mods—the project will be **re-initialized with a fresh Git history**
 and released under OSI-approved open-source licenses:
 
@@ -128,7 +128,7 @@ By submitting a pull request during this interim phase, you agree that:
 1. You have the right to submit the contribution and grant the repository
    maintainer permission to include it in this repository.
 2. Contributions solely to reverse-alignment tooling, `catalogs/`, or
-   `mechbench` will not carry over into the open-source repository.
+   the former workbench application will not carry over into the open-source repository.
 3. For contributions to core crates that carry forward, you grant permission
    for your code to be carried into the re-initialized repository and
    relicensed under the planned OSI-approved licenses above.

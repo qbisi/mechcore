@@ -1,11 +1,6 @@
 .DS_Store
 *.pyc
 /.venv/
-/apps/mechbench/target/
-/apps/mechbench/web/dist/
-/apps/mechbench/web/dist-pages/
-/apps/mechbench/web/node_modules/
-/apps/mechbench/web/*.tsbuildinfo
 /reports/
 /target/
 /work/

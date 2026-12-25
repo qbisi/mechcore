@@ -202,7 +202,7 @@
 
 ## 视觉与本地化资产清单（`assets/`）
 
-`assets/` 为宿主客户端提供本地化文本、二进制/静态文件索引与可选视觉配置。`mechcore-document` 只负责**薄容器级契约**：校验清单顶层 Schema 版本、跨叠层执行 RFC 7396 合并、将每个相对路径重定基（rebase）至其声明源包（`AssetRef { pack_id, path }`）、强制路径防逃逸与存在性校验，以及统一从目录包或 `.mpack` 归档读取声明文件字节（`LoadedAssets::read_file` / `MechEngine::read_asset_bytes`）。具体的渲染管线、VFX 预设、骨骼绑定与 HUD 排版协议完全由客户端宿主（如 `mechbench`）自由演进，不在 `mechcore` 中做强类型锁死。
+`assets/` 为宿主客户端提供本地化文本、二进制/静态文件索引与可选视觉配置。`mechcore-document` 只负责**薄容器级契约**：校验清单顶层 Schema 版本、跨叠层执行 RFC 7396 合并、将每个相对路径重定基（rebase）至其声明源包（`AssetRef { pack_id, path }`）、强制路径防逃逸与存在性校验，以及统一从目录包或 `.mpack` 归档读取声明文件字节（`LoadedAssets::read_file` / `MechEngine::read_asset_bytes`）。具体的渲染管线、VFX 预设、骨骼绑定与 HUD 排版协议完全由客户端宿主自由演进，不在 `mechcore` 中做强类型锁死。
 
 ### 清单文件 `assets/manifest.json`
 

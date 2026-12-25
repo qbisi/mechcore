@@ -21,7 +21,7 @@ concurrency:
 # guess which checks were still to come; the caches below are what keep a run
 # that changed nothing a job reads cheap.
 jobs:
-  # Build the flake's package checks (`mechcore` and `mechbench`) on master on
+  # Build the flake's `mechcore` package check on master on
   # every supported native platform. Only master publishes newly built store
   # paths to Cachix.
   nix:
