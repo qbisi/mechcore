@@ -24,9 +24,8 @@ Code that only holds on macOS goes behind `cfg(target_os = "macos")`. What
 each CI job checks is in the comments of `.github/workflows/ci.yml`.
 
 Run `cargo fmt --all` before committing (plus
-`cargo fmt --manifest-path apps/mechbench/Cargo.toml --all` and
-`cargo fmt --manifest-path mechcore-tools/Cargo.toml --all` when touching those
-workspaces); CI checks formatting.
+`cargo fmt --manifest-path apps/mechbench/Cargo.toml --all` when touching that
+workspace); CI checks formatting.
 
 Master requires the `gate` status, which `.github/workflows/gate.yml` posts
 when every check is green. Pull requests merge by rebase, the only method
@@ -64,9 +63,10 @@ once is cheaper than every branch racing it.
   their keys and the named queries the binary carries;
   `docs/spec/mechcore/cli.md` holds the contract. `diff` stays the tool for
   whether and where two recordings first differ.
-- **Game-specific alignment.** While this monorepo also houses commercial-game
-  alignment tooling, live-game capture, decompilation, version pinning, and
-  corpus rules live in `mechcore-tools/README.md`.
+- **Game-specific alignment.** Live-game capture, decompilation, private
+  game-rule docs, and replay corpus tooling live in the external `mechtools`
+  repository (`mechtools` and `mct` CLIs); `mechcore` must remain independent
+  of `mechtools`.
 
 # Commits
 

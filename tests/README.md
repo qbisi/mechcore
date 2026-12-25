@@ -14,17 +14,17 @@
 - **必须来自实机**：钉住的战斗文档必须为 `source: game`（录制自 `GAME_VERSION` 对应真机），不得写入模拟器生成的哈希；`game_build` 字段保持省略（随 [`GAME_VERSION`](../GAME_VERSION) 生效）。
 - **只存复现输入与结果，不提交录制**：仓库仅保留 `.yaml` 夹具及断言（`asserts`），MCFR 录制文件留在本地 `work/`，永不提交。
 - **Crate 单测不得读取本目录**：本目录专供 `mechcore verify` 与 CI 回归消费；各 crate 的合成软件契约夹具应放在各自 crate 下的 `tests/fixtures/`（见 [crates/README.md](../crates/README.md#what-a-test-reads)）。
-- **文件头注释**：每份夹具顶部注释简述该样本验证的现象、对照基线与实机结论；机制规则正文统一沉淀在 [`docs/rules/`](../docs/rules/)，不写在本目录 README 中。
+- **文件头注释**：每份夹具顶部注释简述该样本验证的现象、对照基线与实机结论；机制规则正文统一沉淀在外部 `mechtools` 知识库中，不写在本目录 README 中。
 
 ## 验证与对齐命令
 
 - **离线全量回归（CI 同款）**：`scripts/check/check-scripts.sh`（并行调用 `mechcore verify` 校验 `tests/` 下全部 `.yaml`）。
-- **实机录制与批量对齐**：使用 [`mechcore-tools`](../mechcore-tools/docs/cli.md#fixtures)（详见 [capture-and-align skill](../mechcore-tools/skills/capture-and-align/SKILL.md)）：
+- **实机录制与批量对齐**：使用外部 `mechtools` 仓库提供的 `mechtools` CLI（`capture-and-align` skill）：
   ```sh
-  mechcore-tools capture <layout> --to mcfr /tmp/mechcore/<name>.mcfr --seed <seed>
+  mechtools capture <layout> --to mcfr /tmp/mechcore/<name>.mcfr --seed <seed>
   mechcore convert /tmp/mechcore/<name>.mcfr --to fight tests/<bucket>/<name>.yaml
   ```
-  版本升级批量重录与审核执行 `mechcore-tools fixtures plan --all` → `fixtures run --all --level 0` → `fixtures review` → `fixtures apply --approved`。
+  版本升级批量重录与审核执行 `mechtools fixtures plan --all` → `fixtures run --all --level 0` → `fixtures review` → `fixtures apply --approved`。
 
 ## 标准单位布局
 
@@ -39,4 +39,4 @@
 | `m5-rotated` | 旋转编队与侧向目标 |
 | `m6-formations` | 双编队对阵 Crawler 集群与 Marksman |
 
-关于实机录制读法、旁路探针通道（`--probe` 与 `mechcore-tools probe query`）及机制研究/证人（witness）核验方法，见 [`mechcore-tools/skills/capture-and-align/SKILL.md`](../mechcore-tools/skills/capture-and-align/SKILL.md)。
+关于实机录制读法、旁路探针通道（`--probe` 与 `mechtools probe query`）及机制研究/证人（witness）核验方法，见外部 `mechtools` 仓库的 `capture-and-align` skill。

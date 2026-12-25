@@ -2,8 +2,7 @@
 #
 # A Stormcaller's `interval_offset` is zero, so it draws no stagger and its
 # current interval is the composed interval exactly — the one kind of unit an
-# interval correction can be read off directly, as
-# `docs/rules/combat.md` explains.
+# interval correction can be read off directly.
 #
 # Launcher Overload carries three corrections at once, on three different
 # numbers:

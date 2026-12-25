@@ -67,10 +67,8 @@ mod tests {
         assert_eq!(full("interceptor", 1), None);
     }
 
-    /// The formula `docs/rules/unit_experience.md` states: a level needs the
-    /// first level's experience times that level's factor, rounded half up.
-    /// Vulcan is the one row it does not produce, and the rules document
-    /// says how it differs.
+    /// Each level needs the first level's experience times that level's factor,
+    /// rounded half up. Vulcan is the one row it does not produce.
     #[test]
     fn every_row_but_vulcans_follows_the_formula() {
         const FACTORS: [(i64, i64); 8] = [
