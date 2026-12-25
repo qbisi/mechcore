@@ -1033,23 +1033,12 @@ pub fn verify(economy: &Economy, stated: &Stated) -> Result<Prediction, String> 
     Ok(found)
 }
 
-#[cfg(all(test, feature = "convert", feature = "mechabellum-tests"))]
-mod tests {
-    use super::{Stream, deal, stated};
-
-    /// Nothing but a match takes this path.
-    #[test]
-    fn a_layout_is_not_a_match() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        assert!(stated(b"kind: layout\nround: 1\n").unwrap().is_none());
-        assert!(stated(b"not a document at all").unwrap().is_none());
-    }
+#[cfg(test)]
+mod stream_tests {
+    use super::Stream;
 
     #[test]
     fn an_all_zero_state_is_refused() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         assert!(Stream::from_state([0; 4]).is_err());
         let seeded = Stream::seeded(1);
         assert_eq!(Stream::from_state(seeded.state()).unwrap(), seeded);
@@ -1084,6 +1073,20 @@ mod tests {
         again.skip(1);
         assert_eq!(stream.state(), again.state());
         assert_ne!(Stream::seeded(1).state(), Stream::seeded(2).state());
+    }
+}
+
+#[cfg(all(test, feature = "mechabellum-tests"))]
+mod tests {
+    use super::{Stream, deal, stated};
+
+    /// Nothing but a match takes this path.
+    #[test]
+    fn a_layout_is_not_a_match() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        assert!(stated(b"kind: layout\nround: 1\n").unwrap().is_none());
+        assert!(stated(b"not a document at all").unwrap().is_none());
     }
 
     /// Dealing twice from one position gives one answer.

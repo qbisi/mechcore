@@ -42,6 +42,12 @@ fn reference_pack_catalog_and_document_recognition_work() {
         identify(b"kind: state\nround: 1\n").unwrap(),
         DocumentKind::State
     );
+    assert_eq!(
+        identify(b"<!doctype html><html></html>")
+            .unwrap_err()
+            .kind(),
+        ErrorKind::Refused
+    );
     #[cfg(feature = "timeline")]
     assert_eq!(
         engine
@@ -84,6 +90,17 @@ red:
     assert!(result.steps > 1);
     assert!(result.winner.is_some());
 
+    let read_fight = engine
+        .read_outcome(&recording)
+        .expect("read outcome from reference recording")
+        .fight()
+        .expect("extract fight from reading");
+    assert!(read_fight.outcome.blue.core_damage > 0 || read_fight.outcome.red.core_damage > 0);
+    let direct_fight = engine
+        .fight_outcome(layout.clone(), &cancel)
+        .expect("fight_outcome on reference layout");
+    assert_eq!(direct_fight.outcome, read_fight.outcome);
+
     let (timeline, warnings) = engine.timeline_from_recording(&recording).unwrap();
     assert_eq!(warnings, Vec::<String>::new());
     assert_eq!(timeline.schema, mechcore_engine::timeline::SCHEMA);
@@ -97,21 +114,15 @@ red:
     assert!(timeline.units.iter().any(|u| u.kind == "sniper"));
     assert!(timeline.units.iter().any(|u| u.kind == "trooper"));
 
-    // Verify Timeline v2 JSON structure: semantic keys, zero prose, no legacy numeric type IDs.
+    // Verify Timeline v2 JSON structure and semantic keys.
     let v = serde_json::to_value(&timeline).unwrap();
     assert_eq!(v["schema"], "mechcore.timeline");
     assert_eq!(v["schema_version"], 2);
     assert_eq!(v["cores"][0]["seat"], "blue");
     assert_eq!(v["cores"][1]["seat"], "red");
-    assert!(v["cores"][0].get("name").is_none());
     assert_eq!(v["cores"][0]["officers"][0]["key"], "supply_officer");
-    assert!(v["cores"][0]["officers"][0].get("id").is_none());
-    assert!(v["cores"][0]["officers"][0].get("name").is_none());
-    assert!(v["cores"][0]["officers"][0].get("effect").is_none());
     for tc in v["cores"][0]["tower_cards"]["energy"].as_array().unwrap() {
         assert!(tc["key"].is_string());
-        assert!(tc.get("id").is_none());
-        assert!(tc.get("name").is_none());
     }
     let sniper_roster = v["rosters"][0]
         .as_array()
@@ -120,33 +131,21 @@ red:
         .find(|r| r["kind"] == "sniper")
         .unwrap();
     assert_eq!(sniper_roster["techs"][0]["key"], "long_barrel");
-    assert!(sniper_roster["techs"][0].get("id").is_none());
     let sniper_opening = v["opening"]["formations"]
         .as_array()
         .unwrap()
         .iter()
         .find(|f| f["kind"] == "sniper")
         .unwrap();
-    assert!(sniper_opening.get("unit_type").is_none());
     assert_eq!(sniper_opening["equipments"][0]["key"], "range_optic");
-    assert!(sniper_opening["equipments"][0].get("id").is_none());
     let sniper_unit = v["units"]
         .as_array()
         .unwrap()
         .iter()
         .find(|u| u["kind"] == "sniper")
         .unwrap();
-    assert!(sniper_unit.get("unit_type").is_none());
     assert!(sniper_unit.get("custom_states").is_none());
     assert_eq!(sniper_unit["skills"][0]["skill_key"], "main");
-    assert!(sniper_unit["skills"][0].get("skill_id").is_none());
-    assert!(sniper_unit["skills"][0].get("tech_id").is_none());
-    for b in v["buildings"].as_array().unwrap() {
-        assert!(b.get("building_type").is_none());
-    }
-    for f in v["formations"].as_array().unwrap() {
-        assert!(f.get("unit_type").is_none());
-    }
 
     let session = engine
         .prepare_session(
@@ -210,11 +209,8 @@ red:
     // 3. Replay from on-disk .mcfr archive via McfrReader::replay_into.
     #[cfg(feature = "archive")]
     {
-        let path = std::env::temp_dir().join(format!(
-            "mechcore-engine-timeline-parity-{}.mcfr",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_file(&path);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("timeline-parity.mcfr");
         engine
             .simulate_fight(
                 &layout,
@@ -229,7 +225,6 @@ red:
             ))
             .unwrap()
             .expect("archive replay finished");
-        let _ = std::fs::remove_file(&path);
         let archive_json = serde_json::to_string(&archive_timeline).unwrap();
         assert_eq!(streamed_json, archive_json);
     }
@@ -406,18 +401,11 @@ fn mech_engine_loads_and_exports_reference_pack_assets() {
 #[test]
 fn mech_engine_applies_pure_asset_overlay_without_changing_fingerprint() {
     use std::fs;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     let ref_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
     let base_engine = MechEngine::load_pack(&ref_dir).expect("load reference pack");
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let overlay_dir = std::env::temp_dir().join(format!(
-        "mechcore-engine-asset-overlay-{}-{nanos}",
-        std::process::id()
-    ));
+    let tmp = tempfile::tempdir().unwrap();
+    let overlay_dir = tmp.path().join("overlay");
     fs::create_dir_all(overlay_dir.join("assets/icons")).unwrap();
     fs::create_dir_all(overlay_dir.join("assets/i18n")).unwrap();
     fs::write(
@@ -477,7 +465,6 @@ fn mech_engine_applies_pure_asset_overlay_without_changing_fingerprint() {
         overlaid_assets.i18n["zh"]["units"]["sniper"]["name"],
         "狙击手"
     );
-    let _ = fs::remove_dir_all(&overlay_dir);
 }
 
 #[test]

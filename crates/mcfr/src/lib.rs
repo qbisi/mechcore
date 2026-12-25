@@ -11,7 +11,7 @@ mod error;
 #[cfg(feature = "archive")]
 mod event_table;
 mod evidence;
-#[cfg(all(test, feature = "archive"))]
+#[cfg(test)]
 mod hashed_content;
 mod identities;
 mod metadata;

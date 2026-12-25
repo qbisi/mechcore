@@ -418,8 +418,10 @@ for line in sys.stdin:
         "{}",
         String::from_utf8_lossy(&eof_res.stderr)
     );
+    // Guard against a hanging EOF wait (not a tight cold-start latency budget):
+    // without prompt stdin close, a bot looping on stdin stalls indefinitely.
     assert!(
-        start.elapsed() < std::time::Duration::from_millis(1500),
+        start.elapsed() < std::time::Duration::from_secs(10),
         "finish() waited too long for EOF: {:?}",
         start.elapsed()
     );

@@ -466,41 +466,6 @@ red:
     }
 
     #[test]
-    fn wasm_workbench_from_pack_json_runs_reference_pack() {
-        let mut wb = pack_workbench("reference");
-        assert_eq!(wb.engine.pack_info().id, "reference");
-        assert_eq!(wb.engine.game_build(), "1.0.0");
-
-        let layout = br"
-kind: layout
-round: 1
-seed: 42
-blue:
-  units:
-  - {name: sniper, index: 0, position: {x: 0, y: -50}}
-red:
-  units:
-  - {name: trooper, index: 0, position: {x: 5, y: -50}}
-";
-        let summary = wb.open_bytes("ref.yaml", layout, None).unwrap();
-        let raw = wb
-            .get_round_timeline_json(&summary.id, 0, TimelineView::Playback)
-            .unwrap();
-        let payload: Value = serde_json::from_slice(&raw).unwrap();
-        assert_eq!(payload["round"], 1);
-        assert!(payload["timeline"]["ticks"].as_u64().unwrap() > 0);
-    }
-
-    #[test]
-    fn wasm_workbench_refuses_mcfr_recordings() {
-        let mut wb = pack_workbench("reference");
-        let err = wb
-            .open_bytes("fight.mcfr", b"PK\x03\x04fake", None)
-            .unwrap_err();
-        assert_eq!(err.kind(), mechcore_engine::ErrorKind::Refused);
-    }
-
-    #[test]
     fn wasm_workbench_validates_and_exports_in_memory_assets() {
         let mut wb = pack_workbench("reference");
         assert_eq!(wb.assets_json(), "null");

@@ -681,6 +681,7 @@ dependencies = [
  "mechcore-simulation",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

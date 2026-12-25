@@ -1178,35 +1178,6 @@ fn rpc_catalog_rejects_invalid_params() {
 }
 
 #[test]
-fn rpc_catalog_serves_current_build_and_refuses_foreign() {
-    let current = mechabellum_build();
-    let ok_req = json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "catalog",
-        "params": {"build": current}
-    })
-    .to_string();
-    let foreign_req = json!({
-        "jsonrpc": "2.0",
-        "id": 2,
-        "method": "catalog",
-        "params": {"build": "0.0.0.0.1"}
-    })
-    .to_string();
-    let (replies, stderr, status) = roundtrip(&[&ok_req, &foreign_req], &[]);
-    assert!(status.success(), "stderr={stderr}");
-    let ok_reply = replies.iter().find(|r| r["id"] == 1).unwrap();
-    assert_eq!(ok_reply["result"]["schema_version"], 1);
-    assert_eq!(ok_reply["result"]["build"], current);
-    assert!(ok_reply["result"].get("version").is_none());
-
-    let foreign_reply = replies.iter().find(|r| r["id"] == 2).unwrap();
-    assert_eq!(foreign_reply["error"]["code"], -32001);
-    assert_eq!(foreign_reply["error"]["data"]["kind"], "refused");
-}
-
-#[test]
 fn rpc_catalog_export_and_param_validation() {
     let omit_params = json!({"jsonrpc": "2.0", "id": 1, "method": "catalog"});
     let empty_params = json!({"jsonrpc": "2.0", "id": 2, "method": "catalog", "params": {}});

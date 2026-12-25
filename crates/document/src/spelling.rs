@@ -307,7 +307,7 @@ pub(crate) fn flow(value: &Value, out: &mut String) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
+#[cfg(test)]
 mod tests {
     use yaml_serde::Value;
 
@@ -321,11 +321,9 @@ mod tests {
     /// keeps a name, a gauge and a build readable and a number quoted.
     #[test]
     fn a_string_is_bare_only_when_it_reads_back_as_itself() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         for bare in [
-            "marksman",
-            "vortex-fire_badger",
+            "sniper",
+            "trooper-brawler",
             "124/450",
             "0.0.0.0.1",
             "1a",
@@ -345,8 +343,6 @@ mod tests {
     #[test]
     fn syntactic_formatters_preserve_old_build_and_names() {
         const OLD_BUILD: &str = "0.0.0.0.1";
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let old_layout = format!(
             "\
 kind: layout
@@ -354,18 +350,18 @@ game_build: {OLD_BUILD}
 seed: 7
 round: 2
 blue:
-  officers: [secondary_equipment_expert]
+  officers: [supply_officer]
   units:
-  - {{name: fang, index: 0, position: {{x: 5, y: -120}}, equipments: [small_amplifying_core]}}
+  - {{name: trooper, index: 0, position: {{x: 5, y: -120}}, equipments: [range_optic]}}
 red:
   units:
-  - {{name: marksman, index: 0, position: {{x: 0, y: -120}}}}
+  - {{name: sniper, index: 0, position: {{x: 0, y: -120}}}}
 "
         );
         let formatted = super::format_syntactic_layout(old_layout.as_bytes()).unwrap();
         assert!(formatted.contains(OLD_BUILD));
-        assert!(formatted.contains("small_amplifying_core"));
-        assert!(formatted.contains("secondary_equipment_expert"));
+        assert!(formatted.contains("range_optic"));
+        assert!(formatted.contains("supply_officer"));
 
         let old_fight = format!(
             "\
@@ -376,10 +372,10 @@ seed: 7
 round: 1
 blue:
   units:
-  - {{name: fang, index: 0, position: {{x: 0, y: -120}}, equipments: [small_amplifying_core]}}
+  - {{name: trooper, index: 0, position: {{x: 0, y: -120}}, equipments: [range_optic]}}
 red:
   units:
-  - {{name: marksman, index: 0, position: {{x: 0, y: 120}}}}
+  - {{name: sniper, index: 0, position: {{x: 0, y: 120}}}}
 outcome:
   blue: {{core_damage: 0}}
   red: {{core_damage: 100}}
@@ -393,7 +389,7 @@ asserts:
             super::format_syntactic_fight(old_fight.as_bytes(), |sql| Ok(sql.to_uppercase()))
                 .unwrap();
         assert!(formatted_fight.contains(OLD_BUILD));
-        assert!(formatted_fight.contains("small_amplifying_core"));
+        assert!(formatted_fight.contains("range_optic"));
         assert!(formatted_fight.contains("SELECT 1"));
 
         let old_match = format!(

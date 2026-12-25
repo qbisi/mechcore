@@ -210,15 +210,23 @@ function bootLivePlayer({ rounds, fetchRound, fetchImpl, autoplay = false, title
   };
   windowObj.window = windowObj;
 
-  const scripts = [
-    'sandworm-motion', 'sprites', 'scene3d', 'board3d', 'model-sizes', 'models3d',
-    'models/01-12', 'models/13-24', 'models/worm', 'models/25-2002',
-    'snapshot', 'terrain', 'skill-icons', 'deployment',
-    'opening', 'spawn', 'settlement', 'hud', 'roster', 'arsenal', 'player',
-  ];
-  const bundle = scripts.map((name) => source(name)).join('\n');
-  const scene = vm.runInNewContext(bundle + '\n;Scene3D;', context);
+  const scene = getPlayerBundleScript().runInNewContext(context);
   return { player: windowObj.player, document, elements, getEl, scene, advance: (time) => animationCallback(time) };
+}
+
+let cachedPlayerBundleScript = null;
+function getPlayerBundleScript() {
+  if (!cachedPlayerBundleScript) {
+    const scripts = [
+      'sandworm-motion', 'sprites', 'scene3d', 'board3d', 'model-sizes', 'models3d',
+      'models/01-12', 'models/13-24', 'models/worm', 'models/25-2002',
+      'snapshot', 'terrain', 'skill-icons', 'deployment',
+      'opening', 'spawn', 'settlement', 'hud', 'roster', 'arsenal', 'player',
+    ];
+    const bundle = scripts.map((name) => source(name)).join('\n');
+    cachedPlayerBundleScript = new vm.Script(bundle + '\n;Scene3D;');
+  }
+  return cachedPlayerBundleScript;
 }
 
 const deferred = () => {

@@ -812,11 +812,14 @@ mod tests {
         assert!(conceded.conceded());
         assert!(conceded.after(&Action::Concede).is_err());
     }
+}
+
+#[cfg(test)]
+mod match_result_tests {
+    use super::*;
 
     #[test]
     fn evaluate_match_result_timeout_is_always_draw() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         for (blue, red) in [(320, 1266), (402, 12), (500, 500)] {
             let (result, stop_without_next) = evaluate_match_result(13, Some(13), blue, red);
             let result = result.expect("round limit produces a match result");
@@ -830,5 +833,31 @@ mod tests {
         let result = result.expect("core knockout produces a match result");
         assert_eq!(result.winner, Winner::Red);
         assert!(!stop_without_next);
+    }
+
+    #[test]
+    fn evaluate_match_result_double_ko_is_always_draw() {
+        for (round, blue, red) in [(8, 0, -200), (13, -300, -50), (5, 0, 0)] {
+            let (result, stop_without_next) = evaluate_match_result(round, Some(13), blue, red);
+            let result = result.expect("mutual knockout produces a match result");
+            assert_eq!(result.round, round);
+            assert_eq!(result.winner, Winner::Draw);
+            assert!(!stop_without_next);
+        }
+    }
+
+    #[test]
+    fn evaluate_match_result_single_ko_and_ongoing() {
+        let (blue_win, stop_blue) = evaluate_match_result(10, Some(13), 100, -50);
+        assert_eq!(blue_win.expect("blue wins").winner, Winner::Blue);
+        assert!(!stop_blue);
+
+        let (red_win, stop_red) = evaluate_match_result(13, Some(13), 0, 50);
+        assert_eq!(red_win.expect("red wins").winner, Winner::Red);
+        assert!(!stop_red);
+
+        let (ongoing, stop_ongoing) = evaluate_match_result(12, Some(13), 402, 12);
+        assert!(ongoing.is_none());
+        assert!(!stop_ongoing);
     }
 }

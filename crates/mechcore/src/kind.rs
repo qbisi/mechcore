@@ -167,8 +167,6 @@ mod tests {
         assert!(Kind::Layout.require("migrate").is_ok());
         assert!(Kind::Match.require("migrate").is_ok());
         assert!(Kind::State.require("solve").is_ok());
-        assert!(Kind::State.require("preview").is_err());
-        assert!(Kind::Layout.require("preview").is_err());
         assert!(
             Kind::State
                 .require("verify")

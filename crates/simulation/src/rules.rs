@@ -1849,15 +1849,12 @@ fn explosion_from_catalog(src: &bc::ExplosionConfig) -> ExplosionConfig {
     }
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
-mod tests {
-    use super::*;
+#[cfg(test)]
+mod pure_tests {
+    use super::CollisionRadius;
 
     #[test]
     fn collision_radius_preserves_catalog_metres_and_rejects_off_grid_values() {
-        let _scope = mechcore_document::CompiledCatalog::enter_scope(
-            mechcore_document::CompiledCatalog::test_mechabellum(),
-        );
         for (metres, millimetres) in [(0.0, 0), (0.001, 1), (4.125, 4_125)] {
             let radius = CollisionRadius::try_from(metres).unwrap();
             assert_eq!(radius.0, millimetres);
@@ -1866,6 +1863,11 @@ mod tests {
             assert!(CollisionRadius::try_from(invalid).is_err());
         }
     }
+}
+
+#[cfg(all(test, feature = "mechabellum-tests"))]
+mod tests {
+    use super::*;
 
     #[test]
     fn si_values_quantize_to_the_internal_integer_grid() {

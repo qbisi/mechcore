@@ -1366,27 +1366,14 @@ impl Stats {
     }
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
-mod tests {
-    use super::{Channel, Correction, Entry, Index, Overlay, Stats};
-    use crate::rules::{SimulationConfig, UnitDomain};
+#[cfg(test)]
+mod pure_tests {
+    use super::{Correction, Entry, Index, Overlay};
 
-    fn marksman() -> crate::rules::UnitConfig {
-        SimulationConfig::load()
-            .unwrap()
-            .units
-            .get("marksman")
-            .unwrap()
-            .clone()
-    }
-
-    /// Heavy Missile's +2 triples a Stormcaller rocket's 42000, and a rate
-    /// that leaves less than 1 leaves 1.
+    /// A `+2` projectile-life rate triples base life `42_000`, and a rate
+    /// that leaves less than `1` clamps to `1`.
     #[test]
     fn a_projectile_life_rate_multiplies_the_rows_life() {
-        let _scope = mechcore_document::CompiledCatalog::enter_scope(
-            mechcore_document::CompiledCatalog::test_mechabellum(),
-        );
         let rated = |add, reduce| {
             Overlay::of(&[Entry {
                 index: Index::ProjectileLife,
@@ -1401,6 +1388,21 @@ mod tests {
         );
         assert_eq!(rated(2 << 32, 0).life(42_000), 126_000);
         assert_eq!(rated(0, 1 << 32).life(42_000), 1);
+    }
+}
+
+#[cfg(all(test, feature = "mechabellum-tests"))]
+mod tests {
+    use super::{Channel, Correction, Entry, Index, Stats};
+    use crate::rules::{SimulationConfig, UnitDomain};
+
+    fn marksman() -> crate::rules::UnitConfig {
+        SimulationConfig::load()
+            .unwrap()
+            .units
+            .get("marksman")
+            .unwrap()
+            .clone()
     }
 
     /// With nothing written, every derived number is the description's own.

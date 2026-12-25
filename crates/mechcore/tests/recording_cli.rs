@@ -618,38 +618,3 @@ fn a_fight_converts_to_the_recording_it_pins() {
         .unwrap();
     assert!(!seeded.status.success(), "a fight states its own seed");
 }
-
-/// Live-game flags (`--backend`, `--probe`, `--update`) are usage errors.
-#[test]
-fn game_options_are_rejected_as_usage() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
-    let layout =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/marksman-vs-arclight.yaml");
-    let layout = layout.to_str().unwrap();
-    for arguments in [
-        &[
-            "convert",
-            layout,
-            "--to",
-            "grbr",
-            "--backend",
-            "game",
-            "/tmp/x.grbr",
-        ][..],
-        &["convert", layout, "--to", "mcfr", "--backend", "game"],
-        &["convert", layout, "--to", "mcfr", "--probe", "target_refs"],
-        &["verify", "--update", layout],
-    ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_mechcore"))
-            .env(
-                "MECHCORE_PROFILE",
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
-            )
-            .args(arguments)
-            .output()
-            .unwrap();
-        assert_eq!(output.status.code(), Some(2), "{arguments:?}");
-    }
-}

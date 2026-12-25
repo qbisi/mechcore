@@ -1,5 +1,3 @@
-#![cfg(feature = "archive")]
-
 use std::{
     ops::ControlFlow,
     path::Path,
@@ -7,12 +5,14 @@ use std::{
 };
 
 use mechcore_document::{CompiledCatalog, Layout};
+#[cfg(feature = "archive")]
+use mechcore_mcfr::{AbortReason, McfrReader, McfrWriter, TeeSink};
 use mechcore_mcfr::{
-    AbortReason, DamageStatistics, Domain, DurableContext, Event, EventPayload, FormationIdentity,
+    DamageStatistics, Domain, DurableContext, Event, EventPayload, FormationIdentity,
     FormationState, FrameHeader, FrameSink, GaugeI32, HashSink, Identities, IdentityDelta,
-    LiveUnitState, McfrReader, McfrWriter, MotionState, ObjectKind, ObjectRef, PersonalShieldState,
-    Producer, QPlanar, QVec3, Rational, RecorderKind, Settlement, TeamSettlement, TeeSink,
-    TransitionEvents, UnitIdentity, UnitOrigin, Visibility, WorldSnapshot,
+    LiveUnitState, MotionState, ObjectKind, ObjectRef, PersonalShieldState, Producer, QPlanar,
+    QVec3, Rational, RecorderKind, Settlement, TeamSettlement, TransitionEvents, UnitIdentity,
+    UnitOrigin, Visibility, WorldSnapshot,
 };
 
 fn ref_catalog() -> &'static Arc<CompiledCatalog> {
@@ -482,6 +482,7 @@ fn identity_delta_validates_ordering_conflicts_and_terminal_coverage() {
     );
 }
 
+#[cfg(feature = "archive")]
 #[test]
 fn mcfr_writer_frame_sink_and_replay_into() {
     let dir = tempfile::tempdir().unwrap();
@@ -518,11 +519,13 @@ fn mcfr_writer_frame_sink_and_replay_into() {
     assert_eq!(replayed, written_hashes);
 }
 
+#[cfg(feature = "archive")]
 struct StopAtTick {
     stop_tick: u32,
     aborted: Arc<std::sync::Mutex<Option<AbortReason>>>,
 }
 
+#[cfg(feature = "archive")]
 impl FrameSink for StopAtTick {
     type Output = ();
 
@@ -556,6 +559,7 @@ impl FrameSink for StopAtTick {
     }
 }
 
+#[cfg(feature = "archive")]
 #[test]
 fn tee_sink_fans_out_and_cleans_up_archive_on_early_stop() {
     let dir = tempfile::tempdir().unwrap();
@@ -668,10 +672,12 @@ fn hash_sink_rejects_incomplete_terminal_identities_without_deltas() {
     );
 }
 
+#[cfg(feature = "archive")]
 struct CancellingSink {
     aborted: Arc<std::sync::Mutex<Option<AbortReason>>>,
 }
 
+#[cfg(feature = "archive")]
 impl FrameSink for CancellingSink {
     type Output = ();
 
@@ -701,6 +707,7 @@ impl FrameSink for CancellingSink {
     }
 }
 
+#[cfg(feature = "archive")]
 #[test]
 fn replay_into_maps_cancelled_error_to_abort_reason_cancelled() {
     let dir = tempfile::tempdir().unwrap();

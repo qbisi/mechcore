@@ -753,19 +753,14 @@ fn arena_default_loadout_completeness_and_disabled_reinforcements() {
         .unwrap();
     assert!(!game.reinforce);
     assert_eq!(game.blue.tech_loadout, game.red.tech_loadout);
-    let available = mechcore_document::CompiledCatalog::test_mechabellum()
-        .economy
-        .unit_technologies();
+    let catalog = mechcore_document::CompiledCatalog::test_mechabellum();
+    let available = catalog.economy.unit_technologies();
     for side in [&game.blue, &game.red] {
         assert_eq!(side.tech_loadout.len(), available.len());
         for (unit, technologies) in &available {
             let name = catalog::unit_type_from_id(*unit).unwrap().0;
             let chosen = &side.tech_loadout[unit];
-            let slots = if matches!(name.as_str(), "war_factory" | "abyss" | "mountain") {
-                6
-            } else {
-                4
-            };
+            let slots = catalog.research_limit(*unit);
             assert_eq!(chosen.len(), slots, "{name}");
             assert!(chosen.windows(2).all(|p| p[0] < p[1]), "{name}");
             assert!(chosen.iter().all(|t| technologies.contains(t)), "{name}");

@@ -263,20 +263,21 @@ mod tests {
         assert_eq!(damage(blue, 0), (0, 354));
         assert_eq!(damage(0, 17), (17, 0));
     }
+}
+
+#[cfg(test)]
+mod pure_tests {
+    use super::*;
 
     /// A fight that runs out of time leaves both sides standing, and each
     /// takes the other's score.
     #[test]
     fn both_sides_with_survivors_damage_each_other() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         assert_eq!(damage(354, 17), (17, 354));
     }
 
     #[test]
     fn neither_side_with_survivors_damages_nothing() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         assert_eq!(side_score([]), Ok(0));
         assert_eq!(damage(0, 0), (0, 0));
     }

@@ -51,12 +51,6 @@ pub(in crate::fight) fn seconds_q32_to_steps(seconds_q32: i64) -> u64 {
         >> 32
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
-pub(in crate::fight) fn rotation_distance(left: i64, right: i64) -> i64 {
-    ((right.rem_euclid(360_000) - left.rem_euclid(360_000) + 540_000).rem_euclid(360_000) - 180_000)
-        .abs()
-}
-
 pub(in crate::fight) fn mdeg_to_degrees_q32(value: i64) -> i64 {
     i64::try_from(i128::from(value) * i128::from(Q32_ONE) / 1_000).unwrap_or(if value < 0 {
         i64::MIN

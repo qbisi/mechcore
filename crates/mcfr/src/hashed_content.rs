@@ -151,6 +151,7 @@ fn literal(value: &Value) -> String {
 /// `ordinal` and `type`, which are the event's place and its payload's
 /// variant. `ticks` holds the hashes themselves. A struct the table stores
 /// flattened into its owner's columns is named in `FLATTENED`.
+#[cfg(feature = "archive")]
 #[test]
 fn every_column_of_a_hashed_table_is_a_hashed_field() {
     use arrow_schema::{DataType, Fields};
