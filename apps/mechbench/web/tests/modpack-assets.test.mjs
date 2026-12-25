@@ -1,10 +1,7 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { copyDeclaredPackAssets } from '../scripts/build-pages.mjs';
 import {
   hydratePlayerAssets,
   interpolateTemplate,
@@ -769,68 +766,6 @@ test('player.js applies Layer 4 active modifiers to model.rig and states.burrow.
   const rigAt25 = player.sampleUnitRig(walker, 25);
   assert.equal(rigAt25.standing, true);
   assert.equal(rigAt25.underground, false);
-});
-
-test('build-pages copyDeclaredPackAssets copies only declared files and rejects path escapes', () => {
-  const work = mkdtempSync(join(tmpdir(), 'mechbench-pages-assets-'));
-  try {
-    const packDir = join(work, 'pack');
-    const outDir = join(work, 'out');
-    mkdirSync(join(packDir, 'data'), { recursive: true });
-    mkdirSync(join(packDir, 'i18n'), { recursive: true });
-    mkdirSync(join(packDir, 'icons'), { recursive: true });
-    mkdirSync(outDir, { recursive: true });
-
-    writeFileSync(join(packDir, 'data', 'secret.json'), '{"private":true}');
-    writeFileSync(join(packDir, 'i18n', 'en.json'), '{"units":{}}');
-    writeFileSync(join(packDir, 'icons', 'sniper.png'), 'PNG');
-    writeFileSync(join(packDir, 'icons', 'unused.png'), 'UNUSED');
-    writeFileSync(
-      join(packDir, 'manifest.json'),
-      JSON.stringify({
-        schema_version: 1,
-        i18n: { en: 'i18n/en.json' },
-        files: { 'units.sniper.icon': 'icons/sniper.png' },
-      }),
-    );
-    writeFileSync(join(work, 'outside.json'), '{"outside":true}');
-
-    // Root-level manifest.json must copy ONLY manifest.json + declared i18n/files, never undeclared files
-    copyDeclaredPackAssets(packDir, outDir, 'manifest.json');
-    assert.equal(existsSync(join(outDir, 'manifest.json')), true);
-    assert.equal(existsSync(join(outDir, 'i18n', 'en.json')), true);
-    assert.equal(existsSync(join(outDir, 'icons', 'sniper.png')), true);
-    assert.equal(existsSync(join(outDir, 'icons', 'unused.png')), false);
-    assert.equal(existsSync(join(outDir, 'data', 'secret.json')), false);
-
-    // Path traversal in assets_manifest is refused
-    assert.throws(
-      () => copyDeclaredPackAssets(packDir, outDir, '../outside.json'),
-      /forbidden path segment/,
-    );
-
-    // Path traversal inside manifest i18n references is refused
-    writeFileSync(
-      join(packDir, 'bad-manifest.json'),
-      JSON.stringify({ schema_version: 1, i18n: { en: '../outside.json' } }),
-    );
-    assert.throws(
-      () => copyDeclaredPackAssets(packDir, outDir, 'bad-manifest.json'),
-      /forbidden path segment/,
-    );
-
-    // Path traversal inside manifest files references is refused
-    writeFileSync(
-      join(packDir, 'bad-files-manifest.json'),
-      JSON.stringify({ schema_version: 1, files: { bad: '../outside.json' } }),
-    );
-    assert.throws(
-      () => copyDeclaredPackAssets(packDir, outDir, 'bad-files-manifest.json'),
-      /forbidden path segment/,
-    );
-  } finally {
-    rmSync(work, { recursive: true, force: true });
-  }
 });
 
 test('private player manifest.json declares valid builtin:* fallbacks for every custom:* preset and rig', () => {

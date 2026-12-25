@@ -163,7 +163,6 @@ mod tests {
         assert_eq!(ct.as_deref(), Some("image/svg+xml"));
         assert_eq!(cache.as_deref(), Some("public, max-age=3600"));
 
-        // Extensionless client routes fall back to index.html.
         let (status, ct, cache, body) = read_body(serve_from_table(
             SAMPLE_FILES,
             &Uri::from_static("/codex/sniper"),
@@ -174,7 +173,6 @@ mod tests {
         assert_eq!(cache.as_deref(), Some("no-cache"));
         assert_eq!(body, b"<!doctype html>index");
 
-        // Missing files with extensions return 404 instead of index.html.
         let (status, _, _, _) = read_body(serve_from_table(
             SAMPLE_FILES,
             &Uri::from_static("/missing.js"),
@@ -182,7 +180,6 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
 
-        // Empty table returns 404 even for root.
         let (status, _, _, _) = read_body(serve_from_table(&[], &Uri::from_static("/"))).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }

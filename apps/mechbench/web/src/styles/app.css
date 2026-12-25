@@ -182,11 +182,6 @@ button {
   color: var(--green-new);
 }
 
-.pill-wasm {
-  border-color: #8c6a22;
-  color: var(--gold);
-}
-
 .segmented {
   display: inline-flex;
   border-radius: 6px;

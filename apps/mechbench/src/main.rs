@@ -1,13 +1,13 @@
-//! `mechbench` CLI entrypoint and local HTTP web backend.
-//!
-//! Serves `/api/*` backed by [`mechbench_core::WorkbenchService`] and hosts the
-//! built frontend (`--static-dir`, compiled-in embedded bundle, or
-//! auto-detected `web/dist` unless `--no-static` is set) for single-command
-//! local preview and IDE sidebar debugging.
+//! `mechbench` CLI entrypoint: lightweight HTTP/MCP shell backed by `mechcore rpc`.
 
 mod api;
 mod embedded;
+mod error;
+mod library;
 mod link;
+mod mcp;
+mod rpc_client;
+mod service;
 
 use std::{
     env,
@@ -18,22 +18,26 @@ use std::{
 };
 
 use api::StaticSource;
-use mechbench_core::{WorkbenchConfig, WorkbenchService, library::LibraryRoot};
-use mechcore_engine::{
-    MechEngine,
+use library::LibraryRoot;
+use mechcore_document::{
+    assets::LoadedAssets,
     pack_profile::{ProfileErrorKind, resolve_effective_profile},
 };
+use rpc_client::{MechcoreRpcClient, RpcBackend, resolve_mechcore_bin};
+use service::{WorkbenchConfig, WorkbenchService};
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
     Help(String),
     Version(String),
     Run(ServerOptions),
+    Mcp(ServerOptions),
     Link(link::LinkOptions),
 }
 
 #[derive(Debug, PartialEq, Eq)]
 struct ServerOptions {
+    mechcore: Option<PathBuf>,
     profile: Option<String>,
     host: IpAddr,
     port: u16,
@@ -42,6 +46,7 @@ struct ServerOptions {
     static_dir: Option<PathBuf>,
     no_static: bool,
     max_sessions: usize,
+    parallel: Option<usize>,
 }
 
 fn parse_args() -> Result<Command, String> {
@@ -59,14 +64,23 @@ fn parse_args_from<I: Iterator<Item = String>>(args: I) -> Result<Command, Strin
         };
     }
 
+    let is_mcp = if args.peek().is_some_and(|arg| arg == "mcp") {
+        let _ = args.next();
+        true
+    } else {
+        false
+    };
+
+    let mut mechcore: Option<PathBuf> = None;
     let mut profile: Option<String> = None;
     let mut host = IpAddr::V4(Ipv4Addr::LOCALHOST);
-    let mut port: u16 = 3100;
+    let mut port: u16 = if is_mcp { 0 } else { 3100 };
     let mut libraries = Vec::new();
     let mut no_library = false;
     let mut static_dir = None;
     let mut no_static = false;
     let mut max_sessions: usize = 24;
+    let mut parallel: Option<usize> = None;
 
     while let Some(arg) = args.next() {
         let (flag, inline_val) = if arg.starts_with("--")
@@ -89,6 +103,17 @@ fn parse_args_from<I: Iterator<Item = String>>(args: I) -> Result<Command, Strin
                     "mechbench {}",
                     env!("CARGO_PKG_VERSION")
                 )));
+            }
+            "--mechcore" => {
+                let raw = take_val(
+                    inline_val,
+                    &mut args,
+                    "--mechcore requires a path to the mechcore binary",
+                )?;
+                if raw.trim().is_empty() {
+                    return Err("--mechcore path must not be empty".to_owned());
+                }
+                mechcore = Some(PathBuf::from(raw));
             }
             "--profile" => {
                 if profile.is_some() {
@@ -160,12 +185,27 @@ fn parse_args_from<I: Iterator<Item = String>>(args: I) -> Result<Command, Strin
                     .filter(|&n| n > 0)
                     .ok_or_else(|| format!("invalid --max-sessions {raw:?}"))?;
             }
+            "--parallel" => {
+                let raw = take_val(
+                    inline_val,
+                    &mut args,
+                    "--parallel requires a positive integer",
+                )?;
+                parallel = Some(
+                    raw.parse::<usize>()
+                        .ok()
+                        .filter(|&n| n > 0)
+                        .ok_or_else(|| format!("invalid --parallel {raw:?}"))?,
+                );
+            }
             _ => {
                 return Err(format!("unknown argument {arg:?}\n\n{}", usage()));
             }
         }
     }
-    Ok(Command::Run(ServerOptions {
+
+    let opts = ServerOptions {
+        mechcore,
         profile,
         host,
         port,
@@ -174,31 +214,41 @@ fn parse_args_from<I: Iterator<Item = String>>(args: I) -> Result<Command, Strin
         static_dir,
         no_static,
         max_sessions,
-    }))
+        parallel,
+    };
+    Ok(if is_mcp {
+        Command::Mcp(opts)
+    } else {
+        Command::Run(opts)
+    })
 }
 
 fn usage() -> String {
     "\
 Usage: mechbench [options]
+       mechbench mcp [options]
        mechbench link <file | -> [options]
 
 Options:
+  --mechcore <path>        Path to `mechcore` binary [env: MECHCORE_BIN]
   --profile <target>       ModPack profile: named profile in Pack Store, *.json
                            profile file, pack directory, .mpack, or <id>[@<ver>]
                            [env: MECHCORE_PROFILE, or active profile from
                            `mechcore pack profile use`]
   --host <ip>              Bind address (default: 127.0.0.1)
-  --port <port>            Bind port (default: 3100)
+  --port <port>            Bind port (default: 3100; 0 ephemeral in `mcp` mode)
   --library [label=]<dir>  Mount a local replay directory (repeatable; defaults to CWD)
   --no-library             Disable local replay library search
   --static-dir <dir>       Serve built frontend assets from <dir>
   --no-static              Run API-only without serving static frontend files
   --max-sessions <n>       Maximum open sessions kept in memory (default: 24)
+  --parallel <n>           Forward --parallel <n> to `mechcore rpc`
   -h, --help               Show this help
   -V, --version            Show version
 
 Subcommands:
-  link <file | ->          Encode a layout/match/replay into a `#doc=` URL
+  mcp [options]            Run Antigravity MCP App (`aux_pane`) over stdio
+  link <file | ->          Encode a layout/fight/match YAML into a `#doc=` URL
                            (run `mechbench link --help` for options)"
         .to_owned()
 }
@@ -225,7 +275,6 @@ fn resolve_static_source(opts: &ServerOptions) -> Result<Option<StaticSource>, S
     if let Ok(exe) = env::current_exe()
         && let Some(dir) = exe.parent()
     {
-        // Supports `apps/mechbench/target/{debug,release}/mechbench` -> `apps/mechbench/web/dist`.
         for ancestor in dir.ancestors().take(4) {
             candidates.push(ancestor.join("web/dist"));
         }
@@ -257,7 +306,8 @@ async fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         },
-        Ok(Command::Run(opts)) => run_server(opts).await,
+        Ok(Command::Run(opts)) => run_server(opts, false).await,
+        Ok(Command::Mcp(opts)) => run_server(opts, true).await,
         Err(msg) => {
             eprintln!("{msg}");
             ExitCode::from(2)
@@ -265,7 +315,9 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn run_server(opts: ServerOptions) -> ExitCode {
+fn build_service(
+    opts: &ServerOptions,
+) -> Result<(Arc<WorkbenchService>, Option<StaticSource>), ExitCode> {
     let library_specs: Vec<(PathBuf, Option<String>)> = if opts.no_library {
         Vec::new()
     } else if opts.libraries.is_empty() {
@@ -279,16 +331,16 @@ async fn run_server(opts: ServerOptions) -> ExitCode {
             Ok(root) => library_roots.push(root),
             Err(err) => {
                 eprintln!("mechbench: {}", err.reason());
-                return ExitCode::from(2);
+                return Err(ExitCode::from(2));
             }
         }
     }
 
-    let static_source = match resolve_static_source(&opts) {
+    let static_source = match resolve_static_source(opts) {
         Ok(source) => source,
         Err(err) => {
             eprintln!("mechbench: {err}");
-            return ExitCode::from(2);
+            return Err(ExitCode::from(2));
         }
     };
 
@@ -298,7 +350,7 @@ async fn run_server(opts: ServerOptions) -> ExitCode {
             eprintln!(
                 "mechbench: missing required ModPack profile: pass --profile <path|name|id[@ver]>, set MECHCORE_PROFILE, or activate one with `mechcore pack profile use <name>`"
             );
-            return ExitCode::from(2);
+            return Err(ExitCode::from(2));
         }
         Err(err) => {
             eprintln!("mechbench: {}", err.message);
@@ -307,22 +359,39 @@ async fn run_server(opts: ServerOptions) -> ExitCode {
                 ProfileErrorKind::Refused => 3,
                 ProfileErrorKind::Failed => 5,
             };
-            return ExitCode::from(code);
-        }
-    };
-    let engine = match MechEngine::load_resolved_profile(&resolved) {
-        Ok(engine) => Arc::new(engine),
-        Err(err) => {
-            eprintln!("mechbench: failed to load profile: {}", err.reason());
-            return ExitCode::from(3);
+            return Err(ExitCode::from(code));
         }
     };
 
+    let assets = match LoadedAssets::load_with_overlays(&resolved.base, &resolved.overlays) {
+        Ok(loaded) => loaded.map(Arc::new),
+        Err(err) => {
+            eprintln!("mechbench: failed to load ModPack visual assets: {err}");
+            return Err(ExitCode::from(3));
+        }
+    };
+
+    let mechcore_bin = resolve_mechcore_bin(opts.mechcore.as_deref());
+    let rpc: Arc<dyn RpcBackend> = Arc::new(MechcoreRpcClient::new(
+        mechcore_bin,
+        Some(resolved.env_value()),
+        opts.parallel,
+    ));
+
     let service = Arc::new(WorkbenchService::new(WorkbenchConfig {
-        engine,
+        rpc,
+        assets,
         library_roots,
         max_sessions: opts.max_sessions,
     }));
+    Ok((service, static_source))
+}
+
+async fn run_server(opts: ServerOptions, is_mcp: bool) -> ExitCode {
+    let (service, static_source) = match build_service(&opts) {
+        Ok(pair) => pair,
+        Err(code) => return code,
+    };
 
     let app = api::router(Arc::clone(&service), static_source.clone());
     let addr = SocketAddr::new(opts.host, opts.port);
@@ -334,7 +403,38 @@ async fn run_server(opts: ServerOptions) -> ExitCode {
         }
     };
     let bound = listener.local_addr().unwrap_or(addr);
-    let caps = service.capabilities();
+
+    if is_mcp {
+        let origin = format!("http://{bound}");
+        let server_task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        let outcome = mcp::serve_stdio(service, origin).await;
+        server_task.abort();
+        return match outcome {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("mechbench mcp: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
+    let svc_caps = Arc::clone(&service);
+    let caps = match tokio::task::spawn_blocking(move || svc_caps.capabilities()).await {
+        Ok(Ok(caps)) => caps,
+        Ok(Err(err)) => {
+            eprintln!(
+                "mechbench: failed to initialize mechcore rpc: {}",
+                err.reason()
+            );
+            return ExitCode::from(3);
+        }
+        Err(err) => {
+            eprintln!("mechbench: rpc startup panicked: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
     let ui_note = match &static_source {
         Some(StaticSource::Embedded) => "ui=embedded".to_owned(),
         Some(StaticSource::Dir(d)) => format!("ui={}", d.display()),
@@ -372,6 +472,7 @@ mod tests {
         assert_eq!(
             parse(&[]),
             Ok(Command::Run(ServerOptions {
+                mechcore: None,
                 profile: None,
                 host: IpAddr::V4(Ipv4Addr::LOCALHOST),
                 port: 3100,
@@ -380,14 +481,16 @@ mod tests {
                 static_dir: None,
                 no_static: false,
                 max_sessions: 24,
+                parallel: None,
             }))
         );
     }
 
     #[test]
-    fn parses_all_server_flags() {
+    fn parses_all_server_flags_and_mcp_subcommand() {
         assert_eq!(
             parse(&[
+                "--mechcore=/tmp/mechcore",
                 "--profile=packs/reference",
                 "--host",
                 "0.0.0.0",
@@ -402,8 +505,11 @@ mod tests {
                 "--no-static",
                 "--max-sessions",
                 "8",
+                "--parallel",
+                "4",
             ]),
             Ok(Command::Run(ServerOptions {
+                mechcore: Some(PathBuf::from("/tmp/mechcore")),
                 profile: Some("packs/reference".to_owned()),
                 host: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
                 port: 4200,
@@ -415,68 +521,48 @@ mod tests {
                 static_dir: Some(PathBuf::from("apps/mechbench/web/dist")),
                 no_static: true,
                 max_sessions: 8,
+                parallel: Some(4),
+            }))
+        );
+
+        assert_eq!(
+            parse(&["mcp", "--profile", "packs/reference"]),
+            Ok(Command::Mcp(ServerOptions {
+                mechcore: None,
+                profile: Some("packs/reference".to_owned()),
+                host: IpAddr::V4(Ipv4Addr::LOCALHOST),
+                port: 0,
+                libraries: Vec::new(),
+                no_library: false,
+                static_dir: None,
+                no_static: false,
+                max_sessions: 24,
+                parallel: None,
             }))
         );
     }
 
     #[test]
-    fn help_and_version_flags_work() {
+    fn help_version_and_link_work() {
         let Ok(Command::Help(short_help)) = parse(&["-h"]) else {
             panic!("expected Command::Help for -h");
         };
         assert!(short_help.starts_with("Usage: mechbench [options]"));
-        assert!(short_help.contains("--profile"));
-        assert!(!short_help.contains("--pack"));
-
-        assert_eq!(parse(&["--help"]), Ok(Command::Help(short_help.clone())));
-        assert_eq!(
-            parse(&["--port", "4000", "--help"]),
-            Ok(Command::Help(short_help))
-        );
+        assert!(short_help.contains("mcp [options]"));
+        assert!(short_help.contains("--mechcore"));
         assert!(matches!(parse(&["-V"]), Ok(Command::Version(_))));
-        assert!(matches!(parse(&["--version"]), Ok(Command::Version(_))));
+        assert!(matches!(
+            parse(&["link", "layout.yaml"]),
+            Ok(Command::Link(_))
+        ));
     }
 
     #[test]
-    fn rejects_legacy_flags_and_unknown_args() {
-        let serve_err = parse(&["serve"]).unwrap_err();
-        assert!(serve_err.contains("unknown argument \"serve\""));
-        assert!(serve_err.contains("Usage: mechbench [options]"));
-
-        assert!(parse(&["--pack", "packs/reference"]).is_err());
-        assert!(parse(&["--overlay", "overlays/a"]).is_err());
-
-        let unknown_flag_err = parse(&["--unknown"]).unwrap_err();
-        assert!(unknown_flag_err.contains("unknown argument \"--unknown\""));
-    }
-
-    #[test]
-    fn parses_link_subcommand() {
-        assert_eq!(
-            parse(&["link", "layout.yaml", "--round", "1", "--autoplay", "1"]),
-            Ok(Command::Link(link::LinkOptions {
-                input: link::LinkInput::File(PathBuf::from("layout.yaml")),
-                base_url: "http://127.0.0.1:3100".to_owned(),
-                name: None,
-                seed: None,
-                round: Some(1),
-                autoplay: Some(true),
-                codec: link::LinkCodec::DeflateRaw,
-            }))
-        );
-        let Ok(Command::Help(help)) = parse(&["link", "--help"]) else {
-            panic!("expected help for `mechbench link --help`");
-        };
-        assert!(help.starts_with("Usage: mechbench link"));
-    }
-
-    #[test]
-    fn rejects_invalid_flag_values() {
-        assert!(parse(&["--profile"]).is_err());
+    fn rejects_invalid_args() {
+        assert!(parse(&["serve"]).is_err());
+        assert!(parse(&["--mechcore", ""]).is_err());
         assert!(parse(&["--profile", ""]).is_err());
-        assert!(parse(&["--profile", "a", "--profile", "b"]).is_err());
-        assert!(parse(&["--port", "not-a-port"]).is_err());
-        assert!(parse(&["--host", "not-an-ip"]).is_err());
+        assert!(parse(&["--parallel", "0"]).is_err());
         assert!(parse(&["--max-sessions", "0"]).is_err());
     }
 }

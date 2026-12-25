@@ -1,4 +1,4 @@
-export type HostMode = 'http' | 'wasm';
+export type HostMode = 'http';
 
 export interface HostCapabilities {
   mode: HostMode;

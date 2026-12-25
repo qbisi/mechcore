@@ -10,7 +10,7 @@
 }:
 
 let
-  version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
+  version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).package.version;
 
   web = stdenv.mkDerivation (finalAttrs: {
     pname = "mechbench-web";
@@ -82,12 +82,10 @@ rustPlatform.buildRustPackage {
       ../../Cargo.toml
       ../../packs/reference
       ../../crates/document
-      ../../crates/mcfr
-      ../../crates/simulation
-      ../../crates/engine
       ./Cargo.toml
       ./Cargo.lock
-      ./crates
+      ./build.rs
+      ./src
     ];
   };
 
@@ -101,17 +99,8 @@ rustPlatform.buildRustPackage {
   '';
 
   cargoBuildFlags = [
-    "-p"
-    "mechbench-server"
     "--bin"
     "mechbench"
-  ];
-
-  cargoTestFlags = [
-    "-p"
-    "mechbench-core"
-    "-p"
-    "mechbench-server"
   ];
 
   passthru = {
@@ -119,7 +108,7 @@ rustPlatform.buildRustPackage {
   };
 
   meta = {
-    description = "Interactive battle workbench and local web server";
+    description = "Interactive battle workbench and Antigravity MCP App shell over mechcore rpc";
     homepage = "https://github.com/qbisi/mechcore";
     mainProgram = "mechbench";
     platforms = [
