@@ -397,13 +397,16 @@ const Visuals = (() => {
 
   function createResolver(manifest, registry = createRegistry()) {
     const safeManifest = isPlainObject(manifest) ? manifest : {};
-    const defaults = isPlainObject(safeManifest.defaults) ? safeManifest.defaults : {};
-    const unitsMap = isPlainObject(safeManifest.units) ? safeManifest.units : {};
-    const techsMap = isPlainObject(safeManifest.technologies) ? safeManifest.technologies : {};
-    const equipsMap = isPlainObject(safeManifest.equipments) ? safeManifest.equipments : {};
-    const buffsMap = isPlainObject(safeManifest.buffs) ? safeManifest.buffs : {};
-    const buildingsMap = isPlainObject(safeManifest.buildings) ? safeManifest.buildings : {};
-    const commanderSkillsMap = isPlainObject(safeManifest.commander_skills) ? safeManifest.commander_skills : {};
+    // Thin ModPack manifests nest renderer-owned rules under `manifest.visuals`;
+    // private legacy `./player/manifest.json` keeps them at top level.
+    const visualRoot = isPlainObject(safeManifest.visuals) ? safeManifest.visuals : safeManifest;
+    const defaults = isPlainObject(visualRoot.defaults) ? visualRoot.defaults : {};
+    const unitsMap = isPlainObject(visualRoot.units) ? visualRoot.units : {};
+    const techsMap = isPlainObject(visualRoot.technologies) ? visualRoot.technologies : {};
+    const equipsMap = isPlainObject(visualRoot.equipments) ? visualRoot.equipments : {};
+    const buffsMap = isPlainObject(visualRoot.buffs) ? visualRoot.buffs : {};
+    const buildingsMap = isPlainObject(visualRoot.buildings) ? visualRoot.buildings : {};
+    const commanderSkillsMap = isPlainObject(visualRoot.commander_skills) ? visualRoot.commander_skills : {};
 
     // Applies Layer 4 `visual_overrides` in strict spec order:
     //   technologies (lexicographical) -> equipments (lexicographical) -> buffs (lexicographical)

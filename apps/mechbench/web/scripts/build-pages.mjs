@@ -157,39 +157,8 @@ function collectManifestAssetPaths(assetsManifest) {
   for (const [locale, rel] of Object.entries(assetsManifest.i18n ?? {})) {
     add(`i18n.${locale}`, rel);
   }
-  for (const [key, bundle] of Object.entries(assetsManifest.bundles ?? {})) {
-    add(`bundles.${key}.src`, bundle?.src);
-  }
-  for (const [unitKey, unit] of Object.entries(assetsManifest.units ?? {})) {
-    add(`units.${unitKey}.portrait`, unit?.portrait);
-    add(`units.${unitKey}.icon`, unit?.icon);
-    add(`units.${unitKey}.model.src`, unit?.model?.src);
-  }
-  for (const [unitKey, techs] of Object.entries(assetsManifest.technologies ?? {})) {
-    for (const [techKey, spec] of Object.entries(techs ?? {})) {
-      add(`technologies.${unitKey}.${techKey}.icon`, spec?.icon);
-    }
-  }
-  for (const [key, spec] of Object.entries(assetsManifest.equipments ?? {})) {
-    add(`equipments.${key}.icon`, spec?.icon);
-  }
-  for (const [key, spec] of Object.entries(assetsManifest.commander_skills ?? {})) {
-    add(`commander_skills.${key}.icon`, spec?.icon);
-  }
-  for (const [key, spec] of Object.entries(assetsManifest.officers ?? {})) {
-    add(`officers.${key}.portrait`, spec?.portrait);
-    add(`officers.${key}.icon`, spec?.icon);
-  }
-  for (const [key, spec] of Object.entries(assetsManifest.energy_tower_skills ?? {})) {
-    add(`energy_tower_skills.${key}.portrait`, spec?.portrait);
-    add(`energy_tower_skills.${key}.icon`, spec?.icon);
-  }
-  for (const [key, spec] of Object.entries(assetsManifest.buildings ?? {})) {
-    add(`buildings.${key}.icon`, spec?.icon);
-    add(`buildings.${key}.model.src`, spec?.model?.src);
-  }
-  for (const [key, spec] of Object.entries(assetsManifest.buffs ?? {})) {
-    add(`buffs.${key}.icon`, spec?.icon);
+  for (const [key, rel] of Object.entries(assetsManifest.files ?? {})) {
+    add(`files.${key}`, rel);
   }
   return refs;
 }

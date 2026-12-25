@@ -355,8 +355,6 @@ red:
 
 #[test]
 fn mech_engine_loads_and_exports_reference_pack_assets() {
-    use mechcore_engine::assets::{I18nDomain, I18nField};
-
     let ref_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
     let base_engine = MechEngine::load_pack(&ref_dir).expect("load reference pack");
     assert!(base_engine.has_assets());
@@ -367,22 +365,13 @@ fn mech_engine_loads_and_exports_reference_pack_assets() {
         .expect("reference pack declares assets");
     assert_eq!(loaded.manifest.schema_version, 1);
     assert_eq!(
-        loaded.manifest.units["sniper"].skills["main"]
-            .vfx
-            .as_ref()
-            .unwrap()
-            .preset,
+        loaded.manifest.visuals["units"]["sniper"]["skills"]["main"]["vfx"]["preset"],
         "builtin:beam"
     );
+    assert_eq!(loaded.i18n["zh"]["units"]["sniper"]["name"], "狙击手");
     assert_eq!(
-        loaded.i18n.resolve_name("zh", I18nDomain::Unit, "sniper"),
-        "狙击手"
-    );
-    assert_eq!(
-        loaded
-            .i18n
-            .resolve_tech_field("en", "sniper", "double_burst", I18nField::Name),
-        Some("Double Burst")
+        loaded.i18n["en"]["technologies"]["sniper"]["double_burst"]["name"],
+        "Double Burst"
     );
 
     let exported = base_engine
@@ -402,14 +391,22 @@ fn mech_engine_loads_and_exports_reference_pack_assets() {
         exported.get("pack_roots").is_none(),
         "exported assets JSON must not expose host filesystem paths"
     );
+
+    let en_bytes = base_engine
+        .read_asset_bytes("reference", "assets/i18n/en.json")
+        .expect("read declared asset via engine");
+    assert!(String::from_utf8(en_bytes).unwrap().contains("Brawler"));
+    assert!(
+        base_engine
+            .read_asset_bytes("reference", "pack.json")
+            .is_err()
+    );
 }
 
 #[test]
 fn mech_engine_applies_pure_asset_overlay_without_changing_fingerprint() {
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
-
-    use mechcore_engine::assets::I18nDomain;
 
     let ref_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
     let base_engine = MechEngine::load_pack(&ref_dir).expect("load reference pack");
@@ -440,7 +437,7 @@ fn mech_engine_applies_pure_asset_overlay_without_changing_fingerprint() {
     .unwrap();
     fs::write(
         overlay_dir.join("assets/manifest.json"),
-        r##"{"schema_version":1,"i18n":{"en":"i18n/en.json"},"units":{"sniper":{"portrait":"icons/sniper.png","skills":{"main":{"vfx":{"preset":"custom:skin/rail_beam","fallback":"builtin:beam","params":{"outer":"#22d3ee","width":2.4}}}}}}}"##,
+        r##"{"schema_version":1,"i18n":{"en":"i18n/en.json"},"files":{"units.sniper.portrait":"icons/sniper.png"},"visuals":{"units":{"sniper":{"skills":{"main":{"vfx":{"preset":"custom:skin/rail_beam","fallback":"builtin:beam","params":{"outer":"#22d3ee","width":2.4}}}}}}}}"##,
     )
     .unwrap();
 
@@ -455,36 +452,29 @@ fn mech_engine_applies_pure_asset_overlay_without_changing_fingerprint() {
         .load_assets()
         .expect("load overlaid assets")
         .expect("overlaid assets present");
-    let portrait = overlaid_assets.manifest.units["sniper"]
-        .portrait
-        .as_ref()
-        .expect("overlay portrait rebased");
+    let portrait = &overlaid_assets.manifest.files["units.sniper.portrait"];
     assert_eq!(portrait.pack_id, "reference-skin-overlay");
     assert_eq!(portrait.path, "assets/icons/sniper.png");
     assert_eq!(
-        overlaid_assets.manifest.units["sniper"].skills["main"]
-            .vfx
-            .as_ref()
-            .unwrap()
-            .preset,
+        overlaid_engine
+            .read_asset_bytes("reference-skin-overlay", "assets/icons/sniper.png")
+            .unwrap(),
+        b"\x89PNG\r\n\x1a\n"
+    );
+    assert_eq!(
+        overlaid_assets.manifest.visuals["units"]["sniper"]["skills"]["main"]["vfx"]["preset"],
         "custom:skin/rail_beam"
     );
     assert_eq!(
-        overlaid_assets
-            .i18n
-            .resolve_name("en", I18nDomain::Unit, "sniper"),
+        overlaid_assets.i18n["en"]["units"]["sniper"]["name"],
         "Rail Sniper"
     );
     assert_eq!(
-        overlaid_assets
-            .i18n
-            .resolve_name("en", I18nDomain::Unit, "brawler"),
+        overlaid_assets.i18n["en"]["units"]["brawler"]["name"],
         "Brawler"
     );
     assert_eq!(
-        overlaid_assets
-            .i18n
-            .resolve_name("zh", I18nDomain::Unit, "sniper"),
+        overlaid_assets.i18n["zh"]["units"]["sniper"]["name"],
         "狙击手"
     );
     let _ = fs::remove_dir_all(&overlay_dir);

@@ -94,6 +94,10 @@ impl WasmWorkbench {
         self.assets_json.as_deref().unwrap_or("null")
     }
 
+    fn read_pack_asset(&self, pack_id: &str, rel_path: &str) -> Result<Vec<u8>> {
+        self.engine.read_asset_bytes(pack_id, rel_path)
+    }
+
     fn catalog_json(&mut self) -> Result<&str> {
         if self.catalog_json.is_none() {
             let exported = self.engine.export_catalog_json(None)?;
@@ -289,6 +293,24 @@ impl MechbenchWasmEngine {
     #[must_use]
     pub fn get_assets_json(&self) -> String {
         self.inner.assets_json().to_owned()
+    }
+
+    /// Reads the raw bytes of a declared asset file `(pack_id, rel_path)` from
+    /// an in-memory `.mpack` archive stack.
+    ///
+    /// # Errors
+    ///
+    /// Returns a JSON-encoded [`mechcore_engine::Error`] string if the asset
+    /// is undeclared, unsafe, or backed by no readable archive.
+    #[wasm_bindgen(js_name = readPackAsset)]
+    pub fn read_pack_asset(
+        &self,
+        pack_id: &str,
+        rel_path: &str,
+    ) -> std::result::Result<Vec<u8>, JsValue> {
+        self.inner
+            .read_pack_asset(pack_id, rel_path)
+            .map_err(|err| encode_js_error(&err))
     }
 
     /// Lists all active sessions as a JSON string (`SessionSummary[]`).
@@ -624,13 +646,18 @@ red:
   - {name: sniper, index: 1, position: {x: 30, y: -150}}
 ";
 
-        // 1. Baseline `.mpack` (no FSM overlay): verify assets auto-load too!
+        // 1. Baseline `.mpack` (no FSM overlay): verify assets auto-load and read_pack_asset works!
         let mut base_wb = WasmWorkbench::from_pack_bytes(&base_bytes, None).unwrap();
         assert_eq!(
             base_wb.engine.pack_info().behavior_machines,
             Vec::<String>::new()
         );
         assert_ne!(base_wb.assets_json(), "null");
+        let en_bytes = base_wb
+            .read_pack_asset("reference", "assets/i18n/en.json")
+            .expect("read declared asset straight from in-memory .mpack");
+        assert!(String::from_utf8(en_bytes).unwrap().contains("Sniper"));
+        assert!(base_wb.read_pack_asset("reference", "pack.json").is_err());
         let base_sess = base_wb.open_bytes("duel.yaml", layout, None).unwrap();
         let base_tl: Value = serde_json::from_slice(
             &base_wb

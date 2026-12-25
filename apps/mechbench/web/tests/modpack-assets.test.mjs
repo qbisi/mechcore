@@ -480,28 +480,34 @@ test('loadPlayerAssets consumes ModPack assets/manifest.json + i18n as primary s
   const packAssets = {
     manifest: {
       ...refManifest,
-      units: {
-        ...refManifest.units,
-        sniper: {
-          ...refManifest.units.sniper,
-          portrait: { pack_id: 'reference-skin', path: 'assets/icons/sniper.png' },
-        },
+      files: {
+        'units.sniper.portrait': { pack_id: 'reference-skin', path: 'assets/icons/sniper.png' },
+        'units.sniper.model': { pack_id: 'reference-skin', path: 'assets/models/sniper.glb' },
       },
     },
     i18n: { en: refI18nEn, zh: refI18nZh },
   };
 
   let privateFetches = 0;
+  const resolvedPaths = [];
   const loadedEn = await loadPlayerAssets(catalog, {
     packAssets,
     locale: 'en',
-    resolveAssetUrl: async (ref) => `/api/assets/files/${ref.pack_id}/${ref.path}`,
+    resolveAssetUrl: async (ref) => {
+      resolvedPaths.push(ref.path);
+      return `/api/assets/files/${ref.pack_id}/${ref.path}`;
+    },
     fetchImpl: async () => {
       privateFetches++;
       throw new Error('must not fetch private player JSONs when ModPack assets are provided');
     },
   });
   assert.equal(privateFetches, 0);
+  assert.deepEqual(
+    resolvedPaths,
+    ['assets/icons/sniper.png'],
+    'non-image files (models/audio/fonts) must not be eagerly loaded into the image cache',
+  );
   assert.equal(loadedEn.source, 'modpack');
   assert.equal(loadedEn.manifest?.schema_version, 1);
   assert.equal(loadedEn.roster.units.sniper.name, 'Sniper');

@@ -202,56 +202,18 @@
 
 ## 视觉与本地化资产清单（`assets/`）
 
-`assets/` 通过**语义锚点反向绑定**为 `data/` 中的实体与机制提供模型、图标、技能动作、VFX 预设与多语言文案：规则层只暴露稳定语义键（`unit_key`、`skill_key`、`tech_key`、`buff_key` 等），资产清单按同一套语义键反向挂接表现定义。`mechcore-document` 负责校验清单格式、执行跨叠层合并并将每个相对资产路径重定基（rebase）至其声明源包；渲染引擎按需消费合并后的清单。
+`assets/` 为宿主客户端提供本地化文本、二进制/静态文件索引与可选视觉配置。`mechcore-document` 只负责**薄容器级契约**：校验清单顶层 Schema 版本、跨叠层执行 RFC 7396 合并、将每个相对路径重定基（rebase）至其声明源包（`AssetRef { pack_id, path }`）、强制路径防逃逸与存在性校验，以及统一从目录包或 `.mpack` 归档读取声明文件字节（`LoadedAssets::read_file` / `MechEngine::read_asset_bytes`）。具体的渲染管线、VFX 预设、骨骼绑定与 HUD 排版协议完全由客户端宿主（如 `mechbench`）自由演进，不在 `mechcore` 中做强类型锁死。
 
 ### 清单文件 `assets/manifest.json`
 
-顶层采用严格校验（`deny_unknown_fields`）。清单内全部相对资源路径（`i18n.*`、`bundles.*.src`、`model.src`、`portrait`、`icon` 等）一律**相对于该清单文件所在目录**（默认即 `<pack_dir>/assets/`）解析，使用正斜杠，禁止绝对路径或 `..` 逃逸：
+顶层采用严格校验（`deny_unknown_fields`）。`i18n` 与 `files` 中的相对资源路径一律**相对于该清单文件所在目录**（默认 `<pack_dir>/assets/`）解析，使用正斜杠，禁止绝对路径或 `..` 逃逸：
 
 | 字段 | 类型 | 要求 | 说明 |
 | --- | --- | --- | --- |
 | `schema_version` | `u32` | 必填 | 资产清单 Schema 版本，当前固定为 `1`。 |
-| `i18n` | `Map<locale, rel_path>` | 可选 | 语言标签（如 `"en"`、`"zh"`）到相对本地化 JSON 文件路径的映射。 |
-| `bundles` | `Map<bundle_key, AssetBundleRef>` | 可选 | 可复用的图集、图标表、模型集合或字体资源声明（含 `kind` 与相对 `src` 路径）。 |
-| `defaults` | `DefaultsVisualSpec` | 可选 | 按 `SkillPathKind`（`projectile`、`direct`、`laser`、`sweep`、`around`、`control_beam`、`suicide`、`support`）、地形类型或护盾类型定义的兜底视觉预设。 |
-| `units` | `Map<unit_key, UnitVisualSpec>` | 可选 | 单位立绘、模型与骨骼控制器（`rig`）、技能槽视觉/动作绑定（`skills.<skill_key>`）及可选自定义状态表现（`states.<machine>.<state>`）。 |
-| `technologies` | `Map<unit_key, Map<tech_key, TechVisualSpec>>` | 可选 | 科技图标，以及激活时作用于所属单位的 `visual_overrides`（如改变主光束粗细/颜色或附加命中特效）。 |
-| `equipments` | `Map<equip_key, ModifierVisualSpec>` | 可选 | 装备图标及可选 `visual_overrides`。 |
-| `commander_skills` | `Map<skill_key, SkillVisualSpec>` | 可选 | 战场技能图标、部署预警区样式与弹道/落点 VFX。 |
-| `officers` | `Map<officer_key, IconVisualSpec>` | 可选 | 军官立绘与图标。 |
-| `energy_tower_skills` | `Map<skill_key, IconVisualSpec>` | 可选 | 能量塔技能卡面图标。 |
-| `buildings` | `Map<building_key, BuildingVisualSpec>` | 可选 | 双塔、建筑与拦截器的模型与图标。 |
-| `buffs` | `Map<buff_key, BuffVisualSpec>` | 可选 | 增益图标、体表/头顶状态特效及可选 `visual_overrides`。 |
-
-核心子结构字段形态（除 `params` 与 `visual_overrides` 允许按预设/点路径承载自由键值外，其余外层字段采用 `deny_unknown_fields`）：
-
-```text
-AssetBundleRef     = { kind: "atlas" | "models" | "icons" | "font", src: rel_path }
-VfxRef             = { preset: string, fallback?: string, params?: Map<string, JsonValue> }
-ModelRef           = { src: rel_path, rig?: string, fallback_rig?: string, scale?: f64 }
-AnimSpec           = { type: string, windup_s?: f64, duration_s?: f64, params?: Map<string, JsonValue> }
-SkillBindingVisual = { anim?: AnimSpec, vfx?: VfxRef }
-DefaultsVisualSpec = {
-  skills?  : Map<SkillPathKind, SkillBindingVisual>,
-  terrains?: Map<string, VfxRef>,
-  shields? : Map<string, VfxRef>
-}
-UnitVisualSpec     = {
-  portrait?: rel_path,
-  icon?    : rel_path,
-  model?   : ModelRef,
-  skills?  : Map<skill_key, SkillBindingVisual>,
-  states?  : Map<machine_name, Map<state_name, SkillBindingVisual>>
-}
-TechVisualSpec     = { icon?: rel_path, visual_overrides?: Map<dot_path, JsonValue> }
-ModifierVisualSpec = { icon?: rel_path, visual_overrides?: Map<dot_path, JsonValue> }
-SkillVisualSpec    = { icon?: rel_path, telegraph?: VfxRef, vfx?: VfxRef }
-BuildingVisualSpec = { icon?: rel_path, model?: ModelRef, vfx?: VfxRef }
-BuffVisualSpec     = { icon?: rel_path, vfx?: VfxRef, visual_overrides?: Map<dot_path, JsonValue> }
-IconVisualSpec     = { portrait?: rel_path, icon?: rel_path }
-```
-
-其中当 `VfxRef.preset` 或 `ModelRef.rig` 使用 `custom:*` 命名空间时，分别必须提供对应的 `fallback` 或 `fallback_rig`（须为 `builtin:*`）。
+| `i18n` | `Map<locale, rel_path>` | 可选 | 语言标签（如 `"en"`、`"zh"`）到相对本地化 JSON 文件路径的映射；加载后合并为 `LoadedAssets.i18n: Map<locale, JsonObject>`。 |
+| `files` | `Map<logical_key, rel_path>` | 可选 | 通用逻辑键到相对文件路径的注册表（图标、立绘、3D 模型、音频、字体或宿主数据表），合并时自动重定基为 `{ pack_id, path }` 并作为文件读取白名单。 |
+| `visuals` | `JsonObject` | 可选 | 客户端自解释的自由视觉/特效配置对象，按 RFC 7396 跨叠层递归合并，`mechcore` 不校验其内部键名。 |
 
 参考包 `assets/manifest.json` 示例：
 
@@ -262,47 +224,23 @@ IconVisualSpec     = { portrait?: rel_path, icon?: rel_path }
     "en": "i18n/en.json",
     "zh": "i18n/zh.json"
   },
-  "defaults": {
-    "skills": {
-      "projectile": { "vfx": { "preset": "builtin:projectile", "params": { "color": "#ffd166" } } },
-      "laser": { "vfx": { "preset": "builtin:beam", "params": { "outer": "#3f78ff", "inner": "#ffffff", "width": 2.0 } } }
-    }
+  "files": {
+    "units.sniper.portrait": "icons/sniper.png",
+    "units.sniper.model": "models/sniper.glb"
   },
-  "units": {
-    "brawler": {
-      "portrait": "icons/brawler.png",
-      "model": { "src": "models/brawler.glb", "rig": "builtin:standing" },
+  "visuals": {
+    "defaults": {
       "skills": {
-        "main": {
-          "anim": { "type": "melee_swing", "windup_s": 0.25, "duration_s": 0.6 },
-          "vfx": { "preset": "builtin:melee_arc", "params": { "color": "#ff9f43" } }
-        }
+        "projectile": { "vfx": { "preset": "builtin:projectile", "params": { "color": "#ffd166" } } },
+        "laser": { "vfx": { "preset": "builtin:beam", "params": { "outer": "#3f78ff", "inner": "#ffffff", "width": 2.0 } } }
       }
     },
-    "sniper": {
-      "portrait": "icons/sniper.png",
-      "model": { "src": "models/sniper.glb", "rig": "builtin:turret" },
-      "skills": {
-        "main": {
-          "vfx": { "preset": "builtin:beam", "params": { "outer": "#38bdf8", "inner": "#ffffff", "width": 1.6, "fade_s": 0.25 } }
-        }
-      }
-    }
-  },
-  "technologies": {
-    "sniper": {
-      "double_burst": {
-        "icon": "icons/tech_double_burst.png",
-        "visual_overrides": {
-          "skills.main.vfx.params": { "outer": "#a855f7", "width": 2.1 }
-        }
-      }
-    },
-    "tank": {
-      "high_explosive": {
-        "icon": "icons/tech_high_explosive.png",
-        "visual_overrides": {
-          "skills.main.vfx.params": { "impact_preset": "builtin:explosion_ring", "color": "#f97316" }
+    "units": {
+      "sniper": {
+        "skills": {
+          "main": {
+            "vfx": { "preset": "builtin:beam", "params": { "outer": "#38bdf8", "inner": "#ffffff", "width": 1.6, "fade_s": 0.25 } }
+          }
         }
       }
     }
@@ -310,24 +248,9 @@ IconVisualSpec     = { portrait?: rel_path, icon?: rel_path }
 }
 ```
 
-### 视觉解析优先级与命名空间约定
-
-渲染任意实体、技能周期或攻击投射物时，表现配置按以下从低到高优先级确定性合成：
-
-1. **宿主内置几何兜底**：无 `assets/` 时依据 `Timeline` 碰撞半径、高度与阵营色进行程序化渲染；
-2. **`manifest.defaults`**：按 `SkillPathKind`、地形类型或护盾类型匹配的包级默认样式；
-3. **实体默认定义**：`manifest.units.<unit_key>` 及其 `skills.<skill_key>` / `states.<machine>.<state>`；
-4. **活跃修饰器 `visual_overrides`**：依次叠加已激活的 `technologies` → `equipments` → 活跃 `buffs`（同类别按键字典序确定性叠加）；
-5. **运行时物理真值覆写**：空间半径（`radius`）、扫射轨迹（`SweepStroke`）、攻击周期起止（`start_tick..=end_tick`）、目标坐标与弹道轨迹始终以 [`Timeline`](../engine/timeline.md) 为唯一真值，不得被静态清单覆盖。
-
-`preset` 与 `rig` 采用带命名空间的标识符：
-
-- `builtin:<name>`：标准参数化预设（如 `builtin:beam`、`builtin:sweep_beam`、`builtin:ring_slash`、`builtin:melee_arc`、`builtin:projectile`、`builtin:standing`、`builtin:turret`）；
-- `custom:<namespace>/<name>`：特定宿主预注册的高级程序化渲染器或骨骼控制器。凡声明 `custom:*` 必须同时提供对应的兜底字段（`VfxRef` 提供 `fallback: "builtin:..."`，`ModelRef` 提供 `fallback_rig: "builtin:..."`）；未注册该自定义渲染器或骨骼控制器的宿主必须静默降级至该兜底项而不得报错。
-
 ### 本地化文件 `assets/i18n/<locale>.json`
 
-多语言文本独立存放于 `i18n` 映射指向的 JSON 文件中，按与 `data/` 相同的实体语义键层级索引（`units`、`technologies`、`equipments`、`commander_skills`、`officers`、`energy_tower_skills`、`buildings`、`buffs`）：
+多语言文本存放在 `i18n` 映射指向的 JSON 对象文件中，`mechcore` 按 RFC 7396 跨叠层合并每个 `locale` 的 JSON 对象并原样暴露给宿主（推荐按实体语义键分层组织，由宿主负责回退链与 `{field}` 模板插值）：
 
 ```json
 {
@@ -345,9 +268,6 @@ IconVisualSpec     = { portrait?: rel_path, icon?: rel_path }
   }
 }
 ```
-
-- **模板插值**：文案支持可选 `{field}` 占位符，由消费端从当前已加载规则包（含规则叠层）对应实体字段填充数值；未命中占位符原样保留，纯静态文本同样合法。
-- **确定性回退链**：缺失词条按 `目标 locale` → `"en"` → `语义键美化（snake_case 转 Title Case）` 顺序回退。
 
 ---
 

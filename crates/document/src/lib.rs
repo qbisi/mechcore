@@ -64,12 +64,8 @@ pub mod territory;
 pub mod transition;
 
 pub use assets::{
-    ASSETS_SCHEMA_VERSION, AnimSpec, AssetBundleKind, AssetBundleRef, AssetLayerInput, AssetRef,
-    AssetsManifest, BuffVisualSpec, BuildingVisualSpec, DefaultsVisualSpec, I18nCatalog,
-    I18nDomain, I18nEntry, I18nField, I18nLocaleTable, IconVisualSpec, LoadedAssets, ModelRef,
-    ModifierVisualSpec, SkillBindingVisual, SkillPathKind, SkillVisualSpec, TechVisualSpec,
-    UnitVisualSpec, VfxRef, interpolate_template, interpolate_template_value,
-    interpolate_template_with, prettify_key,
+    ASSETS_SCHEMA_VERSION, AssetLayerInput, AssetRef, AssetsManifest, LoadedAssets,
+    MAX_ASSET_FILE_BYTES,
 };
 pub use behaviors::{
     BEHAVIORS_SCHEMA_VERSION, BEHAVIORS_V1_CAPABILITY, BehaviorBind, BehaviorSet, CompiledAction,

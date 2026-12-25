@@ -8,8 +8,9 @@ This crate owns
 - runtime `ModPack` loading (directory and optional `.mpack` ZIP archive
   behind the `archive-memory` / `archive` Cargo features), declarative
   `PackProfile` resolution (`pack_profile`), RFC 7396 overlay
-  merging (including `assets/` visual and localization manifests with
-  source-pack path rebasing), declarative `behaviors_v1` FSM schema/compiler
+  merging (including the thin `assets/` file/i18n/visuals container with
+  source-pack path rebasing and uniform directory/archive byte reading),
+  declarative `behaviors_v1` FSM schema/compiler
   (`behaviors`), `blake3` catalog fingerprinting, and compiled catalog schemas
   (`pack`, `pack_archive`, `pack_profile`, `assets`, `behaviors`, `build_catalog`,
   `compiled_catalog`, `catalog`),
