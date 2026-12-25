@@ -1,6 +1,8 @@
 //! JSON-RPC 2.0 over UTF-8 JSON Lines framing and `mechcore.error` mapping.
 
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "timeline")]
+use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 
 use crate::cli::{Failure, Kind};
@@ -89,6 +91,43 @@ impl RpcError {
                 "data": self.failure.object(&self.operation),
             }
         })
+    }
+}
+
+/// Completed JSON-RPC `result` payload: either a structured JSON value or a
+/// pre-serialized raw JSON object (used by `timeline` to avoid building an
+/// intermediate `serde_json::Value` DOM tree).
+pub(crate) enum RpcOutput {
+    Value(Value),
+    #[cfg(feature = "timeline")]
+    Raw(Box<RawValue>),
+}
+
+impl Serialize for RpcOutput {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Value(val) => val.serialize(serializer),
+            #[cfg(feature = "timeline")]
+            Self::Raw(raw) => raw.serialize(serializer),
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub(crate) struct OkResponseRef<'a> {
+    jsonrpc: &'static str,
+    id: &'a RequestId,
+    result: &'a RpcOutput,
+}
+
+pub(crate) const fn ok_response_ref<'a>(
+    id: &'a RequestId,
+    result: &'a RpcOutput,
+) -> OkResponseRef<'a> {
+    OkResponseRef {
+        jsonrpc: "2.0",
+        id,
+        result,
     }
 }
 

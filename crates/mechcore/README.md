@@ -16,12 +16,13 @@ This binary crate owns
   `parallel`),
 - SQL querying over MCFR Parquet recordings via an embedded SQLite virtual
   table layer behind the `query` Cargo feature (`query`), and
-- headless bot evaluation and 1v1 self-play orchestration over bidirectional
-  JSON-RPC 2.0 behind the `rpc` Cargo feature (`rpc`, `solve`, `arena`).
+- headless bot evaluation, playback timeline RPC (`timeline`), and 1v1 self-play
+  orchestration over bidirectional JSON-RPC 2.0 behind the `rpc` (and
+  `timeline`) Cargo features (`rpc`, `solve`, `arena`).
 
-All six optional Cargo features (`convert`, `pack-manager`, `query`,
-`sql-format`, `rpc`, `parallel`) are enabled by default and can be selectively
-disabled with `--no-default-features` for slimmer offline builds.
+All seven optional Cargo features (`convert`, `pack-manager`, `query`,
+`sql-format`, `rpc`, `timeline`, `parallel`) are enabled by default and can be
+selectively disabled with `--no-default-features` for slimmer offline builds.
 
 [cli.md](../../docs/spec/mechcore/cli.md),
 [rpc.md](../../docs/spec/mechcore/rpc.md),

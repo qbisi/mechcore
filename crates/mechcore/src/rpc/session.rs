@@ -18,7 +18,7 @@ use crate::{
     cli::Failure,
     rpc::{
         engine::{ComputeJob, ComputePool, ComputeRuntime, RefStore, StateContext},
-        wire::{IncomingMessage, ParsedFrame, RequestId, RpcError, ok_response, parse_line},
+        wire::{IncomingMessage, ParsedFrame, RequestId, RpcError, ok_response_ref, parse_line},
     },
     side::Side,
 };
@@ -33,12 +33,12 @@ impl WireLog {
             .map_err(|e| Failure::failed(format!("cannot create wire log {path:?}: {e}")))
     }
 
-    pub(crate) fn record_json(
+    pub(crate) fn record_json<T: serde::Serialize + ?Sized>(
         &self,
         side: Side,
         direction: &'static str,
         phase: &'static str,
-        message: &Value,
+        message: &T,
     ) -> Result<(), Failure> {
         self.write_entry(side, direction, phase, message)
     }
@@ -172,7 +172,11 @@ impl<'a> BotProcess<'a> {
         })
     }
 
-    async fn send_json(&mut self, phase: &'static str, value: &Value) -> Result<(), Failure> {
+    async fn send_json<T: serde::Serialize + ?Sized>(
+        &mut self,
+        phase: &'static str,
+        value: &T,
+    ) -> Result<(), Failure> {
         if let Some(log) = self.log {
             log.record_json(self.side, "host_to_bot", phase, value)?;
         }
@@ -355,12 +359,19 @@ impl<'a> BotProcess<'a> {
                         Ok(pair) => pair,
                         Err(e) => return SolveOutcome::Failed(Failure::failed(e.to_string())),
                     };
-                    let reply = match result {
-                        Ok(output) => ok_response(&id, output),
-                        Err(err) => err.to_response(Some(&id)),
-                    };
-                    if let Err(e) = self.send_json("solve", &reply).await {
-                        return SolveOutcome::Failed(e);
+                    match result {
+                        Ok(output) => {
+                            let reply = ok_response_ref(&id, &output);
+                            if let Err(e) = self.send_json("solve", &reply).await {
+                                return SolveOutcome::Failed(e);
+                            }
+                        }
+                        Err(err) => {
+                            let reply = err.to_response(Some(&id));
+                            if let Err(e) = self.send_json("solve", &reply).await {
+                                return SolveOutcome::Failed(e);
+                            }
+                        }
                     }
                 }
                 segment = self.lines.next_segment() => {

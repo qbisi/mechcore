@@ -158,7 +158,7 @@ fn rpc_initialize_framing_batching_and_cancel() {
     assert_eq!(init_output["parallel"], 1);
     assert_eq!(
         init_output["capabilities"]["methods"],
-        json!(["catalog", "convert", "act", "simulate"])
+        json!(["catalog", "convert", "act", "simulate", "timeline"])
     );
 
     let null_errors: Vec<_> = replies.iter().filter(|r| r["id"].is_null()).collect();
@@ -381,13 +381,24 @@ fn rpc_convert_to_match_target() {
     assert_eq!(match_res["source_kind"], "match");
     let m = &match_res["match"];
     assert_eq!(m["header"]["kind"], "match");
+    assert_eq!(m["opening_state"]["kind"], "state");
     assert_eq!(m["opening_state"]["round"], 0);
+    assert_eq!(m["opening_state"]["build"], mechabellum_build());
+    assert!(m["opening_state"]["seed"].is_i64());
     assert_eq!(m["opening"]["kind"], "action");
     assert_eq!(m["rounds"].as_array().unwrap().len(), 2);
     assert_eq!(m["rounds"][0]["round"], 1);
+    assert_eq!(m["rounds"][0]["state"]["kind"], "state");
+    assert_eq!(m["rounds"][0]["state"]["build"], mechabellum_build());
+    assert_eq!(m["rounds"][0]["state"]["seed"], m["header"]["seed"]);
     assert!(m["rounds"][0]["actions"].is_object());
     assert_eq!(m["result"]["winner"], "blue");
     assert_eq!(m["result"]["round"], 2);
+
+    // `expanded: false` is supported on `to: "match"` and controls the standalone states.
+    let compact_match = &by_id(3)["result"]["match"];
+    assert_eq!(compact_match["rounds"][0]["state"]["kind"], "state");
+    assert_eq!(compact_match["rounds"][0]["state"]["round"], 1);
 
     let l_match = &by_id(6)["result"];
     assert_eq!(l_match["source_kind"], "match");
@@ -399,7 +410,7 @@ fn rpc_convert_to_match_target() {
     assert!(obj_status.success());
     assert_eq!(obj_replies[0]["error"]["code"], -32602);
 
-    for bad_usage in [2, 3, 7, 8] {
+    for bad_usage in [2, 7, 8] {
         assert_eq!(by_id(bad_usage)["error"]["code"], -32602, "id={bad_usage}");
     }
     for bad_refused in [4, 5] {
@@ -1472,4 +1483,124 @@ red:
     assert!(compact_doc["outcome"]["blue"].get("score").is_none());
     assert!(compact_doc["outcome"]["blue"].get("towers").is_none());
     assert!(compact_doc["outcome"]["blue"].get("summons").is_none());
+}
+
+#[test]
+fn rpc_layout_context_and_timeline_roundtrip() {
+    let dir = TempDir::new().unwrap();
+    let match_yaml = sample_match_yaml(dir.path());
+
+    // Step 1: initialize + convert layout and match into JSON objects.
+    let setup = roundtrip_batch(&[
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize"}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "convert", "params": {"input": SAMPLE_LAYOUT_YAML, "to": "layout"}}),
+        json!({"jsonrpc": "2.0", "id": 3, "method": "convert", "params": {"input": match_yaml, "to": "match"}}),
+    ]);
+    let find = |replies: &[Value], id: i64| replies.iter().find(|r| r["id"] == id).unwrap().clone();
+    let init = &find(&setup, 1)["result"];
+    let pack_fp = init["pack"]["fingerprint"].as_str().unwrap().to_owned();
+    let layout_json = find(&setup, 2)["result"]["layout"].clone();
+    let mut seedless_layout = layout_json.clone();
+    seedless_layout.as_object_mut().unwrap().remove("seed");
+    let match_json = find(&setup, 3)["result"]["match"].clone();
+    let opening_state = match_json["opening_state"].clone();
+    let r1_state = match_json["rounds"][0]["state"].clone();
+    let r1_actions = json!({
+        "blue": match_json["rounds"][0]["actions"]["blue"],
+        "red": match_json["rounds"][0]["actions"]["red"],
+    });
+
+    // Step 2: exercise `context.layout` on `simulate` & `timeline`, plus `context.state` + `actions`
+    // from `convert(to: "match")` directly into `act`, `simulate`, and `timeline`.
+    let replies = roundtrip_batch(&[
+        // `simulate` with `context.layout` (full fight + preview at tick 0)
+        json!({"jsonrpc": "2.0", "id": 10, "method": "simulate", "params": {"context": {"layout": layout_json}, "collect": {"outcome": "outcome"}}}),
+        json!({"jsonrpc": "2.0", "id": 11, "method": "simulate", "params": {"context": {"layout": layout_json}, "until": {"tick": 0}, "collect": {"board": "preview"}}}),
+        // `simulate` rejects `actions` with `layout`, and `act` rejects `layout`
+        json!({"jsonrpc": "2.0", "id": 12, "method": "simulate", "params": {"context": {"layout": layout_json}, "actions": {"blue": []}}}),
+        json!({"jsonrpc": "2.0", "id": 13, "method": "act", "params": {"context": {"layout": layout_json}}}),
+        // `simulate` refuses seedless layout without `params.seed`
+        json!({"jsonrpc": "2.0", "id": 14, "method": "simulate", "params": {"context": {"layout": seedless_layout}}}),
+        // `timeline` with `context.layout` (playback default + full + seedless generated seed)
+        json!({"jsonrpc": "2.0", "id": 20, "method": "timeline", "params": {"context": {"layout": layout_json}}}),
+        json!({"jsonrpc": "2.0", "id": 21, "method": "timeline", "params": {"context": {"layout": layout_json}, "view": "full", "seed": 99}}),
+        json!({"jsonrpc": "2.0", "id": 22, "method": "timeline", "params": {"context": {"layout": seedless_layout}}}),
+        // `timeline` rejects `actions` with `layout`, `seed: 0`, and invalid `view`
+        json!({"jsonrpc": "2.0", "id": 23, "method": "timeline", "params": {"context": {"layout": layout_json}, "actions": {"blue": []}}}),
+        json!({"jsonrpc": "2.0", "id": 24, "method": "timeline", "params": {"context": {"layout": layout_json}, "seed": 0}}),
+        json!({"jsonrpc": "2.0", "id": 25, "method": "timeline", "params": {"context": {"layout": layout_json}, "view": "compact"}}),
+        // `convert(to: "match")` standalone `rounds[0].state` feeds directly into `act` and `timeline`
+        json!({"jsonrpc": "2.0", "id": 30, "method": "act", "params": {"context": {"state": r1_state}, "actions": r1_actions}}),
+        json!({"jsonrpc": "2.0", "id": 31, "method": "timeline", "params": {"context": {"state": r1_state}, "actions": r1_actions}}),
+        // `timeline` refuses round 0 and conceded rounds
+        json!({"jsonrpc": "2.0", "id": 32, "method": "timeline", "params": {"context": {"state": opening_state}, "actions": {"blue": match_json["opening"]["blue"], "red": match_json["opening"]["red"]}}}),
+        json!({"jsonrpc": "2.0", "id": 33, "method": "timeline", "params": {"context": {"state": r1_state}, "actions": {"blue": [{"type": "concede"}], "red": match_json["rounds"][0]["actions"]["red"]}}}),
+    ]);
+
+    // `simulate` with `context.layout`
+    let sim_layout = &find(&replies, 10)["result"];
+    assert_eq!(sim_layout["settled"], true);
+    assert!(sim_layout["tick"].as_u64().unwrap() > 0);
+    assert!(sim_layout["collect"]["outcome"]["blue"].is_object());
+
+    let preview_layout = &find(&replies, 11)["result"];
+    assert_eq!(preview_layout["tick"], 0);
+    assert!(preview_layout["collect"]["board"]["objects"].is_array());
+
+    assert_eq!(find(&replies, 12)["error"]["code"], -32602);
+    assert_eq!(find(&replies, 13)["error"]["code"], -32602);
+    assert_eq!(find(&replies, 14)["error"]["code"], -32001);
+
+    // `timeline` with `context.layout`
+    let tl_layout = &find(&replies, 20)["result"];
+    assert_eq!(tl_layout["pack_fingerprint"], pack_fp);
+    assert_eq!(tl_layout["round"], 3);
+    assert_eq!(tl_layout["view"], "playback");
+    assert_eq!(tl_layout["seed"], 4242);
+    assert_eq!(tl_layout["seed_source"], "layout");
+    assert_eq!(tl_layout["timeline"]["schema"], "mechcore.timeline");
+    assert_eq!(tl_layout["timeline"]["schema_version"], 2);
+    assert_eq!(tl_layout["timeline"]["cores"][0]["begin"], 1);
+    assert!(tl_layout["timeline"]["ticks"].as_u64().unwrap() > 0);
+    for event in tl_layout["timeline"]["events"].as_array().unwrap() {
+        assert_ne!(event["kind"], "buff_applied");
+        assert_ne!(event["kind"], "buff_removed");
+    }
+
+    let tl_full = &find(&replies, 21)["result"];
+    assert_eq!(tl_full["view"], "full");
+    assert_eq!(tl_full["seed"], 99);
+    assert_eq!(tl_full["seed_source"], "external");
+
+    let tl_seedless = &find(&replies, 22)["result"];
+    assert_eq!(tl_seedless["seed_source"], "generated");
+    assert_ne!(tl_seedless["seed"].as_i64().unwrap(), 0);
+
+    for bad_usage in [23, 24, 25] {
+        assert_eq!(
+            find(&replies, bad_usage)["error"]["code"],
+            -32602,
+            "id={bad_usage}"
+        );
+    }
+
+    // `convert(to: "match")` standalone state feeds directly into `act` and `timeline`
+    let act_r1 = &find(&replies, 30)["result"];
+    assert_eq!(act_r1["state"]["kind"], "state");
+    assert_eq!(act_r1["state"]["round"], 1);
+
+    let tl_state = &find(&replies, 31)["result"];
+    assert_eq!(tl_state["pack_fingerprint"], pack_fp);
+    assert_eq!(tl_state["round"], 1);
+    assert_eq!(tl_state["view"], "playback");
+    assert_eq!(tl_state["seed_source"], "state");
+    assert_eq!(tl_state["timeline"]["schema"], "mechcore.timeline");
+    assert_eq!(tl_state["timeline"]["schema_version"], 2);
+    assert!(tl_state["timeline"]["cores"][0]["begin"].as_i64().unwrap() > 1);
+    assert!(tl_state["timeline"]["ticks"].as_u64().unwrap() > 0);
+    assert!(tl_state["timeline"]["opening"]["formations"].is_array());
+
+    // Round 0 and conceded rounds are refused by `timeline`
+    assert_eq!(find(&replies, 32)["error"]["code"], -32001);
+    assert_eq!(find(&replies, 33)["error"]["code"], -32001);
 }

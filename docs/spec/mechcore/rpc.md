@@ -6,8 +6,8 @@
 
 - `mechcore rpc` 命令行入口与并发工作池；
 - 基于标准输入输出（stdio）JSON Lines 的双向 JSON-RPC 2.0 帧协议、流水线并发与批量请求规则；
-- 不可变上下文 `context` 的两种形态及单版本构建校验语义；
-- 无状态引擎方法（`initialize`、`catalog`、`convert`、`act`、`simulate`）与单请求取消通知（`$/cancel`）；
+- 不可变上下文 `context` 的三种形态（`state`、`ref`、`layout`）及单版本构建校验语义；
+- 无状态引擎方法（`initialize`、`catalog`、`convert`、`act`、`simulate`、`timeline`）与单请求取消通知（`$/cancel`）；
 - 有限战斗模拟的停止谓词 `until` 与采集投影 `collect`；
 - JSON-RPC 错误码与 `mechcore.error` 的统一映射。
 
@@ -59,24 +59,25 @@ mechcore --profile <target> rpc [--parallel <N>]
   - 传入空数组 `[]` 返回一条 `id: null` 的 `-32600`（`usage`）错误响应；
   - 批量中的单条解析失败或规则拒绝仅向该条目对应的 `id` 返回错误响应，不影响同批其余兄弟请求独立执行。
 - **计算线程池与非阻塞调度**：
-  - `convert`、`act` 与 `simulate` 共享上限为 `--parallel`（或宿主下发的 `limits.parallel`）的阻塞计算槽位；超出上限的请求在服务端进入 FIFO 队列等待槽位释放；
+  - `convert`、`act`、`simulate` 与 `timeline` 共享上限为 `--parallel`（或宿主下发的 `limits.parallel`）的阻塞计算槽位；超出上限的请求在服务端进入 FIFO 队列等待槽位释放；
   - `initialize`、`catalog`、`$/cancel` 与协议校验在主异步事件循环中即时处理，不占用计算槽位；
-  - 当正在执行 `simulate` 的工作线程因 `$/cancel` 或宿主超时被标记取消时，线程在下一逻辑帧边界协作式退出并返回取消错误，释放计算槽位。
+  - 当正在执行 `simulate` 或 `timeline` 的工作线程因 `$/cancel` 或宿主超时被标记取消时，线程在下一逻辑帧边界协作式退出并返回取消错误，释放计算槽位。
 
 ---
 
 ## 不可变上下文（`context`）
 
-所有基于局面的计算方法（`act`、`simulate`）均不依赖服务端隐式状态，必须通过 `params.context` 显式指明所依据的不可变状态。`context` 为 JSON 对象，且必须在以下两种互斥形态中**恰好选择一种**（缺少或同时提供多种形态键均按 `-32602` `usage` 拒绝）：
+所有基于局面的计算方法（`act`、`simulate`、`timeline`）均不依赖服务端隐式状态，必须通过 `params.context` 显式指明所依据的不可变状态或战斗盘面。`context` 为 JSON 对象，且必须在以下互斥形态中**恰好选择一种**（缺少或同时提供多种形态键均按 `-32602` `usage` 拒绝）：
 
 | 形态 | 写法 | 适用方法 | 语义与约束 |
 | --- | --- | --- | --- |
-| 独立状态 | `{"state": <JSON object>}` | `act`、`simulate` | 独立 `kind: state` JSON 对象（**仅接受 JSON 对象，不接受 YAML 字符串**），同时覆盖 `round: 0` 与 `round >= 1`；兼容紧凑与展开形态的 `tech_loadout` 与 `reinforce_pool`（见 [state.md](../document/state.md#两种载体形态与两种回合时点)）。 |
-| 不可变引用 | `{"ref": "<string>"}` | `act`、`simulate` | 指向服务端内存中已预解析的只读不可变状态句柄（例如宿主在 `solve` 中提供的 `problem.ref`）。语义上与内联传入对应 `state` JSON 对象完全等价；引用不存在或已失效时按 `refused` 拒绝。 |
+| 独立状态 | `{"state": <JSON object>}` | `act`、`simulate`、`timeline` | 独立 `kind: state` JSON 对象（**仅接受 JSON 对象，不接受 YAML 字符串**），同时覆盖 `round: 0` 与 `round >= 1`；兼容紧凑与展开形态的 `tech_loadout` 与 `reinforce_pool`（见 [state.md](../document/state.md#两种载体形态与两种回合时点)）。 |
+| 不可变引用 | `{"ref": "<string>"}` | `act`、`simulate`、`timeline` | 指向服务端内存中已预解析的只读不可变状态句柄（例如宿主在 `solve` 中提供的 `problem.ref`）。语义上与内联传入对应 `state` JSON 对象完全等价；引用不存在或已失效时按 `refused` 拒绝。 |
+| 战斗布局 | `{"layout": <JSON object>}` | `simulate`、`timeline` | 独立 `kind: layout` JSON 对象（**仅接受 JSON 对象，不接受 YAML 字符串**），跳过经济与部署合法性规则直接模拟孤立盘面；与 `actions` 互斥（传入 `actions` 返回 `-32602` `usage`）。`act` 不接受 `layout`（返回 `-32602` `usage`）。 |
 
-原始 YAML 文档字符串（`match` 或 `state` 文本）不直接进入 `context`，统一通过 [`convert`](#convert请求) 导出为标准 JSON `state` 对象，使 Bot 与上层工具无需依赖 YAML 解析库即可直接消费与构造 `context`。
+原始 YAML 文档字符串（`match`、`state`、`layout` 或 `fight` 文本）不直接进入 `context`，统一通过 [`convert`](#convert请求) 导出为标准 JSON `state` 或 `layout` 对象，使 Bot 与上层工具无需依赖 YAML 解析库即可直接消费与构造 `context`。
 
-**版本处理规则**：`state` 声明 `build` 时（缺省取当前已加载数据包的 `game_build`），必须等于当前已加载数据包的 `game_build`；若声明了不同或空 `build`，直接按 `-32001`（`refused`）严格拒绝（历史版本文档须先经 [`migrate.md`](migrate.md) 迁移）。
+**版本处理规则**：`state` 或 `layout` 声明 `build` 时（缺省取当前已加载数据包的 `game_build`），必须等于当前已加载数据包的 `game_build`；若声明了不同或空 `build`，直接按 `-32001`（`refused`）严格拒绝（历史版本文档须先经 [`migrate.md`](migrate.md) 迁移）。
 
 ---
 
@@ -104,10 +105,11 @@ mechcore --profile <target> rpc [--parallel <N>]
     },
     "parallel": 8,
     "capabilities": {
-      "methods": ["catalog", "convert", "act", "simulate"]
+      "methods": ["catalog", "convert", "act", "simulate", "timeline"]
     }
   }
   ```
+  其中 `"timeline"` 仅在独立 `mechcore rpc` 服务端启用 `timeline` Cargo feature（默认开启）时声明；`solve`/`arena` 宿主对 Bot 会话仍仅开放 `["catalog", "convert", "act", "simulate"]`。
 
 ### `catalog`（请求）
 
@@ -134,20 +136,21 @@ mechcore --profile <target> rpc [--parallel <N>]
     - `to: "state"`：提取第 `round` 回合（完整对局支持 `0`，截断对局支持流内存在的任意回合）；省略时选取流中最后一个 `state` 段（无论流止于 `state`、`action` 还是 `result`）；
     - `to: "layout"`：将对局第 `round`（须 `>= 1` 且已包含该回合决策与对应增援前提）部署终态投影为独立布局；省略时选取流中最后一个正回合的完整回合。
   - `apply_actions`（可选布尔值，默认 `false`）：仅当 `input` 为 `kind: match` 且 `to: "state"` 时合法（其他组合按 `-32602` `usage` 拒绝）。`false` 导出所选回合的**开局态**；`true` 将所选回合已记录的 `action` 序列应用于该回合开局态，导出**部署终态**（若所选回合尚无 `action` 段或决策不合法按 `refused` 拒绝）；
-  - `expanded`（可选布尔值，默认 `true`）：适用于 `to` 为 `"state"`、`"layout"` 或 `"fight"`（对 `to: "match"` 显式传入按 `-32602` `usage` 拒绝）。
+  - `expanded`（可选布尔值，默认 `true`）：适用于所有 `to` 目标（`"state"`、`"layout"`、`"fight"` 与 `"match"`）。
     - `to: "state"`：`true` 输出展开 `tech_loadout`、完整 `reinforce_pool` 并为可展开的 `battle_skills` 附带 `sub_effects`（见 [state.md](../document/state.md#4-展开态战场技能与-sub_effects-字段)）；`false` 输出规范紧凑形态（省略 `sub_effects`）；
     - `to: "layout"`：`true` 为可展开的 `battle_skills` 与站位 `sticky_oil_bomb` 附带 `sub_effects`；`false` 省略 `sub_effects`；
-    - `to: "fight"`：`true` 输出展开战前 `battle_skills`/`sub_effects` 与完整展开 `outcome`；`false` 裁剪 `sub_effects` 与展开战损统计，输出紧凑形态。
+    - `to: "fight"`：`true` 输出展开战前 `battle_skills`/`sub_effects` 与完整展开 `outcome`；`false` 裁剪 `sub_effects` 与展开战损统计，输出紧凑形态；
+    - `to: "match"`：控制输出的 `opening_state` 与每个 `rounds[].state` 独立状态对象的展开/紧凑形态（规则同 `to: "state"`）。
 - **转换与展开规则**：
   - **`match` → `state`**：将对局头文件中的规则不变量（`build`、`reinforce`、`max_round`、`map_id`、`seed`、双边 `tech_loadout`）并入所选回合的 `state`，丢弃展示溯源字段（`source`、`name`、`elo_score`）。当 `round == 0` 且 `apply_actions == false` 时产出第 0 回合独立开局态；当 `reinforce == true` 且 `expanded == true` 时，`round == 0` 导出由 `seed` 初始化的初始普通增援池，`round >= 1` 依据初始池与当回合 `reinforce_pool` 差值展开完整活跃列表 `initial \ removed ∪ added`；当 `reinforce == false` 时省略 `reinforce_pool`。允许导出流内任意合法存在的回合（包括末回合核心已归零的终局状态）。
   - **`state` → `state`**：解析并校验独立 `kind: state`。`expanded == true` 时若存在 `tech_loadout` 则完整展开（原文档省略时保持省略）；当 `reinforce == true` 时，若源文档已有展开数组 `reinforce_pool` 则校验排序后输出，若为紧凑差值映射或省略则依据 `state.seed` 展开全量列表（缺失 `seed` 时无法推算初始池，按 `-32001` `refused` 拒绝）。
   - **`layout` / `fight` / `match` → `layout`**：`layout` 原样规范化；`fight` 剥离 `outcome` 投影为布局；`match` 在验证开局与增援一致性后将目标回合决策投影为部署后布局。
   - **`fight` → `fight`**：解析并校验独立 `kind: fight`，按 `expanded` 输出规范化展开态或紧凑态战斗文档。
-  - **`match` → `match`**：按多段对局流契约（见 [match.md](../document/match.md)）校验并拆分为结构化段对象：
+  - **`match` → `match`**：按多段对局流契约（见 [match.md](../document/match.md)）校验并拆分为结构化段对象，并将头文件规则不变量并入每回合状态，使 `opening_state` 与各 `rounds[].state` 均为可直接传入 `act`/`simulate`/`timeline` 的独立 `kind: state` 对象：
     - `header`：对局首段 `kind: match` 头对象；
-    - `opening_state`：若流中存在第 0 回合 `state` 段则为该对象，否则为 `null`；
+    - `opening_state`：若流中存在第 0 回合 `state` 段则为按 `expanded` 导出的独立 `kind: state` 开局态对象，否则为 `null`；
     - `opening`：若流中存在第 0 回合 `action` 段则为该对象，否则为 `null`；
-    - `rounds`：正回合数组，元素按回合顺序列出 `{"round": <i32>, "state": <object>, "actions": <object | null>}`；
+    - `rounds`：正回合数组，元素按回合顺序列出 `{"round": <i32>, "state": <standalone state object>, "actions": <object | null>}`；
     - `result`：若流末存在 `kind: result` 终局段则为 `{"round": <i32>, "winner": "blue" | "red" | "draw", "blue": {"reactor_core": <i32>}, "red": {"reactor_core": <i32>}}`，否则为 `null`。
   - **构建校验**：对所有 `to` 目标生效——输入声明的 `build` 缺省视为当前加载规则包的 `compat_build`（缺省为 `pack_version`），若显式声明其他构建或空字符串，按 `-32001`（`refused`）拒绝（历史版本须先经 [`migrate.md`](migrate.md) 迁移）。
 - **Result**：
@@ -181,7 +184,7 @@ mechcore --profile <target> rpc [--parallel <N>]
   {"jsonrpc":"2.0","id":1,"method":"convert","params":{"input":"kind: match\nbuild: <pack_version>\n...","to":"state","round":3,"apply_actions":false,"expanded":true}}
   ```
 - **拒绝与错误**：
-  - 未知 `to` 目标、在不支持的目标/源组合上显式传入 `round`/`apply_actions`/`expanded`、对 `to: "match"` 传入非字符串 `input` 或参数类型错误：返回 `-32602`（`usage`）；
+  - 未知 `to` 目标、在不支持的目标/源组合上显式传入 `round`/`apply_actions`、对 `to: "match"` 传入非字符串 `input` 或参数类型错误：返回 `-32602`（`usage`）；
   - 源文档类型与目标不兼容（如 `layout` 转 `state`、`state` 转 `layout`、`layout` 转 `fight` 等）、YAML/结构解析失败、构建版本与当前加载规则包不一致、指定 `round` 不存在、`apply_actions: true` 但目标回合缺少 `action` 段或决策非法、以及 `expanded: true` 下紧凑 `reinforce_pool` 缺少 `seed`：返回 `-32001`（`refused`）。
 
 ### `act`（请求）
@@ -223,9 +226,9 @@ mechcore --profile <target> rpc [--parallel <N>]
 无状态地执行一次完整或有界战斗模拟，并按请求采集观察结果。从不写入 MCFR 录制文件。
 
 - **Params**：
-  - `context`（必填）：`{"state": <JSON object>}` 或 `{"ref": "<string>"}`；
-  - `actions`（可选，默认 `{}`）：`{"blue"?: [Action, ...], "red"?: [Action, ...]}`；省略的阵营视作空序列 `[]`，服务端按 [action.md](../document/action.md) 同时校验双方序列合法性；
-  - `seed`（可选 `i32`）：显式指定战斗随机种子（禁止传入 `0`，`0` 返回 `-32602` `usage`）。覆盖优先级为 `params.seed` → 上下文 `state.seed`（独立状态构造时若省略 `seed` 则已默认取 `1`）；
+  - `context`（必填）：`{"state": <JSON object>}`、`{"ref": "<string>"}` 或 `{"layout": <JSON object>}`；
+  - `actions`（可选，默认 `{}`）：`{"blue"?: [Action, ...], "red"?: [Action, ...]}`；仅当 `context` 为 `state` 或 `ref` 时合法（对 `layout` 传入 `actions` 按 `-32602` `usage` 拒绝）。省略的阵营视作空序列 `[]`，服务端按 [action.md](../document/action.md) 同时校验双方序列合法性；
+  - `seed`（可选 `i32`）：显式指定战斗随机种子（禁止传入 `0`，`0` 返回 `-32602` `usage`）。覆盖优先级为 `params.seed` → 上下文 `state.seed` / `layout.seed`（`layout` 均缺失时按 `-32001` `refused` 拒绝）；
   - `until`（可选，默认 `"fight_end"`）：停止条件谓词（见[有限战斗模拟](#有限战斗模拟until-与-collect)）；
   - `collect`（可选，默认 `{"outcome": "outcome"}`）：命名采集投影映射（见[有限战斗模拟](#有限战斗模拟until-与-collect)）。
 - **执行与投影语义**：
@@ -310,6 +313,50 @@ mechcore --profile <target> rpc [--parallel <N>]
   - `locks` 与 `locked_by` 条目为 `{object, in_range, out_of_range}`，汇总成员级主技能锁定或触发关系计数并在目标侧保持等量反向条目；`travelling` 单位尚未落地，不产生有效锁定边；拦截装置仅在战斗中拦截弹道，初始 `locks` 为空；被动护盾不产生出向锁定；
   - `attacks` 与 `attacked_by` 条目为 `{object, via_lock, redirected_by, in_range, out_of_range}`，基于冻结开战位置和现有护盾/城墙拦截检查预测主技能实际攻击目标（`redirected_by` 为 `"wall"`、`"shield"` 或 `null`，`via_lock` 保持原始预搜索锁定目标）并在目标侧保留等量反向条目。该预测不推进技能状态机、不发射弹道、不预测护盾/城墙击毁，也不预测副武器或后续转火；导弹触发关系仅体现于 `locks`，被动护盾与拦截装置无 `attacks`。
 
+### `timeline`（请求）
+
+无状态地执行一次完整战斗模拟并导出符合 [`timeline.md`](../engine/timeline.md) 的播放时间轴文档（`schema: "mechcore.timeline"`，`schema_version: 2`），供外部回放宿主或调试沙盘直接消费。仅在独立 `mechcore rpc` 服务端启用 `timeline` Cargo feature（默认开启）时提供；不写入 MCFR 录制文件，也不维护任何服务端会话状态。
+
+- **Params**：
+  - `context`（必填）：`{"state": <JSON object>}`、`{"ref": "<string>"}` 或 `{"layout": <JSON object>}`；
+  - `actions`（可选，默认 `{}`）：`{"blue"?: [Action, ...], "red"?: [Action, ...]}`；仅当 `context` 为 `state` 或 `ref` 时合法（对 `layout` 传入 `actions` 返回 `-32602` `usage`）；
+  - `seed`（可选 `i32`）：显式指定战斗随机种子（禁止传入 `0`，`0` 返回 `-32602` `usage`）。对 `state`/`ref` 覆盖 `state.seed`；对 `layout` 覆盖 `layout.seed`，若两者均省略则自动生成非零种子并通过 `seed`/`seed_source` 返回；
+  - `view`（可选，`"playback" | "full"`，默认 `"playback"`）：控制 `timeline.events` 裁剪级别。`"playback"` 保留全部实体轨道（包括 `units[].buffs` 的 `BuffSpan` 区间）同时省略高频逐跳 `buff_applied`/`buff_removed` 事件；`"full"` 保留完整 15 类 MCFR 事件。
+- **执行与投影语义**：
+  - **`context: {"state" | "ref"}`**：校验非终局并应用双边 `actions` 后投影布局并运行完整战斗，产出带完整 `opening`（含本回合净变更与部署动作日志 `actions`）、双边 `cores`（`begin`/`supply`/`tower_cards`）、`rosters`（含本回合新激活科技与报价）与 `arsenals` 的 `Timeline`；对 `round: 0` 或存在 `concede` 的无战斗回合返回 `-32001`（`refused`）；
+  - **`context: {"layout"}`**：直接运行孤立布局战斗，按 [`timeline.md`](../engine/timeline.md) 约定以 `opening_from_layout` 产出 `opening`，并将双边核心 `begin`/`maximum` 置为 `1`。
+- **Result**：
+  ```json
+  {
+    "pack_fingerprint": "<blake3-hex>",
+    "round": 1,
+    "view": "playback",
+    "seed": 42,
+    "seed_source": "state",
+    "timeline": {
+      "schema": "mechcore.timeline",
+      "schema_version": 2,
+      "game_build": "<pack.compat_build>",
+      "producer": "simulator",
+      "round": 1,
+      "ticks": 240,
+      "ticks_per_second": 20,
+      "...": "..."
+    }
+  }
+  ```
+  - `pack_fingerprint`：当前加载规则包（不含纯资产叠层）的 64 位小写十六进制 `blake3` 指纹，供消费端校验与 `catalog`/视觉资产缓存的一致性；
+  - `round`：本回合号；
+  - `view`：实际应用的事件视图（`"playback"` 或 `"full"`）；
+  - `seed` / `seed_source`（可选）：实际采用的随机种子及其来源（`"state"`、`"layout"`、`"external"`、`"generated"` 等）；
+  - `warnings`（可选字符串数组）：顺序敏感投影或时间轴构建告警，空时省略；
+  - `timeline`：完整 `mechcore.timeline` v2 对象（服务端经流式序列化直出，不构建中间 DOM）。
+- **拒绝与错误**：
+  - 未启用 `timeline` feature 时返回 `-32601`（`usage`）；
+  - 缺少 `params`、非法 `view`、`seed: 0`、多态 `context` 歧义、或 `context.layout` 携带 `actions`：返回 `-32602`（`usage`）；
+  - 终局状态、`round: 0`、含 `concede` 回合、非法决策、布局编译失败或模拟器遇到未建模机制（附带 `sites`）：返回 `-32001`（`refused`）；
+  - 请求被 `$/cancel` 取消：返回 `-32800`（`refused`）。
+
 ### `$/cancel`（通知）
 
 请求取消一条仍在队列或工作线程中执行的计算请求（不携带 `id`，服务端不回复响应）。
@@ -357,6 +404,6 @@ mechcore --profile <target> rpc [--parallel <N>]
 ## 待决问题
 
 1. **候选动作枚举与跨回合推进方法**：是否在 `mechcore rpc` 中增设无状态的合法动作及依存费用枚举（`candidates`）和跨回合开局转移函数（`advance`）。
-2. **`convert` 扩展目标与 `layout` 直通**：`convert` 未来是否增设 `"problem"`（一次导出 `state` 与 `history`）目标，以及 `simulate` 是否支持直接传入 `context: {"layout": <JSON object>}` 以便无需构造经济字段即可模拟孤立布局。
+2. **`convert` 扩展目标**：`convert` 未来是否增设 `"problem"`（一次导出 `state` 与 `history`）目标。
 3. **独立服务端的只读快照缓存（`context/pin` 与 `context/unpin`）**：当独立调用方在同一局面上发起数百次反事实推演时，是否提供显式内容寻址句柄注册接口以省去重复解析开销。
 4. **`simulate` 编队标识对齐**：`simulate` 中的 `group_by: "formation"` 与 `opening_deaths` 是否应统一或并行提供与 `preview` 一致的布局编队标识（如 `"blue/unit/<index>"`），避免消费方在 MCFR 内部编号与部署索引之间二次映射。

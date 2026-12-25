@@ -20,6 +20,7 @@ use crate::{
     document::DocumentKind,
     error::{Error, Result},
     simulate::{Parallelism, SimulationOptions},
+    state::StateContext,
     timeline::{
         Arsenal, MARGIN, RosterEntry, Timeline, TimelineBuilder, arsenal, opening_from_match,
         tower_cards_with_opening, unit_roster_with,
@@ -591,6 +592,164 @@ fn compute_match_round(
     Ok((timeline, warnings))
 }
 
+/// Computes a single-round [`Timeline`] directly from a standalone [`Layout`].
+///
+/// # Errors
+///
+/// Propagates cancellation, build mismatch, layout validation, or simulation
+/// refusal errors.
+pub(crate) fn timeline_from_layout_with(
+    simulation: &SimulationCatalog,
+    layout: &Layout,
+    seed: Option<i32>,
+    parallelism: Parallelism,
+    cancel: &AtomicBool,
+) -> Result<ComputedRound> {
+    simulation
+        .document
+        .require_build(Some(&layout.game_build))
+        .map_err(Error::refused)?;
+    let options = SimulationOptions::default()
+        .with_seed(seed)
+        .with_parallelism(parallelism)
+        .with_cancel(cancel)
+        .allow_generated_seed();
+    let mut warnings = Vec::new();
+    let builder = TimelineBuilder::new(&simulation.document).with_warnings(&mut warnings);
+    let streamed =
+        mechcore_simulation::simulate_into_pipelined(simulation, layout, &options, builder)
+            .map_err(|error| Error::from_simulation(&error))?;
+    let mut timeline = streamed
+        .output
+        .ok_or_else(|| Error::failed("timeline builder stopped simulation early"))?;
+    for core in &mut timeline.cores {
+        core.begin = Some(1);
+        core.maximum = Some(1);
+    }
+    Ok(ComputedRound {
+        producer: "simulator",
+        seed: Some(streamed.seed),
+        seed_source: Some(streamed.seed_source),
+        timeline,
+        warnings,
+    })
+}
+
+/// Computes a single-round [`Timeline`] directly from a round-opening
+/// [`StateContext`], validated [`TurnActions`], closing deployed side states,
+/// and projected combat [`Layout`].
+///
+/// # Errors
+///
+/// Propagates cancellation, build mismatch, simulation refusal, or opening
+/// projection errors.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn timeline_from_state_with(
+    simulation: &SimulationCatalog,
+    ctx: &StateContext,
+    actions: &mechcore_document::r#match::TurnActions,
+    deployed_sides: [&mechcore_document::r#match::SideState; 2],
+    layout: &Layout,
+    seed: i32,
+    seed_source: &'static str,
+    parallelism: Parallelism,
+    cancel: &AtomicBool,
+) -> Result<ComputedRound> {
+    let catalog = &simulation.document;
+    catalog
+        .require_build(Some(&layout.game_build))
+        .map_err(Error::refused)?;
+    let opening_state = ctx.round_state();
+    let opening_sides = [&opening_state.blue, &opening_state.red];
+    let loadouts = match &ctx.state.body {
+        mechcore_document::standalone::StandaloneBody::Round(round) => [
+            round.tech_loadout[0].as_ref(),
+            round.tech_loadout[1].as_ref(),
+        ],
+        mechcore_document::standalone::StandaloneBody::Opening(_) => [None, None],
+    };
+    let mut research_history = [BTreeMap::new(), BTreeMap::new()];
+    let (rosters, arsenals) = CompiledCatalog::scope(catalog, || {
+        let rosters = side_rosters(
+            catalog,
+            [&layout.blue, &layout.red],
+            opening_sides,
+            deployed_sides,
+            actions,
+            ctx.offers(),
+            loadouts,
+            &mut research_history,
+        )?;
+        let arsenals = [
+            arsenal(catalog, deployed_sides[0]),
+            arsenal(catalog, deployed_sides[1]),
+        ];
+        Ok::<_, Error>((rosters, arsenals))
+    })?;
+
+    let options = SimulationOptions::default()
+        .with_seed(Some(seed))
+        .with_parallelism(parallelism)
+        .with_cancel(cancel);
+    let mut warnings = Vec::new();
+    let builder = TimelineBuilder::new(catalog).with_warnings(&mut warnings);
+    let streamed =
+        mechcore_simulation::simulate_into_pipelined(simulation, layout, &options, builder)
+            .map_err(|error| Error::from_simulation(&error))?;
+    let mut timeline = streamed
+        .output
+        .ok_or_else(|| Error::failed("timeline builder stopped simulation early"))?;
+    let formation_ids: BTreeMap<(u32, i32), u64> = timeline
+        .formations
+        .iter()
+        .map(|f| ((f.team, f.placement_index), f.formation_id))
+        .collect();
+    timeline.opening = CompiledCatalog::scope(catalog, || {
+        opening_from_match(
+            catalog,
+            opening_sides,
+            actions,
+            ctx.offers(),
+            &formation_ids,
+        )
+    })
+    .map_err(|error| {
+        Error::failed(format!(
+            "cannot project round {}'s opening state: {error}",
+            ctx.round()
+        ))
+    })?;
+    let (open_x, open_z) = timeline.opening.reach();
+    timeline.field.half_width = timeline.field.half_width.max(open_x + MARGIN);
+    timeline.field.half_depth = timeline.field.half_depth.max(open_z + MARGIN);
+    timeline.rosters = rosters;
+    timeline.arsenals = arsenals;
+    for ((core, open_side), state) in timeline
+        .cores
+        .iter_mut()
+        .zip(opening_sides)
+        .zip(deployed_sides)
+    {
+        core.tower_cards = tower_cards_with_opening(
+            catalog,
+            &state.energy_tower_skills,
+            &state.blueprints,
+            Some(&open_side.energy_tower_skills),
+            Some(&open_side.blueprints),
+        );
+        core.begin = Some(open_side.reactor_core);
+        core.supply = state.supply;
+        core.maximum = None;
+    }
+    Ok(ComputedRound {
+        producer: "simulator",
+        seed: Some(streamed.seed),
+        seed_source: Some(seed_source),
+        timeline,
+        warnings,
+    })
+}
+
 /// Builds an enriched [`Timeline`] from any [`Recording`] against an explicit
 /// [`CompiledCatalog`].
 ///
@@ -628,36 +787,63 @@ fn match_rosters(
     stated: &mechcore_document::opening::Stated,
     research_history: &mut [BTreeMap<i32, i32>; 2],
 ) -> Result<[Vec<RosterEntry>; 2]> {
+    side_rosters(
+        catalog,
+        [&deployment.layout.blue, &deployment.layout.red],
+        [&turn.state.blue, &turn.state.red],
+        [&deployment.state.blue, &deployment.state.red],
+        &turn.actions,
+        turn.state.reinforce_offers.as_ref(),
+        [
+            Some(&stated.blue.tech_loadout),
+            Some(&stated.red.tech_loadout),
+        ],
+        research_history,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn side_rosters(
+    catalog: &mechcore_document::CompiledCatalog,
+    layouts: [&mechcore_document::layout::Side; 2],
+    opening_sides: [&mechcore_document::r#match::SideState; 2],
+    deployed_sides: [&mechcore_document::r#match::SideState; 2],
+    actions: &mechcore_document::r#match::TurnActions,
+    offers: Option<&mechcore_document::r#match::Offers>,
+    loadouts: [Option<&BTreeMap<i32, Vec<i32>>>; 2],
+    research_history: &mut [BTreeMap<i32, i32>; 2],
+) -> Result<[Vec<RosterEntry>; 2]> {
     let economy = &catalog.economy;
-    let sides = [&deployment.state.blue, &deployment.state.red];
-    let layouts = [&deployment.layout.blue, &deployment.layout.red];
-    let loadouts = [&stated.blue.tech_loadout, &stated.red.tech_loadout];
     let mut rosters = std::array::from_fn(|seat| {
         unit_roster_with(
             catalog,
             layouts[seat],
-            &sides[seat].unlocked_units,
-            Some(loadouts[seat]),
+            &deployed_sides[seat].unlocked_units,
+            loadouts[seat],
         )
     });
     for seat in 0..2 {
-        let (opening, actions) = if seat == 0 {
-            (&turn.state.blue, &turn.actions.blue)
+        let (opening, side_actions) = if seat == 0 {
+            (opening_sides[0], &actions.blue)
         } else {
-            (&turn.state.red, &turn.actions.red)
+            (opening_sides[1], &actions.red)
         };
         remember_research_prices(
             economy,
             opening,
-            actions,
+            side_actions,
             seat == 1,
-            turn.state.reinforce_offers.as_ref(),
+            offers,
             &mut research_history[seat],
         )
         .map_err(Error::refused)?;
         for row in &mut rosters[seat] {
-            row.investment_supply =
-                unit_investment(catalog, sides[seat], &row.kind, &research_history[seat]);
+            row.investment_supply = unit_investment(
+                catalog,
+                deployed_sides[seat],
+                &row.kind,
+                &research_history[seat],
+            );
             row.count_before = Some(
                 opening
                     .active_units()
@@ -677,7 +863,11 @@ fn match_rosters(
                     if tech.active {
                         research_history[seat].get(&id).copied()
                     } else {
-                        mechcore_document::transition::technology_price(economy, sides[seat], id)
+                        mechcore_document::transition::technology_price(
+                            economy,
+                            deployed_sides[seat],
+                            id,
+                        )
                     }
                 });
             }
