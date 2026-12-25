@@ -29,7 +29,12 @@ the streaming `FrameStream` / `FrameSink` producer-consumer contract.
 
 - **Hash admission discipline**: every change to
   [`hashed-content.txt`](hashed-content.txt) must satisfy the admission rules in
-  [mcfr.md](../../docs/spec/mcfr/mcfr.md#入哈希准入条件).
+  [mcfr.md](../../docs/spec/mcfr/mcfr.md#入哈希准入条件), and the pull request
+  names which admission condition each changed line meets.
+- **Testing**: keep canonical, hashing, validation, and `FrameSink` unit tests
+  runnable without the `archive` feature, construct golden-hash snapshots with
+  every field self-contained, and look up archive members by name rather than
+  positional index.
 - **No game-specific probes or embedded packs**: keep diagnostic probe
   schemas and sidecar storage, embedded commercial catalogs, and
   repository-level version pins outside this crate; unit tests rely only on

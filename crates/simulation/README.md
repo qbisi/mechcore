@@ -39,3 +39,7 @@ baseline configuration contract.
   reverse-engineering identifiers.
 - **Single-round scope**: this crate has no cross-round match state, no CLI, no
   network/IPC layer, and reads nothing under the repository's root `tests/`.
+- **Testing**: keep pack-independent kernel tests (math, RVO, spatial search)
+  runnable under default features, and assert structural or relative invariants
+  (such as recovery tick offsets or obstacle deflection against an open-field
+  baseline) when exercising combat behavior.

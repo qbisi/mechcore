@@ -81,3 +81,10 @@ Open `http://127.0.0.1:5173`.
 - React components communicate exclusively through `web/src/transport/` and
   feature-gate host capabilities through `HostCapabilities`, never calling
   `fetch('/api/...')` directly.
+- Format workspace changes with
+  `cargo fmt --manifest-path apps/mechbench/Cargo.toml --all`.
+- **Testing**: exercise embedded static routing through pure table-driven
+  helpers so PR CI runs it without `web/dist`; run frontend tests via
+  `pnpm --dir apps/mechbench/web test` against the production
+  `__MECHBENCH_BOOT__` entry and shared `web/tests/helpers/`, keeping optional
+  commercial-artwork checks isolated from core player tests.
