@@ -21,7 +21,7 @@ blue:
   contraptions:
   - {name: missile, index: 0, position: {x: -260, y: -295}}
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: 250, y: 20}, {x: -10, y: 135}]}
+  - {name: smoke_bomb, positions: [{x: 250, y: 20}, {x: 103, y: 84}]}
 red:
   officers: [advanced_shield_device, advanced_offensive_tactics, sabertooth_specialist]
   blueprints: [defense_enhancement_ii]
@@ -62,4 +62,4 @@ asserts:
   rows:
   - [544387104885]
 ticks: 1280
-hash: 30:1b02293b9dc50bcaf0928fe39d47c138326b21db1229c579d497e2f83671c7e4
+hash: 30:844f186eee51832f51ac782ebe1a40ad5eb4eabbd2448df4f355d5b02002c687

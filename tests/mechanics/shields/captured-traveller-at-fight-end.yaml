@@ -36,7 +36,7 @@ red:
   - {name: marksman, index: 1, position: {x: -100, y: -150}, level: 3, source: delivered}
   - {name: overlord, index: 2, position: {x: -65, y: -245}, level: 8, source: joined}
   battle_skills:
-  - {name: acid_blast, positions: [{x: -205, y: 295}, {x: -110, y: 125}]}
+  - {name: acid_blast, positions: [{x: -205, y: 295}, {x: -136, y: 172}]}
 outcome:
   blue: {core_damage: 750}
   red:

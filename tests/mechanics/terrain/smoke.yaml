@@ -17,7 +17,7 @@ blue:
   - {name: marksman, index: 0, position: {x: -20, y: -150}, source: joined}
   - {name: marksman, index: 1, position: {x: 20, y: -150}, source: joined}
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: -60, y: -40}, {x: 60, y: -40}]}
+  - {name: smoke_bomb, positions: [{x: -60, y: -40}, {x: 100, y: -40}]}
 red:
   units:
   - {name: sledgehammer, index: 0, position: {x: 5, y: -60}, source: joined}
@@ -34,4 +34,4 @@ outcome:
     - {index: 0, exp: 150}
     - {index: 1, exp: 250}
 ticks: 312
-hash: 30:ecfa7f73c6dafbeabf69f05f76b825aac9bbd056f94deabd67d8b5e2e5090564
+hash: 30:d5cb0cec12dfdc0f67aedadd950f0ae3d9e7f199fd91a64091f1ca82ffab201c

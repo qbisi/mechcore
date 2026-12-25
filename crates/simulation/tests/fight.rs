@@ -302,7 +302,7 @@ blue:
   units:
   - {name: melting_point, index: 0, position: {x: 0, y: -30}}
   battle_skills:
-  - {name: acid_blast, positions: [{x: 0, y: 30}, {x: 150, y: 200}]}
+  - {name: acid_blast, positions: [{x: 0, y: 30}, {x: 92, y: 135}]}
 red:
   units:
   - {name: fang, index: 0, position: {x: -5, y: -20}}
@@ -371,13 +371,13 @@ blue:
   - {name: marksman, index: 3, position: {x: -20, y: -150}}
   - {name: marksman, index: 5, position: {x: 20, y: -150}}
   battle_skills:
-  - {name: sticky_oil_bomb, standing: {control_points: [{x: -60, y: -40}, {x: 60, y: -40}], grid_rows: {0: [], 1: [], 2: [], 4: [], 5: [], 6: []}}}
+  - {name: sticky_oil_bomb, standing: {control_points: [{x: -50, y: -40}, {x: 55, y: -40}], grid_rows: {0: [], 1: [], 2: [], 4: [], 5: [], 6: []}}}
 red:
   units:
   - {name: sledgehammer, index: 1, position: {x: 5, y: -60}}
   - {name: crawler, index: 6, position: {x: 5, y: -110}}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: -60, y: 160}, {x: -60, y: 40}]}
+  - {name: incendiary_bomb, positions: [{x: -60, y: 160}, {x: -60, y: 20}]}
 ",
     );
     let identities = fight.identities();

@@ -37,7 +37,7 @@ red:
   contraptions:
   - {name: shield, index: 0, position: {x: 10, y: -125}}
   battle_skills:
-  - {name: ion_blast, positions: [{x: 30, y: -240}, {x: -10, y: 30}]}
+  - {name: ion_blast, positions: [{x: 30, y: -240}, {x: 3, y: -61}]}
 outcome:
   blue:
     core_damage: 0
@@ -46,11 +46,11 @@ outcome:
     interceptors:
     - {index: 0, retained: false}
   red:
-    core_damage: 439
+    core_damage: 437
     units:
-    - {index: 1, exp: 16}
+    - {index: 1, exp: 8}
     - {index: 2, exp: 1224}
     shields:
     - {source: contraption, index: 0, retained: false}
-ticks: 681
-hash: 30:4df52916a91237ca2558906b281136f5b90813c0f68e20ae6b71fa3a13efd2eb
+ticks: 684
+hash: 30:757b95206a9a5f77a5c1dd2cd6add1cfce5811b0d8c15f694e780bb64a90f0c0

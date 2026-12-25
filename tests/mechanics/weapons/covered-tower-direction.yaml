@@ -19,7 +19,7 @@ blue:
   contraptions:
   - {name: shield, index: 0, position: {x: -130, y: -135}}
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: -50, y: 120}, {x: 145, y: -205}]}
+  - {name: smoke_bomb, positions: [{x: -50, y: 120}, {x: 32, y: -17}]}
 red:
   officers: [advanced_missile_device, advanced_defensive_tactics, speed_specialist]
   blueprints: [defense_enhancement]
@@ -53,4 +53,4 @@ asserts:
   - [638, shield, 1, 30872]
   - [640, shield, 1, 25127]
 ticks: 972
-hash: 30:166efa23a618ecd1c3815e4042a1c246c3809a37af711f6badb9a4acf7e2ed6d
+hash: 30:29d4df40169795421bc494539548a10dde900ddbea65cb72a5a3f726616793f2

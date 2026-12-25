@@ -31,7 +31,7 @@ red:
   contraptions:
   - {name: shield, index: 0, position: {x: 100, y: -230}}
   battle_skills:
-  - {name: ion_blast, positions: [{x: -230, y: -275}, {x: 230, y: 140}]}
+  - {name: ion_blast, positions: [{x: -230, y: -275}, {x: -96, y: -154}]}
 outcome:
   blue:
     core_damage: 0
@@ -59,4 +59,4 @@ asserts:
   - [164, 8, disappear, 0]
   - [164, 9, disappear, 0]
 ticks: 1140
-hash: 30:05222091f48eacd79e9dbff5db558eb5fa076e7bcb62a6a8858370f76c3852f9
+hash: 30:1b83d191aba3bf715da80f7bdfcbc195eed5670b15b0708c1eaf30956fe46695

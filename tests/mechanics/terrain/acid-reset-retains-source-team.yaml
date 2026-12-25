@@ -1,5 +1,5 @@
 # A complete generated layout, recorded with the game. Steel Ball 3 takes
-# the blue acid buff at tick 75. Red acid reapplies it at 83, 101 and 120,
+# the blue acid buff at tick 63. Red acid reapplies it at 81, 100 and 119,
 # resetting the existing buff. Its source team remains blue in both the
 # running buff and each buff_applied event.
 
@@ -23,7 +23,7 @@ blue:
   contraptions:
   - {name: interceptor, index: 0, position: {x: -145, y: -75}}
   battle_skills:
-  - {name: acid_blast, positions: [{x: 45, y: -200}, {x: 260, y: -130}]}
+  - {name: acid_blast, positions: [{x: 127, y: -173}, {x: 260, y: -129}]}
 red:
   officers: [advanced_missile_device, assault_vulcan]
   techs:
@@ -37,7 +37,7 @@ red:
   contraptions:
   - {name: missile, index: 0, position: {x: -245, y: -220}}
   battle_skills:
-  - {name: acid_blast, positions: [{x: 230, y: 75}, {x: -195, y: 105}]}
+  - {name: acid_blast, positions: [{x: -55, y: 95}, {x: -194, y: 104}]}
 outcome:
   blue:
     core_damage: 0
@@ -55,18 +55,22 @@ asserts:
     WHERE target__kind = 'unit' AND target__id = 3 AND buff_id = 500001
     ORDER BY tick, ordinal;
   rows:
-  - [75, 0, 500001]
-  - [83, 0, 500001]
-  - [101, 0, 500001]
-  - [120, 0, 500001]
+  - [63, 0, 500001]
+  - [81, 0, 500001]
+  - [100, 0, 500001]
+  - [119, 0, 500001]
+  - [138, 0, 500001]
+  - [157, 0, 500001]
+  - [176, 0, 500001]
+  - [195, 0, 500001]
 - sql: |
     SELECT tick, source_team FROM units__buffs
-    WHERE unit_id = 3 AND data__id = 500001 AND tick IN (75, 83, 101, 120)
+    WHERE unit_id = 3 AND data__id = 500001 AND tick IN (63, 81, 100, 119)
     ORDER BY tick;
   rows:
-  - [75, 0]
-  - [83, 0]
-  - [101, 0]
-  - [120, 0]
+  - [63, 0]
+  - [81, 0]
+  - [100, 0]
+  - [119, 0]
 ticks: 607
-hash: 30:2a515d503622e9031b3eb957ca83a429ab451466381502cdd4b4d9dc2dbac5b0
+hash: 30:324017a4512c579bab0e97b09136ad327f0af91016d8f8c9428f897545f94135

@@ -19,7 +19,7 @@ blue:
   contraptions:
   - {name: missile, index: 0, position: {x: -95, y: -185}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: -130, y: 160}, {x: 220, y: -210}]}
+  - {name: sticky_oil_bomb, positions: [{x: 78, y: -60}, {x: 150, y: -136}]}
 red:
   officers: [advanced_shield_device, advanced_defensive_tactics, aerial_specialist]
   techs:
@@ -35,15 +35,13 @@ red:
   contraptions:
   - {name: shield, index: 0, position: {x: 30, y: -125}}
   battle_skills:
-  - {name: ion_blast, positions: [{x: 65, y: -285}, {x: 10, y: -230}]}
+  - {name: ion_blast, positions: [{x: 119, y: -339}, {x: -8, y: -211}]}
 outcome:
   blue:
     core_damage: 562
     units:
     - {index: 0, exp: 5204}
     - {index: 1, exp: 120}
-    oils:
-    - {ordinal: 0, grid_rows: {0: [], 2: [240, 1020, 1022, 1022, 1023, 1023, 1023, 2047, 2046, 2046, 1020, 240], 3: [], 4: [], 5: [], 6: []}}
   red:
     core_damage: 0
     units:
@@ -57,5 +55,5 @@ asserts:
   rows:
   - [524, 116, 316752802210]
   - [525, 117, 316752802210]
-ticks: 953
-hash: 30:92ed18ffa0a408d50dbc34e1a1b759b4806942989e34e92971a326985a7396ac
+ticks: 965
+hash: 30:ffef413ccd933a438b3009ed2f0f431d2e1897050756a11d66fd8620b9c945a9

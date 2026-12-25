@@ -35,7 +35,7 @@ red:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: 40, y: -230}, {x: -65, y: 135}]}
+  - {name: sticky_oil_bomb, positions: [{x: 40, y: -230}, {x: 10, y: -129}]}
 outcome:
   blue:
     core_damage: 0
@@ -52,5 +52,5 @@ asserts:
   rows:
   - [365, 38, oil, -983409914698, 11565284912, 679119584915, null]
   - [369, 38, oil, -983409914698, 11565284912, 679119584915, null]
-ticks: 1120
-hash: 30:f2fc2c007fc1d83ca6d1ebca21409d28ce4f375aa79c5ee7da0d7fbbccc62e4d
+ticks: 1121
+hash: 30:3a9ac612a3ebf44bd85811abf4d10a1a7207bbb5861ba3dc326de325c70d28e5

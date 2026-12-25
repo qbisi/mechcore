@@ -24,7 +24,7 @@ blue:
   contraptions:
   - {name: shield, index: 0, position: {x: -20, y: -135}}
   battle_skills:
-  - {name: acid_blast, positions: [{x: -40, y: -215}, {x: 80, y: -310}]}
+  - {name: acid_blast, positions: [{x: -40, y: -215}, {x: 69, y: -301}]}
 red:
   officers: [advanced_shield_device, typhoon_specialist]
   blueprints: [defense_enhancement]
@@ -50,4 +50,4 @@ outcome:
     - {index: 1, exp: 1697}
     - {index: 2, exp: 160}
 ticks: 2360
-hash: 30:cd265847713c2937731b06e9f40051a3ec5ff41d0b3366b33807c6f0a175b9c1
+hash: 30:ac6deac85fd3e5b161472cc116ea5aaf0ad4c383d7a559be65ffaf655dc3a3d4

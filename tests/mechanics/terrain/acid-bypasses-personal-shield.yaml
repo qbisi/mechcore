@@ -1,5 +1,5 @@
 # Acid's periodic life-change controller marks the loss as a direct hit.
-# At t80 the Centurion loses 1424 life while its Portable Shield remains full.
+# At t88 the Centurion loses 1424 life while its Portable Shield remains full.
 # Direct hits bypass the shield; the buff's amplification does not raise them.
 
 kind: fight
@@ -12,7 +12,7 @@ blue:
   units:
   - {name: rhino, index: 2, position: {x: 175, y: -115}, level: 8, source: joined}
   battle_skills:
-  - {name: acid_blast, positions: [{x: 130, y: -35}, {x: 295, y: 210}]}
+  - {name: acid_blast, positions: [{x: 130, y: -35}, {x: 208, y: 81}]}
 red:
   blueprints: [defense_enhancement]
   units:
@@ -26,16 +26,16 @@ outcome:
 asserts:
 - sql: |
     SELECT tick, life__current, personal_shield__energy__current FROM units
-    WHERE unit_id = 2 AND tick BETWEEN 79 AND 81 ORDER BY tick;
+    WHERE unit_id = 2 AND tick BETWEEN 87 AND 89 ORDER BY tick;
   rows:
-  - [79, 94874, 94874]
-  - [80, 93450, 94874]
-  - [81, 93450, 94874]
+  - [87, 94874, 94874]
+  - [88, 93450, 94874]
+  - [89, 93450, 94874]
 - sql: |
     SELECT tick, amount, source__id, source_team_id FROM events WHERE type = 'damage'
       AND source__kind = 'terrain' AND target__kind = 'unit' AND target__id = 2
-      AND tick = 80;
+      AND tick = 88;
   rows:
-  - [80, 1424, 3, 0]
+  - [88, 1424, 5, 0]
 ticks: 210
-hash: 30:5ebe5718fc8f8ea658b23895b63c67c506dbaca82062c305a3d1b82f19268f40
+hash: 30:854f0a42231caa7554a30ca9b7e32f44d9a78bda9bad723c76d98c2ebaef6dfa

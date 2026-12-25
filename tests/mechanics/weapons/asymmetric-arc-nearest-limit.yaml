@@ -23,7 +23,7 @@ blue:
   contraptions:
   - {name: missile, index: 0, position: {x: 95, y: -290}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: -250, y: 300}, {x: 110, y: 210}]}
+  - {name: sticky_oil_bomb, positions: [{x: -250, y: 300}, {x: -148, y: 274}]}
 red:
   officers: [advanced_shield_device, quick_teleport, sabertooth_specialist]
   techs:
@@ -49,4 +49,4 @@ outcome:
     shields:
     - {source: contraption, index: 0, retained: false}
 ticks: 1562
-hash: 30:d031f6530b5fd47a13c63d7ad4ef5b1154b858a189a222ed1478444870785cfc
+hash: 30:50eb40ccaa2bb69f7135cba170ecc165e04405fc8a4a7402d52278a0bc867bd6

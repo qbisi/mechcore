@@ -34,7 +34,7 @@ red:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
   battle_skills:
-  - {name: acid_blast, positions: [{x: -265, y: 65}, {x: -55, y: 60}]}
+  - {name: acid_blast, positions: [{x: -265, y: 65}, {x: -125, y: 61}]}
 outcome:
   blue: {core_damage: 100}
   red:
@@ -62,4 +62,4 @@ asserts:
   - [636, 12, unit, 8, building, 5]
   - [637, 12, unit, 8, building, 5]
 ticks: 1443
-hash: 30:ecd82cf4cfab48a55b88be796f8a81809cd38a3e25358176825f2f65eb312864
+hash: 30:981d0b635db41b9987f7c86d702c4ed5792ca8d893a0a36d2de6b78539e638c4

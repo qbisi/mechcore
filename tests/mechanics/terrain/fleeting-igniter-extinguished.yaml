@@ -15,7 +15,7 @@ blue:
   units:
   - {name: fire_badger, index: 0, position: {x: 5, y: -40}}
   battle_skills:
-  - {name: sticky_oil_bomb, standing: {control_points: [{x: 0, y: 20}, {x: 120, y: 20}]}}
+  - {name: sticky_oil_bomb, standing: {control_points: [{x: 0, y: 20}, {x: 105, y: 20}]}}
 red:
   techs:
     hound: [fire_extinguisher]
@@ -53,4 +53,4 @@ asserts:
   - [8, fire, ignited_oil, unit, 3]
   - [9, fire, ignited_oil, terrain, 8]
 ticks: 126
-hash: 30:eefa2708ee2e8015e229bdc3c815922cfa03ca13308185dbac66ea240fbad58d
+hash: 30:127c6fe5969a61a1c9335b6cb430f1bfb55c2ecbc764ebd665c962f86bbb6cc3

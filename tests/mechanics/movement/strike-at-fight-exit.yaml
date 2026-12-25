@@ -32,7 +32,7 @@ red:
   - {name: sandworm, index: 0, position: {x: 320, y: 80}, level: 5, rotated: true, equipments: [mustang_production_line], travelling: true, source: joined}
   - {name: centurion, index: 1, position: {x: -285, y: -25}, source: joined}
   battle_skills:
-  - {name: ion_blast, positions: [{x: -25, y: 240}, {x: -100, y: 205}]}
+  - {name: ion_blast, positions: [{x: -25, y: 240}, {x: -188, y: 163}]}
 outcome:
   blue:
     core_damage: 474
@@ -48,4 +48,4 @@ outcome:
     - {index: 0, exp: 1408}
     - {index: 1, exp: 602}
 ticks: 1328
-hash: 30:46cc6c0dd79dfcd5e693d5993d999d72cc7c12f92dd217a7924bf2697a62459e
+hash: 30:66cd21504813f942fb8b3d76116128190e5bf328e02fb854abf2d1dcb3789a16

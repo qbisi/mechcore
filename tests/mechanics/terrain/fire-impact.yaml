@@ -17,7 +17,7 @@ red:
   units:
   - {name: fortress, index: 0, position: {x: 0, y: -150}, source: joined}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: -60, y: -40}, {x: 60, y: -40}]}
+  - {name: incendiary_bomb, positions: [{x: -60, y: -40}, {x: 80, y: -40}]}
   - {name: electromagnetic_impact, positions: [{x: 0, y: 45}]}
 outcome:
   blue: {core_damage: 350}
@@ -26,4 +26,4 @@ outcome:
     units:
     - {index: 0, exp: 200}
 ticks: 254
-hash: 30:43a2b4959c3f910d9c669b9b5f971e7c34e3e8904bf5af6e79c95b529acf39ed
+hash: 30:554cce79d22d011001ee3b171ab3bd6d5d55935b943a3172fbf2ed48365c9ff3

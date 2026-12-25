@@ -342,14 +342,14 @@ round: 2
 blue:
   units: []
   battle_skills:
-  - {name: sticky_oil_bomb, standing: {control_points: [{x: -60, y: -40}, {x: 60, y: -40}]}}
-  - {name: incendiary_bomb, positions: [{x: -60, y: -40}, {x: 60, y: -40}]}
-  - {name: acid_blast, positions: [{x: -80, y: -20}, {x: 80, y: -20}]}
+  - {name: sticky_oil_bomb, standing: {control_points: [{x: -50, y: -40}, {x: 55, y: -40}]}}
+  - {name: incendiary_bomb, positions: [{x: -70, y: -40}, {x: 70, y: -40}]}
+  - {name: acid_blast, positions: [{x: -70, y: -20}, {x: 70, y: -20}]}
 red:
   units: []
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: -60, y: -40}, {x: 60, y: -40}]}
-  - {name: sticky_oil_bomb, positions: [{x: -20, y: -60}, {x: 20, y: -60}]}
+  - {name: smoke_bomb, positions: [{x: -80, y: -40}, {x: 80, y: -40}]}
+  - {name: sticky_oil_bomb, positions: [{x: -50, y: -60}, {x: 55, y: -60}]}
 ",
         );
         assert_eq!(releases.len(), 4);
@@ -362,7 +362,7 @@ red:
                 releases[0].x1,
                 releases[0].z1
             ),
-            (-6000, -4000, 6000, -4000)
+            (-7000, -4000, 7000, -4000)
         );
         assert_eq!(releases[2].team, 1);
         assert_eq!(
@@ -372,7 +372,7 @@ red:
                 releases[2].x1,
                 releases[2].z1
             ),
-            (6000, 4000, -6000, 4000)
+            (8000, 4000, -8000, 4000)
         );
         assert_eq!(releases[3].ordinal, 1);
         assert!(

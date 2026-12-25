@@ -22,7 +22,7 @@ blue:
   contraptions:
   - {name: missile, index: 0, position: {x: -50, y: -105}}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: 80, y: -200}, {x: 225, y: -50}]}
+  - {name: incendiary_bomb, positions: [{x: 80, y: -200}, {x: 177, y: -99}]}
 red:
   officers: [advanced_missile_device, advanced_power_system, aerial_specialist]
   techs:
@@ -62,4 +62,4 @@ asserts:
   rows:
   - [1]
 ticks: 923
-hash: 30:1c9ef58a8d5734592aa1363c23d6365ceaef2ce0515bda2807a2dddbf6241396
+hash: 30:2d04e0c8b744a325202c507c9284e1275165d933d97ab71000e6a439212747c9

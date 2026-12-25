@@ -18,7 +18,7 @@ blue:
   - {name: void_eye, index: 0, position: {x: 340, y: 110}, equipments: [basic_amplifying_core], travelling: true, source: joined}
   - {name: centurion, index: 1, position: {x: 205, y: -65}, level: 9, source: joined}
   battle_skills:
-  - {name: ion_blast, positions: [{x: 80, y: -90}, {x: -220, y: -270}]}
+  - {name: ion_blast, positions: [{x: 80, y: -90}, {x: -74, y: -182}]}
 red:
   officers: [advanced_shield_device, quick_teleport, cost_control_specialist, mass_produced_sandworm]
   techs:
@@ -47,4 +47,4 @@ outcome:
     shields:
     - {source: contraption, index: 0, retained: false}
 ticks: 963
-hash: 30:53f811b50caf4742844c4de9fae2521846acc6a11b2e694102adcc5338ff2fc5
+hash: 30:faae37c82c2c141ea6ea48e7bf3afba8c1875b0cd97f60c0c5cac5c924861fa0

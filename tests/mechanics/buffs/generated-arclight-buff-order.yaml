@@ -19,7 +19,7 @@ blue:
   contraptions:
   - {name: missile, index: 0, position: {x: -300, y: -75}}
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: -115, y: 170}, {x: -40, y: -220}]}
+  - {name: smoke_bomb, positions: [{x: -115, y: 170}, {x: -84, y: 12}]}
 red:
   officers: [advanced_missile_device, advanced_power_system, typhoon_specialist]
   techs:
@@ -47,12 +47,12 @@ outcome:
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 10091}
-    - {index: 1, exp: 1702}
-    - {index: 2, exp: 708}
+    - {index: 0, exp: 10017}
+    - {index: 1, exp: 1268}
+    - {index: 2, exp: 1574}
     shields:
     - {source: battle_skill, ordinal: 0, retained: false}
     missiles:
     - {index: 0, retained: false}
-ticks: 1065
-hash: 30:5c05f3b0024c6ecc4a194b13cb447651be2cb68345c09fc06018a67dc9e63e72
+ticks: 1078
+hash: 30:4d7fddc45e994d624b1239ff3d62a5990f84e9b55027146693991e2cee37f877

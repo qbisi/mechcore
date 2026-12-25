@@ -35,7 +35,7 @@ red:
   contraptions:
   - {name: missile, index: 0, position: {x: 100, y: -60}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: -65, y: 265}, {x: -180, y: 115}]}
+  - {name: sticky_oil_bomb, positions: [{x: -65, y: 265}, {x: -128, y: 181}]}
 outcome:
   blue:
     core_damage: 0
@@ -63,4 +63,4 @@ asserts:
   rows:
   - [14]
 ticks: 1002
-hash: 30:ae61c51e0441a288929de36c3b838610a7d85d901d09de1460ec6a205b873e52
+hash: 30:3e8fdfbe692d69c995aefd582d0a7363e62d846d1b82d2d365fba8fe848922a8

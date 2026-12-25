@@ -24,7 +24,7 @@ blue:
   contraptions:
   - {name: shield, index: 0, position: {x: -120, y: -85}}
   battle_skills:
-  - {name: ion_blast, positions: [{x: -185, y: -175}, {x: 235, y: -110}]}
+  - {name: ion_blast, positions: [{x: -29, y: -109}, {x: 148, y: -81}]}
 red:
   officers: [advanced_defensive_tactics, advanced_defensive_tactics, aerial_specialist, assault_raiden]
   techs:
@@ -46,15 +46,15 @@ outcome:
   blue:
     core_damage: 450
     units:
-    - {index: 0, exp: 1984}
-    - {index: 2, exp: 400}
+    - {index: 0, exp: 2084}
+    - {index: 2, exp: 300}
     shields:
     - {source: contraption, index: 0, retained: false}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 13213}
-    - {index: 1, exp: 36}
+    - {index: 0, exp: 13007}
+    - {index: 1, exp: 18}
 asserts:
 - sql: |
     SELECT tick, team_id, life__current, control__progress FROM units
@@ -64,5 +64,5 @@ asserts:
   - [300, 1, 4076, 2406]
   - [301, 0, 1676, null]
   - [302, 0, 1676, null]
-ticks: 940
-hash: 30:5813427f7c141abd6ba0f88ead778c0d8e2fd6d2835b34f3201b24bcd3578ef0
+ticks: 916
+hash: 30:e838f41f73e5074316e855b9508d756693934a7a52d938f8a7fe48d9ba7a5ed3

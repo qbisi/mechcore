@@ -19,7 +19,7 @@ blue:
   contraptions:
   - {name: interceptor, index: 0, position: {x: 285, y: -45}}
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: 10, y: 285}, {x: -165, y: -180}]}
+  - {name: smoke_bomb, positions: [{x: 10, y: 285}, {x: -46, y: 135}]}
 red:
   officers: [advanced_shield_device, quick_teleport, improved_void_eye]
   techs:
@@ -44,4 +44,4 @@ outcome:
     shields:
     - {source: contraption, index: 0, retained: false}
 ticks: 1151
-hash: 30:ee8bb5a9d371c18bf483bd6740cb574d52a6b08671b62ac4fc807f69254ba2d4
+hash: 30:a6546de73f37df79127124bdd14771d0036845c8dfe2a799d8d3315f1b4cfd49

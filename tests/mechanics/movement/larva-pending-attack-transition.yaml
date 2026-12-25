@@ -25,7 +25,7 @@ blue:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
   battle_skills:
-  - {name: acid_blast, positions: [{x: -225, y: 310}, {x: -45, y: -20}]}
+  - {name: acid_blast, positions: [{x: -140, y: 155}, {x: -73, y: 31}]}
 red:
   officers: [advanced_shield_device, advanced_targeting_system, cost_control_specialist]
   blueprints: [defense_enhancement_ii]
@@ -42,9 +42,9 @@ red:
   - {name: underground_threat, positions: [{x: 70, y: -150}]}
 outcome:
   blue:
-    core_damage: 674
+    core_damage: 670
     units:
-    - {index: 0, exp: 88}
+    - {index: 0, exp: 120}
     - {index: 1, exp: 8}
     - {index: 2, exp: 1160}
   red:
@@ -66,4 +66,4 @@ asserts:
   - [184, attacking, idle, 35]
   - [185, attacking, attack, 35]
 ticks: 408
-hash: 30:1ee864afeccfe84d06f65ebea4dae9b5b6ec0a9138d16e62abc1f82d4a9f378b
+hash: 30:b2bf4912dfffb77b7dd49308da1f91123a6b9a977bfd6a57b96acc7e0f52799d

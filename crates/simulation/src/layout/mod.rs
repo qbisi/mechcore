@@ -2653,7 +2653,7 @@ red:
                 &format!(
                     "units: [{{name: marksman, index: 0, position: {{x: 0, y: -50}}}}]\n  \
                      battle_skills: [{{name: sticky_oil_bomb, standing: {{control_points: \
-                     [{{x: -60, y: 40}}, {{x: 60, y: 40}}]{grid}}}}}]"
+                     [{{x: -50, y: 40}}, {{x: 55, y: 40}}]{grid}}}}}]"
                 ),
             )
         };

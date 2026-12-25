@@ -16,7 +16,7 @@ blue:
   - {name: marksman, index: 0, position: {x: -20, y: -150}}
   - {name: marksman, index: 1, position: {x: 20, y: -150}}
   battle_skills:
-  - {name: sticky_oil_bomb, standing: {control_points: [{x: -60, y: -40}, {x: 60, y: -40}]}}
+  - {name: sticky_oil_bomb, standing: {control_points: [{x: -60, y: -40}, {x: 45, y: -40}]}}
 red:
   units:
   - {name: sledgehammer, index: 0, position: {x: 5, y: -60}}
@@ -26,11 +26,11 @@ outcome:
     core_damage: 196
     units:
     - {index: 0, exp: 98}
-    - {index: 1, exp: 94}
+    - {index: 1, exp: 102}
   red:
     core_damage: 0
     units:
     - {index: 0, exp: 300}
     - {index: 1, exp: 100}
-ticks: 366
-hash: 30:3e7335347d4b3f41f84b9fb9df33ba552ac47cf0aa525bc7412d308897792a0c
+ticks: 372
+hash: 30:0b3147d645c42f9f5f532e647c42e26874a14537f6739159f51c1e7e55b97978

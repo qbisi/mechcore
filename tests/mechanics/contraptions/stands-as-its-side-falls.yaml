@@ -1,7 +1,7 @@
 # The fight's end takes down the losing side's towers and then its
 # constructions, and leaves its interceptor standing
 # (`FightCoreSystem.TryDstroyTower` walks `towers` and `GetConstructions`
-# alone). Blue's last unit dies on tick 187: on tick 188 its two towers fall,
+# alone). Blue's last unit dies on tick 91: on tick 92 its two towers fall,
 # then its Rapid-Fire Turret, then the five blocks of its Defensive Wall, in
 # the order `PrepareActors` sorted its constructions, the turret standing
 # behind the wall; its Interceptor, building 3, stands to the end. A fight
@@ -26,7 +26,7 @@ blue:
   contraptions:
   - {name: interceptor, index: 0, position: {x: -205, y: -165}}
   battle_skills:
-  - {name: ion_blast, positions: [{x: -100, y: -270}, {x: 140, y: 75}]}
+  - {name: ion_blast, positions: [{x: -20, y: -200}, {x: 82, y: -52}]}
 red:
   officers: [advanced_missile_device, advanced_offensive_tactics, fortified_specialist]
   techs:
@@ -56,7 +56,7 @@ asserts:
     FROM events
     WHERE
       type = 'building_destroyed'
-      AND tick = 188
+      AND tick = 92
     ORDER BY
       ordinal;
   rows:
@@ -72,9 +72,9 @@ asserts:
     SELECT building_id, life__current
     FROM buildings
     WHERE
-      tick = 188
+      tick = 92
       AND building_id = 3;
   rows:
   - [3, 4000]
-ticks: 188
-hash: 30:21f78d6f5786a437a75e81edf51b2b2d7c97a782c757949ecb642224719818e0
+ticks: 92
+hash: 30:0d5df9fbee0f99e07ff5f804104f6c7cca3ff8b33b96573d3ea36b6d32e2cfea

@@ -14,7 +14,7 @@ blue:
   units:
   - {name: fire_badger, index: 0, position: {x: 5, y: -30}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: 0, y: 20}, {x: 0, y: 140}]}
+  - {name: sticky_oil_bomb, positions: [{x: 0, y: 28}, {x: 0, y: 133}]}
 red:
   units:
   - {name: fortress, index: 0, position: {x: 0, y: -80}}
@@ -38,4 +38,4 @@ asserts:
   - [67, terrain_created, 2, battle_skill, 1, null, oil, null, null]
   - [67, terrain_removed, 2, null, null, null, null, null, 4]
 ticks: 87
-hash: 30:de84b597eea2231f5b98bc560f1b1b9c4ff320cb98b071a38f860f280e6c156d
+hash: 30:23444dde9a51db7ca28a4a0d6976fbf1010416d5d6bf971f5bf45d08234d11c4

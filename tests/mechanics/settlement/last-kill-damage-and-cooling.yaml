@@ -39,7 +39,7 @@ red:
   contraptions:
   - {name: shield, index: 0, position: {x: -205, y: -145}}
   battle_skills:
-  - {name: acid_blast, positions: [{x: -240, y: -190}, {x: -235, y: 90}]}
+  - {name: acid_blast, positions: [{x: -240, y: -190}, {x: -237, y: -50}]}
 outcome:
   blue:
     core_damage: 700
@@ -52,4 +52,4 @@ outcome:
     - {index: 0, exp: 6204}
     - {index: 2, exp: 4738}
 ticks: 817
-hash: 30:72604f653a92cee91fac6d1a95f52da160e2ef5eab38e90a113821d82259fe61
+hash: 30:4815fd8386588423e15bc4db35dffa394a2691d2bd60bdaddf5d2fd5b44aacfb

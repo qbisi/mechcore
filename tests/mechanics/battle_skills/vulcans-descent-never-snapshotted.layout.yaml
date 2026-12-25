@@ -37,4 +37,4 @@ red:
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: -270, y: 160}, {x: -275, y: 275}]}
+  - {name: sticky_oil_bomb, positions: [{x: -270, y: 160}, {x: -274, y: 264}]}

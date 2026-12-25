@@ -21,7 +21,7 @@ blue:
   contraptions:
   - {name: interceptor, index: 0, position: {x: -35, y: -115}}
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: -40, y: 60}, {x: 20, y: 155}]}
+  - {name: smoke_bomb, positions: [{x: -40, y: 60}, {x: 45, y: 195}]}
 red:
   officers: [advanced_shield_device, quick_teleport, rhino_specialist, fortified_overlord]
   energy_tower_skills: [enhanced_range, high_mobility]
@@ -48,4 +48,4 @@ outcome:
     - {index: 1, exp: 575}
     - {index: 2, exp: 34}
 ticks: 872
-hash: 30:d99f7899d0da3a1bfcd842df0fa4c81f91c6aaadead051dee3cb83e6a7a43df2
+hash: 30:0f81d909f86d368597bb4c6c71887d15f1472fdbf3b340b2f7d6c79b30010048

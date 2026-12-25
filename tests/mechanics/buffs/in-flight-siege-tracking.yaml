@@ -18,7 +18,7 @@ blue:
   contraptions:
   - {name: shield, index: 0, position: {x: -145, y: -235}}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: 115, y: 85}, {x: -165, y: -70}]}
+  - {name: incendiary_bomb, positions: [{x: 115, y: 85}, {x: -7, y: 17}]}
 red:
   officers: [advanced_shield_device, advanced_offensive_tactics, marksman_specialist, extended_range_phoenix]
   techs:
@@ -59,4 +59,4 @@ asserts:
   - [134, 9, 1]
   - [134, 11, 1]
 ticks: 184
-hash: 30:19bc66f6753e1b492676652a916c624189ffeec3b294de60c452e9c9aaf8f00a
+hash: 30:52ae2f16ed1ddfb60d23868ac31647ccadac713887858a4d9d3c77a46ef8b91f

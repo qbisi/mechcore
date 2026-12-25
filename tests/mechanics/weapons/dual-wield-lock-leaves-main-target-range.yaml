@@ -38,7 +38,7 @@ red:
   contraptions:
   - {name: missile, index: 0, position: {x: -85, y: -120}}
   battle_skills:
-  - {name: acid_blast, positions: [{x: -155, y: 220}, {x: 255, y: -80}]}
+  - {name: acid_blast, positions: [{x: -155, y: 220}, {x: -42, y: 137}]}
 outcome:
   blue:
     core_damage: 0
@@ -48,4 +48,4 @@ outcome:
     - {index: 2, exp: 2100}
   red: {core_damage: 567}
 ticks: 393
-hash: 30:a42ba19b7a682793c781a693d4b15bbbeafd4bbfa673adff86bc616d9401a641
+hash: 30:5734bcf5ceed5fdab18eb757c15c2c8cf3769fc723ced44ae69548528ec54f68

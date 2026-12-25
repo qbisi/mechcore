@@ -20,8 +20,8 @@ blue:
   - {name: marksman, index: 0, position: {x: -20, y: -150}, source: joined}
   - {name: marksman, index: 1, position: {x: 20, y: -150}, source: joined}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: -60, y: -40}, {x: 60, y: -40}]}
-  - {name: incendiary_bomb, positions: [{x: 60, y: -160}, {x: 60, y: -40}]}
+  - {name: sticky_oil_bomb, positions: [{x: -60, y: -40}, {x: 45, y: -40}]}
+  - {name: incendiary_bomb, positions: [{x: 60, y: -160}, {x: 60, y: -20}]}
 red:
   units:
   - {name: sledgehammer, index: 0, position: {x: 5, y: -60}, source: joined}
@@ -30,8 +30,8 @@ outcome:
   blue:
     core_damage: 120
     units:
-    - {index: 0, exp: 204}
-    - {index: 1, exp: 148}
+    - {index: 0, exp: 196}
+    - {index: 1, exp: 156}
     oils:
     - {ordinal: 0, retained: false}
   red:
@@ -40,4 +40,4 @@ outcome:
     - {index: 0, exp: 300}
     - {index: 1, exp: 100}
 ticks: 242
-hash: 30:54d08c012859cd6b07b68af0a3e9def58a0d04b9a585f54d12bbea3b999a7273
+hash: 30:0c75b74240de43ec12e67edd9f46cb5f995d15bb17ad557cb5fcddf209c187ed

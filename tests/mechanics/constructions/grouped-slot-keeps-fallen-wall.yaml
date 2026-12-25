@@ -26,7 +26,7 @@ blue:
   contraptions:
   - {name: shield, index: 0, position: {x: 140, y: -95}}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: -130, y: 155}, {x: 45, y: 215}]}
+  - {name: incendiary_bomb, positions: [{x: -130, y: 155}, {x: 2, y: 200}]}
 red:
   officers: [advanced_targeting_system, speed_specialist, improved_melting_point]
   techs:
@@ -45,9 +45,9 @@ outcome:
   blue:
     core_damage: 618
     units:
-    - {index: 0, exp: 3049}
-    - {index: 1, exp: 85}
-    - {index: 2, exp: 245}
+    - {index: 0, exp: 3054}
+    - {index: 1, exp: 82}
+    - {index: 2, exp: 242}
     shields:
     - {source: contraption, index: 0, retained: false}
   red:
@@ -69,4 +69,4 @@ asserts:
   - [603, 0, attack, 5, 7]
   - [603, 3, prepare, 4, 4]
 ticks: 723
-hash: 30:549f48b2932a8db4439efd9cb939a4913b982f0854f0c4b9416f35ac59c2432a
+hash: 30:7b7e50ce11bf0130e384572223de04536eac1f51ccca898a5d3384b055cbb7d6

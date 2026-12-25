@@ -23,7 +23,7 @@ blue:
   contraptions:
   - {name: missile, index: 0, position: {x: -95, y: -190}}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: -265, y: -210}, {x: -295, y: -250}]}
+  - {name: incendiary_bomb, positions: [{x: -265, y: -210}, {x: -349, y: -322}]}
 red:
   officers: [advanced_targeting_system]
   techs:
@@ -53,4 +53,4 @@ outcome:
     - {index: 0, exp: 2725}
     - {index: 1, exp: 5595}
 ticks: 974
-hash: 30:51053be6e120600144321b335729ebd658373bc2894644e4f8a77a31af9ac36f
+hash: 30:2c155663f32b1df5a8da1d9dff0ebd6b380a94d5d7812a5ef773c2f811ff1705

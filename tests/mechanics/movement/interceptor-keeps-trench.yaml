@@ -24,7 +24,7 @@ blue:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
   battle_skills:
-  - {name: ion_blast, positions: [{x: 260, y: -240}, {x: 0, y: -265}]}
+  - {name: ion_blast, positions: [{x: 260, y: -240}, {x: 80, y: -257}]}
 red:
   officers: [advanced_offensive_tactics, fire_badger_specialist, assault_melting_point]
   techs:
@@ -51,4 +51,4 @@ outcome:
     interceptors:
     - {index: 0, retained: false}
 ticks: 1199
-hash: 30:8886f586a1d9a3ecf3ee1d25680955f4fd2b3719aa15fdc9a95e65203baf0744
+hash: 30:e3650c0282d5ecb4055f0cbb14970291d7315e052d609507baf69eccaf77fd25

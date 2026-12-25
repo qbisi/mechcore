@@ -37,7 +37,7 @@ red:
   contraptions:
   - {name: missile, index: 0, position: {x: -280, y: -85}}
   battle_skills:
-  - {name: ion_blast, positions: [{x: -170, y: -285}, {x: -40, y: -230}]}
+  - {name: ion_blast, positions: [{x: -170, y: -285}, {x: -4, y: -214}]}
 outcome:
   blue:
     core_damage: 0
@@ -50,4 +50,4 @@ outcome:
     - {index: 0, exp: 440}
     - {index: 1, exp: 200}
 ticks: 442
-hash: 30:90052b50be03aafaf5fc6d003dcabbe51e761eb733f568f10c86b55722b957d9
+hash: 30:f24bd926a68f4901866fb29704f013a1daf2480170dce9a872cf881ed3e31da6

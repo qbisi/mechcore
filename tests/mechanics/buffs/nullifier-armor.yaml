@@ -20,7 +20,7 @@ red:
   - {name: marksman, index: 1, position: {x: 30, y: -140}, source: joined}
   - {name: sandworm, index: 2, position: {x: -40, y: -120}, source: joined}
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: 0, y: 100}, {x: 30, y: 100}]}
+  - {name: smoke_bomb, positions: [{x: 0, y: 100}, {x: 160, y: 100}]}
 outcome:
   blue:
     core_damage: 350
@@ -31,4 +31,4 @@ outcome:
     units:
     - {index: 2, exp: 400}
 ticks: 274
-hash: 30:0225bb15dc8bc3da13660f89cf6314c6670812425f241e268521304af14cf50f
+hash: 30:a54ee07c5dc0c3673e181adfa0e556186b3b63e0a96602bf6d7c00f58d9203db

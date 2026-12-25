@@ -15,24 +15,26 @@ blue:
   - {name: marksman, index: 1, position: {x: 20, y: -150}, source: joined}
   - {name: arclight, index: 2, position: {x: 60, y: -150}, source: joined}
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: -60, y: -140}, {x: 60, y: -140}]}
+  - {name: smoke_bomb, positions: [{x: -60, y: -140}, {x: 100, y: -140}]}
 red:
   units:
   - {name: marksman, index: 0, position: {x: -20, y: -120}, source: joined}
   - {name: sledgehammer, index: 1, position: {x: 25, y: -100}, source: joined}
   - {name: fortress, index: 2, position: {x: 0, y: -150}, source: joined}
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: 60, y: -40}, {x: -60, y: -40}]}
+  - {name: smoke_bomb, positions: [{x: 60, y: -40}, {x: -100, y: -40}]}
 outcome:
   blue:
-    core_damage: 570
+    core_damage: 470
     units:
     - {index: 0, exp: 80}
-    - {index: 2, exp: 80}
+    - {index: 1, exp: 60}
+    - {index: 2, exp: 220}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 250}
-    - {index: 1, exp: 350}
-ticks: 397
-hash: 30:f23051fb470ffacfee4b68a34649c7f577f3ab766f4ef1c095af33a1d54f958b
+    - {index: 0, exp: 200}
+    - {index: 1, exp: 250}
+    - {index: 2, exp: 150}
+ticks: 481
+hash: 30:be2f8e905e37f2ebb74f3b73d2334afe778c95b32c2bcc2d897f719e5fad87bf

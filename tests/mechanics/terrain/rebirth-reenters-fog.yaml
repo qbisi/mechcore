@@ -31,7 +31,7 @@ red:
   - {name: fire_badger, index: 1, position: {x: -265, y: -130}, source: delivered}
   - {name: overlord, index: 2, position: {x: -265, y: -195}, source: joined}
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: -45, y: 185}, {x: -20, y: -185}]}
+  - {name: smoke_bomb, positions: [{x: -45, y: 185}, {x: -34, y: 25}]}
 outcome:
   blue:
     core_damage: 400
@@ -45,4 +45,4 @@ outcome:
     - {index: 1, exp: 425}
     - {index: 2, exp: 1750}
 ticks: 2360
-hash: 30:0b840fb49ed5f1089f89a6e1cd678b27262a334a04cc20d96fb4eaf737fc94d1
+hash: 30:9bc2f5c97dcb07526922552becaa586589f886e9046e3103a6adb61102fd0681

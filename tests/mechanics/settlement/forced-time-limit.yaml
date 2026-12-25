@@ -19,7 +19,7 @@ blue:
   contraptions:
   - {name: shield, index: 0, position: {x: 95, y: -205}}
   battle_skills:
-  - {name: ion_blast, positions: [{x: 0, y: 255}, {x: 240, y: -170}]}
+  - {name: ion_blast, positions: [{x: 0, y: 255}, {x: 88, y: 98}]}
 red:
   officers: [advanced_targeting_system, advanced_targeting_system, aerial_specialist]
   blueprints: [attack_enhancement]
@@ -33,7 +33,7 @@ red:
   contraptions:
   - {name: shield, index: 0, position: {x: -150, y: -125}}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: -75, y: 0}, {x: -285, y: -145}]}
+  - {name: incendiary_bomb, positions: [{x: -75, y: 0}, {x: -190, y: -79}]}
 outcome:
   blue:
     core_damage: 201
@@ -72,4 +72,4 @@ asserts:
   rows:
   - [2360, 2360, 0]
 ticks: 2360
-hash: 30:096caeae91885d298b2734a39816d892c68867bd56b5ef4b2e1700db8c08740e
+hash: 30:5a16ac2a261ae461f391086467a03187608aa4ac3d81af815a7ac33a9d3759a1

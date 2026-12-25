@@ -16,7 +16,7 @@ blue:
   - {name: marksman, index: 0, position: {x: -10, y: -140}}
   - {name: marksman, index: 1, position: {x: 10, y: -140}}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: 125, y: -122}, {x: -235, y: -122}]}
+  - {name: incendiary_bomb, positions: [{x: 80, y: -122}, {x: -60, y: -122}]}
 red:
   units:
   - {name: marksman, index: 0, position: {x: 50, y: -40}}
@@ -37,4 +37,4 @@ asserts:
   - [71, terrain_created, 3, battle_skill, 1, null, fire, null, null]
   - [71, terrain_removed, 3, null, null, null, null, null, 1]
 ticks: 71
-hash: 30:0a6a671e072d6afac271baeafd7c024f47ca520df54dadfabc6fef19c8268dce
+hash: 30:7bdb67e5b8a53571dd26d13b1ef0513e182f77b3ff24e5a921d064aeb2287661

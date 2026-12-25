@@ -6,7 +6,7 @@
       "localization": {"en": "Acid Blast", "zh": "酸液弹"},
       "cooldown": {"initial_cooldown": 0, "cooldown": 3},
       "card": {"supply": 100},
-      "deployment": {"positions": 2, "shape": {"type": "line", "width": 40}, "map_rule": "overlap"},
+      "deployment": {"positions": 2, "shape": {"type": "line", "width": 40, "length": 140}, "map_rule": "overlap"},
       "effect": {
         "category": "terrain",
         "kind": "acid",
@@ -148,7 +148,7 @@
       "localization": {"en": "Incendiary Bomb", "zh": "燃烧弹"},
       "cooldown": {"initial_cooldown": 0, "cooldown": 3},
       "card": {"supply": 100},
-      "deployment": {"positions": 2, "shape": {"type": "line", "width": 40}, "map_rule": "overlap"},
+      "deployment": {"positions": 2, "shape": {"type": "line", "width": 40, "length": 140}, "map_rule": "overlap"},
       "effect": {
         "category": "terrain",
         "kind": "fire",
@@ -182,7 +182,7 @@
       "localization": {"en": "Ion Blast", "zh": "离子轰炸"},
       "cooldown": {"initial_cooldown": 1, "cooldown": 3},
       "card": {"supply": 200},
-      "deployment": {"positions": 2, "shape": {"type": "line", "width": 20}, "map_rule": "overlap"},
+      "deployment": {"positions": 2, "shape": {"type": "line", "width": 20, "length": 180}, "map_rule": "overlap"},
       "effect": {
         "category": "damage",
         "effect_range_type": 1,
@@ -471,7 +471,7 @@
       "localization": {"en": "Smoke Bomb", "zh": "烟雾弹"},
       "cooldown": {"initial_cooldown": 0, "cooldown": 3},
       "card": {"supply": 100},
-      "deployment": {"positions": 2, "shape": {"type": "line", "width": 50}, "map_rule": "overlap"},
+      "deployment": {"positions": 2, "shape": {"type": "line", "width": 50, "length": 160}, "map_rule": "overlap"},
       "effect": {
         "category": "terrain",
         "kind": "fog",
@@ -513,7 +513,7 @@
       "name": "Sticky Oil Bomb",
       "localization": {"en": "Sticky Oil Bomb", "zh": "黏油弹"},
       "cooldown": {"initial_cooldown": 0, "cooldown": 3},
-      "deployment": {"positions": 2, "shape": {"type": "line", "width": 30}, "map_rule": "overlap"},
+      "deployment": {"positions": 2, "shape": {"type": "line", "width": 30, "length": 105}, "map_rule": "overlap"},
       "effect": {
         "category": "terrain",
         "kind": "oil",

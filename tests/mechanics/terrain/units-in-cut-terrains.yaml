@@ -18,8 +18,8 @@ blue:
   - {name: marksman, index: 1, position: {x: 20, y: -150}}
   battle_skills:
   - {name: shield_airdrop, standing: {position: {x: -60, y: 0}}}
-  - {name: sticky_oil_bomb, positions: [{x: -60, y: -40}, {x: 60, y: -40}]}
-  - {name: smoke_bomb, positions: [{x: -60, y: -90}, {x: 60, y: -90}]}
+  - {name: sticky_oil_bomb, positions: [{x: -60, y: -40}, {x: 45, y: -40}]}
+  - {name: smoke_bomb, positions: [{x: -60, y: -90}, {x: 100, y: -90}]}
 red:
   units:
   - {name: sledgehammer, index: 0, position: {x: 5, y: -60}}
@@ -34,7 +34,7 @@ outcome:
     - {index: 0, exp: 8}
     - {index: 1, exp: 8}
     oils:
-    - {ordinal: 1, grid_rows: {3: [0, 0, 6, 14, 31, 63, 255, 1023, 2046, 2046, 1020, 240], 4: [16, 60, 254, 1022, 4095, 4095, 4095, 4095, 2046, 2046, 1020, 240], 5: [], 6: []}}
+    - {ordinal: 1, grid_rows: {4: [0, 12, 30, 62, 255, 1023, 4095, 4095, 2046, 2046, 1020, 240], 5: [240, 1020, 2046, 2046, 4095, 4095, 4095, 4095, 2046, 2046, 1020, 240], 6: []}}
   red:
     core_damage: 0
     units:
@@ -42,4 +42,4 @@ outcome:
     - {index: 3, exp: 150}
     - {index: 4, exp: 150}
 ticks: 161
-hash: 30:71f794eae331bfe41731e69829bcc89821aeb1ffa53eaddaa5e53ae65d31b1e4
+hash: 30:ee819aa77908a122723d490ba59418fe6fb0828165a51d1af838739d9d8a3eaf

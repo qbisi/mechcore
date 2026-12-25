@@ -17,8 +17,8 @@ red:
   units:
   - {name: fortress, index: 0, position: {x: 0, y: -150}, source: joined}
   battle_skills:
-  - {name: acid_blast, positions: [{x: -60, y: 0}, {x: 60, y: 0}]}
-  - {name: smoke_bomb, positions: [{x: -60, y: -40}, {x: 60, y: -40}]}
+  - {name: acid_blast, positions: [{x: -60, y: 0}, {x: 80, y: 0}]}
+  - {name: smoke_bomb, positions: [{x: -60, y: -40}, {x: 100, y: -40}]}
 outcome:
   blue: {core_damage: 350}
   red:
@@ -26,4 +26,4 @@ outcome:
     units:
     - {index: 0, exp: 200}
 ticks: 284
-hash: 30:c635ade86d635ed6b3a46963c50b5779393a27faa5fe02e14544d2cb51a8813f
+hash: 30:206fcb46fe241654af4ab14e48ad507e016296f1378e1b372ceccaa09afbbdb7

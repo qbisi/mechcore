@@ -1,8 +1,7 @@
 # A Rhino recycles a Tank Production Line Sledgehammer with Defense
-# Enhancement II. Unit 26 holds 5043 maximum life before death, but the
+# Enhancement II. Unit 27 holds 5043 maximum life before death, but the
 # summon listener clears its effects before wreckage recovery reads 3478.
-# At tick 874 the Rhino gains 651 from stealing life and then 3478 from
-# the wreckage. The complete layout settles 440/0 in 973 ticks.
+# At tick 870 the Rhino kills unit 27 and gains 3478 from the wreckage.
 # Controls: rhino.yaml and production/crawler-production.yaml.
 
 kind: fight
@@ -33,7 +32,7 @@ red:
   - {name: overlord, index: 0, position: {x: -325, y: 225}, level: 2, exp: 3943/3943, equipments: [tank_production_line]}
   - {name: tarantula, index: 1, position: {x: -65, y: -85}, level: 6, source: joined}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: 245, y: 135}, {x: -220, y: -140}]}
+  - {name: sticky_oil_bomb, positions: [{x: 245, y: 135}, {x: 154, y: 81}]}
 outcome:
   blue:
     core_damage: 440
@@ -45,21 +44,18 @@ outcome:
     core_damage: 0
     units:
     - {index: 1, exp: 2640}
-    oils:
-    - {ordinal: 0, grid_rows: {0: [], 1: [], 2: [240, 508, 510, 1022, 1023, 2047, 2047, 4095, 2046, 2046, 1020, 240], 3: [], 4: [], 5: [], 6: []}}
 asserts:
 - sql: |-
-    SELECT tick,type,object__kind,object__id,target__kind,target__id,amount FROM events WHERE tick=874 ORDER BY ordinal
+    SELECT tick,type,object__kind,object__id,target__kind,target__id,amount FROM events WHERE tick=870 ORDER BY ordinal
   rows:
-  - [874, damage, null, null, unit, 26, 5043]
-  - [874, projectile_released, projectile, 136, unit, 6, null]
-  - [874, healing, null, null, unit, 6, 651]
-  - [874, unit_died, unit, 26, null, null, null]
-  - [874, healing, null, null, unit, 6, 3478]
+  - [870, damage, null, null, unit, 27, 5043]
+  - [870, projectile_released, projectile, 137, unit, 6, null]
+  - [870, unit_died, unit, 27, null, null, null]
+  - [870, healing, null, null, unit, 6, 3478]
 - sql: |-
-    SELECT tick,unit_id,life__current,life__maximum FROM units WHERE tick=873 AND unit_id=26 OR tick=874 AND unit_id=6 ORDER BY tick,unit_id
+    SELECT tick,unit_id,life__current,life__maximum FROM units WHERE tick=869 AND unit_id=27 OR tick=870 AND unit_id=6 ORDER BY tick,unit_id
   rows:
-  - [873, 26, 5043, 5043]
-  - [874, 6, 45578, 144727]
-ticks: 973
-hash: 30:617bcd8ae7997491fca3f695e314fe78333cc152ae9b4cbfc1d2f4f37e647042
+  - [869, 27, 5043, 5043]
+  - [870, 6, 52373, 144727]
+ticks: 967
+hash: 30:12ff76340c4fcc004cd632ba67f7d90a4ab6c90b87c07c4ddb7f01e0da8fded5

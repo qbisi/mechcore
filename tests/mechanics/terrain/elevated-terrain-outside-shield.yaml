@@ -36,7 +36,7 @@ red:
   contraptions:
   - {name: shield, index: 0, position: {x: 65, y: -190}}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: 145, y: 70}, {x: 135, y: -155}]}
+  - {name: incendiary_bomb, positions: [{x: 145, y: 70}, {x: 138, y: -69}]}
 outcome:
   blue:
     core_damage: 375
@@ -64,4 +64,4 @@ asserts:
   - [0]
   - [0]
 ticks: 1402
-hash: 30:5405712a458f6185dcfef24b3ff1083ec07d4d22cc884dab76f86682c91b6599
+hash: 30:6c8ac00baac2f16751064b7151a1ad87114810634a5dc16ba36b98db719ec54a

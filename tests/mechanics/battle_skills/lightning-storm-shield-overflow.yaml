@@ -22,7 +22,7 @@ blue:
   - {name: rhino, index: 1, position: {x: -45, y: -105}, level: 2, source: delivered}
   - {name: fire_badger, index: 2, position: {x: 265, y: -260}, level: 9, source: joined}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: 25, y: -110}, {x: 250, y: -15}]}
+  - {name: incendiary_bomb, positions: [{x: 25, y: -110}, {x: 153, y: -55}]}
 red:
   officers: [advanced_missile_device, rhino_specialist, extended_range_fortress]
   techs:
@@ -61,4 +61,4 @@ asserts:
   - [132, damage, unit, 12, 2000, null, battle_skill, 2, null, null, null]
   - [132, buff_applied, unit, 12, null, null, battle_skill, 2, null, null, null]
 ticks: 820
-hash: 30:0c4dc498d81b87818ed24729a69d3ced331dcbd24c639e91f5405f0aacd0957c
+hash: 30:67903477f4efc9c22ee7317391bfdbe9e88fa50fb96a57ced41ca76af6d9b547

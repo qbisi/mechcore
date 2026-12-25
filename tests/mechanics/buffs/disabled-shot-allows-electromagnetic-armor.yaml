@@ -20,7 +20,7 @@ blue:
   - {name: void_eye, index: 1, position: {x: 320, y: 210}, level: 8, rotated: true, equipments: [dominion_core], travelling: true, source: joined}
   - {name: sabertooth, index: 2, position: {x: -115, y: -115}, level: 3, source: joined}
   battle_skills:
-  - {name: ion_blast, positions: [{x: 45, y: -15}, {x: -175, y: -25}]}
+  - {name: ion_blast, positions: [{x: 45, y: -15}, {x: -134, y: -23}]}
 red:
   officers: [advanced_shield_device, quick_teleport, speed_specialist, extended_range_arclight]
   techs:
@@ -52,4 +52,4 @@ outcome:
     shields:
     - {source: contraption, index: 0, retained: false}
 ticks: 1974
-hash: 30:b7b83de4aefcc32c3bbe0622e60f3964b25839b1fd4f986285d575df90627422
+hash: 30:ea121accd272437bb16a71f71285f4a66dcdc6657af1e010f4e7c8aa68217d77

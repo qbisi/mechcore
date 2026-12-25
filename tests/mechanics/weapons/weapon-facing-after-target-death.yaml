@@ -25,7 +25,7 @@ blue:
   contraptions:
   - {name: shield, index: 0, position: {x: -175, y: -150}}
   battle_skills:
-  - {name: acid_blast, positions: [{x: -290, y: 240}, {x: 10, y: 255}]}
+  - {name: acid_blast, positions: [{x: -290, y: 240}, {x: -150, y: 246}]}
 red:
   officers: [advanced_shield_device, fortified_specialist, improved_overlord]
   techs:
@@ -55,4 +55,4 @@ outcome:
     units:
     - {index: 1, exp: 2125}
 ticks: 1195
-hash: 30:ef4fd2563393b25ca59675793e720710541ac7eeebb4d26599d7beed99e074d4
+hash: 30:0e0a71abb56b334e32af517ea2796808b7823c904c1d46ec33d463544fc52a5c

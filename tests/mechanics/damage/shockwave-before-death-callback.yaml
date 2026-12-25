@@ -1,11 +1,11 @@
-# Arclight 38 takes lethal damage before projectile 49 lands at tick 271.
+# Arclight 38 takes lethal damage before projectile 47 lands at tick 229.
 # Shockwave still deals 75 before OnDead deactivates its secondary provider.
 # Control: shockwave-marksmen.yaml.
 
 kind: fight
 source: game
 map_id: 1021
-seed: 1226744094
+seed: 1226744122
 round: 2
 blue:
   officers: [advanced_missile_device, advanced_power_system, marksman_specialist]
@@ -18,7 +18,7 @@ blue:
   contraptions:
   - {name: missile, index: 0, position: {x: -165, y: -85}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: -60, y: -135}, {x: 115, y: 5}]}
+  - {name: sticky_oil_bomb, positions: [{x: -60, y: -135}, {x: 21, y: -69}]}
 red:
   officers: [advanced_shield_device, advanced_power_system, marksman_specialist, extended_range_arclight]
   techs:
@@ -39,28 +39,27 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 0, exp: 1150}
-    - {index: 1, exp: 800}
-    - {index: 2, exp: 1450}
+    - {index: 0, exp: 400}
+    - {index: 1, exp: 1200}
+    - {index: 2, exp: 1600}
   red:
-    core_damage: 236
+    core_damage: 231
     units:
-    - {index: 0, exp: 947}
-    - {index: 1, exp: 578}
-    - {index: 2, exp: 646}
+    - {index: 0, exp: 913}
+    - {index: 1, exp: 476}
+    - {index: 2, exp: 1122}
 asserts:
 - sql: |
     SELECT tick, ordinal, type, object__id, source__id,
            target__kind, target__id, amount
     FROM events
-    WHERE tick = 271 AND (object__id IN (38, 49) OR target__id = 38)
+    WHERE tick = 229 AND (object__id IN (38, 47) OR target__id = 38)
     ORDER BY ordinal
   rows:
-  - [271, 1, damage, null, 13, unit, 38, 16]
-  - [271, 2, damage, 49, 38, building, 2, 2534]
-  - [271, 3, damage, 49, 38, unit, 1, 75]
-  - [271, 4, projectile_removed, 49, 38, building, 2, null]
-  - [271, 5, unit_died, 38, 13, null, null, null]
-  - [271, 6, buff_removed, null, null, unit, 38, null]
-ticks: 624
-hash: 30:84ee576e571e3d0af51b64aac76f93c42e8aace036a2ce22b236aecb4226314e
+  - [229, 0, damage, null, 3, unit, 38, 16]
+  - [229, 1, damage, 47, 38, building, 2, 2534]
+  - [229, 2, damage, 47, 38, unit, 1, 75]
+  - [229, 3, projectile_removed, 47, 38, building, 2, null]
+  - [229, 4, unit_died, 38, 3, null, null, null]
+ticks: 368
+hash: 30:7105d53537d5a040a809d3fe8b8630a552cd5279f2275c3e83c07c1fa637bb7b

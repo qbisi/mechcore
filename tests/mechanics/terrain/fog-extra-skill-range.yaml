@@ -33,7 +33,7 @@ red:
   contraptions:
   - {name: interceptor, index: 0, position: {x: 185, y: -115}}
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: -75, y: -50}, {x: -55, y: 290}]}
+  - {name: smoke_bomb, positions: [{x: -75, y: -50}, {x: -65, y: 109}]}
 outcome:
   blue:
     core_damage: 0
@@ -45,5 +45,5 @@ outcome:
     units:
     - {index: 0, exp: 606}
     - {index: 1, exp: 1402}
-ticks: 2300
-hash: 30:733ab00242aac87510d0511572ba6fc2cf747e6a5b8dc3e2528e5df5219ca089
+ticks: 2291
+hash: 30:cb53deee3f59f50c0709c85f6c96149200a0e5588c36daf8b85924276cba76ad

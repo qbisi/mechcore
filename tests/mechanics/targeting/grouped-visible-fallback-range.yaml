@@ -34,19 +34,18 @@ red:
   contraptions:
   - {name: shield, index: 0, position: {x: 125, y: -95}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: -125, y: 160}, {x: 275, y: -160}]}
+  - {name: sticky_oil_bomb, positions: [{x: -125, y: 160}, {x: -43, y: 94}]}
 outcome:
   blue:
-    core_damage: 848
+    core_damage: 856
     units:
-    - {index: 0, exp: 68}
     - {index: 1, exp: 136}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 688}
+    - {index: 0, exp: 2591}
     - {index: 1, exp: 12593}
-    - {index: 2, exp: 7000}
+    - {index: 2, exp: 4733}
     shields:
     - {source: contraption, index: 0, retained: false}
 asserts:
@@ -58,4 +57,4 @@ asserts:
   - [35, idle, 16, 16]
   - [45, idle, 16, 16]
 ticks: 472
-hash: 30:b12fc57d827d2cf827e11b1226e7a2954de2f17b60e3a4dd3746168ed1cc746f
+hash: 30:61f9c81cdff2ca80ea566a4c51f4a86a2b274ff5a9181ac97b73368e77b7af20

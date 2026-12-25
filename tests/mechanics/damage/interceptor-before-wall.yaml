@@ -27,7 +27,7 @@ blue:
   contraptions:
   - {name: interceptor, index: 0, position: {x: 155, y: -65}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: 225, y: 15}, {x: -80, y: 30}]}
+  - {name: sticky_oil_bomb, positions: [{x: 225, y: 15}, {x: 120, y: 20}]}
 red:
   officers: [advanced_shield_device, advanced_offensive_tactics, aerial_specialist]
   techs:
@@ -46,13 +46,15 @@ red:
   - {name: missile_strike, positions: [{x: -35, y: -170}]}
 outcome:
   blue:
-    core_damage: 358
+    core_damage: 366
     units:
-    - {index: 0, exp: 21312}
+    - {index: 0, exp: 21244}
+    interceptors:
+    - {index: 0, retained: false}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 12345}
+    - {index: 0, exp: 15111}
     - {index: 1, exp: 9}
 asserts:
 - sql: |-
@@ -87,5 +89,5 @@ asserts:
   - [6, 3]
   - [6, 6]
   - [6, 7]
-ticks: 820
-hash: 30:1cfede9d3b9b0853d36e7c163781030d0d95c17cecf378c35a5caec4e211750b
+ticks: 758
+hash: 30:6d9023a7189e097d798246473088467517fc64d4b09dfa8a99c43b78e9beeb29

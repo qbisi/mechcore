@@ -17,8 +17,8 @@ blue:
   - {name: marksman, index: 1, position: {x: 20, y: -150}}
   battle_skills:
   - {name: shield_airdrop, standing: {position: {x: 0, y: 0}}}
-  - {name: sticky_oil_bomb, positions: [{x: -60, y: -40}, {x: 60, y: -40}]}
-  - {name: incendiary_bomb, positions: [{x: 60, y: -160}, {x: 60, y: -40}]}
+  - {name: sticky_oil_bomb, positions: [{x: -60, y: -40}, {x: 45, y: -40}]}
+  - {name: incendiary_bomb, positions: [{x: 60, y: -160}, {x: 60, y: -20}]}
 red:
   units:
   - {name: sledgehammer, index: 0, position: {x: 5, y: -60}}
@@ -37,4 +37,4 @@ outcome:
     - {index: 0, exp: 250}
     - {index: 1, exp: 150}
 ticks: 242
-hash: 30:244873a39b79ca39ff0cbbe5710bea6fc31383064bc8418cb7c94e6d6e0c560e
+hash: 30:fe234cfd622a427e58f2f4d27a99e67715c52422b40f7a876dc38437a01ac6f8

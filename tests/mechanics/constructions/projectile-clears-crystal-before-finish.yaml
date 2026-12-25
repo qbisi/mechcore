@@ -19,7 +19,7 @@ blue:
   contraptions:
   - {name: shield, index: 0, position: {x: 175, y: -220}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: 140, y: -70}, {x: 80, y: -165}]}
+  - {name: sticky_oil_bomb, positions: [{x: 140, y: -70}, {x: 83, y: -158}]}
 red:
   officers: [advanced_power_system, typhoon_specialist, extended_range_fortress]
   techs:
@@ -50,4 +50,4 @@ outcome:
     units:
     - {index: 2, exp: 1200}
 ticks: 378
-hash: 30:62113398fe98dcc3e0193e7f4f7647bba4a7a79aadbbd36bcf52d6bd0df32943
+hash: 30:0c6bfc1d62e2c59971499dde9c50f74bc0e24fc1ec143e8fde3c36e04520c1ea

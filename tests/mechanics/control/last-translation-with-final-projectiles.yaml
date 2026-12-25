@@ -36,7 +36,7 @@ red:
   contraptions:
   - {name: interceptor, index: 0, position: {x: -165, y: -75}}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: 170, y: 265}, {x: 230, y: 205}]}
+  - {name: incendiary_bomb, positions: [{x: 170, y: 265}, {x: 268, y: 166}]}
 outcome:
   blue:
     core_damage: 0
@@ -50,4 +50,4 @@ outcome:
     interceptors:
     - {index: 0, retained: false}
 ticks: 1341
-hash: 30:922db2c6fa4902e8ab8bf218da466dc71e663e4cf4d731996ddee286501c9bb2
+hash: 30:c20ba8235fe4125235d0e68f814655b482f62ee2600bf782bd4886f95a3cabbf

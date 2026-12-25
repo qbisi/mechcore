@@ -24,7 +24,7 @@ blue:
   contraptions:
   - {name: interceptor, index: 0, position: {x: -275, y: -275}}
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: -245, y: 5}, {x: 275, y: 205}]}
+  - {name: smoke_bomb, positions: [{x: -245, y: 5}, {x: -95, y: 62}]}
 red:
   officers: [advanced_shield_device, quick_teleport, sabertooth_specialist]
   energy_tower_skills: [high_mobility]
@@ -39,7 +39,7 @@ red:
   contraptions:
   - {name: shield, index: 0, position: {x: -130, y: -240}}
   battle_skills:
-  - {name: acid_blast, positions: [{x: -50, y: 175}, {x: 210, y: 90}]}
+  - {name: acid_blast, positions: [{x: -50, y: 175}, {x: 83, y: 131}]}
 outcome:
   blue:
     core_damage: 0
@@ -50,5 +50,5 @@ outcome:
     units:
     - {index: 0, exp: 120}
     - {index: 2, exp: 1600}
-ticks: 590
-hash: 30:0449ed54585d13eb904cefd6a74639177bcf160db2331839f308761d2a0e7ba7
+ticks: 633
+hash: 30:64ccce53f3747c6cf4cf39714dccf7cae62acd550f0a5f5c9a094d7a1ef795b3

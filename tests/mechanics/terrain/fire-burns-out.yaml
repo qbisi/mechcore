@@ -14,7 +14,7 @@ blue:
   units:
   - {name: wasp, index: 0, position: {x: 5, y: -170}, source: joined}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: -60, y: -60}, {x: 60, y: -60}]}
+  - {name: incendiary_bomb, positions: [{x: -60, y: -60}, {x: 80, y: -60}]}
 red:
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -100}, level: 9, source: joined}
@@ -27,5 +27,5 @@ outcome:
     core_damage: 204
     units:
     - {index: 0, exp: 400}
-ticks: 1150
-hash: 30:40f80d6ae606ff62c79e187cd846f15772c4cd12af2a394d0b24ae00560aaca6
+ticks: 1117
+hash: 30:2eabba902b889c119674e9f2ba7f28b2a820f8c37ca6e133ee6cab6c4e459605

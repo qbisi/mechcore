@@ -31,7 +31,7 @@ red:
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: -145, y: 80}, {x: 230, y: -125}]}
+  - {name: smoke_bomb, positions: [{x: -145, y: 80}, {x: -4, y: 3}]}
 outcome:
   blue:
     core_damage: 0
@@ -51,4 +51,4 @@ asserts:
   - [136, 118282146113]
   - [137, 118282146113]
 ticks: 307
-hash: 30:fcf68be2c18d79c7067e54c84dcc0c8a6cdc36da4b4e373ddde8268026b57204
+hash: 30:59d714a0c03a30e5c9482d46bb8a37ee610ccc94c65879dd6aa5214fa0989124

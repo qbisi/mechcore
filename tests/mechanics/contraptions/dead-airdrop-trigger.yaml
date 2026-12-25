@@ -24,7 +24,7 @@ blue:
   contraptions:
   - {name: missile, index: 0, position: {x: -35, y: -45}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: 50, y: -45}, {x: -105, y: 265}]}
+  - {name: sticky_oil_bomb, positions: [{x: 50, y: -45}, {x: 3, y: 48}]}
 red:
   officers: [advanced_power_system, fortified_specialist]
   techs:
@@ -41,17 +41,17 @@ red:
   - {name: vulcans_descent, positions: [{x: 20, y: -75}]}
 outcome:
   blue:
-    core_damage: 500
+    core_damage: 750
     units:
     - {index: 0, exp: 266}
-    - {index: 1, exp: 4506}
+    - {index: 1, exp: 366}
     - {index: 2, exp: 266}
     missiles:
     - {index: 0, retained: false}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 32000}
-    - {index: 1, exp: 902}
-ticks: 1336
-hash: 30:98102eed26b9910eccb01399ddbca251bb70ee9bb1cfa23251ef0c06558d84f6
+    - {index: 0, exp: 30400}
+    - {index: 1, exp: 2202}
+ticks: 828
+hash: 30:8e196c9ac774f23cf915246b0d0904aeae8cddb244461917befaa3d9350b29ed
