@@ -1025,6 +1025,8 @@ fn content_type_for_path(path: &str) -> &'static str {
         "glb" => "model/gltf-binary",
         "gltf" => "model/gltf+json",
         "json" => "application/json; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
         "woff2" => "font/woff2",
         _ => "application/octet-stream",
     }

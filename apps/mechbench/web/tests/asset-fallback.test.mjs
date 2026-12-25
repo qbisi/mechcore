@@ -155,9 +155,11 @@ test('loadPlayerAssets degrades gracefully on HTTP 404 and synthesizes catalog f
   const catalog = makeReferenceCatalog();
   const assets = await loadPlayerAssets(catalog, { fetchImpl: fetch404, bypassCache: true });
 
-  assert.equal(requested.length, 6);
+  assert.equal(requested.length, 0);
   assert.equal(assets.source, 'fallback');
   assert.equal(assets.manifest, null);
+  assert.deepEqual(assets.overlayStyles, []);
+  assert.deepEqual(assets.overlayScripts, []);
   assert.deepEqual(assets.roster.images, {});
   assert.deepEqual(assets.arsenal.images, {});
   assert.deepEqual(assets.towers.energy, {});

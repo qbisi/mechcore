@@ -4,8 +4,33 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const source = (name) => readFileSync(new URL(`../public/player/${name}.js`, import.meta.url), 'utf8');
+// Minimal synthetic NativeSkillIcons overlay fixture (one distinct cubic loop per skill kind).
+const SYNTHETIC_SKILL_ICONS = `
+const NativeSkillIcons = (() => {
+  const KINDS = [
+    'sticky_oil_bomb', 'incendiary_bomb', 'acid_blast', 'smoke_bomb', 'ion_blast',
+    'missile_strike', 'heavy_missile_strike', 'nuke', 'orbital_javelin',
+    'orbital_bombardment', 'lightning_storm',
+    'underground_threat', 'rhino_assault', 'wasp_swarm', 'mobilize_battleship', 'vulcans_descent',
+  ];
+  return Object.fromEntries(KINDS.map((k, i) => {
+    const d = 12 + i * 0.8;
+    return [k, (c, color) => {
+      c.save();
+      c.fillStyle = color;
+      c.beginPath();
+      c.moveTo(0, -d);
+      c.bezierCurveTo(d, -d, d, d, 0, d);
+      c.bezierCurveTo(-d, d, -d, -d, 0, -d);
+      c.closePath();
+      c.fill();
+      c.restore();
+    }];
+  }));
+})();
+`;
 const { SkillPreview, OpeningView, SnapshotContext } = vm.runInNewContext(
-  `${source('snapshot')}\n${source('skill-icons')}\n${source('deployment')}\n${source('opening')}\n({ SkillPreview, OpeningView, SnapshotContext });`, { Math });
+  `${source('snapshot')}\n${SYNTHETIC_SKILL_ICONS}\n${source('deployment')}\n${source('opening')}\n({ SkillPreview, OpeningView, SnapshotContext });`, { Math });
 const team = { rgb: '61,141,255' };
 const release = (key = 'sticky_oil_bomb', extra = {}) => SkillPreview.prepare({
   key, geometry: 'line', team: 0, ordinal: 0, x0: -6000, z0: -4000, x1: 6000, z1: -4000,

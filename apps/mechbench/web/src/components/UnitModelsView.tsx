@@ -18,6 +18,7 @@ interface ModelStageState {
 
 interface ModelStageWindow extends Window {
   modelStage?: {
+    loadOverlayScripts?(urls: string[]): Promise<void>;
     setListener(fn: ((state: ModelStageState) => void) | null): void;
     setUnit(unit: {
       id: number;
@@ -280,6 +281,13 @@ export function UnitModelsView({ catalog, assets, active }: UnitModelsViewProps)
       // Ignore storage errors
     }
   }, [loadoutStore]);
+
+  // Inject dynamic ModPack overlay 2D/3D scripts into the model stage iframe.
+  useEffect(() => {
+    if (!stageLoaded || !assets?.overlayScripts?.length) return;
+    const win = iframeRef.current?.contentWindow as ModelStageWindow | null;
+    void win?.modelStage?.loadOverlayScripts?.(assets.overlayScripts);
+  }, [stageLoaded, assets?.overlayScripts]);
 
   // Sync stage listener & active unit whenever selection or iframe readiness changes.
   useEffect(() => {

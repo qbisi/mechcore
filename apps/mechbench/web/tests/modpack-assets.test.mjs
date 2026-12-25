@@ -25,7 +25,6 @@ const refEquips = JSON.parse(read('./fixtures/reference/data/equipments.json'));
 const refSkills = JSON.parse(read('./fixtures/reference/data/commander_skills.json'));
 const refOfficers = JSON.parse(read('./fixtures/reference/data/officers.json'));
 const refMeta = JSON.parse(read('./fixtures/reference/data/meta.json'));
-const privateManifest = JSON.parse(read('../public/player/manifest.json'));
 
 function loadVisuals() {
   return vm.runInNewContext(`${read('../public/player/visuals.js')}\n;Visuals;`, { Math });
@@ -768,30 +767,89 @@ test('player.js applies Layer 4 active modifiers to model.rig and states.burrow.
   assert.equal(rigAt25.underground, false);
 });
 
-test('private player manifest.json declares valid builtin:* fallbacks for every custom:* preset and rig', () => {
-  const Visuals = loadVisuals();
-  assert.equal(privateManifest.schema_version, 1);
-  for (const [unitKey, spec] of Object.entries(privateManifest.units ?? {})) {
-    if (spec.model?.rig?.startsWith('custom:')) {
-      assert.ok(
-        Visuals.BUILTIN_RIG_NAMES.has(spec.model.fallback_rig),
-        `unit ${unitKey} custom rig ${spec.model.rig} must declare valid builtin:* fallback_rig`,
-      );
-    }
-    for (const [skillKey, binding] of Object.entries(spec.skills ?? {})) {
-      const vfx = binding.vfx;
-      if (vfx?.preset?.startsWith('custom:')) {
-        assert.ok(
-          Visuals.BUILTIN_VFX_NAMES.has(vfx.fallback),
-          `unit ${unitKey}.${skillKey} custom preset ${vfx.preset} must declare valid builtin:* fallback`,
-        );
-      }
-      if (typeof vfx?.params?.impact_preset === 'string' && vfx.params.impact_preset.startsWith('custom:')) {
-        assert.ok(
-          Visuals.BUILTIN_VFX_NAMES.has(vfx.params.impact_fallback),
-          `unit ${unitKey}.${skillKey} custom impact_preset must declare valid builtin:* impact_fallback`,
-        );
-      }
-    }
-  }
+test('loadPlayerAssets resolves ModPack overlay player.* JSON bundles, HUD stylesheet, and ordered scripts', async () => {
+  resetPlayerAssetsCache();
+  const overlayFiles = {
+    'player.unit_panels': { pack_id: 'mechabellum-assets', path: 'assets/unit-panels.json' },
+    'player.arsenal': { pack_id: 'mechabellum-assets', path: 'assets/arsenal.json' },
+    'player.tower_cards': { pack_id: 'mechabellum-assets', path: 'assets/tower-cards.json' },
+    'player.officers': { pack_id: 'mechabellum-assets', path: 'assets/officers.json' },
+    'player.unit_codex': { pack_id: 'mechabellum-assets', path: 'assets/unit-codex.json' },
+    'player.hud_font': { pack_id: 'mechabellum-assets', path: 'assets/hud-font.css' },
+    'player.sandworm_motion': { pack_id: 'mechabellum-assets', path: 'assets/sandworm-motion.js' },
+    'player.sprites_pack': { pack_id: 'mechabellum-assets', path: 'assets/sprites-mechabellum.js' },
+    'player.model_sizes': { pack_id: 'mechabellum-assets', path: 'assets/model-sizes.js' },
+    'player.models.01_12': { pack_id: 'mechabellum-assets', path: 'assets/models/01-12.js' },
+    'player.models.worm': { pack_id: 'mechabellum-assets', path: 'assets/models/worm.js' },
+    'player.skill_icons': { pack_id: 'mechabellum-assets', path: 'assets/skill-icons.js' },
+  };
+  const jsonPayloads = {
+    '/api/assets/files/mechabellum-assets/assets/unit-panels.json': {
+      units: { sniper: { id: 2, name: 'Overlay Sniper', portrait: 'p_sniper' } },
+      techs: {},
+      images: { p_sniper: 'data:image/webp;base64,AA==' },
+    },
+    '/api/assets/files/mechabellum-assets/assets/arsenal.json': {
+      skills: { nuke: { kind: 'nuke', name: 'Nuke', effect: 'Boom', icon: 'i_nuke' } },
+      equipment: {},
+      images: { i_nuke: 'data:image/webp;base64,BB==' },
+    },
+    '/api/assets/files/mechabellum-assets/assets/tower-cards.json': {
+      energy: { enhanced_range: 'i_range' },
+      blueprints: {},
+      images: { i_range: 'data:image/webp;base64,CC==' },
+    },
+    '/api/assets/files/mechabellum-assets/assets/officers.json': {
+      supply_officer: { id: 1, name: 'Overlay Officer', effect: '+100 supply' },
+    },
+    '/api/assets/files/mechabellum-assets/assets/unit-codex.json': {
+      units: {
+        sniper: {
+          sort: 2,
+          subtitle: { en: 'Long-range', zh: '远程' },
+          description: { en: 'Sniper desc', zh: '狙击说明' },
+          default_loadout: [],
+          tech_order: [],
+        },
+      },
+      techs: {},
+      tags: {},
+    },
+  };
+
+  const assets = await loadPlayerAssets(makeReferenceCatalog(), {
+    packAssets: {
+      manifest: {
+        schema_version: 1,
+        files: overlayFiles,
+        visuals: refManifest.visuals,
+      },
+      i18n: {},
+    },
+    resolveAssetUrl: async (ref) => `/api/assets/files/${ref.pack_id}/${ref.path}`,
+    fetchImpl: async (url) => {
+      const payload = jsonPayloads[String(url)];
+      if (!payload) return { ok: false, status: 404, async json() { throw new Error('404'); } };
+      return { ok: true, status: 200, async json() { return payload; } };
+    },
+  });
+
+  assert.equal(assets.source, 'modpack');
+  assert.equal(assets.roster.units.sniper?.portrait, 'p_sniper');
+  assert.equal(assets.roster.images.p_sniper, 'data:image/webp;base64,AA==');
+  assert.equal(assets.arsenal.skills.nuke?.name, 'Nuke');
+  assert.equal(assets.towers.energy.enhanced_range, 'i_range');
+  assert.equal(assets.officers.supply_officer?.effect, '+100 supply');
+  assert.equal(assets.codex.units.sniper?.subtitle.zh, '远程');
+  assert.deepEqual(assets.overlayStyles, [
+    '/api/assets/files/mechabellum-assets/assets/hud-font.css',
+  ]);
+  assert.deepEqual(assets.overlayScripts, [
+    '/api/assets/files/mechabellum-assets/assets/sandworm-motion.js',
+    '/api/assets/files/mechabellum-assets/assets/sprites-mechabellum.js',
+    '/api/assets/files/mechabellum-assets/assets/model-sizes.js',
+    '/api/assets/files/mechabellum-assets/assets/models/01-12.js',
+    '/api/assets/files/mechabellum-assets/assets/models/worm.js',
+    '/api/assets/files/mechabellum-assets/assets/skill-icons.js',
+  ]);
 });
