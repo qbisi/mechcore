@@ -18,26 +18,25 @@ blue:
   - {name: marksman, index: 0, position: {x: -20, y: -150}}
   - {name: marksman, index: 1, position: {x: 20, y: -150}}
   battle_skills:
-  - {name: sticky_oil_bomb, standing: {control_points: [{x: -130, y: -90}, {x: -10, y: -90}]}}
-  - {name: sticky_oil_bomb, standing: {control_points: [{x: -130, y: -40}, {x: -10, y: -40}]}}
-  - {name: sticky_oil_bomb, standing: {control_points: [{x: 10, y: -90}, {x: 130, y: -90}]}}
-  - {name: sticky_oil_bomb, standing: {control_points: [{x: 10, y: -40}, {x: 130, y: -40}]}}
+  - {name: sticky_oil_bomb, standing: {control_points: [{x: -130, y: -90}, {x: -25, y: -90}]}}
+  - {name: sticky_oil_bomb, standing: {control_points: [{x: -130, y: -40}, {x: -25, y: -40}]}}
+  - {name: sticky_oil_bomb, standing: {control_points: [{x: 10, y: -90}, {x: 115, y: -90}]}}
+  - {name: sticky_oil_bomb, standing: {control_points: [{x: 10, y: -40}, {x: 115, y: -40}]}}
 red:
   units:
   - {name: sledgehammer, index: 0, position: {x: 5, y: -60}}
   - {name: crawler, index: 1, position: {x: 5, y: -110}}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: 0, y: 160}, {x: 0, y: 40}]}
+  - {name: incendiary_bomb, positions: [{x: 0, y: 160}, {x: 0, y: 20}]}
 outcome:
   blue:
-    core_damage: 140
+    core_damage: 120
     units:
-    - {index: 0, exp: 156}
-    - {index: 1, exp: 156}
+    - {index: 0, exp: 176}
+    - {index: 1, exp: 176}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 200}
-    - {index: 1, exp: 200}
+    - {index: 0, exp: 400}
 ticks: 183
-hash: 30:e18849361bc88dbe1e36d511fea10f5eb7e35d9c30d8ef9346662aa9c946e9e8
+hash: 30:88345d7369d7930d6e6dbef6d8a926b4ac40881a2b3d7817419c29ea7e0ceec8

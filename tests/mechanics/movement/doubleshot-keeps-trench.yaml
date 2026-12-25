@@ -21,7 +21,7 @@ blue:
   contraptions:
   - {name: shield, index: 0, position: {x: 40, y: -185}}
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: -195, y: 30}, {x: -180, y: 290}]}
+  - {name: smoke_bomb, positions: [{x: -195, y: 30}, {x: -185, y: 189}]}
 red:
   officers: [quick_teleport, rhino_specialist, improved_fortress]
   techs:
@@ -66,4 +66,4 @@ asserts:
   - [278, 13, 30279519324, 52183]
   - [279, 13, null, 39456]
 ticks: 1550
-hash: 30:5f68824e641b74bf21f6a67e5646aa5651272e4ffd0227b6124a260acdac8164
+hash: 30:56bd98266eaa092d894889f1ef4417e842565eae78dfdc3517d2720f372f9025

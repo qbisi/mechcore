@@ -32,19 +32,19 @@ red:
   contraptions:
   - {name: missile, index: 0, position: {x: 270, y: -255}}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: 55, y: -305}, {x: 20, y: 90}]}
+  - {name: incendiary_bomb, positions: [{x: 55, y: -305}, {x: 42, y: -165}]}
 outcome:
   blue:
-    core_damage: 612
+    core_damage: 868
     units:
-    - {index: 0, exp: 4497}
-    - {index: 1, exp: 254}
+    - {index: 0, exp: 3025}
+    - {index: 1, exp: 50}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 6437}
-    - {index: 1, exp: 249}
-    - {index: 2, exp: 836}
+    - {index: 0, exp: 4730}
+    - {index: 1, exp: 1612}
+    - {index: 2, exp: 639}
     missiles:
     - {index: 0, retained: false}
 asserts:
@@ -54,5 +54,5 @@ asserts:
   - [21, 4]
   - [40, 4]
   - [41, 4]
-ticks: 1259
-hash: 30:782cc16e892a7dbf9c4090cac60ce0a14e8dec0c56a1f3b5943399314585f40f
+ticks: 1175
+hash: 30:55d95b6f0dd590107794f4f61a3513a0879e487e3ae68edca5fbf2fd83f07666

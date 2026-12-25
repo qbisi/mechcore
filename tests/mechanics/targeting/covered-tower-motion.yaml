@@ -25,7 +25,7 @@ blue:
   contraptions:
   - {name: shield, index: 0, position: {x: 65, y: -190}}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: -25, y: -145}, {x: 10, y: 165}]}
+  - {name: incendiary_bomb, positions: [{x: -25, y: -145}, {x: -9, y: -5}]}
 red:
   officers: [quick_teleport, advanced_targeting_system, typhoon_specialist, extended_range_fortress]
   energy_tower_skills: [enhanced_range, high_mobility]
@@ -73,4 +73,4 @@ asserts:
   - [546, attacking, 2]
   - [547, attacking, 2]
 ticks: 726
-hash: 30:9c1c483752a5881e52c6552e89ba82dbcd8747a5d82a6f948700ba14177c6252
+hash: 30:761062936972214a939738619aa075d7a99d584c6231f28f2fe4cb67b181b4dd

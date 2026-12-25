@@ -20,7 +20,7 @@ blue:
   contraptions:
   - {name: shield, index: 0, position: {x: -225, y: -80}}
   battle_skills:
-  - {name: acid_blast, positions: [{x: 235, y: -140}, {x: 105, y: 20}]}
+  - {name: acid_blast, positions: [{x: 235, y: -140}, {x: 146, y: -31}]}
 red:
   officers: [advanced_offensive_tactics, advanced_targeting_system, speed_specialist, improved_war_factory]
   techs:
@@ -36,17 +36,17 @@ red:
   contraptions:
   - {name: missile, index: 0, position: {x: 25, y: -35}}
   battle_skills:
-  - {name: ion_blast, positions: [{x: 15, y: -225}, {x: 30, y: 140}]}
+  - {name: ion_blast, positions: [{x: 15, y: -225}, {x: 22, y: -45}]}
 outcome:
   blue:
-    core_damage: 652
+    core_damage: 733
     units:
-    - {index: 1, exp: 5720}
+    - {index: 1, exp: 300}
   red:
     core_damage: 0
     units:
     - {index: 0, exp: 8424}
     missiles:
     - {index: 0, retained: false}
-ticks: 865
-hash: 30:8d186b7fe1664b499b1625615fabb42e33030f8883937f53ec21b6f4f49b1cfe
+ticks: 709
+hash: 30:6a79e7229fe3eae215bfe7f75235ae6e3500fabbdd66ca9e29f7df0a9178e171

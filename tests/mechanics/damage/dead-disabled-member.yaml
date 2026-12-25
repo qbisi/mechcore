@@ -20,7 +20,7 @@ blue:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: -50, y: -90}, {x: 285, y: -155}]}
+  - {name: smoke_bomb, positions: [{x: -50, y: -90}, {x: 107, y: -120}]}
 red:
   officers: [advanced_shield_device, advanced_targeting_system, speed_specialist]
   techs:
@@ -34,17 +34,17 @@ red:
   contraptions:
   - {name: shield, index: 0, position: {x: -145, y: -205}}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: -235, y: 300}, {x: 250, y: -240}]}
+  - {name: incendiary_bomb, positions: [{x: -235, y: 300}, {x: -141, y: 195}]}
 outcome:
   blue:
-    core_damage: 600
+    core_damage: 604
     units:
-    - {index: 1, exp: 312}
+    - {index: 1, exp: 248}
   red:
     core_damage: 0
     units:
     - {index: 0, exp: 7295}
-    - {index: 1, exp: 1064}
+    - {index: 1, exp: 1108}
 asserts:
 - sql: |-
     SELECT tick,object__kind,object__id FROM events WHERE type='unit_died' AND object__id=27
@@ -56,5 +56,5 @@ asserts:
   - [177, 30, 26, 1628, 3]
   - [181, 30, 26, 1949, 3]
   - [185, 30, 26, 2299, 3]
-ticks: 1301
-hash: 30:3f18b298cdb585c25965aa3c148050badb707366593ab558785780c526280036
+ticks: 1327
+hash: 30:70c6126b685837c52ee0311c97b4b200e7107435cd533b226bcb4e6695650179

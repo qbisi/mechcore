@@ -27,7 +27,7 @@ blue:
   contraptions:
   - {name: shield, index: 0, position: {x: -225, y: -220}}
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: 80, y: -85}, {x: 5, y: 35}]}
+  - {name: smoke_bomb, positions: [{x: 80, y: -85}, {x: -4, y: 50}]}
 red:
   officers: [advanced_defensive_tactics, aerial_specialist]
   techs:
@@ -56,4 +56,4 @@ outcome:
     interceptors:
     - {index: 0, retained: false}
 ticks: 2360
-hash: 30:d8b6fd468018ef91a509bfc9122dc5a0331acc69aca8d0db20d2f66c39d274bf
+hash: 30:d94e287d64d2dd206a9b12e691085ab90b3bbab3da26234b92099e09546ad66f

@@ -1334,10 +1334,22 @@ pub struct BattleSkillDeploymentSpec {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum BattleSkillShapeSpec {
-    Circle { radius: i64 },
-    RandomCircle { outer_radius: i64, radius: i64 },
-    Line { width: i64 },
-    Path { width: i64, max_segment: i64 },
+    Circle {
+        radius: i64,
+    },
+    RandomCircle {
+        outer_radius: i64,
+        radius: i64,
+    },
+    Line {
+        width: i64,
+        #[serde(default, skip_serializing_if = "is_zero_i64")]
+        length: i64,
+    },
+    Path {
+        width: i64,
+        max_segment: i64,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

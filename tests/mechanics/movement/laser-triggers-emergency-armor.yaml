@@ -22,7 +22,7 @@ blue:
   contraptions:
   - {name: missile, index: 0, position: {x: -100, y: -240}}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: 205, y: 155}, {x: -30, y: -220}]}
+  - {name: incendiary_bomb, positions: [{x: 205, y: 155}, {x: 130, y: 36}]}
 red:
   officers: [advanced_defensive_tactics, advanced_offensive_tactics, fire_badger_specialist]
   blueprints: [defense_enhancement_ii]
@@ -48,4 +48,4 @@ outcome:
     - {index: 1, exp: 50}
     - {index: 2, exp: 804}
 ticks: 509
-hash: 30:88afc875afde256e5eb27fa766216cb18fb969b52f745f44bf393e7a7e049663
+hash: 30:de1a5e1d31ec1832618da9b8cd402660cd1d98a0a5dacf0b76533dfb55a878f4

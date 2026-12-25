@@ -17,7 +17,7 @@ blue:
   contraptions:
   - {name: shield, index: 0, position: {x: -50, y: -175}}
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: -120, y: 105}, {x: 255, y: 55}]}
+  - {name: smoke_bomb, positions: [{x: -120, y: 105}, {x: 38, y: 83}]}
 red:
   officers: [advanced_targeting_system, aerial_specialist]
   techs:
@@ -31,7 +31,7 @@ red:
   contraptions:
   - {name: interceptor, index: 0, position: {x: -185, y: -125}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: 165, y: -55}, {x: -175, y: 195}]}
+  - {name: sticky_oil_bomb, positions: [{x: 165, y: -55}, {x: 80, y: 7}]}
 outcome:
   blue:
     core_damage: 451
@@ -61,4 +61,4 @@ asserts:
   - [485, 1, 94, 68, 1, 2]
   - [486, 1, 94, 69, 1, 2]
 ticks: 722
-hash: 30:a50f09991cbc70d093389d334988c20e55e0a40cc3adafe45b913083f989186f
+hash: 30:26d88c87dbeba01aaab5943abd47dcc8567698d1ab7d07f8e5453feb46347fd2

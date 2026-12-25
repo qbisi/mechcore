@@ -34,7 +34,7 @@ red:
   contraptions:
   - {name: shield, index: 0, position: {x: -140, y: -110}}
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: 20, y: 250}, {x: 150, y: 260}]}
+  - {name: smoke_bomb, positions: [{x: 20, y: 250}, {x: 179, y: 262}]}
 outcome:
   blue:
     core_damage: 0
@@ -48,4 +48,4 @@ outcome:
     shields:
     - {source: contraption, index: 0, retained: false}
 ticks: 1145
-hash: 30:7b26f91c59b0c103349e7f9ccc7acc27a815a51a5da9b2c54876c35dd711eb88
+hash: 30:9c8cd56811e694cb5384174dd04278db1be847cb7060665cdc7b5196bc80e891

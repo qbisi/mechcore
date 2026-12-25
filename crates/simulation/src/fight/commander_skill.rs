@@ -555,7 +555,7 @@ mod tests {
                         "index": 3,
                         "name": "ion_blast",
                         "cooldown": 0,
-                        "release": {"order": 2, "target": {"area": [{"x": -60, "y": 80}, {"x": 80, "y": 100}]}}
+                        "release": {"order": 2, "target": {"area": [{"x": -60, "y": 80}, {"x": 120, "y": 80}]}}
                     },
                     {
                         "index": 4,
@@ -589,7 +589,7 @@ mod tests {
                         "index": 1,
                         "name": "incendiary_bomb",
                         "cooldown": 0,
-                        "release": {"order": 1, "target": {"area": [{"x": -40, "y": 90}, {"x": 50, "y": 110}]}}
+                        "release": {"order": 1, "target": {"area": [{"x": -40, "y": 90}, {"x": 100, "y": 90}]}}
                     },
                     {
                         "index": 2,

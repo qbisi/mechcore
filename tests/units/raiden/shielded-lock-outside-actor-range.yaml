@@ -22,7 +22,7 @@ blue:
   contraptions:
   - {name: shield, index: 0, position: {x: 175, y: -125}}
   battle_skills:
-  - {name: acid_blast, positions: [{x: -10, y: 310}, {x: -215, y: -160}]}
+  - {name: acid_blast, positions: [{x: -10, y: 310}, {x: -65, y: 181}]}
 red:
   officers: [advanced_defensive_tactics, advanced_targeting_system, assault_raiden]
   techs:
@@ -57,4 +57,4 @@ asserts:
   - [867, 0, building, 1, building, 1]
   - [867, 1, null, null, null, null]
 ticks: 2360
-hash: 30:a3afb561d491cfc169b01c1dc736673a853447de8ccd6f2d2cd6613c05e5b317
+hash: 30:fd67553faa29cb5829da8b483e14ccf33cd4f2d1c0909778221ee5f62c7331c6

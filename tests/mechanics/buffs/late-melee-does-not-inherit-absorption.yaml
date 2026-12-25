@@ -31,19 +31,19 @@ red:
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: 15, y: -280}, {x: -140, y: 215}]}
+  - {name: incendiary_bomb, positions: [{x: 15, y: -280}, {x: -26, y: -146}]}
 outcome:
   blue:
     core_damage: 0
     units:
     - {index: 0, exp: 16}
     - {index: 1, exp: 5210}
-    - {index: 2, exp: 4466}
+    - {index: 2, exp: 1416}
     missiles:
     - {index: 0, retained: false}
   red:
-    core_damage: 450
+    core_damage: 200
     units:
-    - {index: 1, exp: 1400}
-ticks: 814
-hash: 30:6f69dcf46d69c5b87979bf560d4d8af015f334402a96e0d73e159dd5dc4f623f
+    - {index: 1, exp: 8000}
+ticks: 912
+hash: 30:508b0036fecd97af518a9f1ce5bd897f8eff6f5135eb1f13c9a393fc2cfd9790

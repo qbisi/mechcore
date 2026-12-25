@@ -1,6 +1,7 @@
-# Complete generated layout: on final tick 337, a draining hit kills
-# unit 23 while earlier torn-down buildings finish their death callbacks.
-# The victim and its buff clear before survivors lose their buffs.
+# Complete generated layout: on final tick 432, draining hits kill
+# units 19, 25, 22, 23, 15, 21, and 14 while earlier torn-down buildings
+# finish their death callbacks. Each victim and its buff clear before
+# survivor 13 loses its buff.
 # Control: endgame/final-buffs-clear-by-team.yaml.
 
 kind: fight
@@ -17,11 +18,11 @@ blue:
   units:
   - {name: sabertooth, index: 0, position: {x: -235, y: -265}, source: delivered}
   - {name: crawler, index: 1, position: {x: -325, y: 180}, level: 2, rotated: true, equipments: [basic_fire_control_system], travelling: true, source: joined}
-  - {name: raiden, index: 2, position: {x: 60, y: -220}, level: 4, source: joined}
+  - {name: raiden, index: 2, position: {x: 60, y: -250}, level: 4, source: joined}
   contraptions:
   - {name: missile, index: 0, position: {x: 235, y: -40}}
   battle_skills:
-  - {name: ion_blast, positions: [{x: 235, y: -70}, {x: -70, y: 275}]}
+  - {name: ion_blast, positions: [{x: 235, y: -70}, {x: 115, y: 64}]}
 red:
   officers: [advanced_defensive_tactics, advanced_defensive_tactics, fire_badger_specialist]
   techs:
@@ -41,23 +42,35 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 0, exp: 134}
-    - {index: 1, exp: 334}
-    - {index: 2, exp: 1134}
+    - {index: 0, exp: 89}
+    - {index: 1, exp: 439}
+    - {index: 2, exp: 1073}
     missiles:
     - {index: 0, retained: false}
   red:
-    core_damage: 626
+    core_damage: 558
     units:
-    - {index: 2, exp: 96}
+    - {index: 2, exp: 360}
 asserts:
 - sql: |
     SELECT type, COALESCE(object__id, target__id) FROM events
-    WHERE tick = 337 AND type IN ('unit_died', 'buff_removed')
-    ORDER BY ordinal LIMIT 3;
+    WHERE tick = 432 AND type IN ('unit_died', 'buff_removed')
+    ORDER BY ordinal;
   rows:
+  - [unit_died, 19]
+  - [buff_removed, 19]
+  - [unit_died, 25]
+  - [buff_removed, 25]
+  - [unit_died, 22]
+  - [buff_removed, 22]
   - [unit_died, 23]
   - [buff_removed, 23]
-  - [buff_removed, 3]
-ticks: 337
-hash: 30:ae88bbc51c8b977439ecb91d8fe949b17a10ff691c113ad2fd6549541adf148b
+  - [unit_died, 15]
+  - [buff_removed, 15]
+  - [unit_died, 21]
+  - [buff_removed, 21]
+  - [unit_died, 14]
+  - [buff_removed, 14]
+  - [buff_removed, 13]
+ticks: 432
+hash: 30:cf176dfc91e1ac751abf32fa6936f55d8199a7fcd352e7281ee31e2a35864b6d

@@ -19,7 +19,7 @@ blue:
   contraptions:
   - {name: missile, index: 0, position: {x: 60, y: -55}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: 75, y: 170}, {x: -255, y: -290}]}
+  - {name: sticky_oil_bomb, positions: [{x: 75, y: 170}, {x: 13, y: 84}]}
 red:
   officers: [advanced_defensive_tactics, advanced_defensive_tactics, fortified_specialist]
   techs:
@@ -42,4 +42,4 @@ outcome:
     interceptors:
     - {index: 0, retained: false}
 ticks: 547
-hash: 30:db379ca0a9f84b95b5db57787f428425b80b8d35ff54408f3f045d65458b4b35
+hash: 30:0ac79940dee1331a7db5d2162f2b4fa439c79ba8a187a2c89371a32701012353

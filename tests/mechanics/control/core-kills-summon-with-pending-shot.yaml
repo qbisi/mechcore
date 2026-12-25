@@ -1,5 +1,5 @@
 # A complete generated layout, recorded with the game. Fortress 3's death
-# triggers Dominion Core's collateral deaths on tick 1651. Summoned Fang 27
+# triggers Dominion Core's collateral deaths on tick 1835. Summoned Fang 24
 # runs OnDead in the same queue, removing Attack Enhancement II's correction.
 # Its in-flight projectile lands for base damage 63, rather than the 85 it
 # dealt while alive. Ordinary Fortress projectiles keep their corrections.
@@ -22,7 +22,7 @@ blue:
   contraptions:
   - {name: missile, index: 0, position: {x: -10, y: -110}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: -40, y: -170}, {x: -45, y: 195}]}
+  - {name: sticky_oil_bomb, positions: [{x: -40, y: -140}, {x: -44, y: -35}]}
 red:
   officers: [advanced_defensive_tactics, speed_specialist]
   energy_tower_skills: [high_mobility]
@@ -42,24 +42,18 @@ outcome:
   red:
     core_damage: 0
     units:
-    - {index: 1, exp: 4828}
+    - {index: 1, exp: 4888}
 asserts:
 - sql: |
     SELECT tick, object__id FROM ev_unit_died
-    WHERE tick = 1651 ORDER BY tick, ordinal;
+    WHERE tick = 1835 ORDER BY tick, ordinal;
   rows:
-  - [1651, 23]
-  - [1651, 26]
-  - [1651, 3]
-  - [1651, 25]
-  - [1651, 24]
-  - [1651, 29]
-  - [1651, 28]
-  - [1651, 27]
+  - [1835, 24]
+  - [1835, 3]
 - sql: |
     SELECT tick, source__id, target__id, amount FROM ev_damage
-    WHERE source__id = 27 AND tick >= 1651 ORDER BY tick, ordinal;
+    WHERE source__id = 24 AND tick >= 1835 ORDER BY tick, ordinal;
   rows:
-  - [1658, 27, 4, 63]
-ticks: 1671
-hash: 30:e7aabd965463169e0bf5cd48006911a0a7986cfaeff43555733f5b93af2c07d5
+  - [1838, 24, 4, 63]
+ticks: 1863
+hash: 30:71f49811f5df6d3b88b6f99688e66586a6054f09858c7e3fa1cc3767181f0076

@@ -31,17 +31,17 @@ red:
   - {name: rhino, index: 1, position: {x: 15, y: -135}, level: 2, source: delivered}
   - {name: fire_badger, index: 2, position: {x: 145, y: -60}, source: joined}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: -275, y: -120}, {x: 140, y: -275}]}
+  - {name: sticky_oil_bomb, positions: [{x: -275, y: -120}, {x: -176, y: -156}]}
 outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 0, exp: 6442}
-    - {index: 1, exp: 1802}
+    - {index: 0, exp: 7646}
+    - {index: 1, exp: 1724}
   red:
-    core_damage: 724
+    core_damage: 704
     units:
-    - {index: 0, exp: 1957}
+    - {index: 0, exp: 2127}
 asserts:
 - sql: |-
     SELECT b.tick, b.building_id, b.skill__lock_target__kind,
@@ -53,5 +53,5 @@ asserts:
   - [364, 3, unit, 3, 3, 20, 1]
   - [365, 3, null, null, 3, 20, 0]
   - [366, 3, null, null, 3, 20, 0]
-ticks: 765
-hash: 30:ea718251cb3ba0c05bdc9488456cfe3ad99ceaaa3659746a1c04e1e2079e8788
+ticks: 681
+hash: 30:efe13fc8ab7633558fc4f4efa8cf13e726a336b58e7af8631ae38245ee8afd84

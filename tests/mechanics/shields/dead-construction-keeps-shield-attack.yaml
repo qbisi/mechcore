@@ -27,7 +27,7 @@ blue:
   contraptions:
   - {name: shield, index: 0, position: {x: 155, y: -100}}
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: 270, y: 70}, {x: -20, y: 190}]}
+  - {name: smoke_bomb, positions: [{x: 270, y: 70}, {x: 122, y: 131}]}
 red:
   officers: [advanced_power_system, fire_badger_specialist]
   techs:
@@ -55,10 +55,8 @@ outcome:
     core_damage: 0
     units:
     - {index: 0, exp: 16}
-    - {index: 1, exp: 13784}
-    - {index: 2, exp: 368}
-    interceptors:
-    - {index: 0, retained: false}
+    - {index: 1, exp: 13466}
+    - {index: 2, exp: 350}
 asserts:
 - sql: |-
     SELECT tick,type,object__id FROM events WHERE type='building_destroyed' AND object__id=3 ORDER BY tick,ordinal
@@ -86,5 +84,5 @@ asserts:
   - [91, 4, 2, 2]
   - [92, 4, 0, 2]
   - [96, 4, 3, 2]
-ticks: 1816
-hash: 30:cdc9ed3bc27a8a30802daf1f59e6a9d46e7cfea9c431b0a6a14b0f9f7259f33d
+ticks: 1484
+hash: 30:4299c6e4850445c2807e6f1c6d26a164192bc96ccc0710334ae10171bb735d51

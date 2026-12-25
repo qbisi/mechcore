@@ -15,7 +15,7 @@ blue:
   contraptions:
   - {name: interceptor, index: 0, position: {x: -105, y: -165}}
   battle_skills:
-  - {name: ion_blast, positions: [{x: -240, y: -195}, {x: 205, y: -50}]}
+  - {name: ion_blast, positions: [{x: -240, y: -195}, {x: -68, y: -139}]}
 red:
   officers: [advanced_defensive_tactics, advanced_targeting_system, rhino_specialist, fortified_hacker]
   techs:
@@ -35,17 +35,17 @@ red:
   - {name: wasp_swarm, positions: [{x: 15, y: -15}]}
 outcome:
   blue:
-    core_damage: 644
+    core_damage: 604
     units:
-    - {index: 0, exp: 1537}
-    - {index: 1, exp: 17}
+    - {index: 0, exp: 1622}
+    - {index: 1, exp: 272}
     interceptors:
     - {index: 0, retained: false}
   red:
     core_damage: 0
     units:
     - {index: 0, exp: 3767}
-    - {index: 1, exp: 925}
+    - {index: 1, exp: 1190}
     - {index: 2, exp: 3000}
-ticks: 968
-hash: 30:d048ad246d0a753a43221723a78771de3599ee2a6701460930dd4e557ed3472e
+ticks: 929
+hash: 30:edfb99f14f67b0393ed3d71ca7c253502ced306052e1f21b161e266abe4c50b0

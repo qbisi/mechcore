@@ -32,7 +32,7 @@ red:
   - {name: rhino, index: 0, position: {x: 325, y: 275}, level: 5, rotated: true, equipments: [basic_fire_control_system], travelling: true, source: joined}
   - {name: tarantula, index: 1, position: {x: 65, y: -205}, source: joined}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: 215, y: 225}, {x: 30, y: -190}]}
+  - {name: sticky_oil_bomb, positions: [{x: 215, y: 225}, {x: 172, y: 129}]}
 outcome:
   blue:
     core_damage: 200
@@ -56,4 +56,4 @@ asserts:
   - [582, 531, 24]
   - [583, 532, 24]
 ticks: 2360
-hash: 30:fc873989ef9778203ec3a1c9dbd7c83bc001f7e544bf3ed79dc19605d1f23bae
+hash: 30:71faca1860869baa46d0d77965186a791284e95db90ce65192174cad9b090e71

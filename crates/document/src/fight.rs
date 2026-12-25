@@ -2431,7 +2431,7 @@ red:
   units:
   - {name: arclight, index: 0, position: {x: 0, y: -100}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 60, y: 150}]}
+  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 75, y: 150}]}
 outcome:
   blue:
     core_damage: 0
@@ -2544,7 +2544,7 @@ blue:
   - {name: shield_airdrop, standing: {position: {x: 150, y: -150}}}
   - {name: shield_airdrop, positions: [{x: 0, y: -150}]}
   - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}}
-  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 60, y: 150}]}
+  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 75, y: 150}]}
 red:
   units:
   - {name: arclight, index: 0, position: {x: 0, y: -100}}
@@ -2688,7 +2688,7 @@ blue:
   battle_skills:
   - {name: orbital_bombardment, positions: [{x: -10, y: 120}]}
   - {name: lightning_storm, positions: [{x: 20, y: 140}]}
-  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 60, y: 150}]}
+  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 75, y: 150}]}
   - {name: wasp_swarm, positions: [{x: 0, y: 80}]}
   - {name: mobile_beacon, positions: [{x: 0, y: -50}, {x: 0, y: 0}, {x: 0, y: 50}]}
 red:
@@ -2787,8 +2787,8 @@ outcome:
 
         for non_expandable in [
             expanded_layout.replace(
-                "{name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 60, y: 150}]}",
-                "{name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 60, y: 150}], sub_effects: []}",
+                "{name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 75, y: 150}]}",
+                "{name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 75, y: 150}], sub_effects: []}",
             ),
             expanded_layout.replace(
                 "control_points: [{x: -24, y: 11}, {x: 80, y: 1}]",
@@ -2863,7 +2863,7 @@ blue:
   battle_skills:
   - {name: shield_airdrop, standing: {position: {x: 0, y: -80}}}
   - {name: wasp_swarm, positions: [{x: 20, y: -70}]}
-  - {name: sticky_oil_bomb, positions: [{x: -30, y: 120}, {x: 50, y: 120}]}
+  - {name: sticky_oil_bomb, positions: [{x: -30, y: 120}, {x: 75, y: 120}]}
 red:
   units:
   - {name: marksman, index: 0, position: {x: 0, y: -80}}

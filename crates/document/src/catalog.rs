@@ -21,7 +21,7 @@ pub(crate) struct FormationSpec {
 pub(crate) enum BattleSkillShape {
     Circle { radius: i64 },
     RandomCircle { outer_radius: i64, radius: i64 },
-    Line { width: i64 },
+    Line { width: i64, length: i64 },
     Path { width: i64, max_segment: i64 },
 }
 

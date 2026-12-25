@@ -21,7 +21,7 @@ blue:
   contraptions:
   - {name: shield, index: 0, position: {x: -220, y: -160}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: 290, y: 105}, {x: -55, y: 95}]}
+  - {name: sticky_oil_bomb, positions: [{x: 290, y: 105}, {x: 185, y: 101}]}
 red:
   officers: [advanced_shield_device, advanced_offensive_tactics, typhoon_specialist, improved_steel_ball]
   techs:
@@ -41,8 +41,6 @@ outcome:
     core_damage: 751
     units:
     - {index: 1, exp: 1532}
-    oils:
-    - {ordinal: 0, grid_rows: {0: [], 1: [], 2: [], 3: []}}
   red:
     core_damage: 0
     units:
@@ -72,4 +70,4 @@ asserts:
   - [12, unit, 6, death_split, 6, null]
   - [16, unit, 6, death_split, 6, null]
 ticks: 738
-hash: 30:ab9938454bb6ac89fe3da647ff89c95fa2865f5b19b0f8c15d368d0c0fe438eb
+hash: 30:b5077a104f05ae8e3ea53882a96d4616321d4127a5c948823811d75dba2a53ed

@@ -32,7 +32,7 @@ red:
   - {name: rhino, index: 1, position: {x: 265, y: -265}, level: 2, source: delivered}
   - {name: scorpion, index: 2, position: {x: -145, y: -65}, level: 5, source: joined}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: 0, y: 125}, {x: -255, y: -80}]}
+  - {name: incendiary_bomb, positions: [{x: 0, y: 125}, {x: -109, y: 37}]}
 outcome:
   blue:
     core_damage: 861
@@ -55,4 +55,4 @@ asserts:
   - [1, 1, 7, 7]
   - [2, 1, 6, 6]
 ticks: 817
-hash: 30:980969548e67308314f625b9b70e0992ad65b5b2d9de54bb86cbee0fbda182d2
+hash: 30:30bfa5820bacdc79a9769b39110b4fc00ca53b61b1964cb3c8766f15edc65209

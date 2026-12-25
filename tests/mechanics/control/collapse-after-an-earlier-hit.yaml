@@ -32,7 +32,7 @@ red:
   contraptions:
   - {name: shield, index: 0, position: {x: -30, y: -150}}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: 10, y: 40}, {x: -300, y: -95}]}
+  - {name: incendiary_bomb, positions: [{x: 10, y: 40}, {x: -118, y: -15}]}
 outcome:
   blue:
     core_damage: 0
@@ -56,4 +56,4 @@ asserts:
   rows:
   - [358, 4, dominion_core, unit, 10, 1, 352, unit, 1, 13168]
 ticks: 358
-hash: 30:8587e5bb289f39fae7a06c277803dc5b90d3fd9f78ac809382c669016795d5fb
+hash: 30:7c85d910fc8385e30390e845ccbac863c6b258a58a7958640827e797eb0e22a9

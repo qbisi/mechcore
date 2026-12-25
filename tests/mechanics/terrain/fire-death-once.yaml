@@ -34,13 +34,13 @@ red:
   contraptions:
   - {name: interceptor, index: 0, position: {x: -185, y: -295}}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: 270, y: -250}, {x: -270, y: -40}]}
+  - {name: incendiary_bomb, positions: [{x: -50, y: -125}, {x: -180, y: -74}]}
 outcome:
   blue:
     core_damage: 0
     units:
     - {index: 0, exp: 9418}
-    - {index: 1, exp: 2570}
+    - {index: 1, exp: 2910}
   red:
     core_damage: 551
     units:
@@ -53,5 +53,5 @@ asserts:
     GROUP BY source__kind, source__id, reason ORDER BY source__kind, source__id, reason;
   rows:
   - [1, terrain, 46, combat]
-ticks: 953
-hash: 30:77acc7fa591fa73b5da071b45de4b3ccab2cb5127142566c091154effab83d22
+ticks: 958
+hash: 30:e2c0e3a7de6d1cc28489969d72389de926a1aa22a2a828af12db6a7d6e487ec7

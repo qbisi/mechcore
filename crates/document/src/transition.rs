@@ -654,31 +654,8 @@ fn release(
             SkillTarget::Area(_) => return Err(Unsettled::Missing("recovery target")),
         }
     }
-    // An area release may replace an earlier one in the same slot.
-    // Move it to the end of the effective battle release sequence.
-    let order = if Release::is_deployment(id) {
-        None
-    } else {
-        if let Some(replaced) = replaced_order {
-            for release in next
-                .battle_skills
-                .iter_mut()
-                .filter_map(|held| held.release.as_mut())
-            {
-                if let Some(order) = &mut release.order
-                    && *order > replaced
-                {
-                    *order -= 1;
-                }
-            }
-        }
-        let active = next
-            .battle_skills
-            .iter()
-            .filter_map(PanelSkill::battle_order)
-            .count();
-        Some(i32::try_from(active - usize::from(replaced_order.is_some())).unwrap_or(0))
-    };
+    let order = next_battle_release_order(next, id, replaced_order);
+    let normalized_target = normalize_release_target(id, target);
     let held = next
         .battle_skills
         .iter_mut()
@@ -686,9 +663,51 @@ fn release(
         .ok_or(Unsettled::Missing("panel slot"))?;
     held.release = Some(Release {
         order,
-        target: target.clone(),
+        target: normalized_target,
     });
     Ok(())
+}
+
+/// Computes the next battle-skill release sequence index for `id`.
+///
+/// An area release may replace an earlier one in the same slot; when it does,
+/// later releases shift down by one and the replacement moves to the end.
+fn next_battle_release_order(
+    next: &mut SideState,
+    id: i32,
+    replaced_order: Option<i32>,
+) -> Option<i32> {
+    if Release::is_deployment(id) {
+        return None;
+    }
+    if let Some(replaced) = replaced_order {
+        for release in next
+            .battle_skills
+            .iter_mut()
+            .filter_map(|held| held.release.as_mut())
+        {
+            if let Some(order) = &mut release.order
+                && *order > replaced
+            {
+                *order -= 1;
+            }
+        }
+    }
+    let active = next
+        .battle_skills
+        .iter()
+        .filter_map(PanelSkill::battle_order)
+        .count();
+    Some(i32::try_from(active - usize::from(replaced_order.is_some())).unwrap_or(0))
+}
+
+fn normalize_release_target(id: i32, target: &SkillTarget) -> SkillTarget {
+    match target {
+        SkillTarget::Area(positions) => SkillTarget::Area(
+            crate::compile::project_battle_skill_positions_by_id(id, positions),
+        ),
+        other => other.clone(),
+    }
 }
 
 /// Takes one of the side's own formations away and pays back what it cost.
@@ -1592,7 +1611,7 @@ mod tests {
                     })],
                     release: Some(Release {
                         order: Some(1),
-                        target: SkillTarget::Area(area(&[(-30, 150), (60, 150)])),
+                        target: SkillTarget::Area(area(&[(-30, 150), (75, 150)])),
                     }),
                 },
             ],
@@ -1622,7 +1641,7 @@ blue:
   - {name: shield_airdrop, standing: {position: {x: 150, y: -150}}}
   - {name: sticky_oil_bomb, standing: {control_points: [{x: -24, y: 11}, {x: 80, y: 1}]}}
   - {name: shield_airdrop, positions: [{x: 0, y: -150}]}
-  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 60, y: 150}]}
+  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 75, y: 150}]}
 red:
   units:
   - {name: arclight, index: 0, position: {x: 0, y: -100}, source: joined}
@@ -2842,6 +2861,47 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
         );
         let projected = crate::project::project_side(&closed, "blue").unwrap();
         assert_eq!(projected.battle_skills.len(), 2);
+    }
+
+    #[test]
+    fn line_skill_action_projects_bot_aim_and_preserves_recorded_endpoints() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
+        let mut state = side_holding(&[(0, Position { x: 0, y: -160 })]);
+        state.battle_skills = vec![slot(0, 100_002, 0)]; // incendiary_bomb (140 m)
+
+        // Bot submits arbitrary aim point; transition auto-projects to 140 m.
+        let bot_action = Action::ReleaseCommanderSkill {
+            index: 0,
+            id: 100_002,
+            target: SkillTarget::Area(vec![
+                Position { x: 115, y: 85 },
+                Position { x: -165, y: -70 },
+            ]),
+        };
+        let after_bot = step(economy, &state, &bot_action).unwrap();
+        assert_eq!(
+            after_bot.battle_skills[0].release.as_ref().unwrap().target,
+            SkillTarget::Area(vec![Position { x: 115, y: 85 }, Position { x: -7, y: 17 }])
+        );
+
+        // Recorded replay endpoint already in the truncation cell stays bit-exact.
+        let recorded = vec![Position { x: 115, y: 85 }, Position { x: -7, y: 17 }];
+        let replay_action = Action::ReleaseCommanderSkill {
+            index: 0,
+            id: 100_002,
+            target: SkillTarget::Area(recorded.clone()),
+        };
+        let after_replay = step(economy, &state, &replay_action).unwrap();
+        assert_eq!(
+            after_replay.battle_skills[0]
+                .release
+                .as_ref()
+                .unwrap()
+                .target,
+            SkillTarget::Area(recorded)
+        );
     }
 
     #[test]

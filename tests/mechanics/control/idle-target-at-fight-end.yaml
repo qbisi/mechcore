@@ -20,7 +20,7 @@ blue:
   contraptions:
   - {name: interceptor, index: 0, position: {x: -255, y: -275}}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: 300, y: 140}, {x: -210, y: -150}]}
+  - {name: incendiary_bomb, positions: [{x: 300, y: 140}, {x: 178, y: 70}]}
 red:
   officers: [advanced_shield_device, advanced_offensive_tactics, cost_control_specialist, improved_void_eye]
   blueprints: [attack_enhancement_ii]
@@ -34,20 +34,20 @@ red:
   contraptions:
   - {name: shield, index: 0, position: {x: 65, y: -190}}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: 260, y: 70}, {x: 215, y: 260}]}
+  - {name: incendiary_bomb, positions: [{x: 260, y: 70}, {x: 227, y: 206}]}
 outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 0, exp: 1343}
-    - {index: 1, exp: 1305}
-    - {index: 2, exp: 3475}
+    - {index: 0, exp: 969}
+    - {index: 1, exp: 844}
+    - {index: 2, exp: 3188}
   red:
-    core_damage: 434
+    core_damage: 519
     units:
     - {index: 0, exp: 1905}
-    - {index: 1, exp: 2070}
+    - {index: 1, exp: 200}
     shields:
     - {source: contraption, index: 0, retained: false}
-ticks: 1797
-hash: 30:1510964a8dd50ea498a63dd00865094efa51ac412921cc23450afe528170d681
+ticks: 1696
+hash: 30:36edfa0ff5c0832b16ccc4056d0ef3f99bf2cc1d3afed4f2fb147cf380dc309d

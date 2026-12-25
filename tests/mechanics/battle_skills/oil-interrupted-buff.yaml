@@ -13,7 +13,7 @@ blue:
   units:
   - {name: melting_point, index: 0, position: {x: 0, y: -30}, source: joined}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: 0, y: 20}, {x: 150, y: 200}]}
+  - {name: sticky_oil_bomb, positions: [{x: 0, y: 20}, {x: 67, y: 100}]}
 red:
   units:
   - {name: fang, index: 0, position: {x: -5, y: -20}, source: joined}
@@ -25,7 +25,7 @@ outcome:
     units:
     - {index: 0, exp: 216}
     oils:
-    - {ordinal: 0, grid_rows: {3: [0, 512, 1792, 1984, 4080, 4095, 4095, 4095, 2046, 2046, 1020, 240], 4: [], 5: [], 6: []}}
+    - {ordinal: 0, retained: false}
   red:
     core_damage: 350
     shields:
@@ -47,4 +47,4 @@ asserts:
   rows:
   - [0]
 ticks: 552
-hash: 30:37087489e58576f425dd2cfdeedf3539b192a91256784b622636c6bd785061ae
+hash: 30:5a928f0da09436a40338b0f16f0a1333480456db152352df3d83879f9357b7b5

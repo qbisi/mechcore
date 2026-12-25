@@ -36,4 +36,4 @@ red:
   contraptions:
   - {name: shield, index: 0, position: {x: 10, y: -125}}
   battle_skills:
-  - {name: ion_blast, positions: [{x: 30, y: -240}, {x: -10, y: 30}]}
+  - {name: ion_blast, positions: [{x: 30, y: -240}, {x: 3, y: -61}]}

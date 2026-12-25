@@ -20,7 +20,7 @@ blue:
   contraptions:
   - {name: shield, index: 0, position: {x: -85, y: -95}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: 20, y: 120}, {x: -200, y: -205}]}
+  - {name: sticky_oil_bomb, positions: [{x: 20, y: 120}, {x: -38, y: 33}]}
 red:
   officers: [advanced_defensive_tactics, advanced_offensive_tactics, typhoon_specialist, assault_raiden]
   techs:
@@ -38,18 +38,16 @@ red:
   - {name: electromagnetic_impact, positions: [{x: 25, y: 300}]}
 outcome:
   blue:
-    core_damage: 725
+    core_damage: 705
     shields:
     - {source: contraption, index: 0, retained: false}
-    oils:
-    - {ordinal: 0, grid_rows: {0: [], 1: [], 2: [], 5: [240, 1020, 2046, 2046, 4095, 4095, 4095, 4095, 2046, 2046, 508, 240], 6: []}}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 75}
-    - {index: 1, exp: 2798}
-    - {index: 2, exp: 2695}
+    - {index: 0, exp: 641}
+    - {index: 1, exp: 2614}
+    - {index: 2, exp: 2311}
     interceptors:
     - {index: 0, retained: false}
-ticks: 810
-hash: 30:7387381f6b2a2134a553d2796717e31a31e11eb80dfe2572e3459c83281e29b9
+ticks: 899
+hash: 30:b141e9841c1855c9519bdbc5837675570f7d20ee393e4dc2b4873b55e345f0b2

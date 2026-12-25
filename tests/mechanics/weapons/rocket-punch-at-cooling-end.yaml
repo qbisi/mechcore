@@ -24,7 +24,7 @@ blue:
   contraptions:
   - {name: shield, index: 0, position: {x: 135, y: -220}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: 60, y: 140}, {x: 210, y: 265}]}
+  - {name: sticky_oil_bomb, positions: [{x: 60, y: 140}, {x: 140, y: 207}]}
 red:
   officers: [advanced_missile_device, advanced_targeting_system, rhino_specialist]
   techs:
@@ -37,19 +37,20 @@ red:
   contraptions:
   - {name: missile, index: 0, position: {x: 10, y: -220}}
   battle_skills:
-  - {name: acid_blast, positions: [{x: -250, y: -125}, {x: 110, y: 175}]}
+  - {name: acid_blast, positions: [{x: -250, y: -125}, {x: -142, y: -35}]}
 outcome:
   blue:
     core_damage: 0
     units:
     - {index: 1, exp: 600}
+    - {index: 2, exp: 450}
     shields:
     - {source: contraption, index: 0, retained: false}
   red:
-    core_damage: 359
+    core_damage: 458
     units:
     - {index: 0, exp: 1561}
-    - {index: 2, exp: 3944}
+    - {index: 2, exp: 1356}
 asserts:
 - sql: |
     SELECT tick, skill_slot, enabled__state, enabled__attack_count,
@@ -65,5 +66,5 @@ asserts:
   - [112, 2, attack, -1, 0]
   - [113, 0, lock, -1, 0]
   - [113, 2, attack, 0, 0]
-ticks: 1154
-hash: 30:e1cc66355783348da4dfee2e546a345c01e676bb15e7330c744d29228b421d11
+ticks: 1194
+hash: 30:fb70c28a349d159131fa59f5a27e5c5e1476d91c5166315f309b2da8e94ed591

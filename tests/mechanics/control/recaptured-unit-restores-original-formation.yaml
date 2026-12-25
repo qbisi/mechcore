@@ -36,7 +36,7 @@ red:
   contraptions:
   - {name: missile, index: 0, position: {x: 270, y: -215}}
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: -5, y: 40}, {x: -155, y: -250}]}
+  - {name: smoke_bomb, positions: [{x: -24, y: 3}, {x: -97, y: -139}]}
 outcome:
   blue:
     core_damage: 808
@@ -58,4 +58,4 @@ asserts:
   - [618, 1, 4, 4]
   - [619, 1, 4, 4]
 ticks: 791
-hash: 30:cf05b0192eb6db213aa9db5836fe485e81d3affb266fe0fe46859faa933ab297
+hash: 30:0152b8c3b9aa30f0796b0da001c6aac84fd7107d89dc957ac97f4c7d15240630

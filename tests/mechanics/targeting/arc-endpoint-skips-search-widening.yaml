@@ -22,7 +22,7 @@ blue:
   contraptions:
   - {name: shield, index: 0, position: {x: -135, y: -135}}
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: -300, y: -10}, {x: 40, y: 190}]}
+  - {name: smoke_bomb, positions: [{x: -300, y: -10}, {x: -162, y: 71}]}
 red:
   officers: [advanced_defensive_tactics, advanced_offensive_tactics, sabertooth_specialist]
   techs:
@@ -38,14 +38,12 @@ red:
   battle_skills:
   - {name: orbital_bombardment, positions: [{x: -80, y: 305}]}
 outcome:
-  blue:
-    core_damage: 550
-    units:
-    - {index: 1, exp: 400}
+  blue: {core_damage: 750}
   red:
     core_damage: 0
     units:
+    - {index: 0, exp: 1300}
     - {index: 1, exp: 8175}
-    - {index: 2, exp: 3225}
-ticks: 492
-hash: 30:37bbf76e814ec9a29f357d8df92474187d928cf7ce50e41b2ee6966e1105677a
+    - {index: 2, exp: 375}
+ticks: 511
+hash: 30:e8931dfa0c149b93737201a466e8814b74e6ddfce258c95cb039c0e01c507541

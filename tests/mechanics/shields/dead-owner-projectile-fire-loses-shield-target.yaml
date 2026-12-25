@@ -22,7 +22,7 @@ blue:
   contraptions:
   - {name: missile, index: 0, position: {x: 140, y: -125}}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: 175, y: 280}, {x: 265, y: -255}]}
+  - {name: incendiary_bomb, positions: [{x: 175, y: 280}, {x: 198, y: 141}]}
 red:
   officers: [quick_teleport, advanced_targeting_system, aerial_specialist, extended_range_fortress]
   blueprints: [defense_enhancement_ii]
@@ -52,4 +52,4 @@ outcome:
     interceptors:
     - {index: 0, retained: false}
 ticks: 1419
-hash: 30:0edb7f8a007fd4710cc170154333f919c5a2b31afa2f20ba56c2cbdf0cbec2b6
+hash: 30:4416a39893436e94e4f0f957e8640f7c3dec7142a371696f5037be8002ee99b8

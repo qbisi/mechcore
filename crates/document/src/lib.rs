@@ -297,7 +297,7 @@ red:
                     {"name": "lightning_storm", "positions": [{"x": 20, "y": -150}]},
                     {"name": "shield_airdrop", "standing": {"position": {"x": -200, "y": -20}}},
                     {"name": "sticky_oil_bomb",
-                     "standing": {"control_points": [{"x": 100, "y": 0}, {"x": 120, "y": 0}]}}
+                     "standing": {"control_points": [{"x": 100, "y": 0}, {"x": 205, "y": 0}]}}
                 ]
             },
             "red": {"units": [{"index": 0, "name": "marksman", "position": {"x": 0, "y": -50}}]}
@@ -308,7 +308,7 @@ red:
         for line in [
             "  units:\n  - {name: marksman, index: 0, position: {x: 0, y: -50}}\n",
             "  battle_skills:\n  - {name: shield_airdrop, standing: {position: {x: -200, y: -20}}}\n",
-            "  - {name: sticky_oil_bomb, standing: {control_points: [{x: 100, y: 0}, {x: 120, y: 0}]}}\n",
+            "  - {name: sticky_oil_bomb, standing: {control_points: [{x: 100, y: 0}, {x: 205, y: 0}]}}\n",
             "  - {name: lightning_storm, positions: [{x: 20, y: -150}]}\n",
         ] {
             assert!(yaml.contains(line), "{line:?} is not one line: {yaml}");
@@ -472,8 +472,8 @@ red:
         let _scope =
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let plan = compile(&layout_with_blue_oil(&json!([
-            {"control_points": [{"x": -60, "y": 40}, {"x": 60, "y": 40}]},
-            {"control_points": [{"x": -60, "y": 40}, {"x": 60, "y": 40}], "grid_rows": {"0": [], "1": vec![0x0fff_u32; 12]}}
+            {"control_points": [{"x": -50, "y": 40}, {"x": 55, "y": 40}]},
+            {"control_points": [{"x": -50, "y": 40}, {"x": 55, "y": 40}], "grid_rows": {"0": [], "1": vec![0x0fff_u32; 12]}}
         ])))
         .unwrap();
 
@@ -531,10 +531,19 @@ red:
         );
 
         let outside = compile(&layout_with_blue_oil(&json!([
-            {"control_points": [{"x": 431, "y": 0}, {"x": 500, "y": 0}]}
+            {"control_points": [{"x": 431, "y": 0}, {"x": 536, "y": 0}]}
         ])))
         .unwrap_err();
         assert!(outside.contains("does not overlap the battlefield"));
+
+        let wrong_length = compile(&layout_with_blue_oil(&json!([
+            {"control_points": [{"x": 0, "y": 0}, {"x": 60, "y": 0}]}
+        ])))
+        .unwrap_err();
+        assert!(
+            wrong_length.contains("105 m fixed length"),
+            "{wrong_length}"
+        );
 
         let wrong_count = compile(&layout_with_blue_oil(&json!([
             {"control_points": [{"x": 0, "y": 0}]}
@@ -543,25 +552,25 @@ red:
         assert!(wrong_count.contains("control_points must contain exactly two points"));
 
         let wrong_height = compile(&layout_with_blue_oil(&json!([
-            {"control_points": [{"x": 0, "y": 0}, {"x": 60, "y": 0}], "grid_rows": {"1": vec![1_u32; 11]}}
+            {"control_points": [{"x": 0, "y": 0}, {"x": 105, "y": 0}], "grid_rows": {"1": vec![1_u32; 11]}}
         ])))
         .unwrap_err();
         assert!(wrong_height.contains("exactly 12 rows"));
 
         let outside_width = compile(&layout_with_blue_oil(&json!([
-            {"control_points": [{"x": 0, "y": 0}, {"x": 60, "y": 0}], "grid_rows": {"1": vec![0x1000_u32; 12]}}
+            {"control_points": [{"x": 0, "y": 0}, {"x": 105, "y": 0}], "grid_rows": {"1": vec![0x1000_u32; 12]}}
         ])))
         .unwrap_err();
         assert!(outside_width.contains("uses bits outside width 12"));
 
         let empty_grid = compile(&layout_with_blue_oil(&json!([
-            {"control_points": [{"x": 0, "y": 0}, {"x": 60, "y": 0}], "grid_rows": {"1": vec![0_u32; 12]}}
+            {"control_points": [{"x": 0, "y": 0}, {"x": 105, "y": 0}], "grid_rows": {"1": vec![0_u32; 12]}}
         ])))
         .unwrap_err();
         assert!(empty_grid.contains("must activate at least one cell"));
 
         let outside_index = compile(&layout_with_blue_oil(&json!([
-            {"control_points": [{"x": 0, "y": 0}, {"x": 60, "y": 0}], "grid_rows": {"7": []}}
+            {"control_points": [{"x": 0, "y": 0}, {"x": 105, "y": 0}], "grid_rows": {"7": []}}
         ])))
         .unwrap_err();
         assert!(outside_index.contains("point index 7 must be within 0..6"));
@@ -1821,26 +1830,54 @@ red:
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         compile(&layout_with_blue_battle_skill(
             "ion_blast",
-            json!([{"x": -500, "y": 320}, {"x": 500, "y": 320}]),
+            json!([{"x": -90, "y": 320}, {"x": 90, "y": 320}]),
         ))
         .unwrap();
 
         let error = compile(&layout_with_blue_battle_skill(
             "ion_blast",
-            json!([{"x": -500, "y": 321}, {"x": 500, "y": 321}]),
+            json!([{"x": -90, "y": 321}, {"x": 90, "y": 321}]),
         ))
         .unwrap_err();
         assert!(error.contains("violates its battlefield map rule"));
 
-        let extreme = compile(&layout_with_blue_battle_skill(
-            "ion_blast",
-            json!([
-                {"x": i32::MIN, "y": i32::MAX},
-                {"x": i32::MAX, "y": i32::MAX}
-            ]),
+        let wrong_len = compile(&layout_with_blue_battle_skill(
+            "incendiary_bomb",
+            json!([{"x": 115, "y": 85}, {"x": -165, "y": -70}]),
         ))
         .unwrap_err();
-        assert!(extreme.contains("violates its battlefield map rule"));
+        assert!(wrong_len.contains("does not match its 140 m fixed length"));
+
+        // Native projection projects arbitrary aim points onto fixed length and
+        // stays bit-exact on endpoints already inside the truncation cell.
+        let projected = crate::rules::project_line_endpoints(
+            Position { x: 115, y: 85 },
+            Position { x: -165, y: -70 },
+            140,
+        );
+        assert_eq!(projected, Position { x: -7, y: 17 });
+        assert_eq!(
+            crate::rules::project_line_endpoints(Position { x: 115, y: 85 }, projected, 140),
+            projected
+        );
+        assert_eq!(
+            crate::rules::project_line_endpoints(
+                Position { x: 0, y: 0 },
+                Position { x: 0, y: 0 },
+                140
+            ),
+            Position { x: 0, y: 140 }
+        );
+        compile(&layout_with_blue_battle_skill(
+            "incendiary_bomb",
+            json!([{"x": 115, "y": 85}, {"x": projected.x, "y": projected.y}]),
+        ))
+        .unwrap();
+        // Rules area check accepts arbitrary bot aim points via auto-projection.
+        assert!(crate::rules::battle_skill_area_legal(
+            100_002,
+            &[Position { x: 115, y: 85 }, Position { x: -165, y: -70 }]
+        ));
     }
 
     #[test]

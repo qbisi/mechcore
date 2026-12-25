@@ -1203,7 +1203,7 @@ blue:
   battle_skills:
   - {name: shield_airdrop, standing: {position: {x: -140, y: -140}}}
   - {name: wasp_swarm, positions: [{x: 0, y: -90}]}
-  - {name: sticky_oil_bomb, positions: [{x: -30, y: -120}, {x: 60, y: -120}]}
+  - {name: sticky_oil_bomb, positions: [{x: -30, y: -120}, {x: 75, y: -120}]}
 red:
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -40}}

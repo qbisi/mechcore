@@ -21,17 +21,17 @@ red:
   - {name: steel_ball, index: 0, position: {x: 145, y: -20}, source: joined}
   - {name: marksman, index: 1, position: {x: 0, y: -230}, source: joined}
   battle_skills:
-  - {name: acid_blast, positions: [{x: -135, y: 245}, {x: 40, y: 160}]}
+  - {name: acid_blast, positions: [{x: -135, y: 245}, {x: -9, y: 183}]}
 outcome:
   blue:
     core_damage: 100
     units:
-    - {index: 0, exp: 200}
-    - {index: 1, exp: 200}
+    - {index: 0, exp: 100}
+    - {index: 1, exp: 300}
   red:
     core_damage: 0
     units:
     - {index: 0, exp: 1000}
     - {index: 1, exp: 192}
 ticks: 696
-hash: 30:7926fd65c6a3a3b0d632c88ebc4dabca3e3f67d203d5cf60ae9aecedb2b6a313
+hash: 30:0702e8c0e23c74d576b2b36f9171d408151206a933835e30b1a47189394a6e31

@@ -21,7 +21,7 @@ blue:
   contraptions:
   - {name: missile, index: 0, position: {x: -170, y: -50}}
   battle_skills:
-  - {name: ion_blast, positions: [{x: 30, y: 275}, {x: -260, y: 235}]}
+  - {name: ion_blast, positions: [{x: 30, y: 275}, {x: -148, y: 250}]}
 red:
   officers: [advanced_defensive_tactics, sabertooth_specialist, improved_sledgehammer]
   techs:
@@ -78,4 +78,4 @@ asserts:
   - [401, normal]
   - [402, hide]
 ticks: 1541
-hash: 30:f21a8b29ce0da3ec1259ad596d997dcd12094ed92c3b493cde35f8c1f5e104e9
+hash: 30:7ac590653dfb814c0ab392f6511a35da34ce6953efec5cf4f2ba7f83c3fa3ecd

@@ -21,7 +21,7 @@ blue:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: 180, y: -170}, {x: 265, y: 65}]}
+  - {name: sticky_oil_bomb, positions: [{x: 180, y: -170}, {x: 215, y: -71}]}
 red:
   officers: [advanced_shield_device, marksman_specialist]
   blueprints: [defense_enhancement]
@@ -41,7 +41,7 @@ outcome:
     core_damage: 0
     units:
     - {index: 1, exp: 1000}
-    - {index: 2, exp: 10800}
+    - {index: 2, exp: 10600}
     shields:
     - {source: contraption, index: 0, retained: false}
 asserts:
@@ -59,5 +59,5 @@ asserts:
   rows:
   - [5, 5, 4000]
   - [7, 7, 4000]
-ticks: 1156
-hash: 30:2ef9cd8b5d423e9030bc100b32a3cabf307a88f5831f891963e645a7a3c592a7
+ticks: 1082
+hash: 30:f8a73cf82ca6c81d8859203771625a7668480a0d123c08bbf82fc054b875cb9d

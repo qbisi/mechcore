@@ -20,7 +20,7 @@ blue:
   contraptions:
   - {name: missile, index: 0, position: {x: 210, y: -295}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: -200, y: 260}, {x: 170, y: 300}]}
+  - {name: sticky_oil_bomb, positions: [{x: -200, y: 260}, {x: -95, y: 271}]}
 red:
   officers: [advanced_missile_device, quick_teleport, fire_badger_specialist, mass_produced_sabertooth]
   techs:
@@ -57,4 +57,4 @@ asserts:
   - [104, 57, 57]
   - [105, 57, 57]
 ticks: 105
-hash: 30:72f5babf7eb449a060841334a84322fa4bf61cb7cc0cd7f3103e60b28e520c6c
+hash: 30:7ebf57a16b26e5c8de400482283fc5af139cfa5730336c86aad53a50ad312ae3

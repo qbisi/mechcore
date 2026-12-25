@@ -22,7 +22,7 @@ blue:
   contraptions:
   - {name: shield, index: 0, position: {x: -215, y: -235}}
   battle_skills:
-  - {name: acid_blast, positions: [{x: -140, y: -100}, {x: -10, y: -305}]}
+  - {name: acid_blast, positions: [{x: -140, y: -100}, {x: -65, y: -218}]}
 red:
   officers: [quick_teleport, advanced_targeting_system, typhoon_specialist, extended_range_sledgehammer]
   blueprints: [defense_enhancement_ii]
@@ -65,4 +65,4 @@ asserts:
   - [272, 0, lock, null, 0]
   - [272, 2, attack, before, 0]
 ticks: 900
-hash: 30:36fb7d9753c2b9df397cef436273daa9b1e71f233358ff63d998277a0114a8a3
+hash: 30:ee5e45d7479564c96b40a4e295a34113ae7ee844932363b485c74349ef070047

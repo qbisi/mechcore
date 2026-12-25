@@ -717,6 +717,23 @@ fn compile_standing_oil(side_name: &str, areas: &[OilArea]) -> Result<(), String
                 "{at} control_points must contain exactly two points"
             ));
         }
+        if let Some(BattleSkillShape::Line { length, .. }) =
+            resolve_battle_skill_type(&skill_name).map(|spec| spec.shape)
+            && length > 0
+            && !is_within_line_truncation_cell(
+                area.control_points[0],
+                area.control_points[1],
+                length,
+            )
+        {
+            return Err(format!(
+                "{at} control_points from ({}, {}) to ({}, {}) do not match its {length} m fixed length after coordinate truncation",
+                area.control_points[0].x,
+                area.control_points[0].y,
+                area.control_points[1].x,
+                area.control_points[1].y
+            ));
+        }
         let xs = area
             .control_points
             .iter()
@@ -854,6 +871,93 @@ pub fn validate_battle_skill_path(type_name: &str, positions: &[Position]) -> Re
     Ok(())
 }
 
+/// Projects a fixed-length line skill's aim point onto the native client
+/// placement length `length` (mirroring `InteractiveController.CalculateEffectPosition`).
+///
+/// If `aim` already falls within the toward-zero integer truncation cell of a
+/// real endpoint at distance `length` from `from` (for instance, endpoints
+/// imported from a recorded replay), `aim` is returned verbatim so recorded
+/// coordinates never drift by 1 m on re-projection. When `|aim - from| < 0.1`,
+/// the projection defaults to `+y` (`Vector3.forward`), matching the client.
+#[must_use]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    reason = "mirrors native float32 projection and toward-zero integer MapVector truncation"
+)]
+pub fn project_line_endpoints(from: Position, aim: Position, length: i64) -> Position {
+    if length <= 0 || is_within_line_truncation_cell(from, aim, length) {
+        return aim;
+    }
+    let dx = (i64::from(aim.x) - i64::from(from.x)) as f32;
+    let dy = (i64::from(aim.y) - i64::from(from.y)) as f32;
+    let dist = dx.hypot(dy);
+    let (dir_x, dir_y) = if dist < 0.1_f32 {
+        (0.0_f32, 1.0_f32)
+    } else {
+        (dx / dist, dy / dist)
+    };
+    let len = length as f32;
+    Position {
+        x: (from.x as f32 + dir_x * len) as i32,
+        y: (from.y as f32 + dir_y * len) as i32,
+    }
+}
+
+fn is_within_line_truncation_cell(from: Position, aim: Position, length: i64) -> bool {
+    let cell = |v: i32| -> (i64, i64) {
+        let v = i64::from(v);
+        match v.cmp(&0) {
+            std::cmp::Ordering::Greater => (v, v + 1),
+            std::cmp::Ordering::Less => (v - 1, v),
+            std::cmp::Ordering::Equal => (-1, 1),
+        }
+    };
+    let axis_bounds = |origin: i64, (lo, hi): (i64, i64)| -> (i128, i128) {
+        let near = if (lo..=hi).contains(&origin) {
+            0
+        } else {
+            (origin - lo).abs().min((origin - hi).abs())
+        };
+        let far = (origin - lo).abs().max((origin - hi).abs());
+        (i128::from(near), i128::from(far))
+    };
+    let (near_x, far_x) = axis_bounds(i64::from(from.x), cell(aim.x));
+    let (near_y, far_y) = axis_bounds(i64::from(from.y), cell(aim.y));
+    let min_sq = near_x * near_x + near_y * near_y;
+    let max_sq = far_x * far_x + far_y * far_y;
+    let target_sq = i128::from(length) * i128::from(length);
+    min_sq <= target_sq && target_sq <= max_sq
+}
+
+fn project_battle_skill_positions(
+    positions: &[Position],
+    shape: BattleSkillShape,
+) -> Vec<Position> {
+    match (shape, positions) {
+        (BattleSkillShape::Line { length, .. }, [from, aim]) if length > 0 => {
+            vec![*from, project_line_endpoints(*from, *aim, length)]
+        }
+        _ => positions.to_vec(),
+    }
+}
+
+pub(crate) fn project_battle_skill_positions_by_id(
+    skill_id: i32,
+    positions: &[Position],
+) -> Vec<Position> {
+    let shape = crate::CompiledCatalog::with_current(|catalog| {
+        catalog
+            .battle_skill_type_from_id(skill_id)
+            .and_then(|name| catalog.resolve_battle_skill_type(name))
+            .map(|spec| spec.shape)
+    });
+    match shape {
+        Some(shape) => project_battle_skill_positions(positions, shape),
+        None => positions.to_vec(),
+    }
+}
+
 pub(crate) fn validate_battle_skill_area_by_name(
     type_name: &str,
     positions: &[Position],
@@ -867,7 +971,8 @@ pub(crate) fn validate_battle_skill_area_by_name(
             positions.len()
         ));
     }
-    validate_battle_skill_positions("side", type_name, positions, spec)
+    let projected = project_battle_skill_positions(positions, spec.shape);
+    validate_battle_skill_positions("side", type_name, &projected, spec)
 }
 
 fn validate_battle_skill_positions(
@@ -878,6 +983,16 @@ fn validate_battle_skill_positions(
 ) -> Result<(), String> {
     validate_battle_skill_path(type_name, positions)
         .map_err(|reason| format!("side {side_name} {reason}"))?;
+    if let BattleSkillShape::Line { length, .. } = spec.shape
+        && length > 0
+        && let [from, to] = positions
+        && !is_within_line_truncation_cell(*from, *to, length)
+    {
+        return Err(format!(
+            "side {side_name} battle skill {type_name:?} line from ({}, {}) to ({}, {}) does not match its {length} m fixed length after coordinate truncation",
+            from.x, from.y, to.x, to.y
+        ));
+    }
     let valid_map_position = match spec.map_rule {
         BattleSkillMapRule::Overlap => battle_skill_overlaps_map(positions, spec.shape),
         BattleSkillMapRule::Center => positions.iter().all(|&position| {
@@ -945,7 +1060,7 @@ const fn battle_skill_margin(shape: BattleSkillShape) -> i64 {
             outer_radius,
             radius,
         } => outer_radius + radius,
-        BattleSkillShape::Line { width } | BattleSkillShape::Path { width, .. } => width / 2,
+        BattleSkillShape::Line { width, .. } | BattleSkillShape::Path { width, .. } => width / 2,
     }
 }
 
@@ -960,7 +1075,7 @@ fn battle_skill_overlaps_map(positions: &[Position], shape: BattleSkillShape) ->
         } => positions
             .iter()
             .any(|&position| circle_overlaps_map(position, outer_radius + radius)),
-        BattleSkillShape::Line { width } | BattleSkillShape::Path { width, .. } => positions
+        BattleSkillShape::Line { width, .. } | BattleSkillShape::Path { width, .. } => positions
             .windows(2)
             .any(|segment| thick_segment_overlaps_map(segment[0], segment[1], width / 2)),
     }

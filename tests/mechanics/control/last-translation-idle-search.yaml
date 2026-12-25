@@ -21,7 +21,7 @@ blue:
   contraptions:
   - {name: missile, index: 0, position: {x: -55, y: -40}}
   battle_skills:
-  - {name: ion_blast, positions: [{x: -10, y: -290}, {x: 65, y: 150}]}
+  - {name: ion_blast, positions: [{x: -1, y: -237}, {x: 29, y: -59}]}
 red:
   officers: [quick_teleport, advanced_offensive_tactics, typhoon_specialist, fortified_hacker]
   techs:
@@ -51,9 +51,9 @@ outcome:
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 206}
-    - {index: 1, exp: 1370}
-    - {index: 2, exp: 450}
+    - {index: 0, exp: 218}
+    - {index: 1, exp: 1382}
+    - {index: 2, exp: 462}
 asserts:
 - sql: |
     SELECT tick, unit_id, enabled__state,
@@ -76,4 +76,4 @@ asserts:
   - [811, 24, idle, null, null]
   - [811, 25, idle, null, null]
 ticks: 812
-hash: 30:93c8dab8b1a820d605468a30d88c34a1cd888d1fbc809250afbe68d2ec35bd83
+hash: 30:04473666981bcf59641d27900b50d88974eada156bdefa0130814bd204fc7dac

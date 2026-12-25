@@ -34,13 +34,13 @@ red:
   contraptions:
   - {name: interceptor, index: 0, position: {x: 265, y: -195}}
   battle_skills:
-  - {name: acid_blast, positions: [{x: -50, y: -280}, {x: 170, y: 190}]}
+  - {name: acid_blast, positions: [{x: 103, y: 46}, {x: 162, y: 172}]}
 outcome:
-  blue: {core_damage: 410}
+  blue: {core_damage: 434}
   red:
     core_damage: 350
     units:
-    - {index: 0, exp: 1000}
+    - {index: 0, exp: 1084}
     - {index: 1, exp: 3722}
     interceptors:
     - {index: 0, retained: false}
@@ -48,9 +48,9 @@ asserts:
 - sql: |-
     SELECT tick,skill_slot,enabled__lock_target__id,enabled__attack_target__id FROM units__skills WHERE unit_id=4 AND skill_slot=2 AND tick BETWEEN 1060 AND 1063 ORDER BY tick
   rows:
-  - [1060, 2, 62, 13]
-  - [1061, 2, 62, 13]
-  - [1062, 2, 62, 13]
-  - [1063, 2, 62, 13]
+  - [1060, 2, 56, 13]
+  - [1061, 2, 56, 13]
+  - [1062, 2, 56, 13]
+  - [1063, 2, 56, 13]
 ticks: 2360
-hash: 30:a65a51b20c3b7d2cc23e0e54353bc4304bb080e0d1d23acc4761d79cb56ce18e
+hash: 30:ff608fd57b9f1d9011774b15f0fc0da5fd36e85aae7c41b4df9b53061335b616

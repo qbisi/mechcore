@@ -20,7 +20,7 @@ blue:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
   battle_skills:
-  - {name: acid_blast, positions: [{x: 175, y: -175}, {x: -20, y: 95}]}
+  - {name: acid_blast, positions: [{x: 175, y: -175}, {x: 93, y: -61}]}
 red:
   officers: [quick_teleport, marksman_specialist]
   blueprints: [defense_enhancement_ii]
@@ -34,26 +34,26 @@ red:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
   battle_skills:
-  - {name: smoke_bomb, positions: [{x: 65, y: -100}, {x: 95, y: -120}]}
+  - {name: smoke_bomb, positions: [{x: 65, y: -100}, {x: 198, y: -188}]}
 outcome:
   blue:
-    core_damage: 350
+    core_damage: 250
     units:
     - {index: 0, exp: 1000}
     - {index: 1, exp: 560}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 1020}
-    - {index: 1, exp: 1500}
+    - {index: 0, exp: 770}
+    - {index: 1, exp: 1750}
 asserts:
 - sql: |
     SELECT unit_id, life__current, personal_shield__energy__current FROM units
     WHERE tick = 434 AND unit_id BETWEEN 2 AND 5 ORDER BY unit_id;
   rows:
-  - [2, 10056, 4508]
-  - [3, 10056, 4508]
-  - [4, 10056, 4508]
-  - [5, 10056, 4508]
-ticks: 1111
-hash: 30:148f1efec8e4cbc03b5dafc7c2a9a76ee0074f68e32b6f07f8a4c2995e68663e
+  - [2, 10056, 4910]
+  - [3, 10056, 4910]
+  - [4, 10056, 4910]
+  - [5, 10056, 4910]
+ticks: 1127
+hash: 30:452bb1ee3c23a1508c600af9045d253c061e5f3ffafcd4eb3ba2715c85f7ba38
