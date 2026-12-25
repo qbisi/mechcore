@@ -61,7 +61,7 @@ test('every reference pack unit, built-in unit, and building sprite draws finite
   const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
   const referenceCatalog = JSON.parse(read('./fixtures/reference/data/units.json'));
   const Sprites = vm.runInNewContext(
-    `${read('../public/player/sandworm-motion.js')}\n${read('../public/player/sprites.js')}\nSprites;`,
+    `${read('../public/player/sprites.js')}\nSprites;`,
     { Math },
   );
   const buildings = new Set([
@@ -82,7 +82,7 @@ test('every reference pack unit, built-in unit, and building sprite draws finite
   }
   for (const kind of buildings) {
     const c = new SnapshotContext();
-    const [w, d] = Sprites.SIZE[kind];
+    const [w, d] = Sprites.SIZE[kind] || [16, 16];
     Sprites.drawBuilding(c, kind, Sprites.pose(), w, d);
     const svg = c.snapshot(kind);
     assert.match(svg, /<path\b/, `${kind} rendered no SVG paths`);

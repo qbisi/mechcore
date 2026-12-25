@@ -5,7 +5,12 @@ import { ReplayPlayerStage } from './components/ReplayPlayerStage';
 import { UnitModelsView } from './components/UnitModelsView';
 import { decodeHashDoc, parseHashDoc } from './hashDoc';
 import { I18nProvider, useI18n } from './i18n';
-import { hydratePlayerAssets, loadRawPlayerAssets, type PlayerAssetsBundle } from './player/assets';
+import {
+  hydratePlayerAssets,
+  loadDocumentScripts,
+  loadRawPlayerAssets,
+  type PlayerAssetsBundle,
+} from './player/assets';
 import {
   createEngineClient,
   EngineClientContext,
@@ -177,6 +182,12 @@ function WorkbenchApp() {
             ? (ref) => client.resolveAssetUrl!(ref)
             : undefined,
         });
+        if (loadedAssets.overlayScripts.length > 0) {
+          const spriteScripts = loadedAssets.overlayScripts.filter(
+            (u) => u.includes('sandworm') || u.includes('sprites'),
+          );
+          await loadDocumentScripts(spriteScripts);
+        }
         if (cancelled) return;
         setBaseAssets(loadedAssets);
 

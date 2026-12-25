@@ -43,16 +43,10 @@ html, body {
 <body>
 <canvas id="stage"></canvas>
 <div id="webgl-error" hidden>WebGL 2 unavailable — switched to 2D top-down sprite preview.</div>
-<script src="./player/sandworm-motion.js"></script>
 <script src="./player/sprites.js"></script>
 <script src="./player/scene3d.js"></script>
 <script src="./player/board3d.js"></script>
-<script src="./player/model-sizes.js"></script>
 <script src="./player/models3d.js"></script>
-<script src="./player/models/01-12.js"></script>
-<script src="./player/models/13-24.js"></script>
-<script src="./player/models/worm.js"></script>
-<script src="./player/models/25-2002.js"></script>
 <script>
 (() => {
   'use strict';
@@ -61,7 +55,8 @@ html, body {
   const errorEl = document.getElementById('webgl-error');
   const v = { x: 0, z: 0, w: 1, h: 1, dpr: 1, s: 1 };
   const has3dRuntime = typeof Scene3D !== 'undefined' && typeof Board3D !== 'undefined' && typeof Models3D !== 'undefined';
-  const modelSizes = typeof MODEL_SIZES_3D !== 'undefined' ? MODEL_SIZES_3D : {};
+  const getModelSizes = () => (typeof MODEL_SIZES_3D !== 'undefined' ? MODEL_SIZES_3D : {});
+  const loadedOverlayScripts = new Set();
   const cam = has3dRuntime ? new Scene3D.Camera(v) : null;
   let renderer = null;
   let webglAvailable = has3dRuntime;
@@ -105,7 +100,7 @@ html, body {
   }
 
   function dimensionsOf(unit) {
-    const measured = modelSizes[unit.kind];
+    const measured = getModelSizes()[unit.kind];
     if (measured) return measured;
     const baseRadius = Math.max(4, Number(unit.radius) || 6);
     const width = Math.max(4, Number(unit.width) || baseRadius * 2);
@@ -387,6 +382,29 @@ html, body {
   requestAnimationFrame(frame);
 
   window.modelStage = {
+    async loadOverlayScripts(urls) {
+      let loadedAny = false;
+      for (const src of urls || []) {
+        if (!src || loadedOverlayScripts.has(src)) continue;
+        await new Promise((resolve) => {
+          const s = document.createElement('script');
+          s.src = src;
+          s.async = false;
+          s.onload = () => {
+            loadedOverlayScripts.add(src);
+            loadedAny = true;
+            resolve();
+          };
+          s.onerror = () => resolve();
+          document.body.append(s);
+        });
+      }
+      if (loadedAny) {
+        calibrateUnit();
+        draw();
+        notify(true);
+      }
+    },
     setListener(fn) {
       onStateChange = fn;
       notify(true);

@@ -86,7 +86,7 @@ export interface UnitCodexBundle {
   tags?: Record<string, TagCodexEntry>;
 }
 
-export type PlayerAssetsSource = 'modpack' | 'private' | 'fallback';
+export type PlayerAssetsSource = 'modpack' | 'fallback';
 
 export interface PlayerAssetsBundle {
   source: PlayerAssetsSource;
@@ -97,6 +97,8 @@ export interface PlayerAssetsBundle {
   towers: TowerAssetsBundle;
   officers: Record<string, OfficerAsset>;
   codex: UnitCodexBundle;
+  overlayStyles: string[];
+  overlayScripts: string[];
 }
 
 export interface LoadPlayerAssetsOptions {
@@ -122,8 +124,6 @@ export type FlatI18nDomain =
   | 'buffs';
 
 export type I18nFieldName = keyof I18nEntryJson;
-
-let cachedPrivatePromise: Promise<PlayerAssetsBundle> | null = null;
 
 export function emptyRosterAssets(): RosterAssetsBundle {
   return { units: {}, techs: {}, images: {} };
@@ -151,11 +151,13 @@ export function emptyPlayerAssets(): PlayerAssetsBundle {
     towers: emptyTowerAssets(),
     officers: {},
     codex: emptyCodexAssets(),
+    overlayStyles: [],
+    overlayScripts: [],
   };
 }
 
 export function resetPlayerAssetsCache(): void {
-  cachedPrivatePromise = null;
+  // No-op kept for test cleanup compatibility.
 }
 
 /**
@@ -427,11 +429,6 @@ function normalizeCodex(raw: unknown): UnitCodexBundle {
   };
 }
 
-function normalizeManifest(raw: unknown): AssetsManifestJson | null {
-  if (!isRecord(raw) || raw.schema_version !== 1) return null;
-  return raw as unknown as AssetsManifestJson;
-}
-
 export async function fetchOptionalJson<T>(
   relativePath: string,
   emptyDefault: () => T,
@@ -503,7 +500,7 @@ export function hydratePlayerAssets(
   const hasModPackI18n = Object.keys(i18n).length > 0;
   const source: PlayerAssetsSource = packAssets
     ? 'modpack'
-    : bundle.source ?? (manifest ? 'private' : 'fallback');
+    : bundle.source ?? 'fallback';
 
   const roster: RosterAssetsBundle = {
     units: { ...(bundle.roster?.units ?? {}) },
@@ -680,103 +677,171 @@ export function hydratePlayerAssets(
     }
   }
 
-  return { source, manifest, i18n, roster, arsenal, towers, officers, codex };
+  return {
+    source,
+    manifest,
+    i18n,
+    roster,
+    arsenal,
+    towers,
+    officers,
+    codex,
+    overlayStyles: [...(bundle.overlayStyles ?? [])],
+    overlayScripts: [...(bundle.overlayScripts ?? [])],
+  };
+}
+
+async function resolveOptionalFileUrl(
+  manifest: AssetsManifestJson,
+  logicalKey: string,
+  resolveAssetUrl?: (ref: AssetRefJson) => Promise<string | null>,
+): Promise<string | null> {
+  if (!resolveAssetUrl) return null;
+  const candidate = manifest.files?.[logicalKey];
+  if (!isAssetRef(candidate)) return null;
+  return resolveAssetUrl(candidate);
+}
+
+function collectOverlayScriptKeys(manifest: AssetsManifestJson): string[] {
+  const files = manifest.files ?? {};
+  const keys: string[] = [];
+  for (const key of ['player.sandworm_motion', 'player.sprites_pack', 'player.model_sizes']) {
+    if (isAssetRef(files[key])) keys.push(key);
+  }
+  const modelKeys = Object.keys(files)
+    .filter((k) => k.startsWith('player.models.') && isAssetRef(files[k]))
+    .sort();
+  keys.push(...modelKeys);
+  if (isAssetRef(files['player.skill_icons'])) {
+    keys.push('player.skill_icons');
+  }
+  return keys;
+}
+
+const loadedDocScripts = new Set<string>();
+
+/**
+ * Dynamically injects ordered script URLs into the current window document
+ * (skipping already-loaded URLs). Used to hydrate main-window 2D sprites from
+ * an active ModPack asset overlay.
+ */
+export async function loadDocumentScripts(urls: string[]): Promise<void> {
+  if (typeof document === 'undefined' || urls.length === 0) return;
+  for (const url of urls) {
+    if (!url || loadedDocScripts.has(url)) continue;
+    await new Promise<void>((resolve) => {
+      const script = document.createElement('script');
+      script.src = url;
+      script.async = false;
+      script.onload = () => {
+        loadedDocScripts.add(url);
+        resolve();
+      };
+      script.onerror = () => resolve();
+      document.head.append(script);
+    });
+  }
 }
 
 /**
  * Loads the raw, unhydrated visual & localization asset bundle for the active
- * `ModPack` (or optional private `./player/*.json` fallback when no `packAssets`
- * are present), preserving raw bundle entries so callers can re-run
- * `hydratePlayerAssets` cleanly on locale switches.
+ * `ModPack` (including any declared `player.*` overlay JSON tables, HUD fonts,
+ * and 2D/3D visual scripts), preserving raw bundle entries so callers can
+ * re-run `hydratePlayerAssets` cleanly on locale switches.
  */
 export async function loadRawPlayerAssets(
   options?: LoadPlayerAssetsOptions,
 ): Promise<PlayerAssetsBundle> {
   const packAssets = options?.packAssets ?? null;
-
-  if (packAssets) {
-    const resolvedImages = await resolveModPackImageMap(
-      packAssets.manifest,
-      options?.resolveAssetUrl,
-    );
-    return {
-      source: 'modpack',
-      manifest: packAssets.manifest,
-      i18n: packAssets.i18n,
-      roster: { units: {}, techs: {}, images: resolvedImages },
-      arsenal: { skills: {}, equipment: {}, images: resolvedImages },
-      towers: { energy: {}, blueprints: {}, names: { energy: {}, blueprints: {} }, images: resolvedImages },
-      officers: {},
-      codex: emptyCodexAssets(),
-    };
+  if (!packAssets) {
+    return emptyPlayerAssets();
   }
 
   const fetchImpl = options?.fetchImpl ?? fetch;
-  const fetchAllPrivate = (): Promise<PlayerAssetsBundle> =>
-    Promise.all([
-      fetchOptionalJson<AssetsManifestJson | null>(
-        './player/manifest.json',
-        () => null,
-        normalizeManifest,
-        fetchImpl,
-      ),
-      fetchOptionalJson<RosterAssetsBundle>(
-        './player/unit-panels.json',
-        emptyRosterAssets,
-        normalizeRoster,
-        fetchImpl,
-      ),
-      fetchOptionalJson<ArsenalAssetsBundle>(
-        './player/arsenal.json',
-        emptyArsenalAssets,
-        normalizeArsenal,
-        fetchImpl,
-      ),
-      fetchOptionalJson<TowerAssetsBundle>(
-        './player/tower-cards.json',
-        emptyTowerAssets,
-        normalizeTowers,
-        fetchImpl,
-      ),
-      fetchOptionalJson<Record<string, OfficerAsset>>(
-        './player/officers.json',
-        () => ({}),
-        normalizeOfficers,
-        fetchImpl,
-      ),
-      fetchOptionalJson<UnitCodexBundle>(
-        './player/unit-codex.json',
-        emptyCodexAssets,
-        normalizeCodex,
-        fetchImpl,
-      ),
-    ]).then(([manifest, roster, arsenal, towers, officers, codex]) => ({
-      source: manifest ? ('private' as const) : ('fallback' as const),
-      manifest,
-      i18n: {},
-      roster,
-      arsenal,
-      towers,
-      officers,
-      codex,
-    }));
+  const resolveAssetUrl = options?.resolveAssetUrl;
+  const manifest = packAssets.manifest;
 
-  const pending = options?.bypassCache
-    ? fetchAllPrivate()
-    : (cachedPrivatePromise ??= fetchAllPrivate());
+  const [
+    resolvedImages,
+    unitPanelsUrl,
+    arsenalUrl,
+    towerCardsUrl,
+    officersUrl,
+    unitCodexUrl,
+    hudFontUrl,
+    resolvedScripts,
+  ] = await Promise.all([
+    resolveModPackImageMap(manifest, resolveAssetUrl),
+    resolveOptionalFileUrl(manifest, 'player.unit_panels', resolveAssetUrl),
+    resolveOptionalFileUrl(manifest, 'player.arsenal', resolveAssetUrl),
+    resolveOptionalFileUrl(manifest, 'player.tower_cards', resolveAssetUrl),
+    resolveOptionalFileUrl(manifest, 'player.officers', resolveAssetUrl),
+    resolveOptionalFileUrl(manifest, 'player.unit_codex', resolveAssetUrl),
+    resolveOptionalFileUrl(manifest, 'player.hud_font', resolveAssetUrl),
+    Promise.all(
+      collectOverlayScriptKeys(manifest).map((key) =>
+        resolveOptionalFileUrl(manifest, key, resolveAssetUrl),
+      ),
+    ),
+  ]);
 
-  return pending;
+  const [rawRoster, rawArsenal, rawTowers, rawOfficers, rawCodex] = await Promise.all([
+    unitPanelsUrl
+      ? fetchOptionalJson<RosterAssetsBundle>(unitPanelsUrl, emptyRosterAssets, normalizeRoster, fetchImpl)
+      : Promise.resolve(emptyRosterAssets()),
+    arsenalUrl
+      ? fetchOptionalJson<ArsenalAssetsBundle>(arsenalUrl, emptyArsenalAssets, normalizeArsenal, fetchImpl)
+      : Promise.resolve(emptyArsenalAssets()),
+    towerCardsUrl
+      ? fetchOptionalJson<TowerAssetsBundle>(towerCardsUrl, emptyTowerAssets, normalizeTowers, fetchImpl)
+      : Promise.resolve(emptyTowerAssets()),
+    officersUrl
+      ? fetchOptionalJson<Record<string, OfficerAsset>>(officersUrl, () => ({}), normalizeOfficers, fetchImpl)
+      : Promise.resolve({}),
+    unitCodexUrl
+      ? fetchOptionalJson<UnitCodexBundle>(unitCodexUrl, emptyCodexAssets, normalizeCodex, fetchImpl)
+      : Promise.resolve(emptyCodexAssets()),
+  ]);
+
+  const overlayStyles = hudFontUrl ? [hudFontUrl] : [];
+  const overlayScripts = resolvedScripts.filter((u): u is string => Boolean(u));
+
+  return {
+    source: 'modpack',
+    manifest,
+    i18n: packAssets.i18n,
+    roster: {
+      units: rawRoster.units,
+      techs: rawRoster.techs,
+      images: { ...rawRoster.images, ...resolvedImages },
+    },
+    arsenal: {
+      skills: rawArsenal.skills,
+      equipment: rawArsenal.equipment,
+      images: { ...rawArsenal.images, ...resolvedImages },
+    },
+    towers: {
+      energy: rawTowers.energy,
+      blueprints: rawTowers.blueprints,
+      names: rawTowers.names ?? { energy: {}, blueprints: {} },
+      images: { ...rawTowers.images, ...resolvedImages },
+    },
+    officers: rawOfficers,
+    codex: rawCodex,
+    overlayStyles,
+    overlayScripts,
+  };
 }
 
 /**
  * Loads and hydrates visual & localization assets for the active `ModPack`.
  *
  * - When `options.packAssets` is provided (from `ModPack`'s `assets/manifest.json`
- *   + `assets/i18n/`), it is used as the primary source of display names,
- *   interpolated descriptions, portraits, icons, animations, and VFX presets.
- * - Otherwise, falls back to optional private player bundles under `./player/`
- *   (including `./player/manifest.json`). Missing or HTTP 404 bundles degrade
- *   cleanly to empty defaults + procedural geometric rendering.
+ *   + `assets/i18n/` + declared `files`), it supplies display names,
+ *   interpolated descriptions, portraits, icons, HUD bundles, 2D/3D scripts,
+ *   and VFX presets.
+ * - When no asset pack is active, degrades cleanly to empty defaults +
+ *   catalog-synthesized labels + procedural geometric rendering.
  */
 export async function loadPlayerAssets(
   catalog: CatalogJson | null,

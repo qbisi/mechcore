@@ -22,6 +22,8 @@ interface StageWindow extends Window {
     arsenalAssets: PlayerAssetsBundle['arsenal'];
     towerAssets: PlayerAssetsBundle['towers'];
     officerAssets: PlayerAssetsBundle['officers'];
+    overlayStyles?: string[];
+    overlayScripts?: string[];
     fetchRound: (index: number) => Promise<Timeline>;
   }) => void;
   setMechbenchDrawerState?: (open: boolean, label: string) => void;
@@ -150,6 +152,8 @@ export function ReplayPlayerStage({
       arsenalAssets: assets.arsenal,
       towerAssets: assets.towers,
       officerAssets: assets.officers,
+      overlayStyles: assets.overlayStyles,
+      overlayScripts: assets.overlayScripts,
       fetchRound: fetchRoundForStage,
     });
   }, [

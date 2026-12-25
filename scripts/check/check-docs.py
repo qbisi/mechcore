@@ -4,11 +4,10 @@
 Relative links resolve, section anchors exist, readmes are spelled README.md,
 no document repeats a paragraph unintentionally, packs/reference/ satisfies the
 ModPack manifest and shard contract, and no tracked file carries stray 5-part
-version pins. When the optional commercial alignment directories
-(packs/mechabellum/, apps/mechbench/web/public/player/) are present, this script
-also validates Mechabellum pack alignment to GAME_VERSION and player HUD assets;
-when those directories are absent (such as in a clean reference-pack-only core
-export), the commercial checks auto-skip cleanly.
+version pins. When the optional commercial alignment directory
+(`packs/mechabellum/`) is present, this script also validates Mechabellum pack
+alignment to GAME_VERSION; when absent (such as in a clean reference-pack-only
+core export), the commercial check auto-skips cleanly.
 
 Run from the repository root: python3 scripts/check/check-docs.py
 """
@@ -385,63 +384,6 @@ def check_mechabellum_pack(fail, root=REPO, skipped=None):
             fail(f"packs/mechabellum/pack.json: compat_build does not match GAME_VERSION {version!r}")
 
 
-def check_player_hud_assets(fail, root=REPO, skipped=None):
-    """Player HUD JSON assets cover every entity in packs/mechabellum/ (optional commercial check)."""
-    data_dir = root / "packs" / "mechabellum" / "data"
-    web = root / "apps" / "mechbench" / "web" / "public" / "player"
-    if not (
-        (data_dir / "meta.json").is_file()
-        and (web / "officers.json").is_file()
-    ):
-        if skipped is not None:
-            skipped.append("player-hud-assets")
-        return
-
-    cat = _load_catalog_shards(data_dir)
-
-    def load_web(name):
-        path = web / name
-        if not path.is_file():
-            fail(f"apps/mechbench/web/public/player/{name}: file is missing; run `mct pack assets`")
-            return None
-        return json.loads(path.read_text(encoding="utf-8"))
-
-    if (officers := load_web("officers.json")) is not None:
-        expected = {str(entry["id"]) for entry in cat["officers"].values()}
-        if set(officers) != expected:
-            fail("apps/mechbench/web/public/player/officers.json: keys differ from active catalog; rerun `mct pack assets`")
-
-    if (towers := load_web("tower-cards.json")) is not None:
-        expected_energy = {str(entry["id"]) for entry in cat["energy_tower_skills"].values()}
-        expected_blueprints = {str(entry["id"]) for entry in cat["blueprints"].values()}
-        images = towers.get("images") or {}
-        if set(towers.get("energy", {})) != expected_energy or set(towers.get("blueprints", {})) != expected_blueprints:
-            fail("apps/mechbench/web/public/player/tower-cards.json: keys differ from active catalog; rerun `mct pack assets`")
-        referenced = set(towers.get("energy", {}).values()) | set(towers.get("blueprints", {}).values())
-        if missing := referenced - images.keys():
-            fail(f"apps/mechbench/web/public/player/tower-cards.json: missing image keys {sorted(missing)[:5]}")
-
-    if (arsenal := load_web("arsenal.json")) is not None:
-        expected_skills = {str(entry["id"]) for entry in cat["commander_skills"].values()}
-        expected_equip = {str(entry["id"]) for entry in cat["equipments"].values()}
-        images = arsenal.get("images") or {}
-        if set(arsenal.get("skills", {})) != expected_skills or set(arsenal.get("equipment", {})) != expected_equip:
-            fail("apps/mechbench/web/public/player/arsenal.json: keys differ from active catalog; rerun `mct pack assets`")
-        referenced = {row["icon"] for row in (*arsenal.get("skills", {}).values(), *arsenal.get("equipment", {}).values())}
-        if missing := referenced - images.keys():
-            fail(f"apps/mechbench/web/public/player/arsenal.json: missing image keys {sorted(missing)[:5]}")
-
-    if (panels := load_web("unit-panels.json")) is not None:
-        expected_units = set(cat["technologies"].keys())
-        expected_techs = {str(t["id"]) for m in cat["technologies"].values() for t in m.values()}
-        images = panels.get("images") or {}
-        if set(panels.get("units", {})) != expected_units or set(panels.get("techs", {})) != expected_techs:
-            fail("apps/mechbench/web/public/player/unit-panels.json: keys differ from active catalog; rerun `mct pack assets`")
-        referenced = {u["portrait"] for u in panels.get("units", {}).values()} | {t["icon"] for t in panels.get("techs", {}).values()}
-        if missing := referenced - images.keys():
-            fail(f"apps/mechbench/web/public/player/unit-panels.json: missing image keys {sorted(missing)[:5]}")
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Check repository documentation and pack invariants.")
     parser.add_argument("--root", type=Path, default=REPO, help="repository root directory")
@@ -458,7 +400,6 @@ def main(argv=None):
     check_version_pins(problems.append, root)
 
     check_mechabellum_pack(problems.append, root, skipped)
-    check_player_hud_assets(problems.append, root, skipped)
 
     for problem in problems:
         print(f"error: {problem}", file=sys.stderr)

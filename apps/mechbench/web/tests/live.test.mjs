@@ -219,9 +219,8 @@ let cachedPlayerBundleScript = null;
 function getPlayerBundleScript() {
   if (!cachedPlayerBundleScript) {
     const scripts = [
-      'sandworm-motion', 'sprites', 'scene3d', 'board3d', 'model-sizes', 'models3d',
-      'models/01-12', 'models/13-24', 'models/worm', 'models/25-2002',
-      'snapshot', 'terrain', 'skill-icons', 'deployment',
+      'sprites', 'scene3d', 'board3d', 'models3d',
+      'snapshot', 'terrain', 'deployment',
       'opening', 'spawn', 'settlement', 'hud', 'roster', 'arsenal', 'player',
     ];
     const bundle = scripts.map((name) => source(name)).join('\n');

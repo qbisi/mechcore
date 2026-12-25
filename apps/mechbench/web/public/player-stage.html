@@ -6,7 +6,6 @@
 <meta name="color-scheme" content="dark">
 <title>mechbench player</title>
 <link rel="stylesheet" href="./player/player.css">
-<link rel="stylesheet" href="./player/hud-font.css">
 <style>
 :root { color-scheme: dark; }
 #toggle-drawer.active { color: #38bdf8; }
@@ -79,20 +78,13 @@
   <button id="toggle-drawer" type="button" title="Replays" aria-label="Replays" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h11M4 18h9" stroke-linecap="round"/><path d="m16 14 5 3-5 3Z" fill="currentColor" stroke="none"/></svg></button>
   </div>
 </footer>
-<script src="./player/sandworm-motion.js"></script>
 <script src="./player/visuals.js"></script>
 <script src="./player/sprites.js"></script>
 <script src="./player/scene3d.js"></script>
 <script src="./player/board3d.js"></script>
-<script src="./player/model-sizes.js"></script>
 <script src="./player/models3d.js"></script>
-<script src="./player/models/01-12.js"></script>
-<script src="./player/models/13-24.js"></script>
-<script src="./player/models/worm.js"></script>
-<script src="./player/models/25-2002.js"></script>
 <script src="./player/snapshot.js"></script>
 <script src="./player/terrain.js"></script>
-<script src="./player/skill-icons.js"></script>
 <script src="./player/deployment.js"></script>
 <script src="./player/opening.js"></script>
 <script src="./player/spawn.js"></script>
@@ -112,7 +104,7 @@ window.setMechbenchDrawerState = function setMechbenchDrawerState(open, label) {
   }
 };
 
-window.bootMechbenchPlayer = function bootMechbenchPlayer(config) {
+window.bootMechbenchPlayer = async function bootMechbenchPlayer(config) {
   if (window.__MECHBENCH_BOOTED__) return;
   window.__MECHBENCH_BOOTED__ = true;
   window.__MECHBENCH_BOOT__ = {
@@ -128,6 +120,24 @@ window.bootMechbenchPlayer = function bootMechbenchPlayer(config) {
     drawerBtn.hidden = false;
     window.setMechbenchDrawerState(Boolean(config.drawerOpen), config.drawerLabel || 'Replays');
     drawerBtn.addEventListener('click', () => config.onToggleDrawer());
+  }
+  for (const href of config?.overlayStyles || []) {
+    if (!href) continue;
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = href;
+    document.head.append(link);
+  }
+  for (const src of config?.overlayScripts || []) {
+    if (!src) continue;
+    await new Promise((resolve) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.async = false;
+      s.onload = () => resolve();
+      s.onerror = () => resolve();
+      document.body.append(s);
+    });
   }
   const script = document.createElement('script');
   script.src = './player/player.js';
