@@ -241,7 +241,7 @@ impl Simulation {
             MISSILE_SOURCE,
             vec![Entry {
                 index: Index::MoveSpeed,
-                source: MISSILE_SOURCE,
+                source: MISSILE_SOURCE.into(),
                 correction: super::tower::rate(shot.buff.spec.move_speed_rate),
             }],
         );

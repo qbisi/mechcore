@@ -2089,7 +2089,7 @@ fn extra_weapon_corrections(weapon: &ExtraWeaponConfig) -> Vec<(Channel, Entry)>
             Channel::Unit,
             Entry {
                 index,
-                source: "extra weapon",
+                source: "extra weapon".into(),
                 correction: Correction::Value(value),
             },
         )
@@ -2136,7 +2136,7 @@ fn main_fire(
                 Channel::Unit,
                 Entry {
                     index,
-                    source: "FireIntensifyEffectProvider",
+                    source: "FireIntensifyEffectProvider".into(),
                     correction: Correction::Value(value),
                 },
             )
@@ -2274,7 +2274,7 @@ fn switch_air_attack(
     };
     let entry = Entry {
         index: Index::AttackValueFor(UnitDomain::Air),
-        source: TECHNOLOGY_SOURCE,
+        source: TECHNOLOGY_SOURCE.into(),
         correction: Correction::Value(if rules.attack.targets.air { -1 } else { 1 }),
     };
     corrections.push((Channel::Skill, entry));
@@ -2307,7 +2307,7 @@ fn apply_equipment_air_attack(
         }
         Some(Entry {
             index: Index::AttackValueFor(UnitDomain::Air),
-            source: EQUIPMENT_SOURCE,
+            source: EQUIPMENT_SOURCE.into(),
             correction: Correction::Value(if targets_air { -1 } else { 1 }),
         })
     };
@@ -2343,7 +2343,7 @@ fn invert_air_attack(
     }
     let turned = |air: bool| Entry {
         index: Index::AttackValueFor(UnitDomain::Air),
-        source: TECHNOLOGY_SOURCE,
+        source: TECHNOLOGY_SOURCE.into(),
         correction: Correction::Value(if air { -1 } else { 1 }),
     };
     corrections.push((Channel::Skill, turned(rules.attack.targets.air)));

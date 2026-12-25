@@ -112,7 +112,7 @@ impl EnergyTowerSkillEffects {
                     *channel,
                     Entry {
                         index: *index,
-                        source: SOURCE,
+                        source: SOURCE.into(),
                         correction: *correction,
                     },
                 )

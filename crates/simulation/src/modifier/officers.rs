@@ -183,7 +183,7 @@ impl OfficerEffects {
                     *channel,
                     Entry {
                         index: *index,
-                        source: SOURCE,
+                        source: SOURCE.into(),
                         correction: *correction,
                     },
                 ));
@@ -232,7 +232,7 @@ impl OfficerEffects {
                     channel,
                     Entry {
                         index,
-                        source: SOURCE,
+                        source: SOURCE.into(),
                         correction,
                     },
                 ));
