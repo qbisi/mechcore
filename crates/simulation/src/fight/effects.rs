@@ -12,13 +12,12 @@ use crate::modifier::EffectProvider;
 impl Simulation {
     /// Initializes effect providers at battle start for all non-travelling
     /// units; travelling units activate upon arrival ([`Self::active_effect`]).
-    pub(in crate::fight) fn enter_effects_fight(&mut self) {
+    pub(in crate::fight) fn enter_effects_fight(&mut self) -> Result<()> {
         for provider in EffectProvider::ALL {
             match provider {
                 EffectProvider::InterceptMissile => self.activate_interceptions(),
                 EffectProvider::StealthTech => self.enter_stealth_fight(),
                 EffectProvider::MechGroup => self.start_groups(),
-                EffectProvider::ReactiveArmor => self.enter_reactive_armor_fight(),
                 EffectProvider::WreckageRecovery => self.enter_wreckage_fight(),
                 EffectProvider::Burrow => self.enter_burrow_fight(),
                 EffectProvider::Repair => self.enter_repair_fight(),
@@ -40,11 +39,8 @@ impl Simulation {
                 EffectProvider::FlyTech => self.enter_fly_fight(),
                 EffectProvider::IgnoreBuff => self.enter_ignore_buff_fight(),
                 EffectProvider::SkillSearchTarget => self.enter_life_priority_fight(),
-                EffectProvider::MoveAbilityDynamic => self.enter_cloak_fight(),
-                // Siege mode enters separately after initial attack intervals
-                // are drawn (`Simulation::enter_siege_fight`).
-                EffectProvider::SiegeMode
-                | EffectProvider::LifeSteal
+                EffectProvider::Fsm => self.enter_fsm_fight_early()?,
+                EffectProvider::LifeSteal
                 | EffectProvider::EnergyShield
                 | EffectProvider::SweepSkillIntensify
                 | EffectProvider::ArmorStrengthen
@@ -70,6 +66,7 @@ impl Simulation {
                 | EffectProvider::MeleeMode => {}
             }
         }
+        Ok(())
     }
 
     /// Activates all effect providers for `unit` upon landing, spawning, or
@@ -80,15 +77,12 @@ impl Simulation {
                 EffectProvider::InterceptMissile => self.activate_interception(unit),
                 EffectProvider::StealthTech => self.add_stealth_unit(unit),
                 EffectProvider::MechGroup => self.activate_group_unit(unit),
-                EffectProvider::SiegeMode => self.add_siege_unit(unit)?,
-                EffectProvider::ReactiveArmor => self.activate_reactive_armor(unit),
                 EffectProvider::WreckageRecovery => self.add_wreckage_unit(unit),
                 EffectProvider::Burrow => self.add_burrow_unit(unit),
                 EffectProvider::Repair => self.add_repair_unit(unit),
                 EffectProvider::FlyTech => self.add_fly_unit(unit),
                 EffectProvider::IgnoreBuff => self.add_ignore_buff_unit(unit),
                 EffectProvider::SkillSearchTarget => self.switch_life_priority(unit, true),
-                EffectProvider::MoveAbilityDynamic => self.activate_cloak(unit),
                 EffectProvider::Buff => self.activate_buff_cycles(unit),
                 EffectProvider::SecondaryDamageIntensify => self.activate_secondary_damage(unit),
                 EffectProvider::DeadEffect => {
@@ -110,6 +104,7 @@ impl Simulation {
                         shield.open();
                     }
                 }
+                EffectProvider::Fsm => self.fsm_mid_join(unit)?,
                 // The rest are read from the unit where the fight acts, which
                 // passes over a unit still travelling or rising.
                 EffectProvider::LifeSteal
@@ -139,7 +134,6 @@ impl Simulation {
         for provider in EffectProvider::ALL {
             match provider {
                 EffectProvider::MechGroup => self.deactivate_group_unit(unit),
-                EffectProvider::SiegeMode => self.remove_siege_unit(unit)?,
                 EffectProvider::WreckageRecovery => self.remove_wreckage_unit(unit),
                 EffectProvider::Burrow => self.remove_burrow_unit(unit)?,
                 EffectProvider::Repair => self.remove_repair_unit(unit),
@@ -147,12 +141,11 @@ impl Simulation {
                 EffectProvider::FlyTech => self.remove_fly_unit(unit),
                 EffectProvider::IgnoreBuff => self.switch_ignore_buff(unit, false),
                 EffectProvider::SkillSearchTarget => self.switch_life_priority(unit, false),
-                EffectProvider::MoveAbilityDynamic => self.deactivate_cloak(unit),
                 EffectProvider::Buff => self.deactivate_buff_cycles(unit),
                 EffectProvider::SecondaryDamageIntensify => self.deactivate_secondary_damage(unit),
                 EffectProvider::DeadEffect => self.actors.get_mut(&unit).expect("actor identity is stable").dead_effects_active = false,
-                EffectProvider::ReactiveArmor => self.remove_reactive_armor(unit),
                 EffectProvider::AdvancedEnergyShield => self.deactivate_carried_shield(unit),
+                EffectProvider::Fsm => self.fsm_on_death(unit)?,
                 // Every dead unit's interceptors are deactivated together,
                 // after the summons the deaths make
                 // (`Simulation::deactivate_dead_interceptions`).
@@ -303,7 +296,6 @@ impl Simulation {
             EffectProvider::FlyTech => self.switch_fly(actor_id, on),
             EffectProvider::IgnoreBuff => self.switch_ignore_buff(actor_id, on),
             EffectProvider::SkillSearchTarget => self.switch_life_priority(actor_id, on),
-            EffectProvider::MoveAbilityDynamic => self.switch_cloak(actor_id, on),
             EffectProvider::AutoRecovery => self.switch_auto_recovery(actor_id, on),
             EffectProvider::EnergyShield => self.switch_energy_shield(actor_id, on),
             EffectProvider::SweepSkillIntensify => self.switch_sweep(actor_id, on),
@@ -329,16 +321,7 @@ impl Simulation {
                 }
             }
             EffectProvider::DeadEffect => self.actors.get_mut(&actor_id).expect("actor identity is stable").dead_effects_active = on,
-            EffectProvider::ReactiveArmor => self
-                .actors
-                .get_mut(&actor_id)
-                .expect("actor identity is stable")
-                .switch_reactive_armor(on),
-            EffectProvider::SiegeMode => {
-                if !on {
-                    self.end_siege_mode(actor_id);
-                }
-            }
+            EffectProvider::Fsm => self.fsm_on_tech_switch(actor_id, on)?,
             EffectProvider::Burrow => return self.switch_burrow(actor_id, on),
             // Remaining providers check technology-disabled state at use site
             // or are handled via numeric overlay corrections (such as air

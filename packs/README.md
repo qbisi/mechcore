@@ -5,7 +5,7 @@
 | 目录 | 定位 | 说明 |
 | --- | --- | --- |
 | `reference/` | 合成参考规则包（开源脱敏） | 最小完备的原创原型规则包，不含任何特定商业游戏实体名称或平衡数值，供核心 crate 单元测试、集成示例与 Mod 模板使用 |
-| `mechabellum/` | Mechabellum 对齐规则包 | 对应 [`GAME_VERSION`](../GAME_VERSION) 的完整 1v1 游戏静态规则包，由 `mct pack catalog` 从本地反编译导出生成，含 `pack.json`、`data/`（8 个分片）与 `compat/`（`aliases.json`、`retired.json`） |
+| `mechabellum/` | Mechabellum 对齐规则包 | 对应 [`GAME_VERSION`](../GAME_VERSION) 的完整 1v1 游戏静态规则包，由 `mct pack catalog` 从本地反编译导出生成，含 `pack.json`、`data/`（8 个分片）、`compat/`（`aliases.json`、`retired.json`）与 `behaviors/`（`behaviors_v1` 声明式战斗状态机） |
 
 ## 校验与重新生成
 

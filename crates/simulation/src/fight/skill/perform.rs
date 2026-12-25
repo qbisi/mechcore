@@ -225,13 +225,10 @@ impl Simulation {
     /// Notifies unit attack listeners after each successful skill effect
     /// (on each burst release, or upon sweep completion).
     pub(in crate::fight) fn perform_skill_attack(&mut self, skill_ref: SkillRef, slot: usize) {
+        let is_main = matches!(skill_ref.slot, SkillSlot::Main)
+            && self.skill(skill_ref).joined(slot).is_none();
         if let FightActorRef::Unit(unit) = skill_ref.owner {
-            self.cloak_on_attack(unit);
-        }
-        if let (SkillSlot::Main, FightActorRef::Unit(unit)) = (skill_ref.slot, skill_ref.owner)
-            && self.skill(skill_ref).joined(slot).is_none()
-        {
-            self.reset_siege_time(unit);
+            let _ = self.fsm_on_attack(unit, is_main);
         }
     }
 

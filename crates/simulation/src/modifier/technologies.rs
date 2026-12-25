@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Deref;
 
 use mechcore_document::build_catalog::{
-    BuildCatalog, InterceptBlock, SiegeModeBlock, StealthBlock, SupportBlock, TechnologyEffectRow,
+    BuildCatalog, InterceptBlock, StealthBlock, SupportBlock, TechnologyEffectRow,
 };
 
 use crate::{
@@ -36,10 +36,10 @@ use super::{
     providers::EffectProvider,
     sources::{
         AdditionalDamage, AutoRecovery, BuffSource, Burrow, CarriedShield, Chain, ClearRangeItem,
-        CloakSource, ControlRecovery, DeadExplosion, EnergyShield, FlyTech, KillExplosion,
-        LifeSteal, MeleeMode, MoveAbilityAttack, MoveAbilityRangeItem, ProductionLine,
-        ReactiveArmor, Rebirth, RebirthFollow, RecoveryState, Repair, RvoRadiusChange, SiegeMode,
-        SpawnShield, Stealth, SweepIntensify, WreckageRecovery,
+        ControlRecovery, DeadExplosion, EnergyShield, FlyTech, KillExplosion, LifeSteal, MeleeMode,
+        MoveAbilityAttack, MoveAbilityRangeItem, ProductionLine, Rebirth, RebirthFollow,
+        RecoveryState, Repair, RvoRadiusChange, SpawnShield, Stealth, SweepIntensify,
+        WreckageRecovery,
     },
 };
 
@@ -100,12 +100,8 @@ const UNDERGROUND_MOVE: i32 = 1;
 const DAMAGE_SHARE: &str = "damageShareTechnologies";
 /// Catalog kind for carried battlefield barrier technologies.
 const BARRIER: &str = "advancedEnergyShieldTechnologies";
-/// Catalog kind for reactive-armor hit-count reduction technologies.
-const REACTIVE_ARMOR: &str = "reactiveArmorTechDatas";
 /// Catalog kind for main-skill ground-fire technologies.
 const FIRE_INTENSIFY: &str = "fireIntensifyTechnologies";
-/// Catalog kind for stationary siege-mode technologies.
-const SIEGE: &str = "siegeModeTechDatas";
 /// Catalog kind for wreckage-recovery on-kill healing technologies.
 const WRECKAGE: &str = "wreckageRecoveryTechnologies";
 /// Catalog kind for post-death rebirth technologies.
@@ -140,15 +136,13 @@ const ADDITIONAL_DAMAGE: &str = "additionalDamageTechDatas";
 const CONTROL_RECOVERY: &str = "controllBeamLifeRecoveryTechnologies";
 /// Catalog kind for chained-hit jumping technologies.
 const CHAIN: &str = "iterationHitDamageTechDatas";
-/// Catalog kind for dynamic cloaking technologies.
-const CLOAK: &str = "moveAbilityDynamicTechDatas";
 /// Catalog kind for attack-count-triggered shield-spawning technologies.
 const SPAWN_SHIELD: &str = "spawnAdvancedShieldTechDatas";
 /// Catalog kind for ammo-limited melee-mode technologies.
 const MELEE: &str = "meleeModeTechData";
 
 /// Technology kinds implemented by this module.
-const IMPLEMENTED: [&str; 45] = [
+const IMPLEMENTED: [&str; 42] = [
     PLAIN,
     LIFESTEAL,
     AUTO_RECOVERY,
@@ -173,8 +167,6 @@ const IMPLEMENTED: [&str; 45] = [
     MOVE_ABILITY_RANGE_ITEM,
     DAMAGE_SHARE,
     BARRIER,
-    REACTIVE_ARMOR,
-    SIEGE,
     FIRE_INTENSIFY,
     WRECKAGE,
     REBIRTH,
@@ -191,7 +183,6 @@ const IMPLEMENTED: [&str; 45] = [
     ADDITIONAL_DAMAGE,
     CONTROL_RECOVERY,
     CHAIN,
-    CLOAK,
     SPAWN_SHIELD,
     MELEE,
 ];
@@ -288,13 +279,9 @@ pub(crate) struct Technology {
     pub(crate) mech_group: Option<(Vec<i64>, MechGroup)>,
     /// Per-level carried-shield energy and whole-metre radius tables.
     pub(crate) carried_shield: Option<(Vec<i64>, Vec<i64>)>,
-    /// Reactive-armor source, if this technology grants one.
-    pub(crate) reactive_armor: Option<ReactiveArmor>,
     /// Per-level main-skill ground-fire radius (Q32.32 metres) and duration
     /// (Q32.32 seconds) tables.
     pub(crate) fire_intensify: Option<(Vec<i64>, Vec<i64>)>,
-    /// Stationary siege-mode source, if this technology grants one.
-    pub(crate) siege_mode: Option<SiegeMode>,
     /// Wreckage-recovery source, if this technology grants one.
     pub(crate) wreckage: Option<WreckageRecovery>,
     /// Post-death rebirth source, if this technology grants one.
@@ -320,8 +307,6 @@ pub(crate) struct Technology {
     pub(crate) additional_damage: Option<AdditionalDamage>,
     /// Chained-hit bouncing source, if this technology grants one.
     pub(crate) chain: Option<Chain>,
-    /// Dynamic cloaking source, if this technology grants one.
-    pub(crate) cloak: Option<CloakSource>,
     /// Attack-count shield-spawning source, if this technology grants one.
     pub(crate) spawn_shield: Option<SpawnShield>,
     /// Ammunition-limited melee-mode source, if this technology grants one.
@@ -450,8 +435,6 @@ pub(crate) struct UnitSources {
 pub(crate) struct SingleSources {
     /// Low-life stealth source.
     pub(crate) stealth: Option<Stealth>,
-    /// Stationary siege-mode source.
-    pub(crate) siege_mode: Option<SiegeMode>,
     /// Wreckage-recovery on-kill healing source.
     pub(crate) wreckage: Option<WreckageRecovery>,
     /// Post-death rebirth source.
@@ -480,8 +463,6 @@ pub(crate) struct SingleSources {
     pub(crate) control_recovery: Option<ControlRecovery>,
     /// Chained-hit bouncing source.
     pub(crate) chain: Option<Chain>,
-    /// Dynamic cloaking source.
-    pub(crate) cloak: Option<CloakSource>,
     /// Attack-count shield-spawning source.
     pub(crate) spawn_shield: Option<SpawnShield>,
     /// Ammunition-limited melee-mode source.
@@ -873,25 +854,6 @@ fn rebirth_of(
     }))
 }
 
-fn siege_mode_block_source(block: SiegeModeBlock) -> SiegeMode {
-    let fields = Fields {
-        life_rate: Some(block.life_rate),
-        damage_rate: Some(block.damage_rate),
-        attack_range_rate: Some(block.attack_range_rate),
-        attack_interval_rate: Some(block.attack_interval_rate),
-        attack_range_value: Some(block.attack_range_value),
-        attack_interval_value: Some(block.attack_interval_value),
-        splash_range_value: Some(block.splash_range_value),
-        projectile_speed_value: Some(block.projectile_speed_value),
-        ..Fields::default()
-    };
-    SiegeMode {
-        written: effects::corrections(&fields),
-        duration_q32: block.duration,
-        animation_delay_q32: block.animation_delay,
-    }
-}
-
 fn intercept_block_interception(
     block: &InterceptBlock,
     named: &str,
@@ -1026,8 +988,14 @@ impl TechnologyEffects {
             };
             let (buff_source, effect) = match buff_source {
                 Some(Err(why)) => (None, Err(why)),
-                Some(Ok(buff)) => (Some(buff), corrections_of(&row, fought_extra_weapons)),
-                None => (None, corrections_of(&row, fought_extra_weapons)),
+                Some(Ok(buff)) => (
+                    Some(buff),
+                    corrections_of(&row, fought_extra_weapons, &document.behaviors),
+                ),
+                None => (
+                    None,
+                    corrections_of(&row, fought_extra_weapons, &document.behaviors),
+                ),
             };
             let ((interception, production), effect) = match subclass_of(&row, &who) {
                 Ok(subclass) => (subclass, effect),
@@ -1074,7 +1042,6 @@ impl TechnologyEffects {
                 stealth: row
                     .stealth
                     .map(|block| stealth_block_source(block, can_disable)),
-                siege_mode: row.siege_mode.map(siege_mode_block_source),
                 wreckage: row.wreckage.clone().map(|block| WreckageRecovery {
                     time_q32: block.time,
                     distance: block.distance,
@@ -1133,10 +1100,6 @@ impl TechnologyEffects {
                     max: row.spawn_shield_max,
                     can_disable: !row.ignore_electric_effect,
                 }),
-                cloak: (row.kind == CLOAK).then_some(CloakSource {
-                    enter_q32: row.cloak_delay,
-                    exit_q32: row.cloak_exit_delay,
-                }),
                 chain: (row.kind == CHAIN).then_some(Chain {
                     select_range_q32: row.chain_select_range,
                     preferred_range_q32: row.chain_preferred_range,
@@ -1172,10 +1135,6 @@ impl TechnologyEffects {
                     .then(|| (row.barrier_energy.clone(), row.barrier_radius.clone())),
                 fire_intensify: (row.kind == FIRE_INTENSIFY)
                     .then(|| (row.fire_range.clone(), row.fire_life_time.clone())),
-                reactive_armor: (row.kind == REACTIVE_ARMOR).then_some(ReactiveArmor {
-                    rate_q32: row.reactive_armor_rate,
-                    count: row.reactive_armor_count,
-                }),
                 move_ability_attack: (row.kind == MOVE_ABILITY_ATTACK).then_some(
                     MoveAbilityAttack {
                         exit_time_rate_q32: row.exit_time_rate,
@@ -1218,7 +1177,7 @@ impl TechnologyEffects {
                     hits_main_target: row.secondary_hits_main_target,
                     buffed: row.secondary_buffed,
                 }),
-                provider: provider_of(&row.kind),
+                provider: provider_of(&row.kind, row.id, &document.behaviors),
                 can_disable,
             };
             if technologies.insert(id, technology).is_some() {
@@ -1308,9 +1267,6 @@ impl TechnologyEffects {
             sources.auto_recovery.extend(technology.auto_recovery);
             sources.energy_shield.extend(technology.energy_shield);
             sources.single.stealth = sources.single.stealth.or(technology.stealth);
-            if sources.single.siege_mode.is_none() {
-                sources.single.siege_mode.clone_from(&technology.siege_mode);
-            }
             if sources.single.wreckage.is_none() {
                 sources.single.wreckage.clone_from(&technology.wreckage);
             }
@@ -1344,7 +1300,6 @@ impl TechnologyEffects {
                 technology.control_recovery.as_ref(),
             );
             sources.single.chain = sources.single.chain.or(technology.chain);
-            sources.single.cloak = sources.single.cloak.or(technology.cloak);
             sources.single.melee = sources.single.melee.or(technology.melee);
             first(
                 &mut sources.single.spawn_shield,
@@ -1559,24 +1514,6 @@ impl TechnologyEffects {
             }))
     }
 
-    /// Returns the first reactive-armor source granted to `unit_type`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error [`Self::corrections`] does.
-    pub(crate) fn reactive_armor(
-        &self,
-        held: &[i32],
-        unit_type: &str,
-    ) -> Result<Option<ReactiveArmor>> {
-        self.effects(held, unit_type)?;
-        Ok(held
-            .iter()
-            .filter_map(|id| self.technologies.get(id))
-            .filter(|technology| technology.unit == unit_type)
-            .find_map(|technology| technology.reactive_armor))
-    }
-
     /// Returns the carried battlefield barrier granted to `unit_type` at
     /// `level`, indexing energy and radius at `(level - 1)` clamped to the last
     /// entry (defaulting to 0 if empty).
@@ -1776,7 +1713,14 @@ fn mech_group_of(
 /// Maps a technology catalog kind to its non-numeric [`EffectProvider`], if
 /// any. Pure numeric kinds (plain, mobility, damage intensify, splash,
 /// multi-attack, control recovery) return `None`.
-fn provider_of(kind: &str) -> Option<EffectProvider> {
+fn provider_of(
+    kind: &str,
+    tech_id: i32,
+    behaviors: &mechcore_document::CompiledBehaviorSet,
+) -> Option<EffectProvider> {
+    if behaviors.claims_effect_kind(kind) || behaviors.claims_tech_id(tech_id) {
+        return Some(EffectProvider::Fsm);
+    }
     Some(match kind {
         LIFESTEAL => EffectProvider::LifeSteal,
         AUTO_RECOVERY => EffectProvider::AutoRecovery,
@@ -1798,9 +1742,7 @@ fn provider_of(kind: &str) -> Option<EffectProvider> {
         MOVE_ABILITY_RANGE_ITEM => EffectProvider::MoveAbilityRangeItem,
         DAMAGE_SHARE => EffectProvider::MechGroup,
         BARRIER => EffectProvider::AdvancedEnergyShield,
-        REACTIVE_ARMOR => EffectProvider::ReactiveArmor,
         FIRE_INTENSIFY => EffectProvider::FireIntensify,
-        SIEGE => EffectProvider::SiegeMode,
         WRECKAGE => EffectProvider::WreckageRecovery,
         RVO_RADIUS_CHANGE => EffectProvider::RvoRadiusChange,
         CLEAR_RANGE_ITEM => EffectProvider::ClearRangeItem,
@@ -1811,7 +1753,6 @@ fn provider_of(kind: &str) -> Option<EffectProvider> {
         SEARCH_TARGET_MODIFY => EffectProvider::SkillSearchTarget,
         ADDITIONAL_DAMAGE => EffectProvider::AdditionalDamage,
         CHAIN => EffectProvider::IterationHit,
-        CLOAK => EffectProvider::MoveAbilityDynamic,
         SPAWN_SHIELD => EffectProvider::SpawnAdvancedShield,
         MELEE => EffectProvider::MeleeMode,
         BURROW => EffectProvider::Burrow,
@@ -1865,9 +1806,12 @@ fn provider_source_read(row: &Row<'_>) -> std::result::Result<(), String> {
 fn corrections_of(
     row: &Row<'_>,
     fought_extra_weapons: &BTreeSet<i32>,
+    behaviors: &mechcore_document::CompiledBehaviorSet,
 ) -> std::result::Result<Vec<Written>, String> {
     let fought_extra_weapon = row.kind == EXTRA_WEAPON && fought_extra_weapons.contains(&row.id);
-    if !IMPLEMENTED.contains(&row.kind.as_str()) && !fought_extra_weapon {
+    let claimed_by_fsm =
+        behaviors.claims_effect_kind(&row.kind) || behaviors.claims_tech_id(row.id);
+    if !IMPLEMENTED.contains(&row.kind.as_str()) && !fought_extra_weapon && !claimed_by_fsm {
         return Err(format!(
             "technology {} ({}) comes from TechnologyGroupData's {} list, and what \
              it does beyond its unit's numbers is not implemented",
@@ -2036,8 +1980,8 @@ mod tests {
     use std::collections::BTreeSet;
 
     use mechcore_document::build_catalog::{
-        BuffBlock, CycleBlock, DeadAcidBlock, RebirthBlock, SiegeModeBlock, StealthBlock,
-        SupportBlock, SupportOffset, TechnologyEffectRow, WreckageBlock,
+        BuffBlock, CycleBlock, DeadAcidBlock, RebirthBlock, StealthBlock, SupportBlock,
+        SupportOffset, TechnologyEffectRow, WreckageBlock,
     };
 
     use super::{Row, TechnologyEffects};
@@ -2432,75 +2376,24 @@ mod tests {
         );
     }
 
-    /// A siege-mode technology writes nothing as the fight starts: it hands
-    /// its unit what `SiegeModeEffectSystem` writes while the unit is dug
-    /// in, its life rate on the unit and the rest on its skill, and the two
-    /// times.
+    /// A technology kind claimed by a `ModPack` `behaviors_v1` FSM writes no
+    /// static corrections of its own and registers under [`EffectProvider::Fsm`].
     #[test]
-    fn a_siege_mode_technology_hands_its_unit_a_trench() {
+    fn an_fsm_claimed_technology_registers_under_fsm_provider() {
         let _scope = mechcore_document::CompiledCatalog::enter_scope(
             mechcore_document::CompiledCatalog::test_mechabellum(),
         );
-        let table = probe("sabertooth", "siegeModeTechDatas", |effect| {
-            effect.siege_mode = Some(SiegeModeBlock {
-                life_rate: 2_147_483_648,
-                attack_interval_rate: -858_993_459,
-                attack_interval_value: 0,
-                damage_rate: 0,
-                attack_range_value: 85_899_345_920,
-                attack_range_rate: 0,
-                splash_range_value: 0,
-                projectile_speed_value: 0,
-                duration: 30_064_771_072,
-                animation_delay: 1_288_490_188,
-            });
-        });
+        let table = probe("sabertooth", "siegeModeTechDatas", |_| {});
         assert_eq!(
             table.corrections(&[9], "sabertooth", 1).unwrap().as_slice(),
             []
-        );
-        let trench = table
-            .sources(&[9], "sabertooth")
-            .unwrap()
-            .single
-            .siege_mode
-            .unwrap();
-        assert_eq!(
-            trench.written,
-            [
-                (
-                    Channel::Skill,
-                    Index::AttackInterval,
-                    Correction::Rate {
-                        add: 0,
-                        reduce: 858_993_459,
-                    },
-                ),
-                (
-                    Channel::Unit,
-                    Index::MaxLife,
-                    Correction::Rate {
-                        add: 1 << 31,
-                        reduce: 0,
-                    },
-                ),
-                (
-                    Channel::Skill,
-                    Index::AttackRange,
-                    Correction::Value(20_000),
-                ),
-            ]
-        );
-        assert_eq!(
-            (trench.duration_q32, trench.animation_delay_q32),
-            (7 << 32, 1_288_490_188)
         );
         assert_eq!(
             table
                 .providers(&[9], "sabertooth")
                 .into_keys()
                 .collect::<Vec<_>>(),
-            [super::EffectProvider::SiegeMode]
+            [super::EffectProvider::Fsm]
         );
     }
 

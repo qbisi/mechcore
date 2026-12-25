@@ -50,10 +50,6 @@ pub(crate) enum EffectProvider {
     MechGroup,
     /// Carried battlefield barrier shield.
     AdvancedEnergyShield,
-    /// Damage reduction on the first incoming hits.
-    ReactiveArmor,
-    /// Stationary siege-mode stat buffs.
-    SiegeMode,
     /// Ground fire left by main-skill hits.
     FireIntensify,
     /// Healing when recently struck enemies die.
@@ -78,23 +74,21 @@ pub(crate) enum EffectProvider {
     AdditionalDamage,
     /// Chained hit jumping between nearby targets.
     IterationHit,
-    /// Dynamic cloaking movement ability.
-    MoveAbilityDynamic,
     /// Shield spawning after a threshold number of attacks.
     SpawnAdvancedShield,
     /// Ammunition-limited transition into melee mode.
     MeleeMode,
+    /// Declarative `ModPack` `behaviors_v1` finite-state machine.
+    Fsm,
 }
 
 impl EffectProvider {
     /// Canonical deterministic order in which providers are activated,
     /// deactivated, and switched on a unit.
-    pub(crate) const ALL: [Self; 37] = [
+    pub(crate) const ALL: [Self; 35] = [
         Self::InterceptMissile,
         Self::StealthTech,
         Self::MechGroup,
-        Self::SiegeMode,
-        Self::ReactiveArmor,
         Self::WreckageRecovery,
         Self::Burrow,
         Self::Repair,
@@ -124,8 +118,8 @@ impl EffectProvider {
         Self::SkillSearchTarget,
         Self::AdditionalDamage,
         Self::IterationHit,
-        Self::MoveAbilityDynamic,
         Self::SpawnAdvancedShield,
         Self::MeleeMode,
+        Self::Fsm,
     ];
 }

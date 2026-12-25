@@ -5,18 +5,28 @@
 //! `docs/spec/document/pack.md`.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File};
-use std::io::{self, Read, Write};
+#[cfg(feature = "archive")]
+use std::fs;
+use std::fs::File;
+#[cfg(feature = "archive")]
+use std::io::Write;
+use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 
+#[cfg(feature = "archive")]
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use zip::ZipArchive;
+#[cfg(feature = "archive")]
 use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
+#[cfg(feature = "archive")]
+use zip::{CompressionMethod, DateTime, ZipWriter};
 
+#[cfg(feature = "archive")]
 use crate::assets::validate_single_source_assets;
+#[cfg(feature = "archive")]
 use crate::pack::{
-    ModPack, PackKind, PackManifest, PackSource, ensure_overlay_non_empty,
+    ModPack, PackKind, PackManifest, PackSource, ensure_overlay_non_empty, load_optional_behaviors,
     load_optional_compat_value, load_overlay_data_value,
 };
 
@@ -32,6 +42,7 @@ pub const MAX_ARCHIVE_UNCOMPRESSED_BYTES: u64 = 128 * 1024 * 1024;
 pub const MAX_JSON_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Structured validation summary returned by [`inspect_pack`].
+#[cfg(feature = "archive")]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PackInspection {
     pub id: String,
@@ -50,6 +61,7 @@ pub struct PackInspection {
 }
 
 /// Structured output returned by [`bundle_pack_dir`].
+#[cfg(feature = "archive")]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BundleReport {
     pub output: PathBuf,
@@ -67,20 +79,53 @@ pub struct BundleReport {
     pub file_count: usize,
 }
 
-/// Indexed, path-validated read handle over a `.mpack` ZIP archive.
+enum ArchiveStream {
+    File(File),
+    Memory(Cursor<Vec<u8>>),
+}
+
+impl Read for ArchiveStream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::File(file) => file.read(buf),
+            Self::Memory(cursor) => cursor.read(buf),
+        }
+    }
+}
+
+impl Seek for ArchiveStream {
+    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+        match self {
+            Self::File(file) => file.seek(pos),
+            Self::Memory(cursor) => cursor.seek(pos),
+        }
+    }
+}
+
+/// Indexed, path-validated read handle over a `.mpack` ZIP archive (disk file
+/// or in-memory byte buffer).
 pub(crate) struct PackArchive {
     path: PathBuf,
-    archive: ZipArchive<File>,
+    archive: ZipArchive<ArchiveStream>,
     files: BTreeMap<String, usize>,
     dirs: BTreeSet<String>,
 }
 
 impl PackArchive {
-    /// Opens and validates the entry index of a `.mpack` archive.
+    /// Opens and validates the entry index of an on-disk `.mpack` archive.
     pub(crate) fn open(path: PathBuf) -> Result<Self, String> {
         let file = File::open(&path)
             .map_err(|error| format!("cannot open archive {}: {error}", path.display()))?;
-        let mut archive = ZipArchive::new(file)
+        Self::from_stream(path, ArchiveStream::File(file))
+    }
+
+    /// Opens and validates the entry index of an in-memory `.mpack` archive.
+    pub(crate) fn from_bytes(label: PathBuf, bytes: Vec<u8>) -> Result<Self, String> {
+        Self::from_stream(label, ArchiveStream::Memory(Cursor::new(bytes)))
+    }
+
+    fn from_stream(path: PathBuf, stream: ArchiveStream) -> Result<Self, String> {
+        let mut archive = ZipArchive::new(stream)
             .map_err(|error| format!("invalid .mpack archive {}: {error}", path.display()))?;
 
         let entry_count = archive.len();
@@ -173,6 +218,7 @@ impl PackArchive {
         &self.path
     }
 
+    #[cfg(feature = "archive")]
     pub(crate) fn file_count(&self) -> usize {
         self.files.len()
     }
@@ -183,6 +229,34 @@ impl PackArchive {
 
     pub(crate) fn has_dir(&self, rel_path: &Path) -> bool {
         normalize_lookup_path(rel_path).is_some_and(|key| self.dirs.contains(&key))
+    }
+
+    pub(crate) fn list_json_files(&self, rel_dir: &Path) -> Result<Vec<PathBuf>, String> {
+        let key = normalize_lookup_path(rel_dir).ok_or_else(|| {
+            format!(
+                "{}: invalid relative directory {}",
+                self.path.display(),
+                rel_dir.display()
+            )
+        })?;
+        let prefix = format!("{key}/");
+        let files = self
+            .files
+            .keys()
+            .filter_map(|entry| {
+                let rest = entry.strip_prefix(&prefix)?;
+                if !rest.contains('/')
+                    && Path::new(rest)
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+                {
+                    Some(PathBuf::from(entry))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        Ok(files)
     }
 
     pub(crate) fn read_text(&mut self, rel_path: &Path) -> Result<String, String> {
@@ -231,6 +305,7 @@ impl PackArchive {
 ///
 /// Returns an error if the manifest, shards, compatibility files, rule
 /// compilation (base packs), or declared asset manifest fail validation.
+#[cfg(feature = "archive")]
 pub fn inspect_pack(path: impl AsRef<Path>) -> Result<PackInspection, String> {
     let mut source = PackSource::open(path.as_ref())?;
     let manifest = PackManifest::from_source(&mut source)?;
@@ -265,6 +340,7 @@ pub fn inspect_pack(path: impl AsRef<Path>) -> Result<PackInspection, String> {
             let has_compat = load_optional_compat_value(&mut source, &manifest, "aliases.json")?
                 .is_some()
                 || load_optional_compat_value(&mut source, &manifest, "retired.json")?.is_some();
+            let _ = load_optional_behaviors(&mut source, &manifest)?;
             let has_assets = validate_single_source_assets(&mut source, &manifest)?;
             let compat_build = manifest.effective_compat_build().to_owned();
             Ok(PackInspection {
@@ -292,6 +368,7 @@ pub fn inspect_pack(path: impl AsRef<Path>) -> Result<PackInspection, String> {
 /// Returns an error if `dir` is not a valid pack directory, `out_path` already
 /// exists without `force`, any pack/asset validation fails, a symlink is
 /// encountered, archive limits are exceeded, or writing fails.
+#[cfg(feature = "archive")]
 pub fn bundle_pack_dir(
     dir: impl AsRef<Path>,
     out_path: impl AsRef<Path>,
@@ -373,6 +450,7 @@ pub fn bundle_pack_dir(
     })
 }
 
+#[cfg(feature = "archive")]
 fn write_deterministic_zip(
     dest: &mut File,
     dir: &Path,
@@ -431,6 +509,7 @@ fn write_deterministic_zip(
 ///
 /// Returns an error if the archive fails validation, exceeds resource limits,
 /// or cannot be written into `dest_dir`.
+#[cfg(feature = "archive")]
 pub fn extract_archive_to_dir(
     archive_path: impl AsRef<Path>,
     dest_dir: impl AsRef<Path>,
@@ -487,6 +566,7 @@ pub fn extract_archive_to_dir(
 /// # Errors
 ///
 /// Returns an error if the file cannot be read.
+#[cfg(feature = "archive")]
 pub fn sha256_file(path: impl AsRef<Path>) -> Result<String, String> {
     let mut file = File::open(path.as_ref())
         .map_err(|error| format!("cannot read {}: {error}", path.as_ref().display()))?;
@@ -612,12 +692,14 @@ fn insert_dir_ancestors(dirs: &mut BTreeSet<String>, dir: &str) {
     }
 }
 
+#[cfg(feature = "archive")]
 pub(crate) fn count_pack_dir_files(root: &Path) -> Result<usize, String> {
     let mut files = Vec::new();
     collect_bundle_files(root, root, &mut files)?;
     Ok(files.len())
 }
 
+#[cfg(feature = "archive")]
 fn collect_bundle_files(
     root: &Path,
     current: &Path,
@@ -658,7 +740,7 @@ fn collect_bundle_files(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "archive"))]
 mod tests {
     use super::*;
 

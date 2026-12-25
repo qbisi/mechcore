@@ -710,7 +710,39 @@ impl LoadedAssets {
         base_dir: impl AsRef<Path>,
         overlay_dirs: &[impl AsRef<Path>],
     ) -> Result<Option<Self>, String> {
-        let mut layers = collect_pack_layers(base_dir.as_ref(), overlay_dirs)?;
+        let layers = collect_pack_layers(base_dir.as_ref(), overlay_dirs)?;
+        Self::load_from_layers(layers)
+    }
+
+    /// Loads, RFC 7396-merges, rebases, and validates `assets/` across a base
+    /// `.mpack` byte slice and ordered overlay `.mpack` byte slices (for WASM
+    /// and in-memory consumers).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any archive, manifest, `assets/manifest.json`, i18n
+    /// file, or referenced asset entry fails validation.
+    #[cfg(feature = "archive-memory")]
+    pub fn load_mpack_bytes(
+        base_bytes: &[u8],
+        overlay_bytes: &[&[u8]],
+    ) -> Result<Option<Self>, String> {
+        let mut layers = Vec::with_capacity(1 + overlay_bytes.len());
+        let mut base_source = PackSource::from_mpack_bytes("base.mpack", base_bytes.to_vec())?;
+        let base_manifest = PackManifest::from_source(&mut base_source)?;
+        layers.push((base_manifest, base_source));
+        for (idx, bytes) in overlay_bytes.iter().enumerate() {
+            let mut source =
+                PackSource::from_mpack_bytes(format!("overlay-{idx}.mpack"), (*bytes).to_vec())?;
+            let manifest = PackManifest::from_source(&mut source)?;
+            layers.push((manifest, source));
+        }
+        Self::load_from_layers(layers)
+    }
+
+    fn load_from_layers(
+        mut layers: Vec<(PackManifest, PackSource)>,
+    ) -> Result<Option<Self>, String> {
         if !layers
             .iter()
             .any(|(manifest, _)| manifest.assets_manifest.is_some())
@@ -828,7 +860,7 @@ impl LoadedAssets {
     fn verify_source_files(
         &self,
         asset_boundaries: &BTreeMap<String, AssetBoundary>,
-        #[cfg_attr(not(feature = "archive"), allow(unused_variables))] layers: &[(
+        #[cfg_attr(not(feature = "archive-memory"), allow(unused_variables))] layers: &[(
             PackManifest,
             PackSource,
         )],
@@ -853,7 +885,7 @@ impl LoadedAssets {
                         missing_error = Some(error);
                     }
                 }
-                #[cfg(feature = "archive")]
+                #[cfg(feature = "archive-memory")]
                 AssetBoundary::Archive { manifest_dir_rel } => {
                     let Some((_, source)) = layers
                         .iter()
@@ -1071,7 +1103,7 @@ enum AssetBoundary {
         root: PathBuf,
         asset_dir: PathBuf,
     },
-    #[cfg(feature = "archive")]
+    #[cfg(feature = "archive-memory")]
     Archive {
         manifest_dir_rel: PathBuf,
     },
@@ -1240,7 +1272,7 @@ fn merge_asset_layer(
             };
             (text, boundary, label)
         }
-        #[cfg(feature = "archive")]
+        #[cfg(feature = "archive-memory")]
         PackSource::Archive(archive) => {
             let text = archive.read_text(&manifest_rel)?;
             let label = format!("{} ({})", manifest_rel.display(), archive.path().display());
@@ -1318,7 +1350,7 @@ fn merge_source_i18n_layer(
                 })?;
                 (text, canonical.display().to_string())
             }
-            #[cfg(feature = "archive")]
+            #[cfg(feature = "archive-memory")]
             (archive_path, AssetBoundary::Archive { manifest_dir_rel }) => {
                 let rel = Path::new(&rebased);
                 if !manifest_dir_rel.as_os_str().is_empty() && !rel.starts_with(manifest_dir_rel) {

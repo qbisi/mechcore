@@ -1,0 +1,127 @@
+{
+  "schema_version": 1,
+  "machines": [
+    {
+      "id": "siege_mode_fsm",
+      "bind": { "kind": "tech_kind", "effect_kind": "siegeModeTechDatas" },
+      "phase": "post_terrain",
+      "vars": { "elapsed": 0 },
+      "initial": "unlisted",
+      "export_elapsed_var": "elapsed",
+      "states": [
+        { "name": "unlisted" },
+        {
+          "name": "entrenched",
+          "overlays": [
+            { "channel": "skill", "stat": "damage", "mode": "rate", "value": "tech:siege_mode.damage_rate" },
+            { "channel": "skill", "stat": "attack_interval", "mode": "rate", "value": "tech:siege_mode.attack_interval_rate" },
+            { "channel": "skill", "stat": "attack_range", "mode": "rate", "value": "tech:siege_mode.attack_range_rate" },
+            { "channel": "unit", "stat": "max_life", "mode": "rate", "value": "tech:siege_mode.life_rate" },
+            { "channel": "skill", "stat": "attack_range", "mode": "meters_q32", "value": "tech:siege_mode.attack_range_value" },
+            { "channel": "skill", "stat": "splash_range", "mode": "meters_q32", "value": "tech:siege_mode.splash_range_value" },
+            { "channel": "skill", "stat": "projectile_speed", "mode": "meters_q32", "value": "tech:siege_mode.projectile_speed_value" },
+            { "channel": "skill", "stat": "attack_interval", "mode": "value", "value": "tech:siege_mode.attack_interval_value" }
+          ],
+          "refresh_life_on_enter": true,
+          "refresh_life_on_exit": true,
+          "motion_stop": true,
+          "export_elapsed": true
+        },
+        { "name": "unpacking" },
+        { "name": "mobile" }
+      ],
+      "transitions": [
+        {
+          "on": "fight_start",
+          "from": ["unlisted"],
+          "guard": { "op": "not_travelling" },
+          "to": "entrenched",
+          "actions": [
+            { "op": "set_var", "var": "elapsed", "value": 0 }
+          ]
+        },
+        {
+          "on": "mid_join",
+          "from": ["unlisted"],
+          "to": "entrenched",
+          "actions": [
+            { "op": "set_var", "var": "elapsed", "value": 0 }
+          ]
+        },
+        {
+          "on": "tick",
+          "from": ["entrenched"],
+          "guard": {
+            "op": "var_cmp",
+            "var": "elapsed",
+            "cmp": "fpoint_ge",
+            "rhs": "tech:siege_mode.duration"
+          },
+          "to": "unpacking",
+          "actions": [
+            { "op": "schedule_timer", "delay_q32": "tech:siege_mode.animation_delay" }
+          ]
+        },
+        {
+          "on": "tick",
+          "from": ["entrenched"],
+          "guard": { "op": "has_enemy_in_main_range" },
+          "actions": [
+            { "op": "set_var", "var": "elapsed", "value": 0 }
+          ],
+          "stop": true
+        },
+        {
+          "on": "tick",
+          "from": ["entrenched"],
+          "guard": { "op": "not", "guard": { "op": "has_enemy_in_main_range" } },
+          "actions": [
+            { "op": "add_var", "var": "elapsed", "value": "const:logic_delta_q32" }
+          ],
+          "stop": true
+        },
+        {
+          "on": "main_attack_performed",
+          "from": ["entrenched"],
+          "actions": [
+            { "op": "set_var", "var": "elapsed", "value": 0 }
+          ],
+          "stop": true
+        },
+        {
+          "on": "tech_disable",
+          "from": ["entrenched"],
+          "actions": [
+            { "op": "set_var", "var": "elapsed", "value": "tech:siege_mode.duration" }
+          ],
+          "stop": true
+        },
+        {
+          "on": "timer_fired",
+          "from": ["unpacking"],
+          "to": "mobile",
+          "actions": [
+            { "op": "enter_motion_idle" }
+          ]
+        },
+        {
+          "on": "death",
+          "from": ["entrenched", "unpacking", "mobile"],
+          "to": "unlisted",
+          "actions": [
+            { "op": "cancel_timers" }
+          ]
+        },
+        {
+          "on": "fight_end",
+          "from": ["entrenched", "unpacking"],
+          "to": "mobile",
+          "actions": [
+            { "op": "cancel_timers" },
+            { "op": "enter_motion_idle" }
+          ]
+        }
+      ]
+    }
+  ]
+}
