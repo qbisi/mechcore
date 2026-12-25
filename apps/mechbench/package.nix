@@ -77,11 +77,8 @@ rustPlatform.buildRustPackage {
   };
 
   src = lib.fileset.toSource {
-    root = ../..;
+    root = ./.;
     fileset = lib.fileset.unions [
-      ../../Cargo.toml
-      ../../packs/reference
-      ../../crates/document
       ./Cargo.toml
       ./Cargo.lock
       ./build.rs
@@ -89,13 +86,11 @@ rustPlatform.buildRustPackage {
     ];
   };
 
-  cargoRoot = "apps/mechbench";
-  buildAndTestSubdir = "apps/mechbench";
   cargoLock.lockFile = ./Cargo.lock;
 
   postPatch = ''
-    mkdir -p apps/mechbench/web
-    cp -r ${web} apps/mechbench/web/dist
+    mkdir -p web
+    cp -r ${web} web/dist
   '';
 
   cargoBuildFlags = [

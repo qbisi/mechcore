@@ -158,8 +158,11 @@ fn rpc_initialize_framing_batching_and_cancel() {
     assert_eq!(init_output["parallel"], 1);
     assert_eq!(
         init_output["capabilities"]["methods"],
-        json!(["catalog", "convert", "act", "simulate", "timeline"])
+        json!([
+            "catalog", "assets", "convert", "act", "simulate", "timeline"
+        ])
     );
+    assert_eq!(init_output["capabilities"]["has_assets"], false);
 
     let null_errors: Vec<_> = replies.iter().filter(|r| r["id"].is_null()).collect();
     assert_eq!(null_errors.len(), 3);
@@ -1603,4 +1606,69 @@ fn rpc_layout_context_and_timeline_roundtrip() {
     // Round 0 and conceded rounds are refused by `timeline`
     assert_eq!(find(&replies, 32)["error"]["code"], -32001);
     assert_eq!(find(&replies, 33)["error"]["code"], -32001);
+}
+
+#[test]
+fn rpc_assets_manifest_and_file_read() {
+    let reference_pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .env("MECHCORE_PROFILE", &reference_pack)
+        .args(["rpc", "--parallel", "1"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let requests = [
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize"}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "assets"}),
+        json!({"jsonrpc": "2.0", "id": 3, "method": "assets", "params": {"pack_id": "reference", "path": "assets/i18n/en.json"}}),
+        json!({"jsonrpc": "2.0", "id": 4, "method": "assets", "params": {"pack_id": "reference"}}),
+        json!({"jsonrpc": "2.0", "id": 5, "method": "assets", "params": {"pack_id": "reference", "path": "../pack.json"}}),
+    ];
+    {
+        let mut stdin = child.stdin.take().unwrap();
+        for req in &requests {
+            writeln!(stdin, "{req}").unwrap();
+        }
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let replies: Vec<Value> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let find = |id: i64| replies.iter().find(|r| r["id"] == id).unwrap().clone();
+
+    assert_eq!(find(1)["result"]["capabilities"]["has_assets"], true);
+    assert!(
+        find(1)["result"]["capabilities"]["methods"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m == "assets")
+    );
+
+    let bundle = &find(2)["result"]["assets"];
+    assert_eq!(bundle["manifest"]["schema_version"], 1);
+    assert!(bundle["i18n"]["en"].is_object());
+
+    let file_resp = &find(3)["result"];
+    assert_eq!(file_resp["pack_id"], "reference");
+    assert_eq!(file_resp["path"], "assets/i18n/en.json");
+    assert_eq!(file_resp["encoding"], "base64");
+    assert!(
+        !file_resp["data"].as_str().unwrap().is_empty(),
+        "base64 data should be non-empty"
+    );
+
+    assert_eq!(find(4)["error"]["code"], -32602);
+    assert_eq!(find(5)["error"]["code"], -32001);
 }

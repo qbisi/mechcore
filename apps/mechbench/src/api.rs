@@ -284,8 +284,6 @@ pub(crate) mod tests {
     use super::*;
     use axum::{body::Body, http::Request};
     use http_body_util::BodyExt as _;
-    use mechcore_document::assets::LoadedAssets;
-    use std::path::Path;
     use std::sync::atomic::{AtomicU64, Ordering};
     use tower::ServiceExt as _;
 
@@ -330,11 +328,13 @@ pub(crate) mod tests {
                     capabilities: RpcCapabilities {
                         methods: vec![
                             "catalog".to_owned(),
+                            "assets".to_owned(),
                             "convert".to_owned(),
                             "act".to_owned(),
                             "simulate".to_owned(),
                             "timeline".to_owned(),
                         ],
+                        has_assets: true,
                     },
                 },
             ))
@@ -345,6 +345,37 @@ pub(crate) mod tests {
                 self.generation.load(Ordering::Relaxed),
                 json!({ "schema_version": 1, "build": "1.0.0", "units": {} }),
             ))
+        }
+
+        fn assets_manifest(&self) -> crate::error::Result<(u64, Option<Value>)> {
+            Ok((
+                self.generation.load(Ordering::Relaxed),
+                Some(json!({
+                    "manifest": {
+                        "schema_version": 1,
+                        "i18n": {
+                            "en": { "pack_id": "reference", "path": "assets/i18n/en.json" }
+                        }
+                    },
+                    "i18n": {
+                        "en": {
+                            "units": {
+                                "sniper": { "name": "Sniper" }
+                            }
+                        }
+                    }
+                })),
+            ))
+        }
+
+        fn read_asset_file(&self, pack_id: &str, rel_path: &str) -> crate::error::Result<Vec<u8>> {
+            if pack_id == "reference" && rel_path == "assets/i18n/en.json" {
+                Ok(br#"{"units":{"sniper":{"name":"Sniper"}}}"#.to_vec())
+            } else {
+                Err(WorkbenchError::refused(format!(
+                    "asset {rel_path:?} is not declared for pack {pack_id:?}"
+                )))
+            }
         }
 
         fn convert(&self, _input: &str, to: &str, _expanded: bool) -> crate::error::Result<Value> {
@@ -416,13 +447,6 @@ pub(crate) mod tests {
         }
     }
 
-    fn reference_assets() -> Option<Arc<LoadedAssets>> {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        LoadedAssets::load_with_overlays(&dir, &Vec::<&Path>::new())
-            .expect("reference assets load")
-            .map(Arc::new)
-    }
-
     async fn read_json(resp: Response) -> (StatusCode, Value) {
         let status = resp.status();
         let bytes = resp.into_body().collect().await.unwrap().to_bytes();
@@ -464,7 +488,6 @@ pub(crate) mod tests {
         let mock = Arc::new(MockRpcBackend::new());
         let service = Arc::new(WorkbenchService::new(WorkbenchConfig {
             rpc: Arc::clone(&mock) as Arc<dyn RpcBackend>,
-            assets: reference_assets(),
             library_roots: vec![LibraryRoot::open(dir.path(), Some("samples".into())).unwrap()],
             max_sessions: 4,
         }));
@@ -524,7 +547,6 @@ pub(crate) mod tests {
         let mock = Arc::new(MockRpcBackend::new());
         let service = Arc::new(WorkbenchService::new(WorkbenchConfig {
             rpc: mock,
-            assets: reference_assets(),
             library_roots: Vec::new(),
             max_sessions: 4,
         }));

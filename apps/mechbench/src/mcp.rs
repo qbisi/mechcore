@@ -500,7 +500,6 @@ mod tests {
     fn test_service() -> Arc<WorkbenchService> {
         Arc::new(WorkbenchService::new(WorkbenchConfig {
             rpc: Arc::new(MockRpcBackend::new()),
-            assets: None,
             library_roots: Vec::new(),
             max_sessions: 4,
         }))

@@ -3,19 +3,18 @@
 Lightweight interactive battle workbench and Antigravity MCP App shell driven
 by `mechcore rpc`.
 
-`apps/mechbench` is a single standalone Rust package (excluded from the root
-`Cargo.toml` so HTTP/MCP dependencies stay decoupled from `mechcore`) plus a
-React + TypeScript + Vite web frontend. Rather than linking
-`mechcore-simulation` or `mechcore-engine` directly, `mechbench` spawns and
-supervises a `mechcore rpc` child process—automatically restarting it whenever
-the `mechcore` binary is rebuilt on disk—while loading `ModPack` visual/i18n
-assets directly via `mechcore-document`.
+`apps/mechbench` is a single standalone Rust package (with zero Cargo
+dependencies on any `mechcore-*` crate) plus a React + TypeScript + Vite web
+frontend. `mechbench` spawns and supervises a `mechcore rpc` child process—
+automatically restarting it whenever the `mechcore` binary is rebuilt on disk—
+and fetches profile metadata, catalogs, `ModPack` visual/i18n assets, document
+conversions, and combat timelines exclusively over JSON-RPC.
 
 ## Structure
 
 | Path | Role |
 | --- | --- |
-| `src/rpc_client.rs` | Managed `mechcore rpc` JSON-RPC 2.0 child process client (`initialize`, `catalog`, `convert`, `timeline`) with automatic binary `mtime` hot-restart |
+| `src/rpc_client.rs` | Managed `mechcore rpc` JSON-RPC 2.0 child process client (`initialize`, `catalog`, `assets`, `convert`, `timeline`) with `PATH` resolution and automatic binary `mtime` hot-restart |
 | `src/service.rs` | RPC-backed session store, bounded pre-serialized timeline cache, background round prefetcher, and fail-closed `ModPack` visual asset reader |
 | `src/api.rs` | Local Axum HTTP `/api/*` adapter and static SPA host |
 | `src/mcp.rs` | Built-in Antigravity MCP App (`aux_pane`) stdio server (`mechbench mcp`) serving `ui://mechbench/host.html` and the `show_battle` tool |
@@ -88,10 +87,10 @@ pnpm --dir apps/mechbench/web dev
 
 ## Boundaries
 
-- **Zero simulator linkage**: `apps/mechbench` depends only on
-  `mechcore-document` (for profile resolution and visual asset loading) and
-  delegates all catalog export, document conversion, and combat timeline
-  simulation to `mechcore rpc`.
+- **Zero `mechcore` crate linkage**: `apps/mechbench` has zero Cargo
+  dependencies on any `mechcore-*` crate and delegates profile resolution,
+  catalog export, visual asset manifest/file reading, document conversion, and
+  combat timeline simulation exclusively to `mechcore rpc`.
 - **Standard YAML inputs only**: accepts `layout`, `fight`, and `match` YAML
   documents (binary replay formats must be converted to YAML externally).
 - Format Rust changes with

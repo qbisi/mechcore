@@ -56,7 +56,7 @@ jobs:
 
       - name: Leave workspace crates out of the cache
         if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
-        run: cargo clean --manifest-path apps/mechbench/Cargo.toml -p mechbench -p mechcore-document
+        run: cargo clean --manifest-path apps/mechbench/Cargo.toml -p mechbench
 
       - uses: actions/cache/save@v4
         if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
