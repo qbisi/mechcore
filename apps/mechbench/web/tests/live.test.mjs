@@ -132,7 +132,7 @@ const makeElement = (tag = 'div', id = '') => {
   return el;
 };
 
-function bootLivePlayer({ rounds, fetchRound, fetchImpl, autoplay = false, title }) {
+function bootLivePlayer({ rounds, initialIndex = 0, fetchRound, fetchImpl, autoplay = false, title }) {
   const elements = new Map();
   const getEl = (id) => {
     if (!elements.has(id)) elements.set(id, makeElement('div', id));
@@ -141,7 +141,8 @@ function bootLivePlayer({ rounds, fetchRound, fetchImpl, autoplay = false, title
   const embedded = {
     live: true,
     rounds: rounds.map((round, index) => ({ index, round: round.round })),
-    initial: rounds[0],
+    initial: rounds[initialIndex],
+    initialIndex,
   };
   const optAutoplay = makeElement('input', 'opt-autoplay');
   optAutoplay.checked = autoplay;
@@ -802,4 +803,31 @@ test('match opening actions render in deploy-panel with flank, level, supply del
   getEl('deploy-toggle-0').dispatchEvent({ type: 'click' });
   assert.equal(getEl('deploy-panel-0').classList.contains('expanded'), true);
   assert.match(getEl('deploy-toggle-0').textContent, /Less \(6\)/);
+});
+
+test('live mode boots directly on embedded.initialIndex and lazily loads earlier rounds', async () => {
+  const timelines = [makeTimeline(1, 20), makeTimeline(2, 40), makeTimeline(3, 60)];
+  const fetched = [];
+  const { player, getEl } = bootLivePlayer({
+    rounds: timelines,
+    initialIndex: 1,
+    fetchRound: async (index) => {
+      fetched.push(index);
+      return timelines[index];
+    },
+  });
+
+  assert.equal(player.roundIndex, 1);
+  assert.equal(getEl('round').value, '1');
+  assert.equal(getEl('previous-round').disabled, false);
+  assert.equal(getEl('next-round').disabled, false);
+  assert.equal(player.rounds[0], null);
+  assert.equal(player.rounds[1]?.round, 2);
+
+  player.selectRound(0);
+  await flushMicrotasks();
+  assert.deepEqual(fetched, [2, 0]);
+  assert.equal(player.roundIndex, 0);
+  assert.equal(getEl('round').value, '0');
+  assert.equal(getEl('previous-round').disabled, true);
 });

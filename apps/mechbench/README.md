@@ -50,6 +50,22 @@ nix run github:qbisi/mechcore#mechbench -- --profile packs/mechabellum
 
 Open `http://127.0.0.1:3100` in any browser or IDE preview pane.
 
+### Opening a Layout or Match by URL (`#doc=`)
+
+Both the local `mechbench` server and the static WASM page accept inline
+`#doc=<base64url>` payloads (auto-detecting `gzip` via `1f 8b`, raw deflate, or
+plain UTF-8 / `raw=1`) and switch live on `hashchange` without reloading the
+page or 3D assets:
+
+```sh
+# Generate a link for a local file or stdin (defaults to http://127.0.0.1:3100)
+mechbench link path/to/layout.yaml --round 0 --autoplay 1
+mechbench link - --name debug.yaml --base https://qbisi.github.io/mechcore/ < layout.yaml
+```
+
+Supported hash parameters: `doc` (required), `name`, `seed`, `round` (0-based
+index), `autoplay` (`0`/`1`), and `raw` (`1` for uncompressed bytes).
+
 Build the pure-static WebAssembly bundle (`apps/mechbench/web/dist-pages/`,
 deployed automatically to GitHub Pages by `.github/workflows/pages.yml`,
 without disturbing `web/dist/` used by `mechbench`):

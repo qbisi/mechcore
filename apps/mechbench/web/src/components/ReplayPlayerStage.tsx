@@ -15,6 +15,7 @@ interface StageWindow extends Window {
       live: true;
       rounds: Array<{ index: number; round: number }>;
       initial: Timeline;
+      initialIndex?: number;
     };
     assetsManifest?: PlayerAssetsBundle['manifest'];
     rosterAssets: PlayerAssetsBundle['roster'];
@@ -35,6 +36,8 @@ interface ReplayPlayerStageProps {
   assets: PlayerAssetsBundle;
   active: boolean;
   drawerOpen: boolean;
+  initialRound?: number;
+  autoPlayOverride?: boolean;
   onToggleDrawer: () => void;
   onSessionRefresh: (summary: SessionSummary) => void;
   onError: (message: string) => void;
@@ -51,6 +54,8 @@ export function ReplayPlayerStage({
   assets,
   active,
   drawerOpen,
+  initialRound,
+  autoPlayOverride,
   onToggleDrawer,
   onSessionRefresh,
   onError,
@@ -60,6 +65,8 @@ export function ReplayPlayerStage({
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const toggleDrawerRef = useRef(onToggleDrawer);
   toggleDrawerRef.current = onToggleDrawer;
+  const maxRoundIndex = Math.max(0, session.rounds.length - 1);
+  const targetRound = Math.max(0, Math.min(initialRound ?? 0, maxRoundIndex));
 
   const [initialTimeline, setInitialTimeline] = useState<Timeline | null>(null);
   const [iframeLoaded, setIframeLoaded] = useState(false);
@@ -74,14 +81,14 @@ export function ReplayPlayerStage({
     };
   }, []);
 
-  // Load initial round 0 for this session via EngineClient.
+  // Load initial round for this session via EngineClient.
   useEffect(() => {
     let cancelled = false;
     bootedRef.current = false;
     setInitialTimeline(null);
     setLoading(true);
     client
-      .getRoundTimeline(session.id, 0)
+      .getRoundTimeline(session.id, targetRound)
       .then(async (payload) => {
         if (cancelled) return;
         setInitialTimeline(payload.timeline);
@@ -102,7 +109,7 @@ export function ReplayPlayerStage({
     return () => {
       cancelled = true;
     };
-  }, [client, session.id, onSessionRefresh, onError]);
+  }, [client, session.id, targetRound, onSessionRefresh, onError]);
 
   const fetchRoundForStage = useCallback(
     async (index: number): Promise<Timeline> => {
@@ -128,7 +135,7 @@ export function ReplayPlayerStage({
     bootedRef.current = true;
     win.bootMechbenchPlayer({
       title: session.title,
-      autoPlay: !NO_AUTOPLAY_KINDS.has(session.kind),
+      autoPlay: autoPlayOverride ?? !NO_AUTOPLAY_KINDS.has(session.kind),
       drawerOpen,
       drawerLabel: t.nav.replayList,
       onToggleDrawer: () => toggleDrawerRef.current(),
@@ -136,6 +143,7 @@ export function ReplayPlayerStage({
         live: true,
         rounds: session.rounds.map((r) => ({ index: r.index, round: r.round })),
         initial: initialTimeline,
+        initialIndex: targetRound,
       },
       assetsManifest: assets.manifest,
       rosterAssets: assets.roster,
@@ -150,6 +158,8 @@ export function ReplayPlayerStage({
     session.title,
     session.kind,
     session.rounds,
+    targetRound,
+    autoPlayOverride,
     drawerOpen,
     t.nav.replayList,
     assets,
