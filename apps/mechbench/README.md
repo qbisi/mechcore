@@ -38,12 +38,15 @@ cargo build --manifest-path apps/mechbench/Cargo.toml --release --bin mechbench
 ### 1. Local HTTP Workbench
 
 ```sh
-./apps/mechbench/target/release/mechbench --profile packs/mechabellum --port 3100 --library tests
+./apps/mechbench/target/release/mechbench \
+  --mechcore target/debug/mechcore \
+  --profile packs/mechabellum \
+  --port 3100 --library tests
 ```
 
-Open `http://127.0.0.1:3100` in any browser or IDE preview pane. Pass
-`--mechcore <path>` (or set `MECHCORE_BIN`) to target a specific `mechcore`
-binary; rebuilding that binary automatically restarts `mechcore rpc` and
+Open `http://127.0.0.1:3100` in any browser or IDE preview pane. `mechbench`
+resolves `mechcore` in strict order: `--mechcore <path>`, `MECHCORE_BIN`, then
+`PATH`. Rebuilding that binary automatically restarts `mechcore rpc` and
 invalidates stale cached timelines on the next request.
 
 ### 2. Antigravity Side-Pane MCP App (`mechbench mcp`)
@@ -80,7 +83,8 @@ or UTF-8 / `raw=1`), `name`, `seed`, `round` (0-based index), `autoplay`
 For hot-reloading Vite development against `mechbench`:
 
 ```sh
-cargo run --manifest-path apps/mechbench/Cargo.toml --bin mechbench -- \
+MECHCORE_BIN=target/debug/mechcore \
+  cargo run --manifest-path apps/mechbench/Cargo.toml --bin mechbench -- \
   --profile packs/mechabellum --port 3100 --library tests --no-static
 pnpm --dir apps/mechbench/web dev
 ```
