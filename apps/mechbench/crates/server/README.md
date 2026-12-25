@@ -5,7 +5,8 @@ Local Axum HTTP backend and `mechbench` CLI entrypoint.
 This binary crate owns
 
 - CLI flag parsing (`--host`, `--port`, `--library`, `--no-library`,
-  `--static-dir`, `--no-static`, and pack selection),
+  `--static-dir`, `--no-static`, and pack selection) and the `mechbench link`
+  subcommand for encoding a layout/match/replay into a `#doc=` deep-link,
 - the `/api/*` HTTP routes delegating session, timeline, catalog, `ModPack`
   assets (`/api/assets` and `/api/assets/files/{pack_id}/{*path}`), and library
   operations to `mechbench-core::WorkbenchService` (`api`), and

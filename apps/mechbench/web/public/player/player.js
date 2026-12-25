@@ -58,16 +58,22 @@
   if (hostBoot && hostBoot.title) document.title = `${hostBoot.title} · mechbench`;
   const isLive = Boolean(embedded && !Array.isArray(embedded) && embedded.live);
   const liveMeta = isLive ? embedded.rounds : null;
+  const initialIndex = isLive
+    && Number.isInteger(embedded.initialIndex)
+    && embedded.initialIndex >= 0
+    && embedded.initialIndex < liveMeta.length
+    ? embedded.initialIndex
+    : 0;
   const rounds = isLive
-    ? liveMeta.map((_, i) => (i === 0 ? embedded.initial : null))
+    ? liveMeta.map((_, i) => (i === initialIndex ? embedded.initial : null))
     : Array.isArray(embedded)
       ? embedded
       : [embedded];
   const isMultiRound = Array.isArray(embedded) || (isLive && rounds.length > 1);
-  let roundIndex = 0;
-  let desiredRound = 0;
+  let roundIndex = initialIndex;
+  let desiredRound = initialIndex;
   let resumeAfterLoad = false;
-  let data = rounds[0];
+  let data = rounds[initialIndex];
   let TPS = data.ticks_per_second;
   let LAST = data.ticks;
   let settlement = ScoreSettlement.prepare(data);
@@ -4098,6 +4104,7 @@
     option.textContent = `Round ${round.round}`;
     roundSelect.append(option);
   });
+  roundSelect.value = String(roundIndex);
   const pendingRounds = new Map();
   function fetchRound(index) {
     if (rounds[index]) return Promise.resolve(rounds[index]);

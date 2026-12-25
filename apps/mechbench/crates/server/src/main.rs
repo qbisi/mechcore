@@ -7,6 +7,7 @@
 
 mod api;
 mod embedded;
+mod link;
 
 use std::{
     env,
@@ -28,6 +29,7 @@ enum Command {
     Help(String),
     Version(String),
     Run(ServerOptions),
+    Link(link::LinkOptions),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -47,7 +49,16 @@ fn parse_args() -> Result<Command, String> {
 }
 
 #[allow(clippy::too_many_lines, reason = "flat CLI flag match")]
-fn parse_args_from<I: Iterator<Item = String>>(mut args: I) -> Result<Command, String> {
+fn parse_args_from<I: Iterator<Item = String>>(args: I) -> Result<Command, String> {
+    let mut args = args.peekable();
+    if args.peek().is_some_and(|arg| arg == "link") {
+        let _ = args.next();
+        return match link::parse_link_args(args)? {
+            link::LinkCommand::Help(text) => Ok(Command::Help(text)),
+            link::LinkCommand::Run(opts) => Ok(Command::Link(opts)),
+        };
+    }
+
     let mut profile: Option<String> = None;
     let mut host = IpAddr::V4(Ipv4Addr::LOCALHOST);
     let mut port: u16 = 3100;
@@ -65,10 +76,12 @@ fn parse_args_from<I: Iterator<Item = String>>(mut args: I) -> Result<Command, S
         } else {
             (arg.as_str(), None)
         };
-        let take_val =
-            |inline: Option<String>, args: &mut I, err: &str| -> Result<String, String> {
-                inline.or_else(|| args.next()).ok_or_else(|| err.to_owned())
-            };
+        let take_val = |inline: Option<String>,
+                        args: &mut std::iter::Peekable<I>,
+                        err: &str|
+         -> Result<String, String> {
+            inline.or_else(|| args.next()).ok_or_else(|| err.to_owned())
+        };
         match flag {
             "-h" | "--help" => return Ok(Command::Help(usage())),
             "-V" | "--version" => {
@@ -167,6 +180,7 @@ fn parse_args_from<I: Iterator<Item = String>>(mut args: I) -> Result<Command, S
 fn usage() -> String {
     "\
 Usage: mechbench [options]
+       mechbench link <file | -> [options]
 
 Options:
   --profile <target>       ModPack profile: named profile in Pack Store, *.json
@@ -181,7 +195,11 @@ Options:
   --no-static              Run API-only without serving static frontend files
   --max-sessions <n>       Maximum open sessions kept in memory (default: 24)
   -h, --help               Show this help
-  -V, --version            Show version"
+  -V, --version            Show version
+
+Subcommands:
+  link <file | ->          Encode a layout/match/replay into a `#doc=` URL
+                           (run `mechbench link --help` for options)"
         .to_owned()
 }
 
@@ -224,18 +242,30 @@ fn is_web_dist(path: &Path) -> bool {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let opts = match parse_args() {
+    match parse_args() {
         Ok(Command::Help(text) | Command::Version(text)) => {
             println!("{text}");
-            return ExitCode::SUCCESS;
+            ExitCode::SUCCESS
         }
-        Ok(Command::Run(opts)) => opts,
+        Ok(Command::Link(link_opts)) => match link::run_link(&link_opts) {
+            Ok(url) => {
+                println!("{url}");
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("mechbench link: {err}");
+                ExitCode::from(2)
+            }
+        },
+        Ok(Command::Run(opts)) => run_server(opts).await,
         Err(msg) => {
             eprintln!("{msg}");
-            return ExitCode::from(2);
+            ExitCode::from(2)
         }
-    };
+    }
+}
 
+async fn run_server(opts: ServerOptions) -> ExitCode {
     let library_specs: Vec<(PathBuf, Option<String>)> = if opts.no_library {
         Vec::new()
     } else if opts.libraries.is_empty() {
@@ -418,6 +448,26 @@ mod tests {
 
         let unknown_flag_err = parse(&["--unknown"]).unwrap_err();
         assert!(unknown_flag_err.contains("unknown argument \"--unknown\""));
+    }
+
+    #[test]
+    fn parses_link_subcommand() {
+        assert_eq!(
+            parse(&["link", "layout.yaml", "--round", "1", "--autoplay", "1"]),
+            Ok(Command::Link(link::LinkOptions {
+                input: link::LinkInput::File(PathBuf::from("layout.yaml")),
+                base_url: "http://127.0.0.1:3100".to_owned(),
+                name: None,
+                seed: None,
+                round: Some(1),
+                autoplay: Some(true),
+                codec: link::LinkCodec::DeflateRaw,
+            }))
+        );
+        let Ok(Command::Help(help)) = parse(&["link", "--help"]) else {
+            panic!("expected help for `mechbench link --help`");
+        };
+        assert!(help.starts_with("Usage: mechbench link"));
     }
 
     #[test]

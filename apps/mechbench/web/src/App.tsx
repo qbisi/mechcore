@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HeaderBar, type TopTab } from './components/HeaderBar';
 import { ReplayDrawer } from './components/ReplayDrawer';
 import { ReplayPlayerStage } from './components/ReplayPlayerStage';
 import { UnitModelsView } from './components/UnitModelsView';
+import { decodeHashDoc, parseHashDoc } from './hashDoc';
 import { I18nProvider, useI18n } from './i18n';
 import { hydratePlayerAssets, loadRawPlayerAssets, type PlayerAssetsBundle } from './player/assets';
 import {
@@ -18,6 +19,19 @@ import type {
   ModPackAssetsJson,
   SessionSummary,
 } from './types/engine';
+
+interface SessionLaunchOptions {
+  initialRound?: number;
+  autoPlay?: boolean;
+  nonce: number;
+}
+
+function formatClientError(err: unknown): string {
+  if (err instanceof EngineClientError) {
+    return `${err.kind}: ${err.message}`;
+  }
+  return err instanceof Error ? err.message : String(err);
+}
 
 function WorkbenchApp() {
   const { locale, t } = useI18n();
@@ -40,11 +54,63 @@ function WorkbenchApp() {
 
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [sessionLaunchOptions, setSessionLaunchOptions] = useState<
+    Record<string, SessionLaunchOptions>
+  >({});
   const [error, setError] = useState<string | null>(null);
+  const hashLoadSeqRef = useRef(0);
+  const launchNonceRef = useRef(0);
 
   const activeSession = useMemo(
     () => sessions.find((s) => s.id === activeSessionId) ?? null,
     [sessions, activeSessionId],
+  );
+  const activeLaunchOptions = activeSessionId
+    ? sessionLaunchOptions[activeSessionId]
+    : undefined;
+
+  const openFromHash = useCallback(
+    async (hash: string): Promise<boolean> => {
+      let parsed;
+      try {
+        parsed = parseHashDoc(hash);
+      } catch (err) {
+        setError(formatClientError(err));
+        return true;
+      }
+      if (!parsed) return false;
+      const seq = ++hashLoadSeqRef.current;
+      try {
+        const decoded = await decodeHashDoc(parsed);
+        if (seq !== hashLoadSeqRef.current) return true;
+        const opened = await client.openDocumentBytes(
+          decoded.name,
+          decoded.bytes,
+          decoded.seed,
+        );
+        if (seq !== hashLoadSeqRef.current) return true;
+        const nonce = ++launchNonceRef.current;
+        setSessionLaunchOptions((prev) => ({
+          ...prev,
+          [opened.id]: {
+            initialRound: decoded.round,
+            autoPlay: decoded.autoplay,
+            nonce,
+          },
+        }));
+        setSessions((prev) => [opened, ...prev.filter((s) => s.id !== opened.id)]);
+        setActiveSessionId(opened.id);
+        setActiveTab('player');
+        setError(null);
+        return true;
+      } catch (err) {
+        if (seq === hashLoadSeqRef.current) {
+          setError(formatClientError(err));
+        }
+        return true;
+      }
+    },
+    [client],
   );
 
   // Boot capabilities, catalog, visual asset bundles, and open sessions.
@@ -87,9 +153,13 @@ function WorkbenchApp() {
         if (cancelled) return;
         setBaseAssets(loadedAssets);
 
+        // Optional `#doc=<base64url>` inline payload (works on both Axum server and static WASM).
+        const hasHashDoc = await openFromHash(window.location.hash);
+        if (cancelled) return;
+
         // Optional `?replay=<entry>` deep-link (e.g. sharing a qbisi/mechcore-replay match).
         const requestedReplay = new URLSearchParams(window.location.search).get('replay')?.trim();
-        if (requestedReplay && caps.local_library) {
+        if (!hasHashDoc && requestedReplay && caps.local_library) {
           try {
             const opened = await client.openLibraryPath(requestedReplay);
             if (!cancelled) {
@@ -99,11 +169,7 @@ function WorkbenchApp() {
             }
           } catch (replayErr) {
             if (!cancelled) {
-              setError(
-                replayErr instanceof EngineClientError
-                  ? `${replayErr.kind}: ${replayErr.message}`
-                  : String(replayErr),
-              );
+              setError(formatClientError(replayErr));
             }
           }
         }
@@ -116,7 +182,16 @@ function WorkbenchApp() {
     return () => {
       cancelled = true;
     };
-  }, [client]);
+  }, [client, openFromHash]);
+
+  // Allow live switching by updating `#doc=...` without reloading the page or 3D assets.
+  useEffect(() => {
+    const onHashChange = () => {
+      void openFromHash(window.location.hash);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [openFromHash]);
 
   // Query local library entries only when the user types a search term.
   useEffect(() => {
@@ -214,6 +289,12 @@ function WorkbenchApp() {
         // Already gone
       }
       setSessions((prev) => prev.filter((s) => s.id !== sessionId));
+      setSessionLaunchOptions((prev) => {
+        if (!(sessionId in prev)) return prev;
+        const next = { ...prev };
+        delete next[sessionId];
+        return next;
+      });
     },
     [client],
   );
@@ -252,6 +333,7 @@ function WorkbenchApp() {
         setPackAssets(modPackAssets);
         setSessions([]);
         setActiveSessionId(null);
+        setSessionLaunchOptions({});
         const loadedAssets = await loadRawPlayerAssets({
           packAssets: modPackAssets,
           resolveAssetUrl: client.resolveAssetUrl
@@ -303,11 +385,13 @@ function WorkbenchApp() {
           <section className="player-stage-pane" aria-label={t.player.stageAria}>
             {activeSession && assets ? (
               <ReplayPlayerStage
-                key={`${activeSession.id}:${locale}`}
+                key={`${activeSession.id}:${locale}:${activeLaunchOptions?.nonce ?? 0}`}
                 session={activeSession}
                 assets={assets}
                 active={activeTab === 'player'}
                 drawerOpen={drawerOpen}
+                initialRound={activeLaunchOptions?.initialRound}
+                autoPlayOverride={activeLaunchOptions?.autoPlay}
                 onToggleDrawer={() => setDrawerOpen((v) => !v)}
                 onSessionRefresh={handleSessionRefresh}
                 onError={setError}
