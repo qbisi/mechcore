@@ -1077,6 +1077,12 @@ mod tests {
                     "sniper": {
                         "max_life": 2500,
                         "move_speed": 12
+                    },
+                    "guardian": {
+                        "price": {
+                            "unlock_supply": null
+                        },
+                        "localization": null
                     }
                 }
             }"#,
@@ -1091,9 +1097,26 @@ mod tests {
         assert_ne!(base.fingerprint, overlaid.fingerprint);
         assert_eq!(overlaid.catalog.units["sniper"].max_life, 2500);
         assert_eq!(overlaid.catalog.units["sniper"].move_speed, 12.0);
+        // RFC 7396 null values delete fields/entries from data shards.
+        assert!(base.catalog.units["guardian"].price.unwrap().unlock_supply > 0);
+        assert_eq!(
+            overlaid.catalog.units["guardian"]
+                .price
+                .unwrap()
+                .unlock_supply,
+            0
+        );
+        assert!(base.catalog.units["guardian"].localization.is_some());
+        assert!(overlaid.catalog.units["guardian"].localization.is_none());
         // Unmodified fields on sniper and other units are preserved.
-        assert_eq!(overlaid.catalog.units["sniper"].attack.base_damage, 2000);
-        assert_eq!(overlaid.catalog.units["trooper"].max_life, 200);
+        assert_eq!(
+            overlaid.catalog.units["sniper"].attack.base_damage,
+            base.catalog.units["sniper"].attack.base_damage
+        );
+        assert_eq!(
+            overlaid.catalog.units["trooper"].max_life,
+            base.catalog.units["trooper"].max_life
+        );
         overlaid.compile().expect("overlaid pack compiles");
     }
 

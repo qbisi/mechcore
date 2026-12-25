@@ -147,25 +147,6 @@ pub(in crate::fight) fn line_overlaps_circle_q32(
     fpoint_less_than(distance_sq, q32_mul(reach, reach))
 }
 
-#[cfg(all(test, feature = "mechabellum-tests"))]
-pub(in crate::fight) fn magnitude(x: i64, z: i64) -> i64 {
-    integer_sqrt(i128::from(x) * i128::from(x) + i128::from(z) * i128::from(z))
-}
-
-#[cfg(all(test, feature = "mechabellum-tests"))]
-pub(in crate::fight) fn q32_distance_within(
-    source_x_q32: i64,
-    source_z_q32: i64,
-    target_x_q32: i64,
-    target_z_q32: i64,
-    bound_space: i64,
-) -> bool {
-    let dx = i128::from(target_x_q32) - i128::from(source_x_q32);
-    let dz = i128::from(target_z_q32) - i128::from(source_z_q32);
-    let bound = i128::from(space_to_q32(bound_space).max(0));
-    dx.saturating_mul(dx).saturating_add(dz.saturating_mul(dz)) <= bound.saturating_mul(bound)
-}
-
 pub(crate) fn space_to_q32(value: i64) -> i64 {
     // Map coordinates and attack ranges fit in the integer half of Q32.32.
     // Keep the wider calculation for outliers, including saturated ranges.
@@ -459,25 +440,6 @@ pub(crate) fn q32_sin(value: i64) -> i64 {
 
 pub(crate) fn q32_cos(value: i64) -> i64 {
     q32_sin(value.saturating_add(0x1_921F_B544))
-}
-
-#[cfg(all(test, feature = "mechabellum-tests"))]
-pub(in crate::fight) fn integer_sqrt(value: i128) -> i64 {
-    if value <= 0 {
-        return 0;
-    }
-    let value = u128::try_from(value).unwrap_or(u128::MAX);
-    let mut low = 0_u128;
-    let mut high = value.min(u128::from(u64::MAX));
-    while low < high {
-        let middle = (low + high).div_ceil(2);
-        if middle <= value / middle {
-            low = middle;
-        } else {
-            high = middle - 1;
-        }
-    }
-    i64::try_from(low).unwrap_or(i64::MAX)
 }
 
 #[cfg(all(test, feature = "mechabellum-tests"))]

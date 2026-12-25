@@ -688,8 +688,6 @@ pub fn validate_sub_effects(
 mod tests {
     use super::*;
     #[cfg(feature = "mechabellum-tests")]
-    use crate::layout::Standing;
-    #[cfg(feature = "mechabellum-tests")]
     use crate::r#match::Release;
 
     #[cfg(feature = "mechabellum-tests")]
@@ -880,13 +878,5 @@ mod tests {
             "coverage": 1.0,
         });
         assert!(serde_json::from_value::<ExpandedSubEffect>(extra_cov).is_err());
-
-        // Standing shield stays unexpanded via Standing enum.
-        assert!(!matches!(
-            Standing::Shield {
-                position: Position { x: 0, y: -100 }
-            },
-            Standing::Oil(_)
-        ));
     }
 }

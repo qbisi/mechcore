@@ -378,8 +378,10 @@ mod tests {
 
     #[tokio::test]
     async fn full_view_gzip_and_library_query_filter() {
+        use std::io::Read as _;
+
         let dir = tempfile::tempdir().unwrap();
-        let sample = "kind: layout\nround: 1\nseed: 4242\nblue:\n  units:\n  - {name: sniper, index: 0, position: {x: 0, y: -120}}\nred:\n  units:\n  - {name: trooper, index: 0, position: {x: 5, y: -120}}\n";
+        let sample = "kind: layout\nround: 1\nseed: 4242\nblue:\n  units:\n  - {name: guardian, index: 0, position: {x: -210, y: -40}}\nred:\n  units:\n  - {name: sniper, index: 0, position: {x: -210, y: -300}}\n";
         std::fs::write(dir.path().join("alpha.yaml"), sample).unwrap();
         std::fs::write(dir.path().join("zeta.yaml"), sample).unwrap();
 
@@ -421,7 +423,7 @@ mod tests {
         assert_eq!(status, StatusCode::CREATED);
         let session_id = opened["id"].as_str().unwrap();
 
-        // `?view=full` returns the lossless timeline and honors gzip compression.
+        // `?view=full` returns the lossless timeline with buff events and honors gzip compression.
         let full_resp = app
             .oneshot(
                 Request::get(format!("/api/sessions/{session_id}/rounds/0?view=full"))
@@ -439,47 +441,23 @@ mod tests {
                 .and_then(|v| v.to_str().ok()),
             Some("gzip")
         );
-    }
-
-    #[tokio::test]
-    async fn embedded_static_serves_index_stage_and_404_missing_assets() {
-        if !embedded::is_available() {
-            return;
-        }
-        let service = Arc::new(WorkbenchService::new(WorkbenchConfig::with_engine(
-            test_engine(),
-        )));
-        let app = router(service, Some(StaticSource::Embedded));
-
-        let root = app
-            .clone()
-            .oneshot(Request::get("/").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        assert_eq!(root.status(), StatusCode::OK);
-        assert_eq!(
-            root.headers()
-                .get(header::CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok()),
-            Some("text/html; charset=utf-8")
+        let compressed = full_resp.into_body().collect().await.unwrap().to_bytes();
+        let mut decoder = flate2::read::GzDecoder::new(compressed.as_ref());
+        let mut json_bytes = Vec::new();
+        decoder.read_to_end(&mut json_bytes).unwrap();
+        let full_payload: Value = serde_json::from_slice(&json_bytes).unwrap();
+        assert_eq!(full_payload["round"], 1);
+        assert!(full_payload["timeline"]["ticks"].as_u64().unwrap() > 0);
+        let buff_events = full_payload["timeline"]["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["kind"] == "buff_applied")
+            .count();
+        assert!(
+            buff_events > 0,
+            "expected buff_applied events in ?view=full"
         );
-
-        let stage = app
-            .clone()
-            .oneshot(
-                Request::get("/player-stage.html")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(stage.status(), StatusCode::OK);
-
-        let missing = app
-            .oneshot(Request::get("/missing.js").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

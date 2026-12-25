@@ -2051,10 +2051,9 @@ mod tests {
         );
     }
 
-    /// The kernel fires projectiles, blows and lasers, groups several
-    /// projectile weapons that share out targets and several striking
-    /// weapons that fire as a fusillade; a control beam is refused by the
-    /// unit that fires it.
+    /// Supported main-skill shapes (`Normal`, standalone projectiles, direct
+    /// fusillade groups, and non-fusillade projectile groups) are accepted,
+    /// while unsupported combinations are refused by unit name.
     #[test]
     fn a_main_skill_the_kernel_cannot_fire_is_refused_by_unit() {
         let _scope = mechcore_document::CompiledCatalog::enter_scope(
@@ -2073,6 +2072,33 @@ mod tests {
         ] {
             assert!(config.units.get(fired).unwrap().fired().is_ok(), "{fired}");
         }
+
+        let mut side_arm = config.units.get("marksman").unwrap().clone();
+        side_arm.attack.weapons.mode = WeaponMode::SideArm;
+        let err = side_arm.fired().unwrap_err().to_string();
+        assert!(
+            err.contains("marksman") && err.contains("side arm"),
+            "{err}"
+        );
+
+        let mut projectile_fusillade = config.units.get("wraith").unwrap().clone();
+        projectile_fusillade.attack.weapons.fusillade = Some(true);
+        let err = projectile_fusillade.fired().unwrap_err().to_string();
+        assert!(err.contains("wraith") && err.contains("fusillade"), "{err}");
+
+        let mut direct_group_no_fusillade = config.units.get("wraith").unwrap().clone();
+        direct_group_no_fusillade.attack.path = AttackPath::Direct;
+        direct_group_no_fusillade.attack.weapons.fusillade = Some(false);
+        let err = direct_group_no_fusillade.fired().unwrap_err().to_string();
+        assert!(
+            err.contains("wraith") && err.contains("no projectile"),
+            "{err}"
+        );
+
+        let mut direct_standalone = config.units.get("rhino").unwrap().clone();
+        direct_standalone.attack.weapons.mode = WeaponMode::Standalone;
+        let err = direct_standalone.fired().unwrap_err().to_string();
+        assert!(err.contains("rhino") && err.contains("standalone"), "{err}");
     }
 
     #[test]

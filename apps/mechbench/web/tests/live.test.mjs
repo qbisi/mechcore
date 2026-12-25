@@ -132,20 +132,17 @@ const makeElement = (tag = 'div', id = '') => {
   return el;
 };
 
-function bootLivePlayer({ rounds, fetchImpl, autoplay = false }) {
+function bootLivePlayer({ rounds, fetchRound, fetchImpl, autoplay = false, title }) {
   const elements = new Map();
   const getEl = (id) => {
     if (!elements.has(id)) elements.set(id, makeElement('div', id));
     return elements.get(id);
   };
-  getEl('timeline').textContent = JSON.stringify({
+  const embedded = {
     live: true,
     rounds: rounds.map((round, index) => ({ index, round: round.round })),
     initial: rounds[0],
-  });
-  getEl('roster-assets').textContent = JSON.stringify({ units: {}, techs: {}, images: {} });
-  getEl('arsenal-assets').textContent = JSON.stringify({ skills: {}, equipment: {}, images: {} });
-  getEl('tower-assets').textContent = JSON.stringify({ energy: {}, blueprints: {}, images: {} });
+  };
   const optAutoplay = makeElement('input', 'opt-autoplay');
   optAutoplay.checked = autoplay;
   elements.set('opt-autoplay', optAutoplay);
@@ -156,6 +153,7 @@ function bootLivePlayer({ rounds, fetchImpl, autoplay = false }) {
 
   const document = {
     activeElement: null,
+    title: '',
     documentElement: makeElement('html'),
     body: makeElement('body'),
     getElementById: getEl,
@@ -168,13 +166,25 @@ function bootLivePlayer({ rounds, fetchImpl, autoplay = false }) {
     innerWidth: 1280,
     innerHeight: 720,
     addEventListener() {},
+    __MECHBENCH_BOOT__: {
+      embedded,
+      title,
+      rosterAssets: { units: {}, techs: {}, images: {} },
+      arsenalAssets: { skills: {}, equipment: {}, images: {} },
+      towerAssets: { energy: {}, blueprints: {}, images: {} },
+      fetchRound: fetchRound || (async (index) => {
+        const resp = await fetchImpl(`/api/round/${index}`);
+        if (!resp.ok) throw new Error(`round ${index} failed (${resp.status})`);
+        return resp.json();
+      }),
+    },
   };
   let now = 0;
   let animationCallback;
   const context = {
     document,
     window: windowObj,
-    fetch: fetchImpl,
+    fetch: fetchImpl || (() => { throw new Error('unexpected global fetch when __MECHBENCH_BOOT__.fetchRound is wired'); }),
     performance: { now: () => (now += 16) },
     requestAnimationFrame: (fn) => { animationCallback = fn; return 0; },
     cancelAnimationFrame: () => {},
@@ -208,7 +218,7 @@ function bootLivePlayer({ rounds, fetchImpl, autoplay = false }) {
   ];
   const bundle = scripts.map((name) => source(name)).join('\n');
   const scene = vm.runInNewContext(bundle + '\n;Scene3D;', context);
-  return { player: windowObj.player, elements, getEl, scene, advance: (time) => animationCallback(time) };
+  return { player: windowObj.player, document, elements, getEl, scene, advance: (time) => animationCallback(time) };
 }
 
 const deferred = () => {
@@ -390,59 +400,53 @@ test('WebGL 2 is optional and first requested by the 3D button', () => {
   assert.match(player.snapshot(), /<svg/);
 });
 
-test('live mode starts with round 0, prefetches sequentially, prioritizes on-demand rounds, and switches cached rounds synchronously', async () => {
+test('live mode boots via __MECHBENCH_BOOT__, prefetches sequentially, prioritizes on-demand rounds, and switches cached rounds synchronously', async () => {
   const timelines = [makeTimeline(1, 4), makeTimeline(2, 6), makeTimeline(3, 8)];
   const gates = new Map();
   const requests = [];
 
-  const { player, getEl } = bootLivePlayer({
+  const { player, document, getEl } = bootLivePlayer({
     rounds: timelines,
-    fetchImpl: (url) => {
-      requests.push(url);
+    title: 'Match Alpha',
+    fetchRound: (index) => {
+      requests.push(index);
       const gate = deferred();
-      if (!gates.has(url)) gates.set(url, []);
-      gates.get(url).push(gate);
+      if (!gates.has(index)) gates.set(index, []);
+      gates.get(index).push(gate);
       return gate.promise;
     },
   });
 
   await flushMicrotasks();
+  assert.equal(document.title, 'Match Alpha · mechbench');
   assert.equal(player.roundIndex, 0);
   assert.equal(player.data.round, 1);
   assert.equal(getEl('battle-round').textContent, 'Round 1');
-  assert.deepEqual(requests, ['/api/round/1']);
+  assert.deepEqual(requests, [1]);
   assert.equal(player.rounds[0].round, 1);
   assert.equal(player.rounds[1], null);
   assert.equal(player.rounds[2], null);
 
-  // User jumps directly to round 3 while background prefetch is still blocked on round 2 (/api/round/1).
+  // User jumps directly to round 3 while background prefetch is still blocked on round 2 (index 1).
   const jumpPromise = player.selectRound(2);
   assert.equal(getEl('battle-round').textContent, 'Round 3…');
-  assert.deepEqual(requests, ['/api/round/1', '/api/round/2']);
+  assert.deepEqual(requests, [1, 2]);
 
-  // On-demand round 3 (/api/round/2) completes first.
-  gates.get('/api/round/2').shift().resolve({
-    ok: true,
-    status: 200,
-    json: async () => timelines[2],
-  });
+  // On-demand round 3 (index 2) completes first.
+  gates.get(2).shift().resolve(timelines[2]);
   await jumpPromise;
   assert.equal(player.roundIndex, 2);
   assert.equal(player.data.round, 3);
   assert.equal(getEl('battle-round').textContent, 'Round 3');
   assert.equal(getEl('round').value, '2');
 
-  // Releasing background prefetch for /api/round/1 caches round 2 without hijacking the active round or re-fetching /api/round/2.
-  gates.get('/api/round/1').shift().resolve({
-    ok: true,
-    status: 200,
-    json: async () => timelines[1],
-  });
+  // Releasing background prefetch for index 1 caches round 2 without hijacking the active round or re-fetching index 2.
+  gates.get(1).shift().resolve(timelines[1]);
   await flushMicrotasks();
   assert.equal(player.roundIndex, 2);
   assert.equal(player.rounds[1].round, 2);
   assert.equal(player.rounds[2].round, 3);
-  assert.deepEqual(requests, ['/api/round/1', '/api/round/2']);
+  assert.deepEqual(requests, [1, 2]);
 
   // Already-cached rounds switch synchronously with zero additional network calls.
   const syncResult = player.selectRound(1);
@@ -453,7 +457,7 @@ test('live mode starts with round 0, prefetches sequentially, prioritizes on-dem
   player.selectRound(0);
   assert.equal(player.roundIndex, 0);
   assert.equal(player.data.round, 1);
-  assert.deepEqual(requests, ['/api/round/1', '/api/round/2']);
+  assert.deepEqual(requests, [1, 2]);
 });
 
 test('live mode handles failed round fetch cleanly without breaking current playback', async () => {
@@ -462,7 +466,7 @@ test('live mode handles failed round fetch cleanly without breaking current play
 
   const { player, getEl } = bootLivePlayer({
     rounds: timelines,
-    fetchImpl: () => {
+    fetchRound: () => {
       const gate = deferred();
       gates.push(gate);
       return gate.promise;
@@ -474,10 +478,10 @@ test('live mode handles failed round fetch cleanly without breaking current play
 
   const failedSelect = player.selectRound(1);
   assert.equal(getEl('battle-round').textContent, 'Round 2…');
-  // Dedupes against the in-flight prefetch request for /api/round/1.
+  // Dedupes against the in-flight prefetch request for index 1.
   assert.equal(gates.length, 1);
 
-  gates.shift().resolve({ ok: false, status: 500, json: async () => ({}) });
+  gates.shift().reject(new Error('round 1 failed (500)'));
   await failedSelect;
   assert.equal(player.roundIndex, 0);
   assert.equal(getEl('round').value, '0');
@@ -490,21 +494,21 @@ test('next-round navigation retries the failed round instead of skipping it', as
   const requests = [];
   const { player, getEl } = bootLivePlayer({
     rounds: timelines,
-    fetchImpl: (url) => {
-      requests.push(url);
+    fetchRound: (index) => {
+      requests.push(index);
       const gate = deferred();
       gates.push(gate);
       return gate.promise;
     },
   });
   const failed = player.selectRound(1);
-  gates.shift().resolve({ ok: false, status: 500 });
+  gates.shift().reject(new Error('round 1 failed (500)'));
   await failed;
   assert.equal(player.roundIndex, 0);
   assert.equal(getEl('round').value, '0');
   getEl('next-round').dispatchEvent({ type: 'click' });
-  assert.deepEqual(requests, ['/api/round/1', '/api/round/1']);
-  gates.shift().resolve({ ok: true, json: async () => timelines[1] });
+  assert.deepEqual(requests, [1, 1]);
+  gates.shift().resolve(timelines[1]);
   await flushMicrotasks();
   assert.equal(player.roundIndex, 1);
 });
