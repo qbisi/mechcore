@@ -3,7 +3,7 @@
 //! Profiles unify a base `ModPack` and zero or more ordered RFC 7396 overlays
 //! under a single declarative specification (`--profile <target>` /
 //! `MECHCORE_PROFILE` / `<pack_home>/active-profile`), shared by `mechcore`
-//! and `mechbench` without pulling any network or CLI dependencies into
+//! and other hosts without pulling any network or CLI dependencies into
 //! `mechcore-document`.
 
 use std::cmp::Ordering;

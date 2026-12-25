@@ -53,13 +53,7 @@ class CheckCoreCleanTests(unittest.TestCase):
             const PACK: &str = "packs/mechabellum/pack.json";
             """,
         )
-        write(
-            root,
-            "apps/mechbench/crates/core/src/lib.rs",
-            'pub const PACK_DIR: &str = "packs/reference";\n',
-        )
         write(root, "package.nix", "{ src = ./packs/reference; }\n")
-        write(root, "apps/mechbench/package.nix", "{ src = ../../packs/reference; }\n")
         write(
             root,
             "docs/spec/document/pack.md",
