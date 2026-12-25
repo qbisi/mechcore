@@ -2,7 +2,9 @@
 //! the `mechcore` binary changes on disk.
 
 use std::{
-    env, fs,
+    env,
+    ffi::OsStr,
+    fs,
     io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
@@ -138,15 +140,24 @@ fn read_binary_stamp(path: &Path) -> Option<BinaryStamp> {
 /// Search order:
 /// 1. Explicit `--mechcore <path>` flag.
 /// 2. `MECHCORE_BIN` environment variable.
-/// 3. Local workspace build (`./target/debug/mechcore`, `./target/release/mechcore`,
-///    or sibling of the running `mechbench` binary).
-/// 4. `"mechcore"` on `PATH`.
+/// 3. First `mechcore` (or `mechcore.exe` on Windows) found on `PATH`
+///    (resolved to its full path so `mtime` hot-restart tracks rebuilds).
 #[must_use]
 pub fn resolve_mechcore_bin(explicit: Option<&Path>) -> PathBuf {
+    let env_bin = env::var_os("MECHCORE_BIN");
+    let path_env = env::var_os("PATH");
+    resolve_mechcore_bin_with(explicit, env_bin.as_deref(), path_env.as_deref())
+}
+
+fn resolve_mechcore_bin_with(
+    explicit: Option<&Path>,
+    env_bin: Option<&OsStr>,
+    path_env: Option<&OsStr>,
+) -> PathBuf {
     if let Some(path) = explicit {
         return path.to_path_buf();
     }
-    if let Some(raw) = env::var_os("MECHCORE_BIN").filter(|v| !v.is_empty()) {
+    if let Some(raw) = env_bin.filter(|v| !v.is_empty()) {
         return PathBuf::from(raw);
     }
 
@@ -155,28 +166,8 @@ pub fn resolve_mechcore_bin(explicit: Option<&Path>) -> PathBuf {
     } else {
         "mechcore"
     };
-    let mut candidates = vec![
-        PathBuf::from("target/debug").join(bin_name),
-        PathBuf::from("target/release").join(bin_name),
-    ];
-    if let Ok(exe) = env::current_exe()
-        && let Some(dir) = exe.parent()
-    {
-        // Sibling next to `mechbench` (e.g. Nix/installed prefix).
-        candidates.push(dir.join(bin_name));
-        // Workspace root when running `apps/mechbench/target/{debug,release}/mechbench`.
-        for ancestor in dir.ancestors().take(6) {
-            candidates.push(ancestor.join("target/debug").join(bin_name));
-            candidates.push(ancestor.join("target/release").join(bin_name));
-        }
-    }
-    for candidate in candidates {
-        if candidate.is_file() {
-            return candidate;
-        }
-    }
-    if let Some(path_env) = env::var_os("PATH") {
-        for dir in env::split_paths(&path_env) {
+    if let Some(path_env) = path_env {
+        for dir in env::split_paths(path_env) {
             let candidate = dir.join(bin_name);
             if candidate.is_file() {
                 return candidate;
@@ -634,5 +625,39 @@ mod tests {
         assert!(decode_base64_standard("abc").is_err());
         assert!(decode_base64_standard("Zg=a").is_err());
         assert!(decode_base64_standard("Zg==Zm9v").is_err());
+    }
+
+    #[test]
+    fn resolves_mechcore_bin_by_flag_env_then_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin_name = if cfg!(windows) {
+            "mechcore.exe"
+        } else {
+            "mechcore"
+        };
+        let on_path = dir.path().join(bin_name);
+        fs::write(&on_path, b"bin").unwrap();
+        let path_env = env::join_paths([dir.path()]).unwrap();
+
+        assert_eq!(
+            resolve_mechcore_bin_with(
+                Some(Path::new("/explicit/mechcore")),
+                Some(OsStr::new("/env/mechcore")),
+                Some(&path_env),
+            ),
+            PathBuf::from("/explicit/mechcore")
+        );
+        assert_eq!(
+            resolve_mechcore_bin_with(None, Some(OsStr::new("/env/mechcore")), Some(&path_env)),
+            PathBuf::from("/env/mechcore")
+        );
+        assert_eq!(
+            resolve_mechcore_bin_with(None, Some(OsStr::new("")), Some(&path_env)),
+            on_path
+        );
+        assert_eq!(
+            resolve_mechcore_bin_with(None, None, Some(OsStr::new(""))),
+            PathBuf::from(bin_name)
+        );
     }
 }
