@@ -7,10 +7,10 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::{Arc, atomic::AtomicBool};
+use std::sync::{Arc, OnceLock, atomic::AtomicBool};
 
 use mechcore_document::{
-    AssetsManifest, CompiledCatalog, Fight, I18nLocaleTable, Layout, LoadedAssets, ModPack,
+    AssetsManifest, CompiledCatalog, Fight, Layout, LoadedAssets, ModPack,
     r#match::{Match, MatchFormat, State, TurnActions},
     project::Deployment,
     standalone::StandaloneState,
@@ -52,8 +52,13 @@ pub struct PackInfo {
 
 #[derive(Clone, Debug)]
 enum AssetSource {
-    /// Loaded from a [`ModPack`] (lazy opt-in disk asset loading; zero I/O during simulation).
-    Pack(Arc<ModPack>),
+    /// Loaded from a [`ModPack`] (lazy opt-in disk/archive asset loading; zero
+    /// I/O during simulation; cached once loaded so repeated reads reuse the
+    /// validated manifest and open archive handles).
+    Pack {
+        pack: Arc<ModPack>,
+        loaded: Arc<OnceLock<Option<Arc<LoadedAssets>>>>,
+    },
     /// In-memory pack or pre-validated [`LoadedAssets`].
     Inline(Option<Arc<LoadedAssets>>),
 }
@@ -61,7 +66,7 @@ enum AssetSource {
 #[derive(Serialize)]
 struct ExportedAssetsRef<'a> {
     manifest: &'a AssetsManifest,
-    i18n: &'a BTreeMap<String, I18nLocaleTable>,
+    i18n: &'a BTreeMap<String, Value>,
 }
 
 /// Top-level pack-bound engine facade holding a compiled [`SimulationCatalog`].
@@ -124,7 +129,10 @@ impl MechEngine {
             .map_err(|error| Error::refused(error.to_string()))?;
         Ok(Self {
             simulation,
-            assets: AssetSource::Pack(Arc::new(pack.clone())),
+            assets: AssetSource::Pack {
+                pack: Arc::new(pack.clone()),
+                loaded: Arc::new(OnceLock::new()),
+            },
         })
     }
 
@@ -208,8 +216,21 @@ impl MechEngine {
     #[must_use]
     pub fn has_assets(&self) -> bool {
         match &self.assets {
-            AssetSource::Pack(pack) => pack.has_assets(),
+            AssetSource::Pack { pack, .. } => pack.has_assets(),
             AssetSource::Inline(assets) => assets.is_some(),
+        }
+    }
+
+    fn cached_assets(&self) -> Result<Option<Arc<LoadedAssets>>> {
+        match &self.assets {
+            AssetSource::Pack { pack, loaded } => {
+                if let Some(cached) = loaded.get() {
+                    return Ok(cached.clone());
+                }
+                let parsed = pack.load_assets().map_err(Error::refused)?.map(Arc::new);
+                Ok(loaded.get_or_init(|| parsed).clone())
+            }
+            AssetSource::Inline(assets) => Ok(assets.clone()),
         }
     }
 
@@ -225,10 +246,7 @@ impl MechEngine {
     /// Returns [`crate::error::ErrorKind::Refused`] if any asset manifest, i18n
     /// file, path-safety invariant, or referenced resource fails validation.
     pub fn load_assets(&self) -> Result<Option<LoadedAssets>> {
-        match &self.assets {
-            AssetSource::Pack(pack) => pack.load_assets().map_err(Error::refused),
-            AssetSource::Inline(assets) => Ok(assets.as_deref().cloned()),
-        }
+        Ok(self.cached_assets()?.map(|arc| (*arc).clone()))
     }
 
     /// Serializes a validated [`LoadedAssets`] bundle into its host-portable
@@ -241,9 +259,24 @@ impl MechEngine {
     pub fn serialize_loaded_assets_json(assets: &LoadedAssets) -> Result<Value> {
         serde_json::to_value(ExportedAssetsRef {
             manifest: &assets.manifest,
-            i18n: &assets.i18n.locales,
+            i18n: &assets.i18n,
         })
         .map_err(|error| Error::failed(format!("failed to serialize loaded assets: {error}")))
+    }
+
+    /// Reads the raw bytes of a declared asset file `(pack_id, rel_path)` from
+    /// this engine's cached pack assets (directory, disk `.mpack`, or in-memory
+    /// `.mpack`), reusing indexed archive handles across reads.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] if the active pack declares
+    /// no assets, the path is unsafe or undeclared, or reading fails.
+    pub fn read_asset_bytes(&self, pack_id: &str, rel_path: &str) -> Result<Vec<u8>> {
+        let loaded = self
+            .cached_assets()?
+            .ok_or_else(|| Error::refused("active pack declares no visual assets"))?;
+        loaded.read_file(pack_id, rel_path).map_err(Error::refused)
     }
 
     /// Explicitly loads and exports the pack's merged `assets/manifest.json`
@@ -256,7 +289,7 @@ impl MechEngine {
     /// Returns [`crate::error::ErrorKind::Refused`] if asset validation fails,
     /// or [`crate::error::ErrorKind::Failed`] on serialization error.
     pub fn export_assets_json(&self) -> Result<Option<Value>> {
-        let Some(loaded) = self.load_assets()? else {
+        let Some(loaded) = self.cached_assets()? else {
             return Ok(None);
         };
         Self::serialize_loaded_assets_json(&loaded).map(Some)

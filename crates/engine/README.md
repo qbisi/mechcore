@@ -9,9 +9,9 @@ or JSON strings) for
 
 - active pack metadata (`pack_info`), declarative `ModPack` profile resolution
   (`pack_profile`, `load_resolved_profile`), static catalog export
-  (`export_catalog_json`), and opt-in `ModPack` visual/i18n asset loading and
-  JSON export (`has_assets`, `load_assets`, `export_assets_json`,
-  `with_loaded_assets`),
+  (`export_catalog_json`), and opt-in `ModPack` asset loading, JSON export, and
+  uniform directory/`.mpack` file byte reading (`has_assets`, `load_assets`,
+  `export_assets_json`, `read_asset_bytes`, `with_loaded_assets`),
 - content-based document recognition, layout parsing, and match projection (`document`),
 - non-combat deterministic rules re-exported from `mechcore-document` (`rules`:
   `ShopPrice`, `BoardGeometry`, `SideDeployer`, commander-skill area legality,

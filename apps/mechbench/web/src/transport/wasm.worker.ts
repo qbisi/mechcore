@@ -6,6 +6,7 @@ interface WasmEngineInstance {
   getCatalogJson(): string;
   loadAssetsJson(manifestDirRel: string, manifestJson: string, i18nFilesJson: string): string;
   getAssetsJson(): string;
+  readPackAsset(packId: string, relPath: string): Uint8Array;
   listSessionsJson(): string;
   openBytesJson(name: string, bytes: Uint8Array, seed: number | undefined): string;
   getSessionJson(sessionId: string): string;
@@ -42,6 +43,7 @@ type WorkerRequest =
   | { id: number; type: 'loadMpack'; baseBytes: Uint8Array; overlayBundle?: Uint8Array }
   | { id: number; type: 'getCatalog' }
   | { id: number; type: 'getAssets' }
+  | { id: number; type: 'readPackAsset'; packId: string; relPath: string }
   | { id: number; type: 'listSessions' }
   | { id: number; type: 'openBytes'; name: string; bytes: Uint8Array; seed?: number }
   | { id: number; type: 'getSession'; sessionId: string }
@@ -235,6 +237,14 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       case 'getAssets': {
         const value = await loadOptionalAssets(inst);
         self.postMessage({ id: msg.id, ok: true, value } satisfies WorkerResponse);
+        return;
+      }
+      case 'readPackAsset': {
+        const bytes = inst.readPackAsset(msg.packId, msg.relPath);
+        const copy = new Uint8Array(bytes.byteLength);
+        copy.set(bytes);
+        const response: WorkerResponse = { id: msg.id, ok: true, value: copy.buffer };
+        self.postMessage(response, [copy.buffer]);
         return;
       }
       case 'listSessions': {

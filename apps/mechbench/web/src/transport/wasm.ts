@@ -57,10 +57,25 @@ function packOverlayBundle(overlays?: Uint8Array[]): Uint8Array | undefined {
   return buf;
 }
 
+function mimeForAssetPath(path: string): string {
+  const lower = path.toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.svg')) return 'image/svg+xml';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.glb')) return 'model/gltf-binary';
+  if (lower.endsWith('.gltf')) return 'model/gltf+json';
+  if (lower.endsWith('.json')) return 'application/json; charset=utf-8';
+  if (lower.endsWith('.woff2')) return 'font/woff2';
+  return 'application/octet-stream';
+}
+
 export class WasmEngineClient implements EngineClient {
   private worker: Worker | null = null;
   private readyPromise: Promise<WasmPackMeta> | null = null;
   private activeMeta: WasmPackMeta | null = null;
+  private usingEmbeddedMpack = false;
+  private readonly blobUrlCache = new Map<string, string>();
   private nextRequestId = 1;
   private readonly pending = new Map<number, PendingCall>();
 
@@ -170,6 +185,11 @@ export class WasmEngineClient implements EngineClient {
       transfer,
     );
     this.activeMeta = meta;
+    this.usingEmbeddedMpack = true;
+    for (const url of this.blobUrlCache.values()) {
+      URL.revokeObjectURL(url);
+    }
+    this.blobUrlCache.clear();
     return this.getCapabilities();
   }
 
@@ -181,10 +201,28 @@ export class WasmEngineClient implements EngineClient {
     return this.request<ModPackAssetsJson | null>({ type: 'getAssets' });
   }
 
-  resolveAssetUrl(ref: AssetRefJson): Promise<string | null> {
+  async resolveAssetUrl(ref: AssetRefJson): Promise<string | null> {
     const clean = ref.path.replace(/^\/+/, '');
-    if (!clean) return Promise.resolve(null);
-    return Promise.resolve(new URL(`./pack/${clean}`, window.location.href).href);
+    if (!clean) return null;
+    if (this.usingEmbeddedMpack) {
+      const cacheKey = `${ref.pack_id}:${clean}`;
+      const cached = this.blobUrlCache.get(cacheKey);
+      if (cached) return cached;
+      try {
+        const buffer = await this.request<ArrayBuffer>({
+          type: 'readPackAsset',
+          packId: ref.pack_id,
+          relPath: clean,
+        });
+        const blob = new Blob([buffer], { type: mimeForAssetPath(clean) });
+        const url = URL.createObjectURL(blob);
+        this.blobUrlCache.set(cacheKey, url);
+        return url;
+      } catch {
+        return null;
+      }
+    }
+    return new URL(`./pack/${clean}`, window.location.href).href;
   }
 
   listLibrary(query?: string, limit = 200): Promise<LibraryEntry[]> {

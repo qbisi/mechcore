@@ -13,16 +13,11 @@ pub mod session;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 mod native {
     use std::{
-        collections::BTreeSet,
-        fs,
         path::Path,
         sync::{Arc, OnceLock},
     };
 
-    use mechcore_engine::{
-        Error, MechEngine, Result,
-        assets::{AssetRef, LoadedAssets},
-    };
+    use mechcore_engine::{Error, MechEngine, Result, assets::LoadedAssets};
     use serde::Serialize;
     use serde_json::Value;
 
@@ -168,16 +163,14 @@ mod native {
         /// Safely reads a declared rebased `ModPack` asset file `(pack_id, rel_path)`
         /// and returns `(bytes, content_type)`.
         ///
-        /// Enforces strict path validation, allowlisting against the merged
-        /// `assets/manifest.json`, and canonical containment inside the
-        /// declaring pack's root directory.
+        /// Works uniformly for directory packs, disk `.mpack` archives, and
+        /// in-memory `.mpack` archives; enforces path validation, manifest
+        /// allowlisting, containment, and size limits in `LoadedAssets::read_file`.
         ///
         /// # Errors
         ///
         /// Returns [`mechcore_engine::ErrorKind::Refused`] if the active pack
-        /// has no assets, the path is unsafe or undeclared, or the resolved
-        /// file escapes the declaring pack root; returns
-        /// [`mechcore_engine::ErrorKind::Failed`] on I/O errors.
+        /// has no assets, the path is unsafe or undeclared, or reading fails.
         pub fn read_pack_asset(
             &self,
             pack_id: &str,
@@ -187,54 +180,9 @@ mod native {
             let loaded = self
                 .loaded_assets()?
                 .ok_or_else(|| Error::refused("active pack declares no visual assets"))?;
-
-            let mut declared = BTreeSet::new();
-            loaded.manifest.visit_asset_refs(|_, asset_ref| {
-                declared.insert((asset_ref.pack_id.as_str(), asset_ref.path.as_str()));
-            });
-            if !declared.contains(&(pack_id, clean_path)) {
-                return Err(Error::refused(format!(
-                    "asset {clean_path:?} is not declared for pack {pack_id:?}"
-                )));
-            }
-
-            let pack_root = loaded.pack_roots.get(pack_id).ok_or_else(|| {
-                Error::refused(format!(
-                    "pack {pack_id:?} has no filesystem root for serving asset files"
-                ))
-            })?;
-            let asset_ref = AssetRef {
-                pack_id: pack_id.to_owned(),
-                path: clean_path.to_owned(),
-            };
-            let target = loaded.resolve_path(&asset_ref).ok_or_else(|| {
-                Error::refused(format!(
-                    "cannot resolve asset {clean_path:?} for pack {pack_id:?}"
-                ))
-            })?;
-
-            let canonical_root = fs::canonicalize(pack_root).map_err(|err| {
-                Error::failed(format!(
-                    "cannot resolve pack root {}: {err}",
-                    pack_root.display()
-                ))
-            })?;
-            let canonical_target = fs::canonicalize(&target).map_err(|err| {
-                Error::refused(format!(
-                    "asset file {clean_path:?} in pack {pack_id:?} is unavailable: {err}"
-                ))
-            })?;
-            if !canonical_target.starts_with(&canonical_root) || !canonical_target.is_file() {
-                return Err(Error::refused(format!(
-                    "asset {clean_path:?} escapes pack {pack_id:?} root"
-                )));
-            }
-
-            let bytes = fs::read(&canonical_target).map_err(|err| {
-                Error::failed(format!(
-                    "failed to read asset {clean_path:?} in pack {pack_id:?}: {err}"
-                ))
-            })?;
+            let bytes = loaded
+                .read_file(pack_id, clean_path)
+                .map_err(Error::refused)?;
             Ok((bytes, content_type_for_path(clean_path)))
         }
 
@@ -551,8 +499,8 @@ red:
             overlay.path().join("assets/manifest.json"),
             r#"{
   "schema_version": 1,
-  "units": {
-    "sniper": { "portrait": "icons/sniper.png" }
+  "files": {
+    "units.sniper.portrait": "icons/sniper.png"
   }
 }"#,
         )
@@ -569,11 +517,11 @@ red:
             .expect("assets json loads")
             .expect("assets present");
         assert_eq!(
-            assets["manifest"]["units"]["sniper"]["portrait"]["pack_id"],
+            assets["manifest"]["files"]["units.sniper.portrait"]["pack_id"],
             "ref-icon-overlay"
         );
         assert_eq!(
-            assets["manifest"]["units"]["sniper"]["portrait"]["path"],
+            assets["manifest"]["files"]["units.sniper.portrait"]["path"],
             "assets/icons/sniper.png"
         );
         assert_eq!(assets["i18n"]["en"]["units"]["sniper"]["name"], "Sniper");

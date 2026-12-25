@@ -460,40 +460,16 @@ async function resolveModPackImageMap(
   const images: Record<string, string> = {};
   if (!resolveAssetUrl) return images;
 
+  // Only eagerly resolve portrait/icon image keys consumed by hydration;
+  // models, audio, fonts, and host data tables in `files` are loaded on demand.
   const refs = new Map<string, AssetRefJson>();
-  const collect = (candidate: AssetRefJson | string | undefined) => {
-    if (isAssetRef(candidate)) {
+  for (const [logicalKey, candidate] of Object.entries(manifest.files ?? {})) {
+    if (
+      (logicalKey.endsWith('.icon') || logicalKey.endsWith('.portrait'))
+      && isAssetRef(candidate)
+    ) {
       refs.set(assetRefKey(candidate), candidate);
     }
-  };
-  for (const unit of Object.values(manifest.units ?? {})) {
-    collect(unit.portrait);
-    collect(unit.icon);
-  }
-  for (const unitTechs of Object.values(manifest.technologies ?? {})) {
-    for (const tech of Object.values(unitTechs ?? {})) {
-      collect(tech.icon);
-    }
-  }
-  for (const eq of Object.values(manifest.equipments ?? {})) {
-    collect(eq.icon);
-  }
-  for (const sk of Object.values(manifest.commander_skills ?? {})) {
-    collect(sk.icon);
-  }
-  for (const off of Object.values(manifest.officers ?? {})) {
-    collect(off.portrait);
-    collect(off.icon);
-  }
-  for (const ets of Object.values(manifest.energy_tower_skills ?? {})) {
-    collect(ets.portrait);
-    collect(ets.icon);
-  }
-  for (const b of Object.values(manifest.buildings ?? {})) {
-    collect(b.icon);
-  }
-  for (const buff of Object.values(manifest.buffs ?? {})) {
-    collect(buff.icon);
   }
 
   await Promise.all(
@@ -571,7 +547,9 @@ export function hydratePlayerAssets(
     for (const [kind, unit] of Object.entries(catalog.units ?? {})) {
       const i18nName = resolveI18nField(i18n, locale, 'units', kind, 'name');
       const catalogName = pickCatalogLocale(unit.localization);
-      const manifestPortrait = assetRefKey(manifest?.units?.[kind]?.portrait ?? manifest?.units?.[kind]?.icon);
+      const manifestPortrait = assetRefKey(
+        manifest?.files?.[`units.${kind}.portrait`] ?? manifest?.files?.[`units.${kind}.icon`],
+      );
       const existing = roster.units[kind];
       const name = i18nName || existing?.name || catalogName || prettifyKey(kind);
       const portrait = (manifestPortrait && roster.images[manifestPortrait] ? manifestPortrait : '')
@@ -609,7 +587,7 @@ export function hydratePlayerAssets(
         const scopedKey = `${unitKind}:${slug}`;
         const i18nName = resolveI18nTechField(i18n, locale, unitKind, slug, 'name');
         const i18nEffect = renderI18nTechField(i18n, locale, unitKind, slug, 'effect', tech);
-        const manifestIcon = assetRefKey(manifest?.technologies?.[unitKind]?.[slug]?.icon);
+        const manifestIcon = assetRefKey(manifest?.files?.[`technologies.${unitKind}.${slug}.icon`]);
         const catalogName = pickCatalogLocale(tech.localization) || tech.name;
         const exactRaw = rawRosterTechs[scopedKey] ?? rawRosterTechs[idKey];
         const raw = exactRaw ?? rawRosterTechs[slug];
@@ -639,7 +617,7 @@ export function hydratePlayerAssets(
       const idKey = String(skill.id);
       const i18nName = resolveI18nField(i18n, locale, 'commander_skills', slug, 'name');
       const i18nEffect = renderI18nField(i18n, locale, 'commander_skills', slug, 'effect', skill);
-      const manifestIcon = assetRefKey(manifest?.commander_skills?.[slug]?.icon);
+      const manifestIcon = assetRefKey(manifest?.files?.[`commander_skills.${slug}.icon`]);
       const catalogName = pickCatalogLocale(skill.localization) || skill.name;
       const raw = arsenal.skills[slug] ?? arsenal.skills[idKey];
       arsenal.skills[slug] = {
@@ -654,7 +632,7 @@ export function hydratePlayerAssets(
       const idKey = String(eq.id);
       const i18nName = resolveI18nField(i18n, locale, 'equipments', slug, 'name');
       const i18nEffect = renderI18nField(i18n, locale, 'equipments', slug, 'effect', eq);
-      const manifestIcon = assetRefKey(manifest?.equipments?.[slug]?.icon);
+      const manifestIcon = assetRefKey(manifest?.files?.[`equipments.${slug}.icon`]);
       const catalogName = pickCatalogLocale(eq.localization) || eq.name;
       const raw = arsenal.equipment[slug] ?? arsenal.equipment[idKey];
       arsenal.equipment[slug] = {
@@ -667,7 +645,7 @@ export function hydratePlayerAssets(
 
     for (const [slug, skill] of Object.entries(catalog.energy_tower_skills ?? {})) {
       const idKey = String(skill.id);
-      const manifestIcon = assetRefKey(manifest?.energy_tower_skills?.[slug]?.icon);
+      const manifestIcon = assetRefKey(manifest?.files?.[`energy_tower_skills.${slug}.icon`]);
       const iconKey =
         (manifestIcon && towers.images[manifestIcon] ? manifestIcon : '')
         || towers.energy[slug]

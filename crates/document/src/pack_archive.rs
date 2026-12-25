@@ -260,7 +260,11 @@ impl PackArchive {
         Ok(files)
     }
 
-    pub(crate) fn read_text(&mut self, rel_path: &Path) -> Result<String, String> {
+    pub(crate) fn read_bytes(
+        &mut self,
+        rel_path: &Path,
+        max_bytes: u64,
+    ) -> Result<Vec<u8>, String> {
         let key = normalize_lookup_path(rel_path).ok_or_else(|| {
             format!(
                 "{}: invalid relative path {}",
@@ -281,19 +285,25 @@ impl PackArchive {
             .map_err(|error| format!("cannot read {key} in {}: {error}", self.path.display()))?;
         let mut bytes = Vec::new();
         entry
-            .take(MAX_JSON_ENTRY_BYTES.saturating_add(1))
+            .take(max_bytes.saturating_add(1))
             .read_to_end(&mut bytes)
             .map_err(|error| format!("cannot read {key} in {}: {error}", self.path.display()))?;
-        if bytes.len() as u64 > MAX_JSON_ENTRY_BYTES {
+        if bytes.len() as u64 > max_bytes {
             return Err(format!(
-                "{}: archive entry {key:?} exceeds maximum text entry size ({MAX_JSON_ENTRY_BYTES} bytes)",
+                "{}: archive entry {key:?} exceeds maximum entry size ({max_bytes} bytes)",
                 self.path.display()
             ));
         }
+        Ok(bytes)
+    }
+
+    pub(crate) fn read_text(&mut self, rel_path: &Path) -> Result<String, String> {
+        let bytes = self.read_bytes(rel_path, MAX_JSON_ENTRY_BYTES)?;
         String::from_utf8(bytes).map_err(|error| {
             format!(
-                "{}: archive entry {key:?} is not valid UTF-8: {error}",
-                self.path.display()
+                "{}: archive entry {:?} is not valid UTF-8: {error}",
+                self.path.display(),
+                rel_path.display()
             )
         })
     }
@@ -869,15 +879,11 @@ mod tests {
             .load_assets()
             .expect("load assets")
             .expect("assets present");
-        assert_eq!(
-            assets.i18n.resolve_field(
-                "en",
-                crate::assets::I18nDomain::Unit,
-                "sniper",
-                crate::assets::I18nField::Name
-            ),
-            Some("Longshot")
-        );
+        assert_eq!(assets.i18n["en"]["units"]["sniper"]["name"], "Longshot");
+        let en_bytes = assets
+            .read_file("alt-skin", "assets/i18n/en.json")
+            .expect("read i18n file directly from .mpack archive");
+        assert!(String::from_utf8(en_bytes).unwrap().contains("Longshot"));
 
         let with_both =
             ModPack::load_with_overlays(&base_mpack, &[&rule_overlay_mpack, &asset_overlay_mpack])
