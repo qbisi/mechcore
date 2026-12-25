@@ -11,13 +11,13 @@ use std::{
 
 use mechcore_document::{
     Layout,
-    r#match::{Action, Match, MatchFormat, State, TurnActions},
+    r#match::{Match, MatchFormat, TurnActions},
     standalone::StandaloneState,
 };
-use mechcore_engine::MechEngine;
 pub(crate) use mechcore_engine::StateContext;
 #[cfg(feature = "timeline")]
 use mechcore_engine::timeline::{Timeline, TimelineView};
+use mechcore_engine::{MechEngine, PreparedCombat, RawActActions};
 use serde::Deserialize;
 #[cfg(feature = "timeline")]
 use serde::Serialize;
@@ -31,7 +31,6 @@ use crate::{
     cli::Failure,
     kind::Kind,
     rpc::wire::{RequestId, RpcError, RpcOutput},
-    side::Side,
 };
 
 pub(crate) type RefStore = HashMap<String, Arc<StateContext>>;
@@ -50,76 +49,15 @@ enum SimContext {
     Layout(Box<Layout>),
 }
 
-/// Resolves `{"state": <object>}` or `{"ref": "<string>"}`, enforcing strict exclusivity.
-fn resolve_context(
+/// Resolves `{"state": <object>}` or `{"ref": "<string>"}` (and optionally
+/// `{"layout": <object>}` when `allow_layout` is `true`), enforcing strict
+/// mutual exclusivity.
+fn resolve_context_inner(
     engine: &Arc<MechEngine>,
     context: Value,
     refs: &RefStore,
     operation: &str,
-) -> Result<Arc<StateContext>, RpcError> {
-    let Value::Object(mut obj) = context else {
-        return Err(RpcError::invalid_params(
-            operation,
-            Failure::usage("context must be a JSON object"),
-        ));
-    };
-    let state_val = obj.remove("state");
-    let ref_val = obj.remove("ref");
-    if let Some((unknown, _)) = obj.iter().next() {
-        return Err(RpcError::invalid_params(
-            operation,
-            Failure::usage(format!("unknown field {unknown:?} in context")),
-        ));
-    }
-    match (state_val, ref_val) {
-        (Some(state_obj), None) => {
-            if !state_obj.is_object() {
-                return Err(RpcError::invalid_params(
-                    operation,
-                    Failure::usage(
-                        "context.state must be a JSON object (YAML strings are rejected; use convert)",
-                    ),
-                ));
-            }
-            engine
-                .state_context_from_json(&state_obj)
-                .map(Arc::new)
-                .map_err(|e| engine_rpc_error(operation, e))
-        }
-        (None, Some(ref_val)) => {
-            let Some(ref_str) = ref_val.as_str() else {
-                return Err(RpcError::invalid_params(
-                    operation,
-                    Failure::usage("context.ref must be a string"),
-                ));
-            };
-            refs.get(ref_str).cloned().ok_or_else(|| {
-                RpcError::from_failure(
-                    operation,
-                    Failure::refused(format!(
-                        "context ref {ref_str:?} does not exist or has expired"
-                    )),
-                )
-            })
-        }
-        (Some(_), Some(_)) => Err(RpcError::invalid_params(
-            operation,
-            Failure::usage("context must provide exactly one of \"state\" or \"ref\", not both"),
-        )),
-        (None, None) => Err(RpcError::invalid_params(
-            operation,
-            Failure::usage("context must provide \"state\" or \"ref\""),
-        )),
-    }
-}
-
-/// Resolves `{"state": <object>}`, `{"ref": "<string>"}`, or `{"layout": <object>}`,
-/// enforcing strict mutual exclusivity.
-fn resolve_sim_context(
-    engine: &Arc<MechEngine>,
-    context: Value,
-    refs: &RefStore,
-    operation: &str,
+    allow_layout: bool,
 ) -> Result<SimContext, RpcError> {
     let Value::Object(mut obj) = context else {
         return Err(RpcError::invalid_params(
@@ -129,7 +67,11 @@ fn resolve_sim_context(
     };
     let state_val = obj.remove("state");
     let ref_val = obj.remove("ref");
-    let layout_val = obj.remove("layout");
+    let layout_val = if allow_layout {
+        obj.remove("layout")
+    } else {
+        None
+    };
     if let Some((unknown, _)) = obj.iter().next() {
         return Err(RpcError::invalid_params(
             operation,
@@ -194,13 +136,45 @@ fn resolve_sim_context(
         }
         (None, None, None) => Err(RpcError::invalid_params(
             operation,
-            Failure::usage("context must provide \"state\", \"ref\", or \"layout\""),
+            Failure::usage(if allow_layout {
+                "context must provide \"state\", \"ref\", or \"layout\""
+            } else {
+                "context must provide \"state\" or \"ref\""
+            }),
         )),
         _ => Err(RpcError::invalid_params(
             operation,
-            Failure::usage("context must provide exactly one of \"state\", \"ref\", or \"layout\""),
+            Failure::usage(if allow_layout {
+                "context must provide exactly one of \"state\", \"ref\", or \"layout\""
+            } else {
+                "context must provide exactly one of \"state\" or \"ref\", not both"
+            }),
         )),
     }
+}
+
+/// Resolves `{"state": <object>}` or `{"ref": "<string>"}`, enforcing strict exclusivity.
+fn resolve_context(
+    engine: &Arc<MechEngine>,
+    context: Value,
+    refs: &RefStore,
+    operation: &str,
+) -> Result<Arc<StateContext>, RpcError> {
+    match resolve_context_inner(engine, context, refs, operation, false)? {
+        SimContext::State(ctx) => Ok(ctx),
+        SimContext::Layout(_) => unreachable!("allow_layout is false"),
+    }
+}
+
+/// Resolves `{"state": <object>}`, `{"ref": "<string>"}`, or `{"layout": <object>}`,
+/// enforcing strict mutual exclusivity.
+fn resolve_sim_context(
+    engine: &Arc<MechEngine>,
+    context: Value,
+    refs: &RefStore,
+    operation: &str,
+) -> Result<SimContext, RpcError> {
+    resolve_context_inner(engine, context, refs, operation, true)
 }
 
 #[derive(Deserialize)]
@@ -556,28 +530,18 @@ fn convert_to_match(
     if cancel.load(Ordering::Relaxed) {
         return Err(RpcError::cancelled("convert"));
     }
-    let segments = mechcore_document::r#match::segments_json(bytes)
+    let (game, segments) = engine
+        .catalog()
+        .parse_match_with_segments(bytes)
         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?
         .ok_or_else(|| {
             RpcError::from_failure("convert", Failure::refused("input is not a match document"))
         })?;
-    let stated_build = segments.header.get("build").and_then(Value::as_str);
-    engine
-        .catalog()
-        .require_build(stated_build)
-        .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
     if cancel.load(Ordering::Relaxed) {
         return Err(RpcError::cancelled("convert"));
     }
-    let game = engine
-        .catalog()
-        .parse_match_yaml(bytes)
-        .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?
-        .ok_or_else(|| {
-            RpcError::from_failure("convert", Failure::refused("input is not a match document"))
-        })?;
 
-    let opening_state = if segments.opening_state.is_some() {
+    let opening_state = if segments.has_opening_state {
         let standalone = engine
             .scope(|| StandaloneState::from_match_round(&game, 0))
             .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
@@ -647,17 +611,12 @@ fn convert_match_to_state(
     format: MatchFormat,
     cancel: &AtomicBool,
 ) -> Result<Value, RpcError> {
-    let segments = mechcore_document::r#match::segments_json(bytes)
-        .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?
-        .ok_or_else(|| {
-            RpcError::from_failure("convert", Failure::refused("input is not a match document"))
-        })?;
     if cancel.load(Ordering::Relaxed) {
         return Err(RpcError::cancelled("convert"));
     }
-    let game = engine
+    let (game, segments) = engine
         .catalog()
-        .parse_match_yaml(bytes)
+        .parse_match_with_segments(bytes)
         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?
         .ok_or_else(|| {
             RpcError::from_failure("convert", Failure::refused("input is not a match document"))
@@ -671,7 +630,7 @@ fn convert_match_to_state(
         None => {
             if let Some(last) = segments.rounds.last() {
                 last.round
-            } else if segments.opening_state.is_some() {
+            } else if segments.has_opening_state {
                 0
             } else {
                 return Err(RpcError::from_failure(
@@ -687,9 +646,7 @@ fn convert_match_to_state(
         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
 
     if !apply_actions {
-        return engine
-            .scope(|| standalone.to_json_value(format, false))
-            .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)));
+        return convert_standalone_state(engine, &standalone, format);
     }
 
     let has_actions = if target_round == 0 {
@@ -718,45 +675,20 @@ fn convert_match_to_state(
         ));
     }
 
-    apply_match_round_actions(engine, &game, target_round, standalone, format, cancel)
-}
-
-fn apply_match_round_actions(
-    engine: &Arc<MechEngine>,
-    game: &Match,
-    target_round: i32,
-    standalone: StandaloneState,
-    format: MatchFormat,
-    cancel: &AtomicBool,
-) -> Result<Value, RpcError> {
-    let turn_actions = extract_match_round_actions(game, target_round)?;
+    let turn_actions = extract_match_round_actions(&game, target_round)?;
     let ctx = engine
         .state_context(standalone)
         .map_err(|e| engine_rpc_error("convert", e))?;
-    let (blue_state, _) = ctx
-        .step_side_actions(Side::Blue, &turn_actions.blue, cancel)
+    let acted = ctx
+        .act(
+            mechcore_engine::ActActions {
+                blue: Some(&turn_actions.blue),
+                red: Some(&turn_actions.red),
+            },
+            cancel,
+        )
         .map_err(|e| engine_rpc_error("convert", e))?;
-    let (red_state, _) = ctx
-        .step_side_actions(Side::Red, &turn_actions.red, cancel)
-        .map_err(|e| engine_rpc_error("convert", e))?;
-    let blue_conceded = turn_actions.blue.contains(&Action::Concede);
-    let red_conceded = turn_actions.red.contains(&Action::Concede);
-    if blue_conceded && red_conceded {
-        return Err(RpcError::from_failure(
-            "convert",
-            Failure::refused("both sides conceded in the same round"),
-        ));
-    }
-    let either_conceded = blue_conceded || red_conceded;
-    ctx.finish_side_actions(Side::Blue, &turn_actions.blue, &blue_state, either_conceded)
-        .map_err(|e| engine_rpc_error("convert", e))?;
-    ctx.finish_side_actions(Side::Red, &turn_actions.red, &red_state, either_conceded)
-        .map_err(|e| engine_rpc_error("convert", e))?;
-
-    let deployed = ctx.with_updated_sides(Some(blue_state), Some(red_state), [true, true]);
-    engine
-        .scope(|| deployed.to_json_value(format, false))
-        .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))
+    convert_standalone_state(engine, &acted.state, format)
 }
 
 fn extract_match_round_actions(game: &Match, target_round: i32) -> Result<TurnActions, RpcError> {
@@ -822,69 +754,23 @@ pub(crate) fn run_act(
     let params: ActParams = serde_json::from_value(params_val)
         .map_err(|e| RpcError::invalid_params("act", Failure::usage(e.to_string())))?;
     let ctx = resolve_context(engine, params.context, refs, "act")?;
-    if cancel.load(Ordering::Relaxed) {
-        return Err(RpcError::cancelled("act"));
-    }
-    if ctx.state.is_terminal() {
-        return Err(RpcError::from_failure(
-            "act",
-            Failure::refused("state is already terminal (reactor_core <= 0)"),
-        ));
-    }
     let actions = params.actions.unwrap_or_default();
-
-    let (blue_state, red_state) = match (actions.blue.as_deref(), actions.red.as_deref()) {
-        (Some(blue_raw), Some(red_raw)) => {
-            let (blue_actions, blue_state, _) = ctx
-                .step_raw_side_actions(Side::Blue, blue_raw, cancel)
-                .map_err(|e| engine_rpc_error("act", e))?;
-            let (red_actions, red_state, _) = ctx
-                .step_raw_side_actions(Side::Red, red_raw, cancel)
-                .map_err(|e| engine_rpc_error("act", e))?;
-            let blue_conceded = blue_actions.contains(&Action::Concede);
-            let red_conceded = red_actions.contains(&Action::Concede);
-            if blue_conceded && red_conceded {
-                return Err(RpcError::from_failure(
-                    "act",
-                    Failure::refused("a round ends on its first concession"),
-                ));
-            }
-            let either_conceded = blue_conceded || red_conceded;
-            ctx.finish_side_actions(Side::Blue, &blue_actions, &blue_state, either_conceded)
-                .map_err(|e| engine_rpc_error("act", e))?;
-            ctx.finish_side_actions(Side::Red, &red_actions, &red_state, either_conceded)
-                .map_err(|e| engine_rpc_error("act", e))?;
-            (Some(blue_state), Some(red_state))
-        }
-        (Some(blue_raw), None) => {
-            let (actions, blue_state, _) = ctx
-                .step_raw_side_actions(Side::Blue, blue_raw, cancel)
-                .map_err(|e| engine_rpc_error("act", e))?;
-            let conceded = actions.contains(&Action::Concede);
-            ctx.finish_side_actions(Side::Blue, &actions, &blue_state, conceded)
-                .map_err(|e| engine_rpc_error("act", e))?;
-            (Some(blue_state), None)
-        }
-        (None, Some(red_raw)) => {
-            let (actions, red_state, _) = ctx
-                .step_raw_side_actions(Side::Red, red_raw, cancel)
-                .map_err(|e| engine_rpc_error("act", e))?;
-            let conceded = actions.contains(&Action::Concede);
-            ctx.finish_side_actions(Side::Red, &actions, &red_state, conceded)
-                .map_err(|e| engine_rpc_error("act", e))?;
-            (None, Some(red_state))
-        }
-        (None, None) => (None, None),
-    };
-
-    let next = ctx.with_updated_sides(blue_state, red_state, [true, true]);
+    let acted = ctx
+        .act_raw(
+            RawActActions {
+                blue: actions.blue.as_deref(),
+                red: actions.red.as_deref(),
+            },
+            cancel,
+        )
+        .map_err(|e| engine_rpc_error("act", e))?;
     let format = if params.expanded.unwrap_or(true) {
         MatchFormat::Expanded
     } else {
         MatchFormat::Compact
     };
     let state_json = engine
-        .scope(|| next.to_json_value(format, true))
+        .scope(|| acted.state.to_json_value(format, true))
         .map_err(|e| RpcError::from_failure("act", Failure::refused(e)))?;
 
     Ok(json!({ "state": state_json }))
@@ -909,103 +795,6 @@ struct SimParams {
 struct SimActions {
     blue: Vec<Value>,
     red: Vec<Value>,
-}
-
-struct PreparedStateFight {
-    #[cfg(feature = "timeline")]
-    turn_actions: TurnActions,
-    #[cfg(feature = "timeline")]
-    deployed: State,
-    layout: Layout,
-    #[cfg(feature = "timeline")]
-    seed: i32,
-    warnings: Vec<String>,
-}
-
-enum PreparedStateCombat {
-    NoFight {
-        #[cfg(feature = "timeline")]
-        conceded: bool,
-    },
-    Fight(Box<PreparedStateFight>),
-}
-
-fn prepare_state_combat(
-    engine: &Arc<MechEngine>,
-    ctx: &StateContext,
-    actions: &SimActions,
-    seed_override: Option<i32>,
-    operation: &str,
-    cancel: &AtomicBool,
-) -> Result<PreparedStateCombat, RpcError> {
-    if ctx.state.is_terminal() {
-        return Err(RpcError::from_failure(
-            operation,
-            Failure::refused("state is already terminal (reactor_core <= 0)"),
-        ));
-    }
-    let (blue_actions, blue_state, mut warnings) = ctx
-        .step_raw_side_actions(Side::Blue, &actions.blue, cancel)
-        .map_err(|e| engine_rpc_error(operation, e))?;
-    let (red_actions, red_state, red_warnings) = ctx
-        .step_raw_side_actions(Side::Red, &actions.red, cancel)
-        .map_err(|e| engine_rpc_error(operation, e))?;
-    warnings.extend(red_warnings);
-
-    let blue_conceded = blue_actions.contains(&Action::Concede);
-    let red_conceded = red_actions.contains(&Action::Concede);
-    if blue_conceded && red_conceded {
-        return Err(RpcError::from_failure(
-            operation,
-            Failure::refused("a round ends on its first concession"),
-        ));
-    }
-    let either_conceded = blue_conceded || red_conceded;
-    ctx.finish_side_actions(Side::Blue, &blue_actions, &blue_state, either_conceded)
-        .map_err(|e| engine_rpc_error(operation, e))?;
-    ctx.finish_side_actions(Side::Red, &red_actions, &red_state, either_conceded)
-        .map_err(|e| engine_rpc_error(operation, e))?;
-
-    if ctx.round() == 0 || either_conceded {
-        return Ok(PreparedStateCombat::NoFight {
-            #[cfg(feature = "timeline")]
-            conceded: either_conceded,
-        });
-    }
-
-    let seed = seed_override.unwrap_or(ctx.state.seed);
-    let opening = ctx.round_state();
-    let deployed = State {
-        blue: blue_state,
-        red: red_state,
-        ..State::default()
-    };
-    let layout = engine
-        .scope(|| {
-            mechcore_document::project::project_standalone(
-                &opening,
-                &deployed,
-                ctx.round(),
-                ctx.state.effective_build_in(engine.catalog()),
-                ctx.state.map_id,
-                Some(seed),
-            )
-        })
-        .map_err(|e| RpcError::from_failure(operation, Failure::refused(e)))?;
-
-    Ok(PreparedStateCombat::Fight(Box::new(PreparedStateFight {
-        #[cfg(feature = "timeline")]
-        turn_actions: TurnActions {
-            blue: blue_actions,
-            red: red_actions,
-        },
-        #[cfg(feature = "timeline")]
-        deployed,
-        layout,
-        #[cfg(feature = "timeline")]
-        seed,
-        warnings,
-    })))
 }
 
 /// Executes stateless `simulate` (including tick-0 `preview` and limited battle observation).
@@ -1058,24 +847,23 @@ pub(crate) fn run_simulate(
             }
             (*layout, Vec::new())
         }
-        SimContext::State(ctx) => match prepare_state_combat(
-            engine,
-            &ctx,
-            &params.actions.unwrap_or_default(),
-            params.seed,
-            "simulate",
-            cancel,
-        )? {
-            PreparedStateCombat::NoFight { .. } => {
-                return Ok(json!({
-                    "tick": 0,
-                    "stop": "no_fight",
-                    "settled": false,
-                    "collect": {},
-                }));
+        SimContext::State(ctx) => {
+            let actions = params.actions.unwrap_or_default();
+            match ctx
+                .prepare_combat_raw(&actions.blue, &actions.red, params.seed, cancel)
+                .map_err(|e| engine_rpc_error("simulate", e))?
+            {
+                PreparedCombat::NoFight { .. } => {
+                    return Ok(json!({
+                        "tick": 0,
+                        "stop": "no_fight",
+                        "settled": false,
+                        "collect": {},
+                    }));
+                }
+                PreparedCombat::Fight(prepared) => (prepared.layout, prepared.warnings),
             }
-            PreparedStateCombat::Fight(prepared) => (prepared.layout, prepared.warnings),
-        },
+        }
     };
 
     let observation = engine
@@ -1169,43 +957,42 @@ pub(crate) fn run_timeline(
                 .map_err(|e| engine_rpc_error("timeline", e))?;
             (computed, Vec::new())
         }
-        SimContext::State(ctx) => match prepare_state_combat(
-            engine,
-            &ctx,
-            &params.actions.unwrap_or_default(),
-            params.seed,
-            "timeline",
-            cancel,
-        )? {
-            PreparedStateCombat::NoFight { conceded } => {
-                let reason = if conceded {
-                    "conceded round holds no combat to simulate"
-                } else {
-                    "round 0 holds no combat to simulate"
-                };
-                return Err(RpcError::from_failure("timeline", Failure::refused(reason)));
+        SimContext::State(ctx) => {
+            let actions = params.actions.unwrap_or_default();
+            match ctx
+                .prepare_combat_raw(&actions.blue, &actions.red, params.seed, cancel)
+                .map_err(|e| engine_rpc_error("timeline", e))?
+            {
+                PreparedCombat::NoFight { conceded, .. } => {
+                    let reason = if conceded {
+                        "conceded round holds no combat to simulate"
+                    } else {
+                        "round 0 holds no combat to simulate"
+                    };
+                    return Err(RpcError::from_failure("timeline", Failure::refused(reason)));
+                }
+                PreparedCombat::Fight(prepared) => {
+                    let seed_source = if params.seed.is_some() {
+                        "external"
+                    } else {
+                        "state"
+                    };
+                    let computed = engine
+                        .timeline_from_state(
+                            &ctx,
+                            &prepared.actions,
+                            [&prepared.deployed.blue, &prepared.deployed.red],
+                            &prepared.layout,
+                            prepared.seed,
+                            seed_source,
+                            parallelism,
+                            cancel,
+                        )
+                        .map_err(|e| engine_rpc_error("timeline", e))?;
+                    (computed, prepared.warnings)
+                }
             }
-            PreparedStateCombat::Fight(prepared) => {
-                let seed_source = if params.seed.is_some() {
-                    "external"
-                } else {
-                    "state"
-                };
-                let computed = engine
-                    .timeline_from_state(
-                        &ctx,
-                        &prepared.turn_actions,
-                        [&prepared.deployed.blue, &prepared.deployed.red],
-                        &prepared.layout,
-                        prepared.seed,
-                        seed_source,
-                        parallelism,
-                        cancel,
-                    )
-                    .map_err(|e| engine_rpc_error("timeline", e))?;
-                (computed, prepared.warnings)
-            }
-        },
+        }
     };
 
     warnings.append(&mut computed.warnings);

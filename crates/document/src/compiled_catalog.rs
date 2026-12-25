@@ -152,7 +152,6 @@ pub struct SkillPresentation {
     pub id: i32,
     pub geometry: SkillPresentationGeometry,
     pub radius_q32: i64,
-    pub line_length: i64,
     pub start_time_q32: i64,
     pub interval_time_q32: i64,
     pub count: u32,
@@ -558,7 +557,7 @@ impl CompiledCatalog {
     ///
     /// Returns an error if the pack cannot be read or fails validation.
     pub fn load_pack(base_dir: impl AsRef<std::path::Path>) -> Result<Self, String> {
-        let pack = crate::pack::ModPack::load_dir(base_dir)?;
+        let pack = crate::pack::ModPack::load(base_dir)?;
         Self::from_pack(&pack)
     }
 
@@ -732,12 +731,12 @@ impl CompiledCatalog {
             battle_skills_by_id.insert(skill.id, name.clone());
             battle_skills.insert(name.clone(), spec);
 
-            let (geometry, line_length) = match shape {
-                BattleSkillShape::Line { length, .. } => (SkillPresentationGeometry::Line, length),
+            let geometry = match shape {
+                BattleSkillShape::Line { .. } => SkillPresentationGeometry::Line,
                 BattleSkillShape::Circle { .. } | BattleSkillShape::RandomCircle { .. } => {
-                    (SkillPresentationGeometry::Circle, 0)
+                    SkillPresentationGeometry::Circle
                 }
-                BattleSkillShape::Path { .. } => (SkillPresentationGeometry::Path, 0),
+                BattleSkillShape::Path { .. } => SkillPresentationGeometry::Path,
             };
             let presentation = match &skill.effect {
                 CommanderSkillEffectSpec::Terrain {
@@ -750,7 +749,6 @@ impl CompiledCatalog {
                     id: skill.id,
                     geometry,
                     radius_q32: *sub_effect_range,
-                    line_length,
                     start_time_q32: *start_time,
                     interval_time_q32: *sub_effect_interval_time,
                     count: *sub_effect_count,
@@ -775,7 +773,6 @@ impl CompiledCatalog {
                         id: skill.id,
                         geometry,
                         radius_q32: radius,
-                        line_length,
                         start_time_q32: *start_time,
                         interval_time_q32: *sub_effect_interval_time,
                         count: *sub_effect_count,
@@ -789,7 +786,6 @@ impl CompiledCatalog {
                     id: skill.id,
                     geometry,
                     radius_q32: *effect_range,
-                    line_length,
                     // Support-unit countdown adds the 1 s appear duration (1 << 32).
                     start_time_q32: *start_time + (1_i64 << 32),
                     interval_time_q32: 0,
@@ -808,7 +804,6 @@ impl CompiledCatalog {
                     id: skill.id,
                     geometry,
                     radius_q32: *effect_range,
-                    line_length,
                     start_time_q32: *start_time,
                     interval_time_q32: 0,
                     count: 1,
@@ -818,7 +813,6 @@ impl CompiledCatalog {
                         id: skill.id,
                         geometry,
                         radius_q32: *sub_effect_range,
-                        line_length,
                         start_time_q32: 0,
                         interval_time_q32: 0,
                         count: 1,
@@ -1372,6 +1366,20 @@ impl CompiledCatalog {
         bytes: &[u8],
     ) -> Result<Option<crate::r#match::Match>, String> {
         Self::scope(self, || crate::r#match::read(bytes))
+    }
+
+    /// Parses a `kind: match` YAML document once against this catalog,
+    /// returning both the typed [`Match`](crate::r#match::Match) and its raw
+    /// JSON header/action segments.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`crate::r#match::read_with_segments`] errors.
+    pub fn parse_match_with_segments(
+        self: &Arc<Self>,
+        bytes: &[u8],
+    ) -> Result<Option<(crate::r#match::Match, crate::r#match::MatchSegmentsJson)>, String> {
+        Self::scope(self, || crate::r#match::read_with_segments(bytes))
     }
 
     /// Serializes a [`crate::r#match::Match`] into canonical YAML under this catalog.

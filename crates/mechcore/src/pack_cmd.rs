@@ -9,8 +9,8 @@ use mechcore_document::{
     inspect_pack,
     pack_profile::{
         clear_active_profile, list_profiles, normalize_stored_entry, read_active_profile,
-        remove_profile, resolve_pack_profile, resolve_profile_target_in, resolve_stored_profile,
-        save_profile, set_active_profile,
+        remove_profile, resolve_pack_profile, resolve_pack_target, resolve_profile_target_in,
+        resolve_stored_profile, save_profile, set_active_profile, store_root,
     },
 };
 use mechcore_engine::{MechEngine, PackInfo};
@@ -19,8 +19,7 @@ use serde::Serialize;
 use crate::cli::{Args, Failure, Format, Outcome, Verdict, emit};
 use crate::pack_store::{
     AvailablePack, InstalledPack, SourceStatus, install_pack, list_available, list_installed,
-    remove_pack, resolve_pack_target, source_add, source_list, source_remove, source_update,
-    store_root,
+    remove_pack, source_add, source_list, source_remove, source_update,
 };
 
 #[derive(Serialize)]

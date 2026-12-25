@@ -22,7 +22,7 @@ fn ref_catalog() -> &'static Arc<SimulationCatalog> {
     static CATALOG: OnceLock<Arc<SimulationCatalog>> = OnceLock::new();
     CATALOG.get_or_init(|| {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        let pack = mechcore_document::ModPack::load_dir(dir).expect("packs/reference loads");
+        let pack = mechcore_document::ModPack::load(dir).expect("packs/reference loads");
         Arc::new(SimulationCatalog::from_pack(&pack).expect("reference simulation catalog builds"))
     })
 }

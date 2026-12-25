@@ -28,8 +28,6 @@ pub mod timeline;
 pub use document::{DocumentKind, identify, read_file};
 pub use engine::{MechEngine, PackInfo};
 pub use error::{Error, ErrorKind, Result};
-#[cfg(feature = "pack-archive")]
-pub use mechcore_document::{BundleReport, bundle_pack_dir};
 pub use mechcore_document::{
     CompiledCatalog, Fight, Layout, ModPack, PackKind, PackManifest, assets,
     r#match::{Action, Match, MatchFormat, TurnActions},
@@ -43,6 +41,6 @@ pub use simulate::{
     SimulationOptions, SimulationResult,
 };
 pub use state::{
-    ActActions, ActResult, AdvanceOptions, AdvanceResult, MatchGame, MatchOptions, StateContext,
-    StatelessAdvance,
+    ActActions, ActResult, AdvanceOptions, AdvanceResult, MatchGame, MatchOptions, PreparedCombat,
+    PreparedFight, RawActActions, StateContext, StatelessAdvance,
 };

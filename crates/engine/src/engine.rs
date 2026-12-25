@@ -136,20 +136,7 @@ impl MechEngine {
         })
     }
 
-    /// Loads a base `.mpack` archive and ordered overlay `.mpack` archives
-    /// purely from in-memory bytes (works on both native and `wasm32` targets).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`crate::error::ErrorKind::Refused`] if archive parsing,
-    /// overlay merging, or catalog/behavior validation fails.
-    #[cfg(feature = "archive-memory")]
-    pub fn from_pack_bytes(base_bytes: &[u8], overlay_bytes: &[&[u8]]) -> Result<Self> {
-        let pack = ModPack::load_mpack_bytes(base_bytes, overlay_bytes).map_err(Error::refused)?;
-        Self::from_pack(&pack)
-    }
-
-    /// Compiles a [`MechEngine`] from in-memory JSON strings (for WASM, RPC, and tests).
+    /// Compiles a [`MechEngine`] from in-memory JSON strings (for embedded hosts, RPC, and tests).
     ///
     /// In-memory engines start with no loaded assets; chain
     /// [`MechEngine::with_loaded_assets`] to attach assets validated via
@@ -203,7 +190,7 @@ impl MechEngine {
         }
     }
 
-    /// Attaches pre-validated in-memory [`LoadedAssets`] (for WASM, RPC, or
+    /// Attaches pre-validated in-memory [`LoadedAssets`] (for embedded, RPC, or
     /// test hosts) without affecting simulation state or pack fingerprinting.
     #[must_use]
     pub fn with_loaded_assets(mut self, assets: LoadedAssets) -> Self {
@@ -256,7 +243,7 @@ impl MechEngine {
     /// # Errors
     ///
     /// Returns [`crate::error::ErrorKind::Failed`] on serialization error.
-    pub fn serialize_loaded_assets_json(assets: &LoadedAssets) -> Result<Value> {
+    fn serialize_loaded_assets_json(assets: &LoadedAssets) -> Result<Value> {
         serde_json::to_value(ExportedAssetsRef {
             manifest: &assets.manifest,
             i18n: &assets.i18n,

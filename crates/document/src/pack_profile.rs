@@ -199,22 +199,31 @@ pub fn profile_file_path(store: &Path, name: &str) -> Result<PathBuf, ProfileErr
     Ok(profiles_dir(store).join(format!("{name}.json")))
 }
 
+/// Returns `true` if `value` is a valid lowercase identifier (`[a-z0-9_-]+`).
+#[must_use]
+pub fn is_valid_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
+}
+
+fn validate_identifier(label: &str, value: &str) -> Result<(), ProfileError> {
+    if is_valid_identifier(value) {
+        return Ok(());
+    }
+    Err(ProfileError::usage(format!(
+        "invalid {label} {value:?}: must be non-empty lowercase ASCII alphanumeric, '-' or '_'"
+    )))
+}
+
 /// Validates a profile name (`[a-z0-9_-]+`).
 ///
 /// # Errors
 ///
 /// Returns [`ProfileErrorKind::Usage`] if invalid.
 pub fn validate_profile_name(name: &str) -> Result<(), ProfileError> {
-    if !name.is_empty()
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
-    {
-        return Ok(());
-    }
-    Err(ProfileError::usage(format!(
-        "invalid profile name {name:?}: must be non-empty lowercase ASCII alphanumeric, '-' or '_'"
-    )))
+    validate_identifier("profile name", name)
 }
 
 /// Validates a pack identifier (`[a-z0-9_-]+`).
@@ -223,16 +232,7 @@ pub fn validate_profile_name(name: &str) -> Result<(), ProfileError> {
 ///
 /// Returns [`ProfileErrorKind::Usage`] if invalid.
 pub fn validate_pack_id(id: &str) -> Result<(), ProfileError> {
-    if !id.is_empty()
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
-    {
-        return Ok(());
-    }
-    Err(ProfileError::usage(format!(
-        "invalid pack id {id:?}: must be non-empty lowercase ASCII alphanumeric, '-' or '_'"
-    )))
+    validate_identifier("pack id", id)
 }
 
 /// Validates a single pack version segment (no path traversal or whitespace).
@@ -346,7 +346,7 @@ pub fn resolve_in_store(
         }
         return Err(ProfileError::usage(format!(
             "{} {id}@{ver} is not installed in Pack Store ({}); pass a path or install it with `mechcore pack add`",
-            kind_label(kind),
+            kind.label(),
             store.display()
         )));
     }
@@ -354,7 +354,7 @@ pub fn resolve_in_store(
     let Some(latest) = versions.last() else {
         return Err(ProfileError::usage(format!(
             "{} {id:?} is not installed in Pack Store ({}); pass a path or install it with `mechcore pack add`",
-            kind_label(kind),
+            kind.label(),
             store.display()
         )));
     };
@@ -414,7 +414,7 @@ pub fn resolve_pack_entry_in(
     if raw.trim().is_empty() {
         return Err(ProfileError::usage(format!(
             "{} target must not be empty",
-            kind_label(kind)
+            kind.label()
         )));
     }
     let path = Path::new(raw);
@@ -448,7 +448,7 @@ pub fn normalize_stored_entry(raw: &str, kind: PackKind) -> Result<String, Profi
     if trimmed.is_empty() {
         return Err(ProfileError::usage(format!(
             "{} target must not be empty",
-            kind_label(kind)
+            kind.label()
         )));
     }
     if is_explicit_path(trimmed) {
@@ -874,14 +874,12 @@ pub fn resolve_effective_profile(
     resolve_stored_profile(&store, &active_name).map(Some)
 }
 
-const fn kind_label(kind: PackKind) -> &'static str {
-    match kind {
-        PackKind::Pack => "pack",
-        PackKind::Overlay => "overlay",
-    }
-}
-
-fn read_sorted_subdirs(dir: &Path) -> Result<Vec<String>, ProfileError> {
+/// Returns sorted non-hidden immediate subdirectory names under `dir`.
+///
+/// # Errors
+///
+/// Returns [`ProfileErrorKind::Failed`] on directory I/O errors.
+pub fn read_sorted_subdirs(dir: &Path) -> Result<Vec<String>, ProfileError> {
     let entries = fs::read_dir(dir)
         .map_err(|error| ProfileError::failed(format!("cannot read {}: {error}", dir.display())))?;
     let mut names = Vec::new();

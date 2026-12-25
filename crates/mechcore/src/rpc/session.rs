@@ -17,6 +17,7 @@ use tokio::{
 use crate::{
     cli::Failure,
     rpc::{
+        CancelParams,
         engine::{ComputeJob, ComputePool, ComputeRuntime, RefStore, StateContext},
         wire::{IncomingMessage, ParsedFrame, RequestId, RpcError, ok_response_ref, parse_line},
     },
@@ -111,12 +112,6 @@ pub(crate) enum SolveOutcome {
     },
     TimedOut,
     Failed(Failure),
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CancelParams {
-    id: RequestId,
 }
 
 #[derive(Deserialize)]

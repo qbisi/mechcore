@@ -255,10 +255,26 @@ impl ProfileSpec {
         resolve_effective_profile(self.cli_profile.as_deref()).map_err(Failure::from)
     }
 
-    /// Resolved path to propagate to child Bot processes via `MECHCORE_PROFILE`.
+    fn resolve_required(&self, command: &str) -> Result<ResolvedProfile, Failure> {
+        self.resolve()?.ok_or_else(|| {
+            Failure::usage(format!(
+                "{command} requires a ModPack profile: pass --profile <path|name|id[@ver]>, set MECHCORE_PROFILE, or activate one with `mechcore pack profile use <name>`"
+            ))
+        })
+    }
+
+    /// Loads the required [`MechEngine`] together with the resolved
+    /// `MECHCORE_PROFILE` path to propagate to child Bot processes in one
+    /// profile resolution.
     #[cfg(feature = "rpc")]
-    pub(crate) fn env_profile_path(&self) -> Result<Option<PathBuf>, Failure> {
-        Ok(self.resolve()?.map(|resolved| resolved.env_value()))
+    pub(crate) fn load_required_with_env_path(
+        &self,
+        command: &str,
+    ) -> Result<(Arc<MechEngine>, PathBuf), Failure> {
+        let resolved = self.resolve_required(command)?;
+        let env_path = resolved.env_value();
+        let engine = MechEngine::load_resolved_profile(&resolved)?;
+        Ok((Arc::new(engine), env_path))
     }
 
     /// Loads the required [`MechEngine`] for commands that depend on a `ModPack` profile.
@@ -268,11 +284,7 @@ impl ProfileSpec {
     /// Returns [`Kind::Usage`] when no profile is configured or found in Pack
     /// Store, or propagates pack-loading refusals.
     pub(crate) fn load_required(&self, command: &str) -> Result<Arc<MechEngine>, Failure> {
-        let Some(resolved) = self.resolve()? else {
-            return Err(Failure::usage(format!(
-                "{command} requires a ModPack profile: pass --profile <path|name|id[@ver]>, set MECHCORE_PROFILE, or activate one with `mechcore pack profile use <name>`"
-            )));
-        };
+        let resolved = self.resolve_required(command)?;
         let engine = MechEngine::load_resolved_profile(&resolved)?;
         Ok(Arc::new(engine))
     }

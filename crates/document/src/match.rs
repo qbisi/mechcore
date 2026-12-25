@@ -1391,6 +1391,10 @@ pub fn read(bytes: &[u8]) -> Result<Option<Match>, String> {
     let Some(stated) = crate::opening::stated(bytes)? else {
         return Ok(None);
     };
+    read_from_stated(stated).map(Some)
+}
+
+fn read_from_stated(stated: crate::opening::Stated) -> Result<Match, String> {
     let side = |name: &str, side: crate::opening::StatedSide| {
         let choose = match &side.opening {
             None => None,
@@ -1427,7 +1431,7 @@ pub fn read(bytes: &[u8]) -> Result<Option<Match>, String> {
             seed: side.seed,
         })
     };
-    Ok(Some(Match {
+    Ok(Match {
         has_opening: stated.has_opening,
         game_build: stated.build,
         source: stated.source,
@@ -1439,7 +1443,7 @@ pub fn read(bytes: &[u8]) -> Result<Option<Match>, String> {
         red: side("red", stated.red)?,
         turns: stated.turns,
         result: stated.result,
-    }))
+    })
 }
 
 /// The header shared by the document and decision-view writers.
@@ -1626,63 +1630,74 @@ pub(crate) struct RoundSegments {
     pub(crate) actions: Option<Value>,
 }
 
-/// A parsed match stream whose raw segment payloads are converted to JSON
-/// values so external callers do not depend on `yaml_serde`.
+/// Raw JSON-valued header and action segments of a parsed match stream so
+/// external callers do not depend on `yaml_serde` or re-parse the YAML.
 #[derive(Debug)]
 pub struct MatchSegmentsJson {
     pub header: serde_json::Value,
-    pub opening_state: Option<serde_json::Value>,
+    pub has_opening_state: bool,
     pub opening: Option<serde_json::Value>,
     pub rounds: Vec<RoundSegmentsJson>,
     pub result: Option<MatchResult>,
 }
 
-/// One deployment round's JSON segment payloads inside [`MatchSegmentsJson`].
+/// One deployment round's number and optional raw action segment inside
+/// [`MatchSegmentsJson`].
 #[derive(Debug)]
 pub struct RoundSegmentsJson {
     pub round: i32,
-    pub state: serde_json::Value,
     pub actions: Option<serde_json::Value>,
 }
 
-/// Reads a match stream into JSON-valued segments, or `None` when the file is
-/// not a match.
+/// Parses a match stream once, returning both the validated [`Match`] and its
+/// raw JSON header/action segments, or `None` when the file is not a match.
+///
+/// Unlike converting every round's raw `state` YAML to JSON, this only
+/// materializes the header and action segments alongside the typed [`Match`].
 ///
 /// # Errors
 ///
-/// Returns an error if the match stream grammar is invalid or any segment
-/// carries a non-JSON-representable YAML value.
-pub fn segments_json(bytes: &[u8]) -> Result<Option<MatchSegmentsJson>, String> {
+/// Returns an error if the match stream grammar is invalid, the build does not
+/// match the active pack, a segment cannot be deserialized, or a header/action
+/// segment carries a non-JSON-representable YAML value.
+pub fn read_with_segments(bytes: &[u8]) -> Result<Option<(Match, MatchSegmentsJson)>, String> {
     let Some(stream) = segments(bytes)? else {
         return Ok(None);
     };
-    let header = yaml_to_json(stream.header)?;
-    let opening_state = stream.opening_state.map(yaml_to_json).transpose()?;
-    let opening = stream.opening.map(yaml_to_json).transpose()?;
+    let stated_build = stream.header.get("build").and_then(Value::as_str);
+    crate::economy::require_current_build(stated_build)?;
+    let segments_json = segments_to_json(&stream)?;
+    let stated = crate::opening::stated_from_segments(stream)?;
+    let game = read_from_stated(stated)?;
+    Ok(Some((game, segments_json)))
+}
+
+fn segments_to_json(stream: &Segments) -> Result<MatchSegmentsJson, String> {
+    let header = yaml_to_json(&stream.header)?;
+    let opening = stream.opening.as_ref().map(yaml_to_json).transpose()?;
     let rounds = stream
         .rounds
-        .into_iter()
+        .iter()
         .map(|round| {
             Ok(RoundSegmentsJson {
                 round: round.round,
-                state: yaml_to_json(round.state)?,
-                actions: round.actions.map(yaml_to_json).transpose()?,
+                actions: round.actions.as_ref().map(yaml_to_json).transpose()?,
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
-    Ok(Some(MatchSegmentsJson {
+    Ok(MatchSegmentsJson {
         header,
-        opening_state,
+        has_opening_state: stream.opening_state.is_some(),
         opening,
         rounds,
-        result: stream.result,
-    }))
+        result: stream.result.clone(),
+    })
 }
 
-fn yaml_to_json(value: Value) -> Result<serde_json::Value, String> {
+fn yaml_to_json(value: &Value) -> Result<serde_json::Value, String> {
     match value {
         Value::Null => Ok(serde_json::Value::Null),
-        Value::Bool(b) => Ok(serde_json::Value::Bool(b)),
+        Value::Bool(b) => Ok(serde_json::Value::Bool(*b)),
         Value::Number(n) => {
             if let Some(i) = n.as_i64() {
                 Ok(serde_json::Value::Number(i.into()))
@@ -1696,9 +1711,9 @@ fn yaml_to_json(value: Value) -> Result<serde_json::Value, String> {
                 Err(format!("unsupported YAML number: {n}"))
             }
         }
-        Value::String(s) => Ok(serde_json::Value::String(s)),
+        Value::String(s) => Ok(serde_json::Value::String(s.clone())),
         Value::Sequence(items) => items
-            .into_iter()
+            .iter()
             .map(yaml_to_json)
             .collect::<Result<Vec<_>, _>>()
             .map(serde_json::Value::Array),
@@ -1706,7 +1721,7 @@ fn yaml_to_json(value: Value) -> Result<serde_json::Value, String> {
             let mut map = serde_json::Map::with_capacity(entries.len());
             for (k, v) in entries {
                 let key = match k {
-                    Value::String(s) => s,
+                    Value::String(s) => s.clone(),
                     Value::Number(n) => n.to_string(),
                     Value::Bool(b) => b.to_string(),
                     Value::Null => "null".to_owned(),
@@ -1716,7 +1731,7 @@ fn yaml_to_json(value: Value) -> Result<serde_json::Value, String> {
             }
             Ok(serde_json::Value::Object(map))
         }
-        Value::Tagged(tagged) => yaml_to_json(tagged.value),
+        Value::Tagged(tagged) => yaml_to_json(&tagged.value),
     }
 }
 
@@ -3249,5 +3264,110 @@ mod tests {
         );
         assert_ne!(tampered, expanded);
         assert!(super::read(tampered.as_bytes()).is_err());
+    }
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+    use std::path::Path;
+    use std::sync::Arc;
+
+    fn reference_catalog() -> Arc<crate::CompiledCatalog> {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+        Arc::new(crate::CompiledCatalog::load_pack(dir).expect("reference pack compiles"))
+    }
+
+    #[test]
+    fn parse_match_with_segments_parses_once_and_preserves_header_and_actions() {
+        let catalog = reference_catalog();
+        let side = |name: &str| MatchSide {
+            name: name.to_owned(),
+            elo_score: None,
+            opening: Opening {
+                choose: None,
+                offers: Vec::new(),
+            },
+            constructions: Vec::new(),
+            tech_loadout: BTreeMap::new(),
+            reactor_core: None,
+            seed: None,
+        };
+        let sniper_id = catalog.units["sniper"].id;
+        let game = Match {
+            has_opening: false,
+            game_build: catalog.build.clone(),
+            source: Source::Simulator,
+            reinforce: false,
+            max_round: 10,
+            map_id: 1021,
+            seed: 7,
+            blue: side("blue"),
+            red: side("red"),
+            turns: vec![Turn {
+                round: 1,
+                state: State {
+                    blue: SideState {
+                        reactor_core: 3000,
+                        supply: 200,
+                        tower_strengthen_levels: vec![0, 0],
+                        ..SideState::default()
+                    },
+                    red: SideState {
+                        reactor_core: 3000,
+                        supply: 200,
+                        tower_strengthen_levels: vec![0, 0],
+                        ..SideState::default()
+                    },
+                    ..State::default()
+                },
+                actions: TurnActions {
+                    blue: vec![Action::UnlockUnit { unit: sniper_id }],
+                    red: Vec::new(),
+                },
+            }],
+            result: None,
+        };
+        let yaml = catalog
+            .canonical_match_yaml(&game)
+            .expect("serialize reference match");
+
+        let (parsed, segments) = catalog
+            .parse_match_with_segments(yaml.as_bytes())
+            .expect("parse match with segments")
+            .expect("is a match");
+        let parsed_plain = catalog
+            .parse_match_yaml(yaml.as_bytes())
+            .expect("parse match yaml")
+            .expect("is a match");
+        assert_eq!(parsed, parsed_plain);
+        assert_eq!(segments.header["kind"], "match");
+        assert_eq!(segments.header["build"], catalog.build);
+        assert!(!segments.has_opening_state);
+        assert!(segments.opening.is_none());
+        assert_eq!(segments.rounds.len(), 1);
+        assert_eq!(segments.rounds[0].round, 1);
+        let actions = segments.rounds[0]
+            .actions
+            .as_ref()
+            .expect("round 1 has actions");
+        assert_eq!(actions["blue"][0]["type"], "unlock_unit");
+        assert_eq!(actions["blue"][0]["name"], "sniper");
+        assert!(segments.result.is_none());
+
+        // Non-match document returns Ok(None).
+        assert!(
+            catalog
+                .parse_match_with_segments(b"kind: layout\nround: 1\n")
+                .expect("non-match")
+                .is_none()
+        );
+
+        // Wrong build fails closed.
+        let wrong_build = yaml.replace(&format!("build: {}", catalog.build), "build: 9.9.9");
+        let err = catalog
+            .parse_match_with_segments(wrong_build.as_bytes())
+            .unwrap_err();
+        assert!(err.contains("9.9.9"), "{err}");
     }
 }

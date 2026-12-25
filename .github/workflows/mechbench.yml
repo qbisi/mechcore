@@ -6,15 +6,11 @@ on:
     branches: [master]
     paths:
       - apps/mechbench/**
-      - crates/document/**
-      - packs/**
       - rust-toolchain.toml
       - .github/workflows/mechbench.yml
   pull_request:
     paths:
       - apps/mechbench/**
-      - crates/document/**
-      - packs/**
       - rust-toolchain.toml
       - .github/workflows/mechbench.yml
 

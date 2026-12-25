@@ -138,10 +138,11 @@ fn dispatch(command: &str, arguments: Args, profile: &ProfileSpec) -> Option<Out
         "arena" => {
             #[cfg(feature = "rpc")]
             {
-                profile.load_required("arena").and_then(|engine| {
-                    let env_profile = profile.env_profile_path()?;
-                    arena::run(arguments, &engine, env_profile.as_deref())
-                })
+                profile
+                    .load_required_with_env_path("arena")
+                    .and_then(|(engine, env_profile)| {
+                        arena::run(arguments, &engine, Some(env_profile.as_path()))
+                    })
             }
             #[cfg(not(feature = "rpc"))]
             {
@@ -169,10 +170,11 @@ fn dispatch(command: &str, arguments: Args, profile: &ProfileSpec) -> Option<Out
         "solve" => {
             #[cfg(feature = "rpc")]
             {
-                profile.load_required("solve").and_then(|engine| {
-                    let env_profile = profile.env_profile_path()?;
-                    solve::run(arguments, &engine, env_profile.as_deref())
-                })
+                profile
+                    .load_required_with_env_path("solve")
+                    .and_then(|(engine, env_profile)| {
+                        solve::run(arguments, &engine, Some(env_profile.as_path()))
+                    })
             }
             #[cfg(not(feature = "rpc"))]
             {

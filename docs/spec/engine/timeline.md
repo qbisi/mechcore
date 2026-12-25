@@ -16,7 +16,7 @@
 - [`mcfr.md`](../mcfr/mcfr.md)：定义权威录制的逐帧表、身份清单（`identities.json`）、事件表与结算（`Settlement`）；`Timeline` 的所有战斗实体、身份归属、状态机与事件严格投影自 MCFR，绝不另建启发式归属或独立事件语义；
 - [`stream.md`](../mcfr/stream.md)：定义 `TimelineBuilder` 作为标准 `FrameSink` 消费实时帧流或归档回放的流式生命周期（`on_start` → 可选 `on_identity_delta` → 逐帧 `on_tick` → `on_finish`），支持模拟器零全量内存录制直出时间轴；
 - [`pack.md`](../document/pack.md)：定义运行时 `ModPack` 规则包及其前端视觉与本地化资产清单（`assets/manifest.json`、`assets/i18n/<locale>.json`）；
-- [`engine.md`](engine.md)：定义生成 `Timeline` 的 Rust 门面入口（`prepare_session`、`compute_round`、`timeline_from_recording`）与错误分类；
+- [`engine.md`](engine.md)：定义生成 `Timeline` 的 Rust 门面入口（`prepare_session`、`compute_round`、`timeline_from_recording`、`timeline_from_layout`、`timeline_from_state` 与 `TimelineView`）与错误分类；
 - [`layout.md`](../document/layout.md)、[`match.md`](../document/match.md)、[`state.md`](../document/state.md)：定义战前布局、对局开局态与部署动作（`opening`、`rosters`、`arsenals`、`cores` 的经济与历史价格来源）。
 
 ### 引擎层与渲染宿主层的职责分层

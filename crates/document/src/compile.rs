@@ -841,17 +841,12 @@ pub fn validate_battle_skill_path(type_name: &str, positions: &[Position]) -> Re
     };
     for (index, pair) in positions.windows(2).enumerate() {
         let [from, to] = pair else { unreachable!() };
-        let nearest = |a: i32, b: i32| {
-            let delta = (i64::from(b) - i64::from(a)).abs();
-            let opens_towards_source = (b > 0 && a > b) || (b < 0 && a < b) || b == 0;
-            (delta - i64::from(opens_towards_source)).max(0)
-        };
         let dx = i64::from(to.x) - i64::from(from.x);
         let dy = i64::from(to.y) - i64::from(from.y);
         let squared = i128::from(dx) * i128::from(dx) + i128::from(dy) * i128::from(dy);
         let limit = i128::from(max_segment) * i128::from(max_segment);
-        let nx = i128::from(nearest(from.x, to.x));
-        let ny = i128::from(nearest(from.y, to.y));
+        let (nx, _) = truncation_axis_bounds(from.x, to.x);
+        let (ny, _) = truncation_axis_bounds(from.y, to.y);
         let nearest_squared = nx * nx + ny * ny;
         // A diagonal float normalization can cross an open truncation edge
         // even when its cell only touches the disc. Axis-aligned normalization
@@ -904,33 +899,41 @@ pub fn project_line_endpoints(from: Position, aim: Position, length: i64) -> Pos
     }
 }
 
+/// Returns the closed `[lo, hi]` interval of real coordinates that truncate
+/// toward zero to integer `v`.
+fn truncation_cell(v: i32) -> (i64, i64) {
+    let v = i64::from(v);
+    match v.cmp(&0) {
+        std::cmp::Ordering::Greater => (v, v + 1),
+        std::cmp::Ordering::Less => (v - 1, v),
+        std::cmp::Ordering::Equal => (-1, 1),
+    }
+}
+
+/// Returns `(min_distance, max_distance)` from `origin` to the toward-zero
+/// truncation cell of `target`.
+fn truncation_axis_bounds(origin: i32, target: i32) -> (i128, i128) {
+    let origin = i64::from(origin);
+    let (lo, hi) = truncation_cell(target);
+    let near = if (lo..=hi).contains(&origin) {
+        0
+    } else {
+        (origin - lo).abs().min((origin - hi).abs())
+    };
+    let far = (origin - lo).abs().max((origin - hi).abs());
+    (i128::from(near), i128::from(far))
+}
+
 fn is_within_line_truncation_cell(from: Position, aim: Position, length: i64) -> bool {
-    let cell = |v: i32| -> (i64, i64) {
-        let v = i64::from(v);
-        match v.cmp(&0) {
-            std::cmp::Ordering::Greater => (v, v + 1),
-            std::cmp::Ordering::Less => (v - 1, v),
-            std::cmp::Ordering::Equal => (-1, 1),
-        }
-    };
-    let axis_bounds = |origin: i64, (lo, hi): (i64, i64)| -> (i128, i128) {
-        let near = if (lo..=hi).contains(&origin) {
-            0
-        } else {
-            (origin - lo).abs().min((origin - hi).abs())
-        };
-        let far = (origin - lo).abs().max((origin - hi).abs());
-        (i128::from(near), i128::from(far))
-    };
-    let (near_x, far_x) = axis_bounds(i64::from(from.x), cell(aim.x));
-    let (near_y, far_y) = axis_bounds(i64::from(from.y), cell(aim.y));
+    let (near_x, far_x) = truncation_axis_bounds(from.x, aim.x);
+    let (near_y, far_y) = truncation_axis_bounds(from.y, aim.y);
     let min_sq = near_x * near_x + near_y * near_y;
     let max_sq = far_x * far_x + far_y * far_y;
     let target_sq = i128::from(length) * i128::from(length);
     min_sq <= target_sq && target_sq <= max_sq
 }
 
-fn project_battle_skill_positions(
+pub(crate) fn project_battle_skill_positions(
     positions: &[Position],
     shape: BattleSkillShape,
 ) -> Vec<Position> {
