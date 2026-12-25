@@ -46,6 +46,8 @@ pub struct PackInfo {
     pub version: String,
     pub compat_build: String,
     pub fingerprint: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub behavior_machines: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -116,6 +118,19 @@ impl MechEngine {
         })
     }
 
+    /// Loads a base `.mpack` archive and ordered overlay `.mpack` archives
+    /// purely from in-memory bytes (works on both native and `wasm32` targets).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] if archive parsing,
+    /// overlay merging, or catalog/behavior validation fails.
+    #[cfg(feature = "archive-memory")]
+    pub fn from_pack_bytes(base_bytes: &[u8], overlay_bytes: &[&[u8]]) -> Result<Self> {
+        let pack = ModPack::load_mpack_bytes(base_bytes, overlay_bytes).map_err(Error::refused)?;
+        Self::from_pack(&pack)
+    }
+
     /// Compiles a [`MechEngine`] from in-memory JSON strings (for WASM, RPC, and tests).
     ///
     /// In-memory engines start with no loaded assets; chain
@@ -130,8 +145,28 @@ impl MechEngine {
         catalog_json: &str,
         aliases_json: Option<&str>,
     ) -> Result<Self> {
-        let pack = ModPack::from_json(manifest_json, catalog_json, aliases_json)
-            .map_err(Error::refused)?;
+        Self::from_pack_json_with_behaviors(manifest_json, catalog_json, aliases_json, None)
+    }
+
+    /// Compiles a [`MechEngine`] from in-memory JSON strings, including an
+    /// optional pre-merged `behaviors` JSON document.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] if parsing or validation fails.
+    pub fn from_pack_json_with_behaviors(
+        manifest_json: Option<&str>,
+        catalog_json: &str,
+        aliases_json: Option<&str>,
+        behaviors_json: Option<&str>,
+    ) -> Result<Self> {
+        let pack = ModPack::from_json_with_behaviors(
+            manifest_json,
+            catalog_json,
+            aliases_json,
+            behaviors_json,
+        )
+        .map_err(Error::refused)?;
         let simulation = SimulationCatalog::from_pack(&pack)
             .map(Arc::new)
             .map_err(|error| Error::refused(error.to_string()))?;
@@ -250,6 +285,12 @@ impl MechEngine {
             version: doc.pack_version.clone(),
             compat_build: doc.build.clone(),
             fingerprint: doc.fingerprint.clone(),
+            behavior_machines: doc
+                .behaviors
+                .machines
+                .iter()
+                .map(|m| m.id.clone())
+                .collect(),
         }
     }
 

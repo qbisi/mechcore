@@ -222,12 +222,63 @@ function WorkbenchApp() {
     setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
   }, []);
 
+  const handleLoadMpackFiles = useCallback(
+    async (files: FileList) => {
+      if (!client.loadMpackBytes) return;
+      try {
+        setError(null);
+        const buffers = await Promise.all(
+          Array.from(files).map(async (f) => ({
+            name: f.name,
+            bytes: new Uint8Array(await f.arrayBuffer()),
+          })),
+        );
+        buffers.sort((a, b) => {
+          const aOverlay = /overlay|fsm/i.test(a.name) ? 1 : 0;
+          const bOverlay = /overlay|fsm/i.test(b.name) ? 1 : 0;
+          return aOverlay - bOverlay || a.name.localeCompare(b.name);
+        });
+        const [base, ...rest] = buffers;
+        const caps = await client.loadMpackBytes(
+          base.bytes,
+          rest.map((item) => item.bytes),
+        );
+        const [cat, modPackAssets] = await Promise.all([
+          client.getCatalog(),
+          client.getAssets().catch(() => null),
+        ]);
+        setCapabilities(caps);
+        setCatalog(cat);
+        setPackAssets(modPackAssets);
+        setSessions([]);
+        setActiveSessionId(null);
+        const loadedAssets = await loadRawPlayerAssets({
+          packAssets: modPackAssets,
+          resolveAssetUrl: client.resolveAssetUrl
+            ? (ref) => client.resolveAssetUrl!(ref)
+            : undefined,
+        });
+        setBaseAssets(loadedAssets);
+      } catch (err) {
+        setError(
+          err instanceof EngineClientError
+            ? `${err.kind}: ${err.message}`
+            : err instanceof Error
+              ? err.message
+              : String(err),
+        );
+      }
+    },
+    [client],
+  );
+
   return (
     <div className="app-shell">
       <HeaderBar
         activeTab={activeTab}
         capabilities={capabilities}
         onTabChange={setActiveTab}
+        onLoadMpackFiles={client.loadMpackBytes ? handleLoadMpackFiles : undefined}
       />
 
       {error && (

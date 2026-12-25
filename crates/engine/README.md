@@ -4,8 +4,8 @@ Stateless Rust facade over `mechcore`'s rules, simulation, settlement, and
 timeline projection layers.
 
 The `mechcore` CLI and external Rust hosts use this crate via `MechEngine`
-(explicitly constructed from a `ModPack` directory, overlays, or JSON strings)
-for
+(explicitly constructed from a `ModPack` directory, `.mpack` bytes, overlays,
+or JSON strings) for
 
 - active pack metadata (`pack_info`), static catalog export
   (`export_catalog_json`), and opt-in `ModPack` visual/i18n asset loading and

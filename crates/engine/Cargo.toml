@@ -6,8 +6,10 @@ rust-version.workspace = true
 
 [features]
 default = ["archive", "parallel", "timeline", "convert"]
+archive-memory = ["mechcore-document/archive-memory"]
+pack-archive = ["archive-memory", "mechcore-document/archive"]
 archive = [
-    "mechcore-document/archive",
+    "pack-archive",
     "mechcore-mcfr/archive",
     "mechcore-simulation/archive",
 ]

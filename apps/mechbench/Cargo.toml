@@ -14,7 +14,7 @@ rust-version = "1.89"
 [workspace.dependencies]
 axum = "0.8"
 mechbench-core = { path = "crates/core" }
-mechcore-engine = { path = "../../crates/engine", default-features = false, features = ["timeline", "convert"] }
+mechcore-engine = { path = "../../crates/engine", default-features = false, features = ["archive-memory", "timeline", "convert"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"

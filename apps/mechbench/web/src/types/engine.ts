@@ -6,6 +6,7 @@ export interface HostCapabilities {
   pack_id?: string;
   pack_version?: string;
   fingerprint?: string;
+  behavior_machines?: string[];
   has_pack_assets?: boolean;
   local_library: boolean;
 }

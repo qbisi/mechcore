@@ -2,6 +2,7 @@
 
 interface WasmEngineInstance {
   gameBuild(): string;
+  packInfoJson(): string;
   getCatalogJson(): string;
   loadAssetsJson(manifestDirRel: string, manifestJson: string, i18nFilesJson: string): string;
   getAssetsJson(): string;
@@ -19,12 +20,26 @@ interface WasmBindingsModule {
       manifestJson: string | undefined,
       catalogJson: string,
       aliasesJson: string | undefined,
+      behaviorsJson?: string | undefined,
+    ): WasmEngineInstance;
+    fromPackBytes(
+      baseBytes: Uint8Array,
+      overlayBundle: Uint8Array | undefined,
     ): WasmEngineInstance;
   };
 }
 
+interface PackInfoPayload {
+  id: string;
+  version: string;
+  compat_build: string;
+  fingerprint: string;
+  behavior_machines?: string[];
+}
+
 type WorkerRequest =
   | { id: number; type: 'init'; wasmJsUrl: string; wasmBinaryUrl: string; packBaseUrl: string }
+  | { id: number; type: 'loadMpack'; baseBytes: Uint8Array; overlayBundle?: Uint8Array }
   | { id: number; type: 'getCatalog' }
   | { id: number; type: 'getAssets' }
   | { id: number; type: 'listSessions' }
@@ -43,11 +58,13 @@ type WorkerResponse =
   | { id: number; ok: true; value: unknown }
   | { id: number; ok: false; error: StructuredError };
 
+let wasmModule: WasmBindingsModule | null = null;
 let engine: WasmEngineInstance | null = null;
 let initPromise: Promise<WasmEngineInstance> | null = null;
 let packAssetsBase = '';
 let packAssetsManifestRel: string | null = null;
 let assetsPromise: Promise<unknown> | null = null;
+let embeddedMpackAssets = false;
 
 function parseWasmError(err: unknown): StructuredError {
   const raw = typeof err === 'string' ? err : err instanceof Error ? err.message : String(err);
@@ -81,17 +98,24 @@ async function initEngine(
     initPromise = (async () => {
       const mod = (await import(/* @vite-ignore */ wasmJsUrl)) as WasmBindingsModule;
       await mod.default({ module_or_path: wasmBinaryUrl });
+      wasmModule = mod;
       const base = packBaseUrl.endsWith('/') ? packBaseUrl : `${packBaseUrl}/`;
-      const [manifestJson, catalogRes, aliasesJson] = await Promise.all([
+      const [manifestJson, catalogRes, aliasesJson, behaviorsJson] = await Promise.all([
         fetchOptionalText(`${base}pack.json`),
         fetch(`${base}catalog.json`),
         fetchOptionalText(`${base}aliases.json`),
+        fetchOptionalText(`${base}behaviors.json`),
       ]);
       if (!catalogRes.ok) {
         throw new Error(`HTTP ${catalogRes.status} fetching ${base}catalog.json`);
       }
       const catalogJson = await catalogRes.text();
-      const instance = mod.MechbenchWasmEngine.fromPackJson(manifestJson, catalogJson, aliasesJson);
+      const instance = mod.MechbenchWasmEngine.fromPackJson(
+        manifestJson,
+        catalogJson,
+        aliasesJson,
+        behaviorsJson,
+      );
 
       let assetsManifestRel: string | null = null;
       if (manifestJson) {
@@ -115,6 +139,10 @@ async function initEngine(
 }
 
 async function loadOptionalAssets(inst: WasmEngineInstance): Promise<unknown> {
+  if (embeddedMpackAssets) {
+    const raw = inst.getAssetsJson();
+    return raw && raw !== 'null' ? JSON.parse(raw) : null;
+  }
   if (!packAssetsManifestRel) return null;
   if (!assetsPromise) {
     const rel = packAssetsManifestRel;
@@ -151,6 +179,18 @@ function requireEngine(): WasmEngineInstance {
   return engine;
 }
 
+function packMetaFromEngine(inst: WasmEngineInstance, hasPackAssets: boolean) {
+  const info = JSON.parse(inst.packInfoJson()) as PackInfoPayload;
+  return {
+    game_build: info.compat_build,
+    pack_id: info.id,
+    pack_version: info.version,
+    fingerprint: info.fingerprint,
+    behavior_machines: info.behavior_machines ?? [],
+    has_pack_assets: hasPackAssets,
+  };
+}
+
 self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
   const msg = event.data;
   try {
@@ -159,7 +199,27 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       const response: WorkerResponse = {
         id: msg.id,
         ok: true,
-        value: { game_build: inst.gameBuild(), has_pack_assets: Boolean(packAssetsManifestRel) },
+        value: packMetaFromEngine(inst, Boolean(packAssetsManifestRel)),
+      };
+      self.postMessage(response);
+      return;
+    }
+
+    if (msg.type === 'loadMpack') {
+      if (!wasmModule) {
+        throw new Error('WASM module has not been initialized');
+      }
+      const next = wasmModule.MechbenchWasmEngine.fromPackBytes(msg.baseBytes, msg.overlayBundle);
+      engine = next;
+      embeddedMpackAssets = true;
+      packAssetsManifestRel = null;
+      assetsPromise = null;
+      const rawAssets = next.getAssetsJson();
+      const hasAssets = Boolean(rawAssets && rawAssets !== 'null');
+      const response: WorkerResponse = {
+        id: msg.id,
+        ok: true,
+        value: packMetaFromEngine(next, hasAssets),
       };
       self.postMessage(response);
       return;
