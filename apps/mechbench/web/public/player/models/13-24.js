@@ -378,12 +378,13 @@ Models3D.unit(17, 'war_factory', (m, p, c) => {
 
 Models3D.unit(18, 'wraith', (m, p, c) => {
   // The outer band spins independently of the eight aiming ventral turrets.
+  const flyTransition = p.flyBlend > 0.02 && p.flyBlend < 0.98 ? Math.sin(p.flyBlend * Math.PI) : 0;
   m.group(0, 0, 0.39 * Math.sin(p.t * 1.9), 0, m.move * 0.11, 0, () => {
     m.cyl(0, 0, -0.13, 19.5, 19.5, 1.65, c.dark);
     m.cyl(0, 0, 0, 11, 11, 4, c.deep);
     m.cone(0, 0, 2, 10.8, 10.8, 3.7, c.team);
     m.ball(0, 0, 3.1, 4.8, 4.8, 3.1 + m.flash * 2, c.glow);
-    m.ball(0, 0, -1.5, 7, 7, 4.1, c.glow);
+    m.ball(0, 0, -1.5, 7 + flyTransition * 1.4, 7 + flyTransition * 1.4, 4.1 + flyTransition * 2.8, c.glow);
     if (m.detail) {
       for (let i = 0; i < 12; i++) {
         const a = Math.PI * i / 6 - p.t * 0.21;
@@ -468,15 +469,20 @@ function walkerFeet3D(m, p, c, span, reach, legs, plate) {
 }
 
 Models3D.unit(19, 'scorpion', (m, p, c) => {
-  walkerFeet3D(m, p, c, 11.1, 9.6, 6, c.white);
-  m.wedge(0, 0.94, 6.44, 9.37, 16.67, 4.73, c.steel);
+  const siege = Math.max(0, Math.min(1, p.attackMode || 0));
+  walkerFeet3D(m, p, c, 11.1 + siege * 1.1, 9.6 + siege * 0.6, 6, c.white);
+  const hullDrop = -0.75 * siege;
+  m.wedge(0, 0.94, 6.44 + hullDrop, 9.37, 16.67, 4.73, c.steel);
   for (const s of [-1, 1]) {
-    m.wedge(s * 3.78, 0.16, 7.68, 4.5, 13.82, 3.19, c.white, -s * 0.29, 0.06, s * 0.29);
+    m.wedge(s * 3.78, 0.16, 7.68 + hullDrop, 4.5, 13.82, 3.19, c.white, -s * 0.29, 0.06, s * 0.29);
+    if (siege > 0.02) {
+      m.box(s * 5.6, 1.2, 4.8 + hullDrop, 1.4 * siege, 7.2, 2.2, c.team, -s * 0.18);
+    }
   }
-  m.wedge(0, -4.61, 5.7, 6.1, 3.6, 2.69, c.team);
-  m.box(0, -6.48, 5.6, 4.48, 0.27, 0.86, c.glow);
-  if (m.detail) rearGrille3D(m, c, 0, 8.73, 5.7, 6.8, 2.77);
-  m.group(0, 0, 8.39, p.turret, 0, 0, () => {
+  m.wedge(0, -4.61, 5.7 + hullDrop, 6.1, 3.6, 2.69, c.team);
+  m.box(0, -6.48, 5.6 + hullDrop, 4.48, 0.27, 0.86, siege > 0.3 ? c.ice : c.glow);
+  if (m.detail) rearGrille3D(m, c, 0, 8.73, 5.7 + hullDrop, 6.8, 2.77);
+  m.group(0, 0, 8.39 + hullDrop, p.turret, 0.32 * siege, 0, () => {
     m.cyl(0, 0, 0, 8.9, 8.9, 2.9, c.steel);
     const back = 2.32 * m.kick;
     m.box(0, 2 + back, 3.4, 4, 16, 4.1, c.dark, 0, 0.09);
@@ -503,9 +509,18 @@ Models3D.unit(19, 'scorpion', (m, p, c) => {
 });
 
 Models3D.unit(20, 'fire_badger', (m, p, c) => {
+  const charging = p.mode === 'suicide_charge' || Boolean(p.invincible);
+  const chargeGlow = charging ? (0.75 + 0.25 * Math.sin(p.t * 22)) : 0;
   m.box(0, -0.48, 2.44, 8.7, 13.68, 3.37, c.dark);
-  m.wedge(0, -4.9, 3.82, 8.12, 5.4, 1.75, c.team, 0, 0.22);
-  m.cyl(0, 5.92, 5.28, 3.54, 3.54, 9.7, '#ef712b', 0, 0, Math.PI / 2);
+  m.wedge(0, -4.9, 3.82, 8.12, 5.4, 1.75, charging ? '#ffd15c' : c.team, 0, 0.22);
+  m.cyl(0, 5.92, 5.28, 3.54, 3.54, 9.7, charging ? '#ffae34' : '#ef712b', 0, 0, Math.PI / 2);
+  if (charging) {
+    const jet = 4.5 + 2.2 * chargeGlow;
+    for (const s of [-1, 1]) {
+      m.cone(s * 3.1, 7.4 + jet / 2, 3.4, 2.1, 2.1, jet, c.hot, 0, -Math.PI / 2);
+      m.cone(s * 3.1, 7.0 + jet * 0.35, 3.4, 1.1, 1.1, jet * 0.65, '#fff3b0', 0, -Math.PI / 2);
+    }
+  }
   for (const s of [-1, 1]) {
     trackPod3D(m, p, c, s * 4.5, -5.2, 3.65, 7.2, c.white);
     trackPod3D(m, p, c, s * 4.3, 3.3, 3.46, 6.75, c.pale);
@@ -561,7 +576,16 @@ Models3D.unit(20, 'fire_badger', (m, p, c) => {
 });
 
 Models3D.unit(21, 'sabertooth', (m, p, c) => {
-  m.box(0, 0, 3, 10.2, 18.7, 3.5, c.dark);
+  const siege = p.mode === 'siege' ? 1 : (p.mode === 'siege_unpack' ? Math.max(0, Math.min(1, p.modeBlend || 0)) : 0);
+  if (siege > 0.02) {
+    // Field Entrenchment earthwork spades / anchor plates deployed around tracks.
+    for (const s of [-1, 1]) {
+      m.wedge(s * (8.8 + 1.4 * siege), -7.4, 1.4 * siege, 3.4 * siege, 7.8, 2.8 * siege, c.steel, s * 0.22, 0.25);
+      m.box(s * (9.2 + 1.2 * siege), 6.2, 1.3 * siege, 3.0 * siege, 6.2, 2.6 * siege, c.dark, -s * 0.18);
+    }
+    m.wedge(0, -13.2 - 1.2 * siege, 1.6 * siege, 13.6 * siege, 3.4, 3.1 * siege, c.steel, 0, 0.42);
+  }
+  m.box(0, 0, 3 - 0.55 * siege, 10.2, 18.7, 3.5, c.dark);
   m.box(0, 0, 4.9, 5.38, 19.45, 2.43, c.white);
   m.box(0, -1.0, 6.18, 4.0, 12.2, 0.32, c.team);
   m.wedge(0, -9.11, 4.35, 7.18, 6.51, 3.51, c.white, 0, 0.22);
@@ -638,9 +662,16 @@ Models3D.unit(21, 'sabertooth', (m, p, c) => {
 });
 
 Models3D.unit(22, 'typhoon', (m, p, c) => {
-  walkerFeet3D(m, p, c, 9.94, 8.23, 4, c.team);
-  m.cyl(0, 0, 7.74, 6.64, 6.64, 4.76, c.steel);
-  m.group(0, 0, 11.46, p.turret, 0, 0, () => {
+  const siege = p.mode === 'siege' ? 1 : (p.mode === 'siege_unpack' ? Math.max(0, Math.min(1, p.modeBlend || 0)) : 0);
+  walkerFeet3D(m, p, c, 9.94 + 1.6 * siege, 8.23 + 0.9 * siege, 4, c.team);
+  if (siege > 0.02) {
+    for (const s of [-1, 1]) {
+      m.wedge(s * (8.6 + 1.4 * siege), -2.4, 2.4 * siege, 2.8 * siege, 9.4, 4.6 * siege, c.steel, s * 0.28);
+    }
+    m.wedge(0, -8.8 - 1.0 * siege, 2.2 * siege, 11.2 * siege, 2.8, 4.2 * siege, c.team, 0, 0.35);
+  }
+  m.cyl(0, 0, 7.74 - 1.3 * siege, 6.64, 6.64, 4.76, c.steel);
+  m.group(0, 0, 11.46 - 1.3 * siege, p.turret, 0, 0, () => {
     m.wedge(0, 0.92, 0, 10.74, 6.8, 5.8, c.white);
     m.wedge(0, -2.19, 0, 7.69, 3.7, 4.73, c.team);
     m.ball(0, -3.87, 0.63, 4.3, 3.6, 4.2, c.steel);

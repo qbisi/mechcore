@@ -3,7 +3,7 @@
   "defaults": {
     "skills": {
       "around": {
-        "anim": { "type": "spin", "windup_s": 0.65, "duration_s": 1.7 },
+        "anim": { "type": "spin", "windup_s": 0.6, "duration_s": 1.667, "params": { "non_interruptible": true } },
         "vfx": {
           "preset": "builtin:ring_slash",
           "params": { "color": "#ffc46b", "blade_color": "#ffffff", "spark_color": "#ffa13a" }
@@ -406,6 +406,7 @@
       "model": { "src": "models/25-2002.js", "rig": "builtin:default" },
       "skills": {
         "main": {
+          "anim": { "type": "post_attack_chain", "params": { "recoil_s": 1.917, "recharge_s": 0.978 } },
           "vfx": {
             "preset": "builtin:lightning",
             "params": { "style": "lightning", "outer": "#3b5ad9", "inner": "#e8f6ff", "end": "#77fffc", "width": 1.8, "fade_s": 0.35 }
@@ -423,7 +424,7 @@
           }
         },
         "whirlwind": {
-          "anim": { "type": "spin", "windup_s": 0.65, "duration_s": 1.7 },
+          "anim": { "type": "spin", "windup_s": 0.6, "duration_s": 1.667, "params": { "non_interruptible": true } },
           "vfx": {
             "preset": "custom:mechabellum/whirlwind_blades",
             "fallback": "builtin:ring_slash",
@@ -484,6 +485,7 @@
     },
     "scorpion": {
       "model": { "src": "models/13-24.js", "rig": "builtin:turret" },
+      "attack_mode_tech": "siege_mode",
       "skills": {
         "main": {
           "vfx": {
@@ -651,6 +653,14 @@
             "params": { "style": "orb", "color": "#c9c8ff", "ring": "#fffae8", "size": 3 }
           }
         }
+      }
+    }
+  },
+  "buffs": {
+    "scorching_charge": {
+      "vfx": {
+        "preset": "builtin:area_ring",
+        "params": { "shader": "invincible", "color": "#ffd15c", "core": "#ff9f2e" }
       }
     }
   },

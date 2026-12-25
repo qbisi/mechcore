@@ -47,7 +47,7 @@
 
 - **采样闭区间 `[from, to]`**：所有直接对应 MCFR 逐帧状态表的对象与区间（`UnitSpan`、`TeamSpan`、`TargetSpan`、`SkillTargetSpan`、`SkillStateSpan`、`BuffSpan`、`ControlSpan`、`ProductionLineTrack`、`CustomStateSpan`、`RebirthSpan`、`FollowTargetSpan`、`Building`、`Projectile`、`Shield`、`TerrainFrame`、`FormationTrack`、`StatisticTrack`）一律采用**双端闭区间** `from <= to`，覆盖逻辑帧 `from..=to`，轨道长度为 `to - from + 1`。
 - **攻击周期 `[start_tick, end_tick]`**：`AttackCycle` 采用双端闭区间 `start_tick <= end_tick`（瞬发单帧攻击满足 `start_tick == impact_tick == end_tick`）。
-- **钻地过渡区间 `[from, to)`**：`UndergroundTransition` 采用左闭右开区间 `from < to`，观测帧数为 `to - from`，完整过渡时长由 `duration`（逻辑帧数）给出。
+- **钻地与升空过渡区间 `[from, to)`**：`UndergroundTransition` 与 `FlyTransition` 采用左闭右开区间 `from < to`，观测帧数为 `to - from`，完整过渡时长由 `duration`（逻辑帧数）给出。
 
 ### 统一实体引用（`ObjectRef`）
 
@@ -118,7 +118,7 @@
   - `officers[]` 为 `{ key: string }`（`ModPack` 军官语义键，不含展示名称或效果文案，由消费端查 `assets/i18n` 与 `assets/manifest.json`）；
   - `TowerCards = { energy: TowerChoice[], blueprints: TowerChoice[] }`，其中 `TowerChoice = { key: string, active: bool, activated_this_round?: bool, supply: i32 }`（`key` 为能量塔技能或蓝图语义键，`activated_this_round` 仅在本回合新激活时写出 `true`，单回合输入省略）。
 - `ScoreSource = { unit: u64, team: u32, score: i64, x: i64, y: i64, z: i64 }`：按终帧存活单位归因的得分与终帧位置（`cm`），双边合计校验等于 `settlement.teams[team].score`。
-- `RosterEntry = { kind: string, count: usize, count_before?: usize, investment_supply: i64, techs: RosterTechnology[] }`：其中 `RosterTechnology = { key: string, active: bool, activated_this_round: bool, purchase_supply?: i32 }`（`key` 为科技语义键，`purchase_supply` 为已激活时的实际历史花销或未激活时的当前报价，缺少对局历史时省略），渲染宿主可直接据此在编队框上区分回合前已激活科技与本回合新激活科技。
+- `RosterEntry = { kind: string, count: usize, count_before?: usize, investment_supply: i64, techs: RosterTechnology[] }`：其中 `RosterTechnology = { key: string, active: bool, activated_this_round: bool, emp_immune?: bool, purchase_supply?: i32 }`（`key` 为科技语义键，`emp_immune` 仅在科技免疫电磁禁用时写出 `true`，`purchase_supply` 为已激活时的实际历史花销或未激活时的当前报价，缺少对局历史时省略），渲染宿主可直接据此在编队框与单位姿态上区分回合前已激活科技、本回合新激活科技以及不受电磁禁用影响的科技。
 - `Arsenal = { skills: SkillSlot[], equipment: HeldItem[] }`：部署结束后的技能栏与未穿戴装备库存，其中 `SkillSlot = { key: string, cooldown: i32, used: bool, released: bool }`（`key` 为战场技能语义键），`HeldItem = { key: string }`（`key` 为装备语义键）。
 
 ### `Opening`（逻辑首帧 `S(0)` 的部署净操作语义）
@@ -189,7 +189,8 @@ Opening = {
 | `controls` | `ControlSpan[]` | 否 | 阵营策反进度与施控源列表区间；空时省略 |
 | `production_lines` | `ProductionLineTrack[]` | 否 | 单位自有常驻产兵时钟轨道；空时省略 |
 | `underground` | `Underground` | 否 | 仅目录配置 `underground` 的钻地单位存在；空时省略 |
-| `custom_states` | `CustomStateSpan[]` | 否 | **扩展预留**：外部声明式状态机（`behaviors`）的状态驻留区间 `{ machine, state, from, to }`；空时省略 |
+| `fly_transitions` | `FlyTransition[]` | 否 | 仅激活空地切换科技（`flyTechDatas`）且发生电磁触发的垂直升空/降落过渡窗时存在；空时省略 |
+| `custom_states` | `CustomStateSpan[]` | 否 | 声明式状态机（`behaviors`）的状态驻留区间 `{ machine, state, from, to }`（如 `siege_mode_fsm` 的 `entrenched` / `unpacking` / `mobile`）；空时省略 |
 
 ### `UnitSpan`（单段连续存活轨道）
 
@@ -230,6 +231,7 @@ SkillSlotMeta = {
   weapon_mode    : "normal" | "group" | "standalone" | "side_arm",
   fusillade      : bool,         // 仅 true 时写出（齐射型组武器）
   preemptive     : bool,         // 仅 true 时写出（永久抢占技能）
+  emp_immune     : bool,         // 仅 true 时写出（来源科技免疫电磁禁用）
   weapon_indices : i32[],        // 该槽位绑定的武器挂点下标列表
   timing         : {
     prepare_ms      : u32,       // 目录默认蓄力/预热时长（ms）
@@ -264,7 +266,7 @@ SkillSlotMeta = {
 
 `SkillStateSpan` 记录全部非 `idle` 的技能槽状态（`status` 取值：`"disabled"`、`"prepare"`、`"attack"`、`"cooling"`、`"reloading"`、`"lock"`），采用闭区间 `{ slot, status, from, to }`，完整保留蓄力、装弹、过热、抢占锁定与禁用区间。
 
-`PreemptiveSpan = { slot: u16, skill_key: string, from: u32, to: u32, ready_tick?: u32 }` 记录永久抢占技能（`SkillSlotMeta.preemptive == true`）从主技能进入 `Lock`（`from`）直至该存活段结束（`to`）的活跃区间；其中 `[from, ready_tick)` 为姿态切换过渡窗（`ready_tick == from` 表示零延迟即时切换，过渡未完成即阵亡或终局时省略 `ready_tick`）。
+`PreemptiveSpan = { slot: u16, skill_key: string, from: u32, to: u32, duration_ticks: u32, ready_tick?: u32 }` 记录永久抢占技能（`SkillSlotMeta.preemptive == true`）从主技能进入 `Lock`（`from`）直至该存活段结束（`to`）的活跃区间；`duration_ticks` 为目录声明的标称切换时长（零延迟瞬时切换为 `0`），`[from, ready_tick)` 为实际观测到的姿态切换过渡窗（`ready_tick == from` 表示零延迟即时切换，过渡未完成即阵亡或终局时省略 `ready_tick`）。
 
 ### 增益、策反、产兵与自定义状态子结构
 
@@ -273,6 +275,7 @@ SkillSlotMeta = {
 - `ControlSpan = { from: u32, to: u32, progress: Track, sources: ObjectRef[] }`：按连续同 `sources` 集合分段，保留逐帧策反进度 `progress`（翻边阈值为当前 `life`，血条叠加进度比例为 `progress / max_life`）。控制光束的显隐由施法者的 `skill_states` 与 `skill_targets` 驱动。
 - `ProductionLineTrack = { source_key: string, from: u32, to: u32, counter: Track }`：保留单位自有产兵线逐帧计数 `interval_time_counter`，以产兵来源（科技或装备语义键 `source_key`）标识。
 - `Underground = { transitions: UndergroundTransition[] }`：`UndergroundTransition = { kind: "burrow" | "emerge", from: u32, to: u32, duration: u32 }`，记录钻地与破土过渡窗。
+- `FlyTransition = { kind: "ascend" | "descend", from: u32, to: u32, duration: u32 }`：记录激活空地切换科技的单位在电磁禁用生效（逻辑延迟 `duration` 后跃迁）与电磁解除（逻辑立即回切并开始 `duration` 过渡）时的垂直空域过渡窗 `[from, to)`。
 - `CustomStateSpan = { machine: string, state: string, from: u32, to: u32 }`：声明式自定义状态机（`behaviors`）在闭区间 `[from, to]` 内驻留的状态名称，供渲染宿主按 `assets/manifest.json` 映射表现。
 
 ### `Rebirth`（复活等待任务）
@@ -435,7 +438,7 @@ TimelineEvent = {
 | `damage` | `amount: i32`, `skill_slot?: u16`, `splash?: i64` | 仅非投射物技能命中携带非零 `splash`（`cm`） |
 | `healing` | `amount: i32` | 正值显示治疗量 |
 | `unit_created` | `x, y, z: i64`, `team: u32`, `unit_key: string` | 战斗帧内新单位创建（解析为单位语义键） |
-| `unit_died` | `x, y, z: i64`, `reason: UnitDeathReason` | 保留全部 MCFR 死因枚举标签 |
+| `unit_died` | `x, y, z: i64`, `reason: UnitDeathReason`, `explosion_radius?: i64` | 保留全部 MCFR 死因枚举标签；触发自爆或亡语爆炸时附带含碰撞半径的爆炸半径（`cm`） |
 | `building_destroyed` | `x, y, z: i64`, `reason: BuildingDestroyedReason` | 保留 `combat` / `team_defeated` |
 | `unit_team_changed` | `previous_team: u32`, `new_team: u32` | 策反或反策反阵营切换 |
 | `shield_created` | `x, y, z: i64`, `team: u32`, `source_kind: ShieldSourceKind` | 战场护盾创建 |
@@ -462,6 +465,7 @@ TimelineEvent = {
 | `Unit.preemptive` | 按 `(from, slot)` 严格升序 |
 | `Unit.buffs` | 按 `(from, data.kind, data.id, source_team, source)` 升序 |
 | `Unit.production_lines` | 按 `(source_key, from)` 严格升序 |
+| `Unit.fly_transitions` | 按 `from` 严格升序 |
 | `Unit.custom_states` | 按 `(machine, from, state)` 严格升序 |
 | `UnitSpan.weapon_rotations`、`Building.weapon_rotations` | 按 `(slot, weapon_index)` 严格升序 |
 | `rebirths` | 按 `unit_id` 严格升序；内层 `spans` 与 `follow_targets` 按 `from` 升序 |
