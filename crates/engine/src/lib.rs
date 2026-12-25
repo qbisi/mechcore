@@ -28,6 +28,8 @@ pub mod timeline;
 pub use document::{DocumentKind, fight_to_json, identify, parse_layout, project_match, read_file};
 pub use engine::{MechEngine, PackInfo};
 pub use error::{Error, ErrorKind, Result};
+#[cfg(feature = "pack-archive")]
+pub use mechcore_document::{BundleReport, bundle_pack_dir};
 pub use mechcore_document::{
     CompiledCatalog, Fight, Layout, ModPack, PackKind, PackManifest,
     assets::{

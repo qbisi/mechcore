@@ -302,6 +302,29 @@ function writePackBundle() {
   if (existsSync(aliasesPath)) {
     writeFileSync(join(outDir, 'aliases.json'), readFileSync(aliasesPath, 'utf8'));
   }
+  if (typeof manifest.behaviors === 'string' && manifest.behaviors.trim()) {
+    const behaviorsRel = assertSafeRelPath('pack.json behaviors', manifest.behaviors.trim());
+    const behaviorsSrc = join(packDir, behaviorsRel);
+    const st = statSync(behaviorsSrc);
+    if (st.isDirectory()) {
+      const files = readdirSync(behaviorsSrc)
+        .filter((name) => name.endsWith('.json'))
+        .sort();
+      const machines = [];
+      for (const file of files) {
+        const parsed = JSON.parse(readFileSync(join(behaviorsSrc, file), 'utf8'));
+        for (const m of parsed.machines ?? []) {
+          machines.push(m);
+        }
+      }
+      writeFileSync(
+        join(outDir, 'behaviors.json'),
+        JSON.stringify({ schema_version: 1, machines }),
+      );
+    } else {
+      writeFileSync(join(outDir, 'behaviors.json'), readFileSync(behaviorsSrc, 'utf8'));
+    }
+  }
   if (typeof manifest.assets_manifest === 'string' && manifest.assets_manifest.trim()) {
     copyDeclaredPackAssets(packDir, outDir, manifest.assets_manifest);
   }

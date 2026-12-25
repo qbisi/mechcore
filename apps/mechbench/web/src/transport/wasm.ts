@@ -32,13 +32,39 @@ const utf8Decoder = new TextDecoder();
  * Dedicated Web Worker and searching/loading public matches from
  * `qbisi/mechcore-replay`.
  */
+interface WasmPackMeta {
+  game_build: string;
+  pack_id: string;
+  pack_version: string;
+  fingerprint: string;
+  behavior_machines: string[];
+  has_pack_assets: boolean;
+}
+
+function packOverlayBundle(overlays?: Uint8Array[]): Uint8Array | undefined {
+  if (!overlays || overlays.length === 0) return undefined;
+  let total = 0;
+  for (const chunk of overlays) total += 4 + chunk.byteLength;
+  const buf = new Uint8Array(total);
+  const view = new DataView(buf.buffer);
+  let offset = 0;
+  for (const chunk of overlays) {
+    view.setUint32(offset, chunk.byteLength, true);
+    offset += 4;
+    buf.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return buf;
+}
+
 export class WasmEngineClient implements EngineClient {
   private worker: Worker | null = null;
-  private readyPromise: Promise<{ game_build: string; has_pack_assets: boolean }> | null = null;
+  private readyPromise: Promise<WasmPackMeta> | null = null;
+  private activeMeta: WasmPackMeta | null = null;
   private nextRequestId = 1;
   private readonly pending = new Map<number, PendingCall>();
 
-  private ensureWorker(): Promise<{ game_build: string; has_pack_assets: boolean }> {
+  private ensureWorker(): Promise<WasmPackMeta> {
     if (this.readyPromise) return this.readyPromise;
     const worker = new Worker(new URL('./wasm.worker.ts', import.meta.url), {
       type: 'module',
@@ -73,11 +99,14 @@ export class WasmEngineClient implements EngineClient {
     const wasmJsUrl = new URL('./wasm/mechbench_wasm.js', window.location.href).href;
     const wasmBinaryUrl = new URL('./wasm/mechbench_wasm_bg.wasm', window.location.href).href;
     const packBaseUrl = new URL('./pack/', window.location.href).href;
-    this.readyPromise = this.callWorker<{ game_build: string; has_pack_assets: boolean }>({
+    this.readyPromise = this.callWorker<WasmPackMeta>({
       type: 'init',
       wasmJsUrl,
       wasmBinaryUrl,
       packBaseUrl,
+    }).then((meta) => {
+      this.activeMeta = meta;
+      return meta;
     });
     return this.readyPromise;
   }
@@ -110,13 +139,38 @@ export class WasmEngineClient implements EngineClient {
   }
 
   async getCapabilities(): Promise<HostCapabilities> {
-    const { game_build, has_pack_assets } = await this.ensureWorker();
+    const meta = this.activeMeta ?? (await this.ensureWorker());
     return {
       mode: 'wasm',
-      game_build,
-      has_pack_assets,
+      game_build: meta.game_build,
+      pack_id: meta.pack_id,
+      pack_version: meta.pack_version,
+      fingerprint: meta.fingerprint,
+      behavior_machines: meta.behavior_machines,
+      has_pack_assets: meta.has_pack_assets,
       local_library: true,
     };
+  }
+
+  async loadMpackBytes(
+    baseBytes: Uint8Array,
+    overlayBytes?: Uint8Array[],
+  ): Promise<HostCapabilities> {
+    await this.ensureWorker();
+    const baseCopy = new Uint8Array(baseBytes);
+    const overlayBundle = packOverlayBundle(overlayBytes);
+    const transfer: Transferable[] = [baseCopy.buffer];
+    if (overlayBundle) transfer.push(overlayBundle.buffer);
+    const meta = await this.callWorker<WasmPackMeta>(
+      {
+        type: 'loadMpack',
+        baseBytes: baseCopy,
+        overlayBundle,
+      },
+      transfer,
+    );
+    this.activeMeta = meta;
+    return this.getCapabilities();
   }
 
   getCatalog(): Promise<CatalogJson> {

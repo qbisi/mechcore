@@ -31,6 +31,7 @@ export interface EngineClient {
   getCapabilities(): Promise<HostCapabilities>;
   getCatalog(): Promise<CatalogJson>;
   getAssets(): Promise<ModPackAssetsJson | null>;
+  loadMpackBytes?(baseBytes: Uint8Array, overlayBytes?: Uint8Array[]): Promise<HostCapabilities>;
   resolveAssetUrl?(ref: AssetRefJson): Promise<string | null>;
   listLibrary(query?: string, limit?: number): Promise<LibraryEntry[]>;
   listSessions(): Promise<SessionSummary[]>;

@@ -44,6 +44,8 @@ mod native {
         pub pack_id: String,
         pub pack_version: String,
         pub fingerprint: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub behavior_machines: Vec<String>,
         pub has_pack_assets: bool,
         pub local_library: bool,
     }
@@ -109,6 +111,7 @@ mod native {
                 pack_id: info.id,
                 pack_version: info.version,
                 fingerprint: info.fingerprint,
+                behavior_machines: info.behavior_machines,
                 has_pack_assets: self.engine.has_assets(),
                 local_library: !self.library_roots.is_empty(),
             }

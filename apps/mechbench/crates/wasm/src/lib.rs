@@ -44,13 +44,30 @@ impl WasmWorkbench {
         manifest_json: Option<&str>,
         catalog_json: &str,
         aliases_json: Option<&str>,
+        behaviors_json: Option<&str>,
     ) -> Result<Self> {
-        let engine = Arc::new(MechEngine::from_pack_json(
+        let engine = Arc::new(MechEngine::from_pack_json_with_behaviors(
             manifest_json,
             catalog_json,
             aliases_json,
+            behaviors_json,
         )?);
         Ok(Self::from_engine(engine))
+    }
+
+    fn from_pack_bytes(base_bytes: &[u8], overlay_bundle: Option<&[u8]>) -> Result<Self> {
+        let overlays = decode_overlay_bundle(overlay_bundle)?;
+        let engine = Arc::new(MechEngine::from_pack_bytes(base_bytes, &overlays)?);
+        let assets_json =
+            match engine.export_assets_json()? {
+                Some(exported) => Some(serde_json::to_string(&exported).map_err(|err| {
+                    Error::failed(format!("failed to serialize pack assets: {err}"))
+                })?),
+                None => None,
+            };
+        let mut wb = Self::from_engine(engine);
+        wb.assets_json = assets_json;
+        Ok(wb)
     }
 
     fn load_assets_json(
@@ -135,6 +152,27 @@ fn encode_js_error(err: &Error) -> JsValue {
     JsValue::from_str(&obj.to_string())
 }
 
+fn decode_overlay_bundle(bundle: Option<&[u8]>) -> Result<Vec<&[u8]>> {
+    let Some(mut rest) = bundle else {
+        return Ok(Vec::new());
+    };
+    let mut slices = Vec::new();
+    while !rest.is_empty() {
+        if rest.len() < 4 {
+            return Err(Error::usage("truncated overlay bundle length prefix"));
+        }
+        let len = u32::from_le_bytes([rest[0], rest[1], rest[2], rest[3]]) as usize;
+        rest = &rest[4..];
+        if rest.len() < len {
+            return Err(Error::usage("truncated overlay bundle payload"));
+        }
+        let (chunk, tail) = rest.split_at(len);
+        slices.push(chunk);
+        rest = tail;
+    }
+    Ok(slices)
+}
+
 fn to_json_string<T: Serialize>(value: &T) -> std::result::Result<String, JsValue> {
     serde_json::to_string(value)
         .map_err(|err| encode_js_error(&Error::failed(format!("serialization failed: {err}"))))
@@ -162,13 +200,35 @@ impl MechbenchWasmEngine {
         manifest_json: Option<String>,
         catalog_json: &str,
         aliases_json: Option<String>,
+        behaviors_json: Option<String>,
     ) -> std::result::Result<Self, JsValue> {
         let inner = WasmWorkbench::from_pack_json(
             manifest_json.as_deref(),
             catalog_json,
             aliases_json.as_deref(),
+            behaviors_json.as_deref(),
         )
         .map_err(|err| encode_js_error(&err))?;
+        Ok(Self { inner })
+    }
+
+    /// Creates a new in-memory WASM workbench engine directly from `.mpack`
+    /// archive bytes (`base_bytes` plus an optional length-prefixed bundle of
+    /// overlay `.mpack` archives), automatically validating and caching any
+    /// declared `assets_manifest` and `behaviors_v1` FSM machines.
+    ///
+    /// # Errors
+    ///
+    /// Returns a JSON-encoded [`mechcore_engine::Error`] string if any archive,
+    /// catalog shard, asset manifest, or behavior FSM fails validation.
+    #[wasm_bindgen(js_name = fromPackBytes)]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn from_pack_bytes(
+        base_bytes: &[u8],
+        overlay_bundle: Option<Vec<u8>>,
+    ) -> std::result::Result<Self, JsValue> {
+        let inner = WasmWorkbench::from_pack_bytes(base_bytes, overlay_bundle.as_deref())
+            .map_err(|err| encode_js_error(&err))?;
         Ok(Self { inner })
     }
 
@@ -323,8 +383,15 @@ mod tests {
         let manifest_json = serde_json::to_string(&pack.manifest).unwrap();
         let catalog_json = serde_json::to_string(pack.catalog.as_ref()).unwrap();
         let aliases_json = serde_json::to_string(&pack.aliases).unwrap();
-        WasmWorkbench::from_pack_json(Some(&manifest_json), &catalog_json, Some(&aliases_json))
-            .expect("wasm workbench loads from pack json")
+        let behaviors_json = (!pack.behaviors.is_empty())
+            .then(|| serde_json::to_string(pack.behaviors.as_ref()).unwrap());
+        WasmWorkbench::from_pack_json(
+            Some(&manifest_json),
+            &catalog_json,
+            Some(&aliases_json),
+            behaviors_json.as_deref(),
+        )
+        .expect("wasm workbench loads from pack json")
     }
 
     #[test]
@@ -446,5 +513,153 @@ red:
             .load_assets_json("assets", r#"{"schema_version":99}"#, "{}")
             .unwrap_err();
         assert_eq!(err.kind(), mechcore_engine::ErrorKind::Refused);
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn wasm_workbench_loads_mpack_bytes_and_executes_custom_fsm_overlay() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ref_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packs/reference");
+        let base_mpack = tmp.path().join("reference.mpack");
+        mechcore_engine::bundle_pack_dir(&ref_dir, &base_mpack, true).unwrap();
+        let base_bytes = std::fs::read(&base_mpack).unwrap();
+
+        // Build a custom ModPack behaviors_v1 overlay giving `brawler` a 3-charge
+        // -60% Aegis shield that flips into Berserk (+80% speed, +60% damage)
+        // once HP drops to <= 50% (Q32.32: 0.5 = 2_147_483_648).
+        let overlay_dir = tmp.path().join("aegis-berserk-overlay");
+        std::fs::create_dir_all(&overlay_dir).unwrap();
+        std::fs::write(
+            overlay_dir.join("pack.json"),
+            r#"{
+                "schema_version": 1,
+                "kind": "overlay",
+                "id": "aegis-berserk-fsm",
+                "version": "1.0.0",
+                "extends": "reference",
+                "capabilities": ["builtin_v1", "behaviors_v1"],
+                "behaviors": "behaviors.json"
+            }"#,
+        )
+        .unwrap();
+        std::fs::write(
+            overlay_dir.join("behaviors.json"),
+            r#"{
+                "schema_version": 1,
+                "machines": [
+                    {
+                        "id": "brawler_aegis_berserk",
+                        "bind": { "kind": "unit", "unit": "brawler" },
+                        "phase": "none",
+                        "vars": { "charges": 3 },
+                        "initial": "ready",
+                        "states": [
+                            { "name": "ready" },
+                            {
+                                "name": "aegis",
+                                "overlays": [
+                                    { "channel": "unit", "stat": "amplify_damage", "mode": "rate", "value": -2576980378 }
+                                ]
+                            },
+                            { "name": "normal" },
+                            {
+                                "name": "berserk",
+                                "overlays": [
+                                    { "channel": "unit", "stat": "move_speed", "mode": "rate", "value": 3435973837 },
+                                    { "channel": "skill", "stat": "damage", "mode": "rate", "value": 2576980378 }
+                                ]
+                            }
+                        ],
+                        "transitions": [
+                            {
+                                "on": "fight_start",
+                                "from": ["ready"],
+                                "guard": { "op": "not_travelling" },
+                                "to": "aegis",
+                                "actions": [{ "op": "set_var", "var": "charges", "value": 3 }]
+                            },
+                            {
+                                "on": "damaged",
+                                "from": ["aegis"],
+                                "guard": { "op": "damage_gt_zero" },
+                                "actions": [{ "op": "sub_var", "var": "charges", "value": 1 }],
+                                "stop": false
+                            },
+                            {
+                                "on": "damaged",
+                                "from": ["aegis"],
+                                "guard": { "op": "var_cmp", "var": "charges", "cmp": "le", "rhs": 0 },
+                                "to": "normal"
+                            },
+                            {
+                                "on": "damaged",
+                                "from": ["aegis", "normal"],
+                                "guard": { "op": "life_ratio_le", "ratio_q32": 2147483648 },
+                                "to": "berserk"
+                            }
+                        ]
+                    }
+                ]
+            }"#,
+        )
+        .unwrap();
+        let overlay_mpack = tmp.path().join("aegis-berserk.mpack");
+        mechcore_engine::bundle_pack_dir(&overlay_dir, &overlay_mpack, true).unwrap();
+        let overlay_bytes = std::fs::read(&overlay_mpack).unwrap();
+
+        let mut bundle = Vec::with_capacity(4 + overlay_bytes.len());
+        bundle.extend_from_slice(&u32::try_from(overlay_bytes.len()).unwrap().to_le_bytes());
+        bundle.extend_from_slice(&overlay_bytes);
+
+        let layout = br"
+kind: layout
+round: 1
+seed: 77
+blue:
+  units:
+  - {name: brawler, index: 0, position: {x: 5, y: -55}}
+red:
+  units:
+  - {name: sniper, index: 0, position: {x: 0, y: -150}}
+  - {name: sniper, index: 1, position: {x: 30, y: -150}}
+";
+
+        // 1. Baseline `.mpack` (no FSM overlay): verify assets auto-load too!
+        let mut base_wb = WasmWorkbench::from_pack_bytes(&base_bytes, None).unwrap();
+        assert_eq!(
+            base_wb.engine.pack_info().behavior_machines,
+            Vec::<String>::new()
+        );
+        assert_ne!(base_wb.assets_json(), "null");
+        let base_sess = base_wb.open_bytes("duel.yaml", layout, None).unwrap();
+        let base_tl: Value = serde_json::from_slice(
+            &base_wb
+                .get_round_timeline_json(&base_sess.id, 0, TimelineView::Playback)
+                .unwrap(),
+        )
+        .unwrap();
+
+        // 2. `.mpack` + custom FSM overlay: fingerprint changes, FSM is advertised,
+        //    and the brawler survives longer / alters combat outcome!
+        let mut mod_wb = WasmWorkbench::from_pack_bytes(&base_bytes, Some(&bundle)).unwrap();
+        assert_eq!(
+            mod_wb.engine.pack_info().behavior_machines,
+            vec!["brawler_aegis_berserk"]
+        );
+        assert_ne!(
+            base_wb.engine.pack_info().fingerprint,
+            mod_wb.engine.pack_info().fingerprint
+        );
+        let mod_sess = mod_wb.open_bytes("duel.yaml", layout, None).unwrap();
+        let mod_tl: Value = serde_json::from_slice(
+            &mod_wb
+                .get_round_timeline_json(&mod_sess.id, 0, TimelineView::Playback)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_ne!(
+            base_tl["timeline"]["ticks"], mod_tl["timeline"]["ticks"],
+            "custom ModPack FSM must visibly alter the battle timeline"
+        );
     }
 }
