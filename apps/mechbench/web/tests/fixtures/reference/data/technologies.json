@@ -1,0 +1,106 @@
+{
+  "technologies": {
+    "brawler": {
+      "armor_plates": {
+        "id": 2031,
+        "name": "Armor Plates",
+        "supply": 200,
+        "localization": { "en": "Armor Plates", "zh": "重型装甲" },
+        "effect": {
+          "kind": "armorStrengthenTechDatas",
+          "reduce_damage_value": [60, 120, 180, 240, 300, 360, 420, 480, 540]
+        }
+      },
+      "heavy_plating": {
+        "id": 2032,
+        "name": "Heavy Plating",
+        "supply": 200,
+        "localization": { "en": "Heavy Plating", "zh": "强化护板" },
+        "effect": {
+          "kind": "technologyDatas",
+          "life_rate": [2147483648]
+        }
+      }
+    },
+    "guardian": {
+      "field_optics": {
+        "id": 2061,
+        "name": "Field Optics",
+        "supply": 300,
+        "localization": { "en": "Field Optics", "zh": "远距光学" },
+        "effect": {
+          "kind": "technologyDatas",
+          "attack_range_value": [128849018880]
+        }
+      }
+    },
+    "gunship": {
+      "afterburner": {
+        "id": 2051,
+        "name": "Afterburner",
+        "supply": 200,
+        "localization": { "en": "Afterburner", "zh": "加力引擎" },
+        "effect": {
+          "kind": "mobilityIntensifyTechnologies",
+          "speed_value": [5]
+        }
+      }
+    },
+    "sniper": {
+      "double_burst": {
+        "id": 2022,
+        "name": "Double Burst",
+        "supply": 300,
+        "localization": { "en": "Double Burst", "zh": "双发连射" },
+        "effect": {
+          "kind": "multiAttackTechnologies",
+          "projectile_count_value": [1]
+        }
+      },
+      "long_barrel": {
+        "id": 2021,
+        "name": "Long Barrel",
+        "supply": 200,
+        "localization": { "en": "Long Barrel", "zh": "加长枪管" },
+        "effect": {
+          "kind": "technologyDatas",
+          "attack_range_value": [171798691840]
+        }
+      }
+    },
+    "tank": {
+      "high_explosive": {
+        "id": 2041,
+        "name": "High Explosive",
+        "supply": 200,
+        "localization": { "en": "High Explosive", "zh": "高爆弹药" },
+        "effect": {
+          "kind": "splashTechnologies",
+          "splash_range": [21474836480]
+        }
+      }
+    },
+    "trooper": {
+      "long_barrel": {
+        "id": 2011,
+        "name": "Long Barrel",
+        "supply": 200,
+        "localization": { "en": "Long Barrel", "zh": "加长枪管" },
+        "effect": {
+          "kind": "technologyDatas",
+          "attack_range_value": [128849018880]
+        }
+      },
+      "rapid_fire": {
+        "id": 2012,
+        "name": "Rapid Fire",
+        "supply": 200,
+        "localization": { "en": "Rapid Fire", "zh": "速射机构" },
+        "effect": {
+          "kind": "technologyDatas",
+          "attack_interval_rate": [-1073741824]
+        }
+      }
+    }
+  }
+}
