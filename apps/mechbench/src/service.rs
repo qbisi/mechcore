@@ -2,14 +2,13 @@
 //! background round prefetcher, and fail-closed `ModPack` visual asset reader.
 
 use std::{
-    collections::{BTreeMap, HashMap, VecDeque},
+    collections::{HashMap, VecDeque},
     fs,
     path::{Component, Path},
-    sync::{Arc, Condvar, Mutex, OnceLock},
+    sync::{Arc, Condvar, Mutex},
     thread,
 };
 
-use mechcore_document::assets::{AssetsManifest, LoadedAssets};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -286,22 +285,14 @@ impl SessionState {
 /// Configuration for constructing a [`WorkbenchService`].
 pub struct WorkbenchConfig {
     pub rpc: Arc<dyn RpcBackend>,
-    pub assets: Option<Arc<LoadedAssets>>,
     pub library_roots: Vec<LibraryRoot>,
     pub max_sessions: usize,
-}
-
-#[derive(Serialize)]
-struct ExportedAssetsRef<'a> {
-    manifest: &'a AssetsManifest,
-    i18n: &'a BTreeMap<String, Value>,
 }
 
 /// Core RPC-backed workbench service shared by the HTTP server and MCP App host.
 pub struct WorkbenchService {
     rpc: Arc<dyn RpcBackend>,
-    assets: Option<Arc<LoadedAssets>>,
-    assets_json_cache: OnceLock<Option<Value>>,
+    assets_json_cache: Mutex<Option<(u64, Option<Value>)>>,
     catalog_cache: Mutex<Option<(u64, Value)>>,
     library_roots: Vec<LibraryRoot>,
     inner: Arc<(Mutex<SessionState>, Condvar)>,
@@ -327,8 +318,7 @@ impl WorkbenchService {
             .ok();
         Self {
             rpc: config.rpc,
-            assets: config.assets,
-            assets_json_cache: OnceLock::new(),
+            assets_json_cache: Mutex::new(None),
             catalog_cache: Mutex::new(None),
             library_roots: config.library_roots,
             inner,
@@ -356,7 +346,7 @@ impl WorkbenchService {
             pack_version: info.pack.version,
             fingerprint: info.pack.fingerprint,
             behavior_machines: info.pack.behavior_machines,
-            has_pack_assets: self.assets.is_some(),
+            has_pack_assets: info.capabilities.has_assets,
             local_library: !self.library_roots.is_empty(),
         })
     }
@@ -391,31 +381,38 @@ impl WorkbenchService {
         Ok(value)
     }
 
-    /// Returns the merged `ModPack` visual assets JSON (`{ "manifest", "i18n" }`).
+    /// Returns the merged `ModPack` visual assets JSON (`{ "manifest", "i18n" }`)
+    /// from `mechcore rpc`, cached per active RPC worker generation.
     ///
     /// # Errors
     ///
-    /// Propagates serialization errors.
+    /// Propagates RPC errors.
     pub fn assets_json(&self) -> Result<Option<Value>> {
-        if let Some(cached) = self.assets_json_cache.get() {
-            return Ok(cached.clone());
+        let (generation, _) = self.rpc.engine_info()?;
+        {
+            let guard = self
+                .assets_json_cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some((cached_gen, value)) = guard.as_ref()
+                && *cached_gen == generation
+            {
+                return Ok(value.clone());
+            }
         }
-        let exported = match &self.assets {
-            Some(loaded) => Some(
-                serde_json::to_value(ExportedAssetsRef {
-                    manifest: &loaded.manifest,
-                    i18n: &loaded.i18n,
-                })
-                .map_err(|err| {
-                    WorkbenchError::failed(format!("failed to serialize assets: {err}"))
-                })?,
-            ),
-            None => None,
-        };
-        Ok(self.assets_json_cache.get_or_init(|| exported).clone())
+        let (actual_gen, value) = self.rpc.assets_manifest()?;
+        {
+            let mut guard = self
+                .assets_json_cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            *guard = Some((actual_gen, value.clone()));
+        }
+        Ok(value)
     }
 
-    /// Safely reads a declared `ModPack` visual asset file `(pack_id, rel_path)`.
+    /// Safely reads a declared `ModPack` visual asset file `(pack_id, rel_path)`
+    /// via `mechcore rpc`.
     ///
     /// # Errors
     ///
@@ -427,13 +424,7 @@ impl WorkbenchService {
         rel_path: &str,
     ) -> Result<(Vec<u8>, &'static str)> {
         let clean = validate_asset_rel_path(rel_path)?;
-        let loaded = self
-            .assets
-            .as_ref()
-            .ok_or_else(|| WorkbenchError::refused("active pack declares no visual assets"))?;
-        let bytes = loaded
-            .read_file(pack_id, clean)
-            .map_err(WorkbenchError::refused)?;
+        let bytes = self.rpc.read_asset_file(pack_id, clean)?;
         Ok((bytes, content_type_for_path(clean)))
     }
 

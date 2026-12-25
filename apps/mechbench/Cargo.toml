@@ -13,7 +13,6 @@ path = "src/main.rs"
 axum = "0.8"
 blake3 = "1"
 flate2 = "1"
-mechcore-document = { path = "../../crates/document", default-features = false, features = ["archive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync"] }

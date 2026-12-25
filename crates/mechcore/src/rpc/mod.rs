@@ -20,11 +20,13 @@ use wire::{
 pub(crate) const fn supported_methods() -> &'static [&'static str] {
     #[cfg(feature = "timeline")]
     {
-        &["catalog", "convert", "act", "simulate", "timeline"]
+        &[
+            "catalog", "assets", "convert", "act", "simulate", "timeline",
+        ]
     }
     #[cfg(not(feature = "timeline"))]
     {
-        &["catalog", "convert", "act", "simulate"]
+        &["catalog", "assets", "convert", "act", "simulate"]
     }
 }
 
@@ -46,6 +48,102 @@ struct InitializeParams {
 struct CatalogParams {
     #[serde(default)]
     build: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AssetsParams {
+    #[serde(default)]
+    pack_id: Option<String>,
+    #[serde(default)]
+    path: Option<String>,
+}
+
+/// Validates and serves a stateless `assets` request without claiming a worker slot.
+///
+/// - Omitted / `{}` params return `{"assets": { "manifest", "i18n" } | null}`.
+/// - `{"pack_id": "<id>", "path": "<rel_path>"}` returns the declared asset
+///   file encoded as standard RFC 4648 base64 (`{"pack_id", "path", "encoding", "data"}`).
+fn handle_assets_request(id: &RequestId, params: Option<Value>, pool: &ComputePool) -> Value {
+    if pool.contains_id(id) {
+        return RpcError::invalid_params(
+            "assets",
+            Failure::usage("duplicate in-flight request id"),
+        )
+        .to_response(Some(id));
+    }
+    let params = match params {
+        Some(Value::Null) | None => AssetsParams::default(),
+        Some(params_val) => match serde_json::from_value::<AssetsParams>(params_val) {
+            Ok(parsed) => parsed,
+            Err(e) => {
+                return RpcError::invalid_params("assets", Failure::usage(e.to_string()))
+                    .to_response(Some(id));
+            }
+        },
+    };
+    match (params.pack_id, params.path) {
+        (None, None) => match pool.engine().export_assets_json() {
+            Ok(assets) => ok_response(id, json!({ "assets": assets })),
+            Err(error) => {
+                RpcError::from_failure("assets", Failure::from(error)).to_response(Some(id))
+            }
+        },
+        (Some(pack_id), Some(path)) => match pool.engine().read_asset_bytes(&pack_id, &path) {
+            Ok(bytes) => ok_response(
+                id,
+                json!({
+                    "pack_id": pack_id,
+                    "path": path,
+                    "encoding": "base64",
+                    "data": encode_base64_standard(&bytes),
+                }),
+            ),
+            Err(error) => {
+                RpcError::from_failure("assets", Failure::from(error)).to_response(Some(id))
+            }
+        },
+        _ => RpcError::invalid_params(
+            "assets",
+            Failure::usage("pack_id and path must be provided together"),
+        )
+        .to_response(Some(id)),
+    }
+}
+
+fn encode_base64_standard(input: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    let (chunks, remainder) = input.as_chunks::<3>();
+    for &[b0, b1, b2] in chunks {
+        let b0 = usize::from(b0);
+        let b1 = usize::from(b1);
+        let b2 = usize::from(b2);
+        out.push(char::from(ALPHABET[b0 >> 2]));
+        out.push(char::from(ALPHABET[((b0 & 0x03) << 4) | (b1 >> 4)]));
+        out.push(char::from(ALPHABET[((b1 & 0x0f) << 2) | (b2 >> 6)]));
+        out.push(char::from(ALPHABET[b2 & 0x3f]));
+    }
+    match remainder {
+        [] => {}
+        [b0] => {
+            let b0 = usize::from(*b0);
+            out.push(char::from(ALPHABET[b0 >> 2]));
+            out.push(char::from(ALPHABET[(b0 & 0x03) << 4]));
+            out.push('=');
+            out.push('=');
+        }
+        [b0, b1] => {
+            let b0 = usize::from(*b0);
+            let b1 = usize::from(*b1);
+            out.push(char::from(ALPHABET[b0 >> 2]));
+            out.push(char::from(ALPHABET[((b0 & 0x03) << 4) | (b1 >> 4)]));
+            out.push(char::from(ALPHABET[(b1 & 0x0f) << 2]));
+            out.push('=');
+        }
+        _ => unreachable!(),
+    }
+    out
 }
 
 /// Validates and serves a stateless `catalog` request without claiming a worker slot.
@@ -213,6 +311,7 @@ async fn handle_item(
                     "parallel": parallel,
                     "capabilities": {
                         "methods": supported_methods(),
+                        "has_assets": engine.has_assets(),
                     }
                 });
                 write_response(stdout, &ok_response(&id, result)).await?;
@@ -220,6 +319,11 @@ async fn handle_item(
             }
             if method == "catalog" {
                 let resp = handle_catalog_request(&id, params, pool);
+                write_response(stdout, &resp).await?;
+                return Ok(());
+            }
+            if method == "assets" {
+                let resp = handle_assets_request(&id, params, pool);
                 write_response(stdout, &resp).await?;
                 return Ok(());
             }

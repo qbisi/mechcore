@@ -40,6 +40,8 @@ pub struct RpcPackInfo {
 pub struct RpcCapabilities {
     #[serde(default)]
     pub methods: Vec<String>,
+    #[serde(default)]
+    pub has_assets: bool,
 }
 
 /// Event filtering level for `mechcore rpc` `timeline` requests.
@@ -79,6 +81,22 @@ pub trait RpcBackend: Send + Sync {
     ///
     /// Propagates RPC or process errors.
     fn catalog(&self) -> Result<(u64, Value)>;
+
+    /// Exports the merged `ModPack` visual assets JSON (`{ "manifest", "i18n" }`)
+    /// from `mechcore rpc`, or `None` when the active pack declares no assets.
+    ///
+    /// # Errors
+    ///
+    /// Propagates RPC or process errors.
+    fn assets_manifest(&self) -> Result<(u64, Option<Value>)>;
+
+    /// Reads the raw bytes of a declared visual asset file `(pack_id, rel_path)`
+    /// via `mechcore rpc`'s `assets` method.
+    ///
+    /// # Errors
+    ///
+    /// Propagates RPC refusal, decoding, or process errors.
+    fn read_asset_file(&self, pack_id: &str, rel_path: &str) -> Result<Vec<u8>>;
 
     /// Invokes `mechcore rpc` `convert` on an in-memory YAML/JSON document.
     ///
@@ -157,6 +175,14 @@ pub fn resolve_mechcore_bin(explicit: Option<&Path>) -> PathBuf {
             return candidate;
         }
     }
+    if let Some(path_env) = env::var_os("PATH") {
+        for dir in env::split_paths(&path_env) {
+            let candidate = dir.join(bin_name);
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
+    }
     PathBuf::from(bin_name)
 }
 
@@ -180,7 +206,7 @@ impl Drop for LiveChild {
 /// worker whenever the `mechcore` executable is rebuilt on disk.
 pub struct MechcoreRpcClient {
     bin_path: PathBuf,
-    profile_arg: Option<PathBuf>,
+    profile_arg: Option<String>,
     parallel: Option<usize>,
     next_id: AtomicU64,
     next_generation: AtomicU64,
@@ -188,9 +214,9 @@ pub struct MechcoreRpcClient {
 }
 
 impl MechcoreRpcClient {
-    /// Creates a new client targeting `bin_path` and optional `--profile` path.
+    /// Creates a new client targeting `bin_path` and optional `--profile` target.
     #[must_use]
-    pub fn new(bin_path: PathBuf, profile_arg: Option<PathBuf>, parallel: Option<usize>) -> Self {
+    pub fn new(bin_path: PathBuf, profile_arg: Option<String>, parallel: Option<usize>) -> Self {
         Self {
             bin_path,
             profile_arg,
@@ -242,14 +268,18 @@ impl MechcoreRpcClient {
         let info: RpcEngineInfo = serde_json::from_str(init_raw.get()).map_err(|err| {
             WorkbenchError::failed(format!("invalid mechcore rpc initialize response: {err}"))
         })?;
-        if !info
-            .capabilities
-            .methods
-            .iter()
-            .any(|method| method == "timeline")
+        for required in ["catalog", "convert", "timeline"] {
+            if !info.capabilities.methods.iter().any(|m| m == required) {
+                return Err(WorkbenchError::failed(format!(
+                    "`{}` does not advertise required `{required}` RPC method; upgrade or rebuild mechcore (with the `timeline` feature enabled)",
+                    self.bin_path.display()
+                )));
+            }
+        }
+        if info.capabilities.has_assets && !info.capabilities.methods.iter().any(|m| m == "assets")
         {
             return Err(WorkbenchError::failed(format!(
-                "`{}` does not advertise the `timeline` RPC method; rebuild mechcore with the `timeline` feature",
+                "`{}` declares pack assets but does not advertise the `assets` RPC method; upgrade mechcore",
                 self.bin_path.display()
             )));
         }
@@ -321,6 +351,37 @@ impl RpcBackend for MechcoreRpcClient {
         Ok((generation, value))
     }
 
+    fn assets_manifest(&self) -> Result<(u64, Option<Value>)> {
+        let (generation, info) = self.engine_info()?;
+        if !info.capabilities.has_assets {
+            return Ok((generation, None));
+        }
+        let (actual_gen, raw) = self.call_raw("assets", None)?;
+        let envelope: RawAssetsManifestEnvelope = serde_json::from_str(raw.get())
+            .map_err(|err| WorkbenchError::failed(format!("invalid assets RPC response: {err}")))?;
+        Ok((actual_gen, envelope.assets))
+    }
+
+    fn read_asset_file(&self, pack_id: &str, rel_path: &str) -> Result<Vec<u8>> {
+        let (_, raw) = self.call_raw(
+            "assets",
+            Some(json!({
+                "pack_id": pack_id,
+                "path": rel_path,
+            })),
+        )?;
+        let envelope: RawAssetFileEnvelope = serde_json::from_str(raw.get()).map_err(|err| {
+            WorkbenchError::failed(format!("invalid asset file RPC response: {err}"))
+        })?;
+        if envelope.encoding != "base64" {
+            return Err(WorkbenchError::failed(format!(
+                "unsupported asset file encoding {:?}",
+                envelope.encoding
+            )));
+        }
+        decode_base64_standard(&envelope.data)
+    }
+
     fn convert(&self, input: &str, to: &str, expanded: bool) -> Result<Value> {
         let (_, raw) = self.call_raw(
             "convert",
@@ -354,6 +415,67 @@ impl RpcBackend for MechcoreRpcClient {
         let (generation, raw) = self.call_raw("timeline", Some(Value::Object(params)))?;
         let parsed = parse_timeline_response(raw.get())?;
         Ok((generation, parsed))
+    }
+}
+
+#[derive(Deserialize)]
+struct RawAssetsManifestEnvelope {
+    assets: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct RawAssetFileEnvelope {
+    encoding: String,
+    data: String,
+}
+
+fn decode_base64_standard(input: &str) -> Result<Vec<u8>> {
+    let (chunks, remainder) = input.as_bytes().as_chunks::<4>();
+    if !remainder.is_empty() {
+        return Err(WorkbenchError::failed(
+            "invalid base64 payload length from mechcore rpc",
+        ));
+    }
+    let mut out = Vec::with_capacity(chunks.len() * 3);
+    for (idx, &[c0, c1, c2, c3]) in chunks.iter().enumerate() {
+        let is_last = idx + 1 == chunks.len();
+        let v0 = decode_b64_digit(c0)?;
+        let v1 = decode_b64_digit(c1)?;
+        out.push((v0 << 2) | (v1 >> 4));
+        if c2 == b'=' {
+            if !is_last || c3 != b'=' {
+                return Err(WorkbenchError::failed(
+                    "invalid base64 padding from mechcore rpc",
+                ));
+            }
+            break;
+        }
+        let v2 = decode_b64_digit(c2)?;
+        out.push((v1 << 4) | (v2 >> 2));
+        if c3 == b'=' {
+            if !is_last {
+                return Err(WorkbenchError::failed(
+                    "invalid base64 padding from mechcore rpc",
+                ));
+            }
+            break;
+        }
+        let v3 = decode_b64_digit(c3)?;
+        out.push((v2 << 6) | v3);
+    }
+    Ok(out)
+}
+
+fn decode_b64_digit(byte: u8) -> Result<u8> {
+    match byte {
+        b'A'..=b'Z' => Ok(byte - b'A'),
+        b'a'..=b'z' => Ok(byte - b'a' + 26),
+        b'0'..=b'9' => Ok(byte - b'0' + 52),
+        b'+' => Ok(62),
+        b'/' => Ok(63),
+        _ => Err(WorkbenchError::failed(format!(
+            "invalid base64 byte 0x{byte:02x} from mechcore rpc"
+        ))),
     }
 }
 
@@ -496,4 +618,21 @@ fn map_rpc_error(err: RpcErrorPayload) -> WorkbenchError {
         _ => WorkbenchError::failed(reason),
     };
     base.with_sites(sites).with_details(details)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_standard_rfc4648_base64_vectors() {
+        assert_eq!(decode_base64_standard("").unwrap(), b"");
+        assert_eq!(decode_base64_standard("Zg==").unwrap(), b"f");
+        assert_eq!(decode_base64_standard("Zm8=").unwrap(), b"fo");
+        assert_eq!(decode_base64_standard("Zm9v").unwrap(), b"foo");
+        assert_eq!(decode_base64_standard("Zm9vYmFy").unwrap(), b"foobar");
+        assert!(decode_base64_standard("abc").is_err());
+        assert!(decode_base64_standard("Zg=a").is_err());
+        assert!(decode_base64_standard("Zg==Zm9v").is_err());
+    }
 }

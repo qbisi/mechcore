@@ -7,7 +7,7 @@
 - `mechcore rpc` 命令行入口与并发工作池；
 - 基于标准输入输出（stdio）JSON Lines 的双向 JSON-RPC 2.0 帧协议、流水线并发与批量请求规则；
 - 不可变上下文 `context` 的三种形态（`state`、`ref`、`layout`）及单版本构建校验语义；
-- 无状态引擎方法（`initialize`、`catalog`、`convert`、`act`、`simulate`、`timeline`）与单请求取消通知（`$/cancel`）；
+- 无状态引擎方法（`initialize`、`catalog`、`assets`、`convert`、`act`、`simulate`、`timeline`）与单请求取消通知（`$/cancel`）；
 - 有限战斗模拟的停止谓词 `until` 与采集投影 `collect`；
 - JSON-RPC 错误码与 `mechcore.error` 的统一映射。
 
@@ -60,7 +60,7 @@ mechcore --profile <target> rpc [--parallel <N>]
   - 批量中的单条解析失败或规则拒绝仅向该条目对应的 `id` 返回错误响应，不影响同批其余兄弟请求独立执行。
 - **计算线程池与非阻塞调度**：
   - `convert`、`act`、`simulate` 与 `timeline` 共享上限为 `--parallel`（或宿主下发的 `limits.parallel`）的阻塞计算槽位；超出上限的请求在服务端进入 FIFO 队列等待槽位释放；
-  - `initialize`、`catalog`、`$/cancel` 与协议校验在主异步事件循环中即时处理，不占用计算槽位；
+  - `initialize`、`catalog`、`assets`、`$/cancel` 与协议校验在主异步事件循环中即时处理，不占用计算槽位；
   - 当正在执行 `simulate` 或 `timeline` 的工作线程因 `$/cancel` 或宿主超时被标记取消时，线程在下一逻辑帧边界协作式退出并返回取消错误，释放计算槽位。
 
 ---
@@ -105,11 +105,12 @@ mechcore --profile <target> rpc [--parallel <N>]
     },
     "parallel": 8,
     "capabilities": {
-      "methods": ["catalog", "convert", "act", "simulate", "timeline"]
+      "methods": ["catalog", "assets", "convert", "act", "simulate", "timeline"],
+      "has_assets": false
     }
   }
   ```
-  其中 `"timeline"` 仅在独立 `mechcore rpc` 服务端启用 `timeline` Cargo feature（默认开启）时声明；`solve`/`arena` 宿主对 Bot 会话仍仅开放 `["catalog", "convert", "act", "simulate"]`。
+  其中 `"assets"` 仅在独立 `mechcore rpc` 服务端开放，`"timeline"` 仅在独立 `mechcore rpc` 服务端启用 `timeline` Cargo feature（默认开启）时声明，`has_assets` 指示当前加载数据包/叠层是否声明了 `assets_manifest`；`solve`/`arena` 宿主对 Bot 会话仍仅开放 `["catalog", "convert", "act", "simulate"]`。
 
 ### `catalog`（请求）
 
@@ -124,6 +125,29 @@ mechcore --profile <target> rpc [--parallel <N>]
 - **拒绝与错误**：
   - 重复复用的在途请求 `id`，或 `params` 携带未知字段/非对象/`build` 类型非字符串：返回 `-32602`（`usage`）；
   - 请求与当前加载规则包不一致的构建号或空字符串 `build`：返回 `-32001`（`refused`）。
+
+### `assets`（请求）
+
+无状态读取当前加载 [`ModPack`](../document/pack.md) 及其叠层的视觉资产清单（`manifest` + `i18n`）或单个已声明资产文件的原始字节（仅在独立 `mechcore rpc` 服务端开放，不向 `solve`/`arena` Bot 会话暴露）。服务端在主事件循环中即时响应，复用引擎内缓存的已校验资产包与 `.mpack` 归档索引。
+
+- **Params**（可选）：
+  - **省略、`null` 或空对象 `{}`**：导出合并后的宿主可移植资产清单：
+    ```json
+    { "assets": { "manifest": { ... }, "i18n": { ... } } }
+    ```
+    当当前加载数据包与叠层均未声明 `assets_manifest` 时返回 `{"assets": null}`。
+  - **读取单个已声明资产文件**：`{"pack_id": "<pack_id>", "path": "<relative_path>"}`，按 [pack.md](../document/pack.md) 路径防逃逸与声明存在性约束读取文件字节，并以标准 RFC 4648 Base64 返回：
+    ```json
+    {
+      "pack_id": "reference",
+      "path": "i18n/en.json",
+      "encoding": "base64",
+      "data": "eyJ1bml0cyI6..."
+    }
+    ```
+- **拒绝与错误**：
+  - 重复复用的在途请求 `id`、携带未知字段、非对象 `params`，或仅传入 `pack_id`/`path` 之一：返回 `-32602`（`usage`）；
+  - 当前规则包未声明视觉资产、资产清单校验失败、路径包含 `..`/绝对路径或未在对应 `pack_id` 的 `manifest` 中声明：返回 `-32001`（`refused`）。
 
 ### `convert`（请求）
 

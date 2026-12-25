@@ -19,10 +19,6 @@ use std::{
 
 use api::StaticSource;
 use library::LibraryRoot;
-use mechcore_document::{
-    assets::LoadedAssets,
-    pack_profile::{ProfileErrorKind, resolve_effective_profile},
-};
 use rpc_client::{MechcoreRpcClient, RpcBackend, resolve_mechcore_bin};
 use service::{WorkbenchConfig, WorkbenchService};
 
@@ -344,43 +340,15 @@ fn build_service(
         }
     };
 
-    let resolved = match resolve_effective_profile(opts.profile.as_deref()) {
-        Ok(Some(resolved)) => resolved,
-        Ok(None) => {
-            eprintln!(
-                "mechbench: missing required ModPack profile: pass --profile <path|name|id[@ver]>, set MECHCORE_PROFILE, or activate one with `mechcore pack profile use <name>`"
-            );
-            return Err(ExitCode::from(2));
-        }
-        Err(err) => {
-            eprintln!("mechbench: {}", err.message);
-            let code = match err.kind {
-                ProfileErrorKind::Usage => 2,
-                ProfileErrorKind::Refused => 3,
-                ProfileErrorKind::Failed => 5,
-            };
-            return Err(ExitCode::from(code));
-        }
-    };
-
-    let assets = match LoadedAssets::load_with_overlays(&resolved.base, &resolved.overlays) {
-        Ok(loaded) => loaded.map(Arc::new),
-        Err(err) => {
-            eprintln!("mechbench: failed to load ModPack visual assets: {err}");
-            return Err(ExitCode::from(3));
-        }
-    };
-
     let mechcore_bin = resolve_mechcore_bin(opts.mechcore.as_deref());
     let rpc: Arc<dyn RpcBackend> = Arc::new(MechcoreRpcClient::new(
         mechcore_bin,
-        Some(resolved.env_value()),
+        opts.profile.clone(),
         opts.parallel,
     ));
 
     let service = Arc::new(WorkbenchService::new(WorkbenchConfig {
         rpc,
-        assets,
         library_roots,
         max_sessions: opts.max_sessions,
     }));
