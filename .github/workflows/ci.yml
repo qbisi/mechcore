@@ -118,22 +118,28 @@ jobs:
           python3 -m unittest scripts/check/test_check_core_clean.py
 
       - name: Lints
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --features mechcore-engine/timeline -- -D warnings
 
       - name: Feature matrix
         run: |
           cargo check -p mechcore-document --no-default-features
+          cargo check -p mechcore-document --no-default-features --features archive-memory
           cargo check -p mechcore-document --no-default-features --features archive
           cargo check -p mechcore-mcfr --no-default-features
+          cargo check -p mechcore-mcfr --no-default-features --features archive
           cargo check -p mechcore-simulation --no-default-features
           cargo check -p mechcore-simulation --no-default-features --features parallel
           cargo check -p mechcore-engine --no-default-features
           cargo check -p mechcore-engine --no-default-features --features timeline
           cargo check -p mechcore-engine --no-default-features --features archive,parallel,convert
-          cargo check -p mechcore --no-default-features
+          cargo clippy -p mechcore --no-default-features -- -D warnings
+          cargo check -p mechcore --no-default-features --features query
+          cargo check -p mechcore --no-default-features --features rpc
+          cargo check -p mechcore --no-default-features --features sql-format
+          cargo check -p mechcore --no-default-features --features parallel
 
       - name: Tests (reference pack)
-        run: cargo test --workspace
+        run: cargo test --workspace --features mechcore-engine/timeline
 
       - name: Tests (external Mechabellum pack)
         if: hashFiles('packs/mechabellum/pack.json') != ''

@@ -8,36 +8,41 @@ homepage = "https://github.com/qbisi/mechcore"
 repository = "https://github.com/qbisi/mechcore"
 
 [features]
-default = ["convert", "pack-manager"]
+default = ["convert", "pack-manager", "query", "sql-format", "rpc", "parallel"]
 convert = ["mechcore-document/convert", "mechcore-engine/convert"]
 pack-manager = ["dep:rustls", "dep:ureq"]
+query = ["dep:rusqlite"]
+sql-format = ["dep:syntaqlite"]
+rpc = ["dep:tokio", "dep:libc", "parallel"]
+parallel = ["dep:rayon", "mechcore-engine/parallel"]
 mechabellum-tests = [
     "convert",
+    "query",
+    "sql-format",
+    "rpc",
+    "parallel",
     "mechcore-document/mechabellum-tests",
     "mechcore-engine/mechabellum-tests",
 ]
 
 [dependencies]
-arrow-array.workspace = true
-arrow-schema.workspace = true
 blake3.workspace = true
 mechcore-document = { workspace = true, features = ["archive"] }
-mechcore-engine = { workspace = true, default-features = false, features = ["archive", "parallel"] }
-mechcore-mcfr.workspace = true
-rayon.workspace = true
-rusqlite = { version = "0.40.2", features = ["bundled", "hooks", "functions"] }
+mechcore-engine = { workspace = true, default-features = false, features = ["archive"] }
+mechcore-mcfr = { workspace = true, features = ["archive"] }
+rayon = { workspace = true, optional = true }
+rusqlite = { version = "0.40.2", features = ["bundled", "hooks", "functions"], optional = true }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
-sha2.workspace = true
-syntaqlite = { version = "0.12.1", default-features = false, features = ["sqlite", "fmt"] }
+syntaqlite = { version = "0.12.1", default-features = false, features = ["sqlite", "fmt"], optional = true }
 tempfile.workspace = true
-tokio = { version = "1", features = ["io-std", "io-util", "macros", "process", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "process", "rt", "sync", "time"], optional = true }
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"], optional = true }
 yaml_serde.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-libc.workspace = true
+libc = { workspace = true, optional = true }
 
 [target.'cfg(target_env = "musl")'.dependencies]
 mimalloc = "0.1.52"

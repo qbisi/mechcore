@@ -26,13 +26,13 @@ pub mod convert;
 pub mod coverage;
 pub mod diff;
 pub mod economy;
-pub mod experience;
+pub(crate) mod experience;
 pub mod fight;
 pub mod fixed;
 #[cfg(feature = "convert")]
 mod grbr;
-pub mod kind;
-pub mod landing;
+pub(crate) mod kind;
+pub(crate) mod landing;
 pub mod layout;
 #[cfg(feature = "convert")]
 pub mod layout_replay;
@@ -42,12 +42,12 @@ pub mod r#match;
 pub mod match_replay;
 pub mod migrate;
 pub(crate) mod mobility;
-pub mod names;
+pub(crate) mod names;
 pub mod normalize;
 pub mod opening;
-pub mod pack;
+pub(crate) mod pack;
 #[cfg(feature = "archive-memory")]
-pub mod pack_archive;
+pub(crate) mod pack_archive;
 pub mod pack_profile;
 pub mod project;
 pub mod random;
@@ -104,12 +104,10 @@ pub use pack::{ModPack, PackKind, PackManifest};
 #[cfg(feature = "archive")]
 pub use pack_archive::{
     BundleReport, PackInspection, bundle_pack_dir, extract_archive_to_dir, inspect_pack,
-    sha256_file,
+    sha256_bytes, sha256_file,
 };
 #[cfg(feature = "archive-memory")]
-pub use pack_archive::{
-    MAX_ARCHIVE_ENTRIES, MAX_ARCHIVE_UNCOMPRESSED_BYTES, MAX_JSON_ENTRY_BYTES, sha256_bytes,
-};
+pub use pack_archive::{MAX_ARCHIVE_ENTRIES, MAX_ARCHIVE_UNCOMPRESSED_BYTES, MAX_JSON_ENTRY_BYTES};
 pub use pack_profile::{
     PROFILE_SCHEMA_VERSION, PackProfile, ProfileError, ProfileErrorKind, ProfileOrigin,
     RemovedProfile, ResolvedProfile, StoredProfile,

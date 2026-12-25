@@ -1,3 +1,4 @@
+#[cfg(feature = "rpc")]
 mod arena;
 mod cli;
 mod convert;
@@ -9,9 +10,13 @@ mod kind;
 mod migrate;
 mod pack_cmd;
 mod pack_store;
+#[cfg(feature = "query")]
 mod query;
+#[cfg(feature = "rpc")]
 mod rpc;
+#[cfg(feature = "rpc")]
 mod side;
+#[cfg(feature = "rpc")]
 mod solve;
 mod verify;
 
@@ -111,24 +116,72 @@ fn dispatch(command: &str, arguments: Args, profile: &ProfileSpec) -> Option<Out
             .load_required("convert")
             .and_then(|engine| convert::run(arguments, &engine)),
         "diff" => diff::run(arguments, profile),
-        "query" => query::run(arguments, profile),
+        "query" => {
+            #[cfg(feature = "query")]
+            {
+                query::run(arguments, profile)
+            }
+            #[cfg(not(feature = "query"))]
+            {
+                let _ = (arguments, profile);
+                Err(cli::Failure::refused(
+                    "`query` requires the `query` Cargo feature",
+                ))
+            }
+        }
         "format" => profile
             .load_required("format")
             .and_then(|engine| format::run(arguments, &engine)),
         "migrate" => profile
             .load_required("migrate")
             .and_then(|engine| migrate::run(arguments, &engine)),
-        "arena" => profile.load_required("arena").and_then(|engine| {
-            let env_profile = profile.env_profile_path()?;
-            arena::run(arguments, &engine, env_profile.as_deref())
-        }),
-        "rpc" => profile
-            .load_required("rpc")
-            .and_then(|engine| rpc::run(arguments, engine)),
-        "solve" => profile.load_required("solve").and_then(|engine| {
-            let env_profile = profile.env_profile_path()?;
-            solve::run(arguments, &engine, env_profile.as_deref())
-        }),
+        "arena" => {
+            #[cfg(feature = "rpc")]
+            {
+                profile.load_required("arena").and_then(|engine| {
+                    let env_profile = profile.env_profile_path()?;
+                    arena::run(arguments, &engine, env_profile.as_deref())
+                })
+            }
+            #[cfg(not(feature = "rpc"))]
+            {
+                let _ = (arguments, profile);
+                Err(cli::Failure::refused(
+                    "`arena` requires the `rpc` Cargo feature",
+                ))
+            }
+        }
+        "rpc" => {
+            #[cfg(feature = "rpc")]
+            {
+                profile
+                    .load_required("rpc")
+                    .and_then(|engine| rpc::run(arguments, engine))
+            }
+            #[cfg(not(feature = "rpc"))]
+            {
+                let _ = (arguments, profile);
+                Err(cli::Failure::refused(
+                    "`rpc` requires the `rpc` Cargo feature",
+                ))
+            }
+        }
+        "solve" => {
+            #[cfg(feature = "rpc")]
+            {
+                profile.load_required("solve").and_then(|engine| {
+                    let env_profile = profile.env_profile_path()?;
+                    solve::run(arguments, &engine, env_profile.as_deref())
+                })
+            }
+            #[cfg(not(feature = "rpc"))]
+            {
+                let _ = (arguments, profile);
+                Err(cli::Failure::refused(
+                    "`solve` requires the `rpc` Cargo feature",
+                ))
+            }
+        }
         _ => return None,
     })
 }

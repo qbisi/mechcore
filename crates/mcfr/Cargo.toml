@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [features]
-default = ["archive"]
+default = []
 archive = [
     "dep:arrow-array",
     "dep:arrow-buffer",

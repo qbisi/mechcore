@@ -8,14 +8,20 @@ This binary crate owns
 - local `ModPack` store management, declarative profiles (`pack profile`),
   deterministic `.mpack` bundling, and optional remote static-source fetching
   behind the `pack-manager` Cargo feature (`pack`),
-- document inspection, formatting, structural diffing, verification, and static
+- document inspection, formatting (with optional SQLite assertion formatting
+  behind `sql-format`), structural diffing, verification, and static
   cross-version migration (`format`, `diff`, `verify`, `migrate`),
-- document conversion and combat simulation (`convert`, plus optional external
-  replay transcoding),
+- document conversion and combat simulation (`convert`, with optional external
+  replay transcoding behind `convert` and multi-threaded execution behind
+  `parallel`),
 - SQL querying over MCFR Parquet recordings via an embedded SQLite virtual
-  table layer (`query`), and
+  table layer behind the `query` Cargo feature (`query`), and
 - headless bot evaluation and 1v1 self-play orchestration over bidirectional
-  JSON-RPC 2.0 (`rpc`, `solve`, `arena`).
+  JSON-RPC 2.0 behind the `rpc` Cargo feature (`rpc`, `solve`, `arena`).
+
+All six optional Cargo features (`convert`, `pack-manager`, `query`,
+`sql-format`, `rpc`, `parallel`) are enabled by default and can be selectively
+disabled with `--no-default-features` for slimmer offline builds.
 
 [cli.md](../../docs/spec/mechcore/cli.md),
 [rpc.md](../../docs/spec/mechcore/rpc.md),

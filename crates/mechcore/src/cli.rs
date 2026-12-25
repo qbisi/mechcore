@@ -65,6 +65,7 @@ impl Failure {
         Self::new(Kind::Failed, reason)
     }
 
+    #[cfg(any(feature = "rpc", test))]
     pub(crate) const fn kind(&self) -> Kind {
         self.kind
     }
@@ -255,6 +256,7 @@ impl ProfileSpec {
     }
 
     /// Resolved path to propagate to child Bot processes via `MECHCORE_PROFILE`.
+    #[cfg(feature = "rpc")]
     pub(crate) fn env_profile_path(&self) -> Result<Option<PathBuf>, Failure> {
         Ok(self.resolve()?.map(|resolved| resolved.env_value()))
     }

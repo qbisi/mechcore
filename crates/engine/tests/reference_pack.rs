@@ -1,9 +1,16 @@
 //! Reference-pack integration tests for `mechcore-engine` (runs by default
 //! with only `packs/reference/`, no Mechabellum data required).
 
-use std::{path::Path, sync::atomic::AtomicBool};
+use std::path::Path;
+#[cfg(feature = "timeline")]
+use std::sync::atomic::AtomicBool;
 
-use mechcore_engine::{DocumentKind, ErrorKind, MechEngine, Parallelism, compute_round, identify};
+use mechcore_engine::{DocumentKind, ErrorKind, MechEngine, identify};
+#[cfg(feature = "timeline")]
+use mechcore_engine::{
+    Parallelism,
+    timeline::{SCHEMA_VERSION, TimelineBuilder, compute_round},
+};
 
 fn reference_engine() -> MechEngine {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
@@ -35,6 +42,7 @@ fn reference_pack_catalog_and_document_recognition_work() {
         identify(b"kind: state\nround: 1\n").unwrap(),
         DocumentKind::State
     );
+    #[cfg(feature = "timeline")]
     assert_eq!(
         engine
             .prepare_session(DocumentKind::Mcfr, Path::new("fight.mcfr"), &[], None, None)
@@ -45,6 +53,7 @@ fn reference_pack_catalog_and_document_recognition_work() {
     );
 }
 
+#[cfg(feature = "timeline")]
 #[test]
 fn reference_pack_layout_preview_simulation_and_timeline_roundtrip() {
     let engine = reference_engine();
@@ -78,7 +87,7 @@ red:
     let (timeline, warnings) = engine.timeline_from_recording(&recording).unwrap();
     assert_eq!(warnings, Vec::<String>::new());
     assert_eq!(timeline.schema, mechcore_engine::timeline::SCHEMA);
-    assert_eq!(timeline.schema_version, mechcore_engine::SCHEMA_VERSION);
+    assert_eq!(timeline.schema_version, SCHEMA_VERSION);
     assert_eq!(timeline.round, 1);
     assert!(timeline.ticks > 1);
     assert_eq!(timeline.cores[0].seat, mechcore_engine::Side::Blue);
@@ -153,6 +162,7 @@ red:
     assert_eq!(computed.timeline.ticks, timeline.ticks);
 }
 
+#[cfg(feature = "timeline")]
 #[test]
 fn streaming_timeline_builder_matches_memory_and_archive_replay_byte_for_byte() {
     use mechcore_mcfr::{FrameHeader, FrameSink, IdentityDelta, Recording};
@@ -181,8 +191,7 @@ red:
         engine.simulation_catalog(),
         &layout,
         &mechcore_engine::SimulationOptions::default().with_cancel(&cancel),
-        mechcore_engine::TimelineBuilder::new(engine.catalog())
-            .with_warnings(&mut streamed_warnings),
+        TimelineBuilder::new(engine.catalog()).with_warnings(&mut streamed_warnings),
     )
     .unwrap();
     let streamed_timeline = streamed.output.expect("streamed timeline finished");
@@ -215,7 +224,9 @@ red:
             .unwrap();
         let reader = mechcore_mcfr::McfrReader::open_with(&path, engine.catalog()).unwrap();
         let archive_timeline = reader
-            .replay_into(mechcore_engine::TimelineBuilder::new(engine.catalog()))
+            .replay_into(mechcore_engine::timeline::TimelineBuilder::new(
+                engine.catalog(),
+            ))
             .unwrap()
             .expect("archive replay finished");
         let _ = std::fs::remove_file(&path);
@@ -224,7 +235,7 @@ red:
     }
 
     // 4. Streaming with eager on_identity_delta(0, ...) produces byte-identical JSON.
-    let mut delta_builder = mechcore_engine::TimelineBuilder::new(engine.catalog());
+    let mut delta_builder = TimelineBuilder::new(engine.catalog());
     let header = FrameHeader {
         producer: recording.producer(),
         game_build: recording.game_build().to_owned(),
@@ -265,6 +276,7 @@ red:
     assert_eq!(streamed_json, delta_json);
 }
 
+#[cfg(feature = "timeline")]
 #[test]
 fn timeline_builder_rejects_mismatched_terminal_formations() {
     use mechcore_mcfr::{FrameHeader, FrameSink, Recording};
@@ -296,7 +308,7 @@ red:
         context: recording.context().unwrap(),
         layout: recording.layout().clone(),
     };
-    let mut builder = mechcore_engine::TimelineBuilder::new(engine.catalog());
+    let mut builder = TimelineBuilder::new(engine.catalog());
     builder.on_start(&header).unwrap();
     for tick in 0..=recording.terminal_tick() {
         let state = recording.state(tick).unwrap();
@@ -318,7 +330,7 @@ red:
     );
 
     // Also verify incomplete terminal Identities (missing observed units/formations) fails closed.
-    let mut missing_ids_builder = mechcore_engine::TimelineBuilder::new(engine.catalog());
+    let mut missing_ids_builder = TimelineBuilder::new(engine.catalog());
     missing_ids_builder.on_start(&header).unwrap();
     for tick in 0..=recording.terminal_tick() {
         let state = recording.state(tick).unwrap();
@@ -343,7 +355,7 @@ red:
 
 #[test]
 fn mech_engine_loads_and_exports_reference_pack_assets() {
-    use mechcore_engine::{I18nDomain, I18nField};
+    use mechcore_engine::assets::{I18nDomain, I18nField};
 
     let ref_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
     let base_engine = MechEngine::load_pack(&ref_dir).expect("load reference pack");
@@ -397,7 +409,7 @@ fn mech_engine_applies_pure_asset_overlay_without_changing_fingerprint() {
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use mechcore_engine::I18nDomain;
+    use mechcore_engine::assets::I18nDomain;
 
     let ref_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
     let base_engine = MechEngine::load_pack(&ref_dir).expect("load reference pack");
@@ -482,7 +494,7 @@ fn mech_engine_applies_pure_asset_overlay_without_changing_fingerprint() {
 fn mech_engine_handles_in_memory_pack_assets_cleanly() {
     use std::collections::BTreeMap;
 
-    use mechcore_engine::{LoadedAssets, ModPack};
+    use mechcore_engine::{ModPack, assets::LoadedAssets};
 
     let ref_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
     let pack = ModPack::load_dir(&ref_dir).expect("load reference ModPack");

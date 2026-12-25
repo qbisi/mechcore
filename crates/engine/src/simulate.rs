@@ -32,7 +32,7 @@ pub struct ObservationOutput {
 /// Returns [`crate::error::ErrorKind::Cancelled`] if cancelled,
 /// [`crate::error::ErrorKind::Refused`] if the build mismatches, the layout is
 /// invalid, or the simulator refuses an unmodeled mechanic.
-pub fn simulate_with(
+pub(crate) fn simulate_with(
     catalog: &SimulationCatalog,
     layout: &Layout,
     record: Record<'_>,
@@ -55,7 +55,7 @@ pub fn simulate_with(
 /// [`crate::error::ErrorKind::Refused`] if the build mismatches or the
 /// simulator refuses an unmodeled mechanic, or
 /// [`crate::error::ErrorKind::Failed`] if the fight did not settle.
-pub fn fight_outcome_with(
+pub(crate) fn fight_outcome_with(
     catalog: &SimulationCatalog,
     layout: Layout,
     cancel: &AtomicBool,
@@ -83,7 +83,7 @@ pub fn fight_outcome_with(
 /// [`crate::error::ErrorKind::Refused`] when the build mismatches or the
 /// simulator refuses an unmodeled mechanic, or
 /// [`crate::error::ErrorKind::Failed`] if no recording was produced.
-pub fn simulate_recording_with(
+pub(crate) fn simulate_recording_with(
     catalog: &SimulationCatalog,
     layout: &Layout,
     seed: Option<i32>,
@@ -110,7 +110,7 @@ pub fn simulate_recording_with(
 /// Returns [`crate::error::ErrorKind::Cancelled`] if cancelled, or
 /// [`crate::error::ErrorKind::Refused`] on build mismatch or simulation refusal.
 #[cfg(feature = "archive")]
-pub fn compare_recording_with(
+pub(crate) fn compare_recording_with(
     catalog: &SimulationCatalog,
     recording: &mechcore_mcfr::McfrReader,
     cancel: &AtomicBool,
@@ -128,7 +128,7 @@ pub fn compare_recording_with(
 /// [`crate::error::ErrorKind::Refused`] if the layout fails placement
 /// compilation or build checks, or [`crate::error::ErrorKind::Failed`] on
 /// unexpected internal error.
-pub fn preview_layout_with(
+pub(crate) fn preview_layout_with(
     catalog: &SimulationCatalog,
     layout: Layout,
     cancel: &AtomicBool,
@@ -151,7 +151,7 @@ pub fn preview_layout_with(
 /// [`crate::error::ErrorKind::Refused`] when build validation, layout
 /// compilation, or simulation fails (with `sites` preserved on simulator
 /// refusals), or [`crate::error::ErrorKind::Failed`] on internal errors.
-pub fn simulate_observed_with(
+pub(crate) fn simulate_observed_with(
     catalog: &SimulationCatalog,
     layout: Layout,
     is_tick_zero: bool,

@@ -456,47 +456,28 @@ fn convert_to_match(
     if cancel.load(Ordering::Relaxed) {
         return Err(RpcError::cancelled("convert"));
     }
-    let segments = mechcore_document::r#match::segments(bytes)
+    let segments = mechcore_document::r#match::segments_json(bytes)
         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?
         .ok_or_else(|| {
             RpcError::from_failure("convert", Failure::refused("input is not a match document"))
         })?;
-    let stated_build = segments
-        .header
-        .get("build")
-        .and_then(yaml_serde::Value::as_str);
+    let stated_build = segments.header.get("build").and_then(Value::as_str);
     engine
         .catalog()
         .require_build(stated_build)
         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
 
-    let header = yaml_to_json(segments.header)
-        .map_err(|e| RpcError::from_failure("convert", Failure::failed(e)))?;
-    let opening_state = segments
-        .opening_state
-        .map(yaml_to_json)
-        .transpose()
-        .map_err(|e| RpcError::from_failure("convert", Failure::failed(e)))?;
-    let opening = segments
-        .opening
-        .map(yaml_to_json)
-        .transpose()
-        .map_err(|e| RpcError::from_failure("convert", Failure::failed(e)))?;
-    let mut rounds = Vec::with_capacity(segments.rounds.len());
-    for r in segments.rounds {
-        let state = yaml_to_json(r.state)
-            .map_err(|e| RpcError::from_failure("convert", Failure::failed(e)))?;
-        let actions = r
-            .actions
-            .map(yaml_to_json)
-            .transpose()
-            .map_err(|e| RpcError::from_failure("convert", Failure::failed(e)))?;
-        rounds.push(json!({
-            "round": r.round,
-            "state": state,
-            "actions": actions,
-        }));
-    }
+    let rounds: Vec<Value> = segments
+        .rounds
+        .into_iter()
+        .map(|r| {
+            json!({
+                "round": r.round,
+                "state": r.state,
+                "actions": r.actions,
+            })
+        })
+        .collect();
     let result = segments
         .result
         .map(|res| serde_json::to_value(res).map_err(|e| e.to_string()))
@@ -506,54 +487,13 @@ fn convert_to_match(
     Ok((
         "match",
         json!({
-            "header": header,
-            "opening_state": opening_state,
-            "opening": opening,
+            "header": segments.header,
+            "opening_state": segments.opening_state,
+            "opening": segments.opening,
             "rounds": rounds,
             "result": result,
         }),
     ))
-}
-
-fn yaml_to_json(value: yaml_serde::Value) -> Result<Value, String> {
-    match value {
-        yaml_serde::Value::Null => Ok(Value::Null),
-        yaml_serde::Value::Bool(b) => Ok(Value::Bool(b)),
-        yaml_serde::Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                Ok(Value::Number(i.into()))
-            } else if let Some(u) = n.as_u64() {
-                Ok(Value::Number(u.into()))
-            } else if let Some(f) = n.as_f64() {
-                serde_json::Number::from_f64(f)
-                    .map(Value::Number)
-                    .ok_or_else(|| format!("non-finite YAML number: {n}"))
-            } else {
-                Err(format!("unsupported YAML number: {n}"))
-            }
-        }
-        yaml_serde::Value::String(s) => Ok(Value::String(s)),
-        yaml_serde::Value::Sequence(items) => items
-            .into_iter()
-            .map(yaml_to_json)
-            .collect::<Result<Vec<_>, _>>()
-            .map(Value::Array),
-        yaml_serde::Value::Mapping(entries) => {
-            let mut map = serde_json::Map::with_capacity(entries.len());
-            for (k, v) in entries {
-                let key = match k {
-                    yaml_serde::Value::String(s) => s,
-                    yaml_serde::Value::Number(n) => n.to_string(),
-                    yaml_serde::Value::Bool(b) => b.to_string(),
-                    yaml_serde::Value::Null => "null".to_owned(),
-                    other => return Err(format!("unsupported YAML mapping key: {other:?}")),
-                };
-                map.insert(key, yaml_to_json(v)?);
-            }
-            Ok(Value::Object(map))
-        }
-        yaml_serde::Value::Tagged(tagged) => yaml_to_json(tagged.value),
-    }
 }
 
 fn reject_match_only_opts(round: Option<i32>, apply_actions: Option<bool>) -> Result<(), RpcError> {
@@ -584,7 +524,7 @@ fn convert_match_to_state(
     format: MatchFormat,
     cancel: &AtomicBool,
 ) -> Result<Value, RpcError> {
-    let segments = mechcore_document::r#match::segments(bytes)
+    let segments = mechcore_document::r#match::segments_json(bytes)
         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?
         .ok_or_else(|| {
             RpcError::from_failure("convert", Failure::refused("input is not a match document"))

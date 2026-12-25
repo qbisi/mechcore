@@ -15,6 +15,7 @@ use std::path::{Component, Path, PathBuf};
 
 #[cfg(feature = "archive")]
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "archive")]
 use sha2::{Digest, Sha256};
 use zip::ZipArchive;
 #[cfg(feature = "archive")]
@@ -585,12 +586,14 @@ pub fn sha256_file(path: impl AsRef<Path>) -> Result<String, String> {
 }
 
 /// Computes the lowercase 64-char hex SHA-256 digest of an in-memory byte slice.
+#[cfg(feature = "archive")]
 #[must_use]
 pub fn sha256_bytes(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     hex_lower(&digest)
 }
 
+#[cfg(feature = "archive")]
 fn hex_lower(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
     for byte in bytes {

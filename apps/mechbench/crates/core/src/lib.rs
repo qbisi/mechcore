@@ -19,7 +19,10 @@ mod native {
         sync::{Arc, OnceLock},
     };
 
-    use mechcore_engine::{AssetRef, Error, LoadedAssets, MechEngine, Result};
+    use mechcore_engine::{
+        Error, MechEngine, Result,
+        assets::{AssetRef, LoadedAssets},
+    };
     use serde::Serialize;
     use serde_json::Value;
 

@@ -34,9 +34,8 @@
 | 模块 | 核心类型 / 入口 | 职责 |
 | :--- | :--- | :--- |
 | 根模块（`engine`） | `MechEngine`、`PackInfo` | 持有 `Arc<SimulationCatalog>` 的显式数据包门面：`load_pack`、`load_pack_with_overlays`、`from_pack`、`from_pack_json`、`from_simulation_catalog`，并将文档解析、决策推演、战斗模拟、战果提取与时间轴计算绑定到显式注入的数据包 |
-| `catalog` | `game_build`、`require_current_build`、`compiled`、`export_json` | 兼容过渡期目录辅助入口（底层由 `mechcore-document` 提供；生产路径统一改用 `MechEngine`） |
-| `document` | `DocumentKind`、`identify`、`read_file`、`parse_layout`、`fight_to_json`、`project_match` | 纯内容识别 7 类文档（委托 `mechcore-document::identify`）、流式识别 MCFR 文件、布局解析与对局回合投影 |
-| `rules` | `ShopPrice`、`unit_shop_price`、`formation_upgrade_price`、`BoardGeometry`、`battle_skill_area_legal`、`SideDeployer`、`evaluate_match_result` | 重导出 `mechcore-document::rules` 的无战斗模拟确定性规则：商店动态定价、10 m 网格与技能区域合法性查询、单边部署校验状态机与终局判定 |
+| `document` | `DocumentKind`、`identify`、`read_file` | 纯数据包无关的文档内容识别（委托 `mechcore-document::identify`）与流式文件读取 |
+| `assets` / `pack_profile` / `rules` | 子模块重导出（`mechcore_document::{assets, pack_profile, rules}`） | `ModPack` 视觉/本地化资产清单、声明式 Profile 解析与无战斗模拟确定性规则（商店定价、10 m 网格、单边部署校验、终局判定），保持在子模块命名空间下不向根模块平铺 |
 | `side` | `Side` | 1v1 双方阵营枚举（`Blue` / `Red`），统一席位索引与镜像部署标记 |
 | `state` | `StateContext`、`ActActions`、`ActResult`、`advance`、`AdvanceOptions`、`StatelessAdvance`、`MatchGame`、`MatchOptions`、`AdvanceResult` | 单回合无状态部署上下文（单边校验委托 `SideDeployer`）、无状态跨回合战斗结算推进与整场对局开局发牌/推进 |
 | `simulate` | `simulate`、`fight_outcome`、`simulate_recording`、`compare_recording`、`preview_layout`、`simulate_observed`、`ObservationOutput`、`SimulationOptions`、`Parallelism`、`Record` | 全路径支持协作式取消（`&AtomicBool`）的战斗模拟、内存/落盘录制、录制比对、零帧战前预览与观测计划执行 |
@@ -64,9 +63,9 @@
   - 文档与投影：`parse_layout`、`fight_to_json`、`project_match`、`require_build`；
   - 模拟与战果：`simulate`、`fight_outcome`、`simulate_recording`、`compare_recording`（`archive`）、`preview_layout`、`simulate_observed`、`recording_fight`、`recording_fight_expanded`、`read_outcome`、`read_outcome_expanded`、`observed_outcome`、`observed_outcome_expanded`；
   - 状态与对局：`state_context`、`state_context_from_json`、`advance`、`new_match`、`load_match_file`、`reopen_match`；
-  - 时间轴（`timeline` feature）：`prepare_session`、`compute_round`、`compute_round_cancellable`、`timeline_from_recording`。
+  - 时间轴（`timeline` feature）：`prepare_session`、`compute_round`、`compute_round_cancellable`、`timeline_from_recording`（`timeline::compute_round` 与 `timeline::compute_round_cancellable` 亦因 `RoundSpec` 内嵌 `Arc<SimulationCatalog>` 可直接按回合规格调用）。
 
-下文中 `catalog`、`state`、`simulate`、`outcome`、`timeline` 各模块保留的无 `MechEngine` 顶层自由函数为向后过渡包装，新调用方统一经由 `MechEngine` 实例访问。
+所有可选 Cargo feature（`archive-memory`、`pack-archive`、`archive`、`parallel`、`timeline`、`convert`）默认关闭（`default = []`），由上层宿主按需显式启用；所有需要 `ModPack` 上下文的操作统一经由 `MechEngine` 实例访问，不保留依赖线程局部状态的顶层过渡自由函数。
 
 ---
 

@@ -8,10 +8,12 @@
 //! unless the caller says to replace it: a conversion that silently replaced a
 //! file would make a document's provenance unrecoverable.
 
+#[cfg(feature = "parallel")]
+use std::sync::atomic::AtomicUsize;
 use std::{
     num::NonZeroUsize,
     path::{Path, PathBuf},
-    sync::{Arc, atomic::AtomicUsize},
+    sync::Arc,
 };
 
 use serde::Serialize;
@@ -275,23 +277,35 @@ fn compute(
     let Some(limit) = request.parallel.filter(|n| n.get() > 1) else {
         return run(Parallelism::Serial);
     };
-    let max_threads = limit
-        .min(std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN))
-        .get();
-    if max_threads == 1 {
-        return run(Parallelism::Serial);
-    }
-    let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(max_threads)
-        .thread_name(|index| format!("mechcore-convert-{index}"))
-        .build()
-        .map_err(|error| Failure::failed(format!("cannot start conversion workers: {error}")))?;
-    pool.install(|| {
-        run(Parallelism::Adaptive {
-            active_jobs: Arc::new(AtomicUsize::new(1)),
-            max_threads,
+    #[cfg(feature = "parallel")]
+    {
+        let max_threads = limit
+            .min(std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN))
+            .get();
+        if max_threads == 1 {
+            return run(Parallelism::Serial);
+        }
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(max_threads)
+            .thread_name(|index| format!("mechcore-convert-{index}"))
+            .build()
+            .map_err(|error| {
+                Failure::failed(format!("cannot start conversion workers: {error}"))
+            })?;
+        pool.install(|| {
+            run(Parallelism::Adaptive {
+                active_jobs: Arc::new(AtomicUsize::new(1)),
+                max_threads,
+            })
         })
-    })
+    }
+    #[cfg(not(feature = "parallel"))]
+    {
+        let _ = limit;
+        Err(Failure::refused(
+            "`--parallel > 1` requires the `parallel` Cargo feature",
+        ))
+    }
 }
 
 /// The common boundary between multi-round documents, completed fights and
@@ -610,6 +624,7 @@ fn layout_to_replay(
 }
 
 /// Writes the layout a round's fight starts from.
+#[cfg(any(feature = "convert", feature = "rpc"))]
 pub(crate) fn match_layout(
     engine: &Arc<MechEngine>,
     bytes: &[u8],

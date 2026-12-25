@@ -18,8 +18,8 @@ This crate owns
 - streaming settlement evidence and deterministic `FightOutcome` extraction
   from recordings (`evidence`, `outcome`), and
 - optional STORE-only ZIP64 + ZSTD Parquet archive reading and atomic writing
-  behind the default `archive` Cargo feature (`parquet_storage`, `event_table`,
-  `reader`, `writer`; disabled on lightweight / `wasm32` targets).
+  behind the opt-in `archive` Cargo feature (`parquet_storage`, `event_table`,
+  `reader`, `writer`; disabled by default for lightweight / `wasm32` targets).
 
 [mcfr.md](../../docs/spec/mcfr/mcfr.md) holds the container, schema, hashing,
 and admission contract, and [stream.md](../../docs/spec/mcfr/stream.md) holds

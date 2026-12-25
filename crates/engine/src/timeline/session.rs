@@ -117,7 +117,7 @@ fn single_round_session(
 /// non-layout kind, [`crate::error::ErrorKind::Refused`] if the kind is not
 /// playable, the document is invalid, or no playable round exists, and
 /// [`crate::error::ErrorKind::Failed`] on internal errors.
-pub fn prepare_session_with(
+pub(crate) fn prepare_session_with(
     simulation: &Arc<SimulationCatalog>,
     kind: DocumentKind,
     input: &Path,
@@ -595,7 +595,7 @@ fn compute_match_round(
 /// Returns [`crate::error::ErrorKind::Refused`] on build mismatch or
 /// [`crate::error::ErrorKind::Failed`] when the recording cannot be read into a
 /// timeline.
-pub fn timeline_from_recording_with(
+pub(crate) fn timeline_from_recording_with(
     catalog: &CompiledCatalog,
     recording: &dyn Recording,
 ) -> Result<(Timeline, Vec<String>)> {

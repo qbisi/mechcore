@@ -9,8 +9,8 @@ use std::{
 
 use mechcore_document::r#match::{Action, TurnActions, Winner};
 use mechcore_engine::{
-    ActActions, AdvanceOptions, DocumentKind, ErrorKind, MatchOptions, MechEngine, compute_round,
-    identify,
+    ActActions, AdvanceOptions, DocumentKind, ErrorKind, MatchOptions, MechEngine, identify,
+    timeline::compute_round,
 };
 use mechcore_simulation::SimulationCatalog;
 
@@ -126,7 +126,10 @@ fn match_game_advances_opening_and_combat_with_recording_and_timeline() {
         .recording
         .expect("capture_recording yields MemoryRecording");
     let (timeline, _) = engine.timeline_from_recording(&recording).unwrap();
-    assert_eq!(timeline.schema_version, mechcore_engine::SCHEMA_VERSION);
+    assert_eq!(
+        timeline.schema_version,
+        mechcore_engine::timeline::SCHEMA_VERSION
+    );
     assert_eq!(timeline.round, 1);
     assert!(timeline.ticks > 0);
     assert_eq!(timeline.cores[0].seat, mechcore_engine::Side::Blue);
@@ -172,7 +175,7 @@ red:
     let computed = compute_round(&session.specs[0]).unwrap();
     assert_eq!(
         computed.timeline.schema_version,
-        mechcore_engine::SCHEMA_VERSION
+        mechcore_engine::timeline::SCHEMA_VERSION
     );
     assert_eq!(computed.timeline.round, 1);
     assert!(computed.timeline.ticks > 0);
@@ -806,7 +809,7 @@ red:
     let (blue_abyss, red_abyss) = (find_abyss(0), find_abyss(1));
     assert_eq!(
         blue_abyss.skills[0].kind,
-        mechcore_engine::SkillPathKind::Sweep
+        mechcore_engine::timeline::SkillPathKind::Sweep
     );
     assert_eq!(
         blue_abyss.skills[0].weapon_mode,

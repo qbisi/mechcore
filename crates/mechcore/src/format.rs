@@ -32,12 +32,7 @@ pub(crate) fn run(mut arguments: Args, engine: &Arc<MechEngine>) -> Outcome {
         engine.scope(|| match kind {
             Kind::Match => mechcore_document::normalize::match_yaml_with(&bytes, doc_format),
             Kind::Fight => mechcore_document::fight::parse_yaml(&bytes).and_then(|mut fight| {
-                let mut formatter = syntaqlite::Formatter::new();
-                for (index, assertion) in fight.asserts.iter_mut().enumerate() {
-                    assertion.sql = formatter.format(&assertion.sql).map_err(|error| {
-                        format!("asserts[{index}].sql is not readable SQLite SQL: {error}")
-                    })?;
-                }
+                format_fight_asserts(&mut fight.asserts)?;
                 mechcore_document::fight::canonical_yaml_with(fight, doc_format)
             }),
             _ => mechcore_document::parse_yaml(&bytes).and_then(|layout| {
@@ -56,12 +51,7 @@ pub(crate) fn run(mut arguments: Args, engine: &Arc<MechEngine>) -> Outcome {
         match kind {
             Kind::Match => mechcore_document::spelling::format_syntactic_match(&bytes),
             Kind::Fight => {
-                let mut formatter = syntaqlite::Formatter::new();
-                mechcore_document::spelling::format_syntactic_fight(&bytes, |sql| {
-                    formatter
-                        .format(sql)
-                        .map_err(|error| format!("is not readable SQLite SQL: {error}"))
-                })
+                mechcore_document::spelling::format_syntactic_fight(&bytes, format_sql_assertion)
             }
             _ => mechcore_document::spelling::format_syntactic_layout(&bytes),
         }
@@ -94,4 +84,39 @@ pub(crate) fn comment_header(bytes: &[u8]) -> &[u8] {
         end += line.len();
     }
     if has_comment { &bytes[..end] } else { &[] }
+}
+
+fn format_fight_asserts(asserts: &mut [mechcore_document::fight::Assert]) -> Result<(), String> {
+    if asserts.is_empty() {
+        return Ok(());
+    }
+    #[cfg(feature = "sql-format")]
+    {
+        let mut formatter = syntaqlite::Formatter::new();
+        for (index, assertion) in asserts.iter_mut().enumerate() {
+            assertion.sql = formatter.format(&assertion.sql).map_err(|error| {
+                format!("asserts[{index}].sql is not readable SQLite SQL: {error}")
+            })?;
+        }
+        Ok(())
+    }
+    #[cfg(not(feature = "sql-format"))]
+    {
+        Err("formatting fight SQL asserts requires the `sql-format` Cargo feature".into())
+    }
+}
+
+fn format_sql_assertion(sql: &str) -> Result<String, String> {
+    #[cfg(feature = "sql-format")]
+    {
+        let mut formatter = syntaqlite::Formatter::new();
+        formatter
+            .format(sql)
+            .map_err(|error| format!("is not readable SQLite SQL: {error}"))
+    }
+    #[cfg(not(feature = "sql-format"))]
+    {
+        let _ = sql;
+        Err("formatting fight SQL asserts requires the `sql-format` Cargo feature".into())
+    }
 }

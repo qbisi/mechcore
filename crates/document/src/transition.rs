@@ -36,7 +36,7 @@ pub enum Unsettled {
     /// Where the formations a card or an opening hands out arrive is decided by
     /// the board they arrive on, not by the decision that summoned them, and
     /// the caller did not say which side's board that is, or the board has no
-    /// room. [`crate::landing`] is the board's rule.
+    /// room. `landing` holds the board's placement rule.
     GrantedPosition,
     /// The game does not allow the decision from this position.
     ///
@@ -156,7 +156,7 @@ pub fn technology_price(economy: &Economy, state: &SideState, tech: i32) -> Opti
 ///
 /// A card and an opening summon formations that no decision gives a position
 /// to, and the board places each one clear of what already stands, so the same
-/// card lands differently in two matches. [`crate::landing::placement`] is the
+/// card lands differently in two matches. `landing::placement` is the
 /// board's rule, and it needs to know the side. `placement` is asked, for each
 /// formation handed out and in order, with the position just before it arrives
 /// and its unit type; answering `None` is what makes [`step`] report
@@ -889,7 +889,7 @@ pub fn check_operation(state: &SideState, action: &Action) -> Result<(), Unsettl
 /// unit's footprint lies inside its target region and overlaps nothing
 /// standing there except itself. A contraption is placed under the same test.
 /// A purchase itself always lands wherever the main region is free, so its
-/// place is the one it moves to. [`crate::landing`] holds the board.
+/// place is the one it moves to. `landing` holds the board.
 ///
 /// # Errors
 ///
