@@ -25,6 +25,7 @@ use zip::{CompressionMethod, DateTime, ZipWriter};
 
 #[cfg(feature = "archive")]
 use crate::assets::validate_single_source_assets;
+use crate::pack::path_to_forward_slashes;
 #[cfg(feature = "archive")]
 use crate::pack::{
     ModPack, PackKind, PackManifest, PackSource, ensure_overlay_non_empty, load_optional_behaviors,
@@ -195,7 +196,7 @@ impl PackArchive {
             if let Some(parent) = Path::new(&normalized).parent()
                 && !parent.as_os_str().is_empty()
             {
-                let parent_str = path_to_forward_slash(parent)?;
+                let parent_str = path_to_forward_slashes(parent)?;
                 insert_dir_ancestors(&mut dirs, &parent_str);
             }
         }
@@ -324,7 +325,7 @@ pub fn inspect_pack(path: impl AsRef<Path>) -> Result<PackInspection, String> {
 
     match manifest.kind {
         PackKind::Pack => {
-            let loaded = ModPack::load_dir(source.path())?;
+            let loaded = ModPack::load(source.path())?;
             loaded.compile()?;
             let has_assets = loaded.load_assets()?.is_some();
             let has_compat = load_optional_compat_value(&mut source, &manifest, "aliases.json")?
@@ -675,25 +676,6 @@ fn normalize_lookup_path(rel_path: &Path) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
-fn path_to_forward_slash(path: &Path) -> Result<String, String> {
-    let mut parts = Vec::new();
-    for component in path.components() {
-        match component {
-            Component::Normal(part) => {
-                let text = part
-                    .to_str()
-                    .ok_or_else(|| format!("non-UTF-8 path component in {}", path.display()))?;
-                parts.push(text);
-            }
-            Component::CurDir => {}
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err(format!("path escapes pack root: {}", path.display()));
-            }
-        }
-    }
-    Ok(parts.join("/"))
-}
-
 fn insert_dir_ancestors(dirs: &mut BTreeSet<String>, dir: &str) {
     let mut current = dir;
     while !current.is_empty() {
@@ -746,7 +728,7 @@ fn collect_bundle_files(
             let rel = abs_path
                 .strip_prefix(root)
                 .map_err(|error| format!("cannot relativize {}: {error}", abs_path.display()))?;
-            let rel_str = path_to_forward_slash(rel)?;
+            let rel_str = path_to_forward_slashes(rel)?;
             out.push((rel_str, abs_path));
         }
     }
@@ -784,10 +766,13 @@ mod tests {
         let report_2 = bundle_pack_dir(&ref_dir, &mpack_path_2, false).expect("second bundle");
         assert_eq!(report.sha256, report_2.sha256);
 
-        // Loading directly from .mpack matches directory ModPack fingerprint & assets.
-        let dir_pack = ModPack::load_dir(&ref_dir).expect("load dir");
+        // Loading directly from .mpack (disk and in-memory bytes) matches directory ModPack fingerprint & assets.
+        let dir_pack = ModPack::load(&ref_dir).expect("load dir");
         let archive_pack = ModPack::load(&mpack_path).expect("load .mpack");
         assert_eq!(dir_pack.fingerprint, archive_pack.fingerprint);
+        let mpack_bytes = fs::read(&mpack_path).expect("read .mpack bytes");
+        let mem_pack = ModPack::load_mpack_bytes(&mpack_bytes, &[]).expect("load .mpack bytes");
+        assert_eq!(dir_pack.fingerprint, mem_pack.fingerprint);
         assert_eq!(
             report.fingerprint.as_deref(),
             Some(dir_pack.fingerprint.as_str())
@@ -817,7 +802,7 @@ mod tests {
         let extracted_dir = tmp.path().join("extracted");
         let extracted_count = extract_archive_to_dir(&mpack_path, &extracted_dir).expect("extract");
         assert_eq!(extracted_count, report.file_count);
-        let extracted_pack = ModPack::load_dir(&extracted_dir).expect("load extracted");
+        let extracted_pack = ModPack::load(&extracted_dir).expect("load extracted");
         assert_eq!(extracted_pack.fingerprint, dir_pack.fingerprint);
     }
 

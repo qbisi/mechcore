@@ -49,6 +49,17 @@ pub enum PackKind {
     Overlay,
 }
 
+impl PackKind {
+    /// Returns the lowercase human-readable label (`"pack"` or `"overlay"`).
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Pack => "pack",
+            Self::Overlay => "overlay",
+        }
+    }
+}
+
 fn default_capabilities() -> Vec<String> {
     vec![BUILTIN_CAPABILITY.to_owned()]
 }
@@ -132,7 +143,7 @@ impl PackManifest {
                 self.schema_version
             ));
         }
-        if !is_valid_pack_id(&self.id) {
+        if !crate::pack_profile::is_valid_identifier(&self.id) {
             return Err(format!(
                 "invalid pack id {:?}: must be non-empty lowercase ASCII alphanumeric, '-' or '_'",
                 self.id
@@ -150,7 +161,7 @@ impl PackManifest {
             return Err("base pack (kind: \"pack\") must not specify `extends`".to_owned());
         }
         if let Some(extends) = &self.extends
-            && !is_valid_pack_id(extends)
+            && !crate::pack_profile::is_valid_identifier(extends)
         {
             return Err(format!("invalid `extends` pack id {extends:?}"));
         }
@@ -346,16 +357,6 @@ impl ModPack {
         Self::load_with_overlays(path, &[] as &[&Path])
     }
 
-    /// Loads a base `ModPack` directory or `.mpack` archive (with no overlays).
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the manifest, shards, or compatibility manifests are
-    /// missing, malformed, or fail validation.
-    pub fn load_dir(base_dir: impl AsRef<Path>) -> Result<Self, String> {
-        Self::load_with_overlays(base_dir, &[] as &[&Path])
-    }
-
     /// Loads a base `ModPack` (directory or `.mpack` archive) and applies
     /// `overlay_dirs` (directories or `.mpack` archives) in order via RFC 7396
     /// JSON Merge Patch before strict [`BuildCatalog`] validation.
@@ -507,11 +508,6 @@ impl ModPack {
         })
     }
 
-    /// Builds a [`ModPack`] from in-memory JSON strings (for WASM, RPC, and tests).
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if any provided JSON fails validation.
     /// Builds a `ModPack` from in-memory JSON strings (no behaviors).
     ///
     /// # Errors
@@ -655,20 +651,6 @@ impl ModPack {
         )
     }
 
-    /// Explicitly loads, RFC 7396-merges, rebases, and validates `assets/`
-    /// across a base `ModPack` directory and ordered overlay directories.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if any pack manifest, `assets/manifest.json`, i18n
-    /// file, or referenced resource fails validation.
-    pub fn load_assets_with_overlays(
-        base_dir: impl AsRef<Path>,
-        overlay_dirs: &[impl AsRef<Path>],
-    ) -> Result<Option<LoadedAssets>, String> {
-        LoadedAssets::load_with_overlays(base_dir, overlay_dirs)
-    }
-
     /// Compiles this loaded pack into a [`CompiledCatalog`].
     ///
     /// # Errors
@@ -790,11 +772,23 @@ pub(crate) fn load_optional_behaviors(
     Ok(Some(parsed))
 }
 
-fn is_valid_pack_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.bytes().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'_')
-        })
+pub(crate) fn path_to_forward_slashes(path: &Path) -> Result<String, String> {
+    let mut parts = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::Normal(part) => {
+                let text = part
+                    .to_str()
+                    .ok_or_else(|| format!("non-UTF-8 path component in {}", path.display()))?;
+                parts.push(text);
+            }
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(format!("path escapes pack root: {}", path.display()));
+            }
+        }
+    }
+    Ok(parts.join("/"))
 }
 
 pub(crate) fn validate_relative_path(field: &str, raw: &str) -> Result<PathBuf, String> {
@@ -857,7 +851,7 @@ pub(crate) fn ensure_overlay_non_empty(
     Ok(())
 }
 
-fn load_overlay_manifest(
+pub(crate) fn load_overlay_manifest(
     source: &mut PackSource,
     base_id: &str,
     seen_ids: &mut BTreeSet<String>,
@@ -1030,7 +1024,7 @@ mod tests {
 
     #[test]
     fn loads_and_compiles_reference_pack() {
-        let pack = ModPack::load_dir(repo_packs_dir().join("reference"))
+        let pack = ModPack::load(repo_packs_dir().join("reference"))
             .expect("reference pack loads cleanly");
         assert_eq!(pack.manifest.id, "reference");
         assert_eq!(pack.manifest.version, "1.0.0");
@@ -1089,7 +1083,7 @@ mod tests {
         )
         .expect("write overlay units");
 
-        let base = ModPack::load_dir(repo_packs_dir().join("reference")).expect("base");
+        let base = ModPack::load(repo_packs_dir().join("reference")).expect("base");
         let overlaid = ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&overlay])
             .expect("overlay applies cleanly");
 
@@ -1147,7 +1141,7 @@ mod tests {
                 .unwrap_err();
         assert!(empty_err.contains("is empty"), "{empty_err}");
         let assets_empty_err =
-            ModPack::load_assets_with_overlays(repo_packs_dir().join("reference"), &[&empty_dir])
+            LoadedAssets::load_with_overlays(repo_packs_dir().join("reference"), &[&empty_dir])
                 .unwrap_err();
         assert!(assets_empty_err.contains("is empty"), "{assets_empty_err}");
 
@@ -1226,7 +1220,7 @@ mod tests {
             r#"{"units":{"old_sniper":"sniper","obsolete_alias":null}}"#,
         )
         .expect("write");
-        let base = ModPack::load_dir(repo_packs_dir().join("reference")).expect("base");
+        let base = ModPack::load(repo_packs_dir().join("reference")).expect("base");
         let compat_loaded =
             ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&implicit_compat])
                 .expect("implicit compat/ overlay loads");

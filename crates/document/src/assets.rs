@@ -7,13 +7,13 @@
 //! schemas live in the opaque `visuals` JSON object and are owned by host
 //! clients (`mechbench`).
 //!
-//! Pure simulation loading (`ModPack::load_dir` / `ModPack::load_with_overlays`)
+//! Pure simulation loading (`ModPack::load` / `ModPack::load_with_overlays`)
 //! performs zero asset file I/O; hosts opt in via [`ModPack::load_assets`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 #[cfg(feature = "archive-memory")]
 use std::sync::{Arc, Mutex};
 
@@ -21,8 +21,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::pack::{
-    PackKind, PackManifest, PackSource, ensure_overlay_non_empty, merge_json_patch,
-    validate_relative_path,
+    PackKind, PackManifest, PackSource, load_overlay_manifest, merge_json_patch,
+    path_to_forward_slashes, validate_relative_path,
 };
 #[cfg(feature = "archive-memory")]
 use crate::pack_archive::PackArchive;
@@ -354,17 +354,6 @@ impl LoadedAssets {
         self.manifest.is_declared(pack_id, rel_path)
     }
 
-    /// Resolves a rebased [`AssetRef`] to a host filesystem path when the
-    /// declaring pack was loaded from a directory on disk.
-    #[must_use]
-    pub fn resolve_path(&self, asset: &AssetRef) -> Option<PathBuf> {
-        match self.sources.get(&asset.pack_id)? {
-            AssetBacking::Dir { pack_root, .. } => Some(pack_root.join(&asset.path)),
-            #[cfg(feature = "archive-memory")]
-            AssetBacking::Archive { .. } => None,
-        }
-    }
-
     /// Safely reads the raw bytes of a declared asset file `(pack_id, rel_path)`
     /// from its declaring pack (directory, disk `.mpack`, or in-memory `.mpack`).
     ///
@@ -515,26 +504,7 @@ fn collect_pack_layers(
     layers.push((base_manifest, base_source));
 
     for mut overlay_source in overlay_sources {
-        let overlay_manifest = PackManifest::from_source(&mut overlay_source)?;
-        if overlay_manifest.kind != PackKind::Overlay {
-            return Err(format!(
-                "{}: expected overlay pack (`kind: \"overlay\"`), found `kind: \"pack\"`",
-                overlay_source.path().display()
-            ));
-        }
-        if overlay_manifest.extends.as_deref() != Some(base_id.as_str()) {
-            return Err(format!(
-                "overlay {:?} extends {:?}, which does not match base pack {:?}",
-                overlay_manifest.id, overlay_manifest.extends, base_id
-            ));
-        }
-        if !seen_ids.insert(overlay_manifest.id.clone()) {
-            return Err(format!(
-                "duplicate pack id {:?} in pack/overlay stack",
-                overlay_manifest.id
-            ));
-        }
-        ensure_overlay_non_empty(&overlay_source, &overlay_manifest)?;
+        let overlay_manifest = load_overlay_manifest(&mut overlay_source, &base_id, &mut seen_ids)?;
         layers.push((overlay_manifest, overlay_source));
     }
     Ok(layers)
@@ -699,7 +669,11 @@ fn rebase_path_value(
     } else {
         manifest_dir.join(raw_rel)
     };
-    let path_str = path_to_forward_slashes(field, &normalized)?;
+    let path_str =
+        path_to_forward_slashes(&normalized).map_err(|error| format!("{field}: {error}"))?;
+    if path_str.is_empty() {
+        return Err(format!("{field}: asset path must not be empty"));
+    }
     Ok(json!({
         "pack_id": pack_id,
         "path": path_str,
@@ -869,31 +843,6 @@ fn normalize_manifest_dir(raw: &str) -> Result<PathBuf, String> {
     }
     validate_relative_path("manifest_dir_rel", trimmed)?;
     Ok(PathBuf::from(trimmed))
-}
-
-fn path_to_forward_slashes(field: &str, path: &Path) -> Result<String, String> {
-    let mut parts = Vec::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::Normal(seg) => {
-                let s = seg
-                    .to_str()
-                    .ok_or_else(|| format!("{field}: path is not valid UTF-8"))?;
-                parts.push(s);
-            }
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err(format!(
-                    "{field}: disallowed path component in {}",
-                    path.display()
-                ));
-            }
-        }
-    }
-    if parts.is_empty() {
-        return Err(format!("{field}: asset path must not be empty"));
-    }
-    Ok(parts.join("/"))
 }
 
 fn validate_non_empty_key(section: &str, key: &str) -> Result<(), String> {
@@ -1202,5 +1151,55 @@ mod tests {
 
         let err = LoadedAssets::load_with_overlays(reference_pack_dir(), &[&overlay]).unwrap_err();
         assert!(err.contains("escapes asset boundary"), "{err}");
+    }
+
+    #[test]
+    fn universal_overlay_omitting_extends_loads_and_mismatched_extends_fails() {
+        let tmp = tempfile::tempdir().unwrap();
+
+        let universal = tmp.path().join("universal_skin");
+        fs::create_dir_all(universal.join("assets/i18n")).unwrap();
+        fs::write(
+            universal.join("pack.json"),
+            r#"{"schema_version":1,"kind":"overlay","id":"universal-skin","version":"1.0.0","assets_manifest":"assets/manifest.json"}"#,
+        )
+        .unwrap();
+        fs::write(
+            universal.join("assets/manifest.json"),
+            r#"{"schema_version":1,"i18n":{"en":"i18n/en.json"}}"#,
+        )
+        .unwrap();
+        fs::write(
+            universal.join("assets/i18n/en.json"),
+            r#"{"units":{"sniper":{"name":"Universal Sniper"}}}"#,
+        )
+        .unwrap();
+
+        let loaded = LoadedAssets::load_with_overlays(reference_pack_dir(), &[&universal])
+            .expect("universal overlay without extends should be accepted")
+            .expect("assets present");
+        assert_eq!(
+            loaded.i18n["en"]["units"]["sniper"]["name"],
+            "Universal Sniper"
+        );
+        assert_eq!(loaded.manifest.i18n["en"].pack_id, "universal-skin");
+
+        let mismatched = tmp.path().join("mismatched_skin");
+        fs::create_dir_all(mismatched.join("assets/i18n")).unwrap();
+        fs::write(
+            mismatched.join("pack.json"),
+            r#"{"schema_version":1,"kind":"overlay","id":"mismatched-skin","version":"1.0.0","extends":"other-pack","assets_manifest":"assets/manifest.json"}"#,
+        )
+        .unwrap();
+        fs::write(
+            mismatched.join("assets/manifest.json"),
+            r#"{"schema_version":1,"i18n":{"en":"i18n/en.json"}}"#,
+        )
+        .unwrap();
+        fs::write(mismatched.join("assets/i18n/en.json"), r"{}").unwrap();
+
+        let err =
+            LoadedAssets::load_with_overlays(reference_pack_dir(), &[&mismatched]).unwrap_err();
+        assert!(err.contains("extends"), "{err}");
     }
 }

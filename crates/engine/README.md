@@ -4,7 +4,7 @@ Stateless Rust facade over `mechcore`'s rules, simulation, settlement, and
 timeline projection layers.
 
 The `mechcore` CLI and external Rust hosts use this crate via `MechEngine`
-(explicitly constructed from a `ModPack` directory, `.mpack` bytes, overlays,
+(explicitly constructed from a `ModPack` directory, `.mpack` archives, overlays,
 or JSON strings) for
 
 - active pack metadata (`pack_info`), declarative `ModPack` profile resolution
@@ -22,9 +22,8 @@ or JSON strings) for
 - cancellable battle simulation, recording comparison, zero-tick deployment
   previews, and settlement outcome extraction (`simulate`, `outcome`), and
 - optional HTML-free playback `Timeline` assembly (`timeline`, gated by the
-  `timeline` Cargo feature; all optional capabilities—`archive-memory`,
-  `pack-archive`, `archive`, `parallel`, `timeline`, and `convert`—are opt-in
-  with `default = []`, and domain types under `assets`, `pack_profile`,
+  `timeline` Cargo feature; all optional capabilities—`archive`, `parallel`,
+  `timeline`, and `convert`—are opt-in with `default = []`, and domain types under `assets`, `pack_profile`,
   `rules`, and `timeline` are exposed through their submodules rather than
   flattened at the crate root).
 

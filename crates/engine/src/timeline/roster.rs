@@ -81,12 +81,7 @@ pub fn unit_roster_with(
                         .is_some_and(|(name, _)| name == kind)
                 })
                 .map(|id| {
-                    let emp_immune = catalog
-                        .raw
-                        .technologies
-                        .get(&kind)
-                        .and_then(|map| map.values().find(|t| t.id == id))
-                        .is_some_and(|t| t.effect.ignore_electric_effect);
+                    let emp_immune = super::tech_ignores_emp(catalog, &kind, id);
                     RosterTechnology {
                         key: technology_key(catalog, Some(&kind), id)
                             .map_or_else(|| format!("tech_{id}"), ToOwned::to_owned),

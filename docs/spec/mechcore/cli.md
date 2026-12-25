@@ -245,7 +245,7 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 mechcore rpc [--parallel <N>]
 ```
 
-在标准输入输出上启动常驻无状态 JSON-RPC 2.0 服务（`stdin`/`stdout` 使用 JSON Lines，诊断信息写往 `stderr`），基于显式不可变上下文（`state` JSON 对象或 `ref`）暴露 `initialize`、`catalog`、`convert`（纯内存 YAML/JSON 文档转规范 JSON 对象）、`act`、`simulate`（含零帧 `preview` 与有限战斗观测）以及 `$/cancel`。完整线路协议、上下文解析、`until`/`collect` 谓词及错误分类见 [rpc.md](rpc.md)。
+在标准输入输出上启动常驻无状态 JSON-RPC 2.0 服务（`stdin`/`stdout` 使用 JSON Lines，诊断信息写往 `stderr`），基于显式不可变上下文（`state` JSON 对象、`ref` 或 `layout` JSON 对象）暴露 `initialize`、`catalog`、`assets`、`convert`（纯内存 YAML/JSON 文档转规范 JSON 对象）、`act`、`simulate`（含零帧 `preview` 与有限战斗观测）、`timeline` 以及 `$/cancel`。完整线路协议、上下文解析、`until`/`collect` 谓词及错误分类见 [rpc.md](rpc.md)。
 
 ## `solve`
 

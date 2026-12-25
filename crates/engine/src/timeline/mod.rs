@@ -93,17 +93,6 @@ pub enum TimelineView {
     Full,
 }
 
-impl TimelineView {
-    /// Canonical lowercase name matching JSON serde encoding.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Playback => "playback",
-            Self::Full => "full",
-        }
-    }
-}
-
 /// Complete playback timeline projected from an MCFR [`Recording`] and
 /// optional match context (`docs/spec/engine/timeline.md`).
 #[derive(Debug, Serialize)]
@@ -860,31 +849,23 @@ impl Serialize for TimelineEvent {
 }
 
 /// Lossless 15-variant event payload mirroring MCFR `EventPayload`.
-#[derive(Debug, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Debug)]
 pub enum TimelineEventPayload {
     ProjectileReleased {
-        #[serde(skip_serializing_if = "Option::is_none")]
         skill_slot: Option<u16>,
-        #[serde(skip_serializing_if = "Option::is_none")]
         weapon_index: Option<i32>,
-        #[serde(skip_serializing_if = "Option::is_none")]
         splash: Option<i64>,
     },
     ProjectileRemoved {
         x: i64,
         y: i64,
         z: i64,
-        #[serde(skip_serializing_if = "std::ops::Not::not")]
         intercepted: bool,
-        #[serde(skip_serializing_if = "Option::is_none")]
         absorbed_by: Option<ObjectRef>,
     },
     Damage {
         amount: i32,
-        #[serde(skip_serializing_if = "Option::is_none")]
         skill_slot: Option<u16>,
-        #[serde(skip_serializing_if = "Option::is_none")]
         splash: Option<i64>,
     },
     Healing {
@@ -902,7 +883,6 @@ pub enum TimelineEventPayload {
         y: i64,
         z: i64,
         reason: UnitDeathReason,
-        #[serde(skip_serializing_if = "Option::is_none")]
         explosion_radius: Option<i64>,
     },
     BuildingDestroyed {
@@ -933,7 +913,6 @@ pub enum TimelineEventPayload {
         y: i64,
         z: i64,
         radius: i64,
-        #[serde(skip_serializing_if = "Option::is_none")]
         team: Option<u32>,
         terrain_type: TerrainType,
     },
@@ -944,13 +923,11 @@ pub enum TimelineEventPayload {
         reason: TerrainRemovedReason,
     },
     BuffApplied {
-        #[serde(skip_serializing_if = "Option::is_none")]
         buff_key: Option<String>,
         buff_id: u32,
         duration: i32,
     },
     BuffRemoved {
-        #[serde(skip_serializing_if = "Option::is_none")]
         buff_key: Option<String>,
         buff_id: u32,
         reason: BuffRemovedReason,
@@ -964,7 +941,6 @@ pub enum TimelineEventPayload {
         y: i64,
         z: i64,
         radius: i64,
-        #[serde(skip_serializing_if = "Option::is_none")]
         interrupted_by: Option<ObjectRef>,
     },
 }
@@ -1059,6 +1035,23 @@ pub(crate) fn unit_kind_with(catalog: &CompiledCatalog, unit_type: u32) -> Strin
         .map_or_else(|| format!("unit_{unit_type}"), |(name, _)| name.to_owned())
 }
 
+pub(crate) fn layout_side_techs(layout: &Layout, original_team: u32) -> &[i32] {
+    match original_team {
+        0 => layout.blue.techs.as_slice(),
+        1 => layout.red.techs.as_slice(),
+        _ => &[],
+    }
+}
+
+pub(crate) fn tech_ignores_emp(catalog: &CompiledCatalog, unit_kind: &str, tech_id: i32) -> bool {
+    catalog
+        .raw
+        .technologies
+        .get(unit_kind)
+        .and_then(|map| map.values().find(|t| t.id == tech_id))
+        .is_some_and(|t| t.effect.ignore_electric_effect)
+}
+
 pub(crate) fn underground_for_unit(
     catalog: &CompiledCatalog,
     unit_kind: &str,
@@ -1067,14 +1060,9 @@ pub(crate) fn underground_for_unit(
     layout: Option<&Layout>,
 ) -> Option<Underground> {
     let config = catalog.unit_underground(unit_kind)?;
-    let side_techs = layout.and_then(|layout| match original_team {
-        0 => Some(layout.blue.techs.as_slice()),
-        1 => Some(layout.red.techs.as_slice()),
-        _ => None,
-    });
+    let side_techs = layout.map_or(&[][..], |layout| layout_side_techs(layout, original_team));
     let exit_rate: f64 = side_techs
-        .into_iter()
-        .flatten()
+        .iter()
         .filter_map(|id| catalog.exit_time_rates.get(id))
         .filter(|(tech_unit, _)| tech_unit == unit_kind)
         .map(|(_, rate)| *rate)
@@ -1171,11 +1159,10 @@ pub(crate) fn custom_states_for_unit(
     spans: &[UnitSpan],
     layout: &Layout,
 ) -> Vec<CustomStateSpan> {
-    let side_techs = match original_team {
-        0 => layout.blue.techs.as_slice(),
-        1 => layout.red.techs.as_slice(),
-        _ => return Vec::new(),
-    };
+    let side_techs = layout_side_techs(layout, original_team);
+    if side_techs.is_empty() {
+        return Vec::new();
+    }
     let Some(siege_block) = catalog.raw.technologies.get(unit_kind).and_then(|map| {
         map.values()
             .find(|t| side_techs.contains(&t.id) && t.effect.siege_mode.is_some())
@@ -1268,11 +1255,10 @@ pub(crate) fn fly_transitions_for_unit(
     tech_disabled: &[TickSpan],
     layout: &Layout,
 ) -> Vec<FlyTransition> {
-    let side_techs = match original_team {
-        0 => layout.blue.techs.as_slice(),
-        1 => layout.red.techs.as_slice(),
-        _ => return Vec::new(),
-    };
+    let side_techs = layout_side_techs(layout, original_team);
+    if side_techs.is_empty() {
+        return Vec::new();
+    }
     let Some(spec) = catalog.raw.units.get(unit_kind) else {
         return Vec::new();
     };
@@ -1396,11 +1382,7 @@ pub(crate) fn unit_death_explosion_radius(
     reason: UnitDeathReason,
 ) -> Option<i64> {
     let spec = catalog.raw.units.get(&unit.kind)?;
-    let side_techs = match unit.original_team {
-        0 => layout.blue.techs.as_slice(),
-        1 => layout.red.techs.as_slice(),
-        _ => &[],
-    };
+    let side_techs = layout_side_techs(layout, unit.original_team);
     let emp_disabled = unit
         .tech_disabled
         .iter()
@@ -1419,12 +1401,7 @@ pub(crate) fn unit_death_explosion_radius(
         .iter()
         .find(|ew| ew.explosion.is_some() && side_techs.contains(&ew.technology))
     {
-        let extra_emp_immune = catalog
-            .raw
-            .technologies
-            .get(&unit.kind)
-            .and_then(|map| map.values().find(|t| t.id == extra.technology))
-            .is_some_and(|t| t.effect.ignore_electric_effect);
+        let extra_emp_immune = tech_ignores_emp(catalog, &unit.kind, extra.technology);
         if reason == UnitDeathReason::Suicide || !emp_disabled || extra_emp_immune {
             let splash_cm = (extra.attack.splash_radius * 100.0).round() as i64;
             return Some(splash_cm.saturating_add(collision_cm));

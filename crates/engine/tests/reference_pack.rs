@@ -474,7 +474,7 @@ fn mech_engine_handles_in_memory_pack_assets_cleanly() {
     use mechcore_engine::{ModPack, assets::LoadedAssets};
 
     let ref_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-    let pack = ModPack::load_dir(&ref_dir).expect("load reference ModPack");
+    let pack = ModPack::load(&ref_dir).expect("load reference ModPack");
     let manifest_json = serde_json::to_string(&pack.manifest).unwrap();
     let catalog_json = serde_json::to_string(pack.catalog.as_ref()).unwrap();
     let inline_engine =

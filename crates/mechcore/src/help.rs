@@ -5,13 +5,18 @@
 
 /// Returns the formatted version string including enabled build features.
 pub(crate) fn version_line() -> String {
-    let mut features = Vec::new();
-    if cfg!(feature = "convert") {
-        features.push("convert");
-    }
-    if cfg!(feature = "pack-manager") {
-        features.push("pack-manager");
-    }
+    let features: Vec<&str> = [
+        (cfg!(feature = "convert"), "convert"),
+        (cfg!(feature = "pack-manager"), "pack-manager"),
+        (cfg!(feature = "query"), "query"),
+        (cfg!(feature = "sql-format"), "sql-format"),
+        (cfg!(feature = "rpc"), "rpc"),
+        (cfg!(feature = "timeline"), "timeline"),
+        (cfg!(feature = "parallel"), "parallel"),
+    ]
+    .into_iter()
+    .filter_map(|(enabled, name)| enabled.then_some(name))
+    .collect();
     if features.is_empty() {
         format!("mechcore {}", env!("CARGO_PKG_VERSION"))
     } else {
@@ -349,8 +354,7 @@ OPTIONS:
 DESCRIPTION:
   Reads JSON-RPC 2.0 JSONL requests from stdin (`initialize`, `catalog`,
   `assets`, `convert`, `act`, `simulate`, `timeline`, `$/cancel`) and writes
-  responses
-  to stdout. See docs/spec/mechcore/rpc.md for the wire protocol."
+  responses to stdout. See docs/spec/mechcore/rpc.md for the wire protocol."
         ),
         ["solve"] => format!(
             "\
@@ -466,6 +470,22 @@ mod tests {
             );
         }
         assert!(render("mechcore", &["nonexistent"]).is_none());
-        assert!(version_line().starts_with("mechcore "));
+        let version = version_line();
+        assert!(version.starts_with("mechcore "));
+        for (enabled, name) in [
+            (cfg!(feature = "convert"), "convert"),
+            (cfg!(feature = "pack-manager"), "pack-manager"),
+            (cfg!(feature = "query"), "query"),
+            (cfg!(feature = "sql-format"), "sql-format"),
+            (cfg!(feature = "rpc"), "rpc"),
+            (cfg!(feature = "timeline"), "timeline"),
+            (cfg!(feature = "parallel"), "parallel"),
+        ] {
+            assert_eq!(
+                version.contains(name),
+                enabled,
+                "version_line {version:?} mismatch for feature {name}"
+            );
+        }
     }
 }

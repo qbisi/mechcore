@@ -454,89 +454,87 @@ pub fn compute_round_cancellable(spec: &RoundSpec, cancel: &AtomicBool) -> Resul
             seed,
             allow_generated_seed,
             layout_core_one,
-        } => {
-            let mut options = SimulationOptions::default()
-                .with_seed(*seed)
-                .with_parallelism(Parallelism::Serial)
-                .with_cancel(cancel);
-            if *allow_generated_seed {
-                options = options.allow_generated_seed();
-            }
-            let mut warnings = Vec::new();
-            let builder = TimelineBuilder::new(&simulation.document).with_warnings(&mut warnings);
-            let streamed =
-                mechcore_simulation::simulate_into_pipelined(simulation, layout, &options, builder)
-                    .map_err(|error| Error::from_simulation(&error))?;
-            let mut timeline = streamed
-                .output
-                .ok_or_else(|| Error::failed("timeline builder stopped simulation early"))?;
-            if *layout_core_one {
-                for core in &mut timeline.cores {
-                    core.begin = Some(1);
-                    core.maximum = Some(1);
-                }
-            }
-            Ok(ComputedRound {
-                producer: "simulator",
-                seed: Some(streamed.seed),
-                seed_source: Some(streamed.seed_source),
-                timeline,
-                warnings,
-            })
-        }
-        RoundSource::MatchRound(data) => {
-            let (timeline, warnings) = compute_match_round(
-                &data.simulation,
-                &data.stated.turns[data.turn_index],
-                &data.stated,
-                &data.deployment_layout,
-                [&data.sides[0], &data.sides[1]],
-                data.rosters.clone(),
-                data.arsenals.clone(),
-                cancel,
-            )?;
-            Ok(ComputedRound {
-                producer: "simulator",
-                seed: Some(data.stated.seed),
-                seed_source: Some("match"),
-                timeline,
-                warnings,
-            })
-        }
+        } => compute_layout_round(
+            simulation,
+            layout,
+            *seed,
+            *allow_generated_seed,
+            *layout_core_one,
+            Parallelism::Serial,
+            cancel,
+        ),
+        RoundSource::MatchRound(data) => compute_match_round(data, cancel),
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn compute_match_round(
+fn simulate_timeline(
     simulation: &SimulationCatalog,
-    turn: &mechcore_document::r#match::Turn,
-    stated: &mechcore_document::opening::Stated,
-    deployment_layout: &Layout,
-    sides: [&mechcore_document::r#match::SideState; 2],
-    rosters: [Vec<RosterEntry>; 2],
-    arsenals: [Arsenal; 2],
-    cancel: &AtomicBool,
-) -> Result<(Timeline, Vec<String>)> {
-    let catalog = &simulation.document;
-    let economy = &catalog.economy;
-    catalog
-        .require_build(Some(&stated.build))
-        .map_err(Error::refused)?;
-    let options = SimulationOptions::default()
-        .with_parallelism(Parallelism::Serial)
-        .with_cancel(cancel);
+    layout: &Layout,
+    options: &SimulationOptions<'_>,
+) -> Result<ComputedRound> {
     let mut warnings = Vec::new();
-    let builder = TimelineBuilder::new(catalog).with_warnings(&mut warnings);
-    let streamed = mechcore_simulation::simulate_into_pipelined(
-        simulation,
-        deployment_layout,
-        &options,
-        builder,
-    )
-    .map_err(|error| Error::from_simulation(&error))?;
-    let mut timeline = streamed
+    let builder = TimelineBuilder::new(&simulation.document).with_warnings(&mut warnings);
+    let streamed =
+        mechcore_simulation::simulate_into_pipelined(simulation, layout, options, builder)
+            .map_err(|error| Error::from_simulation(&error))?;
+    let timeline = streamed
         .output
         .ok_or_else(|| Error::failed("timeline builder stopped simulation early"))?;
+    Ok(ComputedRound {
+        producer: "simulator",
+        seed: Some(streamed.seed),
+        seed_source: Some(streamed.seed_source),
+        timeline,
+        warnings,
+    })
+}
+
+fn compute_layout_round(
+    simulation: &SimulationCatalog,
+    layout: &Layout,
+    seed: Option<i32>,
+    allow_generated_seed: bool,
+    layout_core_one: bool,
+    parallelism: Parallelism,
+    cancel: &AtomicBool,
+) -> Result<ComputedRound> {
+    let mut options = SimulationOptions::default()
+        .with_seed(seed)
+        .with_parallelism(parallelism)
+        .with_cancel(cancel);
+    if allow_generated_seed {
+        options = options.allow_generated_seed();
+    }
+    let mut computed = simulate_timeline(simulation, layout, &options)?;
+    if layout_core_one {
+        for core in &mut computed.timeline.cores {
+            core.begin = Some(1);
+            core.maximum = Some(1);
+        }
+    }
+    Ok(computed)
+}
+
+struct EnrichedRoundInput<'a> {
+    round: i32,
+    layout: &'a Layout,
+    opening_sides: [&'a mechcore_document::r#match::SideState; 2],
+    deployed_sides: [&'a mechcore_document::r#match::SideState; 2],
+    actions: &'a mechcore_document::r#match::TurnActions,
+    offers: Option<&'a mechcore_document::r#match::Offers>,
+    rosters: [Vec<RosterEntry>; 2],
+    arsenals: [Arsenal; 2],
+    core_maximums: [Option<i32>; 2],
+}
+
+fn simulate_enriched_round(
+    simulation: &SimulationCatalog,
+    input: EnrichedRoundInput<'_>,
+    options: &SimulationOptions<'_>,
+) -> Result<ComputedRound> {
+    let catalog = &simulation.document;
+    let mut computed = simulate_timeline(simulation, input.layout, options)?;
+    let timeline = &mut computed.timeline;
     let formation_ids: BTreeMap<(u32, i32), u64> = timeline
         .formations
         .iter()
@@ -545,51 +543,78 @@ fn compute_match_round(
     timeline.opening = CompiledCatalog::scope(catalog, || {
         opening_from_match(
             catalog,
-            [&turn.state.blue, &turn.state.red],
-            &turn.actions,
-            turn.state.reinforce_offers.as_ref(),
+            input.opening_sides,
+            input.actions,
+            input.offers,
             &formation_ids,
         )
     })
     .map_err(|error| {
         Error::failed(format!(
             "cannot project round {}'s opening state: {error}",
-            turn.round
+            input.round
         ))
     })?;
     let (open_x, open_z) = timeline.opening.reach();
     timeline.field.half_width = timeline.field.half_width.max(open_x + MARGIN);
     timeline.field.half_depth = timeline.field.half_depth.max(open_z + MARGIN);
-    timeline.rosters = rosters;
-    timeline.arsenals = arsenals;
-    let opening_sides = [&turn.state.blue, &turn.state.red];
-    for ((core, open_side), state) in timeline.cores.iter_mut().zip(opening_sides).zip(sides) {
+    timeline.rosters = input.rosters;
+    timeline.arsenals = input.arsenals;
+    for seat in 0..2 {
+        let open_side = input.opening_sides[seat];
+        let deployed_side = input.deployed_sides[seat];
+        let core = &mut timeline.cores[seat];
         core.tower_cards = tower_cards_with_opening(
             catalog,
-            &state.energy_tower_skills,
-            &state.blueprints,
+            &deployed_side.energy_tower_skills,
+            &deployed_side.blueprints,
             Some(&open_side.energy_tower_skills),
             Some(&open_side.blueprints),
         );
+        core.begin = Some(open_side.reactor_core);
+        core.supply = deployed_side.supply;
+        core.maximum = input.core_maximums[seat];
     }
-    for (seat, (header, state)) in [
-        (&stated.blue, &turn.state.blue),
-        (&stated.red, &turn.state.red),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let core = &mut timeline.cores[seat];
-        core.begin = Some(state.reactor_core);
-        core.supply = sides[seat].supply;
-        core.maximum = header.opening.as_ref().and_then(|opening| {
+    Ok(computed)
+}
+
+fn compute_match_round(data: &MatchRoundData, cancel: &AtomicBool) -> Result<ComputedRound> {
+    let catalog = &data.simulation.document;
+    let economy = &catalog.economy;
+    let stated = &data.stated;
+    let turn = &stated.turns[data.turn_index];
+    catalog
+        .require_build(Some(&stated.build))
+        .map_err(Error::refused)?;
+    let core_maximums = [&stated.blue, &stated.red].map(|header| {
+        header.opening.as_ref().and_then(|opening| {
             let base = header.reactor_core?;
             let team = economy.advance_team(opening.taken.team)?;
             let specialist = economy.advance_team(opening.taken.specialist)?;
             Some(base + team.reactor_core + specialist.reactor_core)
-        });
-    }
-    Ok((timeline, warnings))
+        })
+    });
+    let options = SimulationOptions::default()
+        .with_parallelism(Parallelism::Serial)
+        .with_cancel(cancel);
+    let mut computed = simulate_enriched_round(
+        &data.simulation,
+        EnrichedRoundInput {
+            round: turn.round,
+            layout: &data.deployment_layout,
+            opening_sides: [&turn.state.blue, &turn.state.red],
+            deployed_sides: [&data.sides[0], &data.sides[1]],
+            actions: &turn.actions,
+            offers: turn.state.reinforce_offers.as_ref(),
+            rosters: data.rosters.clone(),
+            arsenals: data.arsenals.clone(),
+            core_maximums,
+        },
+        &options,
+    )?;
+    computed.seed = Some(stated.seed);
+    computed.seed_source = Some("match");
+    Ok(computed)
 }
 
 /// Computes a single-round [`Timeline`] directly from a standalone [`Layout`].
@@ -609,30 +634,7 @@ pub(crate) fn timeline_from_layout_with(
         .document
         .require_build(Some(&layout.game_build))
         .map_err(Error::refused)?;
-    let options = SimulationOptions::default()
-        .with_seed(seed)
-        .with_parallelism(parallelism)
-        .with_cancel(cancel)
-        .allow_generated_seed();
-    let mut warnings = Vec::new();
-    let builder = TimelineBuilder::new(&simulation.document).with_warnings(&mut warnings);
-    let streamed =
-        mechcore_simulation::simulate_into_pipelined(simulation, layout, &options, builder)
-            .map_err(|error| Error::from_simulation(&error))?;
-    let mut timeline = streamed
-        .output
-        .ok_or_else(|| Error::failed("timeline builder stopped simulation early"))?;
-    for core in &mut timeline.cores {
-        core.begin = Some(1);
-        core.maximum = Some(1);
-    }
-    Ok(ComputedRound {
-        producer: "simulator",
-        seed: Some(streamed.seed),
-        seed_source: Some(streamed.seed_source),
-        timeline,
-        warnings,
-    })
+    compute_layout_round(simulation, layout, seed, true, true, parallelism, cancel)
 }
 
 /// Computes a single-round [`Timeline`] directly from a round-opening
@@ -691,63 +693,23 @@ pub(crate) fn timeline_from_state_with(
         .with_seed(Some(seed))
         .with_parallelism(parallelism)
         .with_cancel(cancel);
-    let mut warnings = Vec::new();
-    let builder = TimelineBuilder::new(catalog).with_warnings(&mut warnings);
-    let streamed =
-        mechcore_simulation::simulate_into_pipelined(simulation, layout, &options, builder)
-            .map_err(|error| Error::from_simulation(&error))?;
-    let mut timeline = streamed
-        .output
-        .ok_or_else(|| Error::failed("timeline builder stopped simulation early"))?;
-    let formation_ids: BTreeMap<(u32, i32), u64> = timeline
-        .formations
-        .iter()
-        .map(|f| ((f.team, f.placement_index), f.formation_id))
-        .collect();
-    timeline.opening = CompiledCatalog::scope(catalog, || {
-        opening_from_match(
-            catalog,
+    let mut computed = simulate_enriched_round(
+        simulation,
+        EnrichedRoundInput {
+            round: ctx.round(),
+            layout,
             opening_sides,
+            deployed_sides,
             actions,
-            ctx.offers(),
-            &formation_ids,
-        )
-    })
-    .map_err(|error| {
-        Error::failed(format!(
-            "cannot project round {}'s opening state: {error}",
-            ctx.round()
-        ))
-    })?;
-    let (open_x, open_z) = timeline.opening.reach();
-    timeline.field.half_width = timeline.field.half_width.max(open_x + MARGIN);
-    timeline.field.half_depth = timeline.field.half_depth.max(open_z + MARGIN);
-    timeline.rosters = rosters;
-    timeline.arsenals = arsenals;
-    for ((core, open_side), state) in timeline
-        .cores
-        .iter_mut()
-        .zip(opening_sides)
-        .zip(deployed_sides)
-    {
-        core.tower_cards = tower_cards_with_opening(
-            catalog,
-            &state.energy_tower_skills,
-            &state.blueprints,
-            Some(&open_side.energy_tower_skills),
-            Some(&open_side.blueprints),
-        );
-        core.begin = Some(open_side.reactor_core);
-        core.supply = state.supply;
-        core.maximum = None;
-    }
-    Ok(ComputedRound {
-        producer: "simulator",
-        seed: Some(streamed.seed),
-        seed_source: Some(seed_source),
-        timeline,
-        warnings,
-    })
+            offers: ctx.offers(),
+            rosters,
+            arsenals,
+            core_maximums: [None, None],
+        },
+        &options,
+    )?;
+    computed.seed_source = Some(seed_source);
+    Ok(computed)
 }
 
 /// Builds an enriched [`Timeline`] from any [`Recording`] against an explicit

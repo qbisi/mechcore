@@ -737,12 +737,16 @@ pub fn stated(bytes: &[u8]) -> Result<Option<Stated>, String> {
     let Some(stream) = crate::r#match::segments(bytes)? else {
         return Ok(None);
     };
+    stated_from_segments(stream).map(Some)
+}
+
+pub(crate) fn stated_from_segments(stream: crate::r#match::Segments) -> Result<Stated, String> {
     let stated_build = stream
         .header
         .get("build")
         .and_then(yaml_serde::Value::as_str);
     crate::economy::require_current_build(stated_build)?;
-    let header: StatedHeader = yaml_serde::from_value(stream.header.clone())
+    let header: StatedHeader = yaml_serde::from_value(stream.header)
         .map_err(|error| format!("match header is not readable: {error}"))?;
     let max_round = stated_header_max_round(&header)?;
     let has_opening = stream.opening_state.is_some();
@@ -802,7 +806,7 @@ pub fn stated(bytes: &[u8]) -> Result<Option<Stated>, String> {
         result: stream.result,
     };
     validate_rules(&stated)?;
-    Ok(Some(stated))
+    Ok(stated)
 }
 
 fn stated_header_max_round(header: &StatedHeader) -> Result<i32, String> {

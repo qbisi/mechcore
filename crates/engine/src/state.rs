@@ -51,12 +51,41 @@ pub struct ActActions<'a> {
     pub red: Option<&'a [Action]>,
 }
 
+/// Optional per-side raw JSON action sequences supplied to [`StateContext::act_raw`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RawActActions<'a> {
+    pub blue: Option<&'a [Value]>,
+    pub red: Option<&'a [Value]>,
+}
+
 /// Result of applying validated actions onto a [`StateContext`].
 #[derive(Clone, Debug)]
 pub struct ActResult {
     pub state: StandaloneState,
     pub warnings: Vec<String>,
     pub either_conceded: bool,
+}
+
+/// Validated combat deployment ready for simulation or timeline projection.
+#[derive(Clone, Debug)]
+pub struct PreparedFight {
+    pub actions: TurnActions,
+    pub deployed: State,
+    pub layout: Layout,
+    pub seed: i32,
+    pub warnings: Vec<String>,
+}
+
+/// Result of preparing a standalone state and both sides' actions for combat.
+#[derive(Clone, Debug)]
+pub enum PreparedCombat {
+    /// No combat occurs (round 0 opening or either side conceded).
+    NoFight {
+        conceded: bool,
+        warnings: Vec<String>,
+    },
+    /// Combat layout and post-deployment state are ready to simulate.
+    Fight(Box<PreparedFight>),
 }
 
 /// Options controlling stateless cross-round advancement ([`advance`] /
@@ -237,6 +266,17 @@ impl StateContext {
         raw_actions: &[Value],
         cancel: &AtomicBool,
     ) -> Result<(Vec<Action>, SideState, Vec<String>)> {
+        let (actions, deployer) = self.run_raw_side_deployer(side, raw_actions, cancel)?;
+        let warnings = deployer.warnings();
+        Ok((actions, deployer.into_state(), warnings))
+    }
+
+    fn run_raw_side_deployer(
+        &self,
+        side: Side,
+        raw_actions: &[Value],
+        cancel: &AtomicBool,
+    ) -> Result<(Vec<Action>, SideDeployer<'_>)> {
         CompiledCatalog::scope(&self.simulation.document, || {
             let round = self.round();
             let mut deployer = self.side_deployer(side);
@@ -256,8 +296,7 @@ impl StateContext {
                 actions.push(action);
             }
 
-            let warnings = deployer.warnings();
-            Ok((actions, deployer.into_state(), warnings))
+            Ok((actions, deployer))
         })
     }
 
@@ -282,6 +321,42 @@ impl StateContext {
         })
     }
 
+    fn finish_single_deployer(
+        side: Side,
+        deployer: SideDeployer<'_>,
+    ) -> Result<(SideState, Vec<String>, bool)> {
+        let conceded = deployer.conceded();
+        deployer
+            .finish(conceded)
+            .map_err(|reason| Error::refused(reason).with_details(json!({"side": side})))?;
+        let warnings = deployer.warnings();
+        Ok((deployer.into_state(), warnings, conceded))
+    }
+
+    fn finish_both_deployers(
+        blue: SideDeployer<'_>,
+        red: SideDeployer<'_>,
+    ) -> Result<(SideState, SideState, Vec<String>, bool, bool)> {
+        if blue.conceded() && red.conceded() {
+            return Err(Error::refused("a round ends on its first concession"));
+        }
+        let blue_conceded = blue.conceded();
+        let either_conceded = blue_conceded || red.conceded();
+        blue.finish(either_conceded)
+            .map_err(|reason| Error::refused(reason).with_details(json!({"side": Side::Blue})))?;
+        red.finish(either_conceded)
+            .map_err(|reason| Error::refused(reason).with_details(json!({"side": Side::Red})))?;
+        let mut warnings = blue.warnings();
+        warnings.extend(red.warnings());
+        Ok((
+            blue.into_state(),
+            red.into_state(),
+            warnings,
+            blue_conceded,
+            either_conceded,
+        ))
+    }
+
     fn deploy_both_sides(
         &self,
         blue_actions: &[Action],
@@ -291,27 +366,51 @@ impl StateContext {
         CompiledCatalog::scope(&self.simulation.document, || {
             let blue = self.run_side_deployer(Side::Blue, blue_actions, cancel)?;
             let red = self.run_side_deployer(Side::Red, red_actions, cancel)?;
-            if blue.conceded() && red.conceded() {
-                return Err(Error::refused("a round ends on its first concession"));
-            }
-            let either_conceded = blue.conceded() || red.conceded();
-            blue.finish(either_conceded).map_err(|reason| {
-                Error::refused(reason).with_details(json!({"side": Side::Blue}))
-            })?;
-            red.finish(either_conceded).map_err(|reason| {
-                Error::refused(reason).with_details(json!({"side": Side::Red}))
-            })?;
-            let mut warnings = blue.warnings();
-            warnings.extend(red.warnings());
-            let blue_conceded = blue.conceded();
+            Self::finish_both_deployers(blue, red)
+        })
+    }
+
+    fn deploy_both_raw_sides(
+        &self,
+        blue_raw: &[Value],
+        red_raw: &[Value],
+        cancel: &AtomicBool,
+    ) -> Result<(TurnActions, SideState, SideState, Vec<String>, bool)> {
+        CompiledCatalog::scope(&self.simulation.document, || {
+            let (blue_actions, blue) = self.run_raw_side_deployer(Side::Blue, blue_raw, cancel)?;
+            let (red_actions, red) = self.run_raw_side_deployer(Side::Red, red_raw, cancel)?;
+            let (blue_state, red_state, warnings, _, either_conceded) =
+                Self::finish_both_deployers(blue, red)?;
             Ok((
-                blue.into_state(),
-                red.into_state(),
+                TurnActions {
+                    blue: blue_actions,
+                    red: red_actions,
+                },
+                blue_state,
+                red_state,
                 warnings,
-                blue_conceded,
                 either_conceded,
             ))
         })
+    }
+
+    fn project_deployed_layout(
+        &self,
+        opening: &State,
+        deployed: &State,
+        seed: i32,
+    ) -> Result<Layout> {
+        CompiledCatalog::scope(&self.simulation.document, || {
+            mechcore_document::project::project_standalone(
+                opening,
+                deployed,
+                self.round(),
+                self.state.effective_build_in(&self.simulation.document),
+                self.state.map_id,
+                Some(seed),
+            )
+        })
+        .map_err(Error::refused)
     }
 
     /// Steps typed [`Action`]s for `side` without running cross-side
@@ -419,33 +518,25 @@ impl StateContext {
             ));
         }
 
-        let mut warnings = Vec::new();
-        let (blue_state, red_state, either_conceded) = match (actions.blue, actions.red) {
+        let (blue_state, red_state, warnings, either_conceded) = match (actions.blue, actions.red) {
             (Some(blue_seq), Some(red_seq)) => {
-                let (blue_state, red_state, both_warn, _, either) =
+                let (blue_state, red_state, warnings, _, either) =
                     self.deploy_both_sides(blue_seq, red_seq, cancel)?;
-                warnings.extend(both_warn);
-                (Some(blue_state), Some(red_state), either)
+                (Some(blue_state), Some(red_state), warnings, either)
             }
             (Some(blue_seq), None) => CompiledCatalog::scope(&self.simulation.document, || {
                 let deployer = self.run_side_deployer(Side::Blue, blue_seq, cancel)?;
-                let conceded = deployer.conceded();
-                deployer.finish(conceded).map_err(|reason| {
-                    Error::refused(reason).with_details(json!({"side": Side::Blue}))
-                })?;
-                warnings.extend(deployer.warnings());
-                Result::Ok((Some(deployer.into_state()), None, conceded))
+                let (state, warnings, conceded) =
+                    Self::finish_single_deployer(Side::Blue, deployer)?;
+                Result::Ok((Some(state), None, warnings, conceded))
             })?,
             (None, Some(red_seq)) => CompiledCatalog::scope(&self.simulation.document, || {
                 let deployer = self.run_side_deployer(Side::Red, red_seq, cancel)?;
-                let conceded = deployer.conceded();
-                deployer.finish(conceded).map_err(|reason| {
-                    Error::refused(reason).with_details(json!({"side": Side::Red}))
-                })?;
-                warnings.extend(deployer.warnings());
-                Result::Ok((None, Some(deployer.into_state()), conceded))
+                let (state, warnings, conceded) =
+                    Self::finish_single_deployer(Side::Red, deployer)?;
+                Result::Ok((None, Some(state), warnings, conceded))
             })?,
-            (None, None) => (None, None, false),
+            (None, None) => (None, None, Vec::new(), false),
         };
 
         let next = self.with_updated_sides(blue_state, red_state, [true, true]);
@@ -454,6 +545,119 @@ impl StateContext {
             warnings,
             either_conceded,
         })
+    }
+
+    /// Applies optional per-side raw JSON action sequences onto this immutable
+    /// state, returning the updated [`StandaloneState`] and warnings.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Cancelled`] if cancelled,
+    /// [`crate::error::ErrorKind::Usage`] for malformed action JSON, or
+    /// [`crate::error::ErrorKind::Refused`] if the state is already terminal,
+    /// both sides concede, or any action fails validation. Per-step errors carry
+    /// `details: {"side": ..., "action_index": <usize>}` and finish errors carry
+    /// `details: {"side": ...}`.
+    pub fn act_raw(&self, actions: RawActActions<'_>, cancel: &AtomicBool) -> Result<ActResult> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::cancelled("request cancelled"));
+        }
+        if self.state.is_terminal() {
+            return Err(Error::refused(
+                "state is already terminal (reactor_core <= 0)",
+            ));
+        }
+
+        let (blue_state, red_state, warnings, either_conceded) = match (actions.blue, actions.red) {
+            (Some(blue_raw), Some(red_raw)) => {
+                let (_, blue_state, red_state, warnings, either) =
+                    self.deploy_both_raw_sides(blue_raw, red_raw, cancel)?;
+                (Some(blue_state), Some(red_state), warnings, either)
+            }
+            (Some(blue_raw), None) => CompiledCatalog::scope(&self.simulation.document, || {
+                let (_, deployer) = self.run_raw_side_deployer(Side::Blue, blue_raw, cancel)?;
+                let (state, warnings, conceded) =
+                    Self::finish_single_deployer(Side::Blue, deployer)?;
+                Result::Ok((Some(state), None, warnings, conceded))
+            })?,
+            (None, Some(red_raw)) => CompiledCatalog::scope(&self.simulation.document, || {
+                let (_, deployer) = self.run_raw_side_deployer(Side::Red, red_raw, cancel)?;
+                let (state, warnings, conceded) =
+                    Self::finish_single_deployer(Side::Red, deployer)?;
+                Result::Ok((None, Some(state), warnings, conceded))
+            })?,
+            (None, None) => (None, None, Vec::new(), false),
+        };
+
+        let next = self.with_updated_sides(blue_state, red_state, [true, true]);
+        Ok(ActResult {
+            state: next,
+            warnings,
+            either_conceded,
+        })
+    }
+
+    /// Parses and validates both sides' raw JSON actions and projects the
+    /// resulting deployment into a combat [`Layout`], returning the parsed
+    /// [`TurnActions`], deployed [`State`], resolved seed, and projected
+    /// [`Layout`].
+    ///
+    /// Returns [`PreparedCombat::NoFight`] when `round == 0` or either side
+    /// concedes (no combat occurs).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Cancelled`] if cancelled,
+    /// [`crate::error::ErrorKind::Usage`] when `seed == Some(0)` or an action
+    /// is malformed JSON, or [`crate::error::ErrorKind::Refused`] if the state
+    /// is terminal, both sides concede, or rule validation / projection fails.
+    pub fn prepare_combat_raw(
+        &self,
+        blue_raw: &[Value],
+        red_raw: &[Value],
+        seed: Option<i32>,
+        cancel: &AtomicBool,
+    ) -> Result<PreparedCombat> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::cancelled("request cancelled"));
+        }
+        if seed == Some(0) {
+            return Err(Error::usage(
+                "seed 0 is not valid for reproducible simulation",
+            ));
+        }
+        if self.state.is_terminal() {
+            return Err(Error::refused(
+                "state is already terminal (reactor_core <= 0)",
+            ));
+        }
+
+        let (actions, blue_state, red_state, warnings, either_conceded) =
+            self.deploy_both_raw_sides(blue_raw, red_raw, cancel)?;
+
+        if self.round() == 0 || either_conceded {
+            return Ok(PreparedCombat::NoFight {
+                conceded: either_conceded,
+                warnings,
+            });
+        }
+
+        let effective_seed = seed.unwrap_or(self.state.seed);
+        let opening = self.round_state();
+        let deployed = State {
+            blue: blue_state,
+            red: red_state,
+            ..State::default()
+        };
+        let layout = self.project_deployed_layout(&opening, &deployed, effective_seed)?;
+
+        Ok(PreparedCombat::Fight(Box::new(PreparedFight {
+            actions,
+            deployed,
+            layout,
+            seed: effective_seed,
+            warnings,
+        })))
     }
 
     /// Validates both sides' actions and projects the resulting deployment into
@@ -495,17 +699,8 @@ impl StateContext {
             red: red_state,
             ..State::default()
         };
-        let layout = CompiledCatalog::scope(&self.simulation.document, || {
-            mechcore_document::project::project_standalone(
-                &opening,
-                &deployed,
-                self.round(),
-                self.state.effective_build_in(&self.simulation.document),
-                self.state.map_id,
-                Some(seed.unwrap_or(self.state.seed)),
-            )
-        })
-        .map_err(Error::refused)?;
+        let layout =
+            self.project_deployed_layout(&opening, &deployed, seed.unwrap_or(self.state.seed))?;
         Ok(Some((layout, warnings)))
     }
 
@@ -631,17 +826,11 @@ impl StateContext {
             red: red_deployed.clone(),
             ..State::default()
         };
-        let layout = CompiledCatalog::scope(&self.simulation.document, || {
-            mechcore_document::project::project_standalone(
-                opened,
-                &deployed,
-                round,
-                self.state.effective_build_in(&self.simulation.document),
-                self.state.map_id,
-                Some(options.seed.unwrap_or(self.state.seed)),
-            )
-        })
-        .map_err(Error::refused)?;
+        let layout = self.project_deployed_layout(
+            opened,
+            &deployed,
+            options.seed.unwrap_or(self.state.seed),
+        )?;
         let (fought, rec) = simulate_round_fight(
             &self.simulation,
             layout,
@@ -1571,7 +1760,6 @@ const fn actions_of_mut(actions: &mut TurnActions, side: Side) -> &mut Vec<Actio
 struct Draw(u64);
 
 impl Draw {
-    #[cfg(not(target_arch = "wasm32"))]
     fn new() -> Self {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -1579,14 +1767,6 @@ impl Draw {
                 u64::try_from(since.as_nanos()).unwrap_or(u64::MAX)
             });
         Self(nanos ^ (u64::from(std::process::id()) << 40))
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    fn new() -> Self {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static COUNTER: AtomicU64 = AtomicU64::new(1);
-        let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
-        Self(seq.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0xd1b5_4a32_d192_ed03)
     }
 
     fn next(&mut self) -> u64 {
@@ -1605,5 +1785,305 @@ impl Draw {
 
     fn seed(&mut self) -> i32 {
         i32::try_from(self.next() % u64::from(i32::MAX.unsigned_abs())).unwrap_or(0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::OnceLock;
+
+    use super::*;
+    use crate::error::ErrorKind;
+
+    fn reference_simulation() -> &'static Arc<SimulationCatalog> {
+        static SIM: OnceLock<Arc<SimulationCatalog>> = OnceLock::new();
+        SIM.get_or_init(|| {
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+            let pack = mechcore_document::ModPack::load(dir).expect("reference pack loads");
+            Arc::new(SimulationCatalog::from_pack(&pack).expect("reference simulation compiles"))
+        })
+    }
+
+    fn reference_round_zero_ctx() -> StateContext {
+        let sim = Arc::clone(reference_simulation());
+        let state = StandaloneState {
+            build: Some("1.0.0".to_owned()),
+            reinforce: Some(false),
+            max_round: Some(40),
+            map_id: Some(1021),
+            seed: 42,
+            round: 0,
+            body: StandaloneBody::Opening(Box::new(
+                mechcore_document::standalone::StandaloneOpening {
+                    blue: StandaloneOpeningSide {
+                        reactor_core: 4000,
+                        supply: Some(0),
+                        seed: Some(101),
+                        offers: vec![OpeningOffer {
+                            team: 1,
+                            specialist: 30102,
+                        }],
+                        constructions: Vec::new(),
+                        officers: vec![30102],
+                        shop: None,
+                        reinforce_chosen: Some(false),
+                        tech_loadout: None,
+                    },
+                    red: StandaloneOpeningSide {
+                        reactor_core: 4000,
+                        supply: Some(0),
+                        seed: Some(102),
+                        offers: vec![OpeningOffer {
+                            team: 1,
+                            specialist: 30101,
+                        }],
+                        constructions: Vec::new(),
+                        officers: vec![30101],
+                        shop: None,
+                        reinforce_chosen: Some(false),
+                        tech_loadout: None,
+                    },
+                },
+            )),
+        };
+        StateContext::from_standalone_with(sim, state).expect("round 0 state context")
+    }
+
+    fn reference_round_one_ctx() -> StateContext {
+        let sim = Arc::clone(reference_simulation());
+        let doc = json!({
+            "kind": "state",
+            "build": "1.0.0",
+            "round": 1,
+            "seed": 42,
+            "map_id": 1021,
+            "blue": {
+                "reactor_core": 4000,
+                "supply": 500,
+                "next_index": {"unit": 1, "contraption": 0},
+                "unlocked_units": ["sniper", "trooper"],
+                "units": [
+                    {"name": "sniper", "index": 0, "value": 200, "position": {"x": 0, "y": -50}}
+                ]
+            },
+            "red": {
+                "reactor_core": 4000,
+                "supply": 500,
+                "next_index": {"unit": 1, "contraption": 0},
+                "unlocked_units": ["sniper", "trooper"],
+                "units": [
+                    {"name": "trooper", "index": 0, "value": 100, "position": {"x": 5, "y": -50}}
+                ]
+            }
+        });
+        StateContext::from_json_state_with(sim, &doc).expect("round 1 state context")
+    }
+
+    #[test]
+    fn act_raw_matches_typed_act_for_both_and_single_sides() {
+        let cancel = AtomicBool::new(false);
+        let r1_ctx = reference_round_one_ctx();
+        let catalog = &reference_simulation().document;
+        let sniper_id = i32::try_from(catalog.raw.units["sniper"].id).unwrap();
+        let trooper_id = i32::try_from(catalog.raw.units["trooper"].id).unwrap();
+
+        let blue_raw = [json!({
+            "type": "buy_unit",
+            "name": "sniper",
+            "position": {"x": 60, "y": -50},
+        })];
+        let red_raw = [json!({
+            "type": "buy_unit",
+            "name": "trooper",
+            "position": {"x": -65, "y": -50},
+        })];
+        let blue_typed = [Action::BuyUnit {
+            unit: sniper_id,
+            position: Some(mechcore_document::layout::Position { x: 60, y: -50 }),
+            rotated: false,
+        }];
+        let red_typed = [Action::BuyUnit {
+            unit: trooper_id,
+            position: Some(mechcore_document::layout::Position { x: -65, y: -50 }),
+            rotated: false,
+        }];
+
+        for (raw_actions, typed_actions) in [
+            (
+                RawActActions {
+                    blue: Some(&blue_raw),
+                    red: Some(&red_raw),
+                },
+                ActActions {
+                    blue: Some(&blue_typed),
+                    red: Some(&red_typed),
+                },
+            ),
+            (
+                RawActActions {
+                    blue: Some(&blue_raw),
+                    red: None,
+                },
+                ActActions {
+                    blue: Some(&blue_typed),
+                    red: None,
+                },
+            ),
+            (
+                RawActActions {
+                    blue: None,
+                    red: Some(&red_raw),
+                },
+                ActActions {
+                    blue: None,
+                    red: Some(&red_typed),
+                },
+            ),
+        ] {
+            let raw_res = r1_ctx.act_raw(raw_actions, &cancel).unwrap();
+            let typed_res = r1_ctx.act(typed_actions, &cancel).unwrap();
+            assert_eq!(raw_res.state, typed_res.state);
+            assert!(!raw_res.either_conceded);
+        }
+    }
+
+    #[test]
+    fn act_raw_reports_malformed_json_and_cancellation() {
+        let cancel = AtomicBool::new(false);
+        let r1_ctx = reference_round_one_ctx();
+
+        let bad_json = [json!({"type": "not_a_real_action"})];
+        let err = r1_ctx
+            .act_raw(
+                RawActActions {
+                    blue: Some(&bad_json),
+                    red: None,
+                },
+                &cancel,
+            )
+            .unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::Usage);
+        assert_eq!(
+            err.details(),
+            Some(&json!({"side": "blue", "action_index": 0}))
+        );
+
+        let cancelled = AtomicBool::new(true);
+        let cancel_err = r1_ctx
+            .act_raw(RawActActions::default(), &cancelled)
+            .unwrap_err();
+        assert_eq!(cancel_err.kind(), ErrorKind::Cancelled);
+    }
+
+    #[test]
+    fn act_raw_and_prepare_combat_raw_enforce_concession_and_terminal_rules() {
+        let cancel = AtomicBool::new(false);
+        let r1_ctx = reference_round_one_ctx();
+        let concede = [json!({"type": "concede"})];
+
+        // Single concession succeeds and marks either_conceded.
+        let single_concede = r1_ctx
+            .act_raw(
+                RawActActions {
+                    blue: Some(&concede),
+                    red: Some(&[]),
+                },
+                &cancel,
+            )
+            .expect("single concession succeeds");
+        assert!(single_concede.either_conceded);
+
+        // Double concession is refused with canonical message.
+        let double_err = r1_ctx
+            .act_raw(
+                RawActActions {
+                    blue: Some(&concede),
+                    red: Some(&concede),
+                },
+                &cancel,
+            )
+            .unwrap_err();
+        assert_eq!(double_err.kind(), ErrorKind::Refused);
+        assert_eq!(double_err.reason(), "a round ends on its first concession");
+
+        // Terminal state is refused.
+        let mut terminal_state = r1_ctx.state.clone();
+        if let StandaloneBody::Round(ref mut round) = terminal_state.body {
+            round.state.blue.reactor_core = 0;
+        }
+        let terminal_ctx =
+            StateContext::from_standalone_with(Arc::clone(reference_simulation()), terminal_state)
+                .unwrap();
+        assert_eq!(
+            terminal_ctx
+                .act_raw(RawActActions::default(), &cancel)
+                .unwrap_err()
+                .kind(),
+            ErrorKind::Refused
+        );
+        assert_eq!(
+            terminal_ctx
+                .prepare_combat_raw(&[], &[], None, &cancel)
+                .unwrap_err()
+                .kind(),
+            ErrorKind::Refused
+        );
+    }
+
+    #[test]
+    fn prepare_combat_raw_handles_round_zero_concession_seed_and_layout_projection() {
+        let cancel = AtomicBool::new(false);
+
+        // Round 0 yields NoFight { conceded: false }.
+        let r0_ctx = reference_round_zero_ctx();
+        match r0_ctx
+            .prepare_combat_raw(&[], &[], None, &cancel)
+            .expect("round 0 prepare_combat_raw")
+        {
+            PreparedCombat::NoFight { conceded, .. } => assert!(!conceded),
+            PreparedCombat::Fight(_) => panic!("round 0 must not produce a fight"),
+        }
+
+        // Round 1 concession yields NoFight { conceded: true }.
+        let r1_ctx = reference_round_one_ctx();
+        let concede = [json!({"type": "concede"})];
+        match r1_ctx
+            .prepare_combat_raw(&[], &concede, None, &cancel)
+            .expect("round 1 concession prepare_combat_raw")
+        {
+            PreparedCombat::NoFight { conceded, .. } => assert!(conceded),
+            PreparedCombat::Fight(_) => panic!("conceded round must not produce a fight"),
+        }
+
+        // Seed 0 is rejected as Usage.
+        let seed0_err = r1_ctx
+            .prepare_combat_raw(&[], &[], Some(0), &cancel)
+            .unwrap_err();
+        assert_eq!(seed0_err.kind(), ErrorKind::Usage);
+
+        // Normal round 1 with a buy_unit action projects layout matching project_layout.
+        let buy_blue = [json!({
+            "type": "buy_unit",
+            "name": "sniper",
+            "position": {"x": 60, "y": -50},
+        })];
+        let prepared = match r1_ctx
+            .prepare_combat_raw(&buy_blue, &[], Some(777), &cancel)
+            .expect("round 1 fight prepare_combat_raw")
+        {
+            PreparedCombat::Fight(f) => f,
+            PreparedCombat::NoFight { .. } => panic!("round 1 should produce a fight"),
+        };
+        assert_eq!(prepared.seed, 777);
+        assert_eq!(prepared.layout.seed, Some(777));
+        assert_eq!(prepared.actions.blue.len(), 1);
+        assert_eq!(prepared.actions.red.len(), 0);
+        assert_eq!(prepared.deployed.blue.units.len(), 2);
+        assert!(prepared.deployed.blue.supply < r1_ctx.round_state().blue.supply);
+        let (expected_layout, _) = r1_ctx
+            .project_layout(&prepared.actions, Some(777), &cancel)
+            .unwrap()
+            .expect("project_layout produces layout");
+        assert_eq!(prepared.layout, expected_layout);
     }
 }

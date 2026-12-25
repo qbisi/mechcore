@@ -32,8 +32,8 @@ pub(crate) const fn supported_methods() -> &'static [&'static str] {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct CancelParams {
-    id: RequestId,
+pub(crate) struct CancelParams {
+    pub(crate) id: RequestId,
 }
 
 #[derive(Deserialize)]
@@ -73,7 +73,7 @@ fn handle_assets_request(id: &RequestId, params: Option<Value>, pool: &ComputePo
         .to_response(Some(id));
     }
     let params = match params {
-        Some(Value::Null) | None => AssetsParams::default(),
+        None => AssetsParams::default(),
         Some(params_val) => match serde_json::from_value::<AssetsParams>(params_val) {
             Ok(parsed) => parsed,
             Err(e) => {

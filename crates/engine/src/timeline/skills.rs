@@ -339,11 +339,10 @@ pub(crate) fn resolve_unit_skills(
     let Some(spec) = catalog.raw.units.get(unit_kind) else {
         return (Vec::new(), None);
     };
-    let techs: HashSet<i32> = match original_team {
-        0 => layout.blue.techs.iter().copied().collect(),
-        1 => layout.red.techs.iter().copied().collect(),
-        _ => HashSet::new(),
-    };
+    let techs: HashSet<i32> = super::layout_side_techs(layout, original_team)
+        .iter()
+        .copied()
+        .collect();
     let mut sweep_config = None;
     let skills = spec
         .resolve_skill_slots(&techs)
@@ -367,14 +366,9 @@ pub(crate) fn resolve_unit_skills(
                         0
                     }
                 });
-            let emp_immune = resolved.tech_id.is_some_and(|tid| {
-                catalog
-                    .raw
-                    .technologies
-                    .get(unit_kind)
-                    .and_then(|map| map.values().find(|t| t.id == tid))
-                    .is_some_and(|t| t.effect.ignore_electric_effect)
-            });
+            let emp_immune = resolved
+                .tech_id
+                .is_some_and(|tid| super::tech_ignores_emp(catalog, unit_kind, tid));
             if sweep_config.is_none()
                 && let Some(cfg) = resolve_sweep_runtime_config(
                     catalog,

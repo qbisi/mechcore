@@ -35,27 +35,24 @@ pub fn project_battle_skill_area(
     skill_id: i32,
     area: &[Position],
 ) -> Result<Vec<Position>, String> {
-    let type_name = CompiledCatalog::with_current(|catalog| {
-        catalog
+    CompiledCatalog::with_current(|catalog| {
+        let type_name = catalog
             .battle_skill_type_from_id(skill_id)
-            .map(str::to_owned)
+            .ok_or_else(|| format!("unknown battle skill id {skill_id}"))?;
+        let spec = catalog
+            .resolve_battle_skill_type(type_name)
+            .ok_or_else(|| format!("unknown battle skill {type_name:?}"))?;
+        if area.len() != spec.positions {
+            return Err(format!(
+                "battle skill {type_name:?} requires {} positions, got {}",
+                spec.positions,
+                area.len()
+            ));
+        }
+        Ok(crate::compile::project_battle_skill_positions(
+            area, spec.shape,
+        ))
     })
-    .ok_or_else(|| format!("unknown battle skill id {skill_id}"))?;
-    let expected = CompiledCatalog::with_current(|catalog| {
-        catalog
-            .resolve_battle_skill_type(&type_name)
-            .map(|spec| spec.positions)
-    })
-    .ok_or_else(|| format!("unknown battle skill {type_name:?}"))?;
-    if area.len() != expected {
-        return Err(format!(
-            "battle skill {type_name:?} requires {expected} positions, got {}",
-            area.len()
-        ));
-    }
-    Ok(crate::compile::project_battle_skill_positions_by_id(
-        skill_id, area,
-    ))
 }
 
 /// Effective shop prices and starting level for one deployable unit given a

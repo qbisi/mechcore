@@ -10,14 +10,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use mechcore_document::{
     PackInspection, PackKind, extract_archive_to_dir, inspect_pack,
     pack_profile::{
-        bucket_dir, cmp_versions, installed_versions_for_id, is_explicit_path, parse_pack_ref,
-        validate_pack_id, validate_version_segment,
+        bucket_dir, cmp_versions, installed_versions_for_id, is_explicit_path, is_valid_identifier,
+        parse_pack_ref, read_sorted_subdirs, validate_pack_id, validate_version_segment,
     },
     sha256_bytes, sha256_file,
 };
 use serde::{Deserialize, Serialize};
-
-pub(crate) use mechcore_document::pack_profile::{resolve_pack_target, store_root};
 
 use crate::cli::Failure;
 
@@ -173,9 +171,7 @@ pub(crate) fn list_installed(store: &Path) -> Result<Vec<InstalledPack>, Failure
         if !bucket.is_dir() {
             continue;
         }
-        let mut id_dirs = read_sorted_subdirs(&bucket)?;
-        id_dirs.sort();
-        for id in id_dirs {
+        for id in read_sorted_subdirs(&bucket)? {
             let id_path = bucket.join(&id);
             for version in installed_versions_for_id(&id_path)? {
                 let pack_dir = id_path.join(&version);
@@ -460,13 +456,13 @@ pub(crate) fn remove_pack(
             };
             return Err(Failure::refused(format!(
                 "{} {id:?} is not installed, but a {} with that id exists ({flag_hint} to remove it)",
-                kind_label(kind),
-                kind_label(other_kind)
+                kind.label(),
+                other_kind.label()
             )));
         }
         return Err(Failure::refused(format!(
             "{} {id:?} is not installed in {}",
-            kind_label(kind),
+            kind.label(),
             store.display()
         )));
     }
@@ -475,7 +471,7 @@ pub(crate) fn remove_pack(
         if !installed_versions.iter().any(|item| item == ver) {
             return Err(Failure::refused(format!(
                 "{} {id}@{ver} is not installed (installed versions: {})",
-                kind_label(kind),
+                kind.label(),
                 installed_versions.join(", ")
             )));
         }
@@ -484,7 +480,7 @@ pub(crate) fn remove_pack(
         if installed_versions.len() > 1 {
             return Err(Failure::usage(format!(
                 "multiple versions of {} {id:?} are installed ({}); specify {id}@<version>",
-                kind_label(kind),
+                kind.label(),
                 installed_versions.join(", ")
             )));
         }
@@ -647,7 +643,7 @@ fn commit_staged_install(
         if !force {
             return Err(Failure::refused(format!(
                 "{} {}@{} is already installed at {} (pass --force to replace)",
-                kind_label(inspection.kind),
+                inspection.kind.label(),
                 inspection.id,
                 inspection.version,
                 dest.display()
@@ -839,13 +835,6 @@ fn read_installed_entry(pack_dir: &Path, kind: PackKind) -> Result<InstalledPack
         source: "manual".to_owned(),
         path: pack_dir.to_path_buf(),
     })
-}
-
-const fn kind_label(kind: PackKind) -> &'static str {
-    match kind {
-        PackKind::Pack => "pack",
-        PackKind::Overlay => "overlay",
-    }
 }
 
 fn sources_config_path(store: &Path) -> PathBuf {
@@ -1072,11 +1061,7 @@ fn validate_remote_url(url: &str) -> Result<(), Failure> {
 }
 
 fn validate_source_name(name: &str) -> Result<(), Failure> {
-    if !name.is_empty()
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
-    {
+    if is_valid_identifier(name) {
         return Ok(());
     }
     Err(Failure::usage(format!(
@@ -1091,25 +1076,6 @@ fn validate_sha256_hex(label: &str, hex: &str) -> Result<(), Failure> {
     Err(Failure::usage(format!(
         "{label} must be a 64-character hexadecimal digest, got {hex:?}"
     )))
-}
-
-fn read_sorted_subdirs(dir: &Path) -> Result<Vec<String>, Failure> {
-    let entries = fs::read_dir(dir)
-        .map_err(|error| format_io_failure(&format!("cannot read {}", dir.display()), &error))?;
-    let mut names = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|error| {
-            format_io_failure(&format!("cannot read entry in {}", dir.display()), &error)
-        })?;
-        if entry.path().is_dir()
-            && let Some(name) = entry.file_name().to_str()
-            && !name.starts_with('.')
-        {
-            names.push(name.to_owned());
-        }
-    }
-    names.sort();
-    Ok(names)
 }
 
 fn format_io_failure(context: &str, error: &std::io::Error) -> Failure {
