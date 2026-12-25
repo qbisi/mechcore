@@ -37,7 +37,7 @@ directory without external UI files; mounts CWD unless `--library <dir>` or
 pnpm --dir apps/mechbench/web install
 pnpm --dir apps/mechbench/web build
 cargo build --manifest-path apps/mechbench/Cargo.toml --release --bin mechbench
-./apps/mechbench/target/release/mechbench --pack packs/mechabellum --port 3100 --library tests
+./apps/mechbench/target/release/mechbench --profile packs/mechabellum --port 3100 --library tests
 ```
 
 Or build and run the same standalone binary via Nix (the flake builds `web/`
@@ -45,7 +45,7 @@ and embeds it into `mechbench`):
 
 ```sh
 nix build .#mechbench
-nix run github:qbisi/mechcore#mechbench -- --pack packs/mechabellum
+nix run github:qbisi/mechcore#mechbench -- --profile packs/mechabellum
 ```
 
 Open `http://127.0.0.1:3100` in any browser or IDE preview pane.
@@ -65,7 +65,7 @@ For hot-reloading Vite development against `mechbench` (proxies `/api` to
 
 ```sh
 cargo run --manifest-path apps/mechbench/Cargo.toml --bin mechbench -- \
-  --pack packs/mechabellum --port 3100 --library tests --no-static
+  --profile packs/mechabellum --port 3100 --library tests --no-static
 pnpm --dir apps/mechbench/web dev
 ```
 

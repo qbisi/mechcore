@@ -18,18 +18,18 @@ use std::{
 
 use api::StaticSource;
 use mechbench_core::{WorkbenchConfig, WorkbenchService, library::LibraryRoot};
-use mechcore_engine::MechEngine;
+use mechcore_engine::{MechEngine, ProfileErrorKind, pack_profile::resolve_effective_profile};
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
     Help(String),
+    Version(String),
     Run(ServerOptions),
 }
 
 #[derive(Debug, PartialEq, Eq)]
 struct ServerOptions {
-    pack: Option<PathBuf>,
-    overlays: Vec<PathBuf>,
+    profile: Option<String>,
     host: IpAddr,
     port: u16,
     libraries: Vec<(PathBuf, Option<String>)>,
@@ -43,9 +43,9 @@ fn parse_args() -> Result<Command, String> {
     parse_args_from(env::args().skip(1))
 }
 
-fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
-    let mut pack: Option<PathBuf> = None;
-    let mut overlays: Vec<PathBuf> = Vec::new();
+#[allow(clippy::too_many_lines, reason = "flat CLI flag match")]
+fn parse_args_from<I: Iterator<Item = String>>(mut args: I) -> Result<Command, String> {
+    let mut profile: Option<String> = None;
     let mut host = IpAddr::V4(Ipv4Addr::LOCALHOST);
     let mut port: u16 = 3100;
     let mut libraries = Vec::new();
@@ -55,46 +55,57 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Command, St
     let mut max_sessions: usize = 24;
 
     while let Some(arg) = args.next() {
-        match arg.as_str() {
+        let (flag, inline_val) = if arg.starts_with("--")
+            && let Some((k, v)) = arg.split_once('=')
+        {
+            (k, Some(v.to_owned()))
+        } else {
+            (arg.as_str(), None)
+        };
+        let take_val =
+            |inline: Option<String>, args: &mut I, err: &str| -> Result<String, String> {
+                inline.or_else(|| args.next()).ok_or_else(|| err.to_owned())
+            };
+        match flag {
             "-h" | "--help" => return Ok(Command::Help(usage())),
-            "--pack" => {
-                if pack.is_some() {
-                    return Err("--pack is duplicated".to_owned());
-                }
-                let raw = args
-                    .next()
-                    .ok_or_else(|| "--pack requires a directory path".to_owned())?;
-                if raw.is_empty() {
-                    return Err("--pack path must not be empty".to_owned());
-                }
-                pack = Some(PathBuf::from(raw));
+            "-V" | "--version" => {
+                return Ok(Command::Version(format!(
+                    "mechbench {}",
+                    env!("CARGO_PKG_VERSION")
+                )));
             }
-            "--overlay" => {
-                let raw = args
-                    .next()
-                    .ok_or_else(|| "--overlay requires a directory path".to_owned())?;
-                overlays.push(PathBuf::from(raw));
+            "--profile" => {
+                if profile.is_some() {
+                    return Err("--profile is duplicated".to_owned());
+                }
+                let raw = take_val(
+                    inline_val,
+                    &mut args,
+                    "--profile requires a profile name, file, or pack path",
+                )?;
+                if raw.trim().is_empty() {
+                    return Err("--profile target must not be empty".to_owned());
+                }
+                profile = Some(raw);
             }
             "--host" => {
-                let raw = args
-                    .next()
-                    .ok_or_else(|| "--host requires an IP address".to_owned())?;
+                let raw = take_val(inline_val, &mut args, "--host requires an IP address")?;
                 host = raw
                     .parse()
                     .map_err(|err| format!("invalid --host {raw:?}: {err}"))?;
             }
             "--port" => {
-                let raw = args
-                    .next()
-                    .ok_or_else(|| "--port requires a port number".to_owned())?;
+                let raw = take_val(inline_val, &mut args, "--port requires a port number")?;
                 port = raw
                     .parse()
                     .map_err(|err| format!("invalid --port {raw:?}: {err}"))?;
             }
             "--library" => {
-                let raw = args.next().ok_or_else(|| {
-                    "--library requires a directory path (or label=path)".to_owned()
-                })?;
+                let raw = take_val(
+                    inline_val,
+                    &mut args,
+                    "--library requires a directory path (or label=path)",
+                )?;
                 if let Some((label, path)) = raw.split_once('=') {
                     libraries.push((PathBuf::from(path), Some(label.to_owned())));
                 } else {
@@ -102,35 +113,44 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Command, St
                 }
             }
             "--no-library" => {
+                if inline_val.is_some() {
+                    return Err("--no-library does not take a value".to_owned());
+                }
                 no_library = true;
             }
             "--static-dir" => {
-                let raw = args
-                    .next()
-                    .ok_or_else(|| "--static-dir requires a directory path".to_owned())?;
+                let raw = take_val(
+                    inline_val,
+                    &mut args,
+                    "--static-dir requires a directory path",
+                )?;
                 static_dir = Some(PathBuf::from(raw));
             }
             "--no-static" => {
+                if inline_val.is_some() {
+                    return Err("--no-static does not take a value".to_owned());
+                }
                 no_static = true;
             }
             "--max-sessions" => {
-                let raw = args
-                    .next()
-                    .ok_or_else(|| "--max-sessions requires a positive integer".to_owned())?;
+                let raw = take_val(
+                    inline_val,
+                    &mut args,
+                    "--max-sessions requires a positive integer",
+                )?;
                 max_sessions = raw
                     .parse::<usize>()
                     .ok()
                     .filter(|&n| n > 0)
                     .ok_or_else(|| format!("invalid --max-sessions {raw:?}"))?;
             }
-            other => {
-                return Err(format!("unknown argument {other:?}\n\n{}", usage()));
+            _ => {
+                return Err(format!("unknown argument {arg:?}\n\n{}", usage()));
             }
         }
     }
     Ok(Command::Run(ServerOptions {
-        pack,
-        overlays,
+        profile,
         host,
         port,
         libraries,
@@ -142,7 +162,24 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Command, St
 }
 
 fn usage() -> String {
-    "Usage: mechbench [options]\n\nOptions:\n  --pack <dir>             ModPack directory (or set MECHCORE_PACK)\n  --overlay <dir>          Apply an RFC 7396 overlay pack (repeatable)\n  --host <ip>              Bind address (default: 127.0.0.1)\n  --port <port>            Bind port (default: 3100)\n  --library [label=]<dir>  Mount a local replay directory (repeatable; defaults to CWD)\n  --no-library             Disable local replay library search\n  --static-dir <dir>       Serve built frontend assets from <dir>\n  --no-static              Run API-only without serving static frontend files\n  --max-sessions <n>       Maximum open sessions kept in memory (default: 24)\n  -h, --help               Show this help".to_owned()
+    "\
+Usage: mechbench [options]
+
+Options:
+  --profile <target>       ModPack profile: named profile in Pack Store, *.json
+                           profile file, pack directory, .mpack, or <id>[@<ver>]
+                           [env: MECHCORE_PROFILE, or active profile from
+                           `mechcore pack profile use`]
+  --host <ip>              Bind address (default: 127.0.0.1)
+  --port <port>            Bind port (default: 3100)
+  --library [label=]<dir>  Mount a local replay directory (repeatable; defaults to CWD)
+  --no-library             Disable local replay library search
+  --static-dir <dir>       Serve built frontend assets from <dir>
+  --no-static              Run API-only without serving static frontend files
+  --max-sessions <n>       Maximum open sessions kept in memory (default: 24)
+  -h, --help               Show this help
+  -V, --version            Show version"
+        .to_owned()
 }
 
 /// Resolves static UI assets: explicit `--static-dir`, compiled-in embedded
@@ -185,7 +222,7 @@ fn is_web_dist(path: &Path) -> bool {
 #[tokio::main]
 async fn main() -> ExitCode {
     let opts = match parse_args() {
-        Ok(Command::Help(text)) => {
+        Ok(Command::Help(text) | Command::Version(text)) => {
             println!("{text}");
             return ExitCode::SUCCESS;
         }
@@ -222,18 +259,28 @@ async fn main() -> ExitCode {
         }
     };
 
-    let Some(pack_dir) = opts.pack.or_else(|| {
-        env::var_os("MECHCORE_PACK")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    }) else {
-        eprintln!("mechbench: missing required ModPack: pass --pack <dir> or set MECHCORE_PACK");
-        return ExitCode::from(2);
+    let resolved = match resolve_effective_profile(opts.profile.as_deref()) {
+        Ok(Some(resolved)) => resolved,
+        Ok(None) => {
+            eprintln!(
+                "mechbench: missing required ModPack profile: pass --profile <path|name|id[@ver]>, set MECHCORE_PROFILE, or activate one with `mechcore pack profile use <name>`"
+            );
+            return ExitCode::from(2);
+        }
+        Err(err) => {
+            eprintln!("mechbench: {}", err.message);
+            let code = match err.kind {
+                ProfileErrorKind::Usage => 2,
+                ProfileErrorKind::Refused => 3,
+                ProfileErrorKind::Failed => 5,
+            };
+            return ExitCode::from(code);
+        }
     };
-    let engine = match MechEngine::load_pack_with_overlays(&pack_dir, &opts.overlays) {
+    let engine = match MechEngine::load_resolved_profile(&resolved) {
         Ok(engine) => Arc::new(engine),
         Err(err) => {
-            eprintln!("mechbench: failed to load pack: {}", err.reason());
+            eprintln!("mechbench: failed to load profile: {}", err.reason());
             return ExitCode::from(3);
         }
     };
@@ -292,8 +339,7 @@ mod tests {
         assert_eq!(
             parse(&[]),
             Ok(Command::Run(ServerOptions {
-                pack: None,
-                overlays: Vec::new(),
+                profile: None,
                 host: IpAddr::V4(Ipv4Addr::LOCALHOST),
                 port: 3100,
                 libraries: Vec::new(),
@@ -309,16 +355,10 @@ mod tests {
     fn parses_all_server_flags() {
         assert_eq!(
             parse(&[
-                "--pack",
-                "packs/reference",
-                "--overlay",
-                "overlays/a",
-                "--overlay",
-                "overlays/b",
+                "--profile=packs/reference",
                 "--host",
                 "0.0.0.0",
-                "--port",
-                "4200",
+                "--port=4200",
                 "--library",
                 "tests",
                 "--library",
@@ -331,8 +371,7 @@ mod tests {
                 "8",
             ]),
             Ok(Command::Run(ServerOptions {
-                pack: Some(PathBuf::from("packs/reference")),
-                overlays: vec![PathBuf::from("overlays/a"), PathBuf::from("overlays/b")],
+                profile: Some("packs/reference".to_owned()),
                 host: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
                 port: 4200,
                 libraries: vec![
@@ -348,28 +387,31 @@ mod tests {
     }
 
     #[test]
-    fn help_flag_returns_usage() {
+    fn help_and_version_flags_work() {
         let Ok(Command::Help(short_help)) = parse(&["-h"]) else {
             panic!("expected Command::Help for -h");
         };
         assert!(short_help.starts_with("Usage: mechbench [options]"));
-        assert!(!short_help.contains("serve"));
+        assert!(short_help.contains("--profile"));
+        assert!(!short_help.contains("--pack"));
 
         assert_eq!(parse(&["--help"]), Ok(Command::Help(short_help.clone())));
         assert_eq!(
             parse(&["--port", "4000", "--help"]),
             Ok(Command::Help(short_help))
         );
+        assert!(matches!(parse(&["-V"]), Ok(Command::Version(_))));
+        assert!(matches!(parse(&["--version"]), Ok(Command::Version(_))));
     }
 
     #[test]
-    fn rejects_legacy_serve_and_unknown_args() {
+    fn rejects_legacy_flags_and_unknown_args() {
         let serve_err = parse(&["serve"]).unwrap_err();
         assert!(serve_err.contains("unknown argument \"serve\""));
         assert!(serve_err.contains("Usage: mechbench [options]"));
 
-        let serve_with_flags_err = parse(&["serve", "--port", "3100"]).unwrap_err();
-        assert!(serve_with_flags_err.contains("unknown argument \"serve\""));
+        assert!(parse(&["--pack", "packs/reference"]).is_err());
+        assert!(parse(&["--overlay", "overlays/a"]).is_err());
 
         let unknown_flag_err = parse(&["--unknown"]).unwrap_err();
         assert!(unknown_flag_err.contains("unknown argument \"--unknown\""));
@@ -377,9 +419,9 @@ mod tests {
 
     #[test]
     fn rejects_invalid_flag_values() {
-        assert!(parse(&["--pack"]).is_err());
-        assert!(parse(&["--pack", ""]).is_err());
-        assert!(parse(&["--pack", "a", "--pack", "b"]).is_err());
+        assert!(parse(&["--profile"]).is_err());
+        assert!(parse(&["--profile", ""]).is_err());
+        assert!(parse(&["--profile", "a", "--profile", "b"]).is_err());
         assert!(parse(&["--port", "not-a-port"]).is_err());
         assert!(parse(&["--host", "not-an-ip"]).is_err());
         assert!(parse(&["--max-sessions", "0"]).is_err());

@@ -232,7 +232,7 @@ function writePackBundle() {
   const defaultPack = existsSync(join(REPO_ROOT, 'packs', 'mechabellum', 'pack.json'))
     ? join(REPO_ROOT, 'packs', 'mechabellum')
     : join(REPO_ROOT, 'packs', 'reference');
-  const packDir = resolve(process.env.MECHBENCH_PACK || process.env.MECHCORE_PACK || defaultPack);
+  const packDir = resolve(process.env.MECHBENCH_PACK || process.env.MECHCORE_PROFILE || defaultPack);
   const manifestRaw = readFileSync(join(packDir, 'pack.json'), 'utf8');
   const manifest = JSON.parse(manifestRaw);
   const dataDir = join(packDir, manifest.data_dir || 'data');
