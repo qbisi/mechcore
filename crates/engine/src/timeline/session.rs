@@ -360,9 +360,13 @@ fn prepare_match_session(
         })
         .map_err(Error::refused)?;
         warnings.extend(deployment.warnings.iter().cloned());
-        let rosters = match_rosters(catalog, &deployment, turn, &stated, &mut research_history)?;
-        let sides = [deployment.state.blue.clone(), deployment.state.red.clone()];
-        let arsenals = [arsenal(catalog, &sides[0]), arsenal(catalog, &sides[1])];
+        let (rosters, sides, arsenals) = CompiledCatalog::scope(catalog, || {
+            let rosters =
+                match_rosters(catalog, &deployment, turn, &stated, &mut research_history)?;
+            let sides = [deployment.state.blue.clone(), deployment.state.red.clone()];
+            let arsenals = [arsenal(catalog, &sides[0]), arsenal(catalog, &sides[1])];
+            Ok::<_, Error>((rosters, sides, arsenals))
+        })?;
 
         if round_filter.is_some_and(|target| target != turn.round) {
             continue;
