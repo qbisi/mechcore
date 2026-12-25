@@ -8,9 +8,9 @@ rust-version.workspace = true
 # Replay and `.mpack` archive consumers opt in; bare document consumers need neither.
 default = []
 convert = ["dep:quick-xml"]
-# Pure in-memory `.mpack` ZIP reader (wasm32-compatible, no tempfile dependency).
-archive-memory = ["dep:sha2", "dep:zip"]
-archive = ["archive-memory", "dep:tempfile"]
+# Pure in-memory `.mpack` ZIP reader (wasm32-compatible, no tempfile/sha2 dependency).
+archive-memory = ["dep:zip"]
+archive = ["archive-memory", "dep:sha2", "dep:tempfile"]
 # Opt-in tests that load the external `packs/mechabellum/` ModPack.
 mechabellum-tests = []
 
@@ -22,7 +22,7 @@ serde_json.workspace = true
 sha2 = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }
 yaml_serde.workspace = true
-zip = { workspace = true, features = ["deflate"], optional = true }
+zip = { workspace = true, features = ["deflate-flate2-zlib-rs"], optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true

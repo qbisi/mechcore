@@ -17,9 +17,10 @@ This crate owns
   skill state machines, declarative `ModPack` FSM runtime (`fight/fsm.rs`),
   single-pipeline damage resolution, shields, terrains, buffs, rebirths, and
   battle statistics, and
-- optional Cargo features: `archive` (default, enables on-disk MCFR archive
-  output via `mechcore-mcfr/archive`) and `parallel` (enables Rayon worker
-  parallelism without altering combat determinism or content hashes).
+- optional Cargo features (all opt-in, `default = []`): `archive` (enables
+  on-disk MCFR archive output via `mechcore-mcfr/archive`) and `parallel`
+  (enables Rayon worker parallelism without altering combat determinism or
+  content hashes).
 
 [architecture.md](../../docs/spec/simulation/architecture.md) holds the
 architectural invariants and fidelity boundaries, and

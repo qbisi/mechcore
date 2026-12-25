@@ -49,7 +49,7 @@ impl Reading {
 ///
 /// Returns a refusal when the file is not a readable recording for this catalog.
 #[cfg(feature = "archive")]
-pub fn open_with(catalog: &Arc<CompiledCatalog>, path: &Path) -> Result<McfrReader> {
+pub(crate) fn open_with(catalog: &Arc<CompiledCatalog>, path: &Path) -> Result<McfrReader> {
     mechcore_mcfr::outcome::open_with(catalog, path).map_err(Error::from)
 }
 
@@ -59,7 +59,7 @@ pub fn open_with(catalog: &Arc<CompiledCatalog>, path: &Path) -> Result<McfrRead
 ///
 /// Returns a refusal on invalid recording or unresolved settlement fields.
 #[cfg(feature = "archive")]
-pub fn fight_with(catalog: &Arc<CompiledCatalog>, path: &Path) -> Result<Fight> {
+pub(crate) fn fight_with(catalog: &Arc<CompiledCatalog>, path: &Path) -> Result<Fight> {
     mechcore_mcfr::outcome::fight_with(catalog, path).map_err(Error::from)
 }
 
@@ -69,7 +69,7 @@ pub fn fight_with(catalog: &Arc<CompiledCatalog>, path: &Path) -> Result<Fight> 
 ///
 /// Returns a refusal on invalid recording or unresolved settlement fields.
 #[cfg(feature = "archive")]
-pub fn fight_expanded_with(catalog: &Arc<CompiledCatalog>, path: &Path) -> Result<Fight> {
+pub(crate) fn fight_expanded_with(catalog: &Arc<CompiledCatalog>, path: &Path) -> Result<Fight> {
     mechcore_mcfr::outcome::fight_expanded_with(catalog, path).map_err(Error::from)
 }
 
@@ -78,7 +78,7 @@ pub fn fight_expanded_with(catalog: &Arc<CompiledCatalog>, path: &Path) -> Resul
 /// # Errors
 ///
 /// Returns a refusal when the scene cannot be matched to the embedded layout.
-pub fn read_with(catalog: &Arc<CompiledCatalog>, reader: &dyn Recording) -> Result<Reading> {
+pub(crate) fn read_with(catalog: &Arc<CompiledCatalog>, reader: &dyn Recording) -> Result<Reading> {
     mechcore_mcfr::outcome::read_with(catalog, reader)
         .map(Reading::from_mcfr)
         .map_err(Error::from)
@@ -90,7 +90,7 @@ pub fn read_with(catalog: &Arc<CompiledCatalog>, reader: &dyn Recording) -> Resu
 /// # Errors
 ///
 /// Returns a refusal when the recording cannot be read or matched.
-pub fn read_expanded_with(
+pub(crate) fn read_expanded_with(
     catalog: &Arc<CompiledCatalog>,
     reader: &dyn Recording,
 ) -> Result<Reading> {
@@ -105,7 +105,7 @@ pub fn read_expanded_with(
 /// # Errors
 ///
 /// Returns a refusal on build mismatch or incomplete evidence.
-pub fn observed_with(
+pub(crate) fn observed_with(
     catalog: &Arc<CompiledCatalog>,
     layout: Layout,
     facts: SettlementEvidence,
@@ -120,7 +120,7 @@ pub fn observed_with(
 /// # Errors
 ///
 /// Returns a refusal on build mismatch or incomplete evidence.
-pub fn observed_expanded_with(
+pub(crate) fn observed_expanded_with(
     catalog: &Arc<CompiledCatalog>,
     layout: Layout,
     facts: SettlementEvidence,

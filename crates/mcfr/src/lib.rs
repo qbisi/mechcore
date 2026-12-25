@@ -29,6 +29,10 @@ mod stream;
 mod validation;
 mod writer;
 
+#[cfg(feature = "archive")]
+pub use arrow_array;
+#[cfg(feature = "archive")]
+pub use arrow_schema;
 pub use error::{Error, Result};
 pub use evidence::{CreatedUnitEvidence, ExpandedEvidence, MissileEvidence, SettlementEvidence};
 pub use identities::*;

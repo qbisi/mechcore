@@ -18,7 +18,10 @@ use std::{
 
 use api::StaticSource;
 use mechbench_core::{WorkbenchConfig, WorkbenchService, library::LibraryRoot};
-use mechcore_engine::{MechEngine, ProfileErrorKind, pack_profile::resolve_effective_profile};
+use mechcore_engine::{
+    MechEngine,
+    pack_profile::{ProfileErrorKind, resolve_effective_profile},
+};
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {

@@ -1,3 +1,5 @@
+#![cfg(feature = "query")]
+
 use std::{fs, path::Path, path::PathBuf, process::Command};
 
 use mechcore_document::CompiledCatalog;

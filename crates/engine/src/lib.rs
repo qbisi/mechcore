@@ -25,55 +25,24 @@ pub mod state;
 #[cfg(feature = "timeline")]
 pub mod timeline;
 
-pub use document::{DocumentKind, fight_to_json, identify, parse_layout, project_match, read_file};
+pub use document::{DocumentKind, identify, read_file};
 pub use engine::{MechEngine, PackInfo};
 pub use error::{Error, ErrorKind, Result};
 #[cfg(feature = "pack-archive")]
 pub use mechcore_document::{BundleReport, bundle_pack_dir};
 pub use mechcore_document::{
-    CompiledCatalog, Fight, Layout, ModPack, PROFILE_SCHEMA_VERSION, PackKind, PackManifest,
-    PackProfile, ProfileError, ProfileErrorKind, ProfileOrigin, RemovedProfile, ResolvedProfile,
-    StoredProfile,
-    assets::{
-        self, ASSETS_SCHEMA_VERSION, AnimSpec, AssetBundleKind, AssetBundleRef, AssetLayerInput,
-        AssetRef, AssetsManifest, BuffVisualSpec, BuildingVisualSpec, DefaultsVisualSpec,
-        I18nCatalog, I18nDomain, I18nEntry, I18nField, I18nLocaleTable, IconVisualSpec,
-        LoadedAssets, ModelRef, ModifierVisualSpec, SkillBindingVisual, SkillVisualSpec,
-        TechVisualSpec, UnitVisualSpec, VfxRef, interpolate_template, interpolate_template_value,
-        interpolate_template_with, prettify_key,
-    },
+    CompiledCatalog, Fight, Layout, ModPack, PackKind, PackManifest, assets,
     r#match::{Action, Match, MatchFormat, TurnActions},
-    pack_profile,
-    rules::{
-        self, BoardGeometry, ShopPrice, SideDeployer, battle_skill_area_legal,
-        evaluate_match_result, formation_upgrade_price, unit_shop_price,
-        validate_battle_skill_area,
-    },
+    pack_profile, rules,
     standalone::StandaloneState,
 };
 pub use mechcore_simulation::SimulationCatalog;
 pub use side::Side;
-#[cfg(feature = "archive")]
-pub use simulate::compare_recording_with;
 pub use simulate::{
     ObservationOutput, ObservationPlan, Parallelism, Record, SimulationComparison,
-    SimulationOptions, SimulationResult, fight_outcome_with, preview_layout_with,
-    simulate_observed_with, simulate_recording_with, simulate_with,
+    SimulationOptions, SimulationResult,
 };
 pub use state::{
     ActActions, ActResult, AdvanceOptions, AdvanceResult, MatchGame, MatchOptions, StateContext,
     StatelessAdvance,
-};
-#[cfg(feature = "timeline")]
-pub use timeline::{
-    AppliedDeploymentSkill, AttackCycle, BuffSpan, Building, BuildingCategory, ComputedRound,
-    ControlSpan, CustomStateSpan, Deployment, DeploymentGeometry, DeploymentSkillKind,
-    EquippedItem, FollowTargetSpan, FormationTrack, NewContraption, Opening, OpeningAction,
-    OpeningFormation, OpeningOrigin, OpeningReinforceChoice, OpeningSide, PersonalShieldTrack,
-    PreemptiveSpan, PreparedSession, ProductionLineTrack, Projectile, Rebirth, RebirthSpan,
-    RecoveredConstruction, RoundSpec, SCHEMA_VERSION, Shield, SkillPathKind, SkillRole,
-    SkillSlotMeta, SkillSlotStatus, SkillStateSpan, SkillTargetSpan, SkillTiming, Stance,
-    StatisticTrack, SweepStroke, TargetSpan, TeamSpan, Terrain, TickSpan, Timeline,
-    TimelineBuilder, TimelineEvent, TimelineEventPayload, Unit, UnitSpan, WeaponRotationTrack,
-    compute_round, compute_round_cancellable, prepare_session_with, timeline_from_recording_with,
 };

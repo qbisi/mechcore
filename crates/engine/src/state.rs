@@ -248,8 +248,8 @@ impl StateContext {
                 }
                 let step_err =
                     |err: Error| err.with_details(json!({"side": side, "action_index": index}));
-                let action = Action::read_in_round(value, round)
-                    .map_err(|e| step_err(Error::usage(e.to_string())))?;
+                let action =
+                    Action::read_in_round(value, round).map_err(|e| step_err(Error::usage(e)))?;
                 deployer
                     .step(&action)
                     .map_err(|reason| step_err(Error::refused(reason)))?;

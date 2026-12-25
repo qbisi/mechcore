@@ -181,7 +181,7 @@ impl UnitSource {
 /// A formation's experience within its level, as a gauge written
 /// `current/maximum`, such as `124/450`.
 ///
-/// `maximum` is the level's full bar, which [`crate::experience::full`] reads
+/// `maximum` is the level's full bar, which `experience::full` reads
 /// out of the build's table. It is there to be read: a document shows how far
 /// the bar has to go without sending its reader to the table. The bar is full
 /// when `current` reaches `maximum`.

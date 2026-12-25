@@ -17,8 +17,8 @@ use std::{
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 use mechcore_engine::read_file;
 use mechcore_engine::{
-    ComputedRound, DocumentKind, Error, MechEngine, PreparedSession, Result, RoundSpec,
-    TimelineEventPayload, compute_round, identify,
+    DocumentKind, Error, MechEngine, Result, identify,
+    timeline::{ComputedRound, PreparedSession, RoundSpec, TimelineEventPayload, compute_round},
 };
 use serde::{Deserialize, Serialize};
 

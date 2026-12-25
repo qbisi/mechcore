@@ -19,7 +19,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use arrow_array::{
+use mechcore_mcfr::arrow_array::{
     Array, ArrayRef, ListArray, RecordBatch, StructArray,
     cast::AsArray,
     types::{
@@ -27,7 +27,7 @@ use arrow_array::{
         UInt32Type, UInt64Type,
     },
 };
-use arrow_schema::{DataType, Fields, Schema};
+use mechcore_mcfr::arrow_schema::{DataType, Fields, Schema};
 use mechcore_mcfr::column_tags;
 use rusqlite::{Transaction, types::Value as Sql};
 

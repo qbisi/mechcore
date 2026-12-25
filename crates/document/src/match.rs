@@ -910,10 +910,10 @@ impl Action {
     /// # Errors
     ///
     /// Refuses malformed decisions and names absent from that round.
-    pub fn read_in_round(value: impl Serialize, round: i32) -> Result<Self, yaml_serde::Error> {
-        let mut value = yaml_serde::to_value(value)?;
+    pub fn read_in_round(value: impl Serialize, round: i32) -> Result<Self, String> {
+        let mut value = yaml_serde::to_value(value).map_err(|error| error.to_string())?;
         qualify_action(&mut value, i64::from(round));
-        yaml_serde::from_value(value)
+        yaml_serde::from_value(value).map_err(|error| error.to_string())
     }
 }
 
@@ -1602,28 +1602,122 @@ pub(crate) fn read_round_state(
 /// what this checks is the grammar: which segment may follow which, and where
 /// the stream has to stop.
 #[derive(Debug)]
-pub struct Segments {
-    pub header: Value,
+pub(crate) struct Segments {
+    pub(crate) header: Value,
     /// Round zero's opening state segment (`offers` and `constructions`), absent
     /// from a stream that holds only its header or a partial match starting at
     /// a later round.
-    pub opening_state: Option<Value>,
+    pub(crate) opening_state: Option<Value>,
     /// The round-zero action segment, absent from a stream that holds only its
     /// header, stops on `state(0)`, or is a partial match starting at a later
     /// round.
-    pub opening: Option<Value>,
-    pub rounds: Vec<RoundSegments>,
-    pub result: Option<MatchResult>,
+    pub(crate) opening: Option<Value>,
+    pub(crate) rounds: Vec<RoundSegments>,
+    pub(crate) result: Option<MatchResult>,
 }
 
 /// One deployment round: its state, and its decisions once they are known.
 #[derive(Debug)]
-pub struct RoundSegments {
-    pub round: i32,
-    pub state: Value,
+pub(crate) struct RoundSegments {
+    pub(crate) round: i32,
+    pub(crate) state: Value,
     /// Absent only on the stream's last round, whose decisions are not yet
     /// stated.
-    pub actions: Option<Value>,
+    pub(crate) actions: Option<Value>,
+}
+
+/// A parsed match stream whose raw segment payloads are converted to JSON
+/// values so external callers do not depend on `yaml_serde`.
+#[derive(Debug)]
+pub struct MatchSegmentsJson {
+    pub header: serde_json::Value,
+    pub opening_state: Option<serde_json::Value>,
+    pub opening: Option<serde_json::Value>,
+    pub rounds: Vec<RoundSegmentsJson>,
+    pub result: Option<MatchResult>,
+}
+
+/// One deployment round's JSON segment payloads inside [`MatchSegmentsJson`].
+#[derive(Debug)]
+pub struct RoundSegmentsJson {
+    pub round: i32,
+    pub state: serde_json::Value,
+    pub actions: Option<serde_json::Value>,
+}
+
+/// Reads a match stream into JSON-valued segments, or `None` when the file is
+/// not a match.
+///
+/// # Errors
+///
+/// Returns an error if the match stream grammar is invalid or any segment
+/// carries a non-JSON-representable YAML value.
+pub fn segments_json(bytes: &[u8]) -> Result<Option<MatchSegmentsJson>, String> {
+    let Some(stream) = segments(bytes)? else {
+        return Ok(None);
+    };
+    let header = yaml_to_json(stream.header)?;
+    let opening_state = stream.opening_state.map(yaml_to_json).transpose()?;
+    let opening = stream.opening.map(yaml_to_json).transpose()?;
+    let rounds = stream
+        .rounds
+        .into_iter()
+        .map(|round| {
+            Ok(RoundSegmentsJson {
+                round: round.round,
+                state: yaml_to_json(round.state)?,
+                actions: round.actions.map(yaml_to_json).transpose()?,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(Some(MatchSegmentsJson {
+        header,
+        opening_state,
+        opening,
+        rounds,
+        result: stream.result,
+    }))
+}
+
+fn yaml_to_json(value: Value) -> Result<serde_json::Value, String> {
+    match value {
+        Value::Null => Ok(serde_json::Value::Null),
+        Value::Bool(b) => Ok(serde_json::Value::Bool(b)),
+        Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                Ok(serde_json::Value::Number(i.into()))
+            } else if let Some(u) = n.as_u64() {
+                Ok(serde_json::Value::Number(u.into()))
+            } else if let Some(f) = n.as_f64() {
+                serde_json::Number::from_f64(f)
+                    .map(serde_json::Value::Number)
+                    .ok_or_else(|| format!("non-finite YAML number: {n}"))
+            } else {
+                Err(format!("unsupported YAML number: {n}"))
+            }
+        }
+        Value::String(s) => Ok(serde_json::Value::String(s)),
+        Value::Sequence(items) => items
+            .into_iter()
+            .map(yaml_to_json)
+            .collect::<Result<Vec<_>, _>>()
+            .map(serde_json::Value::Array),
+        Value::Mapping(entries) => {
+            let mut map = serde_json::Map::with_capacity(entries.len());
+            for (k, v) in entries {
+                let key = match k {
+                    Value::String(s) => s,
+                    Value::Number(n) => n.to_string(),
+                    Value::Bool(b) => b.to_string(),
+                    Value::Null => "null".to_owned(),
+                    other => return Err(format!("unsupported YAML mapping key: {other:?}")),
+                };
+                map.insert(key, yaml_to_json(v)?);
+            }
+            Ok(serde_json::Value::Object(map))
+        }
+        Value::Tagged(tagged) => yaml_to_json(tagged.value),
+    }
 }
 
 /// Reads a match stream into its segments, or nothing when the file is not a
@@ -1641,7 +1735,7 @@ pub struct RoundSegments {
 /// Returns an error when a match's segments are out of order, misnumbered,
 /// continue past the end of the match, or state a release in a round's
 /// opening position.
-pub fn segments(bytes: &[u8]) -> Result<Option<Segments>, String> {
+pub(crate) fn segments(bytes: &[u8]) -> Result<Option<Segments>, String> {
     let mut documents = yaml_serde::Deserializer::from_slice(bytes);
     let Some(header) = documents
         .next()

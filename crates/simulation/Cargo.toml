@@ -5,10 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 
 [features]
-default = ["archive"]
+default = []
 archive = ["mechcore-mcfr/archive"]
 parallel = ["dep:rayon"]
-mechabellum-tests = ["mechcore-document/mechabellum-tests"]
+mechabellum-tests = ["archive", "mechcore-document/mechabellum-tests"]
 
 [dependencies]
 blake3.workspace = true

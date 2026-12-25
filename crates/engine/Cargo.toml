@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [features]
-default = ["archive", "parallel", "timeline", "convert"]
+default = []
 archive-memory = ["mechcore-document/archive-memory"]
 pack-archive = ["archive-memory", "mechcore-document/archive"]
 archive = [
@@ -17,6 +17,10 @@ parallel = ["mechcore-simulation/parallel"]
 timeline = ["dep:blake3"]
 convert = ["mechcore-document/convert"]
 mechabellum-tests = [
+    "archive",
+    "parallel",
+    "timeline",
+    "convert",
     "mechcore-document/mechabellum-tests",
     "mechcore-simulation/mechabellum-tests",
 ]
@@ -28,7 +32,6 @@ mechcore-mcfr = { workspace = true, default-features = false }
 mechcore-simulation = { workspace = true, default-features = false }
 serde.workspace = true
 serde_json.workspace = true
-yaml_serde.workspace = true
 
 [lints]
 workspace = true

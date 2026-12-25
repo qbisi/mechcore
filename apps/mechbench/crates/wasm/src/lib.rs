@@ -8,7 +8,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use mechbench_core::session::{SessionStore, SessionSummary, TimelineView};
-use mechcore_engine::{Error, LoadedAssets, MechEngine, Result};
+use mechcore_engine::{Error, MechEngine, Result, assets::LoadedAssets};
 use serde::Serialize;
 use serde_json::json;
 use wasm_bindgen::prelude::*;

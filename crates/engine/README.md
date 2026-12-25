@@ -22,8 +22,11 @@ or JSON strings) for
 - cancellable battle simulation, recording comparison, zero-tick deployment
   previews, and settlement outcome extraction (`simulate`, `outcome`), and
 - optional HTML-free playback `Timeline` assembly (`timeline`, gated by the
-  `timeline` Cargo feature; optional external replay session support is gated
-  by `convert`).
+  `timeline` Cargo feature; all optional capabilities—`archive-memory`,
+  `pack-archive`, `archive`, `parallel`, `timeline`, and `convert`—are opt-in
+  with `default = []`, and domain types under `assets`, `pack_profile`,
+  `rules`, and `timeline` are exposed through their submodules rather than
+  flattened at the crate root).
 
 [engine.md](../../docs/spec/engine/engine.md) holds the facade interface contract,
 and [timeline.md](../../docs/spec/engine/timeline.md) holds the `Timeline` output
