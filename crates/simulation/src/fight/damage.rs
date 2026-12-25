@@ -744,15 +744,14 @@ impl Simulation {
     }
 
     /// Runs post-life-loss callbacks on `unit_id`: on-damaged buff triggers
-    /// and stealth activation checks.
+    /// and immediate life-change listeners.
     pub(in crate::fight) fn on_life_change(
         &mut self,
         unit_id: u64,
         events: &mut Vec<Event>,
     ) -> Result<()> {
         self.add_damaged_buffs(unit_id, events)?;
-        self.stealth_on_life_change(unit_id);
-        Ok(())
+        self.fsm_on_life_changed(unit_id)
     }
 
     /// Resolves `hit` against battlefield shields, all reached targets, hit

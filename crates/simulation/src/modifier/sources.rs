@@ -77,18 +77,6 @@ pub(crate) struct MoveAbilityRangeItem {
     pub(crate) buff: Option<crate::layout::SkillBuff>,
 }
 
-/// Low-life stealth trigger that cloaks the unit once its life first drops to
-/// or below `trigger_life_rate_q32` of maximum.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Stealth {
-    /// Activation life-fraction threshold in Q32.32.
-    pub(crate) trigger_life_rate_q32: i64,
-    /// Stealth duration in Q32.32 seconds.
-    pub(crate) duration_q32: i64,
-    /// Whether EMP suppresses this source (see [`LifeSteal::can_disable`]).
-    pub(crate) can_disable: bool,
-}
-
 /// Healing triggered when an enemy unit recently struck by this unit dies.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct WreckageRecovery {

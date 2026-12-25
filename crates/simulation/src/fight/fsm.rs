@@ -269,6 +269,15 @@ impl Simulation {
                 self.fsm.tick_order = order;
                 Ok(())
             }
+            FsmPhase::BeforeRepair => {
+                for idx in 0..self.fsm.instances.len() {
+                    let machine = self.fsm.instances[idx].machine_idx;
+                    if self.fsm.behaviors.machines[machine].phase == phase {
+                        self.dispatch_fsm_event(idx, FsmEvent::Tick, 0)?;
+                    }
+                }
+                Ok(())
+            }
             FsmPhase::PostTerrain => {
                 for idx in (0..self.fsm.instances.len()).rev() {
                     let machine = self.fsm.instances[idx].machine_idx;
@@ -283,11 +292,19 @@ impl Simulation {
 
     /// Delivers `FsmEvent::Damaged` to all FSM instances attached to `unit`.
     pub(in crate::fight) fn fsm_on_damaged(&mut self, unit: u64, actual: i64) -> Result<()> {
+        self.dispatch_unit_event(unit, FsmEvent::Damaged, actual)
+    }
+
+    pub(in crate::fight) fn fsm_on_life_changed(&mut self, unit: u64) -> Result<()> {
+        self.dispatch_unit_event(unit, FsmEvent::LifeChanged, 0)
+    }
+
+    fn dispatch_unit_event(&mut self, unit: u64, event: FsmEvent, actual: i64) -> Result<()> {
         let Some(indices) = self.fsm.by_unit.get(&unit).cloned() else {
             return Ok(());
         };
         for &idx in indices.iter() {
-            self.dispatch_fsm_event(idx, FsmEvent::Damaged, actual)?;
+            self.dispatch_fsm_event(idx, event, actual)?;
         }
         Ok(())
     }
@@ -340,22 +357,20 @@ impl Simulation {
 
     /// Delivers `FsmEvent::Death` to all FSM instances attached to `unit`.
     pub(in crate::fight) fn fsm_on_death(&mut self, unit: u64) -> Result<()> {
-        let Some(indices) = self.fsm.by_unit.get(&unit).cloned() else {
-            return Ok(());
-        };
-        for &idx in indices.iter() {
-            self.dispatch_fsm_event(idx, FsmEvent::Death, 0)?;
-        }
-        Ok(())
+        self.dispatch_unit_event(unit, FsmEvent::Death, 0)
     }
 
-    /// Delivers `FsmEvent::FightEnd` to all live FSM instances.
+    pub(in crate::fight) fn fsm_on_fight_ending(&mut self) -> Result<()> {
+        self.dispatch_all_instances(FsmEvent::FightEnding)
+    }
+
     pub(in crate::fight) fn fsm_on_fight_end(&mut self) -> Result<()> {
-        if self.fsm.instances.is_empty() {
-            return Ok(());
-        }
+        self.dispatch_all_instances(FsmEvent::FightEnd)
+    }
+
+    fn dispatch_all_instances(&mut self, event: FsmEvent) -> Result<()> {
         for idx in 0..self.fsm.instances.len() {
-            self.dispatch_fsm_event(idx, FsmEvent::FightEnd, 0)?;
+            self.dispatch_fsm_event(idx, event, 0)?;
         }
         Ok(())
     }
@@ -478,6 +493,15 @@ impl Simulation {
                     && i128::from(actor.life) * (1i128 << 32)
                         <= i128::from(max_life) * i128::from(*ratio_q32)
             }
+            CompiledGuard::FpointLifeRatioLe(ratio) => {
+                self.actors.get(&unit).is_some_and(|actor| {
+                    actor.alive()
+                        && math::fpoint_less_or_equal(
+                            math::q32_div(actor.life, actor.stats.max_life()),
+                            self.resolve_fsm_value(inst_idx, *ratio),
+                        )
+                })
+            }
             CompiledGuard::VarCmp { var, cmp, rhs } => {
                 let lhs = self.fsm.instances[inst_idx].vars[usize::from(*var)];
                 let rhs = self.resolve_fsm_value(inst_idx, *rhs);
@@ -488,6 +512,7 @@ impl Simulation {
                     FsmCmpOp::Ge => lhs >= rhs,
                     FsmCmpOp::Lt => lhs < rhs,
                     FsmCmpOp::Le => lhs <= rhs,
+                    FsmCmpOp::FpointGt => fpoint_greater_than(lhs, rhs),
                     FsmCmpOp::FpointGe => fpoint_greater_or_equal(lhs, rhs),
                 }
             }
@@ -552,6 +577,19 @@ impl Simulation {
             }
             CompiledAction::SetVisibility(vis) => {
                 if let Some(actor) = self.actors.get_mut(&unit) {
+                    actor.visibility = map_visibility(vis);
+                }
+            }
+            CompiledAction::Conceal(vis) => {
+                if let Some(actor) = self.actors.get_mut(&unit)
+                    && matches!(
+                        (actor.visibility, vis),
+                        (
+                            Visibility::Normal,
+                            FsmVisibility::Disappear | FsmVisibility::Stealth
+                        ) | (Visibility::Disappear, FsmVisibility::Stealth)
+                    )
+                {
                     actor.visibility = map_visibility(vis);
                 }
             }

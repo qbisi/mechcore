@@ -178,6 +178,8 @@ pub enum FsmPhase {
     TickStart,
     /// Runs after terrain clearing, in reverse activation order.
     PostTerrain,
+    /// After post-terrain transitions and before continuous repairs.
+    BeforeRepair,
 }
 
 /// Events delivered to FSM instances during a fight.
@@ -187,6 +189,8 @@ pub enum FsmEvent {
     FightStart,
     MidJoin,
     Tick,
+    /// After life-change buffs, before hit accounting.
+    LifeChanged,
     Damaged,
     AttackPerformed,
     MainAttackPerformed,
@@ -194,6 +198,8 @@ pub enum FsmEvent {
     TechEnable,
     TimerFired,
     Death,
+    /// After terrain cleanup, before other subsystems tear down.
+    FightEnding,
     FightEnd,
 }
 
@@ -252,6 +258,8 @@ pub enum FsmCmpOp {
     Le,
     /// Epsilon-tolerant Q32.32 `>=` (`fpoint_greater_or_equal`).
     FpointGe,
+    /// Strict Q32.32 comparison outside the equality tolerance.
+    FpointGt,
 }
 
 /// Source of an `i64` scalar value inside a guard, action, or overlay.
@@ -327,6 +335,10 @@ pub enum FsmGuardSpec {
     LifeRatioLe {
         ratio_q32: i64,
     },
+    /// Rounded Q32.32 life fraction with tolerant comparison.
+    FpointLifeRatioLe {
+        ratio_q32: ValueExprSpec,
+    },
     VarCmp {
         var: String,
         cmp: FsmCmpOp,
@@ -351,6 +363,10 @@ pub enum FsmActionSpec {
         value: ValueExprSpec,
     },
     SetVisibility {
+        visibility: FsmVisibility,
+    },
+    /// Increase concealment without revealing an already more hidden unit.
+    Conceal {
         visibility: FsmVisibility,
     },
     EnterMotionIdle,
@@ -449,6 +465,7 @@ pub enum CompiledGuard {
     NearestDetectedBeyondMainRange,
     HasEnemyInMainRange,
     LifeRatioLe(i64),
+    FpointLifeRatioLe(CompiledValue),
     VarCmp {
         var: u8,
         cmp: FsmCmpOp,
@@ -462,6 +479,7 @@ pub enum CompiledAction {
     AddVar { var: u8, value: CompiledValue },
     SubVar { var: u8, value: CompiledValue },
     SetVisibility(FsmVisibility),
+    Conceal(FsmVisibility),
     EnterMotionIdle,
     ScheduleTimer { delay_q32: CompiledValue },
     CancelTimers,
@@ -729,6 +747,9 @@ impl CompileCtx<'_> {
             }
             FsmGuardSpec::HasEnemyInMainRange => CompiledGuard::HasEnemyInMainRange,
             FsmGuardSpec::LifeRatioLe { ratio_q32 } => CompiledGuard::LifeRatioLe(*ratio_q32),
+            FsmGuardSpec::FpointLifeRatioLe { ratio_q32 } => {
+                CompiledGuard::FpointLifeRatioLe(self.compile_value(ratio_q32)?)
+            }
             FsmGuardSpec::VarCmp { var, cmp, rhs } => {
                 let Some(&slot) = self.var_index.get(var) else {
                     return Err(format!(
@@ -786,6 +807,7 @@ impl CompileCtx<'_> {
             FsmActionSpec::SetVisibility { visibility } => {
                 CompiledAction::SetVisibility(*visibility)
             }
+            FsmActionSpec::Conceal { visibility } => CompiledAction::Conceal(*visibility),
             FsmActionSpec::EnterMotionIdle => CompiledAction::EnterMotionIdle,
             FsmActionSpec::ScheduleTimer { delay_q32 } => CompiledAction::ScheduleTimer {
                 delay_q32: self.compile_value(delay_q32)?,
@@ -975,6 +997,30 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn life_ratio_expression_requires_a_resolvable_threshold() {
+        let json = r#"{
+            "schema_version": 1,
+            "machines": [{
+                "id": "probe", "bind": {"kind":"tech_kind","effect_kind":"demo"},
+                "initial": "idle", "states": [{"name":"idle"}],
+                "transitions": [{
+                    "on":"life_changed", "from":["idle"],
+                    "guard":{"op":"fpoint_life_ratio_le","ratio_q32":"tech:threshold"},
+                    "actions":[{"op":"conceal","visibility":"disappear"}]
+                }]
+            }]
+        }"#;
+        let compiled = BehaviorSet::from_json(json).unwrap().compile().unwrap();
+        assert_eq!(compiled.machines[0].tech_param_paths, ["threshold"]);
+        let bad = json.replace("tech:threshold", "var:missing");
+        assert!(
+            BehaviorSet::from_json(&bad)
+                .unwrap_err()
+                .contains("unknown var")
+        );
+    }
 
     #[test]
     fn compiles_neutral_tech_kind_and_rejects_bad_references() {
