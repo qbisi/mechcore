@@ -509,7 +509,6 @@ fn compute_layout_round(
     if layout_core_one {
         for core in &mut computed.timeline.cores {
             core.begin = Some(1);
-            core.maximum = Some(1);
         }
     }
     Ok(computed)
@@ -524,7 +523,6 @@ struct EnrichedRoundInput<'a> {
     offers: Option<&'a mechcore_document::r#match::Offers>,
     rosters: [Vec<RosterEntry>; 2],
     arsenals: [Arsenal; 2],
-    core_maximums: [Option<i32>; 2],
 }
 
 fn simulate_enriched_round(
@@ -573,27 +571,17 @@ fn simulate_enriched_round(
         );
         core.begin = Some(open_side.reactor_core);
         core.supply = deployed_side.supply;
-        core.maximum = input.core_maximums[seat];
     }
     Ok(computed)
 }
 
 fn compute_match_round(data: &MatchRoundData, cancel: &AtomicBool) -> Result<ComputedRound> {
     let catalog = &data.simulation.document;
-    let economy = &catalog.economy;
     let stated = &data.stated;
     let turn = &stated.turns[data.turn_index];
     catalog
         .require_build(Some(&stated.build))
         .map_err(Error::refused)?;
-    let core_maximums = [&stated.blue, &stated.red].map(|header| {
-        header.opening.as_ref().and_then(|opening| {
-            let base = header.reactor_core?;
-            let team = economy.advance_team(opening.taken.team)?;
-            let specialist = economy.advance_team(opening.taken.specialist)?;
-            Some(base + team.reactor_core + specialist.reactor_core)
-        })
-    });
     let options = SimulationOptions::default()
         .with_parallelism(Parallelism::Serial)
         .with_cancel(cancel);
@@ -608,7 +596,6 @@ fn compute_match_round(data: &MatchRoundData, cancel: &AtomicBool) -> Result<Com
             offers: turn.state.reinforce_offers.as_ref(),
             rosters: data.rosters.clone(),
             arsenals: data.arsenals.clone(),
-            core_maximums,
         },
         &options,
     )?;
@@ -704,7 +691,6 @@ pub(crate) fn timeline_from_state_with(
             offers: ctx.offers(),
             rosters,
             arsenals,
-            core_maximums: [None, None],
         },
         &options,
     )?;

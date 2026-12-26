@@ -147,7 +147,6 @@ impl Timeline {
 pub struct Core {
     pub seat: crate::Side,
     pub begin: Option<i32>,
-    pub maximum: Option<i32>,
     pub damage: i32,
     /// Remaining supply after deployment; zero when the input has no economy.
     pub supply: i32,

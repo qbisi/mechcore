@@ -348,7 +348,7 @@ mechcore --profile <target> rpc [--parallel <N>]
   - `view`（可选，`"playback" | "full"`，默认 `"playback"`）：控制 `timeline.events` 裁剪级别。`"playback"` 保留全部实体轨道（包括 `units[].buffs` 的 `BuffSpan` 区间）同时省略高频逐跳 `buff_applied`/`buff_removed` 事件；`"full"` 保留完整 15 类 MCFR 事件。
 - **执行与投影语义**：
   - **`context: {"state" | "ref"}`**：校验非终局并应用双边 `actions` 后投影布局并运行完整战斗，产出带完整 `opening`（含本回合净变更与部署动作日志 `actions`）、双边 `cores`（`begin`/`supply`/`tower_cards`）、`rosters`（含本回合新激活科技与报价）与 `arsenals` 的 `Timeline`；对 `round: 0` 或存在 `concede` 的无战斗回合返回 `-32001`（`refused`）；
-  - **`context: {"layout"}`**：直接运行孤立布局战斗，按 [`timeline.md`](../engine/timeline.md) 约定以 `opening_from_layout` 产出 `opening`，并将双边核心 `begin`/`maximum` 置为 `1`。
+  - **`context: {"layout"}`**：直接运行孤立布局战斗，按 [`timeline.md`](../engine/timeline.md) 约定以 `opening_from_layout` 产出 `opening`，并将双边核心 `begin` 置为 `1`。
 - **Result**：
   ```json
   {

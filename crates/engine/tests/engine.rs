@@ -99,6 +99,7 @@ fn match_game_advances_opening_and_combat_with_recording_and_timeline() {
     assert_eq!(json["cores"][0]["seat"], "blue");
     assert_eq!(json["cores"][1]["seat"], "red");
     assert!(json["cores"][0].get("name").is_none());
+    assert!(json["cores"][0].get("maximum").is_none());
     for core in json["cores"].as_array().unwrap() {
         for officer in core["officers"].as_array().unwrap() {
             assert!(officer["key"].is_string());
