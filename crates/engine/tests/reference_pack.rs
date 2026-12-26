@@ -120,6 +120,8 @@ red:
     assert_eq!(v["schema_version"], 2);
     assert_eq!(v["cores"][0]["seat"], "blue");
     assert_eq!(v["cores"][1]["seat"], "red");
+    assert!(v["cores"][0].get("maximum").is_none());
+    assert!(v["cores"][1].get("maximum").is_none());
     assert_eq!(v["cores"][0]["officers"][0]["key"], "supply_officer");
     for tc in v["cores"][0]["tower_cards"]["energy"].as_array().unwrap() {
         assert!(tc["key"].is_string());

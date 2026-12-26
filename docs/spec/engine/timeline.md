@@ -113,8 +113,8 @@
 
 ### `Core`、`Officer`、`TowerCards`、`ScoreSource`
 
-- `Core = { seat: "blue" | "red", begin: i32 | null, maximum: i32 | null, damage: i32, supply: i32, officers: Officer[], tower_cards: TowerCards }`：
-  - `damage` 取自 `settlement.teams[1 - team].score`；独立 `layout` / `fight` 会话按约定将双边 `begin = 1`、`maximum = 1` 以便展示结算伤害，直接调用 `timeline_from_recording` 且未附带对局核心历史时 `begin`、`maximum` 为 `null`；
+- `Core = { seat: "blue" | "red", begin: i32 | null, damage: i32, supply: i32, officers: Officer[], tower_cards: TowerCards }`：
+  - `damage` 取自 `settlement.teams[1 - team].score`；独立 `layout` / `fight` 会话按约定将双边 `begin = 1` 以便展示结算伤害，直接调用 `timeline_from_recording` 且未附带对局核心历史时 `begin` 为 `null`；整场对局的核心血量上限属于跨回合展示元数据，由持有整场 `match` 的上层宿主自行从开局状态推导，不纳入单回合 `Timeline`；
   - `officers[]` 为 `{ key: string }`（`ModPack` 军官语义键，不含展示名称或效果文案，由消费端查 `assets/i18n` 与 `assets/manifest.json`）；
   - `TowerCards = { energy: TowerChoice[], blueprints: TowerChoice[] }`，其中 `TowerChoice = { key: string, active: bool, activated_this_round?: bool, supply: i32 }`（`key` 为能量塔技能或蓝图语义键，`activated_this_round` 仅在本回合新激活时写出 `true`，单回合输入省略）。
 - `ScoreSource = { unit: u64, team: u32, score: i64, x: i64, y: i64, z: i64 }`：按终帧存活单位归因的得分与终帧位置（`cm`），双边合计校验等于 `settlement.teams[team].score`。

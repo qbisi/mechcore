@@ -884,7 +884,6 @@ impl<'a> TimelineBuilder<'a> {
             cores: crate::Side::BOTH.map(|seat| Core {
                 seat,
                 begin: None,
-                maximum: None,
                 damage: 0,
                 supply: 0,
                 officers: Vec::new(),
