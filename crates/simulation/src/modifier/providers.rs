@@ -58,8 +58,6 @@ pub(crate) enum EffectProvider {
     IterationHit,
     /// Ordered main-skill hit callbacks for declarative machines.
     FsmMainHit,
-    /// Ammunition-limited transition into melee mode.
-    MeleeMode,
     /// Declarative `ModPack` `behaviors_v1` finite-state machine.
     Fsm,
 }
@@ -67,7 +65,7 @@ pub(crate) enum EffectProvider {
 impl EffectProvider {
     /// Canonical deterministic order in which providers are activated,
     /// deactivated, and switched on a unit.
-    pub(crate) const ALL: [Self; 26] = [
+    pub(crate) const ALL: [Self; 25] = [
         Self::InterceptMissile,
         Self::MechGroup,
         Self::LifeSteal,
@@ -92,7 +90,6 @@ impl EffectProvider {
         Self::AdditionalDamage,
         Self::IterationHit,
         Self::FsmMainHit,
-        Self::MeleeMode,
         Self::Fsm,
     ];
 }

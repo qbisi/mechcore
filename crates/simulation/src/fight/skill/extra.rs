@@ -9,15 +9,15 @@ use super::{group::held_within_arc, *};
 
 impl Simulation {
     /// Partitions a unit's extra skills into those updating before vs. after
-    /// its main skill, ordered by ascending skill ID.
+    /// its main skill, ordered by ascending slot `order`.
     pub(in crate::fight) fn extra_skills_around_main(
         &self,
         actor_id: u64,
     ) -> (Vec<usize>, Vec<usize>) {
         let actor = &self.actors[&actor_id];
-        let main = actor.rules.main_skill;
+        let main = actor.rules.main_order;
         (0..actor.skills.extras.len())
-            .partition(|&index| actor.skills.extras[index].rules.skill < main)
+            .partition(|&index| actor.skills.extras[index].rules.order < main)
     }
 
     /// Some of a unit's extra skills' updates, in their order.
@@ -136,7 +136,7 @@ impl Simulation {
         let arcs = (0..extra.skill.weapon_rotations_q32.len())
             .map(|offset| extra.arc(offset).copied())
             .collect::<Vec<_>>();
-        let mode = weapons.mode;
+        let is_side_arm = weapons.is_side_arm;
         let bearing = turn_direction_q32(
             view.x_q32.saturating_sub(actor.x_q32),
             view.z_q32.saturating_sub(actor.z_q32),
@@ -153,7 +153,9 @@ impl Simulation {
             let turned = bearing.map_or(*rotation, |bearing| {
                 rotate_towards_q32(*rotation, bearing, turn)
             });
-            *rotation = arc.map_or(turned, |arc| held_within_arc(turned, parent, &arc, mode));
+            *rotation = arc.map_or(turned, |arc| {
+                held_within_arc(turned, parent, &arc, is_side_arm)
+            });
         }
     }
 }

@@ -36,8 +36,8 @@ use super::{
     providers::EffectProvider,
     sources::{
         AdditionalDamage, BehaviorSource, BuffSource, CarriedShield, Chain, ControlRecovery,
-        EnergyShield, LifeSteal, MeleeMode, ProductionLine, Rebirth, RebirthFollow,
-        RvoRadiusChange, SweepIntensify,
+        EnergyShield, LifeSteal, ProductionLine, Rebirth, RebirthFollow, RvoRadiusChange,
+        SweepIntensify,
     },
 };
 
@@ -101,11 +101,9 @@ const ADDITIONAL_DAMAGE: &str = "additionalDamageTechDatas";
 const CONTROL_RECOVERY: &str = "controllBeamLifeRecoveryTechnologies";
 /// Catalog kind for chained-hit jumping technologies.
 const CHAIN: &str = "iterationHitDamageTechDatas";
-/// Catalog kind for ammo-limited melee-mode technologies.
-const MELEE: &str = "meleeModeTechData";
 
 /// Technology kinds implemented by this module.
-const IMPLEMENTED: [&str; 29] = [
+const IMPLEMENTED: [&str; 28] = [
     PLAIN,
     LIFESTEAL,
     ENERGY_SHIELD,
@@ -134,7 +132,6 @@ const IMPLEMENTED: [&str; 29] = [
     ADDITIONAL_DAMAGE,
     CONTROL_RECOVERY,
     CHAIN,
-    MELEE,
 ];
 
 /// Catalog kind for splash-radius technologies.
@@ -241,8 +238,6 @@ pub(crate) struct Technology {
     pub(crate) additional_damage: Option<AdditionalDamage>,
     /// Chained-hit bouncing source, if this technology grants one.
     pub(crate) chain: Option<Chain>,
-    /// Ammunition-limited melee-mode source, if this technology grants one.
-    pub(crate) melee: Option<MeleeMode>,
     /// Control-beam conversion life-recovery source, if this technology grants one.
     pub(crate) control_recovery: Option<ControlRecovery>,
     /// Sweep skill dimension and direction modifiers.
@@ -371,8 +366,6 @@ pub(crate) struct SingleSources {
     pub(crate) control_recovery: Option<ControlRecovery>,
     /// Chained-hit bouncing source.
     pub(crate) chain: Option<Chain>,
-    /// Ammunition-limited melee-mode source.
-    pub(crate) melee: Option<MeleeMode>,
 }
 
 /// Movement-ability timing code 2: when surfacing begins.
@@ -731,7 +724,11 @@ impl TechnologyEffects {
     ) -> Result<Self> {
         let fought_extra_weapons: BTreeSet<i32> = units
             .iter()
-            .flat_map(|unit| unit.extra_weapons.iter().map(|weapon| weapon.technology))
+            .flat_map(|unit| {
+                unit.extra_weapons
+                    .iter()
+                    .filter_map(|weapon| weapon.technology)
+            })
             .collect();
         let rows = raw.technologies.iter().flat_map(|(unit_name, tech_map)| {
             tech_map.values().map(move |tech| Row {
@@ -783,7 +780,7 @@ impl TechnologyEffects {
                 reverse: row.sweep_reverse,
                 fixed_direction: row.sweep_fixed_direction,
             });
-            let _ = row.sweep_skill_id;
+            let _ = &row.sweep_skill;
             let reduce_damage = (row.kind == ARMOR).then(|| row.reduce_damage_value.clone());
             let who = format!("technology {} ({})", row.id, row.name);
             let buff_source = if row.kind == BUFF {
@@ -892,16 +889,6 @@ impl TechnologyEffects {
                 }),
                 ignores_speed_rate: row.kind == IGNORE_BUFF_EFFECT && row.ignores_buff_effect,
                 life_priority: row.kind == SEARCH_TARGET_MODIFY,
-                melee: (row.kind == MELEE).then_some(MeleeMode {
-                    ammo: row.melee_ammo,
-                    extra_ammo: row.melee_extra_ammo,
-                    skill: row.melee_skill,
-                    life_rate_q32: row.melee_life_rate,
-                    damage_rate_q32: row.melee_damage_rate,
-                    speed_value: row.melee_speed_value,
-                    recovers_life: row.melee_recovers_life,
-                    recovery_ignores_disable: row.melee_recovery_ignores_disable,
-                }),
                 chain: (row.kind == CHAIN).then_some(Chain {
                     select_range_q32: row.chain_select_range,
                     preferred_range_q32: row.chain_preferred_range,
@@ -1056,7 +1043,6 @@ impl TechnologyEffects {
                 technology.control_recovery.as_ref(),
             );
             sources.single.chain = sources.single.chain.or(technology.chain);
-            sources.single.melee = sources.single.melee.or(technology.melee);
             sources.single.additional_damage = sources
                 .single
                 .additional_damage
@@ -1250,6 +1236,11 @@ impl TechnologyEffects {
             matching.clone().any(|t| t.changes_modifier_domain),
             matching.find_map(|t| t.invert_air_targeting),
         )
+    }
+
+    /// Returns whether technology `id` can be disabled by EMP, if present.
+    pub(crate) fn can_disable(&self, id: i32) -> Option<bool> {
+        self.technologies.get(&id).map(|tech| tech.can_disable)
     }
 
     /// Returns the subset of `held` technologies on `unit_type` that can be
@@ -1456,7 +1447,6 @@ fn provider_of(
         SEARCH_TARGET_MODIFY => EffectProvider::SkillSearchTarget,
         ADDITIONAL_DAMAGE => EffectProvider::AdditionalDamage,
         CHAIN => EffectProvider::IterationHit,
-        MELEE => EffectProvider::MeleeMode,
         _ => return None,
     })
 }
@@ -1701,7 +1691,7 @@ mod tests {
             buff: None,
             buff_range_item: None,
             all_weapon_reduce_damage_rate: 0,
-            sweep_skill_id: 0,
+            sweep_skill: None,
             sweep_width_value: 0,
             sweep_length_value: 0,
             sweep_perpendicular: false,
@@ -1744,9 +1734,6 @@ mod tests {
             dead_explosion_hits_allies: false,
             additional_damage_rate: 0,
             control_recovery_rate: Vec::new(),
-            melee_ammo: 0,
-            melee_extra_ammo: 0,
-            melee_skill: 0,
             melee_life_rate: 0,
             melee_damage_rate: 0,
             melee_speed_value: 0,

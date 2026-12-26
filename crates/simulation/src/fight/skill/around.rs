@@ -163,7 +163,9 @@ impl Simulation {
         let attacker = self
             .skill_attacker(skill_ref)
             .ok_or_else(|| Error::new("around skill owner is absent"))?;
-        if !attacker.attack.self_splash || attacker.splash_radius <= 0 {
+        if attacker.attack.impact.origin != mechcore_document::skills::ImpactOrigin::SelfOrigin
+            || attacker.splash_radius <= 0
+        {
             return Err(Error::new(
                 "an around skill that splashes about its target is not measured",
             ));

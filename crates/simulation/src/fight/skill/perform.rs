@@ -122,6 +122,7 @@ impl Simulation {
 
     /// Releases a wound-up blow at its attack point, returning whether the
     /// attack-point check rejected it.
+    #[allow(clippy::too_many_lines)]
     pub(in crate::fight) fn release(
         &mut self,
         skill_ref: SkillRef,
@@ -220,6 +221,25 @@ impl Simulation {
         if !matches!(kind, SkillKind::Projectile | SkillKind::Sweep) {
             self.perform_skill_attack(skill_ref, 0)?;
         }
+        // Non-projectile skills bound to an ammo pool decrement on blow commit.
+        if kind != SkillKind::Projectile
+            && let FightActorRef::Unit(id) = skill_ref.owner
+            && let Some(actor) = self.actors.get_mut(&id)
+        {
+            let pool_id = match skill_ref.slot {
+                SkillSlot::Main => actor.rules.main_policy.ammo_pool.clone(),
+                SkillSlot::Extra(index) => actor
+                    .skills
+                    .extras
+                    .get(index)
+                    .and_then(|extra| extra.rules.policy.ammo_pool.clone()),
+            };
+            if let Some(pool_id) = pool_id
+                && let Some(rounds) = actor.ammo_pools.get_mut(&pool_id)
+            {
+                *rounds = rounds.saturating_sub(1);
+            }
+        }
         self.finish_attacking(skill_ref);
         Ok(false)
     }
@@ -304,7 +324,7 @@ impl Simulation {
         // other fires all unit weapons. Projectiles alternate across two
         // weapons only when `random_target_range > 0` splits scatter offsets
         // between two weapons; otherwise the burst fires from weapon 0.
-        let weapon_count = usize::try_from(if attack.weapons.mode == WeaponMode::Standalone {
+        let weapon_count = usize::try_from(if attack.weapons.layout == WeaponLayout::Standalone {
             attack.weapons.per_skill
         } else {
             attack.weapons.count()
@@ -746,7 +766,7 @@ impl Simulation {
         let source_x_q32 = source.x_q32;
         let source_z_q32 = source.z_q32;
         let weapons = &source.attack.weapons;
-        let weapon_count = if weapons.mode == WeaponMode::Standalone {
+        let weapon_count = if weapons.layout == WeaponLayout::Standalone {
             weapons.per_skill
         } else {
             weapons.count()
@@ -1166,6 +1186,7 @@ impl Simulation {
     /// its creation event.
     #[allow(
         clippy::too_many_arguments,
+        clippy::too_many_lines,
         reason = "the parameters mirror the native projectile release call"
     )]
     pub(in crate::fight) fn launch_projectile(
@@ -1266,20 +1287,23 @@ impl Simulation {
             },
         ));
         self.projectiles.push(projectile);
-        // Decrement shared ammo pool for main skills and loading-type extra skills.
+        // Decrement the slot's bound shared ammo pool on each released projectile.
         if let FightActorRef::Unit(id) = source.owner
             && let Some(actor) = self.actors.get_mut(&id)
-            && match actor.skills.at_slot(usize::from(skill_slot)).0 {
-                SkillSlot::Main => true,
+        {
+            let pool_id = match actor.skills.at_slot(usize::from(skill_slot)).0 {
+                SkillSlot::Main => actor.rules.main_policy.ammo_pool.clone(),
                 SkillSlot::Extra(index) => actor
                     .skills
                     .extras
                     .get(index)
-                    .is_some_and(|extra| extra.rules.loading_type),
+                    .and_then(|extra| extra.rules.policy.ammo_pool.clone()),
+            };
+            if let Some(pool_id) = pool_id
+                && let Some(rounds) = actor.ammo_pools.get_mut(&pool_id)
+            {
+                *rounds = rounds.saturating_sub(1);
             }
-            && let Some(rounds) = actor.ammo.as_mut()
-        {
-            *rounds = rounds.saturating_sub(1);
         }
         Ok(())
     }

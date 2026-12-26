@@ -12,8 +12,8 @@ This crate owns
   source-pack path rebasing and uniform directory/archive byte reading),
   declarative `behaviors_v1` FSM schema/compiler
   (`behaviors`), `blake3` catalog fingerprinting, and compiled catalog schemas
-  (`pack`, `pack_archive`, `pack_profile`, `assets`, `behaviors`, `build_catalog`,
-  `compiled_catalog`, `catalog`),
+  (`pack`, `pack_archive`, `pack_profile`, `assets`, `behaviors`, `skills`,
+  `build_catalog`, `compiled_catalog`, `catalog`),
 - the five document formats—`layout`, `fight`, `state`, `action`, and
   `match`—with canonical serialization, structural diffing, and static
   cross-version migration (`layout`, `fight`, `state`, `match`, `diff`,
@@ -27,6 +27,8 @@ This crate owns
   Cargo feature (consumers of document types alone need no XML dependency).
 
 [pack.md](../../docs/spec/modpack/pack.md),
+[skills.md](../../docs/spec/modpack/skills.md),
+[unit.md](../../docs/spec/modpack/unit.md),
 [fsm.md](../../docs/spec/modpack/fsm.md),
 [layout.md](../../docs/spec/document/layout.md),
 [fight.md](../../docs/spec/document/fight.md),

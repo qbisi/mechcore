@@ -42,7 +42,9 @@ impl Simulation {
             {
                 actor.stats.add_kill(&actor.rules)?;
                 for extra in &mut actor.skills.extras {
-                    if extra.rules.damage_rate > 0.0 {
+                    if extra.rules.policy.modifiers.attributes
+                        == mechcore_document::skills::AttributeChannelScope::Main
+                    {
                         extra.skill.kill_count = extra.skill.kill_count.saturating_add(1);
                         for sibling in extra.skill.siblings_mut() {
                             sibling.kill_count = sibling.kill_count.saturating_add(1);

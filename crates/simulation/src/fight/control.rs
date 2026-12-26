@@ -464,7 +464,8 @@ impl Simulation {
             SkillSlot::Main => manager.has_permanent_preemption(),
             SkillSlot::Extra(index) => {
                 manager.permanent_preemptive_extra() != Some(index)
-                    && manager.extras[index].rules.preemptive.is_some()
+                    && manager.extras[index].rules.initial_state
+                        == mechcore_document::skills::SlotInitialState::Locked
             }
         };
         let extra_idle_index =

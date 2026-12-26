@@ -218,22 +218,29 @@ Opening = {
 
 ### 技能槽位元数据与动作周期（`SkillSlotMeta`、`AttackCycle`、`SkillStateSpan`）
 
-`Unit.skills[]` 严格镜像战斗运行时槽位排布（主技能及其并入主组的科技槽在前，其余已研发 `extra_weapons` 按规范序排列），每个槽位携带稳定语义键 `skill_key`（主技能为 `"main"`，科技解锁的额外技能取对应 `tech_key`，单位自带副武器取规则包内声明的武器键），彻底消除前端按数组下标猜测技能的做法：
+`Unit.skills[]` 严格镜像战斗运行时槽位排布（主槽子槽、并入主组的 `join_group` 槽位、以及按 `order` 升序排列的其余已解锁 `skill_slots`），每个槽位携带稳定声明键 `slot_id`、技能资产标识 `skill_slug` 与派生语义键 `skill_key`（主槽为 `"main"`，科技副槽取 `tech_key`，无科技副槽取 `slot_id`），彻底消除前端按数组下标猜测技能的做法：
 
 ```text
 SkillSlotMeta = {
-  slot           : u16,
-  skill_key      : string,       // 稳定语义键（如 "main" 或科技/副武器键）
-  tech_key?      : string,       // 来源科技语义键；主技能与自带武器省略
-  role           : "main" | "extra",
-  kind           : "projectile" | "direct" | "suicide" | "support" | "around" | "laser" | "control_beam" | "sweep",
-  melee          : bool,
-  weapon_mode    : "normal" | "group" | "standalone" | "side_arm",
-  fusillade      : bool,         // 仅 true 时写出（齐射型组武器）
-  preemptive     : bool,         // 仅 true 时写出（永久抢占技能）
-  emp_immune     : bool,         // 仅 true 时写出（来源科技免疫电磁禁用）
-  weapon_indices : i32[],        // 该槽位绑定的武器挂点下标列表
-  timing         : {
+  slot                       : u16,
+  slot_id                    : string,       // 宿主 skill_slots 中的槽位键
+  subslot_index              : u16,          // 同槽位展开后的 0-based 子槽序号
+  skill_slug                 : string,       // data/skills.json 中的技能资产键
+  skill_key                  : string,       // 派生语义键（"main" / tech_key / slot_id）
+  tech_key?                  : string,       // 来源科技语义键；主槽与常驻槽省略
+  role                       : "main" | "extra",
+  delivery_kind              : "projectile" | "instant" | "laser" | "control_beam" | "sweep" | "gate_production",
+  scheduling                 : "primary" | "independent" | "join_group" | "side_arm" | "transient_preemptive" | "fsm_controlled",
+  cadence_gate?              : "around_enemy_count",
+  self_destruct?             : bool,         // 仅 true 时写出（on_cast.self_destruct）
+  melee                      : bool,
+  weapon_layout              : "single" | "group" | "standalone",
+  fusillade?                 : bool,         // 仅 true 时写出（齐射型组武器）
+  preemptive?                : bool,         // 仅 true 时写出（永久接管技能）
+  preemptive_duration_ticks? : u32,          // 非零时写出（永久接管过渡帧数）
+  emp_immune?                : bool,         // 仅 true 时写出（免疫电磁禁用）
+  weapon_indices             : i32[],        // 该子槽绑定的武器挂点下标列表
+  timing                     : {
     prepare_ms      : u32,       // 目录默认蓄力/预热时长（ms）
     attack_point_ms : u32,       // 目录默认攻击前摇（ms）
     backswing_ms    : u32,       // 目录默认攻击后摇（ms）
@@ -246,13 +253,13 @@ SkillSlotMeta = {
 
 - 通过 `(Unit.kind, SkillSlotMeta.skill_key)` 与当前激活的科技语义键查 [`assets/manifest.json`](../modpack/pack.md#视觉与本地化资产清单assets)，解析模型挂点、动作与 VFX；
 - 攻速动画倍率结合 `timing` 与 `AttackCycle.interval_ticks` 动态缩放；
-- 多武器非投射物槽位（`weapon_indices.length > 1`）：`laser` / `control_beam` 对全部 `weapon_indices` 并发出束，近战 `direct` 按 `AttackCycle.sequence % weapon_indices.length` 交替触发；`group` / `standalone` 多目标技能已拆分为独立槽位并各自持有唯一 `weapon_indices`。
+- 多武器非投射物槽位（`weapon_indices.length > 1`）：`laser` / `control_beam` 对全部 `weapon_indices` 并发出束，近战 `instant` 按 `AttackCycle.sequence % weapon_indices.length` 交替触发；`group` / `standalone` 多目标技能已拆分为独立子槽并各自持有唯一 `weapon_indices`。
 
 `AttackCycle` 直接由 MCFR 技能状态机边沿与事件流提取，不依赖单位类型硬编码：
 
 | 字段 | 类型 | 必需 | 说明 |
 | --- | --- | --- | --- |
-| `slot` | `u16` | 是 | 对应 `Unit.skills[slot]`，渲染层据此零冗余解析 `skill_key` / `tech_key` / `role` / `kind` / `timing` |
+| `slot` | `u16` | 是 | 对应 `Unit.skills[slot]`，渲染层据此零冗余解析 `slot_id` / `skill_slug` / `skill_key` / `tech_key` / `role` / `delivery_kind` / `timing` |
 | `sequence` | `u32` | 是 | 该槽位全场单调递增攻击序号（`0, 1, 2, ...`，不因切换目标或重入 `Attack` 态归零） |
 | `start_tick` | `u32` | 是 | 本次攻击起手帧（进入 `Attack` 且 `attack_count` 递增或重入的逻辑帧） |
 | `impact_tick` | `u32` | 否 | 离开前摇进入攻击结算的逻辑帧（`AttackPhase::Attacking` 首帧、瞬发进入 `After` 帧或首次释弹/直接命中）；前摇被打断时省略 |
@@ -262,7 +269,7 @@ SkillSlotMeta = {
 | `attack_index` | `u32` | 是 | 起手帧的 MCFR `attack_count`（`>= 0`，对应当前锁定目标内的连续入攻计数，供递增型光束阶数使用） |
 | `target` | `ObjectRef` | 否 | 起手帧的 MCFR `attack_target`（供渲染层读取目标距离与空地域） |
 | `cancelled` | `bool` | 否 | 仅在本周期未完成攻击释放即被打断（阵亡、禁用或离开 `Attack` 态）时写出 `true`；正常完成时省略 |
-| `sweep` | `SweepStroke` | 否 | 仅 `kind == "sweep"` 的周期存在：运行时扫射几何 `{ start: [x, z], end: [x, z], width, duration_ticks, targets_air?, crosses_shields? }`（坐标与宽度为 `cm`）；优先采信帧流中的扫射几何观测事件，缺失时按规则包配置兼容推导 |
+| `sweep` | `SweepStroke` | 否 | 仅 `delivery_kind == "sweep"` 的周期存在：运行时扫射几何 `{ start: [x, z], end: [x, z], width, duration_ticks, targets_air?, crosses_shields? }`（坐标与宽度为 `cm`）；优先采信帧流中的扫射几何观测事件，缺失时按规则包配置兼容推导 |
 
 `SkillStateSpan` 记录全部非 `idle` 的技能槽状态（`status` 取值：`"disabled"`、`"prepare"`、`"attack"`、`"cooling"`、`"reloading"`、`"lock"`），采用闭区间 `{ slot, status, from, to }`，完整保留蓄力、装弹、过热、抢占锁定与禁用区间。
 

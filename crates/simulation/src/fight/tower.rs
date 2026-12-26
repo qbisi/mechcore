@@ -1198,7 +1198,7 @@ impl Simulation {
                     .technology_disable
                     .sources
                     .iter()
-                    .any(|source| source.technology == technology)
+                    .any(|source| Some(source.technology) == technology)
             });
         if !on && preemptive_switches {
             return Err(Error::new(format!(
@@ -1249,12 +1249,11 @@ impl Simulation {
                 if entry.index == Index::AttackValueFor(UnitDomain::Air)
                     && source.inverse_air_extra_skills
                 {
-                    for extra in actor
-                        .skills
-                        .extras
-                        .iter_mut()
-                        .filter(|extra| extra.rules.damage_rate <= 0.0)
-                    {
+                    for extra in actor.skills.extras.iter_mut().filter(|extra| {
+                        extra.rules.policy.modifiers.attributes
+                            == mechcore_document::skills::AttributeChannelScope::Own
+                            && extra.rules.policy.modifiers.invert_air
+                    }) {
                         if on {
                             extra.skill_corrections.push(entry);
                         } else if let Some(index) = extra

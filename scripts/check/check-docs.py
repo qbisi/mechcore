@@ -23,6 +23,7 @@ REPO = Path(__file__).resolve().parents[2]
 
 CATALOG_SHARDS = (
     "meta.json",
+    "skills.json",
     "units.json",
     "technologies.json",
     "maps.json",
@@ -211,7 +212,7 @@ def check_version_pins(fail, root=REPO):
 
 
 def check_reference_pack(fail, root=REPO):
-    """Validate packs/reference/ ModPack manifest and 8-shard consistency (core check)."""
+    """Validate packs/reference/ ModPack manifest and 9-shard consistency (core check)."""
     ref_dir = root / "packs" / "reference"
     manifest_path = ref_dir / "pack.json"
     if not manifest_path.is_file():

@@ -8,10 +8,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use serde_json::Value;
 
 use crate::build_catalog::BuildCatalog;
+use crate::skills::{SlotInitialState, SlotScheduling, SlotUnlock, is_valid_skill_slug};
 
 /// Capability string required in `pack.json` when declaring `behaviors`.
 pub const BEHAVIORS_V1_CAPABILITY: &str = "behaviors_v1";
@@ -165,17 +166,109 @@ impl BehaviorSet {
 #[serde(rename_all = "snake_case")]
 pub enum SkillEffect {
     Explosion,
-    ThresholdTrigger,
-    LifePreemptive,
 }
 
-/// Target skill slot addressed by a slot-control action.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+/// Target skill slot addressed by a slot-control action (`"bound"`, `"main"`,
+/// or any declared `slot_id` on the host unit).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum FsmSlotTarget {
     Bound,
     Main,
-    Incompatible,
+    Named(String),
+}
+
+impl Serialize for FsmSlotTarget {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Bound => serializer.serialize_str("bound"),
+            Self::Main => serializer.serialize_str("main"),
+            Self::Named(slot) => serializer.serialize_str(slot),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for FsmSlotTarget {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        match raw.as_str() {
+            "bound" => Ok(Self::Bound),
+            "main" => Ok(Self::Main),
+            other if is_valid_skill_slug(other) => Ok(Self::Named(raw)),
+            _ => Err(de::Error::custom(format!(
+                "invalid slot target {raw:?}: expected \"bound\", \"main\", or a valid slot_id"
+            ))),
+        }
+    }
+}
+
+/// Compact `Copy` representation of [`FsmSlotTarget`] in compiled actions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CompiledSlotTarget {
+    Bound,
+    Main,
+    Named(u16),
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+fn is_zero_i32(v: &i32) -> bool {
+    *v == 0
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+fn is_zero_i64(v: &i64) -> bool {
+    *v == 0
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+/// Deterministic Q32.32/integer self-buff applied by `FsmActionSpec::ApplySelfBuff`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "buff flags are independent booleans"
+)]
+pub struct FsmBuffSpec {
+    pub id: u32,
+    pub duration_q32: i64,
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub step_q32: i64,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub divide: i32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub additive: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub debuff: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub invincible: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub disable_technology: bool,
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub move_speed_value: i64,
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub move_speed_rate: i64,
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub amplify_damage_rate: i64,
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub attack_range_value: i64,
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub attack_range_rate: i64,
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub extra_attack_range_rate: i64,
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub current_life_rate: i64,
 }
 
 /// Preemption level requested by `try_preempt`.
@@ -233,6 +326,13 @@ pub enum BehaviorBind {
     Tech { unit: String, tech: String },
     /// Attaches to every unit matching the catalog unit slug.
     Unit { unit: String },
+    /// Attaches to a declared `slot_id` (optionally scoped to `unit` slug)
+    /// whenever that slot is unlocked on the host unit.
+    Slot {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unit: Option<String>,
+        slot: String,
+    },
 }
 
 /// Tick execution phase and deterministic iteration ordering for `on: "tick"`.
@@ -563,6 +663,8 @@ pub enum FsmGuardSpec {
     SlotTargetInRange,
     /// True when the unit carries an ammo pool whose remaining rounds satisfy `cmp`.
     AmmoCmp {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pool: Option<String>,
         cmp: FsmCmpOp,
         rhs: ValueExprSpec,
     },
@@ -782,8 +884,10 @@ pub enum FsmActionSpec {
         max_life_rate_q32: ValueExprSpec,
         ignore_disable: FlagExprSpec,
     },
-    /// Applies the bound `life_preemptive` skill's configured self-buff.
-    ApplyPreemptiveBuff,
+    /// Applies a declarative self-buff to the owner unit.
+    ApplySelfBuff {
+        buff: FsmBuffSpec,
+    },
 }
 
 /// Declarative transition rule evaluated linearly in declaration order.
@@ -840,10 +944,6 @@ pub enum CompiledValue {
     SkillMultiplier,
     SkillSplash,
     SkillFriendlyFire,
-    SkillTriggerCount,
-    SkillLifeCondition(u8),
-    SkillLifeBelowQ32,
-    SkillTransitionQ32,
     Literal(i64),
     Var(u8),
     /// Built-in Q32.32 logic tick delta (`1/20 s`).
@@ -940,6 +1040,7 @@ pub enum CompiledGuard {
     MainAtRest,
     SlotTargetInRange,
     AmmoCmp {
+        pool: Option<u16>,
         cmp: FsmCmpOp,
         rhs: CompiledValue,
     },
@@ -1026,16 +1127,16 @@ pub enum CompiledAction {
     },
     ReleasePreemption,
     LockSlot {
-        slot: FsmSlotTarget,
+        slot: CompiledSlotTarget,
     },
     UnlockSlot {
-        slot: FsmSlotTarget,
+        slot: CompiledSlotTarget,
     },
     ResetSlot {
-        slot: FsmSlotTarget,
+        slot: CompiledSlotTarget,
     },
     SetMotionDriver {
-        slot: FsmSlotTarget,
+        slot: CompiledSlotTarget,
     },
     ClearCommand,
     SetBodyEnabled {
@@ -1045,7 +1146,7 @@ pub enum CompiledAction {
         max_life_rate_q32: CompiledValue,
         ignore_disable: CompiledValue,
     },
-    ApplyPreemptiveBuff,
+    ApplySelfBuff(u16),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1092,6 +1193,12 @@ pub struct CompiledMachine {
     pub tech_kind_list_paths: Vec<String>,
     pub tech_terrain_kinds: BTreeMap<i32, Vec<Vec<crate::build_catalog::TerrainKind>>>,
     pub tech_terrains: BTreeMap<i32, Vec<TerrainBlock>>,
+    /// Interned `slot_id` names referenced by `CompiledSlotTarget::Named`.
+    pub slot_names: Vec<String>,
+    /// Interned `ammo_pool` names referenced by `CompiledGuard::AmmoCmp`.
+    pub ammo_pool_names: Vec<String>,
+    /// Interned declarative self-buffs applied by `CompiledAction::ApplySelfBuff`.
+    pub self_buffs: Vec<FsmBuffSpec>,
 }
 
 /// Dense compiled set of all `ModPack` FSM machines.
@@ -1124,6 +1231,62 @@ impl CompiledBehaviorSet {
             .any(|m| m.bound_tech_ids.contains(&tech_id))
     }
 
+    /// Iterates every inline self-buff declared across compiled machines.
+    pub fn all_self_buffs(&self) -> impl Iterator<Item = &FsmBuffSpec> {
+        self.machines.iter().flat_map(|m| m.self_buffs.iter())
+    }
+
+    /// Returns `Some(transition_delay_q32)` if any compiled machine bound to
+    /// `(unit_slug, slot_id, tech_kind)` acquires permanent main-slot preemption
+    /// (`try_preempt { kind: permanent }`).
+    #[must_use]
+    pub fn slot_permanent_preemption(
+        &self,
+        unit_slug: &str,
+        slot_id: &str,
+        tech_kind: Option<&str>,
+    ) -> Option<i64> {
+        for machine in &self.machines {
+            let binds_slot = match &machine.bind {
+                BehaviorBind::Slot { unit, slot } => {
+                    slot == slot_id && unit.as_deref().is_none_or(|u| u == unit_slug)
+                }
+                BehaviorBind::TechKind { effect_kind } => {
+                    tech_kind.is_some_and(|k| k == effect_kind)
+                }
+                BehaviorBind::Tech { unit, tech } => unit == unit_slug && tech == slot_id,
+                _ => false,
+            };
+            if !binds_slot {
+                continue;
+            }
+            for tr in &machine.transitions {
+                if tr.actions.iter().any(|a| {
+                    matches!(
+                        a,
+                        CompiledAction::TryPreempt {
+                            kind: FsmPreemptKind::Permanent
+                        }
+                    )
+                }) {
+                    let delay_q32 = tr
+                        .actions
+                        .iter()
+                        .find_map(|a| match a {
+                            CompiledAction::ScheduleTimer {
+                                delay_q32: CompiledValue::Literal(v),
+                                ..
+                            } => Some(*v),
+                            _ => None,
+                        })
+                        .unwrap_or(0);
+                    return Some(delay_q32);
+                }
+            }
+        }
+        None
+    }
+
     /// Binds every machine's technology selectors and `tech:<path>` parameters
     /// against `catalog`.
     ///
@@ -1132,6 +1295,7 @@ impl CompiledBehaviorSet {
     /// Returns an error if a `tech` binding refers to an unknown unit or
     /// technology, or if any matched technology is missing a required
     /// `tech:<path>` integer field.
+    #[allow(clippy::too_many_lines)]
     pub fn bind_catalog(&mut self, catalog: &BuildCatalog) -> Result<(), String> {
         for machine in &mut self.machines {
             machine.bound_unit_techs.clear();
@@ -1204,6 +1368,29 @@ impl CompiledBehaviorSet {
                     }
                     Vec::new()
                 }
+                BehaviorBind::Slot { unit, slot } => {
+                    if !is_valid_skill_slug(slot) {
+                        return Err(format!(
+                            "FSM {:?}: invalid bound slot_id {slot:?}",
+                            machine.id
+                        ));
+                    }
+                    if let Some(unit_slug) = unit {
+                        let Some(unit_spec) = catalog.units.get(unit_slug) else {
+                            return Err(format!(
+                                "FSM {:?}: bound unit {unit_slug:?} does not exist in catalog",
+                                machine.id
+                            ));
+                        };
+                        if !unit_spec.skill_slots.contains_key(slot) {
+                            return Err(format!(
+                                "FSM {:?}: bound slot {unit_slug}.{slot} does not exist in catalog",
+                                machine.id
+                            ));
+                        }
+                    }
+                    Vec::new()
+                }
             };
 
             for (unit_slug, label, tech_id, eff_val) in matched {
@@ -1214,6 +1401,60 @@ impl CompiledBehaviorSet {
                     .or_default()
                     .insert(tech_id);
                 machine.bound_tech_ids.insert(tech_id);
+            }
+        }
+        self.validate_slot_bindings(catalog)?;
+        Ok(())
+    }
+
+    fn validate_slot_bindings(&self, catalog: &BuildCatalog) -> Result<(), String> {
+        for (unit_slug, unit) in &catalog.units {
+            let unit_techs = catalog.technologies.get(unit_slug);
+            for (slot_id, slot_spec) in &unit.skill_slots {
+                let tech_spec = match &slot_spec.unlock {
+                    SlotUnlock::Always => None,
+                    SlotUnlock::Tech { tech } => unit_techs.and_then(|m| m.get(tech)),
+                };
+                let matching: Vec<&CompiledMachine> = self
+                    .machines
+                    .iter()
+                    .filter(|m| match &m.bind {
+                        BehaviorBind::Slot { unit, slot } => {
+                            slot == slot_id && unit.as_deref().is_none_or(|u| u == unit_slug)
+                        }
+                        BehaviorBind::TechKind { effect_kind } => {
+                            tech_spec.is_some_and(|t| t.effect.kind == *effect_kind)
+                        }
+                        BehaviorBind::Tech { unit, tech } => {
+                            unit == unit_slug
+                                && slot_spec.unlock.tech_slug().is_some_and(|t| t == tech)
+                        }
+                        _ => false,
+                    })
+                    .collect();
+                if slot_spec.initial_state == SlotInitialState::Gated {
+                    let authorizers = matching
+                        .iter()
+                        .filter(|m| {
+                            m.transitions
+                                .iter()
+                                .any(|tr| tr.on == FsmEvent::SlotStartCheck)
+                        })
+                        .count();
+                    if authorizers != 1 {
+                        return Err(format!(
+                            "unit {unit_slug:?} slot {slot_id:?}: `initial_state = \"gated\"` must bind exactly 1 `slot_start_check` machine (found {authorizers})"
+                        ));
+                    }
+                }
+                if (matches!(slot_spec.scheduling, SlotScheduling::FsmControlled)
+                    || slot_spec.initial_state != SlotInitialState::Active)
+                    && matching.is_empty()
+                {
+                    return Err(format!(
+                        "unit {unit_slug:?} slot {slot_id:?}: `fsm_controlled` or non-`active` `initial_state` requires a bound FSM machine"
+                    ));
+                }
             }
         }
         Ok(())
@@ -1450,9 +1691,55 @@ struct CompileCtx<'a> {
     tech_kind_list_paths: Vec<String>,
     tech_param_paths: Vec<String>,
     tech_indices: BTreeMap<(ParamKind, String), u16>,
+    slot_names: Vec<String>,
+    ammo_pool_names: Vec<String>,
+    self_buffs: Vec<FsmBuffSpec>,
 }
 
 impl CompileCtx<'_> {
+    fn intern_slot_target(&mut self, target: &FsmSlotTarget) -> Result<CompiledSlotTarget, String> {
+        match target {
+            FsmSlotTarget::Bound => Ok(CompiledSlotTarget::Bound),
+            FsmSlotTarget::Main => Ok(CompiledSlotTarget::Main),
+            FsmSlotTarget::Named(name) => {
+                if let Some(pos) = self.slot_names.iter().position(|n| n == name) {
+                    return Ok(CompiledSlotTarget::Named(
+                        u16::try_from(pos).expect("checked on insert"),
+                    ));
+                }
+                let idx = u16::try_from(self.slot_names.len())
+                    .map_err(|_| format!("FSM {:?}: too many named slots", self.machine_id))?;
+                self.slot_names.push(name.clone());
+                Ok(CompiledSlotTarget::Named(idx))
+            }
+        }
+    }
+
+    fn intern_ammo_pool(&mut self, pool: Option<&str>) -> Result<Option<u16>, String> {
+        let Some(name) = pool else {
+            return Ok(None);
+        };
+        if !is_valid_skill_slug(name) {
+            return Err(format!(
+                "FSM {:?}: invalid ammo pool name {name:?}",
+                self.machine_id
+            ));
+        }
+        if let Some(pos) = self.ammo_pool_names.iter().position(|n| n == name) {
+            return Ok(Some(u16::try_from(pos).expect("checked on insert")));
+        }
+        let idx = u16::try_from(self.ammo_pool_names.len())
+            .map_err(|_| format!("FSM {:?}: too many ammo pools", self.machine_id))?;
+        self.ammo_pool_names.push(name.to_owned());
+        Ok(Some(idx))
+    }
+
+    fn intern_self_buff(&mut self, buff: FsmBuffSpec) -> Result<u16, String> {
+        let idx = u16::try_from(self.self_buffs.len())
+            .map_err(|_| format!("FSM {:?}: too many inline self buffs", self.machine_id))?;
+        self.self_buffs.push(buff);
+        Ok(idx)
+    }
     fn intern_tech_param(&mut self, path: &str, kind: ParamKind) -> Result<u16, String> {
         if path.is_empty()
             || path
@@ -1483,70 +1770,16 @@ impl CompileCtx<'_> {
         Ok(slot)
     }
 
-    fn compile_skill_value(&self, raw: &str) -> Result<Option<CompiledValue>, String> {
-        if raw == "skill:transition_q32"
-            && matches!(
-                self.bind,
-                BehaviorBind::Tech { .. }
-                    | BehaviorBind::TechKind { .. }
-                    | BehaviorBind::SkillEffect { .. }
-            )
-        {
-            return Ok(Some(CompiledValue::SkillTransitionQ32));
-        }
+    fn compile_skill_value(&self, raw: &str) -> Option<CompiledValue> {
         if !matches!(self.bind, BehaviorBind::SkillEffect { .. }) {
-            return Ok(None);
+            return None;
         }
         match raw {
-            "skill:damage_basis" => return Ok(Some(CompiledValue::SkillDamageBasis)),
-            "skill:multiplier_q32" => return Ok(Some(CompiledValue::SkillMultiplier)),
-            "skill:splash_q32" => return Ok(Some(CompiledValue::SkillSplash)),
-            "skill:trigger_count"
-                if matches!(
-                    self.bind,
-                    BehaviorBind::SkillEffect {
-                        effect: SkillEffect::ThresholdTrigger
-                    }
-                ) =>
-            {
-                return Ok(Some(CompiledValue::SkillTriggerCount));
-            }
-            "skill:life_below_q32"
-                if matches!(
-                    self.bind,
-                    BehaviorBind::SkillEffect {
-                        effect: SkillEffect::LifePreemptive
-                    }
-                ) =>
-            {
-                return Ok(Some(CompiledValue::SkillLifeBelowQ32));
-            }
-            _ => {}
+            "skill:damage_basis" => Some(CompiledValue::SkillDamageBasis),
+            "skill:multiplier_q32" => Some(CompiledValue::SkillMultiplier),
+            "skill:splash_q32" => Some(CompiledValue::SkillSplash),
+            _ => None,
         }
-        if let Some(var_name) = raw
-            .strip_prefix("skill:life_condition(var:")
-            .and_then(|s| s.strip_suffix(')'))
-        {
-            if !matches!(
-                self.bind,
-                BehaviorBind::SkillEffect {
-                    effect: SkillEffect::ThresholdTrigger
-                }
-            ) {
-                return Err(format!(
-                    "FSM {:?}: skill:life_condition requires threshold_trigger binding",
-                    self.machine_id
-                ));
-            }
-            let Some(&slot) = self.var_index.get(var_name) else {
-                return Err(format!(
-                    "FSM {:?}: unknown var reference {var_name:?} in {raw:?}",
-                    self.machine_id
-                ));
-            };
-            return Ok(Some(CompiledValue::SkillLifeCondition(slot)));
-        }
-        Ok(None)
     }
 
     fn compile_value(&mut self, expr: &ValueExprSpec) -> Result<CompiledValue, String> {
@@ -1560,7 +1793,7 @@ impl CompileCtx<'_> {
                         _ => {}
                     }
                 }
-                if let Some(value) = self.compile_skill_value(raw)? {
+                if let Some(value) = self.compile_skill_value(raw) {
                     return Ok(value);
                 }
                 if let Some(name) = raw.strip_prefix("var:") {
@@ -1660,13 +1893,14 @@ impl CompileCtx<'_> {
         if matches!(spec, FsmGuardSpec::SlotTargetInRange)
             && !matches!(
                 self.bind,
-                BehaviorBind::SkillEffect { .. }
+                BehaviorBind::Slot { .. }
+                    | BehaviorBind::SkillEffect { .. }
                     | BehaviorBind::Tech { .. }
                     | BehaviorBind::TechKind { .. }
             )
         {
             return Err(format!(
-                "FSM {:?}: slot_target_in_range requires a skill or technology binding",
+                "FSM {:?}: slot_target_in_range requires a slot, skill, or technology binding",
                 self.machine_id
             ));
         }
@@ -1759,7 +1993,8 @@ impl CompileCtx<'_> {
             FsmGuardSpec::HasPermanentPreemption => CompiledGuard::HasPermanentPreemption,
             FsmGuardSpec::MainAtRest => CompiledGuard::MainAtRest,
             FsmGuardSpec::SlotTargetInRange => CompiledGuard::SlotTargetInRange,
-            FsmGuardSpec::AmmoCmp { cmp, rhs } => CompiledGuard::AmmoCmp {
+            FsmGuardSpec::AmmoCmp { pool, cmp, rhs } => CompiledGuard::AmmoCmp {
+                pool: self.intern_ammo_pool(pool.as_deref())?,
                 cmp: *cmp,
                 rhs: self.compile_value(rhs)?,
             },
@@ -1999,12 +2234,18 @@ impl CompileCtx<'_> {
             FsmActionSpec::AuthorizeSlotStart => CompiledAction::AuthorizeSlotStart,
             FsmActionSpec::TryPreempt { kind } => CompiledAction::TryPreempt { kind: *kind },
             FsmActionSpec::ReleasePreemption => CompiledAction::ReleasePreemption,
-            FsmActionSpec::LockSlot { slot } => CompiledAction::LockSlot { slot: *slot },
-            FsmActionSpec::UnlockSlot { slot } => CompiledAction::UnlockSlot { slot: *slot },
-            FsmActionSpec::ResetSlot { slot } => CompiledAction::ResetSlot { slot: *slot },
-            FsmActionSpec::SetMotionDriver { slot } => {
-                CompiledAction::SetMotionDriver { slot: *slot }
-            }
+            FsmActionSpec::LockSlot { slot } => CompiledAction::LockSlot {
+                slot: self.intern_slot_target(slot)?,
+            },
+            FsmActionSpec::UnlockSlot { slot } => CompiledAction::UnlockSlot {
+                slot: self.intern_slot_target(slot)?,
+            },
+            FsmActionSpec::ResetSlot { slot } => CompiledAction::ResetSlot {
+                slot: self.intern_slot_target(slot)?,
+            },
+            FsmActionSpec::SetMotionDriver { slot } => CompiledAction::SetMotionDriver {
+                slot: self.intern_slot_target(slot)?,
+            },
             FsmActionSpec::ClearCommand => CompiledAction::ClearCommand,
             FsmActionSpec::SetBodyEnabled { enabled } => {
                 CompiledAction::SetBodyEnabled { enabled: *enabled }
@@ -2016,7 +2257,9 @@ impl CompileCtx<'_> {
                 max_life_rate_q32: self.compile_value(max_life_rate_q32)?,
                 ignore_disable: self.compile_flag(ignore_disable, ParamKind::Flag)?,
             },
-            FsmActionSpec::ApplyPreemptiveBuff => CompiledAction::ApplyPreemptiveBuff,
+            FsmActionSpec::ApplySelfBuff { buff } => {
+                CompiledAction::ApplySelfBuff(self.intern_self_buff(*buff)?)
+            }
         })
     }
 }
@@ -2100,7 +2343,8 @@ fn validate_buff_actions(tr: &FsmTransitionSpec, ctx: &CompileCtx<'_>) -> Result
 fn validate_slot_actions(tr: &FsmTransitionSpec, ctx: &CompileCtx<'_>) -> Result<(), String> {
     let slot_capable = matches!(
         ctx.bind,
-        BehaviorBind::SkillEffect { .. }
+        BehaviorBind::Slot { .. }
+            | BehaviorBind::SkillEffect { .. }
             | BehaviorBind::Tech { .. }
             | BehaviorBind::TechKind { .. }
     );
@@ -2113,7 +2357,7 @@ fn validate_slot_actions(tr: &FsmTransitionSpec, ctx: &CompileCtx<'_>) -> Result
     ) && !slot_capable
     {
         return Err(format!(
-            "FSM {:?}: slot event {:?} requires a skill or technology binding",
+            "FSM {:?}: slot event {:?} requires a slot, skill, or technology binding",
             ctx.machine_id, tr.on
         ));
     }
@@ -2128,37 +2372,20 @@ fn validate_slot_actions(tr: &FsmTransitionSpec, ctx: &CompileCtx<'_>) -> Result
             }
             | FsmActionSpec::ReleasePreemption
             | FsmActionSpec::LockSlot { .. }
-            | FsmActionSpec::UnlockSlot {
-                slot: FsmSlotTarget::Bound | FsmSlotTarget::Main,
-            }
-            | FsmActionSpec::ResetSlot {
-                slot: FsmSlotTarget::Bound | FsmSlotTarget::Main,
-            }
-            | FsmActionSpec::SetMotionDriver {
-                slot: FsmSlotTarget::Bound | FsmSlotTarget::Main,
-            } => slot_capable,
-            FsmActionSpec::UnlockSlot {
-                slot: FsmSlotTarget::Incompatible,
-            }
-            | FsmActionSpec::ResetSlot {
-                slot: FsmSlotTarget::Incompatible,
-            }
-            | FsmActionSpec::SetMotionDriver {
-                slot: FsmSlotTarget::Incompatible,
-            } => false,
+            | FsmActionSpec::UnlockSlot { .. }
+            | FsmActionSpec::ResetSlot { .. }
+            | FsmActionSpec::SetMotionDriver { .. } => slot_capable,
             FsmActionSpec::RestoreLife { .. } => {
                 matches!(
                     tr.on,
                     FsmEvent::SlotCycleCompleted | FsmEvent::PreemptiveCheck
                 )
             }
-            FsmActionSpec::ApplyPreemptiveBuff => {
+            FsmActionSpec::ApplySelfBuff { .. } => {
                 matches!(
-                    ctx.bind,
-                    BehaviorBind::SkillEffect {
-                        effect: SkillEffect::LifePreemptive
-                    }
-                ) && tr.on == FsmEvent::PreemptiveCheck
+                    tr.on,
+                    FsmEvent::SlotCycleCompleted | FsmEvent::PreemptiveCheck
+                )
             }
             _ => true,
         };
@@ -2306,6 +2533,9 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
         tech_kind_list_paths: Vec::new(),
         tech_indices: BTreeMap::new(),
         tech_param_paths: Vec::new(),
+        slot_names: Vec::new(),
+        ammo_pool_names: Vec::new(),
+        self_buffs: Vec::new(),
     };
 
     let mut state_index = BTreeMap::new();
@@ -2380,6 +2610,7 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
         spec.bind,
         BehaviorBind::BuffSource
             | BehaviorBind::Unit { .. }
+            | BehaviorBind::Slot { .. }
             | BehaviorBind::Sources { .. }
             | BehaviorBind::SkillEffect { .. }
     ) && (spec.invert_air_targeting
@@ -2455,7 +2686,10 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
 
     if matches!(
         spec.bind,
-        BehaviorBind::BuffSource | BehaviorBind::Unit { .. } | BehaviorBind::SkillEffect { .. }
+        BehaviorBind::BuffSource
+            | BehaviorBind::Unit { .. }
+            | BehaviorBind::Slot { .. }
+            | BehaviorBind::SkillEffect { .. }
     ) && (!ctx.tech_param_paths.is_empty()
         || !ctx.tech_level_paths.is_empty()
         || !ctx.tech_terrain_paths.is_empty()
@@ -2525,6 +2759,9 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
         bound_tech_ids: BTreeSet::new(),
         tech_params: BTreeMap::new(),
         equipment_params: BTreeMap::new(),
+        slot_names: ctx.slot_names,
+        ammo_pool_names: ctx.ammo_pool_names,
+        self_buffs: ctx.self_buffs,
     })
 }
 
@@ -3085,7 +3322,7 @@ mod tests {
             "machines": [
                 {
                     "id": "threshold_slot",
-                    "bind": { "kind": "skill_effect", "effect": "threshold_trigger" },
+                    "bind": { "kind": "slot", "unit": "guardian", "slot": "overload_fist" },
                     "vars": { "used": 0 },
                     "initial": "ready",
                     "states": [{ "name": "ready" }],
@@ -3099,8 +3336,8 @@ mod tests {
                                     { "op": "can_preempt" },
                                     { "op": "main_at_rest" },
                                     { "op": "slot_target_in_range" },
-                                    { "op": "var_cmp", "var": "used", "cmp": "lt", "rhs": "skill:trigger_count" },
-                                    { "op": "trunc_life_ratio_le", "ratio_q32": "skill:life_condition(var:used)" }
+                                    { "op": "var_cmp", "var": "used", "cmp": "eq", "rhs": 0 },
+                                    { "op": "trunc_life_ratio_le", "ratio_q32": 3650722201 }
                                 ]
                             },
                             "actions": [{ "op": "authorize_slot_start" }]
@@ -3133,35 +3370,38 @@ mod tests {
         );
         assert!(BehaviorSet::from_json(&bad_auth).is_err());
 
-        // `unlock_slot` cannot address `incompatible`.
-        let bad_unlock = r#"{
+        // Invalid slot target identifier is rejected.
+        let bad_slot = r#"{
             "schema_version": 1,
             "machines": [{
-                "id": "bad_unlock",
-                "bind": { "kind": "tech_kind", "effect_kind": "meleeModeTechData" },
-                "initial": "idle",
-                "states": [{ "name": "idle" }],
-                "transitions": [{
-                    "on": "timer_fired",
-                    "from": ["idle"],
-                    "actions": [{ "op": "unlock_slot", "slot": "incompatible" }]
-                }]
-            }]
-        }"#;
-        assert!(BehaviorSet::from_json(bad_unlock).is_err());
-
-        // `apply_preemptive_buff` requires `life_preemptive` + `preemptive_check`.
-        let bad_buff = r#"{
-            "schema_version": 1,
-            "machines": [{
-                "id": "bad_buff",
-                "bind": { "kind": "skill_effect", "effect": "threshold_trigger" },
+                "id": "bad_slot",
+                "bind": { "kind": "slot", "slot": "blade" },
                 "initial": "idle",
                 "states": [{ "name": "idle" }],
                 "transitions": [{
                     "on": "preemptive_check",
                     "from": ["idle"],
-                    "actions": [{ "op": "apply_preemptive_buff" }]
+                    "actions": [{ "op": "lock_slot", "slot": "Bad-Slot!" }]
+                }]
+            }]
+        }"#;
+        assert!(BehaviorSet::from_json(bad_slot).is_err());
+
+        // `apply_self_buff` outside `preemptive_check`/`slot_cycle_completed` is rejected.
+        let bad_buff = r#"{
+            "schema_version": 1,
+            "machines": [{
+                "id": "bad_buff",
+                "bind": { "kind": "slot", "slot": "charge" },
+                "initial": "idle",
+                "states": [{ "name": "idle" }],
+                "transitions": [{
+                    "on": "fight_start",
+                    "from": ["idle"],
+                    "actions": [{
+                        "op": "apply_self_buff",
+                        "buff": { "id": 6020, "duration_q32": 4294967296 }
+                    }]
                 }]
             }]
         }"#;

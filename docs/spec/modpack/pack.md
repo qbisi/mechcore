@@ -18,6 +18,7 @@
 
 - [`layout.md`](../document/layout.md)、[`state.md`](../document/state.md)、[`match.md`](../document/match.md)、[`fight.md`](../document/fight.md)、[`action.md`](../document/action.md)：定义消费 `ModPack` 实体名称与规则的对局/战斗文档格式；
 - [`unit.md`](unit.md)：定义 `data/units.json` 中单单位静态战斗字段的详细语义；
+- [`skills.md`](skills.md)：定义 `data/skills.json` 一等静态技能资产与宿主 `skill_slots` / `ammo_pools` 挂载契约；
 - [`timeline.md`](../engine/timeline.md)：定义前端回放时间轴如何以语义键关联本规范中的 `assets/` 视觉与本地化清单；
 - [`migrate.md`](../mechcore/migrate.md)：定义 `compat/aliases.json` 与 `compat/retired.json` 驱动的历史文档迁移规则。
 
@@ -38,6 +39,7 @@
 ├── pack.json               # 必填：规则包清单（Manifest）
 ├── data/                   # 完整包必填；叠层包可选（纯资产叠层包可省略）
 │   ├── meta.json           # constants、bindings、tower、opening、advance_teams、blueprints、energy_tower_skills、constructions、extra_constructions、contraptions、extra_reactor_scores
+│   ├── skills.json         # skills
 │   ├── units.json          # units
 │   ├── technologies.json   # technologies
 │   ├── maps.json           # maps
@@ -59,7 +61,7 @@
     └── icons/              # 可选：单位立绘、科技与技能图标
 ```
 
-当包仅通过单一合并 JSON 提供数据时，可在 `pack.json` 中使用 `data_file` 指向该单文件，替代 `data_dir` 的 8 分片布局；`data_dir` 与 `data_file` 互斥，完整包未显式声明时默认读取 `data/` 目录。
+当包仅通过单一合并 JSON 提供数据时，可在 `pack.json` 中使用 `data_file` 指向该单文件，替代 `data_dir` 的 9 分片布局；`data_dir` 与 `data_file` 互斥，完整包未显式声明时默认读取 `data/` 目录。
 
 ### 单文件归档形态（`.mpack`）
 
@@ -192,7 +194,7 @@
 
 ### 数据分片与兼容清单
 
-- **基础包（`kind: "pack"`）**：在 `data_dir` 模式下必须完整提供全部 8 个标准分片（`meta.json`、`units.json`、`technologies.json`、`maps.json`、`commander_skills.json`、`equipments.json`、`officers.json`、`reinforcements.json`），各分片顶层键不得重复，且 `meta.json` 的 `schema_version` 须等于 `1`、`build` 须与清单 `compat_build`（缺省为 `version`）一致。
+- **基础包（`kind: "pack"`）**：在 `data_dir` 模式下必须完整提供全部 9 个标准分片（`meta.json`、`skills.json`、`units.json`、`technologies.json`、`maps.json`、`commander_skills.json`、`equipments.json`、`officers.json`、`reinforcements.json`），各分片顶层键不得重复，且 `meta.json` 的 `schema_version` 须等于 `1`、`build` 须与清单 `compat_build`（缺省为 `version`）一致。
 - **叠层包（`kind: "overlay"`）**：
   - 若提供 `data_dir` 或 `data_file`，只需放置被修改的分片（可仅包含 1 个文件，如 `data/units.json`）及被修改或新增的实体键与字段；
   - 若省略 `data_dir` 与 `data_file` 且包根下不存在 `data/`，则视为空规则补丁（必须至少提供 `assets_manifest`、`compat_dir` 或包根下存在 `compat/`，禁止完全空壳叠层包）。

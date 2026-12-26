@@ -7,27 +7,26 @@
 use super::*;
 
 impl Simulation {
-    /// Installs a melee-mode skill on `actor_id` ready at its sampled interval;
-    /// it begins updating on the following tick.
-    pub(in crate::fight) fn add_melee_owner(&mut self, actor_id: u64) -> Result<()> {
-        let Some(index) = self
+    /// Installs any `deferred_on_travel` extra slots on `actor_id` ready at
+    /// their sampled intervals; they begin updating on the following tick.
+    pub(in crate::fight) fn activate_deferred_slots(&mut self, actor_id: u64) -> Result<()> {
+        let added = self
             .actors
             .get_mut(&actor_id)
             .expect("actor identity is stable")
-            .add_melee_skill()
-        else {
-            return Ok(());
-        };
-        let skill_ref = SkillRef {
-            owner: FightActorRef::Unit(actor_id),
-            slot: SkillSlot::Extra(index),
-        };
-        let interval = self.draw_attack_interval(skill_ref)?;
+            .add_deferred_slots();
         let step = i64::try_from(self.step_now).unwrap_or(i64::MAX);
-        let skill = self.skill_mut(skill_ref);
-        skill.current_attack_interval = interval;
-        skill.attack_time_step = step;
-        skill.attack_time_anchor = step - i64::try_from(interval).unwrap_or(i64::MAX);
+        for index in added {
+            let skill_ref = SkillRef {
+                owner: FightActorRef::Unit(actor_id),
+                slot: SkillSlot::Extra(index),
+            };
+            let interval = self.draw_attack_interval(skill_ref)?;
+            let skill = self.skill_mut(skill_ref);
+            skill.current_attack_interval = interval;
+            skill.attack_time_step = step;
+            skill.attack_time_anchor = step - i64::try_from(interval).unwrap_or(i64::MAX);
+        }
         Ok(())
     }
 
@@ -46,11 +45,11 @@ impl Simulation {
             return Ok(());
         }
         let actor = &self.actors[&actor_id];
-        let pooled = match skill_ref.slot {
-            SkillSlot::Main => true,
-            SkillSlot::Extra(index) => actor.skills.extras[index].rules.loading_type,
+        let pool_id = match skill_ref.slot {
+            SkillSlot::Main => actor.rules.main_policy.ammo_pool.as_deref(),
+            SkillSlot::Extra(index) => actor.skills.extras[index].rules.policy.ammo_pool.as_deref(),
         };
-        if !pooled || actor.ammo.is_none() {
+        if pool_id.is_none_or(|id| !actor.ammo_pools.contains_key(id)) {
             return Ok(());
         }
         self.fsm_slot_cycle_completed(actor_id, events)

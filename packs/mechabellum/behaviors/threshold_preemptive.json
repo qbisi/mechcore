@@ -3,7 +3,7 @@
   "machines": [
     {
       "id": "threshold_preemptive_fsm",
-      "bind": { "kind": "skill_effect", "effect": "threshold_trigger" },
+      "bind": { "kind": "slot", "unit": "fortress", "slot": "rocket_punch" },
       "vars": { "used": 0 },
       "initial": "ready",
       "states": [{ "name": "ready" }],
@@ -17,8 +17,25 @@
               { "op": "can_preempt" },
               { "op": "main_at_rest" },
               { "op": "slot_target_in_range" },
-              { "op": "var_cmp", "var": "used", "cmp": "lt", "rhs": "skill:trigger_count" },
-              { "op": "trunc_life_ratio_le", "ratio_q32": "skill:life_condition(var:used)" }
+              {
+                "op": "any",
+                "guards": [
+                  {
+                    "op": "all",
+                    "guards": [
+                      { "op": "var_cmp", "var": "used", "cmp": "eq", "rhs": 0 },
+                      { "op": "trunc_life_ratio_le", "ratio_q32": 3650722201 }
+                    ]
+                  },
+                  {
+                    "op": "all",
+                    "guards": [
+                      { "op": "var_cmp", "var": "used", "cmp": "eq", "rhs": 1 },
+                      { "op": "trunc_life_ratio_le", "ratio_q32": 2362232012 }
+                    ]
+                  }
+                ]
+              }
             ]
           },
           "actions": [{ "op": "authorize_slot_start" }]

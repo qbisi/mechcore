@@ -79,7 +79,12 @@ impl Simulation {
                 continue;
             };
             if (history.extra
-                && matches!(skill, SkillSlot::Extra(i) if actor.skills.extras[i].rules.ignore_equipment))
+                && matches!(
+                    skill,
+                    SkillSlot::Extra(i)
+                        if actor.skills.extras[i].rules.policy.modifiers.equipment
+                            == mechcore_document::skills::EquipmentModifierScope::None
+                ))
                 || !actor.skill_modifier_scope_applies(slot, history.main, history.extra)
             {
                 continue;

@@ -5,7 +5,6 @@
       "deployable": true,
       "footprint": {"width": 70, "depth": 70},
       "research_limit": 6,
-      "main_skill": 29001,
       "formation": {"members": 1, "slot_size": 70, "footprint": {"width": 70, "depth": 70}},
       "domain": "air",
       "size": "huge",
@@ -15,116 +14,42 @@
       "rotate_speed": 60,
       "has_body": false,
       "rvo": {"outer_radius": 34, "inner_radius": 28.5, "size": "xxl", "collider_priority": 10, "priority": 0.005},
-      "attack": {
-        "base_damage": 3859,
-        "min_range": 0,
-        "range": 100,
-        "attack_half_angle": 120,
-        "targets": {"ground": true, "air": true},
-        "lock_target": false,
-        "quick_switch_target": false,
-        "timing": {"interval": 4, "interval_offset": 0.4, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-        "splash_radius": 0,
-        "weapons": {"mode": "normal", "indices": [3], "per_skill": 1},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "sweep",
-          "perpendicular": true,
-          "length": 160,
-          "width": 10,
-          "sweeps": 1,
-          "damage_times": 20,
-          "damage_interval": 0.1,
-          "damage_delay": 0,
-          "hit_caps": [{"radius": 3.9, "hits": 1}, {"radius": 4.1, "hits": 2}]
+      "skill_slots": {
+        "disintegration": {
+          "order": 10,
+          "role": "extra",
+          "skill": "abyss_disintegration",
+          "unlock": {"tech": "disintegration"},
+          "scheduling": {"kind": "independent"},
+          "topology": {
+            "layout": "standalone",
+            "indices": [2],
+            "per_skill": 1,
+            "arcs": [{"default": 0, "left": 0, "right": 0}]
+          },
+          "policy": {"modifiers": "isolated"}
+        },
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "abyss_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [3], "per_skill": 1}
+        },
+        "swarm_missiles": {
+          "order": 20,
+          "role": "extra",
+          "skill": "abyss_swarm_missiles",
+          "unlock": {"tech": "swarm_missiles"},
+          "scheduling": {"kind": "independent"},
+          "topology": {
+            "layout": "standalone",
+            "indices": [0, 1],
+            "per_skill": 2,
+            "arcs": [{"default": 0, "left": 0, "right": 0}, {"default": 0, "left": 0, "right": 0}]
+          }
         }
       },
-      "extra_weapons": [
-        {
-          "technology": 11029,
-          "skill": 29002,
-          "use_main_skill_range": false,
-          "damage_by_level": [],
-          "ignore_equipment": true,
-          "buff": {
-            "id": 4029,
-            "duration": 5,
-            "step_time": 0,
-            "divide": 0,
-            "additive": false,
-            "debuff": false,
-            "invincible": false,
-            "move_speed_value": 0,
-            "move_speed_rate": -1717986918,
-            "amplify_damage_rate": 0,
-            "attack_range_value": 0,
-            "current_life_rate": -858993459,
-            "disable_technology": false
-          },
-          "attack": {
-            "base_damage": 0,
-            "min_range": 0,
-            "range": 190,
-            "attack_half_angle": 360,
-            "targets": {"ground": true, "air": false},
-            "lock_target": true,
-            "quick_switch_target": true,
-            "timing": {"interval": 15, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 3, "backswing": 0, "cooling": 0},
-            "splash_radius": 280,
-            "weapons": {
-              "mode": "standalone",
-              "indices": [2],
-              "per_skill": 1,
-              "arcs": [{"default": 0, "left": 0, "right": 0}]
-            },
-            "melee": false,
-            "crosses_shields": false,
-            "self_splash": true,
-            "diffusion": {"interval": 0.5, "speed": 30},
-            "path": {"type": "direct"}
-          }
-        },
-        {
-          "technology": 110291,
-          "skill": 29003,
-          "use_main_skill_range": false,
-          "damage_by_level": [400, 800, 1200, 1600, 2000, 2400, 2800, 3200, 3600],
-          "attack": {
-            "base_damage": 400,
-            "min_range": 0,
-            "range": 180,
-            "attack_half_angle": 360,
-            "targets": {"ground": true, "air": false},
-            "lock_target": false,
-            "quick_switch_target": true,
-            "timing": {"interval": 15, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-            "splash_radius": 4.5,
-            "projectile_strength": 3,
-            "weapons": {
-              "mode": "standalone",
-              "indices": [0, 1],
-              "per_skill": 2,
-              "arcs": [{"default": 0, "left": 0, "right": 0}, {"default": 0, "left": 0, "right": 0}]
-            },
-            "melee": false,
-            "crosses_shields": false,
-            "path": {
-              "type": "projectile",
-              "count": 46,
-              "release_interval": 0.05,
-              "speed": 75,
-              "target_offset_radius": 3,
-              "evenly_allocate_targets": true,
-              "extra_search_range": 20,
-              "pre_flight_height": 40,
-              "simulated_motion": false,
-              "interceptible": true,
-              "max_life": 44373
-            }
-          }
-        }
-      ],
       "price": {"supply": 800, "upgrade_supply": 400, "unlock_supply": 350, "wears_equipment": false},
       "experience": {"upgrade_exp": [4800, 10815, 17097, 21553, 25010, 27835, 30223, 32291], "loot_exp": [800, 2400, 4000, 5600, 7200, 8800, 10400, 12000, 13600]},
       "reactor_score": [500, 500, 500, 500, 500, 500, 500, 500, 500],
@@ -135,7 +60,6 @@
       "deployable": true,
       "footprint": {"width": 20, "depth": 20},
       "research_limit": 4,
-      "main_skill": 15001,
       "formation": {"members": 1, "slot_size": 20, "footprint": {"width": 20, "depth": 20}},
       "domain": "ground",
       "size": "medium",
@@ -146,32 +70,13 @@
       "has_body": true,
       "independent_aim": false,
       "rvo": {"outer_radius": 8, "inner_radius": 4, "size": "l", "collider_priority": 6, "priority": 0.5},
-      "attack": {
-        "base_damage": 365,
-        "min_range": 0,
-        "range": 95,
-        "attack_half_angle": 20,
-        "targets": {"ground": true, "air": false},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 0.9, "interval_offset": 0.3, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-        "splash_radius": 7,
-        "projectile_strength": 3,
-        "weapons": {"mode": "normal", "indices": [0], "per_skill": 1},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 300,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "arclight_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0], "per_skill": 1}
         }
       },
       "price": {"supply": 100, "upgrade_supply": 50},
@@ -184,7 +89,6 @@
       "deployable": true,
       "footprint": {"width": 30, "depth": 30},
       "research_limit": 4,
-      "main_skill": 32001,
       "formation": {"members": 1, "slot_size": 30, "footprint": {"width": 30, "depth": 30}},
       "domain": "ground",
       "size": "medium",
@@ -195,132 +99,55 @@
       "has_body": true,
       "independent_aim": false,
       "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 8, "priority": 1},
-      "attack": {
-        "base_damage": 1813,
-        "min_range": 0,
-        "range": 110,
-        "attack_half_angle": 10,
-        "targets": {"ground": true, "air": true},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 1, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0.1, "attack_point": 0.1, "backswing": 0, "cooling": 0.1},
-        "splash_radius": 0,
-        "projectile_strength": 3,
-        "weapons": {"mode": "normal", "indices": [0], "per_skill": 1},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 500,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
+      "ammo_pools": {
+        "main_ammo": {"base": 13, "bonus_by_slot": {"dual_wield": 13}}
+      },
+      "skill_slots": {
+        "dual_wield": {
+          "order": 20,
+          "role": "extra",
+          "skill": "centurion_dual_wield",
+          "unlock": {"tech": "dual_wield"},
+          "scheduling": {"kind": "side_arm", "anchor_slot": "main", "search_range": 40, "fire_delay": 0.2},
+          "topology": {"layout": "single", "indices": [2], "per_skill": 1},
+          "policy": {
+            "modifiers": {"attributes": "main", "equipment": "main", "skill_effects": "main_and_extra", "hit_callbacks": "corrected_main", "range_channel": "main"},
+            "range_source": {"kind": "main_plus_offset", "offset": 0},
+            "emp": "immune",
+            "ammo_pool": "main_ammo"
+          }
+        },
+        "homing_missile": {
+          "order": 30,
+          "role": "extra",
+          "skill": "centurion_homing_missile",
+          "unlock": {"tech": "homing_missile"},
+          "scheduling": {"kind": "independent"},
+          "topology": {"layout": "single", "indices": [1], "per_skill": 1}
+        },
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "centurion_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0], "per_skill": 1},
+          "policy": {"ammo_pool": "main_ammo"}
+        },
+        "melee_mode": {
+          "order": 10,
+          "role": "extra",
+          "skill": "centurion_melee_mode",
+          "unlock": {"tech": "melee_mode"},
+          "initial_state": "locked",
+          "deferred_on_travel": true,
+          "scheduling": {"kind": "fsm_controlled"},
+          "topology": {"layout": "single", "indices": [0], "per_skill": 1},
+          "policy": {
+            "modifiers": {"attributes": "main", "equipment": "main", "skill_effects": "main_and_extra", "hit_callbacks": "corrected_main", "range_channel": "main"},
+            "emp": "immune"
+          }
         }
       },
-      "extra_weapons": [
-        {
-          "technology": 110321,
-          "skill": 32003,
-          "use_main_skill_range": true,
-          "damage_by_level": [],
-          "damage_rate": 1,
-          "loading_type": true,
-          "attack": {
-            "base_damage": 0,
-            "min_range": 0,
-            "range": 0,
-            "attack_half_angle": 360,
-            "targets": {"ground": true, "air": true},
-            "lock_target": true,
-            "quick_switch_target": true,
-            "timing": {"interval": 1, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0.1, "attack_point": 0.1, "backswing": 0, "cooling": 0.1},
-            "splash_radius": 0,
-            "projectile_strength": 3,
-            "weapons": {"mode": "side_arm", "indices": [2], "per_skill": 1},
-            "melee": false,
-            "crosses_shields": false,
-            "side_arm": {"search_range": 40, "fire_delay": 0.2},
-            "path": {
-              "type": "projectile",
-              "count": 1,
-              "release_interval": 0,
-              "speed": 500,
-              "target_offset_radius": 0,
-              "evenly_allocate_targets": false,
-              "extra_search_range": 0,
-              "pre_flight_height": 0,
-              "simulated_motion": false,
-              "interceptible": false,
-              "max_life": 0
-            }
-          }
-        },
-        {
-          "technology": 110322,
-          "skill": 32004,
-          "use_main_skill_range": false,
-          "damage_by_level": [2000],
-          "attack": {
-            "base_damage": 2000,
-            "min_range": 45,
-            "range": 160,
-            "attack_half_angle": 360,
-            "targets": {"ground": true, "air": true},
-            "lock_target": true,
-            "quick_switch_target": true,
-            "timing": {"interval": 5, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-            "splash_radius": 5,
-            "projectile_strength": 3,
-            "weapons": {"mode": "normal", "indices": [1], "per_skill": 1},
-            "melee": false,
-            "crosses_shields": false,
-            "path": {
-              "type": "projectile",
-              "count": 2,
-              "release_interval": 0.25,
-              "speed": 200,
-              "target_offset_radius": 0,
-              "evenly_allocate_targets": false,
-              "extra_search_range": 0,
-              "pre_flight_height": 0,
-              "simulated_motion": false,
-              "interceptible": true,
-              "max_life": 46400
-            }
-          }
-        },
-        {
-          "technology": 5532,
-          "skill": 32002,
-          "use_main_skill_range": false,
-          "damage_by_level": [],
-          "damage_rate": 1,
-          "preemptive": {
-            "ammo_empty": {"transition": 1.5, "incompatible": [32003]}
-          },
-          "attack": {
-            "base_damage": 0,
-            "min_range": 0,
-            "range": 20,
-            "attack_half_angle": 360,
-            "targets": {"ground": true, "air": false},
-            "lock_target": true,
-            "quick_switch_target": false,
-            "timing": {"interval": 1.6, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0.1, "attack_point": 0.8, "backswing": 0.2, "cooling": 0},
-            "splash_radius": 9,
-            "weapons": {"mode": "normal", "indices": [0], "per_skill": 1},
-            "melee": true,
-            "crosses_shields": true,
-            "path": {"type": "direct"}
-          }
-        }
-      ],
       "price": {"supply": 300, "upgrade_supply": 150, "unlock_supply": 50},
       "experience": {"upgrade_exp": [2250, 5070, 8014, 10103, 11724, 13047, 14167, 15137], "loot_exp": [300, 900, 1500, 2100, 2700, 3300, 3900, 4500, 5100]},
       "reactor_score": [250, 250, 250, 250, 250, 250, 250, 250, 250],
@@ -331,7 +158,6 @@
       "deployable": true,
       "footprint": {"width": 50, "depth": 20},
       "research_limit": 4,
-      "main_skill": 10001,
       "formation": {"members": 24, "slot_size": 6, "footprint": {"width": 50, "depth": 20}},
       "domain": "ground",
       "size": "small",
@@ -341,20 +167,14 @@
       "rotate_speed": 120,
       "has_body": false,
       "rvo": {"outer_radius": 2, "inner_radius": 1.5, "size": "xs", "collider_priority": 3, "priority": 0.002},
-      "attack": {
-        "base_damage": 79,
-        "min_range": 0,
-        "range": 6,
-        "attack_half_angle": 20,
-        "targets": {"ground": true, "air": false},
-        "lock_target": true,
-        "quick_switch_target": false,
-        "timing": {"interval": 0.6, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0.2, "backswing": 0.4, "cooling": 0},
-        "splash_radius": 0,
-        "weapons": {"mode": "normal", "indices": [0], "per_skill": 1},
-        "melee": true,
-        "crosses_shields": true,
-        "path": {"type": "direct"}
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "crawler_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0], "per_skill": 1}
+        }
       },
       "price": {"supply": 100, "upgrade_supply": 50},
       "experience": {"upgrade_exp": [450, 1014, 1603, 2021, 2345, 2609, 2833, 3027], "loot_exp": [4, 12, 20, 28, 36, 44, 52, 60, 68]},
@@ -366,7 +186,6 @@
       "deployable": true,
       "footprint": {"width": 50, "depth": 20},
       "research_limit": 4,
-      "main_skill": 9001,
       "formation": {"members": 18, "slot_size": 8, "footprint": {"width": 50, "depth": 20}},
       "domain": "ground",
       "size": "small",
@@ -376,32 +195,13 @@
       "rotate_speed": 120,
       "has_body": false,
       "rvo": {"outer_radius": 2, "inner_radius": 1.5, "size": "xs", "collider_priority": 2, "priority": 0.001},
-      "attack": {
-        "base_damage": 63,
-        "min_range": 0,
-        "range": 75,
-        "attack_half_angle": 20,
-        "targets": {"ground": true, "air": true},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 1.5, "interval_offset": 0.4, "initial_cooldown": 0, "prepare": 0.1, "attack_point": 0, "backswing": 0, "cooling": 0},
-        "splash_radius": 0,
-        "projectile_strength": 3,
-        "weapons": {"mode": "normal", "indices": [0], "per_skill": 1},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 280,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "fang_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0], "per_skill": 1}
         }
       },
       "price": {"supply": 100, "upgrade_supply": 50},
@@ -414,7 +214,6 @@
       "deployable": true,
       "footprint": {"width": 30, "depth": 30},
       "research_limit": 4,
-      "main_skill": 26001,
       "formation": {"members": 1, "slot_size": 30, "footprint": {"width": 30, "depth": 30}},
       "domain": "ground",
       "size": "medium",
@@ -425,32 +224,13 @@
       "has_body": true,
       "independent_aim": false,
       "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 7, "priority": 0.2},
-      "attack": {
-        "base_damage": 1348,
-        "min_range": 0,
-        "range": 125,
-        "attack_half_angle": 60,
-        "targets": {"ground": true, "air": true},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 2, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-        "splash_radius": 8,
-        "projectile_strength": 3,
-        "weapons": {"mode": "normal", "indices": [0], "per_skill": 1},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "projectile",
-          "count": 2,
-          "release_interval": 0.2,
-          "speed": 140,
-          "target_offset_radius": 5,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 60,
-          "simulated_motion": false,
-          "interceptible": true,
-          "max_life": 126360
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "farseer_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0], "per_skill": 1}
         }
       },
       "price": {"supply": 300, "upgrade_supply": 150, "unlock_supply": 50},
@@ -463,7 +243,6 @@
       "deployable": true,
       "footprint": {"width": 50, "depth": 20},
       "research_limit": 4,
-      "main_skill": 20001,
       "formation": {"members": 3, "slot_size": 15, "footprint": {"width": 50, "depth": 20}},
       "domain": "ground",
       "size": "medium",
@@ -473,79 +252,27 @@
       "rotate_speed": 80,
       "has_body": false,
       "rvo": {"outer_radius": 8, "inner_radius": 3, "size": "m", "collider_priority": 4, "priority": 0.4},
-      "attack": {
-        "base_damage": 27,
-        "min_range": 0,
-        "range": 75,
-        "attack_half_angle": 15,
-        "targets": {"ground": true, "air": false},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 0.1, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-        "splash_radius": 7,
-        "projectile_strength": 3,
-        "fire_damage": true,
-        "weapons": {"mode": "normal", "indices": [0], "per_skill": 1},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 400,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": true,
-          "interceptible": false,
-          "max_life": 0
-        }
-      },
-      "extra_weapons": [
-        {
-          "technology": 11020,
-          "skill": 20002,
-          "use_main_skill_range": false,
-          "damage_by_level": [],
-          "damage_rate": 1,
-          "preemptive": {
-            "life_below": 0.5,
-            "buff": {
-              "id": 6020,
-              "duration": 9999,
-              "step_time": 0.5,
-              "divide": 0,
-              "additive": false,
-              "debuff": false,
-              "invincible": true,
-              "move_speed_value": 60,
-              "move_speed_rate": 0,
-              "amplify_damage_rate": 0,
-              "attack_range_value": 0,
-              "current_life_rate": 0,
-              "disable_technology": false
-            }
-          },
-          "explosion": {"damage": "current_life", "damage_multiplier": 1, "friendly_fire": true, "dead_fire": {"life_time": 7, "radius": 40}},
-          "attack": {
-            "base_damage": 0,
-            "min_range": 0,
-            "range": 1,
-            "attack_half_angle": 360,
-            "targets": {"ground": true, "air": false},
-            "lock_target": false,
-            "quick_switch_target": false,
-            "timing": {"interval": 0, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-            "splash_radius": 40,
-            "weapons": {"mode": "normal", "indices": [0], "per_skill": 1},
-            "melee": true,
-            "crosses_shields": false,
-            "extra_shield_range": 5,
-            "path": {"type": "suicide"}
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "fire_badger_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0], "per_skill": 1}
+        },
+        "scorching_charge": {
+          "order": 10,
+          "role": "extra",
+          "skill": "fire_badger_scorching_charge",
+          "unlock": {"tech": "scorching_charge"},
+          "initial_state": "locked",
+          "scheduling": {"kind": "fsm_controlled"},
+          "topology": {"layout": "single", "indices": [0], "per_skill": 1},
+          "policy": {
+            "modifiers": {"attributes": "main", "equipment": "main", "skill_effects": "main_and_extra", "hit_callbacks": "corrected_main", "range_channel": "main"}
           }
         }
-      ],
+      },
       "price": {"supply": 200, "upgrade_supply": 100},
       "experience": {"upgrade_exp": [1400, 3154, 4987, 6286, 7295, 8118, 8815, 9418], "loot_exp": [67, 201, 335, 469, 603, 737, 871, 1005, 1139]},
       "reactor_score": [67, 67, 67, 67, 67, 67, 67, 67, 67],
@@ -556,7 +283,6 @@
       "deployable": true,
       "footprint": {"width": 40, "depth": 40},
       "research_limit": 4,
-      "main_skill": 1001,
       "formation": {"members": 1, "slot_size": 40, "footprint": {"width": 40, "depth": 40}},
       "domain": "ground",
       "size": "huge",
@@ -567,105 +293,32 @@
       "has_body": true,
       "independent_aim": false,
       "rvo": {"outer_radius": 15, "inner_radius": 9, "size": "xl", "collider_priority": 9, "priority": 0.009},
-      "attack": {
-        "base_damage": 6524,
-        "min_range": 0,
-        "range": 100,
-        "attack_half_angle": 20,
-        "targets": {"ground": true, "air": false},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 1.8, "interval_offset": 0.3, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0.5},
-        "splash_radius": 5,
-        "projectile_strength": 3,
-        "weapons": {"mode": "normal", "indices": [0, 3], "per_skill": 2},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0.2,
-          "speed": 300,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
+      "skill_slots": {
+        "anti_air_barrage": {
+          "order": 10,
+          "role": "extra",
+          "skill": "fortress_anti_air_barrage",
+          "unlock": {"tech": "anti_air_barrage"},
+          "scheduling": {"kind": "independent"},
+          "topology": {"layout": "single", "indices": [2, 5], "per_skill": 2}
+        },
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "fortress_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0, 3], "per_skill": 2}
+        },
+        "rocket_punch": {
+          "order": 20,
+          "role": "extra",
+          "skill": "fortress_rocket_punch",
+          "unlock": {"tech": "rocket_punch"},
+          "initial_state": "gated",
+          "scheduling": {"kind": "fsm_controlled"},
+          "topology": {"layout": "single", "indices": [1, 4], "per_skill": 2}
         }
       },
-      "extra_weapons": [
-        {
-          "technology": 1105,
-          "skill": 1003,
-          "use_main_skill_range": false,
-          "damage_by_level": [900],
-          "attack": {
-            "base_damage": 900,
-            "min_range": 0,
-            "range": 170,
-            "attack_half_angle": 360,
-            "targets": {"ground": false, "air": true},
-            "lock_target": false,
-            "quick_switch_target": true,
-            "timing": {"interval": 10, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-            "splash_radius": 7.5,
-            "projectile_strength": 3,
-            "weapons": {"mode": "normal", "indices": [2, 5], "per_skill": 2},
-            "melee": false,
-            "crosses_shields": false,
-            "path": {
-              "type": "projectile",
-              "count": 16,
-              "release_interval": 0.12,
-              "speed": 160,
-              "target_offset_radius": 55,
-              "evenly_allocate_targets": false,
-              "extra_search_range": 0,
-              "pre_flight_height": 60,
-              "simulated_motion": false,
-              "interceptible": true,
-              "max_life": 58000
-            }
-          }
-        },
-        {
-          "technology": 110201,
-          "skill": 1004,
-          "use_main_skill_range": false,
-          "damage_by_level": [12000, 24000, 36000, 48000, 60000, 72000, 84000, 96000, 108000],
-          "rocket_punch": {"life_conditions": [0.85, 0.55], "trigger_count": 2},
-          "attack": {
-            "base_damage": 12000,
-            "min_range": 0,
-            "range": 180,
-            "attack_half_angle": 10,
-            "targets": {"ground": true, "air": false},
-            "lock_target": true,
-            "quick_switch_target": true,
-            "timing": {"interval": 0.35, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0.12, "backswing": 0.2, "cooling": 0},
-            "splash_radius": 25,
-            "projectile_strength": 3,
-            "weapons": {"mode": "normal", "indices": [1, 4], "per_skill": 2},
-            "melee": false,
-            "crosses_shields": false,
-            "path": {
-              "type": "projectile",
-              "count": 1,
-              "release_interval": 0.2,
-              "speed": 200,
-              "target_offset_radius": 0,
-              "evenly_allocate_targets": false,
-              "extra_search_range": 0,
-              "pre_flight_height": 0,
-              "simulated_motion": false,
-              "interceptible": true,
-              "max_life": 220800
-            }
-          }
-        }
-      ],
       "price": {"supply": 400, "upgrade_supply": 200, "unlock_supply": 200},
       "experience": {"upgrade_exp": [1600, 3605, 5699, 7184, 8337, 9278, 10074, 10764], "loot_exp": [400, 1200, 2000, 2800, 3600, 4400, 5200, 6000, 6800]},
       "reactor_score": [350, 350, 350, 350, 350, 350, 350, 350, 350],
@@ -676,7 +329,6 @@
       "deployable": true,
       "footprint": {"width": 30, "depth": 30},
       "research_limit": 4,
-      "main_skill": 14001,
       "formation": {"members": 1, "slot_size": 20, "footprint": {"width": 30, "depth": 30}},
       "domain": "ground",
       "size": "medium",
@@ -687,45 +339,27 @@
       "has_body": true,
       "independent_aim": false,
       "rvo": {"outer_radius": 10, "inner_radius": 5, "size": "l", "collider_priority": 7, "priority": 0.007},
-      "attack": {
-        "base_damage": 600,
-        "min_range": 0,
-        "range": 110,
-        "attack_half_angle": 30,
-        "targets": {"ground": true, "air": false},
-        "lock_target": true,
-        "quick_switch_target": false,
-        "timing": {"interval": 0.3, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0.3, "attack_point": 0.2, "backswing": 0, "cooling": 0.1},
-        "splash_radius": 0,
-        "weapons": {"mode": "normal", "indices": [4], "per_skill": 1},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {"type": "control_beam", "warmup_attack_count": 2, "warmup_damage_multiplier": 0.001, "keeps_buffs": [40001, 6020, 8005, 8008, 8028]}
-      },
-      "extra_weapons": [
-        {
-          "technology": 11014,
-          "skill": 14002,
-          "use_main_skill_range": false,
-          "damage_by_level": [],
-          "damage_rate": 1,
-          "attack": {
-            "base_damage": 0,
-            "min_range": 0,
-            "range": 10,
-            "attack_half_angle": 360,
-            "targets": {"ground": true, "air": false},
-            "lock_target": true,
-            "quick_switch_target": false,
-            "timing": {"interval": 0.3, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0.3, "attack_point": 0.2, "backswing": 0, "cooling": 0.1},
-            "splash_radius": 0,
-            "weapons": {"mode": "group", "indices": [0, 1, 2, 3], "per_skill": 1, "fusillade": false, "allow_same_target": true},
-            "melee": false,
-            "crosses_shields": false,
-            "path": {"type": "control_beam", "warmup_attack_count": 2, "warmup_damage_multiplier": 0.001, "keeps_buffs": [40001, 6020, 8005, 8008, 8028]}
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "hacker_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [4], "per_skill": 1}
+        },
+        "multi_control": {
+          "order": 10,
+          "role": "extra",
+          "skill": "hacker_multi_control",
+          "unlock": {"tech": "multi_control"},
+          "scheduling": {"kind": "independent"},
+          "topology": {"layout": "group", "indices": [0, 1, 2, 3], "per_skill": 1, "fusillade": false, "allow_same_target": true},
+          "policy": {
+            "modifiers": {"attributes": "main", "equipment": "main", "skill_effects": "main", "hit_callbacks": "corrected_main", "range_channel": "main"},
+            "range_source": {"kind": "main_plus_offset", "offset": 10}
           }
         }
-      ],
+      },
       "price": {"supply": 200, "upgrade_supply": 100, "unlock_supply": 100},
       "experience": {"upgrade_exp": [560, 1262, 1995, 2515, 2918, 3247, 3526, 3767], "loot_exp": [200, 600, 1000, 1400, 1800, 2200, 2600, 3000, 3400]},
       "reactor_score": [200, 200, 200, 200, 200, 200, 200, 200, 200],
@@ -736,7 +370,6 @@
       "deployable": true,
       "footprint": {"width": 40, "depth": 20},
       "research_limit": 4,
-      "main_skill": 28001,
       "formation": {"members": 5, "slot_size": 13, "footprint": {"width": 40, "depth": 20}},
       "domain": "ground",
       "size": "small",
@@ -746,71 +379,23 @@
       "rotate_speed": 120,
       "has_body": false,
       "rvo": {"outer_radius": 5, "inner_radius": 3, "size": "s", "collider_priority": 4, "priority": 0.005},
-      "attack": {
-        "base_damage": 246,
-        "min_range": 0,
-        "range": 70,
-        "attack_half_angle": 20,
-        "targets": {"ground": true, "air": false},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 2.4, "interval_offset": 0.3, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0.8, "cooling": 0},
-        "splash_radius": 6,
-        "projectile_strength": 3,
-        "weapons": {"mode": "normal", "indices": [2], "per_skill": 1},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 300,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
+      "skill_slots": {
+        "incendiary_bomb": {
+          "order": 10,
+          "role": "extra",
+          "skill": "hound_incendiary_bomb",
+          "unlock": {"tech": "incendiary_bomb"},
+          "scheduling": {"kind": "independent"},
+          "topology": {"layout": "single", "indices": [0, 1], "per_skill": 2}
+        },
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "hound_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [2], "per_skill": 1}
         }
       },
-      "extra_weapons": [
-        {
-          "technology": 11028,
-          "skill": 28002,
-          "use_main_skill_range": false,
-          "damage_by_level": [],
-          "fire": {"life_time": [10]},
-          "attack": {
-            "base_damage": 0,
-            "min_range": 40,
-            "range": 160,
-            "attack_half_angle": 360,
-            "targets": {"ground": true, "air": false},
-            "lock_target": true,
-            "quick_switch_target": true,
-            "timing": {"interval": 16, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-            "splash_radius": 12,
-            "projectile_strength": 3,
-            "weapons": {"mode": "normal", "indices": [0, 1], "per_skill": 2},
-            "melee": false,
-            "crosses_shields": false,
-            "path": {
-              "type": "projectile",
-              "count": 1,
-              "release_interval": 0.25,
-              "speed": 150,
-              "target_offset_radius": 10,
-              "evenly_allocate_targets": false,
-              "extra_search_range": 0,
-              "pre_flight_height": 100,
-              "simulated_motion": false,
-              "interceptible": true,
-              "max_life": 25920
-            }
-          }
-        }
-      ],
       "price": {"supply": 100, "upgrade_supply": 50},
       "experience": {"upgrade_exp": [750, 1690, 2671, 3368, 3908, 4349, 4722, 5046], "loot_exp": [20, 60, 100, 140, 180, 220, 260, 300, 340]},
       "reactor_score": [20, 20, 20, 20, 20, 20, 20, 20, 20],
@@ -820,7 +405,6 @@
       "id": 1001,
       "deployable": false,
       "research_limit": 4,
-      "main_skill": 1001001,
       "formation": {"members": 2, "slot_size": 20, "footprint": {"width": 40, "depth": 20}},
       "domain": "ground",
       "size": "medium",
@@ -832,20 +416,14 @@
       "independent_aim": false,
       "rvo": {"outer_radius": 6, "inner_radius": 3, "size": "m", "collider_priority": 5, "priority": 0.009},
       "underground": {"enter": 1, "exit": 1.5, "exit_keep": 1, "attack_range": 15},
-      "attack": {
-        "base_damage": 1027,
-        "min_range": 0,
-        "range": 30,
-        "attack_half_angle": 30,
-        "targets": {"ground": true, "air": false},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 2, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 1, "backswing": 1, "cooling": 0},
-        "splash_radius": 6,
-        "weapons": {"mode": "normal", "indices": [0], "per_skill": 1},
-        "melee": true,
-        "crosses_shields": true,
-        "path": {"type": "direct"}
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "larva_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0], "per_skill": 1}
+        }
       },
       "experience": {"upgrade_exp": [1000, 2253, 3562, 4490, 5210, 5799, 6296, 6727], "loot_exp": [50, 150, 250, 350, 450, 550, 650, 750, 850]},
       "reactor_score": [50, 50, 50, 50, 50, 50, 50, 50, 50]
@@ -855,7 +433,6 @@
       "deployable": true,
       "footprint": {"width": 20, "depth": 20},
       "research_limit": 4,
-      "main_skill": 2001,
       "formation": {"members": 1, "slot_size": 20, "footprint": {"width": 20, "depth": 20}},
       "domain": "ground",
       "size": "medium",
@@ -866,32 +443,13 @@
       "has_body": true,
       "independent_aim": false,
       "rvo": {"outer_radius": 8, "inner_radius": 4, "size": "l", "collider_priority": 6, "priority": 0.006},
-      "attack": {
-        "base_damage": 2329,
-        "min_range": 0,
-        "range": 140,
-        "attack_half_angle": 20,
-        "targets": {"ground": true, "air": true},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 3.1, "interval_offset": 0.6, "initial_cooldown": 0, "prepare": 0.5, "attack_point": 0.1, "backswing": 0, "cooling": 0.2},
-        "splash_radius": 0,
-        "projectile_strength": 3,
-        "weapons": {"mode": "normal", "indices": [0], "per_skill": 1},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0.2,
-          "speed": 500,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "marksman_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0], "per_skill": 1}
         }
       },
       "price": {"supply": 100, "upgrade_supply": 50},
@@ -904,7 +462,6 @@
       "deployable": true,
       "footprint": {"width": 40, "depth": 40},
       "research_limit": 4,
-      "main_skill": 4001,
       "formation": {"members": 1, "slot_size": 40, "footprint": {"width": 40, "depth": 40}},
       "domain": "ground",
       "size": "huge",
@@ -916,161 +473,35 @@
       "free_move": true,
       "independent_aim": false,
       "rvo": {"outer_radius": 16, "inner_radius": 8, "size": "xl", "collider_priority": 9, "priority": 0.009},
-      "attack": {
-        "base_damage": 168,
-        "min_range": 0,
-        "range": 115,
-        "attack_half_angle": 20,
-        "targets": {"ground": true, "air": true},
-        "lock_target": true,
-        "quick_switch_target": false,
-        "timing": {"interval": 0.2, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0.3, "attack_point": 0, "backswing": 0, "cooling": 0},
-        "splash_radius": 3,
-        "weapons": {"mode": "normal", "indices": [0], "per_skill": 1},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "laser",
-          "damage_multipliers": [
-            0.00999999978,
-            0.03221321898,
-            0.11939072213,
-            0.2879651729,
-            0.54870310589,
-            0.90999999992,
-            1.37886107899,
-            1.96135817189,
-            2.6628852773,
-            3.48831789545,
-            4.44211988803,
-            5.52841903828,
-            6.7510626805,
-            8.11365997093,
-            9.61961484724,
-            11.2721522795,
-            13.07433955371,
-            15.02910379437,
-            17.13924658019,
-            19.4074562788,
-            21.83631855762,
-            24.428325427,
-            27.18588307826,
-            30.11131872865,
-            33.20688663726,
-            36.47477342538,
-            39.91710280394,
-            43.53593979753,
-            47.33329453459
-          ]
-        }
-      },
-      "extra_weapons": [
-        {
-          "technology": 1106,
-          "skill": 4003,
-          "use_main_skill_range": false,
-          "damage_by_level": [],
-          "shield_damage": 6000,
-          "buff": {
-            "id": 1004,
-            "duration": 8,
-            "step_time": 0,
-            "divide": 0,
-            "additive": false,
-            "debuff": true,
-            "invincible": false,
-            "move_speed_value": 0,
-            "move_speed_rate": -1717986918,
-            "amplify_damage_rate": 0,
-            "attack_range_value": 0,
-            "current_life_rate": 0,
-            "disable_technology": true
-          },
-          "attack": {
-            "base_damage": 0,
-            "min_range": 0,
-            "range": 180,
-            "attack_half_angle": 360,
-            "targets": {"ground": true, "air": false},
-            "lock_target": false,
-            "quick_switch_target": false,
-            "timing": {"interval": 15, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-            "splash_radius": 7.5,
-            "projectile_strength": 3,
-            "weapons": {"mode": "normal", "indices": [5, 6], "per_skill": 2},
-            "melee": false,
-            "crosses_shields": false,
-            "path": {
-              "type": "projectile",
-              "count": 16,
-              "release_interval": 0.12,
-              "speed": 150,
-              "target_offset_radius": 55,
-              "evenly_allocate_targets": false,
-              "extra_search_range": 0,
-              "pre_flight_height": 60,
-              "simulated_motion": false,
-              "interceptible": true,
-              "max_life": 58000
-            }
+      "skill_slots": {
+        "electromagnetic_barrage": {
+          "order": 10,
+          "role": "extra",
+          "skill": "melting_point_electromagnetic_barrage",
+          "unlock": {"tech": "electromagnetic_barrage"},
+          "scheduling": {"kind": "independent"},
+          "topology": {"layout": "single", "indices": [5, 6], "per_skill": 2}
+        },
+        "energy_diffraction": {
+          "order": 20,
+          "role": "extra",
+          "skill": "melting_point_energy_diffraction",
+          "unlock": {"tech": "energy_diffraction"},
+          "scheduling": {"kind": "independent"},
+          "topology": {"layout": "group", "indices": [1, 2, 3, 4], "per_skill": 1, "fusillade": false, "allow_same_target": true},
+          "policy": {
+            "modifiers": {"attributes": "main", "equipment": "main", "skill_effects": "main", "hit_callbacks": "corrected_main", "range_channel": "main"},
+            "range_source": {"kind": "main_plus_offset", "offset": 10}
           }
         },
-        {
-          "technology": 1107,
-          "skill": 4004,
-          "use_main_skill_range": false,
-          "damage_by_level": [],
-          "damage_rate": 1,
-          "attack": {
-            "base_damage": 0,
-            "min_range": 0,
-            "range": 10,
-            "attack_half_angle": 360,
-            "targets": {"ground": true, "air": true},
-            "lock_target": true,
-            "quick_switch_target": false,
-            "timing": {"interval": 0.2, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0.3, "attack_point": 0, "backswing": 0, "cooling": 0},
-            "splash_radius": 3,
-            "weapons": {"mode": "group", "indices": [1, 2, 3, 4], "per_skill": 1, "fusillade": false, "allow_same_target": true},
-            "melee": false,
-            "crosses_shields": false,
-            "path": {
-              "type": "laser",
-              "damage_multipliers": [
-                0.00999999978,
-                0.03221321898,
-                0.11939072213,
-                0.2879651729,
-                0.54870310589,
-                0.90999999992,
-                1.37886107899,
-                1.96135817189,
-                2.6628852773,
-                3.48831789545,
-                4.44211988803,
-                5.52841903828,
-                6.7510626805,
-                8.11365997093,
-                9.61961484724,
-                11.2721522795,
-                13.07433955371,
-                15.02910379437,
-                17.13924658019,
-                19.4074562788,
-                21.83631855762,
-                24.428325427,
-                27.18588307826,
-                30.11131872865,
-                33.20688663726,
-                36.47477342538,
-                39.91710280394,
-                43.53593979753,
-                47.33329453459
-              ]
-            }
-          }
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "melting_point_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0], "per_skill": 1}
         }
-      ],
+      },
       "price": {"supply": 400, "upgrade_supply": 200, "unlock_supply": 200},
       "experience": {"upgrade_exp": [1400, 3154, 4987, 6286, 7295, 8118, 8815, 9418], "loot_exp": [400, 1200, 2000, 2800, 3600, 4400, 5200, 6000, 6800]},
       "reactor_score": [350, 350, 350, 350, 350, 350, 350, 350, 350],
@@ -1081,7 +512,6 @@
       "deployable": true,
       "footprint": {"width": 70, "depth": 70},
       "research_limit": 6,
-      "main_skill": 2002001,
       "formation": {"members": 1, "slot_size": 70, "footprint": {"width": 70, "depth": 70}},
       "domain": "ground",
       "size": "huge",
@@ -1092,129 +522,38 @@
       "has_body": true,
       "independent_aim": false,
       "rvo": {"outer_radius": 35, "inner_radius": 28.5, "size": "xxl", "collider_priority": 10, "priority": 1},
-      "attack": {
-        "base_damage": 6194,
-        "min_range": 0,
-        "range": 100,
-        "attack_half_angle": 10,
-        "targets": {"ground": true, "air": false},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 2, "interval_offset": 0.5, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0.5},
-        "splash_radius": 5,
-        "projectile_strength": 3,
-        "weapons": {
-          "mode": "standalone",
-          "indices": [3, 4, 5, 6],
-          "per_skill": 1,
-          "mount": "mech_body",
-          "arcs": [{"default": 10}, {"default": 5, "left": 10, "right": 10}, {"default": -5, "left": 10, "right": 10}, {"default": -10, "left": 15, "right": 15}]
+      "skill_slots": {
+        "gun_launched_missile": {
+          "order": 10,
+          "role": "extra",
+          "skill": "mountain_gun_launched_missile",
+          "unlock": {"tech": "gun_launched_missile"},
+          "scheduling": {"kind": "independent"},
+          "topology": {"layout": "group", "indices": [0, 1], "per_skill": 2, "fusillade": false, "allow_same_target": true, "mount": "mech_body"}
         },
-        "melee": false,
-        "crosses_shields": false,
-        "default_rotation_search": true,
-        "path": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0.15,
-          "speed": 300,
-          "target_offset_radius": 1,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "mountain_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {
+            "layout": "standalone",
+            "indices": [3, 4, 5, 6],
+            "per_skill": 1,
+            "mount": "mech_body",
+            "arcs": [{"default": 10}, {"default": 5, "left": 10, "right": 10}, {"default": -5, "left": 10, "right": 10}, {"default": -10, "left": 15, "right": 15}],
+            "default_rotation_search": true
+          }
+        },
+        "smoke_bomb": {
+          "order": 20,
+          "role": "extra",
+          "skill": "mountain_smoke_bomb",
+          "unlock": {"tech": "smoke_bomb"},
+          "scheduling": {"kind": "independent"},
+          "topology": {"layout": "group", "indices": [2], "per_skill": 1, "fusillade": false, "allow_same_target": true, "mount": "mech_body"}
         }
       },
-      "extra_weapons": [
-        {
-          "technology": 11020021,
-          "skill": 2002002,
-          "use_main_skill_range": false,
-          "damage_by_level": [22500, 45000, 67500, 90000, 112500, 135000, 157500, 180000, 202500],
-          "attack": {
-            "base_damage": 22500,
-            "min_range": 0,
-            "range": 180,
-            "attack_half_angle": 360,
-            "targets": {"ground": true, "air": false},
-            "lock_target": true,
-            "quick_switch_target": true,
-            "timing": {"interval": 14, "interval_offset": 0.4, "initial_cooldown": 0, "prepare": 0, "attack_point": 0.12, "backswing": 0.2, "cooling": 0},
-            "splash_radius": 15,
-            "projectile_strength": 3,
-            "weapons": {"mode": "group", "indices": [0, 1], "per_skill": 2, "fusillade": false, "allow_same_target": true, "mount": "mech_body"},
-            "melee": false,
-            "crosses_shields": false,
-            "path": {
-              "type": "projectile",
-              "count": 1,
-              "release_interval": 0.12,
-              "speed": 160,
-              "target_offset_radius": 0,
-              "evenly_allocate_targets": false,
-              "extra_search_range": 0,
-              "pre_flight_height": 0,
-              "simulated_motion": false,
-              "interceptible": true,
-              "max_life": 583200
-            }
-          }
-        },
-        {
-          "technology": 11020022,
-          "skill": 2002003,
-          "use_main_skill_range": false,
-          "damage_by_level": [],
-          "fog": {},
-          "buff": {
-            "id": 4007,
-            "duration": 1,
-            "step_time": 0.5,
-            "divide": 0,
-            "additive": false,
-            "debuff": false,
-            "invincible": false,
-            "move_speed_value": 0,
-            "move_speed_rate": 0,
-            "amplify_damage_rate": 0,
-            "attack_range_value": 0,
-            "current_life_rate": 0,
-            "disable_technology": false,
-            "attack_range_rate": -1503238553,
-            "extra_attack_range_rate": -1503238553
-          },
-          "attack": {
-            "base_damage": 0,
-            "min_range": 80,
-            "range": 180,
-            "attack_half_angle": 360,
-            "targets": {"ground": true, "air": false},
-            "lock_target": false,
-            "quick_switch_target": true,
-            "timing": {"interval": 25, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-            "splash_radius": 18,
-            "projectile_strength": 3,
-            "weapons": {"mode": "group", "indices": [2], "per_skill": 1, "fusillade": false, "allow_same_target": true, "mount": "mech_body"},
-            "melee": false,
-            "crosses_shields": false,
-            "path": {
-              "type": "projectile",
-              "count": 8,
-              "release_interval": 0.2,
-              "speed": 60,
-              "target_offset_radius": 40,
-              "evenly_allocate_targets": false,
-              "extra_search_range": 0,
-              "pre_flight_height": 60,
-              "simulated_motion": false,
-              "interceptible": true,
-              "max_life": 182250
-            }
-          }
-        }
-      ],
       "price": {"supply": 800, "upgrade_supply": 400, "unlock_supply": 350, "wears_equipment": false},
       "experience": {"upgrade_exp": [3200, 7210, 11398, 14369, 16673, 18556, 20148, 21528], "loot_exp": [800, 2400, 4000, 5600, 7200, 8800, 10400, 12000, 13600]},
       "reactor_score": [500, 500, 500, 500, 500, 500, 500, 500, 500],
@@ -1225,7 +564,6 @@
       "deployable": true,
       "footprint": {"width": 50, "depth": 20},
       "research_limit": 4,
-      "main_skill": 7001,
       "formation": {"members": 12, "slot_size": 8, "footprint": {"width": 50, "depth": 20}},
       "domain": "ground",
       "size": "small",
@@ -1235,32 +573,13 @@
       "rotate_speed": 120,
       "has_body": false,
       "rvo": {"outer_radius": 3.5, "inner_radius": 2, "size": "s", "collider_priority": 3, "priority": 0.002},
-      "attack": {
-        "base_damage": 36,
-        "min_range": 0,
-        "range": 95,
-        "attack_half_angle": 20,
-        "targets": {"ground": true, "air": true},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 0.4, "interval_offset": 0.2, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-        "splash_radius": 0,
-        "projectile_strength": 3,
-        "weapons": {"mode": "normal", "indices": [0], "per_skill": 1},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 400,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": true,
-          "interceptible": false,
-          "max_life": 0
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "mustang_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0], "per_skill": 1}
         }
       },
       "price": {"supply": 200, "upgrade_supply": 100},
@@ -1273,7 +592,6 @@
       "deployable": true,
       "footprint": {"width": 50, "depth": 50},
       "research_limit": 4,
-      "main_skill": 11001,
       "formation": {"members": 1, "slot_size": 50, "footprint": {"width": 50, "depth": 50}},
       "domain": "air",
       "size": "huge",
@@ -1283,70 +601,23 @@
       "rotate_speed": 20,
       "has_body": false,
       "rvo": {"outer_radius": 14, "inner_radius": 10, "size": "l", "collider_priority": 9, "priority": 0.009},
-      "attack": {
-        "base_damage": 4742,
-        "min_range": 0,
-        "range": 120,
-        "attack_half_angle": 360,
-        "targets": {"ground": true, "air": true},
-        "lock_target": false,
-        "quick_switch_target": true,
-        "timing": {"interval": 4.6, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-        "splash_radius": 7,
-        "projectile_strength": 3,
-        "weapons": {"mode": "normal", "indices": [2, 3], "per_skill": 2},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "projectile",
-          "count": 4,
-          "release_interval": 0.25,
-          "speed": 192,
-          "target_offset_radius": 15,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 20,
-          "simulated_motion": false,
-          "interceptible": true,
-          "max_life": 152895
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "overlord_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [2, 3], "per_skill": 2}
+        },
+        "overlord_artillery": {
+          "order": 10,
+          "role": "extra",
+          "skill": "overlord_overlord_artillery",
+          "unlock": {"tech": "overlord_artillery"},
+          "scheduling": {"kind": "independent"},
+          "topology": {"layout": "standalone", "indices": [0, 1], "per_skill": 2, "rotation_speed": 50}
         }
       },
-      "extra_weapons": [
-        {
-          "technology": 1108,
-          "skill": 11002,
-          "use_main_skill_range": false,
-          "damage_by_level": [7000, 14000, 21000, 28000, 35000, 42000, 49000, 56000, 63000],
-          "attack": {
-            "base_damage": 7000,
-            "min_range": 0,
-            "range": 140,
-            "attack_half_angle": 20,
-            "targets": {"ground": true, "air": false},
-            "lock_target": true,
-            "quick_switch_target": true,
-            "timing": {"interval": 3, "interval_offset": 0.3, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0.5},
-            "splash_radius": 4.5,
-            "projectile_strength": 3,
-            "weapons": {"mode": "standalone", "indices": [0, 1], "per_skill": 2, "rotation_speed": 50},
-            "melee": false,
-            "crosses_shields": false,
-            "path": {
-              "type": "projectile",
-              "count": 1,
-              "release_interval": 0.05,
-              "speed": 400,
-              "target_offset_radius": 0,
-              "evenly_allocate_targets": false,
-              "extra_search_range": 0,
-              "pre_flight_height": 0,
-              "simulated_motion": false,
-              "interceptible": false,
-              "max_life": 0
-            }
-          }
-        }
-      ],
       "price": {"supply": 500, "upgrade_supply": 250, "unlock_supply": 200},
       "experience": {"upgrade_exp": [1750, 3943, 6233, 7858, 9118, 10148, 11019, 11773], "loot_exp": [500, 1500, 2500, 3500, 4500, 5500, 6500, 7500, 8500]},
       "reactor_score": [400, 400, 400, 400, 400, 400, 400, 400, 400],
@@ -1357,7 +628,6 @@
       "deployable": true,
       "footprint": {"width": 50, "depth": 20},
       "research_limit": 4,
-      "main_skill": 25001,
       "formation": {"members": 3, "slot_size": 15, "footprint": {"width": 50, "depth": 20}},
       "domain": "air",
       "size": "medium",
@@ -1367,86 +637,23 @@
       "rotate_speed": 100,
       "has_body": false,
       "rvo": {"outer_radius": 8, "inner_radius": 3, "size": "m", "collider_priority": 6, "priority": 0.006},
-      "attack": {
-        "base_damage": 1087,
-        "min_range": 0,
-        "range": 65,
-        "attack_half_angle": 20,
-        "targets": {"ground": true, "air": true},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 3, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0.2, "backswing": 0, "cooling": 0.8},
-        "splash_radius": 3,
-        "projectile_strength": 3,
-        "weapons": {"mode": "normal", "indices": [0], "per_skill": 1},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "projectile",
-          "count": 2,
-          "release_interval": 0.3,
-          "speed": 170,
-          "target_offset_radius": 2,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": true,
-          "max_life": 48600
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "phantom_ray_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0], "per_skill": 1}
+        },
+        "sticky_oil_bomb": {
+          "order": 10,
+          "role": "extra",
+          "skill": "phantom_ray_sticky_oil_bomb",
+          "unlock": {"tech": "sticky_oil_bomb"},
+          "scheduling": {"kind": "independent"},
+          "topology": {"layout": "single", "indices": [1], "per_skill": 1}
         }
       },
-      "extra_weapons": [
-        {
-          "technology": 11025,
-          "skill": 25002,
-          "use_main_skill_range": false,
-          "damage_by_level": [],
-          "oil": {"fire_life_time": [7]},
-          "buff": {
-            "id": 400001,
-            "duration": 1,
-            "step_time": 0,
-            "divide": 0,
-            "additive": false,
-            "debuff": false,
-            "invincible": false,
-            "move_speed_value": 0,
-            "move_speed_rate": -2362232012,
-            "amplify_damage_rate": 0,
-            "attack_range_value": 0,
-            "current_life_rate": 0,
-            "disable_technology": false
-          },
-          "attack": {
-            "base_damage": 0,
-            "min_range": 0,
-            "range": 180,
-            "attack_half_angle": 360,
-            "targets": {"ground": true, "air": false},
-            "lock_target": true,
-            "quick_switch_target": true,
-            "timing": {"interval": 12, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0.2, "backswing": 0, "cooling": 0.8},
-            "splash_radius": 40,
-            "projectile_strength": 3,
-            "weapons": {"mode": "normal", "indices": [1], "per_skill": 1},
-            "melee": false,
-            "crosses_shields": false,
-            "path": {
-              "type": "projectile",
-              "count": 1,
-              "release_interval": 0.12,
-              "speed": 60,
-              "target_offset_radius": 30,
-              "evenly_allocate_targets": false,
-              "extra_search_range": 0,
-              "pre_flight_height": 0,
-              "simulated_motion": false,
-              "interceptible": true,
-              "max_life": 226800
-            }
-          }
-        }
-      ],
       "price": {"supply": 200, "upgrade_supply": 100, "unlock_supply": 50},
       "experience": {"upgrade_exp": [1100, 2479, 3918, 4939, 5732, 6379, 6926, 7400], "loot_exp": [67, 201, 335, 469, 603, 737, 871, 1005, 1139]},
       "reactor_score": [67, 67, 67, 67, 67, 67, 67, 67, 67],
@@ -1457,7 +664,6 @@
       "deployable": true,
       "footprint": {"width": 40, "depth": 20},
       "research_limit": 4,
-      "main_skill": 16001,
       "formation": {"members": 2, "slot_size": 20, "footprint": {"width": 40, "depth": 20}},
       "domain": "air",
       "size": "medium",
@@ -1467,32 +673,13 @@
       "rotate_speed": 80,
       "has_body": false,
       "rvo": {"outer_radius": 8, "inner_radius": 3, "size": "m", "collider_priority": 6, "priority": 0.006},
-      "attack": {
-        "base_damage": 2814,
-        "min_range": 0,
-        "range": 120,
-        "attack_half_angle": 20,
-        "targets": {"ground": true, "air": true},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 3.4, "interval_offset": 0.8, "initial_cooldown": 0, "prepare": 1, "attack_point": 0, "backswing": 0, "cooling": 0},
-        "splash_radius": 0,
-        "projectile_strength": 3,
-        "weapons": {"mode": "normal", "indices": [0], "per_skill": 1},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 400,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "phoenix_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0], "per_skill": 1}
         }
       },
       "price": {"supply": 200, "upgrade_supply": 100, "unlock_supply": 50},
@@ -1505,7 +692,6 @@
       "deployable": true,
       "footprint": {"width": 40, "depth": 40},
       "research_limit": 4,
-      "main_skill": 27001,
       "formation": {"members": 1, "slot_size": 40, "footprint": {"width": 40, "depth": 40}},
       "domain": "air",
       "size": "huge",
@@ -1515,45 +701,24 @@
       "rotate_speed": 60,
       "has_body": false,
       "rvo": {"outer_radius": 8, "inner_radius": 3, "size": "m", "collider_priority": 8, "priority": 0.006},
-      "attack": {
-        "base_damage": 5027,
-        "min_range": 0,
-        "range": 110,
-        "attack_half_angle": 60,
-        "targets": {"ground": true, "air": true},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 4.6, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0.5},
-        "splash_radius": 0,
-        "weapons": {"mode": "group", "indices": [0, 1, 2], "per_skill": 1, "fusillade": true, "allow_same_target": false, "fixed_to_body": true},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {"type": "direct"}
-      },
-      "extra_weapons": [
-        {
-          "technology": 110271,
-          "skill": 27002,
-          "use_main_skill_range": false,
-          "damage_by_level": [],
-          "damage_rate": 1,
-          "attack": {
-            "base_damage": 0,
-            "min_range": 0,
-            "range": 10,
-            "attack_half_angle": 360,
-            "targets": {"ground": true, "air": true},
-            "lock_target": true,
-            "quick_switch_target": true,
-            "timing": {"interval": 4.6, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0.5},
-            "splash_radius": 0,
-            "weapons": {"mode": "group", "indices": [3, 4], "per_skill": 1, "fusillade": true, "allow_same_target": false, "fixed_to_body": true},
-            "melee": false,
-            "crosses_shields": false,
-            "path": {"type": "direct"}
-          }
+      "skill_slots": {
+        "fork": {
+          "order": 10,
+          "role": "extra",
+          "skill": "raiden_main",
+          "unlock": {"tech": "fork"},
+          "scheduling": {"kind": "join_group", "target_slot": "main"},
+          "topology": {"layout": "group", "indices": [3, 4], "per_skill": 1, "fusillade": true, "allow_same_target": false, "fixed_to_body": true},
+          "overrides": {"range_offset": 10, "attack_half_angle": 360}
+        },
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "raiden_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "group", "indices": [0, 1, 2], "per_skill": 1, "fusillade": true, "allow_same_target": false, "fixed_to_body": true}
         }
-      ],
+      },
       "price": {"supply": 400, "upgrade_supply": 200, "unlock_supply": 200},
       "experience": {"upgrade_exp": [2400, 5408, 8548, 10777, 12505, 13917, 15111, 16146], "loot_exp": [400, 1200, 2000, 2800, 3600, 4400, 5200, 6000, 6800]},
       "reactor_score": [350, 350, 350, 350, 350, 350, 350, 350, 350],
@@ -1564,7 +729,6 @@
       "deployable": true,
       "footprint": {"width": 30, "depth": 30},
       "research_limit": 4,
-      "main_skill": 5001,
       "formation": {"members": 1, "slot_size": 30, "footprint": {"width": 30, "depth": 30}},
       "domain": "ground",
       "size": "medium",
@@ -1574,46 +738,26 @@
       "rotate_speed": 100,
       "has_body": false,
       "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 8, "priority": 1},
-      "attack": {
-        "base_damage": 3560,
-        "min_range": 0,
-        "range": 6,
-        "attack_half_angle": 40,
-        "targets": {"ground": true, "air": false},
-        "lock_target": true,
-        "quick_switch_target": false,
-        "timing": {"interval": 0.9, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0.4, "backswing": 0.45, "cooling": 0},
-        "splash_radius": 6,
-        "weapons": {"mode": "normal", "indices": [0, 1], "per_skill": 2},
-        "melee": true,
-        "crosses_shields": true,
-        "path": {"type": "direct"}
-      },
-      "extra_weapons": [
-        {
-          "technology": 1109,
-          "skill": 5002,
-          "use_main_skill_range": false,
-          "damage_by_level": [],
-          "damage_rate": 1.4,
-          "attack": {
-            "base_damage": 0,
-            "min_range": 0,
-            "range": 25,
-            "attack_half_angle": 360,
-            "targets": {"ground": true, "air": false},
-            "lock_target": true,
-            "quick_switch_target": false,
-            "timing": {"interval": 1.5, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0.6, "backswing": 0.5, "cooling": 0},
-            "splash_radius": 35,
-            "weapons": {"mode": "normal", "indices": [], "per_skill": 0},
-            "melee": true,
-            "crosses_shields": true,
-            "self_splash": true,
-            "path": {"type": "around", "select_radius": 25, "target_count": 2}
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "rhino_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0, 1], "per_skill": 2}
+        },
+        "whirlwind": {
+          "order": 10,
+          "role": "extra",
+          "skill": "rhino_whirlwind",
+          "unlock": {"tech": "whirlwind"},
+          "scheduling": {"kind": "transient_preemptive", "preempts": "main"},
+          "topology": {"layout": "single", "indices": [], "per_skill": 0},
+          "policy": {
+            "modifiers": {"attributes": "main", "equipment": "main", "skill_effects": "main_and_extra", "hit_callbacks": "corrected_main", "range_channel": "main"}
           }
         }
-      ],
+      },
       "price": {"supply": 200, "upgrade_supply": 100, "unlock_supply": 50},
       "experience": {"upgrade_exp": [1150, 2591, 4096, 5164, 5992, 6669, 7241, 7736], "loot_exp": [200, 600, 1000, 1400, 1800, 2200, 2600, 3000, 3400]},
       "reactor_score": [200, 200, 200, 200, 200, 200, 200, 200, 200],
@@ -1624,7 +768,6 @@
       "deployable": true,
       "footprint": {"width": 30, "depth": 30},
       "research_limit": 4,
-      "main_skill": 21001,
       "formation": {"members": 1, "slot_size": 30, "footprint": {"width": 30, "depth": 30}},
       "domain": "ground",
       "size": "medium",
@@ -1635,110 +778,39 @@
       "has_body": true,
       "independent_aim": false,
       "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 7, "priority": 0.3},
-      "attack": {
-        "base_damage": 6537,
-        "min_range": 0,
-        "range": 95,
-        "attack_half_angle": 15,
-        "targets": {"ground": true, "air": false},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 3.2, "interval_offset": 0.6, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-        "splash_radius": 5,
-        "projectile_strength": 3,
-        "weapons": {"mode": "normal", "indices": [0, 2], "per_skill": 2, "mount": "mech_body"},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 300,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
+      "skill_slots": {
+        "anti_air_missile": {
+          "order": 10,
+          "role": "extra",
+          "skill": "sabertooth_anti_air_missile",
+          "unlock": {"tech": "anti_air_missile"},
+          "scheduling": {"kind": "independent"},
+          "topology": {"layout": "single", "indices": [3], "per_skill": 1},
+          "policy": {"range_source": {"kind": "main_plus_offset", "offset": 0}}
+        },
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "sabertooth_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0, 2], "per_skill": 2, "mount": "mech_body"}
+        },
+        "secondary_armament": {
+          "order": 20,
+          "role": "extra",
+          "skill": "sabertooth_secondary_armament",
+          "unlock": {"tech": "secondary_armament"},
+          "scheduling": {"kind": "independent"},
+          "topology": {
+            "layout": "standalone",
+            "indices": [4, 5],
+            "per_skill": 1,
+            "rotation_speed": 90,
+            "arcs": [{"default": 315, "left": 135, "right": 45}, {"default": 45, "left": 45, "right": 135}]
+          },
+          "policy": {"range_source": {"kind": "main_plus_offset", "offset": 2}}
         }
       },
-      "extra_weapons": [
-        {
-          "technology": 110211,
-          "skill": 21003,
-          "use_main_skill_range": true,
-          "damage_by_level": [2000, 4000, 6000, 8000, 10000, 12000, 14000, 16000, 18000],
-          "attack": {
-            "base_damage": 2000,
-            "min_range": 0,
-            "range": 2,
-            "attack_half_angle": 1,
-            "targets": {"ground": true, "air": false},
-            "lock_target": true,
-            "quick_switch_target": true,
-            "timing": {"interval": 4, "interval_offset": 0.6, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-            "splash_radius": 3,
-            "projectile_strength": 3,
-            "weapons": {
-              "mode": "standalone",
-              "indices": [4, 5],
-              "per_skill": 1,
-              "rotation_speed": 90,
-              "arcs": [{"default": 315, "left": 135, "right": 45}, {"default": 45, "left": 45, "right": 135}]
-            },
-            "melee": false,
-            "crosses_shields": false,
-            "path": {
-              "type": "projectile",
-              "count": 1,
-              "release_interval": 0,
-              "speed": 300,
-              "target_offset_radius": 0,
-              "evenly_allocate_targets": false,
-              "extra_search_range": 0,
-              "pre_flight_height": 0,
-              "simulated_motion": false,
-              "interceptible": false,
-              "max_life": 0
-            }
-          }
-        },
-        {
-          "technology": 110212,
-          "skill": 21002,
-          "use_main_skill_range": true,
-          "damage_by_level": [2000, 4000, 6000, 8000, 10000, 12000, 14000, 16000, 18000],
-          "attack": {
-            "base_damage": 2000,
-            "min_range": 0,
-            "range": 0,
-            "attack_half_angle": 360,
-            "targets": {"ground": false, "air": true},
-            "lock_target": true,
-            "quick_switch_target": true,
-            "timing": {"interval": 3, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-            "splash_radius": 3,
-            "projectile_strength": 3,
-            "weapons": {"mode": "normal", "indices": [3], "per_skill": 1},
-            "melee": false,
-            "crosses_shields": false,
-            "path": {
-              "type": "projectile",
-              "count": 1,
-              "release_interval": 1,
-              "speed": 150,
-              "target_offset_radius": 0,
-              "evenly_allocate_targets": false,
-              "extra_search_range": 0,
-              "pre_flight_height": 0,
-              "simulated_motion": false,
-              "interceptible": true,
-              "max_life": 168000
-            }
-          }
-        }
-      ],
       "price": {"supply": 200, "upgrade_supply": 100},
       "experience": {"upgrade_exp": [1300, 2929, 4630, 5837, 6774, 7539, 8185, 8746], "loot_exp": [200, 600, 1000, 1400, 1800, 2200, 2600, 3000, 3400]},
       "reactor_score": [200, 200, 200, 200, 200, 200, 200, 200, 200],
@@ -1749,7 +821,6 @@
       "deployable": true,
       "footprint": {"width": 40, "depth": 40},
       "research_limit": 4,
-      "main_skill": 23001,
       "formation": {"members": 1, "slot_size": 40, "footprint": {"width": 40, "depth": 40}},
       "domain": "ground",
       "size": "huge",
@@ -1761,20 +832,14 @@
       "independent_aim": false,
       "rvo": {"outer_radius": 15, "inner_radius": 9, "size": "xl", "collider_priority": 9, "priority": 0.009},
       "underground": {"enter": 1, "exit": 1.5, "exit_keep": 1, "attack_range": 30},
-      "attack": {
-        "base_damage": 9726,
-        "min_range": 0,
-        "range": 60,
-        "attack_half_angle": 30,
-        "targets": {"ground": true, "air": false},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 2.5, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 1, "backswing": 1.5, "cooling": 0},
-        "splash_radius": 12,
-        "weapons": {"mode": "normal", "indices": [0], "per_skill": 1},
-        "melee": true,
-        "crosses_shields": true,
-        "path": {"type": "direct"}
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "sandworm_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0], "per_skill": 1}
+        }
       },
       "price": {"supply": 400, "upgrade_supply": 200, "unlock_supply": 200},
       "experience": {"upgrade_exp": [2000, 4506, 7124, 8981, 10421, 11598, 12593, 13455], "loot_exp": [400, 1200, 2000, 2800, 3600, 4400, 5200, 6000, 6800]},
@@ -1786,7 +851,6 @@
       "deployable": true,
       "footprint": {"width": 30, "depth": 30},
       "research_limit": 4,
-      "main_skill": 19001,
       "formation": {"members": 1, "slot_size": 30, "footprint": {"width": 30, "depth": 30}},
       "domain": "ground",
       "size": "medium",
@@ -1797,32 +861,13 @@
       "has_body": true,
       "independent_aim": false,
       "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 8, "priority": 0.008},
-      "attack": {
-        "base_damage": 10650,
-        "min_range": 0,
-        "range": 100,
-        "attack_half_angle": 20,
-        "targets": {"ground": true, "air": false},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 4.5, "interval_offset": 0.6, "initial_cooldown": 0, "prepare": 0.5, "attack_point": 0, "backswing": 0, "cooling": 0},
-        "splash_radius": 15,
-        "projectile_strength": 3,
-        "weapons": {"mode": "normal", "indices": [0], "per_skill": 1},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0.2,
-          "speed": 300,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "scorpion_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0], "per_skill": 1}
         }
       },
       "price": {"supply": 300, "upgrade_supply": 150, "unlock_supply": 50},
@@ -1835,7 +880,6 @@
       "deployable": true,
       "footprint": {"width": 50, "depth": 20},
       "research_limit": 4,
-      "main_skill": 13001,
       "formation": {"members": 5, "slot_size": 10, "footprint": {"width": 50, "depth": 20}},
       "domain": "ground",
       "size": "medium",
@@ -1846,32 +890,13 @@
       "has_body": true,
       "independent_aim": false,
       "rvo": {"outer_radius": 5.5, "inner_radius": 3.5, "size": "m", "collider_priority": 4, "priority": 0.2},
-      "attack": {
-        "base_damage": 608,
-        "min_range": 0,
-        "range": 95,
-        "attack_half_angle": 15,
-        "targets": {"ground": true, "air": false},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 4.5, "interval_offset": 0.6, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-        "splash_radius": 5,
-        "projectile_strength": 3,
-        "weapons": {"mode": "normal", "indices": [0], "per_skill": 1},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 300,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "sledgehammer_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0], "per_skill": 1}
         }
       },
       "price": {"supply": 200, "upgrade_supply": 100},
@@ -1883,7 +908,6 @@
       "id": 1002,
       "deployable": false,
       "research_limit": 4,
-      "main_skill": 1002001,
       "formation": {"members": 6, "slot_size": 20, "footprint": {"width": 20, "depth": 20}},
       "domain": "ground",
       "size": "small",
@@ -1893,22 +917,15 @@
       "rotate_speed": 100,
       "has_body": false,
       "rvo": {"outer_radius": 2, "inner_radius": 1.5, "size": "xs", "collider_priority": 3, "priority": 0.002},
-      "attack": {
-        "base_damage": 2500,
-        "min_range": 0,
-        "range": 1,
-        "attack_half_angle": 40,
-        "targets": {"ground": true, "air": false},
-        "lock_target": false,
-        "quick_switch_target": false,
-        "timing": {"interval": 0, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-        "splash_radius": 12,
-        "weapons": {"mode": "normal", "indices": [0], "per_skill": 1},
-        "melee": true,
-        "crosses_shields": false,
-        "path": {"type": "suicide"}
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "spider_mine_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0], "per_skill": 1}
+        }
       },
-      "explosion": {"damage": "attack", "damage_multiplier": 1, "friendly_fire": true},
       "experience": {"upgrade_exp": [170, 383, 606, 763, 886, 986, 1070, 1144], "loot_exp": [6, 18, 30, 42, 54, 66, 78, 90, 102]},
       "reactor_score": [6, 6, 6, 6, 6, 6, 6, 6, 6]
     },
@@ -1917,7 +934,6 @@
       "deployable": true,
       "footprint": {"width": 50, "depth": 20},
       "research_limit": 4,
-      "main_skill": 8001,
       "formation": {"members": 4, "slot_size": 12, "footprint": {"width": 50, "depth": 20}},
       "domain": "ground",
       "size": "medium",
@@ -1927,52 +943,13 @@
       "rotate_speed": 120,
       "has_body": false,
       "rvo": {"outer_radius": 6, "inner_radius": 3, "size": "m", "collider_priority": 5, "priority": 0.005},
-      "attack": {
-        "base_damage": 55,
-        "min_range": 0,
-        "range": 45,
-        "attack_half_angle": 20,
-        "targets": {"ground": true, "air": false},
-        "lock_target": true,
-        "quick_switch_target": false,
-        "timing": {"interval": 0.2, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0.4, "attack_point": 0, "backswing": 0, "cooling": 0},
-        "splash_radius": 0,
-        "weapons": {"mode": "normal", "indices": [0, 1], "per_skill": 2},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "laser",
-          "damage_multipliers": [
-            0.0399999998,
-            0.062213219,
-            0.14939072216,
-            0.31796517293,
-            0.57870310592,
-            0.93999999994,
-            1.40886107902,
-            1.99135817192,
-            2.69288527733,
-            3.51831789548,
-            4.47211988783,
-            5.55841903831,
-            6.78106268053,
-            8.14365997096,
-            9.64961484727,
-            11.30215227953,
-            13.10433955374,
-            15.0591037944,
-            17.16924658022,
-            19.43745627883,
-            21.86631855764,
-            24.45832542703,
-            27.21588307829,
-            30.14131872868,
-            33.23688663729,
-            36.5047734254,
-            39.94710280397,
-            43.56593979755,
-            47.36329453462
-          ]
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "steel_ball_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0, 1], "per_skill": 2}
         }
       },
       "price": {"supply": 200, "upgrade_supply": 100},
@@ -1985,7 +962,6 @@
       "deployable": true,
       "footprint": {"width": 50, "depth": 20},
       "research_limit": 4,
-      "main_skill": 12001,
       "formation": {"members": 4, "slot_size": 12, "footprint": {"width": 50, "depth": 20}},
       "domain": "ground",
       "size": "medium",
@@ -1996,32 +972,13 @@
       "has_body": true,
       "independent_aim": false,
       "rvo": {"outer_radius": 6.5, "inner_radius": 3, "size": "m", "collider_priority": 4, "priority": 0.004},
-      "attack": {
-        "base_damage": 772,
-        "min_range": 70,
-        "range": 180,
-        "attack_half_angle": 20,
-        "targets": {"ground": true, "air": false},
-        "lock_target": false,
-        "quick_switch_target": true,
-        "timing": {"interval": 6.6, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0.9, "backswing": 0, "cooling": 0},
-        "splash_radius": 5.5,
-        "projectile_strength": 3,
-        "weapons": {"mode": "normal", "indices": [0, 1], "per_skill": 2},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "projectile",
-          "count": 4,
-          "release_interval": 0.15,
-          "speed": 60,
-          "target_offset_radius": 30,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": true,
-          "max_life": 42000
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "stormcaller_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0, 1], "per_skill": 2}
         }
       },
       "price": {"supply": 200, "upgrade_supply": 100, "unlock_supply": 50},
@@ -2034,7 +991,6 @@
       "deployable": true,
       "footprint": {"width": 30, "depth": 30},
       "research_limit": 4,
-      "main_skill": 24001,
       "formation": {"members": 1, "slot_size": 30, "footprint": {"width": 30, "depth": 30}},
       "domain": "ground",
       "size": "medium",
@@ -2045,68 +1001,23 @@
       "has_body": true,
       "independent_aim": false,
       "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 7, "priority": 0.5},
-      "attack": {
-        "base_damage": 496,
-        "min_range": 0,
-        "range": 80,
-        "attack_half_angle": 15,
-        "targets": {"ground": true, "air": false},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 0.6, "interval_offset": 0.05, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-        "splash_radius": 5,
-        "projectile_strength": 3,
-        "weapons": {"mode": "normal", "indices": [0], "per_skill": 1},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 420,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "tarantula_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0], "per_skill": 1}
+        },
+        "spider_mine": {
+          "order": 10,
+          "role": "extra",
+          "skill": "tarantula_spider_mine",
+          "unlock": {"tech": "spider_mine"},
+          "scheduling": {"kind": "transient_preemptive", "preempts": "main"},
+          "topology": {"layout": "single", "indices": [], "per_skill": 0}
         }
       },
-      "extra_weapons": [
-        {
-          "technology": 11024,
-          "skill": 24002,
-          "use_main_skill_range": false,
-          "damage_by_level": [],
-          "production": {
-            "unit_type_id": 1002,
-            "level": "parent",
-            "max_batch": 0,
-            "max_alive": 99,
-            "per_time": 2,
-            "interval": 15,
-            "appear": 2,
-            "frame": "parent_body",
-            "offsets": [{"x": 20, "y": 40}, {"x": -20, "y": 40}]
-          },
-          "attack": {
-            "base_damage": 0,
-            "min_range": 0,
-            "range": 80,
-            "attack_half_angle": 360,
-            "targets": {"ground": false, "air": false},
-            "lock_target": false,
-            "quick_switch_target": false,
-            "timing": {"interval": 0, "interval_offset": 0, "initial_cooldown": 0, "prepare": 1.5, "attack_point": 0, "backswing": 0, "cooling": 0},
-            "splash_radius": 0,
-            "weapons": {"mode": "normal", "indices": [], "per_skill": 0},
-            "melee": false,
-            "crosses_shields": false,
-            "path": {"type": "support"}
-          }
-        }
-      ],
       "price": {"supply": 200, "upgrade_supply": 100},
       "experience": {"upgrade_exp": [1500, 3380, 5343, 6735, 7816, 8698, 9445, 10091], "loot_exp": [200, 600, 1000, 1400, 1800, 2200, 2600, 3000, 3400]},
       "reactor_score": [200, 200, 200, 200, 200, 200, 200, 200, 200],
@@ -2117,7 +1028,6 @@
       "deployable": true,
       "footprint": {"width": 40, "depth": 20},
       "research_limit": 4,
-      "main_skill": 22001,
       "formation": {"members": 2, "slot_size": 20, "footprint": {"width": 40, "depth": 20}},
       "domain": "ground",
       "size": "medium",
@@ -2128,85 +1038,23 @@
       "has_body": true,
       "independent_aim": false,
       "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 7, "priority": 0.1},
-      "attack": {
-        "base_damage": 93,
-        "min_range": 0,
-        "range": 100,
-        "attack_half_angle": 20,
-        "targets": {"ground": true, "air": true},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 0.2, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-        "splash_radius": 5,
-        "projectile_strength": 3,
-        "weapons": {"mode": "normal", "indices": [0, 2], "per_skill": 2},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 400,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": true,
-          "interceptible": false,
-          "max_life": 0
+      "skill_slots": {
+        "air_defense_mark": {
+          "order": 10,
+          "role": "extra",
+          "skill": "typhoon_air_defense_mark",
+          "unlock": {"tech": "air_defense_mark"},
+          "scheduling": {"kind": "independent"},
+          "topology": {"layout": "standalone", "indices": [1], "per_skill": 1}
+        },
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "typhoon_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0, 2], "per_skill": 2}
         }
       },
-      "extra_weapons": [
-        {
-          "technology": 1102022,
-          "skill": 22003,
-          "use_main_skill_range": false,
-          "damage_by_level": [],
-          "buff": {
-            "id": 11022,
-            "duration": 10,
-            "step_time": 0.5,
-            "divide": 0,
-            "additive": false,
-            "debuff": true,
-            "invincible": false,
-            "move_speed_value": 0,
-            "move_speed_rate": 0,
-            "amplify_damage_rate": 1288490188,
-            "attack_range_value": -20,
-            "current_life_rate": 0,
-            "disable_technology": false
-          },
-          "attack": {
-            "base_damage": 0,
-            "min_range": 0,
-            "range": 160,
-            "attack_half_angle": 360,
-            "targets": {"ground": false, "air": true},
-            "lock_target": false,
-            "quick_switch_target": true,
-            "timing": {"interval": 10, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-            "splash_radius": 100,
-            "projectile_strength": 3,
-            "weapons": {"mode": "standalone", "indices": [1], "per_skill": 1},
-            "melee": false,
-            "crosses_shields": false,
-            "path": {
-              "type": "projectile",
-              "count": 1,
-              "release_interval": 0,
-              "speed": 140,
-              "target_offset_radius": 0,
-              "evenly_allocate_targets": false,
-              "extra_search_range": 0,
-              "pre_flight_height": 0,
-              "simulated_motion": false,
-              "interceptible": true,
-              "max_life": 120000
-            }
-          }
-        }
-      ],
       "price": {"supply": 300, "upgrade_supply": 150, "unlock_supply": 50},
       "experience": {"upgrade_exp": [1950, 4394, 6946, 8756, 10160, 11308, 12278, 13118], "loot_exp": [150, 450, 750, 1050, 1350, 1650, 1950, 2250, 2550]},
       "reactor_score": [125, 125, 125, 125, 125, 125, 125, 125, 125],
@@ -2217,7 +1065,6 @@
       "deployable": true,
       "footprint": {"width": 40, "depth": 20},
       "research_limit": 4,
-      "main_skill": 30001,
       "formation": {"members": 3, "slot_size": 13, "footprint": {"width": 40, "depth": 20}},
       "domain": "ground",
       "size": "small",
@@ -2227,32 +1074,13 @@
       "rotate_speed": 120,
       "has_body": false,
       "rvo": {"outer_radius": 5, "inner_radius": 3, "size": "s", "collider_priority": 4, "priority": 0.005},
-      "attack": {
-        "base_damage": 1087,
-        "min_range": 0,
-        "range": 100,
-        "attack_half_angle": 20,
-        "targets": {"ground": true, "air": false},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 3.3, "interval_offset": 0.3, "initial_cooldown": 0, "prepare": 0, "attack_point": 0.5, "backswing": 0, "cooling": 0},
-        "splash_radius": 0,
-        "projectile_strength": 3,
-        "weapons": {"mode": "normal", "indices": [0], "per_skill": 1},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 600,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "void_eye_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0], "per_skill": 1}
         }
       },
       "price": {"supply": 100, "upgrade_supply": 50},
@@ -2265,7 +1093,6 @@
       "deployable": true,
       "footprint": {"width": 20, "depth": 20},
       "research_limit": 4,
-      "main_skill": 31001,
       "formation": {"members": 1, "slot_size": 20, "footprint": {"width": 20, "depth": 20}},
       "domain": "ground",
       "size": "medium",
@@ -2275,20 +1102,14 @@
       "rotate_speed": 80,
       "has_body": false,
       "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 7, "priority": 0.5},
-      "attack": {
-        "base_damage": 1633,
-        "min_range": 0,
-        "range": 85,
-        "attack_half_angle": 60,
-        "targets": {"ground": true, "air": false},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 1.8, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-        "splash_radius": 0,
-        "weapons": {"mode": "group", "indices": [0], "per_skill": 1, "fusillade": true, "allow_same_target": false},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {"type": "direct"}
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "vortex_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "group", "indices": [0], "per_skill": 1, "fusillade": true, "allow_same_target": false}
+        }
       },
       "price": {"supply": 100, "upgrade_supply": 50},
       "experience": {"upgrade_exp": [750, 1690, 2671, 3368, 3908, 4349, 4722, 5046], "loot_exp": [100, 300, 500, 700, 900, 1100, 1300, 1500, 1700]},
@@ -2300,7 +1121,6 @@
       "deployable": true,
       "footprint": {"width": 40, "depth": 40},
       "research_limit": 4,
-      "main_skill": 3001,
       "formation": {"members": 1, "slot_size": 40, "footprint": {"width": 40, "depth": 40}},
       "domain": "ground",
       "size": "huge",
@@ -2311,122 +1131,31 @@
       "has_body": true,
       "independent_aim": false,
       "rvo": {"outer_radius": 15, "inner_radius": 9, "size": "xl", "collider_priority": 9, "priority": 0.009},
-      "attack": {
-        "base_damage": 75,
-        "min_range": 0,
-        "range": 95,
-        "attack_half_angle": 30,
-        "targets": {"ground": true, "air": false},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 0.1, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-        "splash_radius": 15,
-        "projectile_strength": 3,
-        "fire_damage": true,
-        "weapons": {"mode": "normal", "indices": [0, 1], "per_skill": 2},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 450,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": true,
-          "interceptible": false,
-          "max_life": 0
+      "skill_slots": {
+        "incendiary_bomb": {
+          "order": 10,
+          "role": "extra",
+          "skill": "vulcan_incendiary_bomb",
+          "unlock": {"tech": "incendiary_bomb"},
+          "scheduling": {"kind": "independent"},
+          "topology": {"layout": "single", "indices": [2, 3], "per_skill": 2}
+        },
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "vulcan_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0, 1], "per_skill": 2}
+        },
+        "sticky_oil_bomb": {
+          "order": 20,
+          "role": "extra",
+          "skill": "vulcan_sticky_oil_bomb",
+          "unlock": {"tech": "sticky_oil_bomb"},
+          "scheduling": {"kind": "independent"},
+          "topology": {"layout": "single", "indices": [2, 3], "per_skill": 2}
         }
       },
-      "extra_weapons": [
-        {
-          "technology": 1103,
-          "skill": 3002,
-          "use_main_skill_range": false,
-          "damage_by_level": [],
-          "fire": {"life_time": [12]},
-          "attack": {
-            "base_damage": 0,
-            "min_range": 40,
-            "range": 180,
-            "attack_half_angle": 360,
-            "targets": {"ground": true, "air": false},
-            "lock_target": false,
-            "quick_switch_target": true,
-            "timing": {"interval": 16, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-            "splash_radius": 18,
-            "projectile_strength": 3,
-            "weapons": {"mode": "normal", "indices": [2, 3], "per_skill": 2},
-            "melee": false,
-            "crosses_shields": false,
-            "path": {
-              "type": "projectile",
-              "count": 10,
-              "release_interval": 0.12,
-              "speed": 60,
-              "target_offset_radius": 70,
-              "evenly_allocate_targets": false,
-              "extra_search_range": 0,
-              "pre_flight_height": 60,
-              "simulated_motion": false,
-              "interceptible": true,
-              "max_life": 145800
-            }
-          }
-        },
-        {
-          "technology": 11010,
-          "skill": 3003,
-          "use_main_skill_range": false,
-          "damage_by_level": [],
-          "oil": {"fire_life_time": [12]},
-          "buff": {
-            "id": 400001,
-            "duration": 1,
-            "step_time": 0,
-            "divide": 0,
-            "additive": false,
-            "debuff": false,
-            "invincible": false,
-            "move_speed_value": 0,
-            "move_speed_rate": -2362232012,
-            "amplify_damage_rate": 0,
-            "attack_range_value": 0,
-            "current_life_rate": 0,
-            "disable_technology": false
-          },
-          "attack": {
-            "base_damage": 0,
-            "min_range": 40,
-            "range": 180,
-            "attack_half_angle": 360,
-            "targets": {"ground": true, "air": false},
-            "lock_target": false,
-            "quick_switch_target": true,
-            "timing": {"interval": 16, "interval_offset": 0, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0},
-            "splash_radius": 18,
-            "projectile_strength": 3,
-            "weapons": {"mode": "normal", "indices": [2, 3], "per_skill": 2},
-            "melee": false,
-            "crosses_shields": false,
-            "path": {
-              "type": "projectile",
-              "count": 10,
-              "release_interval": 0.12,
-              "speed": 60,
-              "target_offset_radius": 70,
-              "evenly_allocate_targets": false,
-              "extra_search_range": 0,
-              "pre_flight_height": 60,
-              "simulated_motion": false,
-              "interceptible": true,
-              "max_life": 145800
-            }
-          }
-        }
-      ],
       "price": {"supply": 400, "upgrade_supply": 200, "unlock_supply": 200},
       "experience": {"upgrade_exp": [2200, 5453, 8620, 10866, 12609, 14033, 15237, 16280], "loot_exp": [400, 1200, 2000, 2800, 3600, 4400, 5200, 6000, 6800]},
       "reactor_score": [350, 350, 350, 350, 350, 350, 350, 350, 350],
@@ -2437,7 +1166,6 @@
       "deployable": true,
       "footprint": {"width": 70, "depth": 70},
       "research_limit": 6,
-      "main_skill": 17001,
       "formation": {"members": 1, "slot_size": 70, "footprint": {"width": 70, "depth": 70}},
       "domain": "ground",
       "size": "huge",
@@ -2449,44 +1177,25 @@
       "independent_aim": false,
       "mech_search": true,
       "rvo": {"outer_radius": 34.2, "inner_radius": 28.5, "size": "xxl", "collider_priority": 10, "priority": 0.1},
-      "attack": {
-        "base_damage": 7520,
-        "min_range": 0,
-        "range": 100,
-        "attack_half_angle": 10,
-        "targets": {"ground": true, "air": false},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 1.8, "interval_offset": 0.3, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 0, "cooling": 0.5},
-        "splash_radius": 4.5,
-        "projectile_strength": 3,
-        "weapons": {
-          "mode": "standalone",
-          "indices": [0, 1, 2, 3],
-          "per_skill": 1,
-          "rotation_speed": 90,
-          "arcs": [
-            {"default": 340, "left": 105, "right": 35},
-            {"default": 240, "left": 95, "right": 85},
-            {"default": 20, "left": 35, "right": 105},
-            {"default": 120, "left": 85, "right": 95}
-          ]
-        },
-        "melee": false,
-        "crosses_shields": false,
-        "default_rotation_search": true,
-        "path": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0.05,
-          "speed": 300,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "war_factory_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {
+            "layout": "standalone",
+            "indices": [0, 1, 2, 3],
+            "per_skill": 1,
+            "rotation_speed": 90,
+            "arcs": [
+              {"default": 340, "left": 105, "right": 35},
+              {"default": 240, "left": 95, "right": 85},
+              {"default": 20, "left": 35, "right": 105},
+              {"default": 120, "left": 85, "right": 95}
+            ],
+            "default_rotation_search": true
+          }
         }
       },
       "price": {"supply": 800, "upgrade_supply": 400, "unlock_supply": 350, "wears_equipment": false},
@@ -2499,7 +1208,6 @@
       "deployable": true,
       "footprint": {"width": 50, "depth": 20},
       "research_limit": 4,
-      "main_skill": 6001,
       "formation": {"members": 12, "slot_size": 8, "footprint": {"width": 50, "depth": 20}},
       "domain": "air",
       "size": "small",
@@ -2509,32 +1217,13 @@
       "rotate_speed": 120,
       "has_body": false,
       "rvo": {"outer_radius": 3.5, "inner_radius": 2, "size": "s", "collider_priority": 4, "priority": 0.004},
-      "attack": {
-        "base_damage": 202,
-        "min_range": 0,
-        "range": 50,
-        "attack_half_angle": 20,
-        "targets": {"ground": true, "air": true},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 1.4, "interval_offset": 0.4, "initial_cooldown": 0, "prepare": 0, "attack_point": 0, "backswing": 1.5, "cooling": 0},
-        "splash_radius": 0,
-        "projectile_strength": 3,
-        "weapons": {"mode": "normal", "indices": [0], "per_skill": 1},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 250,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
+      "skill_slots": {
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "wasp_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "single", "indices": [0], "per_skill": 1}
         }
       },
       "price": {"supply": 200, "upgrade_supply": 100, "unlock_supply": 50},
@@ -2547,7 +1236,6 @@
       "deployable": true,
       "footprint": {"width": 30, "depth": 30},
       "research_limit": 4,
-      "main_skill": 18001,
       "formation": {"members": 1, "slot_size": 30, "footprint": {"width": 30, "depth": 30}},
       "domain": "air",
       "size": "medium",
@@ -2558,71 +1246,24 @@
       "has_body": false,
       "free_move": true,
       "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 8, "priority": 0.0008},
-      "attack": {
-        "base_damage": 381,
-        "min_range": 0,
-        "range": 60,
-        "attack_half_angle": 360,
-        "targets": {"ground": true, "air": true},
-        "lock_target": true,
-        "quick_switch_target": true,
-        "timing": {"interval": 1.6, "interval_offset": 0.2, "initial_cooldown": 0, "prepare": 0.4, "attack_point": 0, "backswing": 0, "cooling": 0},
-        "splash_radius": 8,
-        "projectile_strength": 3,
-        "weapons": {"mode": "group", "indices": [0, 1, 2, 3], "per_skill": 1, "fusillade": false, "allow_same_target": true, "rotation_speed": 90},
-        "melee": false,
-        "crosses_shields": false,
-        "path": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 200,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
+      "skill_slots": {
+        "floating_artillery_array": {
+          "order": 10,
+          "role": "extra",
+          "skill": "wraith_main",
+          "unlock": {"tech": "floating_artillery_array"},
+          "scheduling": {"kind": "join_group", "target_slot": "main"},
+          "topology": {"layout": "group", "indices": [4, 5, 6, 7], "per_skill": 1, "fusillade": false, "allow_same_target": true, "rotation_speed": 90},
+          "overrides": {"range_offset": 5, "attack_half_angle": 360}
+        },
+        "main": {
+          "order": 0,
+          "role": "main",
+          "skill": "wraith_main",
+          "scheduling": {"kind": "primary"},
+          "topology": {"layout": "group", "indices": [0, 1, 2, 3], "per_skill": 1, "fusillade": false, "allow_same_target": true, "rotation_speed": 90}
         }
       },
-      "extra_weapons": [
-        {
-          "technology": 110181,
-          "skill": 18002,
-          "use_main_skill_range": false,
-          "damage_by_level": [],
-          "damage_rate": 1,
-          "attack": {
-            "base_damage": 0,
-            "min_range": 0,
-            "range": 5,
-            "attack_half_angle": 360,
-            "targets": {"ground": true, "air": true},
-            "lock_target": true,
-            "quick_switch_target": true,
-            "timing": {"interval": 1.6, "interval_offset": 0.2, "initial_cooldown": 0, "prepare": 0.4, "attack_point": 0, "backswing": 0, "cooling": 0},
-            "splash_radius": 8,
-            "projectile_strength": 3,
-            "weapons": {"mode": "group", "indices": [4, 5, 6, 7], "per_skill": 1, "fusillade": false, "allow_same_target": true, "rotation_speed": 90},
-            "melee": false,
-            "crosses_shields": false,
-            "path": {
-              "type": "projectile",
-              "count": 1,
-              "release_interval": 0,
-              "speed": 200,
-              "target_offset_radius": 0,
-              "evenly_allocate_targets": false,
-              "extra_search_range": 0,
-              "pre_flight_height": 0,
-              "simulated_motion": false,
-              "interceptible": false,
-              "max_life": 0
-            }
-          }
-        }
-      ],
       "price": {"supply": 300, "upgrade_supply": 150, "unlock_supply": 50},
       "experience": {"upgrade_exp": [2250, 5070, 8014, 10103, 11724, 13047, 14167, 15137], "loot_exp": [300, 900, 1500, 2100, 2700, 3300, 3900, 4500, 5100]},
       "reactor_score": [250, 250, 250, 250, 250, 250, 250, 250, 250],

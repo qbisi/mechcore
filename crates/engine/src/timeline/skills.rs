@@ -4,8 +4,9 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use mechcore_document::build_catalog::{
-    AttackConfig, AttackPath, AttackTiming, CommanderSkillEffectSpec, WeaponMode,
+use mechcore_document::build_catalog::{AttackTiming, CommanderSkillEffectSpec};
+use mechcore_document::skills::{
+    CadenceGate, EmpPolicy, SkillDelivery, SkillSlotRole, SkillSpec, SlotScheduling, WeaponLayout,
 };
 use mechcore_document::{CompiledCatalog, Layout};
 use mechcore_mcfr::{
@@ -14,11 +15,17 @@ use mechcore_mcfr::{
 };
 use serde::Serialize;
 
-use super::keys::technology_key;
 use super::{TICKS_PER_SECOND, centimetres};
 
-/// Whether a skill slot belongs to the unit's main skill or a technology extra
-/// weapon.
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+
+/// Whether a skill slot belongs to the unit's main skill or an extra slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SkillRole {
@@ -26,32 +33,67 @@ pub enum SkillRole {
     Extra,
 }
 
-/// High-level delivery kind of a skill slot, derived directly from the build
-/// catalog's [`AttackPath`].
+/// Physical delivery kind of a skill slot, derived directly from [`SkillDelivery`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum SkillPathKind {
+pub enum SkillDeliveryKind {
     Projectile,
-    Direct,
-    Suicide,
-    Support,
-    Around,
+    Instant,
     Laser,
     ControlBeam,
     Sweep,
+    GateProduction,
 }
 
-impl From<&AttackPath> for SkillPathKind {
-    fn from(path: &AttackPath) -> Self {
-        match path {
-            AttackPath::Projectile { .. } => Self::Projectile,
-            AttackPath::Direct => Self::Direct,
-            AttackPath::Suicide => Self::Suicide,
-            AttackPath::Support => Self::Support,
-            AttackPath::Around { .. } => Self::Around,
-            AttackPath::Laser { .. } => Self::Laser,
-            AttackPath::ControlBeam { .. } => Self::ControlBeam,
-            AttackPath::Sweep { .. } => Self::Sweep,
+impl From<&SkillDelivery> for SkillDeliveryKind {
+    fn from(delivery: &SkillDelivery) -> Self {
+        match delivery {
+            SkillDelivery::Projectile { .. } => Self::Projectile,
+            SkillDelivery::Instant => Self::Instant,
+            SkillDelivery::Laser { .. } => Self::Laser,
+            SkillDelivery::ControlBeam { .. } => Self::ControlBeam,
+            SkillDelivery::Sweep { .. } => Self::Sweep,
+            SkillDelivery::GateProduction { .. } => Self::GateProduction,
+        }
+    }
+}
+
+/// Cross-slot macro scheduling discriminant projected from [`SlotScheduling`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlotSchedulingKind {
+    Primary,
+    Independent,
+    JoinGroup,
+    SideArm,
+    TransientPreemptive,
+    FsmControlled,
+}
+
+impl From<&SlotScheduling> for SlotSchedulingKind {
+    fn from(scheduling: &SlotScheduling) -> Self {
+        match scheduling {
+            SlotScheduling::Primary => Self::Primary,
+            SlotScheduling::Independent => Self::Independent,
+            SlotScheduling::JoinGroup { .. } => Self::JoinGroup,
+            SlotScheduling::SideArm { .. } => Self::SideArm,
+            SlotScheduling::TransientPreemptive { .. } => Self::TransientPreemptive,
+            SlotScheduling::FsmControlled => Self::FsmControlled,
+        }
+    }
+}
+
+/// Fast-path cadence gate discriminant projected from [`CadenceGate`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CadenceGateKind {
+    AroundEnemyCount,
+}
+
+impl From<CadenceGate> for CadenceGateKind {
+    fn from(gate: CadenceGate) -> Self {
+        match gate {
+            CadenceGate::AroundEnemyCount { .. } => Self::AroundEnemyCount,
         }
     }
 }
@@ -105,7 +147,7 @@ pub struct SweepStroke {
     pub crosses_shields: bool,
 }
 
-/// Static authoritative metadata for one unit skill slot.
+/// Static authoritative metadata for one unit runtime skill subslot.
 #[allow(
     clippy::struct_excessive_bools,
     reason = "serialized skill slot metadata carries independent capability flags"
@@ -113,25 +155,33 @@ pub struct SweepStroke {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SkillSlotMeta {
     pub slot: u16,
+    pub slot_id: String,
+    pub subslot_index: u16,
+    pub skill_slug: String,
     pub skill_key: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tech_key: Option<String>,
     pub role: SkillRole,
-    pub kind: SkillPathKind,
+    pub delivery_kind: SkillDeliveryKind,
+    pub scheduling: SlotSchedulingKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cadence_gate: Option<CadenceGateKind>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub self_destruct: bool,
     pub melee: bool,
-    pub weapon_mode: WeaponMode,
+    pub weapon_layout: WeaponLayout,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub fusillade: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub preemptive: bool,
+    /// Nominal transition window in logic ticks for permanent preemptive skills
+    /// (also populates [`PreemptiveSpan::duration_ticks`]).
+    #[serde(skip_serializing_if = "is_zero_u32")]
+    pub preemptive_duration_ticks: u32,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub emp_immune: bool,
     pub weapon_indices: Vec<i32>,
     pub timing: SkillTiming,
-    /// Nominal catalog transition window for permanent preemptive skills,
-    /// used to populate [`PreemptiveSpan::duration_ticks`].
-    #[serde(skip)]
-    pub(crate) preemptive_duration_ticks: u32,
 }
 
 /// One attack cycle extracted directly from MCFR `EnabledSkill` transitions and
@@ -309,19 +359,16 @@ pub(crate) fn collect_emp_buff_ids(catalog: &CompiledCatalog) -> HashSet<u32> {
             ids.insert(ri.buff.id);
         }
     }
-    for unit in catalog.raw.units.values() {
-        for extra in &unit.extra_weapons {
-            if let Some(buff) = &extra.buff
-                && buff.disable_technology
-            {
+    for skill in catalog.raw.skills.values() {
+        for buff in skill.all_buffs() {
+            if buff.disable_technology {
                 ids.insert(buff.id);
             }
-            if let Some(pre) = &extra.preemptive
-                && let Some(buff) = &pre.buff
-                && buff.disable_technology
-            {
-                ids.insert(buff.id);
-            }
+        }
+    }
+    for buff in catalog.behaviors.all_self_buffs() {
+        if buff.disable_technology {
+            ids.insert(buff.id);
         }
     }
     ids
@@ -330,85 +377,95 @@ pub(crate) fn collect_emp_buff_ids(catalog: &CompiledCatalog) -> HashSet<u32> {
 /// Resolves the deterministic unit skill slot table and optional
 /// runtime sweep configuration for a unit type on its `original_team`.
 #[must_use]
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "Q32.32 transition delays are small durations exact enough in f64 for tick rounding"
+)]
 pub(crate) fn resolve_unit_skills(
     catalog: &CompiledCatalog,
     unit_kind: &str,
     original_team: u32,
     layout: &Layout,
 ) -> (Vec<SkillSlotMeta>, Option<SweepRuntimeConfig>) {
-    let Some(spec) = catalog.raw.units.get(unit_kind) else {
+    if !catalog.raw.units.contains_key(unit_kind) {
         return (Vec::new(), None);
-    };
+    }
     let techs: HashSet<i32> = super::layout_side_techs(layout, original_team)
         .iter()
         .copied()
         .collect();
+    let unit_techs = catalog.raw.technologies.get(unit_kind);
     let mut sweep_config = None;
-    let skills = spec
-        .resolve_skill_slots(&techs)
+    let skills = catalog
+        .raw
+        .resolve_unit_skill_slots(unit_kind, &techs)
         .into_iter()
         .map(|resolved| {
-            let extra_weapon = (!resolved.is_main)
-                .then(|| {
-                    spec.extra_weapons
-                        .iter()
-                        .find(|ew| ew.skill == resolved.skill_id)
-                })
-                .flatten();
-            let preemptive_cfg = extra_weapon.and_then(|ew| ew.preemptive.as_ref());
-            let preemptive = preemptive_cfg.is_some();
-            let preemptive_duration_ticks = preemptive_cfg
-                .and_then(|p| p.ammo_empty.as_ref())
-                .map_or(0, |ae| {
-                    if ae.transition > 0.0 {
-                        super::ticks_from_seconds(ae.transition)
-                    } else {
-                        0
-                    }
-                });
-            let emp_immune = resolved
-                .tech_id
-                .is_some_and(|tid| super::tech_ignores_emp(catalog, unit_kind, tid));
+            let tech_kind = resolved
+                .tech_slug
+                .and_then(|slug| unit_techs?.get(slug).map(|t| t.effect.kind.as_str()));
+            let permanent_delay_q32 =
+                catalog
+                    .behaviors
+                    .slot_permanent_preemption(unit_kind, resolved.slot_id, tech_kind);
+            let preemptive = permanent_delay_q32.is_some();
+            let preemptive_duration_ticks = permanent_delay_q32.map_or(0, |delay_q32| {
+                if delay_q32 > 0 {
+                    super::ticks_from_seconds(
+                        delay_q32 as f64 / mechcore_document::fixed::Q32_ONE as f64,
+                    )
+                } else {
+                    0
+                }
+            });
+            let emp_immune = resolved.role == SkillSlotRole::Extra
+                && (resolved.slot_spec.effective_policy().emp == EmpPolicy::Immune
+                    || resolved
+                        .tech_id
+                        .is_some_and(|tid| super::tech_ignores_emp(catalog, unit_kind, tid)));
             if sweep_config.is_none()
                 && let Some(cfg) = resolve_sweep_runtime_config(
                     catalog,
                     unit_kind,
                     resolved.slot,
-                    resolved.skill_id,
-                    resolved.attack,
+                    resolved.skill_slug,
+                    resolved.skill,
                     &techs,
                 )
             {
                 sweep_config = Some(cfg);
             }
-            let tech_key = resolved.tech_id.and_then(|tid| {
-                technology_key(catalog, Some(unit_kind), tid).map(ToOwned::to_owned)
-            });
-            let skill_key = if resolved.is_main {
+            let tech_key = resolved.tech_slug.map(ToOwned::to_owned);
+            let skill_key = if resolved.role == SkillSlotRole::Main {
                 "main".to_owned()
             } else if let Some(ref key) = tech_key {
                 key.clone()
             } else {
-                format!("extra_{}", resolved.slot)
+                resolved.slot_id.to_owned()
             };
             SkillSlotMeta {
                 slot: resolved.slot,
+                slot_id: resolved.slot_id.to_owned(),
+                subslot_index: resolved.subslot_index,
+                skill_slug: resolved.skill_slug.to_owned(),
                 skill_key,
                 tech_key,
-                role: if resolved.is_main {
-                    SkillRole::Main
-                } else {
-                    SkillRole::Extra
+                role: match resolved.role {
+                    SkillSlotRole::Main => SkillRole::Main,
+                    SkillSlotRole::Extra => SkillRole::Extra,
                 },
-                kind: SkillPathKind::from(&resolved.attack.path),
-                melee: resolved.attack.melee,
-                weapon_mode: resolved.attack.weapons.mode,
-                fusillade: resolved.attack.weapons.fusillade.unwrap_or(false),
+                delivery_kind: SkillDeliveryKind::from(&resolved.skill.delivery),
+                scheduling: SlotSchedulingKind::from(&resolved.slot_spec.scheduling),
+                cadence_gate: resolved.skill.cadence.gate.map(CadenceGateKind::from),
+                self_destruct: resolved.skill.is_self_destruct(),
+                melee: resolved.skill.targeting.melee,
+                weapon_layout: resolved.slot_spec.topology.layout,
+                fusillade: resolved.slot_spec.topology.fusillade.unwrap_or(false),
                 preemptive,
+                preemptive_duration_ticks,
                 emp_immune,
                 weapon_indices: resolved.weapon_indices,
-                timing: SkillTiming::from(&resolved.attack.timing),
-                preemptive_duration_ticks,
+                timing: SkillTiming::from(&resolved.skill.cadence.timing),
             }
         })
         .collect();
@@ -424,18 +481,18 @@ fn resolve_sweep_runtime_config(
     catalog: &CompiledCatalog,
     unit_kind: &str,
     slot: u16,
-    skill_id: i32,
-    attack: &AttackConfig,
+    skill_slug: &str,
+    skill: &SkillSpec,
     techs: &HashSet<i32>,
 ) -> Option<SweepRuntimeConfig> {
-    let AttackPath::Sweep {
+    let SkillDelivery::Sweep {
         perpendicular,
         length,
         width,
         damage_times,
         damage_interval,
         ..
-    } = &attack.path
+    } = &skill.delivery
     else {
         return None;
     };
@@ -448,15 +505,18 @@ fn resolve_sweep_runtime_config(
         perpendicular: *perpendicular,
         reverse: false,
         fixed_direction: false,
-        crosses_shields: attack.crosses_shields,
+        crosses_shields: skill.targeting.crosses_shields,
         duration_ticks: duration_ticks.max(1),
     };
     let intensify = catalog.raw.technologies.get(unit_kind).and_then(|map| {
         map.values().find(|tech| {
             techs.contains(&tech.id)
                 && tech.effect.kind == "sweepSkillIntensifyTechDatas"
-                && (tech.effect.sweep_skill_id == 0
-                    || tech.effect.sweep_skill_id == i64::from(skill_id))
+                && tech
+                    .effect
+                    .sweep_skill
+                    .as_deref()
+                    .is_none_or(|target| target == skill_slug)
         })
     });
     let changed = |b: u32, delta: i32| {
@@ -469,7 +529,7 @@ fn resolve_sweep_runtime_config(
         perpendicular: tech.effect.sweep_perpendicular,
         reverse: tech.effect.sweep_reverse,
         fixed_direction: tech.effect.sweep_fixed_direction,
-        crosses_shields: attack.crosses_shields,
+        crosses_shields: skill.targeting.crosses_shields,
         duration_ticks: duration_ticks.max(1),
     });
     let intensify_emp_immune = intensify.is_some_and(|tech| tech.effect.ignore_electric_effect);
@@ -588,28 +648,39 @@ pub(crate) fn ensure_observed_slots(
     for state in observed_skills {
         while skills.len() <= usize::from(state.skill_slot) {
             let slot = u16::try_from(skills.len()).unwrap_or(u16::MAX);
+            let slot_id = if slot == 0 {
+                "main".to_owned()
+            } else {
+                format!("extra_{slot}")
+            };
             skills.push(SkillSlotMeta {
                 slot,
-                skill_key: if slot == 0 {
-                    "main".to_owned()
-                } else {
-                    format!("extra_{slot}")
-                },
+                slot_id: slot_id.clone(),
+                subslot_index: 0,
+                skill_slug: slot_id.clone(),
+                skill_key: slot_id,
                 tech_key: None,
                 role: if slot == 0 {
                     SkillRole::Main
                 } else {
                     SkillRole::Extra
                 },
-                kind: SkillPathKind::Direct,
+                delivery_kind: SkillDeliveryKind::Instant,
+                scheduling: if slot == 0 {
+                    SlotSchedulingKind::Primary
+                } else {
+                    SlotSchedulingKind::Independent
+                },
+                cadence_gate: None,
+                self_destruct: false,
                 melee: false,
-                weapon_mode: WeaponMode::Normal,
+                weapon_layout: WeaponLayout::Single,
                 fusillade: false,
                 preemptive: false,
+                preemptive_duration_ticks: 0,
                 emp_immune: false,
                 weapon_indices: Vec::new(),
                 timing: SkillTiming::default(),
-                preemptive_duration_ticks: 0,
             });
         }
     }
@@ -1279,14 +1350,21 @@ mod tests {
         };
         let slot_metas = vec![SkillSlotMeta {
             slot: 1,
+            slot_id: "around_spin".to_owned(),
+            subslot_index: 0,
+            skill_slug: "around_spin".to_owned(),
             skill_key: "around_spin".to_owned(),
             tech_key: Some("around_spin".to_owned()),
             role: SkillRole::Extra,
-            kind: SkillPathKind::Around,
+            delivery_kind: SkillDeliveryKind::Instant,
+            scheduling: SlotSchedulingKind::TransientPreemptive,
+            cadence_gate: Some(CadenceGateKind::AroundEnemyCount),
+            self_destruct: false,
             melee: true,
-            weapon_mode: WeaponMode::Normal,
+            weapon_layout: WeaponLayout::Single,
             fusillade: false,
             preemptive: false,
+            preemptive_duration_ticks: 0,
             emp_immune: false,
             weapon_indices: vec![0],
             timing: SkillTiming {
@@ -1295,7 +1373,6 @@ mod tests {
                 backswing_ms: 500,
                 cooling_ms: 0,
             },
-            preemptive_duration_ticks: 0,
         }];
 
         // Case A: EMP disables slot 1 mid-windup at tick 12, but blow lands at tick 20.

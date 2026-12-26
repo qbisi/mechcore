@@ -497,8 +497,11 @@ impl Simulation {
         let actor = &self.actors[&id];
         let skill = self.skill(skill_ref).group_skill(slot);
         let technology = match skill_ref.slot {
-            SkillSlot::Main => self.skill(skill_ref).joined(slot).map(|row| row.technology),
-            SkillSlot::Extra(index) => Some(actor.skills.extras[index].rules.technology),
+            SkillSlot::Main => self
+                .skill(skill_ref)
+                .joined(slot)
+                .and_then(|row| row.technology),
+            SkillSlot::Extra(index) => actor.skills.extras[index].rules.technology,
         };
         let mut stats = std::borrow::Cow::Borrowed(&actor.stats);
         if matches!(skill_ref.slot, SkillSlot::Extra(_)) {
@@ -672,8 +675,10 @@ impl Simulation {
         let mut attacker = self.attacker(skill_ref.owner)?;
         attacker.skill = skill_ref;
         attacker.attack = &rules.attack;
-        // Extra skills with `damage_rate > 0.0` share the main skill's stat
-        // overlays; independent extras read only their own corrections.
+        // Extra skills sharing the main attribute overlay read `actor.stats`;
+        // independent (`Own`) slots read only their own corrections.
+        let uses_main_attrs = rules.policy.modifiers.attributes
+            == mechcore_document::skills::AttributeChannelScope::Main;
         (
             attacker.targets,
             attacker.projectile_speed_add,
@@ -681,7 +686,7 @@ impl Simulation {
             attacker.projectile_burst_add,
             attacker.lock_target,
             attacker.min_range,
-        ) = if rules.damage_rate > 0.0 {
+        ) = if uses_main_attrs {
             (
                 actor.stats.targets(rules.attack.targets),
                 actor.stats.projectile_speed_add(),
@@ -717,16 +722,15 @@ impl Simulation {
         attacker.score_offsets = ScoreOffsets::default();
         attacker.life_priority = false;
         // Effective range is computed via `slot_attack_range_q32` (covering
-        // main-range inheritance, grouped-skill parent offsets, independent
-        // extra-skill overlays, and uncorrected melee ranges).
+        // `policy.range_source`, independent extra-skill overlays, and melee).
         attacker.attack_range = q32_to_space_rounded(self.slot_attack_range_q32(skill_ref, 0));
         let against = self.attack_domain(extra.skill.named_attack_target());
         attacker.attack_damage = self
             .extra_skill_damage(actor, extra, skill_ref, Some(against))
             .ok()?;
-        // Splash and interval inherit main overlays when `damage_rate > 0.0`,
+        // Splash and interval inherit main overlays when `attributes == Main`,
         // or use the extra skill's own corrections otherwise.
-        let own = (rules.damage_rate <= 0.0).then_some(extra.skill_corrections.as_slice());
+        let own = (!uses_main_attrs).then_some(extra.skill_corrections.as_slice());
         attacker.splash_radius = actor
             .stats
             .splash_of(rules.attack.splash_radius(), own)
@@ -957,14 +961,15 @@ impl Simulation {
                     if self.actors[&id].rules.underground.is_some()))
     }
 
-    /// Skill-level visibility gate: self-splash skills still check distance to
-    /// their retained target even while hidden or stealthed.
+    /// Skill-level visibility gate: skills with `impact.retained_reaches_stealth`
+    /// still check distance to their retained target even while hidden or stealthed.
     pub(in crate::fight) fn skill_reaches_hidden(
         &self,
         skill_ref: SkillRef,
         visibility: Visibility,
     ) -> bool {
-        self.skill_rules(skill_ref).self_splash || self.reaches_hidden(skill_ref.owner, visibility)
+        self.skill_rules(skill_ref).impact.retained_reaches_stealth
+            || self.reaches_hidden(skill_ref.owner, visibility)
     }
 
     /// Returns whether `target` is alive and within the skill's attack half-angle.
@@ -1099,9 +1104,8 @@ impl Simulation {
         // Grouped rows draw once per `per_skill` weapons; standalone extra
         // rows are already split into individual `ExtraSkill` entries.
         let weapons = &attacker.attack.weapons;
-        let skills = match (weapons.mode, skill_ref.slot) {
-            (WeaponMode::Normal | WeaponMode::SideArm, _)
-            | (WeaponMode::Standalone, SkillSlot::Extra(_)) => 1,
+        let skills = match (weapons.layout, skill_ref.slot) {
+            (WeaponLayout::Single, _) | (WeaponLayout::Standalone, SkillSlot::Extra(_)) => 1,
             _ => weapons.count() / weapons.per_skill,
         };
         // Position each skill's clock at its sampled interval so it is ready

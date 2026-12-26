@@ -3,7 +3,7 @@
   "machines": [
     {
       "id": "life_preemptive_fsm",
-      "bind": { "kind": "skill_effect", "effect": "life_preemptive" },
+      "bind": { "kind": "slot", "unit": "fire_badger", "slot": "scorching_charge" },
       "initial": "dormant",
       "states": [{ "name": "dormant" }, { "name": "active" }],
       "transitions": [
@@ -16,7 +16,7 @@
               { "op": "alive" },
               { "op": "not", "guard": { "op": "has_permanent_preemption" } },
               { "op": "tech_enabled" },
-              { "op": "trunc_life_ratio_le", "ratio_q32": "skill:life_below_q32" }
+              { "op": "trunc_life_ratio_le", "ratio_q32": 2147483648 }
             ]
           },
           "to": "active",
@@ -26,7 +26,16 @@
             { "op": "set_motion_driver", "slot": "bound" },
             { "op": "reset_slot", "slot": "bound" },
             { "op": "enter_motion_idle" },
-            { "op": "apply_preemptive_buff" }
+            {
+              "op": "apply_self_buff",
+              "buff": {
+                "id": 6020,
+                "duration_q32": 42945377992704,
+                "step_q32": 2147483648,
+                "invincible": true,
+                "move_speed_value": 60
+              }
+            }
           ]
         }
       ]
