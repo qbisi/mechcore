@@ -6,7 +6,7 @@
 //! auto-recovery, shields, armor, domain bonuses, air-attack toggles,
 //! secondary damage, buffs, interception, production lines, bursts,
 //! execute thresholds, siege mode, wreckage recovery, rebirth,
-//! kill explosions, flight/landing, buff immunity, target
+//! kill explosions, buff immunity, target
 //! priority, death explosions, percent-life damage, chaining, cloaking,
 //! shield spawning, melee mode, and extra weapons). Unsupported kinds or
 //! unimplemented `special` fields fail closed by name.
@@ -36,9 +36,9 @@ use super::{
     providers::EffectProvider,
     sources::{
         AdditionalDamage, AutoRecovery, BuffSource, CarriedShield, Chain, ControlRecovery,
-        DeadExplosion, EnergyShield, FlyTech, KillExplosion, LifeSteal, MeleeMode,
-        MoveAbilityRangeItem, ProductionLine, Rebirth, RebirthFollow, RecoveryState,
-        RvoRadiusChange, SweepIntensify, WreckageRecovery,
+        DeadExplosion, EnergyShield, KillExplosion, LifeSteal, MeleeMode, MoveAbilityRangeItem,
+        ProductionLine, Rebirth, RebirthFollow, RecoveryState, RvoRadiusChange, SweepIntensify,
+        WreckageRecovery,
     },
 };
 
@@ -103,8 +103,6 @@ const REBIRTH: &str = "rebirthEffectTechologyDatas";
 const RVO_RADIUS_CHANGE: &str = "rVORadiusChangeTechnologyTechDatas";
 /// Catalog kind for kill-triggered explosion technologies.
 const KILL_EXPLOSION: &str = "killExplosionTechDatas";
-/// Catalog kind for ground/air domain-toggling technologies.
-const FLY: &str = "flyTechDatas";
 /// Catalog kind for buff-effect-immunity technologies.
 const IGNORE_BUFF_EFFECT: &str = "ignoreBuffEffectTechnologyDatas";
 /// Buff effect type code 0: move-speed rate modifiers.
@@ -125,7 +123,7 @@ const CHAIN: &str = "iterationHitDamageTechDatas";
 const MELEE: &str = "meleeModeTechData";
 
 /// Technology kinds implemented by this module.
-const IMPLEMENTED: [&str; 35] = [
+const IMPLEMENTED: [&str; 34] = [
     PLAIN,
     LIFESTEAL,
     AUTO_RECOVERY,
@@ -153,7 +151,6 @@ const IMPLEMENTED: [&str; 35] = [
     REBIRTH,
     RVO_RADIUS_CHANGE,
     KILL_EXPLOSION,
-    FLY,
     IGNORE_BUFF_EFFECT,
     SEARCH_TARGET_MODIFY,
     DEAD_EXPLOSIVE,
@@ -234,6 +231,9 @@ pub(crate) type Written = Vec<(Channel, Index, Correction)>;
     reason = "each flag is a separate interface the technology's class answers"
 )]
 pub(crate) struct Technology {
+    changes_modifier_domain: bool,
+    /// When present, whether air-target inversion includes independent extra skills.
+    invert_air_targeting: Option<bool>,
     /// Owning unit type name.
     pub(crate) unit: String,
     /// Per-level overlay corrections (level 1 first), or a fail-closed refusal
@@ -264,8 +264,6 @@ pub(crate) struct Technology {
     pub(crate) rvo_radius_change: Option<RvoRadiusChange>,
     /// Kill-triggered explosion source, if this technology grants one.
     pub(crate) kill_explosion: Option<KillExplosion>,
-    /// Domain-toggling flight/landing source, if this technology grants one.
-    pub(crate) fly: Option<FlyTech>,
     /// Whether this technology grants immunity to buff move-speed rates.
     pub(crate) ignores_speed_rate: bool,
     /// Whether this technology switches main-skill targeting to highest current
@@ -403,8 +401,6 @@ pub(crate) struct SingleSources {
     pub(crate) rvo_radius_change: Option<RvoRadiusChange>,
     /// Kill-triggered area explosion source.
     pub(crate) kill_explosion: Option<KillExplosion>,
-    /// Ground/air domain-toggling source.
-    pub(crate) fly: Option<FlyTech>,
     /// Whether main-skill targeting prioritizes highest current life first.
     pub(crate) life_priority: bool,
     /// On-death explosion source.
@@ -932,7 +928,16 @@ impl TechnologyEffects {
                 Ok(explosion) => (explosion, effect),
                 Err(why) => (None, Err(why)),
             };
+            let mut bound = document
+                .behaviors
+                .machines
+                .iter()
+                .filter(|machine| machine.bound_tech_ids.contains(&id));
             let technology = Technology {
+                changes_modifier_domain: bound.clone().any(|m| m.changes_modifier_domain),
+                invert_air_targeting: bound
+                    .any(|m| m.invert_air_targeting)
+                    .then_some(row.extra_skill_effect),
                 unit: row.unit.to_owned(),
                 exp_rate: row.exp_rate.clone(),
                 effect,
@@ -952,10 +957,6 @@ impl TechnologyEffects {
                     near_target_threshold_q32: row.rvo_near_target_threshold,
                 }),
                 kill_explosion,
-                fly: (row.kind == FLY).then_some(FlyTech {
-                    landing_q32: row.fly_landing_duration,
-                    extra_skills: row.extra_skill_effect,
-                }),
                 ignores_speed_rate: row.kind == IGNORE_BUFF_EFFECT && row.ignores_buff_effect,
                 life_priority: row.kind == SEARCH_TARGET_MODIFY,
                 melee: (row.kind == MELEE).then_some(MeleeMode {
@@ -1143,7 +1144,6 @@ impl TechnologyEffects {
                 .single
                 .rvo_radius_change
                 .or(technology.rvo_radius_change);
-            sources.single.fly = sources.single.fly.or(technology.fly);
             sources.ignores_speed_rate |= technology.ignores_speed_rate;
             sources.single.life_priority |= technology.life_priority;
             first(
@@ -1363,6 +1363,18 @@ impl TechnologyEffects {
             }))
     }
 
+    /// Domain-dependent loadout data declared by the bound behaviors.
+    pub(crate) fn domain_effects(&self, held: &[i32], unit_type: &str) -> (bool, Option<bool>) {
+        let mut matching = held
+            .iter()
+            .filter_map(|id| self.technologies.get(id))
+            .filter(|t| t.unit == unit_type);
+        (
+            matching.clone().any(|t| t.changes_modifier_domain),
+            matching.find_map(|t| t.invert_air_targeting),
+        )
+    }
+
     /// Returns the subset of `held` technologies on `unit_type` that can be
     /// disabled by EMP, preserving held order.
     pub(crate) fn switched(&self, held: &[i32], unit_type: &str) -> Vec<i32> {
@@ -1578,7 +1590,6 @@ fn provider_of(
         WRECKAGE => EffectProvider::WreckageRecovery,
         RVO_RADIUS_CHANGE => EffectProvider::RvoRadiusChange,
         KILL_EXPLOSION => EffectProvider::KillExplosion,
-        FLY => EffectProvider::FlyTech,
         IGNORE_BUFF_EFFECT => EffectProvider::IgnoreBuff,
         SEARCH_TARGET_MODIFY => EffectProvider::SkillSearchTarget,
         ADDITIONAL_DAMAGE => EffectProvider::AdditionalDamage,

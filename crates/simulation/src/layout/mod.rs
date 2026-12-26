@@ -1663,20 +1663,16 @@ fn technology_disable(
             let air_attack = refused
                 .hold(technologies.main_skill(held, type_name).map_err(on_side))?
                 .air_attack;
-            let fly = effects.single.fly.filter(|_| {
-                providers
-                    .get(&EffectProvider::FlyTech)
-                    .is_some_and(|ids| ids.contains(&technology))
-            });
+            let (changes_domain, invert_air) = technologies.domain_effects(held, type_name);
             Some(TechnologySwitch {
                 technology,
-                changes_domain: fly.is_some(),
+                changes_domain,
                 corrections: refused.hold(
                     technologies
                         .corrections(held, type_name, level)
                         .and_then(|mut written| {
                             written.extend(technologies.armor(held, type_name, level)?);
-                            if air_attack.is_some() || fly.is_some() {
+                            if air_attack.is_some() || invert_air.is_some() {
                                 written.extend(effects.corrections.iter().copied().filter(
                                     |(_, entry)| {
                                         entry.index == Index::AttackValueFor(UnitDomain::Air)
@@ -1689,7 +1685,7 @@ fn technology_disable(
                         .map_err(on_side),
                 )?,
                 inverse_air_extra_skills: air_attack.is_some_and(|source| source.extra_skills)
-                    || fly.is_some_and(|source| source.extra_skills),
+                    || invert_air == Some(true),
             })
         })
         .collect::<Option<Vec<_>>>()?;
@@ -1883,14 +1879,19 @@ fn worn(
         apply_equipment_air_attack(air_attack, rules, &mut corrections, &mut extra_weapons);
     }
     let mut domain_corrections = Vec::new();
-    if let Some(fly) = sources.single.fly {
+    let (changes_domain, invert_air) = loadouts
+        .technologies
+        .domain_effects(&side.techs.units, type_name);
+    if changes_domain {
         domain_corrections = refused.hold(
             loadouts
                 .officers
                 .by_domain(&side.techs.officers, rules)
                 .map_err(on_side),
         )?;
-        invert_air_attack(fly, rules, &mut corrections, &mut extra_weapons);
+    }
+    if let Some(extra_skills) = invert_air {
+        invert_air_attack(extra_skills, rules, &mut corrections, &mut extra_weapons);
     }
     let in_force = |error: String| refusal(Error::new(error));
     let mut hit_provider_order = EffectProvider::ALL.to_vec();
@@ -2324,7 +2325,7 @@ fn apply_equipment_air_attack(
 /// each affected skill's air-attack flag is inverted according to its own base
 /// targeting.
 fn invert_air_attack(
-    fly: crate::modifier::FlyTech,
+    extra_skills: bool,
     rules: &UnitConfig,
     corrections: &mut Vec<(Channel, Entry)>,
     extra_weapons: &mut [ExtraWeapon],
@@ -2339,7 +2340,7 @@ fn invert_air_attack(
         correction: Correction::Value(if air { -1 } else { 1 }),
     };
     corrections.push((Channel::Skill, turned(rules.attack.targets.air)));
-    if fly.extra_skills {
+    if extra_skills {
         for weapon in extra_weapons
             .iter_mut()
             .filter(|weapon| weapon.rules.damage_rate <= 0.0)

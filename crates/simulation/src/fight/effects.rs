@@ -41,7 +41,6 @@ impl Simulation {
                         self.add_auto_recovery(unit);
                     }
                 }
-                EffectProvider::FlyTech => self.enter_fly_fight(),
                 EffectProvider::IgnoreBuff => self.enter_ignore_buff_fight(),
                 EffectProvider::SkillSearchTarget => self.enter_life_priority_fight(),
                 EffectProvider::Fsm => self.enter_fsm_fight_early()?,
@@ -80,7 +79,6 @@ impl Simulation {
                 EffectProvider::InterceptMissile => self.activate_interception(unit),
                 EffectProvider::MechGroup => self.activate_group_unit(unit),
                 EffectProvider::WreckageRecovery => self.add_wreckage_unit(unit),
-                EffectProvider::FlyTech => self.add_fly_unit(unit),
                 EffectProvider::IgnoreBuff => self.add_ignore_buff_unit(unit),
                 EffectProvider::SkillSearchTarget => self.switch_life_priority(unit, true),
                 EffectProvider::Buff => self.activate_buff_cycles(unit),
@@ -134,7 +132,6 @@ impl Simulation {
                 EffectProvider::MechGroup => self.deactivate_group_unit(unit),
                 EffectProvider::WreckageRecovery => self.remove_wreckage_unit(unit),
                 EffectProvider::AutoRecovery => self.remove_auto_recovery(unit),
-                EffectProvider::FlyTech => self.remove_fly_unit(unit),
                 EffectProvider::IgnoreBuff => self.switch_ignore_buff(unit, false),
                 EffectProvider::SkillSearchTarget => self.switch_life_priority(unit, false),
                 EffectProvider::Buff => self.deactivate_buff_cycles(unit),
@@ -288,7 +285,6 @@ impl Simulation {
                     self.remove_wreckage_unit(actor_id);
                 }
             }
-            EffectProvider::FlyTech => self.switch_fly(actor_id, on),
             EffectProvider::IgnoreBuff => self.switch_ignore_buff(actor_id, on),
             EffectProvider::SkillSearchTarget => self.switch_life_priority(actor_id, on),
             EffectProvider::AutoRecovery => self.switch_auto_recovery(actor_id, on),

@@ -200,17 +200,6 @@ pub(crate) struct RvoRadiusChange {
     pub(crate) near_target_threshold_q32: i64,
 }
 
-/// Domain-toggling flight/landing technology: ground units gain flight and air
-/// targeting; aerial units land and lose air targeting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct FlyTech {
-    /// Transition duration when technologies are disabled and the unit reverts
-    /// to its base domain, in Q32.32 seconds.
-    pub(crate) landing_q32: i64,
-    /// Whether extra skills also invert their air-targeting flag.
-    pub(crate) extra_skills: bool,
-}
-
 /// Area explosion triggered whenever a hit from the unit's skill kills an enemy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(

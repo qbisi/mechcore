@@ -35,10 +35,10 @@
 | --- | --- | --- |
 | **主循环、部署与观测** | `mod.rs`、`run.rs`、`deploy.rs`、`preview.rs`、`observe.rs`、`identities.rs`、`statistics.rs`、`experience.rs`、`kills.rs`、`timers.rs`、`math.rs`、`grid.rs` | 单帧主循环推进、部署初始化与开战预搜索、零帧预览、流式观测、身份分配、统计与经验结算、定点数学 |
 | **战斗实体与拥有者接口** | `mech.rs`、`mech_group.rs`、`construction.rs`、`attacker.rs`、`tower.rs`、`important_unit.rs`、`pilot.rs` | 单位快照与生命状态、编队链接组、建筑技能载体、统一攻击者接口、能量塔摧毁与强化、重要单位规则 |
-| **索敌、移动与避障** | `search.rs`、`motion.rs`、`rvo.rs`、`path_finding.rs`、`building_collide.rs`、`underground.rs`、`fly.rs`、`super_deployment.rs` | 目标四叉树与索敌评分、移动状态机、采样 RVO 避障、大型单位绕塔寻路、建筑碰撞、潜地/升空切换与侧翼行军 |
+| **索敌、移动与避障** | `search.rs`、`motion.rs`、`rvo.rs`、`path_finding.rs`、`building_collide.rs`、`underground.rs`、`domain.rs`、`super_deployment.rs` | 目标四叉树与索敌评分、移动状态机、采样 RVO 避障、大型单位绕塔寻路、建筑碰撞、潜地、空地物理域与条件属性切换、侧翼行军 |
 | **技能状态机与攻击执行** | `skill/`（`mod.rs`、`check.rs`、`perform.rs`、`group.rs`、`extra.rs`、`side_arm.rs`、`around.rs`、`preemptive.rs`）、`projectile.rs`、`sweep.rs`、`line_range.rs`、`life_priority.rs` | 技能准备/攻击/冷却状态机、可攻击性与城墙/护盾目标校验、直击/弹道/激光/控制光束/扫射/先发/副武器/编组齐射执行与弹道飞行 |
 | **伤害、防御与战场对象** | `damage.rs`、`building_damage.rs`、`additional_damage.rs`、`explosion.rs`、`kill_explosion.rs`、`chain.rs`、`diffusion.rs`、`shield.rs`、`intercept.rs`、`mine.rs`、`terrain.rs`、`commander_skill.rs` | 统一伤害结算与范围溅射、连锁/扩散/自爆/击杀爆炸、战场与个人护盾、拦截装置、地雷、地面地形（火/油/酸）与战场技能 |
-| **状态增益与专项机制** | `effects.rs`、`buff_cycle.rs`、`ignore_buff.rs`、`control.rs`、`fsm.rs`、`recovery.rs`、`healing.rs`、`rebirth.rs`、`wreckage.rs`、`support_unit.rs` | 增益周期与免疫、控制光束转阵营、声明式状态机（潜地防御、反应装甲、隐身、潜行、攻城模式、移动结束后的攻击强化、命中触发的临时护盾、死亡生成酸液、周期清理地形、范围治疗）、自动回血与共享生命结算、复活队列、残骸回收与战中生产线召唤 |
+| **状态增益与专项机制** | `effects.rs`、`buff_cycle.rs`、`ignore_buff.rs`、`control.rs`、`fsm.rs`、`recovery.rs`、`healing.rs`、`rebirth.rs`、`wreckage.rs`、`support_unit.rs` | 增益周期与免疫、控制光束转阵营、声明式状态机（潜地防御、反应装甲、隐身、潜行、攻城模式、移动结束后的攻击强化、命中触发的临时护盾、死亡生成酸液、周期清理地形、范围治疗、空地转换）、自动回血与共享生命结算、复活队列、残骸回收与战中生产线召唤 |
 
 ### 战前修正与显式拒绝边界
 

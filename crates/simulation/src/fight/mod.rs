@@ -51,10 +51,10 @@ mod control;
 mod damage;
 mod deploy;
 mod diffusion;
+mod domain;
 mod effects;
 mod experience;
 mod explosion;
-mod fly;
 mod fsm;
 mod grid;
 mod healing;
@@ -333,13 +333,11 @@ struct Actor {
     /// active domain-toggle technology.
     pub(in crate::fight) domain: UnitDomain,
     /// Domain currently applied to domain-conditional stat overlays (may
-    /// temporarily differ from `domain` while a fly transition timer is pending).
+    /// temporarily differ from `domain` while a physical transition timer is pending).
     modifier_domain: UnitDomain,
     /// Domain used for the unit's current altitude placement (updated on
     /// position changes and physical domain switches).
     pub(in crate::fight) placed_domain: UnitDomain,
-    /// Pending domain-toggle transition timer `(due_step, target_flies)`.
-    fly_transition: Option<(u64, bool)>,
     /// While true, newly applied/refreshed buffs skip speed-change-rate modifiers.
     ignores_speed_rate: bool,
     /// Whether the main skill uses highest-current-life target selection.
