@@ -38,8 +38,6 @@ pub(crate) enum EffectProvider {
     ExtraSkill,
     /// Execute threshold on main-skill hits.
     DeadLine,
-    /// Terrain spawned on movement ability transitions.
-    MoveAbilityRangeItem,
     /// Linked unit group (damage sharing or group damage scaling).
     MechGroup,
     /// Carried battlefield barrier shield.
@@ -69,7 +67,7 @@ pub(crate) enum EffectProvider {
 impl EffectProvider {
     /// Canonical deterministic order in which providers are activated,
     /// deactivated, and switched on a unit.
-    pub(crate) const ALL: [Self; 27] = [
+    pub(crate) const ALL: [Self; 26] = [
         Self::InterceptMissile,
         Self::MechGroup,
         Self::LifeSteal,
@@ -85,7 +83,6 @@ impl EffectProvider {
         Self::MoveAbilitySummon,
         Self::ExtraSkill,
         Self::DeadLine,
-        Self::MoveAbilityRangeItem,
         Self::AdvancedEnergyShield,
         Self::FireIntensify,
         Self::RvoRadiusChange,

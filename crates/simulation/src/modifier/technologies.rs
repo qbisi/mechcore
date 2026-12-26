@@ -36,8 +36,8 @@ use super::{
     providers::EffectProvider,
     sources::{
         AdditionalDamage, BehaviorSource, BuffSource, CarriedShield, Chain, ControlRecovery,
-        EnergyShield, LifeSteal, MeleeMode, MoveAbilityRangeItem, ProductionLine, Rebirth,
-        RebirthFollow, RvoRadiusChange, SweepIntensify,
+        EnergyShield, LifeSteal, MeleeMode, ProductionLine, Rebirth, RebirthFollow,
+        RvoRadiusChange, SweepIntensify,
     },
 };
 
@@ -77,14 +77,6 @@ const MULTI_ATTACK: &str = "multiAttackTechnologies";
 /// Catalog kind for execute-threshold technologies.
 const DEAD_LINE: &str = "deadLineTechDatas";
 
-/// Catalog kind for movement-ability terrain-spawning technologies.
-const MOVE_ABILITY_RANGE_ITEM: &str = "moveAbilityRangeItemTechDatas";
-
-/// Movement-ability timing code 3: when surfacing finishes.
-const ON_EXIT_MOVE_END: i32 = 3;
-
-/// Movement type code 1: underground burrowing movement.
-const UNDERGROUND_MOVE: i32 = 1;
 /// Catalog kind for linked-group (damage-sharing / group-scaling) technologies.
 const DAMAGE_SHARE: &str = "damageShareTechnologies";
 /// Catalog kind for carried battlefield barrier technologies.
@@ -113,7 +105,7 @@ const CHAIN: &str = "iterationHitDamageTechDatas";
 const MELEE: &str = "meleeModeTechData";
 
 /// Technology kinds implemented by this module.
-const IMPLEMENTED: [&str; 30] = [
+const IMPLEMENTED: [&str; 29] = [
     PLAIN,
     LIFESTEAL,
     ENERGY_SHIELD,
@@ -132,7 +124,6 @@ const IMPLEMENTED: [&str; 30] = [
     MOVE_SUMMON,
     MULTI_ATTACK,
     DEAD_LINE,
-    MOVE_ABILITY_RANGE_ITEM,
     DAMAGE_SHARE,
     BARRIER,
     FIRE_INTENSIFY,
@@ -254,8 +245,6 @@ pub(crate) struct Technology {
     pub(crate) melee: Option<MeleeMode>,
     /// Control-beam conversion life-recovery source, if this technology grants one.
     pub(crate) control_recovery: Option<ControlRecovery>,
-    /// Sand-fog terrain spawned upon surfacing completion.
-    pub(crate) move_ability_range_item: Option<MoveAbilityRangeItem>,
     /// Sweep skill dimension and direction modifiers.
     pub(crate) sweep: Option<SweepIntensify>,
     /// Per-level flat incoming damage reduction table.
@@ -938,23 +927,6 @@ impl TechnologyEffects {
                     .then(|| (row.barrier_energy.clone(), row.barrier_radius.clone())),
                 fire_intensify: (row.kind == FIRE_INTENSIFY)
                     .then(|| (row.fire_range.clone(), row.fire_life_time.clone())),
-                move_ability_range_item: if row.kind == MOVE_ABILITY_RANGE_ITEM {
-                    let buff = row
-                        .buff
-                        .as_ref()
-                        .map(|buff| buffs::terrain_skill_buff(&who, buff))
-                        .transpose()
-                        .map_err(Error::new)?;
-                    Some(MoveAbilityRangeItem {
-                        range: row.range_item_range,
-                        life_time: row.range_item_life_time,
-                        attack_range_rate: row.fog_attack_range_rate,
-                        remote_damage_rate: row.reduce_damage_from_remote,
-                        buff,
-                    })
-                } else {
-                    None
-                },
                 sweep,
                 reduce_damage,
                 distance_intensify: row.kind == SEARCH_TARGET_SPECIFIC,
@@ -1148,24 +1120,6 @@ impl TechnologyEffects {
             .filter(|technology| technology.unit == unit_type)
             .filter_map(|technology| technology.production.clone())
             .collect())
-    }
-
-    /// Returns the first movement-ability terrain source granted to `unit_type`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error [`Self::corrections`] does.
-    pub(crate) fn move_ability_range_item(
-        &self,
-        held: &[i32],
-        unit_type: &str,
-    ) -> Result<Option<MoveAbilityRangeItem>> {
-        self.effects(held, unit_type)?;
-        Ok(held
-            .iter()
-            .filter_map(|id| self.technologies.get(id))
-            .filter(|technology| technology.unit == unit_type)
-            .find_map(|technology| technology.move_ability_range_item))
     }
 
     /// Returns the first execute-threshold source granted to `unit_type`,
@@ -1494,7 +1448,6 @@ fn provider_of(
         MOVE_SUMMON => EffectProvider::MoveAbilitySummon,
         EXTRA_WEAPON => EffectProvider::ExtraSkill,
         DEAD_LINE => EffectProvider::DeadLine,
-        MOVE_ABILITY_RANGE_ITEM => EffectProvider::MoveAbilityRangeItem,
         DAMAGE_SHARE => EffectProvider::MechGroup,
         BARRIER => EffectProvider::AdvancedEnergyShield,
         FIRE_INTENSIFY => EffectProvider::FireIntensify,
@@ -1567,15 +1520,6 @@ fn corrections_of(
             row.id,
             row.name,
             row.special.join(", ")
-        ));
-    }
-    if row.kind == MOVE_ABILITY_RANGE_ITEM
-        && (row.range_item_time != ON_EXIT_MOVE_END || row.range_item_move_type != UNDERGROUND_MOVE)
-    {
-        return Err(format!(
-            "technology {} ({}) leaves its terrain at MoveAbilityTimeType {} of MechMoveType \
-             {}, and only as an underground unit ends a surfacing is read",
-            row.id, row.name, row.range_item_time, row.range_item_move_type
         ));
     }
     provider_source_read(row)?;

@@ -30,21 +30,6 @@ pub(crate) enum BehaviorSource {
     Equipment(i32),
 }
 
-/// Sand-fog terrain spawned when an underground unit finishes surfacing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct MoveAbilityRangeItem {
-    /// Terrain radius in Q32.32 metres.
-    pub(crate) range: i64,
-    /// Terrain lifetime in Q32.32 seconds.
-    pub(crate) life_time: i64,
-    /// Direct attack-range rate in Q32.32 (used when `buff` is `None`).
-    pub(crate) attack_range_rate: i64,
-    /// Remote-damage impairment rate in Q32.32 applied to units inside.
-    pub(crate) remote_damage_rate: i64,
-    /// Optional buff-backed sand-fog effect applied to units inside.
-    pub(crate) buff: Option<crate::layout::SkillBuff>,
-}
-
 /// Post-death rebirth parameters: revives the unit after a wait period, either
 /// where it died or following a living ally.
 #[derive(Debug, Clone, PartialEq, Eq)]

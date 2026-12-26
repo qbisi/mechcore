@@ -40,14 +40,18 @@ impl Simulation {
             if dead.alive() || dead.last_damage_source.and_then(|(source, _)| source) != killer {
                 break;
             }
-            let mut hit = ActionContext::Hit(HitContext {
-                center: Center::Target(unit),
-                ends,
-                events,
-            });
+            let mut context = self.event_context(
+                owner,
+                FsmEvent::LethalHit,
+                Some(ActionContext::Hit(HitContext {
+                    center: Center::Target(unit),
+                    ends,
+                    events,
+                })),
+            );
             for &idx in indices.iter() {
                 if !disabled || !self.fsm_tech_switchable(owner, idx) {
-                    self.dispatch_with_context(idx, FsmEvent::LethalHit, 0, Some(&mut hit))?;
+                    self.dispatch_with_context(idx, &mut context)?;
                 }
             }
         }

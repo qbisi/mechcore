@@ -145,11 +145,13 @@
 | 事件 | 本次可用的对象或数据 | 动作与执行时点 |
 |---|---|---|
 | `move_exit_started` | 持有者本次退出移动的过渡 | `reduce_move_exit_time` 修改本次过渡。 |
+| `move_exit_finished` | 退出移动过渡结束时的持有者 | `create_terrain` 在恢复技能后生成科技地形。 |
+| `before_death_explosions` | 死亡爆炸前的持有者 | `create_terrain` 在爆炸结算前生成科技地形。 |
 | `lethal_hit` | 当前命中序列中符合归属条件的死亡单位 | `area_damage` 在继续扫描下一目标前结算。 |
 | `recent_target_death` | 命中记录中的死亡单位 | `share_target_max_life` 登记申请，收齐该目标的申请后分组结算。 |
 | `fatal_damage` | 外部伤害致死的持有者 | `queue_death_effect` 为本实例登记延迟效果。 |
 | `skill_release` | 绑定的自爆技能槽位 | `self_destruct` 立即清零生命，保留当步移动并登记延迟效果。 |
-| `death_effect` | 持有者的最终位置及自爆前生命值 | `area_damage` 在死亡效果阶段结算。技能绑定还可执行 `create_skill_terrain`。 |
+| `death_effect` | 持有者的最终位置及自爆前生命值 | `area_damage` 在死亡效果阶段结算。`create_terrain` 可读取科技或技能配置。 |
 | `tick` | 持有者及本阶段允许的范围目标 | `heal_self` 限 `after_deployment` 或 `late_healing`，`heal_area` 限 `late_healing`。 |
 | 增益事件 | 来源、命中单位、攻击者或持有者 | `apply_buff` 按[增益来源](#增益来源)规定的目标与时点写入。 |
 
@@ -251,7 +253,7 @@
 
 - `fatal_damage` 在外部致死时投递，`queue_death_effect` 让当前实例按死亡顺序接收 `death_effect`。`invincible` 和 `tech_enabled` 可用于入队判定，执行时重新检查守卫以反映致命命中的后续效果。结算引发的新死亡追加到本步队尾。
 - `before_death_explosions` 按本步死亡顺序在死亡爆炸前投递。`death` 在爆炸、召唤和重生处理后投递。`death_effects_active` 要求死亡效果已激活、单位不在行进中且科技未被禁用。
-- 自爆技能释放时向对应槽位投递 `skill_release`。`self_destruct` 保存剩余生命、清零生命并将当前实例入队，保留当步移动。`create_skill_terrain` 仅可用于绑定技能的 `death_effect`，按当前阵营在最终位置生成技能配置的地形。
+- 自爆技能释放时向对应槽位投递 `skill_release`。`self_destruct` 保存剩余生命、清零生命并将当前实例入队，保留当步移动。
 
 `area_damage` 必须提供 `damage`、`radius_q32`、`include_allies`、`scale_with_tower`、`chain`。事件决定中心、阵营、目标域和结算方式。
 
@@ -263,7 +265,11 @@
 
 - `clear_terrain` 以单位当前位置为圆心，清除双方匹配类型的地形格。`radius_m` 为整米值表达式，`add_collision_floor` 默认为假，为真时加上单位碰撞半径的整米部分。最终半径须在 0 至 2147483647 米之间。动作可直接使用字面量 0。通过 `tech:<path>` 取值时，科技序列化省略的零值字段按缺失处理。
 - `clear_terrain.kinds` 通过 `tech:<path>` 引用非空整数数组，按声明顺序处理。0、1、2、3、5 分别表示火、油、雾、酸、沙雾，加载时拒绝未知类型。
-- `create_buff_terrain` 在单位当前位置为其当前阵营生成地形，并记录来源单位。`source` 必须为 `tech:<path>`，引用包含半径 `range`（整米）、持续回合数 `rounds` 和 `buff` 的对象。地形类型限于酸液，按回合持续，无秒数倒计时。缺失字段、类型错误或不支持的增益在加载时拒绝。
+- `create_terrain` 必须指定 `source` 与 `position`。事件投递时固定持有者的对象引用、阵营和三维坐标，同一次投递中的动作共用这份快照。`owner` 保留单位高度，`owner_ground` 只将高度设为零。地形归属快照中的阵营，并记录来源单位。
+- 科技地形按阵营和单位区分提供者。支持 `move_exit_finished`、`before_death_explosions` 和 `death_effect`。加载时拒绝缺失的必需字段、类型错误及不支持的增益。
+  - `tech:<path>` 引用包含半径 `range`（整米）、持续回合数 `rounds` 和 `buff` 的酸液对象，按回合持续，无秒数倒计时。
+  - 保留来源 `tech:range_item` 仅用于 `move_exit_finished`，直接读取科技效果的平铺字段。要求 `range_item_move_type = 1`、`range_item_time = 3`。半径 `range_item_range`（米）和寿命 `range_item_life_time`（秒）为非负 Q32.32 值，零值经目录序列化省略时视为缺失。沙雾只在本回合有效。有 `buff` 时按增益持续步数减一的周期施加，周期至少一步。否则直接采用 `fog_attack_range_rate`。两种情况均读取 `reduce_damage_from_remote`，两项比率缺省为零。
+- `skill:terrain` 只允许绑定技能的 `death_effect` 使用。读取绑定的额外技能所配置的火焰地形，未配置时跳过。相同技能编号跨单位和阵营共享提供者。
 - `create_shield` 在单位当前位置为其当前阵营创建独立的临时战场护盾，记录来源单位。`radius_q32` 以 Q32.32 米表示，`energy` 为整数，二者均接受值表达式。已生成的护盾不随来源科技停用或来源单位死亡而移除。
 
 ## 规范形式

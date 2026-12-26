@@ -1400,17 +1400,20 @@ fn fall(start_raw: i64, move_time_raw: i64, speed_raw: i64, floor_raw: i64) -> R
     })
 }
 
-/// Builds a sand-fog [`TerrainSpec`] left by a movement-ability terrain
-/// technology: uses the source's radius, lifetime, 1-round duration, and
-/// remote-damage/range or buff effects.
-///
-/// # Errors
-///
-/// Returns an error when the lifetime or buff duration exceeds fight tick bounds.
-pub(crate) fn sand_fog(source: crate::modifier::MoveAbilityRangeItem) -> Result<TerrainSpec> {
-    let life_ticks = i32::try_from(ticks(source.life_time)?)
+/// Compiles a timed fog with an optional periodic buff.
+pub(crate) fn timed_fog_terrain(
+    who: &str,
+    source: &mechcore_document::behaviors::TimedFogBlock,
+) -> Result<TerrainSpec> {
+    let buff = source
+        .buff
+        .as_ref()
+        .map(|b| crate::modifier::terrain_skill_buff(who, b))
+        .transpose()
+        .map_err(Error::new)?;
+    let life_ticks = i32::try_from(ticks(source.range_item_life_time)?)
         .map_err(|_| Error::new("a sand fog outlasts a fight"))?;
-    let effect = if let Some(buff) = source.buff {
+    let effect = if let Some(buff) = buff {
         let period_ticks = i32::try_from(buff.ticks)
             .map_err(|_| Error::new("a sand fog's buff outlasts a fight"))?
             .saturating_sub(1)
@@ -1418,17 +1421,17 @@ pub(crate) fn sand_fog(source: crate::modifier::MoveAbilityRangeItem) -> Result<
         TerrainEffect::FogSandBuff {
             buff,
             period_ticks,
-            remote_damage_rate: source.remote_damage_rate,
+            remote_damage_rate: source.reduce_damage_from_remote,
         }
     } else {
         TerrainEffect::FogSand {
-            attack_range_rate: source.attack_range_rate,
-            remote_damage_rate: source.remote_damage_rate,
+            attack_range_rate: source.fog_attack_range_rate,
+            remote_damage_rate: source.reduce_damage_from_remote,
         }
     };
     Ok(TerrainSpec {
         kind: TerrainKind::FogSand,
-        radius_q32: source.range,
+        radius_q32: source.range_item_range,
         life_ticks: Some(life_ticks),
         rounds: 1,
         effect,

@@ -112,7 +112,7 @@ impl Simulation {
             .collect::<Vec<_>>();
         let mut groups = BTreeMap::<usize, Vec<(u64, u32)>>::new();
         for idx in listeners {
-            self.dispatch_fsm_event(idx, FsmEvent::RecentTargetDeath, 0)?;
+            self.dispatch_fsm_event(idx, FsmEvent::RecentTargetDeath)?;
             let Some((slot, minimum)) = self.fsm.hits.requested.take() else {
                 continue;
             };

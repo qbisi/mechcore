@@ -315,8 +315,6 @@ struct Actor {
     dead_effects_active: bool,
     /// Whether sweep-intensification modifiers are currently applied.
     sweep_intensified: bool,
-    /// Whether underground-movement terrain placement is currently active.
-    sand_fog_held: bool,
     /// Whether underground-movement surfacing summons are currently active.
     surfacing_line_held: bool,
     /// Current physical combat domain (`Ground` or `Air`), including any

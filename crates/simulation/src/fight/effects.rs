@@ -41,7 +41,6 @@ impl Simulation {
                 | EffectProvider::MoveAbilitySummon
                 | EffectProvider::ExtraSkill
                 | EffectProvider::DeadLine
-                | EffectProvider::MoveAbilityRangeItem
                 | EffectProvider::AdvancedEnergyShield
                 | EffectProvider::FireIntensify
                 | EffectProvider::RvoRadiusChange
@@ -95,7 +94,6 @@ impl Simulation {
                 | EffectProvider::MoveAbilitySummon
                 | EffectProvider::ExtraSkill
                 | EffectProvider::DeadLine
-                | EffectProvider::MoveAbilityRangeItem
                 | EffectProvider::FireIntensify
                 | EffectProvider::RvoRadiusChange
                 | EffectProvider::FsmLethalHit
@@ -140,7 +138,6 @@ impl Simulation {
                 | EffectProvider::MoveAbilitySummon
                 | EffectProvider::ExtraSkill
                 | EffectProvider::DeadLine
-                | EffectProvider::MoveAbilityRangeItem
                 | EffectProvider::FireIntensify
                 | EffectProvider::RvoRadiusChange
                 | EffectProvider::FsmLethalHit
@@ -265,7 +262,6 @@ impl Simulation {
             EffectProvider::EnergyShield => self.switch_energy_shield(actor_id, on),
             EffectProvider::SweepSkillIntensify => self.switch_sweep(actor_id, on),
             EffectProvider::InterceptMissile => self.switch_unit_interception(actor_id, on),
-            EffectProvider::MoveAbilityRangeItem => self.switch_sand_fog(actor_id, on),
             EffectProvider::SupportUnit => self.switch_production(actor_id, on),
             EffectProvider::MoveAbilitySummon => self.switch_surfacing_line(actor_id, on),
             EffectProvider::Buff => {
