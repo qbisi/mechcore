@@ -454,11 +454,15 @@ impl Simulation {
             preemptive: true,
         } = interceptor.owner
         {
+            let key = interceptor.key;
             let actor = self
                 .actors
                 .get_mut(&actor_id)
                 .expect("actor identity is stable");
-            super::skill::lock(&mut actor.skills.main);
+            actor.skills.try_preempt(
+                super::skill::PreemptionHolder::Interceptor(key),
+                super::skill::PreemptionKind::Transient,
+            );
         }
         Ok(())
     }
@@ -477,11 +481,14 @@ impl Simulation {
             preemptive: true,
         } = interceptor.owner
         {
+            let key = interceptor.key;
             let actor = self
                 .actors
                 .get_mut(&actor_id)
                 .expect("actor identity is stable");
-            super::skill::unlock(&mut actor.skills.main);
+            actor
+                .skills
+                .release_preemption(super::skill::PreemptionHolder::Interceptor(key));
         }
     }
 

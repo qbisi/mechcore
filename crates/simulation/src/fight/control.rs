@@ -455,14 +455,18 @@ impl Simulation {
         // locked by an active permanent preemptive skill stay in `Locked`.
         let manager = self.skills(skill_ref.owner);
         let permanent_holds = match skill_ref.slot {
-            SkillSlot::Main => manager.preemptive_active,
+            SkillSlot::Main => manager.has_permanent_preemption(),
             SkillSlot::Extra(index) => {
-                !manager.preemptive_active && manager.extras[index].rules.preemptive.is_some()
+                manager.permanent_preemptive_extra() != Some(index)
+                    && manager.extras[index].rules.preemptive.is_some()
             }
         };
-        let notifies_preemptive_idle = offset == 0
-            && matches!(skill_ref.slot, SkillSlot::Extra(_))
-            && self.takes_main_place(skill_ref);
+        let preemptive_idle_index = (offset == 0 && self.takes_main_place(skill_ref))
+            .then_some(skill_ref.slot)
+            .and_then(|slot| match slot {
+                SkillSlot::Extra(index) => Some(index),
+                SkillSlot::Main => None,
+            });
         let core = self.skill_mut(skill_ref);
         if offset > 0 && skill_ref.slot == SkillSlot::Main && core.joined(offset).is_none() {
             core.set_mech_lock(None);
@@ -502,8 +506,10 @@ impl Simulation {
         if let FightActorRef::Unit(actor_id) = skill_ref.owner {
             // Entering idle from a team-change callback still triggers
             // preemptive idle cleanup immediately.
-            if notifies_preemptive_idle && entered_idle {
-                self.preemptive_enters_idle(actor_id);
+            if let Some(index) = preemptive_idle_index
+                && entered_idle
+            {
+                self.preemptive_enters_idle(actor_id, index);
             }
             self.sync_beam(actor_id);
         }

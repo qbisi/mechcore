@@ -920,15 +920,7 @@ impl Simulation {
     /// active permanent preemptive skill while one is active.
     pub(in crate::fight) fn skill_attacker_target_in_range(&self, skill_ref: SkillRef) -> bool {
         let skills = self.skills(skill_ref.owner);
-        let running = skills.running_preemptive.or_else(|| {
-            skills.preemptive_active.then(|| {
-                skills
-                    .extras
-                    .iter()
-                    .position(|extra| extra.rules.preemptive.is_some())
-                    .expect("an active permanent preemptive skill exists")
-            })
-        });
+        let running = skills.active_preemptive_extra();
         let checked = running.map_or(skill_ref, |index| SkillRef {
             owner: skill_ref.owner,
             slot: SkillSlot::Extra(index),

@@ -1189,19 +1189,18 @@ impl Simulation {
         // because `TechnologyDisable` holds only switchable sources.
         let preemptive_switches = actor
             .skills
-            .extras
-            .iter()
-            .find(|extra| extra.rules.preemptive.is_some())
-            .is_some_and(|extra| {
+            .permanent_preemptive_extra()
+            .is_some_and(|index| {
+                let technology = actor.skills.extras[index].rules.technology;
                 actor
                     .placement
                     .effects
                     .technology_disable
                     .sources
                     .iter()
-                    .any(|source| source.technology == extra.rules.technology)
+                    .any(|source| source.technology == technology)
             });
-        if !on && actor.skills.preemptive_active && preemptive_switches {
+        if !on && preemptive_switches {
             return Err(Error::new(format!(
                 "unit {actor_id}'s technologies are disabled while its permanent preemptive \
                  skill is active, and giving it up is not measured"

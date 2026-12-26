@@ -2245,8 +2245,7 @@ impl Simulation {
         match skill_ref.slot {
             SkillSlot::Main => slot.is_none_or(|slot| self.skill(skill_ref).joined(slot).is_none()),
             SkillSlot::Extra(index) => {
-                let skills = self.skills(skill_ref.owner);
-                skills.preemptive_active && skills.extras[index].rules.preemptive.is_some()
+                self.skills(skill_ref.owner).permanent_preemptive_extra() == Some(index)
             }
         }
     }

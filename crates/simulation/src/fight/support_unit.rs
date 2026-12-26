@@ -541,7 +541,7 @@ impl Simulation {
     /// busy).
     pub(in crate::fight) fn support_gate(&mut self, actor_id: u64) -> bool {
         let actor = &self.actors[&actor_id];
-        if actor.skills.running_preemptive.is_some() || actor.skills.preemptive_active {
+        if !actor.skills.can_preempt() {
             return false;
         }
         let at_rest = self.main_skill_at_rest(actor_id);
