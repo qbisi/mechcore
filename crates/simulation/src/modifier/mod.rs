@@ -29,7 +29,7 @@ pub(crate) use providers::EffectProvider;
 pub(crate) use sources::{
     AllCycle, Arrival, AutoRecovery, BuffReach, BuffSource, BuffTrigger, CarriedShield, DeadSummon,
     EnergyShield, EquipmentAirAttack, FlyTech, KillExplosion, LifeSteal, MeleeMode,
-    MoveAbilityRangeItem, ProductionLine, RebirthFollow, RecoveryState, Repair, RvoRadiusChange,
+    MoveAbilityRangeItem, ProductionLine, RebirthFollow, RecoveryState, RvoRadiusChange,
     StackCondition, SweepIntensify, WreckageRecovery, current as current_source,
 };
 pub(crate) use technologies::{

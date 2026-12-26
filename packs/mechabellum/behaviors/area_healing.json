@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "machines": [
+    {
+      "id": "area_healing_fsm",
+      "bind": { "kind": "tech_kind", "effect_kind": "recoveryTechDatas" },
+      "phase": "late_healing",
+      "initial_order": "position",
+      "vars": { "elapsed": 0 },
+      "initial": "inactive",
+      "states": [{ "name": "inactive" }, { "name": "active" }, { "name": "disabled" }],
+      "transitions": [
+        { "on": "fight_start", "from": ["inactive"], "guard": { "op": "not_travelling" }, "to": "active" },
+        { "on": "mid_join", "from": ["inactive"], "to": "active" },
+        {
+          "on": "death",
+          "from": ["*"],
+          "to": "inactive",
+          "actions": [{ "op": "set_var", "var": "elapsed", "value": 0 }]
+        },
+        { "on": "tech_disable", "from": ["active"], "to": "disabled" },
+        { "on": "tech_enable", "from": ["disabled"], "to": "active" },
+        {
+          "on": "tick",
+          "from": ["disabled"],
+          "actions": [{ "op": "set_var", "var": "elapsed", "value": 0 }]
+        },
+        {
+          "on": "tick",
+          "from": ["active"],
+          "actions": [{ "op": "add_var", "var": "elapsed", "value": "const:logic_delta_q32" }]
+        },
+        {
+          "on": "tick",
+          "from": ["active"],
+          "guard": { "op": "var_cmp", "var": "elapsed", "cmp": "fpoint_ge", "rhs": "tech:repair_interval" },
+          "actions": [
+            { "op": "set_var", "var": "elapsed", "value": 0 },
+            {
+              "op": "heal_area",
+              "radius_q32": "tech:repair_range",
+              "flat": "level(tech:repair_life)",
+              "max_life_rate_q32": "tech:repair_max_life_rate",
+              "units_only": "tech:repair_only_mech",
+              "include_air": "tech:repair_air",
+              "include_enemies": "tech:repair_enemy"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

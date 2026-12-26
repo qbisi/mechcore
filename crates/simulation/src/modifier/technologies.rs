@@ -5,7 +5,7 @@
 //! specialized technology kinds also attach combat mechanisms (lifesteal,
 //! auto-recovery, shields, armor, domain bonuses, air-attack toggles,
 //! secondary damage, buffs, interception, production lines, bursts,
-//! execute thresholds, siege mode, wreckage recovery, rebirth, repair,
+//! execute thresholds, siege mode, wreckage recovery, rebirth,
 //! kill explosions, flight/landing, buff immunity, target
 //! priority, death explosions, percent-life damage, chaining, cloaking,
 //! shield spawning, melee mode, and extra weapons). Unsupported kinds or
@@ -37,7 +37,7 @@ use super::{
     sources::{
         AdditionalDamage, AutoRecovery, BuffSource, CarriedShield, Chain, ControlRecovery,
         DeadExplosion, EnergyShield, FlyTech, KillExplosion, LifeSteal, MeleeMode,
-        MoveAbilityRangeItem, ProductionLine, Rebirth, RebirthFollow, RecoveryState, Repair,
+        MoveAbilityRangeItem, ProductionLine, Rebirth, RebirthFollow, RecoveryState,
         RvoRadiusChange, SweepIntensify, WreckageRecovery,
     },
 };
@@ -101,8 +101,6 @@ const WRECKAGE: &str = "wreckageRecoveryTechnologies";
 const REBIRTH: &str = "rebirthEffectTechologyDatas";
 /// Catalog kind for dynamic RVO radius expansion technologies.
 const RVO_RADIUS_CHANGE: &str = "rVORadiusChangeTechnologyTechDatas";
-/// Catalog kind for area repair technologies.
-const REPAIR: &str = "recoveryTechDatas";
 /// Catalog kind for kill-triggered explosion technologies.
 const KILL_EXPLOSION: &str = "killExplosionTechDatas";
 /// Catalog kind for ground/air domain-toggling technologies.
@@ -127,7 +125,7 @@ const CHAIN: &str = "iterationHitDamageTechDatas";
 const MELEE: &str = "meleeModeTechData";
 
 /// Technology kinds implemented by this module.
-const IMPLEMENTED: [&str; 36] = [
+const IMPLEMENTED: [&str; 35] = [
     PLAIN,
     LIFESTEAL,
     AUTO_RECOVERY,
@@ -154,7 +152,6 @@ const IMPLEMENTED: [&str; 36] = [
     WRECKAGE,
     REBIRTH,
     RVO_RADIUS_CHANGE,
-    REPAIR,
     KILL_EXPLOSION,
     FLY,
     IGNORE_BUFF_EFFECT,
@@ -265,8 +262,6 @@ pub(crate) struct Technology {
     pub(crate) rebirth: Option<Rebirth>,
     /// Dynamic RVO radius expansion source, if this technology grants one.
     pub(crate) rvo_radius_change: Option<RvoRadiusChange>,
-    /// Area repair source, if this technology grants one.
-    pub(crate) repair: Option<Repair>,
     /// Kill-triggered explosion source, if this technology grants one.
     pub(crate) kill_explosion: Option<KillExplosion>,
     /// Domain-toggling flight/landing source, if this technology grants one.
@@ -406,8 +401,6 @@ pub(crate) struct SingleSources {
     pub(crate) rebirth: Option<Rebirth>,
     /// Dynamic RVO radius expansion source.
     pub(crate) rvo_radius_change: Option<RvoRadiusChange>,
-    /// Periodic area repair source.
-    pub(crate) repair: Option<Repair>,
     /// Kill-triggered area explosion source.
     pub(crate) kill_explosion: Option<KillExplosion>,
     /// Ground/air domain-toggling source.
@@ -935,15 +928,6 @@ impl TechnologyEffects {
                 Ok(rebirth) => (rebirth, effect),
                 Err(why) => (None, Err(why)),
             };
-            // Only unit-only repair technologies are supported; non-unit repair
-            // targets (buildings) fail closed.
-            let effect = if row.kind == REPAIR && !row.repair_only_mech {
-                Err(format!(
-                    "{who} repairs targets beside units, which is not read"
-                ))
-            } else {
-                effect
-            };
             let (kill_explosion, effect) = match kill_explosion_of(&row, &who, can_disable) {
                 Ok(explosion) => (explosion, effect),
                 Err(why) => (None, Err(why)),
@@ -966,15 +950,6 @@ impl TechnologyEffects {
                 rvo_radius_change: (row.kind == RVO_RADIUS_CHANGE).then_some(RvoRadiusChange {
                     move_radius_q32: row.rvo_move_radius,
                     near_target_threshold_q32: row.rvo_near_target_threshold,
-                }),
-                // Unit-only area repair source.
-                repair: (row.kind == REPAIR).then(|| Repair {
-                    life: row.repair_life.clone(),
-                    max_life_rate_q32: row.repair_max_life_rate,
-                    interval_q32: row.repair_interval,
-                    range_q32: row.repair_range,
-                    enemies: row.repair_enemy,
-                    air: row.repair_air,
                 }),
                 kill_explosion,
                 fly: (row.kind == FLY).then_some(FlyTech {
@@ -1168,9 +1143,6 @@ impl TechnologyEffects {
                 .single
                 .rvo_radius_change
                 .or(technology.rvo_radius_change);
-            if sources.single.repair.is_none() {
-                sources.single.repair.clone_from(&technology.repair);
-            }
             sources.single.fly = sources.single.fly.or(technology.fly);
             sources.ignores_speed_rate |= technology.ignores_speed_rate;
             sources.single.life_priority |= technology.life_priority;
@@ -1605,7 +1577,6 @@ fn provider_of(
         FIRE_INTENSIFY => EffectProvider::FireIntensify,
         WRECKAGE => EffectProvider::WreckageRecovery,
         RVO_RADIUS_CHANGE => EffectProvider::RvoRadiusChange,
-        REPAIR => EffectProvider::Repair,
         KILL_EXPLOSION => EffectProvider::KillExplosion,
         FLY => EffectProvider::FlyTech,
         IGNORE_BUFF_EFFECT => EffectProvider::IgnoreBuff,
@@ -2360,48 +2331,6 @@ mod tests {
                 .collect::<Vec<_>>(),
             [super::EffectProvider::RvoRadiusChange]
         );
-    }
-
-    /// A repair technology hands its unit what it repairs with, and one that
-    /// repairs targets beside units is refused.
-    #[test]
-    fn a_repair_technology_hands_its_unit_a_repair() {
-        let _scope = mechcore_document::CompiledCatalog::enter_scope(
-            mechcore_document::CompiledCatalog::test_mechabellum(),
-        );
-        let mut units = empty_effect("recoveryTechDatas");
-        units.repair_life = vec![500, 1000];
-        units.repair_interval = 12_884_901_888;
-        units.repair_range = 429_496_729_600;
-        units.repair_only_mech = true;
-        units.repair_air = true;
-        let mut towers = empty_effect("recoveryTechDatas");
-        towers.repair_life = vec![500];
-        towers.repair_interval = 12_884_901_888;
-        towers.repair_range = 429_496_729_600;
-        let table = table_of(&[
-            (9, "probe", "typhoon", units),
-            (10, "towers", "typhoon", towers),
-        ]);
-        assert_eq!(
-            table.sources(&[9], "typhoon").unwrap().single.repair,
-            Some(super::Repair {
-                life: vec![500, 1000],
-                max_life_rate_q32: 0,
-                interval_q32: 3 << 32,
-                range_q32: 100 << 32,
-                enemies: false,
-                air: true,
-            })
-        );
-        assert_eq!(
-            table
-                .providers(&[9], "typhoon")
-                .into_keys()
-                .collect::<Vec<_>>(),
-            [super::EffectProvider::Repair]
-        );
-        assert!(table.corrections(&[10], "typhoon", 1).is_err());
     }
 
     /// A kill-explosion technology hands its unit what it sets off, and

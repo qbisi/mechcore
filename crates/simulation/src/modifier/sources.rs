@@ -200,23 +200,6 @@ pub(crate) struct RvoRadiusChange {
     pub(crate) near_target_threshold_q32: i64,
 }
 
-/// Periodic area repair source that heals nearby units.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Repair {
-    /// Per-level flat life restored per pulse (clamped to the last entry).
-    pub(crate) life: Vec<i64>,
-    /// Fraction of each repaired unit's max life added per pulse, in Q32.32.
-    pub(crate) max_life_rate_q32: i64,
-    /// Interval between repair pulses, in Q32.32 seconds.
-    pub(crate) interval_q32: i64,
-    /// Repair aura radius, in Q32.32 metres.
-    pub(crate) range_q32: i64,
-    /// Whether repair can also heal enemy units.
-    pub(crate) enemies: bool,
-    /// Whether repair reaches aerial units.
-    pub(crate) air: bool,
-}
-
 /// Domain-toggling flight/landing technology: ground units gain flight and air
 /// targeting; aerial units land and lose air targeting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
