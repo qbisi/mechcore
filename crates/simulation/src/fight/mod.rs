@@ -51,7 +51,6 @@ mod commander_skill;
 mod construction;
 mod control;
 mod damage;
-mod dead_acid;
 mod deploy;
 mod diffusion;
 mod effects;
@@ -806,9 +805,7 @@ impl Simulation {
             &catalog.config.units,
             &catalog.config.towers,
             &catalog.config.maps,
-            std::sync::Arc::clone(&catalog.document),
-            std::sync::Arc::clone(&catalog.experience),
-            catalog.super_deployment,
+            catalog,
             seed,
         )
     }
@@ -822,29 +819,21 @@ impl Simulation {
         seed: i32,
     ) -> Result<Self> {
         let catalog = crate::SimulationCatalog::test_mechabellum();
-        Self::new_unprepared_parts(
-            layout,
-            configs,
-            towers,
-            maps,
-            std::sync::Arc::clone(&catalog.document),
-            std::sync::Arc::clone(&catalog.experience),
-            catalog.super_deployment,
-            seed,
-        )
+        Self::new_unprepared_parts(layout, configs, towers, maps, catalog, seed)
     }
 
-    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    #[allow(clippy::too_many_lines)]
     fn new_unprepared_parts(
         layout: &CompiledLayout,
         configs: &UnitConfigs,
         towers: &TowersConfig,
         maps: &MapsConfig,
-        document: std::sync::Arc<mechcore_document::CompiledCatalog>,
-        experience: std::sync::Arc<experience::ExperienceTable>,
-        super_deployment: (i64, i64),
+        catalog: &crate::SimulationCatalog,
         seed: i32,
     ) -> Result<Self> {
+        let document = std::sync::Arc::clone(&catalog.document);
+        let experience = std::sync::Arc::clone(&catalog.experience);
+        let super_deployment = catalog.super_deployment;
         for placement in &layout.placements {
             configs.get(&placement.type_name).ok_or_else(|| {
                 Error::new(format!(
@@ -956,7 +945,7 @@ impl Simulation {
             buffs: tower::BuffState::default(),
             statistics: statistics::StatisticsSystem::default(),
             exp: experience::ExpSystem::new(experience, building_exp),
-            fsm: fsm::FsmRuntime::new(&document),
+            fsm: fsm::FsmRuntime::new(catalog),
             document,
             kills: kills::KillCounts::default(),
             terrain: terrain::TerrainSystem::default(),
@@ -1534,7 +1523,12 @@ impl Simulation {
         self.step_super_deployment()?;
         self.step_auto_recovery(&mut events)?;
         self.step_support_units(step, &mut events)?;
-        self.step_dead_acids()?;
+        for idx in 0..self.dead_exits.len() {
+            self.fsm_notify(
+                self.dead_exits[idx],
+                mechcore_document::FsmEvent::BeforeDeathExplosions,
+            )?;
+        }
         self.step_dead_explosions(&mut events)?;
         let dead = std::mem::take(&mut self.dead_exits);
         for &unit_id in &dead {

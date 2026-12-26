@@ -26,7 +26,7 @@ use mechcore_document::build_catalog::{
 use crate::{
     Error, Result,
     data::{Channel, Correction, Entry, ExperienceRate, Index},
-    layout::{InterceptNumbers, Interception, TerrainSpec},
+    layout::{InterceptNumbers, Interception},
     rules::UnitDomain,
 };
 
@@ -99,8 +99,6 @@ const FIRE_INTENSIFY: &str = "fireIntensifyTechnologies";
 const WRECKAGE: &str = "wreckageRecoveryTechnologies";
 /// Catalog kind for post-death rebirth technologies.
 const REBIRTH: &str = "rebirthEffectTechologyDatas";
-/// Catalog kind for on-death acid pool technologies.
-const DEAD_ACID: &str = "deadAcidRangeItemTechnologyDatas";
 /// Catalog kind for burrow-defense technologies.
 const BURROW: &str = "burrowTechnologies";
 /// Catalog kind for dynamic RVO radius expansion technologies.
@@ -133,7 +131,7 @@ const CHAIN: &str = "iterationHitDamageTechDatas";
 const MELEE: &str = "meleeModeTechData";
 
 /// Technology kinds implemented by this module.
-const IMPLEMENTED: [&str; 39] = [
+const IMPLEMENTED: [&str; 38] = [
     PLAIN,
     LIFESTEAL,
     AUTO_RECOVERY,
@@ -163,7 +161,6 @@ const IMPLEMENTED: [&str; 39] = [
     CLEAR_RANGE_ITEM,
     BURROW,
     REPAIR,
-    DEAD_ACID,
     KILL_EXPLOSION,
     FLY,
     IGNORE_BUFF_EFFECT,
@@ -299,8 +296,6 @@ pub(crate) struct Technology {
     pub(crate) control_recovery: Option<ControlRecovery>,
     /// Burrow-defense source, if this technology grants one.
     pub(crate) burrow: Option<Burrow>,
-    /// Acid terrain left on death, or fail-closed refusal reason.
-    pub(crate) dead_acid: Option<std::result::Result<TerrainSpec, String>>,
     /// Sand-fog terrain spawned upon surfacing completion.
     pub(crate) move_ability_range_item: Option<MoveAbilityRangeItem>,
     /// Sweep skill dimension and direction modifiers.
@@ -429,8 +424,6 @@ pub(crate) struct SingleSources {
     pub(crate) kill_explosion: Option<KillExplosion>,
     /// Burrow-defense source.
     pub(crate) burrow: Option<Burrow>,
-    /// Acid terrain spawned on death.
-    pub(crate) dead_acid: Option<TerrainSpec>,
     /// Ground/air domain-toggling source.
     pub(crate) fly: Option<FlyTech>,
     /// Whether main-skill targeting prioritizes highest current life first.
@@ -1017,13 +1010,6 @@ impl TechnologyEffects {
                     extra_skill_effect: row.extra_skill_effect,
                 }),
                 rebirth,
-                dead_acid: row.dead_acid.as_ref().map(|block| {
-                    super::buffs::acid_terrain(
-                        &format!("technology {} ({})", row.id, row.name),
-                        (block.range, 0, block.rounds),
-                        &block.buff,
-                    )
-                }),
                 burrow: (row.kind == BURROW).then(|| Burrow {
                     amplify_damage_rate: row.burrow_amplify_damage_rate.clone(),
                     relieve_distance: row.burrow_relieve_distance.clone(),
@@ -1268,11 +1254,6 @@ impl TechnologyEffects {
             }
             if sources.single.burrow.is_none() {
                 sources.single.burrow.clone_from(&technology.burrow);
-            }
-            if sources.single.dead_acid.is_none()
-                && let Some(acid) = &technology.dead_acid
-            {
-                sources.single.dead_acid = Some(acid.clone().map_err(Error::new)?);
             }
             sources.buff_sources.extend(technology.buff_source.clone());
             sources.interception.extend(technology.interception);
@@ -1675,7 +1656,7 @@ fn provider_of(
         BUFF => EffectProvider::Buff,
         INTERCEPT => EffectProvider::InterceptMissile,
         SUPPORT => EffectProvider::SupportUnit,
-        DEAD_SUMMON | REBIRTH | DEAD_ACID | DEAD_EXPLOSIVE => EffectProvider::DeadEffect,
+        DEAD_SUMMON | REBIRTH | DEAD_EXPLOSIVE => EffectProvider::DeadEffect,
         MOVE_SUMMON => EffectProvider::MoveAbilitySummon,
         EXTRA_WEAPON => EffectProvider::ExtraSkill,
         DEAD_LINE => EffectProvider::DeadLine,
@@ -1914,8 +1895,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use mechcore_document::build_catalog::{
-        BuffBlock, CycleBlock, DeadAcidBlock, RebirthBlock, SupportBlock, SupportOffset,
-        TechnologyEffectRow, WreckageBlock,
+        CycleBlock, RebirthBlock, SupportBlock, SupportOffset, TechnologyEffectRow, WreckageBlock,
     };
 
     use super::{Row, TechnologyEffects};
@@ -2392,67 +2372,6 @@ mod tests {
                 .single
                 .rebirth
                 .is_some_and(|rebirth| rebirth.follow.is_some())
-        );
-    }
-
-    /// An acid technology hands its unit the acid it leaves where it dies,
-    /// through `DeadEffectProvider`.
-    #[test]
-    fn an_acid_technology_hands_its_unit_an_acid() {
-        let _scope = mechcore_document::CompiledCatalog::enter_scope(
-            mechcore_document::CompiledCatalog::test_mechabellum(),
-        );
-        let table = probe("crawler", "deadAcidRangeItemTechnologyDatas", |effect| {
-            effect.dead_acid = Some(DeadAcidBlock {
-                range: 9,
-                rounds: 1,
-                buff: BuffBlock {
-                    id: 500_001,
-                    name: "acid".to_owned(),
-                    duration: 4_294_967_296,
-                    divide: 0,
-                    additive: false,
-                    debuff: true,
-                    invincible: false,
-                    disable_technology: false,
-                    amplify_damage_rate: 6_442_450_944,
-                    damage_rate: 0,
-                    speed_rate: 0,
-                    attack_range_value: 0,
-                    attack_range_rate: 0,
-                    extra_attack_range_rate: 0,
-                    max_life_rate: 0,
-                    step_time: 2_147_483_648,
-                    additive_effect: false,
-                    additive_condition: 0,
-                    additive_condition_param: 0,
-                    max_additive_stack: 0,
-                    clear_when_technologies_disabled: true,
-                    summon_unit: 0,
-                    summon_level_inherit: false,
-                    life_change_rate: -64_424_509,
-                    disable_recover: false,
-                    additive_reset_condition: 0,
-                    exclude_mechs: Vec::new(),
-                    special: Vec::new(),
-                },
-            });
-        });
-        let acid = table
-            .sources(&[9], "crawler")
-            .unwrap()
-            .single
-            .dead_acid
-            .unwrap();
-        assert_eq!(acid.kind, crate::layout::TerrainKind::Acid);
-        assert_eq!(acid.radius_q32, 9 << 32);
-        assert_eq!(acid.rounds, 1);
-        assert_eq!(
-            table
-                .providers(&[9], "crawler")
-                .into_keys()
-                .collect::<Vec<_>>(),
-            [super::EffectProvider::DeadEffect]
         );
     }
 

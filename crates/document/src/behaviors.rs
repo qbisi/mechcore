@@ -205,6 +205,8 @@ pub enum FsmEvent {
     TechDisable,
     TechEnable,
     TimerFired,
+    /// In death order after death buffs and before explosions.
+    BeforeDeathExplosions,
     Death,
     /// After terrain cleanup, before other subsystems tear down.
     FightEnding,
@@ -330,6 +332,7 @@ pub enum FsmGuardSpec {
     IsTravelling,
     Alive,
     DamageGtZero,
+    DeathEffectsActive,
     /// True while the unit's main searcher skill is not idle.
     MainSearcherActive,
     /// True when the unit has no detected nearest actor, or its nearest
@@ -386,6 +389,10 @@ pub enum FsmActionSpec {
     CreateShield {
         radius_q32: ValueExprSpec,
         energy: ValueExprSpec,
+    },
+    /// Places a catalog buff terrain at the owner position.
+    CreateBuffTerrain {
+        source: String,
     },
     /// Schedules a deterministic timer that delivers `FsmEvent::TimerFired`.
     ScheduleTimer {
@@ -480,6 +487,7 @@ pub enum CompiledGuard {
     IsTravelling,
     Alive,
     DamageGtZero,
+    DeathEffectsActive,
     MainSearcherActive,
     NearestDetectedBeyondMainRange,
     HasEnemyInMainRange,
@@ -515,6 +523,9 @@ pub enum CompiledAction {
     CreateShield {
         radius_q32: CompiledValue,
         energy: CompiledValue,
+    },
+    CreateBuffTerrain {
+        slot: u16,
     },
     ScheduleTimer {
         delay_q32: CompiledValue,
@@ -555,6 +566,9 @@ pub struct CompiledMachine {
     /// Paths and bound arrays for level-indexed parameters.
     pub tech_level_paths: Vec<String>,
     pub tech_levels: BTreeMap<i32, Vec<Vec<i64>>>,
+    /// Structured terrain sources resolved from each bound technology.
+    pub tech_terrain_paths: Vec<String>,
+    pub tech_terrains: BTreeMap<i32, Vec<crate::build_catalog::BuffTerrainBlock>>,
 }
 
 /// Dense compiled set of all `ModPack` FSM machines.
@@ -601,6 +615,7 @@ impl CompiledBehaviorSet {
             machine.bound_tech_ids.clear();
             machine.tech_params.clear();
             machine.tech_levels.clear();
+            machine.tech_terrains.clear();
             let matched: Vec<(String, String, i32, Value)> = match &machine.bind {
                 BehaviorBind::TechKind { effect_kind } => {
                     let mut rows = Vec::new();
@@ -641,7 +656,9 @@ impl CompiledBehaviorSet {
                     vec![(unit.clone(), format!("{unit}.{tech}"), spec.id, eff_val)]
                 }
                 BehaviorBind::Unit { unit } => {
-                    if !machine.tech_param_paths.is_empty() || !machine.tech_level_paths.is_empty()
+                    if !machine.tech_param_paths.is_empty()
+                        || !machine.tech_level_paths.is_empty()
+                        || !machine.tech_terrain_paths.is_empty()
                     {
                         return Err(format!(
                             "FSM {:?}: unit-bound machine cannot reference `tech:*` parameters",
@@ -687,6 +704,19 @@ impl CompiledMachine {
                 self.id
             ));
         }
+        if !self.tech_terrain_paths.is_empty() {
+            let mut terrains = Vec::with_capacity(self.tech_terrain_paths.len());
+            for path in &self.tech_terrain_paths {
+                let value = field_at(eff_val, path)
+                    .ok_or_else(|| format!("FSM {:?}: missing terrain {label}.{path}", self.id))?;
+                terrains.push(
+                    crate::build_catalog::BuffTerrainBlock::deserialize(value).map_err(|err| {
+                        format!("FSM {:?}: invalid terrain {label}.{path}: {err}", self.id)
+                    })?,
+                );
+            }
+            self.tech_terrains.insert(tech_id, terrains);
+        }
         if !self.tech_level_paths.is_empty() {
             let mut levels = Vec::with_capacity(self.tech_level_paths.len());
             for path in &self.tech_level_paths {
@@ -731,17 +761,25 @@ fn level_table(root: &Value, path: &str) -> Option<Vec<i64>> {
     values.iter().map(Value::as_i64).collect()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum ParamKind {
+    Scalar,
+    Level,
+    Terrain,
+}
+
 struct CompileCtx<'a> {
     machine_id: &'a str,
     var_index: &'a BTreeMap<String, u8>,
     params: &'a BTreeMap<String, i64>,
     tech_level_paths: Vec<String>,
+    tech_terrain_paths: Vec<String>,
     tech_param_paths: Vec<String>,
-    tech_indices: BTreeMap<(bool, String), u16>,
+    tech_indices: BTreeMap<(ParamKind, String), u16>,
 }
 
 impl CompileCtx<'_> {
-    fn intern_tech_param(&mut self, path: &str, by_level: bool) -> Result<u16, String> {
+    fn intern_tech_param(&mut self, path: &str, kind: ParamKind) -> Result<u16, String> {
         if path.is_empty()
             || path
                 .split('.')
@@ -752,12 +790,12 @@ impl CompileCtx<'_> {
                 self.machine_id, path
             ));
         }
-        let paths = if by_level {
-            &mut self.tech_level_paths
-        } else {
-            &mut self.tech_param_paths
+        let paths = match kind {
+            ParamKind::Level => &mut self.tech_level_paths,
+            ParamKind::Scalar => &mut self.tech_param_paths,
+            ParamKind::Terrain => &mut self.tech_terrain_paths,
         };
-        let key = (by_level, path.to_owned());
+        let key = (kind, path.to_owned());
         if let Some(&slot) = self.tech_indices.get(&key) {
             return Ok(slot);
         }
@@ -791,14 +829,14 @@ impl CompileCtx<'_> {
                     return Ok(CompiledValue::Literal(val));
                 }
                 if let Some(path) = raw.strip_prefix("tech:") {
-                    let slot = self.intern_tech_param(path, false)?;
+                    let slot = self.intern_tech_param(path, ParamKind::Scalar)?;
                     return Ok(CompiledValue::TechParam(slot));
                 }
                 if let Some(inner) = raw
                     .strip_prefix("steps(tech:")
                     .and_then(|s| s.strip_suffix(')'))
                 {
-                    let slot = self.intern_tech_param(inner, false)?;
+                    let slot = self.intern_tech_param(inner, ParamKind::Scalar)?;
                     return Ok(CompiledValue::TechParamSteps(slot));
                 }
                 if let Some(inner) = raw
@@ -806,7 +844,7 @@ impl CompileCtx<'_> {
                     .and_then(|s| s.strip_suffix(')'))
                 {
                     return Ok(CompiledValue::TechLevel(
-                        self.intern_tech_param(inner, true)?,
+                        self.intern_tech_param(inner, ParamKind::Level)?,
                     ));
                 }
                 if raw == "const:logic_delta_q32" {
@@ -838,6 +876,7 @@ impl CompileCtx<'_> {
             FsmGuardSpec::NotTravelling => CompiledGuard::NotTravelling,
             FsmGuardSpec::IsTravelling => CompiledGuard::IsTravelling,
             FsmGuardSpec::Alive => CompiledGuard::Alive,
+            FsmGuardSpec::DeathEffectsActive => CompiledGuard::DeathEffectsActive,
             FsmGuardSpec::DamageGtZero => CompiledGuard::DamageGtZero,
             FsmGuardSpec::MainSearcherActive => CompiledGuard::MainSearcherActive,
             FsmGuardSpec::NearestDetectedBeyondMainRange => {
@@ -914,6 +953,17 @@ impl CompileCtx<'_> {
                 radius_q32: self.compile_value(radius_q32)?,
                 energy: self.compile_value(energy)?,
             },
+            FsmActionSpec::CreateBuffTerrain { source } => {
+                let path = source.strip_prefix("tech:").ok_or_else(|| {
+                    format!(
+                        "FSM {:?}: terrain source must be a tech: path",
+                        self.machine_id
+                    )
+                })?;
+                CompiledAction::CreateBuffTerrain {
+                    slot: self.intern_tech_param(path, ParamKind::Terrain)?,
+                }
+            }
             FsmActionSpec::ScheduleTimer { delay_q32 } => CompiledAction::ScheduleTimer {
                 delay_q32: self.compile_value(delay_q32)?,
             },
@@ -1027,6 +1077,7 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
         var_index: &var_index,
         params: &spec.params,
         tech_level_paths: Vec::new(),
+        tech_terrain_paths: Vec::new(),
         tech_indices: BTreeMap::new(),
         tech_param_paths: Vec::new(),
     };
@@ -1089,7 +1140,9 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
     };
 
     if matches!(spec.bind, BehaviorBind::Unit { .. })
-        && (!ctx.tech_param_paths.is_empty() || !ctx.tech_level_paths.is_empty())
+        && (!ctx.tech_param_paths.is_empty()
+            || !ctx.tech_level_paths.is_empty()
+            || !ctx.tech_terrain_paths.is_empty())
     {
         return Err(format!(
             "FSM {:?}: unit-bound machine cannot reference `tech:*` parameters",
@@ -1108,7 +1161,9 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
         export_elapsed_var,
         tech_param_paths: ctx.tech_param_paths,
         tech_level_paths: ctx.tech_level_paths,
+        tech_terrain_paths: ctx.tech_terrain_paths,
         tech_levels: BTreeMap::new(),
+        tech_terrains: BTreeMap::new(),
         bound_unit_techs: BTreeMap::new(),
         bound_tech_ids: BTreeSet::new(),
         tech_params: BTreeMap::new(),
@@ -1118,6 +1173,39 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terrain_requires_a_typed_technology_source() {
+        let json = r#"{
+            "schema_version": 1,
+            "machines": [{
+                "id":"patch", "bind":{"kind":"tech_kind","effect_kind":"demo"},
+                "initial":"idle", "states":[{"name":"idle"}],
+                "transitions":[{
+                    "on":"before_death_explosions", "from":["*"], "actions":[{
+                        "op":"create_buff_terrain", "source":"tech:patch"
+                    }]
+                }]
+            }]
+        }"#;
+        for invalid in [
+            json.replace("tech:patch", "patch"),
+            json.replace("tech:patch", "tech:patch."),
+            json.replace(
+                r#""kind":"tech_kind","effect_kind""#,
+                r#""kind":"unit","unit""#,
+            ),
+        ] {
+            assert!(BehaviorSet::from_json(&invalid).is_err());
+        }
+        let mut set = BehaviorSet::from_json(json).unwrap().compile().unwrap();
+        for effect in [serde_json::json!({}), serde_json::json!({"patch":42})] {
+            let err = set.machines[0]
+                .bind_parameters(7, "demo", &effect)
+                .unwrap_err();
+            assert!(err.contains("demo.patch"), "{err}");
+        }
+    }
 
     #[test]
     fn main_hit_binds_level_tables_and_rejects_incompatible_effects() {

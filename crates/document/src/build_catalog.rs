@@ -1791,7 +1791,7 @@ pub struct TechnologyEffectRow {
     #[serde(default, skip_serializing_if = "is_false")]
     pub burrow_enters_underground: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dead_acid: Option<DeadAcidBlock>,
+    pub dead_acid: Option<BuffTerrainBlock>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dead_line_value: Vec<i64>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -1917,7 +1917,7 @@ pub struct WreckageBlock {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct DeadAcidBlock {
+pub struct BuffTerrainBlock {
     pub range: i64,
     pub rounds: i32,
     pub buff: BuffBlock,

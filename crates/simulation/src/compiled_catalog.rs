@@ -19,8 +19,13 @@ use crate::modifier::{
 use crate::rules::SimulationConfig;
 use crate::{Error, Result};
 
+/// Terrain slots by machine index and bound technology ID.
+pub(crate) type FsmTerrains =
+    std::collections::BTreeMap<(usize, i32), Vec<crate::layout::TerrainSpec>>;
+
 /// Complete compiled simulation catalog bound to a loaded [`ModPack`].
 pub struct SimulationCatalog {
+    pub(crate) fsm_terrains: Arc<FsmTerrains>,
     pub document: Arc<CompiledCatalog>,
     pub(crate) config: SimulationConfig,
     pub(crate) experience: Arc<ExperienceTable>,
@@ -117,7 +122,25 @@ impl SimulationCatalog {
         let equipment = EquipmentEffects::from_build_catalog(raw)?;
         let officers = OfficerEffects::from_build_catalog(raw)?;
         let energy_tower = EnergyTowerSkillEffects::from_build_catalog(raw)?;
+        let mut terrains = FsmTerrains::new();
+        for (idx, machine) in document.behaviors.machines.iter().enumerate() {
+            for (&tech, blocks) in &machine.tech_terrains {
+                let specs = blocks
+                    .iter()
+                    .map(|block| {
+                        crate::modifier::acid_terrain(
+                            &format!("FSM {} technology {tech}", machine.id),
+                            (block.range, 0, block.rounds),
+                            &block.buff,
+                        )
+                        .map_err(Error::new)
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                terrains.insert((idx, tech), specs);
+            }
+        }
         Ok(Self {
+            fsm_terrains: Arc::new(terrains),
             document,
             config,
             experience,

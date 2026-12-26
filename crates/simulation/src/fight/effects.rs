@@ -10,6 +10,14 @@ use super::*;
 use crate::modifier::EffectProvider;
 
 impl Simulation {
+    /// Returns whether `unit`'s technology-granted on-death effect is active:
+    /// active effects must be initialized, the unit must not be travelling,
+    /// and its technologies must not be disabled.
+    pub(in crate::fight) fn technology_dead_effect_held(&self, unit: u64) -> bool {
+        let actor = &self.actors[&unit];
+        actor.dead_effects_active && !actor.travelling && !actor.technology_disabled()
+    }
+
     /// Initializes effect providers at battle start for all non-travelling
     /// units; travelling units activate upon arrival ([`Self::active_effect`]).
     pub(in crate::fight) fn enter_effects_fight(&mut self) -> Result<()> {
