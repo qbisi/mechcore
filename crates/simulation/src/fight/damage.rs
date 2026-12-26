@@ -1122,7 +1122,7 @@ impl Simulation {
     /// For primary projectile hits (`!secondary && hit.provider == Projectile`)
     /// that dealt positive total damage (including shield energy), resets
     /// projectile-hit buff stacks on the owner after running skill callbacks.
-    /// Secondary hits (`secondary == true`) run wreckage recovery, lifesteal,
+    /// Secondary hits (`secondary == true`) update hit history and run lifesteal,
     /// kill explosions, and secondary-damage buff sources only, skipping chain
     /// hits, additional life-share damage, main-skill ground fire, declarative
     /// main-hit listeners, and projectile stack resets.
@@ -1140,8 +1140,8 @@ impl Simulation {
                 let mut ends = Struck::default();
                 for provider in self.skill(skill).hit_provider_order.clone() {
                     match provider {
-                        EffectProvider::WreckageRecovery => {
-                            self.record_wreckage_hit(owner.id, slot, targets);
+                        EffectProvider::Fsm => {
+                            self.record_fsm_hits(owner.id, slot, targets);
                         }
                         EffectProvider::LifeSteal => {
                             self.steal_life(owner.id, slot, damage, events)?;

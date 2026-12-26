@@ -46,8 +46,6 @@ pub(crate) enum EffectProvider {
     AdvancedEnergyShield,
     /// Ground fire left by main-skill hits.
     FireIntensify,
-    /// Healing when recently struck enemies die.
-    WreckageRecovery,
     /// Dynamic RVO collision radius expansion while far from target.
     RvoRadiusChange,
     /// Area explosion triggered when the unit kills an enemy.
@@ -71,10 +69,9 @@ pub(crate) enum EffectProvider {
 impl EffectProvider {
     /// Canonical deterministic order in which providers are activated,
     /// deactivated, and switched on a unit.
-    pub(crate) const ALL: [Self; 28] = [
+    pub(crate) const ALL: [Self; 27] = [
         Self::InterceptMissile,
         Self::MechGroup,
-        Self::WreckageRecovery,
         Self::LifeSteal,
         Self::EnergyShield,
         Self::SweepSkillIntensify,

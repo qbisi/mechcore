@@ -4,7 +4,7 @@
     {
       "id": "subterranean_blitz_fsm",
       "bind": { "kind": "tech_kind", "effect_kind": "burrowTechnologies" },
-      "phase": "after_wreckage",
+      "phase": "after_hit_expiry",
       "initial_order": "team_position",
       "initial": "inactive",
       "states": [

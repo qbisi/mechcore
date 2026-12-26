@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "machines": [
+    {
+      "id": "wreckage_recycling_fsm",
+      "bind": { "kind": "tech_kind", "effect_kind": "wreckageRecoveryTechnologies" },
+      "initial_order": "position_id",
+      "initial": "inactive",
+      "states": [
+        { "name": "inactive" },
+        {
+          "name": "tracking",
+          "hit_history": {
+            "window_q32": "tech:wreckage.time",
+            "main": "tech:main_skill_effect",
+            "extra": "tech:extra_skill_effect"
+          }
+        },
+        { "name": "disabled" }
+      ],
+      "transitions": [
+        { "on": "fight_start", "from": ["inactive"], "guard": { "op": "not_travelling" }, "to": "tracking" },
+        { "on": "mid_join", "from": ["inactive"], "to": "tracking" },
+        { "on": "tech_disable", "from": ["tracking"], "to": "disabled" },
+        { "on": "tech_enable", "from": ["disabled"], "to": "tracking" },
+        { "on": "death", "from": ["*"], "to": "inactive" },
+        { "on": "fight_ending", "from": ["*"], "to": "inactive" },
+        {
+          "on": "recent_target_death",
+          "from": ["tracking"],
+          "guard": { "op": "all", "guards": [{ "op": "alive" }, { "op": "below_max_life" }] },
+          "actions": [
+            { "op": "share_target_max_life", "radius_m_by_level": "tech:wreckage.distance", "minimum": 1 }
+          ]
+        }
+      ]
+    }
+  ]
+}
