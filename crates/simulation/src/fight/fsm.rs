@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use mechcore_document::behaviors::{FsmDistance, FsmInitialOrder, FsmTarget};
 use mechcore_document::{
     BehaviorBind, CompiledAction, CompiledBehaviorSet, CompiledGuard, CompiledValue, FsmCmpOp,
     FsmEvent, FsmOverlayChannel, FsmOverlayMode, FsmOverlayStat, FsmPhase, FsmVisibility,
@@ -79,6 +80,20 @@ impl FsmRuntime {
             }
         }
         None
+    }
+}
+
+fn compare(cmp: FsmCmpOp, lhs: i64, rhs: i64) -> bool {
+    match cmp {
+        FsmCmpOp::Eq => lhs == rhs,
+        FsmCmpOp::Ne => lhs != rhs,
+        FsmCmpOp::Gt => lhs > rhs,
+        FsmCmpOp::Ge => lhs >= rhs,
+        FsmCmpOp::Lt => lhs < rhs,
+        FsmCmpOp::Le => lhs <= rhs,
+        FsmCmpOp::FpointLt => fpoint_less_than(lhs, rhs),
+        FsmCmpOp::FpointGt => fpoint_greater_than(lhs, rhs),
+        FsmCmpOp::FpointGe => fpoint_greater_or_equal(lhs, rhs),
     }
 }
 
@@ -180,42 +195,37 @@ impl Simulation {
     /// Initializes early-phase FSM machines (all machines whose phase is not
     /// `PostTerrain`) during `enter_effects_fight`.
     pub(in crate::fight) fn enter_fsm_fight_early(&mut self) -> Result<()> {
-        if self.fsm.is_empty() {
-            return Ok(());
-        }
-        let unit_ids: Vec<u64> = self.actors.keys().copied().collect();
-        let machine_count = self.fsm.behaviors.machines.len();
-        for machine_idx in 0..machine_count {
-            if self.fsm.behaviors.machines[machine_idx].phase == FsmPhase::PostTerrain {
-                continue;
-            }
-            for &unit in &unit_ids {
-                if let Some(matched) = self.fsm_unit_matches(unit, machine_idx) {
-                    let inst = self.ensure_fsm_instance(unit, machine_idx, matched.tech_id());
-                    self.dispatch_fsm_event(inst, FsmEvent::FightStart, 0)?;
-                }
-            }
-        }
-        Ok(())
+        self.enter_fsm_fight(false)
     }
 
-    /// Initializes `PostTerrain`-phase FSM machines after initial attack
-    /// intervals and presearch targets have been computed.
+    /// Late machines need the initial attack intervals and presearch results.
     pub(in crate::fight) fn enter_fsm_fight_post_presearch(&mut self) -> Result<()> {
-        if self.fsm.is_empty() {
-            return Ok(());
-        }
-        let unit_ids: Vec<u64> = self.actors.keys().copied().collect();
-        let machine_count = self.fsm.behaviors.machines.len();
-        for machine_idx in 0..machine_count {
-            if self.fsm.behaviors.machines[machine_idx].phase != FsmPhase::PostTerrain {
+        self.enter_fsm_fight(true)
+    }
+
+    fn enter_fsm_fight(&mut self, after_presearch: bool) -> Result<()> {
+        for machine_idx in 0..self.fsm.behaviors.machines.len() {
+            let machine = &self.fsm.behaviors.machines[machine_idx];
+            if (machine.phase == FsmPhase::PostTerrain) != after_presearch {
                 continue;
             }
-            for &unit in &unit_ids {
-                if let Some(matched) = self.fsm_unit_matches(unit, machine_idx) {
-                    let inst = self.ensure_fsm_instance(unit, machine_idx, matched.tech_id());
-                    self.dispatch_fsm_event(inst, FsmEvent::FightStart, 0)?;
-                }
+            let mut matches: Vec<_> = self
+                .actors
+                .keys()
+                .filter_map(|&unit| {
+                    self.fsm_unit_matches(unit, machine_idx)
+                        .map(|m| (unit, m.tech_id()))
+                })
+                .collect();
+            if machine.initial_order == FsmInitialOrder::TeamPosition {
+                matches.sort_unstable_by_key(|&(unit, _)| {
+                    let actor = &self.actors[&unit];
+                    (actor.placement.team, actor.z_q32, actor.x_q32, unit)
+                });
+            }
+            for (unit, tech) in matches {
+                let inst = self.ensure_fsm_instance(unit, machine_idx, tech);
+                self.dispatch_fsm_event(inst, FsmEvent::FightStart, 0)?;
             }
         }
         Ok(())
@@ -271,7 +281,7 @@ impl Simulation {
                 self.fsm.tick_order = order;
                 Ok(())
             }
-            FsmPhase::BeforeRepair => {
+            FsmPhase::AfterWreckage | FsmPhase::BeforeRepair => {
                 for idx in 0..self.fsm.instances.len() {
                     let machine = self.fsm.instances[idx].machine_idx;
                     if self.fsm.behaviors.machines[machine].phase == phase {
@@ -417,7 +427,19 @@ impl Simulation {
     ) -> Result<()> {
         let machine_idx = self.fsm.instances[inst_idx].machine_idx;
         let behaviors = Arc::clone(&self.fsm.behaviors);
-        for tr in &behaviors.machines[machine_idx].transitions {
+        let machine = &behaviors.machines[machine_idx];
+        if matches!(event, FsmEvent::FightStart | FsmEvent::MidJoin)
+            && machine.requires_single_searcher
+        {
+            let unit = self.fsm.instances[inst_idx].unit;
+            if self.actors[&unit].skills.main.is_grouped() {
+                return Err(Error::new(format!(
+                    "FSM {:?}: target query on unit {unit} with grouped main skill is unsupported",
+                    machine.id
+                )));
+            }
+        }
+        for tr in &machine.transitions {
             let state = self.fsm.instances[inst_idx].state;
             if tr.on != event || (tr.from_mask & (1u32 << state)) == 0 {
                 continue;
@@ -452,6 +474,7 @@ impl Simulation {
         match val {
             CompiledValue::Literal(v) => v,
             CompiledValue::Var(slot) => inst.vars[usize::from(slot)],
+            CompiledValue::MainRangeQ32 => space_to_q32(self.main_attack_range(inst.unit)),
             CompiledValue::LogicDeltaQ32 => NATIVE_LOGIC_DELTA_Q32,
             CompiledValue::TechParam(slot) => inst
                 .tech_id
@@ -469,7 +492,7 @@ impl Simulation {
                     .expect("level parameters require a bound technology");
                 let levels = &self.fsm.behaviors.machines[inst.machine_idx].tech_levels[&tech]
                     [usize::from(slot)];
-                super::burrow::level_value(levels, self.actors[&inst.unit].placement.level)
+                super::math::level_value(levels, self.actors[&inst.unit].placement.level)
             }
             CompiledValue::TechParamSteps(slot) => {
                 let raw = self.resolve_fsm_value(inst_idx, CompiledValue::TechParam(slot));
@@ -496,9 +519,17 @@ impl Simulation {
             CompiledGuard::MainSearcherActive => {
                 !self.skill(SkillRef::main(FightActorRef::Unit(unit))).idle
             }
-            CompiledGuard::NearestDetectedBeyondMainRange => {
-                self.fsm_nearest_detected_beyond_main_range(unit)
-            }
+            CompiledGuard::HasTarget { target } => self.fsm_target(unit, *target).is_some(),
+            CompiledGuard::DistanceCmp {
+                target,
+                metric,
+                cmp,
+                rhs,
+            } => self
+                .fsm_distance(unit, *target, *metric)
+                .is_some_and(|distance| {
+                    compare(*cmp, distance, self.resolve_fsm_value(inst_idx, *rhs))
+                }),
             CompiledGuard::HasEnemyInMainRange => self.fsm_has_enemy_in_main_range(unit),
             CompiledGuard::LifeRatioLe(ratio_q32) => {
                 let Some(actor) = self.actors.get(&unit) else {
@@ -524,40 +555,40 @@ impl Simulation {
             CompiledGuard::VarCmp { var, cmp, rhs } => {
                 let lhs = self.fsm.instances[inst_idx].vars[usize::from(*var)];
                 let rhs = self.resolve_fsm_value(inst_idx, *rhs);
-                match cmp {
-                    FsmCmpOp::Eq => lhs == rhs,
-                    FsmCmpOp::Ne => lhs != rhs,
-                    FsmCmpOp::Gt => lhs > rhs,
-                    FsmCmpOp::Ge => lhs >= rhs,
-                    FsmCmpOp::Lt => lhs < rhs,
-                    FsmCmpOp::Le => lhs <= rhs,
-                    FsmCmpOp::FpointGt => fpoint_greater_than(lhs, rhs),
-                    FsmCmpOp::FpointGe => fpoint_greater_or_equal(lhs, rhs),
-                }
+                compare(*cmp, lhs, rhs)
             }
         }
     }
 
-    fn fsm_nearest_detected_beyond_main_range(&self, unit: u64) -> bool {
-        let Some(actor) = self.actors.get(&unit) else {
-            return false;
-        };
-        let skill = self.skill(SkillRef::main(FightActorRef::Unit(unit)));
-        let Some(nearest) = skill.nearest_actor else {
-            return true;
-        };
-        let Some(view) = self.fight_actor(nearest) else {
-            return true;
-        };
-        let distance = target_edge_distance_q32(
-            actor.x_q32,
-            actor.z_q32,
-            actor.rules.collision_radius(),
-            view.x_q32,
-            view.z_q32,
-            view.radius,
-        );
-        distance > space_to_q32(self.main_attack_range(unit))
+    fn fsm_target(&self, unit: u64, target: FsmTarget) -> Option<FightActorRef> {
+        let actor = self.actors.get(&unit)?;
+        match target {
+            FsmTarget::Nearest => actor.skills.main.nearest_actor,
+            FsmTarget::Attack => actor.slot_attack_target(0),
+        }
+    }
+
+    fn fsm_distance(&self, unit: u64, target: FsmTarget, metric: FsmDistance) -> Option<i64> {
+        let view = self.fight_actor(self.fsm_target(unit, target)?)?;
+        let actor = &self.actors[&unit];
+        let radius = actor.rules.collision_radius();
+        Some(match metric {
+            FsmDistance::Edge2d => target_edge_distance_q32(
+                actor.x_q32,
+                actor.z_q32,
+                radius,
+                view.x_q32,
+                view.z_q32,
+                view.radius,
+            ),
+            FsmDistance::SignedEdge2d => math::native_q32_magnitude_3d(
+                view.x_q32.saturating_sub(actor.x_q32),
+                0,
+                view.z_q32.saturating_sub(actor.z_q32),
+            )
+            .saturating_sub(space_to_q32(radius))
+            .saturating_sub(space_to_q32(view.radius)),
+        })
     }
 
     fn fsm_has_enemy_in_main_range(&self, unit: u64) -> bool {

@@ -27,8 +27,8 @@ pub(crate) use equipment::{
 pub(crate) use officers::{ContraptionRates, OfficerEffects};
 pub(crate) use providers::EffectProvider;
 pub(crate) use sources::{
-    AllCycle, Arrival, AutoRecovery, BuffReach, BuffSource, BuffTrigger, Burrow, CarriedShield,
-    DeadSummon, EnergyShield, EquipmentAirAttack, FlyTech, KillExplosion, LifeSteal, MeleeMode,
+    AllCycle, Arrival, AutoRecovery, BuffReach, BuffSource, BuffTrigger, CarriedShield, DeadSummon,
+    EnergyShield, EquipmentAirAttack, FlyTech, KillExplosion, LifeSteal, MeleeMode,
     MoveAbilityRangeItem, ProductionLine, RebirthFollow, RecoveryState, Repair, RvoRadiusChange,
     StackCondition, SweepIntensify, WreckageRecovery, current as current_source,
 };

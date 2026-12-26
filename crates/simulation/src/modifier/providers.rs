@@ -58,8 +58,6 @@ pub(crate) enum EffectProvider {
     KillExplosion,
     /// Periodic healing of nearby units.
     Repair,
-    /// Burrowed damage reduction and proximity unburrow.
-    Burrow,
     /// Ground/air domain toggle and landing transition.
     FlyTech,
     /// Immunity to specific buff effect categories.
@@ -81,11 +79,10 @@ pub(crate) enum EffectProvider {
 impl EffectProvider {
     /// Canonical deterministic order in which providers are activated,
     /// deactivated, and switched on a unit.
-    pub(crate) const ALL: [Self; 33] = [
+    pub(crate) const ALL: [Self; 32] = [
         Self::InterceptMissile,
         Self::MechGroup,
         Self::WreckageRecovery,
-        Self::Burrow,
         Self::Repair,
         Self::LifeSteal,
         Self::AutoRecovery,

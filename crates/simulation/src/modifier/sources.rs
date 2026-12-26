@@ -113,16 +113,6 @@ pub(crate) struct RebirthFollow {
     pub(crate) follow_rate_q32: i64,
 }
 
-/// Burrow defense parameters indexed by unit level: incoming damage-amplification
-/// rate while burrowed and enemy proximity distance that forces unburrowing.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Burrow {
-    /// Per-level incoming damage rate while burrowed, in Q32.32.
-    pub(crate) amplify_damage_rate: Vec<i64>,
-    /// Per-level proximity distance that ends burrow, in Q32.32 metres.
-    pub(crate) relieve_distance: Vec<i64>,
-}
-
 /// Ammunition-limited melee-mode transition parameters: main-skill ammo
 /// capacity, melee skill ID, stat modifiers applied once melee mode activates,
 /// and optional full-life recovery on activation.

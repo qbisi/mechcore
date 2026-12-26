@@ -319,12 +319,9 @@ fn blast_numbers(actor: &Actor, actor_id: u64, blast: DeadBlast) -> Blast {
             let level = actor.placement.level;
             Blast {
                 damage: source.damage,
-                multiplier_q32: super::burrow::level_value(&source.multiplier, level),
+                multiplier_q32: super::math::level_value(&source.multiplier, level),
                 friendly_fire: source.hits_allies,
-                splash_radius: q32_to_space_rounded(super::burrow::level_value(
-                    &source.range,
-                    level,
-                )),
+                splash_radius: q32_to_space_rounded(super::math::level_value(&source.range, level)),
                 skill_ref: SkillRef {
                     owner,
                     slot: SkillSlot::Main,

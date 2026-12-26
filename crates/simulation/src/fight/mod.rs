@@ -44,7 +44,6 @@ mod attacker;
 mod buff_cycle;
 mod building_collide;
 mod building_damage;
-mod burrow;
 mod chain;
 mod clear_range_item;
 mod commander_skill;
@@ -749,8 +748,6 @@ struct Simulation {
     fsm: fsm::FsmRuntime,
     /// On-kill wreckage-recovery healing subsystem.
     wreckage: wreckage::WreckageSystem,
-    /// Distance-triggered defensive burrowing subsystem.
-    burrow: burrow::BurrowSystem,
     rebirth: rebirth::RebirthSystem,
     /// Proximity-linked unit grouping subsystem.
     mech_groups: mech_group::MechGroupSystem,
@@ -953,7 +950,6 @@ impl Simulation {
             next_recovery_order: 0,
             clear_range_item_time: 0,
             wreckage: wreckage::WreckageSystem::default(),
-            burrow: burrow::BurrowSystem::default(),
             rebirth: rebirth::RebirthSystem::default(),
             mech_groups: mech_group::MechGroupSystem::default(),
             team_change_epoch: 0,
@@ -1633,9 +1629,9 @@ impl Simulation {
         self.drop_dead_owners_lines();
         self.deactivate_dead_interceptions();
         // Post-death subsystems in deterministic order: wreckage recovery,
-        // burrowing, neutral crystal collisions, terrain clearing, late FSM phases, and continuous repair.
+        // reactive defenses, neutral crystal collisions, terrain clearing, late FSM phases, and continuous repair.
         self.step_wreckage();
-        self.step_burrows()?;
+        self.step_fsm_phase(mechcore_document::FsmPhase::AfterWreckage)?;
         self.step_building_collisions();
         self.step_clear_range_items()?;
         self.step_fsm_phase(mechcore_document::FsmPhase::PostTerrain)?;
@@ -1847,7 +1843,6 @@ impl Simulation {
             self.clear_terrains_as_the_fight_ends()?;
             self.fsm_on_fight_ending()?;
             self.end_wreckage_as_the_fight_ends();
-            self.end_burrows_as_the_fight_ends()?;
             self.end_rebirths_as_the_fight_ends();
         }
         if !self.buffs.tower_events.is_empty() {
@@ -2096,7 +2091,6 @@ impl Simulation {
         self.fsm_on_fight_ending()?;
         self.fsm_on_fight_end()?;
         self.end_wreckage_as_the_fight_ends();
-        self.end_burrows_as_the_fight_ends()?;
         self.end_rebirths_as_the_fight_ends();
         for actor in self.actors.values_mut() {
             actor.exit_melee_mode()?;

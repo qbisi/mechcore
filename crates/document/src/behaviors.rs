@@ -176,10 +176,38 @@ pub enum FsmPhase {
     None,
     /// Runs at the beginning of each tick, sorted by `(team, z_q32, x_q32)`.
     TickStart,
+    /// After hit history expires, before building collisions, in registration order.
+    AfterWreckage,
     /// Runs after terrain clearing, in reverse activation order.
     PostTerrain,
     /// After post-terrain transitions and before continuous repairs.
     BeforeRepair,
+}
+
+/// Initial registration order. Later arrivals append without reordering existing instances.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FsmInitialOrder {
+    #[default]
+    UnitId,
+    TeamPosition,
+}
+
+/// Main skill target used by spatial guards.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FsmTarget {
+    Nearest,
+    Attack,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FsmDistance {
+    /// Nonnegative search distance.
+    Edge2d,
+    /// Signed planar separation using the spatial magnitude calculation.
+    SignedEdge2d,
 }
 
 /// Events delivered to FSM instances during a fight.
@@ -270,6 +298,7 @@ pub enum FsmCmpOp {
     FpointGe,
     /// Strict Q32.32 comparison outside the equality tolerance.
     FpointGt,
+    FpointLt,
 }
 
 /// Source of an `i64` scalar value inside a guard, action, or overlay.
@@ -335,10 +364,15 @@ pub enum FsmGuardSpec {
     DeathEffectsActive,
     /// True while the unit's main searcher skill is not idle.
     MainSearcherActive,
-    /// True when the unit has no detected nearest actor, or its nearest
-    /// detected actor lies strictly beyond the unit's main attack range
-    /// edge-to-edge.
-    NearestDetectedBeyondMainRange,
+    HasTarget {
+        target: FsmTarget,
+    },
+    DistanceCmp {
+        target: FsmTarget,
+        metric: FsmDistance,
+        cmp: FsmCmpOp,
+        rhs: ValueExprSpec,
+    },
     /// True when at least one non-construction enemy stands within main-skill
     /// range.
     HasEnemyInMainRange,
@@ -430,6 +464,8 @@ pub struct FsmMachineSpec {
     #[serde(default)]
     pub phase: FsmPhase,
     #[serde(default)]
+    pub initial_order: FsmInitialOrder,
+    #[serde(default)]
     pub vars: BTreeMap<String, i64>,
     #[serde(default)]
     pub params: BTreeMap<String, i64>,
@@ -449,6 +485,7 @@ pub enum CompiledValue {
     Var(u8),
     /// Built-in Q32.32 logic tick delta (`1/20 s`).
     LogicDeltaQ32,
+    MainRangeQ32,
     /// Parameter read from the bound technology's `effect` JSON (`tech:<path>`).
     TechParam(u16),
     /// Q32.32 seconds parameter from the bound technology converted to logic
@@ -489,7 +526,15 @@ pub enum CompiledGuard {
     DamageGtZero,
     DeathEffectsActive,
     MainSearcherActive,
-    NearestDetectedBeyondMainRange,
+    HasTarget {
+        target: FsmTarget,
+    },
+    DistanceCmp {
+        target: FsmTarget,
+        metric: FsmDistance,
+        cmp: FsmCmpOp,
+        rhs: CompiledValue,
+    },
     HasEnemyInMainRange,
     LifeRatioLe(i64),
     FpointLifeRatioLe(CompiledValue),
@@ -548,6 +593,8 @@ pub struct CompiledTransition {
 pub struct CompiledMachine {
     pub id: String,
     pub bind: BehaviorBind,
+    pub initial_order: FsmInitialOrder,
+    pub requires_single_searcher: bool,
     pub phase: FsmPhase,
     pub initial: u8,
     pub initial_vars: [i64; MAX_FSM_VARS],
@@ -769,6 +816,7 @@ enum ParamKind {
 }
 
 struct CompileCtx<'a> {
+    requires_single_searcher: bool,
     machine_id: &'a str,
     var_index: &'a BTreeMap<String, u8>,
     params: &'a BTreeMap<String, i64>,
@@ -847,6 +895,9 @@ impl CompileCtx<'_> {
                         self.intern_tech_param(inner, ParamKind::Level)?,
                     ));
                 }
+                if raw == "main_range_q32" {
+                    return Ok(CompiledValue::MainRangeQ32);
+                }
                 if raw == "const:logic_delta_q32" {
                     return Ok(CompiledValue::LogicDeltaQ32);
                 }
@@ -879,8 +930,23 @@ impl CompileCtx<'_> {
             FsmGuardSpec::DeathEffectsActive => CompiledGuard::DeathEffectsActive,
             FsmGuardSpec::DamageGtZero => CompiledGuard::DamageGtZero,
             FsmGuardSpec::MainSearcherActive => CompiledGuard::MainSearcherActive,
-            FsmGuardSpec::NearestDetectedBeyondMainRange => {
-                CompiledGuard::NearestDetectedBeyondMainRange
+            FsmGuardSpec::HasTarget { target } => {
+                self.requires_single_searcher = true;
+                CompiledGuard::HasTarget { target: *target }
+            }
+            FsmGuardSpec::DistanceCmp {
+                target,
+                metric,
+                cmp,
+                rhs,
+            } => {
+                self.requires_single_searcher = true;
+                CompiledGuard::DistanceCmp {
+                    target: *target,
+                    metric: *metric,
+                    cmp: *cmp,
+                    rhs: self.compile_value(rhs)?,
+                }
             }
             FsmGuardSpec::HasEnemyInMainRange => CompiledGuard::HasEnemyInMainRange,
             FsmGuardSpec::LifeRatioLe { ratio_q32 } => CompiledGuard::LifeRatioLe(*ratio_q32),
@@ -1073,6 +1139,7 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
     }
 
     let mut ctx = CompileCtx {
+        requires_single_searcher: false,
         machine_id: &spec.id,
         var_index: &var_index,
         params: &spec.params,
@@ -1154,6 +1221,8 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
         id: spec.id.clone(),
         bind: spec.bind.clone(),
         phase: spec.phase,
+        initial_order: spec.initial_order,
+        requires_single_searcher: ctx.requires_single_searcher,
         initial,
         initial_vars,
         states,
@@ -1173,6 +1242,35 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn target_queries_require_known_selectors_metrics_and_thresholds() {
+        let json = r#"{
+            "schema_version": 1,
+            "machines": [{
+                "id":"range", "bind":{"kind":"unit","unit":"probe"},
+                "initial":"idle", "states":[{"name":"idle"}],
+                "phase":"after_wreckage", "initial_order":"team_position",
+                "transitions":[{
+                    "on":"tick", "from":["*"], "guard":{
+                        "op":"distance_cmp", "target":"nearest", "metric":"edge2d",
+                        "cmp":"le", "rhs":"main_range_q32"
+                    }
+                }]
+            }]
+        }"#;
+        let set = BehaviorSet::from_json(json).unwrap().compile().unwrap();
+        assert!(set.machines[0].requires_single_searcher);
+        for invalid in [
+            json.replace("nearest", "unknown"),
+            json.replace("edge2d", "unknown"),
+            json.replace("team_position", "unknown"),
+            json.replace("main_range_q32", "level(tech:range)"),
+            json.replace("main_range_q32", "var:missing"),
+        ] {
+            assert!(BehaviorSet::from_json(&invalid).is_err());
+        }
+    }
 
     #[test]
     fn terrain_requires_a_typed_technology_source() {

@@ -26,7 +26,6 @@ impl Simulation {
                 EffectProvider::InterceptMissile => self.activate_interceptions(),
                 EffectProvider::MechGroup => self.start_groups(),
                 EffectProvider::WreckageRecovery => self.enter_wreckage_fight(),
-                EffectProvider::Burrow => self.enter_burrow_fight(),
                 EffectProvider::Repair => self.enter_repair_fight(),
                 EffectProvider::AutoRecovery => {
                     // Auto-recovery orders initial units by `(z_q32, x_q32, unit_id)`.
@@ -83,7 +82,6 @@ impl Simulation {
                 EffectProvider::InterceptMissile => self.activate_interception(unit),
                 EffectProvider::MechGroup => self.activate_group_unit(unit),
                 EffectProvider::WreckageRecovery => self.add_wreckage_unit(unit),
-                EffectProvider::Burrow => self.add_burrow_unit(unit),
                 EffectProvider::Repair => self.add_repair_unit(unit),
                 EffectProvider::FlyTech => self.add_fly_unit(unit),
                 EffectProvider::IgnoreBuff => self.add_ignore_buff_unit(unit),
@@ -139,7 +137,6 @@ impl Simulation {
             match provider {
                 EffectProvider::MechGroup => self.deactivate_group_unit(unit),
                 EffectProvider::WreckageRecovery => self.remove_wreckage_unit(unit),
-                EffectProvider::Burrow => self.remove_burrow_unit(unit)?,
                 EffectProvider::Repair => self.remove_repair_unit(unit),
                 EffectProvider::AutoRecovery => self.remove_auto_recovery(unit),
                 EffectProvider::FlyTech => self.remove_fly_unit(unit),
@@ -322,7 +319,6 @@ impl Simulation {
             }
             EffectProvider::DeadEffect => self.actors.get_mut(&actor_id).expect("actor identity is stable").dead_effects_active = on,
             EffectProvider::Fsm => self.fsm_on_tech_switch(actor_id, on)?,
-            EffectProvider::Burrow => return self.switch_burrow(actor_id, on),
             // Remaining providers check technology-disabled state at use site
             // or are handled via numeric overlay corrections (such as air
             // attack flags and self-sourced buffs cleared when the disabling
