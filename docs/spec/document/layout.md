@@ -6,12 +6,12 @@
 
 同一份布局同时服务于双后端执行：
 
-- **确定性模拟器**：经共享的 `mechcore-document` 静态编译器校验并编译为执行计划；单位数值按[单位配置契约](../simulation/unit-rules.md)解析，而非写入布局本身。模拟器的可建模闭包窄于真机执行器，遇到尚未覆盖的机制时会按名拒绝而非近似模拟（边界详见[表达边界与未覆盖范围](#表达边界与未覆盖范围)）。
+- **确定性模拟器**：经共享的 `mechcore-document` 静态编译器校验并编译为执行计划；单位数值按[单位配置契约](../modpack/unit.md)解析，而非写入布局本身。模拟器的可建模闭包窄于真机执行器，遇到尚未覆盖的机制时会按名拒绝而非近似模拟（边界详见[表达边界与未覆盖范围](#表达边界与未覆盖范围)）。
 - **外部回放互操作（可选 `convert` 特性）**：启用 `convert` 特性后，可通过[外部回放导入导出](#外部回放导入导出)将布局编码为单回合外部回放，或从规范合成回放无损还原布局。
 
 与本格式族其余文档的分工：
 
-- [`pack.md`](pack.md)：定义运行时加载的规则包（`ModPack`）、数据分片（`packs/<id>/data/`）与兼容构建匹配；
+- [`pack.md`](../modpack/pack.md)：定义运行时加载的规则包（`ModPack`）、数据分片（`packs/<id>/data/`）与兼容构建匹配；
 - [`state.md`](state.md)：定义完整回合态（含资源态与战斗态）以及 `project(state) -> layout` 投影映射；
 - [`match.md`](match.md)：定义整场对局多段 YAML 流、`kind: match` 头文件及可选外部回放双向转换；
 - [`action.md`](action.md)：定义 14 种部署期决策与跨区域进入侧翼（`travelling`）的转移规则；
@@ -39,7 +39,7 @@
 | 字段 | 要求 | 说明 |
 | --- | --- | --- |
 | `kind` | 必填常量 | 固定写作 `layout`。仅作为文档根节点判别符（子树不得重复）；读取器最先解析该字段，缺失或指向其他类型时直接拒绝。 |
-| `game_build` | 可选字符串 | 文档所依据的规则包兼容构建版本。缺省时默认取当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`，见 [`pack.md`](pack.md#内容指纹与版本匹配)）；写入规范形式时若与当前包一致则省略；严格读取仅接受与当前加载包一致的构建标识，不匹配或空字符串严格拒绝（历史版本通过 [`mechcore migrate`](../mechcore/migrate.md) 迁移）。 |
+| `game_build` | 可选字符串 | 文档所依据的规则包兼容构建版本。缺省时默认取当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`，见 [`pack.md`](../modpack/pack.md#内容指纹与版本匹配)）；写入规范形式时若与当前包一致则省略；严格读取仅接受与当前加载包一致的构建标识，不匹配或空字符串严格拒绝（历史版本通过 [`mechcore migrate`](../mechcore/migrate.md) 迁移）。 |
 | `map_id` | 可选正整数 | 规则包 `data/maps.json` 定义的地图 ID，缺省使用当前规则包声明的默认地图（标准 1v1 规则包为 `1021`）。 |
 | `seed` | 可选 `i32` | 战斗默认随机种子，禁止为 `0`。 |
 | `round` | 必填整数 | 回合号，须 `>= 1`，决定侧翼开放与传送判定规则。 |
@@ -181,7 +181,7 @@ red:  native(x, y) = local(-x, -y)
 
 ### 命名约定与封闭词表
 
-布局遵循 [`state.md#命名约定`](state.md#命名约定)，统一使用蛇形英文名替代数字 ID（写数字 ID 直接拒绝；所有名称经当前加载 [`ModPack`](pack.md) 的 `packs/<id>/data/` 分片解析并在排序时按底层数字 ID 升序排列）：
+布局遵循 [`state.md#命名约定`](state.md#命名约定)，统一使用蛇形英文名替代数字 ID（写数字 ID 直接拒绝；所有名称经当前加载 [`ModPack`](../modpack/pack.md) 的 `packs/<id>/data/` 分片解析并在排序时按底层数字 ID 升序排列）：
 
 - **单位词表**：来自当前规则包 `data/units.json` 中定义的全部标准单位（标准 1v1 规则包涵盖 33 种单位）；
 - **建筑词表**：来自当前规则包 `data/meta.json` 的 `constructions`（如 `defensive_wall`、`anti_armor_turret`、`rapid_fire_turret`）；

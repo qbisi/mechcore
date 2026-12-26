@@ -26,7 +26,8 @@ This crate owns
 - optional external replay import/export behind the non-default `convert`
   Cargo feature (consumers of document types alone need no XML dependency).
 
-[pack.md](../../docs/spec/document/pack.md),
+[pack.md](../../docs/spec/modpack/pack.md),
+[fsm.md](../../docs/spec/modpack/fsm.md),
 [layout.md](../../docs/spec/document/layout.md),
 [fight.md](../../docs/spec/document/fight.md),
 [state.md](../../docs/spec/document/state.md),

@@ -15,7 +15,7 @@
 
 - [`mcfr.md`](../mcfr/mcfr.md)：定义权威录制的逐帧表、身份清单（`identities.json`）、事件表与结算（`Settlement`）；`Timeline` 的所有战斗实体、身份归属、状态机与事件严格投影自 MCFR，绝不另建启发式归属或独立事件语义；
 - [`stream.md`](../mcfr/stream.md)：定义 `TimelineBuilder` 作为标准 `FrameSink` 消费实时帧流或归档回放的流式生命周期（`on_start` → 可选 `on_identity_delta` → 逐帧 `on_tick` → `on_finish`），支持模拟器零全量内存录制直出时间轴；
-- [`pack.md`](../document/pack.md)：定义运行时 `ModPack` 规则包及其前端视觉与本地化资产清单（`assets/manifest.json`、`assets/i18n/<locale>.json`）；
+- [`pack.md`](../modpack/pack.md)：定义运行时 `ModPack` 规则包及其前端视觉与本地化资产清单（`assets/manifest.json`、`assets/i18n/<locale>.json`）；
 - [`engine.md`](engine.md)：定义生成 `Timeline` 的 Rust 门面入口（`prepare_session`、`compute_round`、`timeline_from_recording`、`timeline_from_layout`、`timeline_from_state` 与 `TimelineView`）与错误分类；
 - [`layout.md`](../document/layout.md)、[`match.md`](../document/match.md)、[`state.md`](../document/state.md)：定义战前布局、对局开局态与部署动作（`opening`、`rosters`、`arsenals`、`cores` 的经济与历史价格来源）。
 
@@ -24,7 +24,7 @@
 本规范在 `mechcore`（规则与逻辑层）与上层渲染宿主之间划定明确边界：
 
 - **`mechcore`（本规范覆盖）**：输出与 MCFR 同源的纯逻辑事实与统一 **ModPack 语义键**——实体权威 ID、语义键（`kind` / `skill_key` / `tech_key` / `key`）、逻辑坐标/速度/朝向、由技能状态机直接提取的攻击周期（`AttackCycle`）与非攻击态区间（`SkillStateSpan`）、独立武器逻辑旋转角（`WeaponRotationTrack`）、实时经验与战损统计、15 种完整事件，以及开战首帧 `S(0)` 的纯语义部署净变更（`opening`）。**`Timeline` 不携带任何展示名称、效果说明文案、图标键或视觉样式参数**；
-- **渲染宿主层（消费 [`pack.md#视觉与本地化资产清单assets`](../document/pack.md#视觉与本地化资产清单assets)）**：以 `(unit_key, skill_key, active_tech_keys)` 等语义键为唯一查表键，从合并后的 `ModPack` 资产清单与本地化文件解析 3D 模型、枪口/喷口挂点、骨骼动画、VFX 预设/覆盖与多语言文本，并自主决定 `S(0)` 首帧标注的视觉样式。任何模型资产、本地化文案或表现覆盖变更均只发生在资产清单与渲染宿主层，不改动本契约。
+- **渲染宿主层（消费 [`pack.md#视觉与本地化资产清单assets`](../modpack/pack.md#视觉与本地化资产清单assets)）**：以 `(unit_key, skill_key, active_tech_keys)` 等语义键为唯一查表键，从合并后的 `ModPack` 资产清单与本地化文件解析 3D 模型、枪口/喷口挂点、骨骼动画、VFX 预设/覆盖与多语言文本，并自主决定 `S(0)` 首帧标注的视觉样式。任何模型资产、本地化文案或表现覆盖变更均只发生在资产清单与渲染宿主层，不改动本契约。
 
 ---
 
@@ -244,7 +244,7 @@ SkillSlotMeta = {
 
 渲染宿主可直接按以下约定消费 `SkillSlotMeta`：
 
-- 通过 `(Unit.kind, SkillSlotMeta.skill_key)` 与当前激活的科技语义键查 [`assets/manifest.json`](../document/pack.md#视觉与本地化资产清单assets)，解析模型挂点、动作与 VFX；
+- 通过 `(Unit.kind, SkillSlotMeta.skill_key)` 与当前激活的科技语义键查 [`assets/manifest.json`](../modpack/pack.md#视觉与本地化资产清单assets)，解析模型挂点、动作与 VFX；
 - 攻速动画倍率结合 `timing` 与 `AttackCycle.interval_ticks` 动态缩放；
 - 多武器非投射物槽位（`weapon_indices.length > 1`）：`laser` / `control_beam` 对全部 `weapon_indices` 并发出束，近战 `direct` 按 `AttackCycle.sequence % weapon_indices.length` 交替触发；`group` / `standalone` 多目标技能已拆分为独立槽位并各自持有唯一 `weapon_indices`。
 
@@ -489,7 +489,7 @@ TimelineEvent = {
 
 以下字段被有意排除出 `Timeline` 格式契约，分别交由规则包目录、资产清单或下游渲染宿主承担：
 
-1. **视觉资产与多语言展示文案**：任何展示名称（`name`）、技能/军官效果说明文案（`effect`、`summary`、`codex`）、图标键、3D 模型路径、局部枪口/喷口挂点坐标、骨骼动画时序、粒子颜色与首帧标注视觉样式均不进入 `Timeline`，统一由 [`ModPack` 资产与本地化清单](../document/pack.md#视觉与本地化资产清单assets)与渲染宿主通过语义键关联提供。
+1. **视觉资产与多语言展示文案**：任何展示名称（`name`）、技能/军官效果说明文案（`effect`、`summary`、`codex`）、图标键、3D 模型路径、局部枪口/喷口挂点坐标、骨骼动画时序、粒子颜色与首帧标注视觉样式均不进入 `Timeline`，统一由 [`ModPack` 资产与本地化清单](../modpack/pack.md#视觉与本地化资产清单assets)与渲染宿主通过语义键关联提供。
 2. **完整 Q32.32 原始精度与内容哈希**：`Timeline` 服务于回放渲染与交互检视，采用厘米/0.1 度整数与差分游程编码；精确位级比对与防篡改校验始终由 MCFR 原始容器承担（见 [`mcfr.md`](../mcfr/mcfr.md)）。
 3. **MCFR 内部碰撞与调度细节**：`ProjectileState.spawn_containing_shields`、`ProjectileState.cached_target_radius`、`ShieldState.active_order`、`ShieldControllerState.energy_record`、`TerrainState.applications` 逐体周期时钟、`BuffState.elapsed`/`step`、静态配置属性（攻距/射速表/碰撞开关）——后者统一从 `catalog` 导出读取，避免在每份回放时间轴中冗余重复。
 4. **路径航点运行态队列**：MCFR 不记录路径引导的实时航点完成状态；`Timeline` 仅在 `deployments` 中输出规范路径几何，路径指示器淡出时机由渲染宿主自行决定。

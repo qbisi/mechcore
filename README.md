@@ -11,4 +11,4 @@ Latest static Linux `musl` binaries built from `master` (via nightly.link):
 
 [CLI manual](docs/spec/mechcore/cli.md) ·
 [Engine facade](docs/spec/engine/engine.md) ·
-[ModPack spec](docs/spec/document/pack.md)
+[ModPack spec](docs/spec/modpack/pack.md)

@@ -139,7 +139,7 @@ pub struct RemovedProfile {
     pub cleared_active: bool,
 }
 
-/// Resolves the local Pack Store root directory per `docs/spec/document/pack.md`.
+/// Resolves the local Pack Store root directory per `docs/spec/modpack/pack.md`.
 ///
 /// # Errors
 ///

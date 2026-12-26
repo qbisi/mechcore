@@ -4,7 +4,7 @@
 
 ## 定位与修正责任
 
-- **`spec/`** 按拥有该契约的 crate 分目录存放（`document/`、`engine/`、`mcfr/`、`mechcore/`、`simulation/`），定义面向核心消费者的 `ModPack` 与文档格式、接口契约与模拟器架构不变量。
+- **`spec/`** 按主题/拥有该契约的 crate 分目录存放（`modpack/`、`document/`、`engine/`、`mcfr/`、`mechcore/`、`simulation/`），定义面向核心消费者的 `ModPack` 与文档格式、接口契约与模拟器架构不变量。
 - 当代码行为与 `spec/` 契约冲突时，以契约为准修正代码，或经显式评审同步更新契约。
 - `spec/` 不得包含反编译证据、文件哈希、特定商业游戏五段式版本号或对齐工具命令。
 
@@ -26,7 +26,7 @@
 
 | 类型 | 文档 | 必备内容 |
 | --- | --- | --- |
-| 文档格式 | [pack](spec/document/pack.md)、[fsm](spec/document/fsm.md)、[layout](spec/document/layout.md)、[fight](spec/document/fight.md)、[state](spec/document/state.md)、[match](spec/document/match.md)、[action](spec/document/action.md)、[mcfr](spec/mcfr/mcfr.md)、[timeline](spec/engine/timeline.md)、[unit-rules](spec/simulation/unit-rules.md) | 完整字段形态、`规范形式`、`排除字段` |
+| 文档格式 | [pack](spec/modpack/pack.md)、[fsm](spec/modpack/fsm.md)、[unit](spec/modpack/unit.md)、[layout](spec/document/layout.md)、[fight](spec/document/fight.md)、[state](spec/document/state.md)、[match](spec/document/match.md)、[action](spec/document/action.md)、[mcfr](spec/mcfr/mcfr.md)、[timeline](spec/engine/timeline.md) | 完整字段形态、`规范形式`、`排除字段` |
 | 接口契约 | [stream](spec/mcfr/stream.md)、[engine](spec/engine/engine.md)、[cli](spec/mechcore/cli.md)、[rpc](spec/mechcore/rpc.md)、[solve](spec/mechcore/solve.md)、[arena](spec/mechcore/arena.md)、[migrate](spec/mechcore/migrate.md) | 每个操作的参数、返回值、拒绝条件与错误分类 |
 | 架构契约 | [architecture](spec/simulation/architecture.md) | 确定性不变量、保真边界 |
 

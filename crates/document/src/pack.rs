@@ -1,7 +1,7 @@
 //! Runtime `ModPack` loader, overlay merger, and `blake3` content fingerprinting.
 //!
 //! Implements the container, manifest, overlay, and fingerprinting contract
-//! specified in `docs/spec/document/pack.md`.
+//! specified in `docs/spec/modpack/pack.md`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

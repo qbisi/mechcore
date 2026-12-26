@@ -16,7 +16,7 @@
 - [`mcfr.md`](mcfr.md)：定义 `WorldSnapshot`、`TransitionEvents`、`Identities`、`Settlement` 的完整 Schema、ZIP64 + Parquet 物理归档封装、BLAKE3 内容哈希与入哈希准入条件；
 - [`timeline.md`](../engine/timeline.md)：定义消费本流式契约的 `TimelineBuilder` 投影语义与输出格式；
 - [`engine.md`](../engine/engine.md)：定义面向宿主的 Rust 门面入口、取消令牌与会话编排；
-- [`pack.md`](../document/pack.md)：定义运行时 `ModPack` 数据包与规则指纹（`fingerprint`）。
+- [`pack.md`](../modpack/pack.md)：定义运行时 `ModPack` 数据包与规则指纹（`fingerprint`）。
 
 明确不在本契约范围内的内容：
 

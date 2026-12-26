@@ -2,7 +2,7 @@
 
 ## 范围
 
-本契约定义 `mechcore migrate` 命令及其底层纯静态跨版本文档迁移规则，以及 `format`、`convert`、`verify` 与 `mechcore-engine` 面对与当前加载 [`ModPack`](../document/pack.md) 的 `compat_build`（缺省为 `pack_version`）不一致的旧构建文档时的职责分工：
+本契约定义 `mechcore migrate` 命令及其底层纯静态跨版本文档迁移规则，以及 `format`、`convert`、`verify` 与 `mechcore-engine` 面对与当前加载 [`ModPack`](../modpack/pack.md) 的 `compat_build`（缺省为 `pack_version`）不一致的旧构建文档时的职责分工：
 
 - `mechcore migrate` 命令行入口、操作数、选项与结构化诊断报告（`MigrationReport`）；
 - `layout` 与 `match` 两类历史版本输入文档到当前加载规则包版本（`pack_version` / `compat_build`）的纯静态迁移语义；
@@ -13,7 +13,7 @@
 与兄弟契约的分工：
 
 - [`cli.md`](cli.md)：定义全局命令语法、退出码、`verify`、`convert`、`format` 等主命令表面；
-- [`pack.md`](../document/pack.md)：定义 `ModPack` 容器、数据分片（`packs/<id>/data/`）、兼容表（`compat/aliases.json`、`compat/retired.json`）与 `compat_build` 版本匹配规则；
+- [`pack.md`](../modpack/pack.md)：定义 `ModPack` 容器、数据分片（`packs/<id>/data/`）、兼容表（`compat/aliases.json`、`compat/retired.json`）与 `compat_build` 版本匹配规则；
 - [`layout.md`](../document/layout.md)、[`fight.md`](../document/fight.md)、[`match.md`](../document/match.md)、[`state.md`](../document/state.md) 与 [`action.md`](../document/action.md)：定义当前加载规则包下各类文档的规范结构与校验语义。
 
 明确不在本契约范围内的内容：
@@ -83,7 +83,7 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 
 ## 跨版本兼容表
 
-规则包通过 [`ModPack`](../document/pack.md) 中两份可选的跨版本兼容清单（位于 `packs/<id>/compat/`）承接历史文档：
+规则包通过 [`ModPack`](../modpack/pack.md) 中两份可选的跨版本兼容清单（位于 `packs/<id>/compat/`）承接历史文档：
 
 1. **实体别名表（`compat/aliases.json`）**：按实体命名空间（`units`、`technologies`、`equipments`、`officers`、`commander_skills`、`constructions`、`contraptions`、`blueprints`、`energy_tower_skills`、`advance_teams`）记录历史蛇形英文名到当前规则包规范名的映射（支持传递链归约）。普通当前版本严格解析不启用别名，仅在 `migrate` 以及 `convert` / `mechcore-engine` 读取旧版本文档时触发映射。
 2. **退役增援卡表（`compat/retired.json`）**：保留已从当前版本正常 1v1 增援发牌池移除、但机制与效果仍可在当前引擎执行的增援卡（如退役单位增援卡或退役普通增援卡）。这些条目注入经济/命名与效果表，使历史残局中的 `reinforce_offers`、`choose_reinforce_item` 与已持有实体继续合法运行，但**绝不进入**当前版本的正常 1v1 发牌池（`Dealer`）。

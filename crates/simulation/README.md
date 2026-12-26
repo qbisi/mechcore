@@ -24,7 +24,7 @@ This crate owns
 
 [architecture.md](../../docs/spec/simulation/architecture.md) holds the
 architectural invariants and fidelity boundaries, and
-[unit-rules.md](../../docs/spec/simulation/unit-rules.md) holds the unit
+[unit.md](../../docs/spec/modpack/unit.md) holds the unit
 baseline configuration contract.
 
 ## Boundaries

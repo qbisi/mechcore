@@ -22,7 +22,7 @@
 
 - **无对局会话与无回合提交**：`mechcore rpc` 不持有正在进行的对局草稿，不提供提交回合动作或推进对局文件的接口，也不会写入任何对局文件或 MCFR 录制文件；
 - **战前初始化预览合并于模拟接口**：开战边界的单位初始化属性与首轮索敌/攻击关系预览通过 `simulate` 搭配 `until: {"tick": 0}` 与 `collect` 中的 `"preview"` 预设请求获取，不另设独立预览方法；
-- **无候选动作枚举或跨回合推进方法**：`catalog` 导出当前加载 [`ModPack`](../document/pack.md) 的无损静态目录（由 `packs/<id>/data/` 装配而成的 `BuildCatalog` 同构，不含 `mechcore` 修订号 `rev`/`version`）；候选动作与依存费用枚举（`candidates`）及跨回合开局推进（`advance`）属于本契约待决项（见[待决问题](#待决问题)）。
+- **无候选动作枚举或跨回合推进方法**：`catalog` 导出当前加载 [`ModPack`](../modpack/pack.md) 的无损静态目录（由 `packs/<id>/data/` 装配而成的 `BuildCatalog` 同构，不含 `mechcore` 修订号 `rev`/`version`）；候选动作与依存费用枚举（`candidates`）及跨回合开局推进（`advance`）属于本契约待决项（见[待决问题](#待决问题)）。
 
 ---
 
@@ -32,7 +32,7 @@
 mechcore --profile <target> rpc [--parallel <N>]
 ```
 
-- `--profile <target>`（或环境变量 `MECHCORE_PROFILE`、或 `mechcore pack profile use` 激活的默认配置）：必填，指定服务端运行的 [ModPack](../document/pack.md) 配置（命名 profile、声明式 `.json`、数据包目录、`.mpack` 或已安装逻辑引用）。缺少配置返回 `usage` 错误并退出 `2`。
+- `--profile <target>`（或环境变量 `MECHCORE_PROFILE`、或 `mechcore pack profile use` 激活的默认配置）：必填，指定服务端运行的 [ModPack](../modpack/pack.md) 配置（命名 profile、声明式 `.json`、数据包目录、`.mpack` 或已安装逻辑引用）。缺少配置返回 `usage` 错误并退出 `2`。
 - `--parallel <N>`：可选正整数，限制服务端并发执行 `convert`、`act`、`simulate` 与 `timeline` 计算请求的最大工作线程数；省略时默认为当前进程可用的逻辑 CPU 核心数（无法获取时为 `1`）。传入 `0`、负数、非整数或多余参数均返回 `usage` 错误并退出 `2`。
 - **标准流分工**：`stdin` 专用于接收 JSON-RPC 2.0 请求与通知，`stdout` 专用于写回 JSON-RPC 2.0 响应，诊断信息统一输出到 `stderr`。
 - **生命周期**：进程启动后持续读取并处理 `stdin`，当 `stdin` 收到 EOF 且所有已接收的非取消请求处理完毕并刷出响应后以退出码 `0` 正常结束。
@@ -114,7 +114,7 @@ mechcore --profile <target> rpc [--parallel <N>]
 
 ### `catalog`（请求）
 
-无状态、纯静态地导出当前加载 [`ModPack`](../document/pack.md) 的**无损完整静态目录**（由 `packs/<id>/data/` 及叠层装配而成的 `BuildCatalog`），与 `expanded` 形态的 `state`（见 [state.md](../document/state.md)）联立构成战斗模拟与完整决策 MDP 所需的全部静态知识。服务端在主事件循环中即时响应，不读写本地磁盘文件，不占用 `--parallel` 计算槽位。
+无状态、纯静态地导出当前加载 [`ModPack`](../modpack/pack.md) 的**无损完整静态目录**（由 `packs/<id>/data/` 及叠层装配而成的 `BuildCatalog`），与 `expanded` 形态的 `state`（见 [state.md](../document/state.md)）联立构成战斗模拟与完整决策 MDP 所需的全部静态知识。服务端在主事件循环中即时响应，不读写本地磁盘文件，不占用 `--parallel` 计算槽位。
 
 - **Params**（可选）：省略、`null`、空对象 `{}` 或 `{"build"?: "<build>"}`。
   - `build`（可选字符串）：若提供则必须等于当前加载规则包的 `compat_build`（缺省为 `pack_version`）；省略或为 `null` 时等价于当前加载规则包的兼容构建版本。传入未知键、非对象或非字符串 `build` 按 `-32602`（`usage`）拒绝；传入不匹配或空字符串按 `-32001`（`refused`）拒绝。
@@ -128,7 +128,7 @@ mechcore --profile <target> rpc [--parallel <N>]
 
 ### `assets`（请求）
 
-无状态读取当前加载 [`ModPack`](../document/pack.md) 及其叠层的视觉资产清单（`manifest` + `i18n`）或单个已声明资产文件的原始字节（仅在独立 `mechcore rpc` 服务端开放，不向 `solve`/`arena` Bot 会话暴露）。服务端在主事件循环中即时响应，复用引擎内缓存的已校验资产包与 `.mpack` 归档索引。
+无状态读取当前加载 [`ModPack`](../modpack/pack.md) 及其叠层的视觉资产清单（`manifest` + `i18n`）或单个已声明资产文件的原始字节（仅在独立 `mechcore rpc` 服务端开放，不向 `solve`/`arena` Bot 会话暴露）。服务端在主事件循环中即时响应，复用引擎内缓存的已校验资产包与 `.mpack` 归档索引。
 
 - **Params**（可选）：
   - **省略、`null` 或空对象 `{}`**：导出合并后的宿主可移植资产清单：
@@ -136,7 +136,7 @@ mechcore --profile <target> rpc [--parallel <N>]
     { "assets": { "manifest": { ... }, "i18n": { ... } } }
     ```
     当当前加载数据包与叠层均未声明 `assets_manifest` 时返回 `{"assets": null}`。
-  - **读取单个已声明资产文件**：`{"pack_id": "<pack_id>", "path": "<relative_path>"}`，按 [pack.md](../document/pack.md) 路径防逃逸与声明存在性约束读取文件字节，并以标准 RFC 4648 Base64 返回：
+  - **读取单个已声明资产文件**：`{"pack_id": "<pack_id>", "path": "<relative_path>"}`，按 [pack.md](../modpack/pack.md) 路径防逃逸与声明存在性约束读取文件字节，并以标准 RFC 4648 Base64 返回：
     ```json
     {
       "pack_id": "reference",

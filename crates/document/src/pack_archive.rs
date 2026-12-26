@@ -2,7 +2,7 @@
 //! extractor.
 //!
 //! Implements the `.mpack` container and safety limits specified in
-//! `docs/spec/document/pack.md`.
+//! `docs/spec/modpack/pack.md`.
 
 use std::collections::{BTreeMap, BTreeSet};
 #[cfg(feature = "archive")]

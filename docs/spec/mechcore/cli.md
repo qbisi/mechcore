@@ -4,9 +4,9 @@
 
 本契约定义 `mechcore` 可执行文件的命令行表面：它面向文件提供的所有动词、每项操作的输入与输出、结果写出的格式以及退出码的含义。
 
-各操作背后的规则与静态目录结构不归本文档定义。数据包容器与目录分片见 [pack.md](../document/pack.md)，单条决策对局面的影响见[决策段规范](../document/action.md)与[状态规范](../document/state.md)，布局结构见 [layout.md](../document/layout.md)，无状态 JSON-RPC 引擎协议见 [rpc.md](rpc.md)，单题 Bot 求解见 [solve.md](solve.md)，连续对战调度见 [arena.md](arena.md)，跨版本文档迁移见 [migrate.md](migrate.md)。本文档只规定各项操作如何调用以及返回何种结果。
+各操作背后的规则与静态目录结构不归本文档定义。数据包容器与目录分片见 [pack.md](../modpack/pack.md)，单条决策对局面的影响见[决策段规范](../document/action.md)与[状态规范](../document/state.md)，布局结构见 [layout.md](../document/layout.md)，无状态 JSON-RPC 引擎协议见 [rpc.md](rpc.md)，单题 Bot 求解见 [solve.md](solve.md)，连续对战调度见 [arena.md](arena.md)，跨版本文档迁移见 [migrate.md](migrate.md)。本文档只规定各项操作如何调用以及返回何种结果。
 
-本二进制执行的对局均指文档定义的标准 1v1 对局，遵循运行时显式加载的 [ModPack 数据包](../document/pack.md) 与模拟器规则。
+本二进制执行的对局均指文档定义的标准 1v1 对局，遵循运行时显式加载的 [ModPack 数据包](../modpack/pack.md) 与模拟器规则。
 
 对局文档头文件始终以 `build` 记录规则包兼容构建版本；布局与战斗文档仅在其版本不同于活跃数据包声明的 `compat_build`（缺省为 `pack_version`）时写出 `game_build`。每个数据包在 `packs/<id>/data/`（或任意外部目录）下提供目标构建的静态目录、可选历史实体别名表（`compat/aliases.json`）与可选退役增援卡表（`compat/retired.json`）。严格模式命令（`verify`、`rpc`、`solve`、`arena`）仅接受当前数据包的兼容构建版本（或省略构建号）；`format` 对旧构建文档仅做纯语法规范化而不改写其 `build` 或实体名称；`migrate` 对旧构建的 `layout` 与 `match` 文档执行纯静态版本迁移而不运行战斗模拟（[migrate.md](migrate.md)）；`convert` 在接收到旧构建输入时透明应用同一套静态迁移投影（包括为重放决策补齐回合开局补给差额，以及对旧版 `fight` 文档投影起始布局）。启用可选 `convert` 特性时，外部回放导入导出统一以当前数据包的 `compat_build`（缺省为 `pack_version`）为目标构建。
 
@@ -26,7 +26,7 @@ mechcore --version
 - `-h` / `--help` 在任意命令层级均可使用（无需加载数据包），`mechcore help [command [subcommand]]` 提供同等的分层帮助，均写往标准输出并以退出码 `0` 结束；`-V` / `--version` 输出版本号与已启用的 Cargo 构建特性并退出 `0`。
 - 长选项同时支持 `--opt value` 与 `--opt=value` 两种写法，并支持 `--` 终结选项解析（其后所有参数均视为位置操作数）。
 
-**声明式数据包配置选项（`--profile`、`MECHCORE_PROFILE` 与激活配置）。** 全局选项 `--profile <target>` 指定要加载的 [ModPack](../document/pack.md#声明式-profile-与逻辑引用解析规则) 配置栈，可出现在命令行选项区的任意位置（动词之前或之后）。生效优先级依次为：
+**声明式数据包配置选项（`--profile`、`MECHCORE_PROFILE` 与激活配置）。** 全局选项 `--profile <target>` 指定要加载的 [ModPack](../modpack/pack.md#声明式-profile-与逻辑引用解析规则) 配置栈，可出现在命令行选项区的任意位置（动词之前或之后）。生效优先级依次为：
 
 1. 命令行 `--profile <target>`；
 2. 环境变量 `MECHCORE_PROFILE`；
@@ -275,7 +275,7 @@ mechcore pack source update [<name>] [--format json|yaml|text]
 mechcore pack source remove <name> [--format json|yaml|text]
 ```
 
-管理本地 [ModPack](../document/pack.md#本地包库pack-store与静态源索引) 包库、声明式 Profile 组合、打包 `.mpack` 归档与维护静态源索引，无需传入全局 `--profile`。
+管理本地 [ModPack](../modpack/pack.md#本地包库pack-store与静态源索引) 包库、声明式 Profile 组合、打包 `.mpack` 归档与维护静态源索引，无需传入全局 `--profile`。
 
 - **`pack profile {set,list,show,use,remove}`**：管理 `<pack_home>/profiles/<name>.json` 与默认激活标记 `<pack_home>/active-profile`。`set` 在落盘前完整解析并编译基础包与全部叠层（fail-closed），显式文件系统路径规范化为绝对路径以确保任意工作目录可用，逻辑 `<id>[@<version>]` 引用原样保留；`show` 解析并打印合成后的 `pack_info`（含 `fingerprint`、`behavior_machines`、`has_assets`）与实际路径；`use <name>` / `use --clear` 设定或清除默认激活配置；`remove` 删除命名配置（若当前激活该配置则同步清除激活标记）。
 

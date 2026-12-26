@@ -114,7 +114,7 @@ layout = project(fight)
 ### 编队经验（`units`）
 
 - `index` 必须引用本方 `layout.units` 中已声明的编队 `index`，不得重复；
-- `exp` 为该编队战后最终经验值（战后向零整数截断），须满足不变式 **`before <= exp <= max`**，其中 `before` 为本方布局中该编队的起始 `exp.current`（省略时为 `0`），`max` 为当前加载 [`ModPack`](pack.md) 单位配置中该单位当前等级（`1..=9`）的满槽经验上限；
+- `exp` 为该编队战后最终经验值（战后向零整数截断），须满足不变式 **`before <= exp <= max`**，其中 `before` 为本方布局中该编队的起始 `exp.current`（省略时为 `0`），`max` 为当前加载 [`ModPack`](../modpack/pack.md) 单位配置中该单位当前等级（`1..=9`）的满槽经验上限；
 - 规范形式采用稀疏表示：**当且仅当战后经验有增长（`exp > before`）时写出**；缺席表示战后经验与开局一致（`exp == before`）。列表按 `index` 严格升序排列。
 
 ### 统一护盾（`shields`）
@@ -203,7 +203,7 @@ asserts:
 
 战斗文档处于规范形式，当且仅当其投影 `project(fight)` 处于布局规范形式，`outcome` 按对应模式（紧凑或展开）的归一化与排序规则整理完成（当任意一方 `battle_skills` 因规范化发生重排时，同步重映射本方 `shields`/`summons`/`oils` 的 `ordinal` 以及对侧 `missiles[].target.summon` 的 `ordinal`），且满足以下顺序与省略规则：
 
-- **根级字段顺序**：`kind` → `source` → `game_build`（与当前加载 `ModPack` 的 `compat_build` / `pack_version` 不同时写入，见 [`pack.md`](pack.md#内容指纹与版本匹配)）→ `map_id` → `seed` → `round` → `blue` → `red` → `outcome` → `asserts` → `ticks` → `hash`；
+- **根级字段顺序**：`kind` → `source` → `game_build`（与当前加载 `ModPack` 的 `compat_build` / `pack_version` 不同时写入，见 [`pack.md`](../modpack/pack.md#内容指纹与版本匹配)）→ `map_id` → `seed` → `round` → `blue` → `red` → `outcome` → `asserts` → `ticks` → `hash`；
 - **`outcome` 阵营内字段顺序**：`core_damage`（恒显式写出，含 `0`）→（仅展开形态：`score` → `dynamic_score` → `turned_score`）→ `units` →（仅展开形态：`summons` → `towers` → `constructions`）→ `shields` → `interceptors` → `missiles` → `oils`；空列表省略；
 - **紧凑形态下的稀疏省略**：`units` 省略经验未增长的编队；`shields` / `interceptors` / `missiles` 省略 `retained: true` 的条目；`oils` 省略 7 点完整无裁切留存的条目（展开形态则上述实体全部稠密写出）；
 - **格式化折叠与保留**：无参数 `mechcore format` 将展开的 `sub_effects` 与展开 `outcome` 一并收缩为紧凑规范形式；`mechcore format --expanded` 保留既有展开 `outcome` 并同步重算确定性展开字段；`mechcore verify` 对紧凑文档校验紧凑结局，对展开文档校验全部展开战果字段。
