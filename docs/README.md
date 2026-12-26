@@ -26,7 +26,7 @@
 
 | 类型 | 文档 | 必备内容 |
 | --- | --- | --- |
-| 文档格式 | [pack](spec/modpack/pack.md)、[fsm](spec/modpack/fsm.md)、[unit](spec/modpack/unit.md)、[layout](spec/document/layout.md)、[fight](spec/document/fight.md)、[state](spec/document/state.md)、[match](spec/document/match.md)、[action](spec/document/action.md)、[mcfr](spec/mcfr/mcfr.md)、[timeline](spec/engine/timeline.md) | 完整字段形态、`规范形式`、`排除字段` |
+| 文档格式 | [pack](spec/modpack/pack.md)、[fsm](spec/modpack/fsm.md)、[unit](spec/modpack/unit.md)、[skills](spec/modpack/skills.md)、[layout](spec/document/layout.md)、[fight](spec/document/fight.md)、[state](spec/document/state.md)、[match](spec/document/match.md)、[action](spec/document/action.md)、[mcfr](spec/mcfr/mcfr.md)、[timeline](spec/engine/timeline.md) | 完整字段形态、`规范形式`、`排除字段` |
 | 接口契约 | [stream](spec/mcfr/stream.md)、[engine](spec/engine/engine.md)、[cli](spec/mechcore/cli.md)、[rpc](spec/mechcore/rpc.md)、[solve](spec/mechcore/solve.md)、[arena](spec/mechcore/arena.md)、[migrate](spec/mechcore/migrate.md) | 每个操作的参数、返回值、拒绝条件与错误分类 |
 | 架构契约 | [architecture](spec/simulation/architecture.md) | 确定性不变量、保真边界 |
 
