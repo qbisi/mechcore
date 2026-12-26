@@ -389,6 +389,29 @@ impl Simulation {
         Ok(())
     }
 
+    /// Deliver the correction boundary only to machines bound to this particular source.
+    pub(in crate::fight) fn fsm_technology_corrections(
+        &mut self,
+        unit: u64,
+        tech: i32,
+        on: bool,
+    ) -> Result<()> {
+        let Some(indices) = self.fsm.by_unit.get(&unit).cloned() else {
+            return Ok(());
+        };
+        let event = if on {
+            FsmEvent::BeforeTechApply
+        } else {
+            FsmEvent::AfterTechRemove
+        };
+        for &idx in indices.iter() {
+            if self.fsm.instances[idx].tech_id == Some(tech) {
+                self.dispatch_fsm_event(idx, event, 0)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Delivers `FsmEvent::Death` to all FSM instances attached to `unit`.
     pub(in crate::fight) fn fsm_on_death(&mut self, unit: u64) -> Result<()> {
         self.dispatch_unit_event(unit, FsmEvent::Death, 0)
@@ -547,6 +570,10 @@ impl Simulation {
                 .actors
                 .get(&unit)
                 .is_some_and(|a| !a.technology_disabled()),
+            CompiledGuard::PhysicalDomainIs { domain } => self
+                .actors
+                .get(&unit)
+                .is_some_and(|a| a.domain == a.resolve_domain(*domain)),
             CompiledGuard::DeathEffectsActive => self.technology_dead_effect_held(unit),
             CompiledGuard::DamageGtZero => damage_actual > 0,
             CompiledGuard::MainSearcherActive => {
@@ -725,6 +752,20 @@ impl Simulation {
         self.fsm.instances[inst_idx].active_timer = Some((timer, due));
     }
 
+    fn conceal_unit(&mut self, unit: u64, vis: FsmVisibility) {
+        if let Some(actor) = self.actors.get_mut(&unit)
+            && matches!(
+                (actor.visibility, vis),
+                (
+                    Visibility::Normal,
+                    FsmVisibility::Disappear | FsmVisibility::Stealth
+                ) | (Visibility::Disappear, FsmVisibility::Stealth)
+            )
+        {
+            actor.visibility = map_visibility(vis);
+        }
+    }
+
     fn exec_fsm_action(&mut self, inst_idx: usize, action: CompiledAction) -> Result<()> {
         let unit = self.fsm.instances[inst_idx].unit;
         match action {
@@ -747,19 +788,7 @@ impl Simulation {
                     actor.visibility = map_visibility(vis);
                 }
             }
-            CompiledAction::Conceal(vis) => {
-                if let Some(actor) = self.actors.get_mut(&unit)
-                    && matches!(
-                        (actor.visibility, vis),
-                        (
-                            Visibility::Normal,
-                            FsmVisibility::Disappear | FsmVisibility::Stealth
-                        ) | (Visibility::Disappear, FsmVisibility::Stealth)
-                    )
-                {
-                    actor.visibility = map_visibility(vis);
-                }
-            }
+            CompiledAction::Conceal(vis) => self.conceal_unit(unit, vis),
             CompiledAction::EnterMotionIdle => {
                 if self.actors.get(&unit).is_some_and(Actor::alive) {
                     self.enter_motion_idle(unit);
@@ -804,8 +833,23 @@ impl Simulation {
                     .ok_or_else(|| Error::new("movement exit requires a movement ability"))?;
                 movement.reduce_exit_time(rate);
             }
-            CompiledAction::ScheduleTimer { delay_q32 } => {
-                if self.actors.get(&unit).is_some_and(Actor::alive) {
+            CompiledAction::SetPhysicalDomain { domain } => {
+                self.actors
+                    .get_mut(&unit)
+                    .expect("FSM owner exists")
+                    .set_physical_domain(domain);
+            }
+            CompiledAction::SetModifierDomain { domain } => {
+                self.actors
+                    .get_mut(&unit)
+                    .expect("FSM owner exists")
+                    .set_modifier_domain(domain, self.step_now)?;
+            }
+            CompiledAction::ScheduleTimer {
+                delay_q32,
+                allow_dead,
+            } => {
+                if allow_dead || self.actors.get(&unit).is_some_and(Actor::alive) {
                     self.schedule_fsm_timer(inst_idx, delay_q32);
                 }
             }

@@ -216,6 +216,14 @@ pub enum FsmDistance {
     SignedEdge2d,
 }
 
+/// A domain relative to the owner's base configuration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FsmDomain {
+    Base,
+    Opposite,
+}
+
 /// Events delivered to FSM instances during a fight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -238,6 +246,10 @@ pub enum FsmEvent {
     MainHit,
     TechDisable,
     TechEnable,
+    /// Immediately before restoring this technology’s numeric corrections.
+    BeforeTechApply,
+    /// Immediately after withdrawing this technology’s numeric corrections.
+    AfterTechRemove,
     TimerFired,
     /// In death order after death buffs and before explosions.
     BeforeDeathExplosions,
@@ -368,6 +380,9 @@ pub enum FsmGuardSpec {
     Alive,
     DamageGtZero,
     DeathEffectsActive,
+    PhysicalDomainIs {
+        domain: FsmDomain,
+    },
     TechEnabled,
     TickMod {
         period: u64,
@@ -434,6 +449,12 @@ pub enum FsmActionSpec {
         visibility: FsmVisibility,
     },
     EnterMotionIdle,
+    SetPhysicalDomain {
+        domain: FsmDomain,
+    },
+    SetModifierDomain {
+        domain: FsmDomain,
+    },
     /// Shorten the current movement exit and its reveal delay together.
     ReduceMoveExitTime {
         rate_q32: ValueExprSpec,
@@ -466,6 +487,8 @@ pub enum FsmActionSpec {
     /// Schedules a deterministic timer that delivers `FsmEvent::TimerFired`.
     ScheduleTimer {
         delay_q32: ValueExprSpec,
+        #[serde(default)]
+        allow_dead: bool,
     },
     CancelTimers,
     RefreshLife,
@@ -496,6 +519,9 @@ pub struct FsmTransitionSpec {
 pub struct FsmMachineSpec {
     pub id: String,
     pub bind: BehaviorBind,
+    /// Prepare air-target inversion for the bound technology and its affected skills.
+    #[serde(default)]
+    pub invert_air_targeting: bool,
     #[serde(default)]
     pub phase: FsmPhase,
     #[serde(default)]
@@ -560,6 +586,9 @@ pub enum CompiledGuard {
     Alive,
     DamageGtZero,
     DeathEffectsActive,
+    PhysicalDomainIs {
+        domain: FsmDomain,
+    },
     TechEnabled,
     TickMod {
         period: u64,
@@ -609,6 +638,12 @@ pub enum CompiledAction {
     SetVisibility(FsmVisibility),
     Conceal(FsmVisibility),
     EnterMotionIdle,
+    SetPhysicalDomain {
+        domain: FsmDomain,
+    },
+    SetModifierDomain {
+        domain: FsmDomain,
+    },
     ReduceMoveExitTime {
         rate_q32: CompiledValue,
     },
@@ -626,6 +661,7 @@ pub enum CompiledAction {
     },
     ScheduleTimer {
         delay_q32: CompiledValue,
+        allow_dead: bool,
     },
     CancelTimers,
     RefreshLife,
@@ -647,6 +683,8 @@ pub struct CompiledMachine {
     pub bind: BehaviorBind,
     pub initial_order: FsmInitialOrder,
     pub requires_single_searcher: bool,
+    pub invert_air_targeting: bool,
+    pub changes_modifier_domain: bool,
     pub phase: FsmPhase,
     pub initial: u8,
     pub initial_vars: [i64; MAX_FSM_VARS],
@@ -1058,6 +1096,9 @@ impl CompileCtx<'_> {
                     offset: *offset,
                 }
             }
+            FsmGuardSpec::PhysicalDomainIs { domain } => {
+                CompiledGuard::PhysicalDomainIs { domain: *domain }
+            }
             FsmGuardSpec::DeathEffectsActive => CompiledGuard::DeathEffectsActive,
             FsmGuardSpec::DamageGtZero => CompiledGuard::DamageGtZero,
             FsmGuardSpec::MainSearcherActive => CompiledGuard::MainSearcherActive,
@@ -1122,44 +1163,29 @@ impl CompileCtx<'_> {
         }
     }
 
+    fn action_var(&self, var: &str) -> Result<u8, String> {
+        self.var_index.get(var).copied().ok_or_else(|| {
+            format!(
+                "FSM {:?}: action references unknown var {var:?}",
+                self.machine_id
+            )
+        })
+    }
+
     fn compile_action(&mut self, spec: &FsmActionSpec) -> Result<CompiledAction, String> {
         Ok(match spec {
-            FsmActionSpec::SetVar { var, value } => {
-                let Some(&slot) = self.var_index.get(var) else {
-                    return Err(format!(
-                        "FSM {:?}: action references unknown var {var:?}",
-                        self.machine_id
-                    ));
-                };
-                CompiledAction::SetVar {
-                    var: slot,
-                    value: self.compile_value(value)?,
-                }
-            }
-            FsmActionSpec::AddVar { var, value } => {
-                let Some(&slot) = self.var_index.get(var) else {
-                    return Err(format!(
-                        "FSM {:?}: action references unknown var {var:?}",
-                        self.machine_id
-                    ));
-                };
-                CompiledAction::AddVar {
-                    var: slot,
-                    value: self.compile_value(value)?,
-                }
-            }
-            FsmActionSpec::SubVar { var, value } => {
-                let Some(&slot) = self.var_index.get(var) else {
-                    return Err(format!(
-                        "FSM {:?}: action references unknown var {var:?}",
-                        self.machine_id
-                    ));
-                };
-                CompiledAction::SubVar {
-                    var: slot,
-                    value: self.compile_value(value)?,
-                }
-            }
+            FsmActionSpec::SetVar { var, value } => CompiledAction::SetVar {
+                var: self.action_var(var)?,
+                value: self.compile_value(value)?,
+            },
+            FsmActionSpec::AddVar { var, value } => CompiledAction::AddVar {
+                var: self.action_var(var)?,
+                value: self.compile_value(value)?,
+            },
+            FsmActionSpec::SubVar { var, value } => CompiledAction::SubVar {
+                var: self.action_var(var)?,
+                value: self.compile_value(value)?,
+            },
             FsmActionSpec::SetVisibility { visibility } => {
                 CompiledAction::SetVisibility(*visibility)
             }
@@ -1217,7 +1243,17 @@ impl CompileCtx<'_> {
                     slot: self.intern_tech_param(path, ParamKind::Terrain)?,
                 }
             }
-            FsmActionSpec::ScheduleTimer { delay_q32 } => CompiledAction::ScheduleTimer {
+            FsmActionSpec::SetPhysicalDomain { domain } => {
+                CompiledAction::SetPhysicalDomain { domain: *domain }
+            }
+            FsmActionSpec::SetModifierDomain { domain } => {
+                CompiledAction::SetModifierDomain { domain: *domain }
+            }
+            FsmActionSpec::ScheduleTimer {
+                delay_q32,
+                allow_dead,
+            } => CompiledAction::ScheduleTimer {
+                allow_dead: *allow_dead,
                 delay_q32: self.compile_value(delay_q32)?,
             },
             FsmActionSpec::CancelTimers => CompiledAction::CancelTimers,
@@ -1378,6 +1414,21 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
         ));
     };
 
+    if matches!(spec.bind, BehaviorBind::Unit { .. })
+        && (spec.invert_air_targeting
+            || spec.transitions.iter().any(|tr| {
+                matches!(tr.on, FsmEvent::BeforeTechApply | FsmEvent::AfterTechRemove)
+                    || tr
+                        .actions
+                        .iter()
+                        .any(|a| matches!(a, FsmActionSpec::SetModifierDomain { .. }))
+            }))
+    {
+        return Err(format!(
+            "FSM {:?}: technology corrections require a technology binding",
+            spec.id
+        ));
+    }
     for tr in &spec.transitions {
         if (spec.phase != FsmPhase::LateHealing || tr.on != FsmEvent::Tick)
             && tr
@@ -1422,6 +1473,11 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
     Ok(CompiledMachine {
         id: spec.id.clone(),
         bind: spec.bind.clone(),
+        invert_air_targeting: spec.invert_air_targeting,
+        changes_modifier_domain: transitions
+            .iter()
+            .flat_map(|tr| &tr.actions)
+            .any(|a| matches!(a, CompiledAction::SetModifierDomain { .. })),
         phase: spec.phase,
         initial_order: spec.initial_order,
         requires_single_searcher: ctx.requires_single_searcher,
@@ -1454,6 +1510,55 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn domain_actions_validate_bindings_and_timer_opt_in() {
+        let json = r#"{
+            "schema_version": 1,
+            "machines": [{
+                "id":"swap", "bind":{"kind":"tech_kind","effect_kind":"demo"},
+                "invert_air_targeting":true,
+                "initial":"idle", "states":[{"name":"idle"}],
+                "transitions":[{
+                    "on":"before_tech_apply", "from":["*"],
+                    "guard":{"op":"physical_domain_is","domain":"base"},
+                    "actions":[
+                        {"op":"set_modifier_domain","domain":"opposite"},
+                        {"op":"schedule_timer","delay_q32":1},
+                        {"op":"schedule_timer","delay_q32":2,"allow_dead":true}
+                    ]
+                }]
+            }]
+        }"#;
+        let set = BehaviorSet::from_json(json).unwrap().compile().unwrap();
+        let machine = &set.machines[0];
+        assert!(machine.invert_air_targeting && machine.changes_modifier_domain);
+        let actions = &machine.transitions[0].actions;
+        assert!(matches!(
+            actions[1],
+            CompiledAction::ScheduleTimer {
+                allow_dead: false,
+                ..
+            }
+        ));
+        assert!(matches!(
+            actions[2],
+            CompiledAction::ScheduleTimer {
+                allow_dead: true,
+                ..
+            }
+        ));
+        for invalid in [
+            json.replace("opposite", "unknown"),
+            json.replace(
+                r#""kind":"tech_kind","effect_kind""#,
+                r#""kind":"unit","unit""#,
+            ),
+            json.replace(r#""allow_dead":true"#, r#""allow_dead":1"#),
+        ] {
+            assert!(BehaviorSet::from_json(&invalid).is_err());
+        }
+    }
 
     #[test]
     fn area_healing_requires_late_ticks_and_unit_targets() {

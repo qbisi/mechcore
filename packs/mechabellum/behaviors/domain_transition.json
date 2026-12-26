@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "machines": [
+    {
+      "id": "domain_transition_fsm",
+      "bind": { "kind": "tech_kind", "effect_kind": "flyTechDatas" },
+      "invert_air_targeting": true,
+      "initial": "idle",
+      "states": [{ "name": "idle" }, { "name": "pending_base" }, { "name": "pending_opposite" }],
+      "transitions": [
+        {
+          "on": "fight_start",
+          "from": ["*"],
+          "guard": { "op": "not_travelling" },
+          "actions": [
+            { "op": "set_modifier_domain", "domain": "opposite" },
+            { "op": "set_physical_domain", "domain": "opposite" }
+          ]
+        },
+        {
+          "on": "mid_join",
+          "from": ["*"],
+          "actions": [
+            { "op": "set_modifier_domain", "domain": "opposite" },
+            { "op": "set_physical_domain", "domain": "opposite" }
+          ]
+        },
+        {
+          "on": "death",
+          "from": ["*"],
+          "actions": [
+            { "op": "set_modifier_domain", "domain": "base" },
+            { "op": "set_physical_domain", "domain": "base" }
+          ]
+        },
+        {
+          "on": "before_tech_apply",
+          "from": ["*"],
+          "actions": [{ "op": "set_modifier_domain", "domain": "opposite" }]
+        },
+        {
+          "on": "after_tech_remove",
+          "from": ["*"],
+          "actions": [{ "op": "set_modifier_domain", "domain": "base" }]
+        },
+        {
+          "on": "tech_disable",
+          "from": ["*"],
+          "guard": { "op": "physical_domain_is", "domain": "opposite" },
+          "to": "pending_base",
+          "actions": [{ "op": "schedule_timer", "delay_q32": "tech:fly_landing_duration", "allow_dead": true }]
+        },
+        {
+          "on": "tech_enable",
+          "from": ["*"],
+          "guard": { "op": "physical_domain_is", "domain": "base" },
+          "to": "pending_opposite",
+          "actions": [
+            { "op": "set_physical_domain", "domain": "opposite" },
+            { "op": "schedule_timer", "delay_q32": "tech:fly_landing_duration", "allow_dead": true }
+          ]
+        },
+        {
+          "on": "timer_fired",
+          "from": ["pending_base"],
+          "to": "idle",
+          "actions": [{ "op": "set_physical_domain", "domain": "base" }]
+        },
+        {
+          "on": "timer_fired",
+          "from": ["pending_opposite"],
+          "to": "idle",
+          "actions": [{ "op": "set_physical_domain", "domain": "opposite" }]
+        }
+      ]
+    }
+  ]
+}

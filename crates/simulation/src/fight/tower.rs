@@ -1228,15 +1228,13 @@ impl Simulation {
         // return; disabling visits them last.
         sources.sort_by_key(|source| source.changes_domain != on);
         for source in sources {
+            if on {
+                self.fsm_technology_corrections(actor_id, source.technology, true)?;
+            }
             let actor = self
                 .actors
                 .get_mut(&actor_id)
                 .expect("actor identity is stable");
-            // EnableEffect removes incompatible effects before the state
-            // source writes its own data; disabling restores them afterwards.
-            if on && source.changes_domain {
-                actor.refresh_domain_effects(on, self.step_now);
-            }
             for (channel, entry) in source.corrections {
                 let channel = actor.stats.overlays.channel(channel);
                 if on {
@@ -1270,9 +1268,13 @@ impl Simulation {
                     }
                 }
             }
-            if !on && source.changes_domain {
-                actor.refresh_domain_effects(on, self.step_now);
+            if !on {
+                self.fsm_technology_corrections(actor_id, source.technology, false)?;
             }
+            let actor = self
+                .actors
+                .get_mut(&actor_id)
+                .expect("actor identity is stable");
             actor.refresh_life_data()?;
             // Inherited-data extra skills refresh even while disabled;
             // independent extra skills refresh only when the source targets
