@@ -7,7 +7,6 @@ mod preemptive;
 mod side_arm;
 
 pub(in crate::fight) use perform::Launch;
-pub(in crate::fight) use preemptive::{lock, unlock};
 
 use super::*;
 
@@ -325,6 +324,33 @@ pub(in crate::fight) enum GroupBehaviour {
     Standalone,
 }
 
+/// Kind of main-slot preemption lease held on a unit's [`SkillManager`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::fight) enum PreemptionKind {
+    /// Temporary takeover: holds `main` in [`SkillState::Locked`] until the
+    /// holder returns to idle and releases the lock.
+    Transient,
+    /// Permanent takeover: locks `main` for the rest of the fight and replaces
+    /// it as the unit's primary searcher and motion driver.
+    Permanent,
+}
+
+/// Identity of the subsystem currently holding a unit's main-slot preemption lock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::fight) enum PreemptionHolder {
+    /// An extra skill (transient around/support/rocket-punch or permanent takeover).
+    Extra(usize),
+    /// A preemptive unit missile interceptor identified by its stable registration key.
+    Interceptor(u64),
+}
+
+/// Active main-slot preemption lease tracked by [`SkillManager`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::fight) struct MainPreemption {
+    pub(in crate::fight) holder: PreemptionHolder,
+    pub(in crate::fight) kind: PreemptionKind,
+}
+
 /// The skills an owner (unit or construction) runs: its main skill plus any
 /// extra skills added by technologies, kept in ascending skill ID order.
 #[derive(Debug, Clone)]
@@ -333,11 +359,9 @@ pub(in crate::fight) struct SkillManager {
     pub(in crate::fight) main: Skill,
     /// Additional skills granted by technologies or abilities.
     pub(in crate::fight) extras: Vec<ExtraSkill>,
-    /// Whether a permanent preemptive skill has replaced the main skill.
-    pub(in crate::fight) preemptive_active: bool,
-    /// Non-permanent preemptive extra skill that locks the main skill while
-    /// attacking.
-    pub(in crate::fight) running_preemptive: Option<usize>,
+    /// Active main-slot preemption lease, arbitrated across transient extra
+    /// skills, permanent takeovers, and preemptive unit interceptors.
+    preemption: Option<MainPreemption>,
 }
 
 impl SkillManager {
@@ -440,9 +464,96 @@ impl SkillManager {
         Self {
             main,
             extras: Vec::new(),
-            preemptive_active: false,
-            running_preemptive: None,
+            preemption: None,
         }
+    }
+
+    /// Returns whether no preemptor currently holds the main-slot lock.
+    pub(in crate::fight) const fn can_preempt(&self) -> bool {
+        self.preemption.is_none()
+    }
+
+    /// Returns whether a permanent takeover currently holds the main-slot lock.
+    pub(in crate::fight) const fn has_permanent_preemption(&self) -> bool {
+        matches!(
+            self.preemption,
+            Some(MainPreemption {
+                kind: PreemptionKind::Permanent,
+                ..
+            })
+        )
+    }
+
+    /// Returns the extra-skill index holding a permanent takeover, if any.
+    pub(in crate::fight) const fn permanent_preemptive_extra(&self) -> Option<usize> {
+        match self.preemption {
+            Some(MainPreemption {
+                holder: PreemptionHolder::Extra(index),
+                kind: PreemptionKind::Permanent,
+            }) => Some(index),
+            _ => None,
+        }
+    }
+
+    /// Returns the extra-skill index currently preempting the main skill
+    /// (transient or permanent), if an extra skill holds the lease.
+    pub(in crate::fight) const fn active_preemptive_extra(&self) -> Option<usize> {
+        match self.preemption {
+            Some(MainPreemption {
+                holder: PreemptionHolder::Extra(index),
+                ..
+            }) => Some(index),
+            _ => None,
+        }
+    }
+
+    /// Attempts to acquire the unique main-slot preemption lock for `holder`.
+    ///
+    /// `Transient` succeeds only when no preemption lease is held. `Permanent`
+    /// succeeds unless another `Permanent` takeover is already active,
+    /// superseding any running `Transient` holder. On success, puts `main`
+    /// into [`SkillState::Locked`].
+    pub(in crate::fight) fn try_preempt(
+        &mut self,
+        holder: PreemptionHolder,
+        kind: PreemptionKind,
+    ) -> bool {
+        let allowed = matches!(
+            (self.preemption, kind),
+            (None, _)
+                | (
+                    Some(MainPreemption {
+                        kind: PreemptionKind::Transient,
+                        ..
+                    }),
+                    PreemptionKind::Permanent,
+                )
+        );
+        if !allowed {
+            return false;
+        }
+        self.preemption = Some(MainPreemption { holder, kind });
+        preemptive::lock(&mut self.main);
+        true
+    }
+
+    /// Releases a `Transient` main-slot preemption lock owned by `holder` and
+    /// unlocks `main`. Returns `false` without mutating `main` if no lease is
+    /// held, a different holder owns it, or the lease is `Permanent`.
+    pub(in crate::fight) fn release_preemption(&mut self, holder: PreemptionHolder) -> bool {
+        let owns_transient = matches!(
+            self.preemption,
+            Some(MainPreemption {
+                holder: current,
+                kind: PreemptionKind::Transient,
+            }) if current == holder
+        );
+        if !owns_transient {
+            return false;
+        }
+        self.preemption = None;
+        preemptive::unlock(&mut self.main);
+        true
     }
 
     /// How many of `GetSkills()`' slots the main skill holds: one, or one

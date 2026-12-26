@@ -845,9 +845,7 @@ impl Simulation {
         edge_distance_q32: i64,
     ) -> bool {
         let actor = &self.actors[&actor_id];
-        if !actor.skills.main.mech_searches()
-            && (actor.skills.running_preemptive.is_some() || actor.skills.preemptive_active)
-        {
+        if !actor.skills.main.mech_searches() && actor.skills.active_preemptive_extra().is_some() {
             return self
                 .skill_attacker_target_in_range(SkillRef::main(FightActorRef::Unit(actor_id)));
         }
@@ -1240,13 +1238,7 @@ impl Simulation {
         }
         // When an active permanent preemptive skill acts as main searcher,
         // other ungrouped extra skills can still claim motion if it has no lock.
-        if actor.skills.preemptive_active {
-            let searcher = actor
-                .skills
-                .extras
-                .iter()
-                .position(|extra| extra.rules.preemptive.is_some())
-                .expect("active permanent preemptive skill");
+        if let Some(searcher) = actor.skills.permanent_preemptive_extra() {
             if skill_ref.slot == SkillSlot::Extra(searcher)
                 || (actor.skills.extras[searcher].skill.lock_target.is_none()
                     && matches!(skill_ref.slot, SkillSlot::Extra(index)

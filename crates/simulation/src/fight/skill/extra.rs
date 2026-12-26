@@ -93,7 +93,7 @@ impl Simulation {
             if was_idle && !is_idle {
                 self.preemptive_leaves_idle(skill_ref, target_search_order)?;
             } else if !was_idle && is_idle {
-                self.preemptive_enters_idle(actor_id);
+                self.preemptive_enters_idle(actor_id, index);
             }
         }
         if !self.actors[&actor_id].alive() {

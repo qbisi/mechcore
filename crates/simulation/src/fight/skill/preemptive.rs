@@ -82,7 +82,7 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<()> {
         let actor = &self.actors[&actor_id];
-        if actor.skills.preemptive_active || !actor.alive() {
+        if actor.skills.has_permanent_preemption() || !actor.alive() {
             return Ok(());
         }
         let Some(index) = self.permanent_preemptive(actor_id) else {
@@ -124,8 +124,13 @@ impl Simulation {
             .get_mut(&actor_id)
             .expect("actor identity is stable");
         // Activate permanent preemptive skill and lock the main skill.
-        actor.skills.preemptive_active = true;
-        lock(&mut actor.skills.main);
+        let acquired = actor
+            .skills
+            .try_preempt(PreemptionHolder::Extra(index), PreemptionKind::Permanent);
+        debug_assert!(
+            acquired,
+            "permanent preemptive activated while another permanent takeover is active"
+        );
         // Replace any active waypoint command and point motion at this skill.
         actor.command = None;
         actor.motion.attacker = SkillSlot::Extra(index);
@@ -179,8 +184,13 @@ impl Simulation {
             .actors
             .get_mut(&actor_id)
             .expect("actor identity is stable");
-        actor.skills.preemptive_active = true;
-        lock(&mut actor.skills.main);
+        let acquired = actor
+            .skills
+            .try_preempt(PreemptionHolder::Extra(index), PreemptionKind::Permanent);
+        debug_assert!(
+            acquired,
+            "melee mode activated while another permanent takeover is active"
+        );
         actor.motion.attacker = SkillSlot::Extra(index);
         lock(&mut actor.skills.extras[index].skill);
         for extra in &mut actor.skills.extras {
@@ -236,15 +246,10 @@ impl Simulation {
             return Ok(true);
         }
         actor.melee_transition_at = None;
-        if !actor.alive() || !actor.skills.preemptive_active {
+        if !actor.alive() {
             return Ok(false);
         }
-        let Some(index) = actor
-            .skills
-            .extras
-            .iter()
-            .position(|extra| extra.rules.preemptive.is_some())
-        else {
+        let Some(index) = actor.skills.permanent_preemptive_extra() else {
             return Ok(false);
         };
         unlock(&mut actor.skills.extras[index].skill);
@@ -313,7 +318,7 @@ impl Actor {
 }
 
 /// Enters locked state on a skill, clearing its lock, attack target, and performer.
-pub(in crate::fight) fn lock(skill: &mut Skill) {
+pub(super) fn lock(skill: &mut Skill) {
     skill.drop_lock();
     skill.target_shield = None;
     skill.attack_target_left = None;
@@ -323,11 +328,71 @@ pub(in crate::fight) fn lock(skill: &mut Skill) {
 }
 
 /// Exits locked state into idle, clearing stale targets and resetting the search timer.
-pub(in crate::fight) fn unlock(skill: &mut Skill) {
+pub(super) fn unlock(skill: &mut Skill) {
     skill.enter(SkillState::Idle { ready_step: None });
     // Clear targets even if an external callback already transitioned to idle.
     skill.drop_lock();
     skill.target_shield = None;
     skill.attack_target_left = None;
     skill.search_target_time = SEARCH_TARGET_RESET_TICKS;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn idle_manager() -> SkillManager {
+        SkillManager::new(Skill::new(vec![0], None, None, SkillKind::Strike))
+    }
+
+    #[test]
+    fn transient_preemption_enforces_exclusive_holder_ownership() {
+        let mut manager = idle_manager();
+        assert!(manager.can_preempt());
+        assert!(manager.try_preempt(PreemptionHolder::Extra(0), PreemptionKind::Transient));
+        assert!(!manager.can_preempt());
+        assert_eq!(manager.main.state, SkillState::Locked);
+        assert_eq!(manager.active_preemptive_extra(), Some(0));
+        assert_eq!(manager.permanent_preemptive_extra(), None);
+
+        // Second transient contender (extra skill or interceptor) is rejected.
+        assert!(!manager.try_preempt(PreemptionHolder::Extra(1), PreemptionKind::Transient));
+        assert!(!manager.try_preempt(PreemptionHolder::Interceptor(7), PreemptionKind::Transient));
+
+        // Non-holders cannot release the lock.
+        assert!(!manager.release_preemption(PreemptionHolder::Extra(1)));
+        assert!(!manager.release_preemption(PreemptionHolder::Interceptor(7)));
+        assert_eq!(manager.main.state, SkillState::Locked);
+
+        // Only the owning holder releases and unlocks `main`.
+        assert!(manager.release_preemption(PreemptionHolder::Extra(0)));
+        assert!(manager.can_preempt());
+        assert!(matches!(
+            manager.main.state,
+            SkillState::Idle { ready_step: None }
+        ));
+    }
+
+    #[test]
+    fn permanent_preemption_supersedes_transient_and_blocks_releases() {
+        let mut manager = idle_manager();
+        assert!(manager.try_preempt(PreemptionHolder::Interceptor(3), PreemptionKind::Transient));
+        assert_eq!(manager.active_preemptive_extra(), None);
+
+        // Permanent takeover supersedes a running transient holder.
+        assert!(manager.try_preempt(PreemptionHolder::Extra(2), PreemptionKind::Permanent));
+        assert!(manager.has_permanent_preemption());
+        assert_eq!(manager.permanent_preemptive_extra(), Some(2));
+        assert_eq!(manager.active_preemptive_extra(), Some(2));
+
+        // Superseded transient holder and permanent holder cannot unlock `main`.
+        assert!(!manager.release_preemption(PreemptionHolder::Interceptor(3)));
+        assert!(!manager.release_preemption(PreemptionHolder::Extra(2)));
+        assert_eq!(manager.main.state, SkillState::Locked);
+
+        // New transient or permanent contenders are rejected while permanent holds.
+        assert!(!manager.try_preempt(PreemptionHolder::Interceptor(3), PreemptionKind::Transient));
+        assert!(!manager.try_preempt(PreemptionHolder::Extra(0), PreemptionKind::Transient));
+        assert!(!manager.try_preempt(PreemptionHolder::Extra(1), PreemptionKind::Permanent));
+    }
 }

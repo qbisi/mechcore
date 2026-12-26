@@ -61,7 +61,7 @@ impl Simulation {
             return false;
         };
         let actor = &self.actors[&actor_id];
-        if actor.skills.running_preemptive.is_some() || actor.skills.preemptive_active {
+        if !actor.skills.can_preempt() {
             return false;
         }
         self.main_skill_at_rest(actor_id)
@@ -172,21 +172,27 @@ impl Simulation {
             .actors
             .get_mut(&actor_id)
             .expect("actor identity is stable");
-        actor.skills.running_preemptive = Some(index);
-        super::preemptive::lock(&mut actor.skills.main);
+        let acquired = actor
+            .skills
+            .try_preempt(PreemptionHolder::Extra(index), PreemptionKind::Transient);
+        debug_assert!(
+            acquired,
+            "transient preemptive left idle while another preemptor held the lock"
+        );
         self.search_skill_lock_target(skill_ref, target_search_order)?;
         Ok(())
     }
 
-    /// Restores the main skill to idle when a non-permanent preemptive skill
-    /// finishes and re-enters idle.
-    pub(in crate::fight) fn preemptive_enters_idle(&mut self, actor_id: u64) {
+    /// Restores the main skill to idle when the owning non-permanent
+    /// preemptive skill finishes and re-enters idle.
+    pub(in crate::fight) fn preemptive_enters_idle(&mut self, actor_id: u64, index: usize) {
         let actor = self
             .actors
             .get_mut(&actor_id)
             .expect("actor identity is stable");
-        actor.skills.running_preemptive = None;
-        super::preemptive::unlock(&mut actor.skills.main);
+        actor
+            .skills
+            .release_preemption(PreemptionHolder::Extra(index));
     }
 
     /// Resolves a self-centered area-of-effect splash hit from the owner's position.

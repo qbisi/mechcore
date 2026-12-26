@@ -230,6 +230,10 @@ impl Actor {
                 .iter()
                 .filter(|weapon| weapon.rules.skill == melee),
         ));
+        debug_assert!(
+            self.skills.can_preempt(),
+            "melee skill added while main-slot preemption is active"
+        );
         self.skills.extras.sort_by_key(|extra| extra.rules.skill);
         self.skills
             .extras
@@ -410,14 +414,8 @@ impl Actor {
     /// an active permanent preemptive skill's lock if active, otherwise the
     /// main skill's unit lock.
     pub(in crate::fight) fn mech_lock(&self) -> Option<FightActorRef> {
-        if self.skills.preemptive_active
-            && let Some(extra) = self
-                .skills
-                .extras
-                .iter()
-                .find(|extra| extra.rules.preemptive.is_some())
-        {
-            return extra.skill.lock_target;
+        if let Some(index) = self.skills.permanent_preemptive_extra() {
+            return self.skills.extras[index].skill.lock_target;
         }
         self.skills.main.unit_lock()
     }
@@ -660,7 +658,7 @@ impl Actor {
             return;
         }
         // A main skill locked by a permanent preemptive skill stops rotating its weapons.
-        if self.skills.preemptive_active {
+        if self.skills.has_permanent_preemption() {
             return;
         }
         self.skills.main.turn_weapons_towards(target_q32, turn_q32);
