@@ -673,7 +673,7 @@ impl Simulation {
             z: unit.z_q32,
         });
         if killed {
-            self.on_actor_dead(unit_id);
+            self.on_actor_dead(unit_id)?;
         }
         Ok(Stroke {
             actual,
@@ -990,7 +990,7 @@ impl Simulation {
             z: unit.z_q32,
         };
         self.on_life_change(unit_id, events)?;
-        self.on_actor_dead(unit_id);
+        self.on_actor_dead(unit_id)?;
         Ok(Some(Stroke {
             actual: life,
             dealt: life,
@@ -1767,14 +1767,11 @@ impl Simulation {
         }
     }
 
-    /// Queues a killed unit for end-of-tick death cleanup, dead effects, and
-    /// (if non-travelling and eligible) on-death explosion.
-    pub(in crate::fight) fn on_actor_dead(&mut self, unit_id: u64) {
+    /// Schedule cleanup before listeners enqueue deferred effects.
+    pub(in crate::fight) fn on_actor_dead(&mut self, unit_id: u64) -> Result<()> {
         self.dead_exits.push(unit_id);
         self.dead_actors.push(FightActorRef::Unit(unit_id));
-        if !self.actors[&unit_id].travelling && self.explodes_on_death(unit_id) {
-            self.dead_explosions.push((unit_id, false));
-        }
+        self.fsm_notify(unit_id, mechcore_document::FsmEvent::FatalDamage)
     }
 
     /// Emits `UnitDied` and `BuildingDestroyed` events in strike order (later

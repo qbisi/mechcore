@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "machines": [
+    {
+      "id": "skill_death_area",
+      "bind": { "kind": "skill_effect", "effect": "explosion" },
+      "initial": "ready",
+      "states": [{ "name": "ready" }],
+      "transitions": [
+        {
+          "on": "skill_release",
+          "from": ["ready"],
+          "guard": { "op": "alive" },
+          "actions": [{ "op": "self_destruct" }]
+        },
+        {
+          "on": "fatal_damage",
+          "from": ["ready"],
+          "guard": {
+            "op": "all",
+            "guards": [
+              { "op": "not_travelling" },
+              { "op": "skill_registered" },
+              { "op": "any", "guards": [
+                { "op": "bound_main_skill" }, { "op": "invincible" }, { "op": "tech_enabled" }
+              ] }
+            ]
+          },
+          "actions": [{ "op": "queue_death_effect" }]
+        },
+        {
+          "on": "death_effect",
+          "from": ["ready"],
+          "guard": {
+            "op": "all",
+            "guards": [
+              { "op": "skill_registered" },
+              { "op": "any", "guards": [{ "op": "bound_main_skill" }, { "op": "tech_enabled" }] }
+            ]
+          },
+          "actions": [
+            {
+              "op": "area_damage",
+              "damage": { "basis": "skill:damage_basis", "multiplier_q32": "skill:multiplier_q32" },
+              "radius_q32": "skill:splash_q32",
+              "include_allies": "skill:friendly_fire",
+              "scale_with_tower": false,
+              "chain": false
+            },
+            { "op": "create_skill_terrain" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tech_death_area",
+      "bind": { "kind": "tech_kind", "effect_kind": "deadExplosiveTechnologyDatas" },
+      "initial": "ready",
+      "states": [{ "name": "ready" }],
+      "transitions": [
+        {
+          "on": "fatal_damage",
+          "from": ["ready"],
+          "guard": {
+            "op": "all",
+            "guards": [
+              { "op": "not_travelling" },
+              { "op": "not", "guard": { "op": "has_skill_effect", "effect": "explosion" } },
+              { "op": "any", "guards": [{ "op": "invincible" }, { "op": "tech_enabled" }] }
+            ]
+          },
+          "actions": [{ "op": "queue_death_effect" }]
+        },
+        {
+          "on": "death_effect",
+          "from": ["ready"],
+          "guard": { "op": "tech_enabled" },
+          "actions": [
+            {
+              "op": "area_damage",
+              "damage": {
+                "basis": "tech:dead_explosion_damage",
+                "multiplier_q32": "level(tech:dead_explosion_multiplier)"
+              },
+              "radius_q32": "level(tech:dead_explosion_range)",
+              "include_allies": "tech:dead_explosion_hits_allies",
+              "scale_with_tower": false,
+              "chain": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

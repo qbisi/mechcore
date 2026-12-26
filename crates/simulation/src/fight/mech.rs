@@ -133,7 +133,6 @@ impl Actor {
             cleared_summon_effects: None,
             travelling: false,
             searched_attack: false,
-            last_life_before_suicide: 0,
             command: None,
             buffs: Vec::new(),
             delayed_buffs: Vec::new(),

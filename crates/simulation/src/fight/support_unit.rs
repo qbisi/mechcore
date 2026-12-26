@@ -1227,7 +1227,7 @@ impl Simulation {
         // A summon killed by its own air drop dies without killer credit.
         let unit = FightActorRef::Unit(unit_id);
         if death.is_some() {
-            self.on_actor_dead(unit_id);
+            self.on_actor_dead(unit_id)?;
         }
         // CalculateHitActorDamage reports the owner's self-hit to ExpSystem
         // as well: a lethal landing shares its experience with the enemy.

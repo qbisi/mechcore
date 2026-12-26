@@ -143,18 +143,6 @@ pub(crate) struct ControlRecovery {
     pub(crate) can_disable: bool,
 }
 
-/// Technology-granted death explosion parameters (no terrain left on death).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct DeadExplosion {
-    /// Base quantity scaled by `multiplier`.
-    pub(crate) damage: crate::rules::ExplosionDamage,
-    /// Per-level damage multipliers in Q32.32.
-    pub(crate) multiplier: Vec<i64>,
-    /// Per-level explosion radius beyond the unit's own radius, in Q32.32 metres.
-    pub(crate) range: Vec<i64>,
-    pub(crate) hits_allies: bool,
-}
-
 /// Dynamic RVO radius expansion while far from the locked target, reverting to
 /// inner radius once within `near_target_threshold_q32`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

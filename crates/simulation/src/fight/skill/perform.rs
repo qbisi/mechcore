@@ -192,7 +192,7 @@ impl Simulation {
                     self.update_sweep(actor_id, events)?;
                 }
             }
-            SkillKind::Suicide => self.suicide(skill_ref, events)?,
+            SkillKind::Suicide => self.fsm_release_skill(skill_ref, events)?,
             SkillKind::Around => self.around_effect(skill_ref, pending.target, events)?,
             // Support skills deal no direct blow; their production line spawns units.
             SkillKind::Support => {}
