@@ -188,7 +188,7 @@ pub enum FsmPhase {
     /// Team registration order after deployment arrivals, before production.
     AfterDeployment,
     /// After hit history expires, before building collisions, in registration order.
-    AfterWreckage,
+    AfterHitExpiry,
     /// After building collisions and before post-terrain updates.
     AfterCollisions,
     /// Runs after terrain clearing, in reverse activation order.
@@ -206,6 +206,8 @@ pub enum FsmInitialOrder {
     #[default]
     UnitId,
     TeamPosition,
+    /// Initial position with unit ID as the tie breaker.
+    PositionId,
     /// Sort by position and deployment order across both teams.
     Position,
 }
@@ -255,6 +257,8 @@ pub enum FsmEvent {
     MainAttackPerformed,
     /// Primary damage callback for a main-skill hit, including shield hits.
     MainHit,
+    /// A unit in this state's hit history died, regardless of last hitter.
+    RecentTargetDeath,
     TechDisable,
     TechEnable,
     /// Immediately before restoring this technology’s numeric corrections.
@@ -348,11 +352,22 @@ pub struct FsmOverlaySpec {
     pub value: ValueExprSpec,
 }
 
+/// Skill scopes and duration of a state-local hit subscription.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HitHistorySpec {
+    pub window_q32: ValueExprSpec,
+    pub main: FlagExprSpec,
+    pub extra: FlagExprSpec,
+}
+
 /// Declarative state specification.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct FsmStateSpec {
+    #[serde(default)]
+    pub hit_history: Option<HitHistorySpec>,
     pub name: String,
     #[serde(default)]
     pub overlays: Vec<FsmOverlaySpec>,
@@ -442,6 +457,11 @@ pub enum FlagExprSpec {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FsmActionSpec {
+    /// Consume the matching hit and join a shared heal within the target-level radius.
+    ShareTargetMaxLife {
+        radius_m_by_level: String,
+        minimum: u32,
+    },
     SetVar {
         var: String,
         value: ValueExprSpec,
@@ -582,9 +602,17 @@ pub struct CompiledOverlay {
     pub value: CompiledValue,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CompiledHitHistory {
+    pub window_q32: CompiledValue,
+    pub main: CompiledValue,
+    pub extra: CompiledValue,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct CompiledState {
+    pub hit_history: Option<CompiledHitHistory>,
     pub overlays: Vec<CompiledOverlay>,
     pub refresh_life_on_enter: bool,
     pub refresh_life_on_exit: bool,
@@ -636,6 +664,10 @@ pub enum CompiledGuard {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompiledAction {
+    ShareTargetMaxLife {
+        radius_slot: u16,
+        minimum: u32,
+    },
     HealSelf {
         flat: CompiledValue,
         max_life_rate_q32: CompiledValue,
@@ -1019,6 +1051,24 @@ impl CompiledMachine {
                         self.id
                     )
                 })?;
+                let radius = self
+                    .transitions
+                    .iter()
+                    .flat_map(|tr| &tr.actions)
+                    .any(|action| {
+                        matches!(action, CompiledAction::ShareTargetMaxLife { radius_slot, .. }
+                        if usize::from(*radius_slot) == levels.len())
+                    });
+                if radius
+                    && values
+                        .iter()
+                        .any(|v| !(0..=i64::from(i32::MAX)).contains(v))
+                {
+                    return Err(format!(
+                        "FSM {:?}: invalid radius table {label}.{path}",
+                        self.id
+                    ));
+                }
                 levels.push(values);
             }
             self.tech_levels.insert(tech_id, levels);
@@ -1280,8 +1330,25 @@ impl CompileCtx<'_> {
         })
     }
 
+    fn tech_field(&mut self, reference: &str, kind: ParamKind) -> Result<u16, String> {
+        let path = reference.strip_prefix("tech:").ok_or_else(|| {
+            format!(
+                "FSM {:?}: expected technology field, got {reference:?}",
+                self.machine_id
+            )
+        })?;
+        self.intern_tech_param(path, kind)
+    }
+
     fn compile_action(&mut self, spec: &FsmActionSpec) -> Result<CompiledAction, String> {
         Ok(match spec {
+            FsmActionSpec::ShareTargetMaxLife {
+                radius_m_by_level,
+                minimum,
+            } => CompiledAction::ShareTargetMaxLife {
+                radius_slot: self.tech_field(radius_m_by_level, ParamKind::Level)?,
+                minimum: *minimum,
+            },
             FsmActionSpec::SetVar { var, value } => CompiledAction::SetVar {
                 var: self.action_var(var)?,
                 value: self.compile_value(value)?,
@@ -1334,30 +1401,14 @@ impl CompileCtx<'_> {
                 kinds,
                 radius_m,
                 add_collision_floor,
-            } => {
-                let path = kinds.strip_prefix("tech:").ok_or_else(|| {
-                    format!(
-                        "FSM {:?}: terrain kinds must be a tech: path",
-                        self.machine_id
-                    )
-                })?;
-                CompiledAction::ClearTerrain {
-                    slot: self.intern_tech_param(path, ParamKind::TerrainKinds)?,
-                    radius_m: self.compile_value(radius_m)?,
-                    add_collision_floor: *add_collision_floor,
-                }
-            }
-            FsmActionSpec::CreateBuffTerrain { source } => {
-                let path = source.strip_prefix("tech:").ok_or_else(|| {
-                    format!(
-                        "FSM {:?}: terrain source must be a tech: path",
-                        self.machine_id
-                    )
-                })?;
-                CompiledAction::CreateBuffTerrain {
-                    slot: self.intern_tech_param(path, ParamKind::Terrain)?,
-                }
-            }
+            } => CompiledAction::ClearTerrain {
+                slot: self.tech_field(kinds, ParamKind::TerrainKinds)?,
+                radius_m: self.compile_value(radius_m)?,
+                add_collision_floor: *add_collision_floor,
+            },
+            FsmActionSpec::CreateBuffTerrain { source } => CompiledAction::CreateBuffTerrain {
+                slot: self.tech_field(source, ParamKind::Terrain)?,
+            },
             FsmActionSpec::SetPhysicalDomain { domain } => {
                 CompiledAction::SetPhysicalDomain { domain: *domain }
             }
@@ -1424,6 +1475,17 @@ fn compile_transition(
         .as_ref()
         .map(|g| ctx.compile_guard(g))
         .transpose()?;
+    if tr.on != FsmEvent::RecentTargetDeath
+        && tr
+            .actions
+            .iter()
+            .any(|action| matches!(action, FsmActionSpec::ShareTargetMaxLife { .. }))
+    {
+        return Err(format!(
+            "FSM {:?}: share_target_max_life requires recent_target_death",
+            ctx.machine_id
+        ));
+    }
     if tr.on != FsmEvent::MoveExitStarted
         && tr
             .actions
@@ -1512,7 +1574,34 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
             })
             .collect::<Result<Vec<_>, String>>()?;
         let has_any_overlay = !overlays.is_empty();
+        let hit_history = if let Some(history) = &state.hit_history {
+            if matches!(history.window_q32, ValueExprSpec::Literal(v) if v <= 0)
+                || matches!(
+                    (&history.main, &history.extra),
+                    (FlagExprSpec::Literal(false), FlagExprSpec::Literal(false))
+                )
+            {
+                return Err(format!(
+                    "FSM {:?}: hit_history requires a positive window and skill scope",
+                    spec.id
+                ));
+            }
+            if state.name == spec.initial {
+                return Err(format!(
+                    "FSM {:?}: initial state cannot subscribe before activation",
+                    spec.id
+                ));
+            }
+            Some(CompiledHitHistory {
+                window_q32: ctx.compile_value(&history.window_q32)?,
+                main: ctx.compile_flag(&history.main, ParamKind::Flag)?,
+                extra: ctx.compile_flag(&history.extra, ParamKind::Flag)?,
+            })
+        } else {
+            None
+        };
         states.push(CompiledState {
+            hit_history,
             overlays,
             refresh_life_on_enter: state.refresh_life_on_enter,
             refresh_life_on_exit: state.refresh_life_on_exit,
@@ -1580,6 +1669,18 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
         .map(|tr| compile_transition(tr, states.len(), &state_index, &mut ctx))
         .collect::<Result<Vec<_>, _>>()?;
 
+    if transitions.iter().any(|tr| {
+        tr.on == FsmEvent::RecentTargetDeath
+            && !states
+                .iter()
+                .enumerate()
+                .any(|(i, state)| state.hit_history.is_some() && tr.from_mask & (1 << i) != 0)
+    }) {
+        return Err(format!(
+            "FSM {:?}: recent_target_death requires hit_history in a source state",
+            spec.id
+        ));
+    }
     let export_elapsed_var = match &spec.export_elapsed_var {
         Some(name) => Some(var_index.get(name).copied().ok_or_else(|| {
             format!(
@@ -1751,6 +1852,40 @@ mod tests {
     }
 
     #[test]
+    fn shared_healing_requires_a_tracked_death_and_valid_target_ranges() {
+        let json = r#"{
+            "schema_version":1,
+            "machines":[{
+                "id":"test", "bind":{"kind":"tech_kind","effect_kind":"demo"},
+                "initial":"off", "states":[{"name":"off"},{"name":"on","hit_history":{
+                    "window_q32":4294967296,"main":true,"extra":false
+                }}],
+                "transitions":[
+                    {"on":"fight_start","from":["off"],"to":"on"},
+                    {"on":"recent_target_death","from":["on"],"actions":[
+                        {"op":"share_target_max_life","radius_m_by_level":"tech:range","minimum":1}
+                    ]}
+                ]
+            }]
+        }"#;
+        for invalid in [
+            json.replace("recent_target_death", "death"),
+            json.replace(r#""from":["on"]"#, r#""from":["off"]"#),
+            json.replace(r#""initial":"off""#, r#""initial":"on""#),
+            json.replace("tech:range", "var:range"),
+            json.replace("4294967296", "0"),
+            json.replace("true", "false"),
+        ] {
+            assert!(BehaviorSet::from_json(&invalid).is_err());
+        }
+        let mut set = BehaviorSet::from_json(json).unwrap().compile().unwrap();
+        for range in [vec![], vec![-1], vec![0, i64::from(i32::MAX) + 1]] {
+            let effect = serde_json::json!({"range":range});
+            assert!(set.machines[0].bind_parameters(1, "demo", &effect).is_err());
+        }
+    }
+
+    #[test]
     fn area_healing_requires_late_ticks_and_unit_targets() {
         let json = r#"{
             "schema_version": 1,
@@ -1852,7 +1987,7 @@ mod tests {
             "machines": [{
                 "id":"range", "bind":{"kind":"unit","unit":"probe"},
                 "initial":"idle", "states":[{"name":"idle"}],
-                "phase":"after_wreckage", "initial_order":"team_position",
+                "phase":"after_hit_expiry", "initial_order":"team_position",
                 "transitions":[{
                     "on":"tick", "from":["*"], "guard":{
                         "op":"distance_cmp", "target":"nearest", "metric":"edge2d",

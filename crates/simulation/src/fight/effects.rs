@@ -25,7 +25,6 @@ impl Simulation {
             match provider {
                 EffectProvider::InterceptMissile => self.activate_interceptions(),
                 EffectProvider::MechGroup => self.start_groups(),
-                EffectProvider::WreckageRecovery => self.enter_wreckage_fight(),
                 EffectProvider::IgnoreBuff => self.enter_ignore_buff_fight(),
                 EffectProvider::SkillSearchTarget => self.enter_life_priority_fight(),
                 EffectProvider::Fsm => self.enter_fsm_fight_early()?,
@@ -63,7 +62,6 @@ impl Simulation {
             match provider {
                 EffectProvider::InterceptMissile => self.activate_interception(unit),
                 EffectProvider::MechGroup => self.activate_group_unit(unit),
-                EffectProvider::WreckageRecovery => self.add_wreckage_unit(unit),
                 EffectProvider::IgnoreBuff => self.add_ignore_buff_unit(unit),
                 EffectProvider::SkillSearchTarget => self.switch_life_priority(unit, true),
                 EffectProvider::Buff => self.activate_buff_cycles(unit),
@@ -114,7 +112,6 @@ impl Simulation {
         for provider in EffectProvider::ALL {
             match provider {
                 EffectProvider::MechGroup => self.deactivate_group_unit(unit),
-                EffectProvider::WreckageRecovery => self.remove_wreckage_unit(unit),
                 EffectProvider::IgnoreBuff => self.switch_ignore_buff(unit, false),
                 EffectProvider::SkillSearchTarget => self.switch_life_priority(unit, false),
                 EffectProvider::Buff => self.deactivate_buff_cycles(unit),
@@ -175,8 +172,6 @@ impl Simulation {
     ///   remaining hit counter.
     /// - Siege mode exits on the next update when disabled and does not
     ///   re-enter on enable.
-    /// - Wreckage recovery unregisters hits on disable and registers fresh on
-    ///   enable.
     /// - RVO radius change reverts to base inner radius while disabled and
     ///   resumes switching when re-enabled.
     /// - Dead effects detach on disable so death triggers no acid, summon, or
@@ -261,13 +256,6 @@ impl Simulation {
             EffectProvider::MechGroup => self.switch_group_unit(actor_id, on),
             EffectProvider::AdvancedEnergyShield => self.switch_carried_shield(actor_id, on),
             EffectProvider::RvoRadiusChange => self.switch_rvo_radius_change(actor_id, on),
-            EffectProvider::WreckageRecovery => {
-                if on {
-                    self.add_wreckage_unit(actor_id);
-                } else {
-                    self.remove_wreckage_unit(actor_id);
-                }
-            }
             EffectProvider::IgnoreBuff => self.switch_ignore_buff(actor_id, on),
             EffectProvider::SkillSearchTarget => self.switch_life_priority(actor_id, on),
             EffectProvider::EnergyShield => self.switch_energy_shield(actor_id, on),

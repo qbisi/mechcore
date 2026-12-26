@@ -45,22 +45,6 @@ pub(crate) struct MoveAbilityRangeItem {
     pub(crate) buff: Option<crate::layout::SkillBuff>,
 }
 
-/// Healing triggered when an enemy unit recently struck by this unit dies.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct WreckageRecovery {
-    /// Time window after a hit during which the target's death heals this unit,
-    /// in Q32.32 seconds.
-    pub(crate) time_q32: i64,
-    /// Per-level healing radius table in whole metres (indexed by the dying
-    /// unit's level).
-    pub(crate) distance: Vec<i64>,
-    /// Whether EMP suppresses this source (see [`LifeSteal::can_disable`]).
-    pub(crate) can_disable: bool,
-    /// Skill scopes that record qualifying hits.
-    pub(crate) main_skill_effect: bool,
-    pub(crate) extra_skill_effect: bool,
-}
-
 /// Post-death rebirth parameters: revives the unit after a wait period, either
 /// where it died or following a living ally.
 #[derive(Debug, Clone, PartialEq, Eq)]

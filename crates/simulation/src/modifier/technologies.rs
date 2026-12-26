@@ -5,7 +5,7 @@
 //! specialized technology kinds also attach combat mechanisms (lifesteal,
 //! shields, armor, domain bonuses, air-attack toggles,
 //! secondary damage, buffs, interception, production lines, bursts,
-//! execute thresholds, siege mode, wreckage recovery, rebirth,
+//! execute thresholds, siege mode, rebirth,
 //! kill explosions, buff immunity, target
 //! priority, death explosions, percent-life damage, chaining, cloaking,
 //! shield spawning, melee mode, and extra weapons). Unsupported kinds or
@@ -37,7 +37,7 @@ use super::{
     sources::{
         AdditionalDamage, BehaviorSource, BuffSource, CarriedShield, Chain, ControlRecovery,
         DeadExplosion, EnergyShield, KillExplosion, LifeSteal, MeleeMode, MoveAbilityRangeItem,
-        ProductionLine, Rebirth, RebirthFollow, RvoRadiusChange, SweepIntensify, WreckageRecovery,
+        ProductionLine, Rebirth, RebirthFollow, RvoRadiusChange, SweepIntensify,
     },
 };
 
@@ -91,8 +91,6 @@ const DAMAGE_SHARE: &str = "damageShareTechnologies";
 const BARRIER: &str = "advancedEnergyShieldTechnologies";
 /// Catalog kind for main-skill ground-fire technologies.
 const FIRE_INTENSIFY: &str = "fireIntensifyTechnologies";
-/// Catalog kind for wreckage-recovery on-kill healing technologies.
-const WRECKAGE: &str = "wreckageRecoveryTechnologies";
 /// Catalog kind for post-death rebirth technologies.
 const REBIRTH: &str = "rebirthEffectTechologyDatas";
 /// Catalog kind for dynamic RVO radius expansion technologies.
@@ -119,7 +117,7 @@ const CHAIN: &str = "iterationHitDamageTechDatas";
 const MELEE: &str = "meleeModeTechData";
 
 /// Technology kinds implemented by this module.
-const IMPLEMENTED: [&str; 33] = [
+const IMPLEMENTED: [&str; 32] = [
     PLAIN,
     LIFESTEAL,
     ENERGY_SHIELD,
@@ -142,7 +140,6 @@ const IMPLEMENTED: [&str; 33] = [
     DAMAGE_SHARE,
     BARRIER,
     FIRE_INTENSIFY,
-    WRECKAGE,
     REBIRTH,
     RVO_RADIUS_CHANGE,
     KILL_EXPLOSION,
@@ -246,8 +243,6 @@ pub(crate) struct Technology {
     /// Per-level main-skill ground-fire radius (Q32.32 metres) and duration
     /// (Q32.32 seconds) tables.
     pub(crate) fire_intensify: Option<(Vec<i64>, Vec<i64>)>,
-    /// Wreckage-recovery source, if this technology grants one.
-    pub(crate) wreckage: Option<WreckageRecovery>,
     /// Post-death rebirth source, if this technology grants one.
     pub(crate) rebirth: Option<Rebirth>,
     /// Dynamic RVO radius expansion source, if this technology grants one.
@@ -383,8 +378,6 @@ pub(crate) struct UnitSources {
 /// on death.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SingleSources {
-    /// Wreckage-recovery on-kill healing source.
-    pub(crate) wreckage: Option<WreckageRecovery>,
     /// Post-death rebirth source.
     pub(crate) rebirth: Option<Rebirth>,
     /// Dynamic RVO radius expansion source.
@@ -932,13 +925,6 @@ impl TechnologyEffects {
                     .map(|(idx, _)| (idx, BehaviorSource::Technology(id)))
                     .collect(),
                 energy_shield,
-                wreckage: row.wreckage.clone().map(|block| WreckageRecovery {
-                    time_q32: block.time,
-                    distance: block.distance,
-                    can_disable: true,
-                    main_skill_effect: row.main_skill_effect,
-                    extra_skill_effect: row.extra_skill_effect,
-                }),
                 rebirth,
                 rvo_radius_change: (row.kind == RVO_RADIUS_CHANGE).then_some(RvoRadiusChange {
                     move_radius_q32: row.rvo_move_radius,
@@ -1118,9 +1104,6 @@ impl TechnologyEffects {
                 .behavior_sources
                 .extend_from_slice(&technology.behavior_sources);
             sources.energy_shield.extend(technology.energy_shield);
-            if sources.single.wreckage.is_none() {
-                sources.single.wreckage.clone_from(&technology.wreckage);
-            }
             if let Some(rebirth) = &technology.rebirth {
                 if sources.single.rebirth.is_some() {
                     return Err(Error::new(format!(
@@ -1576,7 +1559,6 @@ fn provider_of(
         DAMAGE_SHARE => EffectProvider::MechGroup,
         BARRIER => EffectProvider::AdvancedEnergyShield,
         FIRE_INTENSIFY => EffectProvider::FireIntensify,
-        WRECKAGE => EffectProvider::WreckageRecovery,
         RVO_RADIUS_CHANGE => EffectProvider::RvoRadiusChange,
         KILL_EXPLOSION => EffectProvider::KillExplosion,
         IGNORE_BUFF_EFFECT => EffectProvider::IgnoreBuff,
@@ -1786,7 +1768,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use mechcore_document::build_catalog::{
-        CycleBlock, RebirthBlock, SupportBlock, SupportOffset, TechnologyEffectRow, WreckageBlock,
+        CycleBlock, RebirthBlock, SupportBlock, SupportOffset, TechnologyEffectRow,
     };
 
     use super::{Row, TechnologyEffects};
@@ -2167,42 +2149,6 @@ mod tests {
                 .into_keys()
                 .collect::<Vec<_>>(),
             [super::EffectProvider::Fsm]
-        );
-    }
-
-    /// A wreckage-recovery technology writes its numbers and hands its unit
-    /// the time a strike counts and the distance by level.
-    #[test]
-    fn a_wreckage_recovery_technology_hands_its_unit_a_source() {
-        let _scope = mechcore_document::CompiledCatalog::enter_scope(
-            mechcore_document::CompiledCatalog::test_mechabellum(),
-        );
-        let table = probe("rhino", "wreckageRecoveryTechnologies", |effect| {
-            effect.main_skill_effect = true;
-            effect.extra_skill_effect = true;
-            effect.wreckage = Some(WreckageBlock {
-                time: 8_589_934_592,
-                distance: vec![15],
-            });
-            effect.damage_rate = vec![2_576_980_377];
-        });
-        assert_eq!(table.corrections(&[9], "rhino", 1).unwrap().len(), 1);
-        assert_eq!(
-            table.sources(&[9], "rhino").unwrap().single.wreckage,
-            Some(super::WreckageRecovery {
-                time_q32: 2 << 32,
-                distance: vec![15],
-                can_disable: true,
-                main_skill_effect: true,
-                extra_skill_effect: true,
-            })
-        );
-        assert_eq!(
-            table
-                .providers(&[9], "rhino")
-                .into_keys()
-                .collect::<Vec<_>>(),
-            [super::EffectProvider::WreckageRecovery]
         );
     }
 

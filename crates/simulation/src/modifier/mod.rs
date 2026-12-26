@@ -30,7 +30,7 @@ pub(crate) use sources::{
     AllCycle, Arrival, BehaviorSource, BuffReach, BuffSource, BuffTrigger, CarriedShield,
     DeadSummon, EnergyShield, EquipmentAirAttack, KillExplosion, LifeSteal, MeleeMode,
     MoveAbilityRangeItem, ProductionLine, RebirthFollow, RvoRadiusChange, StackCondition,
-    SweepIntensify, WreckageRecovery, current as current_source,
+    SweepIntensify, current as current_source,
 };
 pub(crate) use technologies::{
     ARMOR_SOURCE, DeadLine, GroupPurpose, MAKE_SOURCE, MainSkill, MechGroup, SEARCH_TARGET_SOURCE,

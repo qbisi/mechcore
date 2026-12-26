@@ -821,7 +821,7 @@ impl Simulation {
     /// Clears team effect modifiers (officers, technologies, tower skills)
     /// from a dying summon, so in-flight projectiles from that summon land
     /// without them. Deployed units keep their modifiers. Runs before
-    /// wreckage-recovery listeners so recovery reads the post-clear max life.
+    /// target death listeners so they read the post-clear max life.
     pub(in crate::fight) fn clear_dead_summon(&mut self, unit_id: u64) -> Result<()> {
         let actor = self
             .actors

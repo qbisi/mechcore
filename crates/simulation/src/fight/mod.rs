@@ -92,7 +92,6 @@ mod tests;
 mod timers;
 mod tower;
 mod underground;
-mod wreckage;
 
 #[cfg(all(test, feature = "mechabellum-tests"))]
 use attacker::Facing;
@@ -736,8 +735,6 @@ struct Simulation {
     healing_events: Vec<Event>,
     /// Declarative `ModPack` FSM behavior runtime (`behaviors_v1`).
     fsm: fsm::FsmRuntime,
-    /// On-kill wreckage-recovery healing subsystem.
-    wreckage: wreckage::WreckageSystem,
     rebirth: rebirth::RebirthSystem,
     /// Proximity-linked unit grouping subsystem.
     mech_groups: mech_group::MechGroupSystem,
@@ -937,7 +934,6 @@ impl Simulation {
             kills: kills::KillCounts::default(),
             terrain: terrain::TerrainSystem::default(),
             healing_events: Vec::new(),
-            wreckage: wreckage::WreckageSystem::default(),
             rebirth: rebirth::RebirthSystem::default(),
             mech_groups: mech_group::MechGroupSystem::default(),
             team_change_epoch: 0,
@@ -1583,17 +1579,17 @@ impl Simulation {
                         .expect("actor identity is stable")
                         .exit_fight_on_death();
                     // Summoned units deactivate effects before dead-summon
-                    // cleanup; deployed units deactivate after wreckage/beam cleanup.
+                    // cleanup; deployed units deactivate after hit-history/beam cleanup.
                     if self.actors[&unit_id].summoned {
                         self.deactive_effect(unit_id)?;
                     }
                     self.super_deployment_on_dead(unit_id)?;
                     self.exit_terrains_on_dead(unit_id)?;
                     self.remove_produced_mech(unit_id);
-                    // Clear summoned unit modifier data before wreckage
-                    // recovery reads its max life.
+                    // Clear summoned unit modifier data before death
+                    // listeners read its max life.
                     self.clear_dead_summon(unit_id)?;
-                    self.wreckage_on_dead(unit_id)?;
+                    self.fsm_on_target_death(unit_id)?;
                     // Stop control beams owned by the dead unit so targets
                     // release their translation entries on this tick.
                     self.sync_beam(unit_id);
@@ -1617,10 +1613,10 @@ impl Simulation {
         }
         self.drop_dead_owners_lines();
         self.deactivate_dead_interceptions();
-        // Post-death subsystems in deterministic order: wreckage recovery,
+        // Post-death subsystems in deterministic order: hit history expiry,
         // reactive defenses, neutral crystal collisions, terrain clearing, and late FSM phases.
-        self.step_wreckage();
-        self.step_fsm_phase(mechcore_document::FsmPhase::AfterWreckage)?;
+        self.expire_fsm_hits();
+        self.step_fsm_phase(mechcore_document::FsmPhase::AfterHitExpiry)?;
         self.step_building_collisions();
         self.step_fsm_phase(mechcore_document::FsmPhase::AfterCollisions)?;
         self.step_fsm_phase(mechcore_document::FsmPhase::PostTerrain)?;
@@ -1792,7 +1788,7 @@ impl Simulation {
         // Order tick events so unit deaths and building destructions follow
         // non-death events (torn-down buildings from the prior tick first,
         // then combat deaths, then projectile-caused building destructions),
-        // each wrapped with its associated summon/buff/wreckage events.
+        // each wrapped with its associated summon/buff/healing events.
         let (rest, ends): (Vec<_>, Vec<_>) =
             std::mem::take(&mut events).into_iter().partition(|event| {
                 !matches!(
@@ -1831,7 +1827,6 @@ impl Simulation {
             self.score_the_fight()?;
             self.clear_terrains_as_the_fight_ends()?;
             self.fsm_on_fight_ending()?;
-            self.end_wreckage_as_the_fight_ends();
             self.end_rebirths_as_the_fight_ends();
         }
         if !self.buffs.tower_events.is_empty() {
@@ -1910,8 +1905,8 @@ impl Simulation {
                     .remove(&subject.id)
                     .unwrap_or_default();
                 follows.extend(self.buffs_cleared_by_death(subject.id));
-                // Followed by wreckage-recovery healing triggered by the death.
-                follows.extend(self.healing_from_wreckage(subject.id));
+                // Followed by shared healing triggered by the death.
+                follows.extend(self.take_death_healing(subject.id));
                 (precedes, follows)
             }
             (Some(subject), EventPayload::BuildingDestroyed { .. })
@@ -2079,7 +2074,6 @@ impl Simulation {
         self.clear_terrains_as_the_fight_ends()?;
         self.fsm_on_fight_ending()?;
         self.fsm_on_fight_end()?;
-        self.end_wreckage_as_the_fight_ends();
         self.end_rebirths_as_the_fight_ends();
         for actor in self.actors.values_mut() {
             actor.exit_melee_mode()?;

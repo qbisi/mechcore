@@ -1853,6 +1853,8 @@ impl TechnologyEffectRow {
     /// without changing the sparse serialized pack or its fingerprint.
     pub(crate) fn behavior_parameters(&self) -> serde_json::Result<serde_json::Value> {
         let mut effect = serde_json::to_value(self)?;
+        effect["main_skill_effect"] = self.main_skill_effect.into();
+        effect["extra_skill_effect"] = self.extra_skill_effect.into();
         if !self.recovery_duration.is_empty() {
             effect["start_time"] = self.start_time.into();
             effect["auto_recovery_state_type"] = self.auto_recovery_state_type.into();

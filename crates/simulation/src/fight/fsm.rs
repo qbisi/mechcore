@@ -6,6 +6,8 @@
 //! deterministic phase and registration order and drive only neutral engine
 //! primitives (stat overlays, visibility, motion state, and `GRTimer`).
 
+mod hits;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -49,6 +51,7 @@ pub(in crate::fight) struct FsmRuntime {
     terrains: Arc<crate::compiled_catalog::FsmTerrains>,
     instances: Vec<FsmInstance>,
     by_unit: BTreeMap<u64, Arc<Vec<usize>>>,
+    hits: hits::HitSubscriptions,
     tick_order: Vec<TickOrder>,
     deployment_order: Vec<(u32, usize)>,
     late_order: Vec<(u32, usize)>,
@@ -61,6 +64,7 @@ impl FsmRuntime {
             terrains: Arc::clone(&catalog.fsm_terrains),
             instances: Vec::new(),
             by_unit: BTreeMap::new(),
+            hits: hits::HitSubscriptions::default(),
             tick_order: Vec::new(),
             deployment_order: Vec::new(),
             late_order: Vec::new(),
@@ -227,6 +231,12 @@ impl Simulation {
                     (actor.placement.team, actor.z_q32, actor.x_q32, unit)
                 });
             }
+            if machine.initial_order == FsmInitialOrder::PositionId {
+                matches.sort_unstable_by_key(|&(unit, _)| {
+                    let actor = &self.actors[&unit];
+                    (actor.z_q32, actor.x_q32, unit)
+                });
+            }
             if machine.initial_order == FsmInitialOrder::Position {
                 matches.sort_by_key(|&(unit, _)| {
                     let actor = &self.actors[&unit];
@@ -291,7 +301,7 @@ impl Simulation {
                 self.fsm.tick_order = order;
                 Ok(())
             }
-            FsmPhase::AfterWreckage | FsmPhase::AfterCollisions | FsmPhase::BeforeRepair => {
+            FsmPhase::AfterHitExpiry | FsmPhase::AfterCollisions | FsmPhase::BeforeRepair => {
                 for idx in 0..self.fsm.instances.len() {
                     let machine = self.fsm.instances[idx].machine_idx;
                     if self.fsm.behaviors.machines[machine].phase == phase {
@@ -808,6 +818,16 @@ impl Simulation {
         }
     }
 
+    fn reduce_fsm_move_exit(&mut self, unit: u64, rate: i64) -> Result<()> {
+        let movement = self
+            .actors
+            .get_mut(&unit)
+            .and_then(|actor| actor.underground.as_mut())
+            .ok_or_else(|| Error::new("movement exit requires a movement ability"))?;
+        movement.reduce_exit_time(rate);
+        Ok(())
+    }
+
     fn exec_fsm_action(&mut self, inst_idx: usize, action: CompiledAction) -> Result<()> {
         let unit = self.fsm.instances[inst_idx].unit;
         let value_of = |v| self.resolve_fsm_value(inst_idx, v);
@@ -833,6 +853,12 @@ impl Simulation {
                 if self.actors.get(&unit).is_some_and(Actor::alive) {
                     self.enter_motion_idle(unit);
                 }
+            }
+            CompiledAction::ShareTargetMaxLife {
+                radius_slot,
+                minimum,
+            } => {
+                self.fsm.hits.request_share(radius_slot, minimum)?;
             }
             CompiledAction::HealSelf {
                 flat,
@@ -868,13 +894,7 @@ impl Simulation {
                 self.create_fsm_shield(inst_idx, radius_q32, energy);
             }
             CompiledAction::ReduceMoveExitTime { rate_q32 } => {
-                let rate = self.resolve_fsm_value(inst_idx, rate_q32);
-                let movement = self
-                    .actors
-                    .get_mut(&unit)
-                    .and_then(|actor| actor.underground.as_mut())
-                    .ok_or_else(|| Error::new("movement exit requires a movement ability"))?;
-                movement.reduce_exit_time(rate);
+                self.reduce_fsm_move_exit(unit, value_of(rate_q32))?;
             }
             CompiledAction::SetPhysicalDomain { domain } => {
                 self.actors
@@ -917,6 +937,14 @@ impl Simulation {
         let state = &self.fsm.behaviors.machines[machine_idx].states[usize::from(state_id)];
         let tag = OverlaySource::Machine(machine_idx);
 
+        if let Some(history) = state.hit_history {
+            self.fsm.hits.subscribe(
+                inst_idx,
+                self.resolve_fsm_value(inst_idx, history.window_q32),
+                self.resolve_fsm_value(inst_idx, history.main) != 0,
+                self.resolve_fsm_value(inst_idx, history.extra) != 0,
+            )?;
+        }
         if state.has_any_overlay {
             for ov in &state.overlays {
                 let raw = self.resolve_fsm_value(inst_idx, ov.value);
@@ -974,8 +1002,11 @@ impl Simulation {
             let inst = &self.fsm.instances[inst_idx];
             (inst.machine_idx, inst.unit, inst.overlays_applied)
         };
-        let refresh_life = self.fsm.behaviors.machines[machine_idx].states[usize::from(state_id)]
-            .refresh_life_on_exit;
+        let state = &self.fsm.behaviors.machines[machine_idx].states[usize::from(state_id)];
+        if state.hit_history.is_some() {
+            self.fsm.hits.unsubscribe(inst_idx);
+        }
+        let refresh_life = state.refresh_life_on_exit;
         let tag = OverlaySource::Machine(machine_idx);
 
         if had_overlays {
