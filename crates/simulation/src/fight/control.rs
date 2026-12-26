@@ -558,7 +558,7 @@ impl Simulation {
         if !reaches || (recovery.can_disable && owner.technology_disabled()) {
             return 0;
         }
-        super::burrow::level_value(&recovery.rate, owner.placement.level)
+        super::math::level_value(&recovery.rate, owner.placement.level)
     }
 
     /// Heals a newly converted unit up to `floor(max_life * rate_q32)` if its

@@ -5,7 +5,7 @@
 //! specialized technology kinds also attach combat mechanisms (lifesteal,
 //! auto-recovery, shields, armor, domain bonuses, air-attack toggles,
 //! secondary damage, buffs, interception, production lines, bursts,
-//! execute thresholds, siege mode, wreckage recovery, rebirth, burrow, repair,
+//! execute thresholds, siege mode, wreckage recovery, rebirth, repair,
 //! terrain clearing, kill explosions, flight/landing, buff immunity, target
 //! priority, death explosions, percent-life damage, chaining, cloaking,
 //! shield spawning, melee mode, and extra weapons). Unsupported kinds or
@@ -35,7 +35,7 @@ use super::{
     effects::{self, Fields},
     providers::EffectProvider,
     sources::{
-        AdditionalDamage, AutoRecovery, BuffSource, Burrow, CarriedShield, Chain, ClearRangeItem,
+        AdditionalDamage, AutoRecovery, BuffSource, CarriedShield, Chain, ClearRangeItem,
         ControlRecovery, DeadExplosion, EnergyShield, FlyTech, KillExplosion, LifeSteal, MeleeMode,
         MoveAbilityRangeItem, ProductionLine, Rebirth, RebirthFollow, RecoveryState, Repair,
         RvoRadiusChange, SweepIntensify, WreckageRecovery,
@@ -99,8 +99,6 @@ const FIRE_INTENSIFY: &str = "fireIntensifyTechnologies";
 const WRECKAGE: &str = "wreckageRecoveryTechnologies";
 /// Catalog kind for post-death rebirth technologies.
 const REBIRTH: &str = "rebirthEffectTechologyDatas";
-/// Catalog kind for burrow-defense technologies.
-const BURROW: &str = "burrowTechnologies";
 /// Catalog kind for dynamic RVO radius expansion technologies.
 const RVO_RADIUS_CHANGE: &str = "rVORadiusChangeTechnologyTechDatas";
 /// Catalog kind for terrain-clearing aura technologies.
@@ -131,7 +129,7 @@ const CHAIN: &str = "iterationHitDamageTechDatas";
 const MELEE: &str = "meleeModeTechData";
 
 /// Technology kinds implemented by this module.
-const IMPLEMENTED: [&str; 38] = [
+const IMPLEMENTED: [&str; 37] = [
     PLAIN,
     LIFESTEAL,
     AUTO_RECOVERY,
@@ -159,7 +157,6 @@ const IMPLEMENTED: [&str; 38] = [
     REBIRTH,
     RVO_RADIUS_CHANGE,
     CLEAR_RANGE_ITEM,
-    BURROW,
     REPAIR,
     KILL_EXPLOSION,
     FLY,
@@ -294,8 +291,6 @@ pub(crate) struct Technology {
     pub(crate) melee: Option<MeleeMode>,
     /// Control-beam conversion life-recovery source, if this technology grants one.
     pub(crate) control_recovery: Option<ControlRecovery>,
-    /// Burrow-defense source, if this technology grants one.
-    pub(crate) burrow: Option<Burrow>,
     /// Sand-fog terrain spawned upon surfacing completion.
     pub(crate) move_ability_range_item: Option<MoveAbilityRangeItem>,
     /// Sweep skill dimension and direction modifiers.
@@ -422,8 +417,6 @@ pub(crate) struct SingleSources {
     pub(crate) repair: Option<Repair>,
     /// Kill-triggered area explosion source.
     pub(crate) kill_explosion: Option<KillExplosion>,
-    /// Burrow-defense source.
-    pub(crate) burrow: Option<Burrow>,
     /// Ground/air domain-toggling source.
     pub(crate) fly: Option<FlyTech>,
     /// Whether main-skill targeting prioritizes highest current life first.
@@ -1010,10 +1003,6 @@ impl TechnologyEffects {
                     extra_skill_effect: row.extra_skill_effect,
                 }),
                 rebirth,
-                burrow: (row.kind == BURROW).then(|| Burrow {
-                    amplify_damage_rate: row.burrow_amplify_damage_rate.clone(),
-                    relieve_distance: row.burrow_relieve_distance.clone(),
-                }),
                 rvo_radius_change: (row.kind == RVO_RADIUS_CHANGE).then_some(RvoRadiusChange {
                     move_radius_q32: row.rvo_move_radius,
                     near_target_threshold_q32: row.rvo_near_target_threshold,
@@ -1251,9 +1240,6 @@ impl TechnologyEffects {
                     .single
                     .kill_explosion
                     .clone_from(&technology.kill_explosion);
-            }
-            if sources.single.burrow.is_none() {
-                sources.single.burrow.clone_from(&technology.burrow);
             }
             sources.buff_sources.extend(technology.buff_source.clone());
             sources.interception.extend(technology.interception);
@@ -1675,7 +1661,6 @@ fn provider_of(
         ADDITIONAL_DAMAGE => EffectProvider::AdditionalDamage,
         CHAIN => EffectProvider::IterationHit,
         MELEE => EffectProvider::MeleeMode,
-        BURROW => EffectProvider::Burrow,
         _ => return None,
     })
 }
@@ -2375,36 +2360,17 @@ mod tests {
         );
     }
 
-    /// A burrowing technology writes its numbers and hands its unit a
-    /// burrow; one that takes its unit underground is refused by name.
     #[test]
-    fn a_burrowing_technology_hands_its_unit_a_burrow() {
+    fn unsupported_underground_movement_is_refused() {
         let _scope = mechcore_document::CompiledCatalog::enter_scope(
             mechcore_document::CompiledCatalog::test_mechabellum(),
         );
-        let mut surface = empty_effect("burrowTechnologies");
-        surface.burrow_amplify_damage_rate = vec![-1_717_986_918];
-        surface.burrow_relieve_distance = vec![214_748_364_800];
-        surface.speed_value = vec![3];
-        let mut below = empty_effect("burrowTechnologies");
-        below.burrow_enters_underground = true;
-        below.burrow_amplify_damage_rate = vec![-1_717_986_918];
-        below.burrow_relieve_distance = vec![214_748_364_800];
-        let table = table_of(&[
-            (9, "probe", "crawler", surface),
-            (10, "below", "crawler", below),
-        ]);
-        assert_eq!(table.corrections(&[9], "crawler", 1).unwrap().len(), 1);
-        assert_eq!(
-            table.sources(&[9], "crawler").unwrap().single.burrow,
-            Some(super::Burrow {
-                amplify_damage_rate: vec![-1_717_986_918],
-                relieve_distance: vec![50 << 32],
-            })
-        );
+        let table = probe("crawler", "burrowTechnologies", |row| {
+            row.burrow_enters_underground = true;
+        });
         assert!(
             table
-                .corrections(&[10], "crawler", 1)
+                .corrections(&[9], "crawler", 1)
                 .unwrap_err()
                 .to_string()
                 .contains("underground")

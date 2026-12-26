@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "machines": [
+    {
+      "id": "subterranean_blitz_fsm",
+      "bind": { "kind": "tech_kind", "effect_kind": "burrowTechnologies" },
+      "phase": "after_wreckage",
+      "initial_order": "team_position",
+      "initial": "inactive",
+      "states": [
+        { "name": "inactive" },
+        { "name": "surfaced" },
+        {
+          "name": "burrowed",
+          "overlays": [
+            {
+              "channel": "unit",
+              "stat": "amplify_damage",
+              "mode": "rate",
+              "value": "level(tech:burrow_amplify_damage_rate)"
+            }
+          ]
+        }
+      ],
+      "transitions": [
+        { "on": "fight_start", "from": ["inactive"], "guard": { "op": "not_travelling" }, "to": "surfaced" },
+        { "on": "mid_join", "from": ["inactive"], "to": "surfaced" },
+        { "on": "tech_enable", "from": ["inactive"], "to": "surfaced" },
+        { "on": "tech_disable", "from": ["*"], "to": "inactive" },
+        { "on": "death", "from": ["*"], "to": "inactive" },
+        { "on": "fight_ending", "from": ["*"], "to": "inactive" },
+        {
+          "on": "tick",
+          "from": ["surfaced", "burrowed"],
+          "guard": { "op": "not", "guard": { "op": "has_target", "target": "nearest" } },
+          "to": "surfaced"
+        },
+        {
+          "on": "tick",
+          "from": ["surfaced", "burrowed"],
+          "guard": { "op": "not", "guard": { "op": "has_target", "target": "attack" } },
+          "stop": true
+        },
+        {
+          "on": "tick",
+          "from": ["surfaced", "burrowed"],
+          "guard": {
+            "op": "any",
+            "guards": [
+              { "op": "distance_cmp", "target": "nearest", "metric": "signed_edge2d", "cmp": "fpoint_lt", "rhs": "level(tech:burrow_relieve_distance)" },
+              { "op": "distance_cmp", "target": "attack", "metric": "signed_edge2d", "cmp": "fpoint_lt", "rhs": "level(tech:burrow_relieve_distance)" }
+            ]
+          },
+          "to": "surfaced"
+        },
+        { "on": "tick", "from": ["surfaced"], "to": "burrowed" }
+      ]
+    }
+  ]
+}

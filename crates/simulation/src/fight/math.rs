@@ -212,6 +212,17 @@ pub(in crate::fight) fn native_q32_magnitude_3d(x: i64, y: i64, z: i64) -> i64 {
     q32_sqrt(square)
 }
 
+/// Returns the 1-indexed level value, clamping to the last entry when `level`
+/// exceeds the slice length, or 0 for an empty slice.
+pub(in crate::fight) fn level_value(values: &[i64], level: i64) -> i64 {
+    let index = usize::try_from(level - 1).unwrap_or_default();
+    values
+        .get(index)
+        .or_else(|| values.last())
+        .copied()
+        .unwrap_or_default()
+}
+
 /// Natural logarithm of a positive Q32.32 number: polynomial on the normalized
 /// mantissa plus exponent times ln(2).
 pub(in crate::fight) fn q32_log(value: i64) -> i64 {

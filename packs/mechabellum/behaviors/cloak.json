@@ -71,7 +71,10 @@
             "guards": [
               { "op": "var_cmp", "var": "enabled", "cmp": "eq", "rhs": 1 },
               { "op": "main_searcher_active" },
-              { "op": "nearest_detected_beyond_main_range" }
+              {
+                "op": "not",
+                "guard": { "op": "distance_cmp", "target": "nearest", "metric": "edge2d", "cmp": "le", "rhs": "main_range_q32" }
+              }
             ]
           },
           "to": "entering"
@@ -84,7 +87,10 @@
             "guards": [
               { "op": "var_cmp", "var": "enabled", "cmp": "eq", "rhs": 1 },
               { "op": "main_searcher_active" },
-              { "op": "nearest_detected_beyond_main_range" }
+              {
+                "op": "not",
+                "guard": { "op": "distance_cmp", "target": "nearest", "metric": "edge2d", "cmp": "le", "rhs": "main_range_q32" }
+              }
             ]
           },
           "actions": [
@@ -100,7 +106,10 @@
             "guards": [
               { "op": "var_cmp", "var": "enabled", "cmp": "eq", "rhs": 1 },
               { "op": "main_searcher_active" },
-              { "op": "nearest_detected_beyond_main_range" },
+              {
+                "op": "not",
+                "guard": { "op": "distance_cmp", "target": "nearest", "metric": "edge2d", "cmp": "le", "rhs": "main_range_q32" }
+              },
               { "op": "var_cmp", "var": "enter", "cmp": "ge", "rhs": "steps(tech:cloak_delay)" }
             ]
           },
@@ -122,7 +131,10 @@
                   "op": "all",
                   "guards": [
                     { "op": "main_searcher_active" },
-                    { "op": "nearest_detected_beyond_main_range" }
+                    {
+                      "op": "not",
+                      "guard": { "op": "distance_cmp", "target": "nearest", "metric": "edge2d", "cmp": "le", "rhs": "main_range_q32" }
+                    }
                   ]
                 }
               }
@@ -146,7 +158,10 @@
                   "op": "all",
                   "guards": [
                     { "op": "main_searcher_active" },
-                    { "op": "nearest_detected_beyond_main_range" }
+                    {
+                      "op": "not",
+                      "guard": { "op": "distance_cmp", "target": "nearest", "metric": "edge2d", "cmp": "le", "rhs": "main_range_q32" }
+                    }
                   ]
                 }
               }
