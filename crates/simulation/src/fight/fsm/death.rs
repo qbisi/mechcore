@@ -73,12 +73,12 @@ impl Simulation {
                 let binding = self.fsm.instances[idx].binding;
                 if matches!(binding, FsmMatch::Skill(slot) if slot == skill.slot) {
                     matched = true;
-                    self.dispatch_with_context(
-                        idx,
+                    let mut context = self.event_context(
+                        unit,
                         FsmEvent::SkillRelease,
-                        0,
-                        Some(&mut ActionContext::SkillRelease(events)),
-                    )?;
+                        Some(ActionContext::SkillRelease(events)),
+                    );
+                    self.dispatch_with_context(idx, &mut context)?;
                 }
             }
         }
@@ -176,47 +176,23 @@ impl Simulation {
             }
 
             let mut struck = Struck::default();
-            self.dispatch_with_context(
-                idx,
+            let mut context = self.event_context(
+                actor_id,
                 FsmEvent::DeathEffect,
-                0,
-                Some(&mut ActionContext::Hit(area::HitContext {
+                Some(ActionContext::Hit(area::HitContext {
                     center: area::Center::Owner {
                         remaining_life: remaining_life.unwrap_or(0),
                     },
                     events,
                     ends: &mut struck,
                 })),
-            )?;
+            );
+            self.dispatch_with_context(idx, &mut context)?;
             let mut ends = Vec::new();
             self.record_ends(struck.ends, &mut ends);
             self.fallen_buildings.extend(ends);
         }
         self.fsm.pending_deaths.clear();
-        Ok(())
-    }
-
-    pub(super) fn create_skill_terrain(&mut self, idx: usize) -> Result<()> {
-        let inst = &self.fsm.instances[idx];
-        let actor = &self.actors[&inst.unit];
-        if let SkillSlot::Extra(i) = inst.binding.slot()
-            && let Some(fire) = actor.skills.extras[i].dead_fire
-        {
-            let skill = actor.skills.extras[i].rules.skill;
-            self.add_terrain(
-                (0, &format!("explosion skill {skill}")),
-                actor.placement.team,
-                fire,
-                (
-                    actor.x_q32,
-                    space_to_q32(unit_height(actor.domain)),
-                    actor.z_q32,
-                ),
-                mechcore_mcfr::TerrainOrigin::Unit {
-                    owner: actor.object_ref(),
-                },
-            )?;
-        }
         Ok(())
     }
 }

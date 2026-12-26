@@ -326,6 +326,17 @@ pub enum FsmEvent {
     FightEnd,
 }
 
+impl FsmEvent {
+    /// The compiler and dispatcher must agree on which events carry a placement snapshot.
+    #[must_use]
+    pub fn captures_origin(self) -> bool {
+        matches!(
+            self,
+            Self::MoveExitFinished | Self::BeforeDeathExplosions | Self::DeathEffect
+        )
+    }
+}
+
 /// Overlay target channel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -539,6 +550,61 @@ pub struct AreaDamage<V, F> {
     pub chain: F,
 }
 
+/// Which height to use at the event owner's horizontal position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TerrainPosition {
+    Owner,
+    OwnerGround,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TerrainSource {
+    Technology(u16),
+    Skill,
+}
+
+/// Terrain data bound once per technology. Flat movement fields are read
+/// from the same row as the trigger codes, without a second balance table.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TerrainBlock {
+    Buff(crate::build_catalog::BuffTerrainBlock),
+    TimedFog(TimedFogBlock),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct TimedFogBlock {
+    pub range_item_time: i32,
+    pub range_item_move_type: i32,
+    pub range_item_range: i64,
+    pub range_item_life_time: i64,
+    #[serde(default)]
+    pub fog_attack_range_rate: i64,
+    #[serde(default)]
+    pub reduce_damage_from_remote: i64,
+    pub buff: Option<crate::build_catalog::BuffBlock>,
+}
+
+impl TerrainBlock {
+    fn bind(effect: &Value, path: &str) -> Result<Self, String> {
+        if path == "range_item" {
+            let fog = TimedFogBlock::deserialize(effect).map_err(|e| e.to_string())?;
+            // Movement type 1 ends its exit transition at timing code 3.
+            if (fog.range_item_move_type, fog.range_item_time) != (1, 3)
+                || fog.range_item_range < 0
+                || fog.range_item_life_time < 0
+            {
+                return Err("invalid movement type, exit timing, radius or lifetime".into());
+            }
+            return Ok(Self::TimedFog(fog));
+        }
+        let value = field_at(effect, path).ok_or("missing terrain")?;
+        crate::build_catalog::BuffTerrainBlock::deserialize(value)
+            .map(Self::Buff)
+            .map_err(|e| e.to_string())
+    }
+}
+
 /// Declarative side-effect action executed when a transition fires.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
@@ -551,7 +617,6 @@ pub enum FsmActionSpec {
     },
     QueueDeathEffect,
     SelfDestruct,
-    CreateSkillTerrain,
     AreaDamage(AreaDamage<ValueExprSpec, FlagExprSpec>),
     /// Consume the matching hit and join a shared heal within the target-level radius.
     ShareTargetMaxLife {
@@ -614,9 +679,10 @@ pub enum FsmActionSpec {
         #[serde(default)]
         add_collision_floor: bool,
     },
-    /// Places a catalog buff terrain at the owner position.
-    CreateBuffTerrain {
+    /// Place terrain from the bound source at the event origin.
+    CreateTerrain {
         source: String,
+        position: TerrainPosition,
     },
     /// Schedules a deterministic timer that delivers `FsmEvent::TimerFired`.
     ScheduleTimer {
@@ -789,7 +855,6 @@ pub enum CompiledAction {
     },
     QueueDeathEffect,
     SelfDestruct,
-    CreateSkillTerrain,
     AreaDamage(AreaDamage<CompiledValue, CompiledValue>),
     ShareTargetMaxLife {
         radius_slot: u16,
@@ -839,8 +904,9 @@ pub enum CompiledAction {
         radius_m: CompiledValue,
         add_collision_floor: bool,
     },
-    CreateBuffTerrain {
-        slot: u16,
+    CreateTerrain {
+        source: TerrainSource,
+        position: TerrainPosition,
     },
     ScheduleTimer {
         delay_q32: CompiledValue,
@@ -893,7 +959,7 @@ pub struct CompiledMachine {
     pub tech_terrain_paths: Vec<String>,
     pub tech_kind_list_paths: Vec<String>,
     pub tech_terrain_kinds: BTreeMap<i32, Vec<Vec<crate::build_catalog::TerrainKind>>>,
-    pub tech_terrains: BTreeMap<i32, Vec<crate::build_catalog::BuffTerrainBlock>>,
+    pub tech_terrains: BTreeMap<i32, Vec<TerrainBlock>>,
 }
 
 /// Dense compiled set of all `ModPack` FSM machines.
@@ -1172,13 +1238,9 @@ impl CompiledMachine {
         if !self.tech_terrain_paths.is_empty() {
             let mut terrains = Vec::with_capacity(self.tech_terrain_paths.len());
             for path in &self.tech_terrain_paths {
-                let value = field_at(eff_val, path)
-                    .ok_or_else(|| format!("FSM {:?}: missing terrain {label}.{path}", self.id))?;
-                terrains.push(
-                    crate::build_catalog::BuffTerrainBlock::deserialize(value).map_err(|err| {
-                        format!("FSM {:?}: invalid terrain {label}.{path}: {err}", self.id)
-                    })?,
-                );
+                terrains.push(TerrainBlock::bind(eff_val, path).map_err(|err| {
+                    format!("FSM {:?}: invalid terrain {label}.{path}: {err}", self.id)
+                })?);
             }
             self.tech_terrains.insert(tech_id, terrains);
         }
@@ -1596,6 +1658,26 @@ impl CompileCtx<'_> {
         }))
     }
 
+    fn compile_terrain(&mut self, event: FsmEvent, source: &str) -> Result<TerrainSource, String> {
+        match (self.bind, event, source) {
+            (BehaviorBind::SkillEffect { .. }, FsmEvent::DeathEffect, "skill:terrain") => {
+                Ok(TerrainSource::Skill)
+            }
+            (BehaviorBind::Tech { .. } | BehaviorBind::TechKind { .. }, _, _)
+                if event.captures_origin()
+                    && (source != "tech:range_item" || event == FsmEvent::MoveExitFinished) =>
+            {
+                Ok(TerrainSource::Technology(
+                    self.tech_field(source, ParamKind::Terrain)?,
+                ))
+            }
+            _ => Err(format!(
+                "FSM {:?}: terrain source {source:?} incompatible with binding or event {event:?}",
+                self.machine_id
+            )),
+        }
+    }
+
     fn compile_action(
         &mut self,
         event: FsmEvent,
@@ -1608,7 +1690,6 @@ impl CompileCtx<'_> {
             FsmActionSpec::ApplyBuff { target } => CompiledAction::ApplyBuff { target: *target },
             FsmActionSpec::SelfDestruct => CompiledAction::SelfDestruct,
             FsmActionSpec::QueueDeathEffect => CompiledAction::QueueDeathEffect,
-            FsmActionSpec::CreateSkillTerrain => CompiledAction::CreateSkillTerrain,
             FsmActionSpec::AreaDamage(spec) => self.compile_area_damage(event, spec)?,
             FsmActionSpec::ShareTargetMaxLife {
                 radius_m_by_level,
@@ -1674,8 +1755,9 @@ impl CompileCtx<'_> {
                 radius_m: self.compile_value(radius_m)?,
                 add_collision_floor: *add_collision_floor,
             },
-            FsmActionSpec::CreateBuffTerrain { source } => CompiledAction::CreateBuffTerrain {
-                slot: self.tech_field(source, ParamKind::Terrain)?,
+            FsmActionSpec::CreateTerrain { source, position } => CompiledAction::CreateTerrain {
+                source: self.compile_terrain(event, source)?,
+                position: *position,
             },
             FsmActionSpec::SetPhysicalDomain { domain } => {
                 CompiledAction::SetPhysicalDomain { domain: *domain }
@@ -1715,10 +1797,6 @@ fn validate_death_actions(tr: &FsmTransitionSpec, ctx: &CompileCtx<'_>) -> Resul
             },
             FsmActionSpec::SelfDestruct => tr.on == FsmEvent::SkillRelease,
             FsmActionSpec::QueueDeathEffect => tr.on == FsmEvent::FatalDamage,
-            FsmActionSpec::CreateSkillTerrain => {
-                tr.on == FsmEvent::DeathEffect
-                    && matches!(ctx.bind, BehaviorBind::SkillEffect { .. })
-            }
             _ => true,
         };
         if !valid {
@@ -2250,7 +2328,7 @@ mod tests {
             "transitions":[
                 {"on":"skill_release","from":["*"],"actions":[{"op":"self_destruct"}]},
                 {"on":"fatal_damage","from":["*"],"actions":[{"op":"queue_death_effect"}]},
-                {"on":"death_effect","from":["*"],"actions":[{"op":"create_skill_terrain"}]}
+                {"on":"death_effect","from":["*"],"actions":[{"op":"create_terrain","source":"skill:terrain","position":"owner"}]}
             ]
         }]}"#;
         BehaviorSet::from_json(json).unwrap();
@@ -2476,12 +2554,16 @@ mod tests {
                 "initial":"idle", "states":[{"name":"idle"}],
                 "transitions":[{
                     "on":"before_death_explosions", "from":["*"], "actions":[{
-                        "op":"create_buff_terrain", "source":"tech:patch"
+                        "op":"create_terrain", "position":"owner", "source":"tech:patch"
                     }]
                 }]
             }]
         }"#;
         for invalid in [
+            json.replace("before_death_explosions", "tick"),
+            json.replace("tech:patch", "skill:terrain"),
+            json.replace("tech:patch", "tech:range_item"),
+            json.replace("owner", "target"),
             json.replace("tech:patch", "patch"),
             json.replace("tech:patch", "tech:patch."),
             json.replace(
@@ -2497,6 +2579,24 @@ mod tests {
                 .bind_parameters(7, "demo", &effect)
                 .unwrap_err();
             assert!(err.contains("demo.patch"), "{err}");
+        }
+    }
+
+    #[test]
+    fn timed_fog_rejects_missing_fields_and_unknown_exit_codes() {
+        let effect = serde_json::json!({"range_item_move_type":1,"range_item_time":3,"range_item_range":1,"range_item_life_time":1});
+        TerrainBlock::bind(&effect, "range_item").unwrap();
+        for (key, value) in [
+            ("range_item_move_type", 2),
+            ("range_item_time", 1),
+            ("range_item_range", -1),
+            ("range_item_life_time", -1),
+        ] {
+            let mut invalid = effect.clone();
+            invalid[key] = value.into();
+            assert!(TerrainBlock::bind(&invalid, "range_item").is_err());
+            invalid.as_object_mut().unwrap().remove(key);
+            assert!(TerrainBlock::bind(&invalid, "range_item").is_err());
         }
     }
 

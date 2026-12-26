@@ -14,7 +14,9 @@ mod hits;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use mechcore_document::behaviors::{FsmDistance, FsmInitialOrder, FsmTarget};
+use mechcore_document::behaviors::{
+    FsmDistance, FsmInitialOrder, FsmTarget, TerrainPosition, TerrainSource,
+};
 use mechcore_document::{
     BehaviorBind, CompiledAction, CompiledBehaviorSet, CompiledGuard, CompiledValue, FsmCmpOp,
     FsmEvent, FsmOverlayChannel, FsmOverlayMode, FsmOverlayStat, FsmPhase, FsmVisibility,
@@ -31,6 +33,21 @@ pub(in crate::fight) use buffs::BuffSlot;
 fn timer_due(now: u64, delay: i64, updating: bool) -> u64 {
     let steps = math::seconds_q32_to_steps(delay.max(0));
     now.saturating_add(steps.saturating_sub(u64::from(updating)).max(1))
+}
+
+/// Immutable source facts shared by subscribers, even if an action moves the owner.
+#[derive(Clone, Copy)]
+struct EventOrigin {
+    team: u32,
+    position: QVec3,
+    owner: ObjectRef,
+}
+
+struct EventContext<'a> {
+    event: FsmEvent,
+    damage_actual: i64,
+    origin: Option<EventOrigin>,
+    action: Option<ActionContext<'a>>,
 }
 
 enum ActionContext<'a> {
@@ -278,7 +295,7 @@ impl Simulation {
             }
             for (unit, tech) in matches {
                 let inst = self.ensure_fsm_instance(unit, machine_idx, tech);
-                self.dispatch_fsm_event(inst, FsmEvent::FightStart, 0)?;
+                self.dispatch_fsm_event(inst, FsmEvent::FightStart)?;
             }
         }
         Ok(())
@@ -294,7 +311,7 @@ impl Simulation {
         for machine_idx in 0..machine_count {
             if let Some(matched) = self.fsm_unit_matches(unit, machine_idx) {
                 let inst = self.ensure_fsm_instance(unit, machine_idx, matched);
-                self.dispatch_fsm_event(inst, FsmEvent::MidJoin, 0)?;
+                self.dispatch_fsm_event(inst, FsmEvent::MidJoin)?;
             }
         }
         Ok(())
@@ -329,7 +346,7 @@ impl Simulation {
                 );
                 order.sort_unstable();
                 for (_, _, idx) in order.drain(..) {
-                    self.dispatch_fsm_event(idx, FsmEvent::Tick, 0)?;
+                    self.dispatch_fsm_event(idx, FsmEvent::Tick)?;
                 }
                 self.fsm.tick_order = order;
                 Ok(())
@@ -338,20 +355,20 @@ impl Simulation {
                 for idx in 0..self.fsm.instances.len() {
                     let machine = self.fsm.instances[idx].machine_idx;
                     if self.fsm.behaviors.machines[machine].phase == phase {
-                        self.dispatch_fsm_event(idx, FsmEvent::Tick, 0)?;
+                        self.dispatch_fsm_event(idx, FsmEvent::Tick)?;
                     }
                 }
                 Ok(())
             }
             FsmPhase::AfterDeployment => {
                 for pos in 0..self.fsm.deployment_order.len() {
-                    self.dispatch_fsm_event(self.fsm.deployment_order[pos].1, FsmEvent::Tick, 0)?;
+                    self.dispatch_fsm_event(self.fsm.deployment_order[pos].1, FsmEvent::Tick)?;
                 }
                 Ok(())
             }
             FsmPhase::LateHealing => {
                 for pos in 0..self.fsm.late_order.len() {
-                    self.dispatch_fsm_event(self.fsm.late_order[pos].1, FsmEvent::Tick, 0)?;
+                    self.dispatch_fsm_event(self.fsm.late_order[pos].1, FsmEvent::Tick)?;
                 }
                 Ok(())
             }
@@ -359,7 +376,7 @@ impl Simulation {
                 for idx in (0..self.fsm.instances.len()).rev() {
                     let machine = self.fsm.instances[idx].machine_idx;
                     if self.fsm.behaviors.machines[machine].phase == FsmPhase::PostTerrain {
-                        self.dispatch_fsm_event(idx, FsmEvent::Tick, 0)?;
+                        self.dispatch_fsm_event(idx, FsmEvent::Tick)?;
                     }
                 }
                 Ok(())
@@ -384,12 +401,14 @@ impl Simulation {
         let Some(indices) = self.fsm.by_unit.get(&unit).cloned() else {
             return Ok(());
         };
+        let mut context = self.event_context(unit, event, None);
+        context.damage_actual = actual;
         let disabled = event == FsmEvent::MainHit && self.actors[&unit].technology_disabled();
         for &idx in indices.iter() {
             if disabled && self.fsm_tech_switchable(unit, idx) {
                 continue;
             }
-            self.dispatch_fsm_event(idx, event, actual)?;
+            self.dispatch_with_context(idx, &mut context)?;
         }
         Ok(())
     }
@@ -401,9 +420,9 @@ impl Simulation {
             return Ok(());
         };
         for &idx in indices.iter() {
-            self.dispatch_fsm_event(idx, FsmEvent::AttackPerformed, 0)?;
+            self.dispatch_fsm_event(idx, FsmEvent::AttackPerformed)?;
             if is_main {
-                self.dispatch_fsm_event(idx, FsmEvent::MainAttackPerformed, 0)?;
+                self.dispatch_fsm_event(idx, FsmEvent::MainAttackPerformed)?;
             }
         }
         Ok(())
@@ -437,7 +456,7 @@ impl Simulation {
         };
         for &idx in indices.iter() {
             if self.fsm_tech_switchable(unit, idx) {
-                self.dispatch_fsm_event(idx, event, 0)?;
+                self.dispatch_fsm_event(idx, event)?;
             }
         }
         Ok(())
@@ -460,7 +479,7 @@ impl Simulation {
         };
         for &idx in indices.iter() {
             if self.fsm.instances[idx].binding.tech_id() == Some(tech) {
-                self.dispatch_fsm_event(idx, event, 0)?;
+                self.dispatch_fsm_event(idx, event)?;
             }
         }
         Ok(())
@@ -481,7 +500,7 @@ impl Simulation {
 
     fn dispatch_all_instances(&mut self, event: FsmEvent) -> Result<()> {
         for idx in 0..self.fsm.instances.len() {
-            self.dispatch_fsm_event(idx, event, 0)?;
+            self.dispatch_fsm_event(idx, event)?;
         }
         Ok(())
     }
@@ -506,7 +525,7 @@ impl Simulation {
             return Ok(true);
         }
         self.fsm.instances[inst_idx].active_timer = None;
-        self.dispatch_fsm_event(inst_idx, FsmEvent::TimerFired, 0)?;
+        self.dispatch_fsm_event(inst_idx, FsmEvent::TimerFired)?;
         Ok(false)
     }
 
@@ -537,22 +556,44 @@ impl Simulation {
         order.insert(pos, (team, idx));
     }
 
-    fn dispatch_fsm_event(
-        &mut self,
-        inst_idx: usize,
+    fn dispatch_fsm_event(&mut self, inst_idx: usize, event: FsmEvent) -> Result<()> {
+        let unit = self.fsm.instances[inst_idx].unit;
+        let mut context = self.event_context(unit, event, None);
+        self.dispatch_with_context(inst_idx, &mut context)
+    }
+
+    fn event_context<'a>(
+        &self,
+        unit: u64,
         event: FsmEvent,
-        damage_actual: i64,
-    ) -> Result<()> {
-        self.dispatch_with_context(inst_idx, event, damage_actual, None)
+        action: Option<ActionContext<'a>>,
+    ) -> EventContext<'a> {
+        let origin = event.captures_origin().then(|| {
+            let actor = &self.actors[&unit];
+            EventOrigin {
+                team: actor.placement.team,
+                owner: actor.object_ref(),
+                position: QVec3 {
+                    x: actor.x_q32,
+                    y: space_to_q32(unit_height(actor.domain)),
+                    z: actor.z_q32,
+                },
+            }
+        });
+        EventContext {
+            event,
+            origin,
+            action,
+            damage_actual: 0,
+        }
     }
 
     fn dispatch_with_context(
         &mut self,
         inst_idx: usize,
-        event: FsmEvent,
-        damage_actual: i64,
-        mut hit: Option<&mut ActionContext<'_>>,
+        context: &mut EventContext<'_>,
     ) -> Result<()> {
+        let event = context.event;
         let machine_idx = self.fsm.instances[inst_idx].machine_idx;
         let behaviors = Arc::clone(&self.fsm.behaviors);
         let machine = &behaviors.machines[machine_idx];
@@ -579,7 +620,7 @@ impl Simulation {
                 continue;
             }
             if let Some(g) = &tr.guard
-                && !self.eval_fsm_guard(inst_idx, g, damage_actual)
+                && !self.eval_fsm_guard(inst_idx, g, context.damage_actual)
             {
                 continue;
             }
@@ -588,7 +629,7 @@ impl Simulation {
                 self.exit_fsm_state(inst_idx, state)?;
             }
             for action in &tr.actions {
-                self.exec_fsm_action(inst_idx, *action, hit.as_deref_mut())?;
+                self.exec_fsm_action(inst_idx, *action, context)?;
             }
             if let Some(next) = tr.to
                 && next != state
@@ -821,28 +862,51 @@ impl Simulation {
         Ok(())
     }
 
-    fn create_fsm_terrain(&mut self, inst_idx: usize, slot: u16) -> Result<()> {
-        let inst = &self.fsm.instances[inst_idx];
-        let tech = inst
-            .binding
-            .tech_id()
-            .expect("terrain requires a technology binding");
-        let spec = self.fsm.terrains[&(inst.machine_idx, tech)][usize::from(slot)];
+    fn create_fsm_terrain(
+        &mut self,
+        idx: usize,
+        source: TerrainSource,
+        position: TerrainPosition,
+        origin: EventOrigin,
+    ) -> Result<()> {
+        let inst = &self.fsm.instances[idx];
         let unit = inst.unit;
-        let actor = &self.actors[&unit];
-        let position = (
-            actor.x_q32,
-            space_to_q32(unit_height(actor.domain)),
-            actor.z_q32,
-        );
-        let team = actor.placement.team;
+        let (provider_team, key, spec) = match source {
+            TerrainSource::Technology(slot) => {
+                let tech = inst
+                    .binding
+                    .tech_id()
+                    .expect("validated terrain technology");
+                (
+                    origin.team,
+                    format!("unit {unit}"),
+                    self.fsm.terrains[&(inst.machine_idx, tech)][usize::from(slot)],
+                )
+            }
+            TerrainSource::Skill => {
+                let SkillSlot::Extra(i) = inst.binding.slot() else {
+                    return Ok(());
+                };
+                let extra = &self.actors[&unit].skills.extras[i];
+                let Some(spec) = extra.dead_fire else {
+                    return Ok(());
+                };
+                // Skill terrain shares a provider across owners and teams.
+                (0, format!("explosion skill {}", extra.rules.skill), spec)
+            }
+        };
+        let QVec3 { x, y, z } = origin.position;
+        let height = match position {
+            TerrainPosition::Owner => y,
+            TerrainPosition::OwnerGround => 0,
+        };
         self.add_terrain(
-            (team, &format!("unit {unit}")),
-            team,
+            (provider_team, &key),
+            origin.team,
             spec,
-            position,
+            (x, height, z),
             mechcore_mcfr::TerrainOrigin::Unit {
-                owner: actor.object_ref(),
+                owner: origin.owner,
             },
         )
     }
@@ -923,17 +987,23 @@ impl Simulation {
         &mut self,
         idx: usize,
         action: CompiledAction,
-        context: &mut ActionContext<'_>,
+        context: &mut EventContext<'_>,
     ) -> Result<()> {
-        match (action, context) {
-            (CompiledAction::ApplyBuff { target }, ActionContext::Buff(ctx)) => {
+        match (action, context.action.as_mut()) {
+            (CompiledAction::CreateTerrain { source, position }, _) => self.create_fsm_terrain(
+                idx,
+                source,
+                position,
+                context.origin.expect("validated terrain event"),
+            ),
+            (CompiledAction::ApplyBuff { target }, Some(ActionContext::Buff(ctx))) => {
                 self.apply_source_buff(idx, target, ctx)
             }
-            (CompiledAction::SelfDestruct, ActionContext::SkillRelease(events)) => {
+            (CompiledAction::SelfDestruct, Some(ActionContext::SkillRelease(events))) => {
                 self.self_destruct(idx, events);
                 Ok(())
             }
-            (CompiledAction::AreaDamage(spec), ActionContext::Hit(hit)) => {
+            (CompiledAction::AreaDamage(spec), Some(ActionContext::Hit(hit))) => {
                 self.fsm_area_damage(idx, spec, hit)
             }
             _ => unreachable!("validated event and action"),
@@ -944,7 +1014,7 @@ impl Simulation {
         &mut self,
         inst_idx: usize,
         action: CompiledAction,
-        hit: Option<&mut ActionContext<'_>>,
+        context: &mut EventContext<'_>,
     ) -> Result<()> {
         let unit = self.fsm.instances[inst_idx].unit;
         let value_of = |v| self.resolve_fsm_value(inst_idx, v);
@@ -968,11 +1038,11 @@ impl Simulation {
             CompiledAction::SetBuffEnabled { enabled } => self.set_buff_enabled(inst_idx, enabled),
             CompiledAction::ApplyBuff { .. }
             | CompiledAction::SelfDestruct
-            | CompiledAction::AreaDamage(_) => {
-                self.exec_context_action(inst_idx, action, hit.expect("validated action context"))?;
+            | CompiledAction::AreaDamage(_)
+            | CompiledAction::CreateTerrain { .. } => {
+                self.exec_context_action(inst_idx, action, context)?;
             }
             CompiledAction::QueueDeathEffect => self.queue_death_effect(inst_idx, None),
-            CompiledAction::CreateSkillTerrain => self.create_skill_terrain(inst_idx)?,
             CompiledAction::ShareTargetMaxLife {
                 radius_slot,
                 minimum,
@@ -1003,9 +1073,6 @@ impl Simulation {
                 add_collision_floor,
             } => {
                 self.clear_fsm_terrain(inst_idx, slot, radius_m, add_collision_floor)?;
-            }
-            CompiledAction::CreateBuffTerrain { slot } => {
-                self.create_fsm_terrain(inst_idx, slot)?;
             }
             CompiledAction::CreateShield { radius_q32, energy } => {
                 self.create_fsm_shield(inst_idx, radius_q32, energy);
@@ -1219,8 +1286,7 @@ mod runtime_tests {
         sim.fsm.behaviors = Arc::new(set.compile().unwrap());
         let idx = sim.ensure_fsm_instance(1, 0, super::FsmMatch::Unit);
         sim.actors.get_mut(&1).unwrap().motion.state = MotionState::Stopped;
-        sim.dispatch_fsm_event(idx, FsmEvent::FightStart, 0)
-            .unwrap();
+        sim.dispatch_fsm_event(idx, FsmEvent::FightStart).unwrap();
         assert_eq!(sim.actors[&1].motion.state, MotionState::Stopped);
         sim.update_timers(1, &mut Vec::new()).unwrap();
         assert_eq!(sim.fsm.instances[idx].state, 1);

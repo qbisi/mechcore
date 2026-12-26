@@ -47,7 +47,7 @@
               "scale_with_tower": false,
               "chain": false
             },
-            { "op": "create_skill_terrain" }
+            { "op": "create_terrain", "source": "skill:terrain", "position": "owner" }
           ]
         }
       ]

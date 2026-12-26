@@ -101,7 +101,7 @@ impl Simulation {
     ) -> Result<()> {
         for i in 0..self.actors[&unit].buff_slots.len() {
             let idx = self.actors[&unit].buff_slots[i].idx;
-            self.dispatch_fsm_event(idx, event, 0)?;
+            self.dispatch_fsm_event(idx, event)?;
         }
         Ok(())
     }
@@ -163,12 +163,12 @@ impl Simulation {
             Input::Counter(_) => FsmEvent::BuffCounter,
             Input::Damaged => FsmEvent::BuffDamaged,
         };
-        self.dispatch_with_context(
-            idx,
+        let mut context = self.event_context(
+            self.fsm.instances[idx].unit,
             event,
-            0,
-            Some(&mut ActionContext::Buff(BuffContext { input, events })),
-        )
+            Some(ActionContext::Buff(BuffContext { input, events })),
+        );
+        self.dispatch_with_context(idx, &mut context)
     }
 
     /// Keep original team and source order. A timer kill earlier this tick

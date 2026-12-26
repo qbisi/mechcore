@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "machines": [
+    {
+      "id": "sandstorm_fsm",
+      "bind": { "kind": "tech_kind", "effect_kind": "moveAbilityRangeItemTechDatas" },
+      "initial": "enabled",
+      "states": [{ "name": "enabled" }, { "name": "disabled" }],
+      "transitions": [
+        { "on": "tech_disable", "from": ["enabled"], "to": "disabled" },
+        { "on": "tech_enable", "from": ["disabled"], "to": "enabled" },
+        {
+          "on": "move_exit_finished",
+          "from": ["enabled"],
+          "actions": [
+            { "op": "create_terrain", "source": "tech:range_item", "position": "owner_ground" }
+          ]
+        }
+      ]
+    }
+  ]
+}

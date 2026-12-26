@@ -188,12 +188,19 @@ impl SimulationCatalog {
                 let specs = blocks
                     .iter()
                     .map(|block| {
-                        crate::modifier::acid_terrain(
-                            &format!("FSM {} technology {tech}", machine.id),
-                            (block.range, 0, block.rounds),
-                            &block.buff,
-                        )
-                        .map_err(Error::new)
+                        use mechcore_document::behaviors::TerrainBlock;
+                        let who = format!("FSM {} technology {tech}", machine.id);
+                        match block {
+                            TerrainBlock::Buff(block) => crate::modifier::acid_terrain(
+                                &who,
+                                (block.range, 0, block.rounds),
+                                &block.buff,
+                            )
+                            .map_err(Error::new),
+                            TerrainBlock::TimedFog(fog) => {
+                                crate::layout::timed_fog_terrain(&who, fog)
+                            }
+                        }
                     })
                     .collect::<Result<Vec<_>>>()?;
                 terrains.insert((idx, tech), specs);

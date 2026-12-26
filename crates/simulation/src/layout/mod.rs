@@ -18,8 +18,8 @@ use crate::{
     },
     rules::{ExtraWeaponConfig, UnitConfig, UnitConfigs, UnitDomain},
 };
-pub(crate) use commander_skills::CommanderSkillEffects;
 pub(crate) use commander_skills::ticks as terrain_ticks;
+pub(crate) use commander_skills::{CommanderSkillEffects, timed_fog_terrain};
 pub(crate) use commander_skills::{
     Scatter, SkillBuff, SkillEffect, SkillRelease, StandingOil, SubEffect, Summon, TerrainEffect,
     TerrainKind, TerrainSpec, buff_item_terrain, technology_buff,
@@ -1462,8 +1462,6 @@ pub(crate) struct UnitEffects {
     /// Researched technology IDs on this unit's side (used by `ModPack` FSM
     /// bindings; inherited by summoned/produced units alongside other effects).
     pub(crate) researched_tech_ids: Vec<i32>,
-    /// Sand-fog terrain spawned when surfacing completes.
-    pub(crate) move_ability_range_item: Option<TerrainSpec>,
     /// Ground fire left by each hit of the main skill.
     pub(crate) main_fire: Option<TerrainSpec>,
     /// Unit-mounted missile interception parameters.
@@ -1944,13 +1942,6 @@ fn worn(
         )?,
         researched_tech_ids: side.techs.units.clone(),
         main_fire,
-        move_ability_range_item: refused.hold(
-            loadouts
-                .technologies
-                .move_ability_range_item(&side.techs.units, type_name)
-                .and_then(|source| source.map(commander_skills::sand_fog).transpose())
-                .map_err(on_side),
-        )?,
         interception: refused.hold(one_interception(
             &sources.interception,
             side_name,

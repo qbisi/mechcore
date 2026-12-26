@@ -301,7 +301,7 @@ impl Simulation {
     }
 
     /// Finalizes the active burrow or surfacing transition (also invoked if
-    /// death interrupts the transition) and spawns surfacing terrain if active.
+    /// death interrupts the transition) and reports completed exits.
     pub(in crate::fight) fn exit_transition(&mut self, actor_id: u64) -> Result<()> {
         let actor = self
             .actors
@@ -315,36 +315,7 @@ impl Simulation {
         if surfaced {
             self.fsm_notify(actor_id, FsmEvent::MoveExitFinished)?;
         }
-        let actor = &self.actors[&actor_id];
-        let fog = actor
-            .placement
-            .effects
-            .move_ability_range_item
-            .filter(|_| actor.sand_fog_held);
-        if let (true, Some(spec)) = (surfaced, fog) {
-            let position = (actor.x_q32, 0, actor.z_q32);
-            let team = actor.placement.team;
-            self.add_terrain(
-                (team, &format!("unit {actor_id}")),
-                team,
-                spec,
-                position,
-                mechcore_mcfr::TerrainOrigin::Unit {
-                    owner: ObjectRef::new(ObjectKind::Unit, actor_id),
-                },
-            )?;
-        }
         Ok(())
-    }
-}
-
-impl Simulation {
-    /// Enables or disables surfacing terrain creation when technologies toggle.
-    pub(in crate::fight) fn switch_sand_fog(&mut self, actor_id: u64, on: bool) {
-        self.actors
-            .get_mut(&actor_id)
-            .expect("actor identity is stable")
-            .sand_fog_held = on;
     }
 
     /// Enables or disables surfacing unit production when technologies toggle.
