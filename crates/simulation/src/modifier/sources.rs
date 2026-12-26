@@ -64,32 +64,6 @@ pub(crate) struct RebirthFollow {
     pub(crate) follow_rate_q32: i64,
 }
 
-/// Ammunition-limited melee-mode transition parameters: main-skill ammo
-/// capacity, melee skill ID, stat modifiers applied once melee mode activates,
-/// and optional full-life recovery on activation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "the row's flags are independent fields"
-)]
-pub(crate) struct MeleeMode {
-    /// Base main-skill ammunition capacity and bonus capacity when paired with
-    /// an incompatible extra skill.
-    pub(crate) ammo: u32,
-    pub(crate) extra_ammo: u32,
-    /// Skill ID activated when ammunition is exhausted.
-    pub(crate) skill: i32,
-    /// Life rate (Q32.32), damage rate (Q32.32), and flat move-speed delta
-    /// (whole metres per second) applied in melee mode.
-    pub(crate) life_rate_q32: i64,
-    pub(crate) damage_rate_q32: i64,
-    pub(crate) speed_value: i64,
-    /// Whether melee activation restores life to maximum and whether that
-    /// restoration bypasses healing suppression.
-    pub(crate) recovers_life: bool,
-    pub(crate) recovery_ignores_disable: bool,
-}
-
 /// Chained-hit bouncing parameters for main-skill hits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Chain {

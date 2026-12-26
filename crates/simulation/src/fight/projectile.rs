@@ -556,7 +556,7 @@ impl Simulation {
         Ok(struck)
     }
 
-    /// Applies an extra skill's on-hit buff and/or ground terrain at impact.
+    /// Applies a skill's on-hit direct buff and/or ground terrain at impact.
     pub(in crate::fight) fn extra_hit_effect(
         &mut self,
         skill_ref: SkillRef,
@@ -564,16 +564,26 @@ impl Simulation {
         center: (i64, i64, i64),
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        let (FightActorRef::Unit(id), SkillSlot::Extra(index)) = (skill_ref.owner, skill_ref.slot)
-        else {
+        let FightActorRef::Unit(id) = skill_ref.owner else {
             return Ok(());
         };
         let Some(actor) = self.actors.get(&id) else {
             return Ok(());
         };
         let team = actor.placement.team;
-        let extra = &actor.skills.extras[index];
-        let (buff, terrain) = (extra.buff, extra.terrain);
+        let (buff, terrain) = match skill_ref.slot {
+            SkillSlot::Main => (
+                actor.placement.effects.main_skill_buff,
+                actor.placement.effects.main_skill_terrain,
+            ),
+            SkillSlot::Extra(index) => {
+                let extra = &actor.skills.extras[index];
+                (extra.buff, extra.terrain)
+            }
+        };
+        if buff.is_none() && terrain.is_none() {
+            return Ok(());
+        }
         let name = format!("unit {id}");
         if let Some(buff) = buff {
             let units = struck

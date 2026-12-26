@@ -463,26 +463,28 @@ impl Simulation {
                 .backswing_finish_step()
                 .is_none_or(|finish| finish < step);
         let winding_up = skill.pending().is_some_and(|pending| step <= pending.step)
-            && !self.skill_rules(skill_ref).self_splash;
+            && self.skill_rules(skill_ref).impact.windup_interrupt
+                != mechcore_document::skills::WindupInterrupt::Uninterruptible;
         skill.phase() == FightSkillPhase::Attack && (waiting || winding_up)
     }
 
-    /// Returns whether a self-splash skill is currently winding up its blow
-    /// (self-splash windups skip target checks until release).
+    /// Returns whether an uninterruptible-windup skill is currently winding up
+    /// its blow (uninterruptible windups skip target checks until release).
     pub(in crate::fight) fn self_splash_winding_up(&self, skill_ref: SkillRef, step: u64) -> bool {
-        self.skill_attack_rules(skill_ref)
-            .is_some_and(|attack| attack.self_splash)
-            && self
-                .skill(skill_ref)
-                .pending()
-                .is_some_and(|pending| step <= pending.step)
+        self.skill_attack_rules(skill_ref).is_some_and(|attack| {
+            attack.impact.windup_interrupt
+                == mechcore_document::skills::WindupInterrupt::Uninterruptible
+        }) && self
+            .skill(skill_ref)
+            .pending()
+            .is_some_and(|pending| step <= pending.step)
     }
 
     /// Returns whether the first perform of a blow is interrupted because the
     /// lock is no longer normally visible (even when aiming at a live wall).
     /// Projectiles and pre-burst launches interrupt on non-Normal visibility;
-    /// direct performers only interrupt on `Hide` (never for self-splash);
-    /// sweeps never interrupt; active target shields allow performing.
+    /// direct performers only interrupt on `Hide` (never for uninterruptible
+    /// windups); sweeps never interrupt; active target shields allow performing.
     pub(in crate::fight) fn attack_start_interrupted(
         &self,
         skill_ref: SkillRef,
@@ -490,7 +492,9 @@ impl Simulation {
     ) -> bool {
         let skill = self.skill(skill_ref).group_skill(slot.unwrap_or(0));
         skill.kind != SkillKind::Sweep
-            && (skill.kind == SkillKind::Projectile || !self.skill_rules(skill_ref).self_splash)
+            && (skill.kind == SkillKind::Projectile
+                || self.skill_rules(skill_ref).impact.windup_interrupt
+                    != mechcore_document::skills::WindupInterrupt::Uninterruptible)
             && skill.shield_target().is_none()
             && if skill.kind == SkillKind::Projectile {
                 skill.lock_target.is_none_or(|lock| {

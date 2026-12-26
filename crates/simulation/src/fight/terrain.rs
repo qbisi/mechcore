@@ -1095,20 +1095,20 @@ const fn rate(raw: i64) -> Correction {
 
 /// A fog's rate on a unit's skill range, in place of any it wrote before.
 fn write_range_rate(actor: &mut Actor, source: &'static str, attack_range_rate: i64) {
+    use mechcore_document::skills::RangeChannelScope;
     let entry = Entry {
         index: Index::AttackRange,
         source: source.into(),
         correction: rate(attack_range_rate),
     };
     // Both fog controllers visit all skills and skip melee skills. Skills
-    // sharing the main stat set write one modifier there; independent skills
-    // require their own copy.
+    // routed to the main range channel write one modifier there; slots routed
+    // to the extra channel require their own copy.
     let reaches_main = !actor.rules.attack.melee
-        || actor
-            .skills
-            .extras
-            .iter()
-            .any(|extra| extra.rules.damage_rate > 0.0 && !extra.rules.attack.melee);
+        || actor.skills.extras.iter().any(|extra| {
+            extra.rules.policy.modifiers.range_channel == RangeChannelScope::Main
+                && !extra.rules.attack.melee
+        });
     let skill = actor.stats.overlays.channel(Channel::Skill);
     skill.withdraw(source);
     if reaches_main {
@@ -1118,7 +1118,9 @@ fn write_range_rate(actor: &mut Actor, source: &'static str, attack_range_rate: 
         extra
             .skill_corrections
             .retain(|entry| entry.source != source);
-        if extra.rules.damage_rate <= 0.0 && !extra.rules.attack.melee {
+        if extra.rules.policy.modifiers.range_channel == RangeChannelScope::Extra
+            && !extra.rules.attack.melee
+        {
             extra.skill_corrections.push(entry);
         }
     }

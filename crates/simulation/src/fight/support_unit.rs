@@ -490,23 +490,7 @@ impl Simulation {
             .iter()
             .filter(|creator| creator.owner == Some(unit_id))
             .map(|creator| mechcore_mcfr::ProductionLineState {
-                // A gated line's ISupportDataSource is FightSupportSkill;
-                // GetID returns the skill id, not its provider technology id.
-                source_id: if creator.gate == Gate::None {
-                    creator.source_id.expect("a permanent line has a source")
-                } else {
-                    self.actors[&unit_id]
-                        .skills
-                        .extras
-                        .iter()
-                        .find(|extra| {
-                            Some(extra.rules.technology) == creator.technology
-                                && extra.skill.kind == SkillKind::Support
-                        })
-                        .expect("a gated line has its owner's support skill")
-                        .rules
-                        .skill
-                },
+                source_id: creator.source_id.expect("a permanent line has a source"),
                 interval_time_counter: i32::try_from(creator.counter)
                     .expect("the fight clock fits a native counter"),
             })

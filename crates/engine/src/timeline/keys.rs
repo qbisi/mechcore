@@ -187,7 +187,21 @@ pub(crate) struct BuffKeyTable {
 impl BuffKeyTable {
     #[must_use]
     pub(crate) fn from_catalog(catalog: &CompiledCatalog) -> Self {
-        Self::from_raw(&catalog.raw)
+        let mut table = Self::from_raw(&catalog.raw);
+        for machine in &catalog.behaviors.machines {
+            if let mechcore_document::BehaviorBind::Slot { unit, slot } = &machine.bind {
+                let semantic_key = unit
+                    .as_deref()
+                    .and_then(|u| catalog.raw.units.get(u))
+                    .and_then(|u| u.skill_slots.get(slot))
+                    .and_then(|s| s.unlock.tech_slug())
+                    .unwrap_or(slot.as_str());
+                for buff in &machine.self_buffs {
+                    insert_unique_key(&mut table.by_buff_id, buff.id, semantic_key);
+                }
+            }
+        }
+        table
     }
 
     #[must_use]
@@ -242,18 +256,14 @@ impl BuffKeyTable {
             }
         }
 
-        for (unit_slug, unit) in &raw.units {
-            for extra in &unit.extra_weapons {
-                let tech_slug = technology_key_from_raw(raw, Some(unit_slug), extra.technology);
-                if let Some(slug) = tech_slug {
-                    if let Some(buff) = &extra.buff {
-                        insert_unique_key(&mut by_buff_id, buff.id, slug);
-                    }
-                    if let Some(pre) = &extra.preemptive
-                        && let Some(buff) = &pre.buff
-                    {
-                        insert_unique_key(&mut by_buff_id, buff.id, slug);
-                    }
+        for unit in raw.units.values() {
+            for (slot_id, slot) in &unit.skill_slots {
+                let Some(skill) = raw.skills.get(&slot.skill) else {
+                    continue;
+                };
+                let semantic_key = slot.unlock.tech_slug().unwrap_or(slot_id.as_str());
+                for buff in skill.all_buffs() {
+                    insert_unique_key(&mut by_buff_id, buff.id, semantic_key);
                 }
             }
         }

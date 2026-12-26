@@ -2,84 +2,85 @@
 
 use super::*;
 use crate::data::{Correction, Entry, Index};
-use mechcore_document::{FsmPreemptKind, FsmSlotTarget};
+use mechcore_document::{CompiledSlotTarget, FsmPreemptKind};
 
-/// Overlay source tag for life-threshold permanent preemptive self-buffs.
+/// Overlay source tag for inline FSM self-buffs.
 const PREEMPTIVE_SOURCE: &str = "preemptive";
 
 impl Simulation {
-    /// Resolves the [`SkillSlot`] owned by FSM instance `inst_idx`, if any.
+    /// Resolves the primary [`SkillSlot`] owned by FSM instance `inst_idx`, if any.
     pub(super) fn resolve_bound_slot(&self, inst_idx: usize) -> Option<SkillSlot> {
         let inst = &self.fsm.instances[inst_idx];
         match inst.binding {
             FsmMatch::Skill(slot) => Some(slot),
+            FsmMatch::Slot => {
+                let BehaviorBind::Slot { slot, .. } =
+                    &self.fsm.behaviors.machines[inst.machine_idx].bind
+                else {
+                    return None;
+                };
+                let actor = self.actors.get(&inst.unit)?;
+                if actor.rules.main_slot_id == *slot {
+                    Some(SkillSlot::Main)
+                } else {
+                    actor
+                        .skills
+                        .extras
+                        .iter()
+                        .position(|extra| extra.rules.slot_id == *slot)
+                        .map(SkillSlot::Extra)
+                }
+            }
             FsmMatch::Tech(tech_id) => self
                 .actors
                 .get(&inst.unit)?
                 .skills
                 .extras
                 .iter()
-                .position(|extra| extra.rules.technology == tech_id)
+                .position(|extra| extra.rules.technology == Some(tech_id))
                 .map(SkillSlot::Extra),
             FsmMatch::Buff(_) | FsmMatch::Unit | FsmMatch::Equipment(_) => None,
         }
     }
 
-    /// Resolves a slot-control target (`Bound` or `Main`) for `inst_idx`.
-    fn resolve_slot_target(&self, inst_idx: usize, target: FsmSlotTarget) -> Option<SkillSlot> {
+    /// Resolves a slot-control target (`Bound`, `Main`, or `Named(idx)`) into
+    /// all matching runtime [`SkillSlot`]s (supporting multi-subslot standalone
+    /// slots cleanly).
+    fn resolve_slot_targets(&self, inst_idx: usize, target: CompiledSlotTarget) -> Vec<SkillSlot> {
         match target {
-            FsmSlotTarget::Bound => self.resolve_bound_slot(inst_idx),
-            FsmSlotTarget::Main => Some(SkillSlot::Main),
-            FsmSlotTarget::Incompatible => None,
-        }
-    }
-
-    /// Resolves skill-slot numeric expressions (`skill:trigger_count`,
-    /// `skill:life_condition(var:...)`, `skill:life_below_q32`, `skill:transition_q32`).
-    pub(super) fn slot_skill_value(&self, inst_idx: usize, val: CompiledValue) -> i64 {
-        let inst = &self.fsm.instances[inst_idx];
-        let Some(SkillSlot::Extra(extra_idx)) = self.resolve_bound_slot(inst_idx) else {
-            return 0;
-        };
-        let extra = &self.actors[&inst.unit].skills.extras[extra_idx];
-        match val {
-            CompiledValue::SkillTriggerCount => extra
-                .rules
-                .rocket_punch
-                .as_ref()
-                .map_or(0, |punch| i64::from(punch.trigger_count)),
-            CompiledValue::SkillLifeCondition(var_slot) => {
-                let raw_idx = inst.vars[usize::from(var_slot)];
-                extra
-                    .rules
-                    .rocket_punch
-                    .as_ref()
-                    .and_then(|punch| {
-                        usize::try_from(raw_idx)
-                            .ok()
-                            .and_then(|i| punch.life_conditions.get(i))
-                    })
-                    .map_or(0, |&condition| crate::rules::readable_q32(condition))
+            CompiledSlotTarget::Bound => self.resolve_bound_slot(inst_idx).into_iter().collect(),
+            CompiledSlotTarget::Main => vec![SkillSlot::Main],
+            CompiledSlotTarget::Named(name_idx) => {
+                let inst = &self.fsm.instances[inst_idx];
+                let Some(name) = self.fsm.behaviors.machines[inst.machine_idx]
+                    .slot_names
+                    .get(usize::from(name_idx))
+                else {
+                    return Vec::new();
+                };
+                let Some(actor) = self.actors.get(&inst.unit) else {
+                    return Vec::new();
+                };
+                if actor.rules.main_slot_id == *name {
+                    vec![SkillSlot::Main]
+                } else {
+                    actor
+                        .skills
+                        .extras
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, extra)| extra.rules.slot_id == *name)
+                        .map(|(index, _)| SkillSlot::Extra(index))
+                        .collect()
+                }
             }
-            CompiledValue::SkillLifeBelowQ32 => extra
-                .rules
-                .preemptive
-                .as_ref()
-                .and_then(|pre| pre.life_below)
-                .map_or(0, crate::rules::metres_q32),
-            CompiledValue::SkillTransitionQ32 => extra
-                .rules
-                .preemptive
-                .as_ref()
-                .and_then(|pre| pre.ammo_empty.as_ref())
-                .map_or(0, |ammo| crate::rules::metres_q32(ammo.transition)),
-            _ => unreachable!("slot skill value"),
         }
     }
 
     /// Evaluates slot/preemption/ammo/flag guards delegated from `eval_fsm_guard`.
     pub(super) fn slot_guard(&self, inst_idx: usize, guard: &CompiledGuard) -> bool {
-        let unit = self.fsm.instances[inst_idx].unit;
+        let inst = &self.fsm.instances[inst_idx];
+        let unit = inst.unit;
         match guard {
             CompiledGuard::TruncLifeRatioLe(ratio) => {
                 let Some(actor) = self.actors.get(&unit) else {
@@ -106,15 +107,24 @@ impl Simulation {
                 .is_some_and(|actor| actor.skills.has_permanent_preemption()),
             CompiledGuard::MainAtRest => self.main_skill_at_rest(unit),
             CompiledGuard::SlotTargetInRange => self.fsm_slot_target_in_range(inst_idx),
-            CompiledGuard::AmmoCmp { cmp, rhs } => self.actors.get(&unit).is_some_and(|actor| {
-                actor.ammo.is_some_and(|rounds| {
-                    compare(
-                        *cmp,
-                        i64::from(rounds),
-                        self.resolve_fsm_value(inst_idx, *rhs),
-                    )
+            CompiledGuard::AmmoCmp { pool, cmp, rhs } => {
+                self.actors.get(&unit).is_some_and(|actor| {
+                    let rounds = match pool {
+                        Some(pool_idx) => self.fsm.behaviors.machines[inst.machine_idx]
+                            .ammo_pool_names
+                            .get(usize::from(*pool_idx))
+                            .and_then(|name| actor.ammo_pools.get(name).copied()),
+                        None => actor.ammo_pools.values().next().copied(),
+                    };
+                    rounds.is_some_and(|rounds| {
+                        compare(
+                            *cmp,
+                            i64::from(rounds),
+                            self.resolve_fsm_value(inst_idx, *rhs),
+                        )
+                    })
                 })
-            }),
+            }
             CompiledGuard::FlagIsTrue(flag) => self.resolve_fsm_value(inst_idx, *flag) != 0,
             _ => unreachable!("slot guard"),
         }
@@ -321,66 +331,42 @@ impl Simulation {
     }
 
     /// Locks the target slot(s) addressed by `LockSlot`.
-    pub(super) fn exec_lock_slot(&mut self, inst_idx: usize, target: FsmSlotTarget) {
+    pub(super) fn exec_lock_slot(&mut self, inst_idx: usize, target: CompiledSlotTarget) {
         let unit = self.fsm.instances[inst_idx].unit;
-        if target == FsmSlotTarget::Incompatible {
-            let Some(SkillSlot::Extra(bound_idx)) = self.resolve_bound_slot(inst_idx) else {
-                return;
-            };
-            let actor = self
-                .actors
-                .get_mut(&unit)
-                .expect("actor identity is stable");
-            let Some(incompatible) = actor.skills.extras[bound_idx]
-                .rules
-                .preemptive
-                .as_ref()
-                .and_then(|pre| pre.ammo_empty.as_ref())
-                .map(|ammo| ammo.incompatible.clone())
-            else {
-                return;
-            };
-            for idx in 0..actor.skills.extras.len() {
-                if incompatible.contains(&actor.skills.extras[idx].rules.skill) {
-                    actor.skills.lock_slot(SkillSlot::Extra(idx));
-                }
+        let slots = self.resolve_slot_targets(inst_idx, target);
+        if let Some(actor) = self.actors.get_mut(&unit) {
+            for slot in slots {
+                actor.skills.lock_slot(slot);
             }
-            return;
-        }
-        let Some(slot) = self.resolve_slot_target(inst_idx, target) else {
-            return;
-        };
-        if let Some(actor) = self.actors.get_mut(&unit) {
-            actor.skills.lock_slot(slot);
         }
     }
 
-    /// Unlocks the target slot addressed by `UnlockSlot`.
-    pub(super) fn exec_unlock_slot(&mut self, inst_idx: usize, target: FsmSlotTarget) {
+    /// Unlocks the target slot(s) addressed by `UnlockSlot`.
+    pub(super) fn exec_unlock_slot(&mut self, inst_idx: usize, target: CompiledSlotTarget) {
         let unit = self.fsm.instances[inst_idx].unit;
-        let Some(slot) = self.resolve_slot_target(inst_idx, target) else {
-            return;
-        };
+        let slots = self.resolve_slot_targets(inst_idx, target);
         if let Some(actor) = self.actors.get_mut(&unit) {
-            actor.skills.unlock_slot(slot);
+            for slot in slots {
+                actor.skills.unlock_slot(slot);
+            }
         }
     }
 
-    /// Resets a slot through lock -> unlock, clearing targets and search timer.
-    pub(super) fn exec_reset_slot(&mut self, inst_idx: usize, target: FsmSlotTarget) {
+    /// Resets the target slot(s) through lock -> unlock, clearing targets and search timer.
+    pub(super) fn exec_reset_slot(&mut self, inst_idx: usize, target: CompiledSlotTarget) {
         let unit = self.fsm.instances[inst_idx].unit;
-        let Some(slot) = self.resolve_slot_target(inst_idx, target) else {
-            return;
-        };
+        let slots = self.resolve_slot_targets(inst_idx, target);
         if let Some(actor) = self.actors.get_mut(&unit) {
-            actor.skills.reset_slot(slot);
+            for slot in slots {
+                actor.skills.reset_slot(slot);
+            }
         }
     }
 
     /// Transfers unit motion ownership to the addressed slot.
-    pub(super) fn exec_set_motion_driver(&mut self, inst_idx: usize, target: FsmSlotTarget) {
+    pub(super) fn exec_set_motion_driver(&mut self, inst_idx: usize, target: CompiledSlotTarget) {
         let unit = self.fsm.instances[inst_idx].unit;
-        let Some(slot) = self.resolve_slot_target(inst_idx, target) else {
+        let Some(&slot) = self.resolve_slot_targets(inst_idx, target).first() else {
             return;
         };
         if let Some(actor) = self.actors.get_mut(&unit) {
@@ -428,27 +414,22 @@ impl Simulation {
         }
     }
 
-    /// Applies the bound `life_preemptive` extra skill's configured self-buff.
-    pub(super) fn exec_apply_preemptive_buff(
+    /// Applies an inline `behaviors_v1` self-buff stored in `machine.self_buffs[buff_idx]`.
+    pub(super) fn exec_apply_self_buff(
         &mut self,
         inst_idx: usize,
+        buff_idx: u16,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        let unit = self.fsm.instances[inst_idx].unit;
-        let Some(SkillSlot::Extra(index)) = self.resolve_bound_slot(inst_idx) else {
-            return Ok(());
-        };
+        let inst = &self.fsm.instances[inst_idx];
+        let unit = inst.unit;
+        let raw_buff = self.fsm.behaviors.machines[inst.machine_idx]
+            .self_buffs
+            .get(usize::from(buff_idx))
+            .copied()
+            .ok_or_else(|| Error::new(format!("missing inline self-buff slot {buff_idx}")))?;
+        let mut spec = crate::rules::BuffSpec::from_fsm_buff(&raw_buff);
         let actor = &self.actors[&unit];
-        let Some(mut spec) = actor.skills.extras[index]
-            .rules
-            .preemptive
-            .as_ref()
-            .and_then(|pre| pre.buff)
-        else {
-            return Err(Error::new(format!(
-                "unit {unit}'s life-preemptive skill carries no self-buff"
-            )));
-        };
         let team = actor.placement.team;
         let object = actor.object_ref();
         spec.disables_technology = false;

@@ -26,9 +26,10 @@ pub const PACK_SCHEMA_VERSION: u32 = SCHEMA_VERSION;
 /// Built-in engine capability satisfied by standard static data packs.
 pub const BUILTIN_CAPABILITY: &str = "builtin_v1";
 
-/// The eight fixed domain shard filenames assembled for a directory-based pack.
-pub const PACK_DATA_SHARDS: [&str; 8] = [
+/// The nine fixed domain shard filenames assembled for a directory-based pack.
+pub const PACK_DATA_SHARDS: [&str; 9] = [
     "meta.json",
+    "skills.json",
     "units.json",
     "technologies.json",
     "maps.json",
@@ -487,6 +488,7 @@ impl ModPack {
                 .map_err(|error| format!("invalid compat/retired.json: {error}"))?;
             catalog.merge_retired(retired)?;
         }
+        catalog.validate()?;
         let aliases: AliasesCatalog = match merged_aliases {
             Some(aliases_value) => serde_json::from_value(aliases_value)
                 .map_err(|error| format!("invalid compat/aliases.json: {error}"))?,
@@ -1104,8 +1106,8 @@ mod tests {
         assert!(overlaid.catalog.units["guardian"].localization.is_none());
         // Unmodified fields on sniper and other units are preserved.
         assert_eq!(
-            overlaid.catalog.units["sniper"].attack.base_damage,
-            base.catalog.units["sniper"].attack.base_damage
+            overlaid.catalog.skills["sniper_main"].static_base_damage(),
+            base.catalog.skills["sniper_main"].static_base_damage()
         );
         assert_eq!(
             overlaid.catalog.units["trooper"].max_life,

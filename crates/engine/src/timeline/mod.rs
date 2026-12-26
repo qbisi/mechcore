@@ -30,8 +30,8 @@ pub(crate) use session::{
     timeline_from_state_with,
 };
 pub use skills::{
-    AttackCycle, PreemptiveSpan, SkillPathKind, SkillRole, SkillSlotMeta, SkillSlotStatus,
-    SkillStateSpan, SkillTargetSpan, SkillTiming, SweepStroke,
+    AttackCycle, CadenceGateKind, PreemptiveSpan, SkillDeliveryKind, SkillRole, SkillSlotMeta,
+    SkillSlotStatus, SkillStateSpan, SkillTargetSpan, SkillTiming, SlotSchedulingKind, SweepStroke,
 };
 pub use tower::{TowerCards, TowerChoice, tower_cards_with, tower_cards_with_opening};
 pub use track::{Step, Track};
@@ -1388,21 +1388,42 @@ pub(crate) fn unit_death_explosion_radius(
         .any(|td| tick >= td.from && tick <= td.to);
     let collision_cm = (spec.collision_radius * 100.0).round() as i64;
 
-    // 1. Main-skill explosion (suicide-attack units): always detonates.
-    if spec.explosion.is_some() {
-        let splash_cm = (spec.attack.splash_radius * 100.0).round() as i64;
+    // 1. Main-skill self-destruct explosion: always detonates.
+    if let Some((_, main_slot)) = spec
+        .skill_slots
+        .iter()
+        .find(|(_, s)| s.role == mechcore_document::skills::SkillSlotRole::Main)
+        && let Some(skill) = catalog.raw.skills.get(&main_slot.skill)
+        && skill.is_self_destruct()
+    {
+        let splash_cm = (skill.impact.splash_radius * 100.0).round() as i64;
         return Some(splash_cm.saturating_add(collision_cm));
     }
-    // 2. Extra-skill explosion (e.g. a suicide charge tech): detonates on
-    // suicide or any non-EMP death (or when the tech is EMP-immune).
-    if let Some(extra) = spec
-        .extra_weapons
-        .iter()
-        .find(|ew| ew.explosion.is_some() && side_techs.contains(&ew.technology))
-    {
-        let extra_emp_immune = tech_ignores_emp(catalog, &unit.kind, extra.technology);
+    // 2. Extra-skill self-destruct explosion (e.g. a suicide charge tech):
+    // detonates on suicide or any non-EMP death (or when EMP-immune).
+    let unit_techs = catalog.raw.technologies.get(&unit.kind);
+    if let Some((slot, skill, tech_id)) = spec.skill_slots.values().find_map(|slot| {
+        if slot.role != mechcore_document::skills::SkillSlotRole::Extra {
+            return None;
+        }
+        let tech_id = match &slot.unlock {
+            mechcore_document::skills::SlotUnlock::Always => None,
+            mechcore_document::skills::SlotUnlock::Tech { tech } => {
+                let tid = unit_techs?.get(tech)?.id;
+                if !side_techs.contains(&tid) {
+                    return None;
+                }
+                Some(tid)
+            }
+        };
+        let skill = catalog.raw.skills.get(&slot.skill)?;
+        skill.is_self_destruct().then_some((slot, skill, tech_id))
+    }) {
+        let extra_emp_immune = slot.effective_policy().emp
+            == mechcore_document::skills::EmpPolicy::Immune
+            || tech_id.is_some_and(|tid| tech_ignores_emp(catalog, &unit.kind, tid));
         if reason == UnitDeathReason::Suicide || !emp_disabled || extra_emp_immune {
-            let splash_cm = (extra.attack.splash_radius * 100.0).round() as i64;
+            let splash_cm = (skill.impact.splash_radius * 100.0).round() as i64;
             return Some(splash_cm.saturating_add(collision_cm));
         }
         return None;

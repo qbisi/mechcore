@@ -1043,7 +1043,7 @@ impl Simulation {
             .actors
             .get_mut(&actor_id)
             .expect("actor identity is stable");
-        if actor.rules.attack.weapons.mode == WeaponMode::Group
+        if actor.rules.attack.weapons.layout == WeaponLayout::Group
             && actor.motion.state == MotionState::Attacking
             && actor.skills.main.lock_target.is_none()
             && actor
@@ -1512,7 +1512,7 @@ impl Simulation {
             || skill.is_grouped()
             || skill.standalone()
             || skill.mech_searches()
-            || actor.rules.attack.weapons.mode == WeaponMode::Group
+            || actor.rules.attack.weapons.layout == WeaponLayout::Group
         {
             return Ok(update);
         }

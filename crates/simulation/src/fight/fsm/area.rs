@@ -72,11 +72,15 @@ impl Simulation {
                 basis,
                 multiplier_q32,
             } => {
-                let base = match value(basis) {
+                let basis_val = value(basis);
+                if basis_val == 3 {
+                    return Ok(value(multiplier_q32));
+                }
+                let base = match basis_val {
                     0 => self
                         .skill_attacker(SkillRef {
                             owner: FightActorRef::Unit(inst.unit),
-                            slot: inst.binding.slot(),
+                            slot: self.resolve_bound_slot(idx).unwrap_or(SkillSlot::Main),
                         })
                         .map_or(0, |a| a.attack_damage),
                     1 => self.actors[&inst.unit].stats.max_life(),

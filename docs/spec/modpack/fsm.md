@@ -68,13 +68,15 @@
 | `tech` | `unit`、`tech` | 匹配指定单位已研究的指定科技。 |
 | `tech_kind` | `effect_kind` | 匹配已研究科技的 `effect.kind`，取研究列表中第一个匹配项。 |
 | `sources` | `tech_kind`、`equipment_kind` | 在科技与装备中选择一个来源。 |
-| `skill_effect` | `effect` | 按已装备技能的效果匹配，`effect` 取 `explosion`、`threshold_trigger` 或 `life_preemptive`。 |
+| `skill_effect` | `effect` | 按已装备技能的效果匹配，`effect` 取 `explosion`。 |
+| `slot` | `slot`（可选 `unit`） | 绑定持有指定 `slot_id` 技能槽的单位（声明 `unit` 时限定该单位）。 |
 | `buff_source` | 无 | 每个装配的增益来源各自绑定，按来源顺序执行。 |
 
 - 除按增益来源绑定外，每个单位与每台匹配的状态机最多绑定一个实例。首次注册时写入 `initial` 和寄存器初值，初始状态不自动执行进入效果。再次收到 `mid_join` 时沿用已有实例，重置逻辑由转换显式声明。
 - `bind.kind = "sources"` 按 `tech_kind` 和 `equipment_kind` 收集本单位已研究的科技和适用的装备（包括组合装备子项）。每台状态机只选一个来源，装备优先，同一最高优先级出现不同来源时拒绝装配。装备胜出时，科技禁用不会暂停该实例，也不会撤销被覆盖科技的常驻属性。
 - `bind.kind = "buff_source"` 在整个行为集中最多声明一次。科技、装备和二次伤害提供的每个增益来源各有一个实例，按装配顺序保留独立寄存器、启用标志和范围成员列表。同一增益编号的不同来源也分别计时。存在增益来源时必须提供此绑定。
-- `bind.kind = "skill_effect"` 按技能配置绑定。`explosion` 优先绑定主技能，否则绑定第一个符合条件的额外技能；`threshold_trigger` 与 `life_preemptive` 绑定对应额外技能。`has_skill_effect` 检查配置，`bound_main_skill` 和 `skill_registered` 分别检查绑定槽位与死亡效果注册状态。技能绑定按效果种类可读取 `skill:damage_basis`、`skill:multiplier_q32`、`skill:splash_q32`、布尔值 `skill:friendly_fire`、`skill:trigger_count`、`skill:life_condition(var:<name>)`、`skill:life_below_q32` 与 `skill:transition_q32`（`tech` / `tech_kind` 绑定在持有额外技能时同样可读取 `skill:transition_q32`）。
+- `bind.kind = "skill_effect"` 按技能自爆配置绑定：`explosion` 优先绑定主技能，否则绑定第一个含 `on_cast.self_destruct` 的副技能。`has_skill_effect` 检查配置，`bound_main_skill` 和 `skill_registered` 分别检查绑定槽位与死亡效果注册状态。技能绑定可读取 `skill:damage_basis`、`skill:multiplier_q32`、`skill:splash_q32` 与布尔值 `skill:friendly_fire`。
+- `bind.kind = "slot"` 按宿主 `skill_slots` 中的 `slot_id` 绑定，用于驱动限次阈值触发、常驻血量接管等槽位状态机；每个 `initial_state = "gated"` 的槽位必须由恰好 1 台含 `slot_start_check` 转换的状态机绑定，每个 `scheduling = "fsm_controlled"` 或 `initial_state != "active"` 的槽位必须至少有 1 台匹配状态机。
 
 ### 状态 `states[]`
 
@@ -129,7 +131,6 @@
 | `level(tech:<path>)` | 按持有者等级读取科技数组。 |
 | `source:<path>` | `sources` 选出的科技或装备字段。 |
 | `skill:damage_basis`、`skill:multiplier_q32`、`skill:splash_q32` | 绑定技能的伤害基数选择、倍率、溅射半径。 |
-| `skill:trigger_count`、`skill:life_condition(var:<name>)`、`skill:life_below_q32`、`skill:transition_q32` | 绑定技能的限次上限、按寄存器索引的血量阈值（向零截断 Q32.32）、常驻血量阈值（最近取整 Q32.32）与形态过渡时长（Q32.32 秒）。 |
 | `buff:delay_steps`、`buff:interval_steps` | 增益来源的初始延迟和重复间隔，单位为逻辑步。 |
 
 标志表达式接受布尔字面量或 `tech:<path>` 布尔字段。技能绑定可在普通标志位置读取 `skill:friendly_fire`。`enabled`、`allow_dead`、`add_collision_floor` 等直接声明为布尔值的字段只接受字面量。
@@ -157,7 +158,7 @@
 | `slot_enter_idle` | 回到空闲态的绑定额外槽 | `release_preemption` 释放本槽持有的临时抢占锁。 |
 | `slot_blow_committed` | 通过攻击判定复查的绑定槽 | 攻击计数递增时投递一次，可用于递减/递增限次寄存器。 |
 | `slot_cycle_completed` | 完成单次攻击循环的共享弹药槽 | 攻击循环结束回到空闲检查点时投递，支持 `restore_life` 与永久接管动作。 |
-| `preemptive_check` | 全部技能更新完毕、运动更新前的持有者 | 统一检查常驻血量或弹药耗尽永久接管，支持 `restore_life` 与 `apply_preemptive_buff`。 |
+| `preemptive_check` | 全部技能更新完毕、运动更新前的持有者 | 统一检查常驻血量或弹药耗尽永久接管，支持 `restore_life` 与 `apply_self_buff`。 |
 | `death_effect` | 持有者的最终位置及自爆前生命值 | `area_damage` 在死亡效果阶段结算。`create_terrain` 可读取科技或技能配置。 |
 | `tick` | 持有者及本阶段允许的范围目标 | `heal_self` 限 `after_deployment` 或 `late_healing`，`heal_area` 限 `late_healing`。 |
 | 增益事件 | 来源、命中单位、攻击者或持有者 | `apply_buff` 按[增益来源](#增益来源)规定的目标与时点写入。 |
@@ -207,7 +208,7 @@
 - `var_cmp` 将寄存器 `var` 与数值表达式 `rhs` 比较。`cmp` 可取 `eq`、`ne`、`gt`、`ge`、`lt`、`le` 或带定点容差的 `fpoint_gt`、`fpoint_ge`、`fpoint_lt`。定点零值容差为 43 个 Q32.32 原始单位。
 - `tick_mod` 按从零开始的全局战斗步号判断 `step % period == offset`。`period` 为正整数，`offset` 为小于周期的非负整数。周期为 2、偏移为 1 时在第 2、4、6 步等触发，入场、重生或科技开关均不重置周期。`tech_enabled` 在单位未受科技禁用效果影响时成立。
 - `fpoint_life_ratio_le` 仅对存活单位计算当前生命与最大生命之比，按 Q32.32 舍入后与 `ratio_q32` 表达式进行容差比较。`trunc_life_ratio_le` 使用截断整数除法 `(life << 32) / max_life` 与 `ratio_q32` 作 43 原始单位容差比较。`life_ratio_le` 的 `ratio_q32` 只接受整数字面量，使用精确交叉乘法。`var_cmp` 的 `fpoint_gt` 仅在左值大于右值且超出定点容差时成立。
-- `can_preempt` 检查当前是否无主槽抢占持有者；`has_permanent_preemption` 检查是否已处于永久接管态；`main_at_rest` 检查主槽是否处于静止窗口（空闲、完成一击且 performer 空闲的等待态、或后摇末步）；`slot_target_in_range` 检查绑定槽是否存在有效攻击目标且位于射程内；`ammo_cmp` 按 `cmp` 比较持有者共享弹药余量与 `rhs`（无弹药池时为假）；`flag_is_true` 对布尔或 `tech:<path>` 标志求值。
+- `can_preempt` 检查当前是否无主槽抢占持有者；`has_permanent_preemption` 检查是否已处于永久接管态；`main_at_rest` 检查主槽是否处于静止窗口（空闲、完成一击且 performer 空闲的等待态、或后摇末步）；`slot_target_in_range` 检查绑定槽是否存在有效攻击目标且位于射程内；`ammo_cmp` 按 `cmp` 比较持有者指定弹药池（可选 `pool` 字段，省略时取首个弹药池）余量与 `rhs`（无匹配弹药池时为假）；`flag_is_true` 对布尔或 `tech:<path>` 标志求值。
 
 ### 单位与空间查询
 
@@ -226,10 +227,10 @@
   - `authorize_slot_start` 仅用于 `slot_start_check`，批准本次起手。
   - `try_preempt` 按 `kind`（`transient` 或 `permanent`）向主槽抢占仲裁申请锁；`transient` 仅用于 `slot_leave_idle`，获取成功后刷新绑定槽锁定目标；`permanent` 可覆盖运行中的临时抢占并永久锁主槽。
   - `release_preemption` 仅释放绑定槽当前持有的临时抢占锁，不解除他人锁或永久接管锁。
-  - `lock_slot`、`unlock_slot`、`reset_slot` 与 `set_motion_driver` 接受 `slot` 目标（`bound`、`main`，其中 `lock_slot` 另支持 `incompatible` 锁定与绑定槽互斥的额外技能）。
+  - `lock_slot`、`unlock_slot`、`reset_slot` 与 `set_motion_driver` 接受 `slot` 目标（`"bound"`、`"main"` 或显式宿主 `slot_id`，如 `"dual_wield"`；目标槽未在当前单位解锁时安全忽略）。
   - `clear_command` 清除单位当前路径指令；`set_body_enabled` 启用或禁用独立炮塔旋转（禁用时记录当前车身朝向）。
   - `restore_life` 仅用于 `slot_cycle_completed` 或 `preemptive_check`，按 `max_life * max_life_rate_q32` 恢复生命，`ignore_disable` 为真时绕过禁疗且不输出治疗事件。
-  - `apply_preemptive_buff` 仅用于 `life_preemptive` 绑定的 `preemptive_check`，写入绑定技能配置的常驻自增益。
+  - `apply_self_buff` 仅用于 `slot_cycle_completed` 或 `preemptive_check`，向持有者自身写入内联声明的 `buff`（含 `id`、`duration_q32`、`step_q32`、`invincible`、`move_speed_value` 等确定性 Q32.32/整数字段）。
 
 ## 增益来源
 

@@ -20,7 +20,10 @@ use mechcore_document::{NativeFormation, Placement};
 use crate::{
     Error, Result,
     modifier::fixed_to_space,
-    rules::{AttackConfig, SPACE_UNITS_PER_METER_SCALE as SPACE, attack_config_from_catalog},
+    rules::{
+        AttackConfig, SPACE_UNITS_PER_METER_SCALE as SPACE, WeaponLayout,
+        attack_config_from_slot_and_skill,
+    },
 };
 
 /// Building type ID assigned to deployed constructions (distinct from map
@@ -72,62 +75,57 @@ pub(crate) struct ConstructionBuilding {
 /// Every construction the build holds, by the id a layout compiles to.
 #[derive(Debug, Clone)]
 pub(crate) struct Constructions {
-    rows: BTreeMap<i32, ConstructionRow>,
-    skills: BTreeMap<i32, SkillRow>,
-}
-
-/// One skill a construction fires, as the table carries it.
-#[derive(Debug, Clone)]
-struct SkillRow {
-    id: i32,
-    name: String,
-    attack: AttackConfig,
+    rows: BTreeMap<i32, (ConstructionRow, Option<(String, AttackConfig)>)>,
 }
 
 impl Constructions {
-    /// Reads the construction rows and skills from [`BuildCatalog`].
+    /// Reads the construction rows and mounted [`SkillSpec`] entries from
+    /// [`BuildCatalog`].
     ///
     /// # Errors
     ///
-    /// Returns an error when duplicate construction or skill IDs are present.
+    /// Returns an error when duplicate construction IDs or missing skill slugs
+    /// are present.
     pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Result<Self> {
         let mut rows = BTreeMap::new();
-        let mut skills = BTreeMap::new();
-        for spec in raw.constructions.values() {
-            let id = spec.row.id;
-            if rows.insert(id, spec.row.clone()).is_some() {
-                return Err(Error::new(format!(
-                    "construction table holds construction {id} twice"
-                )));
-            }
-            if let Some(skill) = &spec.skill {
-                let skill_id = skill.id;
-                if skills
-                    .insert(
-                        skill_id,
-                        SkillRow {
-                            id: skill.id,
-                            name: skill.name.clone(),
-                            attack: attack_config_from_catalog(&skill.attack),
-                        },
-                    )
-                    .is_some()
-                {
+        let mut register = |row: &ConstructionRow| -> Result<()> {
+            let id = row.id;
+            let compiled_skill = match row.skill_slots.len() {
+                0 => None,
+                1 => {
+                    let (_, slot) = row.skill_slots.iter().next().expect("checked len == 1");
+                    let skill = raw.skills.get(&slot.skill).ok_or_else(|| {
+                        Error::new(format!(
+                            "construction {id} ({}) references unknown skill {:?}",
+                            row.name, slot.skill
+                        ))
+                    })?;
+                    Some((
+                        slot.skill.clone(),
+                        attack_config_from_slot_and_skill(slot, skill),
+                    ))
+                }
+                count => {
                     return Err(Error::new(format!(
-                        "construction table holds skill {skill_id} twice"
+                        "construction {id} ({}) declares {count} skill slots; at most 1 is supported",
+                        row.name
                     )));
                 }
-            }
-        }
-        for row in &raw.extra_constructions {
-            let id = row.id;
-            if rows.insert(id, row.clone()).is_some() {
+            };
+            if rows.insert(id, (row.clone(), compiled_skill)).is_some() {
                 return Err(Error::new(format!(
                     "construction table holds construction {id} twice"
                 )));
             }
+            Ok(())
+        };
+        for spec in raw.constructions.values() {
+            register(&spec.row)?;
         }
-        Ok(Self { rows, skills })
+        for row in &raw.extra_constructions {
+            register(row)?;
+        }
+        Ok(Self { rows })
     }
 
     #[cfg(all(test, feature = "mechabellum-tests"))]
@@ -154,7 +152,7 @@ impl Constructions {
                 placement.type_name
             )));
         };
-        let row = self.rows.get(&id).ok_or_else(|| {
+        let (row, skill_entry) = self.rows.get(&id).ok_or_else(|| {
             Error::new(format!(
                 "construction {id} ({:?}) is not in the construction table",
                 placement.type_name
@@ -169,11 +167,10 @@ impl Constructions {
                 row.special_damage_reduce_rate
             )));
         }
-        let skill = if row.damage == 0 {
-            None
-        } else {
-            Some(self.skill(row, &named)?)
-        };
+        let skill = skill_entry
+            .as_ref()
+            .map(|(slug, attack)| Self::validate_skill(slug, attack, &named))
+            .transpose()?;
         let offsets = construction_offsets(row).ok_or_else(|| {
             Error::new(format!(
                 "{named} places {} objects over {} rows, and where they stand is not measured",
@@ -212,33 +209,8 @@ impl Constructions {
             .collect())
     }
 
-    /// The skill a construction that attacks fires, checked against the two
-    /// numbers the construction's row holds for it.
-    fn skill(&self, row: &ConstructionRow, named: &str) -> Result<AttackConfig> {
-        let skill = self.skills.get(&row.skill_id).ok_or_else(|| {
-            Error::new(format!(
-                "{named} attacks for {} with skill {}, which the table does not carry",
-                row.damage, row.skill_id
-            ))
-        })?;
-        let attack = &skill.attack;
-        if attack.base_damage != i64::from(row.damage) {
-            return Err(Error::new(format!(
-                "{named} deals {} and its skill {} ({}) says {}",
-                row.damage, skill.id, skill.name, attack.base_damage
-            )));
-        }
-        #[allow(
-            clippy::cast_precision_loss,
-            reason = "a whole number of degrees, exact in f64"
-        )]
-        let angle = row.attack_angle as f64 / mechcore_document::fixed::Q32_ONE as f64;
-        if (attack.attack_half_angle - angle).abs() > f64::EPSILON {
-            return Err(Error::new(format!(
-                "{named} turns {angle} degrees and its skill {} says {}",
-                skill.id, attack.attack_half_angle
-            )));
-        }
+    /// Validates the skill mounted on an attacking construction.
+    fn validate_skill(slug: &str, attack: &AttackConfig, named: &str) -> Result<AttackConfig> {
         // Construction weapons currently support only single-weapon,
         // single-projectile, zero-windup, zero-scatter, ground-launched shots.
         let timing = &attack.timing;
@@ -248,7 +220,7 @@ impl Constructions {
             && timing.backswing == 0.0
             && timing.cooling == 0.0
             && attack.weapons.count() == 1
-            && attack.weapons.mode != crate::rules::WeaponMode::Group
+            && attack.weapons.layout != WeaponLayout::Group
             && matches!(
                 attack.path,
                 crate::rules::AttackPath::Projectile {
@@ -260,9 +232,8 @@ impl Constructions {
             );
         if !simple {
             return Err(Error::new(format!(
-                "{named} fires skill {} ({}), whose timing or projectile no measured \
-                 construction has",
-                skill.id, skill.name
+                "{named} fires skill {slug:?}, whose timing or projectile no measured \
+                 construction has"
             )));
         }
         Ok(attack.clone())

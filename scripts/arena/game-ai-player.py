@@ -28,7 +28,7 @@ Each round:
   whose experience bar is full, fitting equipment and activating a blueprint,
   each weight moving linearly from its first-round to its tenth-round value;
 - units the round brought that it did not buy are moved beside older ones,
-  keeping long-range units (`attack.range >= 100`) behind the front line;
+  keeping long-range units (main skill `targeting.range >= 100`) behind the front line;
 - from round 2 (with probability 0.3 there, always later) one or two units
   that may move are sent to the flank the other side holds more of.
 
@@ -49,7 +49,7 @@ X_MIN, X_MAX, Y_MIN, Y_MAX = -200, 200, -260, -60
 CENTRE = ((X_MIN + X_MAX) // 2, (Y_MIN + Y_MAX) // 2)
 WIDTH, HEIGHT = X_MAX - X_MIN, Y_MAX - Y_MIN
 
-# Units with attack.range >= BACK_LINE_MIN_RANGE are kept behind the front line.
+# Units whose main skill has targeting.range >= BACK_LINE_MIN_RANGE are kept behind the front line.
 BACK_LINE_MIN_RANGE = 100
 # Optional equipment slugs the bot avoids (empty by default; override via --shun-equipment).
 DEFAULT_SHUNNED_EQUIPMENT = frozenset()
@@ -69,19 +69,23 @@ SHOPPING_STEPS = 20
 
 def catalogue(cat):
     """Each deployable unit type's price, footprint, domain, air targeting, and back-line role."""
+    skills = cat["skills"]
     units = {}
     for name, spec in cat["units"].items():
         if not spec.get("deployable") or "price" not in spec:
             continue
         fp = spec["footprint"]
-        attack = spec["attack"]
+        main_slot = next(
+            slot for slot in spec["skill_slots"].values() if slot["role"] == "main"
+        )
+        targeting = skills[main_slot["skill"]]["targeting"]
         units[name] = {
             "supply": spec["price"]["supply"],
             "width": fp["width"],
             "depth": fp["depth"],
             "air": spec["domain"] == "air",
-            "hits_air": bool(attack["targets"]["air"]),
-            "back_line": float(attack.get("range", 0)) >= BACK_LINE_MIN_RANGE,
+            "hits_air": bool(targeting["targets"]["air"]),
+            "back_line": float(targeting.get("range", 0)) >= BACK_LINE_MIN_RANGE,
         }
     return units
 

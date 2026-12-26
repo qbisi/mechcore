@@ -47,8 +47,7 @@ impl Simulation {
                 | EffectProvider::FsmLethalHit
                 | EffectProvider::AdditionalDamage
                 | EffectProvider::IterationHit
-                | EffectProvider::FsmMainHit
-                | EffectProvider::MeleeMode => {}
+                | EffectProvider::FsmMainHit => {}
             }
         }
         Ok(())
@@ -72,8 +71,8 @@ impl Simulation {
                         .dead_effects_active = true;
                 }
                 EffectProvider::SupportUnit => self.activate_production(unit),
+                EffectProvider::ExtraSkill => self.activate_deferred_slots(unit)?,
                 EffectProvider::AdvancedEnergyShield => self.activate_carried_shield(unit),
-                EffectProvider::MeleeMode => self.add_melee_owner(unit)?,
                 EffectProvider::EnergyShield => {
                     if let Some(shield) = self
                         .actors
@@ -92,7 +91,6 @@ impl Simulation {
                 | EffectProvider::SearchTargetSpecific
                 | EffectProvider::AirAttack
                 | EffectProvider::MoveAbilitySummon
-                | EffectProvider::ExtraSkill
                 | EffectProvider::DeadLine
                 | EffectProvider::FireIntensify
                 | EffectProvider::RvoRadiusChange
@@ -143,8 +141,7 @@ impl Simulation {
                 | EffectProvider::FsmLethalHit
                 | EffectProvider::AdditionalDamage
                 | EffectProvider::IterationHit
-                | EffectProvider::FsmMainHit
-                | EffectProvider::MeleeMode => {}
+                | EffectProvider::FsmMainHit => {}
             }
         }
         Ok(())
@@ -231,9 +228,11 @@ impl Simulation {
                 let switched = &actor.placement.effects.technology_disable.sources;
                 let mut support_skills = Vec::new();
                 for extra in &mut actor.skills.extras {
-                    if switched.iter().any(|source| source.technology == extra.rules.technology) {
+                    if let Some(tech) = extra.rules.technology
+                        && switched.iter().any(|source| source.technology == tech)
+                    {
                         if extra.skill.kind == SkillKind::Support {
-                            support_skills.push(extra.rules.technology);
+                            support_skills.push(tech);
                         }
                         extra.skill.disabled = !on;
                         for sibling in extra.skill.siblings_mut() {
@@ -243,10 +242,11 @@ impl Simulation {
                 }
                 let main = &mut actor.skills.main;
                 for slot in 1..main.group_size() {
-                    if main
-                        .joined(slot)
-                        .is_some_and(|joined| switched.iter().any(|source| source.technology == joined.technology))
-                    {
+                    if main.joined(slot).is_some_and(|joined| {
+                        joined.technology.is_some_and(|tech| {
+                            switched.iter().any(|source| source.technology == tech)
+                        })
+                    }) {
                         main.sibling_mut(slot).disabled = !on;
                     }
                 }
@@ -294,9 +294,7 @@ impl Simulation {
             // Skipped for new hits while disabled; active chain timers continue.
             | EffectProvider::IterationHit
             // Individual FSM hit listeners check their bound technology at dispatch.
-            | EffectProvider::FsmMainHit
-            // Melee mode ignores technology disabling.
-            | EffectProvider::MeleeMode => {}
+            | EffectProvider::FsmMainHit => {}
         }
         Ok(())
     }

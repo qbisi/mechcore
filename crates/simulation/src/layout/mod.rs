@@ -6,6 +6,8 @@ mod contraptions;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use mechcore_document::build_catalog as bc;
+
 use crate::{
     Error, Result,
     data::{Channel, Correction, Entry, ExperienceRate, Index, Stats},
@@ -1171,12 +1173,16 @@ fn production_of(
         rules
             .extra_weapons
             .iter()
-            .filter(|weapon| side.techs.units.contains(&weapon.technology))
+            .filter(|weapon| {
+                weapon
+                    .technology
+                    .is_none_or(|tech| side.techs.units.contains(&tech))
+            })
             .filter_map(|weapon| {
                 weapon
                     .production
                     .as_ref()
-                    .map(|production| technology_line(weapon.technology, production))
+                    .map(|production| technology_line(weapon.technology, weapon.order, production))
             }),
     );
     // Units that join mid-combat cannot run production lines that spawn their
@@ -1327,15 +1333,18 @@ fn surfacing_of(
     made_by(side_name, (line, 0), level, units, side, loadouts, refused).map(Some)
 }
 
-/// A technology's support skill as the production line it runs.
+/// A skill's `gate_production` delivery as the production line it runs.
 fn technology_line(
-    technology: i32,
+    technology: Option<i32>,
+    slot_order: i32,
     production: &crate::rules::TechnologyProduction,
 ) -> ProductionLine {
     let metres = crate::rules::metres_q32;
     ProductionLine {
         unit_type_id: production.unit_type_id,
-        source_id: technology,
+        source_id: production
+            .source_id
+            .unwrap_or_else(|| technology.unwrap_or(slot_order)),
         max_batch: production.max_batch,
         max_alive: production.max_alive,
         per_time: production.per_time,
@@ -1351,7 +1360,7 @@ fn technology_line(
         arrival: crate::modifier::Arrival::InPlace,
         make_corrections: Vec::new(),
         gated: true,
-        technology: Some(technology),
+        technology,
     }
 }
 
@@ -1462,8 +1471,12 @@ pub(crate) struct UnitEffects {
     /// Researched technology IDs on this unit's side (used by `ModPack` FSM
     /// bindings; inherited by summoned/produced units alongside other effects).
     pub(crate) researched_tech_ids: Vec<i32>,
-    /// Ground fire left by each hit of the main skill.
+    /// Ground fire left by each hit of the main skill via `FireIntensify`.
     pub(crate) main_fire: Option<TerrainSpec>,
+    /// Direct buff declared on the main skill's `effects.on_hit`.
+    pub(crate) main_skill_buff: Option<SkillBuff>,
+    /// Terrain declared on the main skill's `effects.on_hit`.
+    pub(crate) main_skill_terrain: Option<TerrainSpec>,
     /// Unit-mounted missile interception parameters.
     pub(crate) interception: Option<UnitInterception>,
     /// Carried battlefield barrier shield selected by highest priority.
@@ -1694,11 +1707,17 @@ fn technology_disable(
             // not activate or explode on death while disabled; grouped skills
             // disable individually (stopping active control beams on exit); and
             // support skills pause their production creators. Other explosion or
-            // preemptive skill shapes fail closed if disabled.
-            .filter(|weapon| held.contains(&weapon.rules.technology))
+            // locked-FSM skill shapes fail closed if disabled.
+            .filter(|weapon| {
+                weapon
+                    .rules
+                    .technology
+                    .is_some_and(|tech| held.contains(&tech))
+            })
             .filter(|weapon| {
                 let rules = &weapon.rules;
-                let preemptive_explosion = rules.explosion.is_some() && rules.preemptive.is_some();
+                let locked_fsm = rules.initial_state == bc::SlotInitialState::Locked;
+                let preemptive_explosion = rules.explosion.is_some() && locked_fsm;
                 let read_path = matches!(
                     rules.attack.path,
                     crate::rules::AttackPath::Direct
@@ -1708,10 +1727,14 @@ fn technology_disable(
                         | crate::rules::AttackPath::Support
                         | crate::rules::AttackPath::ControlBeam { .. }
                 );
-                !preemptive_explosion
-                    && (rules.explosion.is_some() || rules.preemptive.is_some() || !read_path)
+                !preemptive_explosion && (rules.explosion.is_some() || locked_fsm || !read_path)
             })
-            .map(|weapon| format!("technology {}", weapon.rules.technology))
+            .map(|weapon| {
+                format!(
+                    "slot {:?} (technology {:?})",
+                    weapon.rules.slot_id, weapon.rules.technology
+                )
+            })
             .collect(),
         providers: effects
             .hit_provider_order
@@ -1894,6 +1917,26 @@ fn worn(
         )
         .map_err(on_side),
     )?;
+    let main_named = format!("unit {type_name:?} main skill");
+    let main_skill_buff = match &rules.main_buff {
+        None => None,
+        Some(buff) => Some(refused.hold(technology_buff(&main_named, buff).map_err(on_side))?),
+    };
+    let main_skill_terrain = match &rules.main_terrain {
+        None => None,
+        Some(terrain) => Some(
+            refused.hold(
+                skill_terrain_spec(
+                    terrain,
+                    rules.attack.splash_radius,
+                    &main_named,
+                    None,
+                    loadouts,
+                )
+                .map_err(on_side),
+            )?,
+        ),
+    };
     switch_air_attack(&main_skill, rules, &mut corrections, &mut extra_weapons);
     for air_attack in equipment_air_attacks {
         apply_equipment_air_attack(air_attack, rules, &mut corrections, &mut extra_weapons);
@@ -1942,6 +1985,8 @@ fn worn(
         )?,
         researched_tech_ids: side.techs.units.clone(),
         main_fire,
+        main_skill_buff,
+        main_skill_terrain,
         interception: refused.hold(one_interception(
             &sources.interception,
             side_name,
@@ -1965,39 +2010,74 @@ fn worn(
     })
 }
 
-/// Whether a grouped row's skills are the main skill's slots in all but
-/// their range, their attack angle and their weapons: the main skill's base
-/// damage at a rate of one, nothing left behind or written, and no weapon
-/// turning within an arc.
-fn joins_as_main_slots(weapon: &ExtraWeaponConfig, rules: &UnitConfig) -> bool {
-    let mut attack = weapon.attack.clone();
-    attack.base_damage = rules.attack.base_damage;
-    attack.range = rules.attack.range;
-    attack.attack_half_angle = rules.attack.attack_half_angle;
-    attack
-        .weapons
-        .indices
-        .clone_from(&rules.attack.weapons.indices);
-    attack == rules.attack
-        && rules.attack.weapons.arcs.is_none()
-        && (weapon.damage_rate - 1.0).abs() < f64::EPSILON
-        && weapon.damage_by_level.is_empty()
-        && weapon.fire.is_none()
-        && weapon.oil.is_none()
-        && weapon.fog.is_none()
-        && weapon.buff.is_none()
-        && weapon.production.is_none()
-        && weapon.preemptive.is_none()
-        && weapon.explosion.is_none()
-}
-
-/// Builds the ground-fire terrain left by a burning extra weapon using the
-/// unit's summed ground-fire radius and lifetime (`unit_fire`, computed by
-/// [`unit_ground_fire`]). Multiple burning extra weapons on the same unit sum
-/// their splash radii and lifetimes onto the unit overlay.
-fn extra_weapon_fire(unit_fire: [i64; 2], loadouts: &Loadouts) -> Result<TerrainSpec> {
-    let [range, life] = unit_fire;
-    loadouts.skill_effects.unit_fire(range, life)
+/// Builds a [`TerrainSpec`] from a skill's [`crate::rules::SkillTerrainConfig`].
+///
+/// For burning extra weapons (`fire`), `unit_fire` supplies the summed unit
+/// ground-fire `[radius_q32, life_q32]`; otherwise the terrain's own radius
+/// (defaulting to `splash_radius`) and lifetime are used directly.
+fn skill_terrain_spec(
+    terrain: &crate::rules::SkillTerrainConfig,
+    splash_radius: f64,
+    named: &str,
+    unit_fire: Option<[i64; 2]>,
+    loadouts: &Loadouts,
+) -> Result<TerrainSpec> {
+    let radius_q32 = crate::rules::metres_q32(terrain.radius.unwrap_or(splash_radius));
+    let terrain_buff = terrain
+        .buff
+        .as_ref()
+        .map(|buff| technology_buff(named, buff))
+        .transpose()?;
+    match terrain.kind {
+        bc::SkillTerrainKind::Fire => {
+            let [range, life] = unit_fire.unwrap_or_else(|| {
+                [
+                    radius_q32,
+                    crate::rules::metres_q32(terrain.life_time.unwrap_or(0.0)),
+                ]
+            });
+            loadouts.skill_effects.unit_fire(range, life)
+        }
+        bc::SkillTerrainKind::Oil => {
+            let Some(buff) = terrain_buff else {
+                return Err(Error::new(
+                    "oil terrain requires a buff on spawn_terrain.buff",
+                ));
+            };
+            let life = crate::rules::metres_q32(terrain.fire_life_time.unwrap_or(0.0));
+            loadouts
+                .skill_effects
+                .unit_oil(named, radius_q32, buff, life)
+        }
+        bc::SkillTerrainKind::Fog => {
+            let effect = if let Some(buff) = terrain_buff {
+                commander_skills::buff_terrain(named, buff)?
+            } else {
+                TerrainEffect::Fog {
+                    attack_range_rate: terrain.attack_range_rate_q32(),
+                }
+            };
+            Ok(TerrainSpec {
+                kind: TerrainKind::Fog,
+                radius_q32,
+                life_ticks: None,
+                rounds: i32::try_from(terrain.rounds).unwrap_or(1),
+                effect,
+                burns: None,
+            })
+        }
+        bc::SkillTerrainKind::Acid => {
+            let Some(buff) = terrain_buff else {
+                return Err(Error::new("acid terrain without a buff is not measured"));
+            };
+            let life = crate::rules::metres_q32(terrain.life_time.unwrap_or(0.0));
+            buff_item_terrain(
+                named,
+                (radius_q32, life, i32::try_from(terrain.rounds).unwrap_or(1)),
+                buff,
+            )
+        }
+    }
 }
 
 /// Sums ground-fire radius and burn lifetime across all burning extra weapons
@@ -2014,66 +2094,19 @@ fn unit_ground_fire<'a>(weapons: impl Iterator<Item = &'a ExtraWeaponConfig>) ->
     )
 }
 
-/// Builds the terrain left on impact by an extra weapon: shared unit fire,
-/// buff-applying ignitable oil, or attack-range-modifying fog (each with radius
-/// equal to splash radius and 1-round duration for oil/fog).
-fn extra_weapon_terrain(
-    weapon: &ExtraWeaponConfig,
-    named: &str,
-    buff: Option<SkillBuff>,
-    unit_fire: [i64; 2],
-    loadouts: &Loadouts,
-) -> Result<Option<TerrainSpec>> {
-    match (&weapon.fire, &weapon.oil, buff) {
-        (None, None, buff) => weapon
-            .fog
-            .as_ref()
-            .map(|fog| {
-                let effect = if let Some(buff) = buff {
-                    commander_skills::buff_terrain(named, buff)?
-                } else {
-                    TerrainEffect::Fog {
-                        attack_range_rate: fog.attack_range_rate_q32(),
-                    }
-                };
-                Ok(TerrainSpec {
-                    kind: TerrainKind::Fog,
-                    radius_q32: crate::rules::metres_q32(weapon.attack.splash_radius),
-                    life_ticks: None,
-                    rounds: 1,
-                    effect,
-                    burns: None,
-                })
-            })
-            .transpose(),
-        (Some(_), None, _) if weapon.fog.is_none() => {
-            extra_weapon_fire(unit_fire, loadouts).map(Some)
-        }
-        (None, Some(_), Some(buff)) if weapon.fog.is_none() => {
-            let [range, life] = ground_fire(weapon);
-            loadouts
-                .skill_effects
-                .unit_oil(named, range, buff, life)
-                .map(Some)
-        }
-        _ => Err(Error::new(
-            "a hit that leaves an oil with no buff, or two terrains, is not read",
-        )),
-    }
-}
-
-/// Returns `[radius_q32, life_q32]` for a burning extra weapon's fire or oil
-/// (splash radius and first burn-duration entry).
+/// Returns `[radius_q32, life_q32]` for a burning extra weapon's fire or oil.
 fn ground_fire(weapon: &ExtraWeaponConfig) -> [i64; 2] {
-    let life = weapon
-        .fire
-        .as_ref()
-        .map(|fire| &fire.life_time)
-        .or_else(|| weapon.oil.as_ref().map(|oil| &oil.fire_life_time))
-        .and_then(|life| life.first().copied())
-        .unwrap_or(0.0);
+    let Some(terrain) = &weapon.terrain else {
+        return [0, 0];
+    };
+    let life = match terrain.kind {
+        bc::SkillTerrainKind::Fire => terrain.life_time.unwrap_or(0.0),
+        bc::SkillTerrainKind::Oil => terrain.fire_life_time.unwrap_or(0.0),
+        bc::SkillTerrainKind::Fog | bc::SkillTerrainKind::Acid => 0.0,
+    };
+    let radius = terrain.radius.unwrap_or(weapon.attack.splash_radius);
     [
-        crate::rules::metres_q32(weapon.attack.splash_radius),
+        crate::rules::metres_q32(radius),
         crate::rules::metres_q32(life),
     ]
 }
@@ -2151,14 +2184,13 @@ fn main_fire(
     loadouts.skill_effects.unit_fire(range, life).map(Some)
 }
 
-/// Compiles researched extra weapon technologies for a unit, or returns `None`
-/// with refusals recorded.
+/// Compiles unlocked extra skill slots for a unit, or returns `None` with
+/// refusals recorded.
 ///
-/// Skill modifiers reach an extra weapon only when permitted by
-/// [`reaching_extra_skill`]: officers and unit technologies apply to skills
-/// with a positive damage rate; equipment with `extra_skill_effect` (unless
-/// ignored) and Energy Tower skills apply to all extra skills. Unsupported
-/// modifier indices on an extra skill fail closed.
+/// Modifier routing follows each slot's resolved [`bc::ResolvedSlotPolicy`]:
+/// `attributes`, `equipment`, `energy_tower`, `range_source`, and `emp`.
+/// Unsupported modifier indices reaching an extra slot or conflicting
+/// `policy.emp` declarations fail closed by name.
 fn extra_weapons(
     side_name: &str,
     (type_name, level): (&str, i64),
@@ -2169,23 +2201,52 @@ fn extra_weapons(
     refused: &mut Refusals,
 ) -> Option<Vec<ExtraWeapon>> {
     let mut weapons = Vec::new();
-    let researched = |weapon: &&ExtraWeaponConfig| side.techs.units.contains(&weapon.technology);
-    let unit_fire = unit_ground_fire(rules.extra_weapons.iter().filter(researched));
-    for weapon in rules.extra_weapons.iter().filter(researched) {
-        let named = format!("technology {}", weapon.technology);
-        let on_unit = |error: Error| {
-            error.context(format!(
-                "side {side_name} unit type {type_name:?} technology {}",
-                weapon.technology
-            ))
+    let unlocked = |weapon: &&ExtraWeaponConfig| {
+        weapon
+            .technology
+            .is_none_or(|tech| side.techs.units.contains(&tech))
+    };
+    let unit_fire = unit_ground_fire(rules.extra_weapons.iter().filter(unlocked));
+    for weapon in rules.extra_weapons.iter().filter(unlocked) {
+        let named = match weapon.technology {
+            Some(tech) => format!("technology {tech}"),
+            None => format!("slot {:?}", weapon.slot_id),
         };
+        let on_unit = |error: Error| {
+            error.context(format!("side {side_name} unit type {type_name:?} {named}"))
+        };
+        if let Some(tech_id) = weapon.technology
+            && let Some(tech_can_disable) = loadouts.technologies.can_disable(tech_id)
+        {
+            let slot_can_disable = weapon.policy.emp == bc::EmpPolicy::Disableable;
+            if tech_can_disable != slot_can_disable {
+                refused.push(format!(
+                    "side {side_name} unit type {type_name:?} slot {:?}: policy.emp disagrees \
+                     with technology {tech_id}'s ignore_electric_effect",
+                    weapon.slot_id
+                ));
+                return None;
+            }
+        }
         let buff = match &weapon.buff {
             None => None,
             Some(buff) => Some(refused.hold(technology_buff(&named, buff).map_err(on_unit))?),
         };
-        let terrain = refused.hold(
-            extra_weapon_terrain(weapon, &named, buff, unit_fire, loadouts).map_err(on_unit),
-        )?;
+        let terrain = match &weapon.terrain {
+            None => None,
+            Some(terrain) => Some(
+                refused.hold(
+                    skill_terrain_spec(
+                        terrain,
+                        weapon.attack.splash_radius,
+                        &named,
+                        Some(unit_fire),
+                        loadouts,
+                    )
+                    .map_err(on_unit),
+                )?,
+            ),
+        };
         let dead_fire = match weapon
             .explosion
             .as_ref()
@@ -2215,21 +2276,11 @@ fn extra_weapons(
             ));
             return None;
         }
-        // A grouped extra weapon on a unit whose main skill is grouped joins
-        // that weapon group as additional slots sharing the main skill's
-        // numbers; reject if it differs beyond range, attack angle, and weapon
-        // indices.
-        let joins_main_group = weapon
-            .attack
-            .weapons
-            .mode
-            .joins_main_group(rules.attack.weapons.mode);
-        if joins_main_group && !joins_as_main_slots(weapon, rules) {
+        if weapon.joins_main_group && rules.attack.weapons.arcs.is_some() {
             refused.push(format!(
-                "side {side_name} unit type {type_name:?} technology {}: its skills join the \
-                 main skill's group with numbers of their own beyond their range, attack \
-                 angle and weapons, which is not measured",
-                weapon.technology
+                "side {side_name} unit type {type_name:?} slot {:?}: joining a main skill \
+                 group with arc-constrained weapons is not measured",
+                weapon.slot_id
             ));
             return None;
         }
@@ -2238,31 +2289,37 @@ fn extra_weapons(
             terrain,
             buff,
             dead_fire,
-            joins_main_group,
+            joins_main_group: weapon.joins_main_group,
             skill_corrections,
         });
     }
     Some(weapons)
 }
 
-/// Computes the main skill's total ammunition capacity for a melee-mode unit:
-/// base `melee.ammo`, plus `melee.extra_ammo` when the unit also holds an
-/// extra weapon listed as incompatible with the melee skill.
-pub(crate) fn melee_rounds(melee: &crate::modifier::MeleeMode, weapons: &[ExtraWeapon]) -> u32 {
-    let incompatible = weapons
+/// Computes initial ammunition pool capacities for a unit from its declared
+/// `ammo_pools` and active/unlocked skill slots.
+pub(crate) fn ammo_pools_for_unit(
+    rules: &UnitConfig,
+    weapons: &[ExtraWeapon],
+) -> BTreeMap<String, u32> {
+    rules
+        .ammo_pools
         .iter()
-        .filter(|weapon| weapon.rules.skill == melee.skill)
-        .filter_map(|weapon| weapon.rules.preemptive.as_ref()?.ammo_empty.as_ref())
-        .any(|ammo| {
-            weapons
+        .map(|(pool_id, spec)| {
+            let bonus = spec
+                .bonus_by_slot
                 .iter()
-                .any(|weapon| ammo.incompatible.contains(&weapon.rules.skill))
-        });
-    if incompatible {
-        melee.ammo.saturating_add(melee.extra_ammo)
-    } else {
-        melee.ammo
-    }
+                .filter(|(slot_id, _)| {
+                    *slot_id == &rules.main_slot_id
+                        || weapons
+                            .iter()
+                            .any(|weapon| &weapon.rules.slot_id == *slot_id)
+                })
+                .map(|(_, &extra)| extra)
+                .fold(0_u32, u32::saturating_add);
+            (pool_id.clone(), spec.base.saturating_add(bonus))
+        })
+        .collect()
 }
 
 /// Applies an air-attack toggle technology: adds -1 to
@@ -2285,10 +2342,10 @@ fn switch_air_attack(
     };
     corrections.push((Channel::Skill, entry));
     if air_attack.extra_skills {
-        for weapon in extra_weapons
-            .iter_mut()
-            .filter(|weapon| weapon.rules.damage_rate <= 0.0)
-        {
+        for weapon in extra_weapons.iter_mut().filter(|weapon| {
+            weapon.rules.policy.modifiers.attributes == bc::AttributeChannelScope::Own
+                && weapon.rules.policy.modifiers.invert_air
+        }) {
             weapon.skill_corrections.push(entry);
         }
     }
@@ -2321,10 +2378,10 @@ fn apply_equipment_air_attack(
         corrections.push((Channel::Skill, entry));
     }
     if air_attack.extra_skills {
-        for weapon in extra_weapons
-            .iter_mut()
-            .filter(|weapon| weapon.rules.damage_rate <= 0.0)
-        {
+        for weapon in extra_weapons.iter_mut().filter(|weapon| {
+            weapon.rules.policy.modifiers.attributes == bc::AttributeChannelScope::Own
+                && weapon.rules.policy.modifiers.invert_air
+        }) {
             if let Some(entry) = entry_for(weapon.rules.attack.targets.air) {
                 weapon.skill_corrections.push(entry);
             }
@@ -2354,10 +2411,10 @@ fn invert_air_attack(
     };
     corrections.push((Channel::Skill, turned(rules.attack.targets.air)));
     if extra_skills {
-        for weapon in extra_weapons
-            .iter_mut()
-            .filter(|weapon| weapon.rules.damage_rate <= 0.0)
-        {
+        for weapon in extra_weapons.iter_mut().filter(|weapon| {
+            weapon.rules.policy.modifiers.attributes == bc::AttributeChannelScope::Own
+                && weapon.rules.policy.modifiers.invert_air
+        }) {
             let entry = turned(weapon.rules.attack.targets.air);
             weapon.skill_corrections.push(entry);
         }
@@ -2365,14 +2422,8 @@ fn invert_air_attack(
 }
 
 /// Collects skill overlay entries reaching an extra weapon and names any
-/// source writing an unsupported modifier index to it.
-///
-/// Equipment with `extra_skill_effect` (unless ignored by the skill) and
-/// Energy Tower skills reach all extra skills; officers and unit technologies
-/// also reach skills with a positive `damage_rate`. Skills inheriting parent
-/// range (`use_main_skill_range` or grouped) and melee skills ignore own-range
-/// corrections; non-rated skills compose own-range corrections, while rated
-/// skills with own-range corrections fail closed.
+/// source writing an unsupported modifier index to it, routed via the slot's
+/// [`bc::ResolvedSlotPolicy`].
 fn reaching_extra_skill(
     weapon: &ExtraWeaponConfig,
     (type_name, level): (&str, i64),
@@ -2381,11 +2432,16 @@ fn reaching_extra_skill(
     side: &SidePlan,
     loadouts: &Loadouts,
 ) -> (Vec<Entry>, Vec<String>) {
-    let rated = weapon.damage_rate > 0.0;
-    let parent_range = weapon.use_main_skill_range || weapon.attack.weapons.makes_group();
-    // Range corrections apply to independent non-rated skills; parent-range
-    // and melee skills do not read their own range overlay.
-    let range_read = parent_range || weapon.attack.melee || !rated;
+    let mods = weapon.policy.modifiers;
+    let uses_main_attrs = mods.attributes == bc::AttributeChannelScope::Main;
+    let parent_range = weapon.joins_main_group
+        || matches!(
+            weapon.policy.range_source,
+            bc::RangeSource::MainPlusOffset { .. }
+        );
+    // Range corrections apply to independent `own` slots; parent-range and
+    // melee slots do not read their own range overlay.
+    let range_read = parent_range || weapon.attack.melee || !uses_main_attrs;
     // Damage, interval, and splash read the skill overlay uniformly
     // ([`crate::data::Stats::interval_of`], [`crate::data::Stats::splash_of`]).
     let read = |index: Index| {
@@ -2400,22 +2456,29 @@ fn reaching_extra_skill(
     };
     let mut sources = Vec::new();
     for &id in equipment {
-        if !weapon.ignore_equipment && (rated || loadouts.equipment.reaches_extra_skills(id)) {
+        let applies = match mods.equipment {
+            bc::EquipmentModifierScope::Main => true,
+            bc::EquipmentModifierScope::Extra => loadouts.equipment.reaches_extra_skills(id),
+            bc::EquipmentModifierScope::None => false,
+        };
+        if applies {
             sources.push((
                 format!("equipment {id}"),
                 loadouts.equipment.corrections(id, rules),
             ));
         }
     }
-    for &id in &side.energy_tower_skills {
-        sources.push((
-            format!("energy tower skill {id}"),
-            loadouts
-                .energy_tower
-                .corrections(std::slice::from_ref(&id), rules),
-        ));
+    if mods.energy_tower {
+        for &id in &side.energy_tower_skills {
+            sources.push((
+                format!("energy tower skill {id}"),
+                loadouts
+                    .energy_tower
+                    .corrections(std::slice::from_ref(&id), rules),
+            ));
+        }
     }
-    if rated {
+    if uses_main_attrs {
         for &id in &side.techs.officers {
             sources.push((
                 format!("officer {id}"),
@@ -2447,7 +2510,7 @@ fn reaching_extra_skill(
             .collect::<Vec<_>>();
         if on_skill.iter().any(|entry| !read(entry.index)) {
             reaching.push(named);
-        } else if !rated {
+        } else if !uses_main_attrs {
             corrections.extend(on_skill);
         }
     }

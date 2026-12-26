@@ -19,23 +19,6 @@ impl Actor {
                 .iter()
                 .position(|s| s.rules.explosion.is_some())
                 .map(SkillSlot::Extra),
-            SkillEffect::ThresholdTrigger => self
-                .skills
-                .extras
-                .iter()
-                .position(|s| s.rules.rocket_punch.is_some())
-                .map(SkillSlot::Extra),
-            SkillEffect::LifePreemptive => self
-                .skills
-                .extras
-                .iter()
-                .position(|s| {
-                    s.rules
-                        .preemptive
-                        .as_ref()
-                        .is_some_and(|pre| pre.life_below.is_some())
-                })
-                .map(SkillSlot::Extra),
         }
     }
 }
@@ -51,10 +34,11 @@ impl FsmMatch {
 
 impl Simulation {
     pub(super) fn skill_value(&self, idx: usize, val: CompiledValue) -> i64 {
-        use crate::rules::ExplosionDamage;
+        use mechcore_document::build_catalog::{ExplosionAmount, ExplosionDamage};
         let inst = &self.fsm.instances[idx];
         let actor = &self.actors[&inst.unit];
-        let (config, attack) = match inst.binding.slot() {
+        let slot = self.resolve_bound_slot(idx).unwrap_or(SkillSlot::Main);
+        let (config, attack) = match slot {
             SkillSlot::Main => (actor.rules.explosion.as_ref(), &actor.rules.attack),
             SkillSlot::Extra(i) => {
                 let extra = &actor.skills.extras[i];
@@ -63,12 +47,27 @@ impl Simulation {
         };
         let config = config.expect("bound skill effect");
         match val {
-            CompiledValue::SkillDamageBasis => match config.damage {
-                ExplosionDamage::Attack => 0,
-                ExplosionDamage::MaxLife => 1,
-                ExplosionDamage::CurrentLife => 2,
+            CompiledValue::SkillDamageBasis => match config.amount {
+                ExplosionAmount::OwnerStat {
+                    basis: ExplosionDamage::Attack,
+                    ..
+                } => 0,
+                ExplosionAmount::OwnerStat {
+                    basis: ExplosionDamage::MaxLife,
+                    ..
+                } => 1,
+                ExplosionAmount::OwnerStat {
+                    basis: ExplosionDamage::CurrentLife,
+                    ..
+                } => 2,
+                ExplosionAmount::Flat { .. } => 3,
             },
-            CompiledValue::SkillMultiplier => crate::rules::metres_q32(config.damage_multiplier),
+            CompiledValue::SkillMultiplier => match config.amount {
+                ExplosionAmount::OwnerStat { multiplier, .. } => {
+                    crate::rules::metres_q32(multiplier)
+                }
+                ExplosionAmount::Flat { value } => value,
+            },
             CompiledValue::SkillSplash => space_to_q32(attack.splash_radius()),
             CompiledValue::SkillFriendlyFire => i64::from(config.friendly_fire),
             _ => unreachable!("skill field"),

@@ -8,12 +8,12 @@
 //! around the main skill's locked target.
 
 use super::*;
-use crate::rules::{AttackTargets, WeaponMode};
+use crate::rules::AttackTargets;
 
 impl Simulation {
-    /// Returns whether `skill_ref` uses `WeaponMode::SideArm`.
+    /// Returns whether `skill_ref` is scheduled as a side arm.
     pub(in crate::fight) fn is_side_arm(&self, skill_ref: SkillRef) -> bool {
-        self.skill_rules(skill_ref).weapons.mode == WeaponMode::SideArm
+        self.skill_rules(skill_ref).weapons.is_side_arm
     }
 
     /// Returns the unit's side-arm extra skill, if it has one.
@@ -23,7 +23,7 @@ impl Simulation {
             .skills
             .extras
             .iter()
-            .position(|extra| extra.rules.attack.weapons.mode == WeaponMode::SideArm)
+            .position(|extra| extra.rules.attack.weapons.is_side_arm)
             .map(|index| SkillRef {
                 owner,
                 slot: SkillSlot::Extra(index),

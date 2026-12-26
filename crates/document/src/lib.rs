@@ -57,6 +57,7 @@ pub mod record;
 pub mod reinforcement;
 pub mod rules;
 pub mod skill_effects;
+pub mod skills;
 pub mod spelling;
 pub mod standalone;
 pub mod targets;
@@ -69,11 +70,11 @@ pub use assets::{
 };
 pub use behaviors::{
     BEHAVIORS_SCHEMA_VERSION, BEHAVIORS_V1_CAPABILITY, BehaviorBind, BehaviorSet, CompiledAction,
-    CompiledBehaviorSet, CompiledGuard, CompiledMachine, CompiledOverlay, CompiledState,
-    CompiledTransition, CompiledValue, FsmActionSpec, FsmCmpOp, FsmEvent, FsmGuardSpec,
-    FsmMachineSpec, FsmOverlayChannel, FsmOverlayMode, FsmOverlaySpec, FsmOverlayStat, FsmPhase,
-    FsmPreemptKind, FsmSlotTarget, FsmStateSpec, FsmTransitionSpec, FsmVisibility, MAX_FSM_STATES,
-    MAX_FSM_VARS, ValueExprSpec,
+    CompiledBehaviorSet, CompiledGuard, CompiledMachine, CompiledOverlay, CompiledSlotTarget,
+    CompiledState, CompiledTransition, CompiledValue, FsmActionSpec, FsmBuffSpec, FsmCmpOp,
+    FsmEvent, FsmGuardSpec, FsmMachineSpec, FsmOverlayChannel, FsmOverlayMode, FsmOverlaySpec,
+    FsmOverlayStat, FsmPhase, FsmPreemptKind, FsmSlotTarget, FsmStateSpec, FsmTransitionSpec,
+    FsmVisibility, MAX_FSM_STATES, MAX_FSM_VARS, ValueExprSpec,
 };
 pub use build_catalog::{BuildCatalog, ContraptionKind};
 pub use catalog::{

@@ -358,7 +358,7 @@ red:
 }
 
 fn assert_sandworm_and_larva_cycles(tl: &mechcore_engine::timeline::Timeline) {
-    use mechcore_engine::timeline::{SkillPathKind, SkillRole};
+    use mechcore_engine::timeline::{SkillDeliveryKind, SkillRole};
 
     let sandworm = tl.units.iter().find(|u| u.kind == "sandworm").unwrap();
     assert_eq!(sandworm.skills.len(), 1);
@@ -366,18 +366,20 @@ fn assert_sandworm_and_larva_cycles(tl: &mechcore_engine::timeline::Timeline) {
     assert_eq!(
         (
             main.slot,
+            main.slot_id.as_str(),
             main.skill_key.as_str(),
             main.tech_key.as_deref(),
             main.role,
-            main.kind,
+            main.delivery_kind,
             main.melee
         ),
         (
             0,
             "main",
+            "main",
             None,
             SkillRole::Main,
-            SkillPathKind::Direct,
+            SkillDeliveryKind::Instant,
             true
         )
     );
@@ -412,7 +414,9 @@ fn assert_sandworm_and_larva_cycles(tl: &mechcore_engine::timeline::Timeline) {
 }
 
 fn assert_rhino_whirlwind_cycles(tl: &mechcore_engine::timeline::Timeline) {
-    use mechcore_engine::timeline::{SkillPathKind, SkillRole, SkillSlotStatus};
+    use mechcore_engine::timeline::{
+        CadenceGateKind, SkillDeliveryKind, SkillRole, SkillSlotStatus, SlotSchedulingKind,
+    };
 
     let rhino = tl.units.iter().find(|u| u.kind == "rhino").unwrap();
     assert_eq!(rhino.skills.len(), 2);
@@ -423,18 +427,24 @@ fn assert_rhino_whirlwind_cycles(tl: &mechcore_engine::timeline::Timeline) {
     assert_eq!(
         (
             ww.slot,
+            ww.slot_id.as_str(),
             ww.skill_key.as_str(),
             ww.tech_key.as_deref(),
             ww.role,
-            ww.kind,
+            ww.delivery_kind,
+            ww.scheduling,
+            ww.cadence_gate,
             ww.melee
         ),
         (
             1,
             "whirlwind",
+            "whirlwind",
             Some("whirlwind"),
             SkillRole::Extra,
-            SkillPathKind::Around,
+            SkillDeliveryKind::Instant,
+            SlotSchedulingKind::TransientPreemptive,
+            Some(CadenceGateKind::AroundEnemyCount),
             true
         )
     );
@@ -807,12 +817,12 @@ red:
     };
     let (blue_abyss, red_abyss) = (find_abyss(0), find_abyss(1));
     assert_eq!(
-        blue_abyss.skills[0].kind,
-        mechcore_engine::timeline::SkillPathKind::Sweep
+        blue_abyss.skills[0].delivery_kind,
+        mechcore_engine::timeline::SkillDeliveryKind::Sweep
     );
     assert_eq!(
-        blue_abyss.skills[0].weapon_mode,
-        mechcore_document::build_catalog::WeaponMode::Normal
+        blue_abyss.skills[0].weapon_layout,
+        mechcore_document::skills::WeaponLayout::Single
     );
 
     // Blue abyss has no vertical_sweep: its sweep runs horizontally (|dx| >> |dz|).
@@ -935,8 +945,12 @@ red:
         .expect("dual_wield skill slot present");
     assert_eq!(dual_meta.tech_key.as_deref(), Some("dual_wield"));
     assert_eq!(
-        dual_meta.weapon_mode,
-        mechcore_document::build_catalog::WeaponMode::SideArm
+        dual_meta.scheduling,
+        mechcore_engine::timeline::SlotSchedulingKind::SideArm
+    );
+    assert_eq!(
+        dual_meta.weapon_layout,
+        mechcore_document::skills::WeaponLayout::Single
     );
     assert!(!dual_meta.preemptive);
 

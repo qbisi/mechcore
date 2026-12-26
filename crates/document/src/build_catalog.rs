@@ -12,7 +12,20 @@ use serde::{Deserialize, Serialize};
 
 use crate::economy::{Cooldown, Officer as OfficerEconomy, ReinforceLevel, RoundSupply};
 use crate::layout::Position;
+use crate::skills::{AmmoPoolSpec, SkillSlotSpec, SkillSpec};
 use crate::targets::UnitSize;
+
+pub use crate::skills::{
+    AttributeChannelScope, CadenceGate, DamageAmount, DamageEffect, EmpPolicy,
+    EquipmentModifierScope, ExplosionAmount, HitCallbackScope, ImpactOrigin, ImpactWave,
+    ModifierPolicyPatch, ModifierPolicySpec, ModifierPreset, ProductionFrame, ProductionLevel,
+    ProductionLineSpec, ProductionOffset, RangeChannelScope, RangeSource, ResolvedModifierPolicy,
+    ResolvedSkillSlot, ResolvedSlotPolicy, SelfDestructExplosion, SkillBuffSpec, SkillCadence,
+    SkillDelivery, SkillEffectEntry, SkillEffectScope, SkillEffects, SkillImpact, SkillSlotRole,
+    SkillTargeting, SkillTerrainKind, SlotInitialState, SlotOverrides, SlotPolicySpec,
+    SlotScheduling, SlotTopology, SlotUnlock, SpawnTerrainEffect, WeaponLayout, WindupInterrupt,
+    is_valid_skill_slug, validate_catalog_skills,
+};
 
 /// Schema version of the `catalogs/` format.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -49,22 +62,6 @@ fn is_zero_u32(value: &u32) -> bool {
     *value == 0
 }
 
-#[allow(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde skip_serializing_if requires &T"
-)]
-fn is_zero_f64(value: &f64) -> bool {
-    *value == 0.0
-}
-
-#[allow(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde skip_serializing_if requires &T"
-)]
-fn is_default_weapon_mount(value: &WeaponMount) -> bool {
-    *value == WeaponMount::Default
-}
-
 fn is_default_cycle(value: &CycleBlock) -> bool {
     *value == CycleBlock::default()
 }
@@ -77,6 +74,7 @@ pub struct BuildCatalog {
     pub build: String,
     pub constants: BuildConstants,
     pub bindings: SemanticBindings,
+    pub skills: BTreeMap<String, SkillSpec>,
     pub units: BTreeMap<String, UnitSpec>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extra_reactor_scores: BTreeMap<u32, Vec<i32>>,
@@ -280,7 +278,18 @@ impl BuildCatalog {
                 catalog.schema_version
             ));
         }
+        catalog.validate()?;
         Ok(catalog)
+    }
+
+    /// Runs cross-table fail-closed validation on skills, skill slots, ammo
+    /// pools, constructions, and technology skill references.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first violated invariant.
+    pub fn validate(&self) -> Result<(), String> {
+        crate::skills::validate_catalog_skills(self)
     }
 }
 
@@ -407,7 +416,6 @@ pub struct UnitSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub footprint: Option<Footprint>,
     pub research_limit: usize,
-    pub main_skill: i32,
     pub formation: FormationConfig,
     pub domain: UnitDomain,
     pub size: UnitSize,
@@ -425,11 +433,9 @@ pub struct UnitSpec {
     pub rvo: RvoConfig,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub underground: Option<UndergroundConfig>,
-    pub attack: AttackConfig,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub extra_weapons: Vec<ExtraWeaponConfig>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub explosion: Option<ExplosionConfig>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ammo_pools: BTreeMap<String, AmmoPoolSpec>,
+    pub skill_slots: BTreeMap<String, SkillSlotSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price: Option<UnitPriceSpec>,
     pub experience: UnitExperienceSpec,
@@ -514,58 +520,6 @@ pub struct UndergroundConfig {
     pub attack_range: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "the skill row's flags are independent fields"
-)]
-pub struct AttackConfig {
-    #[serde(default, skip_serializing_if = "is_zero_i32")]
-    pub projectile_strength: i32,
-    pub base_damage: i64,
-    pub min_range: f64,
-    pub range: f64,
-    pub attack_half_angle: f64,
-    pub targets: AttackTargets,
-    pub lock_target: bool,
-    pub quick_switch_target: bool,
-    pub timing: AttackTiming,
-    pub splash_radius: f64,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub fire_damage: bool,
-    pub weapons: WeaponTopology,
-    pub melee: bool,
-    pub crosses_shields: bool,
-    #[serde(default, skip_serializing_if = "is_zero_f64")]
-    pub extra_shield_range: f64,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub default_rotation_search: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub self_splash: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub diffusion: Option<Diffusion>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub side_arm: Option<SideArm>,
-    pub path: AttackPath,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub magazine: Option<Magazine>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Diffusion {
-    pub interval: f64,
-    pub speed: f64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SideArm {
-    pub search_range: f64,
-    pub fire_delay: f64,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Magazine {
@@ -592,156 +546,6 @@ pub struct AttackTiming {
     pub cooling: f64,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum WeaponMode {
-    Normal,
-    Group,
-    Standalone,
-    /// Side-arm weapon mode: an extra skill that fires in turn with its unit's
-    /// main skill, at what stands about the main skill's lock. It is one skill
-    /// of its weapons, as a normal row's is (only `Group` weapons merge).
-    SideArm,
-}
-
-impl WeaponMode {
-    /// Whether an extra weapon row with this mode joins a unit's main skill
-    /// group.
-    #[must_use]
-    pub const fn joins_main_group(self, main_mode: Self) -> bool {
-        matches!((self, main_mode), (Self::Group, Self::Group))
-    }
-}
-
-/// One resolved unit skill slot, shared by both the simulator and the engine's
-/// timeline projection.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ResolvedSkillSlot<'a> {
-    pub slot: u16,
-    pub skill_id: i32,
-    pub tech_id: Option<i32>,
-    pub is_main: bool,
-    pub joins_main_group: bool,
-    pub attack: &'a AttackConfig,
-    pub weapon_indices: Vec<i32>,
-}
-
-impl WeaponTopology {
-    /// Expands this weapon topology into the ordered weapon-index slices owned
-    /// by each runtime skill slot it produces.
-    #[must_use]
-    pub fn slot_weapon_chunks(&self) -> Vec<Vec<i32>> {
-        match self.mode {
-            WeaponMode::Normal | WeaponMode::SideArm => vec![self.indices.clone()],
-            WeaponMode::Group | WeaponMode::Standalone => {
-                if self.indices.is_empty() {
-                    vec![Vec::new()]
-                } else {
-                    let per_skill = usize::try_from(self.per_skill).unwrap_or(1).max(1);
-                    self.indices
-                        .chunks(per_skill)
-                        .map(<[i32]>::to_vec)
-                        .collect()
-                }
-            }
-        }
-    }
-}
-
-impl UnitSpec {
-    /// Resolves the deterministic skill slot table for this unit under the
-    /// researched technology set `techs`.
-    #[must_use]
-    pub fn resolve_skill_slots(
-        &self,
-        techs: &std::collections::HashSet<i32>,
-    ) -> Vec<ResolvedSkillSlot<'_>> {
-        let mut slots = Vec::new();
-        push_resolved_slots(&mut slots, self.main_skill, None, true, false, &self.attack);
-
-        let main_mode = self.attack.weapons.mode;
-        let mut researched: Vec<&ExtraWeaponConfig> = self
-            .extra_weapons
-            .iter()
-            .filter(|weapon| techs.contains(&weapon.technology))
-            .collect();
-        researched.sort_by_key(|weapon| weapon.skill);
-
-        for weapon in researched
-            .iter()
-            .copied()
-            .filter(|weapon| weapon.attack.weapons.mode.joins_main_group(main_mode))
-        {
-            push_resolved_slots(
-                &mut slots,
-                weapon.skill,
-                Some(weapon.technology),
-                false,
-                true,
-                &weapon.attack,
-            );
-        }
-
-        for weapon in researched
-            .into_iter()
-            .filter(|weapon| !weapon.attack.weapons.mode.joins_main_group(main_mode))
-        {
-            push_resolved_slots(
-                &mut slots,
-                weapon.skill,
-                Some(weapon.technology),
-                false,
-                false,
-                &weapon.attack,
-            );
-        }
-
-        slots
-    }
-}
-
-fn push_resolved_slots<'a>(
-    out: &mut Vec<ResolvedSkillSlot<'a>>,
-    skill_id: i32,
-    tech_id: Option<i32>,
-    is_main: bool,
-    joins_main_group: bool,
-    attack: &'a AttackConfig,
-) {
-    for weapon_indices in attack.weapons.slot_weapon_chunks() {
-        let slot = u16::try_from(out.len()).unwrap_or(u16::MAX);
-        out.push(ResolvedSkillSlot {
-            slot,
-            skill_id,
-            tech_id,
-            is_main,
-            joins_main_group,
-            attack,
-            weapon_indices,
-        });
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct WeaponTopology {
-    pub mode: WeaponMode,
-    pub indices: Vec<i32>,
-    pub per_skill: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fusillade: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub allow_same_target: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rotation_speed: Option<f64>,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub fixed_to_body: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub arcs: Option<Vec<WeaponArc>>,
-    #[serde(default, skip_serializing_if = "is_default_weapon_mount")]
-    pub mount: WeaponMount,
-}
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WeaponMount {
@@ -761,175 +565,11 @@ pub struct WeaponArc {
     pub right: Option<i32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
-pub enum AttackPath {
-    Projectile {
-        count: u32,
-        release_interval: f64,
-        speed: f64,
-        target_offset_radius: f64,
-        evenly_allocate_targets: bool,
-        extra_search_range: f64,
-        pre_flight_height: f64,
-        simulated_motion: bool,
-        interceptible: bool,
-        max_life: i64,
-    },
-    Direct,
-    Suicide,
-    Support,
-    Around {
-        select_radius: f64,
-        target_count: u32,
-    },
-    Laser {
-        damage_multipliers: Vec<f64>,
-    },
-    ControlBeam {
-        warmup_attack_count: u32,
-        warmup_damage_multiplier: f64,
-        keeps_buffs: Vec<u32>,
-    },
-    Sweep {
-        perpendicular: bool,
-        length: u32,
-        width: u32,
-        sweeps: u32,
-        damage_times: u32,
-        damage_interval: f64,
-        damage_delay: f64,
-        hit_caps: Vec<SweepHitCap>,
-    },
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SweepHitCap {
     pub radius: f64,
     pub hits: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ExtraWeaponConfig {
-    pub technology: i32,
-    pub skill: i32,
-    pub use_main_skill_range: bool,
-    pub damage_by_level: Vec<i64>,
-    #[serde(default, skip_serializing_if = "is_zero_f64")]
-    pub damage_rate: f64,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub ignore_equipment: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub loading_type: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shield_damage: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fire: Option<ExtraWeaponFire>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub oil: Option<ExtraWeaponOil>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fog: Option<ExtraWeaponFog>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub buff: Option<BuffConfig>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub production: Option<TechnologyProduction>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub preemptive: Option<PermanentPreemptive>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rocket_punch: Option<RocketPunch>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub explosion: Option<ExplosionConfig>,
-    pub attack: AttackConfig,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TechnologyProduction {
-    pub unit_type_id: u32,
-    pub level: ProductionLevel,
-    pub max_batch: u32,
-    pub max_alive: u32,
-    pub per_time: u32,
-    pub interval: f64,
-    pub appear: f64,
-    pub frame: ProductionFrame,
-    pub offsets: Vec<ProductionOffset>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProductionLevel {
-    Parent,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProductionFrame {
-    Parent,
-    ParentBody,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProductionOffset {
-    pub x: f64,
-    pub y: f64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PermanentPreemptive {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub life_below: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub buff: Option<BuffConfig>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ammo_empty: Option<AmmoEmpty>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AmmoEmpty {
-    pub transition: f64,
-    pub incompatible: Vec<i32>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "the buff row's flags are independent fields"
-)]
-pub struct BuffConfig {
-    pub id: u32,
-    pub duration: f64,
-    pub step_time: f64,
-    pub divide: i32,
-    pub additive: bool,
-    pub debuff: bool,
-    pub invincible: bool,
-    pub move_speed_value: i64,
-    pub move_speed_rate: i64,
-    pub amplify_damage_rate: i64,
-    pub attack_range_value: i64,
-    pub current_life_rate: i64,
-    pub disable_technology: bool,
-    #[serde(default, skip_serializing_if = "is_zero_i64")]
-    pub attack_range_rate: i64,
-    #[serde(default, skip_serializing_if = "is_zero_i64")]
-    pub extra_attack_range_rate: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ExplosionConfig {
-    pub damage: ExplosionDamage,
-    pub damage_multiplier: f64,
-    pub friendly_fire: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dead_fire: Option<DeadFire>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -945,32 +585,6 @@ pub enum ExplosionDamage {
 pub struct DeadFire {
     pub life_time: f64,
     pub radius: f64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ExtraWeaponFire {
-    pub life_time: Vec<f64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ExtraWeaponOil {
-    pub fire_life_time: Vec<f64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RocketPunch {
-    pub life_conditions: Vec<f64>,
-    pub trigger_count: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ExtraWeaponFog {
-    #[serde(default, skip_serializing_if = "is_zero_f64")]
-    pub attack_range_rate: f64,
 }
 
 // ============================================================================
@@ -1115,12 +729,10 @@ pub struct ConstructionSpec {
     pub recovers: i32,
     #[serde(flatten)]
     pub row: ConstructionRow,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub skill: Option<ConstructionSkillRow>,
 }
 
 /// Raw construction specification row.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(
     clippy::struct_excessive_bools,
@@ -1133,7 +745,6 @@ pub struct ConstructionRow {
     pub layout_name: Option<String>,
     pub count: i32,
     pub max_life: i32,
-    pub damage: i32,
     pub durability: i32,
     pub block_width: i32,
     pub space: i32,
@@ -1141,14 +752,12 @@ pub struct ConstructionRow {
     pub grid_row_count: i32,
     pub real_row_count: i32,
     pub rotate_speed: i32,
-    pub skill_id: i32,
     pub exp: i32,
     pub sell_supply: i32,
     pub pathfinding_collider_priority: i32,
     pub default_actor_visibility: i32,
     pub radius: i64,
     pub path_radius: i64,
-    pub attack_angle: i64,
     pub special_damage_reduce_rate: i64,
     pub has_durability: bool,
     pub can_be_bought: bool,
@@ -1156,15 +765,8 @@ pub struct ConstructionRow {
     pub can_be_effected_by_tower_buff: bool,
     pub enable_search_target: bool,
     pub quick_search_target: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ConstructionSkillRow {
-    pub id: i32,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub name: String,
-    pub attack: AttackConfig,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub skill_slots: BTreeMap<String, SkillSlotSpec>,
 }
 
 /// Semantic category of a deployable contraption.
@@ -1658,8 +1260,8 @@ pub struct TechnologyEffectRow {
     pub buff_range_item: Option<RangeItemBlock>,
     #[serde(default, skip_serializing_if = "is_zero_i64")]
     pub all_weapon_reduce_damage_rate: i64,
-    #[serde(default, skip_serializing_if = "is_zero_i64")]
-    pub sweep_skill_id: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sweep_skill: Option<String>,
     #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub sweep_width_value: i32,
     #[serde(default, skip_serializing_if = "is_zero_i32")]
@@ -1744,12 +1346,6 @@ pub struct TechnologyEffectRow {
     pub additional_damage_rate: i64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub control_recovery_rate: Vec<i64>,
-    #[serde(default, skip_serializing_if = "is_zero_u32")]
-    pub melee_ammo: u32,
-    #[serde(default, skip_serializing_if = "is_zero_u32")]
-    pub melee_extra_ammo: u32,
-    #[serde(default, skip_serializing_if = "is_zero_i32")]
-    pub melee_skill: i32,
     #[serde(default, skip_serializing_if = "is_zero_i64")]
     pub melee_life_rate: i64,
     #[serde(default, skip_serializing_if = "is_zero_i64")]
@@ -1875,7 +1471,7 @@ impl TechnologyEffectRow {
             effect["repair_air"] = self.repair_air.into();
             effect["repair_only_mech"] = self.repair_only_mech.into();
         }
-        if self.melee_skill != 0 {
+        if self.kind == "meleeModeTechData" {
             effect["melee_recovers_life"] = self.melee_recovers_life.into();
             effect["melee_recovery_ignores_disable"] = self.melee_recovery_ignores_disable.into();
         }
@@ -2425,6 +2021,7 @@ mod tests {
         let _scope = crate::CompiledCatalog::enter_scope(compiled);
         let catalog = compiled.raw.as_ref();
         assert_eq!(catalog.build, compiled.build);
+        assert_eq!(catalog.skills.len(), 60);
         assert_eq!(catalog.units.len(), 35);
         assert_eq!(catalog.constructions.len(), 3);
         assert_eq!(catalog.contraptions.len(), 3);
@@ -2462,6 +2059,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn resolve_skill_slots_matches_grouped_standalone_and_extra_ordering() {
         use std::collections::HashSet;
         let _scope =
@@ -2469,15 +2067,17 @@ mod tests {
 
         let catalog = crate::CompiledCatalog::test_mechabellum().raw.as_ref();
 
-        let mp = catalog.units["melting_point"].resolve_skill_slots(&HashSet::from([1_106, 1_107]));
+        let mp = catalog.resolve_unit_skill_slots("melting_point", &HashSet::from([1_106, 1_107]));
         let mp_summary: Vec<_> = mp
             .iter()
             .map(|s| {
                 (
                     s.slot,
-                    s.skill_id,
+                    s.slot_id,
+                    s.subslot_index,
+                    s.skill_slug,
                     s.tech_id,
-                    s.is_main,
+                    s.role,
                     s.weapon_indices.as_slice(),
                 )
             })
@@ -2485,19 +2085,75 @@ mod tests {
         assert_eq!(
             mp_summary,
             vec![
-                (0, 4_001, None, true, &[0][..]),
-                (1, 4_003, Some(1_106), false, &[5, 6][..]),
-                (2, 4_004, Some(1_107), false, &[1][..]),
-                (3, 4_004, Some(1_107), false, &[2][..]),
-                (4, 4_004, Some(1_107), false, &[3][..]),
-                (5, 4_004, Some(1_107), false, &[4][..]),
+                (
+                    0,
+                    "main",
+                    0,
+                    "melting_point_main",
+                    None,
+                    crate::skills::SkillSlotRole::Main,
+                    &[0][..]
+                ),
+                (
+                    1,
+                    "electromagnetic_barrage",
+                    0,
+                    "melting_point_electromagnetic_barrage",
+                    Some(1_106),
+                    crate::skills::SkillSlotRole::Extra,
+                    &[5, 6][..]
+                ),
+                (
+                    2,
+                    "energy_diffraction",
+                    0,
+                    "melting_point_energy_diffraction",
+                    Some(1_107),
+                    crate::skills::SkillSlotRole::Extra,
+                    &[1][..]
+                ),
+                (
+                    3,
+                    "energy_diffraction",
+                    1,
+                    "melting_point_energy_diffraction",
+                    Some(1_107),
+                    crate::skills::SkillSlotRole::Extra,
+                    &[2][..]
+                ),
+                (
+                    4,
+                    "energy_diffraction",
+                    2,
+                    "melting_point_energy_diffraction",
+                    Some(1_107),
+                    crate::skills::SkillSlotRole::Extra,
+                    &[3][..]
+                ),
+                (
+                    5,
+                    "energy_diffraction",
+                    3,
+                    "melting_point_energy_diffraction",
+                    Some(1_107),
+                    crate::skills::SkillSlotRole::Extra,
+                    &[4][..]
+                ),
             ]
         );
 
-        let wraith = catalog.units["wraith"].resolve_skill_slots(&HashSet::from([110_181]));
+        let wraith = catalog.resolve_unit_skill_slots("wraith", &HashSet::from([110_181]));
         assert_eq!(wraith.len(), 8);
-        assert!(wraith[..4].iter().all(|s| s.is_main && !s.joins_main_group));
-        assert!(wraith[4..].iter().all(|s| !s.is_main && s.joins_main_group));
+        assert!(
+            wraith[..4]
+                .iter()
+                .all(|s| s.role == crate::skills::SkillSlotRole::Main && !s.joins_main_group)
+        );
+        assert!(
+            wraith[4..]
+                .iter()
+                .all(|s| s.role == crate::skills::SkillSlotRole::Extra && s.joins_main_group)
+        );
         assert_eq!(
             wraith
                 .iter()
@@ -2509,20 +2165,25 @@ mod tests {
         );
 
         let mountain =
-            catalog.units["mountain"].resolve_skill_slots(&HashSet::from([11_020_021, 11_020_022]));
+            catalog.resolve_unit_skill_slots("mountain", &HashSet::from([11_020_021, 11_020_022]));
         let mountain_summary: Vec<_> = mountain
             .iter()
-            .map(|s| (s.slot, s.skill_id, s.weapon_indices.as_slice()))
+            .map(|s| (s.slot, s.slot_id, s.skill_slug, s.weapon_indices.as_slice()))
             .collect();
         assert_eq!(
             mountain_summary,
             vec![
-                (0, 2_002_001, &[3][..]),
-                (1, 2_002_001, &[4][..]),
-                (2, 2_002_001, &[5][..]),
-                (3, 2_002_001, &[6][..]),
-                (4, 2_002_002, &[0, 1][..]),
-                (5, 2_002_003, &[2][..]),
+                (0, "main", "mountain_main", &[3][..]),
+                (1, "main", "mountain_main", &[4][..]),
+                (2, "main", "mountain_main", &[5][..]),
+                (3, "main", "mountain_main", &[6][..]),
+                (
+                    4,
+                    "gun_launched_missile",
+                    "mountain_gun_launched_missile",
+                    &[0, 1][..]
+                ),
+                (5, "smoke_bomb", "mountain_smoke_bomb", &[2][..]),
             ]
         );
     }

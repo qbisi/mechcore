@@ -30,7 +30,7 @@
             "guards": [
               { "op": "alive" },
               { "op": "not", "guard": { "op": "has_permanent_preemption" } },
-              { "op": "ammo_cmp", "cmp": "le", "rhs": 0 }
+              { "op": "ammo_cmp", "pool": "main_ammo", "cmp": "le", "rhs": 0 }
             ]
           },
           "to": "entering",
@@ -39,8 +39,8 @@
             { "op": "try_preempt", "kind": "permanent" },
             { "op": "set_motion_driver", "slot": "bound" },
             { "op": "lock_slot", "slot": "bound" },
-            { "op": "lock_slot", "slot": "incompatible" },
-            { "op": "schedule_timer", "delay_q32": "skill:transition_q32" },
+            { "op": "lock_slot", "slot": "dual_wield" },
+            { "op": "schedule_timer", "delay_q32": 6442450944 },
             { "op": "set_body_enabled", "enabled": false }
           ]
         },
@@ -70,7 +70,7 @@
             "guards": [
               { "op": "alive" },
               { "op": "not", "guard": { "op": "has_permanent_preemption" } },
-              { "op": "ammo_cmp", "cmp": "le", "rhs": 0 }
+              { "op": "ammo_cmp", "pool": "main_ammo", "cmp": "le", "rhs": 0 }
             ]
           },
           "to": "entering",
@@ -79,8 +79,8 @@
             { "op": "try_preempt", "kind": "permanent" },
             { "op": "set_motion_driver", "slot": "bound" },
             { "op": "lock_slot", "slot": "bound" },
-            { "op": "lock_slot", "slot": "incompatible" },
-            { "op": "schedule_timer", "delay_q32": "skill:transition_q32" },
+            { "op": "lock_slot", "slot": "dual_wield" },
+            { "op": "schedule_timer", "delay_q32": 6442450944 },
             { "op": "set_body_enabled", "enabled": false }
           ]
         },

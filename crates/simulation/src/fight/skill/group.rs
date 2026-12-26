@@ -706,7 +706,7 @@ impl Simulation {
             return;
         }
         let turn = actor.arc_weapon_turn_q32();
-        let mode = actor.rules.attack.weapons.mode;
+        let is_side_arm = actor.rules.attack.weapons.is_side_arm;
         let (x, z) = (actor.x_q32, actor.z_q32);
         for (slot, arc) in arcs.iter().enumerate() {
             // Slots without a lock retain their current weapon heading.
@@ -728,7 +728,7 @@ impl Simulation {
             let turned = bearing.map_or(current, |bearing| {
                 rotate_towards_q32(current, bearing, turn)
             });
-            skill.weapon_rotations_q32[slot] = held_within_arc(turned, turret, arc, mode);
+            skill.weapon_rotations_q32[slot] = held_within_arc(turned, turret, arc, is_side_arm);
         }
     }
 
@@ -754,14 +754,14 @@ pub(in crate::fight) fn held_within_arc(
     turned: i64,
     parent: i64,
     arc: &WeaponArc,
-    mode: WeaponMode,
+    is_side_arm: bool,
 ) -> i64 {
     match (arc.left, arc.right) {
         (Some(left), Some(right)) => {
             let full = 360_i64 << 32;
             let rest = clamp_rotation(parent.saturating_add(i64::from(arc.default) << 32));
             // Zero-width non-side-arm mounts remain fixed at their rest heading.
-            if left + right == 0 && mode != WeaponMode::SideArm {
+            if left + right == 0 && !is_side_arm {
                 return rest;
             }
             if left + right == 0 || left + right >= 360 {

@@ -304,8 +304,8 @@ pub(in crate::fight) struct JoinedSlot {
     /// in millidegrees either side.
     pub(in crate::fight) half_angle_mdeg: i64,
     /// Owning technology ID, used to toggle this slot together with the row's
-    /// other skills.
-    pub(in crate::fight) technology: i32,
+    /// other skills (`None` for `unlock: "always"`).
+    pub(in crate::fight) technology: Option<i32>,
 }
 
 /// Attack-range bonus for a main row's grouped slot: ten metres beyond its
@@ -637,11 +637,10 @@ impl ExtraSkill {
     /// limited arc, standalone rows, and side arms all have an independent
     /// transform (turning freely when unconstrained).
     pub(in crate::fight) fn own_transform(&self) -> bool {
-        self.rules.attack.weapons.arcs.is_some()
-            || matches!(
-                self.rules.attack.weapons.mode,
-                crate::rules::WeaponMode::Standalone | crate::rules::WeaponMode::SideArm
-            )
+        let weapons = &self.rules.attack.weapons;
+        weapons.arcs.is_some()
+            || weapons.layout == crate::rules::WeaponLayout::Standalone
+            || weapons.is_side_arm
     }
 }
 
@@ -2546,10 +2545,11 @@ impl Simulation {
         let Some(attacker) = self.skill_attacker(skill_ref) else {
             return false;
         };
-        // Self-splash skills skip target validity checks throughout their blow
-        // even if their initial lock dies during wind-up.
+        // Uninterruptible-windup skills skip target checks throughout their
+        // blow even if their initial lock dies during wind-up.
         !attacker.has_body
-            && !attacker.attack.self_splash
+            && attacker.attack.impact.windup_interrupt
+                != mechcore_document::skills::WindupInterrupt::Uninterruptible
             && !self.target_in_attack_area(skill_ref, target)
     }
 

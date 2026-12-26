@@ -35,7 +35,7 @@ use crate::{
     rules::{
         AttackConfig, AttackPath, AttackTargets, ExtraWeaponConfig, Magazine, MapBuilding,
         MapsConfig, RvoSize, SPACE_UNITS_PER_METER_SCALE as SPACE_UNITS_PER_METER, TowersConfig,
-        UnitConfig, UnitConfigs, UnitDomain, WeaponArc, WeaponMode, WeaponMount,
+        UnitConfig, UnitConfigs, UnitDomain, WeaponArc, WeaponLayout, WeaponMount,
     },
 };
 
@@ -332,8 +332,8 @@ struct Actor {
     life_priority: bool,
     /// Target exclusion records for active chain-hit effects.
     chain_records: chain::ChainRecords,
-    /// Remaining main-skill ammunition before melee-mode transition.
-    ammo: Option<u32>,
+    /// Named shared ammunition pools declared on this unit.
+    ammo_pools: BTreeMap<String, u32>,
     /// True when an active permanent preemptive skill disables the unit's
     /// independent body/turret.
     body_disabled: bool,
@@ -1068,24 +1068,32 @@ impl Simulation {
                     - self.slot_attack_range(skill_ref, Some(0));
                 main.saturating_add(math::space_to_q32(addend))
             }
-            // Extra skills inheriting main range add their configured offset
-            // to the main skill's current Q32.32 attack range.
+            // Extra skills compute effective range from `policy.range_source`
+            // and `policy.modifiers.{attributes, range_channel}`.
             SkillSlot::Extra(index) => {
+                use mechcore_document::skills::{
+                    AttributeChannelScope, RangeChannelScope, RangeSource,
+                };
                 let extra = &self.actors[&id].skills.extras[index];
-                if extra.rules.use_main_skill_range || extra.skill.is_grouped() {
-                    self.main_attack_range_q32(id)
-                        .saturating_add(math::space_to_q32(extra.rules.attack.range()))
-                } else if extra.rules.attack.melee {
-                    math::space_to_q32(extra.rules.attack.range())
-                } else {
-                    self.actors[&id]
-                        .stats
-                        .extra_attack_range_q32(
-                            extra.rules.attack.range(),
-                            (extra.rules.damage_rate <= 0.0)
-                                .then_some(extra.skill_corrections.as_slice()),
-                        )
-                        .expect("the layout verified the skill's range corrections")
+                match extra.rules.policy.range_source {
+                    RangeSource::MainPlusOffset { offset } => self
+                        .main_attack_range_q32(id)
+                        .saturating_add(math::space_to_q32(crate::rules::quantize_space(offset))),
+                    RangeSource::Own => {
+                        if extra.rules.attack.melee
+                            || extra.rules.policy.modifiers.range_channel == RangeChannelScope::None
+                        {
+                            math::space_to_q32(extra.rules.attack.range())
+                        } else {
+                            let own = (extra.rules.policy.modifiers.attributes
+                                == AttributeChannelScope::Own)
+                                .then_some(extra.skill_corrections.as_slice());
+                            self.actors[&id]
+                                .stats
+                                .extra_attack_range_q32(extra.rules.attack.range(), own)
+                                .expect("the layout verified the skill's range corrections")
+                        }
+                    }
                 }
             }
         }
@@ -1109,21 +1117,21 @@ impl Simulation {
             }
             SkillSlot::Extra(index) => {
                 let rules = &actor.skills.extras[index].rules;
-                match &rules.attack.path {
+                match (&rules.attack.path, &rules.damage_amount) {
                     // Rated extra laser skills ramp from scaled base damage at step 0.
-                    crate::rules::AttackPath::Laser { damage_multipliers }
-                        if rules.damage_rate > 0.0 =>
-                    {
-                        self.skill_damage_stats(skill_ref, 0)
-                            .expect("the layout verified the extra damage corrections")
-                            .ramped_laser_damage(
-                                actor.rules.attack.base_damage,
-                                damage_multipliers,
-                                (rules.damage_rate, 0),
-                                (0, UnitDomain::Ground),
-                                true,
-                            )
-                    }
+                    (
+                        crate::rules::AttackPath::Laser { damage_multipliers },
+                        Some(mechcore_document::skills::DamageAmount::RateOfMain { rate }),
+                    ) => self
+                        .skill_damage_stats(skill_ref, 0)
+                        .expect("the layout verified the extra damage corrections")
+                        .ramped_laser_damage(
+                            actor.rules.attack.base_damage,
+                            damage_multipliers,
+                            (*rate, 0),
+                            (0, UnitDomain::Ground),
+                            true,
+                        ),
                     _ => self
                         .extra_skill_damage(actor, &actor.skills.extras[index], skill_ref, None)
                         .expect("the layout verified the extra damage corrections"),

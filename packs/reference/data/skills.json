@@ -1,0 +1,176 @@
+{
+  "skills": {
+    "brawler_main": {
+      "targeting": {
+        "targets": { "ground": true, "air": false },
+        "range": 1,
+        "attack_half_angle": 45,
+        "lock_target": true,
+        "quick_switch_target": false,
+        "melee": true
+      },
+      "cadence": {
+        "timing": { "interval": 1.0, "interval_offset": 0.1, "initial_cooldown": 0, "prepare": 0.2, "attack_point": 0.1, "backswing": 0, "cooling": 0.1 }
+      },
+      "delivery": { "type": "instant" },
+      "impact": { "splash_radius": 5 },
+      "effects": {
+        "on_hit": [
+          { "type": "damage", "amount": { "kind": "flat", "value": 3000 } }
+        ]
+      }
+    },
+    "guardian_main": {
+      "targeting": {
+        "targets": { "ground": true, "air": false },
+        "range": 110,
+        "attack_half_angle": 25,
+        "lock_target": true,
+        "quick_switch_target": true
+      },
+      "cadence": {
+        "timing": { "interval": 2.4, "interval_offset": 0.3, "initial_cooldown": 0, "prepare": 0.4, "attack_point": 0.1, "backswing": 0, "cooling": 0.2 }
+      },
+      "delivery": {
+        "type": "projectile",
+        "count": 1,
+        "release_interval": 0.2,
+        "speed": 300,
+        "target_offset_radius": 0,
+        "evenly_allocate_targets": false,
+        "extra_search_range": 0,
+        "pre_flight_height": 0,
+        "simulated_motion": false,
+        "interceptible": false,
+        "max_life": 0
+      },
+      "impact": { "splash_radius": 8 },
+      "effects": {
+        "on_hit": [
+          { "type": "damage", "amount": { "kind": "flat", "value": 2500 } }
+        ]
+      }
+    },
+    "gunship_main": {
+      "targeting": {
+        "targets": { "ground": true, "air": true },
+        "range": 80,
+        "attack_half_angle": 30,
+        "lock_target": true,
+        "quick_switch_target": true
+      },
+      "cadence": {
+        "timing": { "interval": 1.6, "interval_offset": 0.2, "initial_cooldown": 0, "prepare": 0.2, "attack_point": 0.1, "backswing": 0, "cooling": 0.1 }
+      },
+      "delivery": {
+        "type": "projectile",
+        "count": 1,
+        "release_interval": 0.2,
+        "speed": 400,
+        "target_offset_radius": 0,
+        "evenly_allocate_targets": false,
+        "extra_search_range": 0,
+        "pre_flight_height": 0,
+        "simulated_motion": false,
+        "interceptible": false,
+        "max_life": 0
+      },
+      "effects": {
+        "on_hit": [
+          { "type": "damage", "amount": { "kind": "flat", "value": 400 } }
+        ]
+      }
+    },
+    "sniper_main": {
+      "targeting": {
+        "targets": { "ground": true, "air": true },
+        "range": 140,
+        "attack_half_angle": 20,
+        "lock_target": true,
+        "quick_switch_target": true
+      },
+      "cadence": {
+        "timing": { "interval": 3.0, "interval_offset": 0.4, "initial_cooldown": 0, "prepare": 0.5, "attack_point": 0.1, "backswing": 0, "cooling": 0.2 }
+      },
+      "delivery": {
+        "type": "projectile",
+        "count": 1,
+        "release_interval": 0.2,
+        "speed": 500,
+        "target_offset_radius": 0,
+        "evenly_allocate_targets": false,
+        "extra_search_range": 0,
+        "pre_flight_height": 0,
+        "simulated_motion": false,
+        "interceptible": false,
+        "max_life": 0
+      },
+      "effects": {
+        "on_hit": [
+          { "type": "damage", "amount": { "kind": "flat", "value": 2000 } }
+        ]
+      }
+    },
+    "tank_main": {
+      "targeting": {
+        "targets": { "ground": true, "air": false },
+        "range": 95,
+        "attack_half_angle": 25,
+        "lock_target": true,
+        "quick_switch_target": true
+      },
+      "cadence": {
+        "timing": { "interval": 4.0, "interval_offset": 0.4, "initial_cooldown": 0, "prepare": 0.3, "attack_point": 0.1, "backswing": 0, "cooling": 0.2 }
+      },
+      "delivery": {
+        "type": "projectile",
+        "count": 1,
+        "release_interval": 0.2,
+        "speed": 320,
+        "target_offset_radius": 0,
+        "evenly_allocate_targets": false,
+        "extra_search_range": 0,
+        "pre_flight_height": 0,
+        "simulated_motion": false,
+        "interceptible": false,
+        "max_life": 0
+      },
+      "impact": { "splash_radius": 6 },
+      "effects": {
+        "on_hit": [
+          { "type": "damage", "amount": { "kind": "flat", "value": 600 } }
+        ]
+      }
+    },
+    "trooper_main": {
+      "targeting": {
+        "targets": { "ground": true, "air": true },
+        "range": 75,
+        "attack_half_angle": 25,
+        "lock_target": true,
+        "quick_switch_target": true
+      },
+      "cadence": {
+        "timing": { "interval": 1.5, "interval_offset": 0.2, "initial_cooldown": 0, "prepare": 0.2, "attack_point": 0.1, "backswing": 0, "cooling": 0.1 }
+      },
+      "delivery": {
+        "type": "projectile",
+        "count": 1,
+        "release_interval": 0.2,
+        "speed": 360,
+        "target_offset_radius": 0,
+        "evenly_allocate_targets": false,
+        "extra_search_range": 0,
+        "pre_flight_height": 0,
+        "simulated_motion": false,
+        "interceptible": false,
+        "max_life": 0
+      },
+      "effects": {
+        "on_hit": [
+          { "type": "damage", "amount": { "kind": "flat", "value": 60 } }
+        ]
+      }
+    }
+  }
+}

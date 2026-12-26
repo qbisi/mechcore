@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use mechcore_document::build_catalog as bc;
+use mechcore_document::{build_catalog as bc, skills as sk};
 
 use crate::{Error, Result};
 
@@ -37,9 +37,19 @@ impl TryFrom<f64> for CollisionRadius {
 pub(crate) struct UnitConfig {
     pub(crate) type_name: String,
     pub(crate) unit_type_id: u32,
-    /// Main skill identifier, used to order the main skill among the unit's
-    /// active skills.
-    pub(crate) main_skill: i32,
+    /// Slot ID, update order, and skill slug of the unit's main skill slot.
+    pub(crate) main_slot_id: String,
+    pub(crate) main_order: i32,
+    pub(crate) main_skill_slug: String,
+    /// Resolved modifier/range/EMP/ammo-pool policy for the main skill slot.
+    pub(crate) main_policy: bc::ResolvedSlotPolicy,
+    /// Optional explicit shield damage, direct buff, and terrain effect declared
+    /// on the main skill's `effects.on_hit`.
+    pub(crate) main_shield_damage: Option<i64>,
+    pub(crate) main_buff: Option<BuffSpec>,
+    pub(crate) main_terrain: Option<SkillTerrainConfig>,
+    /// Shared ammunition pools declared on this unit.
+    pub(crate) ammo_pools: BTreeMap<String, sk::AmmoPoolSpec>,
     pub(crate) formation: FormationConfig,
     pub(crate) domain: UnitDomain,
     /// Unit size classification.
@@ -60,20 +70,20 @@ pub(crate) struct UnitConfig {
     /// surface to attack.
     pub(crate) underground: Option<UndergroundConfig>,
     pub(crate) attack: AttackConfig,
-    /// Extra weapon skills unlocked by unit technologies alongside the main
-    /// skill.
+    /// Extra weapon skills declared in `skill_slots` alongside the main skill.
     pub(crate) extra_weapons: Vec<ExtraWeaponConfig>,
     /// Explosion parameters when the main skill destroys its owner and deals
     /// area damage on death.
     pub(crate) explosion: Option<ExplosionConfig>,
 }
 
-/// Production-line parameters for a support skill: spawned unit type, level
-/// inheritance, batch and concurrent-alive caps (0 for unbounded), units per
-/// batch, spawn interval in seconds, appear delay in seconds, coordinate frame,
-/// and right/forward spawn offsets in metres.
+/// Production-line parameters for a `gate_production` skill: optional MCFR
+/// source identity, spawned unit type, level rule, batch and concurrent-alive
+/// caps (0 for unbounded), units per batch, spawn interval in seconds, appear
+/// delay in seconds, coordinate frame, and right/forward spawn offsets in metres.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct TechnologyProduction {
+    pub(crate) source_id: Option<i32>,
     pub(crate) unit_type_id: u32,
     pub(crate) level: ProductionLevel,
     pub(crate) max_batch: u32,
@@ -89,6 +99,7 @@ pub(crate) struct TechnologyProduction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProductionLevel {
     Parent,
+    Fixed(u32),
 }
 
 /// Coordinate frame rotating a production line's spawn offsets: either the
@@ -105,62 +116,58 @@ pub(crate) struct ProductionOffset {
     pub(crate) y: f64,
 }
 
-/// Extra weapon technology configuration and its associated skill definition.
+/// Terrain effect declared on a skill's `effects.on_hit`.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SkillTerrainConfig {
+    pub(crate) kind: bc::SkillTerrainKind,
+    pub(crate) radius: Option<f64>,
+    pub(crate) life_time: Option<f64>,
+    pub(crate) fire_life_time: Option<f64>,
+    pub(crate) rounds: u32,
+    pub(crate) attack_range_rate: Option<f64>,
+    pub(crate) buff: Option<BuffSpec>,
+}
+
+impl SkillTerrainConfig {
+    /// Returns the fog attack-range rate quantized to raw Q32.32.
+    pub(crate) fn attack_range_rate_q32(&self) -> i64 {
+        readable_q32(self.attack_range_rate.unwrap_or(0.0))
+    }
+}
+
+/// Extra weapon slot configuration and its compiled [`SkillSpec`] definition.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ExtraWeaponConfig {
-    pub(crate) technology: i32,
-    pub(crate) skill: i32,
-    /// When `true`, this skill inherits the unit's main skill attack range.
-    pub(crate) use_main_skill_range: bool,
-    /// Per-level flat damage table used when `damage_rate` is zero.
-    pub(crate) damage_by_level: Vec<i64>,
-    /// Fraction of the unit's level-scaled base damage dealt when positive.
-    pub(crate) damage_rate: f64,
-    /// When `true`, equipment skill modifiers do not apply to this skill.
-    pub(crate) ignore_equipment: bool,
-    /// When `true` on a non-reloading skill, projectiles draw from the unit's
-    /// shared ammunition pool alongside the main skill.
-    pub(crate) loading_type: bool,
-    /// Explicit damage dealt to energy shields when non-negative, overriding
-    /// normal hit damage against shields.
+    pub(crate) slot_id: String,
+    pub(crate) order: i32,
+    pub(crate) skill_slug: String,
+    /// Unlocking technology ID, or `None` when `unlock: "always"`.
+    pub(crate) technology: Option<i32>,
+    /// Fight-entry initial state (`Active`, `Gated`, or `Locked`).
+    pub(crate) initial_state: bc::SlotInitialState,
+    /// Whether this slot is withheld while its owner is flank/ambush travelling
+    /// and installed on arrival.
+    pub(crate) deferred_on_travel: bool,
+    /// Whether this slot's weapons join the host's main weapon group.
+    pub(crate) joins_main_group: bool,
+    /// Optional range-offset / attack-angle overrides for `join_group` slots.
+    pub(crate) join_overrides: Option<bc::SlotOverrides>,
+    /// Resolved modifier-routing, range-source, EMP, and ammo-pool policy.
+    pub(crate) policy: bc::ResolvedSlotPolicy,
+    /// Primary damage amount model declared in `effects.on_hit`, if any.
+    pub(crate) damage_amount: Option<bc::DamageAmount>,
+    /// Explicit damage dealt to energy shields when present, overriding normal
+    /// hit damage against shields.
     pub(crate) shield_damage: Option<i64>,
-    /// Ground fire left on impact, if this skill produces fire terrain.
-    pub(crate) fire: Option<ExtraWeaponFire>,
-    /// Oil terrain left on impact, if this skill produces oil terrain.
-    pub(crate) oil: Option<ExtraWeaponOil>,
-    /// Fog terrain left on impact, if this skill produces fog terrain.
-    pub(crate) fog: Option<ExtraWeaponFog>,
-    /// Buff written on struck targets (or standing oil targets).
+    /// Terrain left on impact (`fire`, `oil`, `fog`, or `acid`).
+    pub(crate) terrain: Option<SkillTerrainConfig>,
+    /// Direct buff written on struck targets.
     pub(crate) buff: Option<BuffSpec>,
-    /// Production line gated by this support skill when a batch is due.
+    /// Production line gated by this `gate_production` skill when a batch is due.
     pub(crate) production: Option<TechnologyProduction>,
-    /// Permanent preemptive skill that replaces the main skill once its
-    /// activation condition holds.
-    pub(crate) preemptive: Option<PermanentPreemptive>,
-    /// Preemptive low-life triggered strike skill with per-trigger life
-    /// thresholds.
-    pub(crate) rocket_punch: Option<RocketPunch>,
-    /// Explosion parameters triggered when the unit dies.
+    /// Self-destruct explosion parameters triggered via `on_cast.self_destruct`.
     pub(crate) explosion: Option<ExplosionConfig>,
     pub(crate) attack: AttackConfig,
-}
-
-/// Activation condition for a permanent preemptive skill: either life falling
-/// to or below `life_below` of maximum (optionally applying `buff`), or
-/// depleting the unit's pooled ammunition (`ammo_empty`).
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct PermanentPreemptive {
-    pub(crate) life_below: Option<f64>,
-    pub(crate) buff: Option<BuffSpec>,
-    pub(crate) ammo_empty: Option<AmmoEmpty>,
-}
-
-/// Ammunition-depletion transition parameters for a permanent preemptive
-/// skill: takeover delay in seconds and extra skill IDs locked upon activation.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct AmmoEmpty {
-    pub(crate) transition: f64,
-    pub(crate) incompatible: Vec<i32>,
 }
 
 /// Shared core buff specification embedded by unit/technology buff configs,
@@ -211,14 +218,36 @@ pub(crate) struct BuffSpec {
 }
 
 impl BuffSpec {
-    /// Builds a [`BuffSpec`] from a catalog unit/technology buff config.
-    pub(crate) fn from_catalog_config(src: &bc::BuffConfig) -> Self {
+    /// Builds a [`BuffSpec`] from a human-readable [`bc::SkillBuffSpec`].
+    pub(crate) fn from_skill_buff(src: &bc::SkillBuffSpec) -> Self {
         Self {
             id: src.id,
             divide: src.divide,
             additive: src.additive,
             duration_q32: metres_q32(src.duration),
             step_q32: metres_q32(src.step_time),
+            debuff: src.debuff,
+            invincible: src.invincible,
+            disables_technology: src.disable_technology,
+            move_speed_value: quantize_i64(src.move_speed_value, 1.0),
+            move_speed_rate: readable_q32(src.move_speed_rate),
+            amplify_damage_rate: readable_q32(src.amplify_damage_rate),
+            attack_range_value: quantize_i64(src.attack_range_value, 1.0),
+            attack_range_rate: readable_q32(src.attack_range_rate),
+            extra_attack_range_rate: readable_q32(src.extra_attack_range_rate),
+            current_life_rate: readable_q32(src.current_life_rate),
+            ..Self::default()
+        }
+    }
+
+    /// Builds a [`BuffSpec`] from an inline `behaviors_v1` [`mechcore_document::FsmBuffSpec`].
+    pub(crate) fn from_fsm_buff(src: &mechcore_document::FsmBuffSpec) -> Self {
+        Self {
+            id: src.id,
+            divide: src.divide,
+            additive: src.additive,
+            duration_q32: src.duration_q32,
+            step_q32: src.step_q32,
             debuff: src.debuff,
             invincible: src.invincible,
             disables_technology: src.disable_technology,
@@ -317,24 +346,17 @@ impl BuffSpec {
     }
 }
 
-/// Death-explosion parameters: deals `damage` scaled by `damage_multiplier`
-/// within the skill's splash radius, optionally hitting allies and leaving fire.
+/// Death-explosion parameters: deals `amount` within the skill's splash radius,
+/// optionally hitting allies and leaving fire.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ExplosionConfig {
-    pub(crate) damage: ExplosionDamage,
-    pub(crate) damage_multiplier: f64,
+    /// Level-1 static attack base carried by self-destruct skills for MCFR
+    /// `attack_damage` snapshots and `owner_stat(attack)` explosions.
+    pub(crate) attack_base: i64,
+    pub(crate) amount: bc::ExplosionAmount,
     /// When `true`, the explosion damages friendly units as well as enemies.
     pub(crate) friendly_fire: bool,
     pub(crate) dead_fire: Option<DeadFire>,
-}
-
-/// Base quantity scaled by an explosion's damage multiplier: skill attack
-/// damage, unit maximum life, or the unit's current life prior to self-destruction.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ExplosionDamage {
-    Attack,
-    MaxLife,
-    CurrentLife,
 }
 
 /// Ground fire left on death: burn duration in seconds and radius in metres.
@@ -342,43 +364,6 @@ pub(crate) enum ExplosionDamage {
 pub(crate) struct DeadFire {
     pub(crate) life_time: f64,
     pub(crate) radius: f64,
-}
-
-/// Per-level burn duration (in seconds) of ground fire left by an extra weapon hit.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ExtraWeaponFire {
-    pub(crate) life_time: Vec<f64>,
-}
-
-/// Oil terrain left by an extra weapon hit: per-level burn duration in seconds
-/// once ignited. Its radius matches the skill's splash radius and it persists
-/// for one round with no fixed combat timer.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ExtraWeaponOil {
-    pub(crate) fire_life_time: Vec<f64>,
-}
-
-/// Trigger thresholds (fractions of max life) and maximum trigger count per
-/// round for a low-life preemptive strike skill.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct RocketPunch {
-    pub(crate) life_conditions: Vec<f64>,
-    pub(crate) trigger_count: u32,
-}
-
-/// Fog terrain left by an extra weapon hit: attack-range rate applied to
-/// ranged skills of units inside the fog. Its radius matches the skill's
-/// splash radius and it persists for one round with no fixed combat timer.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ExtraWeaponFog {
-    pub(crate) attack_range_rate: f64,
-}
-
-impl ExtraWeaponFog {
-    /// Returns the attack-range rate quantized to raw Q32.32.
-    pub(crate) fn attack_range_rate_q32(&self) -> i64 {
-        readable_q32(self.attack_range_rate)
-    }
 }
 
 /// Underground movement timing (in seconds) and range (in metres).
@@ -523,11 +508,9 @@ pub(crate) struct AttackConfig {
     /// When `true`, target search scores candidates relative to each weapon's
     /// default rest rotation.
     pub(crate) default_rotation_search: bool,
-    /// When `true`, splash radius is centred on the attacking unit rather than
-    /// the impact point.
-    pub(crate) self_splash: bool,
-    /// Expanding splash wave parameters, if the splash grows outward in steps.
-    pub(crate) diffusion: Option<Diffusion>,
+    /// Impact center, windup interruption, stealth retention, shield blocking,
+    /// and optional expanding wave geometry.
+    pub(crate) impact: SkillImpact,
     /// Side-arm targeting and delay parameters for side-arm weapon skills.
     pub(crate) side_arm: Option<SideArm>,
     pub(crate) path: AttackPath,
@@ -535,18 +518,28 @@ pub(crate) struct AttackConfig {
     pub(crate) magazine: Option<Magazine>,
 }
 
-/// Expanding splash parameters: every `interval` seconds the splash radius
-/// grows by `speed` metres until reaching the skill's full splash radius.
+/// Compiled impact geometry and visibility flags from [`bc::SkillImpact`].
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Diffusion {
-    pub(crate) interval: f64,
-    pub(crate) speed: f64,
+pub(crate) struct SkillImpact {
+    pub(crate) origin: bc::ImpactOrigin,
+    pub(crate) windup_interrupt: bc::WindupInterrupt,
+    pub(crate) retained_reaches_stealth: bool,
+    pub(crate) shield_blocks_center: bool,
+    pub(crate) wave: Option<ImpactWave>,
 }
 
-impl Diffusion {
+/// Expanding splash parameters: every `interval` seconds the splash radius
+/// grows by `step_radius` metres until reaching the skill's full splash radius.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ImpactWave {
+    pub(crate) interval: f64,
+    pub(crate) step_radius: f64,
+}
+
+impl ImpactWave {
     /// How much further the splash reaches each step, in space units.
     pub(crate) fn step_radius(&self) -> i64 {
-        quantize_i64(self.speed, SPACE_UNITS_PER_METER)
+        quantize_i64(self.step_radius, SPACE_UNITS_PER_METER)
     }
 }
 
@@ -600,11 +593,13 @@ pub(crate) struct AttackTiming {
     pub(crate) cooling: f64,
 }
 
-pub(crate) use mechcore_document::build_catalog::WeaponMode;
+pub(crate) use mechcore_document::skills::WeaponLayout;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WeaponTopology {
-    pub(crate) mode: WeaponMode,
+    pub(crate) layout: WeaponLayout,
+    /// Whether this slot is scheduled as a side arm alternating with the main skill.
+    pub(crate) is_side_arm: bool,
     /// Pack-defined weapon indices in firing order.
     pub(crate) indices: Vec<i32>,
     pub(crate) per_skill: u32,
@@ -965,7 +960,7 @@ impl UnitConfigs {
         let configs = raw
             .units
             .iter()
-            .map(|(name, spec)| unit_config_from_catalog(name, spec))
+            .map(|(name, spec)| unit_config_from_catalog(raw, name, spec))
             .collect::<Result<Vec<_>>>()?;
         Self::from_configs(configs)
     }
@@ -1100,29 +1095,30 @@ impl UnitConfig {
     /// naming the unit, rather than reaching a path written for another shape.
     pub(crate) fn fired(&self) -> Result<()> {
         let weapons = &self.attack.weapons;
-        let why = match (&self.attack.path, weapons.mode) {
+        let why = match (&self.attack.path, weapons.layout) {
+            _ if weapons.is_side_arm => "fires a side arm as its main skill",
             // A single-weapon group fires one attack regardless of topology.
-            (_, WeaponMode::Group) if weapons.count() == 1 => return Ok(()),
+            (_, WeaponLayout::Group) if weapons.count() == 1 => return Ok(()),
             // Supported grouped topologies: direct-attack fusillades and
             // non-fusillade projectile groups that distribute targets.
-            (AttackPath::Direct, WeaponMode::Group) if weapons.fusillade == Some(true) => {
+            (AttackPath::Direct, WeaponLayout::Group) if weapons.fusillade == Some(true) => {
                 return Ok(());
             }
-            (AttackPath::Projectile { .. }, WeaponMode::Group)
+            (AttackPath::Projectile { .. }, WeaponLayout::Group)
                 if weapons.fusillade == Some(false) =>
             {
                 return Ok(());
             }
-            // Normal skills and standalone multi-weapon projectile skills.
-            (_, WeaponMode::Normal) | (AttackPath::Projectile { .. }, WeaponMode::Standalone) => {
+            // Single-slot skills and standalone multi-weapon projectile skills.
+            (_, WeaponLayout::Single)
+            | (AttackPath::Projectile { .. }, WeaponLayout::Standalone) => {
                 return Ok(());
             }
-            (_, WeaponMode::SideArm) => "fires a side arm as its main skill",
-            (_, WeaponMode::Group) if weapons.fusillade == Some(true) => {
+            (_, WeaponLayout::Group) if weapons.fusillade == Some(true) => {
                 "fires a fusillade of weapons that do not strike"
             }
-            (_, WeaponMode::Group) => "groups weapons that fire no projectile",
-            (_, WeaponMode::Standalone) => "fires standalone weapons",
+            (_, WeaponLayout::Group) => "groups weapons that fire no projectile",
+            (_, WeaponLayout::Standalone) => "fires standalone weapons",
         };
         Err(Error::new(format!(
             "unit {:?} {why}, which the kernel does not",
@@ -1230,7 +1226,7 @@ impl AttackConfig {
             true,
         )?;
         self.weapons.validate()?;
-        if (self.weapons.mode == WeaponMode::SideArm) != self.side_arm.is_some() {
+        if self.weapons.is_side_arm != self.side_arm.is_some() {
             return Err(Error::new(
                 "attack states side_arm exactly when its weapons are a side arm",
             ));
@@ -1485,12 +1481,6 @@ impl WeaponTopology {
         u32::try_from(self.indices.len()).expect("a weapon list fits u32")
     }
 
-    /// Whether this grouped weapon topology creates more than one sub-skill
-    /// slot (`count / per_skill > 1`).
-    pub(crate) fn makes_group(&self) -> bool {
-        self.mode == WeaponMode::Group && self.count() / self.per_skill > 1
-    }
-
     /// The pack-defined weapon index at this position.
     pub(crate) fn index(&self, position: usize) -> i32 {
         self.indices[position]
@@ -1512,8 +1502,8 @@ impl WeaponTopology {
         let group_fields_are_complete =
             self.fusillade.is_some() && self.allow_same_target.is_some();
         let has_any_group_field = self.fusillade.is_some() || self.allow_same_target.is_some();
-        if (self.mode == WeaponMode::Group && !group_fields_are_complete)
-            || (self.mode != WeaponMode::Group && has_any_group_field)
+        if (self.layout == WeaponLayout::Group && !group_fields_are_complete)
+            || (self.layout != WeaponLayout::Group && has_any_group_field)
         {
             return Err(Error::new(
                 "group weapon topology requires fusillade and allow_same_target only for group mode",
@@ -1564,6 +1554,16 @@ fn quantize_i64(value: f64, scale: f64) -> i64 {
     (value * scale).round() as i64
 }
 
+/// Converts catalog metres to kernel space units (millimetres).
+pub(crate) fn quantize_space(metres: f64) -> i64 {
+    quantize_i64(metres, SPACE_UNITS_PER_METER)
+}
+
+/// Converts catalog degrees to kernel millidegrees.
+pub(crate) fn quantize_angle(degrees: f64) -> i64 {
+    quantize_i64(degrees, MILLIDEGREES_PER_DEGREE)
+}
+
 /// Converts metres or seconds in the build catalog to the nearest Q32.32 value.
 pub(crate) fn metres_q32(value: f64) -> i64 {
     quantize_i64(value, 4_294_967_296.0)
@@ -1580,11 +1580,48 @@ fn quantize_u64(value: f64, scale: f64) -> u64 {
     (value * scale).round() as u64
 }
 
-fn unit_config_from_catalog(type_name: &str, src: &bc::UnitSpec) -> Result<UnitConfig> {
+fn unit_config_from_catalog(
+    raw: &bc::BuildCatalog,
+    type_name: &str,
+    src: &bc::UnitSpec,
+) -> Result<UnitConfig> {
+    let (main_slot_id, main_slot) = src
+        .skill_slots
+        .iter()
+        .find(|(_, slot)| slot.role == bc::SkillSlotRole::Main)
+        .ok_or_else(|| Error::new(format!("unit {type_name:?} declares no main skill slot")))?;
+    let main_skill = raw.skills.get(&main_slot.skill).ok_or_else(|| {
+        Error::new(format!(
+            "unit {type_name:?} main slot references unknown skill {:?}",
+            main_slot.skill
+        ))
+    })?;
+    let unit_techs = raw.technologies.get(type_name);
+    let mut extras: Vec<(&str, &sk::SkillSlotSpec)> = src
+        .skill_slots
+        .iter()
+        .filter(|(_, slot)| slot.role == bc::SkillSlotRole::Extra)
+        .map(|(id, slot)| (id.as_str(), slot))
+        .collect();
+    extras.sort_by_key(|(_, slot)| slot.order);
+    let extra_weapons = extras
+        .into_iter()
+        .map(|(slot_id, slot)| extra_weapon_from_slot(raw, type_name, unit_techs, slot_id, slot))
+        .collect::<Result<Vec<_>>>()?;
+
     Ok(UnitConfig {
         type_name: type_name.to_owned(),
         unit_type_id: src.id,
-        main_skill: src.main_skill,
+        main_slot_id: main_slot_id.clone(),
+        main_order: main_slot.order,
+        main_skill_slug: main_slot.skill.clone(),
+        main_policy: main_slot.effective_policy(),
+        main_shield_damage: main_skill.shield_override(),
+        main_buff: main_skill
+            .direct_buff_effect()
+            .map(BuffSpec::from_skill_buff),
+        main_terrain: main_skill.terrain_effect().map(skill_terrain_from_catalog),
+        ammo_pools: src.ammo_pools.clone(),
         formation: FormationConfig {
             members: src.formation.members,
             slot_size: src.formation.slot_size,
@@ -1626,50 +1663,148 @@ fn unit_config_from_catalog(type_name: &str, src: &bc::UnitSpec) -> Result<UnitC
             exit_keep: u.exit_keep,
             attack_range: u.attack_range,
         }),
-        attack: attack_config_from_catalog(&src.attack),
-        extra_weapons: src
-            .extra_weapons
-            .iter()
-            .map(extra_weapon_from_catalog)
-            .collect(),
-        explosion: src.explosion.as_ref().map(explosion_from_catalog),
+        attack: attack_config_from_slot_and_skill(main_slot, main_skill),
+        extra_weapons,
+        explosion: main_skill
+            .self_destruct_effect()
+            .map(explosion_from_self_destruct),
     })
 }
 
+/// Compiles a host [`bc::SkillSlotSpec`] and its [`bc::SkillSpec`] into the
+/// kernel's [`AttackConfig`] (shared by units and constructions).
 #[allow(clippy::too_many_lines)]
-pub(crate) fn attack_config_from_catalog(src: &bc::AttackConfig) -> AttackConfig {
+pub(crate) fn attack_config_from_slot_and_skill(
+    slot: &sk::SkillSlotSpec,
+    skill: &sk::SkillSpec,
+) -> AttackConfig {
+    let t = &skill.targeting;
+    let tm = &skill.cadence.timing;
+    let topo = &slot.topology;
+    let side_arm = match slot.scheduling {
+        bc::SlotScheduling::SideArm {
+            search_range,
+            fire_delay,
+            ..
+        } => Some(SideArm {
+            search_range,
+            fire_delay,
+        }),
+        _ => None,
+    };
+    let path = match &skill.delivery {
+        bc::SkillDelivery::Projectile {
+            count,
+            release_interval,
+            speed,
+            target_offset_radius,
+            evenly_allocate_targets,
+            extra_search_range,
+            pre_flight_height,
+            simulated_motion,
+            interceptible,
+            max_life,
+        } => AttackPath::Projectile {
+            count: *count,
+            release_interval: *release_interval,
+            speed: *speed,
+            target_offset_radius: *target_offset_radius,
+            evenly_allocate_targets: *evenly_allocate_targets,
+            extra_search_range: *extra_search_range,
+            pre_flight_height: *pre_flight_height,
+            simulated_motion: *simulated_motion,
+            interceptible: *interceptible,
+            max_life: *max_life,
+        },
+        bc::SkillDelivery::Instant => {
+            if skill.is_self_destruct() {
+                AttackPath::Suicide
+            } else if let Some(bc::CadenceGate::AroundEnemyCount {
+                select_radius,
+                target_count,
+            }) = skill.cadence.gate
+            {
+                AttackPath::Around {
+                    select_radius,
+                    target_count,
+                }
+            } else {
+                AttackPath::Direct
+            }
+        }
+        bc::SkillDelivery::Laser { damage_multipliers } => AttackPath::Laser {
+            damage_multipliers: damage_multipliers.clone(),
+        },
+        bc::SkillDelivery::ControlBeam {
+            warmup_attack_count,
+            warmup_damage_multiplier,
+            keeps_buffs,
+        } => AttackPath::ControlBeam {
+            warmup_attack_count: *warmup_attack_count,
+            warmup_damage_multiplier: *warmup_damage_multiplier,
+            keeps_buffs: keeps_buffs.clone(),
+        },
+        bc::SkillDelivery::Sweep {
+            perpendicular,
+            length,
+            width,
+            sweeps,
+            damage_times,
+            damage_interval,
+            damage_delay,
+            hit_caps,
+        } => AttackPath::Sweep {
+            perpendicular: *perpendicular,
+            length: *length,
+            width: *width,
+            sweeps: *sweeps,
+            damage_times: *damage_times,
+            damage_interval: *damage_interval,
+            damage_delay: *damage_delay,
+            hit_caps: hit_caps
+                .iter()
+                .map(|cap| SweepHitCap {
+                    radius: cap.radius,
+                    hits: cap.hits,
+                })
+                .collect(),
+        },
+        bc::SkillDelivery::GateProduction { .. } => AttackPath::Support,
+    };
+
     AttackConfig {
-        projectile_strength: src.projectile_strength,
-        base_damage: src.base_damage,
-        min_range: src.min_range,
-        range: src.range,
-        attack_half_angle: src.attack_half_angle,
+        projectile_strength: skill.projectile_strength(),
+        base_damage: skill.static_base_damage(),
+        min_range: t.min_range,
+        range: t.range,
+        attack_half_angle: t.attack_half_angle,
         targets: AttackTargets {
-            ground: src.targets.ground,
-            air: src.targets.air,
+            ground: t.targets.ground,
+            air: t.targets.air,
         },
-        lock_target: src.lock_target,
-        quick_switch_target: src.quick_switch_target,
+        lock_target: t.lock_target,
+        quick_switch_target: t.quick_switch_target,
         timing: AttackTiming {
-            interval: src.timing.interval,
-            interval_offset: src.timing.interval_offset,
-            initial_cooldown: src.timing.initial_cooldown,
-            prepare: src.timing.prepare,
-            attack_point: src.timing.attack_point,
-            backswing: src.timing.backswing,
-            cooling: src.timing.cooling,
+            interval: tm.interval,
+            interval_offset: tm.interval_offset,
+            initial_cooldown: tm.initial_cooldown,
+            prepare: tm.prepare,
+            attack_point: tm.attack_point,
+            backswing: tm.backswing,
+            cooling: tm.cooling,
         },
-        splash_radius: src.splash_radius,
-        fire_damage: src.fire_damage,
+        splash_radius: skill.impact.splash_radius,
+        fire_damage: skill.ignites_oil(),
         weapons: WeaponTopology {
-            mode: src.weapons.mode,
-            indices: src.weapons.indices.clone(),
-            per_skill: src.weapons.per_skill,
-            fusillade: src.weapons.fusillade,
-            allow_same_target: src.weapons.allow_same_target,
-            rotation_speed: src.weapons.rotation_speed,
-            fixed_to_body: src.weapons.fixed_to_body,
-            arcs: src.weapons.arcs.as_ref().map(|arcs| {
+            layout: topo.layout,
+            is_side_arm: side_arm.is_some(),
+            indices: topo.indices.clone(),
+            per_skill: topo.per_skill,
+            fusillade: topo.fusillade,
+            allow_same_target: topo.allow_same_target,
+            rotation_speed: topo.rotation_speed,
+            fixed_to_body: topo.fixed_to_body,
+            arcs: topo.arcs.as_ref().map(|arcs| {
                 arcs.iter()
                     .map(|arc| WeaponArc {
                         default: arc.default,
@@ -1678,169 +1813,135 @@ pub(crate) fn attack_config_from_catalog(src: &bc::AttackConfig) -> AttackConfig
                     })
                     .collect()
             }),
-            mount: match src.weapons.mount {
+            mount: match topo.mount {
                 bc::WeaponMount::Default => WeaponMount::Default,
                 bc::WeaponMount::Mech => WeaponMount::Mech,
                 bc::WeaponMount::MechBody => WeaponMount::MechBody,
             },
         },
-        melee: src.melee,
-        crosses_shields: src.crosses_shields,
-        extra_shield_range: src.extra_shield_range,
-        default_rotation_search: src.default_rotation_search,
-        self_splash: src.self_splash,
-        diffusion: src.diffusion.map(|d| Diffusion {
-            interval: d.interval,
-            speed: d.speed,
-        }),
-        side_arm: src.side_arm.map(|s| SideArm {
-            search_range: s.search_range,
-            fire_delay: s.fire_delay,
-        }),
-        path: match &src.path {
-            bc::AttackPath::Projectile {
-                count,
-                release_interval,
-                speed,
-                target_offset_radius,
-                evenly_allocate_targets,
-                extra_search_range,
-                pre_flight_height,
-                simulated_motion,
-                interceptible,
-                max_life,
-            } => AttackPath::Projectile {
-                count: *count,
-                release_interval: *release_interval,
-                speed: *speed,
-                target_offset_radius: *target_offset_radius,
-                evenly_allocate_targets: *evenly_allocate_targets,
-                extra_search_range: *extra_search_range,
-                pre_flight_height: *pre_flight_height,
-                simulated_motion: *simulated_motion,
-                interceptible: *interceptible,
-                max_life: *max_life,
-            },
-            bc::AttackPath::Direct => AttackPath::Direct,
-            bc::AttackPath::Suicide => AttackPath::Suicide,
-            bc::AttackPath::Support => AttackPath::Support,
-            bc::AttackPath::Around {
-                select_radius,
-                target_count,
-            } => AttackPath::Around {
-                select_radius: *select_radius,
-                target_count: *target_count,
-            },
-            bc::AttackPath::Laser { damage_multipliers } => AttackPath::Laser {
-                damage_multipliers: damage_multipliers.clone(),
-            },
-            bc::AttackPath::ControlBeam {
-                warmup_attack_count,
-                warmup_damage_multiplier,
-                keeps_buffs,
-            } => AttackPath::ControlBeam {
-                warmup_attack_count: *warmup_attack_count,
-                warmup_damage_multiplier: *warmup_damage_multiplier,
-                keeps_buffs: keeps_buffs.clone(),
-            },
-            bc::AttackPath::Sweep {
-                perpendicular,
-                length,
-                width,
-                sweeps,
-                damage_times,
-                damage_interval,
-                damage_delay,
-                hit_caps,
-            } => AttackPath::Sweep {
-                perpendicular: *perpendicular,
-                length: *length,
-                width: *width,
-                sweeps: *sweeps,
-                damage_times: *damage_times,
-                damage_interval: *damage_interval,
-                damage_delay: *damage_delay,
-                hit_caps: hit_caps
-                    .iter()
-                    .map(|cap| SweepHitCap {
-                        radius: cap.radius,
-                        hits: cap.hits,
-                    })
-                    .collect(),
-            },
+        melee: t.melee,
+        crosses_shields: t.crosses_shields,
+        extra_shield_range: t.extra_shield_range,
+        default_rotation_search: topo.default_rotation_search,
+        impact: SkillImpact {
+            origin: skill.impact.origin,
+            windup_interrupt: skill.impact.windup_interrupt,
+            retained_reaches_stealth: skill.impact.retained_reaches_stealth,
+            shield_blocks_center: skill.impact.shield_blocks_center,
+            wave: skill.impact.wave.map(|w| ImpactWave {
+                interval: w.interval,
+                step_radius: w.step_radius,
+            }),
         },
-        magazine: src.magazine.map(|m| Magazine {
+        side_arm,
+        path,
+        magazine: skill.cadence.magazine.map(|m| Magazine {
             capacity: m.capacity,
             reload: m.reload,
         }),
     }
 }
 
-fn extra_weapon_from_catalog(src: &bc::ExtraWeaponConfig) -> ExtraWeaponConfig {
-    ExtraWeaponConfig {
-        technology: src.technology,
-        skill: src.skill,
-        use_main_skill_range: src.use_main_skill_range,
-        damage_by_level: src.damage_by_level.clone(),
-        damage_rate: src.damage_rate,
-        ignore_equipment: src.ignore_equipment,
-        loading_type: src.loading_type,
-        shield_damage: src.shield_damage,
-        fire: src.fire.as_ref().map(|f| ExtraWeaponFire {
-            life_time: f.life_time.clone(),
-        }),
-        oil: src.oil.as_ref().map(|o| ExtraWeaponOil {
-            fire_life_time: o.fire_life_time.clone(),
-        }),
-        fog: src.fog.as_ref().map(|f| ExtraWeaponFog {
-            attack_range_rate: f.attack_range_rate,
-        }),
-        buff: src.buff.as_ref().map(BuffSpec::from_catalog_config),
-        production: src.production.as_ref().map(|p| TechnologyProduction {
-            unit_type_id: p.unit_type_id,
-            level: match p.level {
-                bc::ProductionLevel::Parent => ProductionLevel::Parent,
-            },
-            max_batch: p.max_batch,
-            max_alive: p.max_alive,
-            per_time: p.per_time,
-            interval: p.interval,
-            appear: p.appear,
-            frame: match p.frame {
-                bc::ProductionFrame::Parent => ProductionFrame::Parent,
-                bc::ProductionFrame::ParentBody => ProductionFrame::ParentBody,
-            },
-            offsets: p
-                .offsets
-                .iter()
-                .map(|o| ProductionOffset { x: o.x, y: o.y })
-                .collect(),
-        }),
-        preemptive: src.preemptive.as_ref().map(|p| PermanentPreemptive {
-            life_below: p.life_below,
-            buff: p.buff.as_ref().map(BuffSpec::from_catalog_config),
-            ammo_empty: p.ammo_empty.as_ref().map(|a| AmmoEmpty {
-                transition: a.transition,
-                incompatible: a.incompatible.clone(),
-            }),
-        }),
-        rocket_punch: src.rocket_punch.as_ref().map(|r| RocketPunch {
-            life_conditions: r.life_conditions.clone(),
-            trigger_count: r.trigger_count,
-        }),
-        explosion: src.explosion.as_ref().map(explosion_from_catalog),
-        attack: attack_config_from_catalog(&src.attack),
+fn extra_weapon_from_slot(
+    raw: &bc::BuildCatalog,
+    unit_name: &str,
+    unit_techs: Option<&BTreeMap<String, bc::TechnologySpec>>,
+    slot_id: &str,
+    slot: &sk::SkillSlotSpec,
+) -> Result<ExtraWeaponConfig> {
+    let skill = raw.skills.get(&slot.skill).ok_or_else(|| {
+        Error::new(format!(
+            "unit {unit_name:?} slot {slot_id:?} references unknown skill {:?}",
+            slot.skill
+        ))
+    })?;
+    let technology = match &slot.unlock {
+        bc::SlotUnlock::Always => None,
+        bc::SlotUnlock::Tech { tech } => {
+            let tech_spec = unit_techs.and_then(|map| map.get(tech)).ok_or_else(|| {
+                Error::new(format!(
+                    "unit {unit_name:?} slot {slot_id:?} references unknown technology {tech:?}"
+                ))
+            })?;
+            Some(tech_spec.id)
+        }
+    };
+    let production = match &skill.delivery {
+        bc::SkillDelivery::GateProduction { line } => {
+            let unit_type_id = raw
+                .units
+                .get(&line.unit)
+                .ok_or_else(|| {
+                    Error::new(format!(
+                        "skill {:?} gate_production references unknown unit {:?}",
+                        slot.skill, line.unit
+                    ))
+                })?
+                .id;
+            Some(TechnologyProduction {
+                source_id: line.source_id,
+                unit_type_id,
+                level: match line.level {
+                    bc::ProductionLevel::Parent => ProductionLevel::Parent,
+                    bc::ProductionLevel::Fixed(level) => ProductionLevel::Fixed(level),
+                },
+                max_batch: line.max_batch,
+                max_alive: line.max_alive,
+                per_time: line.per_time,
+                interval: line.interval,
+                appear: line.appear,
+                frame: match line.frame {
+                    bc::ProductionFrame::Parent => ProductionFrame::Parent,
+                    bc::ProductionFrame::ParentBody => ProductionFrame::ParentBody,
+                },
+                offsets: line
+                    .offsets
+                    .iter()
+                    .map(|o| ProductionOffset { x: o.x, y: o.y })
+                    .collect(),
+            })
+        }
+        _ => None,
+    };
+
+    Ok(ExtraWeaponConfig {
+        slot_id: slot_id.to_owned(),
+        order: slot.order,
+        skill_slug: slot.skill.clone(),
+        technology,
+        initial_state: slot.initial_state,
+        deferred_on_travel: slot.deferred_on_travel,
+        joins_main_group: slot.joins_main_group(),
+        join_overrides: slot.overrides,
+        policy: slot.effective_policy(),
+        damage_amount: skill.damage_effect().map(|d| d.amount.clone()),
+        shield_damage: skill.shield_override(),
+        terrain: skill.terrain_effect().map(skill_terrain_from_catalog),
+        buff: skill.direct_buff_effect().map(BuffSpec::from_skill_buff),
+        production,
+        explosion: skill
+            .self_destruct_effect()
+            .map(explosion_from_self_destruct),
+        attack: attack_config_from_slot_and_skill(slot, skill),
+    })
+}
+
+fn skill_terrain_from_catalog(src: &bc::SpawnTerrainEffect) -> SkillTerrainConfig {
+    SkillTerrainConfig {
+        kind: src.kind,
+        radius: src.radius,
+        life_time: src.life_time,
+        fire_life_time: src.fire_life_time,
+        rounds: src.rounds,
+        attack_range_rate: src.attack_range_rate,
+        buff: src.buff.as_ref().map(BuffSpec::from_skill_buff),
     }
 }
 
-fn explosion_from_catalog(src: &bc::ExplosionConfig) -> ExplosionConfig {
+fn explosion_from_self_destruct(src: &bc::SelfDestructExplosion) -> ExplosionConfig {
     ExplosionConfig {
-        damage: match src.damage {
-            bc::ExplosionDamage::Attack => ExplosionDamage::Attack,
-            bc::ExplosionDamage::MaxLife => ExplosionDamage::MaxLife,
-            bc::ExplosionDamage::CurrentLife => ExplosionDamage::CurrentLife,
-        },
-        damage_multiplier: src.damage_multiplier,
+        attack_base: src.attack_base,
+        amount: src.amount,
         friendly_fire: src.friendly_fire,
         dead_fire: src.dead_fire.map(|d| DeadFire {
             life_time: d.life_time,
@@ -1992,7 +2093,7 @@ mod tests {
         assert!(rhino.attack.melee);
 
         let wraith = config.units.get("wraith").unwrap();
-        assert_eq!(wraith.attack.weapons.mode, WeaponMode::Group);
+        assert_eq!(wraith.attack.weapons.layout, WeaponLayout::Group);
         assert_eq!(wraith.attack.weapons.indices, [0, 1, 2, 3]);
         assert_eq!(wraith.attack.weapons.fusillade, Some(false));
         assert_eq!(wraith.attack.weapons.allow_same_target, Some(true));
@@ -2003,7 +2104,7 @@ mod tests {
         ));
 
         let vortex = config.units.get("vortex").unwrap();
-        assert_eq!(vortex.attack.weapons.mode, WeaponMode::Group);
+        assert_eq!(vortex.attack.weapons.layout, WeaponLayout::Group);
         assert_eq!(vortex.attack.weapons.fusillade, Some(true));
         assert_eq!(vortex.attack.weapons.allow_same_target, Some(false));
         assert!(matches!(vortex.attack.path, AttackPath::Direct));
@@ -2076,7 +2177,7 @@ mod tests {
         }
 
         let mut side_arm = config.units.get("marksman").unwrap().clone();
-        side_arm.attack.weapons.mode = WeaponMode::SideArm;
+        side_arm.attack.weapons.is_side_arm = true;
         let err = side_arm.fired().unwrap_err().to_string();
         assert!(
             err.contains("marksman") && err.contains("side arm"),
@@ -2098,7 +2199,7 @@ mod tests {
         );
 
         let mut direct_standalone = config.units.get("rhino").unwrap().clone();
-        direct_standalone.attack.weapons.mode = WeaponMode::Standalone;
+        direct_standalone.attack.weapons.layout = WeaponLayout::Standalone;
         let err = direct_standalone.fired().unwrap_err().to_string();
         assert!(err.contains("rhino") && err.contains("standalone"), "{err}");
     }

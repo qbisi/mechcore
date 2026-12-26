@@ -40,13 +40,13 @@ impl Simulation {
         &mut self,
         skill_ref: SkillRef,
         hit: DamageHit,
-        diffusion: crate::rules::Diffusion,
+        wave: crate::rules::ImpactWave,
     ) -> Result<()> {
         let targets = self
             .skill_attacker(skill_ref)
             .ok_or_else(|| Error::new("a diffusing skill's owner is absent"))?
             .targets;
-        let step_radius = diffusion.step_radius();
+        let step_radius = wave.step_radius();
         if step_radius <= 0 {
             return Err(Error::new("a diffusing splash that does not grow"));
         }
@@ -66,7 +66,7 @@ impl Simulation {
             aimed: hit.aimed,
             splash_radius: hit.splash_radius,
             step_radius,
-            interval: seconds_q32_to_steps(crate::rules::metres_q32(diffusion.interval)),
+            interval: seconds_q32_to_steps(crate::rules::metres_q32(wave.interval)),
             repeat: u64::try_from(steps).unwrap_or(0) + 1,
             time: 0,
             count: 0,

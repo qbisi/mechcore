@@ -57,13 +57,9 @@ impl Actor {
             placement.effects.single.rvo_radius_change,
             placement.travelling,
         );
-        // Main-skill ammo capacity for units with a melee-mode transition.
-        let ammo = placement
-            .effects
-            .single
-            .melee
-            .as_ref()
-            .map(|melee| crate::layout::melee_rounds(melee, &placement.effects.extra_weapons));
+        // Shared ammunition pools declared on this unit.
+        let ammo_pools =
+            crate::layout::ammo_pools_for_unit(&rules, &placement.effects.extra_weapons);
         let mut actor = Self {
             preparation_order: 0,
             record_position: (x_q32, z_q32),
@@ -112,7 +108,7 @@ impl Actor {
             ignores_speed_rate: false,
             life_priority: false,
             chain_records: super::chain::ChainRecords::default(),
-            ammo,
+            ammo_pools,
             body_disabled: false,
             important_effect_enabled: placement.effects.important,
             important_registered: placement.effects.important,
@@ -168,19 +164,7 @@ impl Actor {
             },
             skills: SkillManager::new(main_skill),
         };
-        let melee = actor
-            .placement
-            .travelling
-            .then(|| {
-                actor
-                    .placement
-                    .effects
-                    .single
-                    .melee
-                    .as_ref()
-                    .map(|row| row.skill)
-            })
-            .flatten();
+        let travelling = actor.placement.travelling;
         actor.skills.extras = extra_skills(
             &actor.placement,
             actor
@@ -188,10 +172,10 @@ impl Actor {
                 .effects
                 .extra_weapons
                 .iter()
-                .filter(|weapon| Some(weapon.rules.skill) != melee),
+                .filter(|weapon| !(travelling && weapon.rules.deferred_on_travel)),
         );
         // Hit-effect providers register only on skills existing at activation;
-        // a melee skill added after travel starts with an empty provider order.
+        // deferred slots added after travel start with an empty provider order.
         let order = if actor.placement.effects.hit_provider_order.is_empty() {
             crate::modifier::EffectProvider::ALL.to_vec()
         } else {
@@ -208,35 +192,48 @@ impl Actor {
         actor
     }
 
-    /// Adds the unit's melee extra skill upon activation (e.g. after travel),
-    /// keeping extra skills sorted by skill ID.
-    pub(in crate::fight) fn add_melee_skill(&mut self) -> Option<usize> {
-        let melee = self.placement.effects.single.melee.as_ref()?.skill;
-        if self
-            .skills
-            .extras
+    /// Installs any `deferred_on_travel` extra slots upon arrival, keeping
+    /// extra skills sorted by ascending `order` and returning the newly
+    /// inserted extra-skill indices.
+    pub(in crate::fight) fn add_deferred_slots(&mut self) -> Vec<usize> {
+        let mut added_ids = Vec::new();
+        let to_add: Vec<crate::layout::ExtraWeapon> = self
+            .placement
+            .effects
+            .extra_weapons
             .iter()
-            .any(|extra| extra.rules.skill == melee)
-        {
-            return None;
+            .filter(|weapon| {
+                weapon.rules.deferred_on_travel
+                    && !weapon.joins_main_group
+                    && !self
+                        .skills
+                        .extras
+                        .iter()
+                        .any(|extra| extra.rules.slot_id == weapon.rules.slot_id)
+            })
+            .cloned()
+            .collect();
+        if to_add.is_empty() {
+            return Vec::new();
         }
-        self.skills.extras.extend(extra_skills(
-            &self.placement,
-            self.placement
-                .effects
-                .extra_weapons
-                .iter()
-                .filter(|weapon| weapon.rules.skill == melee),
-        ));
+        for weapon in &to_add {
+            added_ids.push(weapon.rules.slot_id.clone());
+        }
+        self.skills
+            .extras
+            .extend(extra_skills(&self.placement, to_add.iter()));
         debug_assert!(
             self.skills.can_preempt(),
-            "melee skill added while main-slot preemption is active"
+            "deferred slot added while main-slot preemption is active"
         );
-        self.skills.extras.sort_by_key(|extra| extra.rules.skill);
+        self.skills.extras.sort_by_key(|extra| extra.rules.order);
         self.skills
             .extras
             .iter()
-            .position(|extra| extra.rules.skill == melee)
+            .enumerate()
+            .filter(|(_, extra)| added_ids.iter().any(|id| id == &extra.rules.slot_id))
+            .map(|(index, _)| index)
+            .collect()
     }
 
     /// Rotates a bodied unit's shared turret toward `aimed` (or current
@@ -348,39 +345,47 @@ impl Actor {
     }
 
     /// Evaluates whether a skill-modifier scope (`main_skill_effect` /
-    /// `extra_skill_effect`) applies to `slot`: non-standalone grouped extras
-    /// use the main scope, while other extras match `extra_skill_effect` or
-    /// inherit `main_skill_effect` when `damage_rate > 0.0`.
+    /// `extra_skill_effect`) applies to `slot` via its resolved
+    /// `policy.modifiers.skill_effects`.
     pub(in crate::fight) fn skill_modifier_scope_applies(
         &self,
         slot: usize,
         main_skill_effect: bool,
         extra_skill_effect: bool,
     ) -> bool {
+        use mechcore_document::skills::SkillEffectScope;
         let (held_by, _) = self.skills.at_slot(slot);
         match held_by {
             SkillSlot::Main => main_skill_effect,
-            SkillSlot::Extra(index) => {
-                let extra = &self.skills.extras[index];
-                if extra.skill.is_grouped() && !extra.skill.standalone() {
-                    main_skill_effect
-                } else {
-                    extra_skill_effect || main_skill_effect && extra.rules.damage_rate > 0.0
-                }
-            }
+            SkillSlot::Extra(index) => match self.skills.extras[index]
+                .rules
+                .policy
+                .modifiers
+                .skill_effects
+            {
+                SkillEffectScope::Main => main_skill_effect,
+                SkillEffectScope::Extra => extra_skill_effect,
+                SkillEffectScope::MainAndExtra => extra_skill_effect || main_skill_effect,
+            },
         }
     }
 
-    /// Returns skill slot indices that receive main-skill stat overlays: all
-    /// main-skill slots plus extra skills with `damage_rate > 0.0`.
+    /// Returns skill slot indices that receive main-skill hit callbacks
+    /// (`HitCallbackScope::Main | HitCallbackScope::CorrectedMain`).
     pub(in crate::fight) fn corrected_skill_slots(&self) -> Vec<usize> {
+        use mechcore_document::skills::HitCallbackScope;
         (0..self.skills.main_slots())
             .chain(
                 self.skills
                     .extras
                     .iter()
                     .enumerate()
-                    .filter(|(_, extra)| extra.rules.damage_rate > 0.0)
+                    .filter(|(_, extra)| {
+                        matches!(
+                            extra.rules.policy.modifiers.hit_callbacks,
+                            HitCallbackScope::Main | HitCallbackScope::CorrectedMain
+                        )
+                    })
                     .flat_map(|(index, extra)| self.extra_slots(index, extra)),
             )
             .collect()
@@ -419,13 +424,14 @@ impl Actor {
     }
 
     /// Refreshes attack intervals across main skills and eligible extra skills
-    /// (extras with `damage_rate > 0.0`, plus independent extras when
+    /// (slots sharing the main attribute overlay, plus `own` slots when
     /// `extra_effect` is true), including disabled skills.
     pub(in crate::fight) fn refresh_common_skill_data(
         &mut self,
         step: u64,
         extra_effect: bool,
     ) -> Result<()> {
+        use mechcore_document::skills::AttributeChannelScope;
         let refresh = |skill: &mut super::skill::Skill, interval| {
             skill.refresh_datas(interval, step);
             for sibling in skill.siblings_mut() {
@@ -437,11 +443,11 @@ impl Actor {
             math::seconds_q32_to_steps(self.stats.attack_interval_q32()).max(1),
         );
         for extra in &mut self.skills.extras {
-            if !extra_effect && extra.rules.damage_rate <= 0.0 {
+            let own_attrs = extra.rules.policy.modifiers.attributes == AttributeChannelScope::Own;
+            if !extra_effect && own_attrs {
                 continue;
             }
-            let own =
-                (extra.rules.damage_rate <= 0.0).then_some(extra.skill_corrections.as_slice());
+            let own = own_attrs.then_some(extra.skill_corrections.as_slice());
             let interval = self
                 .stats
                 .interval_of(extra.rules.attack.interval_time_units(), own)?;
@@ -827,7 +833,7 @@ impl Actor {
     /// index (main skill slots followed by extra skill slots).
     pub(in crate::fight) fn slot_weapons(&self) -> Vec<(usize, WeaponState)> {
         let position = self.recorded_position();
-        let group_mode = self.rules.attack.weapons.mode != WeaponMode::Normal;
+        let group_mode = self.rules.attack.weapons.layout != WeaponLayout::Single;
         let main = (0..self.skills.main.weapon_rotations_q32.len()).map(|weapon_index| {
             (
                 if group_mode { weapon_index } else { 0 },
@@ -871,7 +877,7 @@ impl Actor {
     pub(in crate::fight) fn slot_attack_target(&self, slot: usize) -> Option<FightActorRef> {
         let (held_by, offset) = self.skills.at_slot(slot);
         let target = match held_by {
-            SkillSlot::Main if self.rules.attack.weapons.mode != WeaponMode::Normal => {
+            SkillSlot::Main if self.rules.attack.weapons.layout != WeaponLayout::Single => {
                 // A slot firing at a shield names no target the recording
                 // can.
                 let main = &self.skills.main;
@@ -897,17 +903,17 @@ impl Actor {
     }
 }
 
-/// Builds extra skills added by unit technologies in ascending skill ID order
+/// Builds extra skills added by unlocked `skill_slots` in ascending `order`
 /// (excluding rows that join the main skill group). Standalone rows emit one
 /// skill per `per_skill` weapons; grouped rows with more than one skill create
-/// a grouped skill; permanent preemptive skills start in `Locked`.
+/// a grouped skill; `initial_state == Locked` skills start in `Locked`.
 fn extra_skills<'a>(
     placement: &Placement,
     weapons: impl Iterator<Item = &'a crate::layout::ExtraWeapon>,
 ) -> Vec<ExtraSkill> {
     let mut weapons: Vec<&crate::layout::ExtraWeapon> =
         weapons.filter(|weapon| !weapon.joins_main_group).collect();
-    weapons.sort_by_key(|weapon| weapon.rules.skill);
+    weapons.sort_by_key(|weapon| weapon.rules.order);
     weapons
         .into_iter()
         .flat_map(|weapon| {
@@ -916,19 +922,19 @@ fn extra_skills<'a>(
                 .expect("u32 weapon count fits the supported host");
             // Standalone rows create one skill per `per_skill` weapons; other
             // modes create a single skill (optionally grouped).
-            let (skills, per_skill, group) = match rules.attack.weapons.mode {
-                WeaponMode::Standalone => {
+            let (skills, per_skill, group) = match rules.attack.weapons.layout {
+                WeaponLayout::Standalone => {
                     let per_skill = usize::try_from(rules.attack.weapons.per_skill)
                         .expect("u32 weapon count fits the supported host");
                     (count / per_skill, per_skill, None)
                 }
                 // A grouped row with only one resulting skill stays ungrouped.
-                WeaponMode::Group => (
+                WeaponLayout::Group => (
                     1,
                     count,
                     group_shape(&rules.attack).filter(|&(skills, _)| skills > 1),
                 ),
-                WeaponMode::Normal | WeaponMode::SideArm => (1, count, None),
+                WeaponLayout::Single => (1, count, None),
             };
             (0..skills).map(move |index| {
                 let mut skill = Skill::new(
@@ -937,8 +943,8 @@ fn extra_skills<'a>(
                     rules.attack.magazine,
                     SkillKind::of(&rules.attack.path),
                 );
-                // Permanent preemptive skills start locked until their activation condition holds.
-                if rules.preemptive.is_some() {
+                // Locked slots start in `Locked` until activated by their bound FSM.
+                if rules.initial_state == mechcore_document::skills::SlotInitialState::Locked {
                     skill.enter(super::skill::SkillState::Locked);
                 }
                 ExtraSkill {
@@ -955,8 +961,8 @@ fn extra_skills<'a>(
         .collect()
 }
 
-/// Extends `rules` with weapon indices from any extra-weapon rows configured
-/// to join the main skill group, ordered by ascending skill ID.
+/// Extends `rules` with weapon indices from any `join_group` extra slots,
+/// ordered by ascending `order`.
 fn joined_main_group(mut rules: UnitConfig, placement: &Placement) -> UnitConfig {
     let mut joined = placement
         .effects
@@ -964,7 +970,7 @@ fn joined_main_group(mut rules: UnitConfig, placement: &Placement) -> UnitConfig
         .iter()
         .filter(|weapon| weapon.joins_main_group)
         .collect::<Vec<_>>();
-    joined.sort_by_key(|weapon| weapon.rules.skill);
+    joined.sort_by_key(|weapon| weapon.rules.order);
     for weapon in joined {
         rules
             .attack
@@ -976,7 +982,7 @@ fn joined_main_group(mut rules: UnitConfig, placement: &Placement) -> UnitConfig
 }
 
 /// Constructs the unit's main [`Skill`], attaching joined group-slot overrides
-/// (range, attack half-angle, and owning technology) and linkers.
+/// (range offset, attack half-angle, and owning technology) and linkers.
 fn main_skill(rules: &UnitConfig, placement: &Placement) -> Skill {
     let count = usize::try_from(rules.attack.weapons.count())
         .expect("u32 weapon count fits the supported host");
@@ -993,7 +999,7 @@ fn main_skill(rules: &UnitConfig, placement: &Placement) -> Skill {
             .iter()
             .filter(|weapon| weapon.joins_main_group)
             .collect::<Vec<_>>();
-        joined.sort_by_key(|weapon| weapon.rules.skill);
+        joined.sort_by_key(|weapon| weapon.rules.order);
         let own = count.saturating_sub(
             joined
                 .iter()
@@ -1003,9 +1009,13 @@ fn main_skill(rules: &UnitConfig, placement: &Placement) -> Skill {
         group.joined = (1..own)
             .map(|_| None)
             .chain(joined.iter().flat_map(|weapon| {
+                let overrides = weapon.rules.join_overrides.unwrap_or_default();
                 let slot = JoinedSlot {
-                    range: weapon.rules.attack.range(),
-                    half_angle_mdeg: weapon.rules.attack.attack_half_angle_mdeg(),
+                    range: crate::rules::quantize_space(overrides.range_offset),
+                    half_angle_mdeg: overrides.attack_half_angle.map_or_else(
+                        || weapon.rules.attack.attack_half_angle_mdeg(),
+                        crate::rules::quantize_angle,
+                    ),
                     technology: weapon.rules.technology,
                 };
                 vec![Some(slot); weapon.rules.attack.weapons.indices.len()]
@@ -1017,16 +1027,16 @@ fn main_skill(rules: &UnitConfig, placement: &Placement) -> Skill {
     skill
 }
 
-/// Returns `(skill_count, GroupBehaviour)` for non-`Normal` weapon modes, or
+/// Returns `(skill_count, GroupBehaviour)` for non-`Single` weapon layouts, or
 /// `None` for a single ungrouped skill.
 fn group_shape(attack: &AttackConfig) -> Option<(usize, GroupBehaviour)> {
     let weapons = &attack.weapons;
     // Each skill in the group controls `per_skill` weapons.
-    (weapons.mode != WeaponMode::Normal).then(|| {
+    (weapons.layout != WeaponLayout::Single).then(|| {
         (
             usize::try_from(weapons.count() / weapons.per_skill)
                 .expect("u32 weapon count fits the supported host"),
-            if weapons.mode == WeaponMode::Standalone {
+            if weapons.layout == WeaponLayout::Standalone {
                 GroupBehaviour::Standalone
             } else if weapons.fusillade == Some(true) {
                 GroupBehaviour::Fusillade

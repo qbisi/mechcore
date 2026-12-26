@@ -96,13 +96,13 @@
         "localization": {"en": "Vertical Sweep", "zh": "纵扫"},
         "effect": {
           "kind": "sweepSkillIntensifyTechDatas",
-          "sweep_skill_id": 29001,
           "sweep_width_value": 0,
           "sweep_length_value": 0,
           "sweep_perpendicular": false,
           "sweep_reverse": false,
           "sweep_fixed_direction": true,
-          "damage_rate": [2147483648]
+          "damage_rate": [2147483648],
+          "sweep_skill": "abyss_main"
         }
       },
       "wreckage_recycling": {
@@ -237,9 +237,6 @@
         "localization": {"en": "Melee Mode", "zh": "近战模式"},
         "effect": {
           "kind": "meleeModeTechData",
-          "melee_ammo": 13,
-          "melee_extra_ammo": 13,
-          "melee_skill": 32002,
           "melee_life_rate": 12884901888,
           "melee_damage_rate": 12884901888,
           "melee_speed_value": 18,

@@ -804,15 +804,20 @@ impl Simulation {
         Ok(struck)
     }
 
-    /// Returns an extra skill's override damage against shields, if configured.
+    /// Returns a skill's override damage against shields, if configured.
     pub(in crate::fight) fn skill_shield_damage(&self, skill_ref: SkillRef) -> Option<i64> {
-        let SkillSlot::Extra(index) = skill_ref.slot else {
+        let FightActorRef::Unit(actor_id) = skill_ref.owner else {
             return None;
         };
-        self.skills(skill_ref.owner)
-            .extras
-            .get(index)
-            .and_then(|extra| extra.rules.shield_damage)
+        let actor = self.actors.get(&actor_id)?;
+        match skill_ref.slot {
+            SkillSlot::Main => actor.rules.main_shield_damage,
+            SkillSlot::Extra(index) => actor
+                .skills
+                .extras
+                .get(index)
+                .and_then(|extra| extra.rules.shield_damage),
+        }
     }
 
     /// Returns whether the skill originating `hit` can disable target technologies.
@@ -1437,12 +1442,11 @@ impl Simulation {
         }
     }
 
-    /// Computes effective damage for an extra skill: scales the level-scaled
-    /// unit base damage by `damage_rate` (truncating before overlays) when
-    /// `damage_rate > 0.0`, or looks up `damage_by_level` (clamping to the
-    /// last entry) with the extra skill's own corrections otherwise. Passing
-    /// `target = Some(domain)` computes hit damage; `None` computes normal
-    /// snapshot damage.
+    /// Computes effective damage for an extra skill from its `damage_amount`
+    /// (`Flat`, `ByLevel`, `RateOfMain`, or `self_destruct.attack_base`) and
+    /// routes it through `policy.modifiers.attributes` (`Main` vs `Own`).
+    /// Passing `target = Some(domain)` computes hit damage; `None` computes
+    /// normal snapshot damage.
     pub(in crate::fight) fn extra_skill_damage(
         &self,
         actor: &Actor,
@@ -1450,38 +1454,44 @@ impl Simulation {
         skill_ref: SkillRef,
         target: Option<UnitDomain>,
     ) -> Result<i64> {
+        use mechcore_document::skills::{AttributeChannelScope, DamageAmount};
         let rules = &extra.rules;
-        if rules.damage_rate > 0.0 {
-            // Truncate Q32.32 scaled base damage before applying stat overlays.
-            let unit_base = actor
-                .rules
-                .attack
-                .base_damage
-                .saturating_mul(actor.placement.level);
-            let base = q32_mul(unit_base << 32, crate::rules::metres_q32(rules.damage_rate)) >> 32;
+        let base = match &rules.damage_amount {
+            Some(DamageAmount::RateOfMain { rate }) => {
+                // Truncate Q32.32 scaled base damage before applying stat overlays.
+                let unit_base = actor
+                    .rules
+                    .attack
+                    .base_damage
+                    .saturating_mul(actor.placement.level);
+                q32_mul(unit_base << 32, crate::rules::metres_q32(*rate)) >> 32
+            }
+            Some(DamageAmount::Flat { value }) => value.saturating_mul(actor.placement.level),
+            Some(DamageAmount::ByLevel { values }) => usize::try_from(actor.placement.level - 1)
+                .ok()
+                .and_then(|level| values.get(level))
+                .or_else(|| values.last())
+                .copied()
+                .unwrap_or(0),
+            None => rules.explosion.as_ref().map_or(0, |exp| {
+                exp.attack_base.saturating_mul(actor.placement.level)
+            }),
+        };
+        if rules.policy.modifiers.attributes == AttributeChannelScope::Main {
             let stats = self.skill_damage_stats(skill_ref, 0)?;
-            return match target {
+            match target {
                 Some(domain) => stats.damage_from(base, domain),
                 None => stats.normal_damage_from(base),
-            };
-        }
-
-        // Independent extra skills use their own corrections and clamp above
-        // the table length; an empty table deals zero direct hit damage.
-        let levels = &rules.damage_by_level;
-        let base = usize::try_from(actor.placement.level - 1)
-            .ok()
-            .and_then(|level| levels.get(level))
-            .or_else(|| levels.last())
-            .copied()
-            .unwrap_or(0);
-        match target {
-            Some(domain) => actor
-                .stats
-                .damage_with(base, &extra.skill_corrections, domain),
-            None => actor
-                .stats
-                .normal_damage_with(base, &extra.skill_corrections),
+            }
+        } else {
+            match target {
+                Some(domain) => actor
+                    .stats
+                    .damage_with(base, &extra.skill_corrections, domain),
+                None => actor
+                    .stats
+                    .normal_damage_with(base, &extra.skill_corrections),
+            }
         }
     }
 
@@ -1583,8 +1593,9 @@ impl Simulation {
     }
 
     /// Resolves a direct skill blow: centres splash at the shield entry point
-    /// (if blocked), the attacker (if `self_splash`), or the target; starts a
-    /// diffusing wave when configured, otherwise applies damage immediately.
+    /// (when `impact.shield_blocks_center` and blocked), the attacker (when
+    /// `impact.origin == SelfOrigin`), or the target; starts an expanding wave
+    /// when `impact.wave` is configured, otherwise applies damage immediately.
     fn blow(
         &mut self,
         skill_ref: SkillRef,
@@ -1601,16 +1612,18 @@ impl Simulation {
         let skill = self
             .skill_attacker(skill_ref)
             .ok_or_else(|| Error::new("a striking skill's owner is absent"))?;
-        let (splash_radius, self_splash, diffusion) = (
-            skill.splash_radius,
-            skill.attack.self_splash,
-            skill.attack.diffusion,
-        );
-        let shield = self.slot_blow_shield(skill_ref, skill_slot, target);
+        let (splash_radius, impact) = (skill.splash_radius, skill.attack.impact);
+        let shield = if impact.shield_blocks_center {
+            self.slot_blow_shield(skill_ref, skill_slot, target)
+        } else {
+            None
+        };
         let attacker = &self.actors[&actor_id];
         let (center_q32, center_y_q32) = if let Some(shield) = shield {
             self.shield_hit_center(skill_ref.owner, target, shield)
-        } else if self_splash && splash_radius > 0 {
+        } else if impact.origin == mechcore_document::skills::ImpactOrigin::SelfOrigin
+            && splash_radius > 0
+        {
             (
                 (attacker.x_q32, attacker.z_q32),
                 space_to_q32(unit_height(attacker.domain)),
@@ -1645,10 +1658,12 @@ impl Simulation {
                 amount,
             )
         };
-        if let Some(diffusion) = diffusion.filter(|_| splash_radius > 0) {
-            return self.start_diffusion(skill_ref, hit, diffusion);
+        if let Some(wave) = impact.wave.filter(|_| splash_radius > 0) {
+            return self.start_diffusion(skill_ref, hit, wave);
         }
+        let center = (hit.center_q32.0, hit.center_y_q32, hit.center_q32.1);
         let struck = self.perform_damage(hit, events)?;
+        self.extra_hit_effect(skill_ref, &struck.targets, center, events)?;
         // Record deaths and building destructions in strike order; end-of-tick
         // ordering moves them into the deferred death-cleanup phase.
         self.record_ends(struck.ends, events);
@@ -1822,15 +1837,17 @@ impl Simulation {
         let AttackPath::Laser { damage_multipliers } = &rules.attack.path else {
             return Err(Error::new("a laser blow from a skill that is no laser"));
         };
-        if rules.damage_rate <= 0.0 {
+        let Some(mechcore_document::skills::DamageAmount::RateOfMain { rate }) =
+            rules.damage_amount
+        else {
             return Err(Error::new(
-                "an extra laser skill without a damage rate is not measured",
+                "an extra laser skill without rate_of_main damage is not measured",
             ));
-        }
+        };
         Ok(stats.ramped_laser_damage(
             actor.rules.attack.base_damage,
             damage_multipliers,
-            (rules.damage_rate, blow),
+            (rate, blow),
             (0, against),
             false,
         ))

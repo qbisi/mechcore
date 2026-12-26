@@ -174,6 +174,7 @@ const fn map_stat(stat: FsmOverlayStat) -> Index {
 enum FsmMatch {
     Buff(usize),
     Skill(SkillSlot),
+    Slot,
     Unit,
     Tech(i32),
     Equipment(i32),
@@ -182,7 +183,7 @@ enum FsmMatch {
 impl FsmMatch {
     const fn tech_id(self) -> Option<i32> {
         match self {
-            Self::Buff(_) | Self::Unit | Self::Skill(_) | Self::Equipment(_) => None,
+            Self::Buff(_) | Self::Unit | Self::Skill(_) | Self::Slot | Self::Equipment(_) => None,
             Self::Tech(id) => Some(id),
         }
     }
@@ -214,6 +215,23 @@ impl Simulation {
             ),
             BehaviorBind::BuffSource => None, // registered per source at the provider boundary
             BehaviorBind::SkillEffect { effect } => actor.effect_slot(*effect).map(FsmMatch::Skill),
+            BehaviorBind::Slot {
+                unit: unit_filter,
+                slot,
+            } => {
+                if let Some(slug) = unit_filter
+                    && actor.placement.type_name != *slug
+                {
+                    return None;
+                }
+                let has_slot = actor.rules.main_slot_id == *slot
+                    || actor
+                        .skills
+                        .extras
+                        .iter()
+                        .any(|extra| extra.rules.slot_id == *slot);
+                has_slot.then_some(FsmMatch::Slot)
+            }
             BehaviorBind::Unit { unit: slug } => {
                 (actor.placement.type_name == *slug).then_some(FsmMatch::Unit)
             }
@@ -657,10 +675,6 @@ impl Simulation {
             | CompiledValue::SkillMultiplier
             | CompiledValue::SkillSplash
             | CompiledValue::SkillFriendlyFire => self.skill_value(inst_idx, val),
-            CompiledValue::SkillTriggerCount
-            | CompiledValue::SkillLifeCondition(_)
-            | CompiledValue::SkillLifeBelowQ32
-            | CompiledValue::SkillTransitionQ32 => self.slot_skill_value(inst_idx, val),
             CompiledValue::Literal(v) => v,
             CompiledValue::Var(slot) => inst.vars[usize::from(slot)],
             CompiledValue::MainRangeQ32 => space_to_q32(self.main_attack_range(inst.unit)),
@@ -670,7 +684,7 @@ impl Simulation {
                 let values = match inst.binding {
                     FsmMatch::Tech(id) => &m.tech_params[&id],
                     FsmMatch::Equipment(id) => &m.equipment_params[&id],
-                    FsmMatch::Buff(_) | FsmMatch::Unit | FsmMatch::Skill(_) => {
+                    FsmMatch::Buff(_) | FsmMatch::Unit | FsmMatch::Skill(_) | FsmMatch::Slot => {
                         unreachable!("scalar fields require a source")
                     }
                 };
@@ -899,7 +913,7 @@ impl Simulation {
                 )
             }
             TerrainSource::Skill => {
-                let SkillSlot::Extra(i) = inst.binding.slot() else {
+                let Some(SkillSlot::Extra(i)) = self.resolve_bound_slot(idx) else {
                     return Ok(());
                 };
                 let extra = &self.actors[&unit].skills.extras[i];
@@ -907,7 +921,11 @@ impl Simulation {
                     return Ok(());
                 };
                 // Skill terrain shares a provider across owners and teams.
-                (0, format!("explosion skill {}", extra.rules.skill), spec)
+                (
+                    0,
+                    format!("explosion skill {}", extra.rules.skill_slug),
+                    spec,
+                )
             }
         };
         let QVec3 { x, y, z } = origin.position;
@@ -1034,8 +1052,8 @@ impl Simulation {
                 let ignore = self.resolve_fsm_value(idx, ignore_disable) != 0;
                 self.exec_restore_life(unit, rate, ignore, events)
             }
-            (CompiledAction::ApplyPreemptiveBuff, Some(ActionContext::Events(events))) => {
-                self.exec_apply_preemptive_buff(idx, events)
+            (CompiledAction::ApplySelfBuff(buff), Some(ActionContext::Events(events))) => {
+                self.exec_apply_self_buff(idx, buff, events)
             }
             (CompiledAction::AreaDamage(spec), Some(ActionContext::Hit(hit))) => {
                 self.fsm_area_damage(idx, spec, hit)
@@ -1077,7 +1095,7 @@ impl Simulation {
             | CompiledAction::CreateTerrain { .. }
             | CompiledAction::AuthorizeSlotStart
             | CompiledAction::RestoreLife { .. }
-            | CompiledAction::ApplyPreemptiveBuff => {
+            | CompiledAction::ApplySelfBuff { .. } => {
                 self.exec_context_action(inst_idx, action, context)?;
             }
             CompiledAction::QueueDeathEffect => self.queue_death_effect(inst_idx, None),
