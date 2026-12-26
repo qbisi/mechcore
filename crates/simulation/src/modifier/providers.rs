@@ -52,8 +52,6 @@ pub(crate) enum EffectProvider {
     WreckageRecovery,
     /// Dynamic RVO collision radius expansion while far from target.
     RvoRadiusChange,
-    /// Periodic clearing of nearby ground terrain effects.
-    ClearRangeItem,
     /// Area explosion triggered when the unit kills an enemy.
     KillExplosion,
     /// Periodic healing of nearby units.
@@ -79,7 +77,7 @@ pub(crate) enum EffectProvider {
 impl EffectProvider {
     /// Canonical deterministic order in which providers are activated,
     /// deactivated, and switched on a unit.
-    pub(crate) const ALL: [Self; 32] = [
+    pub(crate) const ALL: [Self; 31] = [
         Self::InterceptMissile,
         Self::MechGroup,
         Self::WreckageRecovery,
@@ -102,7 +100,6 @@ impl EffectProvider {
         Self::AdvancedEnergyShield,
         Self::FireIntensify,
         Self::RvoRadiusChange,
-        Self::ClearRangeItem,
         Self::KillExplosion,
         Self::FlyTech,
         Self::IgnoreBuff,

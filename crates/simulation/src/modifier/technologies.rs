@@ -6,7 +6,7 @@
 //! auto-recovery, shields, armor, domain bonuses, air-attack toggles,
 //! secondary damage, buffs, interception, production lines, bursts,
 //! execute thresholds, siege mode, wreckage recovery, rebirth, repair,
-//! terrain clearing, kill explosions, flight/landing, buff immunity, target
+//! kill explosions, flight/landing, buff immunity, target
 //! priority, death explosions, percent-life damage, chaining, cloaking,
 //! shield spawning, melee mode, and extra weapons). Unsupported kinds or
 //! unimplemented `special` fields fail closed by name.
@@ -35,8 +35,8 @@ use super::{
     effects::{self, Fields},
     providers::EffectProvider,
     sources::{
-        AdditionalDamage, AutoRecovery, BuffSource, CarriedShield, Chain, ClearRangeItem,
-        ControlRecovery, DeadExplosion, EnergyShield, FlyTech, KillExplosion, LifeSteal, MeleeMode,
+        AdditionalDamage, AutoRecovery, BuffSource, CarriedShield, Chain, ControlRecovery,
+        DeadExplosion, EnergyShield, FlyTech, KillExplosion, LifeSteal, MeleeMode,
         MoveAbilityRangeItem, ProductionLine, Rebirth, RebirthFollow, RecoveryState, Repair,
         RvoRadiusChange, SweepIntensify, WreckageRecovery,
     },
@@ -101,8 +101,6 @@ const WRECKAGE: &str = "wreckageRecoveryTechnologies";
 const REBIRTH: &str = "rebirthEffectTechologyDatas";
 /// Catalog kind for dynamic RVO radius expansion technologies.
 const RVO_RADIUS_CHANGE: &str = "rVORadiusChangeTechnologyTechDatas";
-/// Catalog kind for terrain-clearing aura technologies.
-const CLEAR_RANGE_ITEM: &str = "clearRangeItemTechDatas";
 /// Catalog kind for area repair technologies.
 const REPAIR: &str = "recoveryTechDatas";
 /// Catalog kind for kill-triggered explosion technologies.
@@ -129,7 +127,7 @@ const CHAIN: &str = "iterationHitDamageTechDatas";
 const MELEE: &str = "meleeModeTechData";
 
 /// Technology kinds implemented by this module.
-const IMPLEMENTED: [&str; 37] = [
+const IMPLEMENTED: [&str; 36] = [
     PLAIN,
     LIFESTEAL,
     AUTO_RECOVERY,
@@ -156,7 +154,6 @@ const IMPLEMENTED: [&str; 37] = [
     WRECKAGE,
     REBIRTH,
     RVO_RADIUS_CHANGE,
-    CLEAR_RANGE_ITEM,
     REPAIR,
     KILL_EXPLOSION,
     FLY,
@@ -268,8 +265,6 @@ pub(crate) struct Technology {
     pub(crate) rebirth: Option<Rebirth>,
     /// Dynamic RVO radius expansion source, if this technology grants one.
     pub(crate) rvo_radius_change: Option<RvoRadiusChange>,
-    /// Terrain-clearing aura source, if this technology grants one.
-    pub(crate) clear_range_item: Option<ClearRangeItem>,
     /// Area repair source, if this technology grants one.
     pub(crate) repair: Option<Repair>,
     /// Kill-triggered explosion source, if this technology grants one.
@@ -411,8 +406,6 @@ pub(crate) struct SingleSources {
     pub(crate) rebirth: Option<Rebirth>,
     /// Dynamic RVO radius expansion source.
     pub(crate) rvo_radius_change: Option<RvoRadiusChange>,
-    /// Terrain-clearing aura source.
-    pub(crate) clear_range_item: Option<ClearRangeItem>,
     /// Periodic area repair source.
     pub(crate) repair: Option<Repair>,
     /// Kill-triggered area explosion source.
@@ -703,35 +696,6 @@ fn support_block_line(
     })
 }
 
-/// Decodes the terrain kinds cleared by a terrain-clearing technology.
-fn clear_range_item_of(
-    row: &Row<'_>,
-    who: &str,
-) -> std::result::Result<Option<ClearRangeItem>, String> {
-    use crate::layout::TerrainKind;
-    if row.kind != CLEAR_RANGE_ITEM {
-        return Ok(None);
-    }
-    let kinds = row
-        .clear_range_item_types
-        .iter()
-        .map(|&kind| match kind {
-            0 => Ok(TerrainKind::Fire),
-            1 => Ok(TerrainKind::Oil),
-            2 => Ok(TerrainKind::Fog),
-            3 => Ok(TerrainKind::Acid),
-            5 => Ok(TerrainKind::FogSand),
-            _ => Err(format!(
-                "{who} clears a terrain of kind {kind}, which is not simulated"
-            )),
-        })
-        .collect::<std::result::Result<_, _>>()?;
-    Ok(Some(ClearRangeItem {
-        radius: row.clear_radius,
-        kinds,
-    }))
-}
-
 /// Decodes a kill-explosion technology row. Only main-skill-scoped rows with
 /// whole-space-unit explosion radii are supported.
 fn kill_explosion_of(
@@ -984,10 +948,6 @@ impl TechnologyEffects {
                 Ok(explosion) => (explosion, effect),
                 Err(why) => (None, Err(why)),
             };
-            let (clear_range_item, effect) = match clear_range_item_of(&row, &who) {
-                Ok(clear) => (clear, effect),
-                Err(why) => (None, Err(why)),
-            };
             let technology = Technology {
                 unit: row.unit.to_owned(),
                 exp_rate: row.exp_rate.clone(),
@@ -1007,7 +967,6 @@ impl TechnologyEffects {
                     move_radius_q32: row.rvo_move_radius,
                     near_target_threshold_q32: row.rvo_near_target_threshold,
                 }),
-                clear_range_item,
                 // Unit-only area repair source.
                 repair: (row.kind == REPAIR).then(|| Repair {
                     life: row.repair_life.clone(),
@@ -1209,12 +1168,6 @@ impl TechnologyEffects {
                 .single
                 .rvo_radius_change
                 .or(technology.rvo_radius_change);
-            if sources.single.clear_range_item.is_none() {
-                sources
-                    .single
-                    .clear_range_item
-                    .clone_from(&technology.clear_range_item);
-            }
             if sources.single.repair.is_none() {
                 sources.single.repair.clone_from(&technology.repair);
             }
@@ -1652,7 +1605,6 @@ fn provider_of(
         FIRE_INTENSIFY => EffectProvider::FireIntensify,
         WRECKAGE => EffectProvider::WreckageRecovery,
         RVO_RADIUS_CHANGE => EffectProvider::RvoRadiusChange,
-        CLEAR_RANGE_ITEM => EffectProvider::ClearRangeItem,
         REPAIR => EffectProvider::Repair,
         KILL_EXPLOSION => EffectProvider::KillExplosion,
         FLY => EffectProvider::FlyTech,
@@ -2504,40 +2456,6 @@ mod tests {
         );
         assert!(table.corrections(&[10], "typhoon", 1).is_err());
         assert!(table.corrections(&[11], "typhoon", 1).is_err());
-    }
-
-    /// A fire-extinguisher technology hands its unit the terrain it clears.
-    #[test]
-    fn a_fire_extinguisher_technology_hands_its_unit_what_it_clears() {
-        let _scope = mechcore_document::CompiledCatalog::enter_scope(
-            mechcore_document::CompiledCatalog::test_mechabellum(),
-        );
-        let table = probe("hound", "clearRangeItemTechDatas", |effect| {
-            effect.clear_radius = 40;
-            effect.clear_range_item_types = vec![0, 3, 2];
-        });
-        assert_eq!(
-            table
-                .sources(&[9], "hound")
-                .unwrap()
-                .single
-                .clear_range_item,
-            Some(super::ClearRangeItem {
-                radius: 40,
-                kinds: vec![
-                    crate::layout::TerrainKind::Fire,
-                    crate::layout::TerrainKind::Acid,
-                    crate::layout::TerrainKind::Fog,
-                ],
-            })
-        );
-        assert_eq!(
-            table
-                .providers(&[9], "hound")
-                .into_keys()
-                .collect::<Vec<_>>(),
-            [super::EffectProvider::ClearRangeItem]
-        );
     }
 
     /// A dead-line technology answers the line at its unit's level, the

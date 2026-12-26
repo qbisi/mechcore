@@ -45,7 +45,6 @@ mod buff_cycle;
 mod building_collide;
 mod building_damage;
 mod chain;
-mod clear_range_item;
 mod commander_skill;
 mod construction;
 mod control;
@@ -742,8 +741,6 @@ struct Simulation {
     repair: repair::RepairSystem,
     /// Monotonic registration order for auto-recovery units.
     next_recovery_order: u64,
-    /// Tick counter since the last terrain-clearing sweep.
-    clear_range_item_time: i32,
     /// Declarative `ModPack` FSM behavior runtime (`behaviors_v1`).
     fsm: fsm::FsmRuntime,
     /// On-kill wreckage-recovery healing subsystem.
@@ -948,7 +945,6 @@ impl Simulation {
             terrain: terrain::TerrainSystem::default(),
             repair: repair::RepairSystem::default(),
             next_recovery_order: 0,
-            clear_range_item_time: 0,
             wreckage: wreckage::WreckageSystem::default(),
             rebirth: rebirth::RebirthSystem::default(),
             mech_groups: mech_group::MechGroupSystem::default(),
@@ -1633,7 +1629,7 @@ impl Simulation {
         self.step_wreckage();
         self.step_fsm_phase(mechcore_document::FsmPhase::AfterWreckage)?;
         self.step_building_collisions();
-        self.step_clear_range_items()?;
+        self.step_fsm_phase(mechcore_document::FsmPhase::AfterCollisions)?;
         self.step_fsm_phase(mechcore_document::FsmPhase::PostTerrain)?;
         self.step_fsm_phase(mechcore_document::FsmPhase::BeforeRepair)?;
         self.step_repair()?;

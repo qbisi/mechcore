@@ -63,7 +63,6 @@ impl Simulation {
                 | EffectProvider::AdvancedEnergyShield
                 | EffectProvider::FireIntensify
                 | EffectProvider::RvoRadiusChange
-                | EffectProvider::ClearRangeItem
                 | EffectProvider::KillExplosion
                 | EffectProvider::AdditionalDamage
                 | EffectProvider::IterationHit
@@ -121,7 +120,6 @@ impl Simulation {
                 | EffectProvider::MoveAbilityRangeItem
                 | EffectProvider::FireIntensify
                 | EffectProvider::RvoRadiusChange
-                | EffectProvider::ClearRangeItem
                 | EffectProvider::KillExplosion
                 | EffectProvider::AdditionalDamage
                 | EffectProvider::IterationHit
@@ -169,7 +167,6 @@ impl Simulation {
                 | EffectProvider::MoveAbilityRangeItem
                 | EffectProvider::FireIntensify
                 | EffectProvider::RvoRadiusChange
-                | EffectProvider::ClearRangeItem
                 | EffectProvider::KillExplosion
                 | EffectProvider::AdditionalDamage
                 | EffectProvider::IterationHit
@@ -329,7 +326,6 @@ impl Simulation {
             | EffectProvider::SearchTargetSpecific
             | EffectProvider::DeadLine
             | EffectProvider::FireIntensify
-            | EffectProvider::ClearRangeItem
             | EffectProvider::KillExplosion
             // Skipped while technologies are disabled; hit-effect order updated above.
             | EffectProvider::AdditionalDamage

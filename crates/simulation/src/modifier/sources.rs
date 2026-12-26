@@ -249,15 +249,6 @@ pub(crate) struct KillExplosion {
     pub(crate) can_disable: bool,
 }
 
-/// Terrain-clearing aura that removes matching ground terrains around the unit.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ClearRangeItem {
-    /// Clearing radius beyond the unit's own radius, in whole metres.
-    pub(crate) radius: i32,
-    /// Terrain kinds cleared, in catalog order.
-    pub(crate) kinds: Vec<crate::layout::TerrainKind>,
-}
-
 /// A buff-granting equipment or technology source: its embedded core
 /// [`crate::rules::BuffSpec`], trigger condition, target reach, probability,
 /// stacking rule, death summon, exclusions, and optional hit terrain.

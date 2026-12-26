@@ -281,7 +281,7 @@ impl Simulation {
                 self.fsm.tick_order = order;
                 Ok(())
             }
-            FsmPhase::AfterWreckage | FsmPhase::BeforeRepair => {
+            FsmPhase::AfterWreckage | FsmPhase::AfterCollisions | FsmPhase::BeforeRepair => {
                 for idx in 0..self.fsm.instances.len() {
                     let machine = self.fsm.instances[idx].machine_idx;
                     if self.fsm.behaviors.machines[machine].phase == phase {
@@ -514,6 +514,11 @@ impl Simulation {
             CompiledGuard::NotTravelling => self.actors.get(&unit).is_some_and(|a| !a.travelling),
             CompiledGuard::IsTravelling => self.actors.get(&unit).is_some_and(|a| a.travelling),
             CompiledGuard::Alive => self.actors.get(&unit).is_some_and(Actor::alive),
+            CompiledGuard::TickMod { period, offset } => self.step_now % period == *offset,
+            CompiledGuard::TechEnabled => self
+                .actors
+                .get(&unit)
+                .is_some_and(|a| !a.technology_disabled()),
             CompiledGuard::DeathEffectsActive => self.technology_dead_effect_held(unit),
             CompiledGuard::DamageGtZero => damage_actual > 0,
             CompiledGuard::MainSearcherActive => {
@@ -608,6 +613,35 @@ impl Simulation {
         })
     }
 
+    fn clear_fsm_terrain(
+        &mut self,
+        inst_idx: usize,
+        slot: u16,
+        radius_m: CompiledValue,
+        add_collision_floor: bool,
+    ) -> Result<()> {
+        let inst = &self.fsm.instances[inst_idx];
+        let actor = &self.actors[&inst.unit];
+        let mut radius = self.resolve_fsm_value(inst_idx, radius_m);
+        if add_collision_floor {
+            radius = radius.saturating_add(space_to_q32(actor.rules.collision_radius()) >> 32);
+        }
+        if !(0..=i64::from(i32::MAX)).contains(&radius) {
+            return Err(Error::new(format!("invalid terrain clear radius {radius}")));
+        }
+        let circle = (actor.x_q32, actor.z_q32, radius << 32);
+        let behaviors = Arc::clone(&self.fsm.behaviors);
+        let tech = inst
+            .tech_id
+            .expect("terrain kinds require a technology binding");
+        for &kind in
+            &behaviors.machines[inst.machine_idx].tech_terrain_kinds[&tech][usize::from(slot)]
+        {
+            self.clear_terrain(kind, circle)?;
+        }
+        Ok(())
+    }
+
     fn create_fsm_terrain(&mut self, inst_idx: usize, slot: u16) -> Result<()> {
         let inst = &self.fsm.instances[inst_idx];
         let tech = inst.tech_id.expect("terrain requires a technology binding");
@@ -670,6 +704,13 @@ impl Simulation {
                 if self.actors.get(&unit).is_some_and(Actor::alive) {
                     self.enter_motion_idle(unit);
                 }
+            }
+            CompiledAction::ClearTerrain {
+                slot,
+                radius_m,
+                add_collision_floor,
+            } => {
+                self.clear_fsm_terrain(inst_idx, slot, radius_m, add_collision_floor)?;
             }
             CompiledAction::CreateBuffTerrain { slot } => {
                 self.create_fsm_terrain(inst_idx, slot)?;
