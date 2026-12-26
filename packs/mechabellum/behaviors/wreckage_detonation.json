@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "machines": [
+    {
+      "id": "wreckage_detonation_fsm",
+      "bind": { "kind": "tech_kind", "effect_kind": "killExplosionTechDatas" },
+      "initial": "ready",
+      "states": [{ "name": "ready" }],
+      "transitions": [
+        {
+          "on": "lethal_hit",
+          "from": ["ready"],
+          "actions": [
+            {
+              "op": "area_damage",
+              "damage": "level(tech:kill_explosion_damage)",
+              "radius_q32": "tech:kill_explosion_range",
+              "include_allies": "tech:kill_explosion_hits_allies",
+              "scale_with_tower": "tech:kill_explosion_buffed",
+              "chain": "tech:kill_explosion_chains"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

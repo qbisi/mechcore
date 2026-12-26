@@ -48,8 +48,8 @@ pub(crate) enum EffectProvider {
     FireIntensify,
     /// Dynamic RVO collision radius expansion while far from target.
     RvoRadiusChange,
-    /// Area explosion triggered when the unit kills an enemy.
-    KillExplosion,
+    /// Ordered callbacks for skill hits attributed to the owner as kills.
+    FsmLethalHit,
     /// Immunity to specific buff effect categories.
     IgnoreBuff,
     /// Target-priority override (such as highest current life first).
@@ -89,7 +89,7 @@ impl EffectProvider {
         Self::AdvancedEnergyShield,
         Self::FireIntensify,
         Self::RvoRadiusChange,
-        Self::KillExplosion,
+        Self::FsmLethalHit,
         Self::IgnoreBuff,
         Self::SkillSearchTarget,
         Self::AdditionalDamage,

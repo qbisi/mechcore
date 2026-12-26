@@ -19,6 +19,36 @@ use crate::modifier::{
 use crate::rules::SimulationConfig;
 use crate::{Error, Result};
 
+/// Validate fixed radii before combat so no area hit silently rounds its reach.
+fn validate_area_radii(machine: &mechcore_document::CompiledMachine) -> Result<()> {
+    use mechcore_document::{CompiledAction, CompiledValue};
+    for action in machine.transitions.iter().flat_map(|tr| &tr.actions) {
+        let CompiledAction::AreaDamage(spec) = action else {
+            continue;
+        };
+        match spec.radius_q32 {
+            CompiledValue::Literal(v) => validate_radius(v, &machine.id)?,
+            CompiledValue::TechParam(slot) => {
+                for params in machine.tech_params.values() {
+                    validate_radius(params[usize::from(slot)], &machine.id)?;
+                }
+            }
+            _ => unreachable!("only fixed radii are compiled"),
+        }
+    }
+    Ok(())
+}
+
+fn validate_radius(radius: i64, machine: &str) -> Result<()> {
+    let scaled = i128::from(radius) * i128::from(crate::rules::SPACE_UNITS_PER_METER_SCALE);
+    if scaled < 0 || scaled & 0xffff_ffff != 0 {
+        return Err(Error::new(format!(
+            "FSM {machine}: area_damage radius must be a nonnegative whole number of space units"
+        )));
+    }
+    Ok(())
+}
+
 /// Terrain slots by machine index and bound technology ID.
 pub(crate) type FsmTerrains =
     std::collections::BTreeMap<(usize, i32), Vec<crate::layout::TerrainSpec>>;
@@ -124,6 +154,7 @@ impl SimulationCatalog {
         let energy_tower = EnergyTowerSkillEffects::from_build_catalog(raw)?;
         let mut terrains = FsmTerrains::new();
         for (idx, machine) in document.behaviors.machines.iter().enumerate() {
+            validate_area_radii(machine)?;
             for (&tech, blocks) in &machine.tech_terrains {
                 let specs = blocks
                     .iter()
@@ -165,6 +196,13 @@ impl SimulationCatalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn area_damage_rejects_negative_or_fractional_space_units() {
+        assert!(validate_radius(-1_i64 << 32, "demo").is_err());
+        assert!(validate_radius(1, "demo").is_err());
+        assert!(validate_radius(1_i64 << 29, "demo").is_ok());
+    }
 
     #[cfg(feature = "mechabellum-tests")]
     #[test]

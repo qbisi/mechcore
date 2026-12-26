@@ -257,6 +257,8 @@ pub enum FsmEvent {
     MainAttackPerformed,
     /// Primary damage callback for a main-skill hit, including shield hits.
     MainHit,
+    /// For each leading unit killed by the skill owner, in hit order.
+    LethalHit,
     /// A unit in this state's hit history died, regardless of last hitter.
     RecentTargetDeath,
     TechDisable,
@@ -453,10 +455,22 @@ pub enum FlagExprSpec {
     Named(String),
 }
 
+/// Area damage centered on the current event target in its physical domain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AreaDamage<V, F> {
+    pub damage: V,
+    pub radius_q32: V,
+    pub include_allies: F,
+    pub scale_with_tower: F,
+    pub chain: F,
+}
+
 /// Declarative side-effect action executed when a transition fires.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FsmActionSpec {
+    AreaDamage(AreaDamage<ValueExprSpec, FlagExprSpec>),
     /// Consume the matching hit and join a shared heal within the target-level radius.
     ShareTargetMaxLife {
         radius_m_by_level: String,
@@ -664,6 +678,7 @@ pub enum CompiledGuard {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompiledAction {
+    AreaDamage(AreaDamage<CompiledValue, CompiledValue>),
     ShareTargetMaxLife {
         radius_slot: u16,
         minimum: u32,
@@ -991,6 +1006,18 @@ impl CompiledMachine {
         label: &str,
         eff_val: &Value,
     ) -> Result<(), String> {
+        if self
+            .transitions
+            .iter()
+            .any(|tr| tr.on == FsmEvent::LethalHit)
+            && (eff_val.get("main_skill_effect").and_then(Value::as_bool) != Some(true)
+                || eff_val.get("extra_skill_effect").and_then(Value::as_bool) != Some(false))
+        {
+            return Err(format!(
+                "FSM {:?}: {label} requires main skill scope for lethal_hit",
+                self.id
+            ));
+        }
         if eff_val.get("extra_skill_effect").and_then(Value::as_bool) == Some(true)
             && self.transitions.iter().any(|tr| tr.on == FsmEvent::MainHit)
         {
@@ -1340,8 +1367,32 @@ impl CompileCtx<'_> {
         self.intern_tech_param(path, kind)
     }
 
+    fn compile_area_damage(
+        &mut self,
+        spec: &AreaDamage<ValueExprSpec, FlagExprSpec>,
+    ) -> Result<CompiledAction, String> {
+        let radius_q32 = self.compile_value(&spec.radius_q32)?;
+        if !matches!(
+            radius_q32,
+            CompiledValue::Literal(_) | CompiledValue::TechParam(_)
+        ) {
+            return Err(format!(
+                "FSM {:?}: area_damage radius requires a literal or scalar technology field",
+                self.machine_id
+            ));
+        }
+        Ok(CompiledAction::AreaDamage(AreaDamage {
+            damage: self.compile_value(&spec.damage)?,
+            radius_q32,
+            include_allies: self.compile_flag(&spec.include_allies, ParamKind::Flag)?,
+            scale_with_tower: self.compile_flag(&spec.scale_with_tower, ParamKind::Flag)?,
+            chain: self.compile_flag(&spec.chain, ParamKind::Flag)?,
+        }))
+    }
+
     fn compile_action(&mut self, spec: &FsmActionSpec) -> Result<CompiledAction, String> {
         Ok(match spec {
+            FsmActionSpec::AreaDamage(spec) => self.compile_area_damage(spec)?,
             FsmActionSpec::ShareTargetMaxLife {
                 radius_m_by_level,
                 minimum,
@@ -1475,6 +1526,17 @@ fn compile_transition(
         .as_ref()
         .map(|g| ctx.compile_guard(g))
         .transpose()?;
+    if tr.on != FsmEvent::LethalHit
+        && tr
+            .actions
+            .iter()
+            .any(|a| matches!(a, FsmActionSpec::AreaDamage(_)))
+    {
+        return Err(format!(
+            "FSM {:?}: area_damage requires lethal_hit",
+            ctx.machine_id
+        ));
+    }
     if tr.on != FsmEvent::RecentTargetDeath
         && tr
             .actions
@@ -1624,15 +1686,17 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
         BehaviorBind::Unit { .. } | BehaviorBind::Sources { .. }
     ) && (spec.invert_air_targeting
         || spec.transitions.iter().any(|tr| {
-            matches!(tr.on, FsmEvent::BeforeTechApply | FsmEvent::AfterTechRemove)
-                || tr
-                    .actions
-                    .iter()
-                    .any(|a| matches!(a, FsmActionSpec::SetModifierDomain { .. }))
+            matches!(
+                tr.on,
+                FsmEvent::BeforeTechApply | FsmEvent::AfterTechRemove | FsmEvent::LethalHit
+            ) || tr
+                .actions
+                .iter()
+                .any(|a| matches!(a, FsmActionSpec::SetModifierDomain { .. }))
         }))
     {
         return Err(format!(
-            "FSM {:?}: technology corrections require a technology binding",
+            "FSM {:?}: technology events and corrections require a technology binding",
             spec.id
         ));
     }
@@ -1849,6 +1913,46 @@ mod tests {
         ] {
             assert!(machine.resolve_scalars("demo", 1, &invalid).is_err());
         }
+    }
+
+    #[test]
+    fn area_damage_requires_a_lethal_hit_and_main_skill_scope() {
+        let json = r#"{
+            "schema_version":1,
+            "machines":[{
+                "id":"test", "bind":{"kind":"tech_kind","effect_kind":"demo"},
+                "initial":"ready", "states":[{"name":"ready"}],
+                "transitions":[{"on":"lethal_hit","from":["*"],"actions":[{
+                    "op":"area_damage","radius_q32":"tech:radius","damage":"level(tech:amount)",
+                    "chain":"tech:repeat","include_allies":false,"scale_with_tower":false
+                }]}]
+            }]
+        }"#;
+        for invalid in [
+            json.replace("lethal_hit", "main_hit"),
+            json.replace("tech:radius", "const:logic_delta_q32"),
+            json.replace(
+                r#""kind":"tech_kind","effect_kind":"demo""#,
+                r#""kind":"unit","unit":"demo""#,
+            ),
+        ] {
+            assert!(BehaviorSet::from_json(&invalid).is_err());
+        }
+        let mut compiled = BehaviorSet::from_json(json).unwrap().compile().unwrap();
+        let machine = &mut compiled.machines[0];
+        let valid = serde_json::json!({"main_skill_effect":true,"extra_skill_effect":false,
+            "radius":4_294_967_296_i64,"amount":[1,2],"repeat":false});
+        for (key, value) in [
+            ("main_skill_effect", serde_json::json!(false)),
+            ("extra_skill_effect", serde_json::json!(true)),
+            ("amount", serde_json::json!([])),
+            ("repeat", serde_json::json!(1)),
+        ] {
+            let mut effect = valid.clone();
+            effect[key] = value;
+            assert!(machine.bind_parameters(7, "demo", &effect).is_err());
+        }
+        machine.bind_parameters(7, "demo", &valid).unwrap();
     }
 
     #[test]
