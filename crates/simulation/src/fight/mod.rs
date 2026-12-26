@@ -54,7 +54,6 @@ mod diffusion;
 mod domain;
 mod effects;
 mod experience;
-mod explosion;
 mod fsm;
 mod grid;
 mod healing;
@@ -299,8 +298,6 @@ struct Actor {
     /// Whether the unit has run an attack-target search (true after presearch
     /// for deployed units, or after the first active update for travellers).
     searched_attack: bool,
-    /// Remaining life captured right before executing a suicide skill.
-    last_life_before_suicide: i64,
     /// Active waypoint movement command (overrides auto-movement until complete).
     command: Option<pilot::MoveCommand>,
     /// Active timed buffs running on this unit.
@@ -669,8 +666,6 @@ struct Simulation {
     /// Converted units killed this tick in death order, awaiting end-of-tick
     /// team restoration.
     turned_fallen: Vec<u64>,
-    /// Units with on-death explosions killed this tick `(unit_id, is_suicide)` in death order.
-    dead_explosions: Vec<(u64, bool)>,
     /// Units killed this tick whose death controllers run before shared death callbacks.
     dead_exits: Vec<u64>,
     /// Units and buildings killed this tick in death order.
@@ -874,7 +869,6 @@ impl Simulation {
             returned_dead: BTreeSet::new(),
             diffusions: Vec::new(),
             chains: Vec::new(),
-            dead_explosions: Vec::new(),
             dead_exits: Vec::new(),
             dead_actors: Vec::new(),
             step_now: 0,
@@ -1509,7 +1503,7 @@ impl Simulation {
                 mechcore_document::FsmEvent::BeforeDeathExplosions,
             )?;
         }
-        self.step_dead_explosions(&mut events)?;
+        self.step_death_effects(&mut events)?;
         let dead = std::mem::take(&mut self.dead_exits);
         for &unit_id in &dead {
             let technology = self.actors[&unit_id]
@@ -1561,9 +1555,8 @@ impl Simulation {
                             *position = actor.recorded_position();
                         }
                     }
-                    // Clear any explosion queued after the explosion controller
-                    // already ran so it cannot spill into the next tick.
-                    self.dead_explosions.retain(|&(id, _)| id != unit_id);
+                    // Deaths after the deferred phase must not spill into the next tick.
+                    self.drop_queued_death_effects(unit_id);
                     // On-death buff summons run before exiting combat and
                     // deactivating effects, joining immediately.
                     self.summon_from_the_dead(unit_id)?;
@@ -1595,7 +1588,7 @@ impl Simulation {
                     if !self.actors[&unit_id].summoned {
                         self.deactive_effect(unit_id)?;
                     }
-                    self.try_process_dead_important_unit(unit_id);
+                    self.try_process_dead_important_unit(unit_id)?;
                 }
             }
         }

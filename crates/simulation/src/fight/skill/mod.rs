@@ -620,7 +620,7 @@ pub(in crate::fight) struct Skill {
     pub(in crate::fight) disabled: bool,
     /// Whether this skill's death-explosion hook is currently registered;
     /// cleared on fight exit even if pending summons later resume combat.
-    pub(in crate::fight) dead_explosion_enabled: bool,
+    pub(in crate::fight) death_effect_enabled: bool,
     /// Whether secondary damage is active on this skill until its provider
     /// deactivates.
     pub(in crate::fight) secondary_damage_enabled: bool,
@@ -714,7 +714,7 @@ impl Skill {
             group,
             lock_written: false,
             disabled: false,
-            dead_explosion_enabled: true,
+            death_effect_enabled: true,
             secondary_damage_enabled: false,
             kind,
             performer,
@@ -1084,7 +1084,7 @@ impl Skill {
             }
             *sibling = Self {
                 disabled: sibling.disabled,
-                dead_explosion_enabled: sibling.dead_explosion_enabled,
+                death_effect_enabled: sibling.death_effect_enabled,
                 current_attack_interval: sibling.current_attack_interval,
                 attack_time_anchor: sibling.attack_time_anchor,
                 attack_time_step: sibling.attack_time_step,
@@ -2114,7 +2114,7 @@ impl Simulation {
         if self.skill(skill_ref).lock_target.is_some() {
             let clear_velocity = self.ending.terminal_drain_pending;
             let skill = self.skill_mut(skill_ref);
-            skill.dead_explosion_enabled = false;
+            skill.death_effect_enabled = false;
             skill.target_shield = None;
             skill.drop_lock();
             // ExitFight forces idle after stopping the attack controller;

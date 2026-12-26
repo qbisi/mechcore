@@ -7,6 +7,7 @@
 //! primitives (stat overlays, visibility, motion state, and `GRTimer`).
 
 mod area;
+mod death;
 mod hits;
 
 use std::collections::BTreeMap;
@@ -52,6 +53,7 @@ pub(in crate::fight) struct FsmRuntime {
     terrains: Arc<crate::compiled_catalog::FsmTerrains>,
     instances: Vec<FsmInstance>,
     by_unit: BTreeMap<u64, Arc<Vec<usize>>>,
+    pending_deaths: Vec<death::DeferredDeath>,
     lethal_listeners: BTreeMap<u64, Arc<Vec<usize>>>,
     hits: hits::HitSubscriptions,
     tick_order: Vec<TickOrder>,
@@ -66,6 +68,7 @@ impl FsmRuntime {
             terrains: Arc::clone(&catalog.fsm_terrains),
             instances: Vec::new(),
             by_unit: BTreeMap::new(),
+            pending_deaths: Vec::new(),
             lethal_listeners: BTreeMap::new(),
             hits: hits::HitSubscriptions::default(),
             tick_order: Vec::new(),
@@ -139,6 +142,7 @@ const fn map_stat(stat: FsmOverlayStat) -> Index {
 
 #[derive(Debug, Clone, Copy)]
 enum FsmMatch {
+    Skill(SkillSlot),
     Unit,
     Tech(i32),
     Equipment(i32),
@@ -147,7 +151,7 @@ enum FsmMatch {
 impl FsmMatch {
     const fn tech_id(self) -> Option<i32> {
         match self {
-            Self::Unit | Self::Equipment(_) => None,
+            Self::Unit | Self::Skill(_) | Self::Equipment(_) => None,
             Self::Tech(id) => Some(id),
         }
     }
@@ -177,6 +181,7 @@ impl Simulation {
                     BehaviorSource::Equipment(id) => FsmMatch::Equipment(id),
                 },
             ),
+            BehaviorBind::SkillEffect { effect } => actor.effect_slot(*effect).map(FsmMatch::Skill),
             BehaviorBind::Unit { unit: slug } => {
                 (actor.placement.type_name == *slug).then_some(FsmMatch::Unit)
             }
@@ -520,15 +525,15 @@ impl Simulation {
         event: FsmEvent,
         damage_actual: i64,
     ) -> Result<()> {
-        self.dispatch_with_hit(inst_idx, event, damage_actual, None)
+        self.dispatch_with_context(inst_idx, event, damage_actual, None)
     }
 
-    fn dispatch_with_hit(
+    fn dispatch_with_context(
         &mut self,
         inst_idx: usize,
         event: FsmEvent,
         damage_actual: i64,
-        mut hit: Option<&mut area::HitContext<'_>>,
+        mut hit: Option<&mut area::ActionContext<'_>>,
     ) -> Result<()> {
         let machine_idx = self.fsm.instances[inst_idx].machine_idx;
         let behaviors = Arc::clone(&self.fsm.behaviors);
@@ -583,6 +588,10 @@ impl Simulation {
     fn resolve_fsm_value(&self, inst_idx: usize, val: CompiledValue) -> i64 {
         let inst = &self.fsm.instances[inst_idx];
         match val {
+            CompiledValue::SkillDamageBasis
+            | CompiledValue::SkillMultiplier
+            | CompiledValue::SkillSplash
+            | CompiledValue::SkillFriendlyFire => self.skill_value(inst_idx, val),
             CompiledValue::Literal(v) => v,
             CompiledValue::Var(slot) => inst.vars[usize::from(slot)],
             CompiledValue::MainRangeQ32 => space_to_q32(self.main_attack_range(inst.unit)),
@@ -592,7 +601,9 @@ impl Simulation {
                 let values = match inst.binding {
                     FsmMatch::Tech(id) => &m.tech_params[&id],
                     FsmMatch::Equipment(id) => &m.equipment_params[&id],
-                    FsmMatch::Unit => unreachable!("scalar fields require a source"),
+                    FsmMatch::Unit | FsmMatch::Skill(_) => {
+                        unreachable!("scalar fields require a source")
+                    }
                 };
                 values[usize::from(slot)]
             }
@@ -632,6 +643,20 @@ impl Simulation {
                 .is_some_and(|u| u.state == underground::AbilityState::Moving),
             CompiledGuard::NotTravelling => self.actors.get(&unit).is_some_and(|a| !a.travelling),
             CompiledGuard::IsTravelling => self.actors.get(&unit).is_some_and(|a| a.travelling),
+            CompiledGuard::Invincible => self.actors[&unit].invincible(),
+            CompiledGuard::HasSkillEffect { effect } => {
+                self.actors[&unit].effect_slot(*effect).is_some()
+            }
+            CompiledGuard::BoundMainSkill => matches!(
+                self.fsm.instances[inst_idx].binding,
+                FsmMatch::Skill(SkillSlot::Main)
+            ),
+            CompiledGuard::SkillRegistered => {
+                self.actors[&unit]
+                    .skills
+                    .get(self.fsm.instances[inst_idx].binding.slot())
+                    .death_effect_enabled
+            }
             CompiledGuard::Alive => self.actors.get(&unit).is_some_and(Actor::alive),
             CompiledGuard::TickMod { period, offset } => self.step_now % period == *offset,
             CompiledGuard::TechEnabled => self
@@ -848,11 +873,27 @@ impl Simulation {
         Ok(())
     }
 
+    fn write_register(
+        &mut self,
+        inst_idx: usize,
+        action: CompiledAction,
+        var: u8,
+        value: CompiledValue,
+    ) {
+        let resolved = self.resolve_fsm_value(inst_idx, value);
+        let slot = &mut self.fsm.instances[inst_idx].vars[usize::from(var)];
+        *slot = match action {
+            CompiledAction::AddVar { .. } => slot.saturating_add(resolved),
+            CompiledAction::SubVar { .. } => slot.saturating_sub(resolved),
+            _ => resolved,
+        };
+    }
+
     fn exec_fsm_action(
         &mut self,
         inst_idx: usize,
         action: CompiledAction,
-        hit: Option<&mut area::HitContext<'_>>,
+        hit: Option<&mut area::ActionContext<'_>>,
     ) -> Result<()> {
         let unit = self.fsm.instances[inst_idx].unit;
         let value_of = |v| self.resolve_fsm_value(inst_idx, v);
@@ -860,13 +901,7 @@ impl Simulation {
             CompiledAction::SetVar { var, value }
             | CompiledAction::AddVar { var, value }
             | CompiledAction::SubVar { var, value } => {
-                let resolved = self.resolve_fsm_value(inst_idx, value);
-                let slot = &mut self.fsm.instances[inst_idx].vars[usize::from(var)];
-                *slot = match action {
-                    CompiledAction::AddVar { .. } => slot.saturating_add(resolved),
-                    CompiledAction::SubVar { .. } => slot.saturating_sub(resolved),
-                    _ => resolved,
-                };
+                self.write_register(inst_idx, action, var, value);
             }
             CompiledAction::SetVisibility(vis) => {
                 if let Some(actor) = self.actors.get_mut(&unit) {
@@ -879,9 +914,11 @@ impl Simulation {
                     self.enter_motion_idle(unit);
                 }
             }
-            CompiledAction::AreaDamage(spec) => {
-                self.fsm_area_damage(inst_idx, spec, hit.expect("validated lethal hit"))?;
+            CompiledAction::SelfDestruct | CompiledAction::AreaDamage(_) => {
+                self.exec_context_action(inst_idx, action, hit.expect("validated action context"))?;
             }
+            CompiledAction::QueueDeathEffect => self.queue_death_effect(inst_idx, None),
+            CompiledAction::CreateSkillTerrain => self.create_skill_terrain(inst_idx)?,
             CompiledAction::ShareTargetMaxLife {
                 radius_slot,
                 minimum,

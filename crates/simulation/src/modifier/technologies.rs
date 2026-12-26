@@ -7,7 +7,7 @@
 //! secondary damage, buffs, interception, production lines, bursts,
 //! execute thresholds, siege mode, rebirth,
 //! buff immunity, target
-//! priority, death explosions, percent-life damage, chaining, cloaking,
+//! priority, percent-life damage, chaining, cloaking,
 //! shield spawning, melee mode, and extra weapons). Unsupported kinds or
 //! unimplemented `special` fields fail closed by name.
 //!
@@ -36,8 +36,8 @@ use super::{
     providers::EffectProvider,
     sources::{
         AdditionalDamage, BehaviorSource, BuffSource, CarriedShield, Chain, ControlRecovery,
-        DeadExplosion, EnergyShield, LifeSteal, MeleeMode, MoveAbilityRangeItem, ProductionLine,
-        Rebirth, RebirthFollow, RvoRadiusChange, SweepIntensify,
+        EnergyShield, LifeSteal, MeleeMode, MoveAbilityRangeItem, ProductionLine, Rebirth,
+        RebirthFollow, RvoRadiusChange, SweepIntensify,
     },
 };
 
@@ -103,8 +103,6 @@ const SPEED_CHANGE_RATE: i32 = 0;
 const SEARCH_TARGET_MODIFY: &str = "searchTargetModifyTechnologies";
 /// Target priority code 1: highest current life first.
 const CURRENT_LIFE_HIGHEST_FIRST: i32 = 1;
-/// Catalog kind for on-death explosion technologies.
-const DEAD_EXPLOSIVE: &str = "deadExplosiveTechnologyDatas";
 /// Catalog kind for percent-target-life bonus damage technologies.
 const ADDITIONAL_DAMAGE: &str = "additionalDamageTechDatas";
 /// Catalog kind for control-beam conversion life-recovery technologies.
@@ -115,7 +113,7 @@ const CHAIN: &str = "iterationHitDamageTechDatas";
 const MELEE: &str = "meleeModeTechData";
 
 /// Technology kinds implemented by this module.
-const IMPLEMENTED: [&str; 31] = [
+const IMPLEMENTED: [&str; 30] = [
     PLAIN,
     LIFESTEAL,
     ENERGY_SHIELD,
@@ -142,7 +140,6 @@ const IMPLEMENTED: [&str; 31] = [
     RVO_RADIUS_CHANGE,
     IGNORE_BUFF_EFFECT,
     SEARCH_TARGET_MODIFY,
-    DEAD_EXPLOSIVE,
     ADDITIONAL_DAMAGE,
     CONTROL_RECOVERY,
     CHAIN,
@@ -249,8 +246,6 @@ pub(crate) struct Technology {
     /// Whether this technology switches main-skill targeting to highest current
     /// life first.
     pub(crate) life_priority: bool,
-    /// Death-explosion source, if this technology grants one.
-    pub(crate) dead_explosion: Option<DeadExplosion>,
     /// Percent-target-life bonus damage source, if this technology grants one.
     pub(crate) additional_damage: Option<AdditionalDamage>,
     /// Chained-hit bouncing source, if this technology grants one.
@@ -381,8 +376,6 @@ pub(crate) struct SingleSources {
     pub(crate) rvo_radius_change: Option<RvoRadiusChange>,
     /// Whether main-skill targeting prioritizes highest current life first.
     pub(crate) life_priority: bool,
-    /// On-death explosion source.
-    pub(crate) dead_explosion: Option<DeadExplosion>,
     /// Percent-target-life bonus damage source.
     pub(crate) additional_damage: Option<AdditionalDamage>,
     /// Control-beam conversion life-recovery source.
@@ -938,16 +931,6 @@ impl TechnologyEffects {
                     extra_skills: row.extra_skill_effect,
                     can_disable: !row.ignore_electric_effect,
                 }),
-                dead_explosion: (row.kind == DEAD_EXPLOSIVE).then(|| DeadExplosion {
-                    damage: match row.dead_explosion_damage {
-                        0 => crate::rules::ExplosionDamage::Attack,
-                        1 => crate::rules::ExplosionDamage::MaxLife,
-                        _ => crate::rules::ExplosionDamage::CurrentLife,
-                    },
-                    multiplier: row.dead_explosion_multiplier.clone(),
-                    range: row.dead_explosion_range.clone(),
-                    hits_allies: row.dead_explosion_hits_allies,
-                }),
                 dead_line: (row.kind == DEAD_LINE)
                     .then(|| (row.dead_line_value.clone(), row.dead_line_ignores_shield)),
                 mech_group,
@@ -1106,10 +1089,6 @@ impl TechnologyEffects {
                 .single
                 .additional_damage
                 .or(technology.additional_damage);
-            first(
-                &mut sources.single.dead_explosion,
-                technology.dead_explosion.as_ref(),
-            );
             sources.buff_sources.extend(technology.buff_source.clone());
             sources.interception.extend(technology.interception);
             if let Some(dead_summon) = &technology.dead_summon {
@@ -1511,7 +1490,7 @@ fn provider_of(
         BUFF => EffectProvider::Buff,
         INTERCEPT => EffectProvider::InterceptMissile,
         SUPPORT => EffectProvider::SupportUnit,
-        DEAD_SUMMON | REBIRTH | DEAD_EXPLOSIVE => EffectProvider::DeadEffect,
+        DEAD_SUMMON | REBIRTH => EffectProvider::DeadEffect,
         MOVE_SUMMON => EffectProvider::MoveAbilitySummon,
         EXTRA_WEAPON => EffectProvider::ExtraSkill,
         DEAD_LINE => EffectProvider::DeadLine,

@@ -19,21 +19,50 @@ use crate::modifier::{
 use crate::rules::SimulationConfig;
 use crate::{Error, Result};
 
-/// Validate fixed radii before combat so no area hit silently rounds its reach.
-fn validate_area_radii(machine: &mechcore_document::CompiledMachine) -> Result<()> {
+/// Validate stat selectors and reach before combat. Only level radii allow rounding.
+fn validate_area_damage(machine: &mechcore_document::CompiledMachine) -> Result<()> {
     use mechcore_document::{CompiledAction, CompiledValue};
     for action in machine.transitions.iter().flat_map(|tr| &tr.actions) {
         let CompiledAction::AreaDamage(spec) = action else {
             continue;
         };
+        if let mechcore_document::behaviors::DamageAmount::Scaled {
+            basis: CompiledValue::TechParam(slot),
+            ..
+        } = spec.damage
+            && machine
+                .tech_params
+                .values()
+                .chain(machine.equipment_params.values())
+                .any(|params| !(0..=2).contains(&params[usize::from(slot)]))
+        {
+            return Err(Error::new(format!(
+                "FSM {}: invalid area_damage basis",
+                machine.id
+            )));
+        }
         match spec.radius_q32 {
             CompiledValue::Literal(v) => validate_radius(v, &machine.id)?,
             CompiledValue::TechParam(slot) => {
-                for params in machine.tech_params.values() {
+                for params in machine
+                    .tech_params
+                    .values()
+                    .chain(machine.equipment_params.values())
+                {
                     validate_radius(params[usize::from(slot)], &machine.id)?;
                 }
             }
-            _ => unreachable!("only fixed radii are compiled"),
+            CompiledValue::TechLevel(slot) => {
+                for levels in machine.tech_levels.values() {
+                    for &v in &levels[usize::from(slot)] {
+                        if v < 0 {
+                            return Err(Error::new("negative area_damage radius"));
+                        }
+                    }
+                }
+            }
+            CompiledValue::SkillSplash => {}
+            _ => unreachable!("validated area radius"),
         }
     }
     Ok(())
@@ -154,7 +183,7 @@ impl SimulationCatalog {
         let energy_tower = EnergyTowerSkillEffects::from_build_catalog(raw)?;
         let mut terrains = FsmTerrains::new();
         for (idx, machine) in document.behaviors.machines.iter().enumerate() {
-            validate_area_radii(machine)?;
+            validate_area_damage(machine)?;
             for (&tech, blocks) in &machine.tech_terrains {
                 let specs = blocks
                     .iter()

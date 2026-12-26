@@ -83,7 +83,7 @@ impl Simulation {
                     actor.important_registered = false;
                     actor.remove_important_unit_effect(self.step_now)?;
                 }
-                self.check_team_important_unit(old_team, unit_id, events);
+                self.check_team_important_unit(old_team, unit_id, events)?;
             }
         } else if !actor.important_effect_enabled {
             self.actors
@@ -97,31 +97,37 @@ impl Simulation {
     /// Processes the death of a registered important unit after its death
     /// transition. Any units destroyed by the resulting collapse queue after
     /// all other deaths of the current tick.
-    pub(in crate::fight) fn try_process_dead_important_unit(&mut self, dead_id: u64) {
+    pub(in crate::fight) fn try_process_dead_important_unit(&mut self, dead_id: u64) -> Result<()> {
         let actor = self
             .actors
             .get_mut(&dead_id)
             .expect("actor identity is stable");
         if actor.summoned || !actor.important_registered || actor.rebirthing {
-            return;
+            return Ok(());
         }
         actor.important_registered = false;
         let team = actor.placement.team;
         let mut recorded = Vec::new();
-        self.check_team_important_unit(team, dead_id, &mut recorded);
+        self.check_team_important_unit(team, dead_id, &mut recorded)?;
         self.fallen_buildings.extend(recorded);
+        Ok(())
     }
 
     /// Destroys all remaining active units on `team` if no registered important
     /// units remain. Already-dead important units stay registered until their
     /// death is processed in the dead-effect phase.
-    fn check_team_important_unit(&mut self, team: u32, trigger: u64, events: &mut Vec<Event>) {
+    fn check_team_important_unit(
+        &mut self,
+        team: u32,
+        trigger: u64,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
         if self
             .actors
             .values()
             .any(|actor| actor.placement.team == team && actor.important_registered)
         {
-            return;
+            return Ok(());
         }
         // Travellers are already active. Pending summons remain outside
         // the actor list and may still spawn after the collapse.
@@ -152,7 +158,7 @@ impl Simulation {
             if unit.placement.team != unit.original_team {
                 self.turned_fallen.push(unit_id);
             }
-            self.on_actor_dead(unit_id);
+            self.on_actor_dead(unit_id)?;
             events.push(event(
                 Some(ObjectRef::new(ObjectKind::Unit, unit_id)),
                 Some(ObjectRef::new(ObjectKind::Unit, trigger)),
@@ -164,5 +170,6 @@ impl Simulation {
                 },
             ));
         }
+        Ok(())
     }
 }

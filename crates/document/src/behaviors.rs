@@ -154,10 +154,19 @@ impl BehaviorSet {
     }
 }
 
+/// A configured effect on the owner's equipped skills.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillEffect {
+    Explosion,
+}
+
 /// Which units/technologies an FSM machine attaches to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum BehaviorBind {
+    /// First matching equipped skill, main before extras.
+    SkillEffect { effect: SkillEffect },
     /// Attaches to every unit carrying a researched technology whose
     /// `effect.kind` equals `effect_kind`.
     TechKind { effect_kind: String },
@@ -270,6 +279,12 @@ pub enum FsmEvent {
     TimerFired,
     /// In death order after death buffs and before explosions.
     BeforeDeathExplosions,
+    /// Immediately on lethal damage, before subsequent hit callbacks.
+    FatalDamage,
+    /// Owner's skill released at the skill effect dispatch point.
+    SkillRelease,
+    /// A previously queued effect, after movement and before summons.
+    DeathEffect,
     Death,
     /// After terrain cleanup, before other subsystems tear down.
     FightEnding,
@@ -408,6 +423,12 @@ pub enum FsmGuardSpec {
     NotTravelling,
     IsTravelling,
     Alive,
+    Invincible,
+    BoundMainSkill,
+    SkillRegistered,
+    HasSkillEffect {
+        effect: SkillEffect,
+    },
     DamageGtZero,
     DeathEffectsActive,
     PhysicalDomainIs {
@@ -455,11 +476,19 @@ pub enum FlagExprSpec {
     Named(String),
 }
 
-/// Area damage centered on the current event target in its physical domain.
+/// Flat damage or a fixed-point multiple of a source stat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum DamageAmount<V> {
+    Flat(V),
+    Scaled { basis: V, multiplier_q32: V },
+}
+
+/// Area damage centered on the event's target or the dying owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AreaDamage<V, F> {
-    pub damage: V,
+    pub damage: DamageAmount<V>,
     pub radius_q32: V,
     pub include_allies: F,
     pub scale_with_tower: F,
@@ -470,6 +499,9 @@ pub struct AreaDamage<V, F> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FsmActionSpec {
+    QueueDeathEffect,
+    SelfDestruct,
+    CreateSkillTerrain,
     AreaDamage(AreaDamage<ValueExprSpec, FlagExprSpec>),
     /// Consume the matching hit and join a shared heal within the target-level radius.
     ShareTargetMaxLife {
@@ -594,6 +626,10 @@ pub struct FsmMachineSpec {
 /// Runtime value source resolved at compile time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompiledValue {
+    SkillDamageBasis,
+    SkillMultiplier,
+    SkillSplash,
+    SkillFriendlyFire,
     Literal(i64),
     Var(u8),
     /// Built-in Q32.32 logic tick delta (`1/20 s`).
@@ -646,6 +682,12 @@ pub enum CompiledGuard {
     NotTravelling,
     IsTravelling,
     Alive,
+    Invincible,
+    BoundMainSkill,
+    SkillRegistered,
+    HasSkillEffect {
+        effect: SkillEffect,
+    },
     DamageGtZero,
     DeathEffectsActive,
     PhysicalDomainIs {
@@ -678,6 +720,9 @@ pub enum CompiledGuard {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompiledAction {
+    QueueDeathEffect,
+    SelfDestruct,
+    CreateSkillTerrain,
     AreaDamage(AreaDamage<CompiledValue, CompiledValue>),
     ShareTargetMaxLife {
         radius_slot: u16,
@@ -874,6 +919,7 @@ impl CompiledBehaviorSet {
                     })?;
                     vec![(unit.clone(), format!("{unit}.{tech}"), spec.id, eff_val)]
                 }
+                BehaviorBind::SkillEffect { .. } => Vec::new(),
                 BehaviorBind::Unit { unit } => {
                     if !machine.tech_param_paths.is_empty()
                         || !machine.tech_level_paths.is_empty()
@@ -1133,6 +1179,7 @@ enum ParamKind {
 }
 
 struct CompileCtx<'a> {
+    skill_bound: bool,
     multi_source: bool,
     requires_single_searcher: bool,
     machine_id: &'a str,
@@ -1180,6 +1227,14 @@ impl CompileCtx<'_> {
         match expr {
             ValueExprSpec::Literal(v) => Ok(CompiledValue::Literal(*v)),
             ValueExprSpec::Named(raw) => {
+                if self.skill_bound {
+                    match raw.as_str() {
+                        "skill:damage_basis" => return Ok(CompiledValue::SkillDamageBasis),
+                        "skill:multiplier_q32" => return Ok(CompiledValue::SkillMultiplier),
+                        "skill:splash_q32" => return Ok(CompiledValue::SkillSplash),
+                        _ => {}
+                    }
+                }
                 if let Some(name) = raw.strip_prefix("var:") {
                     let Some(&slot) = self.var_index.get(name) else {
                         return Err(format!(
@@ -1268,6 +1323,18 @@ impl CompileCtx<'_> {
             FsmGuardSpec::NotTravelling => CompiledGuard::NotTravelling,
             FsmGuardSpec::IsTravelling => CompiledGuard::IsTravelling,
             FsmGuardSpec::Alive => CompiledGuard::Alive,
+            FsmGuardSpec::Invincible => CompiledGuard::Invincible,
+            FsmGuardSpec::HasSkillEffect { effect } => {
+                CompiledGuard::HasSkillEffect { effect: *effect }
+            }
+            FsmGuardSpec::BoundMainSkill | FsmGuardSpec::SkillRegistered if !self.skill_bound => {
+                return Err(format!(
+                    "FSM {:?}: skill guard requires a skill binding",
+                    self.machine_id
+                ));
+            }
+            FsmGuardSpec::BoundMainSkill => CompiledGuard::BoundMainSkill,
+            FsmGuardSpec::SkillRegistered => CompiledGuard::SkillRegistered,
             FsmGuardSpec::TechEnabled => CompiledGuard::TechEnabled,
             FsmGuardSpec::TickMod { period, offset } => {
                 if offset >= period {
@@ -1336,6 +1403,11 @@ impl CompileCtx<'_> {
                 "FSM {:?}: heal_area only supports unit targets",
                 self.machine_id
             )),
+            FlagExprSpec::Named(raw)
+                if self.skill_bound && raw == "skill:friendly_fire" && kind == ParamKind::Flag =>
+            {
+                Ok(CompiledValue::SkillFriendlyFire)
+            }
             FlagExprSpec::Literal(v) => Ok(CompiledValue::Literal(i64::from(*v))),
             FlagExprSpec::Named(raw) => {
                 let path = raw.strip_prefix("tech:").ok_or_else(|| {
@@ -1369,20 +1441,46 @@ impl CompileCtx<'_> {
 
     fn compile_area_damage(
         &mut self,
+        event: FsmEvent,
         spec: &AreaDamage<ValueExprSpec, FlagExprSpec>,
     ) -> Result<CompiledAction, String> {
         let radius_q32 = self.compile_value(&spec.radius_q32)?;
-        if !matches!(
+        let fixed = matches!(
             radius_q32,
             CompiledValue::Literal(_) | CompiledValue::TechParam(_)
-        ) {
+        );
+        let from_owner = event == FsmEvent::DeathEffect
+            && matches!(
+                radius_q32,
+                CompiledValue::TechLevel(_) | CompiledValue::SkillSplash
+            );
+        if !fixed && !from_owner {
             return Err(format!(
-                "FSM {:?}: area_damage radius requires a literal or scalar technology field",
+                "FSM {:?}: area_damage radius requires a fixed, level or skill value",
                 self.machine_id
             ));
         }
         Ok(CompiledAction::AreaDamage(AreaDamage {
-            damage: self.compile_value(&spec.damage)?,
+            damage: match &spec.damage {
+                DamageAmount::Flat(v) => DamageAmount::Flat(self.compile_value(v)?),
+                DamageAmount::Scaled {
+                    basis,
+                    multiplier_q32,
+                } => DamageAmount::Scaled {
+                    basis: match self.compile_value(basis)? {
+                        v @ (CompiledValue::Literal(0..=2)
+                        | CompiledValue::SkillDamageBasis
+                        | CompiledValue::TechParam(_)) => v,
+                        _ => {
+                            return Err(format!(
+                                "FSM {:?}: invalid area_damage basis",
+                                self.machine_id
+                            ));
+                        }
+                    },
+                    multiplier_q32: self.compile_value(multiplier_q32)?,
+                },
+            },
             radius_q32,
             include_allies: self.compile_flag(&spec.include_allies, ParamKind::Flag)?,
             scale_with_tower: self.compile_flag(&spec.scale_with_tower, ParamKind::Flag)?,
@@ -1390,9 +1488,16 @@ impl CompileCtx<'_> {
         }))
     }
 
-    fn compile_action(&mut self, spec: &FsmActionSpec) -> Result<CompiledAction, String> {
+    fn compile_action(
+        &mut self,
+        event: FsmEvent,
+        spec: &FsmActionSpec,
+    ) -> Result<CompiledAction, String> {
         Ok(match spec {
-            FsmActionSpec::AreaDamage(spec) => self.compile_area_damage(spec)?,
+            FsmActionSpec::SelfDestruct => CompiledAction::SelfDestruct,
+            FsmActionSpec::QueueDeathEffect => CompiledAction::QueueDeathEffect,
+            FsmActionSpec::CreateSkillTerrain => CompiledAction::CreateSkillTerrain,
+            FsmActionSpec::AreaDamage(spec) => self.compile_area_damage(event, spec)?,
             FsmActionSpec::ShareTargetMaxLife {
                 radius_m_by_level,
                 minimum,
@@ -1479,6 +1584,38 @@ impl CompileCtx<'_> {
     }
 }
 
+fn validate_death_actions(tr: &FsmTransitionSpec, ctx: &CompileCtx<'_>) -> Result<(), String> {
+    if tr.on == FsmEvent::SkillRelease && !ctx.skill_bound {
+        return Err(format!(
+            "FSM {:?}: skill_release requires a skill binding",
+            ctx.machine_id
+        ));
+    }
+    for action in &tr.actions {
+        let valid = match action {
+            FsmActionSpec::AreaDamage(spec) => match tr.on {
+                FsmEvent::LethalHit => matches!(spec.damage, DamageAmount::Flat(_)),
+                FsmEvent::DeathEffect => {
+                    matches!(spec.chain, FlagExprSpec::Literal(false))
+                        && matches!(spec.scale_with_tower, FlagExprSpec::Literal(false))
+                }
+                _ => false,
+            },
+            FsmActionSpec::SelfDestruct => tr.on == FsmEvent::SkillRelease,
+            FsmActionSpec::QueueDeathEffect => tr.on == FsmEvent::FatalDamage,
+            FsmActionSpec::CreateSkillTerrain => tr.on == FsmEvent::DeathEffect && ctx.skill_bound,
+            _ => true,
+        };
+        if !valid {
+            return Err(format!(
+                "FSM {:?}: incompatible action {action:?} for {:?}",
+                ctx.machine_id, tr.on
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn compile_transition(
     tr: &FsmTransitionSpec,
     state_count: usize,
@@ -1526,17 +1663,7 @@ fn compile_transition(
         .as_ref()
         .map(|g| ctx.compile_guard(g))
         .transpose()?;
-    if tr.on != FsmEvent::LethalHit
-        && tr
-            .actions
-            .iter()
-            .any(|a| matches!(a, FsmActionSpec::AreaDamage(_)))
-    {
-        return Err(format!(
-            "FSM {:?}: area_damage requires lethal_hit",
-            ctx.machine_id
-        ));
-    }
+    validate_death_actions(tr, ctx)?;
     if tr.on != FsmEvent::RecentTargetDeath
         && tr
             .actions
@@ -1562,7 +1689,7 @@ fn compile_transition(
     let actions = tr
         .actions
         .iter()
-        .map(|a| ctx.compile_action(a))
+        .map(|a| ctx.compile_action(tr.on, a))
         .collect::<Result<Vec<_>, _>>()?;
     let stop = tr.stop.unwrap_or(to.is_some());
     Ok(CompiledTransition {
@@ -1601,6 +1728,7 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
     }
 
     let mut ctx = CompileCtx {
+        skill_bound: matches!(spec.bind, BehaviorBind::SkillEffect { .. }),
         multi_source: matches!(spec.bind, BehaviorBind::Sources { .. }),
         requires_single_searcher: false,
         machine_id: &spec.id,
@@ -1683,7 +1811,7 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
 
     if matches!(
         spec.bind,
-        BehaviorBind::Unit { .. } | BehaviorBind::Sources { .. }
+        BehaviorBind::Unit { .. } | BehaviorBind::Sources { .. } | BehaviorBind::SkillEffect { .. }
     ) && (spec.invert_air_targeting
         || spec.transitions.iter().any(|tr| {
             matches!(
@@ -1755,11 +1883,13 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
         None => None,
     };
 
-    if matches!(spec.bind, BehaviorBind::Unit { .. })
-        && (!ctx.tech_param_paths.is_empty()
-            || !ctx.tech_level_paths.is_empty()
-            || !ctx.tech_terrain_paths.is_empty()
-            || !ctx.tech_kind_list_paths.is_empty())
+    if matches!(
+        spec.bind,
+        BehaviorBind::Unit { .. } | BehaviorBind::SkillEffect { .. }
+    ) && (!ctx.tech_param_paths.is_empty()
+        || !ctx.tech_level_paths.is_empty()
+        || !ctx.tech_terrain_paths.is_empty()
+        || !ctx.tech_kind_list_paths.is_empty())
     {
         return Err(format!(
             "FSM {:?}: unit-bound machine cannot reference `tech:*` parameters",
@@ -1916,7 +2046,32 @@ mod tests {
     }
 
     #[test]
-    fn area_damage_requires_a_lethal_hit_and_main_skill_scope() {
+    fn death_actions_require_their_event_and_binding() {
+        let json = r#"{"schema_version":1,"machines":[{
+            "id":"test","bind":{"kind":"skill_effect","effect":"explosion"},
+            "initial":"ready","states":[{"name":"ready"}],
+            "transitions":[
+                {"on":"skill_release","from":["*"],"actions":[{"op":"self_destruct"}]},
+                {"on":"fatal_damage","from":["*"],"actions":[{"op":"queue_death_effect"}]},
+                {"on":"death_effect","from":["*"],"actions":[{"op":"create_skill_terrain"}]}
+            ]
+        }]}"#;
+        BehaviorSet::from_json(json).unwrap();
+        for invalid in [
+            json.replace("skill_release", "fatal_damage"),
+            json.replace("fatal_damage", "death_effect"),
+            json.replace(r#""death_effect""#, r#""tick""#),
+            json.replace(
+                r#""kind":"skill_effect","effect":"explosion""#,
+                r#""kind":"unit","unit":"test""#,
+            ),
+        ] {
+            assert!(BehaviorSet::from_json(&invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn lethal_hit_requires_fixed_radius_and_main_skill_scope() {
         let json = r#"{
             "schema_version":1,
             "machines":[{
@@ -1930,6 +2085,8 @@ mod tests {
         }"#;
         for invalid in [
             json.replace("lethal_hit", "main_hit"),
+            json.replace("lethal_hit", "death_effect"),
+            json.replace("tech:radius", "level(tech:radius)"),
             json.replace("tech:radius", "const:logic_delta_q32"),
             json.replace(
                 r#""kind":"tech_kind","effect_kind":"demo""#,
