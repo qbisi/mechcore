@@ -161,6 +161,15 @@ pub enum BehaviorBind {
     /// Attaches to every unit carrying a researched technology whose
     /// `effect.kind` equals `effect_kind`.
     TechKind { effect_kind: String },
+    /// One instance per owner. Applicable equipment outranks researched technology.
+    Sources {
+        tech_kind: String,
+        equipment_kind: String,
+        #[serde(default)]
+        equipment_defaults: BTreeMap<String, i64>,
+        #[serde(default)]
+        allowed_values: BTreeMap<String, Vec<i64>>,
+    },
     /// Attaches to every unit matching `unit` that has researched `tech`.
     Tech { unit: String, tech: String },
     /// Attaches to every unit matching the catalog unit slug.
@@ -176,6 +185,8 @@ pub enum FsmPhase {
     None,
     /// Runs at the beginning of each tick, sorted by `(team, z_q32, x_q32)`.
     TickStart,
+    /// Team registration order after deployment arrivals, before production.
+    AfterDeployment,
     /// After hit history expires, before building collisions, in registration order.
     AfterWreckage,
     /// After building collisions and before post-terrain updates.
@@ -375,6 +386,8 @@ pub enum FsmGuardSpec {
     Not {
         guard: Box<Self>,
     },
+    BelowMaxLife,
+    Underground,
     NotTravelling,
     IsTravelling,
     Alive,
@@ -463,6 +476,11 @@ pub enum FsmActionSpec {
     CreateShield {
         radius_q32: ValueExprSpec,
         energy: ValueExprSpec,
+    },
+    /// Restore life on the owner in the current healing phase.
+    HealSelf {
+        flat: ValueExprSpec,
+        max_life_rate_q32: ValueExprSpec,
     },
     /// Heal units in a circle around the owner.
     HealArea {
@@ -581,6 +599,8 @@ pub enum CompiledGuard {
     All(Vec<Self>),
     Any(Vec<Self>),
     Not(Box<Self>),
+    BelowMaxLife,
+    Underground,
     NotTravelling,
     IsTravelling,
     Alive,
@@ -616,6 +636,10 @@ pub enum CompiledGuard {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompiledAction {
+    HealSelf {
+        flat: CompiledValue,
+        max_life_rate_q32: CompiledValue,
+    },
     HealArea {
         radius_q32: CompiledValue,
         flat: CompiledValue,
@@ -701,6 +725,8 @@ pub struct CompiledMachine {
     pub bound_tech_ids: BTreeSet<i32>,
     /// Pre-resolved `tech_param_paths` values per bound technology ID.
     pub tech_params: BTreeMap<i32, Vec<i64>>,
+    /// Equipment scalar slots, in a separate ID namespace from technologies.
+    pub equipment_params: BTreeMap<i32, Vec<i64>>,
     /// Paths and bound arrays for level-indexed parameters.
     pub tech_level_paths: Vec<String>,
     pub tech_levels: BTreeMap<i32, Vec<Vec<i64>>>,
@@ -754,11 +780,16 @@ impl CompiledBehaviorSet {
             machine.bound_unit_techs.clear();
             machine.bound_tech_ids.clear();
             machine.tech_params.clear();
+            machine.bind_equipment(catalog)?;
             machine.tech_levels.clear();
             machine.tech_terrains.clear();
             machine.tech_terrain_kinds.clear();
             let matched: Vec<(String, String, i32, Value)> = match &machine.bind {
-                BehaviorBind::TechKind { effect_kind } => {
+                BehaviorBind::Sources {
+                    tech_kind: effect_kind,
+                    ..
+                }
+                | BehaviorBind::TechKind { effect_kind } => {
                     let mut rows = Vec::new();
                     for (unit, tbl) in &catalog.technologies {
                         for (tech_slug, spec) in tbl {
@@ -832,6 +863,48 @@ impl CompiledBehaviorSet {
 }
 
 impl CompiledMachine {
+    fn bind_equipment(&mut self, catalog: &BuildCatalog) -> Result<(), String> {
+        self.equipment_params.clear();
+        if let BehaviorBind::Sources {
+            equipment_kind,
+            equipment_defaults,
+            ..
+        } = &self.bind
+        {
+            let mut pending = catalog
+                .equipments
+                .values()
+                .map(|item| (item.id, &item.effect))
+                .collect::<Vec<_>>();
+            while let Some((id, row)) = pending.pop() {
+                pending.extend(
+                    row.composite_effects
+                        .iter()
+                        .map(|sub| (sub.id.unwrap_or(id), sub)),
+                );
+                if row.kind != *equipment_kind {
+                    continue;
+                }
+                let mut effect = serde_json::to_value(row).map_err(|err| err.to_string())?;
+                for (field, default) in equipment_defaults {
+                    if effect.get(field).is_none() {
+                        effect[field] = (*default).into();
+                    }
+                }
+                let values = self.resolve_scalars("equipment", id, &effect)?;
+                if let Some(previous) = self.equipment_params.insert(id, values)
+                    && self.equipment_params[&id] != previous
+                {
+                    return Err(format!(
+                        "FSM {:?}: conflicting equipment sources for {id}",
+                        self.id
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn resolve_scalars(
         &self,
         label: &str,
@@ -840,7 +913,13 @@ impl CompiledMachine {
     ) -> Result<Vec<i64>, String> {
         let mut resolved = Vec::with_capacity(self.tech_param_paths.len());
         for (slot, path) in self.tech_param_paths.iter().enumerate() {
-            let field = field_at(effect, path);
+            let mut field = field_at(effect, path);
+            if matches!(self.bind, BehaviorBind::Sources { .. })
+                && let Some(values) = field.and_then(Value::as_array)
+                && let [single] = values.as_slice()
+            {
+                field = Some(single);
+            }
             let value = if let Some(kind) = self.flag_slots.get(&slot) {
                 let flag = field.and_then(Value::as_bool).ok_or_else(|| {
                     format!("FSM {:?}: {label} requires boolean tech:{path}", self.id)
@@ -855,11 +934,20 @@ impl CompiledMachine {
             } else {
                 field.and_then(Value::as_i64).ok_or_else(|| {
                     format!(
-                        "FSM {:?}: technology {label} (id={tech_id}) is missing integer field tech:{path}",
+                        "FSM {:?}: {label} (id={tech_id}) requires integer field {path}",
                         self.id
                     )
                 })?
             };
+            if let BehaviorBind::Sources { allowed_values, .. } = &self.bind
+                && let Some(allowed) = allowed_values.get(path)
+                && !allowed.contains(&value)
+            {
+                return Err(format!(
+                    "FSM {:?}: {label} has unsupported source:{path} value {value}",
+                    self.id
+                ));
+            }
             resolved.push(value);
         }
         Ok(resolved)
@@ -968,6 +1056,7 @@ enum ParamKind {
 }
 
 struct CompileCtx<'a> {
+    multi_source: bool,
     requires_single_searcher: bool,
     machine_id: &'a str,
     var_index: &'a BTreeMap<String, u8>,
@@ -1032,6 +1121,23 @@ impl CompileCtx<'_> {
                     };
                     return Ok(CompiledValue::Literal(val));
                 }
+                if let Some(path) = raw.strip_prefix("source:") {
+                    if !self.multi_source || path.is_empty() {
+                        return Err(format!(
+                            "FSM {:?}: source fields require a sources binding",
+                            self.machine_id
+                        ));
+                    }
+                    return Ok(CompiledValue::TechParam(
+                        self.intern_tech_param(path, ParamKind::Scalar)?,
+                    ));
+                }
+                if self.multi_source && raw.contains("tech:") {
+                    return Err(format!(
+                        "FSM {:?}: use source fields with a sources binding",
+                        self.machine_id
+                    ));
+                }
                 if let Some(path) = raw.strip_prefix("tech:") {
                     let slot = self.intern_tech_param(path, ParamKind::Scalar)?;
                     return Ok(CompiledValue::TechParam(slot));
@@ -1080,6 +1186,8 @@ impl CompileCtx<'_> {
                     .collect::<Result<Vec<_>, _>>()?,
             ),
             FsmGuardSpec::Not { guard } => CompiledGuard::Not(Box::new(self.compile_guard(guard)?)),
+            FsmGuardSpec::BelowMaxLife => CompiledGuard::BelowMaxLife,
+            FsmGuardSpec::Underground => CompiledGuard::Underground,
             FsmGuardSpec::NotTravelling => CompiledGuard::NotTravelling,
             FsmGuardSpec::IsTravelling => CompiledGuard::IsTravelling,
             FsmGuardSpec::Alive => CompiledGuard::Alive,
@@ -1197,6 +1305,13 @@ impl CompileCtx<'_> {
             FsmActionSpec::CreateShield { radius_q32, energy } => CompiledAction::CreateShield {
                 radius_q32: self.compile_value(radius_q32)?,
                 energy: self.compile_value(energy)?,
+            },
+            FsmActionSpec::HealSelf {
+                flat,
+                max_life_rate_q32,
+            } => CompiledAction::HealSelf {
+                flat: self.compile_value(flat)?,
+                max_life_rate_q32: self.compile_value(max_life_rate_q32)?,
             },
             FsmActionSpec::HealArea {
                 radius_q32,
@@ -1362,6 +1477,7 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
     }
 
     let mut ctx = CompileCtx {
+        multi_source: matches!(spec.bind, BehaviorBind::Sources { .. }),
         requires_single_searcher: false,
         machine_id: &spec.id,
         var_index: &var_index,
@@ -1414,15 +1530,17 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
         ));
     };
 
-    if matches!(spec.bind, BehaviorBind::Unit { .. })
-        && (spec.invert_air_targeting
-            || spec.transitions.iter().any(|tr| {
-                matches!(tr.on, FsmEvent::BeforeTechApply | FsmEvent::AfterTechRemove)
-                    || tr
-                        .actions
-                        .iter()
-                        .any(|a| matches!(a, FsmActionSpec::SetModifierDomain { .. }))
-            }))
+    if matches!(
+        spec.bind,
+        BehaviorBind::Unit { .. } | BehaviorBind::Sources { .. }
+    ) && (spec.invert_air_targeting
+        || spec.transitions.iter().any(|tr| {
+            matches!(tr.on, FsmEvent::BeforeTechApply | FsmEvent::AfterTechRemove)
+                || tr
+                    .actions
+                    .iter()
+                    .any(|a| matches!(a, FsmActionSpec::SetModifierDomain { .. }))
+        }))
     {
         return Err(format!(
             "FSM {:?}: technology corrections require a technology binding",
@@ -1430,6 +1548,20 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
         ));
     }
     for tr in &spec.transitions {
+        if (!matches!(
+            spec.phase,
+            FsmPhase::AfterDeployment | FsmPhase::LateHealing
+        ) || tr.on != FsmEvent::Tick)
+            && tr
+                .actions
+                .iter()
+                .any(|a| matches!(a, FsmActionSpec::HealSelf { .. }))
+        {
+            return Err(format!(
+                "FSM {:?}: heal_self requires a healing tick",
+                spec.id
+            ));
+        }
         if (spec.phase != FsmPhase::LateHealing || tr.on != FsmEvent::Tick)
             && tr
                 .actions
@@ -1470,6 +1602,29 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
         ));
     }
 
+    if let BehaviorBind::Sources {
+        tech_kind,
+        equipment_kind,
+        equipment_defaults,
+        allowed_values,
+    } = &spec.bind
+        && (tech_kind.is_empty()
+            || equipment_kind.is_empty()
+            || equipment_defaults
+                .keys()
+                .chain(allowed_values.keys())
+                .any(|key| !ctx.tech_param_paths.contains(key))
+            || allowed_values.values().any(Vec::is_empty)
+            || ctx
+                .tech_indices
+                .keys()
+                .any(|(kind, _)| *kind != ParamKind::Scalar))
+    {
+        return Err(format!(
+            "FSM {:?}: sources require named kinds and declared scalar fields",
+            spec.id
+        ));
+    }
     Ok(CompiledMachine {
         id: spec.id.clone(),
         bind: spec.bind.clone(),
@@ -1504,6 +1659,7 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
         bound_unit_techs: BTreeMap::new(),
         bound_tech_ids: BTreeSet::new(),
         tech_params: BTreeMap::new(),
+        equipment_params: BTreeMap::new(),
     })
 }
 
@@ -1557,6 +1713,40 @@ mod tests {
             json.replace(r#""allow_dead":true"#, r#""allow_dead":1"#),
         ] {
             assert!(BehaviorSet::from_json(&invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn source_scalars_and_self_healing_fail_closed() {
+        let json = r#"{
+            "schema_version":1,
+            "machines":[{
+                "id":"pulse", "bind":{"kind":"sources","tech_kind":"t","equipment_kind":"e",
+                    "allowed_values":{"amount":[0,1]}},
+                "phase":"after_deployment","initial":"on","states":[{"name":"on"}],
+                "transitions":[{"on":"tick","from":["*"],"actions":[
+                    {"op":"heal_self","flat":"source:amount","max_life_rate_q32":0}
+                ]}]
+            }]
+        }"#;
+        for invalid in [
+            json.replace("after_deployment", "tick_start"),
+            json.replace("tick", "death"),
+            json.replace("source:amount", "tech:amount"),
+            json.replace("source:amount", "source:other"),
+            json.replace("[0,1]", "[]"),
+        ] {
+            assert!(BehaviorSet::from_json(&invalid).is_err());
+        }
+        let set = BehaviorSet::from_json(json).unwrap().compile().unwrap();
+        let machine = &set.machines[0];
+        for invalid in [
+            serde_json::json!({}),
+            serde_json::json!({"amount":2}),
+            serde_json::json!({"amount":[0,1]}),
+            serde_json::json!({"amount":false}),
+        ] {
+            assert!(machine.resolve_scalars("demo", 1, &invalid).is_err());
         }
     }
 

@@ -119,7 +119,7 @@ impl SimulationCatalog {
         let contraptions = Contraptions::from_build_catalog(raw);
         let commander_skills = CommanderSkillEffects::from_build_catalog(raw);
         let technologies = TechnologyEffects::from_build_catalog(raw, &config.units, &document)?;
-        let equipment = EquipmentEffects::from_build_catalog(raw)?;
+        let equipment = EquipmentEffects::from_build_catalog(raw, &document.behaviors)?;
         let officers = OfficerEffects::from_build_catalog(raw)?;
         let energy_tower = EnergyTowerSkillEffects::from_build_catalog(raw)?;
         let mut terrains = FsmTerrains::new();

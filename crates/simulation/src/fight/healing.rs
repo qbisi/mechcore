@@ -30,29 +30,27 @@ impl Simulation {
             ),
             &self.target_search_order(),
         );
-        let mut events = std::mem::take(&mut self.late_healing_events);
         for id in targets {
             let target = &self.actors[&id];
             if (include_enemies || target.placement.team == team)
                 && (include_air || target.domain != crate::rules::UnitDomain::Air)
             {
-                self.heal_unit(id, flat, rate_q32, &mut events)?;
+                self.heal_unit(id, flat, rate_q32)?;
             }
         }
-        self.late_healing_events = events;
         Ok(())
     }
 
-    pub(in crate::fight) fn heal_unit(
-        &mut self,
-        id: u64,
-        flat: i64,
-        rate_q32: i64,
-        events: &mut Vec<Event>,
-    ) -> Result<()> {
+    pub(in crate::fight) fn heal_unit(&mut self, id: u64, flat: i64, rate_q32: i64) -> Result<()> {
+        if !(0..=i64::from(i32::MAX)).contains(&flat) || rate_q32 < 0 {
+            return Err(Error::new("invalid healing amount"));
+        }
         let max_life = self.actors[&id].stats.max_life();
         let amount = q32_mul(max_life << 32, rate_q32).saturating_add(flat << 32);
-        self.add_life(id, amount >> 32, events)
+        let mut events = std::mem::take(&mut self.healing_events);
+        let result = self.add_life(id, amount >> 32, &mut events);
+        self.healing_events = events;
+        result
     }
 
     /// Unconditionally adds life capped at maximum without emitting a healing

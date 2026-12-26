@@ -77,7 +77,6 @@ mod pilot;
 mod preview;
 mod projectile;
 mod rebirth;
-mod recovery;
 mod run;
 mod rvo;
 mod search;
@@ -368,8 +367,6 @@ struct Actor {
     /// and the position recorded at the previous movement publish.
     moved_q32: i64,
     move_mark_q32: (i64, i64),
-    /// Auto-recovery healing clock state, if present.
-    recovery: Option<recovery::RecoveryClock>,
     /// Initial RVO max speed captured on activation (used as the speed cap
     /// published on stop; later speed buffs only affect moving publishes).
     rvo_max_speed_q32: i64,
@@ -735,10 +732,8 @@ struct Simulation {
     kills: kills::KillCounts,
     /// Active ground terrain patches and unit overlap tracking.
     terrain: terrain::TerrainSystem,
-    /// Late healing is applied before teardown and emitted after death events.
-    late_healing_events: Vec<Event>,
-    /// Monotonic registration order for auto-recovery units.
-    next_recovery_order: u64,
+    /// Pending healing events are flushed at each phase’s emission point.
+    healing_events: Vec<Event>,
     /// Declarative `ModPack` FSM behavior runtime (`behaviors_v1`).
     fsm: fsm::FsmRuntime,
     /// On-kill wreckage-recovery healing subsystem.
@@ -941,8 +936,7 @@ impl Simulation {
             document,
             kills: kills::KillCounts::default(),
             terrain: terrain::TerrainSystem::default(),
-            late_healing_events: Vec::new(),
-            next_recovery_order: 0,
+            healing_events: Vec::new(),
             wreckage: wreckage::WreckageSystem::default(),
             rebirth: rebirth::RebirthSystem::default(),
             mech_groups: mech_group::MechGroupSystem::default(),
@@ -1511,7 +1505,8 @@ impl Simulation {
         // and deferred dead effects (acid, explosion, technology summons,
         // rebirth, then per-actor death callbacks in death order).
         self.step_super_deployment()?;
-        self.step_auto_recovery(&mut events)?;
+        self.step_fsm_phase(mechcore_document::FsmPhase::AfterDeployment)?;
+        events.append(&mut self.healing_events);
         self.step_support_units(step, &mut events)?;
         for idx in 0..self.dead_exits.len() {
             self.fsm_notify(
@@ -1828,7 +1823,7 @@ impl Simulation {
             events.push(fallen);
             events.extend(follows);
         }
-        events.append(&mut self.late_healing_events);
+        events.append(&mut self.healing_events);
         self.buffs.dropped.clear();
         // Run battle-end teardown after all tick death callbacks have emitted.
         if self.ready_to_finish() {

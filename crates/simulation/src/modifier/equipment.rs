@@ -3,7 +3,7 @@
 //! The active catalog supplies the `effect` on each `equipments` entry in
 //! [`BuildCatalog`]. Plain numeric modifiers map through [`super::effects`]
 //! into the shared unit and skill overlay channels, while specialized equipment
-//! kinds also provide buffs, lifesteal, auto-recovery, shields, production
+//! kinds also provide buffs, lifesteal, behavior sources, shields, production
 //! lines, air-attack toggles, barrier recovery, or composite sub-effects.
 //!
 //! Any unsupported equipment kind, lifetime flag, field, or targeting category
@@ -24,22 +24,21 @@ use super::{
     EffectProvider, buffs,
     effects::{self, Fields, PROJECTILE, VALUE_ELSEWHERE},
     sources::{
-        AutoRecovery, BuffSource, CarriedShield, EnergyShield, EquipmentAirAttack, LifeSteal,
-        ProductionLine, RecoveryState,
+        BehaviorSource, BuffSource, CarriedShield, EnergyShield, EquipmentAirAttack, LifeSteal,
+        ProductionLine,
     },
 };
 use mechcore_document::targets::Targets;
 
 /// Supported equipment catalog kinds: plain stat items, deployment-mobility
 /// items (no extra combat behavior beyond stat corrections), [`LIFESTEAL`],
-/// [`AUTO_RECOVERY`], [`SPLASH`], [`BUFF`], [`IGNORE_BUFF`],
+/// [`SPLASH`], [`BUFF`], [`IGNORE_BUFF`],
 /// [`ENERGY_SHIELD`], [`BARRIER`], [`PRODUCTION`], [`AIR_ATTACK`],
 /// [`BARRIER_INTENSIFY`], and [`COMPOSITE`].
-const APPLIED: [&str; 13] = [
+const APPLIED: [&str; 12] = [
     "equipmentDatas",
     "mobilityIntensifyEquipmentDatas",
     LIFESTEAL,
-    AUTO_RECOVERY,
     SPLASH,
     BUFF,
     IGNORE_BUFF,
@@ -85,9 +84,6 @@ const IGNORE_BUFF: &str = "ignoreBuffEquipmentDatas";
 
 /// Catalog kind for equipment granting [`LifeSteal`].
 const LIFESTEAL: &str = "lifestealEquipmentDatas";
-
-/// Catalog kind for equipment granting normal-state [`AutoRecovery`].
-const AUTO_RECOVERY: &str = "autoRecoveryEquipmentDatas";
 
 /// Catalog kind for equipment granting a triggered [`BuffSource`].
 const BUFF: &str = "buffEquipmentDatas";
@@ -156,8 +152,8 @@ pub(crate) struct Equipment {
     pub(crate) effect: std::result::Result<Vec<(Channel, Index, Correction)>, String>,
     /// Lifesteal source, if this item grants one.
     pub(crate) lifesteal: Option<LifeSteal>,
-    /// Periodic self-recovery source, if this item grants one.
-    pub(crate) auto_recovery: Option<AutoRecovery>,
+    /// Applicable behavior sources, including composite sub-items.
+    behavior_sources: Vec<(usize, BehaviorSource)>,
     /// Triggered buff source, if this item grants one.
     pub(crate) buff_source: Option<BuffSource>,
     /// Buff and effect immunities granted by this item.
@@ -199,7 +195,10 @@ impl EquipmentEffects {
     /// # Errors
     ///
     /// Returns an error if duplicate equipment IDs are present.
-    pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Result<Self> {
+    pub(crate) fn from_build_catalog(
+        raw: &BuildCatalog,
+        behaviors: &mechcore_document::CompiledBehaviorSet,
+    ) -> Result<Self> {
         let mut equipment = BTreeMap::new();
         for spec in raw.equipments.values() {
             let row = Row {
@@ -207,7 +206,10 @@ impl EquipmentEffects {
                 name: &spec.name,
                 effect: &spec.effect,
             };
-            if equipment.insert(spec.id, Equipment::of(&row)).is_some() {
+            if equipment
+                .insert(spec.id, Equipment::of(&row, behaviors))
+                .is_some()
+            {
                 return Err(Error::new(format!(
                     "equipment effect table holds equipment {} twice",
                     spec.id
@@ -220,7 +222,7 @@ impl EquipmentEffects {
     #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(crate) fn load() -> Result<Self> {
         let doc = mechcore_document::CompiledCatalog::test_mechabellum();
-        Self::from_build_catalog(&doc.raw)
+        Self::from_build_catalog(&doc.raw, &doc.behaviors)
     }
 
     /// Whether a worn equipment item's activation condition is met given the
@@ -348,15 +350,14 @@ impl EquipmentEffects {
         }))
     }
 
-    /// Returns the periodic self-recovery source granted by `id` on `unit`, if any.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error [`Self::corrections`] does.
-    pub(crate) fn auto_recovery(&self, id: i32, unit: &UnitConfig) -> Result<Option<AutoRecovery>> {
+    pub(crate) fn behavior_sources(
+        &self,
+        id: i32,
+        unit: &UnitConfig,
+    ) -> Result<&[(usize, BehaviorSource)]> {
         Ok(self
             .worn(id, unit)?
-            .and_then(|equipment| equipment.auto_recovery))
+            .map_or(&[], |item| item.behavior_sources.as_slice()))
     }
 
     /// Returns the triggered buff source granted by `id` on `unit`, if any.
@@ -521,9 +522,9 @@ struct ParsedRow {
     barrier_recover_ticks: Option<u32>,
 }
 
-fn parse_row(row: &Row<'_>, who: &str) -> ParsedRow {
+fn parse_row(row: &Row<'_>, who: &str, claimed: bool) -> ParsedRow {
     let parsed = (|| -> std::result::Result<_, String> {
-        let corrections = corrections_of(row, who)?;
+        let corrections = corrections_of(row, who, claimed)?;
         let active_condition = active_condition_of(row, who)?;
         let related_officer = related_officer_of(row, who)?;
         let buff_source = buff_source_of(row, who)?;
@@ -579,7 +580,7 @@ fn parse_row(row: &Row<'_>, who: &str) -> ParsedRow {
 }
 
 impl Equipment {
-    fn of(row: &Row<'_>) -> Self {
+    fn of(row: &Row<'_>, behaviors: &mechcore_document::CompiledBehaviorSet) -> Self {
         let who = format!("equipment {} ({})", row.id, row.name);
         let targets = if row.units.is_empty() && !row.mech_type.is_empty() {
             Targets::of_list(&row.mech_type, &[], &who)
@@ -599,14 +600,9 @@ impl Equipment {
             main_skill_effect: row.main_skill_effect,
             extra_skill_effect: row.extra_skill_effect,
         });
-        // Equipment auto-recovery operates in the normal (any-state) mode.
-        let auto_recovery = (row.kind == AUTO_RECOVERY).then(|| AutoRecovery {
-            start_time_q32: row.start_time.unwrap_or(0),
-            duration_q32: row.recovery_duration.unwrap_or(0),
-            life_rate_q32: row.recovery_life_rate.unwrap_or(0),
-            state: RecoveryState::Normal,
-            priority: PRIORITY,
-        });
+        let behavior_sources: Vec<_> = behaviors.machines.iter().enumerate()
+            .filter(|(_, m)| matches!(&m.bind, mechcore_document::BehaviorBind::Sources { equipment_kind, .. } if equipment_kind == &row.kind) && m.equipment_params.contains_key(&row.id))
+            .map(|(idx, _)| (idx, BehaviorSource::Equipment(row.id))).collect();
         let ParsedRow {
             effect,
             active_condition,
@@ -616,14 +612,14 @@ impl Equipment {
             ignored_buffs,
             air_attack,
             barrier_recover_ticks,
-        } = parse_row(row, &who);
+        } = parse_row(row, &who, !behavior_sources.is_empty());
         let mut equipment = Self {
             targets,
             active_condition,
             related_officer,
             effect,
             lifesteal,
-            auto_recovery,
+            behavior_sources,
             buff_source,
             ignored_buffs,
             energy_shield: (row.kind == ENERGY_SHIELD).then(|| EnergyShield {
@@ -650,7 +646,7 @@ impl Equipment {
                     name: row.name,
                     effect: sub,
                 };
-                equipment.merge(Self::of(&sub_row));
+                equipment.merge(Self::of(&sub_row, behaviors));
             }
         }
         equipment
@@ -663,7 +659,7 @@ impl Equipment {
             (Err(_), _) => {}
         }
         self.lifesteal = self.lifesteal.or(sub.lifesteal);
-        self.auto_recovery = self.auto_recovery.or(sub.auto_recovery);
+        self.behavior_sources.extend(sub.behavior_sources);
         if self.buff_source.is_none() {
             self.buff_source = sub.buff_source;
         }
@@ -896,8 +892,9 @@ fn production_of(row: &Row<'_>, who: &str) -> std::result::Result<Option<Product
 fn corrections_of(
     row: &Row<'_>,
     who: &str,
+    claimed: bool,
 ) -> std::result::Result<Vec<(Channel, Index, Correction)>, String> {
-    if !APPLIED.contains(&row.kind.as_str()) {
+    if !claimed && !APPLIED.contains(&row.kind.as_str()) {
         return Err(format!(
             "{who} comes from EquipmentGroupData's {} list, which no mechanism here reads",
             row.kind
@@ -989,7 +986,6 @@ mod tests {
     const DOMINION_CORE: i32 = 13_030_010;
     const DEPLOYMENT_MODULE: i32 = 13_040_001;
     const ABSORPTION_MODULE: i32 = 1_309_001;
-    const NANO_REPAIR_KIT: i32 = 13_020_001;
     const PHOTON_COATING: i32 = 1_305_003;
     const ANTI_INTERFERENCE_MODULE: i32 = 1_308_001;
     const PORTABLE_SHIELD: i32 = 13_010_001;
@@ -1110,43 +1106,6 @@ mod tests {
         assert_eq!(lifesteal.priority, 1);
         assert!(!lifesteal.can_disable);
         assert_eq!(equipment.lifesteal(HEAVY_ARMOR, &marksman).unwrap(), None);
-    }
-
-    /// Nano Repair Kit hands its unit an `IAutoRecovery` of its row's
-    /// numbers at an equipment's priority, and writes no number.
-    #[test]
-    fn a_repair_item_hands_a_source() {
-        let _scope = mechcore_document::CompiledCatalog::enter_scope(
-            mechcore_document::CompiledCatalog::test_mechabellum(),
-        );
-        let equipment = EquipmentEffects::load().unwrap();
-        let marksman = unit("marksman");
-        assert_eq!(
-            equipment
-                .corrections(NANO_REPAIR_KIT, &marksman)
-                .unwrap()
-                .as_slice(),
-            []
-        );
-        let repair = equipment
-            .auto_recovery(NANO_REPAIR_KIT, &marksman)
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            (
-                repair.start_time_q32,
-                repair.duration_q32,
-                repair.life_rate_q32
-            ),
-            (0, 429_496_729, 19_327_352)
-        );
-        assert_eq!(repair.priority, 1);
-        assert_eq!(
-            equipment
-                .auto_recovery(ABSORPTION_MODULE, &marksman)
-                .unwrap(),
-            None
-        );
     }
 
     /// Photon Coating adds buff 4000 to its unit as the fight starts.
@@ -1320,7 +1279,7 @@ mod tests {
             name: &spec.name,
             effect: &effect,
         };
-        let refused = super::corrections_of(&row, "test equipment").unwrap_err();
+        let refused = super::corrections_of(&row, "test equipment", false).unwrap_err();
         assert!(refused.contains("unimplementedEquipmentDatas"), "{refused}");
     }
 }

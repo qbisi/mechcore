@@ -12,8 +12,6 @@
 pub(crate) enum EffectProvider {
     /// Hit-based lifesteal healing.
     LifeSteal,
-    /// Periodic self-recovery while damaged.
-    AutoRecovery,
     /// Unit-bound personal energy shield.
     EnergyShield,
     /// Sweep skill dimension and direction modifiers.
@@ -73,12 +71,11 @@ pub(crate) enum EffectProvider {
 impl EffectProvider {
     /// Canonical deterministic order in which providers are activated,
     /// deactivated, and switched on a unit.
-    pub(crate) const ALL: [Self; 29] = [
+    pub(crate) const ALL: [Self; 28] = [
         Self::InterceptMissile,
         Self::MechGroup,
         Self::WreckageRecovery,
         Self::LifeSteal,
-        Self::AutoRecovery,
         Self::EnergyShield,
         Self::SweepSkillIntensify,
         Self::ArmorStrengthen,

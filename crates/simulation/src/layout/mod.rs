@@ -10,7 +10,7 @@ use crate::{
     Error, Result,
     data::{Channel, Correction, Entry, ExperienceRate, Index, Stats},
     modifier::{
-        AutoRecovery, BuffSource, CarriedShield, DeadLine, DeadSummon, EQUIPMENT_SOURCE,
+        BehaviorSource, BuffSource, CarriedShield, DeadLine, DeadSummon, EQUIPMENT_SOURCE,
         EffectProvider, EnergyShield, EnergyTowerSkillEffects, EquipmentAirAttack,
         EquipmentEffects, LifeSteal, MainSkill, MechGroup, OfficerEffects, ProductionLine,
         SecondaryDamage, SingleSources, SweepIntensify, TECHNOLOGY_SOURCE, TechnologyEffects,
@@ -1441,8 +1441,9 @@ pub(crate) struct UnitEffects {
     pub(crate) domain_corrections: Vec<(UnitDomain, Channel, Entry)>,
     /// Active lifesteal source selected by highest priority.
     pub(crate) lifesteal: Option<LifeSteal>,
-    /// Active periodic self-recovery source selected by highest priority.
-    pub(crate) auto_recovery: Option<AutoRecovery>,
+    /// Winning row per multi-source behavior and technologies it supersedes.
+    pub(crate) behavior_sources: BTreeMap<usize, BehaviorSource>,
+    superseded_techs: BTreeSet<i32>,
     /// Active personal energy-shield source selected by highest priority.
     pub(crate) energy_shield: Option<EnergyShield>,
     /// Single-source technology effects (first active technology per provider).
@@ -1623,6 +1624,7 @@ fn technology_disable(
     let technologies = &loadouts.technologies;
     // Only technologies that can be disabled are switched off by EMP.
     let mut switched = technologies.switched(&side.techs.units, type_name);
+    switched.retain(|id| !effects.superseded_techs.contains(id));
     let mut providers = technologies.providers(&switched, type_name);
     // Single-source providers only disable the currently selected highest-priority
     // source; a technology superseded by higher-priority equipment stays inactive
@@ -1631,12 +1633,6 @@ fn technology_disable(
         (
             EffectProvider::LifeSteal,
             effects.lifesteal.is_some_and(|source| source.can_disable),
-        ),
-        (
-            EffectProvider::AutoRecovery,
-            effects
-                .auto_recovery
-                .is_some_and(|source| source.priority == 0),
         ),
         (
             EffectProvider::EnergyShield,
@@ -1769,7 +1765,7 @@ fn worn(
         .filter_map(|(provider, ids)| ids.into_iter().min().map(|id| (provider, id)))
         .collect::<BTreeMap<_, _>>();
     let mut lifesteal = sources.lifesteal;
-    let mut auto_recovery = sources.auto_recovery;
+    let mut candidates = sources.behavior_sources;
     let mut energy_shield = sources.energy_shield;
     let main_skill = refused.hold(
         loadouts
@@ -1847,8 +1843,34 @@ fn worn(
             )?,
         );
         lifesteal.extend(refused.hold(loadouts.equipment.lifesteal(id, rules).map_err(on_side))?);
-        auto_recovery
-            .extend(refused.hold(loadouts.equipment.auto_recovery(id, rules).map_err(on_side))?);
+        candidates.extend_from_slice(
+            refused.hold(
+                loadouts
+                    .equipment
+                    .behavior_sources(id, rules)
+                    .map_err(on_side),
+            )?,
+        );
+    }
+    let in_force = |error: String| refusal(Error::new(error));
+    let mut grouped = BTreeMap::<usize, Vec<BehaviorSource>>::new();
+    for (machine, source) in candidates {
+        grouped.entry(machine).or_default().push(source);
+    }
+    let mut behavior_sources = BTreeMap::new();
+    let mut superseded_techs = BTreeSet::new();
+    for (machine, rows) in grouped {
+        let winner = refused
+            .hold(current_source(&rows).map_err(in_force))?
+            .expect("nonempty group");
+        for &row in &rows {
+            if row != winner
+                && let BehaviorSource::Technology(id) = row
+            {
+                superseded_techs.insert(id);
+            }
+        }
+        behavior_sources.insert(machine, winner);
     }
     let mut extra_weapons = extra_weapons(
         side_name,
@@ -1893,7 +1915,6 @@ fn worn(
     if let Some(extra_skills) = invert_air {
         invert_air_attack(extra_skills, rules, &mut corrections, &mut extra_weapons);
     }
-    let in_force = |error: String| refusal(Error::new(error));
     let mut hit_provider_order = EffectProvider::ALL.to_vec();
     hit_provider_order
         .sort_by_key(|provider| hit_provider_ids.get(provider).copied().unwrap_or(i32::MAX));
@@ -1902,7 +1923,8 @@ fn worn(
         corrections,
         domain_corrections,
         lifesteal: refused.hold(current_source(&lifesteal).map_err(in_force))?,
-        auto_recovery: refused.hold(current_source(&auto_recovery).map_err(in_force))?,
+        behavior_sources,
+        superseded_techs,
         energy_shield: refused.hold(current_source(&energy_shield).map_err(in_force))?,
         single: sources.single,
         sweep: main_skill.sweep,

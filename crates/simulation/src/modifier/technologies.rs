@@ -3,7 +3,7 @@
 //! The active catalog supplies each technology's `effect` in [`BuildCatalog`].
 //! Common numeric attributes are mapped via [`super::effects`], while
 //! specialized technology kinds also attach combat mechanisms (lifesteal,
-//! auto-recovery, shields, armor, domain bonuses, air-attack toggles,
+//! shields, armor, domain bonuses, air-attack toggles,
 //! secondary damage, buffs, interception, production lines, bursts,
 //! execute thresholds, siege mode, wreckage recovery, rebirth,
 //! kill explosions, buff immunity, target
@@ -13,7 +13,7 @@
 //!
 //! Each technology applies exclusively to its owning unit type. Per-level
 //! arrays are indexed by `(level - 1)`, clamped to the last element for higher
-//! levels; single-value sources (such as lifesteal and auto-recovery) fail
+//! levels; single-value sources (such as lifesteal) fail
 //! closed if given multi-entry level arrays.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -35,10 +35,9 @@ use super::{
     effects::{self, Fields},
     providers::EffectProvider,
     sources::{
-        AdditionalDamage, AutoRecovery, BuffSource, CarriedShield, Chain, ControlRecovery,
+        AdditionalDamage, BehaviorSource, BuffSource, CarriedShield, Chain, ControlRecovery,
         DeadExplosion, EnergyShield, KillExplosion, LifeSteal, MeleeMode, MoveAbilityRangeItem,
-        ProductionLine, Rebirth, RebirthFollow, RecoveryState, RvoRadiusChange, SweepIntensify,
-        WreckageRecovery,
+        ProductionLine, Rebirth, RebirthFollow, RvoRadiusChange, SweepIntensify, WreckageRecovery,
     },
 };
 
@@ -47,9 +46,6 @@ const PLAIN: &str = "technologyDatas";
 
 /// Catalog kind for lifesteal technologies.
 const LIFESTEAL: &str = "lifestealTechnologies";
-
-/// Catalog kind for periodic self-recovery technologies.
-const AUTO_RECOVERY: &str = "autoRecoveryTechnologies";
 
 /// Catalog kind for personal energy-shield technologies.
 const ENERGY_SHIELD: &str = "energyShieldTechnologies";
@@ -123,10 +119,9 @@ const CHAIN: &str = "iterationHitDamageTechDatas";
 const MELEE: &str = "meleeModeTechData";
 
 /// Technology kinds implemented by this module.
-const IMPLEMENTED: [&str; 34] = [
+const IMPLEMENTED: [&str; 33] = [
     PLAIN,
     LIFESTEAL,
-    AUTO_RECOVERY,
     ENERGY_SHIELD,
     SWEEP,
     ARMOR,
@@ -186,11 +181,6 @@ const EXTRA_WEAPON: &str = "extraWeaponTechnologies";
 /// unit's maximum life.
 const SHIELD_LIFE_RATE: i64 = 1 << 32;
 
-/// Auto-recovery state codes: normal (0) and underground (1); cloak (2) fails
-/// closed.
-const NORMAL: i64 = 0;
-const UNDERGROUND: i64 = 1;
-
 /// Single-source provider priority for technologies (outranked by equipment's 1).
 const PRIORITY: i32 = 0;
 
@@ -243,8 +233,8 @@ pub(crate) struct Technology {
     pub(crate) exp_rate: Vec<i64>,
     /// Lifesteal source, if this technology grants one.
     pub(crate) lifesteal: Option<LifeSteal>,
-    /// Periodic self-recovery source, if this technology grants one.
-    pub(crate) auto_recovery: Option<AutoRecovery>,
+    /// Candidate machines and the technology supplying their parameters.
+    behavior_sources: Vec<(usize, BehaviorSource)>,
     /// Personal energy shield source, if this technology grants one.
     pub(crate) energy_shield: Option<EnergyShield>,
     /// Per-level execute threshold life table and shield-ignore flag.
@@ -374,7 +364,7 @@ pub(crate) struct AirAttack {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct UnitSources {
     pub(crate) lifesteal: Vec<LifeSteal>,
-    pub(crate) auto_recovery: Vec<AutoRecovery>,
+    pub(crate) behavior_sources: Vec<(usize, BehaviorSource)>,
     pub(crate) energy_shield: Vec<EnergyShield>,
     /// Single-source capabilities (first matching technology wins).
     pub(crate) single: SingleSources,
@@ -842,18 +832,6 @@ impl TechnologyEffects {
                 main_skill_effect: row.main_skill_effect,
                 extra_skill_effect: row.extra_skill_effect,
             });
-            // Single-entry auto-recovery duration and life rate.
-            let auto_recovery = (row.kind == AUTO_RECOVERY).then(|| AutoRecovery {
-                start_time_q32: row.start_time,
-                duration_q32: row.recovery_duration.first().copied().unwrap_or(0),
-                life_rate_q32: row.recovery_life_rate.first().copied().unwrap_or(0),
-                state: if row.auto_recovery_state_type == UNDERGROUND {
-                    RecoveryState::Underground
-                } else {
-                    RecoveryState::Normal
-                },
-                priority: PRIORITY,
-            });
             let energy_shield = (row.kind == ENERGY_SHIELD).then_some(EnergyShield {
                 life_rate_q32: SHIELD_LIFE_RATE,
                 priority: PRIORITY,
@@ -942,7 +920,17 @@ impl TechnologyEffects {
                 exp_rate: row.exp_rate.clone(),
                 effect,
                 lifesteal,
-                auto_recovery,
+                behavior_sources: document
+                    .behaviors
+                    .machines
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, m)| {
+                        matches!(m.bind, mechcore_document::BehaviorBind::Sources { .. })
+                            && m.bound_tech_ids.contains(&id)
+                    })
+                    .map(|(idx, _)| (idx, BehaviorSource::Technology(id)))
+                    .collect(),
                 energy_shield,
                 wreckage: row.wreckage.clone().map(|block| WreckageRecovery {
                     time_q32: block.time,
@@ -1126,7 +1114,9 @@ impl TechnologyEffects {
         let mut sources = UnitSources::default();
         for technology in own {
             sources.lifesteal.extend(technology.lifesteal);
-            sources.auto_recovery.extend(technology.auto_recovery);
+            sources
+                .behavior_sources
+                .extend_from_slice(&technology.behavior_sources);
             sources.energy_shield.extend(technology.energy_shield);
             if sources.single.wreckage.is_none() {
                 sources.single.wreckage.clone_from(&technology.wreckage);
@@ -1569,7 +1559,6 @@ fn provider_of(
     }
     Some(match kind {
         LIFESTEAL => EffectProvider::LifeSteal,
-        AUTO_RECOVERY => EffectProvider::AutoRecovery,
         ENERGY_SHIELD => EffectProvider::EnergyShield,
         SWEEP => EffectProvider::SweepSkillIntensify,
         ARMOR => EffectProvider::ArmorStrengthen,
@@ -1684,28 +1673,11 @@ fn corrections_of(
             row.id, row.name
         ));
     }
-    if row.kind == AUTO_RECOVERY && ![NORMAL, UNDERGROUND].contains(&row.auto_recovery_state_type) {
+    if row.lifesteal_multiplier.len() > 1 {
         return Err(format!(
-            "technology {} ({}) repairs only in autoRecoveryStateType {}, cloaked, which no \
-             mechanism here reads",
-            row.id, row.name, row.auto_recovery_state_type
+            "technology {} ({}) grows lifesteal_multiplier with the unit's level, and its mechanism here reads the first entry",
+            row.id, row.name
         ));
-    }
-    // Lifesteal and auto-recovery mechanisms currently read only the first
-    // level entry; reject rows that vary across levels.
-    let read_first = [
-        ("lifesteal_multiplier", &row.lifesteal_multiplier),
-        ("recovery_duration", &row.recovery_duration),
-        ("recovery_life_rate", &row.recovery_life_rate),
-    ];
-    for (field, values) in read_first {
-        if values.len() > 1 {
-            return Err(format!(
-                "technology {} ({}) grows {field} with the unit's level, and its \
-                 mechanism here reads the first entry",
-                row.id, row.name
-            ));
-        }
     }
 
     let levels = [
