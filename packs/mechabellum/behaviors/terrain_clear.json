@@ -2,7 +2,7 @@
   "schema_version": 1,
   "machines": [
     {
-      "id": "fire_extinguisher_fsm",
+      "id": "terrain_clear_fsm",
       "bind": { "kind": "tech_kind", "effect_kind": "clearRangeItemTechDatas" },
       "phase": "after_collisions",
       "initial": "ready",
