@@ -1,6 +1,6 @@
 # 规则包目录（Packs）
 
-本目录存放符合 [ModPack 规范](../docs/spec/document/pack.md) 的静态规则包：
+本目录存放符合 [ModPack 规范](../docs/spec/modpack/pack.md) 的静态规则包：
 
 | 目录 | 定位 | 说明 |
 | --- | --- | --- |

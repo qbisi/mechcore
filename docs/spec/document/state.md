@@ -14,7 +14,7 @@
 
 主要消费入口与姊妹文档分工：
 
-- [`pack.md`](pack.md)：定义运行时加载的规则包（`ModPack`）、数据分片（`packs/<id>/data/`）与兼容构建匹配；
+- [`pack.md`](../modpack/pack.md)：定义运行时加载的规则包（`ModPack`）、数据分片（`packs/<id>/data/`）与兼容构建匹配；
 
 - [`match.md`](match.md)：定义整场对局 YAML 流、`kind: match` 头文件、回合间结算与端到端覆盖率校验；
 - [`action.md`](action.md)：定义 14 种决策、单步状态转移边界与净决策折叠规则；
@@ -192,7 +192,7 @@ red: {...}
 - `kind`：固定为 `state`。
 - `round`：非负整数，`0` 表示开局选队态，`>= 1` 表示对应常规部署回合。
 - **独立状态公共头（段内状态省略）**：
-  - `build`：可选字符串（非空），标识规则包兼容构建版本；省略时默认取当前加载 [`ModPack`](pack.md#内容指纹与版本匹配) 的 `compat_build`（缺省为 `pack_version`）；严格路径仅接受与当前加载包一致的版本，其他构建或空字符串拒绝（历史版本迁移见 [`migrate.md`](../mechcore/migrate.md)）。
+  - `build`：可选字符串（非空），标识规则包兼容构建版本；省略时默认取当前加载 [`ModPack`](../modpack/pack.md#内容指纹与版本匹配) 的 `compat_build`（缺省为 `pack_version`）；严格路径仅接受与当前加载包一致的版本，其他构建或空字符串拒绝（历史版本迁移见 [`migrate.md`](../mechcore/migrate.md)）。
   - `reinforce`：可选布尔值，默认 `true`，意义同 [match.md](match.md)。
   - `max_round`：可选正整数（`>= 1`），决定终局回合上限；省略时按 `map_id` 对应地图预设取值。
   - `map_id` 与 `seed`：可选整数（置于根级而非阵营下，因为整场战斗与初始增援池由双方共享）。`map_id` 语义同 [layout.md](layout.md#种子与地图)；独立状态的 `seed` 若省略则默认取 `1`（显式 `0` 拒绝），保证 `reinforce_pool` 展开/紧缩双向无损互转及模拟开战均具备确定性种子。
@@ -396,7 +396,7 @@ battle_skills:
 文档统一使用游戏实体对应的蛇形英文名替代数字 ID：
 
 - 单位类型名与装置名沿用 [layout.md](layout.md) 约定；
-- 军官、科技、蓝图、能量塔技能、战场技能与装备名均来自当前加载 [`ModPack`](pack.md) 的 `packs/<id>/data/` 分片（规范蛇形英文名，例如 `supply_specialist`、`grenade_launcher`、`field_recovery`、`rapid_resupply`、`intensive_training`、`photon_coating`）；
+- 军官、科技、蓝图、能量塔技能、战场技能与装备名均来自当前加载 [`ModPack`](../modpack/pack.md) 的 `packs/<id>/data/` 分片（规范蛇形英文名，例如 `supply_specialist`、`grenade_launcher`、`field_recovery`、`rapid_resupply`、`intensive_training`、`photon_coating`）；
 - 同名冲突由规则显式消歧：增援卡授予的移动信标写为 `mobile_beacon_card`，研发中心蓝图授予的写为 `mobile_beacon`；
 - **单位增援卡按回合上下文消歧**：卡面名称按 `<unit>_<squads>x_lv<level>` 拼写，不包含回合号；解析 ID 时结合所在状态段或独立状态的 `round` 上下文定位；
 - 虽然文档按名称拼写，但所有集合排序仍以底层**数字 ID 升序**为准；出现当前版本目录未知的名称时一律拒绝。

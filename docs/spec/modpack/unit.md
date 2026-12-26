@@ -2,7 +2,7 @@
 
 ## 范围
 
-本契约定义 [`ModPack`](../document/pack.md) 数据分片（`packs/<id>/data/units.json`）中 `units` 映射所承载的所有可部署与衍生编队单位（Formation Units）基线战斗数据。映射键为文档中使用的规范单位名，条目内的 `id` 为规则包单位类型编号。模拟器从这些条目推导每个单位的基础战斗配置；[布局规范](../document/layout.md)决定参战单位，[数据层](architecture.md#数据层)在其上叠加各类修正。
+本契约定义 [`ModPack`](pack.md) 数据分片（`packs/<id>/data/units.json`）中 `units` 映射所承载的所有可部署与衍生编队单位（Formation Units）基线战斗数据。映射键为文档中使用的规范单位名，条目内的 `id` 为规则包单位类型编号。模拟器从这些条目推导每个单位的基础战斗配置；[布局规范](../document/layout.md)决定参战单位，[数据层](../simulation/architecture.md#数据层)在其上叠加各类修正。
 
 ## 文件形态
 
@@ -101,7 +101,7 @@
 
 ## 模拟器读取的配置
 
-引擎在运行时从外部加载的 [`ModPack`](../document/pack.md)（`packs/<id>/data/`，支持叠加叠层包）装配静态目录，核心二进制不内嵌具体规则包数据。`SimulationCatalog` 从与文档校验同一份目录编译出单位、能量塔与地图配置。严格路径上拒绝与当前加载包 `compat_build`（缺省为 `pack_version`）不匹配的文档（历史文档须先经 [`mechcore migrate`](../mechcore/migrate.md) 迁移）。加载目录本身不保证模拟器已覆盖所有机制：需要未支持编队生成器或攻击路径的战斗会按名拒绝。
+引擎在运行时从外部加载的 [`ModPack`](pack.md)（`packs/<id>/data/`，支持叠加叠层包）装配静态目录，核心二进制不内嵌具体规则包数据。`SimulationCatalog` 从与文档校验同一份目录编译出单位、能量塔与地图配置。严格路径上拒绝与当前加载包 `compat_build`（缺省为 `pack_version`）不匹配的文档（历史文档须先经 [`mechcore migrate`](../mechcore/migrate.md) 迁移）。加载目录本身不保证模拟器已覆盖所有机制：需要未支持编队生成器或攻击路径的战斗会按名拒绝。
 
 ## 规范形式
 

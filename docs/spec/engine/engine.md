@@ -4,7 +4,7 @@
 
 本契约定义 `mechcore-engine`（`crates/engine`）作为 `mechcore` 规则、模拟、结算与时间轴投影的统一 Rust 库门面接口：
 
-- 显式 `ModPack` 数据包加载与实例门面（`MechEngine`、`PackInfo`），覆盖运行时外部目录、`.mpack` 归档与 RFC 7396 overlay 叠加（数据包规范见 [`pack.md`](../document/pack.md)）；
+- 显式 `ModPack` 数据包加载与实例门面（`MechEngine`、`PackInfo`），覆盖运行时外部目录、`.mpack` 归档与 RFC 7396 overlay 叠加（数据包规范见 [`pack.md`](../modpack/pack.md)）；
 - 单版本静态目录查询与无损 JSON 导出，以及按需只读视觉/本地化资产加载与文件字节读取（`MechEngine`）；
 - 基于内容的文档类型识别、流式文件读取与对局布局投影（`document`）；
 - 无状态部署决策校验与状态转移（`StateContext`）、跨回合无状态推进（`advance`），以及内存内 1v1 整场回合推进（`MatchGame`）（`state`）；
@@ -50,7 +50,7 @@
 `MechEngine` 持有单个已编译的 `Arc<SimulationCatalog>`（内部封装 `Arc<CompiledCatalog>` 与全部战斗规则表），是所有上层宿主（`mechcore` CLI、外部 Rust 集成方）的统一入口：
 
 - **构造与叠加**：
-  - `MechEngine::load_pack(path)`：从磁盘 `ModPack` 目录或 `.mpack` 归档（见 [`pack.md`](../document/pack.md)）加载并编译；
+  - `MechEngine::load_pack(path)`：从磁盘 `ModPack` 目录或 `.mpack` 归档（见 [`pack.md`](../modpack/pack.md)）加载并编译；
   - `MechEngine::load_pack_with_overlays(path, overlays)` / `MechEngine::load_resolved_profile(&ResolvedProfile)`：在基础数据包之上按序应用零个或多个 RFC 7396 JSON Merge Patch overlay（或已解析的 `ResolvedProfile`）后编译；
   - `MechEngine::from_pack(pack)` / `MechEngine::from_pack_json(manifest, catalog, aliases)` / `MechEngine::from_pack_json_with_behaviors(manifest, catalog, aliases, behaviors)`：从已加载内存 `ModPack` 或纯 JSON 字符串（用于嵌入式宿主、RPC 与测试环境）构建引擎；
   - `MechEngine::from_simulation_catalog(Arc<SimulationCatalog>)`：包装外部预编译目录。
@@ -173,7 +173,7 @@
 - `MechEngine::timeline_from_layout(layout: &Layout, seed: Option<i32>, parallelism: Parallelism, cancel: &AtomicBool) -> Result<ComputedRound>`：直接从独立 `Layout` 运行单回合可取消模拟并构建 `ComputedRound`（与 `compute_round_cancellable` 共享单回合布局模拟与时间轴投影管线，按 `opening_from_layout` 产出开战首帧并将双边核心 `begin` 置为 `1`）。
 - `MechEngine::timeline_from_state(ctx: &StateContext, actions: &TurnActions, deployed_sides: [&SideState; 2], layout: &Layout, seed: i32, seed_source: &'static str, parallelism: Parallelism, cancel: &AtomicBool) -> Result<ComputedRound>`：从回合开局 `StateContext`、已校验 `TurnActions`、部署终态 `deployed_sides` 与投影战斗布局 `layout` 直接运行单回合可取消模拟并构建包含完整 `opening`、`cores`、`rosters` 与 `arsenals` 富化信息的 `ComputedRound`。
 - **无视觉资产与展示文案内嵌约定**：
-  - `Timeline` 仅输出与 MCFR 同源的逻辑事实与 `ModPack` 语义键（如 `units[].kind`、`units[].skills[].skill_key`、`arsenals` 与 `cores[].officers[].key`），不内嵌前端图标表、视觉样式参数、展示名称或效果说明文案；多语言文案与视觉素材统一由上层宿主按语义键从 [`ModPack` 资产与本地化清单](../document/pack.md#视觉与本地化资产清单assets)关联。
+  - `Timeline` 仅输出与 MCFR 同源的逻辑事实与 `ModPack` 语义键（如 `units[].kind`、`units[].skills[].skill_key`、`arsenals` 与 `cores[].officers[].key`），不内嵌前端图标表、视觉样式参数、展示名称或效果说明文案；多语言文案与视觉素材统一由上层宿主按语义键从 [`ModPack` 资产与本地化清单](../modpack/pack.md#视觉与本地化资产清单assets)关联。
 
 ---
 

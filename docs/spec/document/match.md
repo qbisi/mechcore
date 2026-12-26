@@ -43,7 +43,7 @@ red: {...}
 
 流中的每份独立 YAML 文档称作一个**段（segment）**，首行均由 `kind` 标明段类型。本文档定义 `kind: match` 头文件、`kind: result` 终局段、流语法、基于种子的发牌核验、跨回合不变式，以及可选外部回放导入导出（`convert` 特性）的双向转换边界；单段载荷与投影分工如下：
 
-- [pack.md](pack.md)：定义运行时加载的规则包（`ModPack`）、数据分片（`packs/<id>/data/`）与兼容构建匹配；
+- [pack.md](../modpack/pack.md)：定义运行时加载的规则包（`ModPack`）、数据分片（`packs/<id>/data/`）与兼容构建匹配；
 - [state.md](state.md)：定义 `kind: state` 段内状态与独立状态的完整结构；
 - [action.md](action.md)：定义 `kind: action` 双方决策序列的 14 种动作与单步转移语义；
 - [layout.md](layout.md)：定义状态朝战斗模拟输入投影而成的纯战斗布局（`layout` 永不出现在对局流中）。
@@ -104,7 +104,7 @@ red: {reactor_core: -240}
 | 层级 | 字段 | 归属分类 | 含义与来源 |
 | --- | --- | --- | --- |
 | 根级 | `kind` | 格式定位 | 恒为 `match` |
-| 根级 | `build` | 规则不变量 | 文档所依据的规则包兼容构建版本（对齐当前加载 [`ModPack`](pack.md#内容指纹与版本匹配) 的 `compat_build`，缺省为 `pack_version`） |
+| 根级 | `build` | 规则不变量 | 文档所依据的规则包兼容构建版本（对齐当前加载 [`ModPack`](../modpack/pack.md#内容指纹与版本匹配) 的 `compat_build`，缺省为 `pack_version`） |
 | 根级 | `source` | 溯源元信息 | 产生对局战斗结果的后端：`game` 或 `simulator` |
 | 根级 | `reinforce` | 规则不变量 | 是否启用增援发牌与选择，默认 `true` |
 | 根级 | `max_round` | 规则不变量 | 最大回合数上限（正整数），默认取 `map_id` 在当前 `ModPack` `packs/<id>/data/meta.json` `opening.maps` 中的预设（例如地图 `1012` 为 `13`，其余为 `40`） |
@@ -123,7 +123,7 @@ red: {reactor_core: -240}
 - **`source`（必填）**：只能为 `game` 或 `simulator`，记录产生该对局战斗结果的执行后端——它只是**来源事实标记**，绝不用于反向决定后续命令的执行后端：
   - 外部参考回放导入写 `source: game`；由当前执行产生的新战斗（如 `arena` 或本地推进）写入实际承担战斗计算的后端；格式化、截断与可选外部回放往返在未重新执行战斗时保留原 `source`；
   - 未标注来源的外部回放默认视为 `game`；缺少 `source`、未知取值或畸形来源元数据一律拒绝。若基于异后端前缀继续模拟后续新回合，产出文档的 `source` 改写为本次执行战斗的后端，不单独逐回合认证来源。
-- **`build`（规范输出必填）**：与 [layout.md](layout.md#文档结构与根级字段) 的 `game_build` 同义，新生成与转换产出的对局均写入当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`，见 [`pack.md`](pack.md#内容指纹与版本匹配)）。若输入头文件省略 `build` 则视作当前已加载包的兼容构建版本；严格校验、投影与模拟仅接受与当前加载包一致的构建标识，其他构建或空字符串一律拒绝（历史构建的跨版本迁移与兼容播放由 [`migrate.md`](../mechcore/migrate.md) 定义）。
+- **`build`（规范输出必填）**：与 [layout.md](layout.md#文档结构与根级字段) 的 `game_build` 同义，新生成与转换产出的对局均写入当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`，见 [`pack.md`](../modpack/pack.md#内容指纹与版本匹配)）。若输入头文件省略 `build` 则视作当前已加载包的兼容构建版本；严格校验、投影与模拟仅接受与当前加载包一致的构建标识，其他构建或空字符串一律拒绝（历史构建的跨版本迁移与兼容播放由 [`migrate.md`](../mechcore/migrate.md) 定义）。
 
 ### 3. `tech_loadout` 编码规范
 

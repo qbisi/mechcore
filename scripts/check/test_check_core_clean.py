@@ -56,7 +56,7 @@ class CheckCoreCleanTests(unittest.TestCase):
         write(root, "package.nix", "{ src = ./packs/reference; }\n")
         write(
             root,
-            "docs/spec/document/pack.md",
+            "docs/spec/modpack/pack.md",
             "# ModPack\n\nRuntime pack specification.\n",
         )
 

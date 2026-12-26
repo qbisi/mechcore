@@ -1,5 +1,5 @@
 //! Local `ModPack` store, static source index management, and `.mpack`
-//! installation/resolution (`docs/spec/document/pack.md`).
+//! installation/resolution (`docs/spec/modpack/pack.md`).
 
 use std::collections::BTreeSet;
 use std::fs;

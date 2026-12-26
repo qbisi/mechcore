@@ -14,7 +14,7 @@ format = "0.30.0"
 hash_profile = "30"
 ```
 
-录制中的实体类型与语义字段对齐运行时加载的 [`ModPack`](../document/pack.md)（`packs/<id>/data/`）。任意遵循本格式契约与哈希剖面的生产者均可产出等价录制。
+录制中的实体类型与语义字段对齐运行时加载的 [`ModPack`](../modpack/pack.md)（`packs/<id>/data/`）。任意遵循本格式契约与哈希剖面的生产者均可产出等价录制。
 
 与兄弟规范的分工：
 
@@ -287,7 +287,7 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
 }
 ```
 
-> 所有 `*_type_id` 均为当前加载 [`ModPack`](../document/pack.md)（`packs/<id>/data/`）中的整数实体类型 ID，不另建私有类型编号空间。
+> 所有 `*_type_id` 均为当前加载 [`ModPack`](../modpack/pack.md)（`packs/<id>/data/`）中的整数实体类型 ID，不另建私有类型编号空间。
 
 ### 各节结构与不变式
 
