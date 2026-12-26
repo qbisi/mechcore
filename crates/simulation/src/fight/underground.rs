@@ -8,7 +8,6 @@
 
 use super::skill::{Flow, SkillState};
 use super::*;
-use crate::modifier::RecoveryState;
 use mechcore_document::FsmEvent;
 
 /// Phase of a unit's underground movement ability.
@@ -133,19 +132,6 @@ impl Actor {
         }
     }
 
-    /// Updates underground auto-recovery condition when entering or leaving
-    /// underground state.
-    fn set_underground_recovery(&mut self, below: bool) {
-        let underground = self
-            .placement
-            .effects
-            .auto_recovery
-            .is_some_and(|source| source.state == RecoveryState::Underground);
-        if let Some(clock) = self.recovery.as_mut().filter(|_| underground) {
-            clock.condition = below;
-        }
-    }
-
     /// Whether the unit's RVO agent is currently locked in place.
     pub(in crate::fight) fn agent_locked(&self) -> bool {
         self.motion.state == MotionState::Stopped
@@ -248,7 +234,6 @@ impl Simulation {
             underground.agent_locked = true;
             underground.showing_q32 = Some(underground.exit_keep_q32);
             actor.deactivate_skills();
-            actor.set_underground_recovery(false);
             // Queue a surfacing production creator if the surfacing line is active.
             if let Some(production) = actor
                 .placement
@@ -397,7 +382,6 @@ impl Actor {
                     underground.below = true;
                     self.visibility = Visibility::Hide;
                 }
-                self.set_underground_recovery(true);
             }
             AbilityState::None | AbilityState::Moving => {}
         }

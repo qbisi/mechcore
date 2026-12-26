@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "machines": [
+    {
+      "id": "auto_recovery_fsm",
+      "bind": {
+        "kind": "sources",
+        "tech_kind": "autoRecoveryTechnologies",
+        "equipment_kind": "autoRecoveryEquipmentDatas",
+        "equipment_defaults": { "auto_recovery_state_type": 0 },
+        "allowed_values": { "auto_recovery_state_type": [0, 1] }
+      },
+      "phase": "after_deployment",
+      "initial_order": "team_position",
+      "vars": { "start": -4294967296, "elapsed": 0, "condition": 0 },
+      "initial": "inactive",
+      "states": [{ "name": "inactive" }, { "name": "active" }, { "name": "disabled" }],
+      "transitions": [
+        {
+          "on": "fight_start", "from": ["inactive"], "guard": { "op": "not_travelling" }, "to": "active",
+          "actions": [{ "op": "set_var", "var": "condition", "value": "source:auto_recovery_state_type" }]
+        },
+        {
+          "on": "mid_join", "from": ["inactive"], "to": "active",
+          "actions": [{ "op": "set_var", "var": "condition", "value": "source:auto_recovery_state_type" }]
+        },
+        {
+          "on": "death", "from": ["*"], "to": "inactive",
+          "actions": [
+            { "op": "set_var", "var": "start", "value": -4294967296 },
+            { "op": "set_var", "var": "elapsed", "value": 0 }
+          ]
+        },
+        { "on": "tech_disable", "from": ["active"], "to": "disabled" },
+        { "on": "tech_enable", "from": ["disabled"], "to": "active" },
+        {
+          "on": "tick", "from": ["active"], "stop": true,
+          "guard": { "op": "not", "guard": {
+            "op": "all", "guards": [
+              { "op": "alive" },
+              { "op": "below_max_life" },
+              { "op": "any", "guards": [
+                { "op": "var_cmp", "var": "condition", "cmp": "eq", "rhs": 0 },
+                { "op": "underground" }
+              ] }
+            ]
+          } }
+        },
+        {
+          "on": "tick", "from": ["active"],
+          "actions": [{ "op": "add_var", "var": "start", "value": "const:logic_delta_q32" }]
+        },
+        {
+          "on": "tick", "from": ["active"], "stop": true,
+          "guard": { "op": "not", "guard": { "op": "var_cmp", "var": "start", "cmp": "fpoint_ge", "rhs": "source:start_time" } }
+        },
+        {
+          "on": "tick", "from": ["active"],
+          "actions": [{ "op": "add_var", "var": "elapsed", "value": "const:logic_delta_q32" }]
+        },
+        {
+          "on": "tick", "from": ["active"],
+          "guard": { "op": "var_cmp", "var": "elapsed", "cmp": "fpoint_ge", "rhs": "source:recovery_duration" },
+          "actions": [
+            { "op": "set_var", "var": "elapsed", "value": 0 },
+            { "op": "heal_self", "flat": 0, "max_life_rate_q32": "source:recovery_life_rate" }
+          ]
+        }
+      ]
+    }
+  ]
+}

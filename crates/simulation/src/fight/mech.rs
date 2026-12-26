@@ -40,12 +40,6 @@ impl Actor {
         let x = q32_to_space_rounded(x_q32);
         let z = q32_to_space_rounded(z_q32);
         let max_speed_q32 = stats.move_speed_q32();
-        // Initialize reset auto-recovery clock if the unit has one.
-        let recovery = placement
-            .effects
-            .auto_recovery
-            .as_ref()
-            .map(super::recovery::RecoveryClock::reset);
         let shield = placement.effects.energy_shield.map(|source| {
             let maximum = q32_mul(max_life << 32, source.life_rate_q32) >> 32;
             PersonalShield {
@@ -150,7 +144,6 @@ impl Actor {
             moved_q32: 0,
             move_mark_q32: (0, 0),
             shield,
-            recovery,
             rvo_max_speed_q32: max_speed_q32,
             visibility: Visibility::Normal,
             skills_active: true,

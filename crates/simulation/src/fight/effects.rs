@@ -26,21 +26,6 @@ impl Simulation {
                 EffectProvider::InterceptMissile => self.activate_interceptions(),
                 EffectProvider::MechGroup => self.start_groups(),
                 EffectProvider::WreckageRecovery => self.enter_wreckage_fight(),
-                EffectProvider::AutoRecovery => {
-                    // Auto-recovery orders initial units by `(z_q32, x_q32, unit_id)`.
-                    let mut units = self
-                        .units_in_update_order()
-                        .into_iter()
-                        .filter(|unit| !self.actors[unit].travelling)
-                        .collect::<Vec<_>>();
-                    units.sort_by_key(|unit| {
-                        let actor = &self.actors[unit];
-                        (actor.z_q32, actor.x_q32, *unit)
-                    });
-                    for unit in units {
-                        self.add_auto_recovery(unit);
-                    }
-                }
                 EffectProvider::IgnoreBuff => self.enter_ignore_buff_fight(),
                 EffectProvider::SkillSearchTarget => self.enter_life_priority_fight(),
                 EffectProvider::Fsm => self.enter_fsm_fight_early()?,
@@ -91,7 +76,6 @@ impl Simulation {
                 }
                 EffectProvider::SupportUnit => self.activate_production(unit),
                 EffectProvider::AdvancedEnergyShield => self.activate_carried_shield(unit),
-                EffectProvider::AutoRecovery => self.add_auto_recovery(unit),
                 EffectProvider::MeleeMode => self.add_melee_owner(unit)?,
                 EffectProvider::EnergyShield => {
                     if let Some(shield) = self
@@ -131,7 +115,6 @@ impl Simulation {
             match provider {
                 EffectProvider::MechGroup => self.deactivate_group_unit(unit),
                 EffectProvider::WreckageRecovery => self.remove_wreckage_unit(unit),
-                EffectProvider::AutoRecovery => self.remove_auto_recovery(unit),
                 EffectProvider::IgnoreBuff => self.switch_ignore_buff(unit, false),
                 EffectProvider::SkillSearchTarget => self.switch_life_priority(unit, false),
                 EffectProvider::Buff => self.deactivate_buff_cycles(unit),
@@ -287,7 +270,6 @@ impl Simulation {
             }
             EffectProvider::IgnoreBuff => self.switch_ignore_buff(actor_id, on),
             EffectProvider::SkillSearchTarget => self.switch_life_priority(actor_id, on),
-            EffectProvider::AutoRecovery => self.switch_auto_recovery(actor_id, on),
             EffectProvider::EnergyShield => self.switch_energy_shield(actor_id, on),
             EffectProvider::SweepSkillIntensify => self.switch_sweep(actor_id, on),
             EffectProvider::InterceptMissile => self.switch_unit_interception(actor_id, on),

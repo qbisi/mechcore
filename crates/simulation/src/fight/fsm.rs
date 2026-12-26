@@ -18,6 +18,7 @@ use mechcore_document::{
 
 use super::*;
 use crate::data::{Channel, Correction, Entry, Index, OverlaySource};
+use crate::modifier::BehaviorSource;
 
 /// Timer callbacks may register more timers during the same queue pass.
 /// Always leave at least one tick before the new callback can fire.
@@ -33,8 +34,8 @@ type TickOrder = ((u32, i64, i64), u64, usize);
 struct FsmInstance {
     machine_idx: usize,
     unit: u64,
-    /// Bound catalog technology ID (when attached via `TechKind` or `Tech`).
-    tech_id: Option<i32>,
+    /// Selected catalog row, if this instance has one.
+    binding: FsmMatch,
     state: u8,
     vars: [i64; MAX_FSM_VARS],
     overlays_applied: bool,
@@ -49,7 +50,8 @@ pub(in crate::fight) struct FsmRuntime {
     instances: Vec<FsmInstance>,
     by_unit: BTreeMap<u64, Arc<Vec<usize>>>,
     tick_order: Vec<TickOrder>,
-    late_order: Vec<usize>,
+    deployment_order: Vec<(u32, usize)>,
+    late_order: Vec<(u32, usize)>,
 }
 
 impl FsmRuntime {
@@ -60,6 +62,7 @@ impl FsmRuntime {
             instances: Vec::new(),
             by_unit: BTreeMap::new(),
             tick_order: Vec::new(),
+            deployment_order: Vec::new(),
             late_order: Vec::new(),
         }
     }
@@ -127,16 +130,17 @@ const fn map_stat(stat: FsmOverlayStat) -> Index {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 enum FsmMatch {
     Unit,
     Tech(i32),
+    Equipment(i32),
 }
 
 impl FsmMatch {
     const fn tech_id(self) -> Option<i32> {
         match self {
-            Self::Unit => None,
+            Self::Unit | Self::Equipment(_) => None,
             Self::Tech(id) => Some(id),
         }
     }
@@ -160,18 +164,19 @@ impl Simulation {
                     .copied()
                     .map(FsmMatch::Tech)
             }
+            BehaviorBind::Sources { .. } => Some(
+                match *actor.placement.effects.behavior_sources.get(&machine_idx)? {
+                    BehaviorSource::Technology(id) => FsmMatch::Tech(id),
+                    BehaviorSource::Equipment(id) => FsmMatch::Equipment(id),
+                },
+            ),
             BehaviorBind::Unit { unit: slug } => {
                 (actor.placement.type_name == *slug).then_some(FsmMatch::Unit)
             }
         }
     }
 
-    fn ensure_fsm_instance(
-        &mut self,
-        unit: u64,
-        machine_idx: usize,
-        tech_id: Option<i32>,
-    ) -> usize {
+    fn ensure_fsm_instance(&mut self, unit: u64, machine_idx: usize, binding: FsmMatch) -> usize {
         if let Some(existing) = self.fsm.by_unit.get(&unit) {
             for &idx in existing.iter() {
                 if self.fsm.instances[idx].machine_idx == machine_idx {
@@ -184,7 +189,7 @@ impl Simulation {
         self.fsm.instances.push(FsmInstance {
             machine_idx,
             unit,
-            tech_id,
+            binding,
             state: machine.initial,
             vars: machine.initial_vars,
             overlays_applied: false,
@@ -214,10 +219,7 @@ impl Simulation {
             let mut matches: Vec<_> = self
                 .actors
                 .keys()
-                .filter_map(|&unit| {
-                    self.fsm_unit_matches(unit, machine_idx)
-                        .map(|m| (unit, m.tech_id()))
-                })
+                .filter_map(|&unit| self.fsm_unit_matches(unit, machine_idx).map(|m| (unit, m)))
                 .collect();
             if machine.initial_order == FsmInitialOrder::TeamPosition {
                 matches.sort_unstable_by_key(|&(unit, _)| {
@@ -248,7 +250,7 @@ impl Simulation {
         let machine_count = self.fsm.behaviors.machines.len();
         for machine_idx in 0..machine_count {
             if let Some(matched) = self.fsm_unit_matches(unit, machine_idx) {
-                let inst = self.ensure_fsm_instance(unit, machine_idx, matched.tech_id());
+                let inst = self.ensure_fsm_instance(unit, machine_idx, matched);
                 self.dispatch_fsm_event(inst, FsmEvent::MidJoin, 0)?;
             }
         }
@@ -298,9 +300,15 @@ impl Simulation {
                 }
                 Ok(())
             }
+            FsmPhase::AfterDeployment => {
+                for pos in 0..self.fsm.deployment_order.len() {
+                    self.dispatch_fsm_event(self.fsm.deployment_order[pos].1, FsmEvent::Tick, 0)?;
+                }
+                Ok(())
+            }
             FsmPhase::LateHealing => {
                 for pos in 0..self.fsm.late_order.len() {
-                    self.dispatch_fsm_event(self.fsm.late_order[pos], FsmEvent::Tick, 0)?;
+                    self.dispatch_fsm_event(self.fsm.late_order[pos].1, FsmEvent::Tick, 0)?;
                 }
                 Ok(())
             }
@@ -359,15 +367,18 @@ impl Simulation {
     }
 
     fn fsm_tech_switchable(&self, unit: u64, idx: usize) -> bool {
-        self.fsm.instances[idx].tech_id.is_some_and(|tid| {
-            self.actors[&unit]
-                .placement
-                .effects
-                .technology_disable
-                .sources
-                .iter()
-                .any(|source| source.technology == tid)
-        })
+        self.fsm.instances[idx]
+            .binding
+            .tech_id()
+            .is_some_and(|tid| {
+                self.actors[&unit]
+                    .placement
+                    .effects
+                    .technology_disable
+                    .sources
+                    .iter()
+                    .any(|source| source.technology == tid)
+            })
     }
 
     /// Delivers `TechDisable` or `TechEnable` to technology-bound FSM instances
@@ -405,7 +416,7 @@ impl Simulation {
             FsmEvent::AfterTechRemove
         };
         for &idx in indices.iter() {
-            if self.fsm.instances[idx].tech_id == Some(tech) {
+            if self.fsm.instances[idx].binding.tech_id() == Some(tech) {
                 self.dispatch_fsm_event(idx, event, 0)?;
             }
         }
@@ -456,6 +467,33 @@ impl Simulation {
         Ok(false)
     }
 
+    /// Capture team at registration so conversion does not reorder an active owner.
+    fn update_activation_order(&mut self, phase: FsmPhase, idx: usize, event: FsmEvent) {
+        let order = match phase {
+            FsmPhase::AfterDeployment => &mut self.fsm.deployment_order,
+            FsmPhase::LateHealing => &mut self.fsm.late_order,
+            _ => return,
+        };
+        if event == FsmEvent::Death {
+            order.retain(|&(_, registered)| registered != idx);
+            return;
+        }
+        let actor = &self.actors[&self.fsm.instances[idx].unit];
+        if (event == FsmEvent::FightStart && actor.travelling)
+            || (event == FsmEvent::MidJoin
+                && order.iter().any(|&(_, registered)| registered == idx))
+        {
+            return;
+        }
+        let team = actor.placement.team;
+        let pos = if phase == FsmPhase::AfterDeployment {
+            order.partition_point(|&(registered, _)| registered <= team)
+        } else {
+            order.len()
+        };
+        order.insert(pos, (team, idx));
+    }
+
     fn dispatch_fsm_event(
         &mut self,
         inst_idx: usize,
@@ -476,19 +514,11 @@ impl Simulation {
                 )));
             }
         }
-        if machine.phase == FsmPhase::LateHealing {
-            match event {
-                FsmEvent::FightStart
-                    if !self.actors[&self.fsm.instances[inst_idx].unit].travelling =>
-                {
-                    self.fsm.late_order.push(inst_idx);
-                }
-                FsmEvent::MidJoin if !self.fsm.late_order.contains(&inst_idx) => {
-                    self.fsm.late_order.push(inst_idx);
-                }
-                FsmEvent::Death => self.fsm.late_order.retain(|&idx| idx != inst_idx),
-                _ => {}
-            }
+        if matches!(
+            event,
+            FsmEvent::FightStart | FsmEvent::MidJoin | FsmEvent::Death
+        ) {
+            self.update_activation_order(machine.phase, inst_idx, event);
         }
         for tr in &machine.transitions {
             let state = self.fsm.instances[inst_idx].state;
@@ -527,19 +557,19 @@ impl Simulation {
             CompiledValue::Var(slot) => inst.vars[usize::from(slot)],
             CompiledValue::MainRangeQ32 => space_to_q32(self.main_attack_range(inst.unit)),
             CompiledValue::LogicDeltaQ32 => NATIVE_LOGIC_DELTA_Q32,
-            CompiledValue::TechParam(slot) => inst
-                .tech_id
-                .and_then(|tid| {
-                    self.fsm.behaviors.machines[inst.machine_idx]
-                        .tech_params
-                        .get(&tid)
-                })
-                .and_then(|vals| vals.get(usize::from(slot)))
-                .copied()
-                .unwrap_or(0),
+            CompiledValue::TechParam(slot) => {
+                let m = &self.fsm.behaviors.machines[inst.machine_idx];
+                let values = match inst.binding {
+                    FsmMatch::Tech(id) => &m.tech_params[&id],
+                    FsmMatch::Equipment(id) => &m.equipment_params[&id],
+                    FsmMatch::Unit => unreachable!("scalar fields require a source"),
+                };
+                values[usize::from(slot)]
+            }
             CompiledValue::TechLevel(slot) => {
                 let tech = inst
-                    .tech_id
+                    .binding
+                    .tech_id()
                     .expect("level parameters require a bound technology");
                 let levels = &self.fsm.behaviors.machines[inst.machine_idx].tech_levels[&tech]
                     [usize::from(slot)];
@@ -562,6 +592,14 @@ impl Simulation {
                 .iter()
                 .any(|g| self.eval_fsm_guard(inst_idx, g, damage_actual)),
             CompiledGuard::Not(inner) => !self.eval_fsm_guard(inst_idx, inner, damage_actual),
+            CompiledGuard::BelowMaxLife => {
+                let actor = &self.actors[&unit];
+                actor.life < actor.stats.max_life()
+            }
+            CompiledGuard::Underground => self.actors[&unit]
+                .underground
+                .as_ref()
+                .is_some_and(|u| u.state == underground::AbilityState::Moving),
             CompiledGuard::NotTravelling => self.actors.get(&unit).is_some_and(|a| !a.travelling),
             CompiledGuard::IsTravelling => self.actors.get(&unit).is_some_and(|a| a.travelling),
             CompiledGuard::Alive => self.actors.get(&unit).is_some_and(Actor::alive),
@@ -687,7 +725,8 @@ impl Simulation {
         let circle = (actor.x_q32, actor.z_q32, radius << 32);
         let behaviors = Arc::clone(&self.fsm.behaviors);
         let tech = inst
-            .tech_id
+            .binding
+            .tech_id()
             .expect("terrain kinds require a technology binding");
         for &kind in
             &behaviors.machines[inst.machine_idx].tech_terrain_kinds[&tech][usize::from(slot)]
@@ -699,7 +738,10 @@ impl Simulation {
 
     fn create_fsm_terrain(&mut self, inst_idx: usize, slot: u16) -> Result<()> {
         let inst = &self.fsm.instances[inst_idx];
-        let tech = inst.tech_id.expect("terrain requires a technology binding");
+        let tech = inst
+            .binding
+            .tech_id()
+            .expect("terrain requires a technology binding");
         let spec = self.fsm.terrains[&(inst.machine_idx, tech)][usize::from(slot)];
         let unit = inst.unit;
         let actor = &self.actors[&unit];
@@ -768,20 +810,18 @@ impl Simulation {
 
     fn exec_fsm_action(&mut self, inst_idx: usize, action: CompiledAction) -> Result<()> {
         let unit = self.fsm.instances[inst_idx].unit;
+        let value_of = |v| self.resolve_fsm_value(inst_idx, v);
         match action {
-            CompiledAction::SetVar { var, value } => {
-                let resolved = self.resolve_fsm_value(inst_idx, value);
-                self.fsm.instances[inst_idx].vars[usize::from(var)] = resolved;
-            }
-            CompiledAction::AddVar { var, value } => {
+            CompiledAction::SetVar { var, value }
+            | CompiledAction::AddVar { var, value }
+            | CompiledAction::SubVar { var, value } => {
                 let resolved = self.resolve_fsm_value(inst_idx, value);
                 let slot = &mut self.fsm.instances[inst_idx].vars[usize::from(var)];
-                *slot = slot.saturating_add(resolved);
-            }
-            CompiledAction::SubVar { var, value } => {
-                let resolved = self.resolve_fsm_value(inst_idx, value);
-                let slot = &mut self.fsm.instances[inst_idx].vars[usize::from(var)];
-                *slot = slot.saturating_sub(resolved);
+                *slot = match action {
+                    CompiledAction::AddVar { .. } => slot.saturating_add(resolved),
+                    CompiledAction::SubVar { .. } => slot.saturating_sub(resolved),
+                    _ => resolved,
+                };
             }
             CompiledAction::SetVisibility(vis) => {
                 if let Some(actor) = self.actors.get_mut(&unit) {
@@ -794,6 +834,10 @@ impl Simulation {
                     self.enter_motion_idle(unit);
                 }
             }
+            CompiledAction::HealSelf {
+                flat,
+                max_life_rate_q32,
+            } => self.heal_unit(unit, value_of(flat), value_of(max_life_rate_q32))?,
             CompiledAction::HealArea {
                 radius_q32,
                 flat,
@@ -801,14 +845,13 @@ impl Simulation {
                 include_air,
                 include_enemies,
             } => {
-                let value = |v| self.resolve_fsm_value(inst_idx, v);
                 self.heal_area(
                     unit,
-                    value(radius_q32),
-                    value(flat),
-                    value(max_life_rate_q32),
-                    value(include_air) != 0,
-                    value(include_enemies) != 0,
+                    value_of(radius_q32),
+                    value_of(flat),
+                    value_of(max_life_rate_q32),
+                    value_of(include_air) != 0,
+                    value_of(include_enemies) != 0,
                 )?;
             }
             CompiledAction::ClearTerrain {
@@ -1026,7 +1069,7 @@ mod runtime_tests {
             }]
         }"#).unwrap();
         sim.fsm.behaviors = Arc::new(set.compile().unwrap());
-        let idx = sim.ensure_fsm_instance(1, 0, None);
+        let idx = sim.ensure_fsm_instance(1, 0, super::FsmMatch::Unit);
         sim.actors.get_mut(&1).unwrap().motion.state = MotionState::Stopped;
         sim.dispatch_fsm_event(idx, FsmEvent::FightStart, 0)
             .unwrap();

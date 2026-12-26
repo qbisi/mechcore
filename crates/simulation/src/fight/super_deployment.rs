@@ -51,8 +51,6 @@ pub(in crate::fight) fn enter_travel(
         if let Some(shield) = actor.shield.as_mut() {
             shield.energy = 0;
         }
-        // Auto-recovery is inactive during travel and registers upon arrival.
-        actor.recovery = None;
         let mut withheld = actor
             .stats
             .overlays

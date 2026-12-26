@@ -2,7 +2,7 @@
 //! technologies.
 //!
 //! Equipment and technologies share unified source structs per capability
-//! (such as [`LifeSteal`], [`AutoRecovery`], [`EnergyShield`], and
+//! (such as [`LifeSteal`], [`BehaviorSource`], [`EnergyShield`], and
 //! [`CarriedShield`]). Single-source capabilities select the highest-priority
 //! source via [`current`] (equipment uses priority 1; technologies use
 //! priority 0), so combat code consumes one neutral representation regardless
@@ -23,29 +23,11 @@ pub(crate) struct LifeSteal {
     pub(crate) extra_skill_effect: bool,
 }
 
-/// Movement/visibility state during which [`AutoRecovery`] repairs the unit.
+/// The catalog row supplying one machine's scalar parameters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RecoveryState {
-    /// Repairs whenever the unit is damaged.
-    Normal,
-    /// Repairs only while burrowed underground (from burrow completion until
-    /// surfacing begins).
-    Underground,
-}
-
-/// Periodic self-recovery source that heals while damaged and in `state`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct AutoRecovery {
-    /// Initial delay before periodic recovery begins, in Q32.32 seconds.
-    pub(crate) start_time_q32: i64,
-    /// Interval between recovery ticks, in Q32.32 seconds.
-    pub(crate) duration_q32: i64,
-    /// Fraction of maximum life restored per recovery pulse, in Q32.32.
-    pub(crate) life_rate_q32: i64,
-    /// Required unit state for recovery to tick.
-    pub(crate) state: RecoveryState,
-    /// Selection priority (1 for equipment, 0 for technologies).
-    pub(crate) priority: i32,
+pub(crate) enum BehaviorSource {
+    Technology(i32),
+    Equipment(i32),
 }
 
 /// Sand-fog terrain spawned when an underground unit finishes surfacing.
@@ -463,11 +445,10 @@ impl Source for CarriedShield {
     }
 }
 
-impl Source for AutoRecovery {
-    const INTERFACE: &'static str = "IAutoRecovery";
-
+impl Source for BehaviorSource {
+    const INTERFACE: &'static str = "behavior";
     fn priority(&self) -> i32 {
-        self.priority
+        i32::from(matches!(self, Self::Equipment(_)))
     }
 }
 
