@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "machines": [
+    {
+      "id": "accumulator_shield_fsm",
+      "bind": { "kind": "tech_kind", "effect_kind": "spawnAdvancedShieldTechDatas" },
+      "vars": { "hits": 0, "threshold": 0, "spawned": 0 },
+      "initial": "initial",
+      "states": [
+        { "name": "initial" },
+        { "name": "charging" },
+        { "name": "exhausted" }
+      ],
+      "transitions": [
+        {
+          "on": "main_hit",
+          "from": ["initial"],
+          "to": "charging",
+          "actions": [{ "op": "set_var", "var": "threshold", "value": "tech:spawn_shield_attacks" }],
+          "stop": false
+        },
+        {
+          "on": "main_hit",
+          "from": ["charging"],
+          "actions": [{ "op": "add_var", "var": "hits", "value": 1 }]
+        },
+        {
+          "on": "main_hit",
+          "from": ["charging"],
+          "guard": { "op": "var_cmp", "var": "hits", "cmp": "ge", "rhs": "var:threshold" },
+          "actions": [
+            { "op": "sub_var", "var": "hits", "value": "var:threshold" },
+            { "op": "add_var", "var": "threshold", "value": "tech:spawn_shield_attacks_increment" },
+            { "op": "add_var", "var": "spawned", "value": 1 },
+            {
+              "op": "create_shield",
+              "radius_q32": "level(tech:spawn_shield_radius)",
+              "energy": "level(tech:spawn_shield_energy)"
+            }
+          ]
+        },
+        {
+          "on": "main_hit",
+          "from": ["charging"],
+          "guard": { "op": "var_cmp", "var": "spawned", "cmp": "ge", "rhs": "tech:spawn_shield_max" },
+          "to": "exhausted"
+        }
+      ]
+    }
+  ]
+}

@@ -200,6 +200,8 @@ pub enum FsmEvent {
     MoveExitFinished,
     AttackPerformed,
     MainAttackPerformed,
+    /// Primary damage callback for a main-skill hit, including shield hits.
+    MainHit,
     TechDisable,
     TechEnable,
     TimerFired,
@@ -380,6 +382,11 @@ pub enum FsmActionSpec {
     ReduceMoveExitTime {
         rate_q32: ValueExprSpec,
     },
+    /// Create an independent battlefield shield at the owner position.
+    CreateShield {
+        radius_q32: ValueExprSpec,
+        energy: ValueExprSpec,
+    },
     /// Schedules a deterministic timer that delivers `FsmEvent::TimerFired`.
     ScheduleTimer {
         delay_q32: ValueExprSpec,
@@ -440,6 +447,8 @@ pub enum CompiledValue {
     /// Q32.32 seconds parameter from the bound technology converted to logic
     /// steps (`steps(tech:<path>)`).
     TechParamSteps(u16),
+    /// One-based owner-level lookup into a catalog integer array.
+    TechLevel(u16),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -485,14 +494,31 @@ pub enum CompiledGuard {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompiledAction {
-    SetVar { var: u8, value: CompiledValue },
-    AddVar { var: u8, value: CompiledValue },
-    SubVar { var: u8, value: CompiledValue },
+    SetVar {
+        var: u8,
+        value: CompiledValue,
+    },
+    AddVar {
+        var: u8,
+        value: CompiledValue,
+    },
+    SubVar {
+        var: u8,
+        value: CompiledValue,
+    },
     SetVisibility(FsmVisibility),
     Conceal(FsmVisibility),
     EnterMotionIdle,
-    ReduceMoveExitTime { rate_q32: CompiledValue },
-    ScheduleTimer { delay_q32: CompiledValue },
+    ReduceMoveExitTime {
+        rate_q32: CompiledValue,
+    },
+    CreateShield {
+        radius_q32: CompiledValue,
+        energy: CompiledValue,
+    },
+    ScheduleTimer {
+        delay_q32: CompiledValue,
+    },
     CancelTimers,
     RefreshLife,
 }
@@ -526,6 +552,9 @@ pub struct CompiledMachine {
     pub bound_tech_ids: BTreeSet<i32>,
     /// Pre-resolved `tech_param_paths` values per bound technology ID.
     pub tech_params: BTreeMap<i32, Vec<i64>>,
+    /// Paths and bound arrays for level-indexed parameters.
+    pub tech_level_paths: Vec<String>,
+    pub tech_levels: BTreeMap<i32, Vec<Vec<i64>>>,
 }
 
 /// Dense compiled set of all `ModPack` FSM machines.
@@ -571,6 +600,7 @@ impl CompiledBehaviorSet {
             machine.bound_unit_techs.clear();
             machine.bound_tech_ids.clear();
             machine.tech_params.clear();
+            machine.tech_levels.clear();
             let matched: Vec<(String, String, i32, Value)> = match &machine.bind {
                 BehaviorBind::TechKind { effect_kind } => {
                     let mut rows = Vec::new();
@@ -611,7 +641,8 @@ impl CompiledBehaviorSet {
                     vec![(unit.clone(), format!("{unit}.{tech}"), spec.id, eff_val)]
                 }
                 BehaviorBind::Unit { unit } => {
-                    if !machine.tech_param_paths.is_empty() {
+                    if !machine.tech_param_paths.is_empty() || !machine.tech_level_paths.is_empty()
+                    {
                         return Err(format!(
                             "FSM {:?}: unit-bound machine cannot reference `tech:*` parameters",
                             machine.id
@@ -628,47 +659,89 @@ impl CompiledBehaviorSet {
             };
 
             for (unit_slug, label, tech_id, eff_val) in matched {
-                let mut resolved = Vec::with_capacity(machine.tech_param_paths.len());
-                for path in &machine.tech_param_paths {
-                    let val = extract_i64_path(&eff_val, path).ok_or_else(|| {
-                        format!(
-                            "FSM {:?}: technology {label} (id={tech_id}) is missing integer field `tech:{path}`",
-                            machine.id
-                        )
-                    })?;
-                    resolved.push(val);
-                }
+                machine.bind_parameters(tech_id, &label, &eff_val)?;
                 machine
                     .bound_unit_techs
                     .entry(unit_slug)
                     .or_default()
                     .insert(tech_id);
                 machine.bound_tech_ids.insert(tech_id);
-                machine.tech_params.insert(tech_id, resolved);
             }
         }
         Ok(())
     }
 }
 
-fn extract_i64_path(root: &Value, dot_path: &str) -> Option<i64> {
+impl CompiledMachine {
+    fn bind_parameters(
+        &mut self,
+        tech_id: i32,
+        label: &str,
+        eff_val: &Value,
+    ) -> Result<(), String> {
+        if eff_val.get("extra_skill_effect").and_then(Value::as_bool) == Some(true)
+            && self.transitions.iter().any(|tr| tr.on == FsmEvent::MainHit)
+        {
+            return Err(format!(
+                "FSM {:?}: {label} requires extra-skill hits outside main_hit",
+                self.id
+            ));
+        }
+        if !self.tech_level_paths.is_empty() {
+            let mut levels = Vec::with_capacity(self.tech_level_paths.len());
+            for path in &self.tech_level_paths {
+                let values = level_table(eff_val, path).ok_or_else(|| {
+                    format!(
+                        "FSM {:?}: {label} requires a nonempty integer array for level(tech:{path})",
+                        self.id
+                    )
+                })?;
+                levels.push(values);
+            }
+            self.tech_levels.insert(tech_id, levels);
+        }
+        let mut resolved = Vec::with_capacity(self.tech_param_paths.len());
+        for path in &self.tech_param_paths {
+            let val = field_at(eff_val, path).and_then(Value::as_i64).ok_or_else(|| {
+                format!(
+                    "FSM {:?}: technology {label} (id={tech_id}) is missing integer field `tech:{path}`",
+                    self.id
+                )
+            })?;
+            resolved.push(val);
+        }
+        self.tech_params.insert(tech_id, resolved);
+        Ok(())
+    }
+}
+
+fn field_at<'a>(root: &'a Value, dot_path: &str) -> Option<&'a Value> {
     let mut cur = root;
     for seg in dot_path.split('.') {
         cur = cur.get(seg)?;
     }
-    cur.as_i64()
+    Some(cur)
+}
+
+fn level_table(root: &Value, path: &str) -> Option<Vec<i64>> {
+    let values = field_at(root, path)?.as_array()?;
+    if values.is_empty() {
+        return None;
+    }
+    values.iter().map(Value::as_i64).collect()
 }
 
 struct CompileCtx<'a> {
     machine_id: &'a str,
     var_index: &'a BTreeMap<String, u8>,
     params: &'a BTreeMap<String, i64>,
-    tech_param_index: BTreeMap<String, u16>,
+    tech_level_paths: Vec<String>,
     tech_param_paths: Vec<String>,
+    tech_indices: BTreeMap<(bool, String), u16>,
 }
 
 impl CompileCtx<'_> {
-    fn intern_tech_param(&mut self, path: &str) -> Result<u16, String> {
+    fn intern_tech_param(&mut self, path: &str, by_level: bool) -> Result<u16, String> {
         if path.is_empty()
             || path
                 .split('.')
@@ -679,13 +752,19 @@ impl CompileCtx<'_> {
                 self.machine_id, path
             ));
         }
-        if let Some(&slot) = self.tech_param_index.get(path) {
+        let paths = if by_level {
+            &mut self.tech_level_paths
+        } else {
+            &mut self.tech_param_paths
+        };
+        let key = (by_level, path.to_owned());
+        if let Some(&slot) = self.tech_indices.get(&key) {
             return Ok(slot);
         }
-        let slot = u16::try_from(self.tech_param_paths.len())
+        let slot = u16::try_from(paths.len())
             .map_err(|_| format!("FSM {:?}: too many tech parameters", self.machine_id))?;
-        self.tech_param_paths.push(path.to_owned());
-        self.tech_param_index.insert(path.to_owned(), slot);
+        paths.push(path.to_owned());
+        self.tech_indices.insert(key, slot);
         Ok(slot)
     }
 
@@ -712,15 +791,23 @@ impl CompileCtx<'_> {
                     return Ok(CompiledValue::Literal(val));
                 }
                 if let Some(path) = raw.strip_prefix("tech:") {
-                    let slot = self.intern_tech_param(path)?;
+                    let slot = self.intern_tech_param(path, false)?;
                     return Ok(CompiledValue::TechParam(slot));
                 }
                 if let Some(inner) = raw
                     .strip_prefix("steps(tech:")
                     .and_then(|s| s.strip_suffix(')'))
                 {
-                    let slot = self.intern_tech_param(inner)?;
+                    let slot = self.intern_tech_param(inner, false)?;
                     return Ok(CompiledValue::TechParamSteps(slot));
+                }
+                if let Some(inner) = raw
+                    .strip_prefix("level(tech:")
+                    .and_then(|s| s.strip_suffix(')'))
+                {
+                    return Ok(CompiledValue::TechLevel(
+                        self.intern_tech_param(inner, true)?,
+                    ));
                 }
                 if raw == "const:logic_delta_q32" {
                     return Ok(CompiledValue::LogicDeltaQ32);
@@ -822,6 +909,10 @@ impl CompileCtx<'_> {
             FsmActionSpec::EnterMotionIdle => CompiledAction::EnterMotionIdle,
             FsmActionSpec::ReduceMoveExitTime { rate_q32 } => CompiledAction::ReduceMoveExitTime {
                 rate_q32: self.compile_value(rate_q32)?,
+            },
+            FsmActionSpec::CreateShield { radius_q32, energy } => CompiledAction::CreateShield {
+                radius_q32: self.compile_value(radius_q32)?,
+                energy: self.compile_value(energy)?,
             },
             FsmActionSpec::ScheduleTimer { delay_q32 } => CompiledAction::ScheduleTimer {
                 delay_q32: self.compile_value(delay_q32)?,
@@ -935,7 +1026,8 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
         machine_id: &spec.id,
         var_index: &var_index,
         params: &spec.params,
-        tech_param_index: BTreeMap::new(),
+        tech_level_paths: Vec::new(),
+        tech_indices: BTreeMap::new(),
         tech_param_paths: Vec::new(),
     };
 
@@ -996,7 +1088,9 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
         None => None,
     };
 
-    if matches!(spec.bind, BehaviorBind::Unit { .. }) && !ctx.tech_param_paths.is_empty() {
+    if matches!(spec.bind, BehaviorBind::Unit { .. })
+        && (!ctx.tech_param_paths.is_empty() || !ctx.tech_level_paths.is_empty())
+    {
         return Err(format!(
             "FSM {:?}: unit-bound machine cannot reference `tech:*` parameters",
             spec.id
@@ -1013,6 +1107,8 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
         transitions,
         export_elapsed_var,
         tech_param_paths: ctx.tech_param_paths,
+        tech_level_paths: ctx.tech_level_paths,
+        tech_levels: BTreeMap::new(),
         bound_unit_techs: BTreeMap::new(),
         bound_tech_ids: BTreeSet::new(),
         tech_params: BTreeMap::new(),
@@ -1022,6 +1118,50 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn main_hit_binds_level_tables_and_rejects_incompatible_effects() {
+        let json = r#"{
+            "schema_version": 1,
+            "machines": [{
+                "id":"hit", "bind":{"kind":"tech_kind","effect_kind":"demo"},
+                "initial":"idle", "states":[{"name":"idle"}],
+                "transitions":[{
+                    "on":"main_hit", "from":["*"], "actions":[{
+                        "op":"create_shield", "radius_q32":"tech:radius",
+                        "energy":"level(tech:stats.energy)"
+                    }]
+                }]
+            }]
+        }"#;
+        let mut set = BehaviorSet::from_json(json).unwrap().compile().unwrap();
+        let machine = &mut set.machines[0];
+        let mut effect = serde_json::json!({"radius":1,"stats":{"energy":[5,10]}});
+        machine.bind_parameters(7, "demo", &effect).unwrap();
+        assert_eq!(machine.tech_levels[&7][0], [5, 10]);
+        effect["extra_skill_effect"] = Value::Bool(true);
+        assert!(
+            machine
+                .bind_parameters(7, "demo", &effect)
+                .unwrap_err()
+                .contains("extra-skill")
+        );
+        effect["extra_skill_effect"] = Value::Bool(false);
+        for bad in [
+            serde_json::json!([]),
+            serde_json::json!([1, false]),
+            Value::from(5),
+            Value::Null,
+        ] {
+            effect["stats"]["energy"] = bad;
+            assert!(
+                machine
+                    .bind_parameters(7, "demo", &effect)
+                    .unwrap_err()
+                    .contains("level(tech:stats.energy)")
+            );
+        }
+    }
 
     #[test]
     fn exit_timing_action_requires_the_start_of_a_movement_exit() {

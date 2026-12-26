@@ -125,8 +125,6 @@ impl Actor {
             ignores_speed_rate: false,
             life_priority: false,
             chain_records: super::chain::ChainRecords::default(),
-            shield_hits: 0,
-            spawned_shields: 0,
             ammo,
             melee_transition_at: None,
             melee_written: false,

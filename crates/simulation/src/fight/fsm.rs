@@ -307,7 +307,11 @@ impl Simulation {
         let Some(indices) = self.fsm.by_unit.get(&unit).cloned() else {
             return Ok(());
         };
+        let disabled = event == FsmEvent::MainHit && self.actors[&unit].technology_disabled();
         for &idx in indices.iter() {
+            if disabled && self.fsm_tech_switchable(unit, idx) {
+                continue;
+            }
             self.dispatch_fsm_event(idx, event, actual)?;
         }
         Ok(())
@@ -328,6 +332,18 @@ impl Simulation {
         Ok(())
     }
 
+    fn fsm_tech_switchable(&self, unit: u64, idx: usize) -> bool {
+        self.fsm.instances[idx].tech_id.is_some_and(|tid| {
+            self.actors[&unit]
+                .placement
+                .effects
+                .technology_disable
+                .sources
+                .iter()
+                .any(|source| source.technology == tid)
+        })
+    }
+
     /// Delivers `TechDisable` or `TechEnable` to technology-bound FSM instances
     /// on `unit` whose owning technology is in `technology_disable.sources`.
     pub(in crate::fight) fn fsm_on_tech_switch(&mut self, unit: u64, on: bool) -> Result<()> {
@@ -340,19 +356,7 @@ impl Simulation {
             return Ok(());
         };
         for &idx in indices.iter() {
-            let tech_id = self.fsm.instances[idx].tech_id;
-            let switchable = tech_id.is_some_and(|tid| {
-                self.actors.get(&unit).is_some_and(|actor| {
-                    actor
-                        .placement
-                        .effects
-                        .technology_disable
-                        .sources
-                        .iter()
-                        .any(|source| source.technology == tid)
-                })
-            });
-            if switchable {
+            if self.fsm_tech_switchable(unit, idx) {
                 self.dispatch_fsm_event(idx, event, 0)?;
             }
         }
@@ -457,6 +461,14 @@ impl Simulation {
                 .and_then(|vals| vals.get(usize::from(slot)))
                 .copied()
                 .unwrap_or(0),
+            CompiledValue::TechLevel(slot) => {
+                let tech = inst
+                    .tech_id
+                    .expect("level parameters require a bound technology");
+                let levels = &self.fsm.behaviors.machines[inst.machine_idx].tech_levels[&tech]
+                    [usize::from(slot)];
+                super::burrow::level_value(levels, self.actors[&inst.unit].placement.level)
+            }
             CompiledValue::TechParamSteps(slot) => {
                 let raw = self.resolve_fsm_value(inst_idx, CompiledValue::TechParam(slot));
                 i64::try_from(seconds_q32_to_steps(raw)).unwrap_or(i64::MAX)
@@ -601,6 +613,20 @@ impl Simulation {
                 if self.actors.get(&unit).is_some_and(Actor::alive) {
                     self.enter_motion_idle(unit);
                 }
+            }
+            CompiledAction::CreateShield { radius_q32, energy } => {
+                let actor = &self.actors[&unit];
+                self.create_shield(
+                    (
+                        actor.placement.team,
+                        mechcore_mcfr::ShieldSourceKind::SpawnedTemporary,
+                        actor.object_ref(),
+                    ),
+                    actor.x_q32,
+                    actor.z_q32,
+                    self.resolve_fsm_value(inst_idx, radius_q32),
+                    self.resolve_fsm_value(inst_idx, energy),
+                );
             }
             CompiledAction::ReduceMoveExitTime { rate_q32 } => {
                 let rate = self.resolve_fsm_value(inst_idx, rate_q32);

@@ -1124,8 +1124,8 @@ impl Simulation {
     /// projectile-hit buff stacks on the owner after running skill callbacks.
     /// Secondary hits (`secondary == true`) run wreckage recovery, lifesteal,
     /// kill explosions, and secondary-damage buff sources only, skipping chain
-    /// hits, additional life-share damage, main-skill ground fire, shield
-    /// spawn counters, and projectile stack resets.
+    /// hits, additional life-share damage, main-skill ground fire, declarative
+    /// main-hit listeners, and projectile stack resets.
     pub(in crate::fight) fn dispatch_hit_damage(
         &mut self,
         hit: &DamageHit,
@@ -1183,8 +1183,8 @@ impl Simulation {
                         EffectProvider::KillExplosion => {
                             ends.absorb_ends(self.explode_kills(owner.id, slot, targets, events)?);
                         }
-                        EffectProvider::SpawnAdvancedShield if !secondary => {
-                            self.count_shield_hit(owner.id, slot);
+                        EffectProvider::FsmMainHit if main && !secondary => {
+                            self.fsm_notify(owner.id, mechcore_document::FsmEvent::MainHit)?;
                         }
                         _ => {}
                     }

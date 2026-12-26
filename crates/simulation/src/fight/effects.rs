@@ -60,7 +60,7 @@ impl Simulation {
                 | EffectProvider::KillExplosion
                 | EffectProvider::AdditionalDamage
                 | EffectProvider::IterationHit
-                | EffectProvider::SpawnAdvancedShield
+                | EffectProvider::FsmMainHit
                 | EffectProvider::MeleeMode => {}
             }
         }
@@ -119,7 +119,7 @@ impl Simulation {
                 | EffectProvider::KillExplosion
                 | EffectProvider::AdditionalDamage
                 | EffectProvider::IterationHit
-                | EffectProvider::SpawnAdvancedShield => {}
+                | EffectProvider::FsmMainHit => {}
             }
         }
         Ok(())
@@ -168,7 +168,7 @@ impl Simulation {
                 | EffectProvider::KillExplosion
                 | EffectProvider::AdditionalDamage
                 | EffectProvider::IterationHit
-                | EffectProvider::SpawnAdvancedShield
+                | EffectProvider::FsmMainHit
                 | EffectProvider::MeleeMode => {}
             }
         }
@@ -230,8 +230,10 @@ impl Simulation {
                 | EffectProvider::AdditionalDamage
                 | EffectProvider::IterationHit
                 | EffectProvider::KillExplosion
-                | EffectProvider::SpawnAdvancedShield
-        ) {
+        ) || (provider == EffectProvider::FsmMainHit && on)
+        {
+            // FSM listeners share a callback. Leave it registered for immune
+            // machines and move it to the tail on re-enable.
             let actor = self
                 .actors
                 .get_mut(&actor_id)
@@ -329,8 +331,8 @@ impl Simulation {
             | EffectProvider::AdditionalDamage
             // Skipped for new hits while disabled; active chain timers continue.
             | EffectProvider::IterationHit
-            // Skipped for new hits while disabled; existing counters and spawned shields persist.
-            | EffectProvider::SpawnAdvancedShield
+            // Individual FSM hit listeners check their bound technology at dispatch.
+            | EffectProvider::FsmMainHit
             // Melee mode ignores technology disabling.
             | EffectProvider::MeleeMode => {}
         }
