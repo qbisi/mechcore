@@ -12,7 +12,7 @@
   - `mechcore-document` 同时负责 `data/`、`compat/` 与 `assets/`（清单结构校验、源包路径重定基与 RFC 7396 叠层合并）的静态解析；
   - `mechcore-simulation` 与 `mechcore-mcfr` 只读取编译后的规则目录，完全忽略 `assets/`；`assets/` 的任何变更均**不影响** `fingerprint`；
   - 既支持自创完整包将 `data/` 与 `assets/` 一体化打包，也支持在纯规则基础包之上叠加**纯资产叠层包（Asset-only Overlay）**。
-- **声明式行为扩展（`behaviors_v1`）**：规则包可在 `capabilities` 中声明 `"behaviors_v1"` 并通过 `behaviors` 字段指向声明式状态机目录（按文件名排序合并目录下全部 `*.json`）或单文件 JSON；状态机定义参与 `fingerprint` 计算，并在包编译阶段绑定 `data/technologies.json` 参数。
+- **声明式行为扩展（`behaviors_v1`）**：规则包通过 `capabilities` 声明能力，通过 `behaviors` 指定行为文件或目录。合并后的行为集参与内容指纹计算，字段和执行语义见[声明式战斗状态机规范](fsm.md)。
 
 与本格式族其余文档的分工：
 
@@ -202,51 +202,11 @@
 
 ### 声明式行为的执行语义（`behaviors_v1`）
 
-- 除按增益来源绑定外，每个单位与每台匹配的状态机最多绑定一个实例。首次注册时写入 `initial` 和寄存器初值，初始状态不自动执行进入效果。再次收到 `mid_join` 时沿用已有实例，重置逻辑由转换显式声明。
-- `bind.kind = "buff_source"` 在整个行为集中最多声明一次。科技、装备和二次伤害提供的每个增益来源各有一个实例，按装配顺序保留独立寄存器、启用标志和范围成员列表。同一增益编号的不同来源也分别计时。存在增益来源时必须提供此绑定。
-- 增益实例在提供者的注册位置接收 `fight_start`、`mid_join`、`death`、`tech_enable` 和 `tech_disable`。`buff_switchable`、`buff_unit_owned`、`original_team` 分别检查来源是否受科技禁用影响、是否绑定原编队、单位是否仍属原阵营。`set_buff_enabled` 设置 `enabled` 布尔值，`buff_enabled` 查询当前值。开关本身保留计时和成员，重置由转换指定。
-- 周期来源在步首状态机之后、战场技能之前，按原阵营、单位编号和来源顺序接收 `buff_tick`。`buff_trigger_is` 检查 `trigger`（`all`、`around`、`hit`、`be_hit` 或 `damaged`）。`buff:delay_steps` 和 `buff:interval_steps` 读取全局计时来源的整步延迟和间隔，`buff_repeats` 检查间隔是否超出定点零值容差。先累加再扣除阈值可保留余量。`apply_buff` 的 `target` 在此事件可取 `configured`（按配置选择自身或范围目标）或 `members`（保留持续覆盖目标的顺序，再按搜索顺序追加新成员）。
-- 事件来源沿用技能命中和受伤结算顺序。`buff_hit` 对应 `hit_units`，仅处理命中的单位并按技能目标域决定附带地形。`buff_counter` 对应 `attacker` 或 `deferred_attacker`，后者在攻击者的增益更新末尾按入队顺序写入。`buff_disables_technology` 读取增益的科技禁用标记。`buff_damaged` 对应 `owner`。增益实例使用默认 `phase`，事件与目标不匹配时拒绝编译。
-- `bind.kind = "sources"` 按 `tech_kind` 和 `equipment_kind` 收集本单位已研究的科技和适用的装备（包括组合装备子项）。每台状态机只选一个来源，装备优先，同一最高优先级出现不同来源时拒绝装配。装备胜出时，科技禁用不会暂停该实例，也不会撤销被覆盖科技的常驻属性。
-- `source:<path>` 从选中来源读取整数或单元素整数数组，仅供 `sources` 绑定使用。科技和装备的编号独立解析。`equipment_defaults` 补齐装备缺少的字段，`allowed_values` 限制字段可接受的整数。缺字段、类型错误、多元素数组、未引用的约束字段或非法取值都会导致编译失败。
-- 每次投递事件时，按 `transitions` 的声明顺序扫描一次。每条规则读取当时的状态和寄存器。状态变化时依次执行旧状态退出效果、转换动作和新状态进入效果。省略 `to` 或指向当前状态时只执行动作。`stop` 默认在指定 `to` 时为真，否则为假。命中且 `stop` 为真时结束本次扫描。
-- 属性修正按状态机独立撤销。可见性和运动状态由动作或状态进入效果直接写入，按实际执行顺序以后写入的值为准。属性刷新等动作失败时，模拟返回错误，攻击事件也遵循此规则。
-- 每个实例最多持有一个计时器。`schedule_timer` 替换原计时器，`cancel_timers` 取消待触发的计时器。延迟按逻辑步长向下取整，在计时器更新期间登记时扣除当前步，最终至少等待一步。零延迟、负延迟及不足一步的延迟均在下一步投递 `timer_fired`。调度本身不改变运动状态，回调中重新调度也不会在同一步再次触发。
-- `schedule_timer.allow_dead` 默认为假，死亡单位跳过新计时器登记。为真时，死亡清理期间也可登记。已登记的回调不因单位死亡而自动取消，仍按触发时的状态匹配转换。
-- `physical_domain_is` 判断当前物理域。`set_physical_domain` 切换物理域并同步放置高度层，`set_modifier_domain` 独立切换域条件属性，按修正顺序更新生命上限、当前生命及技能数据。`domain` 的 `base` 指单位基础域，`opposite` 指基础域的相反域（地面或空中），重复设置同一域不产生切换。
-- `before_tech_apply` 和 `after_tech_remove` 分别在恢复对应科技数值修正前、撤销后投递，只通知绑定该科技的实例。含 `set_modifier_domain` 的科技在恢复时先于普通科技处理，在撤销时最后处理。上述事件和条件属性动作仅用于科技绑定。
-- 科技绑定可声明 `invert_air_targeting`（默认关闭）。若相反域所需的对空能力与主技能基础值不同，则反转主技能的对空能力。科技的 `extra_skill_effect` 为真时也反转独立额外技能的对空能力。这些修正随科技数值一起停用和恢复。
-- `initial_order` 控制每台状态机开战时的实例注册顺序。默认 `unit_id` 按单位编号升序，`team_position` 按阵营、初始 Z、初始 X、单位编号升序，`position_id` 按初始 Z、初始 X、单位编号升序，`position` 按初始 Z、初始 X、部署顺序升序，同序保持单位编号顺序。战中新增实例追加，已有实例再次入场保留原序。`after_hit_expiry` 在命中记录过期处理后、建筑碰撞前按注册顺序投递 `tick`。`tick_start` 仍按每步的阵营和当前位置排序。
-- `has_target` 检查主技能是否保存 `nearest`（最近目标）或 `attack`（槽位 0 的攻击目标）。`distance_cmp` 对指定目标的二维边缘距离与 `rhs` 作 Q32.32 比较，目标缺失或无法读取时返回假。两种守卫都要求单一主搜敌器，注册时拒绝分组主技能。
-- `edge2d` 沿用搜敌距离，扣除双方碰撞半径后下限为零。`signed_edge2d` 用高度差为零的三维长度扣除双方碰撞半径，保留负值。`main_range_q32` 读取当前主武器射程。`fpoint_lt` 要求左值严格小于右值且超出定点容差。
-- `life_changed` 在扣血回调处理完受击增益后立即投递，早于命中统计阶段的 `damaged`。只有后者携带实际伤害量。`before_repair` 阶段在 `post_terrain` 结束后、持续维修前按实例注册顺序投递 `tick`。`fight_ending` 在战斗结束清理地形后投递，早于 `fight_end`。
-- `fpoint_life_ratio_le` 仅对存活单位计算当前生命与最大生命之比，按 Q32.32 舍入后与 `ratio_q32` 表达式进行容差比较。`life_ratio_le` 保留精确交叉乘法语义。`var_cmp` 的 `fpoint_gt` 仅在左值大于右值且超出定点容差时成立。
-- `move_enter_started` 在移动能力开始进入时投递。`move_exit_started` 在退出过渡的基础时长和显形延迟设定后投递，只有此事件允许使用 `reduce_move_exit_time`。动作将 `rate_q32` 限制在 [−1, 0]，把本次过渡的两项时间分别乘以 1 加上该值，不改写下次过渡的基础值。`move_exit_finished` 在退出过渡完成、恢复技能后投递。
-- `main_attack_started` 在主技能确定攻击间隔后、安排本次攻击前投递一次。此时写入的属性修正对本次攻击生效。它与每次释放后投递的 `main_attack_performed` 分开。`main_skill_reset` 在主技能退出战斗并释放锁定目标、重置攻击计数时投递。
-- 非初始状态可声明 `hit_history`。进入该状态时读取 `window_q32`（秒，向下取整为逻辑步，至少一步）和技能范围 `main`、`extra`（布尔值或科技布尔字段，至少一个为真）。主伤害和二次伤害回调都按技能属性作用域记录单位目标，跳过建筑和忽略装备的额外技能。重复命中刷新该目标的剩余步数。退出状态移除订阅及其全部记录，再次进入时按激活顺序追加。
-- 每个单位死亡时，先清理召唤物属性，再按订阅顺序向仍有该目标记录的实例投递 `recent_target_death`。无需持有者打出最后一击。全部死亡处理完毕后，剩余步数减一并清除到期记录。事件可以切换状态或设置寄存器，配合治疗阶段的 `tick` 和 `heal_self` 实现持续回血。
-- `share_target_max_life` 仅用于 `recent_target_death`，每次投递每实例至多申请一次。申请消耗对应命中记录，再按死亡单位等级读取 `radius_m_by_level` 指向的 `tech:<path>` 非空整数米数组，超出表长取末项。二维距离在范围内的申请者按状态机分组，平分死亡单位的最大生命，向下取整后以 `minimum` 为每人下限。按订阅顺序结算禁疗和生命上限，剩余份额不再分配。净治疗立刻生效，事件跟在目标死亡及其增益清除事件后。
-- `main_hit` 由主技能的主伤害回调按命中效果的注册顺序投递。每次回调只投递一次，不按命中目标数重复，也不要求扣除生命值。额外技能和二次伤害不投递此事件。声明 `extra_skill_effect` 为真的科技不能绑定依赖 `main_hit` 的状态机。可禁用科技受到压制时跳过此事件，已有的寄存器值保留。
-- `lethal_hit` 绑定主技能生效、独立额外技能不生效的科技，按命中回调的注册顺序执行。主技能及继承其伤害修正的技能均可触发，包含二次伤害。可禁用科技受压制时跳过投递。按命中顺序跳过建筑，对已死亡且最后伤害来源为技能持有者的单位逐一投递。遇到存活单位或其他来源击杀的单位即结束本次扫描。每次投递完成后再检查下一目标，期间发生的伤害会影响判定。
-- `bind.kind = "skill_effect"` 按技能配置绑定，当前支持 `effect = "explosion"`。每个单位优先绑定主技能，否则绑定第一个符合条件的额外技能。`has_skill_effect` 检查配置，`bound_main_skill` 和 `skill_registered` 分别检查绑定槽位与死亡效果注册状态。技能绑定可读取 `skill:damage_basis`、`skill:multiplier_q32`、`skill:splash_q32` 和布尔值 `skill:friendly_fire`。
-- `fatal_damage` 在外部致死时投递，`queue_death_effect` 让当前实例按死亡顺序接收 `death_effect`。`invincible` 和 `tech_enabled` 可用于入队判定，执行时重新检查守卫以反映致命命中的后续效果。结算引发的新死亡追加到本步队尾。
-- 自爆技能释放时向对应槽位投递 `skill_release`。`self_destruct` 保存剩余生命、清零生命并将当前实例入队，保留当步移动。`create_skill_terrain` 仅可用于绑定技能的 `death_effect`，按当前阵营在最终位置生成技能配置的地形。
-- `area_damage` 用于 `death_effect` 时，以持有者最终位置为中心，按原阵营和绑定技能的目标域结算，科技使用主技能目标域。半径可取等级或技能值，换算为毫米后加碰撞半径。`damage` 可用整数或 `{basis, multiplier_q32}`，基数 0、1、2 依次取攻击力、生命上限、自爆前剩余生命（外部致死取零），与 Q32.32 倍率相乘后取整。`chain` 和 `scale_with_tower` 须显式为 `false`。
-- `area_damage` 用于 `lethal_hit` 时，在当前目标的位置和物理域立即结算范围伤害。`damage` 为非负整数表达式，等级参数按持有者等级读取。`radius_q32` 为 Q32.32 米的字面量或科技标量，必须对应非负整数毫米。`include_allies` 控制友伤，`scale_with_tower` 控制塔被摧毁后的攻击力修正，`chain` 控制连锁，三者均接受布尔值或科技布尔字段。伤害归属技能持有者，经过护盾和建筑结算，不重复派发技能命中回调。死亡与建筑摧毁按发生顺序并入原命中的结果。
-- 启用 `chain` 时，按每次范围伤害的命中顺序跳过建筑，遇到存活单位或未被本次范围伤害击杀的单位即停止选取。对选中的单位逐个重复该范围动作，按深度优先顺序结算。
-- `level(tech:<path>)` 引用绑定科技的非空整数数组，按所属单位当前等级从 1 开始索引，高于表长时取末项。缺失、空数组、非整数元素或在单位绑定中使用科技参数都会导致编译失败。
-- `before_death_explosions` 按本步死亡顺序在死亡爆炸前投递。`death` 仍在爆炸、召唤和重生处理后投递。`death_effects_active` 要求死亡效果已激活、单位不在行进中且科技未被禁用。
-- `after_deployment` 在行进到达后、生产线更新前按注册时的阵营和激活顺序投递 `tick`，转阵营不改变顺序。行进、死亡和重新激活的注册规则与 `late_healing` 一致。
-- `below_max_life` 比较当前生命与当前最大生命。`underground` 仅在完成潜入后到开始出土前成立。`heal_self` 仅允许在 `after_deployment` 或 `late_healing` 的 `tick` 使用，接受 `flat` 和 `max_life_rate_q32`，与范围治疗共用生命结算。前者在生产线更新前输出治疗事件，后者在死亡与建筑摧毁事件后输出。
-- `late_healing` 在 `before_repair` 后按激活顺序投递 `tick`。开战时行进中的单位不进队列，到达或战中生成时追加。死亡移出队列，重生后追加到队尾。重复激活不会重复注册。
-- `heal_area` 仅允许在 `late_healing` 的 `tick` 使用。以来源为圆心按目标检索顺序治疗范围内的友方单位，`radius_q32` 为 Q32.32 米，计入目标半径。`include_air` 允许空中目标，`include_enemies` 允许敌方目标，`units_only` 必须为真。三个标志接受布尔字面量或 `tech:<path>` 布尔字段，绑定时拒绝非布尔值和建筑治疗。
-- 范围治疗中每个目标的治疗量为整数 `flat` 加上最大生命乘以 `max_life_rate_q32`，按 Q32.32 合计后截去小数。三项数值参数均接受值表达式，要求非负。治疗受禁疗和最大生命限制，当步生效，仅正净增量生成事件，在同一步的死亡与建筑摧毁事件后输出。
-- `tick_mod` 按从零开始的全局战斗步号判断 `step % period == offset`。`period` 为正整数，`offset` 为小于周期的非负整数。周期为 2、偏移为 1 时在第 2、4、6 步等触发，入场、重生或科技开关均不重置周期。`tech_enabled` 在单位未受科技禁用效果影响时成立。
-- `after_collisions` 在建筑碰撞后、`post_terrain` 前按注册顺序投递 `tick`。`clear_terrain` 以单位当前位置为圆心，清除双方匹配类型的地形格。`radius_m` 为整米值表达式，`add_collision_floor` 默认为假，为真时加上单位碰撞半径的整米部分。最终半径须在 0 至 2147483647 米之间。动作可直接使用字面量 0。通过 `tech:<path>` 取值时，科技序列化省略的零值字段按缺失处理。
-- `clear_terrain.kinds` 通过 `tech:<path>` 引用非空整数数组，按声明顺序处理。0、1、2、3、5 分别表示火、油、雾、酸、沙雾，加载时拒绝未知类型。
-- `create_buff_terrain` 在单位当前位置为其当前阵营生成地形，并记录来源单位。`source` 必须为 `tech:<path>`，引用包含半径 `range`（整米）、持续回合数 `rounds` 和 `buff` 的对象。当前支持酸液地形，按回合持续，无秒数倒计时。缺失字段、类型错误或不支持的增益在加载时拒绝。
-- `create_shield` 在单位当前位置为其当前阵营创建独立的临时战场护盾，记录来源单位。`radius_q32` 以 Q32.32 米表示，`energy` 为整数，二者均接受值表达式。已生成的护盾不随来源科技停用或来源单位死亡而移除。
-- `conceal` 按 `normal`、`disappear`、`stealth`、`hide` 的顺序只提高隐蔽程度，保留已有的更高隐蔽状态。`set_visibility` 直接覆盖当前可见性。
+行为文件的完整字段、来源绑定、事件顺序、守卫、动作及拒绝条件由 [`fsm.md`](fsm.md) 定义。此处规定包如何装配这些文件。
+
+- 声明 `behaviors` 的包必须在自身的 `capabilities` 中列出 `behaviors_v1`。
+- 路径指向单个 JSON 文件时，读取一个行为集。指向目录时，按文件名顺序合并其中的 `*.json` 文件，保留各文件内的声明顺序。空目录、文件格式错误或同一包内重复的状态机 `id` 都导致加载失败。
+- 叠层按状态机 `id` 替换或追加定义，合并后按完整规则目录绑定参数。
 
 ## 视觉与本地化资产清单（`assets/`）
 
@@ -336,13 +296,14 @@
    - **存在性与安全校验**：
      - **目录形态**：显式加载资产清单时校验全部引用文件真实存在于对应源包的资产目录内，悬空路径或父目录逃逸一律 fail-closed 拒绝；纯仿真路径不触发资产文件 I/O；
      - **内存/单 JSON 形态（WASM / 测试 / RPC）**：仍强制执行清单 Schema 校验、路径防逃逸规范化、`(pack_id, normalized_rel_path)` 重定基以及随载荷附带的 `i18n` JSON 合并；若调用方一并提供源包文件索引/解析器则同步校验文件存在性，未提供底层文件存储时由渲染宿主按 `(pack_id, normalized_rel_path)` 异步拉取二进制模型/贴图。
-4. **最终校验与编译**：全部叠层合并完毕后，再按 `BuildCatalog` 严格 Schema 反序列化并编译为 `CompiledCatalog` 与 `SimulationCatalog`。若任一叠层引入非法字段、类型不匹配、悬空引用或不支持的能力，整次加载立即报错拒绝。
+4. **声明式行为合并**：从基础包行为集开始，依次处理各叠层的 `machines`。同 `id` 的状态机在原位整体替换，新 `id` 按声明顺序追加。未声明的状态机保持不变。状态机内部字段不执行 JSON Merge Patch。
+5. **最终校验与编译**：全部叠层合并完毕后，再按 `BuildCatalog` 严格 Schema 反序列化并编译为 `CompiledCatalog` 与 `SimulationCatalog`。若任一叠层引入非法字段、类型不匹配、悬空引用或不支持的能力，整次加载立即报错拒绝。
 
 ---
 
 ## 内容指纹与版本匹配
 
-- **内容指纹（`fingerprint`）**：对完成叠层合并与退役卡合入后的规范 `BuildCatalog` 执行确定性 JSON 序列化（所有映射采用 `BTreeMap` 字典序键排列），计算 32 字节 `blake3` 摘要并编码为 64 位小写十六进制字符串。同一份基础包加相同规则叠层序列（无论是否叠加任意纯资产叠层包）在任何平台得到完全相同的 `fingerprint`。
+- **内容指纹（`fingerprint`）**：将完成叠层合并与退役卡合入后的规范 `BuildCatalog` 确定性序列化为 JSON 字节。若合并后的行为集非空，依次追加分隔字节串 `\0behaviors_v1\0`（两端各一个零字节）和行为集的确定性 JSON 序列化字节。对完整字节序列计算 32 字节 `blake3` 摘要，编码为 64 位小写十六进制字符串。纯资产叠层不影响指纹。
 - **文档构建匹配**：`layout`、`fight`、`state`、`match` 与 MCFR 中的 `game_build` 字段与当前加载包的 `compat_build`（缺省为 `version`）进行匹配；未声明 `game_build` 的文档默认归属当前已加载包的 `compat_build`。
 
 ---
