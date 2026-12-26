@@ -45,7 +45,7 @@ impl Simulation {
                 | EffectProvider::AdvancedEnergyShield
                 | EffectProvider::FireIntensify
                 | EffectProvider::RvoRadiusChange
-                | EffectProvider::KillExplosion
+                | EffectProvider::FsmLethalHit
                 | EffectProvider::AdditionalDamage
                 | EffectProvider::IterationHit
                 | EffectProvider::FsmMainHit
@@ -98,7 +98,7 @@ impl Simulation {
                 | EffectProvider::MoveAbilityRangeItem
                 | EffectProvider::FireIntensify
                 | EffectProvider::RvoRadiusChange
-                | EffectProvider::KillExplosion
+                | EffectProvider::FsmLethalHit
                 | EffectProvider::AdditionalDamage
                 | EffectProvider::IterationHit
                 | EffectProvider::FsmMainHit => {}
@@ -141,7 +141,7 @@ impl Simulation {
                 | EffectProvider::MoveAbilityRangeItem
                 | EffectProvider::FireIntensify
                 | EffectProvider::RvoRadiusChange
-                | EffectProvider::KillExplosion
+                | EffectProvider::FsmLethalHit
                 | EffectProvider::AdditionalDamage
                 | EffectProvider::IterationHit
                 | EffectProvider::FsmMainHit
@@ -203,8 +203,10 @@ impl Simulation {
                 | EffectProvider::LifeSteal
                 | EffectProvider::AdditionalDamage
                 | EffectProvider::IterationHit
-                | EffectProvider::KillExplosion
-        ) || (provider == EffectProvider::FsmMainHit && on)
+        ) || (matches!(
+            provider,
+            EffectProvider::FsmMainHit | EffectProvider::FsmLethalHit
+        ) && on)
         {
             // FSM listeners share a callback. Leave it registered for immune
             // machines and move it to the tail on re-enable.
@@ -288,7 +290,7 @@ impl Simulation {
             | EffectProvider::SearchTargetSpecific
             | EffectProvider::DeadLine
             | EffectProvider::FireIntensify
-            | EffectProvider::KillExplosion
+            | EffectProvider::FsmLethalHit
             // Skipped while technologies are disabled; hit-effect order updated above.
             | EffectProvider::AdditionalDamage
             // Skipped for new hits while disabled; active chain timers continue.

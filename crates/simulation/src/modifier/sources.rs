@@ -166,27 +166,6 @@ pub(crate) struct RvoRadiusChange {
     pub(crate) near_target_threshold_q32: i64,
 }
 
-/// Area explosion triggered whenever a hit from the unit's skill kills an enemy.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "the data source's answers are independent flags"
-)]
-pub(crate) struct KillExplosion {
-    /// Per-level explosion damage (clamped to the last entry).
-    pub(crate) damage: Vec<i64>,
-    /// Explosion radius in space units (millimetres).
-    pub(crate) range: i64,
-    /// Whether units killed by this explosion also explode.
-    pub(crate) chains: bool,
-    /// Whether the explosion damages friendly units as well as enemies.
-    pub(crate) hits_allies: bool,
-    /// Whether the attacker's tower buffs scale the explosion damage.
-    pub(crate) buffed: bool,
-    /// Whether EMP suppresses this source (see [`LifeSteal::can_disable`]).
-    pub(crate) can_disable: bool,
-}
-
 /// A buff-granting equipment or technology source: its embedded core
 /// [`crate::rules::BuffSpec`], trigger condition, target reach, probability,
 /// stacking rule, death summon, exclusions, and optional hit terrain.

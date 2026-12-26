@@ -6,6 +6,7 @@
 //! deterministic phase and registration order and drive only neutral engine
 //! primitives (stat overlays, visibility, motion state, and `GRTimer`).
 
+mod area;
 mod hits;
 
 use std::collections::BTreeMap;
@@ -51,6 +52,7 @@ pub(in crate::fight) struct FsmRuntime {
     terrains: Arc<crate::compiled_catalog::FsmTerrains>,
     instances: Vec<FsmInstance>,
     by_unit: BTreeMap<u64, Arc<Vec<usize>>>,
+    lethal_listeners: BTreeMap<u64, Arc<Vec<usize>>>,
     hits: hits::HitSubscriptions,
     tick_order: Vec<TickOrder>,
     deployment_order: Vec<(u32, usize)>,
@@ -64,6 +66,7 @@ impl FsmRuntime {
             terrains: Arc::clone(&catalog.fsm_terrains),
             instances: Vec::new(),
             by_unit: BTreeMap::new(),
+            lethal_listeners: BTreeMap::new(),
             hits: hits::HitSubscriptions::default(),
             tick_order: Vec::new(),
             deployment_order: Vec::new(),
@@ -199,6 +202,13 @@ impl Simulation {
             overlays_applied: false,
             active_timer: None,
         });
+        if machine
+            .transitions
+            .iter()
+            .any(|tr| tr.on == FsmEvent::LethalHit)
+        {
+            Arc::make_mut(self.fsm.lethal_listeners.entry(unit).or_default()).push(idx);
+        }
         Arc::make_mut(self.fsm.by_unit.entry(unit).or_default()).push(idx);
         idx
     }
@@ -510,6 +520,16 @@ impl Simulation {
         event: FsmEvent,
         damage_actual: i64,
     ) -> Result<()> {
+        self.dispatch_with_hit(inst_idx, event, damage_actual, None)
+    }
+
+    fn dispatch_with_hit(
+        &mut self,
+        inst_idx: usize,
+        event: FsmEvent,
+        damage_actual: i64,
+        mut hit: Option<&mut area::HitContext<'_>>,
+    ) -> Result<()> {
         let machine_idx = self.fsm.instances[inst_idx].machine_idx;
         let behaviors = Arc::clone(&self.fsm.behaviors);
         let machine = &behaviors.machines[machine_idx];
@@ -545,7 +565,7 @@ impl Simulation {
                 self.exit_fsm_state(inst_idx, state)?;
             }
             for action in &tr.actions {
-                self.exec_fsm_action(inst_idx, *action)?;
+                self.exec_fsm_action(inst_idx, *action, hit.as_deref_mut())?;
             }
             if let Some(next) = tr.to
                 && next != state
@@ -828,7 +848,12 @@ impl Simulation {
         Ok(())
     }
 
-    fn exec_fsm_action(&mut self, inst_idx: usize, action: CompiledAction) -> Result<()> {
+    fn exec_fsm_action(
+        &mut self,
+        inst_idx: usize,
+        action: CompiledAction,
+        hit: Option<&mut area::HitContext<'_>>,
+    ) -> Result<()> {
         let unit = self.fsm.instances[inst_idx].unit;
         let value_of = |v| self.resolve_fsm_value(inst_idx, v);
         match action {
@@ -854,6 +879,9 @@ impl Simulation {
                     self.enter_motion_idle(unit);
                 }
             }
+            CompiledAction::AreaDamage(spec) => {
+                self.fsm_area_damage(inst_idx, spec, hit.expect("validated lethal hit"))?;
+            }
             CompiledAction::ShareTargetMaxLife {
                 radius_slot,
                 minimum,
@@ -870,16 +898,14 @@ impl Simulation {
                 max_life_rate_q32,
                 include_air,
                 include_enemies,
-            } => {
-                self.heal_area(
-                    unit,
-                    value_of(radius_q32),
-                    value_of(flat),
-                    value_of(max_life_rate_q32),
-                    value_of(include_air) != 0,
-                    value_of(include_enemies) != 0,
-                )?;
-            }
+            } => self.heal_area(
+                unit,
+                value_of(radius_q32),
+                value_of(flat),
+                value_of(max_life_rate_q32),
+                value_of(include_air) != 0,
+                value_of(include_enemies) != 0,
+            )?,
             CompiledAction::ClearTerrain {
                 slot,
                 radius_m,

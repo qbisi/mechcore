@@ -1855,6 +1855,12 @@ impl TechnologyEffectRow {
         let mut effect = serde_json::to_value(self)?;
         effect["main_skill_effect"] = self.main_skill_effect.into();
         effect["extra_skill_effect"] = self.extra_skill_effect.into();
+        if !self.kill_explosion_damage.is_empty() {
+            effect["kill_explosion_range"] = self.kill_explosion_range.into();
+            effect["kill_explosion_chains"] = self.kill_explosion_chains.into();
+            effect["kill_explosion_hits_allies"] = self.kill_explosion_hits_allies.into();
+            effect["kill_explosion_buffed"] = self.kill_explosion_buffed.into();
+        }
         if !self.recovery_duration.is_empty() {
             effect["start_time"] = self.start_time.into();
             effect["auto_recovery_state_type"] = self.auto_recovery_state_type.into();

@@ -6,7 +6,7 @@
 //! shields, armor, domain bonuses, air-attack toggles,
 //! secondary damage, buffs, interception, production lines, bursts,
 //! execute thresholds, siege mode, rebirth,
-//! kill explosions, buff immunity, target
+//! buff immunity, target
 //! priority, death explosions, percent-life damage, chaining, cloaking,
 //! shield spawning, melee mode, and extra weapons). Unsupported kinds or
 //! unimplemented `special` fields fail closed by name.
@@ -36,8 +36,8 @@ use super::{
     providers::EffectProvider,
     sources::{
         AdditionalDamage, BehaviorSource, BuffSource, CarriedShield, Chain, ControlRecovery,
-        DeadExplosion, EnergyShield, KillExplosion, LifeSteal, MeleeMode, MoveAbilityRangeItem,
-        ProductionLine, Rebirth, RebirthFollow, RvoRadiusChange, SweepIntensify,
+        DeadExplosion, EnergyShield, LifeSteal, MeleeMode, MoveAbilityRangeItem, ProductionLine,
+        Rebirth, RebirthFollow, RvoRadiusChange, SweepIntensify,
     },
 };
 
@@ -95,8 +95,6 @@ const FIRE_INTENSIFY: &str = "fireIntensifyTechnologies";
 const REBIRTH: &str = "rebirthEffectTechologyDatas";
 /// Catalog kind for dynamic RVO radius expansion technologies.
 const RVO_RADIUS_CHANGE: &str = "rVORadiusChangeTechnologyTechDatas";
-/// Catalog kind for kill-triggered explosion technologies.
-const KILL_EXPLOSION: &str = "killExplosionTechDatas";
 /// Catalog kind for buff-effect-immunity technologies.
 const IGNORE_BUFF_EFFECT: &str = "ignoreBuffEffectTechnologyDatas";
 /// Buff effect type code 0: move-speed rate modifiers.
@@ -117,7 +115,7 @@ const CHAIN: &str = "iterationHitDamageTechDatas";
 const MELEE: &str = "meleeModeTechData";
 
 /// Technology kinds implemented by this module.
-const IMPLEMENTED: [&str; 32] = [
+const IMPLEMENTED: [&str; 31] = [
     PLAIN,
     LIFESTEAL,
     ENERGY_SHIELD,
@@ -142,7 +140,6 @@ const IMPLEMENTED: [&str; 32] = [
     FIRE_INTENSIFY,
     REBIRTH,
     RVO_RADIUS_CHANGE,
-    KILL_EXPLOSION,
     IGNORE_BUFF_EFFECT,
     SEARCH_TARGET_MODIFY,
     DEAD_EXPLOSIVE,
@@ -247,8 +244,6 @@ pub(crate) struct Technology {
     pub(crate) rebirth: Option<Rebirth>,
     /// Dynamic RVO radius expansion source, if this technology grants one.
     pub(crate) rvo_radius_change: Option<RvoRadiusChange>,
-    /// Kill-triggered explosion source, if this technology grants one.
-    pub(crate) kill_explosion: Option<KillExplosion>,
     /// Whether this technology grants immunity to buff move-speed rates.
     pub(crate) ignores_speed_rate: bool,
     /// Whether this technology switches main-skill targeting to highest current
@@ -286,6 +281,8 @@ pub(crate) struct Technology {
     pub(crate) dead_summon: Option<UnitDeadSummon>,
     /// Surfacing-triggered temporary production line, if any.
     pub(crate) surfacing_line: Option<ProductionLine>,
+    /// Order each hit callback by its own subscribing technologies.
+    hit_listeners: Vec<EffectProvider>,
     /// Non-numeric effect provider toggled by EMP, if any.
     pub(crate) provider: Option<EffectProvider>,
     /// Whether technology-disabling buffs (EMP) can suppress this technology.
@@ -382,8 +379,6 @@ pub(crate) struct SingleSources {
     pub(crate) rebirth: Option<Rebirth>,
     /// Dynamic RVO radius expansion source.
     pub(crate) rvo_radius_change: Option<RvoRadiusChange>,
-    /// Kill-triggered area explosion source.
-    pub(crate) kill_explosion: Option<KillExplosion>,
     /// Whether main-skill targeting prioritizes highest current life first.
     pub(crate) life_priority: bool,
     /// On-death explosion source.
@@ -668,38 +663,6 @@ fn support_block_line(
     })
 }
 
-/// Decodes a kill-explosion technology row. Only main-skill-scoped rows with
-/// whole-space-unit explosion radii are supported.
-fn kill_explosion_of(
-    row: &Row<'_>,
-    who: &str,
-    can_disable: bool,
-) -> std::result::Result<Option<KillExplosion>, String> {
-    if row.kind != KILL_EXPLOSION {
-        return Ok(None);
-    }
-    if !row.main_skill_effect || row.extra_skill_effect {
-        return Err(format!(
-            "{who} sets off what skills beside the main skill's kill, which is not read"
-        ));
-    }
-    let scaled = i128::from(row.kill_explosion_range)
-        * i128::from(crate::rules::SPACE_UNITS_PER_METER_SCALE);
-    if scaled & 0xffff_ffff != 0 {
-        return Err(format!(
-            "{who} explodes over a range of a fraction of a space unit, which is not read"
-        ));
-    }
-    Ok(Some(KillExplosion {
-        damage: row.kill_explosion_damage.clone(),
-        range: i64::try_from(scaled >> 32).map_err(|_| format!("{who} explodes too far"))?,
-        chains: row.kill_explosion_chains,
-        hits_allies: row.kill_explosion_hits_allies,
-        buffed: row.kill_explosion_buffed,
-        can_disable,
-    }))
-}
-
 /// What a rebirth row brings its unit back as, or why this build will not.
 fn rebirth_of(
     row: &Row<'_>,
@@ -895,16 +858,31 @@ impl TechnologyEffects {
                 Ok(rebirth) => (rebirth, effect),
                 Err(why) => (None, Err(why)),
             };
-            let (kill_explosion, effect) = match kill_explosion_of(&row, &who, can_disable) {
-                Ok(explosion) => (explosion, effect),
-                Err(why) => (None, Err(why)),
-            };
             let mut bound = document
                 .behaviors
                 .machines
                 .iter()
                 .filter(|machine| machine.bound_tech_ids.contains(&id));
+            let hit_listeners = [
+                (
+                    mechcore_document::FsmEvent::MainHit,
+                    EffectProvider::FsmMainHit,
+                ),
+                (
+                    mechcore_document::FsmEvent::LethalHit,
+                    EffectProvider::FsmLethalHit,
+                ),
+            ]
+            .into_iter()
+            .filter_map(|(event, provider)| {
+                bound
+                    .clone()
+                    .any(|m| m.transitions.iter().any(|tr| tr.on == event))
+                    .then_some(provider)
+            })
+            .collect();
             let technology = Technology {
+                hit_listeners,
                 changes_modifier_domain: bound.clone().any(|m| m.changes_modifier_domain),
                 invert_air_targeting: bound
                     .any(|m| m.invert_air_targeting)
@@ -930,7 +908,6 @@ impl TechnologyEffects {
                     move_radius_q32: row.rvo_move_radius,
                     near_target_threshold_q32: row.rvo_near_target_threshold,
                 }),
-                kill_explosion,
                 ignores_speed_rate: row.kind == IGNORE_BUFF_EFFECT && row.ignores_buff_effect,
                 life_priority: row.kind == SEARCH_TARGET_MODIFY,
                 melee: (row.kind == MELEE).then_some(MeleeMode {
@@ -1133,12 +1110,6 @@ impl TechnologyEffects {
                 &mut sources.single.dead_explosion,
                 technology.dead_explosion.as_ref(),
             );
-            if sources.single.kill_explosion.is_none() {
-                sources
-                    .single
-                    .kill_explosion
-                    .clone_from(&technology.kill_explosion);
-            }
             sources.buff_sources.extend(technology.buff_source.clone());
             sources.interception.extend(technology.interception);
             if let Some(dead_summon) = &technology.dead_summon {
@@ -1370,15 +1341,15 @@ impl TechnologyEffects {
     ) -> BTreeMap<EffectProvider, Vec<i32>> {
         let mut providers = BTreeMap::<EffectProvider, Vec<i32>>::new();
         for &id in held {
-            if let Some(provider) = self
+            if let Some(technology) = self
                 .technologies
                 .get(&id)
                 .filter(|technology| technology.unit == unit_type)
-                .and_then(|technology| technology.provider)
+                && let Some(provider) = technology.provider
             {
                 providers.entry(provider).or_default().push(id);
-                if provider == EffectProvider::FsmMainHit {
-                    providers.entry(EffectProvider::Fsm).or_default().push(id);
+                for &listener in &technology.hit_listeners {
+                    providers.entry(listener).or_default().push(id);
                 }
                 // Secondary-damage technologies can also emit on-hit buffs, so
                 // register them with the buff provider as well.
@@ -1526,17 +1497,6 @@ fn provider_of(
     tech_id: i32,
     behaviors: &mechcore_document::CompiledBehaviorSet,
 ) -> Option<EffectProvider> {
-    // Keep hit callbacks ordered by the technologies subscribing to hits,
-    // independently of other machines attached to the same unit.
-    if behaviors.machines.iter().any(|machine| {
-        machine.bound_tech_ids.contains(&tech_id)
-            && machine
-                .transitions
-                .iter()
-                .any(|tr| tr.on == mechcore_document::FsmEvent::MainHit)
-    }) {
-        return Some(EffectProvider::FsmMainHit);
-    }
     if behaviors.claims_effect_kind(kind) || behaviors.claims_tech_id(tech_id) {
         return Some(EffectProvider::Fsm);
     }
@@ -1560,7 +1520,6 @@ fn provider_of(
         BARRIER => EffectProvider::AdvancedEnergyShield,
         FIRE_INTENSIFY => EffectProvider::FireIntensify,
         RVO_RADIUS_CHANGE => EffectProvider::RvoRadiusChange,
-        KILL_EXPLOSION => EffectProvider::KillExplosion,
         IGNORE_BUFF_EFFECT => EffectProvider::IgnoreBuff,
         SEARCH_TARGET_MODIFY => EffectProvider::SkillSearchTarget,
         ADDITIONAL_DAMAGE => EffectProvider::AdditionalDamage,
@@ -2260,60 +2219,6 @@ mod tests {
                 .collect::<Vec<_>>(),
             [super::EffectProvider::RvoRadiusChange]
         );
-    }
-
-    /// A kill-explosion technology hands its unit what it sets off, and
-    /// refuses an explosion of its extra skills or of a fraction of a space
-    /// unit.
-    #[test]
-    fn a_kill_explosion_technology_hands_its_unit_an_explosion() {
-        let _scope = mechcore_document::CompiledCatalog::enter_scope(
-            mechcore_document::CompiledCatalog::test_mechabellum(),
-        );
-        let mut valid = empty_effect("killExplosionTechDatas");
-        valid.kill_explosion_range = 51_539_607_552;
-        valid.kill_explosion_hits_allies = true;
-        valid.kill_explosion_buffed = true;
-        valid.main_skill_effect = true;
-        valid.kill_explosion_damage = vec![115];
-        let mut extras = empty_effect("killExplosionTechDatas");
-        extras.kill_explosion_range = 51_539_607_552;
-        extras.main_skill_effect = true;
-        extras.extra_skill_effect = true;
-        extras.kill_explosion_damage = vec![115];
-        let mut fraction = empty_effect("killExplosionTechDatas");
-        fraction.kill_explosion_range = 1;
-        fraction.main_skill_effect = true;
-        fraction.kill_explosion_damage = vec![115];
-        let table = table_of(&[
-            (9, "probe", "typhoon", valid),
-            (10, "extras", "typhoon", extras),
-            (11, "fraction", "typhoon", fraction),
-        ]);
-        assert_eq!(
-            table
-                .sources(&[9], "typhoon")
-                .unwrap()
-                .single
-                .kill_explosion,
-            Some(super::KillExplosion {
-                damage: vec![115],
-                range: 12_000,
-                chains: false,
-                hits_allies: true,
-                buffed: true,
-                can_disable: true,
-            })
-        );
-        assert_eq!(
-            table
-                .providers(&[9], "typhoon")
-                .into_keys()
-                .collect::<Vec<_>>(),
-            [super::EffectProvider::KillExplosion]
-        );
-        assert!(table.corrections(&[10], "typhoon", 1).is_err());
-        assert!(table.corrections(&[11], "typhoon", 1).is_err());
     }
 
     /// A dead-line technology answers the line at its unit's level, the

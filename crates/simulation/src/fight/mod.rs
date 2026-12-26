@@ -62,7 +62,6 @@ mod identities;
 mod ignore_buff;
 mod important_unit;
 mod intercept;
-mod kill_explosion;
 mod kills;
 mod life_priority;
 mod line_range;

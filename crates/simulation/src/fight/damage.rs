@@ -1123,7 +1123,7 @@ impl Simulation {
     /// that dealt positive total damage (including shield energy), resets
     /// projectile-hit buff stacks on the owner after running skill callbacks.
     /// Secondary hits (`secondary == true`) update hit history and run lifesteal,
-    /// kill explosions, and secondary-damage buff sources only, skipping chain
+    /// lethal-hit listeners, and secondary-damage buff sources only, skipping chain
     /// hits, additional life-share damage, main-skill ground fire, declarative
     /// main-hit listeners, and projectile stack resets.
     pub(in crate::fight) fn dispatch_hit_damage(
@@ -1180,8 +1180,8 @@ impl Simulation {
                         EffectProvider::FireIntensify if main && !secondary => {
                             self.leave_main_fire(skill, hit.aimed, targets, center)?;
                         }
-                        EffectProvider::KillExplosion => {
-                            ends.absorb_ends(self.explode_kills(owner.id, slot, targets, events)?);
+                        EffectProvider::FsmLethalHit => {
+                            self.fsm_lethal_hits(owner.id, slot, targets, &mut ends, events)?;
                         }
                         EffectProvider::FsmMainHit if main && !secondary => {
                             self.fsm_notify(owner.id, mechcore_document::FsmEvent::MainHit)?;
