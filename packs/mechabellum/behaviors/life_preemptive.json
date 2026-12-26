@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "machines": [
+    {
+      "id": "life_preemptive_fsm",
+      "bind": { "kind": "skill_effect", "effect": "life_preemptive" },
+      "initial": "dormant",
+      "states": [{ "name": "dormant" }, { "name": "active" }],
+      "transitions": [
+        {
+          "on": "preemptive_check",
+          "from": ["dormant"],
+          "guard": {
+            "op": "all",
+            "guards": [
+              { "op": "alive" },
+              { "op": "not", "guard": { "op": "has_permanent_preemption" } },
+              { "op": "tech_enabled" },
+              { "op": "trunc_life_ratio_le", "ratio_q32": "skill:life_below_q32" }
+            ]
+          },
+          "to": "active",
+          "actions": [
+            { "op": "try_preempt", "kind": "permanent" },
+            { "op": "clear_command" },
+            { "op": "set_motion_driver", "slot": "bound" },
+            { "op": "reset_slot", "slot": "bound" },
+            { "op": "enter_motion_idle" },
+            { "op": "apply_preemptive_buff" }
+          ]
+        }
+      ]
+    }
+  ]
+}

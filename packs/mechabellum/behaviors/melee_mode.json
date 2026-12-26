@@ -1,0 +1,141 @@
+{
+  "schema_version": 1,
+  "machines": [
+    {
+      "id": "melee_mode_fsm",
+      "bind": { "kind": "tech_kind", "effect_kind": "meleeModeTechData" },
+      "initial": "dormant",
+      "states": [
+        { "name": "dormant" },
+        { "name": "entering", "motion_stop": true },
+        { "name": "transitioning" },
+        {
+          "name": "active",
+          "overlays": [
+            { "channel": "unit", "stat": "max_life", "mode": "rate", "value": "tech:melee_life_rate" },
+            { "channel": "unit", "stat": "move_speed", "mode": "meters", "value": "tech:melee_speed_value" },
+            { "channel": "skill", "stat": "damage", "mode": "rate", "value": "tech:melee_damage_rate" }
+          ],
+          "refresh_life_on_enter": true,
+          "refresh_life_on_exit": true
+        },
+        { "name": "exited" }
+      ],
+      "transitions": [
+        {
+          "on": "slot_cycle_completed",
+          "from": ["dormant"],
+          "guard": {
+            "op": "all",
+            "guards": [
+              { "op": "alive" },
+              { "op": "not", "guard": { "op": "has_permanent_preemption" } },
+              { "op": "ammo_cmp", "cmp": "le", "rhs": 0 }
+            ]
+          },
+          "to": "entering",
+          "stop": false,
+          "actions": [
+            { "op": "try_preempt", "kind": "permanent" },
+            { "op": "set_motion_driver", "slot": "bound" },
+            { "op": "lock_slot", "slot": "bound" },
+            { "op": "lock_slot", "slot": "incompatible" },
+            { "op": "schedule_timer", "delay_q32": "skill:transition_q32" },
+            { "op": "set_body_enabled", "enabled": false }
+          ]
+        },
+        {
+          "on": "slot_cycle_completed",
+          "from": ["entering"],
+          "guard": { "op": "flag_is_true", "flag": "tech:melee_recovers_life" },
+          "to": "transitioning",
+          "actions": [
+            {
+              "op": "restore_life",
+              "max_life_rate_q32": 4294967296,
+              "ignore_disable": "tech:melee_recovery_ignores_disable"
+            }
+          ]
+        },
+        {
+          "on": "slot_cycle_completed",
+          "from": ["entering"],
+          "to": "transitioning"
+        },
+        {
+          "on": "preemptive_check",
+          "from": ["dormant"],
+          "guard": {
+            "op": "all",
+            "guards": [
+              { "op": "alive" },
+              { "op": "not", "guard": { "op": "has_permanent_preemption" } },
+              { "op": "ammo_cmp", "cmp": "le", "rhs": 0 }
+            ]
+          },
+          "to": "entering",
+          "stop": false,
+          "actions": [
+            { "op": "try_preempt", "kind": "permanent" },
+            { "op": "set_motion_driver", "slot": "bound" },
+            { "op": "lock_slot", "slot": "bound" },
+            { "op": "lock_slot", "slot": "incompatible" },
+            { "op": "schedule_timer", "delay_q32": "skill:transition_q32" },
+            { "op": "set_body_enabled", "enabled": false }
+          ]
+        },
+        {
+          "on": "preemptive_check",
+          "from": ["entering"],
+          "guard": { "op": "flag_is_true", "flag": "tech:melee_recovers_life" },
+          "to": "transitioning",
+          "actions": [
+            {
+              "op": "restore_life",
+              "max_life_rate_q32": 4294967296,
+              "ignore_disable": "tech:melee_recovery_ignores_disable"
+            }
+          ]
+        },
+        {
+          "on": "preemptive_check",
+          "from": ["entering"],
+          "to": "transitioning"
+        },
+        {
+          "on": "timer_fired",
+          "from": ["transitioning"],
+          "guard": {
+            "op": "all",
+            "guards": [
+              { "op": "alive" },
+              { "op": "has_permanent_preemption" }
+            ]
+          },
+          "to": "active",
+          "stop": false,
+          "actions": [
+            { "op": "unlock_slot", "slot": "bound" }
+          ]
+        },
+        {
+          "on": "timer_fired",
+          "from": ["active"],
+          "actions": [{ "op": "enter_motion_idle" }],
+          "stop": true
+        },
+        {
+          "on": "death",
+          "from": ["transitioning"],
+          "actions": [{ "op": "cancel_timers" }]
+        },
+        {
+          "on": "fight_end",
+          "from": ["transitioning", "active"],
+          "to": "exited",
+          "actions": [{ "op": "cancel_timers" }]
+        }
+      ]
+    }
+  ]
+}

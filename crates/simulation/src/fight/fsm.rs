@@ -10,6 +10,7 @@ mod area;
 mod buffs;
 mod death;
 mod hits;
+mod slots;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -52,7 +53,9 @@ struct EventContext<'a> {
 
 enum ActionContext<'a> {
     Buff(buffs::BuffContext<'a>),
-    SkillRelease(&'a mut Vec<Event>),
+    Events(&'a mut Vec<Event>),
+    SlotStartCheck(&'a mut bool),
+    SlotLeaveIdle(&'a BTreeMap<u32, Vec<FightActorRef>>),
     Hit(area::HitContext<'a>),
 }
 
@@ -654,6 +657,10 @@ impl Simulation {
             | CompiledValue::SkillMultiplier
             | CompiledValue::SkillSplash
             | CompiledValue::SkillFriendlyFire => self.skill_value(inst_idx, val),
+            CompiledValue::SkillTriggerCount
+            | CompiledValue::SkillLifeCondition(_)
+            | CompiledValue::SkillLifeBelowQ32
+            | CompiledValue::SkillTransitionQ32 => self.slot_skill_value(inst_idx, val),
             CompiledValue::Literal(v) => v,
             CompiledValue::Var(slot) => inst.vars[usize::from(slot)],
             CompiledValue::MainRangeQ32 => space_to_q32(self.main_attack_range(inst.unit)),
@@ -685,6 +692,7 @@ impl Simulation {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     fn eval_fsm_guard(&self, inst_idx: usize, guard: &CompiledGuard, damage_actual: i64) -> bool {
         let unit = self.fsm.instances[inst_idx].unit;
         match guard {
@@ -776,6 +784,13 @@ impl Simulation {
                         )
                 })
             }
+            CompiledGuard::TruncLifeRatioLe(_)
+            | CompiledGuard::CanPreempt
+            | CompiledGuard::HasPermanentPreemption
+            | CompiledGuard::MainAtRest
+            | CompiledGuard::SlotTargetInRange
+            | CompiledGuard::AmmoCmp { .. }
+            | CompiledGuard::FlagIsTrue(_) => self.slot_guard(inst_idx, guard),
             CompiledGuard::VarCmp { var, cmp, rhs } => {
                 let lhs = self.fsm.instances[inst_idx].vars[usize::from(*var)];
                 let rhs = self.resolve_fsm_value(inst_idx, *rhs);
@@ -999,9 +1014,28 @@ impl Simulation {
             (CompiledAction::ApplyBuff { target }, Some(ActionContext::Buff(ctx))) => {
                 self.apply_source_buff(idx, target, ctx)
             }
-            (CompiledAction::SelfDestruct, Some(ActionContext::SkillRelease(events))) => {
+            (CompiledAction::SelfDestruct, Some(ActionContext::Events(events))) => {
                 self.self_destruct(idx, events);
                 Ok(())
+            }
+            (CompiledAction::AuthorizeSlotStart, Some(ActionContext::SlotStartCheck(allowed))) => {
+                **allowed = true;
+                Ok(())
+            }
+            (
+                CompiledAction::RestoreLife {
+                    max_life_rate_q32,
+                    ignore_disable,
+                },
+                Some(ActionContext::Events(events)),
+            ) => {
+                let unit = self.fsm.instances[idx].unit;
+                let rate = self.resolve_fsm_value(idx, max_life_rate_q32);
+                let ignore = self.resolve_fsm_value(idx, ignore_disable) != 0;
+                self.exec_restore_life(unit, rate, ignore, events)
+            }
+            (CompiledAction::ApplyPreemptiveBuff, Some(ActionContext::Events(events))) => {
+                self.exec_apply_preemptive_buff(idx, events)
             }
             (CompiledAction::AreaDamage(spec), Some(ActionContext::Hit(hit))) => {
                 self.fsm_area_damage(idx, spec, hit)
@@ -1010,6 +1044,7 @@ impl Simulation {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     fn exec_fsm_action(
         &mut self,
         inst_idx: usize,
@@ -1039,7 +1074,10 @@ impl Simulation {
             CompiledAction::ApplyBuff { .. }
             | CompiledAction::SelfDestruct
             | CompiledAction::AreaDamage(_)
-            | CompiledAction::CreateTerrain { .. } => {
+            | CompiledAction::CreateTerrain { .. }
+            | CompiledAction::AuthorizeSlotStart
+            | CompiledAction::RestoreLife { .. }
+            | CompiledAction::ApplyPreemptiveBuff => {
                 self.exec_context_action(inst_idx, action, context)?;
             }
             CompiledAction::QueueDeathEffect => self.queue_death_effect(inst_idx, None),
@@ -1109,6 +1147,24 @@ impl Simulation {
                     actor.refresh_life_data()?;
                 }
             }
+            CompiledAction::TryPreempt { kind } => {
+                self.exec_try_preempt(inst_idx, kind, context)?;
+            }
+            CompiledAction::ReleasePreemption => self.exec_release_preemption(inst_idx),
+            CompiledAction::LockSlot { slot } => self.exec_lock_slot(inst_idx, slot),
+            CompiledAction::UnlockSlot { slot } => self.exec_unlock_slot(inst_idx, slot),
+            CompiledAction::ResetSlot { slot } => self.exec_reset_slot(inst_idx, slot),
+            CompiledAction::SetMotionDriver { slot } => {
+                self.exec_set_motion_driver(inst_idx, slot);
+            }
+            CompiledAction::ClearCommand => {
+                if let Some(actor) = self.actors.get_mut(&unit) {
+                    actor.command = None;
+                }
+            }
+            CompiledAction::SetBodyEnabled { enabled } => {
+                self.exec_set_body_enabled(unit, enabled);
+            }
         }
         Ok(())
     }
@@ -1140,6 +1196,9 @@ impl Simulation {
                     FsmOverlayMode::Value => Correction::Value(raw),
                     FsmOverlayMode::MetersQ32 => {
                         Correction::Value(crate::modifier::fixed_to_space(raw))
+                    }
+                    FsmOverlayMode::Meters => {
+                        Correction::Value(raw * crate::rules::SPACE_UNITS_PER_METER_SCALE)
                     }
                 };
                 if let Some(actor) = self.actors.get_mut(&unit) {

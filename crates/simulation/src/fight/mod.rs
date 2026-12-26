@@ -334,10 +334,6 @@ struct Actor {
     chain_records: chain::ChainRecords,
     /// Remaining main-skill ammunition before melee-mode transition.
     ammo: Option<u32>,
-    /// Due step for a pending melee-mode transition timer.
-    melee_transition_at: Option<u64>,
-    /// Whether melee-mode stat overlays are currently written.
-    melee_written: bool,
     /// True when an active permanent preemptive skill disables the unit's
     /// independent body/turret.
     body_disabled: bool,
@@ -2023,13 +2019,9 @@ impl Simulation {
         }
         self.settle_intervals_if_finishing();
         if self.ready_to_finish() {
-            // Skills exit and refresh their clocks before post-terrain FSM
-            // overlays are removed so withdrawal does not re-refresh the cycle.
+            // Skills exit and refresh their clocks before FSM overlays are
+            // removed so withdrawal does not re-refresh the cycle.
             self.fsm_on_fight_end()?;
-            // Remove melee-mode stat overlays on battle end.
-            for actor in self.actors.values_mut() {
-                actor.exit_melee_mode()?;
-            }
             self.prune_experience();
             self.clear_kills()?;
             self.score_the_fight()?;
@@ -2061,9 +2053,6 @@ impl Simulation {
         self.fsm_on_fight_ending()?;
         self.fsm_on_fight_end()?;
         self.end_rebirths_as_the_fight_ends();
-        for actor in self.actors.values_mut() {
-            actor.exit_melee_mode()?;
-        }
         self.prune_experience();
         self.clear_kills()?;
         self.score_the_fight()

@@ -391,7 +391,7 @@ impl Simulation {
         }
         let old_team = actor.placement.team;
         let (team, formation_id) = (actor.original_team, actor.original_formation);
-        self.actor_change_team(unit_id, team);
+        self.actor_change_team(unit_id, team)?;
         self.actors
             .get_mut(&unit_id)
             .expect("actor identity is stable")
@@ -407,7 +407,7 @@ impl Simulation {
     /// Moves `unit_id` from its current team's spatial trees and lists to
     /// `team`, cancels any active waypoint command, and notifies all skills
     /// locked onto it.
-    pub(in crate::fight) fn actor_change_team(&mut self, unit_id: u64, team: u32) {
+    pub(in crate::fight) fn actor_change_team(&mut self, unit_id: u64, team: u32) -> Result<()> {
         let actor = &self.actors[&unit_id];
         let (old_team, x_q32, z_q32, radius) = (
             actor.placement.team,
@@ -440,15 +440,21 @@ impl Simulation {
         self.joins_side_last(unit_id);
         let step = self.step_now;
         for (skill_ref, offset) in self.skills_locked_on(unit, Some(unit_id)) {
-            self.lock_changed_team(skill_ref, offset, step);
+            self.lock_changed_team(skill_ref, offset, step)?;
         }
+        Ok(())
     }
 
     /// Handles a skill whose lock (or owner) changed teams: drops the lock,
     /// stops the performer, and transitions to cooling (if `cooling_steps > 0`
     /// and not already idle/cooling) or idle with cleared targets. Grouped
     /// main-searcher siblings also clear the unit-level lock.
-    fn lock_changed_team(&mut self, skill_ref: SkillRef, offset: usize, cooling_from: u64) {
+    fn lock_changed_team(
+        &mut self,
+        skill_ref: SkillRef,
+        offset: usize,
+        cooling_from: u64,
+    ) -> Result<()> {
         let cooling_steps =
             native_time_units_to_steps(self.skill_rules(skill_ref).cooling_time_units());
         // Inactive permanent preemptive skills and a main skill currently
@@ -461,12 +467,14 @@ impl Simulation {
                     && manager.extras[index].rules.preemptive.is_some()
             }
         };
-        let preemptive_idle_index = (offset == 0 && self.takes_main_place(skill_ref))
-            .then_some(skill_ref.slot)
-            .and_then(|slot| match slot {
-                SkillSlot::Extra(index) => Some(index),
-                SkillSlot::Main => None,
-            });
+        let extra_idle_index =
+            (offset == 0)
+                .then_some(skill_ref.slot)
+                .and_then(|slot| match slot {
+                    SkillSlot::Extra(index) => Some(index),
+                    SkillSlot::Main => None,
+                });
+        let takes_main = extra_idle_index.is_some() && self.takes_main_place(skill_ref);
         let core = self.skill_mut(skill_ref);
         if offset > 0 && skill_ref.slot == SkillSlot::Main && core.joined(offset).is_none() {
             core.set_mech_lock(None);
@@ -482,7 +490,7 @@ impl Simulation {
             if let FightActorRef::Unit(actor_id) = skill_ref.owner {
                 self.sync_beam(actor_id);
             }
-            return;
+            return Ok(());
         }
         let was_idle = matches!(skill.state, SkillState::Idle { .. });
         match skill.state {
@@ -506,13 +514,18 @@ impl Simulation {
         if let FightActorRef::Unit(actor_id) = skill_ref.owner {
             // Entering idle from a team-change callback still triggers
             // preemptive idle cleanup immediately.
-            if let Some(index) = preemptive_idle_index
+            if let Some(index) = extra_idle_index
                 && entered_idle
             {
-                self.preemptive_enters_idle(actor_id, index);
+                if takes_main {
+                    self.preemptive_enters_idle(actor_id, index);
+                } else {
+                    self.fsm_slot_enter_idle(actor_id, SkillSlot::Extra(index))?;
+                }
             }
             self.sync_beam(actor_id);
         }
+        Ok(())
     }
 
     /// Lists every unit and construction skill (including grouped siblings)
@@ -666,7 +679,7 @@ impl Simulation {
         // its cooling is updated in it on this tick, as if it had entered it
         // on the last.
         for (skill_ref, offset) in locked {
-            self.lock_changed_team(skill_ref, offset, step.saturating_sub(1));
+            self.lock_changed_team(skill_ref, offset, step.saturating_sub(1))?;
         }
         events.push(event(
             Some(ObjectRef::new(ObjectKind::Unit, unit_id)),

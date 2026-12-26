@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "machines": [
+    {
+      "id": "threshold_preemptive_fsm",
+      "bind": { "kind": "skill_effect", "effect": "threshold_trigger" },
+      "vars": { "used": 0 },
+      "initial": "ready",
+      "states": [{ "name": "ready" }],
+      "transitions": [
+        {
+          "on": "slot_start_check",
+          "from": ["ready"],
+          "guard": {
+            "op": "all",
+            "guards": [
+              { "op": "can_preempt" },
+              { "op": "main_at_rest" },
+              { "op": "slot_target_in_range" },
+              { "op": "var_cmp", "var": "used", "cmp": "lt", "rhs": "skill:trigger_count" },
+              { "op": "trunc_life_ratio_le", "ratio_q32": "skill:life_condition(var:used)" }
+            ]
+          },
+          "actions": [{ "op": "authorize_slot_start" }]
+        },
+        {
+          "on": "slot_blow_committed",
+          "from": ["ready"],
+          "actions": [{ "op": "add_var", "var": "used", "value": 1 }]
+        },
+        {
+          "on": "slot_leave_idle",
+          "from": ["ready"],
+          "actions": [{ "op": "try_preempt", "kind": "transient" }]
+        },
+        {
+          "on": "slot_enter_idle",
+          "from": ["ready"],
+          "actions": [{ "op": "release_preemption" }]
+        }
+      ]
+    }
+  ]
+}
