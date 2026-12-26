@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "machines": [
+    {
+      "id": "acidic_explosion_fsm",
+      "bind": { "kind": "tech_kind", "effect_kind": "deadAcidRangeItemTechnologyDatas" },
+      "initial": "ready",
+      "states": [{ "name": "ready" }],
+      "transitions": [
+        {
+          "on": "before_death_explosions",
+          "from": ["ready"],
+          "guard": { "op": "death_effects_active" },
+          "actions": [{ "op": "create_buff_terrain", "source": "tech:dead_acid" }]
+        }
+      ]
+    }
+  ]
+}

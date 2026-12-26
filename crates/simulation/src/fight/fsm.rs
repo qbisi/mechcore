@@ -44,15 +44,17 @@ struct FsmInstance {
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct FsmRuntime {
     behaviors: Arc<CompiledBehaviorSet>,
+    terrains: Arc<crate::compiled_catalog::FsmTerrains>,
     instances: Vec<FsmInstance>,
     by_unit: BTreeMap<u64, Arc<Vec<usize>>>,
     tick_order: Vec<TickOrder>,
 }
 
 impl FsmRuntime {
-    pub(in crate::fight) fn new(document: &mechcore_document::CompiledCatalog) -> Self {
+    pub(in crate::fight) fn new(catalog: &crate::SimulationCatalog) -> Self {
         Self {
-            behaviors: Arc::clone(&document.behaviors),
+            behaviors: Arc::clone(&catalog.document.behaviors),
+            terrains: Arc::clone(&catalog.fsm_terrains),
             instances: Vec::new(),
             by_unit: BTreeMap::new(),
             tick_order: Vec::new(),
@@ -489,6 +491,7 @@ impl Simulation {
             CompiledGuard::NotTravelling => self.actors.get(&unit).is_some_and(|a| !a.travelling),
             CompiledGuard::IsTravelling => self.actors.get(&unit).is_some_and(|a| a.travelling),
             CompiledGuard::Alive => self.actors.get(&unit).is_some_and(Actor::alive),
+            CompiledGuard::DeathEffectsActive => self.technology_dead_effect_held(unit),
             CompiledGuard::DamageGtZero => damage_actual > 0,
             CompiledGuard::MainSearcherActive => {
                 !self.skill(SkillRef::main(FightActorRef::Unit(unit))).idle
@@ -574,6 +577,29 @@ impl Simulation {
         })
     }
 
+    fn create_fsm_terrain(&mut self, inst_idx: usize, slot: u16) -> Result<()> {
+        let inst = &self.fsm.instances[inst_idx];
+        let tech = inst.tech_id.expect("terrain requires a technology binding");
+        let spec = self.fsm.terrains[&(inst.machine_idx, tech)][usize::from(slot)];
+        let unit = inst.unit;
+        let actor = &self.actors[&unit];
+        let position = (
+            actor.x_q32,
+            space_to_q32(unit_height(actor.domain)),
+            actor.z_q32,
+        );
+        let team = actor.placement.team;
+        self.add_terrain(
+            (team, &format!("unit {unit}")),
+            team,
+            spec,
+            position,
+            mechcore_mcfr::TerrainOrigin::Unit {
+                owner: actor.object_ref(),
+            },
+        )
+    }
+
     fn exec_fsm_action(&mut self, inst_idx: usize, action: CompiledAction) -> Result<()> {
         let unit = self.fsm.instances[inst_idx].unit;
         match action {
@@ -613,6 +639,9 @@ impl Simulation {
                 if self.actors.get(&unit).is_some_and(Actor::alive) {
                     self.enter_motion_idle(unit);
                 }
+            }
+            CompiledAction::CreateBuffTerrain { slot } => {
+                self.create_fsm_terrain(inst_idx, slot)?;
             }
             CompiledAction::CreateShield { radius_q32, energy } => {
                 let actor = &self.actors[&unit];

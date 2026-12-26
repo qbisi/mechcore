@@ -18,6 +18,7 @@ mod providers;
 mod sources;
 mod technologies;
 
+pub(crate) use buffs::acid_terrain;
 pub(crate) use effects::fixed_to_space;
 pub(crate) use energy_tower::EnergyTowerSkillEffects;
 pub(crate) use equipment::{
