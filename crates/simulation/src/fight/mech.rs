@@ -90,12 +90,7 @@ impl Actor {
                 .is_some()
                 .then(|| mdeg_to_degrees_q32(placement.rotation)),
             turret_aim_q32: None,
-            // Read before the placement moves in.
-            buff_cycles: super::buff_cycle::BuffCycle::of(
-                &placement.effects.buff_sources,
-                placement.travelling,
-            ),
-            buff_cycles_available: vec![true; placement.effects.buff_sources.len()],
+            buff_slots: Vec::new(),
             secondary_buff_controller: (!placement.travelling
                 && placement
                     .effects

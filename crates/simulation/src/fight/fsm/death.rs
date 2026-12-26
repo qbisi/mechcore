@@ -77,7 +77,7 @@ impl Simulation {
                         idx,
                         FsmEvent::SkillRelease,
                         0,
-                        Some(&mut area::ActionContext::SkillRelease(events)),
+                        Some(&mut ActionContext::SkillRelease(events)),
                     )?;
                 }
             }
@@ -180,7 +180,7 @@ impl Simulation {
                 idx,
                 FsmEvent::DeathEffect,
                 0,
-                Some(&mut area::ActionContext::Hit(area::HitContext {
+                Some(&mut ActionContext::Hit(area::HitContext {
                     center: area::Center::Owner {
                         remaining_life: remaining_life.unwrap_or(0),
                     },

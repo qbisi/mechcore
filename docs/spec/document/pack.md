@@ -202,7 +202,11 @@
 
 ### 声明式行为的执行语义（`behaviors_v1`）
 
-- 每个单位与每台匹配的状态机最多绑定一个实例。首次注册时写入 `initial` 和寄存器初值，初始状态不自动执行进入效果。再次收到 `mid_join` 时沿用已有实例，重置逻辑由转换显式声明。
+- 除按增益来源绑定外，每个单位与每台匹配的状态机最多绑定一个实例。首次注册时写入 `initial` 和寄存器初值，初始状态不自动执行进入效果。再次收到 `mid_join` 时沿用已有实例，重置逻辑由转换显式声明。
+- `bind.kind = "buff_source"` 在整个行为集中最多声明一次。科技、装备和二次伤害提供的每个增益来源各有一个实例，按装配顺序保留独立寄存器、启用标志和范围成员列表。同一增益编号的不同来源也分别计时。存在增益来源时必须提供此绑定。
+- 增益实例在提供者的注册位置接收 `fight_start`、`mid_join`、`death`、`tech_enable` 和 `tech_disable`。`buff_switchable`、`buff_unit_owned`、`original_team` 分别检查来源是否受科技禁用影响、是否绑定原编队、单位是否仍属原阵营。`set_buff_enabled` 设置 `enabled` 布尔值，`buff_enabled` 查询当前值。开关本身保留计时和成员，重置由转换指定。
+- 周期来源在步首状态机之后、战场技能之前，按原阵营、单位编号和来源顺序接收 `buff_tick`。`buff_trigger_is` 检查 `trigger`（`all`、`around`、`hit`、`be_hit` 或 `damaged`）。`buff:delay_steps` 和 `buff:interval_steps` 读取全局计时来源的整步延迟和间隔，`buff_repeats` 检查间隔是否超出定点零值容差。先累加再扣除阈值可保留余量。`apply_buff` 的 `target` 在此事件可取 `configured`（按配置选择自身或范围目标）或 `members`（保留持续覆盖目标的顺序，再按搜索顺序追加新成员）。
+- 事件来源沿用技能命中和受伤结算顺序。`buff_hit` 对应 `hit_units`，仅处理命中的单位并按技能目标域决定附带地形。`buff_counter` 对应 `attacker` 或 `deferred_attacker`，后者在攻击者的增益更新末尾按入队顺序写入。`buff_disables_technology` 读取增益的科技禁用标记。`buff_damaged` 对应 `owner`。增益实例使用默认 `phase`，事件与目标不匹配时拒绝编译。
 - `bind.kind = "sources"` 按 `tech_kind` 和 `equipment_kind` 收集本单位已研究的科技和适用的装备（包括组合装备子项）。每台状态机只选一个来源，装备优先，同一最高优先级出现不同来源时拒绝装配。装备胜出时，科技禁用不会暂停该实例，也不会撤销被覆盖科技的常驻属性。
 - `source:<path>` 从选中来源读取整数或单元素整数数组，仅供 `sources` 绑定使用。科技和装备的编号独立解析。`equipment_defaults` 补齐装备缺少的字段，`allowed_values` 限制字段可接受的整数。缺字段、类型错误、多元素数组、未引用的约束字段或非法取值都会导致编译失败。
 - 每次投递事件时，按 `transitions` 的声明顺序扫描一次。每条规则读取当时的状态和寄存器。状态变化时依次执行旧状态退出效果、转换动作和新状态进入效果。省略 `to` 或指向当前状态时只执行动作。`stop` 默认在指定 `to` 时为真，否则为假。命中且 `stop` 为真时结束本次扫描。

@@ -41,7 +41,6 @@ use crate::{
 
 mod additional_damage;
 mod attacker;
-mod buff_cycle;
 mod building_collide;
 mod building_damage;
 mod chain;
@@ -304,11 +303,8 @@ struct Actor {
     buffs: Vec<RunningBuff>,
     /// Personal energy shield state, initialized to `floor(max_life * life_rate_q32)`.
     shield: Option<PersonalShield>,
-    /// Per-source periodic/triggered buff cycle states.
-    buff_cycles: Vec<buff_cycle::BuffCycle>,
-    /// Per-source availability flags (technology toggles affect disableable
-    /// sources only; activation/deactivation affect all sources).
-    buff_cycles_available: Vec<bool>,
+    /// Source slots in modifier order, stable across activation and rebirth.
+    buff_slots: Vec<fsm::BuffSlot>,
     /// Secondary-damage buff-controller tracking (`Some(true)` for the origin
     /// registration shared with the buff provider, `Some(false)` for a
     /// separately appended controller).
@@ -1388,7 +1384,7 @@ impl Simulation {
         // 1. Tick-start FSM behaviors (e.g. dynamic cloaking)
         self.step_fsm_phase(mechcore_document::FsmPhase::TickStart)?;
         // 2. Periodic buff cycles
-        self.step_buff_cycles(&target_search_order, &mut events)?;
+        self.step_buff_sources(&target_search_order, &mut events)?;
         // 3. Commander battle skills and mines (evaluating against tick-start positions)
         self.step_battle_skills(step, &target_search_order, &mut events)?;
         self.step_mines(&mut events)?;
