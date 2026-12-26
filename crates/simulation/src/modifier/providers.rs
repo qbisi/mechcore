@@ -54,8 +54,6 @@ pub(crate) enum EffectProvider {
     RvoRadiusChange,
     /// Area explosion triggered when the unit kills an enemy.
     KillExplosion,
-    /// Periodic healing of nearby units.
-    Repair,
     /// Ground/air domain toggle and landing transition.
     FlyTech,
     /// Immunity to specific buff effect categories.
@@ -77,11 +75,10 @@ pub(crate) enum EffectProvider {
 impl EffectProvider {
     /// Canonical deterministic order in which providers are activated,
     /// deactivated, and switched on a unit.
-    pub(crate) const ALL: [Self; 31] = [
+    pub(crate) const ALL: [Self; 30] = [
         Self::InterceptMissile,
         Self::MechGroup,
         Self::WreckageRecovery,
-        Self::Repair,
         Self::LifeSteal,
         Self::AutoRecovery,
         Self::EnergyShield,

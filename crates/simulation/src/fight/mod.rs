@@ -57,6 +57,7 @@ mod explosion;
 mod fly;
 mod fsm;
 mod grid;
+mod healing;
 mod identities;
 mod ignore_buff;
 mod important_unit;
@@ -77,7 +78,6 @@ mod preview;
 mod projectile;
 mod rebirth;
 mod recovery;
-mod repair;
 mod run;
 mod rvo;
 mod search;
@@ -737,8 +737,8 @@ struct Simulation {
     kills: kills::KillCounts,
     /// Active ground terrain patches and unit overlap tracking.
     terrain: terrain::TerrainSystem,
-    /// Continuous repair-beam subsystem.
-    repair: repair::RepairSystem,
+    /// Late healing is applied before teardown and emitted after death events.
+    late_healing_events: Vec<Event>,
     /// Monotonic registration order for auto-recovery units.
     next_recovery_order: u64,
     /// Declarative `ModPack` FSM behavior runtime (`behaviors_v1`).
@@ -943,7 +943,7 @@ impl Simulation {
             document,
             kills: kills::KillCounts::default(),
             terrain: terrain::TerrainSystem::default(),
-            repair: repair::RepairSystem::default(),
+            late_healing_events: Vec::new(),
             next_recovery_order: 0,
             wreckage: wreckage::WreckageSystem::default(),
             rebirth: rebirth::RebirthSystem::default(),
@@ -1625,14 +1625,14 @@ impl Simulation {
         self.drop_dead_owners_lines();
         self.deactivate_dead_interceptions();
         // Post-death subsystems in deterministic order: wreckage recovery,
-        // reactive defenses, neutral crystal collisions, terrain clearing, late FSM phases, and continuous repair.
+        // reactive defenses, neutral crystal collisions, terrain clearing, and late FSM phases.
         self.step_wreckage();
         self.step_fsm_phase(mechcore_document::FsmPhase::AfterWreckage)?;
         self.step_building_collisions();
         self.step_fsm_phase(mechcore_document::FsmPhase::AfterCollisions)?;
         self.step_fsm_phase(mechcore_document::FsmPhase::PostTerrain)?;
         self.step_fsm_phase(mechcore_document::FsmPhase::BeforeRepair)?;
-        self.step_repair()?;
+        self.step_fsm_phase(mechcore_document::FsmPhase::LateHealing)?;
         // Tear down the defeated team's towers and constructions when its last
         // standing unit dies or converts this tick (skipped if the fight was
         // only draining remaining in-flight projectiles after core combat ended).
@@ -1830,7 +1830,7 @@ impl Simulation {
             events.push(fallen);
             events.extend(follows);
         }
-        events.extend(self.take_repair_events());
+        events.append(&mut self.late_healing_events);
         self.buffs.dropped.clear();
         // Run battle-end teardown after all tick death callbacks have emitted.
         if self.ready_to_finish() {

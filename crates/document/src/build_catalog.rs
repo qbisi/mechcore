@@ -1848,6 +1848,21 @@ pub struct TechnologyEffectRow {
     pub move_summon: Option<MoveSummonBlock>,
 }
 
+impl TechnologyEffectRow {
+    /// Keep zero rates and false targeting flags available to behavior bindings
+    /// without changing the sparse serialized pack or its fingerprint.
+    pub(crate) fn behavior_parameters(&self) -> serde_json::Result<serde_json::Value> {
+        let mut effect = serde_json::to_value(self)?;
+        if !self.repair_life.is_empty() {
+            effect["repair_max_life_rate"] = self.repair_max_life_rate.into();
+            effect["repair_enemy"] = self.repair_enemy.into();
+            effect["repair_air"] = self.repair_air.into();
+            effect["repair_only_mech"] = self.repair_only_mech.into();
+        }
+        Ok(effect)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SupportBlock {

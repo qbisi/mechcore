@@ -26,7 +26,6 @@ impl Simulation {
                 EffectProvider::InterceptMissile => self.activate_interceptions(),
                 EffectProvider::MechGroup => self.start_groups(),
                 EffectProvider::WreckageRecovery => self.enter_wreckage_fight(),
-                EffectProvider::Repair => self.enter_repair_fight(),
                 EffectProvider::AutoRecovery => {
                     // Auto-recovery orders initial units by `(z_q32, x_q32, unit_id)`.
                     let mut units = self
@@ -81,7 +80,6 @@ impl Simulation {
                 EffectProvider::InterceptMissile => self.activate_interception(unit),
                 EffectProvider::MechGroup => self.activate_group_unit(unit),
                 EffectProvider::WreckageRecovery => self.add_wreckage_unit(unit),
-                EffectProvider::Repair => self.add_repair_unit(unit),
                 EffectProvider::FlyTech => self.add_fly_unit(unit),
                 EffectProvider::IgnoreBuff => self.add_ignore_buff_unit(unit),
                 EffectProvider::SkillSearchTarget => self.switch_life_priority(unit, true),
@@ -135,7 +133,6 @@ impl Simulation {
             match provider {
                 EffectProvider::MechGroup => self.deactivate_group_unit(unit),
                 EffectProvider::WreckageRecovery => self.remove_wreckage_unit(unit),
-                EffectProvider::Repair => self.remove_repair_unit(unit),
                 EffectProvider::AutoRecovery => self.remove_auto_recovery(unit),
                 EffectProvider::FlyTech => self.remove_fly_unit(unit),
                 EffectProvider::IgnoreBuff => self.switch_ignore_buff(unit, false),
@@ -204,7 +201,7 @@ impl Simulation {
     ///   resumes switching when re-enabled.
     /// - Dead effects detach on disable so death triggers no acid, summon, or
     ///   rebirth while disabled.
-    /// - Auto-recovery and repair pause timers while disabled; missile
+    /// - Auto-recovery pauses its timer while disabled; missile
     ///   interceptors release locks and idle; sweep modifiers reset/reapply;
     ///   underground fog/summon hooks detach/reattach; support production
     ///   keeps ticking without spawning while disabled; burrowing surfaces
@@ -284,7 +281,6 @@ impl Simulation {
             EffectProvider::MechGroup => self.switch_group_unit(actor_id, on),
             EffectProvider::AdvancedEnergyShield => self.switch_carried_shield(actor_id, on),
             EffectProvider::RvoRadiusChange => self.switch_rvo_radius_change(actor_id, on),
-            EffectProvider::Repair => self.switch_repair(actor_id, on),
             EffectProvider::WreckageRecovery => {
                 if on {
                     self.add_wreckage_unit(actor_id);

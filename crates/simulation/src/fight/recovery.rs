@@ -1,4 +1,4 @@
-//! Per-unit automatic life recovery and shared healing application.
+//! Per-unit automatic life recovery.
 //!
 //! Each tick after super-deployment, registered units that are alive and below
 //! max life advance their start clock (initialized to -1 s and never reset
@@ -97,8 +97,7 @@ impl Simulation {
                 continue;
             }
             clock.recovery_q32 = 0;
-            let repair = q32_mul(max_life << 32, source.life_rate_q32) >> 32;
-            self.add_life(id, repair, events)?;
+            self.heal_unit(id, 0, source.life_rate_q32, events)?;
         }
         Ok(())
     }
@@ -112,41 +111,5 @@ impl Simulation {
         if let Some(clock) = actor.recovery.as_mut() {
             clock.enabled = on;
         }
-    }
-
-    /// Unconditionally adds life capped at maximum without emitting a healing
-    /// event or checking recovery-disable buffs.
-    pub(in crate::fight) fn force_add_life(&mut self, id: u64, value: i64) {
-        let actor = self.actors.get_mut(&id).expect("actor identity is stable");
-        actor.life = (actor.life + value).min(actor.stats.max_life());
-    }
-
-    /// Adds life capped at maximum and emits a `healing` event for the net
-    /// gain, unless a buff currently disables recovery on the unit.
-    pub(in crate::fight) fn add_life(
-        &mut self,
-        id: u64,
-        value: i64,
-        events: &mut Vec<Event>,
-    ) -> Result<()> {
-        let actor = self.actors.get_mut(&id).expect("actor identity is stable");
-        if actor.recover_disabled() {
-            return Ok(());
-        }
-        let before = actor.life;
-        actor.life = (actor.life + value).min(actor.stats.max_life());
-        if actor.life > before {
-            events.push(event(
-                None,
-                None,
-                None,
-                Some(actor.object_ref()),
-                EventPayload::Healing {
-                    amount: i32::try_from(actor.life - before)
-                        .map_err(|_| Error::new("healing exceeds i32"))?,
-                },
-            ));
-        }
-        Ok(())
     }
 }

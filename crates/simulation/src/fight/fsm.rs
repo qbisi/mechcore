@@ -49,6 +49,7 @@ pub(in crate::fight) struct FsmRuntime {
     instances: Vec<FsmInstance>,
     by_unit: BTreeMap<u64, Arc<Vec<usize>>>,
     tick_order: Vec<TickOrder>,
+    late_order: Vec<usize>,
 }
 
 impl FsmRuntime {
@@ -59,6 +60,7 @@ impl FsmRuntime {
             instances: Vec::new(),
             by_unit: BTreeMap::new(),
             tick_order: Vec::new(),
+            late_order: Vec::new(),
         }
     }
 
@@ -223,6 +225,12 @@ impl Simulation {
                     (actor.placement.team, actor.z_q32, actor.x_q32, unit)
                 });
             }
+            if machine.initial_order == FsmInitialOrder::Position {
+                matches.sort_by_key(|&(unit, _)| {
+                    let actor = &self.actors[&unit];
+                    (actor.z_q32, actor.x_q32, actor.preparation_order)
+                });
+            }
             for (unit, tech) in matches {
                 let inst = self.ensure_fsm_instance(unit, machine_idx, tech);
                 self.dispatch_fsm_event(inst, FsmEvent::FightStart, 0)?;
@@ -287,6 +295,12 @@ impl Simulation {
                     if self.fsm.behaviors.machines[machine].phase == phase {
                         self.dispatch_fsm_event(idx, FsmEvent::Tick, 0)?;
                     }
+                }
+                Ok(())
+            }
+            FsmPhase::LateHealing => {
+                for pos in 0..self.fsm.late_order.len() {
+                    self.dispatch_fsm_event(self.fsm.late_order[pos], FsmEvent::Tick, 0)?;
                 }
                 Ok(())
             }
@@ -437,6 +451,20 @@ impl Simulation {
                     "FSM {:?}: target query on unit {unit} with grouped main skill is unsupported",
                     machine.id
                 )));
+            }
+        }
+        if machine.phase == FsmPhase::LateHealing {
+            match event {
+                FsmEvent::FightStart
+                    if !self.actors[&self.fsm.instances[inst_idx].unit].travelling =>
+                {
+                    self.fsm.late_order.push(inst_idx);
+                }
+                FsmEvent::MidJoin if !self.fsm.late_order.contains(&inst_idx) => {
+                    self.fsm.late_order.push(inst_idx);
+                }
+                FsmEvent::Death => self.fsm.late_order.retain(|&idx| idx != inst_idx),
+                _ => {}
             }
         }
         for tr in &machine.transitions {
@@ -665,6 +693,38 @@ impl Simulation {
         )
     }
 
+    fn create_fsm_shield(
+        &mut self,
+        inst_idx: usize,
+        radius_q32: CompiledValue,
+        energy: CompiledValue,
+    ) {
+        let unit = self.fsm.instances[inst_idx].unit;
+        let actor = &self.actors[&unit];
+        self.create_shield(
+            (
+                actor.placement.team,
+                mechcore_mcfr::ShieldSourceKind::SpawnedTemporary,
+                actor.object_ref(),
+            ),
+            actor.x_q32,
+            actor.z_q32,
+            self.resolve_fsm_value(inst_idx, radius_q32),
+            self.resolve_fsm_value(inst_idx, energy),
+        );
+    }
+
+    fn schedule_fsm_timer(&mut self, inst_idx: usize, delay_q32: CompiledValue) {
+        let delay = self.resolve_fsm_value(inst_idx, delay_q32);
+        let due = timer_due(self.step_now, delay, self.updating_timers);
+        let callback = timers::Callback::Fsm(inst_idx);
+        if self.fsm.instances[inst_idx].active_timer.is_some() {
+            self.timers.stop(callback);
+        }
+        let timer = self.timers.start(callback);
+        self.fsm.instances[inst_idx].active_timer = Some((timer, due));
+    }
+
     fn exec_fsm_action(&mut self, inst_idx: usize, action: CompiledAction) -> Result<()> {
         let unit = self.fsm.instances[inst_idx].unit;
         match action {
@@ -705,6 +765,23 @@ impl Simulation {
                     self.enter_motion_idle(unit);
                 }
             }
+            CompiledAction::HealArea {
+                radius_q32,
+                flat,
+                max_life_rate_q32,
+                include_air,
+                include_enemies,
+            } => {
+                let value = |v| self.resolve_fsm_value(inst_idx, v);
+                self.heal_area(
+                    unit,
+                    value(radius_q32),
+                    value(flat),
+                    value(max_life_rate_q32),
+                    value(include_air) != 0,
+                    value(include_enemies) != 0,
+                )?;
+            }
             CompiledAction::ClearTerrain {
                 slot,
                 radius_m,
@@ -716,18 +793,7 @@ impl Simulation {
                 self.create_fsm_terrain(inst_idx, slot)?;
             }
             CompiledAction::CreateShield { radius_q32, energy } => {
-                let actor = &self.actors[&unit];
-                self.create_shield(
-                    (
-                        actor.placement.team,
-                        mechcore_mcfr::ShieldSourceKind::SpawnedTemporary,
-                        actor.object_ref(),
-                    ),
-                    actor.x_q32,
-                    actor.z_q32,
-                    self.resolve_fsm_value(inst_idx, radius_q32),
-                    self.resolve_fsm_value(inst_idx, energy),
-                );
+                self.create_fsm_shield(inst_idx, radius_q32, energy);
             }
             CompiledAction::ReduceMoveExitTime { rate_q32 } => {
                 let rate = self.resolve_fsm_value(inst_idx, rate_q32);
@@ -739,17 +805,9 @@ impl Simulation {
                 movement.reduce_exit_time(rate);
             }
             CompiledAction::ScheduleTimer { delay_q32 } => {
-                if !self.actors.get(&unit).is_some_and(Actor::alive) {
-                    return Ok(());
+                if self.actors.get(&unit).is_some_and(Actor::alive) {
+                    self.schedule_fsm_timer(inst_idx, delay_q32);
                 }
-                let delay = self.resolve_fsm_value(inst_idx, delay_q32);
-                let due = timer_due(self.step_now, delay, self.updating_timers);
-                let callback = timers::Callback::Fsm(inst_idx);
-                if self.fsm.instances[inst_idx].active_timer.is_some() {
-                    self.timers.stop(callback);
-                }
-                let timer = self.timers.start(callback);
-                self.fsm.instances[inst_idx].active_timer = Some((timer, due));
             }
             CompiledAction::CancelTimers => {
                 self.fsm.instances[inst_idx].active_timer = None;

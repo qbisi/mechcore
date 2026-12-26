@@ -184,6 +184,8 @@ pub enum FsmPhase {
     PostTerrain,
     /// After post-terrain transitions and before continuous repairs.
     BeforeRepair,
+    /// Active owners in activation order, after other late updates.
+    LateHealing,
 }
 
 /// Initial registration order. Later arrivals append without reordering existing instances.
@@ -193,6 +195,8 @@ pub enum FsmInitialOrder {
     #[default]
     UnitId,
     TeamPosition,
+    /// Sort by position and deployment order across both teams.
+    Position,
 }
 
 /// Main skill target used by spatial guards.
@@ -398,6 +402,14 @@ pub enum FsmGuardSpec {
     },
 }
 
+/// A literal flag or a boolean field of the bound technology.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum FlagExprSpec {
+    Literal(bool),
+    Named(String),
+}
+
 /// Declarative side-effect action executed when a transition fires.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
@@ -430,6 +442,15 @@ pub enum FsmActionSpec {
     CreateShield {
         radius_q32: ValueExprSpec,
         energy: ValueExprSpec,
+    },
+    /// Heal units in a circle around the owner.
+    HealArea {
+        radius_q32: ValueExprSpec,
+        flat: ValueExprSpec,
+        max_life_rate_q32: ValueExprSpec,
+        include_air: FlagExprSpec,
+        include_enemies: FlagExprSpec,
+        units_only: FlagExprSpec,
     },
     /// Clear selected terrain kinds in a circle centered on the owner.
     ClearTerrain {
@@ -566,6 +587,13 @@ pub enum CompiledGuard {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompiledAction {
+    HealArea {
+        radius_q32: CompiledValue,
+        flat: CompiledValue,
+        max_life_rate_q32: CompiledValue,
+        include_air: CompiledValue,
+        include_enemies: CompiledValue,
+    },
     SetVar {
         var: u8,
         value: CompiledValue,
@@ -627,6 +655,7 @@ pub struct CompiledMachine {
     pub export_elapsed_var: Option<u8>,
     /// Ordered dot-paths referenced via `tech:<path>` or `steps(tech:<path>)`.
     pub tech_param_paths: Vec<String>,
+    flag_slots: BTreeMap<usize, ParamKind>,
     /// Catalog technology IDs bound to this machine, scoped by owning unit slug
     /// (populated by `bind_catalog`).
     pub bound_unit_techs: BTreeMap<String, BTreeSet<i32>>,
@@ -696,7 +725,7 @@ impl CompiledBehaviorSet {
                     for (unit, tbl) in &catalog.technologies {
                         for (tech_slug, spec) in tbl {
                             if spec.effect.kind == *effect_kind {
-                                let eff_val = serde_json::to_value(&spec.effect).map_err(|err| {
+                                let eff_val = spec.effect.behavior_parameters().map_err(|err| {
                                     format!(
                                         "FSM {:?}: cannot serialize effect for {unit}.{tech_slug}: {err}",
                                         machine.id
@@ -721,7 +750,7 @@ impl CompiledBehaviorSet {
                             machine.id
                         ));
                     };
-                    let eff_val = serde_json::to_value(&spec.effect).map_err(|err| {
+                    let eff_val = spec.effect.behavior_parameters().map_err(|err| {
                         format!(
                             "FSM {:?}: cannot serialize effect for {unit}.{tech}: {err}",
                             machine.id
@@ -765,6 +794,39 @@ impl CompiledBehaviorSet {
 }
 
 impl CompiledMachine {
+    fn resolve_scalars(
+        &self,
+        label: &str,
+        tech_id: i32,
+        effect: &Value,
+    ) -> Result<Vec<i64>, String> {
+        let mut resolved = Vec::with_capacity(self.tech_param_paths.len());
+        for (slot, path) in self.tech_param_paths.iter().enumerate() {
+            let field = field_at(effect, path);
+            let value = if let Some(kind) = self.flag_slots.get(&slot) {
+                let flag = field.and_then(Value::as_bool).ok_or_else(|| {
+                    format!("FSM {:?}: {label} requires boolean tech:{path}", self.id)
+                })?;
+                if *kind == ParamKind::RequiredTrue && !flag {
+                    return Err(format!(
+                        "FSM {:?}: {label} requires tech:{path} to be true for unit-only healing",
+                        self.id
+                    ));
+                }
+                i64::from(flag)
+            } else {
+                field.and_then(Value::as_i64).ok_or_else(|| {
+                    format!(
+                        "FSM {:?}: technology {label} (id={tech_id}) is missing integer field tech:{path}",
+                        self.id
+                    )
+                })?
+            };
+            resolved.push(value);
+        }
+        Ok(resolved)
+    }
+
     fn bind_parameters(
         &mut self,
         tech_id: i32,
@@ -835,16 +897,7 @@ impl CompiledMachine {
             }
             self.tech_levels.insert(tech_id, levels);
         }
-        let mut resolved = Vec::with_capacity(self.tech_param_paths.len());
-        for path in &self.tech_param_paths {
-            let val = field_at(eff_val, path).and_then(Value::as_i64).ok_or_else(|| {
-                format!(
-                    "FSM {:?}: technology {label} (id={tech_id}) is missing integer field `tech:{path}`",
-                    self.id
-                )
-            })?;
-            resolved.push(val);
-        }
+        let resolved = self.resolve_scalars(label, tech_id, eff_val)?;
         self.tech_params.insert(tech_id, resolved);
         Ok(())
     }
@@ -866,9 +919,11 @@ fn integer_list(root: &Value, path: &str) -> Option<Vec<i64>> {
     values.iter().map(Value::as_i64).collect()
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum ParamKind {
     Scalar,
+    Flag,
+    RequiredTrue,
     Level,
     Terrain,
     TerrainKinds,
@@ -900,7 +955,9 @@ impl CompileCtx<'_> {
         }
         let paths = match kind {
             ParamKind::Level => &mut self.tech_level_paths,
-            ParamKind::Scalar => &mut self.tech_param_paths,
+            ParamKind::Scalar | ParamKind::Flag | ParamKind::RequiredTrue => {
+                &mut self.tech_param_paths
+            }
             ParamKind::TerrainKinds => &mut self.tech_kind_list_paths,
             ParamKind::Terrain => &mut self.tech_terrain_paths,
         };
@@ -1043,6 +1100,28 @@ impl CompileCtx<'_> {
         })
     }
 
+    fn compile_flag(
+        &mut self,
+        flag: &FlagExprSpec,
+        kind: ParamKind,
+    ) -> Result<CompiledValue, String> {
+        match flag {
+            FlagExprSpec::Literal(false) if kind == ParamKind::RequiredTrue => Err(format!(
+                "FSM {:?}: heal_area only supports unit targets",
+                self.machine_id
+            )),
+            FlagExprSpec::Literal(v) => Ok(CompiledValue::Literal(i64::from(*v))),
+            FlagExprSpec::Named(raw) => {
+                let path = raw.strip_prefix("tech:").ok_or_else(|| {
+                    format!("FSM {:?}: expected boolean or tech: flag", self.machine_id)
+                })?;
+                Ok(CompiledValue::TechParam(
+                    self.intern_tech_param(path, kind)?,
+                ))
+            }
+        }
+    }
+
     fn compile_action(&mut self, spec: &FsmActionSpec) -> Result<CompiledAction, String> {
         Ok(match spec {
             FsmActionSpec::SetVar { var, value } => {
@@ -1093,6 +1172,23 @@ impl CompileCtx<'_> {
                 radius_q32: self.compile_value(radius_q32)?,
                 energy: self.compile_value(energy)?,
             },
+            FsmActionSpec::HealArea {
+                radius_q32,
+                flat,
+                max_life_rate_q32,
+                include_air,
+                include_enemies,
+                units_only,
+            } => {
+                self.compile_flag(units_only, ParamKind::RequiredTrue)?;
+                CompiledAction::HealArea {
+                    radius_q32: self.compile_value(radius_q32)?,
+                    flat: self.compile_value(flat)?,
+                    max_life_rate_q32: self.compile_value(max_life_rate_q32)?,
+                    include_air: self.compile_flag(include_air, ParamKind::Flag)?,
+                    include_enemies: self.compile_flag(include_enemies, ParamKind::Flag)?,
+                }
+            }
             FsmActionSpec::ClearTerrain {
                 kinds,
                 radius_m,
@@ -1282,6 +1378,19 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
         ));
     };
 
+    for tr in &spec.transitions {
+        if (spec.phase != FsmPhase::LateHealing || tr.on != FsmEvent::Tick)
+            && tr
+                .actions
+                .iter()
+                .any(|a| matches!(a, FsmActionSpec::HealArea { .. }))
+        {
+            return Err(format!(
+                "FSM {:?}: heal_area requires a late_healing tick",
+                spec.id
+            ));
+        }
+    }
     let transitions = spec
         .transitions
         .iter()
@@ -1321,6 +1430,14 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
         states,
         transitions,
         export_elapsed_var,
+        flag_slots: ctx
+            .tech_indices
+            .iter()
+            .filter_map(|((kind, _), slot)| {
+                matches!(kind, ParamKind::Flag | ParamKind::RequiredTrue)
+                    .then_some((usize::from(*slot), *kind))
+            })
+            .collect(),
         tech_param_paths: ctx.tech_param_paths,
         tech_level_paths: ctx.tech_level_paths,
         tech_terrain_paths: ctx.tech_terrain_paths,
@@ -1337,6 +1454,44 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn area_healing_requires_late_ticks_and_unit_targets() {
+        let json = r#"{
+            "schema_version": 1,
+            "machines": [{
+                "id":"pulse", "bind":{"kind":"tech_kind","effect_kind":"demo"},
+                "phase":"late_healing", "initial_order":"position",
+                "initial":"idle", "states":[{"name":"idle"}],
+                "transitions":[{
+                    "on":"tick", "from":["*"], "actions":[{
+                        "op":"heal_area", "radius_q32":1, "flat":1, "max_life_rate_q32":0,
+                        "include_air":"tech:air", "include_enemies":false, "units_only":"tech:units"
+                    }]
+                }]
+            }]
+        }"#;
+        for invalid in [
+            json.replace("late_healing", "tick_start"),
+            json.replace("tick", "death"),
+            json.replace(r#""tech:units""#, "false"),
+            json.replace("tech:air", "var:air"),
+        ] {
+            assert!(BehaviorSet::from_json(&invalid).is_err());
+        }
+        let mut set = BehaviorSet::from_json(json).unwrap().compile().unwrap();
+        let machine = &mut set.machines[0];
+        for effect in [
+            serde_json::json!({"air":false,"units":false}),
+            serde_json::json!({"air":1,"units":true}),
+            serde_json::json!({"units":true}),
+        ] {
+            assert!(machine.bind_parameters(7, "demo", &effect).is_err());
+        }
+        machine
+            .bind_parameters(7, "demo", &serde_json::json!({"air":false,"units":true}))
+            .unwrap();
+    }
 
     #[test]
     fn periodic_clear_validates_clock_and_terrain_parameters() {
