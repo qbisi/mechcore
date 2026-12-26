@@ -86,7 +86,6 @@ mod rvo;
 mod search;
 mod shield;
 mod skill;
-mod spawn_shield;
 mod statistics;
 mod super_deployment;
 mod support_unit;
@@ -350,9 +349,6 @@ struct Actor {
     life_priority: bool,
     /// Target exclusion records for active chain-hit effects.
     chain_records: chain::ChainRecords,
-    /// Hit and spawn counters for attack-triggered battlefield shield spawning.
-    shield_hits: u32,
-    spawned_shields: u32,
     /// Remaining main-skill ammunition before melee-mode transition.
     ammo: Option<u32>,
     /// Due step for a pending melee-mode transition timer.

@@ -149,21 +149,6 @@ pub(crate) struct MeleeMode {
     pub(crate) recovery_ignores_disable: bool,
 }
 
-/// Attack-count-triggered battlefield shield spawning parameters.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SpawnShield {
-    /// Per-level shield radius (Q32.32 metres) and shield energy.
-    pub(crate) radius: Vec<i64>,
-    pub(crate) energy: Vec<i64>,
-    /// Initial attack threshold, per-trigger threshold increment, and maximum
-    /// shields spawned per round.
-    pub(crate) attacks: u32,
-    pub(crate) increment: u32,
-    pub(crate) max: u32,
-    /// Whether EMP suppresses this source (see [`LifeSteal::can_disable`]).
-    pub(crate) can_disable: bool,
-}
-
 /// Chained-hit bouncing parameters for main-skill hits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Chain {

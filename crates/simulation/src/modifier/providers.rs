@@ -70,8 +70,8 @@ pub(crate) enum EffectProvider {
     AdditionalDamage,
     /// Chained hit jumping between nearby targets.
     IterationHit,
-    /// Shield spawning after a threshold number of attacks.
-    SpawnAdvancedShield,
+    /// Ordered main-skill hit callbacks for declarative machines.
+    FsmMainHit,
     /// Ammunition-limited transition into melee mode.
     MeleeMode,
     /// Declarative `ModPack` `behaviors_v1` finite-state machine.
@@ -112,7 +112,7 @@ impl EffectProvider {
         Self::SkillSearchTarget,
         Self::AdditionalDamage,
         Self::IterationHit,
-        Self::SpawnAdvancedShield,
+        Self::FsmMainHit,
         Self::MeleeMode,
         Self::Fsm,
     ];

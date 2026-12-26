@@ -38,7 +38,7 @@ use super::{
         AdditionalDamage, AutoRecovery, BuffSource, Burrow, CarriedShield, Chain, ClearRangeItem,
         ControlRecovery, DeadExplosion, EnergyShield, FlyTech, KillExplosion, LifeSteal, MeleeMode,
         MoveAbilityRangeItem, ProductionLine, Rebirth, RebirthFollow, RecoveryState, Repair,
-        RvoRadiusChange, SpawnShield, SweepIntensify, WreckageRecovery,
+        RvoRadiusChange, SweepIntensify, WreckageRecovery,
     },
 };
 
@@ -129,13 +129,11 @@ const ADDITIONAL_DAMAGE: &str = "additionalDamageTechDatas";
 const CONTROL_RECOVERY: &str = "controllBeamLifeRecoveryTechnologies";
 /// Catalog kind for chained-hit jumping technologies.
 const CHAIN: &str = "iterationHitDamageTechDatas";
-/// Catalog kind for attack-count-triggered shield-spawning technologies.
-const SPAWN_SHIELD: &str = "spawnAdvancedShieldTechDatas";
 /// Catalog kind for ammo-limited melee-mode technologies.
 const MELEE: &str = "meleeModeTechData";
 
 /// Technology kinds implemented by this module.
-const IMPLEMENTED: [&str; 40] = [
+const IMPLEMENTED: [&str; 39] = [
     PLAIN,
     LIFESTEAL,
     AUTO_RECOVERY,
@@ -174,7 +172,6 @@ const IMPLEMENTED: [&str; 40] = [
     ADDITIONAL_DAMAGE,
     CONTROL_RECOVERY,
     CHAIN,
-    SPAWN_SHIELD,
     MELEE,
 ];
 
@@ -296,8 +293,6 @@ pub(crate) struct Technology {
     pub(crate) additional_damage: Option<AdditionalDamage>,
     /// Chained-hit bouncing source, if this technology grants one.
     pub(crate) chain: Option<Chain>,
-    /// Attack-count shield-spawning source, if this technology grants one.
-    pub(crate) spawn_shield: Option<SpawnShield>,
     /// Ammunition-limited melee-mode source, if this technology grants one.
     pub(crate) melee: Option<MeleeMode>,
     /// Control-beam conversion life-recovery source, if this technology grants one.
@@ -448,8 +443,6 @@ pub(crate) struct SingleSources {
     pub(crate) control_recovery: Option<ControlRecovery>,
     /// Chained-hit bouncing source.
     pub(crate) chain: Option<Chain>,
-    /// Attack-count shield-spawning source.
-    pub(crate) spawn_shield: Option<SpawnShield>,
     /// Ammunition-limited melee-mode source.
     pub(crate) melee: Option<MeleeMode>,
 }
@@ -1066,14 +1059,6 @@ impl TechnologyEffects {
                     recovers_life: row.melee_recovers_life,
                     recovery_ignores_disable: row.melee_recovery_ignores_disable,
                 }),
-                spawn_shield: (row.kind == SPAWN_SHIELD).then(|| SpawnShield {
-                    radius: row.spawn_shield_radius.clone(),
-                    energy: row.spawn_shield_energy.clone(),
-                    attacks: row.spawn_shield_attacks,
-                    increment: row.spawn_shield_attacks_increment,
-                    max: row.spawn_shield_max,
-                    can_disable: !row.ignore_electric_effect,
-                }),
                 chain: (row.kind == CHAIN).then_some(Chain {
                     select_range_q32: row.chain_select_range,
                     preferred_range_q32: row.chain_preferred_range,
@@ -1267,10 +1252,6 @@ impl TechnologyEffects {
             );
             sources.single.chain = sources.single.chain.or(technology.chain);
             sources.single.melee = sources.single.melee.or(technology.melee);
-            first(
-                &mut sources.single.spawn_shield,
-                technology.spawn_shield.as_ref(),
-            );
             sources.single.additional_damage = sources
                 .single
                 .additional_damage
@@ -1519,6 +1500,9 @@ impl TechnologyEffects {
                 .and_then(|technology| technology.provider)
             {
                 providers.entry(provider).or_default().push(id);
+                if provider == EffectProvider::FsmMainHit {
+                    providers.entry(EffectProvider::Fsm).or_default().push(id);
+                }
                 // Secondary-damage technologies can also emit on-hit buffs, so
                 // register them with the buff provider as well.
                 if provider == EffectProvider::SecondaryDamageIntensify {
@@ -1665,6 +1649,17 @@ fn provider_of(
     tech_id: i32,
     behaviors: &mechcore_document::CompiledBehaviorSet,
 ) -> Option<EffectProvider> {
+    // Keep hit callbacks ordered by the technologies subscribing to hits,
+    // independently of other machines attached to the same unit.
+    if behaviors.machines.iter().any(|machine| {
+        machine.bound_tech_ids.contains(&tech_id)
+            && machine
+                .transitions
+                .iter()
+                .any(|tr| tr.on == mechcore_document::FsmEvent::MainHit)
+    }) {
+        return Some(EffectProvider::FsmMainHit);
+    }
     if behaviors.claims_effect_kind(kind) || behaviors.claims_tech_id(tech_id) {
         return Some(EffectProvider::Fsm);
     }
@@ -1698,7 +1693,6 @@ fn provider_of(
         SEARCH_TARGET_MODIFY => EffectProvider::SkillSearchTarget,
         ADDITIONAL_DAMAGE => EffectProvider::AdditionalDamage,
         CHAIN => EffectProvider::IterationHit,
-        SPAWN_SHIELD => EffectProvider::SpawnAdvancedShield,
         MELEE => EffectProvider::MeleeMode,
         BURROW => EffectProvider::Burrow,
         _ => return None,
@@ -1706,7 +1700,7 @@ fn provider_of(
 }
 
 /// Validates provider-specific technology parameters (supported buff-effect
-/// immunity, chaining scope, shield-spawning scope, and target-priority mode).
+/// immunity, chaining scope, and target-priority mode).
 fn provider_source_read(row: &Row<'_>) -> std::result::Result<(), String> {
     if row.kind == IGNORE_BUFF_EFFECT
         && row.ignores_buff_effect
@@ -1721,11 +1715,6 @@ fn provider_source_read(row: &Row<'_>) -> std::result::Result<(), String> {
         Err(format!(
             "technology {} ({}) jumps from its extra skills' hits or prefers no range, which is \
              not measured",
-            row.id, row.name
-        ))
-    } else if row.kind == SPAWN_SHIELD && row.extra_skill_effect {
-        Err(format!(
-            "technology {} ({}) spawns shields from its extra skills' hits, which is not measured",
             row.id, row.name
         ))
     } else if row.kind == SEARCH_TARGET_MODIFY
