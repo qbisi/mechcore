@@ -28,6 +28,7 @@ impl Simulation {
                 EffectProvider::IgnoreBuff => self.enter_ignore_buff_fight(),
                 EffectProvider::SkillSearchTarget => self.enter_life_priority_fight(),
                 EffectProvider::Fsm => self.enter_fsm_fight_early()?,
+                EffectProvider::Buff => self.enter_buff_sources()?,
                 EffectProvider::LifeSteal
                 | EffectProvider::EnergyShield
                 | EffectProvider::SweepSkillIntensify
@@ -35,7 +36,6 @@ impl Simulation {
                 | EffectProvider::SearchTargetSpecific
                 | EffectProvider::AirAttack
                 | EffectProvider::SecondaryDamageIntensify
-                | EffectProvider::Buff
                 | EffectProvider::SupportUnit
                 | EffectProvider::DeadEffect
                 | EffectProvider::MoveAbilitySummon
@@ -64,7 +64,7 @@ impl Simulation {
                 EffectProvider::MechGroup => self.activate_group_unit(unit),
                 EffectProvider::IgnoreBuff => self.add_ignore_buff_unit(unit),
                 EffectProvider::SkillSearchTarget => self.switch_life_priority(unit, true),
-                EffectProvider::Buff => self.activate_buff_cycles(unit),
+                EffectProvider::Buff => self.join_buff_sources(unit)?,
                 EffectProvider::SecondaryDamageIntensify => self.activate_secondary_damage(unit),
                 EffectProvider::DeadEffect => {
                     self.actors
@@ -114,7 +114,9 @@ impl Simulation {
                 EffectProvider::MechGroup => self.deactivate_group_unit(unit),
                 EffectProvider::IgnoreBuff => self.switch_ignore_buff(unit, false),
                 EffectProvider::SkillSearchTarget => self.switch_life_priority(unit, false),
-                EffectProvider::Buff => self.deactivate_buff_cycles(unit),
+                EffectProvider::Buff => {
+                    self.notify_buff_sources(unit, mechcore_document::FsmEvent::Death)?;
+                }
                 EffectProvider::SecondaryDamageIntensify => self.deactivate_secondary_damage(unit),
                 EffectProvider::DeadEffect => {
                     self.actors
@@ -267,7 +269,7 @@ impl Simulation {
             EffectProvider::SupportUnit => self.switch_production(actor_id, on),
             EffectProvider::MoveAbilitySummon => self.switch_surfacing_line(actor_id, on),
             EffectProvider::Buff => {
-                self.switch_buff_cycles(actor_id, on);
+                self.notify_buff_sources(actor_id, if on {mechcore_document::FsmEvent::TechEnable} else {mechcore_document::FsmEvent::TechDisable})?;
                 self.actors.get_mut(&actor_id).expect("actor identity is stable")
                     .secondary_buff_origin_registered = on;
             }
@@ -301,5 +303,58 @@ impl Simulation {
             | EffectProvider::MeleeMode => {}
         }
         Ok(())
+    }
+}
+
+impl Simulation {
+    /// Activates secondary-damage amplification and appends a secondary-damage
+    /// buff hit provider if none is currently tracked (distinct from the
+    /// initial buff-provider registration created during preparation).
+    pub(in crate::fight) fn activate_secondary_damage(&mut self, unit: u64) {
+        let actor = self
+            .actors
+            .get_mut(&unit)
+            .expect("actor identity is stable");
+        actor.skills.main.secondary_damage_enabled =
+            actor.placement.effects.secondary_damage.is_some();
+        if actor.secondary_buff_controller.is_some()
+            || !actor
+                .placement
+                .effects
+                .buff_sources
+                .iter()
+                .any(|source| source.on_second_damage)
+        {
+            return;
+        }
+        actor.secondary_buff_controller = Some(false);
+        for order in actor.skills.hit_provider_orders_mut() {
+            order.retain(|provider| {
+                *provider != crate::modifier::EffectProvider::SecondaryDamageIntensify
+            });
+            order.push(crate::modifier::EffectProvider::SecondaryDamageIntensify);
+        }
+    }
+
+    /// Disables secondary-damage amplification and removes only the specific
+    /// secondary-damage buff controller tracked on the actor, leaving any
+    /// origin controller restored by the buff provider untouched.
+    pub(in crate::fight) fn deactivate_secondary_damage(&mut self, unit: u64) {
+        let actor = self
+            .actors
+            .get_mut(&unit)
+            .expect("actor identity is stable");
+        actor.skills.main.secondary_damage_enabled = false;
+        if let Some(origin) = actor.secondary_buff_controller.take() {
+            if origin {
+                actor.secondary_buff_origin_registered = false;
+            } else {
+                for order in actor.skills.hit_provider_orders_mut() {
+                    order.retain(|provider| {
+                        *provider != crate::modifier::EffectProvider::SecondaryDamageIntensify
+                    });
+                }
+            }
+        }
     }
 }

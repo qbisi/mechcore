@@ -123,6 +123,7 @@ impl BehaviorSet {
     /// references, or exceeds slot limits.
     pub fn compile(&self) -> Result<CompiledBehaviorSet, String> {
         let mut seen_ids = BTreeSet::new();
+        let mut buff_bound = false;
         let mut machines = Vec::with_capacity(self.machines.len());
         for spec in &self.machines {
             if spec.id.trim().is_empty() {
@@ -130,6 +131,11 @@ impl BehaviorSet {
             }
             if !seen_ids.insert(spec.id.clone()) {
                 return Err(format!("duplicate FSM machine id {:?}", spec.id));
+            }
+            if matches!(spec.bind, BehaviorBind::BuffSource)
+                && std::mem::replace(&mut buff_bound, true)
+            {
+                return Err("duplicate buff_source binding".into());
             }
             machines.push(compile_machine(spec)?);
         }
@@ -161,10 +167,35 @@ pub enum SkillEffect {
     Explosion,
 }
 
+/// Source configuration selects the initial trigger policy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BuffTriggerKind {
+    All,
+    Around,
+    Hit,
+    BeHit,
+    Damaged,
+}
+
+/// Target selection for a bound buff application.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BuffTarget {
+    Configured,
+    Members,
+    HitUnits,
+    Attacker,
+    DeferredAttacker,
+    Owner,
+}
+
 /// Which units/technologies an FSM machine attaches to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum BehaviorBind {
+    /// One instance per compiled source, including equipment and secondary hits.
+    BuffSource,
     /// First matching equipped skill, main before extras.
     SkillEffect { effect: SkillEffect },
     /// Attaches to every unit carrying a researched technology whose
@@ -250,6 +281,10 @@ pub enum FsmDomain {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FsmEvent {
+    BuffTick,
+    BuffHit,
+    BuffCounter,
+    BuffDamaged,
     FightStart,
     MidJoin,
     Tick,
@@ -409,6 +444,15 @@ pub struct FsmStateSpec {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FsmGuardSpec {
+    BuffTriggerIs {
+        trigger: BuffTriggerKind,
+    },
+    BuffEnabled,
+    BuffRepeats,
+    BuffDisablesTechnology,
+    BuffSwitchable,
+    BuffUnitOwned,
+    OriginalTeam,
     All {
         guards: Vec<Self>,
     },
@@ -499,6 +543,12 @@ pub struct AreaDamage<V, F> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FsmActionSpec {
+    SetBuffEnabled {
+        enabled: bool,
+    },
+    ApplyBuff {
+        target: BuffTarget,
+    },
     QueueDeathEffect,
     SelfDestruct,
     CreateSkillTerrain,
@@ -626,6 +676,8 @@ pub struct FsmMachineSpec {
 /// Runtime value source resolved at compile time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompiledValue {
+    BuffDelaySteps,
+    BuffIntervalSteps,
     SkillDamageBasis,
     SkillMultiplier,
     SkillSplash,
@@ -674,6 +726,15 @@ pub struct CompiledState {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CompiledGuard {
+    BuffTriggerIs {
+        trigger: BuffTriggerKind,
+    },
+    BuffEnabled,
+    BuffRepeats,
+    BuffDisablesTechnology,
+    BuffSwitchable,
+    BuffUnitOwned,
+    OriginalTeam,
     All(Vec<Self>),
     Any(Vec<Self>),
     Not(Box<Self>),
@@ -720,6 +781,12 @@ pub enum CompiledGuard {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompiledAction {
+    SetBuffEnabled {
+        enabled: bool,
+    },
+    ApplyBuff {
+        target: BuffTarget,
+    },
     QueueDeathEffect,
     SelfDestruct,
     CreateSkillTerrain,
@@ -919,7 +986,7 @@ impl CompiledBehaviorSet {
                     })?;
                     vec![(unit.clone(), format!("{unit}.{tech}"), spec.id, eff_val)]
                 }
-                BehaviorBind::SkillEffect { .. } => Vec::new(),
+                BehaviorBind::BuffSource | BehaviorBind::SkillEffect { .. } => Vec::new(),
                 BehaviorBind::Unit { unit } => {
                     if !machine.tech_param_paths.is_empty()
                         || !machine.tech_level_paths.is_empty()
@@ -1179,8 +1246,7 @@ enum ParamKind {
 }
 
 struct CompileCtx<'a> {
-    skill_bound: bool,
-    multi_source: bool,
+    bind: &'a BehaviorBind,
     requires_single_searcher: bool,
     machine_id: &'a str,
     var_index: &'a BTreeMap<String, u8>,
@@ -1227,7 +1293,14 @@ impl CompileCtx<'_> {
         match expr {
             ValueExprSpec::Literal(v) => Ok(CompiledValue::Literal(*v)),
             ValueExprSpec::Named(raw) => {
-                if self.skill_bound {
+                if matches!(self.bind, BehaviorBind::BuffSource) {
+                    match raw.as_str() {
+                        "buff:delay_steps" => return Ok(CompiledValue::BuffDelaySteps),
+                        "buff:interval_steps" => return Ok(CompiledValue::BuffIntervalSteps),
+                        _ => {}
+                    }
+                }
+                if matches!(self.bind, BehaviorBind::SkillEffect { .. }) {
                     match raw.as_str() {
                         "skill:damage_basis" => return Ok(CompiledValue::SkillDamageBasis),
                         "skill:multiplier_q32" => return Ok(CompiledValue::SkillMultiplier),
@@ -1254,7 +1327,7 @@ impl CompileCtx<'_> {
                     return Ok(CompiledValue::Literal(val));
                 }
                 if let Some(path) = raw.strip_prefix("source:") {
-                    if !self.multi_source || path.is_empty() {
+                    if !matches!(self.bind, BehaviorBind::Sources { .. }) || path.is_empty() {
                         return Err(format!(
                             "FSM {:?}: source fields require a sources binding",
                             self.machine_id
@@ -1264,7 +1337,7 @@ impl CompileCtx<'_> {
                         self.intern_tech_param(path, ParamKind::Scalar)?,
                     ));
                 }
-                if self.multi_source && raw.contains("tech:") {
+                if matches!(self.bind, BehaviorBind::Sources { .. }) && raw.contains("tech:") {
                     return Err(format!(
                         "FSM {:?}: use source fields with a sources binding",
                         self.machine_id
@@ -1303,7 +1376,37 @@ impl CompileCtx<'_> {
         }
     }
 
+    fn validate_guard_binding(&self, spec: &FsmGuardSpec) -> Result<(), String> {
+        if matches!(
+            spec,
+            FsmGuardSpec::BuffTriggerIs { .. }
+                | FsmGuardSpec::BuffEnabled
+                | FsmGuardSpec::BuffDisablesTechnology
+                | FsmGuardSpec::BuffRepeats
+                | FsmGuardSpec::BuffSwitchable
+                | FsmGuardSpec::BuffUnitOwned
+        ) && !matches!(self.bind, BehaviorBind::BuffSource)
+        {
+            return Err(format!(
+                "FSM {:?}: buff guard requires buff_source",
+                self.machine_id
+            ));
+        }
+        if matches!(
+            spec,
+            FsmGuardSpec::BoundMainSkill | FsmGuardSpec::SkillRegistered
+        ) && !matches!(self.bind, BehaviorBind::SkillEffect { .. })
+        {
+            return Err(format!(
+                "FSM {:?}: skill guard requires a skill binding",
+                self.machine_id
+            ));
+        }
+        Ok(())
+    }
+
     fn compile_guard(&mut self, spec: &FsmGuardSpec) -> Result<CompiledGuard, String> {
+        self.validate_guard_binding(spec)?;
         Ok(match spec {
             FsmGuardSpec::All { guards } => CompiledGuard::All(
                 guards
@@ -1320,18 +1423,21 @@ impl CompileCtx<'_> {
             FsmGuardSpec::Not { guard } => CompiledGuard::Not(Box::new(self.compile_guard(guard)?)),
             FsmGuardSpec::BelowMaxLife => CompiledGuard::BelowMaxLife,
             FsmGuardSpec::Underground => CompiledGuard::Underground,
+            FsmGuardSpec::OriginalTeam => CompiledGuard::OriginalTeam,
+            FsmGuardSpec::BuffTriggerIs { trigger } => {
+                CompiledGuard::BuffTriggerIs { trigger: *trigger }
+            }
+            FsmGuardSpec::BuffEnabled => CompiledGuard::BuffEnabled,
+            FsmGuardSpec::BuffDisablesTechnology => CompiledGuard::BuffDisablesTechnology,
+            FsmGuardSpec::BuffRepeats => CompiledGuard::BuffRepeats,
+            FsmGuardSpec::BuffSwitchable => CompiledGuard::BuffSwitchable,
+            FsmGuardSpec::BuffUnitOwned => CompiledGuard::BuffUnitOwned,
             FsmGuardSpec::NotTravelling => CompiledGuard::NotTravelling,
             FsmGuardSpec::IsTravelling => CompiledGuard::IsTravelling,
             FsmGuardSpec::Alive => CompiledGuard::Alive,
             FsmGuardSpec::Invincible => CompiledGuard::Invincible,
             FsmGuardSpec::HasSkillEffect { effect } => {
                 CompiledGuard::HasSkillEffect { effect: *effect }
-            }
-            FsmGuardSpec::BoundMainSkill | FsmGuardSpec::SkillRegistered if !self.skill_bound => {
-                return Err(format!(
-                    "FSM {:?}: skill guard requires a skill binding",
-                    self.machine_id
-                ));
             }
             FsmGuardSpec::BoundMainSkill => CompiledGuard::BoundMainSkill,
             FsmGuardSpec::SkillRegistered => CompiledGuard::SkillRegistered,
@@ -1404,7 +1510,9 @@ impl CompileCtx<'_> {
                 self.machine_id
             )),
             FlagExprSpec::Named(raw)
-                if self.skill_bound && raw == "skill:friendly_fire" && kind == ParamKind::Flag =>
+                if matches!(self.bind, BehaviorBind::SkillEffect { .. })
+                    && raw == "skill:friendly_fire"
+                    && kind == ParamKind::Flag =>
             {
                 Ok(CompiledValue::SkillFriendlyFire)
             }
@@ -1494,6 +1602,10 @@ impl CompileCtx<'_> {
         spec: &FsmActionSpec,
     ) -> Result<CompiledAction, String> {
         Ok(match spec {
+            FsmActionSpec::SetBuffEnabled { enabled } => {
+                CompiledAction::SetBuffEnabled { enabled: *enabled }
+            }
+            FsmActionSpec::ApplyBuff { target } => CompiledAction::ApplyBuff { target: *target },
             FsmActionSpec::SelfDestruct => CompiledAction::SelfDestruct,
             FsmActionSpec::QueueDeathEffect => CompiledAction::QueueDeathEffect,
             FsmActionSpec::CreateSkillTerrain => CompiledAction::CreateSkillTerrain,
@@ -1585,7 +1697,7 @@ impl CompileCtx<'_> {
 }
 
 fn validate_death_actions(tr: &FsmTransitionSpec, ctx: &CompileCtx<'_>) -> Result<(), String> {
-    if tr.on == FsmEvent::SkillRelease && !ctx.skill_bound {
+    if tr.on == FsmEvent::SkillRelease && !matches!(ctx.bind, BehaviorBind::SkillEffect { .. }) {
         return Err(format!(
             "FSM {:?}: skill_release requires a skill binding",
             ctx.machine_id
@@ -1603,12 +1715,60 @@ fn validate_death_actions(tr: &FsmTransitionSpec, ctx: &CompileCtx<'_>) -> Resul
             },
             FsmActionSpec::SelfDestruct => tr.on == FsmEvent::SkillRelease,
             FsmActionSpec::QueueDeathEffect => tr.on == FsmEvent::FatalDamage,
-            FsmActionSpec::CreateSkillTerrain => tr.on == FsmEvent::DeathEffect && ctx.skill_bound,
+            FsmActionSpec::CreateSkillTerrain => {
+                tr.on == FsmEvent::DeathEffect
+                    && matches!(ctx.bind, BehaviorBind::SkillEffect { .. })
+            }
             _ => true,
         };
         if !valid {
             return Err(format!(
                 "FSM {:?}: incompatible action {action:?} for {:?}",
+                ctx.machine_id, tr.on
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_buff_actions(tr: &FsmTransitionSpec, ctx: &CompileCtx<'_>) -> Result<(), String> {
+    use FsmEvent::{BuffCounter, BuffDamaged, BuffHit, BuffTick};
+    let scoped = matches!(tr.on, BuffTick | BuffHit | BuffCounter | BuffDamaged);
+    if (scoped && !matches!(ctx.bind, BehaviorBind::BuffSource))
+        || (matches!(ctx.bind, BehaviorBind::BuffSource)
+            && !scoped
+            && !matches!(
+                tr.on,
+                FsmEvent::FightStart
+                    | FsmEvent::MidJoin
+                    | FsmEvent::TechEnable
+                    | FsmEvent::TechDisable
+                    | FsmEvent::Death
+            ))
+    {
+        return Err(format!(
+            "FSM {:?}: event {:?} incompatible with source binding",
+            ctx.machine_id, tr.on
+        ));
+    }
+    for action in &tr.actions {
+        let valid = match action {
+            FsmActionSpec::SetBuffEnabled { .. } => matches!(ctx.bind, BehaviorBind::BuffSource),
+            FsmActionSpec::ApplyBuff { target } => matches!(
+                (tr.on, target),
+                (BuffTick, BuffTarget::Configured | BuffTarget::Members)
+                    | (BuffHit, BuffTarget::HitUnits)
+                    | (
+                        BuffCounter,
+                        BuffTarget::Attacker | BuffTarget::DeferredAttacker
+                    )
+                    | (BuffDamaged, BuffTarget::Owner)
+            ),
+            _ => true,
+        };
+        if !valid {
+            return Err(format!(
+                "FSM {:?}: incompatible buff action for {:?}",
                 ctx.machine_id, tr.on
             ));
         }
@@ -1663,6 +1823,7 @@ fn compile_transition(
         .as_ref()
         .map(|g| ctx.compile_guard(g))
         .transpose()?;
+    validate_buff_actions(tr, ctx)?;
     validate_death_actions(tr, ctx)?;
     if tr.on != FsmEvent::RecentTargetDeath
         && tr
@@ -1719,6 +1880,16 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
         ));
     }
 
+    if matches!(spec.bind, BehaviorBind::BuffSource)
+        && (spec.phase != FsmPhase::None
+            || spec.export_elapsed_var.is_some()
+            || spec.states.iter().any(|s| s.hit_history.is_some()))
+    {
+        return Err(format!(
+            "FSM {:?}: buff_source requires provider events and private state",
+            spec.id
+        ));
+    }
     let mut var_index = BTreeMap::new();
     let mut initial_vars = [0i64; MAX_FSM_VARS];
     for (idx, (name, &init)) in spec.vars.iter().enumerate() {
@@ -1728,8 +1899,7 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
     }
 
     let mut ctx = CompileCtx {
-        skill_bound: matches!(spec.bind, BehaviorBind::SkillEffect { .. }),
-        multi_source: matches!(spec.bind, BehaviorBind::Sources { .. }),
+        bind: &spec.bind,
         requires_single_searcher: false,
         machine_id: &spec.id,
         var_index: &var_index,
@@ -1811,7 +1981,10 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
 
     if matches!(
         spec.bind,
-        BehaviorBind::Unit { .. } | BehaviorBind::Sources { .. } | BehaviorBind::SkillEffect { .. }
+        BehaviorBind::BuffSource
+            | BehaviorBind::Unit { .. }
+            | BehaviorBind::Sources { .. }
+            | BehaviorBind::SkillEffect { .. }
     ) && (spec.invert_air_targeting
         || spec.transitions.iter().any(|tr| {
             matches!(
@@ -1885,7 +2058,7 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
 
     if matches!(
         spec.bind,
-        BehaviorBind::Unit { .. } | BehaviorBind::SkillEffect { .. }
+        BehaviorBind::BuffSource | BehaviorBind::Unit { .. } | BehaviorBind::SkillEffect { .. }
     ) && (!ctx.tech_param_paths.is_empty()
         || !ctx.tech_level_paths.is_empty()
         || !ctx.tech_terrain_paths.is_empty()
@@ -2042,6 +2215,30 @@ mod tests {
             serde_json::json!({"amount":false}),
         ] {
             assert!(machine.resolve_scalars("demo", 1, &invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn buff_actions_require_a_unique_source_and_matching_event() {
+        let json = r#"{"schema_version":1,"machines":[{
+            "id":"source","bind":{"kind":"buff_source"},
+            "initial":"ready","states":[{"name":"ready"}],
+            "transitions":[{"on":"buff_tick","from":["*"],"guard":{"op":"buff_enabled"},
+                "actions":[{"op":"apply_buff","target":"members"}]}]
+        }]}"#;
+        let mut set = BehaviorSet::from_json(json).unwrap();
+        let mut other = set.machines[0].clone();
+        other.id = "other".into();
+        set.machines.push(other);
+        assert!(set.compile().is_err());
+        for invalid in [
+            json.replace("buff_tick", "buff_hit"),
+            json.replace("buff_tick", "tech_enable"),
+            json.replace("members", "attacker"),
+            json.replace(r#""kind":"buff_source""#, r#""kind":"unit","unit":"test""#),
+            json.replace("buff_enabled", "unknown_guard"),
+        ] {
+            assert!(BehaviorSet::from_json(&invalid).is_err());
         }
     }
 

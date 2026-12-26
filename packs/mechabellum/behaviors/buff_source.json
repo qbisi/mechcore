@@ -1,0 +1,146 @@
+{
+  "schema_version": 1,
+  "machines": [
+    {
+      "id": "buff_source_fsm",
+      "bind": {"kind": "buff_source"},
+      "vars": {"elapsed": 0, "frame": 0},
+      "initial": "idle",
+      "states": [{"name": "idle"}, {"name": "delay"}, {"name": "repeat"}, {"name": "starting"}, {"name": "tracking"}],
+      "transitions": [
+        {
+          "on": "fight_start",
+          "from": ["*"],
+          "guard": {"op": "all", "guards": [{"op": "not_travelling"}, {"op": "buff_trigger_is", "trigger": "all"}]},
+          "to": "delay"
+        },
+        {
+          "on": "fight_start",
+          "from": ["*"],
+          "guard": {"op": "all", "guards": [{"op": "not_travelling"}, {"op": "buff_trigger_is", "trigger": "around"}]},
+          "to": "starting"
+        },
+        {"on": "death", "from": ["*"], "actions": [{"op": "set_buff_enabled", "enabled": false}]},
+        {
+          "on": "tech_disable",
+          "from": ["*"],
+          "guard": {"op": "buff_switchable"},
+          "actions": [{"op": "set_buff_enabled", "enabled": false}]
+        },
+        {
+          "on": "tech_enable",
+          "from": ["delay", "repeat"],
+          "guard": {"op": "all", "guards": [{"op": "buff_switchable"}, {"op": "not", "guard": {"op": "buff_enabled"}}]},
+          "actions": [{"op": "set_var", "var": "elapsed", "value": 0}]
+        },
+        {
+          "on": "tech_enable",
+          "from": ["*"],
+          "guard": {"op": "buff_switchable"},
+          "actions": [{"op": "set_buff_enabled", "enabled": true}]
+        },
+        {
+          "on": "mid_join",
+          "from": ["*"],
+          "guard": {"op": "all", "guards": [{"op": "buff_unit_owned"}, {"op": "not", "guard": {"op": "original_team"}}]},
+          "stop": true
+        },
+        {
+          "on": "mid_join",
+          "from": ["*"],
+          "guard": {"op": "not", "guard": {"op": "buff_enabled"}},
+          "actions": [{"op": "set_var", "var": "elapsed", "value": 0}]
+        },
+        {"on": "mid_join", "from": ["*"], "actions": [{"op": "set_buff_enabled", "enabled": true}]},
+        {"on": "mid_join", "from": ["*"], "guard": {"op": "buff_trigger_is", "trigger": "all"}, "to": "delay"},
+        {
+          "on": "mid_join",
+          "from": ["*"],
+          "guard": {"op": "buff_trigger_is", "trigger": "around"},
+          "to": "starting"
+        },
+        {
+          "on": "buff_tick",
+          "from": ["*"],
+          "guard": {"op": "not", "guard": {"op": "buff_enabled"}},
+          "stop": true
+        },
+        {
+          "on": "buff_tick",
+          "from": ["delay", "repeat"],
+          "actions": [{"op": "add_var", "var": "elapsed", "value": 1}]
+        },
+        {
+          "on": "buff_tick",
+          "from": ["delay"],
+          "guard": {
+            "op": "all",
+            "guards": [
+              {"op": "var_cmp", "var": "elapsed", "cmp": "ge", "rhs": "buff:delay_steps"},
+              {"op": "buff_repeats"}
+            ]
+          },
+          "to": "repeat",
+          "actions": [
+            {"op": "sub_var", "var": "elapsed", "value": "buff:delay_steps"},
+            {"op": "apply_buff", "target": "configured"}
+          ]
+        },
+        {
+          "on": "buff_tick",
+          "from": ["delay"],
+          "guard": {"op": "var_cmp", "var": "elapsed", "cmp": "ge", "rhs": "buff:delay_steps"},
+          "to": "idle",
+          "actions": [{"op": "set_var", "var": "elapsed", "value": 0}, {"op": "apply_buff", "target": "configured"}]
+        },
+        {
+          "on": "buff_tick",
+          "from": ["repeat"],
+          "guard": {"op": "var_cmp", "var": "elapsed", "cmp": "ge", "rhs": "buff:interval_steps"},
+          "actions": [
+            {"op": "sub_var", "var": "elapsed", "value": "buff:interval_steps"},
+            {"op": "apply_buff", "target": "configured"}
+          ]
+        },
+        {"on": "buff_tick", "from": ["starting"], "to": "tracking"},
+        {"on": "buff_tick", "from": ["tracking"], "actions": [{"op": "add_var", "var": "frame", "value": 1}]},
+        {
+          "on": "buff_tick",
+          "from": ["tracking"],
+          "guard": {"op": "var_cmp", "var": "frame", "cmp": "ge", "rhs": 8},
+          "actions": [{"op": "apply_buff", "target": "members"}]
+        },
+        {
+          "on": "buff_hit",
+          "from": ["*"],
+          "guard": {"op": "any", "guards": [{"op": "not", "guard": {"op": "buff_switchable"}}, {"op": "tech_enabled"}]},
+          "actions": [{"op": "apply_buff", "target": "hit_units"}]
+        },
+        {
+          "on": "buff_counter",
+          "from": ["*"],
+          "guard": {"op": "any", "guards": [{"op": "not", "guard": {"op": "buff_enabled"}}, {"op": "is_travelling"}]},
+          "stop": true
+        },
+        {
+          "on": "buff_counter",
+          "from": ["*"],
+          "guard": {"op": "buff_disables_technology"},
+          "actions": [{"op": "apply_buff", "target": "deferred_attacker"}],
+          "stop": true
+        },
+        {
+          "on": "buff_counter",
+          "from": ["*"],
+          "actions": [{"op": "apply_buff", "target": "attacker"}]
+        },
+        {
+          "on": "buff_damaged",
+          "from": ["*"],
+          "guard": {"op": "all", "guards": [{"op": "buff_enabled"}, {"op": "not_travelling"}]},
+          "actions": [{"op": "apply_buff", "target": "owner"}]
+        }
+      ]
+    }
+  ]
+}

@@ -1,12 +1,13 @@
 //! Generic declarative FSM runtime executing `ModPack`
 //! `behaviors_v1` machines inside a battle [`Simulation`].
 //!
-//! Each bound unit owns an inline [`FsmInstance`] with at most
+//! Each unit or source binding owns an inline [`FsmInstance`] with at most
 //! [`MAX_FSM_VARS`] Q32.32/integer registers. Machines run strictly in
 //! deterministic phase and registration order and drive only neutral engine
 //! primitives (stat overlays, visibility, motion state, and `GRTimer`).
 
 mod area;
+mod buffs;
 mod death;
 mod hits;
 
@@ -23,12 +24,19 @@ use mechcore_document::{
 use super::*;
 use crate::data::{Channel, Correction, Entry, Index, OverlaySource};
 use crate::modifier::BehaviorSource;
+pub(in crate::fight) use buffs::BuffSlot;
 
 /// Timer callbacks may register more timers during the same queue pass.
 /// Always leave at least one tick before the new callback can fire.
 fn timer_due(now: u64, delay: i64, updating: bool) -> u64 {
     let steps = math::seconds_q32_to_steps(delay.max(0));
     now.saturating_add(steps.saturating_sub(u64::from(updating)).max(1))
+}
+
+enum ActionContext<'a> {
+    Buff(buffs::BuffContext<'a>),
+    SkillRelease(&'a mut Vec<Event>),
+    Hit(area::HitContext<'a>),
 }
 
 type TickOrder = ((u32, i64, i64), u64, usize);
@@ -53,6 +61,7 @@ pub(in crate::fight) struct FsmRuntime {
     terrains: Arc<crate::compiled_catalog::FsmTerrains>,
     instances: Vec<FsmInstance>,
     by_unit: BTreeMap<u64, Arc<Vec<usize>>>,
+    buff_order: Vec<(u32, u64, usize)>,
     pending_deaths: Vec<death::DeferredDeath>,
     lethal_listeners: BTreeMap<u64, Arc<Vec<usize>>>,
     hits: hits::HitSubscriptions,
@@ -68,6 +77,7 @@ impl FsmRuntime {
             terrains: Arc::clone(&catalog.fsm_terrains),
             instances: Vec::new(),
             by_unit: BTreeMap::new(),
+            buff_order: Vec::new(),
             pending_deaths: Vec::new(),
             lethal_listeners: BTreeMap::new(),
             hits: hits::HitSubscriptions::default(),
@@ -142,6 +152,7 @@ const fn map_stat(stat: FsmOverlayStat) -> Index {
 
 #[derive(Debug, Clone, Copy)]
 enum FsmMatch {
+    Buff(usize),
     Skill(SkillSlot),
     Unit,
     Tech(i32),
@@ -151,7 +162,7 @@ enum FsmMatch {
 impl FsmMatch {
     const fn tech_id(self) -> Option<i32> {
         match self {
-            Self::Unit | Self::Skill(_) | Self::Equipment(_) => None,
+            Self::Buff(_) | Self::Unit | Self::Skill(_) | Self::Equipment(_) => None,
             Self::Tech(id) => Some(id),
         }
     }
@@ -181,6 +192,7 @@ impl Simulation {
                     BehaviorSource::Equipment(id) => FsmMatch::Equipment(id),
                 },
             ),
+            BehaviorBind::BuffSource => None, // registered per source at the provider boundary
             BehaviorBind::SkillEffect { effect } => actor.effect_slot(*effect).map(FsmMatch::Skill),
             BehaviorBind::Unit { unit: slug } => {
                 (actor.placement.type_name == *slug).then_some(FsmMatch::Unit)
@@ -196,6 +208,20 @@ impl Simulation {
                 }
             }
         }
+        let idx = self.push_instance(unit, machine_idx, binding);
+        let machine = &self.fsm.behaviors.machines[machine_idx];
+        if machine
+            .transitions
+            .iter()
+            .any(|tr| tr.on == FsmEvent::LethalHit)
+        {
+            Arc::make_mut(self.fsm.lethal_listeners.entry(unit).or_default()).push(idx);
+        }
+        Arc::make_mut(self.fsm.by_unit.entry(unit).or_default()).push(idx);
+        idx
+    }
+
+    fn push_instance(&mut self, unit: u64, machine_idx: usize, binding: FsmMatch) -> usize {
         let machine = &self.fsm.behaviors.machines[machine_idx];
         let idx = self.fsm.instances.len();
         self.fsm.instances.push(FsmInstance {
@@ -207,14 +233,6 @@ impl Simulation {
             overlays_applied: false,
             active_timer: None,
         });
-        if machine
-            .transitions
-            .iter()
-            .any(|tr| tr.on == FsmEvent::LethalHit)
-        {
-            Arc::make_mut(self.fsm.lethal_listeners.entry(unit).or_default()).push(idx);
-        }
-        Arc::make_mut(self.fsm.by_unit.entry(unit).or_default()).push(idx);
         idx
     }
 
@@ -533,7 +551,7 @@ impl Simulation {
         inst_idx: usize,
         event: FsmEvent,
         damage_actual: i64,
-        mut hit: Option<&mut area::ActionContext<'_>>,
+        mut hit: Option<&mut ActionContext<'_>>,
     ) -> Result<()> {
         let machine_idx = self.fsm.instances[inst_idx].machine_idx;
         let behaviors = Arc::clone(&self.fsm.behaviors);
@@ -588,6 +606,9 @@ impl Simulation {
     fn resolve_fsm_value(&self, inst_idx: usize, val: CompiledValue) -> i64 {
         let inst = &self.fsm.instances[inst_idx];
         match val {
+            CompiledValue::BuffDelaySteps | CompiledValue::BuffIntervalSteps => {
+                self.buff_steps(inst_idx, val)
+            }
             CompiledValue::SkillDamageBasis
             | CompiledValue::SkillMultiplier
             | CompiledValue::SkillSplash
@@ -601,7 +622,7 @@ impl Simulation {
                 let values = match inst.binding {
                     FsmMatch::Tech(id) => &m.tech_params[&id],
                     FsmMatch::Equipment(id) => &m.equipment_params[&id],
-                    FsmMatch::Unit | FsmMatch::Skill(_) => {
+                    FsmMatch::Buff(_) | FsmMatch::Unit | FsmMatch::Skill(_) => {
                         unreachable!("scalar fields require a source")
                     }
                 };
@@ -633,6 +654,15 @@ impl Simulation {
                 .iter()
                 .any(|g| self.eval_fsm_guard(inst_idx, g, damage_actual)),
             CompiledGuard::Not(inner) => !self.eval_fsm_guard(inst_idx, inner, damage_actual),
+            CompiledGuard::OriginalTeam => {
+                self.actors[&unit].original_team == self.actors[&unit].placement.team
+            }
+            CompiledGuard::BuffTriggerIs { .. }
+            | CompiledGuard::BuffDisablesTechnology
+            | CompiledGuard::BuffEnabled
+            | CompiledGuard::BuffRepeats
+            | CompiledGuard::BuffSwitchable
+            | CompiledGuard::BuffUnitOwned => self.buff_guard(inst_idx, guard),
             CompiledGuard::BelowMaxLife => {
                 let actor = &self.actors[&unit];
                 actor.life < actor.stats.max_life()
@@ -889,11 +919,32 @@ impl Simulation {
         };
     }
 
+    fn exec_context_action(
+        &mut self,
+        idx: usize,
+        action: CompiledAction,
+        context: &mut ActionContext<'_>,
+    ) -> Result<()> {
+        match (action, context) {
+            (CompiledAction::ApplyBuff { target }, ActionContext::Buff(ctx)) => {
+                self.apply_source_buff(idx, target, ctx)
+            }
+            (CompiledAction::SelfDestruct, ActionContext::SkillRelease(events)) => {
+                self.self_destruct(idx, events);
+                Ok(())
+            }
+            (CompiledAction::AreaDamage(spec), ActionContext::Hit(hit)) => {
+                self.fsm_area_damage(idx, spec, hit)
+            }
+            _ => unreachable!("validated event and action"),
+        }
+    }
+
     fn exec_fsm_action(
         &mut self,
         inst_idx: usize,
         action: CompiledAction,
-        hit: Option<&mut area::ActionContext<'_>>,
+        hit: Option<&mut ActionContext<'_>>,
     ) -> Result<()> {
         let unit = self.fsm.instances[inst_idx].unit;
         let value_of = |v| self.resolve_fsm_value(inst_idx, v);
@@ -914,7 +965,10 @@ impl Simulation {
                     self.enter_motion_idle(unit);
                 }
             }
-            CompiledAction::SelfDestruct | CompiledAction::AreaDamage(_) => {
+            CompiledAction::SetBuffEnabled { enabled } => self.set_buff_enabled(inst_idx, enabled),
+            CompiledAction::ApplyBuff { .. }
+            | CompiledAction::SelfDestruct
+            | CompiledAction::AreaDamage(_) => {
                 self.exec_context_action(inst_idx, action, hit.expect("validated action context"))?;
             }
             CompiledAction::QueueDeathEffect => self.queue_death_effect(inst_idx, None),

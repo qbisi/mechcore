@@ -7,11 +7,6 @@ pub(super) enum Center {
     Owner { remaining_life: i64 },
 }
 
-pub(super) enum ActionContext<'a> {
-    SkillRelease(&'a mut Vec<Event>),
-    Hit(HitContext<'a>),
-}
-
 pub(super) struct HitContext<'a> {
     pub(super) center: Center,
     pub(super) ends: &'a mut Struck,
@@ -89,25 +84,7 @@ impl Simulation {
         }
     }
 
-    pub(super) fn exec_context_action(
-        &mut self,
-        idx: usize,
-        action: CompiledAction,
-        context: &mut ActionContext<'_>,
-    ) -> Result<()> {
-        match (action, context) {
-            (CompiledAction::SelfDestruct, ActionContext::SkillRelease(events)) => {
-                self.self_destruct(idx, events);
-                Ok(())
-            }
-            (CompiledAction::AreaDamage(spec), ActionContext::Hit(hit)) => {
-                self.fsm_area_damage(idx, spec, hit)
-            }
-            _ => unreachable!("validated event and action"),
-        }
-    }
-
-    fn fsm_area_damage(
+    pub(super) fn fsm_area_damage(
         &mut self,
         idx: usize,
         spec: AreaDamage<CompiledValue, CompiledValue>,
