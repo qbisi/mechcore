@@ -479,7 +479,7 @@ impl Simulation {
     fn rebirth_mech(&mut self, task: &Task, follow: Option<u64>) -> Result<()> {
         // Restore team conversion if the unit died while mind-controlled.
         if let Some(team) = task.rebirth_to {
-            self.actor_change_team(task.unit, team);
+            self.actor_change_team(task.unit, team)?;
             self.returned_dead.remove(&task.unit);
             self.actors
                 .get_mut(&task.unit)

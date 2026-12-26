@@ -1,57 +1,46 @@
-//! Preemptive proximity/trigger skills (self-centered area-of-effect, support, rocket punch).
+//! Preemptive proximity/trigger skills (self-centered area-of-effect, support,
+//! and FSM-gated threshold triggers).
 //!
 //! A non-permanent preemptive skill starts only when no preemptive skill is
 //! already running, the main skill is at rest, its own target is in range, and
-//! any kind-specific condition (enemy count within radius, life threshold, or
-//! production gate) is met. Upon leaving idle it temporarily locks the main
-//! skill, takes control of movement/search, performs its attack, and restores
-//! the main skill upon returning to idle.
+//! any kind-specific condition (enemy count within radius, production gate, or
+//! declarative `slot_start_check`) is met.
 
 use super::*;
 
 impl Simulation {
-    /// Checks kind-specific start preconditions for a skill (around, rocket
-    /// punch, or support); all other skills pass unconditionally.
+    /// Checks start preconditions for a skill (around, support, or FSM-gated
+    /// `slot_start_check`); all other skills pass unconditionally.
     pub(in crate::fight) fn may_start_attack(&mut self, skill_ref: SkillRef) -> bool {
+        if self.fsm_slot_has_start_check(skill_ref) {
+            return self.fsm_slot_start_check(skill_ref);
+        }
         match (self.skill(skill_ref).kind, skill_ref.owner) {
             (SkillKind::Around, _) => self.around_may_start(skill_ref),
-            _ if self.rocket_punch(skill_ref).is_some() => self.rocket_punch_may_start(skill_ref),
             (SkillKind::Support, FightActorRef::Unit(actor_id)) => self.support_gate(actor_id),
             (SkillKind::Support, FightActorRef::Building(_)) => false,
             _ => true,
         }
     }
 
-    /// Returns whether `skill_ref` is any preemptive skill (around, support,
-    /// rocket punch, or permanent preemptive).
+    /// Returns whether `skill_ref` currently holds the unit's main-slot
+    /// preemption lease (transient or permanent).
     pub(in crate::fight) fn skill_is_preemptive(&self, skill_ref: SkillRef) -> bool {
-        let SkillSlot::Extra(index) = skill_ref.slot else {
-            return false;
-        };
-        let extra = &self.skills(skill_ref.owner).extras[index];
-        matches!(extra.skill.kind, SkillKind::Around | SkillKind::Support)
-            || extra.rules.preemptive.is_some()
-            || extra.rules.rocket_punch.is_some()
+        matches!(
+            skill_ref.slot,
+            SkillSlot::Extra(index)
+                if self.skills(skill_ref.owner).active_preemptive_extra() == Some(index)
+        )
     }
 
-    /// Returns whether a non-permanent preemptive skill temporarily replaces
-    /// the main skill while active and restores it on returning to idle.
+    /// Returns whether a fast-path non-permanent preemptive skill (around or
+    /// support) temporarily replaces the main skill while active and restores
+    /// it on returning to idle.
     pub(in crate::fight) fn takes_main_place(&self, skill_ref: SkillRef) -> bool {
         matches!(
             self.skill(skill_ref).kind,
             SkillKind::Around | SkillKind::Support
-        ) || self.rocket_punch(skill_ref).is_some()
-    }
-
-    /// Returns the rocket-punch config if `skill_ref` is a rocket-punch skill.
-    fn rocket_punch(&self, skill_ref: SkillRef) -> Option<&crate::rules::RocketPunch> {
-        let SkillSlot::Extra(index) = skill_ref.slot else {
-            return None;
-        };
-        self.skills(skill_ref.owner).extras[index]
-            .rules
-            .rocket_punch
-            .as_ref()
+        )
     }
 
     /// Shared preemptive start check: no preemptive skill active, main skill
@@ -69,40 +58,6 @@ impl Simulation {
                 .skill(skill_ref)
                 .attack_target()
                 .is_some_and(|target| self.target_in_attack_range(skill_ref, target))
-    }
-
-    /// Rocket-punch start check: shared preemptive check, remaining trigger
-    /// charges, and current life ratio at or below this trigger's threshold.
-    fn rocket_punch_may_start(&self, skill_ref: SkillRef) -> bool {
-        let (FightActorRef::Unit(actor_id), SkillSlot::Extra(index)) =
-            (skill_ref.owner, skill_ref.slot)
-        else {
-            return false;
-        };
-        if !self.preemptive_may_start(skill_ref) {
-            return false;
-        }
-        let actor = &self.actors[&actor_id];
-        let extra = &actor.skills.extras[index];
-        let Some(punch) = &extra.rules.rocket_punch else {
-            return false;
-        };
-        if extra.punches >= punch.trigger_count {
-            return false;
-        }
-        let max_life = actor.stats.max_life();
-        if max_life <= 0 {
-            return false;
-        }
-        let Ok(share_q32) = i64::try_from((i128::from(actor.life) << 32) / i128::from(max_life))
-        else {
-            return false;
-        };
-        let condition_q32 = usize::try_from(extra.punches)
-            .ok()
-            .and_then(|punch_index| punch.life_conditions.get(punch_index))
-            .map_or(0, |&condition| crate::rules::readable_q32(condition));
-        fpoint_less_or_equal(share_q32, condition_q32)
     }
 
     /// Proximity-AoE start check: requires at least `target_count` eligible

@@ -19,6 +19,23 @@ impl Actor {
                 .iter()
                 .position(|s| s.rules.explosion.is_some())
                 .map(SkillSlot::Extra),
+            SkillEffect::ThresholdTrigger => self
+                .skills
+                .extras
+                .iter()
+                .position(|s| s.rules.rocket_punch.is_some())
+                .map(SkillSlot::Extra),
+            SkillEffect::LifePreemptive => self
+                .skills
+                .extras
+                .iter()
+                .position(|s| {
+                    s.rules
+                        .preemptive
+                        .as_ref()
+                        .is_some_and(|pre| pre.life_below.is_some())
+                })
+                .map(SkillSlot::Extra),
         }
     }
 }
@@ -76,7 +93,7 @@ impl Simulation {
                     let mut context = self.event_context(
                         unit,
                         FsmEvent::SkillRelease,
-                        Some(ActionContext::SkillRelease(events)),
+                        Some(ActionContext::Events(events)),
                     );
                     self.dispatch_with_context(idx, &mut context)?;
                 }

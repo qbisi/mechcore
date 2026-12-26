@@ -87,14 +87,18 @@ impl Simulation {
             )?;
         }
         // Non-permanent preemptive hooks: take over main skill on leaving idle,
-        // restore it on returning to idle.
+        // restore it on returning to idle (fast-path around/support or FSM-bound).
+        let is_idle = matches!(self.skill(skill_ref).state, SkillState::Idle { .. });
         if self.takes_main_place(skill_ref) {
-            let is_idle = matches!(self.skill(skill_ref).state, SkillState::Idle { .. });
             if was_idle && !is_idle {
                 self.preemptive_leaves_idle(skill_ref, target_search_order)?;
             } else if !was_idle && is_idle {
                 self.preemptive_enters_idle(actor_id, index);
             }
+        } else if was_idle && !is_idle {
+            self.fsm_slot_leave_idle(skill_ref, target_search_order)?;
+        } else if !was_idle && is_idle {
+            self.fsm_slot_enter_idle(actor_id, skill_ref.slot)?;
         }
         if !self.actors[&actor_id].alive() {
             return Ok(());

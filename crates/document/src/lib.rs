@@ -72,7 +72,8 @@ pub use behaviors::{
     CompiledBehaviorSet, CompiledGuard, CompiledMachine, CompiledOverlay, CompiledState,
     CompiledTransition, CompiledValue, FsmActionSpec, FsmCmpOp, FsmEvent, FsmGuardSpec,
     FsmMachineSpec, FsmOverlayChannel, FsmOverlayMode, FsmOverlaySpec, FsmOverlayStat, FsmPhase,
-    FsmStateSpec, FsmTransitionSpec, FsmVisibility, MAX_FSM_STATES, MAX_FSM_VARS, ValueExprSpec,
+    FsmPreemptKind, FsmSlotTarget, FsmStateSpec, FsmTransitionSpec, FsmVisibility, MAX_FSM_STATES,
+    MAX_FSM_VARS, ValueExprSpec,
 };
 pub use build_catalog::{BuildCatalog, ContraptionKind};
 pub use catalog::{

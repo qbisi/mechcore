@@ -455,8 +455,6 @@ pub(in crate::fight) struct ExtraSkill {
     /// The first of the row's weapons this skill fires: the first of its own
     /// for a standalone row, the first of every other.
     pub(in crate::fight) weapon: usize,
-    /// Rocket-punch attack count performed this fight; reset at fight exit.
-    pub(in crate::fight) punches: u32,
 }
 
 impl SkillManager {
@@ -505,6 +503,23 @@ impl SkillManager {
             }) => Some(index),
             _ => None,
         }
+    }
+
+    /// Locks `slot`, clearing its targets and stopping any running performer.
+    pub(in crate::fight) fn lock_slot(&mut self, slot: SkillSlot) {
+        preemptive::lock(self.get_mut(slot));
+    }
+
+    /// Unlocks `slot` into idle, clearing stale targets and resetting search time.
+    pub(in crate::fight) fn unlock_slot(&mut self, slot: SkillSlot) {
+        preemptive::unlock(self.get_mut(slot));
+    }
+
+    /// Resets `slot` through lock -> unlock so targets clear and search restarts.
+    pub(in crate::fight) fn reset_slot(&mut self, slot: SkillSlot) {
+        let skill = self.get_mut(slot);
+        preemptive::lock(skill);
+        preemptive::unlock(skill);
     }
 
     /// Attempts to acquire the unique main-slot preemption lock for `holder`.
@@ -1864,10 +1879,16 @@ impl Simulation {
     ) -> Result<()> {
         let was_moving = motion_before == MotionState::Moving;
         if let SkillSlot::Extra(_) = self.actors[&actor_id].motion.attacker
-            // A melee skill that took over as a skill ran the rounds out
-            // stopped the motion for its transition (`ChangeToStopState`),
-            // which stands.
-            && self.actors[&actor_id].melee_transition_at.is_none()
+            // A permanent preemptive takeover that locked itself to stop motion
+            // for a transition (`ChangeToStopState`) keeps that stop even if
+            // another extra skill searches and claims `motion.attacker` in the
+            // same tick.
+            && self.actors[&actor_id]
+                .skills
+                .permanent_preemptive_extra()
+                .is_none_or(|p| {
+                    self.actors[&actor_id].skills.extras[p].skill.state != SkillState::Locked
+                })
         {
             // The main skill letting its target go idles the motion in its
             // own update here, where the build's motion asks its attacker as
@@ -1890,7 +1911,7 @@ impl Simulation {
         }
         // Preemptive-skill transitions resolve at the end of skill updates,
         // before motion updates.
-        self.update_preemptive(actor_id, events)?;
+        self.fsm_preemptive_check(actor_id, events)?;
         if let Flow::Done = self.update_transition(actor_id)? {
             // A running transition handles the entire motion update.
         } else if let Some(update) = update {

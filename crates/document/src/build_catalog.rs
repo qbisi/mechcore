@@ -1875,6 +1875,10 @@ impl TechnologyEffectRow {
             effect["repair_air"] = self.repair_air.into();
             effect["repair_only_mech"] = self.repair_only_mech.into();
         }
+        if self.melee_skill != 0 {
+            effect["melee_recovers_life"] = self.melee_recovers_life.into();
+            effect["melee_recovery_ignores_disable"] = self.melee_recovery_ignores_disable.into();
+        }
         Ok(effect)
     }
 }

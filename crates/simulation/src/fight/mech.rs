@@ -113,8 +113,6 @@ impl Actor {
             life_priority: false,
             chain_records: super::chain::ChainRecords::default(),
             ammo,
-            melee_transition_at: None,
-            melee_written: false,
             body_disabled: false,
             important_effect_enabled: placement.effects.important,
             important_registered: placement.effects.important,
@@ -951,7 +949,6 @@ fn extra_skills<'a>(
                     dead_fire: weapon.dead_fire,
                     skill_corrections: weapon.skill_corrections.clone(),
                     weapon: index * per_skill,
-                    punches: 0,
                 }
             })
         })
