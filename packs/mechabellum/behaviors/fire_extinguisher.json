@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "machines": [
+    {
+      "id": "fire_extinguisher_fsm",
+      "bind": { "kind": "tech_kind", "effect_kind": "clearRangeItemTechDatas" },
+      "phase": "after_collisions",
+      "initial": "ready",
+      "states": [{ "name": "ready" }],
+      "transitions": [
+        {
+          "on": "tick",
+          "from": ["ready"],
+          "guard": {
+            "op": "all",
+            "guards": [
+              { "op": "tick_mod", "period": 2, "offset": 1 },
+              { "op": "alive" },
+              { "op": "not_travelling" },
+              { "op": "tech_enabled" }
+            ]
+          },
+          "actions": [
+            {
+              "op": "clear_terrain",
+              "kinds": "tech:clear_range_item_types",
+              "radius_m": "tech:clear_radius",
+              "add_collision_floor": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
