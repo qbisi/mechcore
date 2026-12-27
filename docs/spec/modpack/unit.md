@@ -34,13 +34,12 @@
 
 ## 通用战斗字段
 
-武器技能逻辑定义在独立分片 [`data/skills.json`](skills.md) 中，单位条目通过 `skill_slots` 挂载技能槽并可选声明 `ammo_pools`；旧内联字段（`main_skill`、`attack`、`extra_weapons`、顶层 `explosion`）已被移除，出现任一旧字段将在加载期直接拒绝。
+武器技能逻辑定义在独立分片 [`data/skills.json`](skills.md) 中，单位条目通过 `skill_slots` 挂载技能槽；旧内联字段（`main_skill`、`attack`、`extra_weapons`、顶层 `explosion`、`ammo_pools`）已被移除，出现任一旧字段将在加载期直接拒绝。
 
 | 字段 | 含义 |
 | --- | --- |
 | 映射键、`id` | 分别对应布局中的规范单位名与 MCFR 中的 `unit_type_id`。 |
 | `skill_slots` | 单位声明的技能槽映射（键为宿主内唯一 `slot_id`），包含恰好 1 个 `role: "main"` 主槽与 0..N 个 `role: "extra"` 副槽；每个槽位绑定 `data/skills.json` 中的 `skill` slug、更新顺序 `order`、解锁条件 `unlock`、初始状态 `initial_state`、传送延迟 `deferred_on_travel`、跨槽调度 `scheduling`、炮口硬件拓扑 `topology`、可选 `join_group` 覆写 `overrides` 与策略 `policy`。完整契约见 [`skills.md`](skills.md)。 |
-| `ammo_pools` | 可选共享弹药池映射（键为 `pool_id`），声明基础弹量 `base` 与按已解锁 `slot_id` 累加的 `bonus_by_slot`，供技能槽通过 `policy.ammo_pool` 共享扣减并由 [`behaviors_v1`](fsm.md) 监控耗尽切换。省略表示无共享弹药池。 |
 | `formation.members` | 单个编队创建的机甲成员数量。 |
 | `formation.slot_size` | 成员网格槽位尺寸，用于推导编队行列数。 |
 | `formation.footprint` | 单位卡牌基础宽深，用于生成各成员相对坐标。 |

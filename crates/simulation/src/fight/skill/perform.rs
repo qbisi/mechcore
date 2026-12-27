@@ -221,25 +221,6 @@ impl Simulation {
         if !matches!(kind, SkillKind::Projectile | SkillKind::Sweep) {
             self.perform_skill_attack(skill_ref, 0)?;
         }
-        // Non-projectile skills bound to an ammo pool decrement on blow commit.
-        if kind != SkillKind::Projectile
-            && let FightActorRef::Unit(id) = skill_ref.owner
-            && let Some(actor) = self.actors.get_mut(&id)
-        {
-            let pool_id = match skill_ref.slot {
-                SkillSlot::Main => actor.rules.main_policy.ammo_pool.clone(),
-                SkillSlot::Extra(index) => actor
-                    .skills
-                    .extras
-                    .get(index)
-                    .and_then(|extra| extra.rules.policy.ammo_pool.clone()),
-            };
-            if let Some(pool_id) = pool_id
-                && let Some(rounds) = actor.ammo_pools.get_mut(&pool_id)
-            {
-                *rounds = rounds.saturating_sub(1);
-            }
-        }
         self.finish_attacking(skill_ref);
         Ok(false)
     }
@@ -251,10 +232,14 @@ impl Simulation {
         skill_ref: SkillRef,
         slot: usize,
     ) -> Result<()> {
-        let is_main = matches!(skill_ref.slot, SkillSlot::Main)
-            && self.skill(skill_ref).joined(slot).is_none();
+        let source_slot = match (skill_ref.slot, self.skill(skill_ref).joined(slot)) {
+            (SkillSlot::Main, Some(joined)) => {
+                super::super::fsm::EventSlot::JoinedExtra(joined.extra_weapon_index)
+            }
+            (skill_slot, _) => super::super::fsm::EventSlot::Skill(skill_slot),
+        };
         if let FightActorRef::Unit(unit) = skill_ref.owner {
-            self.fsm_on_attack(unit, is_main)?;
+            self.fsm_on_attack(unit, source_slot)?;
         }
         Ok(())
     }
@@ -1287,24 +1272,6 @@ impl Simulation {
             },
         ));
         self.projectiles.push(projectile);
-        // Decrement the slot's bound shared ammo pool on each released projectile.
-        if let FightActorRef::Unit(id) = source.owner
-            && let Some(actor) = self.actors.get_mut(&id)
-        {
-            let pool_id = match actor.skills.at_slot(usize::from(skill_slot)).0 {
-                SkillSlot::Main => actor.rules.main_policy.ammo_pool.clone(),
-                SkillSlot::Extra(index) => actor
-                    .skills
-                    .extras
-                    .get(index)
-                    .and_then(|extra| extra.rules.policy.ammo_pool.clone()),
-            };
-            if let Some(pool_id) = pool_id
-                && let Some(rounds) = actor.ammo_pools.get_mut(&pool_id)
-            {
-                *rounds = rounds.saturating_sub(1);
-            }
-        }
         Ok(())
     }
 }

@@ -63,8 +63,8 @@ impl Simulation {
         if let Some(update) = self.update_skill(skill_ref, step, target_search_order, events)? {
             self.attack_in_reach(skill_ref, step, update, events)?;
         }
-        self.check_ammo_on_idle(skill_ref, performed_before, events)?;
-        // Stop updating if depleting ammo locked this skill.
+        self.notify_slot_cycle_completed(skill_ref, performed_before, events)?;
+        // Stop updating if an FSM slot-cycle transition locked this skill.
         if self.skill(skill_ref).state == SkillState::Locked {
             return Ok(());
         }

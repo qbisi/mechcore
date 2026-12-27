@@ -77,8 +77,13 @@ impl Simulation {
         }
     }
 
-    /// Evaluates slot/preemption/ammo/flag guards delegated from `eval_fsm_guard`.
-    pub(super) fn slot_guard(&self, inst_idx: usize, guard: &CompiledGuard) -> bool {
+    /// Evaluates slot/preemption/flag guards delegated from `eval_fsm_guard`.
+    pub(super) fn slot_guard(
+        &self,
+        inst_idx: usize,
+        guard: &CompiledGuard,
+        source_slot: Option<EventSlot>,
+    ) -> bool {
         let inst = &self.fsm.instances[inst_idx];
         let unit = inst.unit;
         match guard {
@@ -107,23 +112,74 @@ impl Simulation {
                 .is_some_and(|actor| actor.skills.has_permanent_preemption()),
             CompiledGuard::MainAtRest => self.main_skill_at_rest(unit),
             CompiledGuard::SlotTargetInRange => self.fsm_slot_target_in_range(inst_idx),
-            CompiledGuard::AmmoCmp { pool, cmp, rhs } => {
-                self.actors.get(&unit).is_some_and(|actor| {
-                    let rounds = match pool {
-                        Some(pool_idx) => self.fsm.behaviors.machines[inst.machine_idx]
-                            .ammo_pool_names
-                            .get(usize::from(*pool_idx))
-                            .and_then(|name| actor.ammo_pools.get(name).copied()),
-                        None => actor.ammo_pools.values().next().copied(),
-                    };
-                    rounds.is_some_and(|rounds| {
-                        compare(
-                            *cmp,
-                            i64::from(rounds),
-                            self.resolve_fsm_value(inst_idx, *rhs),
-                        )
-                    })
-                })
+            CompiledGuard::HasSlot(target) => {
+                let Some(actor) = self.actors.get(&unit) else {
+                    return false;
+                };
+                match target {
+                    CompiledSlotTarget::Bound => {
+                        self.resolve_bound_slot(inst_idx).is_some()
+                            || matches!(inst.binding, FsmMatch::Tech(tid) if actor
+                                .placement
+                                .effects
+                                .extra_weapons
+                                .iter()
+                                .any(|weapon| weapon.rules.technology == Some(tid)))
+                    }
+                    CompiledSlotTarget::Main => true,
+                    CompiledSlotTarget::Named(name_idx) => self.fsm.behaviors.machines
+                        [inst.machine_idx]
+                        .slot_names
+                        .get(usize::from(*name_idx))
+                        .is_some_and(|name| {
+                            actor.rules.main_slot_id == *name
+                                || actor
+                                    .placement
+                                    .effects
+                                    .extra_weapons
+                                    .iter()
+                                    .any(|weapon| weapon.rules.slot_id == *name)
+                        }),
+                }
+            }
+            CompiledGuard::EventSlotIs(target) => {
+                let Some(source) = source_slot else {
+                    return false;
+                };
+                let Some(actor) = self.actors.get(&unit) else {
+                    return false;
+                };
+                match target {
+                    CompiledSlotTarget::Bound => self
+                        .resolve_bound_slot(inst_idx)
+                        .is_some_and(|bound| source == EventSlot::Skill(bound)),
+                    CompiledSlotTarget::Main => source == EventSlot::Skill(SkillSlot::Main),
+                    CompiledSlotTarget::Named(name_idx) => {
+                        let Some(name) = self.fsm.behaviors.machines[inst.machine_idx]
+                            .slot_names
+                            .get(usize::from(*name_idx))
+                        else {
+                            return false;
+                        };
+                        let source_name = match source {
+                            EventSlot::Skill(SkillSlot::Main) => {
+                                Some(actor.rules.main_slot_id.as_str())
+                            }
+                            EventSlot::Skill(SkillSlot::Extra(index)) => actor
+                                .skills
+                                .extras
+                                .get(index)
+                                .map(|extra| extra.rules.slot_id.as_str()),
+                            EventSlot::JoinedExtra(index) => actor
+                                .placement
+                                .effects
+                                .extra_weapons
+                                .get(index)
+                                .map(|weapon| weapon.rules.slot_id.as_str()),
+                        };
+                        source_name == Some(name.as_str())
+                    }
+                }
             }
             CompiledGuard::FlagIsTrue(flag) => self.resolve_fsm_value(inst_idx, *flag) != 0,
             _ => unreachable!("slot guard"),
@@ -181,6 +237,7 @@ impl Simulation {
                 FsmEvent::SlotStartCheck,
                 Some(ActionContext::SlotStartCheck(&mut authorized)),
             );
+            context.source_slot = Some(EventSlot::Skill(skill_ref.slot));
             if self.dispatch_with_context(idx, &mut context).is_err() {
                 return false;
             }
@@ -209,6 +266,7 @@ impl Simulation {
                 FsmEvent::SlotLeaveIdle,
                 Some(ActionContext::SlotLeaveIdle(target_search_order)),
             );
+            context.source_slot = Some(EventSlot::Skill(skill_ref.slot));
             self.dispatch_with_context(idx, &mut context)?;
         }
         Ok(())
@@ -225,7 +283,9 @@ impl Simulation {
         };
         for &idx in indices.iter() {
             if self.resolve_bound_slot(idx) == Some(slot) {
-                self.dispatch_fsm_event(idx, FsmEvent::SlotEnterIdle)?;
+                let mut context = self.event_context(unit, FsmEvent::SlotEnterIdle, None);
+                context.source_slot = Some(EventSlot::Skill(slot));
+                self.dispatch_with_context(idx, &mut context)?;
             }
         }
         Ok(())
@@ -242,19 +302,34 @@ impl Simulation {
         };
         for &idx in indices.iter() {
             if self.resolve_bound_slot(idx) == Some(slot) {
-                self.dispatch_fsm_event(idx, FsmEvent::SlotBlowCommitted)?;
+                let mut context = self.event_context(unit, FsmEvent::SlotBlowCommitted, None);
+                context.source_slot = Some(EventSlot::Skill(slot));
+                self.dispatch_with_context(idx, &mut context)?;
             }
         }
         Ok(())
     }
 
-    /// Dispatches `slot_cycle_completed` to all FSM instances on `unit`.
+    /// Dispatches `slot_cycle_completed` to listening FSM instances on `unit`.
     pub(in crate::fight) fn fsm_slot_cycle_completed(
         &mut self,
         unit: u64,
+        slot: SkillSlot,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        self.dispatch_unit_events(unit, FsmEvent::SlotCycleCompleted, events)
+        let Some(indices) = self.fsm.slot_cycle_listeners.get(&unit).cloned() else {
+            return Ok(());
+        };
+        for &idx in indices.iter() {
+            let mut context = self.event_context(
+                unit,
+                FsmEvent::SlotCycleCompleted,
+                Some(ActionContext::Events(events)),
+            );
+            context.source_slot = Some(EventSlot::Skill(slot));
+            self.dispatch_with_context(idx, &mut context)?;
+        }
+        Ok(())
     }
 
     /// Dispatches `preemptive_check` at the end of skill updates before motion.

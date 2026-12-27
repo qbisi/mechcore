@@ -99,9 +99,6 @@
       "has_body": true,
       "independent_aim": false,
       "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 8, "priority": 1},
-      "ammo_pools": {
-        "main_ammo": {"base": 13, "bonus_by_slot": {"dual_wield": 13}}
-      },
       "skill_slots": {
         "dual_wield": {
           "order": 20,
@@ -113,8 +110,7 @@
           "policy": {
             "modifiers": {"attributes": "main", "equipment": "main", "skill_effects": "main_and_extra", "hit_callbacks": "corrected_main", "range_channel": "main"},
             "range_source": {"kind": "main_plus_offset", "offset": 0},
-            "emp": "immune",
-            "ammo_pool": "main_ammo"
+            "emp": "immune"
           }
         },
         "homing_missile": {
@@ -130,8 +126,7 @@
           "role": "main",
           "skill": "centurion_main",
           "scheduling": {"kind": "primary"},
-          "topology": {"layout": "single", "indices": [0], "per_skill": 1},
-          "policy": {"ammo_pool": "main_ammo"}
+          "topology": {"layout": "single", "indices": [0], "per_skill": 1}
         },
         "melee_mode": {
           "order": 10,

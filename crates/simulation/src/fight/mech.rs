@@ -57,9 +57,6 @@ impl Actor {
             placement.effects.single.rvo_radius_change,
             placement.travelling,
         );
-        // Shared ammunition pools declared on this unit.
-        let ammo_pools =
-            crate::layout::ammo_pools_for_unit(&rules, &placement.effects.extra_weapons);
         let mut actor = Self {
             preparation_order: 0,
             record_position: (x_q32, z_q32),
@@ -108,7 +105,6 @@ impl Actor {
             ignores_speed_rate: false,
             life_priority: false,
             chain_records: super::chain::ChainRecords::default(),
-            ammo_pools,
             body_disabled: false,
             important_effect_enabled: placement.effects.important,
             important_registered: placement.effects.important,
@@ -997,18 +993,19 @@ fn main_skill(rules: &UnitConfig, placement: &Placement) -> Skill {
             .effects
             .extra_weapons
             .iter()
-            .filter(|weapon| weapon.joins_main_group)
+            .enumerate()
+            .filter(|(_, weapon)| weapon.joins_main_group)
             .collect::<Vec<_>>();
-        joined.sort_by_key(|weapon| weapon.rules.order);
+        joined.sort_by_key(|(_, weapon)| weapon.rules.order);
         let own = count.saturating_sub(
             joined
                 .iter()
-                .map(|weapon| weapon.rules.attack.weapons.indices.len())
+                .map(|(_, weapon)| weapon.rules.attack.weapons.indices.len())
                 .sum(),
         );
         group.joined = (1..own)
             .map(|_| None)
-            .chain(joined.iter().flat_map(|weapon| {
+            .chain(joined.iter().flat_map(|&(extra_weapon_index, weapon)| {
                 let overrides = weapon.rules.join_overrides.unwrap_or_default();
                 let slot = JoinedSlot {
                     range: crate::rules::quantize_space(overrides.range_offset),
@@ -1017,6 +1014,7 @@ fn main_skill(rules: &UnitConfig, placement: &Placement) -> Skill {
                         crate::rules::quantize_angle,
                     ),
                     technology: weapon.rules.technology,
+                    extra_weapon_index,
                 };
                 vec![Some(slot); weapon.rules.attack.weapons.indices.len()]
             }))

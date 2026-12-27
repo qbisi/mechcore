@@ -2296,32 +2296,6 @@ fn extra_weapons(
     Some(weapons)
 }
 
-/// Computes initial ammunition pool capacities for a unit from its declared
-/// `ammo_pools` and active/unlocked skill slots.
-pub(crate) fn ammo_pools_for_unit(
-    rules: &UnitConfig,
-    weapons: &[ExtraWeapon],
-) -> BTreeMap<String, u32> {
-    rules
-        .ammo_pools
-        .iter()
-        .map(|(pool_id, spec)| {
-            let bonus = spec
-                .bonus_by_slot
-                .iter()
-                .filter(|(slot_id, _)| {
-                    *slot_id == &rules.main_slot_id
-                        || weapons
-                            .iter()
-                            .any(|weapon| &weapon.rules.slot_id == *slot_id)
-                })
-                .map(|(_, &extra)| extra)
-                .fold(0_u32, u32::saturating_add);
-            (pool_id.clone(), spec.base.saturating_add(bonus))
-        })
-        .collect()
-}
-
 /// Applies an air-attack toggle technology: adds -1 to
 /// [`Index::AttackValueFor`]`(Air)` if the main skill targets air by default
 /// and +1 otherwise, and writes the same entry onto independent extra skills

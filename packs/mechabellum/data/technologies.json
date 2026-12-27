@@ -237,6 +237,8 @@
         "localization": {"en": "Melee Mode", "zh": "近战模式"},
         "effect": {
           "kind": "meleeModeTechData",
+          "melee_ammo": 13,
+          "melee_extra_ammo": 13,
           "melee_life_rate": 12884901888,
           "melee_damage_rate": 12884901888,
           "melee_speed_value": 18,

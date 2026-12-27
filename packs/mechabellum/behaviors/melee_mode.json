@@ -4,8 +4,10 @@
     {
       "id": "melee_mode_fsm",
       "bind": { "kind": "tech_kind", "effect_kind": "meleeModeTechData" },
-      "initial": "dormant",
+      "vars": { "ammo": 0 },
+      "initial": "init",
       "states": [
+        { "name": "init" },
         { "name": "dormant" },
         { "name": "entering", "motion_stop": true },
         { "name": "transitioning" },
@@ -23,14 +25,79 @@
       ],
       "transitions": [
         {
+          "on": "fight_start",
+          "from": ["init"],
+          "stop": false,
+          "actions": [
+            { "op": "set_var", "var": "ammo", "value": "tech:melee_ammo" }
+          ]
+        },
+        {
+          "on": "fight_start",
+          "from": ["init"],
+          "guard": { "op": "has_slot", "slot": "dual_wield" },
+          "to": "dormant",
+          "actions": [
+            { "op": "add_var", "var": "ammo", "value": "tech:melee_extra_ammo" }
+          ]
+        },
+        {
+          "on": "fight_start",
+          "from": ["init"],
+          "to": "dormant"
+        },
+        {
+          "on": "mid_join",
+          "from": ["init"],
+          "stop": false,
+          "actions": [
+            { "op": "set_var", "var": "ammo", "value": "tech:melee_ammo" }
+          ]
+        },
+        {
+          "on": "mid_join",
+          "from": ["init"],
+          "guard": { "op": "has_slot", "slot": "dual_wield" },
+          "to": "dormant",
+          "actions": [
+            { "op": "add_var", "var": "ammo", "value": "tech:melee_extra_ammo" }
+          ]
+        },
+        {
+          "on": "mid_join",
+          "from": ["init"],
+          "to": "dormant"
+        },
+        {
+          "on": "attack_performed",
+          "from": ["dormant"],
+          "guard": {
+            "op": "any",
+            "guards": [
+              { "op": "event_slot_is", "slot": "main" },
+              { "op": "event_slot_is", "slot": "dual_wield" }
+            ]
+          },
+          "actions": [
+            { "op": "sub_var", "var": "ammo", "value": 1 }
+          ]
+        },
+        {
           "on": "slot_cycle_completed",
           "from": ["dormant"],
           "guard": {
             "op": "all",
             "guards": [
+              {
+                "op": "any",
+                "guards": [
+                  { "op": "event_slot_is", "slot": "main" },
+                  { "op": "event_slot_is", "slot": "dual_wield" }
+                ]
+              },
               { "op": "alive" },
               { "op": "not", "guard": { "op": "has_permanent_preemption" } },
-              { "op": "ammo_cmp", "pool": "main_ammo", "cmp": "le", "rhs": 0 }
+              { "op": "var_cmp", "var": "ammo", "cmp": "le", "rhs": 0 }
             ]
           },
           "to": "entering",
@@ -70,7 +137,7 @@
             "guards": [
               { "op": "alive" },
               { "op": "not", "guard": { "op": "has_permanent_preemption" } },
-              { "op": "ammo_cmp", "pool": "main_ammo", "cmp": "le", "rhs": 0 }
+              { "op": "var_cmp", "var": "ammo", "cmp": "le", "rhs": 0 }
             ]
           },
           "to": "entering",

@@ -445,7 +445,7 @@ pub enum FsmEvent {
     SlotEnterIdle,
     /// Bound skill slot committed a blow past its attack-point check.
     SlotBlowCommitted,
-    /// A pooled skill completed a blow cycle (before weapon rotation / motion).
+    /// A skill slot completed a blow cycle (before weapon rotation / motion).
     SlotCycleCompleted,
     /// End-of-skill-update checkpoint before motion updates.
     PreemptiveCheck,
@@ -661,12 +661,13 @@ pub enum FsmGuardSpec {
     MainAtRest,
     /// True when the bound skill slot has an attack target within attack range.
     SlotTargetInRange,
-    /// True when the unit carries an ammo pool whose remaining rounds satisfy `cmp`.
-    AmmoCmp {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pool: Option<String>,
-        cmp: FsmCmpOp,
-        rhs: ValueExprSpec,
+    /// True when the host unit has unlocked/mounted the addressed skill slot.
+    HasSlot {
+        slot: FsmSlotTarget,
+    },
+    /// True when the current slot-scoped event originated from the addressed skill slot.
+    EventSlotIs {
+        slot: FsmSlotTarget,
     },
     /// Evaluates a boolean flag expression (`true`/`false` or `tech:<path>`).
     FlagIsTrue {
@@ -1039,11 +1040,8 @@ pub enum CompiledGuard {
     HasPermanentPreemption,
     MainAtRest,
     SlotTargetInRange,
-    AmmoCmp {
-        pool: Option<u16>,
-        cmp: FsmCmpOp,
-        rhs: CompiledValue,
-    },
+    HasSlot(CompiledSlotTarget),
+    EventSlotIs(CompiledSlotTarget),
     FlagIsTrue(CompiledValue),
     VarCmp {
         var: u8,
@@ -1195,8 +1193,6 @@ pub struct CompiledMachine {
     pub tech_terrains: BTreeMap<i32, Vec<TerrainBlock>>,
     /// Interned `slot_id` names referenced by `CompiledSlotTarget::Named`.
     pub slot_names: Vec<String>,
-    /// Interned `ammo_pool` names referenced by `CompiledGuard::AmmoCmp`.
-    pub ammo_pool_names: Vec<String>,
     /// Interned declarative self-buffs applied by `CompiledAction::ApplySelfBuff`.
     pub self_buffs: Vec<FsmBuffSpec>,
 }
@@ -1692,7 +1688,6 @@ struct CompileCtx<'a> {
     tech_param_paths: Vec<String>,
     tech_indices: BTreeMap<(ParamKind, String), u16>,
     slot_names: Vec<String>,
-    ammo_pool_names: Vec<String>,
     self_buffs: Vec<FsmBuffSpec>,
 }
 
@@ -1713,25 +1708,6 @@ impl CompileCtx<'_> {
                 Ok(CompiledSlotTarget::Named(idx))
             }
         }
-    }
-
-    fn intern_ammo_pool(&mut self, pool: Option<&str>) -> Result<Option<u16>, String> {
-        let Some(name) = pool else {
-            return Ok(None);
-        };
-        if !is_valid_skill_slug(name) {
-            return Err(format!(
-                "FSM {:?}: invalid ammo pool name {name:?}",
-                self.machine_id
-            ));
-        }
-        if let Some(pos) = self.ammo_pool_names.iter().position(|n| n == name) {
-            return Ok(Some(u16::try_from(pos).expect("checked on insert")));
-        }
-        let idx = u16::try_from(self.ammo_pool_names.len())
-            .map_err(|_| format!("FSM {:?}: too many ammo pools", self.machine_id))?;
-        self.ammo_pool_names.push(name.to_owned());
-        Ok(Some(idx))
     }
 
     fn intern_self_buff(&mut self, buff: FsmBuffSpec) -> Result<u16, String> {
@@ -1890,17 +1866,24 @@ impl CompileCtx<'_> {
                 self.machine_id
             ));
         }
-        if matches!(spec, FsmGuardSpec::SlotTargetInRange)
-            && !matches!(
-                self.bind,
-                BehaviorBind::Slot { .. }
-                    | BehaviorBind::SkillEffect { .. }
-                    | BehaviorBind::Tech { .. }
-                    | BehaviorBind::TechKind { .. }
-            )
-        {
+        if matches!(
+            spec,
+            FsmGuardSpec::SlotTargetInRange
+                | FsmGuardSpec::HasSlot {
+                    slot: FsmSlotTarget::Bound
+                }
+                | FsmGuardSpec::EventSlotIs {
+                    slot: FsmSlotTarget::Bound
+                }
+        ) && !matches!(
+            self.bind,
+            BehaviorBind::Slot { .. }
+                | BehaviorBind::SkillEffect { .. }
+                | BehaviorBind::Tech { .. }
+                | BehaviorBind::TechKind { .. }
+        ) {
             return Err(format!(
-                "FSM {:?}: slot_target_in_range requires a slot, skill, or technology binding",
+                "FSM {:?}: bound slot guard requires a slot, skill, or technology binding",
                 self.machine_id
             ));
         }
@@ -1993,11 +1976,12 @@ impl CompileCtx<'_> {
             FsmGuardSpec::HasPermanentPreemption => CompiledGuard::HasPermanentPreemption,
             FsmGuardSpec::MainAtRest => CompiledGuard::MainAtRest,
             FsmGuardSpec::SlotTargetInRange => CompiledGuard::SlotTargetInRange,
-            FsmGuardSpec::AmmoCmp { pool, cmp, rhs } => CompiledGuard::AmmoCmp {
-                pool: self.intern_ammo_pool(pool.as_deref())?,
-                cmp: *cmp,
-                rhs: self.compile_value(rhs)?,
-            },
+            FsmGuardSpec::HasSlot { slot } => {
+                CompiledGuard::HasSlot(self.intern_slot_target(slot)?)
+            }
+            FsmGuardSpec::EventSlotIs { slot } => {
+                CompiledGuard::EventSlotIs(self.intern_slot_target(slot)?)
+            }
             FsmGuardSpec::FlagIsTrue { flag } => {
                 CompiledGuard::FlagIsTrue(self.compile_flag(flag, ParamKind::Flag)?)
             }
@@ -2340,7 +2324,35 @@ fn validate_buff_actions(tr: &FsmTransitionSpec, ctx: &CompileCtx<'_>) -> Result
     Ok(())
 }
 
+fn guard_uses_event_slot(guard: &FsmGuardSpec) -> bool {
+    match guard {
+        FsmGuardSpec::EventSlotIs { .. } => true,
+        FsmGuardSpec::All { guards } | FsmGuardSpec::Any { guards } => {
+            guards.iter().any(guard_uses_event_slot)
+        }
+        FsmGuardSpec::Not { guard } => guard_uses_event_slot(guard),
+        _ => false,
+    }
+}
+
 fn validate_slot_actions(tr: &FsmTransitionSpec, ctx: &CompileCtx<'_>) -> Result<(), String> {
+    if tr.guard.as_ref().is_some_and(guard_uses_event_slot)
+        && !matches!(
+            tr.on,
+            FsmEvent::AttackPerformed
+                | FsmEvent::MainAttackPerformed
+                | FsmEvent::SlotStartCheck
+                | FsmEvent::SlotLeaveIdle
+                | FsmEvent::SlotEnterIdle
+                | FsmEvent::SlotBlowCommitted
+                | FsmEvent::SlotCycleCompleted
+        )
+    {
+        return Err(format!(
+            "FSM {:?}: event_slot_is guard requires a slot-scoped event, got {:?}",
+            ctx.machine_id, tr.on
+        ));
+    }
     let slot_capable = matches!(
         ctx.bind,
         BehaviorBind::Slot { .. }
@@ -2534,7 +2546,6 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
         tech_indices: BTreeMap::new(),
         tech_param_paths: Vec::new(),
         slot_names: Vec::new(),
-        ammo_pool_names: Vec::new(),
         self_buffs: Vec::new(),
     };
 
@@ -2760,7 +2771,6 @@ fn compile_machine(spec: &FsmMachineSpec) -> Result<CompiledMachine, String> {
         tech_params: BTreeMap::new(),
         equipment_params: BTreeMap::new(),
         slot_names: ctx.slot_names,
-        ammo_pool_names: ctx.ammo_pool_names,
         self_buffs: ctx.self_buffs,
     })
 }
@@ -3406,5 +3416,82 @@ mod tests {
             }]
         }"#;
         assert!(BehaviorSet::from_json(bad_buff).is_err());
+    }
+
+    #[test]
+    fn slot_guard_primitives_validate_bindings_and_events() {
+        // `has_slot` and `event_slot_is` validate event scope and bound target rules.
+        let slot_guards = r#"{
+            "schema_version": 1,
+            "machines": [{
+                "id": "slot_guards",
+                "bind": { "kind": "tech_kind", "effect_kind": "demo" },
+                "vars": { "shots": 0 },
+                "initial": "init",
+                "states": [{ "name": "init" }, { "name": "ready" }],
+                "transitions": [
+                    {
+                        "on": "fight_start",
+                        "from": ["init"],
+                        "guard": { "op": "has_slot", "slot": "dual_wield" },
+                        "to": "ready",
+                        "actions": [{ "op": "set_var", "var": "shots", "value": 26 }]
+                    },
+                    {
+                        "on": "attack_performed",
+                        "from": ["ready"],
+                        "guard": {
+                            "op": "any",
+                            "guards": [
+                                { "op": "event_slot_is", "slot": "main" },
+                                { "op": "event_slot_is", "slot": "dual_wield" }
+                            ]
+                        },
+                        "actions": [{ "op": "sub_var", "var": "shots", "value": 1 }]
+                    },
+                    {
+                        "on": "slot_cycle_completed",
+                        "from": ["ready"],
+                        "guard": { "op": "event_slot_is", "slot": "bound" },
+                        "actions": [{ "op": "lock_slot", "slot": "bound" }]
+                    }
+                ]
+            }]
+        }"#;
+        assert!(BehaviorSet::from_json(slot_guards).is_ok());
+
+        // `event_slot_is` on non-slot event (`preemptive_check`) is rejected.
+        let bad_event_slot = r#"{
+            "schema_version": 1,
+            "machines": [{
+                "id": "bad_event_slot",
+                "bind": { "kind": "unit", "unit": "centurion" },
+                "initial": "idle",
+                "states": [{ "name": "idle" }],
+                "transitions": [{
+                    "on": "preemptive_check",
+                    "from": ["idle"],
+                    "guard": { "op": "event_slot_is", "slot": "main" }
+                }]
+            }]
+        }"#;
+        assert!(BehaviorSet::from_json(bad_event_slot).is_err());
+
+        // `has_slot` with `"bound"` on unit-only binding is rejected.
+        let bad_bound_has_slot = r#"{
+            "schema_version": 1,
+            "machines": [{
+                "id": "bad_bound_has_slot",
+                "bind": { "kind": "unit", "unit": "centurion" },
+                "initial": "idle",
+                "states": [{ "name": "idle" }],
+                "transitions": [{
+                    "on": "fight_start",
+                    "from": ["idle"],
+                    "guard": { "op": "has_slot", "slot": "bound" }
+                }]
+            }]
+        }"#;
+        assert!(BehaviorSet::from_json(bad_bound_has_slot).is_err());
     }
 }

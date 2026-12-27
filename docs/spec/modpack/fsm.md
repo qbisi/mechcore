@@ -157,8 +157,8 @@
 | `slot_leave_idle` | 离开空闲态的绑定额外槽 | `try_preempt`（`transient`）获取主槽抢占锁并重新搜索自身目标。 |
 | `slot_enter_idle` | 回到空闲态的绑定额外槽 | `release_preemption` 释放本槽持有的临时抢占锁。 |
 | `slot_blow_committed` | 通过攻击判定复查的绑定槽 | 攻击计数递增时投递一次，可用于递减/递增限次寄存器。 |
-| `slot_cycle_completed` | 完成单次攻击循环的共享弹药槽 | 攻击循环结束回到空闲检查点时投递，支持 `restore_life` 与永久接管动作。 |
-| `preemptive_check` | 全部技能更新完毕、运动更新前的持有者 | 统一检查常驻血量或弹药耗尽永久接管，支持 `restore_life` 与 `apply_self_buff`。 |
+| `slot_cycle_completed` | 完成单次攻击循环的技能槽 | 任意槽位攻击循环结束（`perform_count` 递增）回到空闲检查点时按触发槽位投递给监听实例，支持 `event_slot_is`、`restore_life` 与永久接管动作。 |
+| `preemptive_check` | 全部技能更新完毕、运动更新前的持有者 | 统一检查常驻血量或寄存器条件永久接管，支持 `restore_life` 与 `apply_self_buff`。 |
 | `death_effect` | 持有者的最终位置及自爆前生命值 | `area_damage` 在死亡效果阶段结算。`create_terrain` 可读取科技或技能配置。 |
 | `tick` | 持有者及本阶段允许的范围目标 | `heal_self` 限 `after_deployment` 或 `late_healing`，`heal_area` 限 `late_healing`。 |
 | 增益事件 | 来源、命中单位、攻击者或持有者 | `apply_buff` 按[增益来源](#增益来源)规定的目标与时点写入。 |
@@ -208,7 +208,7 @@
 - `var_cmp` 将寄存器 `var` 与数值表达式 `rhs` 比较。`cmp` 可取 `eq`、`ne`、`gt`、`ge`、`lt`、`le` 或带定点容差的 `fpoint_gt`、`fpoint_ge`、`fpoint_lt`。定点零值容差为 43 个 Q32.32 原始单位。
 - `tick_mod` 按从零开始的全局战斗步号判断 `step % period == offset`。`period` 为正整数，`offset` 为小于周期的非负整数。周期为 2、偏移为 1 时在第 2、4、6 步等触发，入场、重生或科技开关均不重置周期。`tech_enabled` 在单位未受科技禁用效果影响时成立。
 - `fpoint_life_ratio_le` 仅对存活单位计算当前生命与最大生命之比，按 Q32.32 舍入后与 `ratio_q32` 表达式进行容差比较。`trunc_life_ratio_le` 使用截断整数除法 `(life << 32) / max_life` 与 `ratio_q32` 作 43 原始单位容差比较。`life_ratio_le` 的 `ratio_q32` 只接受整数字面量，使用精确交叉乘法。`var_cmp` 的 `fpoint_gt` 仅在左值大于右值且超出定点容差时成立。
-- `can_preempt` 检查当前是否无主槽抢占持有者；`has_permanent_preemption` 检查是否已处于永久接管态；`main_at_rest` 检查主槽是否处于静止窗口（空闲、完成一击且 performer 空闲的等待态、或后摇末步）；`slot_target_in_range` 检查绑定槽是否存在有效攻击目标且位于射程内；`ammo_cmp` 按 `cmp` 比较持有者指定弹药池（可选 `pool` 字段，省略时取首个弹药池）余量与 `rhs`（无匹配弹药池时为假）；`flag_is_true` 对布尔或 `tech:<path>` 标志求值。
+- `can_preempt` 检查当前是否无主槽抢占持有者；`has_permanent_preemption` 检查是否已处于永久接管态；`main_at_rest` 检查主槽是否处于静止窗口（空闲、完成一击且 performer 空闲的等待态、或后摇末步）；`slot_target_in_range` 检查绑定槽是否存在有效攻击目标且位于射程内；`has_slot` 检查宿主是否解锁/挂载指定 `slot` 目标（`"bound"`、`"main"` 或宿主 `slot_id`，含传送延迟槽与并入主组槽）；`event_slot_is` 仅用于槽位事件（`attack_performed`、`main_attack_performed`、`slot_start_check`、`slot_leave_idle`、`slot_enter_idle`、`slot_blow_committed`、`slot_cycle_completed`），检查当前事件的触发槽位是否匹配指定 `slot` 目标；`flag_is_true` 对布尔或 `tech:<path>` 标志求值。
 
 ### 单位与空间查询
 

@@ -2,13 +2,13 @@
 
 ## 范围
 
-本契约定义 [`ModPack`](pack.md) 第 9 个必填标准数据分片（`packs/<id>/data/skills.json`）中 `skills` 映射的静态技能资产 Schema（`SkillSpec`），以及单位与防御建筑通过 `skill_slots` 挂载技能时的槽位装配、共享弹药池、命中结算、属性修正、数值量化、调度抢占与录制投影契约。
+本契约定义 [`ModPack`](pack.md) 第 9 个必填标准数据分片（`packs/<id>/data/skills.json`）中 `skills` 映射的静态技能资产 Schema（`SkillSpec`），以及单位与防御建筑通过 `skill_slots` 挂载技能时的槽位装配、命中结算、属性修正、数值量化、调度抢占与录制投影契约。
 
 与本规范族相邻文档的职责边界（实施本契约时同步对齐对应章节）：
 
 - [`pack.md`](pack.md)：定义 `ModPack` 容器、9 分片布局（`data/skills.json` 纳入完整基础包必填分片，并与单文件模式 `BuildCatalog.skills` 同构）、RFC 7396 叠层合并与内容指纹；
-- [`unit.md`](unit.md)：定义 `data/units.json` 中单单位除技能本体外的底盘、编队、移动、避障与经济属性，承载具体单位的 `ammo_pools` 与 `skill_slots` 声明；`data/meta.json` 中防御建筑以同构方式声明 `skill_slots`；
-- [`fsm.md`](fsm.md)：定义 `behaviors_v1` 声明式战斗状态机。常规攻击循环（索敌、前摇、投射、冷却、装填）运行在本文定义的固定管线快路径；跨状态切换、血量阈值序列限次触发、共享弹药耗尽切换、永久形态接管与延迟死亡爆炸由 `fsm.md` 通过本文约定的槽位接口驱动；
+- [`unit.md`](unit.md)：定义 `data/units.json` 中单单位除技能本体外的底盘、编队、移动、避障与经济属性，承载具体单位的 `skill_slots` 声明；`data/meta.json` 中防御建筑以同构方式声明 `skill_slots`；
+- [`fsm.md`](fsm.md)：定义 `behaviors_v1` 声明式战斗状态机。常规攻击循环（索敌、前摇、投射、冷却、装填）运行在本文定义的固定管线快路径；跨状态切换、血量阈值序列限次触发、跨槽计数切换、永久形态接管与延迟死亡爆炸由 `fsm.md` 通过本文约定的槽位接口驱动；
 - [`architecture.md`](../simulation/architecture.md)：定义单步阶段顺序、队伍随机流、抢占仲裁、伤害回调与死亡清理总顺序；
 - [`mcfr.md`](../mcfr/mcfr.md)：定义录制中单位技能列表、事件槽位号、可见性及快照数值口径；
 - [`timeline.md`](../engine/timeline.md)：定义声明槽位到运行时槽位的语义映射（`SkillSlotMeta`）、攻击周期与接管跨度投影。
@@ -33,7 +33,6 @@
 | --- | --- |
 | `skill_slug` | 整包唯一（`data/skills.json` 的 `skills` 映射键） |
 | `(unit_slug, slot_id)` / `(construction_slug, slot_id)` | 宿主内唯一（`skill_slots` 映射键） |
-| `(unit_slug, ammo_pool)` | 宿主内唯一（`ammo_pools` 映射键） |
 
 同一份 `SkillSpec` 可被多个单位或防御建筑的任意槽位复用。跨表技能引用统一使用规范标识而非数字技能编号：
 
@@ -154,20 +153,11 @@
 
 ---
 
-### 单位与建筑挂载契约（`skill_slots` 与 `ammo_pools`）
+### 单位与建筑挂载契约（`skill_slots`）
 
-单位与防御建筑的硬件挂点、解锁条件、调度策略、修正路由与共享弹药池声明在 `units.<unit>.skill_slots`、`units.<unit>.ammo_pools` 与 `constructions.<name>.skill_slots` 中。
+单位与防御建筑的硬件挂点、解锁条件、调度策略与修正路由声明在 `units.<unit>.skill_slots` 与 `constructions.<name>.skill_slots` 中。
 
-`skill_slots` 与 `ammo_pools` 均必须为 **JSON 对象**（禁止使用数组），确保 RFC 7396 叠层可按键单点补丁或置 `null` 删除。
-
-#### 宿主共享弹药池 `units.<unit>.ammo_pools`
-
-每个键为宿主内唯一的 `ammo_pool` 标识，条目结构如下：
-
-| 字段 | 类型 | 默认值 | 说明 |
-| --- | --- | --- | --- |
-| `base` | `u32`（`>= 1`） | 必填 | 基础弹药容量。 |
-| `bonus_by_slot` | `Map<slot_id, u32>` | `{}` | 当宿主同时解锁指定槽位时累加的附加容量（开战装配期结算一次总容量）。 |
+`skill_slots` 必须为 **JSON 对象**（禁止使用数组），确保 RFC 7396 叠层可按键单点补丁或置 `null` 删除。
 
 #### `SkillSlotSpec` 字段
 
@@ -182,7 +172,7 @@
 | `scheduling` | `SlotScheduling` | 见下文 | 跨槽宏观调度策略（标记联合 `kind`）。 |
 | `topology` | `WeaponTopology` | 必填 | 底盘炮口挂点、子槽切分、射界与转向参数。 |
 | `overrides` | `SlotOverrides` | 省略 | 仅允许用于 `scheduling.kind = "join_group"`，支持 `range_offset: f64`（相对主槽有效射程增量，米，默认 `0`）与 `attack_half_angle: f64`（度）。 |
-| `policy` | `SlotPolicy` | 见下文 | 属性修正路由、射程组合、EMP 策略与共享弹药池绑定。 |
+| `policy` | `SlotPolicy` | 见下文 | 属性修正路由、射程组合与 EMP 策略。 |
 
 #### `scheduling`（跨槽宏观调度）
 
@@ -220,7 +210,7 @@
 - `topology.layout` 仅允许 `"single"` 或单子槽 `"standalone"`，且 `indices.len() == 1`、`per_skill == 1`；
 - `delivery.type` 仅允许 `"projectile"`，且 `count == 1`、`target_offset_radius == 0`、`evenly_allocate_targets == false`、`pre_flight_height == 0`；
 - `cadence.timing` 的 `initial_cooldown`、`prepare`、`attack_point`、`backswing`、`cooling` 均须为 `0`（允许配置 `magazine`）；
-- 不允许声明 `wave`、`self_destruct`、`gate_production` 或 `ammo_pool`。
+- 不允许声明 `wave`、`self_destruct` 或 `gate_production`。
 
 ---
 
@@ -293,7 +283,6 @@
 | `modifiers` | 预设字符串（`"main"` \| `"extra"` \| `"isolated"`）或显式对象 | 主槽与 `join_group` 槽 `"main"`，其余副槽 `"extra"` | 属性修正与回调路由矩阵，详见下表。显式对象可省略字段，省略项按对应默认预设填充。`join_group` 的 `hit_callbacks` 固定为 `"main"`，与之冲突的声明在静态校验期直接拒绝。 |
 | `range_source` | `{ kind: "own" }` \| `{ kind: "main_plus_offset", offset: f64 }` | `{ kind: "own" }` | 射程来源；`main_plus_offset` 仅允许用于非 `join_group` 的副槽。 |
 | `emp` | `"disableable"` \| `"immune"` | 主槽 `"immune"`，副槽 `"disableable"` | 唯一 EMP 压制权威声明；与解锁科技的科技禁用豁免标志冲突时加载期拒绝。 |
-| `ammo_pool` | 可选 `ammo_pool` 标识 | 省略 | 绑定到宿主 `units.<unit>.ammo_pools` 中声明的共享弹药池。 |
 
 `policy.modifiers` 显式对象允许取值与预设展开表：
 
@@ -332,7 +321,7 @@
 
 - **三种计数粒度**：
   1. `cadence.magazine`：每次攻击判定复查通过（blow committed）扣减 `1`；
-  2. `policy.ammo_pool`：弹道技能按**每枚实际成功生成的弹道**扣减 `1`（非弹道技能按攻击判定提交扣减 `1`）；
+  2. `attack_performed`（带触发槽位上下文）：弹道技能按**每枚实际成功生成的弹道**投递（非弹道技能按攻击判定提交投递），可供状态机按 `event_slot_is` 跨槽累加/扣减寄存器（如近战模式共享计数）；
   3. 限次触发计数（如血量阈值技能）：在 `slot_blow_committed` 更新，前摇中断不扣次。
 - **初始时钟与随机流顺序**：
   - 所有在开战时注册的槽位（包含 `active`、`gated` 与 `locked`，仅跳过满足 `deferred_on_travel && owner.travelling` 的槽位）均完成初始攻击间隔抽样与时钟初始化；
@@ -366,7 +355,7 @@
 
 ### 与 `behaviors_v1`（`fsm.md`）的槽位控制契约
 
-凡由 `behaviors_v1` 驱动的限次血量阈值触发、共享弹药耗尽切换与永久接管形态，均通过以下最小槽位接口与本规范对接：
+凡由 `behaviors_v1` 驱动的限次血量阈值触发、跨槽计数耗尽切换与永久接管形态，均通过以下最小槽位接口与本规范对接：
 
 - **绑定**：`bind.slot` 绑定宿主指定 `slot_id` 及其展开子槽；每个 `initial_state = "gated"` 槽位至多绑定 1 台负责授权的状态机；
 - **同步授权事件 `slot_start_check`**：
@@ -375,8 +364,8 @@
   - 若 `try_preempt` 失败，本次授权立即取消且不留下半提交锁状态；授权仅对当前这一次检查有效；起手后重新索敌若无合法目标则返回 Idle 并释放抢占锁；
   - 通过 `slot_start_check` 获得临时抢占授权的 `gated` 槽位，每次授权仅允许执行一个攻击回合（单次攻击产生的多枚弹道属于同一回合）；完成该回合后必须退出攻击状态并释放临时抢占锁，下一次起手须重新经过 `slot_start_check`；
   - 一次伤害跨越多条血量阈值时，由后续 `slot_start_check` 逐次兑现，不在 `life_changed` 回调中连发；
-- **其他槽位事件**：`slot_blow_committed`（攻击判定点复查通过、计数递增时投递一次）、`slot_enter_idle`、`slot_cycle_completed`（`perform_count` 递增时投递，触发第一次弹药耗尽检查）、`slot_projectile_released`（实际生成弹道并扣减 `ammo_pool` 后投递）；此外在全部技能更新完毕、运动更新开始前，统一执行一次永久接管/弹药耗尽检查，使接管可在当步接管移动；
-- **守卫**：`slot_has_target`、`slot_target_in_range`、`main_at_rest`、`can_preempt`、`ammo_remaining`、`life_ratio_cmp`；
+- **其他槽位事件**：`slot_blow_committed`（攻击判定点复查通过、计数递增时投递一次）、`slot_enter_idle`、`slot_cycle_completed`（任意槽位 `perform_count` 递增时按触发槽位向监听实例投递，在武器转向及后续槽位更新前检查状态切换）；此外在全部技能更新完毕、运动更新开始前，统一投递 `preemptive_check` 执行一次永久接管检查，使接管可在当步接管移动；
+- **守卫**：`has_slot { slot }`、`event_slot_is { slot }`、`slot_target_in_range`、`main_at_rest`、`can_preempt`、`has_permanent_preemption`、`trunc_life_ratio_le`、`fpoint_life_ratio_le`；
 - **动作**：`authorize_slot_start`、`try_preempt { kind: "transient" | "permanent" }`、`release_preemption`、`lock_slot { slot }`、`unlock_slot { slot }`、`set_motion_driver { slot }`、`set_body_enabled { enabled }`，以及带可选 `slot` 选择器的状态 `overlays`。
 
 ---
@@ -774,9 +763,6 @@
   },
   "units": {
     "guardian": {
-      "ammo_pools": {
-        "main_ammo": { "base": 13, "bonus_by_slot": { "side_arm": 13 } }
-      },
       "skill_slots": {
         "main": {
           "order": 0,
@@ -784,7 +770,7 @@
           "skill": "guardian_cannon",
           "scheduling": { "kind": "primary" },
           "topology": { "layout": "single", "indices": [0], "per_skill": 1 },
-          "policy": { "modifiers": "main", "emp": "immune", "ammo_pool": "main_ammo" }
+          "policy": { "modifiers": "main", "emp": "immune" }
         },
         "melee_blade": {
           "order": 10,
@@ -820,8 +806,7 @@
               "invert_air": false
             },
             "range_source": { "kind": "main_plus_offset", "offset": 0 },
-            "emp": "immune",
-            "ammo_pool": "main_ammo"
+            "emp": "immune"
           }
         },
         "overload_fist": {
@@ -845,7 +830,7 @@
 ## 规范形式
 
 - `data/skills.json` 使用 UTF-8 无 BOM 编码与 `\n` 行尾，禁止重复 JSON 键；
-- `skills` 映射键与每个宿主的 `skill_slots`、`ammo_pools` 映射键按字典升序稳定序列化；
+- `skills` 映射键与每个宿主的 `skill_slots` 映射键按字典升序稳定序列化；
 - 数组保持语义顺序：`effects.on_cast/on_hit/on_kill`、`laser.damage_multipliers`、`damage.amount.values`、`sweep.hit_caps`（严格升序）、`topology.indices`、`topology.arcs` 与 `line.offsets`；在 RFC 7396 叠层合并中，数组按整体替换，不能按元素下标局部补丁；
 - 数字规范化：仅接受有限十进制 JSON 数字，`-0.0` 规范化为 `0`，整值小数省略冗余 `.0`（如 `1` 而非 `1.0`），不输出科学计数法；
 - **可选字段省略规则**：仅省略等于默认值且省略后可无损恢复的可选字段；**必填字段即使为空数组或空对象（如无物理炮口的 `indices: []` 或 `keeps_buffs: []`）仍须保留**；
@@ -855,7 +840,7 @@
 
 ## 排除字段
 
-- **运行时瞬态**：当前目标锁、冷却/装填倒计时、弹匣余弹、共享弹药余量、攻击计数、实时炮塔朝向、在空弹道、进行中的扫射与产兵线实时计数器归单场战斗内核；
+- **运行时瞬态**：当前目标锁、冷却/装填倒计时、弹匣余弹、状态机寄存器、攻击计数、实时炮塔朝向、在空弹道、进行中的扫射与产兵线实时计数器归单场战斗内核；
 - **底盘与经济数据**：单位生命、移速、碰撞半径、编队排布、研发费用与经验表归 [`unit.md`](unit.md) 与 `technologies.json`；
 - **跨状态逻辑与事件脚本**：状态迁移、计时器回调、血量节点限次触发、永久接管与死亡爆炸编排归 [`fsm.md`](fsm.md)，本文件不接受脚本或任意表达式；
 - **视觉与本地化资产**：名称、图标、模型骨骼挂点坐标、动画与特效预设归 [`assets/manifest.json`](pack.md#视觉与本地化资产清单assets)。
@@ -867,7 +852,7 @@
 校验分三个阶段严格 fail-closed：
 
 1. **叠层合并后静态校验**（整包编译阶段）：
-   - **标识与旧字段**：非法/空 `skill_slug` / `slot_id` / `ammo_pool`、重复 JSON 键、悬空技能/科技/槽位/弹药池引用，以及任何残留旧内联字段（`attack`、`extra_weapons`、`main_skill`、`ConstructionRow.skill_id` 等）一律拒绝；
+   - **标识与旧字段**：非法/空 `skill_slug` / `slot_id`、重复 JSON 键、悬空技能/科技/槽位引用，以及任何残留旧内联字段（`attack`、`extra_weapons`、`main_skill`、`ammo_pools`、`policy.ammo_pool`、`ConstructionRow.skill_id` 等）一律拒绝；
    - **槽位不变量**：可攻击单位 `role = "main"` 数量不为 `1`；防御建筑违反宿主白名单约束；同宿主内 `order` 重复；主槽非 `always` 解锁、非 `active` 初始态、非 `primary` 调度或声明 `deferred_on_travel = true`；副槽使用 `primary`；同一锚点绑定超过 `1` 个 `side_arm`；`anchor_slot`/`preempts` 指向非 `role = "main"` 槽位；槽位引用形成直接或间接环；`fsm_controlled` 或 `initial_state != "active"` 无匹配状态机绑定（`gated` 槽授权状态机数不为 `1`）；展开后总槽位号超过 `u16::MAX`；
    - **拓扑约束**：`indices` 内含重复炮口号；`indices` 为空时 `per_skill != 0` 或 `layout != "single"`；`single` 非空时 `per_skill != indices.len()`；`group`/`standalone` 的 `per_skill == 0` 或不能整除 `indices.len()`；`group` 缺失 `fusillade`/`allow_same_target`；`arcs` 长度不等于 `indices.len()`；`default_rotation_search = true` 但缺失 `arcs`；
    - **并入主组约束**：`join_group` 目标槽非 `role = "main"` 或非 `layout = "group"`、引用技能或 `per_skill`/`fusillade`/`allow_same_target` 与主槽不一致、显式声明与 `"main"` 冲突的 `policy.modifiers.hit_callbacks`、声明 `policy.range_source = main_plus_offset`，或在非 `join_group` 槽位声明 `overrides`；

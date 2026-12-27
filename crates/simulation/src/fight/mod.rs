@@ -332,8 +332,6 @@ struct Actor {
     life_priority: bool,
     /// Target exclusion records for active chain-hit effects.
     chain_records: chain::ChainRecords,
-    /// Named shared ammunition pools declared on this unit.
-    ammo_pools: BTreeMap<String, u32>,
     /// True when an active permanent preemptive skill disables the unit's
     /// independent body/turret.
     body_disabled: bool,
