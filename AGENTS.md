@@ -21,6 +21,20 @@ before opening one.
   read-only fixtures via `OnceLock`, assert concrete outcomes or catalog-derived
   invariants (e.g. check lateral RVO deflection against an open-field baseline),
   allocate scratch paths with `tempfile`, and wire every test target into CI.
+- **Scope local verification to the change; leave full `gate` to CI.** For
+  normal feature, fix, or small refactor work, run only targeted checks for the
+  touched crates, modules, and fixtures:
+  - `cargo fmt --all` and `cargo clippy` on touched packages (use `--workspace`
+    when changing shared public APIs).
+  - Targeted `cargo test -p <crate> <module_or_test_filter>` (add
+    `--features mechabellum-tests` only when the change touches pack-driven
+    tests).
+  - Filtered fixture verification for affected units/mechanics via
+    `scripts/check/check-scripts.sh <pathspec>...` (or `mechcore verify <file>`)
+    rather than all pinned fixtures.
+  Run the full workspace test suite and full `scripts/check/check-scripts.sh`
+  locally only for major cross-cutting refactors, release/upgrade alignments,
+  or when diagnosing a CI failure.
 
 # Pull Requests & Commits
 

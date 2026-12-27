@@ -18,7 +18,9 @@
 
 ## 验证与对齐命令
 
-- **离线全量回归（CI 同款）**：`scripts/check/check-scripts.sh`（并行调用 `mechcore verify` 校验 `tests/` 下全部 `.yaml`）。
+- **离线回归验证**：
+  - 定向校验（日常开发与局部重构）：`scripts/check/check-scripts.sh 'tests/units/<unit>/*.yaml' 'tests/mechanics/<domain>/*.yaml'`（按路径/glob 过滤，或直接 `mechcore --profile packs/mechabellum verify <file>`）；
+  - 全量回归（CI 同款，重大重构/版本对齐时本地运行）：`scripts/check/check-scripts.sh`（无参数时并行校验 `tests/` 下全部 `.yaml`）。
 - **实机录制与批量对齐**：使用外部 `mechtools` 仓库提供的 `mechtools` CLI（`capture-and-align` skill）：
   ```sh
   mechtools capture <layout> --to mcfr /tmp/mechcore/<name>.mcfr --seed <seed>

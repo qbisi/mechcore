@@ -12,6 +12,7 @@
 # printed in fixture-path order and kept with stderr and exit codes.
 #
 #     scripts/check/check-scripts.sh                 against target/release/mechcore
+#     scripts/check/check-scripts.sh 'tests/units/centurion/*.yaml'
 #     MECHCORE=target/debug/mechcore scripts/check/check-scripts.sh
 #     JOBS=1 scripts/check/check-scripts.sh          one fight at a time
 #     FIXTURE_REPORT_DIR=reports/fixtures scripts/check/check-scripts.sh
@@ -34,7 +35,11 @@ fixture_reports=$(mktemp -d "$report_root/run.XXXXXX")
 fixture_bin=$bin
 fixture_pack=$pack
 export fixture_bin fixture_pack fixture_reports
-git ls-files -z 'tests/*.yaml' > "$fixture_reports/fixtures.paths"
+if [ "$#" -gt 0 ]; then
+    git ls-files -z -- "$@" > "$fixture_reports/fixtures.paths"
+else
+    git ls-files -z -- 'tests/*.yaml' > "$fixture_reports/fixtures.paths"
+fi
 tr '\000' '\n' < "$fixture_reports/fixtures.paths" > "$fixture_reports/fixtures.txt"
 if [ ! -s "$fixture_reports/fixtures.txt" ]; then
     echo 'No tracked fight fixtures were found' >&2
