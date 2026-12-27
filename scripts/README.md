@@ -15,7 +15,8 @@ through `uv run --with`. `check/check-scripts.sh` is POSIX `sh`.
 | this directory | `mechcore_rpc.py` | pure-stdlib JSON-RPC 2.0 client for `mechcore rpc` |
 | [`benchmark/`](benchmark/) | `compare.py`, `suite.py`, `comment.py` | [performance comparisons](#performance-comparisons) for local binaries and the optional PR report |
 
-`check/check-scripts.sh` verifies every tracked fight fixture in parallel and
+`check/check-scripts.sh` verifies every tracked fight fixture in parallel (or
+only the tracked paths matching optional pathspec arguments) and
 keeps a report for every fixture under a fresh run directory in
 `work/check/fixtures/`, or `FIXTURE_REPORT_DIR` when set. It prints complete
 JSON reports in fixture-path order after the workers finish. `results.jsonl`
