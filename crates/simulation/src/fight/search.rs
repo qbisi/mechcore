@@ -1100,7 +1100,11 @@ impl Simulation {
             .actors
             .iter()
             .filter_map(|(&id, actor)| {
-                if !actor.alive() || !actor.skills_active || !actor.skills.main.search_prepared {
+                if !actor.alive()
+                    || self.is_travelling(id)
+                    || !actor.skills_active
+                    || !actor.skills.main.search_prepared
+                {
                     return None;
                 }
                 let needs_search = match actor.skills.main.lock_target {
@@ -1186,8 +1190,10 @@ impl Simulation {
         for (&id, actor) in &self.actors {
             // Grouped non-standalone skills run live selection whenever they search.
             let main = &actor.skills.main;
-            let eligible =
-                self.step_now > 0 && actor.alive() && (main.group_size() <= 1 || main.standalone());
+            let eligible = self.step_now > 0
+                && actor.alive()
+                && !self.is_travelling(id)
+                && (main.group_size() <= 1 || main.standalone());
             let slots = if !prepare_searches {
                 0
             } else if main.standalone() {

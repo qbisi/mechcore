@@ -58,6 +58,7 @@ mod rvo;
 mod search;
 mod skill;
 mod statistics;
+mod super_deployment;
 mod sweep;
 #[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests;
@@ -527,6 +528,8 @@ struct Simulation {
     ids: Identities,
     /// Battle termination and settlement state.
     ending: Ending,
+    /// Side-table tracking flank/ambush travelling units.
+    super_deployment: super_deployment::SuperDeploymentSystem,
     /// Monotonic counter incremented whenever an actor changes side mid-fight,
     /// invalidating tick-start precomputed prepared searches.
     team_change_epoch: u64,
@@ -600,7 +603,11 @@ impl Simulation {
                 ))
             })?;
         }
-        let actors = initialize_actors(layout, configs, &document, seed)?;
+        let mut actors = initialize_actors(layout, configs, &document, seed)?;
+        let super_deployment = super_deployment::SuperDeploymentSystem::enter(
+            &mut actors,
+            catalog.config.super_deployment,
+        );
         let InitialBuildings {
             states: buildings,
             tower_losses,
@@ -638,6 +645,7 @@ impl Simulation {
                 objects: IdentityAllocator::new(),
             },
             ending: Ending::default(),
+            super_deployment,
             buildings,
             opponent_actors: BTreeMap::new(),
             opponent_ground_actors: BTreeMap::new(),
@@ -716,7 +724,7 @@ impl Simulation {
                     owner,
                     slot: held_by,
                 };
-                let enabled = Some(EnabledSkill {
+                let enabled = (!self.is_travelling(id)).then(|| EnabledSkill {
                     lock_target: skill.lock_target.map(FightActorRef::object_ref),
                     attack_target: actor
                         .slot_attack_target(slot)
@@ -846,6 +854,7 @@ impl Simulation {
                 actor.alive()
                     && (every_unit
                         || (actor.skills_active
+                            && !self.is_travelling(actor.placement.unit_id)
                             && !actor
                                 .underground
                                 .as_ref()
@@ -897,10 +906,12 @@ impl Simulation {
     fn step(&mut self, step: u64) -> Result<TransitionEvents> {
         if self.core_step_finished() {
             // Once core combat finishes, pause attack clocks on active,
-            // non-burrowed units (burrowed units holding fire continue
-            // updating their main skill until final exit).
+            // non-travelling, non-burrowed units (burrowed units holding fire
+            // continue updating their main skill until final exit).
+            let super_deployment = &self.super_deployment;
             for actor in self.actors.values_mut() {
                 if actor.skills_active
+                    && !super_deployment.is_travelling(actor.placement.unit_id)
                     && !actor
                         .underground
                         .as_ref()
@@ -994,6 +1005,15 @@ impl Simulation {
                 .filter(|actor_id| self.actors[actor_id].placement.team == team_id)
                 .collect::<Vec<_>>();
             for actor_id in actor_ids {
+                if self.is_travelling(actor_id) {
+                    // A travelling unit updates no skill or motion until arrival.
+                    self.actors
+                        .get_mut(&actor_id)
+                        .expect("actor identity is stable")
+                        .skills
+                        .hold_attack_clocks();
+                    continue;
+                }
                 self.actors
                     .get_mut(&actor_id)
                     .expect("actor identity is stable")
@@ -1016,8 +1036,10 @@ impl Simulation {
         }
         let naturally_finished_before_projectiles = self.naturally_finished();
         self.step_projectiles(&mut events)?;
-        // Future hooks: interceptors, deployment travel arrivals, post-deployment behaviors,
-        // support-unit production, death explosions/summons, and rebirths.
+        // Post-projectile arrivals and deferred lifecycle hooks:
+        // Future hook: interceptors before arrival, then post-deployment
+        // behaviors, support-unit production, death explosions/summons, rebirths.
+        self.step_super_deployment();
         self.finish_crystal_deaths();
         // Run per-actor death cleanup in shared death order (including towers).
         let mut dead_index = 0;
@@ -1052,6 +1074,7 @@ impl Simulation {
                         .get_mut(&unit_id)
                         .expect("actor identity is stable")
                         .exit_fight_on_death();
+                    self.super_deployment_on_dead(unit_id);
                     // Stop control beams owned by the dead unit so targets
                     // release their translation entries on this tick.
                     self.sync_beam(unit_id);
@@ -1113,10 +1136,14 @@ impl Simulation {
         let ready_to_finish = self.ready_to_finish();
         let stop_fight = ready_to_finish || core_step_was_finished;
         if stop_fight {
+            let super_deployment = &self.super_deployment;
             for actor in self.actors.values_mut() {
-                // While draining, skip units whose skills were inactive at tick start;
-                // final exit cleans up all units.
-                if !ready_to_finish && inactive_skill_managers.contains(&actor.placement.unit_id) {
+                // While draining, skip travelling units and units whose skills
+                // were inactive at tick start; final exit cleans up all units.
+                if !ready_to_finish
+                    && (super_deployment.is_travelling(actor.placement.unit_id)
+                        || inactive_skill_managers.contains(&actor.placement.unit_id))
+                {
                     continue;
                 }
                 let entered_idle = actor.motion.state != MotionState::Idle;
@@ -1369,6 +1396,9 @@ impl Simulation {
     /// intervals, prunes formation experience to integers, and computes final
     /// scores when ready to finish.
     fn close_tick(&mut self) -> Result<()> {
+        if self.ready_to_finish() {
+            self.end_super_deployment();
+        }
         self.settle_intervals_if_finishing();
         if self.ready_to_finish() {
             self.prune_experience();

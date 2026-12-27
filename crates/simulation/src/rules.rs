@@ -348,11 +348,44 @@ pub(crate) struct UnitConfigs {
     units: BTreeMap<String, UnitConfig>,
 }
 
+/// Delayed flank/ambush deployment parameters compiled from `rules/world.json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SuperDeploymentConfig {
+    /// Base travel duration in Q32.32 seconds.
+    pub(crate) travel_time_q32: i64,
+    /// Initial life share on fight start in Q32.32 (in `(0, 1]`).
+    pub(crate) life_rate_q32: i64,
+}
+
+impl SuperDeploymentConfig {
+    fn from_document(doc: &CompiledCatalog) -> Result<Self> {
+        let spec = doc.rules.world.super_deployment;
+        let travel_time_q32 = pr::decimal_to_q32_trunc(spec.travel_time).map_err(Error::new)?;
+        let life_rate_q32 = pr::decimal_to_q32_trunc(spec.life_rate).map_err(Error::new)?;
+        let q32_one = mechcore_document::fixed::Q32_ONE;
+        if travel_time_q32 <= 0 {
+            return Err(Error::new(
+                "world.super_deployment.travel_time must be positive",
+            ));
+        }
+        if !(1..=q32_one).contains(&life_rate_q32) {
+            return Err(Error::new(
+                "world.super_deployment.life_rate must be in (0, 1]",
+            ));
+        }
+        Ok(Self {
+            travel_time_q32,
+            life_rate_q32,
+        })
+    }
+}
+
 pub(crate) struct SimulationConfig {
     pub(crate) game_build: String,
     pub(crate) units: UnitConfigs,
     pub(crate) towers: TowersConfig,
     pub(crate) maps: MapsConfig,
+    pub(crate) super_deployment: SuperDeploymentConfig,
 }
 
 /// One building placed on a map: a fixed side tower or a destructible neutral crystal.
@@ -444,11 +477,13 @@ impl SimulationConfig {
         let towers = TowersConfig::from_document(doc)?;
         let maps = MapsConfig::from_document(doc, &towers)?;
         let units = UnitConfigs::from_document(doc)?;
+        let super_deployment = SuperDeploymentConfig::from_document(doc)?;
         Ok(Self {
             game_build: doc.build.clone(),
             units,
             towers,
             maps,
+            super_deployment,
         })
     }
 

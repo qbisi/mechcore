@@ -12,14 +12,16 @@
 # - Root `tests/` stays 100% untouched (`git diff pre-refactor-baseline -- tests/`
 #   must remain empty).
 #
-# Phase 1 active scope (467 fights = 410 tests/units/* + 57 tests/mechanics/*;
-# 915 deferred fights; 2 non-fight layout probes excluded):
+# Phase 1 + Wave 2A active scope (473 fights = 410 tests/units/* + 63 tests/mechanics/*;
+# 909 deferred fights; 2 non-fight layout probes excluded):
 #   - 33/33 deployable basic units (all standard layouts + base regressions)
 #   - 65 pure-stat technologyDatas + 8 splashTechnologies (high_explosive_ammo)
 #   - 12 pure-stat equipments (11 unconditional equipmentDatas + explosive_ammo)
 #   - Economy-only empty-effects[] specialists as combat no-ops (equipment_expansion)
 #   - 4 base towers with tower_levels & base tower-loss debuff
 #   - Destructible neutral map crystals (maps including map_id 1001 & 1021)
+#   - Wave 2A: delayed flank/ambush deployment travel (travelling) via world.super_deployment
+#   - Wave 2A: facility actions (energy_tower_skills: enhanced_range, high_mobility, economy no-ops)
 tests/mechanics/constructions/hound-m1-mirror-1787720817.yaml
 tests/mechanics/constructions/mustangs-over-crystals.yaml
 tests/mechanics/constructions/phantom-ray-m1-mirror-1787720817.yaml
@@ -55,8 +57,13 @@ tests/mechanics/modifiers/technology-exp-rate.yaml
 tests/mechanics/modifiers/technology-interval-clean.yaml
 tests/mechanics/modifiers/technology-interval-value.yaml
 tests/mechanics/modifiers/two-items.yaml
+tests/mechanics/movement/arrives.yaml
+tests/mechanics/movement/energy-tower-skills.yaml
 tests/mechanics/movement/flank-facing.yaml
+tests/mechanics/movement/struck-while-travelling.yaml
+tests/mechanics/movement/technologies.yaml
 tests/mechanics/settlement/towers-torn-down-stand-in-the-solve.yaml
+tests/mechanics/towers/both-skills.yaml
 tests/mechanics/towers/both-towers-0-0.yaml
 tests/mechanics/towers/both-towers-0-4.yaml
 tests/mechanics/towers/projectile-death.yaml
@@ -65,6 +72,7 @@ tests/mechanics/towers/tower-level-1.yaml
 tests/mechanics/towers/tower-level-2.yaml
 tests/mechanics/towers/tower-level-3.yaml
 tests/mechanics/towers/tower-level-4.yaml
+tests/mechanics/towers/wraith-slots.yaml
 tests/mechanics/weapons/anti-air-missile-control.yaml
 tests/mechanics/weapons/domain-1787720817.yaml
 tests/mechanics/weapons/domain-4242.yaml
