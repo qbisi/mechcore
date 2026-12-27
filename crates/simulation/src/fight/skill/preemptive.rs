@@ -1,7 +1,7 @@
-//! Skill-slot locking primitives and pooled-ammo / deferred melee-skill hooks.
+//! Skill-slot locking primitives and deferred-slot / slot-cycle hooks.
 //!
-//! Permanent takeovers (life-threshold charge and ammo-empty melee mode) are
-//! driven by declarative `behaviors_v1` machines through the unified
+//! Permanent takeovers (life-threshold charge and shot-exhausted melee mode)
+//! are driven by declarative `behaviors_v1` machines through the unified
 //! [`SkillManager`] preemption arbiter and slot-control actions.
 
 use super::*;
@@ -30,29 +30,24 @@ impl Simulation {
         Ok(())
     }
 
-    /// Triggers an immediate `slot_cycle_completed` check when a pooled skill
+    /// Triggers an immediate `slot_cycle_completed` check when a skill slot
     /// completes a blow cycle, before its weapon rotates.
-    pub(in crate::fight) fn check_ammo_on_idle(
+    pub(in crate::fight) fn notify_slot_cycle_completed(
         &mut self,
         skill_ref: SkillRef,
         performed_before: u32,
         events: &mut Vec<Event>,
     ) -> Result<()> {
+        if !self.fsm.has_slot_cycle_listeners() {
+            return Ok(());
+        }
         let FightActorRef::Unit(actor_id) = skill_ref.owner else {
             return Ok(());
         };
         if self.skill(skill_ref).perform_count <= performed_before {
             return Ok(());
         }
-        let actor = &self.actors[&actor_id];
-        let pool_id = match skill_ref.slot {
-            SkillSlot::Main => actor.rules.main_policy.ammo_pool.as_deref(),
-            SkillSlot::Extra(index) => actor.skills.extras[index].rules.policy.ammo_pool.as_deref(),
-        };
-        if pool_id.is_none_or(|id| !actor.ammo_pools.contains_key(id)) {
-            return Ok(());
-        }
-        self.fsm_slot_cycle_completed(actor_id, events)
+        self.fsm_slot_cycle_completed(actor_id, skill_ref.slot, events)
     }
 }
 

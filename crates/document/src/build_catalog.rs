@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::economy::{Cooldown, Officer as OfficerEconomy, ReinforceLevel, RoundSupply};
 use crate::layout::Position;
-use crate::skills::{AmmoPoolSpec, SkillSlotSpec, SkillSpec};
+use crate::skills::{SkillSlotSpec, SkillSpec};
 use crate::targets::UnitSize;
 
 pub use crate::skills::{
@@ -282,8 +282,8 @@ impl BuildCatalog {
         Ok(catalog)
     }
 
-    /// Runs cross-table fail-closed validation on skills, skill slots, ammo
-    /// pools, constructions, and technology skill references.
+    /// Runs cross-table fail-closed validation on skills, skill slots,
+    /// constructions, and technology skill references.
     ///
     /// # Errors
     ///
@@ -433,8 +433,6 @@ pub struct UnitSpec {
     pub rvo: RvoConfig,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub underground: Option<UndergroundConfig>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub ammo_pools: BTreeMap<String, AmmoPoolSpec>,
     pub skill_slots: BTreeMap<String, SkillSlotSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price: Option<UnitPriceSpec>,
@@ -1346,6 +1344,10 @@ pub struct TechnologyEffectRow {
     pub additional_damage_rate: i64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub control_recovery_rate: Vec<i64>,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub melee_ammo: i32,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub melee_extra_ammo: i32,
     #[serde(default, skip_serializing_if = "is_zero_i64")]
     pub melee_life_rate: i64,
     #[serde(default, skip_serializing_if = "is_zero_i64")]
@@ -1472,6 +1474,8 @@ impl TechnologyEffectRow {
             effect["repair_only_mech"] = self.repair_only_mech.into();
         }
         if self.kind == "meleeModeTechData" {
+            effect["melee_ammo"] = self.melee_ammo.into();
+            effect["melee_extra_ammo"] = self.melee_extra_ammo.into();
             effect["melee_recovers_life"] = self.melee_recovers_life.into();
             effect["melee_recovery_ignores_disable"] = self.melee_recovery_ignores_disable.into();
         }

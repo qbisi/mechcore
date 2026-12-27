@@ -1734,6 +1734,8 @@ mod tests {
             dead_explosion_hits_allies: false,
             additional_damage_rate: 0,
             control_recovery_rate: Vec::new(),
+            melee_ammo: 0,
+            melee_extra_ammo: 0,
             melee_life_rate: 0,
             melee_damage_rate: 0,
             melee_speed_value: 0,

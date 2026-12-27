@@ -18,7 +18,7 @@
 
 - [`layout.md`](../document/layout.md)、[`state.md`](../document/state.md)、[`match.md`](../document/match.md)、[`fight.md`](../document/fight.md)、[`action.md`](../document/action.md)：定义消费 `ModPack` 实体名称与规则的对局/战斗文档格式；
 - [`unit.md`](unit.md)：定义 `data/units.json` 中单单位静态战斗字段的详细语义；
-- [`skills.md`](skills.md)：定义 `data/skills.json` 一等静态技能资产与宿主 `skill_slots` / `ammo_pools` 挂载契约；
+- [`skills.md`](skills.md)：定义 `data/skills.json` 一等静态技能资产与宿主 `skill_slots` 挂载契约；
 - [`timeline.md`](../engine/timeline.md)：定义前端回放时间轴如何以语义键关联本规范中的 `assets/` 视觉与本地化清单；
 - [`migrate.md`](../mechcore/migrate.md)：定义 `compat/aliases.json` 与 `compat/retired.json` 驱动的历史文档迁移规则。
 

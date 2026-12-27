@@ -306,6 +306,8 @@ pub(in crate::fight) struct JoinedSlot {
     /// Owning technology ID, used to toggle this slot together with the row's
     /// other skills (`None` for `unlock: "always"`).
     pub(in crate::fight) technology: Option<i32>,
+    /// Index into `placement.effects.extra_weapons` for slot identity queries.
+    pub(in crate::fight) extra_weapon_index: usize,
 }
 
 /// Attack-range bonus for a main row's grouped slot: ten metres beyond its
@@ -1778,9 +1780,8 @@ impl Simulation {
                     self.release(SkillRef::main(FightActorRef::Unit(actor_id)), events)?;
             }
         }
-        // ChangeToIdle checks pooled ammunition before the next skill's
-        // Update, including when the main weapon spends the last round.
-        self.check_ammo_on_idle(
+        // Notify slot-cycle FSM listeners before subsequent skills update.
+        self.notify_slot_cycle_completed(
             SkillRef::main(FightActorRef::Unit(actor_id)),
             performed_before,
             events,

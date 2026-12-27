@@ -41,15 +41,13 @@ pub(crate) struct UnitConfig {
     pub(crate) main_slot_id: String,
     pub(crate) main_order: i32,
     pub(crate) main_skill_slug: String,
-    /// Resolved modifier/range/EMP/ammo-pool policy for the main skill slot.
+    /// Resolved modifier/range/EMP policy for the main skill slot.
     pub(crate) main_policy: bc::ResolvedSlotPolicy,
     /// Optional explicit shield damage, direct buff, and terrain effect declared
     /// on the main skill's `effects.on_hit`.
     pub(crate) main_shield_damage: Option<i64>,
     pub(crate) main_buff: Option<BuffSpec>,
     pub(crate) main_terrain: Option<SkillTerrainConfig>,
-    /// Shared ammunition pools declared on this unit.
-    pub(crate) ammo_pools: BTreeMap<String, sk::AmmoPoolSpec>,
     pub(crate) formation: FormationConfig,
     pub(crate) domain: UnitDomain,
     /// Unit size classification.
@@ -152,7 +150,7 @@ pub(crate) struct ExtraWeaponConfig {
     pub(crate) joins_main_group: bool,
     /// Optional range-offset / attack-angle overrides for `join_group` slots.
     pub(crate) join_overrides: Option<bc::SlotOverrides>,
-    /// Resolved modifier-routing, range-source, EMP, and ammo-pool policy.
+    /// Resolved modifier-routing, range-source, and EMP policy.
     pub(crate) policy: bc::ResolvedSlotPolicy,
     /// Primary damage amount model declared in `effects.on_hit`, if any.
     pub(crate) damage_amount: Option<bc::DamageAmount>,
@@ -1621,7 +1619,6 @@ fn unit_config_from_catalog(
             .direct_buff_effect()
             .map(BuffSpec::from_skill_buff),
         main_terrain: main_skill.terrain_effect().map(skill_terrain_from_catalog),
-        ammo_pools: src.ammo_pools.clone(),
         formation: FormationConfig {
             members: src.formation.members,
             slot_size: src.formation.slot_size,

@@ -44,9 +44,17 @@ struct EventOrigin {
     owner: ObjectRef,
 }
 
+/// Originating skill slot carried by slot-scoped FSM events.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::fight) enum EventSlot {
+    Skill(SkillSlot),
+    JoinedExtra(usize),
+}
+
 struct EventContext<'a> {
     event: FsmEvent,
     damage_actual: i64,
+    source_slot: Option<EventSlot>,
     origin: Option<EventOrigin>,
     action: Option<ActionContext<'a>>,
 }
@@ -84,6 +92,7 @@ pub(in crate::fight) struct FsmRuntime {
     buff_order: Vec<(u32, u64, usize)>,
     pending_deaths: Vec<death::DeferredDeath>,
     lethal_listeners: BTreeMap<u64, Arc<Vec<usize>>>,
+    slot_cycle_listeners: BTreeMap<u64, Arc<Vec<usize>>>,
     hits: hits::HitSubscriptions,
     tick_order: Vec<TickOrder>,
     deployment_order: Vec<(u32, usize)>,
@@ -100,6 +109,7 @@ impl FsmRuntime {
             buff_order: Vec::new(),
             pending_deaths: Vec::new(),
             lethal_listeners: BTreeMap::new(),
+            slot_cycle_listeners: BTreeMap::new(),
             hits: hits::HitSubscriptions::default(),
             tick_order: Vec::new(),
             deployment_order: Vec::new(),
@@ -109,6 +119,10 @@ impl FsmRuntime {
 
     pub(in crate::fight) fn is_empty(&self) -> bool {
         self.behaviors.is_empty()
+    }
+
+    pub(in crate::fight) fn has_slot_cycle_listeners(&self) -> bool {
+        !self.slot_cycle_listeners.is_empty()
     }
 
     /// Exports `export_elapsed_var` when an active FSM instance resides in a
@@ -254,6 +268,13 @@ impl Simulation {
             .any(|tr| tr.on == FsmEvent::LethalHit)
         {
             Arc::make_mut(self.fsm.lethal_listeners.entry(unit).or_default()).push(idx);
+        }
+        if machine
+            .transitions
+            .iter()
+            .any(|tr| tr.on == FsmEvent::SlotCycleCompleted)
+        {
+            Arc::make_mut(self.fsm.slot_cycle_listeners.entry(unit).or_default()).push(idx);
         }
         Arc::make_mut(self.fsm.by_unit.entry(unit).or_default()).push(idx);
         idx
@@ -434,16 +455,26 @@ impl Simulation {
         Ok(())
     }
 
-    /// Delivers `AttackPerformed` (and `MainAttackPerformed` when `is_main`) to
-    /// all FSM instances attached to `unit`.
-    pub(in crate::fight) fn fsm_on_attack(&mut self, unit: u64, is_main: bool) -> Result<()> {
+    /// Delivers `AttackPerformed` (and `MainAttackPerformed` when `source_slot`
+    /// is the unjoined main slot) to all FSM instances attached to `unit`.
+    pub(in crate::fight) fn fsm_on_attack(
+        &mut self,
+        unit: u64,
+        source_slot: EventSlot,
+    ) -> Result<()> {
         let Some(indices) = self.fsm.by_unit.get(&unit).cloned() else {
             return Ok(());
         };
+        let is_main = source_slot == EventSlot::Skill(SkillSlot::Main);
         for &idx in indices.iter() {
-            self.dispatch_fsm_event(idx, FsmEvent::AttackPerformed)?;
+            let mut context = self.event_context(unit, FsmEvent::AttackPerformed, None);
+            context.source_slot = Some(source_slot);
+            self.dispatch_with_context(idx, &mut context)?;
             if is_main {
-                self.dispatch_fsm_event(idx, FsmEvent::MainAttackPerformed)?;
+                let mut main_context =
+                    self.event_context(unit, FsmEvent::MainAttackPerformed, None);
+                main_context.source_slot = Some(source_slot);
+                self.dispatch_with_context(idx, &mut main_context)?;
             }
         }
         Ok(())
@@ -606,6 +637,7 @@ impl Simulation {
             origin,
             action,
             damage_actual: 0,
+            source_slot: None,
         }
     }
 
@@ -641,7 +673,7 @@ impl Simulation {
                 continue;
             }
             if let Some(g) = &tr.guard
-                && !self.eval_fsm_guard(inst_idx, g, context.damage_actual)
+                && !self.eval_fsm_guard(inst_idx, g, context)
             {
                 continue;
             }
@@ -707,16 +739,21 @@ impl Simulation {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn eval_fsm_guard(&self, inst_idx: usize, guard: &CompiledGuard, damage_actual: i64) -> bool {
+    fn eval_fsm_guard(
+        &self,
+        inst_idx: usize,
+        guard: &CompiledGuard,
+        context: &EventContext<'_>,
+    ) -> bool {
         let unit = self.fsm.instances[inst_idx].unit;
         match guard {
             CompiledGuard::All(guards) => guards
                 .iter()
-                .all(|g| self.eval_fsm_guard(inst_idx, g, damage_actual)),
+                .all(|g| self.eval_fsm_guard(inst_idx, g, context)),
             CompiledGuard::Any(guards) => guards
                 .iter()
-                .any(|g| self.eval_fsm_guard(inst_idx, g, damage_actual)),
-            CompiledGuard::Not(inner) => !self.eval_fsm_guard(inst_idx, inner, damage_actual),
+                .any(|g| self.eval_fsm_guard(inst_idx, g, context)),
+            CompiledGuard::Not(inner) => !self.eval_fsm_guard(inst_idx, inner, context),
             CompiledGuard::OriginalTeam => {
                 self.actors[&unit].original_team == self.actors[&unit].placement.team
             }
@@ -761,7 +798,7 @@ impl Simulation {
                 .get(&unit)
                 .is_some_and(|a| a.domain == a.resolve_domain(*domain)),
             CompiledGuard::DeathEffectsActive => self.technology_dead_effect_held(unit),
-            CompiledGuard::DamageGtZero => damage_actual > 0,
+            CompiledGuard::DamageGtZero => context.damage_actual > 0,
             CompiledGuard::MainSearcherActive => {
                 !self.skill(SkillRef::main(FightActorRef::Unit(unit))).idle
             }
@@ -803,8 +840,9 @@ impl Simulation {
             | CompiledGuard::HasPermanentPreemption
             | CompiledGuard::MainAtRest
             | CompiledGuard::SlotTargetInRange
-            | CompiledGuard::AmmoCmp { .. }
-            | CompiledGuard::FlagIsTrue(_) => self.slot_guard(inst_idx, guard),
+            | CompiledGuard::HasSlot(_)
+            | CompiledGuard::EventSlotIs(_)
+            | CompiledGuard::FlagIsTrue(_) => self.slot_guard(inst_idx, guard, context.source_slot),
             CompiledGuard::VarCmp { var, cmp, rhs } => {
                 let lhs = self.fsm.instances[inst_idx].vars[usize::from(*var)];
                 let rhs = self.resolve_fsm_value(inst_idx, *rhs);

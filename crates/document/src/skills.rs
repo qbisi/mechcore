@@ -1,5 +1,5 @@
 //! First-class `ModPack` weapon/skill assets (`data/skills.json`) and host
-//! `skill_slots` / `ammo_pools` contracts.
+//! `skill_slots` contracts.
 //!
 //! Implements the schema, preset resolution, deterministic slot expansion, and
 //! fail-closed static validation specified in `docs/spec/modpack/skills.md`.
@@ -602,17 +602,8 @@ pub struct SkillBuffSpec {
 }
 
 // ============================================================================
-// Host Mounting: Ammo Pools & Skill Slots (units.json, meta.json)
+// Host Mounting: Skill Slots (units.json, meta.json)
 // ============================================================================
-
-/// Shared ammunition pool declared on a host unit (`units.<unit>.ammo_pools`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AmmoPoolSpec {
-    pub base: u32,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub bonus_by_slot: BTreeMap<String, u32>,
-}
 
 /// Slot role within its host (`"main"` or `"extra"`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -1002,17 +993,12 @@ pub struct SlotPolicySpec {
     pub range_source: Option<RangeSource>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emp: Option<EmpPolicy>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ammo_pool: Option<String>,
 }
 
 impl SlotPolicySpec {
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.modifiers.is_none()
-            && self.range_source.is_none()
-            && self.emp.is_none()
-            && self.ammo_pool.is_none()
+        self.modifiers.is_none() && self.range_source.is_none() && self.emp.is_none()
     }
 }
 
@@ -1022,7 +1008,6 @@ pub struct ResolvedSlotPolicy {
     pub modifiers: ResolvedModifierPolicy,
     pub range_source: RangeSource,
     pub emp: EmpPolicy,
-    pub ammo_pool: Option<String>,
 }
 
 /// One declared skill slot on a unit or construction host.
@@ -1071,7 +1056,6 @@ impl SkillSlotSpec {
                 modifiers: ResolvedModifierPolicy::from_preset(default_preset),
                 range_source: RangeSource::Own,
                 emp: default_emp,
-                ammo_pool: None,
             };
         };
         let modifiers = match policy.modifiers {
@@ -1085,7 +1069,6 @@ impl SkillSlotSpec {
             modifiers,
             range_source: policy.range_source.unwrap_or(RangeSource::Own),
             emp: policy.emp.unwrap_or(default_emp),
-            ammo_pool: policy.ammo_pool.clone(),
         }
     }
 }
@@ -1759,7 +1742,7 @@ fn validate_topology(topo: &SlotTopology, ctx: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Validates `catalog.skills`, every unit's `skill_slots` / `ammo_pools`, every
+/// Validates `catalog.skills`, every unit's `skill_slots`, every
 /// construction's `skill_slots`, and technology skill references.
 ///
 /// # Errors
@@ -1845,26 +1828,6 @@ fn validate_unit_slots(
         )
     })?;
 
-    for (pool_id, pool) in &unit.ammo_pools {
-        if !is_valid_skill_slug(pool_id) {
-            return Err(format!(
-                "unit {unit_slug:?}: invalid ammo_pool id {pool_id:?}"
-            ));
-        }
-        if pool.base == 0 {
-            return Err(format!(
-                "unit {unit_slug:?} ammo_pool {pool_id:?}: `base` must be >= 1"
-            ));
-        }
-        for bonus_slot in pool.bonus_by_slot.keys() {
-            if !unit.skill_slots.contains_key(bonus_slot) {
-                return Err(format!(
-                    "unit {unit_slug:?} ammo_pool {pool_id:?}: `bonus_by_slot` references unknown slot {bonus_slot:?}"
-                ));
-            }
-        }
-    }
-
     let mut side_arm_anchors = BTreeSet::new();
     let mut total_subslots = 0usize;
     for (slot_id, slot) in &unit.skill_slots {
@@ -1897,13 +1860,6 @@ fn validate_unit_slots(
         }
 
         let policy = slot.effective_policy();
-        if let Some(pool) = &policy.ammo_pool
-            && !unit.ammo_pools.contains_key(pool)
-        {
-            return Err(format!(
-                "{ctx}: `policy.ammo_pool` references unknown pool {pool:?}"
-            ));
-        }
         if let RangeSource::MainPlusOffset { offset } = policy.range_source {
             check_finite(offset, &ctx, "policy.range_source.offset")?;
             if slot.role == SkillSlotRole::Main || slot.joins_main_group() {
@@ -2126,10 +2082,6 @@ fn validate_construction_slots(
                 "{sctx}: construction slot requires single/standalone topology with 1 weapon index"
             ));
         }
-        let policy = slot.effective_policy();
-        if policy.ammo_pool.is_some() {
-            return Err(format!("{sctx}: construction slot cannot bind `ammo_pool`"));
-        }
         let skill = catalog
             .skills
             .get(&slot.skill)
@@ -2304,18 +2256,37 @@ mod tests {
             assert!(err.contains("unknown field"), "{legacy_key}: {err}");
         }
 
-        // TechnologyEffect rejects legacy `melee_skill`, `melee_ammo`, `melee_extra_ammo`.
-        for legacy_key in ["melee_skill", "melee_ammo", "melee_extra_ammo"] {
-            let mut tech_val = serde_json::json!({ "kind": "unit_attribute" });
-            tech_val
-                .as_object_mut()
-                .expect("object")
-                .insert(legacy_key.to_owned(), serde_json::json!(1));
-            let err = serde_json::from_value::<TechnologyEffectRow>(tech_val)
-                .expect_err("legacy tech field must be rejected")
-                .to_string();
-            assert!(err.contains("unknown field"), "{legacy_key}: {err}");
-        }
+        // TechnologyEffect rejects legacy `melee_skill`; UnitSpec rejects legacy `ammo_pools`
+        // and SlotPolicySpec rejects legacy `ammo_pool`.
+        let tech_val = serde_json::json!({ "kind": "unit_attribute", "melee_skill": 1 });
+        let err = serde_json::from_value::<TechnologyEffectRow>(tech_val)
+            .expect_err("legacy melee_skill field must be rejected")
+            .to_string();
+        assert!(err.contains("unknown field"), "{err}");
+
+        let mut unit_val = serde_json::to_value(
+            reference_catalog()
+                .units
+                .values()
+                .next()
+                .expect("reference pack has a unit"),
+        )
+        .expect("to_value");
+        unit_val
+            .as_object_mut()
+            .expect("object")
+            .insert("ammo_pools".to_owned(), serde_json::json!({}));
+        let err = serde_json::from_value::<UnitSpec>(unit_val)
+            .expect_err("legacy ammo_pools field must be rejected")
+            .to_string();
+        assert!(err.contains("unknown field"), "{err}");
+
+        let err = serde_json::from_value::<SlotPolicySpec>(serde_json::json!({
+            "ammo_pool": "main_ammo"
+        }))
+        .expect_err("legacy ammo_pool field must be rejected")
+        .to_string();
+        assert!(err.contains("unknown field"), "{err}");
     }
 
     #[test]
@@ -2358,21 +2329,6 @@ mod tests {
             .insert("aux".to_owned(), extra);
         let err = validate_catalog_skills(&cat).unwrap_err();
         assert!(err.contains("unknown tech"), "{err}");
-
-        // Dangling ammo pool.
-        let mut cat = reference_catalog();
-        cat.units
-            .get_mut("sniper")
-            .unwrap()
-            .skill_slots
-            .get_mut("main")
-            .unwrap()
-            .policy = Some(SlotPolicySpec {
-            ammo_pool: Some("missing_pool".to_owned()),
-            ..SlotPolicySpec::default()
-        });
-        let err = validate_catalog_skills(&cat).unwrap_err();
-        assert!(err.contains("unknown pool"), "{err}");
 
         // Duplicate slot order.
         let mut cat = reference_catalog();
