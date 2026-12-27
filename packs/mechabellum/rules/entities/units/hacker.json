@@ -1,0 +1,170 @@
+{
+  "deployable": true,
+  "footprint": {"width": 30, "depth": 30},
+  "formation": {
+    "members": 1,
+    "slot_size": 20,
+    "footprint": {"width": 30, "depth": 30}
+  },
+  "domain": "ground",
+  "size": "medium",
+  "max_life": 3249,
+  "collision_radius": 11,
+  "move_speed": 8,
+  "rotate_speed": 50,
+  "has_body": true,
+  "rvo": {"outer_radius": 10, "inner_radius": 5, "size": "l", "collider_priority": 7, "priority": 0.007},
+  "price": {"supply": 200, "upgrade_supply": 100, "unlock_supply": 100},
+  "experience": {
+    "upgrade_exp": [560, 1262, 1995, 2515, 2918, 3247, 3526, 3767],
+    "loot_exp": [200, 600, 1000, 1400, 1800, 2200, 2600, 3000, 3400]
+  },
+  "core_score": [200, 200, 200, 200, 200, 200, 200, 200, 200],
+  "skill_slots": {
+    "main": {
+      "order": 0,
+      "role": "main",
+      "scheduling": {"kind": "primary"},
+      "topology": {
+        "layout": "single",
+        "indices": [4],
+        "per_skill": 1
+      },
+      "skill": {
+        "targeting": {
+          "targets": {"ground": true, "air": false},
+          "range": 110,
+          "attack_half_angle": 30,
+          "lock_target": true,
+          "quick_switch_target": false
+        },
+        "cadence": {
+          "timing": {
+            "interval": 0.3,
+            "interval_offset": 0,
+            "initial_cooldown": 0,
+            "prepare": 0.3,
+            "attack_point": 0.2,
+            "backswing": 0,
+            "cooling": 0.1
+          }
+        },
+        "delivery": {
+          "type": "control_beam",
+          "warmup_attack_count": 2,
+          "warmup_damage_multiplier": 0.001,
+          "keeps_buffs": ["scorching_charge_rush", "combat_evolvement", "kinetic_charge", "chamber_compression"]
+        },
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {"kind": "flat", "value": 600}
+            }
+          ]
+        }
+      }
+    },
+    "multi_control": {
+      "order": 10,
+      "role": "extra",
+      "unlock": {"tech": "multi_control"},
+      "scheduling": {"kind": "independent"},
+      "topology": {
+        "layout": "group",
+        "indices": [0, 1, 2, 3],
+        "per_skill": 1,
+        "fusillade": false,
+        "allow_same_target": true
+      },
+      "policy": {
+        "modifiers": {
+          "attributes": "main",
+          "equipment": "main",
+          "skill_effects": "main",
+          "hit_callbacks": "corrected_main",
+          "range_channel": "main"
+        },
+        "range_source": {"kind": "main_plus_offset", "offset": 10}
+      },
+      "skill": {
+        "targeting": {
+          "targets": {"ground": true, "air": false},
+          "range": 10,
+          "attack_half_angle": 360,
+          "lock_target": true,
+          "quick_switch_target": false
+        },
+        "cadence": {
+          "timing": {
+            "interval": 0.3,
+            "interval_offset": 0,
+            "initial_cooldown": 0,
+            "prepare": 0.3,
+            "attack_point": 0.2,
+            "backswing": 0,
+            "cooling": 0.1
+          }
+        },
+        "delivery": {
+          "type": "control_beam",
+          "warmup_attack_count": 2,
+          "warmup_damage_multiplier": 0.001,
+          "keeps_buffs": ["scorching_charge_rush", "combat_evolvement", "kinetic_charge", "chamber_compression"]
+        },
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {"kind": "rate_of_main", "rate": 1}
+            }
+          ]
+        }
+      }
+    }
+  },
+  "technologies": {
+    "barrier": {
+      "supply": 400,
+      "effects": [
+        {
+          "type": "carried_shield",
+          "energy": [16000, 32000, 48000, 64000, 80000, 96000, 112000, 128000, 144000],
+          "radius": 50
+        }
+      ]
+    },
+    "electromagnetic_interference": {
+      "supply": 100,
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "on_hit",
+          "cycle": {"domain": "all"},
+          "buff": {
+            "slug": "emp_hacker",
+            "duration": 1,
+            "debuff": true,
+            "disable_technology": true,
+            "clear_on_emp": true,
+            "move_speed_rate": -0.4
+          }
+        }
+      ]
+    },
+    "enhanced_control": {
+      "supply": 300,
+      "effects": [
+        {"type": "combat_modifier", "kind": "control_heal", "recovery_rate": 1, "skill_scope": "all_skills"}
+      ]
+    },
+    "multi_control": {
+      "supply": 250,
+      "effects": [{"type": "stat_modifiers", "damage_reduce_rate_base": -0.83, "attack_range_add": -25}]
+    },
+    "range_enhancement": {
+      "supply": 300,
+      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+    }
+  }
+}

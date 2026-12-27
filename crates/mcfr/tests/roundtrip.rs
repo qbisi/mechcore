@@ -589,7 +589,19 @@ fn the_result_hash_is_golden() {
     let mut snapshot = state(75);
     snapshot.live_units[0].unit_type_id = 2;
     snapshot.live_units[1].unit_type_id = 16;
-    let hashes = hash_tick(&context(), snapshot, &damage_events());
+    let mut initial = initial_state_for(&snapshot);
+    // Keep every field self-contained rather than inheriting packs/reference synthesized IDs.
+    for unit in &mut initial.live_units {
+        if unit.unit_id == 3 {
+            unit.unit_type_id = 5;
+        }
+    }
+    let mut writer = McfrWriter::hash_only(&context()).unwrap();
+    writer.append_tick(initial, &empty_events()).unwrap();
+    writer.append_tick(snapshot, &damage_events()).unwrap();
+    let hashes = writer
+        .finish(&test_settlement(), &Identities::default())
+        .unwrap();
     assert_eq!(
         hashes.result_hash,
         "b62223353755e47dc776161aa1f88909b47e1d0802e305f4800e5982a917f80c"

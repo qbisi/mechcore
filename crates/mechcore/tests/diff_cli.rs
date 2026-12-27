@@ -17,7 +17,9 @@ fn ref_catalog() -> &'static std::sync::Arc<CompiledCatalog> {
 }
 
 fn ref_deployment() -> (WorldSnapshot, mechcore_mcfr::Identities) {
-    support::deployment_for(ref_catalog(), "sniper", 2)
+    let catalog = ref_catalog();
+    let sniper_id = u32::try_from(catalog.unit_id_from_type("sniper").unwrap()).unwrap();
+    support::deployment_for(catalog, "sniper", sniper_id)
 }
 
 #[test]

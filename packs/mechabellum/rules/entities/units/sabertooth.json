@@ -1,0 +1,278 @@
+{
+  "deployable": true,
+  "footprint": {"width": 30, "depth": 30},
+  "formation": {
+    "members": 1,
+    "slot_size": 30,
+    "footprint": {"width": 30, "depth": 30}
+  },
+  "domain": "ground",
+  "size": "medium",
+  "max_life": 14142,
+  "collision_radius": 11,
+  "move_speed": 8,
+  "rotate_speed": 60,
+  "has_body": true,
+  "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 7, "priority": 0.3},
+  "price": {"supply": 200, "upgrade_supply": 100},
+  "experience": {
+    "upgrade_exp": [1300, 2929, 4630, 5837, 6774, 7539, 8185, 8746],
+    "loot_exp": [200, 600, 1000, 1400, 1800, 2200, 2600, 3000, 3400]
+  },
+  "core_score": [200, 200, 200, 200, 200, 200, 200, 200, 200],
+  "skill_slots": {
+    "main": {
+      "order": 0,
+      "role": "main",
+      "scheduling": {"kind": "primary"},
+      "topology": {
+        "layout": "single",
+        "indices": [0, 2],
+        "per_skill": 2,
+        "mount": "mech_body"
+      },
+      "skill": {
+        "targeting": {
+          "targets": {"ground": true, "air": false},
+          "range": 95,
+          "attack_half_angle": 15,
+          "lock_target": true,
+          "quick_switch_target": true
+        },
+        "cadence": {
+          "timing": {
+            "interval": 3.2,
+            "interval_offset": 0.6,
+            "initial_cooldown": 0,
+            "prepare": 0,
+            "attack_point": 0,
+            "backswing": 0,
+            "cooling": 0
+          }
+        },
+        "delivery": {
+          "type": "projectile",
+          "count": 1,
+          "release_interval": 0,
+          "speed": 300,
+          "target_offset_radius": 0,
+          "evenly_allocate_targets": false,
+          "extra_search_range": 0,
+          "pre_flight_height": 0,
+          "simulated_motion": false,
+          "interceptible": false,
+          "max_life": 0
+        },
+        "impact": {"splash_radius": 5},
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {"kind": "flat", "value": 6537},
+              "projectile_strength": 3
+            }
+          ]
+        }
+      }
+    },
+    "anti_air_missile": {
+      "order": 10,
+      "role": "extra",
+      "unlock": {"tech": "anti_air_missile"},
+      "scheduling": {"kind": "independent"},
+      "topology": {
+        "layout": "single",
+        "indices": [3],
+        "per_skill": 1
+      },
+      "policy": {
+        "range_source": {"kind": "main_plus_offset", "offset": 0}
+      },
+      "skill": {
+        "targeting": {
+          "targets": {"ground": false, "air": true},
+          "range": 0,
+          "attack_half_angle": 360,
+          "lock_target": true,
+          "quick_switch_target": true
+        },
+        "cadence": {
+          "timing": {
+            "interval": 3,
+            "interval_offset": 0,
+            "initial_cooldown": 0,
+            "prepare": 0,
+            "attack_point": 0,
+            "backswing": 0,
+            "cooling": 0
+          }
+        },
+        "delivery": {
+          "type": "projectile",
+          "count": 1,
+          "release_interval": 1,
+          "speed": 150,
+          "target_offset_radius": 0,
+          "evenly_allocate_targets": false,
+          "extra_search_range": 0,
+          "pre_flight_height": 0,
+          "simulated_motion": false,
+          "interceptible": true,
+          "max_life": 168000
+        },
+        "impact": {"splash_radius": 3},
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {
+                "kind": "by_level",
+                "values": [2000, 4000, 6000, 8000, 10000, 12000, 14000, 16000, 18000]
+              },
+              "projectile_strength": 3
+            }
+          ]
+        }
+      }
+    },
+    "secondary_armament": {
+      "order": 20,
+      "role": "extra",
+      "unlock": {"tech": "secondary_armament"},
+      "scheduling": {"kind": "independent"},
+      "topology": {
+        "layout": "standalone",
+        "indices": [4, 5],
+        "per_skill": 1,
+        "rotation_speed": 90,
+        "arcs": [{"default": 315, "left": 135, "right": 45}, {"default": 45, "left": 45, "right": 135}]
+      },
+      "policy": {
+        "range_source": {"kind": "main_plus_offset", "offset": 2}
+      },
+      "skill": {
+        "targeting": {
+          "targets": {"ground": true, "air": false},
+          "range": 2,
+          "attack_half_angle": 1,
+          "lock_target": true,
+          "quick_switch_target": true
+        },
+        "cadence": {
+          "timing": {
+            "interval": 4,
+            "interval_offset": 0.6,
+            "initial_cooldown": 0,
+            "prepare": 0,
+            "attack_point": 0,
+            "backswing": 0,
+            "cooling": 0
+          }
+        },
+        "delivery": {
+          "type": "projectile",
+          "count": 1,
+          "release_interval": 0,
+          "speed": 300,
+          "target_offset_radius": 0,
+          "evenly_allocate_targets": false,
+          "extra_search_range": 0,
+          "pre_flight_height": 0,
+          "simulated_motion": false,
+          "interceptible": false,
+          "max_life": 0
+        },
+        "impact": {"splash_radius": 3},
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {
+                "kind": "by_level",
+                "values": [2000, 4000, 6000, 8000, 10000, 12000, 14000, 16000, 18000]
+              },
+              "projectile_strength": 3
+            }
+          ]
+        }
+      }
+    }
+  },
+  "technologies": {
+    "anti_air_missile": {
+      "supply": 100,
+      "effects": []
+    },
+    "doubleshot": {
+      "supply": 150,
+      "effects": [{"type": "stat_modifiers", "attack_interval_rate": 0.12, "projectile_count_add": 1}]
+    },
+    "field_entrenchment": {
+      "supply": 200,
+      "effects": [
+        {
+          "type": "behavior",
+          "template": "siege_mode",
+          "params": {
+            "duration": 7,
+            "animation_delay": 0.3,
+            "max_life_rate": 0.5,
+            "damage_rate": 0,
+            "attack_interval_rate": -0.2,
+            "attack_interval_add": 0,
+            "attack_range_add": 30,
+            "attack_range_rate": 0,
+            "splash_range_add": 0,
+            "projectile_speed_add": 0
+          }
+        }
+      ]
+    },
+    "field_maintenance": {
+      "supply": 200,
+      "effects": [
+        {"type": "stat_modifiers", "max_life_rate": 0.3},
+        {
+          "type": "behavior",
+          "template": "auto_recovery",
+          "priority": "tech",
+          "params": {
+            "state_condition": "normal",
+            "start_time": 0,
+            "recovery_duration": 0.1,
+            "recovery_life_rate": 0.0045
+          }
+        }
+      ]
+    },
+    "missile_interceptor": {
+      "supply": 100,
+      "effects": [
+        {
+          "type": "intercept_missile",
+          "attack": 55000,
+          "range_min": 25,
+          "range_max": 150,
+          "prepare_time": 0.1,
+          "interval": 0.1,
+          "cooling_time": 0,
+          "rise_interval": 0.1,
+          "decline": 0.05,
+          "lower_limit": 0.3,
+          "rise": 0.001,
+          "probability": 1,
+          "weapon_count": 1,
+          "preemptive": false
+        }
+      ]
+    },
+    "range_enhancement": {
+      "supply": 300,
+      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+    },
+    "secondary_armament": {
+      "supply": 300,
+      "effects": []
+    }
+  }
+}

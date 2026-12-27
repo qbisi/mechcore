@@ -1,6 +1,6 @@
 //! What a fight's survivors take off the other side's reactor core.
 //!
-//! [`BuildCatalog`] carries per-unit scores and `constants.reactor_score_rates`.
+//! [`PackRules`] carries per-unit `core_score` tables and `world.core_score_rates`.
 //! Each unit alive when a fight ends scores its row's value at its level,
 //! scaled by a rate for each way it did not come from its own side's
 //! formations, and every side that scores takes its score off every other
@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use crate::CompiledCatalog;
-use crate::build_catalog::BuildCatalog;
+use crate::pack_rules::{PackRules, ResolvedIds, decimal_to_q32_trunc};
 
 /// Q32.32 unit value (`1.0`).
 const ONE: i64 = 1 << 32;
@@ -22,17 +22,20 @@ pub(crate) struct Table {
 }
 
 impl Table {
-    pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Self {
-        let mut scores = raw.extra_reactor_scores.clone();
-        for unit in raw.units.values() {
-            scores.insert(unit.id, unit.reactor_score.clone());
+    pub(crate) fn from_pack_rules(rules: &PackRules, ids: &ResolvedIds) -> Result<Self, String> {
+        let mut scores = ids.legacy.extra_core_scores.clone();
+        for (slug, unit) in &rules.units {
+            let unit_id = ids
+                .unit_id(slug)
+                .ok_or_else(|| format!("missing resolved id for unit {slug:?}"))?;
+            scores.insert(unit_id, unit.core_score.clone());
         }
-        Self {
-            support: raw.constants.reactor_score_rates.support,
-            rebirth: raw.constants.reactor_score_rates.rebirth,
-            team_changed: raw.constants.reactor_score_rates.team_changed,
+        Ok(Self {
+            support: decimal_to_q32_trunc(rules.world.core_score_rates.support)?,
+            rebirth: decimal_to_q32_trunc(rules.world.core_score_rates.rebirth)?,
+            team_changed: decimal_to_q32_trunc(rules.world.core_score_rates.team_changed)?,
             scores,
-        }
+        })
     }
 
     pub(crate) fn scores(&self, unit_id: u32) -> Option<&[i32]> {

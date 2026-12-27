@@ -1,9 +1,8 @@
 //! Unified compiled catalog for the active game build's combat simulation.
 //!
-//! All simulation-side tables (unit rules, towers, maps, experience, super
-//! deployment, constructions, contraptions, commander skills, technologies,
-//! equipment, officers, and energy tower skills) are parsed once into
-//! [`SimulationCatalog`] alongside [`mechcore_document::CompiledCatalog`].
+//! All simulation-side tables (unit rules, towers, maps, experience, and
+//! pre-battle modifier tables) are compiled once into [`SimulationCatalog`]
+//! alongside [`mechcore_document::CompiledCatalog`].
 
 use std::fmt;
 use std::path::Path;
@@ -12,90 +11,16 @@ use std::sync::Arc;
 use mechcore_document::{CompiledCatalog, ModPack};
 
 use crate::fight::ExperienceTable;
-use crate::layout::{CommanderSkillEffects, Constructions, Contraptions};
-use crate::modifier::{
-    EnergyTowerSkillEffects, EquipmentEffects, OfficerEffects, TechnologyEffects,
-};
+use crate::modifier::ModifierTable;
 use crate::rules::SimulationConfig;
 use crate::{Error, Result};
 
-/// Validate stat selectors and reach before combat. Only level radii allow rounding.
-fn validate_area_damage(machine: &mechcore_document::CompiledMachine) -> Result<()> {
-    use mechcore_document::{CompiledAction, CompiledValue};
-    for action in machine.transitions.iter().flat_map(|tr| &tr.actions) {
-        let CompiledAction::AreaDamage(spec) = action else {
-            continue;
-        };
-        if let mechcore_document::behaviors::DamageAmount::Scaled {
-            basis: CompiledValue::TechParam(slot),
-            ..
-        } = spec.damage
-            && machine
-                .tech_params
-                .values()
-                .chain(machine.equipment_params.values())
-                .any(|params| !(0..=2).contains(&params[usize::from(slot)]))
-        {
-            return Err(Error::new(format!(
-                "FSM {}: invalid area_damage basis",
-                machine.id
-            )));
-        }
-        match spec.radius_q32 {
-            CompiledValue::Literal(v) => validate_radius(v, &machine.id)?,
-            CompiledValue::TechParam(slot) => {
-                for params in machine
-                    .tech_params
-                    .values()
-                    .chain(machine.equipment_params.values())
-                {
-                    validate_radius(params[usize::from(slot)], &machine.id)?;
-                }
-            }
-            CompiledValue::TechLevel(slot) => {
-                for levels in machine.tech_levels.values() {
-                    for &v in &levels[usize::from(slot)] {
-                        if v < 0 {
-                            return Err(Error::new("negative area_damage radius"));
-                        }
-                    }
-                }
-            }
-            CompiledValue::SkillSplash => {}
-            _ => unreachable!("validated area radius"),
-        }
-    }
-    Ok(())
-}
-
-fn validate_radius(radius: i64, machine: &str) -> Result<()> {
-    let scaled = i128::from(radius) * i128::from(crate::rules::SPACE_UNITS_PER_METER_SCALE);
-    if scaled < 0 || scaled & 0xffff_ffff != 0 {
-        return Err(Error::new(format!(
-            "FSM {machine}: area_damage radius must be a nonnegative whole number of space units"
-        )));
-    }
-    Ok(())
-}
-
-/// Terrain slots by machine index and bound technology ID.
-pub(crate) type FsmTerrains =
-    std::collections::BTreeMap<(usize, i32), Vec<crate::layout::TerrainSpec>>;
-
 /// Complete compiled simulation catalog bound to a loaded [`ModPack`].
 pub struct SimulationCatalog {
-    pub(crate) fsm_terrains: Arc<FsmTerrains>,
     pub document: Arc<CompiledCatalog>,
     pub(crate) config: SimulationConfig,
     pub(crate) experience: Arc<ExperienceTable>,
-    pub(crate) super_deployment: (i64, i64),
-    pub(crate) constructions: Constructions,
-    pub(crate) contraptions: Contraptions,
-    pub(crate) commander_skills: CommanderSkillEffects,
-    pub(crate) technologies: TechnologyEffects,
-    pub(crate) equipment: EquipmentEffects,
-    pub(crate) officers: OfficerEffects,
-    pub(crate) energy_tower: EnergyTowerSkillEffects,
+    pub(crate) modifiers: ModifierTable,
 }
 
 impl fmt::Debug for SimulationCatalog {
@@ -160,65 +85,20 @@ impl SimulationCatalog {
         Self::from_document(document)
     }
 
-    /// Loads a fresh [`SimulationCatalog`] from the [`mechcore_document::BuildCatalog`]
-    /// held inside `document`.
+    /// Compiles a [`SimulationCatalog`] from a validated [`CompiledCatalog`].
     ///
     /// # Errors
     ///
     /// Returns an error if any simulation table fails validation.
     pub fn from_document(document: Arc<CompiledCatalog>) -> Result<Self> {
-        let raw = &document.raw;
-        let config = SimulationConfig::from_build_catalog(raw)?;
-        let experience = Arc::new(ExperienceTable::from_build_catalog(raw));
-        let super_deployment = (
-            raw.constants.super_deployment.travel_time,
-            raw.constants.super_deployment.life_rate,
-        );
-        let constructions = Constructions::from_build_catalog(raw)?;
-        let contraptions = Contraptions::from_build_catalog(raw);
-        let commander_skills = CommanderSkillEffects::from_build_catalog(raw);
-        let technologies = TechnologyEffects::from_build_catalog(raw, &config.units, &document)?;
-        let equipment = EquipmentEffects::from_build_catalog(raw, &document.behaviors)?;
-        let officers = OfficerEffects::from_build_catalog(raw)?;
-        let energy_tower = EnergyTowerSkillEffects::from_build_catalog(raw)?;
-        let mut terrains = FsmTerrains::new();
-        for (idx, machine) in document.behaviors.machines.iter().enumerate() {
-            validate_area_damage(machine)?;
-            for (&tech, blocks) in &machine.tech_terrains {
-                let specs = blocks
-                    .iter()
-                    .map(|block| {
-                        use mechcore_document::behaviors::TerrainBlock;
-                        let who = format!("FSM {} technology {tech}", machine.id);
-                        match block {
-                            TerrainBlock::Buff(block) => crate::modifier::acid_terrain(
-                                &who,
-                                (block.range, 0, block.rounds),
-                                &block.buff,
-                            )
-                            .map_err(Error::new),
-                            TerrainBlock::TimedFog(fog) => {
-                                crate::layout::timed_fog_terrain(&who, fog)
-                            }
-                        }
-                    })
-                    .collect::<Result<Vec<_>>>()?;
-                terrains.insert((idx, tech), specs);
-            }
-        }
+        let config = SimulationConfig::from_document(&document)?;
+        let experience = Arc::new(ExperienceTable::from_document(&document)?);
+        let modifiers = ModifierTable::from_document(&document);
         Ok(Self {
-            fsm_terrains: Arc::new(terrains),
             document,
             config,
             experience,
-            super_deployment,
-            constructions,
-            contraptions,
-            commander_skills,
-            technologies,
-            equipment,
-            officers,
-            energy_tower,
+            modifiers,
         })
     }
 
@@ -232,13 +112,6 @@ impl SimulationCatalog {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn area_damage_rejects_negative_or_fractional_space_units() {
-        assert!(validate_radius(-1_i64 << 32, "demo").is_err());
-        assert!(validate_radius(1, "demo").is_err());
-        assert!(validate_radius(1_i64 << 29, "demo").is_ok());
-    }
 
     #[cfg(feature = "mechabellum-tests")]
     #[test]

@@ -736,13 +736,10 @@ fn record_opening_action(
 }
 
 fn tower_name_for_slot(catalog: &CompiledCatalog, slot: i32) -> &str {
-    catalog
-        .raw
-        .tower
-        .local_positions
-        .iter()
-        .find(|entry| entry.index == slot)
-        .map_or("tower", |entry| entry.name.as_str())
+    usize::try_from(slot)
+        .ok()
+        .and_then(|idx| catalog.rules.world.tower_slots.get(idx))
+        .map_or("tower", String::as_str)
 }
 
 fn deployment_skill_kind(catalog: &CompiledCatalog, skill_id: i32) -> Option<DeploymentSkillKind> {
@@ -757,6 +754,11 @@ fn deployment_skill_kind(catalog: &CompiledCatalog, skill_id: i32) -> Option<Dep
     }
 }
 
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    reason = "structure segment offsets in centimetres stay well within i64"
+)]
 fn recovered_construction(
     catalog: &CompiledCatalog,
     team: u32,
@@ -766,13 +768,18 @@ fn recovered_construction(
     skill_key: String,
 ) -> RecoveredConstruction {
     let turn = if team == 0 { 100 } else { -100 };
-    let spec = catalog.raw.constructions.get(kind);
-    let (width, depth) = spec.map_or((2_000, 2_000), |s| {
-        (s.footprint.width * 100, s.footprint.depth * 100)
-    });
-    let mut segment_offsets: Vec<i64> = spec.map_or_else(
+    let entry = catalog.constructions.get(kind);
+    let (width, depth) = entry
+        .and_then(|s| s.footprint)
+        .map_or((2_000, 2_000), |(w, d)| (w * 100, d * 100));
+    let mut segment_offsets: Vec<i64> = catalog.structure_segment_offsets(kind).map_or_else(
         || vec![0],
-        |s| s.segment_offsets.iter().map(|&m| m * turn).collect(),
+        |offsets| {
+            offsets
+                .iter()
+                .map(|&m| (m * (turn as f64)).round() as i64)
+                .collect()
+        },
     );
     segment_offsets.sort_unstable();
     RecoveredConstruction {

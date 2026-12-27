@@ -154,19 +154,17 @@ impl UnitRow {
     }
 }
 
-pub(crate) fn unit_rows_from_catalog(raw: &crate::build_catalog::BuildCatalog) -> Vec<UnitRow> {
-    raw.units
+pub(crate) fn unit_rows_from_rules(rules: &crate::pack_rules::PackRules) -> Vec<UnitRow> {
+    rules
+        .units
         .iter()
         .map(|(name, spec)| {
             let melee = spec
-                .skill_slots
-                .values()
-                .find(|slot| slot.role == crate::skills::SkillSlotRole::Main)
-                .and_then(|slot| raw.skills.get(&slot.skill))
-                .is_some_and(|skill| skill.targeting.melee);
+                .main_skill()
+                .is_some_and(|(_, _, skill)| skill.targeting.melee);
             UnitRow {
                 type_name: name.clone(),
-                ground: spec.domain == crate::build_catalog::UnitDomain::Ground,
+                ground: spec.domain == crate::pack_rules::UnitDomain::Ground,
                 size: spec.size,
                 melee,
             }

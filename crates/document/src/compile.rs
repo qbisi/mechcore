@@ -367,26 +367,23 @@ fn validate_sources(side_name: &str, units: &[Placement], recovered: &[i32]) -> 
 pub(crate) struct EquipmentRow {
     id: i32,
     name: String,
-    mech_type: Vec<i32>,
-    units: Vec<String>,
+    filter: Option<crate::pack_rules::UnitFilter>,
 }
 
-pub(crate) fn equipment_rows_from_catalog(
-    raw: &crate::build_catalog::BuildCatalog,
-    units_by_id: &std::collections::BTreeMap<i32, String>,
+pub(crate) fn equipment_rows_from_rules(
+    rules: &crate::pack_rules::PackRules,
+    ids: &crate::pack_rules::ResolvedIds,
 ) -> Vec<EquipmentRow> {
-    raw.equipments
-        .values()
-        .map(|spec| EquipmentRow {
-            id: spec.id,
-            name: spec.name.clone(),
-            mech_type: spec.effect.mech_type.clone(),
-            units: spec
-                .effect
-                .units
-                .iter()
-                .filter_map(|id| units_by_id.get(id).cloned())
-                .collect(),
+    rules
+        .equipments
+        .iter()
+        .filter_map(|(slug, spec)| {
+            let &id = ids.equipments.get(slug)?;
+            Some(EquipmentRow {
+                id,
+                name: slug.clone(),
+                filter: spec.filter.clone(),
+            })
         })
         .collect()
 }
@@ -416,7 +413,11 @@ pub fn wears(type_name: &str, unit_id: i32, equipment: i32) -> Result<(), String
             .unit_category(type_name)
             .ok_or_else(|| format!("unit type {type_name:?} has no unit file"))?;
         let who = format!("equipment {} ({})", row.id, row.name);
-        if crate::targets::Targets::of_list(&row.mech_type, &row.units, &who).reaches(&category)? {
+        if row
+            .filter
+            .as_ref()
+            .is_none_or(|filter| filter.matches(&category))
+        {
             Ok(())
         } else {
             Err(format!("{who} does not reach a {type_name}"))

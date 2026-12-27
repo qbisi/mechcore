@@ -119,9 +119,9 @@ fn normal_target_score_adds_raw_distance_after_weighted_term() {
     );
 }
 
-/// A `DistanceIntensify` selector counts its offset off the distance score
-/// alone: the raw distance added after it and the range the penalty compares
-/// are the candidate's own.
+/// A distance score offset shifts only the weighted distance score term:
+/// the raw distance added after it and the range penalty comparison use the
+/// candidate's unadjusted distance.
 #[test]
 fn a_distance_score_offset_moves_only_the_distance_score() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
@@ -224,8 +224,7 @@ fn a_window_is_checked_only_between_angle0_and_angle360() {
         score(0, window),
         score(0, None).saturating_add(TARGET_SCORE_OUT_OF_RANGE_PENALTY_Q32)
     );
-    // Pointing at 20 it starts at `Angle0`, which `CalculateScore` does not
-    // check.
+    // Pointing at 20 it starts at 0°, which the window check ignores.
     assert_eq!(score(20, window), score(20, None));
 }
 
@@ -514,8 +513,8 @@ fn the_selector_answers_a_tower_once_no_enemy_unit_is_left() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
         mechcore_document::CompiledCatalog::test_mechabellum(),
     );
-    // `SkillAttackableChecker.Check` on the tick the last enemy unit falls
-    // searches again and is answered with one of that team's towers.
+    // Attackability checks on the tick the last enemy unit falls search again
+    // and return one of that team's map towers.
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -543,7 +542,7 @@ fn the_selector_answers_a_tower_once_no_enemy_unit_is_left() {
     assert_eq!(building.team_id, 1);
     assert!(
         matches!(building.building_type_id, 1 | 2),
-        "EnergyTower or ResearchCenter"
+        "expected map tower building type"
     );
 }
 

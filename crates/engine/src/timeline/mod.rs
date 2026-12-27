@@ -1011,19 +1011,6 @@ pub(crate) fn ticks_from_seconds(seconds: f64) -> u32 {
         .clamp(1.0, f64::from(u32::MAX)) as u32
 }
 
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "non-negative Q32.32 tick duration fits comfortably in u32"
-)]
-pub(crate) fn q32_seconds_to_ticks(raw: i64) -> u32 {
-    if raw <= 0 {
-        0
-    } else {
-        scaled(raw, i64::from(TICKS_PER_SECOND)).clamp(1, i64::from(u32::MAX)) as u32
-    }
-}
-
 pub(crate) fn unit_kind_with(catalog: &CompiledCatalog, unit_type: u32) -> String {
     if let Some(name) = catalog.any_unit_name_from_id(unit_type) {
         return name.to_owned();
@@ -1044,11 +1031,12 @@ pub(crate) fn layout_side_techs(layout: &Layout, original_team: u32) -> &[i32] {
 
 pub(crate) fn tech_ignores_emp(catalog: &CompiledCatalog, unit_kind: &str, tech_id: i32) -> bool {
     catalog
-        .raw
-        .technologies
-        .get(unit_kind)
-        .and_then(|map| map.values().find(|t| t.id == tech_id))
-        .is_some_and(|t| t.effect.ignore_electric_effect)
+        .ids
+        .technologies_by_id
+        .get(&tech_id)
+        .is_some_and(|(owner, tech_slug)| {
+            owner == unit_kind && catalog.is_tech_emp_immune(unit_kind, tech_slug)
+        })
 }
 
 pub(crate) fn underground_for_unit(
@@ -1148,7 +1136,7 @@ fn classify_underground_transitions(
     out
 }
 
-/// Projects declarative custom state machines (`behaviors_v1`) from catalog
+/// Projects declarative custom state machines (`behaviors_v2`) from catalog
 /// metadata and recorded tracks (currently `siege_mode_fsm`: `entrenched`,
 /// `unpacking`, `mobile`).
 pub(crate) fn custom_states_for_unit(
@@ -1162,14 +1150,35 @@ pub(crate) fn custom_states_for_unit(
     if side_techs.is_empty() {
         return Vec::new();
     }
-    let Some(siege_block) = catalog.raw.technologies.get(unit_kind).and_then(|map| {
-        map.values()
-            .find(|t| side_techs.contains(&t.id) && t.effect.siege_mode.is_some())
-            .and_then(|t| t.effect.siege_mode)
+    let Some(unit_spec) = catalog.rules.units.get(unit_kind) else {
+        return Vec::new();
+    };
+    let Some(delay_s) = unit_spec.technologies.iter().find_map(|(tech_slug, tech)| {
+        let tid = catalog.ids.technology_id(unit_kind, tech_slug)?;
+        if !side_techs.contains(&tid) {
+            return None;
+        }
+        tech.effects.iter().find_map(|eff| match eff {
+            mechcore_document::pack_rules::Effect::Behavior(beh)
+                if beh.template == "siege_mode" =>
+            {
+                Some(
+                    beh.params
+                        .get("animation_delay")
+                        .and_then(serde_json::Value::as_f64)
+                        .unwrap_or(0.0),
+                )
+            }
+            _ => None,
+        })
     }) else {
         return Vec::new();
     };
-    let unpack_ticks = q32_seconds_to_ticks(siege_block.animation_delay);
+    let unpack_ticks = if delay_s <= 0.0 {
+        0
+    } else {
+        ticks_from_seconds(delay_s)
+    };
     let mut out = Vec::new();
     for span in spans {
         out.extend(classify_siege_mode_states(
@@ -1243,7 +1252,7 @@ fn classify_siege_mode_states(
 }
 
 /// Projects vertical domain transitions (`fly_transitions`) for units with an
-/// active domain-toggling technology (`flyTechDatas`), reconciling EMP-on
+/// active domain-toggling technology (`domain_transition`), reconciling EMP-on
 /// delayed domain flips and EMP-off immediate domain snaps.
 pub(crate) fn fly_transitions_for_unit(
     catalog: &CompiledCatalog,
@@ -1258,17 +1267,33 @@ pub(crate) fn fly_transitions_for_unit(
     if side_techs.is_empty() {
         return Vec::new();
     }
-    let Some(spec) = catalog.raw.units.get(unit_kind) else {
+    let Some(profile) = catalog.unit_timeline_profile(unit_kind) else {
         return Vec::new();
     };
-    let Some(duration) = catalog.raw.technologies.get(unit_kind).and_then(|map| {
-        map.values()
-            .find(|t| side_techs.contains(&t.id) && t.effect.fly_landing_duration > 0)
-            .map(|t| q32_seconds_to_ticks(t.effect.fly_landing_duration))
+    let Some(unit_spec) = catalog.rules.units.get(unit_kind) else {
+        return Vec::new();
+    };
+    let Some(duration) = unit_spec.technologies.iter().find_map(|(tech_slug, tech)| {
+        let tid = catalog.ids.technology_id(unit_kind, tech_slug)?;
+        if !side_techs.contains(&tid) {
+            return None;
+        }
+        tech.effects.iter().find_map(|eff| match eff {
+            mechcore_document::pack_rules::Effect::Behavior(beh)
+                if beh.template == "domain_transition" =>
+            {
+                let dur_s = beh
+                    .params
+                    .get("landing_duration")
+                    .and_then(serde_json::Value::as_f64)?;
+                (dur_s > 0.0).then(|| ticks_from_seconds(dur_s))
+            }
+            _ => None,
+        })
     }) else {
         return Vec::new();
     };
-    let base_air = spec.domain == mechcore_document::build_catalog::UnitDomain::Air;
+    let base_air = profile.domain == mechcore_document::pack_rules::UnitDomain::Air;
     let mut out = Vec::new();
     for span in spans {
         out.extend(classify_fly_transitions(
@@ -1368,7 +1393,7 @@ fn classify_fly_transitions(
 
 /// Computes the on-death detonation splash radius (in centimetres, including
 /// unit collision radius) when `unit`'s death triggers an explosion skill or
-/// `deadExplosiveTechDatas` technology.
+/// `death_explosion` technology.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "explosion radii in centimetres stay well within i64"
@@ -1380,73 +1405,73 @@ pub(crate) fn unit_death_explosion_radius(
     tick: u32,
     reason: UnitDeathReason,
 ) -> Option<i64> {
-    let spec = catalog.raw.units.get(&unit.kind)?;
+    let profile = catalog.unit_timeline_profile(&unit.kind)?;
     let side_techs = layout_side_techs(layout, unit.original_team);
+    let side_tech_set: std::collections::HashSet<i32> = side_techs.iter().copied().collect();
     let emp_disabled = unit
         .tech_disabled
         .iter()
         .any(|td| tick >= td.from && tick <= td.to);
-    let collision_cm = (spec.collision_radius * 100.0).round() as i64;
+    let collision_cm = (profile.collision_radius * 100.0).round() as i64;
+
+    let resolved_slots = catalog.resolve_unit_skill_slots(&unit.kind, &side_tech_set);
 
     // 1. Main-skill self-destruct explosion: always detonates.
-    if let Some((_, main_slot)) = spec
-        .skill_slots
+    if let Some(main) = resolved_slots
         .iter()
-        .find(|(_, s)| s.role == mechcore_document::skills::SkillSlotRole::Main)
-        && let Some(skill) = catalog.raw.skills.get(&main_slot.skill)
-        && skill.is_self_destruct()
+        .find(|s| s.role == mechcore_document::skills::SkillSlotRole::Main)
+        && main.skill.is_self_destruct()
     {
-        let splash_cm = (skill.impact.splash_radius * 100.0).round() as i64;
+        let splash_cm = (main.skill.impact.splash_radius * 100.0).round() as i64;
         return Some(splash_cm.saturating_add(collision_cm));
     }
+
     // 2. Extra-skill self-destruct explosion (e.g. a suicide charge tech):
     // detonates on suicide or any non-EMP death (or when EMP-immune).
-    let unit_techs = catalog.raw.technologies.get(&unit.kind);
-    if let Some((slot, skill, tech_id)) = spec.skill_slots.values().find_map(|slot| {
-        if slot.role != mechcore_document::skills::SkillSlotRole::Extra {
-            return None;
-        }
-        let tech_id = match &slot.unlock {
-            mechcore_document::skills::SlotUnlock::Always => None,
-            mechcore_document::skills::SlotUnlock::Tech { tech } => {
-                let tid = unit_techs?.get(tech)?.id;
-                if !side_techs.contains(&tid) {
-                    return None;
-                }
-                Some(tid)
-            }
-        };
-        let skill = catalog.raw.skills.get(&slot.skill)?;
-        skill.is_self_destruct().then_some((slot, skill, tech_id))
+    if let Some(extra) = resolved_slots.iter().find(|s| {
+        s.role == mechcore_document::skills::SkillSlotRole::Extra && s.skill.is_self_destruct()
     }) {
-        let extra_emp_immune = slot.effective_policy().emp
+        let extra_emp_immune = extra.slot_spec.effective_policy().emp
             == mechcore_document::skills::EmpPolicy::Immune
-            || tech_id.is_some_and(|tid| tech_ignores_emp(catalog, &unit.kind, tid));
+            || extra
+                .tech_slug
+                .is_some_and(|ts| catalog.is_tech_emp_immune(&unit.kind, ts));
         if reason == UnitDeathReason::Suicide || !emp_disabled || extra_emp_immune {
-            let splash_cm = (skill.impact.splash_radius * 100.0).round() as i64;
+            let splash_cm = (extra.skill.impact.splash_radius * 100.0).round() as i64;
             return Some(splash_cm.saturating_add(collision_cm));
         }
         return None;
     }
-    // 3. On-death explosion technology (`deadExplosiveTechDatas`).
-    if let Some(tech) = catalog.raw.technologies.get(&unit.kind).and_then(|map| {
-        map.values().find(|t| {
-            side_techs.contains(&t.id)
-                && !t.effect.dead_explosion_range.is_empty()
-                && (!emp_disabled || t.effect.ignore_electric_effect)
+
+    // 3. On-death explosion technology (`death_explosion` behavior template).
+    if let Some(unit_spec) = catalog.rules.units.get(&unit.kind)
+        && let Some(radius_m) = unit_spec.technologies.iter().find_map(|(tech_slug, tech)| {
+            let tid = catalog.ids.technology_id(&unit.kind, tech_slug)?;
+            if !side_techs.contains(&tid) || (emp_disabled && !tech.emp_immune) {
+                return None;
+            }
+            tech.effects.iter().find_map(|eff| match eff {
+                mechcore_document::pack_rules::Effect::Behavior(beh)
+                    if beh.template == "death_explosion" =>
+                {
+                    let radius = match beh.params.get("radius")? {
+                        serde_json::Value::Number(n) => n.as_f64(),
+                        serde_json::Value::Array(arr) => {
+                            let idx = usize::try_from(unit.level.saturating_sub(1)).unwrap_or(0);
+                            arr.get(idx)
+                                .or_else(|| arr.last())
+                                .and_then(serde_json::Value::as_f64)
+                        }
+                        _ => None,
+                    }?;
+                    (radius > 0.0).then_some(radius)
+                }
+                _ => None,
+            })
         })
-    }) {
-        let level_idx = usize::try_from(unit.level.saturating_sub(1)).unwrap_or(0);
-        let range_q32 = tech
-            .effect
-            .dead_explosion_range
-            .get(level_idx)
-            .or_else(|| tech.effect.dead_explosion_range.last())
-            .copied()
-            .unwrap_or(0);
-        if range_q32 > 0 {
-            return Some(centimetres(range_q32).saturating_add(collision_cm));
-        }
+    {
+        let splash_cm = (radius_m * 100.0).round() as i64;
+        return Some(splash_cm.saturating_add(collision_cm));
     }
     None
 }

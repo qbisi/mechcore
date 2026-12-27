@@ -1,0 +1,302 @@
+{
+  "deployable": true,
+  "footprint": {"width": 40, "depth": 40},
+  "formation": {
+    "members": 1,
+    "slot_size": 40,
+    "footprint": {"width": 40, "depth": 40}
+  },
+  "domain": "ground",
+  "size": "huge",
+  "max_life": 30907,
+  "collision_radius": 13,
+  "move_speed": 6,
+  "rotate_speed": 60,
+  "has_body": true,
+  "free_move": true,
+  "rvo": {"outer_radius": 16, "inner_radius": 8, "size": "xl", "collider_priority": 9, "priority": 0.009},
+  "price": {"supply": 400, "upgrade_supply": 200, "unlock_supply": 200},
+  "experience": {
+    "upgrade_exp": [1400, 3154, 4987, 6286, 7295, 8118, 8815, 9418],
+    "loot_exp": [400, 1200, 2000, 2800, 3600, 4400, 5200, 6000, 6800]
+  },
+  "core_score": [350, 350, 350, 350, 350, 350, 350, 350, 350],
+  "skill_slots": {
+    "main": {
+      "order": 0,
+      "role": "main",
+      "scheduling": {"kind": "primary"},
+      "topology": {
+        "layout": "single",
+        "indices": [0],
+        "per_skill": 1
+      },
+      "skill": {
+        "targeting": {
+          "targets": {"ground": true, "air": true},
+          "range": 115,
+          "attack_half_angle": 20,
+          "lock_target": true,
+          "quick_switch_target": false
+        },
+        "cadence": {
+          "timing": {
+            "interval": 0.2,
+            "interval_offset": 0,
+            "initial_cooldown": 0,
+            "prepare": 0.3,
+            "attack_point": 0,
+            "backswing": 0,
+            "cooling": 0
+          }
+        },
+        "delivery": {
+          "type": "laser",
+          "damage_multipliers": [
+            0.00999999978,
+            0.03221321898,
+            0.11939072213,
+            0.2879651729,
+            0.54870310589,
+            0.90999999992,
+            1.37886107899,
+            1.96135817189,
+            2.6628852773,
+            3.48831789545,
+            4.44211988803,
+            5.52841903828,
+            6.7510626805,
+            8.11365997093,
+            9.61961484724,
+            11.2721522795,
+            13.07433955371,
+            15.02910379437,
+            17.13924658019,
+            19.4074562788,
+            21.83631855762,
+            24.428325427,
+            27.18588307826,
+            30.11131872865,
+            33.20688663726,
+            36.47477342538,
+            39.91710280394,
+            43.53593979753,
+            47.33329453459
+          ]
+        },
+        "impact": {"splash_radius": 3},
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {"kind": "flat", "value": 168}
+            }
+          ]
+        }
+      }
+    },
+    "electromagnetic_barrage": {
+      "order": 10,
+      "role": "extra",
+      "unlock": {"tech": "electromagnetic_barrage"},
+      "scheduling": {"kind": "independent"},
+      "topology": {
+        "layout": "single",
+        "indices": [5, 6],
+        "per_skill": 2
+      },
+      "skill": {
+        "targeting": {
+          "targets": {"ground": true, "air": false},
+          "range": 180,
+          "attack_half_angle": 360,
+          "lock_target": false,
+          "quick_switch_target": false
+        },
+        "cadence": {
+          "timing": {
+            "interval": 15,
+            "interval_offset": 0,
+            "initial_cooldown": 0,
+            "prepare": 0,
+            "attack_point": 0,
+            "backswing": 0,
+            "cooling": 0
+          }
+        },
+        "delivery": {
+          "type": "projectile",
+          "count": 16,
+          "release_interval": 0.12,
+          "speed": 150,
+          "target_offset_radius": 55,
+          "evenly_allocate_targets": false,
+          "extra_search_range": 0,
+          "pre_flight_height": 60,
+          "simulated_motion": false,
+          "interceptible": true,
+          "max_life": 58000
+        },
+        "impact": {"splash_radius": 7.5},
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {"kind": "flat", "value": 0},
+              "shield_override": 6000,
+              "projectile_strength": 3
+            },
+            {
+              "type": "apply_buff",
+              "buff": {
+                "slug": "emp_melting_point_barrage",
+                "duration": 8,
+                "debuff": true,
+                "disable_technology": true,
+                "move_speed_rate": -0.4
+              }
+            }
+          ]
+        }
+      }
+    },
+    "energy_diffraction": {
+      "order": 20,
+      "role": "extra",
+      "unlock": {"tech": "energy_diffraction"},
+      "scheduling": {"kind": "independent"},
+      "topology": {
+        "layout": "group",
+        "indices": [1, 2, 3, 4],
+        "per_skill": 1,
+        "fusillade": false,
+        "allow_same_target": true
+      },
+      "policy": {
+        "modifiers": {
+          "attributes": "main",
+          "equipment": "main",
+          "skill_effects": "main",
+          "hit_callbacks": "corrected_main",
+          "range_channel": "main"
+        },
+        "range_source": {"kind": "main_plus_offset", "offset": 10}
+      },
+      "skill": {
+        "targeting": {
+          "targets": {"ground": true, "air": true},
+          "range": 10,
+          "attack_half_angle": 360,
+          "lock_target": true,
+          "quick_switch_target": false
+        },
+        "cadence": {
+          "timing": {
+            "interval": 0.2,
+            "interval_offset": 0,
+            "initial_cooldown": 0,
+            "prepare": 0.3,
+            "attack_point": 0,
+            "backswing": 0,
+            "cooling": 0
+          }
+        },
+        "delivery": {
+          "type": "laser",
+          "damage_multipliers": [
+            0.00999999978,
+            0.03221321898,
+            0.11939072213,
+            0.2879651729,
+            0.54870310589,
+            0.90999999992,
+            1.37886107899,
+            1.96135817189,
+            2.6628852773,
+            3.48831789545,
+            4.44211988803,
+            5.52841903828,
+            6.7510626805,
+            8.11365997093,
+            9.61961484724,
+            11.2721522795,
+            13.07433955371,
+            15.02910379437,
+            17.13924658019,
+            19.4074562788,
+            21.83631855762,
+            24.428325427,
+            27.18588307826,
+            30.11131872865,
+            33.20688663726,
+            36.47477342538,
+            39.91710280394,
+            43.53593979753,
+            47.33329453459
+          ]
+        },
+        "impact": {"splash_radius": 3},
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {"kind": "rate_of_main", "rate": 1}
+            }
+          ]
+        }
+      }
+    }
+  },
+  "technologies": {
+    "armor_enhancement": {
+      "supply": 100,
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.5,
+          "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]
+        }
+      ]
+    },
+    "crawler_production": {
+      "supply": 300,
+      "effects": [
+        {
+          "type": "production",
+          "trigger": "periodic",
+          "spec": {
+            "unit": "crawler",
+            "level": 1,
+            "max_batch": 3,
+            "max_alive": 100,
+            "per_time": 8,
+            "appear": "immediate_fx",
+            "start_time": 1,
+            "interval": 36,
+            "frame": "parent",
+            "inherit_technology": true
+          }
+        }
+      ]
+    },
+    "electromagnetic_barrage": {
+      "supply": 300,
+      "effects": []
+    },
+    "energy_absorption": {
+      "supply": 200,
+      "effects": [
+        {"type": "stat_modifiers", "max_life_rate": 0.6},
+        {"type": "combat_modifier", "kind": "lifesteal", "multiplier": 0.8, "skill_scope": "main"}
+      ]
+    },
+    "energy_diffraction": {
+      "supply": 150,
+      "effects": [{"type": "stat_modifiers", "damage_reduce_rate_base": -0.83, "attack_range_add": -30}]
+    },
+    "range_enhancement": {
+      "supply": 300,
+      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+    }
+  }
+}

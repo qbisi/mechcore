@@ -8,7 +8,6 @@
 
 use super::skill::{Flow, SkillState};
 use super::*;
-use mechcore_document::FsmEvent;
 
 /// Phase of a unit's underground movement ability.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,13 +46,6 @@ pub(in crate::fight) struct Underground {
 }
 
 impl Underground {
-    /// Scales surfacing and visibility-reveal durations by an impairment rate.
-    pub(in crate::fight) fn reduce_exit_time(&mut self, rate_q32: i64) {
-        let remaining = Q32_ONE + rate_q32.clamp(-Q32_ONE, 0);
-        self.translation_q32 = q32_mul(self.translation_q32, remaining);
-        self.showing_q32 = self.showing_q32.map(|time| q32_mul(time, remaining));
-    }
-
     /// Returns whether a burrowed unit's lock lies within surfacing exit range.
     pub(in crate::fight) fn lock_in_exit_range(&self, edge_distance_q32: i64) -> Option<bool> {
         (self.state == AbilityState::Moving)
@@ -206,7 +198,7 @@ impl Simulation {
         actor_id: u64,
         from: MotionState,
         to: MotionState,
-    ) -> Result<()> {
+    ) {
         let actor = self
             .actors
             .get_mut(&actor_id)
@@ -225,7 +217,7 @@ impl Simulation {
             underground.time_q32 = 0;
             underground.agent_locked = true;
             actor.deactivate_skills();
-            self.fsm_notify(actor_id, FsmEvent::MoveEnterStarted)?;
+            // Future hook: move-enter behavior event.
         } else if from == MotionState::Moving {
             // Begin surfacing.
             underground.state = AbilityState::Exit;
@@ -234,30 +226,19 @@ impl Simulation {
             underground.agent_locked = true;
             underground.showing_q32 = Some(underground.exit_keep_q32);
             actor.deactivate_skills();
-            // Queue a surfacing production creator if the surfacing line is active.
-            if let Some(production) = actor
-                .placement
-                .surfacing
-                .as_ref()
-                .filter(|_| actor.surfacing_line_held)
-            {
-                let creator = super::support_unit::Creator::surfacing(actor, production);
-                self.support.creators.push(creator);
-            }
-            self.fsm_notify(actor_id, FsmEvent::MoveExitStarted)?;
+            // Future hook: surfacing summons and move-exit-started behavior event.
         }
-        Ok(())
     }
 
     /// Advances an active burrow or surfacing transition, returning `Flow::Done`
     /// while the motion tick is consumed by the transition.
-    pub(in crate::fight) fn update_transition(&mut self, actor_id: u64) -> Result<Flow> {
+    pub(in crate::fight) fn update_transition(&mut self, actor_id: u64) -> Flow {
         let actor = self
             .actors
             .get_mut(&actor_id)
             .expect("actor identity is stable");
         if actor.motion.state != MotionState::Transitioning {
-            return Ok(Flow::Next);
+            return Flow::Next;
         }
         let underground = actor
             .underground
@@ -271,15 +252,15 @@ impl Simulation {
             actor.visibility = Visibility::Normal;
         }
         if !fpoint_greater_or_equal(underground.time_q32, underground.translation_q32) {
-            return Ok(Flow::Done);
+            return Flow::Done;
         }
-        self.end_transition(actor_id)?;
-        Ok(Flow::Done)
+        self.end_transition(actor_id);
+        Flow::Done
     }
 
     /// Completes the transition and switches to the queued target motion state.
-    fn end_transition(&mut self, actor_id: u64) -> Result<()> {
-        self.exit_transition(actor_id)?;
+    fn end_transition(&mut self, actor_id: u64) {
+        self.exit_transition(actor_id);
         let actor = self
             .actors
             .get_mut(&actor_id)
@@ -297,33 +278,17 @@ impl Simulation {
             actor.motion.next_speed_q32 = 0;
             actor.motion.next_max_speed_q32 = actor.rvo_max_speed_q32;
         }
-        Ok(())
     }
 
     /// Finalizes the active burrow or surfacing transition (also invoked if
-    /// death interrupts the transition) and reports completed exits.
-    pub(in crate::fight) fn exit_transition(&mut self, actor_id: u64) -> Result<()> {
+    /// death interrupts the transition).
+    pub(in crate::fight) fn exit_transition(&mut self, actor_id: u64) {
         let actor = self
             .actors
             .get_mut(&actor_id)
             .expect("actor identity is stable");
-        let surfaced = actor
-            .underground
-            .as_ref()
-            .is_some_and(|underground| underground.state == AbilityState::Exit);
         actor.end_move_ability_transition();
-        if surfaced {
-            self.fsm_notify(actor_id, FsmEvent::MoveExitFinished)?;
-        }
-        Ok(())
-    }
-
-    /// Enables or disables surfacing unit production when technologies toggle.
-    pub(in crate::fight) fn switch_surfacing_line(&mut self, actor_id: u64, on: bool) {
-        self.actors
-            .get_mut(&actor_id)
-            .expect("actor identity is stable")
-            .surfacing_line_held = on;
+        // Future hook: move-exit-finished behavior event when surfaced.
     }
 }
 

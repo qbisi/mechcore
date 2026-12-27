@@ -233,15 +233,15 @@ fn reference_profile_works_end_to_end_across_verify_convert_format_diff_query_an
 
     // 5. rpc initialize + catalog with a standalone declarative *.profile.json
     let overlay = tmp.path().join("fast_sniper");
-    fs::create_dir_all(overlay.join("data")).unwrap();
+    fs::create_dir_all(overlay.join("rules/entities/units")).unwrap();
     fs::write(
         overlay.join("pack.json"),
-        r#"{"schema_version":1,"kind":"overlay","id":"fast-sniper","version":"1.0.0","extends":"reference","data_dir":"data"}"#,
+        r#"{"schema_version":2,"kind":"overlay","id":"fast-sniper","version":"1.0.0","extends":"reference","rules_dir":"rules"}"#,
     )
     .unwrap();
     fs::write(
-        overlay.join("data/units.json"),
-        r#"{"units":{"sniper":{"max_life":2500}}}"#,
+        overlay.join("rules/entities/units/sniper.json"),
+        r#"{"max_life":2500}"#,
     )
     .unwrap();
     let profile_file = tmp.path().join("custom.profile.json");
@@ -483,7 +483,7 @@ fn pack_bundle_inspect_store_sources_and_profiles_work_end_to_end() {
                 "version": "1.0.0",
                 "compat_build": "1.0.0",
                 "kind": "pack",
-                "capabilities": ["builtin_v1"],
+                "capabilities": ["builtin_v2"],
                 "fingerprint": fingerprint,
                 "url": mpack_url,
                 "sha256": sha256,
@@ -568,7 +568,7 @@ fn pack_bundle_inspect_store_sources_and_profiles_work_end_to_end() {
     fs::create_dir_all(asset_overlay_dir.join("assets/i18n")).unwrap();
     fs::write(
         asset_overlay_dir.join("pack.json"),
-        r#"{"schema_version":1,"kind":"overlay","id":"hd-skin","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
+        r#"{"schema_version":2,"kind":"overlay","id":"hd-skin","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
     )
     .unwrap();
     fs::write(

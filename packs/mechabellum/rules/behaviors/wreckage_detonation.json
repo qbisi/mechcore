@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "machine": {
+    "id": "wreckage_detonation",
+    "bind": {"kind": "effect"},
+    "initial": "ready",
+    "states": [{"name": "ready"}],
+    "transitions": [
+      {
+        "on": "lethal_hit",
+        "from": ["ready"],
+        "actions": [
+          {
+            "op": "area_damage",
+            "damage": "level(param:damage)",
+            "radius": "param:radius",
+            "include_allies": "param:friendly_fire",
+            "scale_with_tower": "param:buffed",
+            "chain": "param:chains"
+          }
+        ]
+      }
+    ]
+  }
+}

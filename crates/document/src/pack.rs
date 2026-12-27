@@ -1,7 +1,8 @@
-//! Runtime `ModPack` loader, overlay merger, and `blake3` content fingerprinting.
+//! Runtime `ModPack` v2 loader, RFC 7396 overlay merger, and `blake3` content
+//! fingerprinting.
 //!
-//! Implements the container, manifest, overlay, and fingerprinting contract
-//! specified in `docs/spec/modpack/pack.md`.
+//! Implements the container, manifest, `rules/` tree assembly, overlay merge,
+//! and fingerprinting contract specified in `docs/spec/modpack/pack.md`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -12,32 +13,19 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::assets::LoadedAssets;
-use crate::behaviors::{BEHAVIORS_V1_CAPABILITY, BehaviorSet};
-use crate::build_catalog::{AliasesCatalog, BuildCatalog, RetiredCatalog, SCHEMA_VERSION};
+use crate::behaviors::{BEHAVIORS_V2_CAPABILITY, BehaviorSet, BehaviorTemplateFile};
 use crate::compiled_catalog::CompiledCatalog;
 #[cfg(feature = "archive-memory")]
 use crate::pack_archive::PackArchive;
 #[cfg(feature = "archive")]
 use crate::pack_archive::count_pack_dir_files;
+use crate::pack_rules::{AliasesCatalog, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules};
 
 /// Current supported `pack.json` schema version.
-pub const PACK_SCHEMA_VERSION: u32 = SCHEMA_VERSION;
+pub const PACK_SCHEMA_VERSION: u32 = PACK_RULES_SCHEMA_VERSION;
 
-/// Built-in engine capability satisfied by standard static data packs.
-pub const BUILTIN_CAPABILITY: &str = "builtin_v1";
-
-/// The nine fixed domain shard filenames assembled for a directory-based pack.
-pub const PACK_DATA_SHARDS: [&str; 9] = [
-    "meta.json",
-    "skills.json",
-    "units.json",
-    "technologies.json",
-    "maps.json",
-    "commander_skills.json",
-    "equipments.json",
-    "officers.json",
-    "reinforcements.json",
-];
+/// Built-in engine capability satisfied by standard `ModPack` v2 static rule packs.
+pub const BUILTIN_CAPABILITY: &str = "builtin_v2";
 
 /// Whether a pack directory is a full base pack or an entity-level overlay.
 #[derive(
@@ -65,7 +53,7 @@ fn default_capabilities() -> Vec<String> {
     vec![BUILTIN_CAPABILITY.to_owned()]
 }
 
-/// Strict schema for `pack.json`.
+/// Strict schema for `ModPack` v2 `pack.json`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackManifest {
@@ -83,17 +71,15 @@ pub struct PackManifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extends: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub data_dir: Option<String>,
+    pub rules_dir: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub data_file: Option<String>,
+    pub rules_file: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compat_dir: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assets_manifest: Option<String>,
     #[serde(default = "default_capabilities")]
     pub capabilities: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub behaviors: Option<String>,
 }
 
 impl PackManifest {
@@ -111,7 +97,7 @@ impl PackManifest {
     }
 
     /// Reads and validates `<dir>/pack.json` (or top-level `pack.json` inside a
-    /// `.mpack` archive when the `archive` feature is enabled).
+    /// `.mpack` archive when the `archive-memory` feature is enabled).
     ///
     /// # Errors
     ///
@@ -130,6 +116,14 @@ impl PackManifest {
     #[must_use]
     pub fn effective_compat_build(&self) -> &str {
         self.compat_build.as_deref().unwrap_or(&self.version)
+    }
+
+    /// Whether this manifest declares the `"behaviors_v2"` capability.
+    #[must_use]
+    pub fn has_behaviors_capability(&self) -> bool {
+        self.capabilities
+            .iter()
+            .any(|cap| cap == BEHAVIORS_V2_CAPABILITY)
     }
 
     /// Validates all schema, path-safety, and capability invariants.
@@ -166,38 +160,28 @@ impl PackManifest {
         {
             return Err(format!("invalid `extends` pack id {extends:?}"));
         }
-        if self.data_dir.is_some() && self.data_file.is_some() {
-            return Err("`data_dir` and `data_file` are mutually exclusive".to_owned());
+        if self.rules_dir.is_some() && self.rules_file.is_some() {
+            return Err("`rules_dir` and `rules_file` are mutually exclusive".to_owned());
         }
         for (field, value) in [
-            ("data_dir", self.data_dir.as_deref()),
-            ("data_file", self.data_file.as_deref()),
+            ("rules_dir", self.rules_dir.as_deref()),
+            ("rules_file", self.rules_file.as_deref()),
             ("compat_dir", self.compat_dir.as_deref()),
             ("assets_manifest", self.assets_manifest.as_deref()),
-            ("behaviors", self.behaviors.as_deref()),
         ] {
             if let Some(raw) = value {
                 validate_relative_path(field, raw)?;
             }
         }
-        let mut has_behaviors_v1 = false;
         for capability in &self.capabilities {
             match capability.as_str() {
-                BUILTIN_CAPABILITY => {}
-                BEHAVIORS_V1_CAPABILITY => has_behaviors_v1 = true,
+                BUILTIN_CAPABILITY | BEHAVIORS_V2_CAPABILITY => {}
                 _ => {
                     return Err(format!(
-                        "unsupported pack capability {capability:?} (supported: {BUILTIN_CAPABILITY:?}, {BEHAVIORS_V1_CAPABILITY:?})"
+                        "unsupported pack capability {capability:?} (supported: {BUILTIN_CAPABILITY:?}, {BEHAVIORS_V2_CAPABILITY:?})"
                     ));
                 }
             }
-        }
-        if let Some(behaviors) = &self.behaviors
-            && !has_behaviors_v1
-        {
-            return Err(format!(
-                "pack declares custom behaviors ({behaviors:?}) without listing {BEHAVIORS_V1_CAPABILITY:?} in `capabilities`"
-            ));
         }
         Ok(())
     }
@@ -310,6 +294,33 @@ impl PackSource {
         }
     }
 
+    pub(crate) fn list_subdirs(&self, rel_dir: &Path) -> Result<Vec<String>, String> {
+        match self {
+            Self::Dir(root) => {
+                let full_dir = root.join(rel_dir);
+                let entries = fs::read_dir(&full_dir).map_err(|error| {
+                    format!("cannot read directory {}: {error}", full_dir.display())
+                })?;
+                let mut dirs = Vec::new();
+                for entry in entries {
+                    let entry = entry.map_err(|error| {
+                        format!("cannot list directory {}: {error}", full_dir.display())
+                    })?;
+                    let path = entry.path();
+                    if path.is_dir()
+                        && let Some(name) = path.file_name().and_then(|n| n.to_str())
+                    {
+                        dirs.push(name.to_owned());
+                    }
+                }
+                dirs.sort();
+                Ok(dirs)
+            }
+            #[cfg(feature = "archive-memory")]
+            Self::Archive(archive) => archive.list_subdirs(rel_dir),
+        }
+    }
+
     #[cfg(feature = "archive")]
     pub(crate) fn file_count(&self) -> Result<usize, String> {
         match self {
@@ -332,12 +343,13 @@ struct PackSourceBytes {
     overlays: Vec<Vec<u8>>,
 }
 
-/// A loaded, merged, and schema-validated runtime `ModPack`.
+/// A loaded, merged, and schema-validated runtime `ModPack` v2.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModPack {
     pub manifest: PackManifest,
     pub overlays: Vec<PackManifest>,
-    pub catalog: Arc<BuildCatalog>,
+    pub rules: Arc<PackRules>,
+    pub native_ids: Option<Arc<NativeIds>>,
     pub aliases: AliasesCatalog,
     pub behaviors: Arc<BehaviorSet>,
     pub fingerprint: String,
@@ -352,7 +364,7 @@ impl ModPack {
     ///
     /// # Errors
     ///
-    /// Returns an error if the manifest, shards, or compatibility manifests are
+    /// Returns an error if the manifest, rules tree, or compatibility files are
     /// missing, malformed, or fail validation.
     pub fn load(path: impl AsRef<Path>) -> Result<Self, String> {
         Self::load_with_overlays(path, &[] as &[&Path])
@@ -360,12 +372,12 @@ impl ModPack {
 
     /// Loads a base `ModPack` (directory or `.mpack` archive) and applies
     /// `overlay_dirs` (directories or `.mpack` archives) in order via RFC 7396
-    /// JSON Merge Patch before strict [`BuildCatalog`] validation.
+    /// JSON Merge Patch before strict [`PackRules`] validation.
     ///
     /// # Errors
     ///
-    /// Returns an error if the base pack, any overlay, or the merged catalog
-    /// fails validation.
+    /// Returns an error if the base pack, any overlay, or the merged rules
+    /// fail validation.
     pub fn load_with_overlays(
         base_dir: impl AsRef<Path>,
         overlay_dirs: &[impl AsRef<Path>],
@@ -393,7 +405,7 @@ impl ModPack {
     ///
     /// # Errors
     ///
-    /// Returns an error if any archive, manifest, catalog shard, or behavior
+    /// Returns an error if any archive, manifest, rules file, or behavior
     /// specification fails validation.
     #[cfg(feature = "archive-memory")]
     pub fn load_mpack_bytes(base_bytes: &[u8], overlay_bytes: &[&[u8]]) -> Result<Self, String> {
@@ -415,6 +427,7 @@ impl ModPack {
         Ok(pack)
     }
 
+    #[allow(clippy::too_many_lines)]
     fn load_from_sources(
         mut base_source: PackSource,
         overlay_sources: Vec<PackSource>,
@@ -428,81 +441,98 @@ impl ModPack {
             ));
         }
 
-        let mut merged_data = load_base_data_value(&mut base_source, &manifest)?;
+        let mut merged_rules = load_base_rules_value(&mut base_source, &manifest)?;
+        let mut merged_native_ids =
+            load_optional_compat_value(&mut base_source, &manifest, "native_ids.json")?;
         let mut merged_aliases =
             load_optional_compat_value(&mut base_source, &manifest, "aliases.json")?;
-        let mut merged_retired =
-            load_optional_compat_value(&mut base_source, &manifest, "retired.json")?;
-        let mut merged_behaviors =
-            load_optional_behaviors(&mut base_source, &manifest)?.unwrap_or_default();
         let mut overlays = Vec::with_capacity(overlay_sources.len());
         let mut seen_ids = BTreeSet::new();
         seen_ids.insert(manifest.id.clone());
-        let mut has_rule_overlay = false;
+        let mut behaviors_capable = manifest.has_behaviors_capability();
 
         for mut overlay_source in overlay_sources {
             let overlay_manifest =
                 load_overlay_manifest(&mut overlay_source, &manifest.id, &mut seen_ids)?;
-
-            if let Some(patch_data) =
-                load_overlay_data_value(&mut overlay_source, &overlay_manifest)?
-            {
-                has_rule_overlay = true;
-                merge_json_patch(&mut merged_data, patch_data);
+            if overlay_manifest.has_behaviors_capability() {
+                behaviors_capable = true;
             }
+
+            if let Some(mut patch_rules) =
+                load_overlay_rules_value(&mut overlay_source, &overlay_manifest)?
+            {
+                // Shared behavior templates replace wholesale by template id (no field-level patch).
+                let patch_behaviors = patch_rules
+                    .as_object_mut()
+                    .and_then(|obj| obj.remove("behaviors"));
+                merge_json_patch(&mut merged_rules, patch_rules);
+                if let Some(Value::Object(beh_map)) = patch_behaviors {
+                    let target_obj = merged_rules
+                        .as_object_mut()
+                        .expect("merged_rules is a JSON object");
+                    let target_beh = target_obj
+                        .entry("behaviors".to_owned())
+                        .or_insert_with(|| Value::Object(serde_json::Map::new()));
+                    if let Value::Object(target_map) = target_beh {
+                        for (id, val) in beh_map {
+                            if val.is_null() {
+                                target_map.remove(&id);
+                            } else {
+                                target_map.insert(id, val);
+                            }
+                        }
+                    }
+                }
+            }
+            merge_optional_patch(
+                &mut merged_native_ids,
+                load_optional_compat_value(
+                    &mut overlay_source,
+                    &overlay_manifest,
+                    "native_ids.json",
+                )?,
+            );
             merge_optional_patch(
                 &mut merged_aliases,
                 load_optional_compat_value(&mut overlay_source, &overlay_manifest, "aliases.json")?,
             );
-            if let Some(patch_retired) =
-                load_optional_compat_value(&mut overlay_source, &overlay_manifest, "retired.json")?
-            {
-                merge_optional_patch(&mut merged_retired, Some(patch_retired));
-            }
-            if let Some(patch_behaviors) =
-                load_optional_behaviors(&mut overlay_source, &overlay_manifest)?
-            {
-                merged_behaviors.merge_overlay(patch_behaviors);
-            }
             overlays.push(overlay_manifest);
         }
 
-        let mut catalog: BuildCatalog = serde_json::from_value(merged_data)
-            .map_err(|error| format!("invalid merged pack catalog: {error}"))?;
-        if catalog.schema_version != SCHEMA_VERSION {
+        let rules: PackRules = serde_json::from_value(merged_rules)
+            .map_err(|error| format!("invalid merged pack rules: {error}"))?;
+        if rules.has_behaviors() && !behaviors_capable {
             return Err(format!(
-                "unsupported build catalog schema_version {}, expected {SCHEMA_VERSION}",
-                catalog.schema_version
+                "pack {:?}: declares `behaviors_v2` templates or unit behaviors without listing {BEHAVIORS_V2_CAPABILITY:?} in `capabilities`",
+                manifest.id
             ));
         }
-        let expected_build = manifest.effective_compat_build();
-        if !has_rule_overlay && catalog.build != expected_build {
-            return Err(format!(
-                "pack {:?} meta build {:?} does not match manifest compat_build {:?}",
-                manifest.id, catalog.build, expected_build
-            ));
-        }
+        rules.validate()?;
+        let behaviors = BehaviorSet::from_rules(&rules)?;
+        let _ = behaviors.compile_for_rules(&rules)?;
 
-        if let Some(retired_value) = merged_retired {
-            let retired: RetiredCatalog = serde_json::from_value(retired_value)
-                .map_err(|error| format!("invalid compat/retired.json: {error}"))?;
-            catalog.merge_retired(retired)?;
-        }
-        catalog.validate()?;
+        let native_ids: Option<Arc<NativeIds>> = match merged_native_ids {
+            Some(value) => {
+                let parsed: NativeIds = serde_json::from_value(value)
+                    .map_err(|error| format!("invalid compat/native_ids.json: {error}"))?;
+                Some(Arc::new(parsed))
+            }
+            None => None,
+        };
         let aliases: AliasesCatalog = match merged_aliases {
-            Some(aliases_value) => serde_json::from_value(aliases_value)
+            Some(value) => serde_json::from_value(value)
                 .map_err(|error| format!("invalid compat/aliases.json: {error}"))?,
             None => AliasesCatalog::default(),
         };
-        merged_behaviors.validate()?;
 
-        let fingerprint = compute_fingerprint_with_behaviors(&catalog, &merged_behaviors)?;
+        let fingerprint = compute_fingerprint(&rules, native_ids.as_deref(), &behaviors)?;
         Ok(Self {
             manifest,
             overlays,
-            catalog: Arc::new(catalog),
+            rules: Arc::new(rules),
+            native_ids,
             aliases,
-            behaviors: Arc::new(merged_behaviors),
+            behaviors: Arc::new(behaviors),
             fingerprint,
             source_dirs: None,
             #[cfg(feature = "archive-memory")]
@@ -510,99 +540,97 @@ impl ModPack {
         })
     }
 
-    /// Builds a `ModPack` from in-memory JSON strings (no behaviors).
+    /// Builds a `ModPack` from in-memory JSON strings.
     ///
     /// # Errors
     ///
-    /// Returns an error if the manifest, catalog, or aliases fail validation,
-    /// or if `manifest_json` declares `behaviors` (use
-    /// [`Self::from_json_with_behaviors`] in that case).
+    /// Returns an error if the manifest, rules, or aliases fail validation.
     pub fn from_json(
         manifest_json: Option<&str>,
-        catalog_json: &str,
+        rules_json: &str,
         aliases_json: Option<&str>,
     ) -> Result<Self, String> {
-        Self::from_json_with_behaviors(manifest_json, catalog_json, aliases_json, None)
+        Self::from_json_with_compat(manifest_json, rules_json, None, aliases_json)
     }
 
-    /// Builds a `ModPack` from in-memory JSON strings, including an optional
-    /// pre-merged `behaviors` JSON document.
+    /// Builds a `ModPack` from in-memory JSON strings, including optional
+    /// `compat/native_ids.json` and `compat/aliases.json`.
     ///
     /// # Errors
     ///
-    /// Returns an error if the manifest, catalog, aliases, or behaviors fail
-    /// validation.
-    pub fn from_json_with_behaviors(
+    /// Returns an error if the manifest, rules, native IDs, or aliases fail validation.
+    pub fn from_json_with_compat(
         manifest_json: Option<&str>,
-        catalog_json: &str,
+        rules_json: &str,
+        native_ids_json: Option<&str>,
         aliases_json: Option<&str>,
-        behaviors_json: Option<&str>,
     ) -> Result<Self, String> {
-        let catalog = BuildCatalog::from_json(catalog_json)?;
-        let manifest = match manifest_json {
-            Some(text) => {
-                let manifest = PackManifest::from_json(text)?;
-                if manifest.kind != PackKind::Pack {
-                    return Err("in-memory ModPack requires `kind: \"pack\"`".to_owned());
-                }
-                if catalog.build != manifest.effective_compat_build() {
-                    return Err(format!(
-                        "pack {:?} catalog build {:?} does not match manifest compat_build {:?}",
-                        manifest.id,
-                        catalog.build,
-                        manifest.effective_compat_build()
-                    ));
-                }
-                manifest
+        let mut rules = PackRules::from_json(rules_json)?;
+        let rules_build = rules.build.take();
+        let manifest = if let Some(text) = manifest_json {
+            let manifest = PackManifest::from_json(text)?;
+            if manifest.kind != PackKind::Pack {
+                return Err("in-memory ModPack requires `kind: \"pack\"`".to_owned());
             }
-            None => PackManifest {
+            if let Some(ref b) = rules_build
+                && b != manifest.effective_compat_build()
+            {
+                return Err(format!(
+                    "pack {:?} rules build {b:?} does not match manifest compat_build {:?}",
+                    manifest.id,
+                    manifest.effective_compat_build()
+                ));
+            }
+            if rules.has_behaviors() && !manifest.has_behaviors_capability() {
+                return Err(format!(
+                    "pack {:?}: behaviors payload requires capability {BEHAVIORS_V2_CAPABILITY:?}",
+                    manifest.id
+                ));
+            }
+            manifest
+        } else {
+            let ver = rules_build.unwrap_or_else(|| "1.0.0".to_owned());
+            let mut caps = default_capabilities();
+            if rules.has_behaviors() {
+                caps.push(BEHAVIORS_V2_CAPABILITY.to_owned());
+            }
+            PackManifest {
                 schema_version: PACK_SCHEMA_VERSION,
                 kind: PackKind::Pack,
                 id: "inline".to_owned(),
-                version: catalog.build.clone(),
+                version: ver.clone(),
                 name: BTreeMap::new(),
                 description: None,
-                compat_build: Some(catalog.build.clone()),
+                compat_build: Some(ver),
                 extends: None,
-                data_dir: None,
-                data_file: None,
+                rules_dir: None,
+                rules_file: None,
                 compat_dir: None,
                 assets_manifest: None,
-                capabilities: default_capabilities(),
-                behaviors: None,
-            },
+                capabilities: caps,
+            }
         };
-        let aliases = match aliases_json {
+        let native_ids: Option<Arc<NativeIds>> = match native_ids_json {
+            Some(text) => {
+                Some(Arc::new(serde_json::from_str(text).map_err(|error| {
+                    format!("invalid native_ids JSON: {error}")
+                })?))
+            }
+            None => None,
+        };
+        let aliases: AliasesCatalog = match aliases_json {
             Some(text) => serde_json::from_str(text)
                 .map_err(|error| format!("invalid aliases JSON: {error}"))?,
             None => AliasesCatalog::default(),
         };
-        let behaviors = if let Some(text) = behaviors_json {
-            if !manifest
-                .capabilities
-                .iter()
-                .any(|cap| cap == BEHAVIORS_V1_CAPABILITY)
-            {
-                return Err(format!(
-                    "pack {:?}: behaviors payload requires capability {BEHAVIORS_V1_CAPABILITY:?}",
-                    manifest.id
-                ));
-            }
-            BehaviorSet::from_json(text)?
-        } else {
-            if manifest.behaviors.is_some() {
-                return Err(format!(
-                    "pack {:?}: manifest declares `behaviors` but no behaviors JSON was supplied",
-                    manifest.id
-                ));
-            }
-            BehaviorSet::default()
-        };
-        let fingerprint = compute_fingerprint_with_behaviors(&catalog, &behaviors)?;
+        let behaviors = BehaviorSet::from_rules(&rules)?;
+        let _ = behaviors.compile_for_rules(&rules)?;
+        let fingerprint = compute_fingerprint(&rules, native_ids.as_deref(), &behaviors)?;
         Ok(Self {
             manifest,
             overlays: Vec::new(),
-            catalog: Arc::new(catalog),
+            rules: Arc::new(rules),
+            native_ids,
             aliases,
             behaviors: Arc::new(behaviors),
             fingerprint,
@@ -625,10 +653,6 @@ impl ModPack {
 
     /// Explicitly loads, merges, rebases, and fail-closed validates the
     /// `assets/` manifest and localization tables for this pack stack.
-    ///
-    /// Returns `Ok(None)` when neither the base pack nor any overlay declares
-    /// `assets_manifest`. Pure simulation loading never calls this method and
-    /// performs zero asset file I/O.
     ///
     /// # Errors
     ///
@@ -664,10 +688,6 @@ impl ModPack {
 }
 
 /// Applies an RFC 7396 JSON Merge Patch in place.
-///
-/// - When both `target` and `patch` are JSON objects, keys are merged recursively
-///   and `null` values in `patch` remove the corresponding key from `target`.
-/// - Arrays and scalars replace `target` wholesale.
 pub fn merge_json_patch(target: &mut Value, patch: Value) {
     match (target, patch) {
         (Value::Object(target_map), Value::Object(patch_map)) => {
@@ -701,77 +721,41 @@ pub fn merge_json_patch(target: &mut Value, patch: Value) {
 }
 
 /// Computes the deterministic 64-char lowercase hex `blake3` fingerprint of a
-/// canonical [`BuildCatalog`].
+/// merged `ModPack` v2 rule set (plus optional `compat/native_ids.json` and
+/// optional `behaviors_v2` block).
 ///
 /// # Errors
 ///
 /// Returns an error if serialization fails.
-pub fn compute_fingerprint(catalog: &BuildCatalog) -> Result<String, String> {
-    let bytes = serde_json::to_vec(catalog)
-        .map_err(|error| format!("cannot serialize catalog for fingerprint: {error}"))?;
-    Ok(blake3::hash(&bytes).to_hex().to_string())
-}
-
-fn compute_fingerprint_with_behaviors(
-    catalog: &BuildCatalog,
+pub fn compute_fingerprint(
+    rules: &PackRules,
+    native_ids: Option<&NativeIds>,
     behaviors: &BehaviorSet,
 ) -> Result<String, String> {
-    if behaviors.is_empty() {
-        return compute_fingerprint(catalog);
-    }
-    let catalog_bytes = serde_json::to_vec(catalog)
-        .map_err(|error| format!("cannot serialize catalog for fingerprint: {error}"))?;
-    let behavior_bytes = serde_json::to_vec(behaviors)
-        .map_err(|error| format!("cannot serialize behaviors for fingerprint: {error}"))?;
+    // Strip build & shared behaviors from the base rules digest so build-label
+    // aliases or behavior formatting never double-count; unit-private behaviors
+    // are hashed both inside their unit and cleanly bounded by the behaviors_v2
+    // section below when non-empty.
+    let mut base_rules = rules.clone();
+    base_rules.build = None;
+    base_rules.behaviors.clear();
+    let rules_bytes = serde_json::to_vec(&base_rules)
+        .map_err(|error| format!("cannot serialize rules for fingerprint: {error}"))?;
     let mut hasher = blake3::Hasher::new();
-    hasher.update(&catalog_bytes);
-    hasher.update(b"\0behaviors_v1\0");
-    hasher.update(&behavior_bytes);
-    Ok(hasher.finalize().to_hex().to_string())
-}
-
-pub(crate) fn load_optional_behaviors(
-    source: &mut PackSource,
-    manifest: &PackManifest,
-) -> Result<Option<BehaviorSet>, String> {
-    let Some(raw) = manifest.behaviors.as_deref() else {
-        return Ok(None);
-    };
-    let rel = validate_relative_path("behaviors", raw)?;
-    if source.has_dir(&rel) {
-        let files = source.list_json_files(&rel)?;
-        if files.is_empty() {
-            return Err(format!(
-                "{}/{}: behaviors directory contains no .json files",
-                source.path().display(),
-                rel.display()
-            ));
-        }
-        let mut combined = BehaviorSet::default();
-        for file_rel in files {
-            let text = source.read_text(&file_rel)?;
-            let parsed = BehaviorSet::from_json(&text).map_err(|error| {
-                format!(
-                    "{}/{}: {error}",
-                    source.path().display(),
-                    file_rel.display()
-                )
-            })?;
-            combined.extend_unique(parsed).map_err(|error| {
-                format!(
-                    "{}/{}: {error}",
-                    source.path().display(),
-                    file_rel.display()
-                )
-            })?;
-        }
-        combined.validate()?;
-        return Ok(Some(combined));
+    hasher.update(&rules_bytes);
+    if let Some(native) = native_ids {
+        let native_bytes = serde_json::to_vec(native)
+            .map_err(|error| format!("cannot serialize native_ids for fingerprint: {error}"))?;
+        hasher.update(b"\0native_ids\0");
+        hasher.update(&native_bytes);
     }
-    let text = source.read_text(&rel)?;
-    let parsed = BehaviorSet::from_json(&text)
-        .map_err(|error| format!("{}/{}: {error}", source.path().display(), rel.display()))?;
-    Ok(Some(parsed))
+    if !behaviors.is_empty() {
+        let beh_bytes = serde_json::to_vec(behaviors)
+            .map_err(|error| format!("cannot serialize behaviors for fingerprint: {error}"))?;
+        hasher.update(b"\0behaviors_v2\0");
+        hasher.update(&beh_bytes);
+    }
+    Ok(hasher.finalize().to_hex().to_string())
 }
 
 pub(crate) fn path_to_forward_slashes(path: &Path) -> Result<String, String> {
@@ -837,16 +821,15 @@ pub(crate) fn ensure_overlay_non_empty(
     source: &PackSource,
     manifest: &PackManifest,
 ) -> Result<(), String> {
-    let has_declared_payload = manifest.data_dir.is_some()
-        || manifest.data_file.is_some()
+    let has_declared_payload = manifest.rules_dir.is_some()
+        || manifest.rules_file.is_some()
         || manifest.compat_dir.is_some()
-        || manifest.assets_manifest.is_some()
-        || manifest.behaviors.is_some();
+        || manifest.assets_manifest.is_some();
     let has_implicit_payload =
-        source.has_dir(Path::new("data")) || source.has_dir(Path::new("compat"));
+        source.has_dir(Path::new("rules")) || source.has_dir(Path::new("compat"));
     if !has_declared_payload && !has_implicit_payload {
         return Err(format!(
-            "overlay {:?} is empty: must declare `data_dir`, `data_file`, `compat_dir`, `assets_manifest`, or `behaviors`, or provide a `data/` or `compat/` directory",
+            "overlay {:?} is empty: must declare `rules_dir`, `rules_file`, `compat_dir`, or `assets_manifest`, or provide a `rules/` or `compat/` directory",
             manifest.id
         ));
     }
@@ -890,61 +873,68 @@ fn merge_optional_patch(target: &mut Option<Value>, patch: Option<Value>) {
     }
 }
 
-fn load_base_data_value(source: &mut PackSource, manifest: &PackManifest) -> Result<Value, String> {
-    if let Some(data_file) = &manifest.data_file {
-        let rel = validate_relative_path("data_file", data_file)?;
+fn load_base_rules_value(
+    source: &mut PackSource,
+    manifest: &PackManifest,
+) -> Result<Value, String> {
+    if let Some(rules_file) = &manifest.rules_file {
+        let rel = validate_relative_path("rules_file", rules_file)?;
         return read_json_object_from_source(source, &rel);
     }
 
-    let data_dir_str = manifest.data_dir.as_deref().unwrap_or("data");
-    let data_dir = validate_relative_path("data_dir", data_dir_str)?;
-    if !source.has_dir(&data_dir) {
+    let rules_dir_str = manifest.rules_dir.as_deref().unwrap_or("rules");
+    let rules_dir = validate_relative_path("rules_dir", rules_dir_str)?;
+    if !source.has_dir(&rules_dir) {
         return Err(format!(
-            "missing pack data directory {} in {}",
-            data_dir.display(),
+            "missing pack rules directory {} in {}",
+            rules_dir.display(),
             source.path().display()
         ));
     }
-    load_shards_from_source(source, &data_dir, true)
+    load_rules_tree_from_source(source, &rules_dir, true)
 }
 
-pub(crate) fn load_overlay_data_value(
+pub(crate) fn load_overlay_rules_value(
     source: &mut PackSource,
     manifest: &PackManifest,
 ) -> Result<Option<Value>, String> {
-    if let Some(data_file) = &manifest.data_file {
-        let rel = validate_relative_path("data_file", data_file)?;
+    if let Some(rules_file) = &manifest.rules_file {
+        let rel = validate_relative_path("rules_file", rules_file)?;
         return read_json_object_from_source(source, &rel).map(Some);
     }
 
-    if let Some(data_dir_str) = &manifest.data_dir {
-        let data_dir = validate_relative_path("data_dir", data_dir_str)?;
-        if !source.has_dir(&data_dir) {
+    if let Some(rules_dir_str) = &manifest.rules_dir {
+        let rules_dir = validate_relative_path("rules_dir", rules_dir_str)?;
+        if !source.has_dir(&rules_dir) {
             return Err(format!(
-                "missing overlay pack data directory {} in {}",
-                data_dir.display(),
+                "missing overlay pack rules directory {} in {}",
+                rules_dir.display(),
                 source.path().display()
             ));
         }
-        return load_shards_from_source(source, &data_dir, false).map(Some);
+        return load_rules_tree_from_source(source, &rules_dir, false).map(Some);
     }
 
-    let implicit_data_dir = Path::new("data");
-    if !source.has_dir(implicit_data_dir) {
+    let implicit_rules_dir = Path::new("rules");
+    if !source.has_dir(implicit_rules_dir) {
         return Ok(None);
     }
-    load_shards_from_source(source, implicit_data_dir, false).map(Some)
+    load_rules_tree_from_source(source, implicit_rules_dir, false).map(Some)
 }
 
-fn read_json_object_from_source(source: &mut PackSource, rel_path: &Path) -> Result<Value, String> {
+fn read_json_value_from_source(source: &mut PackSource, rel_path: &Path) -> Result<Value, String> {
     let text = source.read_text(rel_path)?;
-    let value: Value = serde_json::from_str(&text).map_err(|error| {
+    serde_json::from_str(&text).map_err(|error| {
         format!(
             "invalid JSON in {} ({}): {error}",
             rel_path.display(),
             source.path().display()
         )
-    })?;
+    })
+}
+
+fn read_json_object_from_source(source: &mut PackSource, rel_path: &Path) -> Result<Value, String> {
+    let value = read_json_value_from_source(source, rel_path)?;
     if !value.is_object() {
         return Err(format!(
             "{} ({}): expected a JSON object",
@@ -955,39 +945,256 @@ fn read_json_object_from_source(source: &mut PackSource, rel_path: &Path) -> Res
     Ok(value)
 }
 
-fn load_shards_from_source(
+fn file_stem_string(rel_path: &Path) -> Result<String, String> {
+    rel_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map(str::to_owned)
+        .ok_or_else(|| format!("invalid UTF-8 file stem in {}", rel_path.display()))
+}
+
+fn load_entity_dir(
     source: &mut PackSource,
-    data_dir: &Path,
-    require_all_shards: bool,
+    rel_dir: &Path,
+    required: bool,
+    allow_null_tombstone: bool,
+) -> Result<Option<serde_json::Map<String, Value>>, String> {
+    if !source.has_dir(rel_dir) {
+        if required {
+            return Err(format!(
+                "missing required rules directory {} in {}",
+                rel_dir.display(),
+                source.path().display()
+            ));
+        }
+        return Ok(None);
+    }
+    let files = source.list_json_files(rel_dir)?;
+    if required && files.is_empty() {
+        return Err(format!(
+            "required rules directory {} in {} contains no .json files",
+            rel_dir.display(),
+            source.path().display()
+        ));
+    }
+    let mut map = serde_json::Map::new();
+    for file_rel in files {
+        let stem = file_stem_string(&file_rel)?;
+        let val = if allow_null_tombstone {
+            read_json_value_from_source(source, &file_rel)?
+        } else {
+            read_json_object_from_source(source, &file_rel)?
+        };
+        if !(val.is_object() || allow_null_tombstone && val.is_null()) {
+            return Err(format!(
+                "{} ({}): expected JSON object{}",
+                file_rel.display(),
+                source.path().display(),
+                if allow_null_tombstone { " or null" } else { "" }
+            ));
+        }
+        map.insert(stem, val);
+    }
+    Ok(Some(map))
+}
+
+#[allow(clippy::too_many_lines)]
+fn load_rules_tree_from_source(
+    source: &mut PackSource,
+    rules_dir: &Path,
+    is_base: bool,
 ) -> Result<Value, String> {
     let mut assembled = serde_json::Map::new();
-    for shard in PACK_DATA_SHARDS {
-        let rel = data_dir.join(shard);
-        if !source.has_file(&rel) {
-            if require_all_shards {
-                return Err(format!(
-                    "missing required pack shard {} in {}",
-                    rel.display(),
-                    source.path().display()
-                ));
-            }
-            continue;
+    if is_base {
+        assembled.insert(
+            "schema_version".to_owned(),
+            Value::from(PACK_RULES_SCHEMA_VERSION),
+        );
+    }
+
+    // 1. world.json
+    let world_rel = rules_dir.join("world.json");
+    if source.has_file(&world_rel) {
+        assembled.insert(
+            "world".to_owned(),
+            read_json_object_from_source(source, &world_rel)?,
+        );
+    } else if is_base {
+        return Err(format!(
+            "missing required rules file {} in {}",
+            world_rel.display(),
+            source.path().display()
+        ));
+    }
+
+    // 2. entities/{units,structures,contraptions}/*.json
+    if let Some(units) =
+        load_entity_dir(source, &rules_dir.join("entities/units"), is_base, !is_base)?
+    {
+        assembled.insert("units".to_owned(), Value::Object(units));
+    }
+    if let Some(structures) = load_entity_dir(
+        source,
+        &rules_dir.join("entities/structures"),
+        is_base,
+        !is_base,
+    )? {
+        assembled.insert("structures".to_owned(), Value::Object(structures));
+    }
+    if let Some(contraptions) = load_entity_dir(
+        source,
+        &rules_dir.join("entities/contraptions"),
+        false,
+        !is_base,
+    )? {
+        assembled.insert("contraptions".to_owned(), Value::Object(contraptions));
+    }
+
+    // 3. maps/*.json
+    if let Some(maps) = load_entity_dir(source, &rules_dir.join("maps"), is_base, !is_base)? {
+        assembled.insert("maps".to_owned(), Value::Object(maps));
+    }
+
+    // 4. tactics/{equipments,specialists,powers,facilities}.json
+    let tactics_dir = rules_dir.join("tactics");
+    let eq_rel = tactics_dir.join("equipments.json");
+    if source.has_file(&eq_rel) {
+        let mut obj = expect_object(read_json_object_from_source(source, &eq_rel)?)?;
+        if let Some(v) = obj.remove("equipments") {
+            assembled.insert("equipments".to_owned(), v);
         }
-        let Value::Object(map) = read_json_object_from_source(source, &rel)? else {
-            unreachable!("read_json_object_from_source verifies JSON object");
-        };
-        for (key, entry) in map {
-            if assembled.contains_key(&key) {
-                return Err(format!(
-                    "duplicate top-level catalog key {key:?} in {} ({})",
-                    rel.display(),
-                    source.path().display()
-                ));
-            }
-            assembled.insert(key, entry);
+        if !obj.is_empty() {
+            return Err(format!(
+                "{}: unexpected top-level keys {:?} in tactics/equipments.json",
+                source.path().display(),
+                obj.keys().collect::<Vec<_>>()
+            ));
         }
     }
+    let sp_rel = tactics_dir.join("specialists.json");
+    if source.has_file(&sp_rel) {
+        let mut obj = expect_object(read_json_object_from_source(source, &sp_rel)?)?;
+        if let Some(v) = obj.remove("specialists") {
+            assembled.insert("specialists".to_owned(), v);
+        }
+        if let Some(v) = obj.remove("supply_reinforcements") {
+            assembled.insert("supply_reinforcements".to_owned(), v);
+        }
+        if !obj.is_empty() {
+            return Err(format!(
+                "{}: unexpected top-level keys {:?} in tactics/specialists.json",
+                source.path().display(),
+                obj.keys().collect::<Vec<_>>()
+            ));
+        }
+    }
+    let pw_rel = tactics_dir.join("powers.json");
+    if source.has_file(&pw_rel) {
+        let mut obj = expect_object(read_json_object_from_source(source, &pw_rel)?)?;
+        if let Some(v) = obj.remove("powers") {
+            assembled.insert("powers".to_owned(), v);
+        }
+        if !obj.is_empty() {
+            return Err(format!(
+                "{}: unexpected top-level keys {:?} in tactics/powers.json",
+                source.path().display(),
+                obj.keys().collect::<Vec<_>>()
+            ));
+        }
+    }
+    let fac_rel = tactics_dir.join("facilities.json");
+    if source.has_file(&fac_rel) {
+        let mut obj = expect_object(read_json_object_from_source(source, &fac_rel)?)?;
+        if let Some(v) = obj.remove("actions") {
+            assembled.insert("facility_actions".to_owned(), v);
+        }
+        if let Some(v) = obj.remove("upgrades") {
+            assembled.insert("facility_upgrades".to_owned(), v);
+        }
+        if !obj.is_empty() {
+            return Err(format!(
+                "{}: unexpected top-level keys {:?} in tactics/facilities.json",
+                source.path().display(),
+                obj.keys().collect::<Vec<_>>()
+            ));
+        }
+    }
+
+    // 5. modes/<mode>/{economy,opening,reinforcements}.json
+    let modes_root = rules_dir.join("modes");
+    if source.has_dir(&modes_root) {
+        let mode_names = source.list_subdirs(&modes_root)?;
+        let mut modes_map = serde_json::Map::new();
+        for mode_name in mode_names {
+            let mode_dir = modes_root.join(&mode_name);
+            let mut mode_obj = serde_json::Map::new();
+            for section in ["economy", "opening", "reinforcements"] {
+                let sec_rel = mode_dir.join(format!("{section}.json"));
+                if source.has_file(&sec_rel) {
+                    mode_obj.insert(
+                        section.to_owned(),
+                        read_json_object_from_source(source, &sec_rel)?,
+                    );
+                } else if is_base {
+                    return Err(format!(
+                        "missing required mode rules file {} in {}",
+                        sec_rel.display(),
+                        source.path().display()
+                    ));
+                }
+            }
+            if !mode_obj.is_empty() {
+                modes_map.insert(mode_name, Value::Object(mode_obj));
+            }
+        }
+        if !modes_map.is_empty() {
+            assembled.insert("modes".to_owned(), Value::Object(modes_map));
+        }
+    }
+
+    // 6. behaviors/*.json (shared parameterized templates)
+    let beh_dir = rules_dir.join("behaviors");
+    if source.has_dir(&beh_dir) {
+        let files = source.list_json_files(&beh_dir)?;
+        let mut beh_map = serde_json::Map::new();
+        for file_rel in files {
+            let stem = file_stem_string(&file_rel)?;
+            let text = source.read_text(&file_rel)?;
+            let raw_val: Value = serde_json::from_str(&text).map_err(|error| {
+                format!(
+                    "invalid JSON in {} ({}): {error}",
+                    file_rel.display(),
+                    source.path().display()
+                )
+            })?;
+            if !is_base && raw_val.is_null() {
+                beh_map.insert(stem, Value::Null);
+                continue;
+            }
+            let parsed = BehaviorTemplateFile::from_json(&text, Some(&stem)).map_err(|error| {
+                format!(
+                    "{} ({}): {error}",
+                    file_rel.display(),
+                    source.path().display()
+                )
+            })?;
+            let machine_val = serde_json::to_value(&parsed.machine)
+                .map_err(|error| format!("cannot re-encode behavior {stem:?}: {error}"))?;
+            beh_map.insert(stem, machine_val);
+        }
+        if !beh_map.is_empty() {
+            assembled.insert("behaviors".to_owned(), Value::Object(beh_map));
+        }
+    }
+
     Ok(Value::Object(assembled))
+}
+
+fn expect_object(value: Value) -> Result<serde_json::Map<String, Value>, String> {
+    match value {
+        Value::Object(map) => Ok(map),
+        _ => Err("expected a JSON object".to_owned()),
+    }
 }
 
 pub(crate) fn load_optional_compat_value(
@@ -1031,6 +1238,7 @@ mod tests {
         assert_eq!(pack.manifest.id, "reference");
         assert_eq!(pack.manifest.version, "1.0.0");
         assert_eq!(pack.fingerprint.len(), 64);
+        assert!(pack.native_ids.is_none());
         let compiled = pack.compile().expect("reference pack compiles cleanly");
         assert_eq!(compiled.pack_id, "reference");
         assert_eq!(compiled.build, "1.0.0");
@@ -1053,37 +1261,36 @@ mod tests {
     fn overlay_patches_unit_fields_and_deletes_with_null() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let overlay = tmp.path().join("balance_overlay");
-        fs::create_dir_all(overlay.join("data")).expect("mkdir");
+        fs::create_dir_all(overlay.join("rules/entities/units")).expect("mkdir");
         fs::write(
             overlay.join("pack.json"),
             r#"{
-                "schema_version": 1,
+                "schema_version": 2,
                 "kind": "overlay",
                 "id": "fast-sniper",
                 "version": "1.0.0",
                 "extends": "reference",
-                "data_dir": "data"
+                "rules_dir": "rules"
             }"#,
         )
         .expect("write overlay manifest");
         fs::write(
-            overlay.join("data/units.json"),
+            overlay.join("rules/entities/units/sniper.json"),
             r#"{
-                "units": {
-                    "sniper": {
-                        "max_life": 2500,
-                        "move_speed": 12
-                    },
-                    "guardian": {
-                        "price": {
-                            "unlock_supply": null
-                        },
-                        "localization": null
-                    }
+                "max_life": 2500,
+                "move_speed": 12
+            }"#,
+        )
+        .expect("write overlay sniper");
+        fs::write(
+            overlay.join("rules/entities/units/guardian.json"),
+            r#"{
+                "price": {
+                    "unlock_supply": null
                 }
             }"#,
         )
-        .expect("write overlay units");
+        .expect("write overlay guardian");
 
         let base = ModPack::load(repo_packs_dir().join("reference")).expect("base");
         let overlaid = ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&overlay])
@@ -1091,27 +1298,33 @@ mod tests {
 
         assert_eq!(overlaid.overlays.len(), 1);
         assert_ne!(base.fingerprint, overlaid.fingerprint);
-        assert_eq!(overlaid.catalog.units["sniper"].max_life, 2500);
-        assert_eq!(overlaid.catalog.units["sniper"].move_speed, 12.0);
-        // RFC 7396 null values delete fields/entries from data shards.
-        assert!(base.catalog.units["guardian"].price.unwrap().unlock_supply > 0);
+        assert_eq!(overlaid.rules.units["sniper"].max_life, 2500);
+        assert_eq!(overlaid.rules.units["sniper"].move_speed, 12.0);
+        // RFC 7396 null deletes unlock_supply back to default 0.
+        assert!(base.rules.units["guardian"].price.unwrap().unlock_supply > 0);
         assert_eq!(
-            overlaid.catalog.units["guardian"]
+            overlaid.rules.units["guardian"]
                 .price
                 .unwrap()
                 .unlock_supply,
             0
         );
-        assert!(base.catalog.units["guardian"].localization.is_some());
-        assert!(overlaid.catalog.units["guardian"].localization.is_none());
         // Unmodified fields on sniper and other units are preserved.
         assert_eq!(
-            overlaid.catalog.skills["sniper_main"].static_base_damage(),
-            base.catalog.skills["sniper_main"].static_base_damage()
+            overlaid.rules.units["sniper"]
+                .main_skill()
+                .unwrap()
+                .2
+                .static_base_damage(),
+            base.rules.units["sniper"]
+                .main_skill()
+                .unwrap()
+                .2
+                .static_base_damage()
         );
         assert_eq!(
-            overlaid.catalog.units["trooper"].max_life,
-            base.catalog.units["trooper"].max_life
+            overlaid.rules.units["trooper"].max_life,
+            base.rules.units["trooper"].max_life
         );
         overlaid.compile().expect("overlaid pack compiles");
     }
@@ -1123,19 +1336,19 @@ mod tests {
         fs::create_dir_all(&bad_extends).expect("mkdir");
         fs::write(
             bad_extends.join("pack.json"),
-            r#"{"schema_version":1,"kind":"overlay","id":"bad","version":"1.0.0","extends":"other","data_dir":"data"}"#,
+            r#"{"schema_version":2,"kind":"overlay","id":"bad","version":"1.0.0","extends":"other","rules_dir":"rules"}"#,
         )
         .expect("write");
         let err = ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&bad_extends])
             .unwrap_err();
         assert!(err.contains("extends"), "{err}");
 
-        // Truly empty overlay directory (no declared payload and no implicit data/ or compat/) fails closed.
+        // Truly empty overlay fails closed.
         let empty_dir = tmp.path().join("empty_overlay");
         fs::create_dir_all(&empty_dir).expect("mkdir");
         fs::write(
             empty_dir.join("pack.json"),
-            r#"{"schema_version":1,"kind":"overlay","id":"empty","version":"1.0.0","extends":"reference"}"#,
+            r#"{"schema_version":2,"kind":"overlay","id":"empty","version":"1.0.0","extends":"reference"}"#,
         )
         .expect("write");
         let empty_err =
@@ -1147,9 +1360,9 @@ mod tests {
                 .unwrap_err();
         assert!(assets_empty_err.contains("is empty"), "{assets_empty_err}");
 
-        // Pure asset-only overlay is accepted by manifest validation.
+        // Pure asset-only overlay is accepted.
         let asset_only = PackManifest::from_json(
-            r#"{"schema_version":1,"kind":"overlay","id":"hd-skin","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
+            r#"{"schema_version":2,"kind":"overlay","id":"hd-skin","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
         )
         .expect("asset-only overlay manifest is valid");
         assert_eq!(asset_only.kind, PackKind::Overlay);
@@ -1158,63 +1371,65 @@ mod tests {
             Some("assets/manifest.json")
         );
 
-        // Overlay declaring missing data_dir fails closed.
-        let missing_data = tmp.path().join("missing_data");
-        fs::create_dir_all(&missing_data).expect("mkdir");
+        // Overlay declaring missing rules_dir fails closed.
+        let missing_rules = tmp.path().join("missing_rules");
+        fs::create_dir_all(&missing_rules).expect("mkdir");
         fs::write(
-            missing_data.join("pack.json"),
-            r#"{"schema_version":1,"kind":"overlay","id":"missing-data","version":"1.0.0","extends":"reference","data_dir":"data"}"#,
+            missing_rules.join("pack.json"),
+            r#"{"schema_version":2,"kind":"overlay","id":"missing-rules","version":"1.0.0","extends":"reference","rules_dir":"rules"}"#,
         )
         .expect("write");
-        let err = ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&missing_data])
-            .unwrap_err();
-        assert!(err.contains("missing overlay pack data directory"), "{err}");
+        let err =
+            ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&missing_rules])
+                .unwrap_err();
+        assert!(
+            err.contains("missing overlay pack rules directory"),
+            "{err}"
+        );
 
         let bad_cap = PackManifest::from_json(
-            r#"{"schema_version":1,"id":"future","version":"1.0.0","capabilities":["fsm_v9"]}"#,
+            r#"{"schema_version":2,"id":"future","version":"1.0.0","capabilities":["fsm_v9"]}"#,
         )
         .unwrap_err();
         assert!(bad_cap.contains("unsupported pack capability"), "{bad_cap}");
 
-        let bad_behaviors = PackManifest::from_json(
-            r#"{"schema_version":1,"id":"fsm","version":"1.0.0","behaviors":"behaviors"}"#,
-        )
-        .unwrap_err();
+        let old_schema =
+            PackManifest::from_json(r#"{"schema_version":1,"id":"legacy","version":"1.0.0"}"#)
+                .unwrap_err();
         assert!(
-            bad_behaviors.contains("custom behaviors"),
-            "{bad_behaviors}"
+            old_schema.contains("unsupported pack schema_version"),
+            "{old_schema}"
         );
     }
 
     #[test]
-    fn implicit_data_and_compat_overlays_respect_rfc7396_and_build_checks() {
+    fn implicit_rules_and_compat_overlays_respect_rfc7396() {
         let tmp = tempfile::tempdir().expect("tempdir");
 
-        // Implicit `data/` overlay (omitting `data_dir` in pack.json) works cleanly.
-        let implicit_data = tmp.path().join("implicit_data_overlay");
-        fs::create_dir_all(implicit_data.join("data")).expect("mkdir");
+        // Implicit `rules/` overlay (omitting `rules_dir` in pack.json) works cleanly.
+        let implicit_rules = tmp.path().join("implicit_rules_overlay");
+        fs::create_dir_all(implicit_rules.join("rules/entities/units")).expect("mkdir");
         fs::write(
-            implicit_data.join("pack.json"),
-            r#"{"schema_version":1,"kind":"overlay","id":"implicit-data","version":"1.0.0","extends":"reference"}"#,
+            implicit_rules.join("pack.json"),
+            r#"{"schema_version":2,"kind":"overlay","id":"implicit-rules","version":"1.0.0","extends":"reference"}"#,
         )
         .expect("write");
         fs::write(
-            implicit_data.join("data/units.json"),
-            r#"{"units":{"sniper":{"max_life":2200}}}"#,
+            implicit_rules.join("rules/entities/units/sniper.json"),
+            r#"{"max_life":2200}"#,
         )
         .expect("write");
         let patched =
-            ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&implicit_data])
-                .expect("implicit data/ overlay loads");
-        assert_eq!(patched.catalog.units["sniper"].max_life, 2200);
+            ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&implicit_rules])
+                .expect("implicit rules/ overlay loads");
+        assert_eq!(patched.rules.units["sniper"].max_life, 2200);
 
-        // Implicit `compat/` overlay (omitting `compat_dir` in pack.json) works cleanly and
-        // strips RFC 7396 null tombstones even when the base pack has no `compat/aliases.json`.
+        // Implicit `compat/` overlay works cleanly and does not change fingerprint.
         let implicit_compat = tmp.path().join("implicit_compat_overlay");
         fs::create_dir_all(implicit_compat.join("compat")).expect("mkdir");
         fs::write(
             implicit_compat.join("pack.json"),
-            r#"{"schema_version":1,"kind":"overlay","id":"implicit-compat","version":"1.0.0","extends":"reference"}"#,
+            r#"{"schema_version":2,"kind":"overlay","id":"implicit-compat","version":"1.0.0","extends":"reference"}"#,
         )
         .expect("write");
         fs::write(
@@ -1236,37 +1451,6 @@ mod tests {
             Some("sniper")
         );
         assert!(!compat_loaded.aliases.units.contains_key("obsolete_alias"));
-
-        // A compat-only `retired.json` overlay must not bypass `catalog.build` mismatch checks.
-        let bad_build_base = tmp.path().join("bad_build_base");
-        fs::create_dir_all(bad_build_base.join("data")).expect("mkdir");
-        let ref_dir = repo_packs_dir().join("reference");
-        for shard in PACK_DATA_SHARDS {
-            fs::copy(
-                ref_dir.join("data").join(shard),
-                bad_build_base.join("data").join(shard),
-            )
-            .expect("copy shard");
-        }
-        fs::write(
-            bad_build_base.join("pack.json"),
-            r#"{"schema_version":1,"kind":"pack","id":"bad-build","version":"2.0.0","data_dir":"data"}"#,
-        )
-        .expect("write base manifest");
-        let retired_only = tmp.path().join("retired_only_overlay");
-        fs::create_dir_all(retired_only.join("compat")).expect("mkdir");
-        fs::write(
-            retired_only.join("pack.json"),
-            r#"{"schema_version":1,"kind":"overlay","id":"retired-only","version":"1.0.0","extends":"bad-build","compat_dir":"compat"}"#,
-        )
-        .expect("write retired overlay manifest");
-        fs::write(retired_only.join("compat/retired.json"), "{}").expect("write retired");
-        let err = ModPack::load_with_overlays(&bad_build_base, &[&retired_only])
-            .expect_err("retired-only overlay must not mask base build mismatch");
-        assert!(
-            err.contains("does not match manifest compat_build"),
-            "{err}"
-        );
     }
 
     #[test]

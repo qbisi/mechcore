@@ -1,0 +1,25 @@
+{
+  "specialists": {
+    "command_officer": {
+      "card": {"supply": 100},
+      "economy": {"shop_buy_count": 1}
+    },
+    "elite_sniper_officer": {
+      "economy": {"round_supply": 0},
+      "filter": {
+        "units": ["sniper"]
+      },
+      "effects": [{"type": "stat_modifiers", "damage_rate": 0.1}]
+    },
+    "supply_officer": {
+      "economy": {"round_supply": 100}
+    },
+    "tactical_officer": {
+      "card": {"supply": 100},
+      "effects": [{"type": "stat_modifiers", "damage_rate": 0.15}]
+    }
+  },
+  "supply_reinforcements": {
+    "supply_reinforcement_400": {"granted_supply": 400}
+  }
+}

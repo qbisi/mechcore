@@ -6,7 +6,6 @@ use std::collections::VecDeque;
 use super::rvo::FixedVec2;
 use super::skill::Performer;
 use super::*;
-use crate::modifier::SweepIntensify;
 
 /// One segment of a sweep corridor from `start` to `end`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,22 +35,9 @@ pub(in crate::fight) struct Sweep {
     updated_step: Option<u64>,
 }
 
-impl Actor {
-    /// What its technology changes of its sweep skill, while the skill holds
-    /// it.
-    pub(in crate::fight) fn sweep_intensify(&self) -> Option<SweepIntensify> {
-        self.placement
-            .effects
-            .sweep
-            .filter(|_| self.sweep_intensified)
-    }
-}
-
-/// The sweep path's numbers, read off the unit's attack.
+/// Resolved sweep geometry derived from the unit's attack rules.
 struct SweepShape {
     perpendicular: bool,
-    reverse: bool,
-    fixed_direction: bool,
     length: i64,
     width_q32: i64,
     damage_times: u32,
@@ -69,9 +55,9 @@ fn truncated_q32(value: f64) -> i64 {
     (value * 4_294_967_296.0) as i64
 }
 
-/// Resolves effective sweep geometry combining base attack parameters with any
-/// active sweep-intensify modifier.
-fn shape_of(attack: &AttackConfig, intensify: Option<SweepIntensify>) -> Option<SweepShape> {
+/// Resolves effective sweep geometry from base attack parameters.
+/// Future hook: sweep-override combat modifier adjusts dimensions/direction.
+fn shape_of(attack: &AttackConfig) -> Option<SweepShape> {
     let AttackPath::Sweep {
         perpendicular,
         length,
@@ -85,16 +71,10 @@ fn shape_of(attack: &AttackConfig, intensify: Option<SweepIntensify>) -> Option<
     else {
         return None;
     };
-    let changed = |base: u32, change: Option<i32>| {
-        let total = i64::from(base) + i64::from(change.unwrap_or(0));
-        if total < 1 { 0 } else { total }
-    };
     Some(SweepShape {
-        perpendicular: intensify.map_or(*perpendicular, |sweep| sweep.perpendicular),
-        reverse: intensify.is_some_and(|sweep| sweep.reverse),
-        fixed_direction: intensify.is_some_and(|sweep| sweep.fixed_direction),
-        length: changed(*length, intensify.map(|sweep| sweep.length_value)),
-        width_q32: changed(*width, intensify.map(|sweep| sweep.width_value)) << 32,
+        perpendicular: *perpendicular,
+        length: i64::from(*length),
+        width_q32: i64::from(*width) << 32,
         damage_times: (*damage_times).max(1),
         damage_interval_q32: truncated_q32(*damage_interval),
         damage_delay_q32: truncated_q32(*damage_delay),
@@ -133,11 +113,10 @@ impl Sweep {
     /// Starts a new sweep performer for `attack`.
     pub(in crate::fight) fn starting(
         attack: &AttackConfig,
-        intensify: Option<SweepIntensify>,
         aimed: Option<FightActorRef>,
         attack_count: i32,
     ) -> Option<Self> {
-        let shape = shape_of(attack, intensify)?;
+        let shape = shape_of(attack)?;
         let damage_frame = q32_div(shape.damage_interval_q32, NATIVE_LOGIC_DELTA_Q32) >> 32;
         Some(Self {
             stretches: VecDeque::new(),
@@ -164,25 +143,8 @@ impl Simulation {
         })
     }
 
-    /// The centre of the first shield of its side that holds the skill's
-    /// lock, unless the sweep crosses shields.
-    fn lock_shield(&self, actor_id: u64) -> Option<(i64, i64)> {
-        let actor = &self.actors[&actor_id];
-        if actor.rules.attack.crosses_shields {
-            return None;
-        }
-        let lock = actor.skills.main.lock_target?;
-        let team = self.fight_actor(lock)?.team;
-        self.shield
-            .standing
-            .iter()
-            .filter(|shield| shield.group == team)
-            .find(|shield| self.shield_holds(shield.id, lock))
-            .map(|shield| (shield.x_q32, shield.z_q32))
-    }
-
     /// Lays out `damage_times` sweep segments of total `length` across the
-    /// target, flipping direction on even attacks unless fixed.
+    /// target, flipping direction on even attacks.
     fn sweep_stretches(
         &self,
         actor_id: u64,
@@ -191,55 +153,34 @@ impl Simulation {
     ) -> VecDeque<SweepStretch> {
         let actor = &self.actors[&actor_id];
         let skill = &actor.skills.main;
-        // Prefer construction attack target when firing at one, else lock target.
         let center_of = skill
             .attack_target()
             .filter(|target| matches!(target, FightActorRef::Building(_)))
             .or(skill.lock_target)
             .or_else(|| skill.attack_target());
-        let Some(mut center) = center_of.and_then(|target| self.sweep_point(target)) else {
+        let Some(center) = center_of.and_then(|target| self.sweep_point(target)) else {
             return VecDeque::new();
         };
         let owner = FixedVec2 {
             x: actor.x_q32,
             y: actor.z_q32,
         };
-        // Keep direction from the original target even if a nearer shield shifts
-        // the corridor centre.
         let mut direction = owner.sub(center);
         // Fall back to the negated look direction when target and owner coincide,
-        // before perpendicular, reverse, and alternating-sweep flips.
+        // before perpendicular and alternating-sweep flips.
         if center == owner {
-            let (x, z) = super::support_unit::turn_about_vertical(
-                actor.body_rotation_q32,
-                1_i64 << 32,
-                0,
-                1_i64 << 32,
-            );
+            let (x, z) =
+                math::turn_about_vertical(actor.body_rotation_q32, 1_i64 << 32, 0, 1_i64 << 32);
             direction = FixedVec2 { x: -x, y: -z };
         }
-        // When a non-crossing sweep locks a target inside a nearer enemy shield,
-        // re-center the corridor on that shield.
-        if let Some(shield) = self.lock_shield(actor_id) {
-            let shield_center = FixedVec2 {
-                x: shield.0,
-                y: shield.1,
-            };
-            if shield_center.sub(owner).sqr_magnitude() < center.sub(owner).sqr_magnitude() {
-                center = shield_center;
-            }
-        }
+        // Future hook: shield re-centering when target lies inside a nearer enemy shield.
         if shape.perpendicular {
             direction = FixedVec2 {
                 x: direction.y,
                 y: direction.x.saturating_neg(),
             };
         }
-        if shape.reverse {
-            direction = FixedVec2::ZERO.sub(direction);
-        }
-        // Alternate sweep direction on even attacks unless direction is fixed.
-        if !shape.fixed_direction && attack_count.rem_euclid(2) == 0 {
+        if attack_count.rem_euclid(2) == 0 {
             direction = FixedVec2::ZERO.sub(direction);
         }
         let span = direction.normalized().mul(shape.length << 32);
@@ -263,15 +204,6 @@ impl Simulation {
         stretches
     }
 
-    /// Enables or disables sweep-intensify overrides on `actor_id`. Active
-    /// sweeps observe the updated state on their next tick.
-    pub(in crate::fight) fn switch_sweep(&mut self, actor_id: u64, on: bool) {
-        self.actors
-            .get_mut(&actor_id)
-            .expect("actor identity is stable")
-            .sweep_intensified = on;
-    }
-
     /// Steps an active sweep once per tick: prepares segments on first tick,
     /// then strikes one segment every `damage_frame` ticks after the initial
     /// delay. Returns whether the sweep has completed.
@@ -281,7 +213,7 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<bool> {
         let actor = &self.actors[&actor_id];
-        let Some(shape) = shape_of(&actor.rules.attack, actor.sweep_intensify()) else {
+        let Some(shape) = shape_of(&actor.rules.attack) else {
             return Ok(true);
         };
         let Performer::Sweep(sweep) = &self.actors[&actor_id].skills.main.performer else {
@@ -319,14 +251,12 @@ impl Simulation {
             .skills
             .main
             .performer = Performer::Sweep(Box::new(sweep));
-        if over {
-            self.perform_skill_attack(SkillRef::main(FightActorRef::Unit(actor_id)), 0)?;
-        }
+        // Future hook: notify on-attack behavior listeners when `over` is true.
         Ok(over)
     }
 
     /// Strikes enemies in the aimed domain overlapped by the combined previous
-    /// and current sweep segments, respecting per-radius hit caps and shields.
+    /// and current sweep segments, respecting per-radius hit caps.
     fn strike_stretch(
         &mut self,
         actor_id: u64,
@@ -372,41 +302,7 @@ impl Simulation {
         } else {
             UnitDomain::Ground
         };
-        let crosses = self.actors[&actor_id].rules.attack.crosses_shields;
-        let owner = FightActorRef::Unit(actor_id);
-        // If the segment's end, midpoint, or start (at target domain height)
-        // lies inside an enemy shield that does not contain the attacker,
-        // a non-crossing sweep strikes that shield instead of units.
-        let height = space_to_q32(unit_height(domain));
-        let middle = area.start.add(area.end).div(2_i64 << 32);
-        let shield_struck = if crosses {
-            None
-        } else {
-            [area.end, middle, area.start].iter().find_map(|point| {
-                self.shield
-                    .standing
-                    .iter()
-                    .find(|shield| {
-                        shield.group != team && shield.contains(point.x, height, point.y)
-                    })
-                    .map(|shield| shield.id)
-            })
-        }
-        .filter(|&shield| !self.shield_holds(shield, owner));
-        if let Some(shield) = shield_struck {
-            let damage = self.main_attack_damage(actor_id);
-            let aimed = sweep.aimed.unwrap_or(owner);
-            self.beam_at_shield(
-                (SkillRef::main(FightActorRef::Unit(actor_id)), 0),
-                aimed,
-                shield,
-                damage,
-                events,
-            )?;
-            sweep.previous = Some(stretch);
-            sweep.count_struck(&excluded);
-            return Ok(());
-        }
+        // Future hook: shield interception along the sweep segment.
         let range = line_range::LineRange::new(area.start, area.end, shape.width_q32);
         let hits = self
             .target_quadtrees
@@ -422,10 +318,14 @@ impl Simulation {
                             && view.domain == domain
                     })
                     && circle(self, *candidate).is_some_and(|(center, radius)| {
-                        line_overlaps_circle_q32(area.start, area.end, shape.width_q32, center, radius)
+                        line_overlaps_circle_q32(
+                            area.start,
+                            area.end,
+                            shape.width_q32,
+                            center,
+                            radius,
+                        )
                     })
-                    // Skip targets protected by an enemy shield outside the attacker.
-                    && (crosses || self.blow_shield(actor_id, *candidate).is_none())
             })
             .collect::<Vec<_>>();
         for target in &hits {
@@ -434,7 +334,6 @@ impl Simulation {
             }
         }
         sweep.previous = Some(stretch);
-        // Count both excluded and newly struck targets on this segment.
         let mut counted = excluded;
         counted.extend(hits);
         sweep.count_struck(&counted);

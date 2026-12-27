@@ -1,71 +1,85 @@
-# 规则包规范（ModPack）
+# 规则包规范（ModPack v2）
 
 ## 范围
 
-规则包（`ModPack`）是 `mechcore` 引擎在运行时加载的完整数据单元，封装一场对局与战斗仿真所需的全部静态规则配置（单位、科技、装备、军官、指挥官技能、建筑、装置、地图、能量塔、蓝图、经济与增援表）、可选跨版本迁移清单，以及可选前端视觉与本地化资产清单（`assets/`）。
+规则包（`ModPack`）是 `mechcore` 引擎在运行时加载的完整数据单元，封装一场对局与战斗仿真所需的全部静态规则配置（世界常量、单位、建筑、装置、战术项、地图、对局模式与声明式行为模板）、可选跨版本兼容映射（`compat/`），以及可选前端视觉与本地化资产清单（`assets/`）。
 
-引入 `ModPack` 的核心边界：
+引入 `ModPack` v2 的核心边界：
 
-- **引擎与游戏数据解耦**：核心引擎 crate（`mechcore-document`、`mechcore-simulation`、`mechcore-mcfr`、`mechcore-engine`）不内嵌任何具体游戏的数据或版本号，也不读取仓库级版本文件；一切规则数据通过运行时加载的 `ModPack` 注入。
+- **引擎与游戏数据解耦**：核心引擎 crate（`mechcore-document`、`mechcore-simulation`、`mechcore-mcfr`、`mechcore-engine`）不内嵌任何具体游戏的数据或版本号；一切规则数据通过运行时加载的 `ModPack` 注入。
+- **规则纯净性（零数字 ID、零本地化文案、全十进制）**：`rules/` 目录下的全部实体与跨表引用均使用规范蛇形标识（`slug`），不包含数字实体 ID、自然语言展示文案或原始 Q32.32 定点大整数。未提供 `compat/native_ids.json` 的规则包由编译器按各命名空间字典序确定性合成致密数字序号（`1..=N`），使原创与第三方规则包零负担运行。
 - **确定性与可复现性**：相同的基础包与规则叠层序列编译出完全一致的 `CompiledCatalog` 与 `blake3` 内容指纹（`fingerprint`），支撑回放校验、跨端联机与多包并存对比。
 - **规则与表现分离（统一载体、独立校验）**：
-  - `mechcore-document` 同时负责 `data/`、`compat/` 与 `assets/`（清单结构校验、源包路径重定基与 RFC 7396 叠层合并）的静态解析；
+  - `mechcore-document` 负责 `rules/`、`compat/` 与 `assets/`（清单结构校验、源包路径重定基与 RFC 7396 叠层合并）的静态解析；
   - `mechcore-simulation` 与 `mechcore-mcfr` 只读取编译后的规则目录，完全忽略 `assets/`；`assets/` 的任何变更均**不影响** `fingerprint`；
-  - 既支持自创完整包将 `data/` 与 `assets/` 一体化打包，也支持在纯规则基础包之上叠加**纯资产叠层包（Asset-only Overlay）**。
-- **声明式行为扩展（`behaviors_v1`）**：规则包通过 `capabilities` 声明能力，通过 `behaviors` 指定行为文件或目录。合并后的行为集参与内容指纹计算，字段和执行语义见[声明式战斗状态机规范](fsm.md)。
+  - 既支持自创完整包将 `rules/` 与 `assets/` 一体化打包，也支持在纯规则基础包之上叠加**纯资产叠层包（Asset-only Overlay）**。
+- **声明式行为扩展（`behaviors_v2`）**：共享参数化状态机模板存放于 `rules/behaviors/<template>.json`，单位私有状态机内联于单位文件的 `behaviors[]`。声明任意行为文件或单位私有行为的包须在 `capabilities` 中列出 `"behaviors_v2"`，完整执行语义见[声明式战斗状态机规范](fsm.md)。
 
 与本格式族其余文档的分工：
 
-- [`layout.md`](../document/layout.md)、[`state.md`](../document/state.md)、[`match.md`](../document/match.md)、[`fight.md`](../document/fight.md)、[`action.md`](../document/action.md)：定义消费 `ModPack` 实体名称与规则的对局/战斗文档格式；
-- [`unit.md`](unit.md)：定义 `data/units.json` 中单单位静态战斗字段的详细语义；
-- [`skills.md`](skills.md)：定义 `data/skills.json` 一等静态技能资产与宿主 `skill_slots` 挂载契约；
+- [`unit.md`](unit.md)：定义 `rules/entities/{units,structures,contraptions}/` 中单位、建筑与装置的静态战斗与经济配置，以及内联 `skill_slots`、`technologies` 与私有 `behaviors[]`；
+- [`skills.md`](skills.md)：定义内联技能管线（`SkillSpec`）、槽位挂载契约（`SkillSlotSpec`）、统一效果原语（`effects: Effect[]`）与共享结构（`UnitFilter`、`BuffSpec`、`TerrainSpec`、`ProductionSpec`）；
+- [`fsm.md`](fsm.md)：定义 `behaviors_v2` 参数化状态机模板与单位私有状态机的格式与执行语义；
+- [`architecture.md`](../simulation/architecture.md)：定义仿真单帧推进序、三通道属性求值、确定性不变量与保真边界；
+- [`layout.md`](../document/layout.md)、[`state.md`](../document/state.md)、[`match.md`](../document/match.md)、[`fight.md`](../document/fight.md)、[`action.md`](../document/action.md)：定义消费 `ModPack` 实体名称与规则的文档格式；
 - [`timeline.md`](../engine/timeline.md)：定义前端回放时间轴如何以语义键关联本规范中的 `assets/` 视觉与本地化清单；
-- [`migrate.md`](../mechcore/migrate.md)：定义 `compat/aliases.json` 与 `compat/retired.json` 驱动的历史文档迁移规则。
+- [`migrate.md`](../mechcore/migrate.md)：定义 `compat/aliases.json` 驱动的历史文档迁移规则。
 
 ---
 
 ## 目录布局与分发形态
 
-一个完整的 `ModPack` 支持三种等价载体：
+一个完整的 `ModPack` v2 支持三种等价载体：
 
 1. **目录形态**（开发、本地加载与版本控制默认形态）；
 2. **单文件归档形态（`.mpack`）**（发布、CLI 安装与浏览器拖放导入形态，标准 ZIP 归档）；
-3. **单 JSON 形态**（`BuildCatalog` 合并文本，或含清单、数据与可选资产清单载荷的内存包，用于 WebAssembly、测试与 RPC 传输）。
+3. **单 JSON 形态**（合并后的规则树 JSON，或含清单、规则与可选资产清单载荷的内存包，用于 WebAssembly、测试与 RPC 传输）。
 
 目录形态约定如下：
 
 ```text
 <pack_dir>/
-├── pack.json               # 必填：规则包清单（Manifest）
-├── data/                   # 完整包必填；叠层包可选（纯资产叠层包可省略）
-│   ├── meta.json           # constants、bindings、tower、opening、advance_teams、blueprints、energy_tower_skills、constructions、extra_constructions、contraptions、extra_reactor_scores
-│   ├── skills.json         # skills
-│   ├── units.json          # units
-│   ├── technologies.json   # technologies
-│   ├── maps.json           # maps
-│   ├── commander_skills.json
-│   ├── equipments.json
-│   ├── officers.json       # officers、supply_reinforcement_officers
-│   └── reinforcements.json # unit_reinforcements、reinforcements
-├── compat/                 # 可选：跨版本迁移与退役卡清单
-│   ├── aliases.json
-│   └── retired.json
-├── behaviors/              # 可选：声明式状态机目录（也可为单文件，需声明 behaviors_v1 能力）
-│   └── *.json
-└── assets/                 # 可选：前端视觉与本地化资产（仿真内核与指纹忽略）
-    ├── manifest.json       # 视觉/动作/VFX/图集语义绑定清单
-    ├── i18n/               # 多语言展示名称与效果说明
+├── pack.json                         # 必填：规则包清单（Manifest，schema_version: 2）
+├── rules/                            # 完整包必填；纯资产叠层包可省略
+│   ├── world.json                    # 必填：全局仿真常量、能量塔等级表与毁塔减益模板
+│   ├── behaviors/                    # 可选（需 behaviors_v2 能力）：共享参数化状态机模板
+│   │   └── <template>.json
+│   ├── entities/
+│   │   ├── units/                    # 必填：每单位单文件（含内联 skill_slots、technologies、私有 behaviors[]）
+│   │   │   └── <unit>.json
+│   │   ├── structures/               # 必填：基础能量塔（tower）与可部署防御建筑（fortification）
+│   │   │   └── <structure>.json
+│   │   └── contraptions/             # 可选：战场装置（shield / missile / interceptor）
+│   │       └── <contraption>.json
+│   ├── tactics/                      # 战术项配置
+│   │   ├── equipments.json           # 装备列表（UnitFilter + effects[] + card）
+│   │   ├── specialists.json          # 专精（specialists）与补给增援（supply_reinforcements）
+│   │   ├── powers.json               # 战场与部署阶段指挥技能（powers）
+│   │   └── facilities.json           # 设施行动（actions）与设施升级链（upgrades）
+│   ├── maps/                         # 必填：每物理地图单文件（部署区、能量塔落点与整米晶体）
+│   │   └── <map>.json
+│   └── modes/                        # 可选（对局模式完整包必填，如 standard_1v1）
+│       └── <mode>/
+│           ├── economy.json          # 回合补给、科技重复加价与增援费率
+│           ├── opening.json          # 起始编组（starters）、专精池、地图场景与开局建筑
+│           └── reinforcements.json   # 发牌池、普通卡、单位卡（含 retired: true）、权重与互斥规则
+├── compat/                           # 可选（原创包与参考包完全省略）
+│   ├── native_ids.json               # 可选：原生数字 ID 与回放/编排兼容映射表
+│   └── aliases.json                  # 可选：历史实体 slug 重命名映射表
+└── assets/                           # 可选：前端视觉与本地化资产（仿真内核与指纹忽略）
+    ├── manifest.json                 # 视觉/动作/VFX/文件语义绑定清单
+    ├── i18n/                         # 多语言展示名称与效果说明
     │   ├── en.json
     │   └── zh.json
-    ├── models/             # 可选：3D 模型或网格资源
-    └── icons/              # 可选：单位立绘、科技与技能图标
+    ├── models/                       # 可选：3D 模型或网格资源
+    └── icons/                        # 可选：单位立绘、科技与技能图标
 ```
 
-当包仅通过单一合并 JSON 提供数据时，可在 `pack.json` 中使用 `data_file` 指向该单文件，替代 `data_dir` 的 9 分片布局；`data_dir` 与 `data_file` 互斥，完整包未显式声明时默认读取 `data/` 目录。
+当包仅通过单一合并 JSON 提供规则时，可在 `pack.json` 中使用 `rules_file` 指向该单文件，替代 `rules_dir` 目录树；`rules_dir` 与 `rules_file` 互斥，完整包未显式声明时默认读取 `rules/` 目录。
 
 ### 单文件归档形态（`.mpack`）
 
-`.mpack` 是标准 ZIP 归档，内部路径布局与目录形态完全一致（归档根目录直接包含 `pack.json`、`data/` 或 `data_file`，以及可选的 `compat/` 与 `assets/`，禁止在顶层额外包裹一层目录）。
+`.mpack` 是标准 ZIP 归档，内部路径布局与目录形态完全一致（归档根目录直接包含 `pack.json`、`rules/` 或 `rules_file`，以及可选的 `compat/` 与 `assets/`，禁止在顶层额外包裹一层目录）。
 
 加载与解压 `.mpack` 须遵循以下 fail-closed 安全与确定性约束：
 
@@ -136,198 +150,156 @@
 
 | 字段 | 类型 | 要求 | 说明 |
 | --- | --- | --- | --- |
-| `schema_version` | `u32` | 必填 | 清单与数据目录 Schema 版本，当前固定为 `1`；不支持的版本直接拒绝。 |
-| `kind` | 字符串 | 可选 | 取值 `"pack"`（默认，完整基础包）或 `"overlay"`（叠层修改包，可修改规则数据、资产清单或两者）。 |
-| `id` | 字符串 | 必填 | 规则包规范标识，仅允许小写字母、数字、`-` 与 `_`（如 `reference`、`standard_1v1`、`balance_v2`）。 |
+| `schema_version` | `u32` | 必填 | 清单与规则树 Schema 版本，固定为 `2`；不支持的版本直接拒绝。 |
+| `kind` | 字符串 | 可选 | 取值 `"pack"`（默认，完整基础包）或 `"overlay"`（叠层修改包，可修改规则、兼容表、资产或组合）。 |
+| `id` | 字符串 | 必填 | 规则包规范标识，仅允许小写字母、数字、`-` 与 `_`（如 `reference`、`standard_1v1`）。 |
 | `version` | 字符串 | 必填 | 非空版本标识字符串（如 `1.0.0`）。 |
 | `name` | 映射 | 可选 | 多语言展示名（`en` / `zh` 键值映射）。 |
 | `description` | 字符串 | 可选 | 规则包简述。 |
-| `compat_build` | 字符串 | 可选 | 与对局/回放文档 `game_build` 字段对齐的兼容构建标识；省略时回退为 `version`。 |
+| `compat_build` | 字符串 | 可选 | 与对局/回放文档 `game_build` / `build` 字段对齐的兼容构建标识；省略时回退为 `version`。 |
 | `extends` | 字符串 | 可选 | 仅用于 `kind: "overlay"`：声明目标基础包 `id`（加载器校验与实际基础包 `id` 一致；省略表示可叠加于任意基础包）。 |
-| `data_dir` | 字符串 | 可选 | 相对包根目录的数据分片目录路径，完整包默认 `"data"`；不得包含 `..` 或绝对路径。与 `data_file` 互斥。 |
-| `data_file` | 字符串 | 可选 | 相对包根目录的单文件完整目录 JSON 路径；不得包含 `..` 或绝对路径。与 `data_dir` 互斥。 |
-| `compat_dir` | 字符串 | 可选 | 相对包根目录的兼容清单目录路径（若存在则读取其中可选的 `aliases.json` 与 `retired.json`）。 |
-| `assets_manifest` | 字符串 | 可选 | 相对包根目录的前端视觉与本地化清单路径（惯例为 `"assets/manifest.json"`）；不得包含 `..` 或绝对路径。仿真内核与规则指纹忽略该路径内容。 |
-| `capabilities` | 字符串数组 | 可选 | 声明本包依赖的引擎能力集（默认 `["builtin_v1"]`；支持 `"behaviors_v1"`）。出现当前引擎不支持的能力名时在加载阶段严格拒绝（fail-closed）。 |
-| `behaviors` | 字符串 | 可选 | 相对包根目录的声明式状态机目录（合并其下全部 `*.json`）或单文件路径；声明非空 `behaviors` 时须在 `capabilities` 中包含 `"behaviors_v1"`，否则加载器显式拒绝。 |
+| `rules_dir` | 字符串 | 可选 | 相对包根目录的规则树目录路径，完整包默认 `"rules"`；不得包含 `..` 或绝对路径。与 `rules_file` 互斥。 |
+| `rules_file` | 字符串 | 可选 | 相对包根目录的单文件合并规则 JSON 路径；不得包含 `..` 或绝对路径。与 `rules_dir` 互斥。 |
+| `compat_dir` | 字符串 | 可选 | 相对包根目录的兼容映射目录路径（若存在则读取可选的 `native_ids.json` 与 `aliases.json`）。 |
+| `assets_manifest` | 字符串 | 可选 | 相对包根目录的前端视觉与本地化清单路径（惯例为 `"assets/manifest.json"`）。仿真内核与规则指纹忽略该路径内容。 |
+| `capabilities` | 字符串数组 | 可选 | 声明本包依赖的引擎能力集（默认 `["builtin_v2"]`；支持 `"behaviors_v2"`）。出现引擎不支持的能力名时 fail-closed 拒绝；存在任何 `rules/behaviors/*.json` 或单位内联 `behaviors[]` 时须包含 `"behaviors_v2"`。 |
 
-完整基础包 `pack.json` 示例：
+完整基础包 `pack.json` 示例（零 `compat/` 原创参考包）：
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "kind": "pack",
   "id": "reference",
   "version": "1.0.0",
   "name": { "en": "Reference Pack", "zh": "参考规则包" },
-  "data_dir": "data",
+  "description": "Minimal self-contained synthetic ModPack for core engine tests and mod authoring.",
+  "compat_build": "1.0.0",
+  "rules_dir": "rules",
   "assets_manifest": "assets/manifest.json",
-  "capabilities": ["builtin_v1"]
+  "capabilities": ["builtin_v2"]
 }
 ```
 
-规则叠层包 `pack.json` 示例：
+### 全局规则文件 `rules/world.json`
 
-```json
-{
-  "schema_version": 1,
-  "kind": "overlay",
-  "id": "reference-fast-sniper",
-  "version": "1.0.0",
-  "extends": "reference",
-  "data_dir": "data"
-}
-```
+`rules/world.json` 承载整场战斗共享的数值常量与能量塔等级表（全部采用可读十进制，禁止原始 Q32 整数与构建版本号）：
 
-纯资产叠层包 `pack.json` 示例（不声明 `data_dir` / `data_file`，只覆盖视觉与本地化资产，规则指纹保持不变）：
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `tick_rate` | `u32` | 逻辑仿真帧率（Hz，标准为 `20`）。 |
+| `max_fight_ticks` | `u32` | 单场战斗最大逻辑步数（标准为 `2360`）。 |
+| `default_research_limit` | `u32` | 单位默认同时可研究的科技上限（单位文件省略 `research_limit` 时沿用此值）。 |
+| `super_deployment` | `{ travel_time, life_rate }` | 侧翼快速部署的行进时长（秒）与行进期间生命上限修正倍率。 |
+| `core_score_rates` | `{ support, rebirth, team_changed }` | 非初始部署存活单位（召唤/产出、重生、易主）的核心伤害倍率（十进制，经向零截断量化为 Q32.32）。 |
+| `ground_fire` | `{ damage, interval }` | 地面火焰每跳基础伤害与跳动间隔（秒）。 |
+| `experience` | `{ assist_kill_exp_rate, assist_exp_range }` | 助攻经验比例与助攻有效范围（米）。 |
+| `tower_slots` | `string[]` | 每方基地能量塔槽位顺序（对应布局 `tower_levels` 数组下标，如 `["energy_tower", "research_center"]`），每项须对应 `rules/entities/structures/<slug>.json` 中 `kind: "tower"` 的建筑。 |
+| `tower_levels` | `{ level, life, loss_buff, duration, supply? }[]` | 各强化等级的附加生命、`loss_buff` 增益 slug、毁塔减益持续秒数及可选升级费用（`supply`）。 |
+| `tower_destroyed_buff` | 对象 | 毁塔减益的共享数值模板（`divide`、`additive`、`debuff`、`affects_structures`、`affects_towers`、`clear_on_emp`、`move_speed_rate`、`damage_rate`、`amplify_damage_rate`）。 |
 
-```json
-{
-  "schema_version": 1,
-  "kind": "overlay",
-  "id": "reference-hd-skin",
-  "version": "1.0.0",
-  "extends": "reference",
-  "assets_manifest": "assets/manifest.json"
-}
-```
+### 地图文件 `rules/maps/<map>.json`
 
-### 数据分片与兼容清单
+每张物理地图为独立 JSON 文件，作为部署区、能量塔落点顺序与中立晶体的唯一真值源：
 
-- **基础包（`kind: "pack"`）**：在 `data_dir` 模式下必须完整提供全部 9 个标准分片（`meta.json`、`skills.json`、`units.json`、`technologies.json`、`maps.json`、`commander_skills.json`、`equipments.json`、`officers.json`、`reinforcements.json`），各分片顶层键不得重复，且 `meta.json` 的 `schema_version` 须等于 `1`、`build` 须与清单 `compat_build`（缺省为 `version`）一致。
-- **叠层包（`kind: "overlay"`）**：
-  - 若提供 `data_dir` 或 `data_file`，只需放置被修改的分片（可仅包含 1 个文件，如 `data/units.json`）及被修改或新增的实体键与字段；
-  - 若省略 `data_dir` 与 `data_file` 且包根下不存在 `data/`，则视为空规则补丁（必须至少提供 `assets_manifest`、`compat_dir` 或包根下存在 `compat/`，禁止完全空壳叠层包）。
-- **`compat/`**：若配置了 `compat_dir`（或未配置但包根目录存在 `compat/`），其中 `aliases.json` 与 `retired.json` 均为可选文件，缺省视为空表；加载完整包时 `retired.json` 按现有规则合入实体表而不进入活跃 1v1 发牌池。
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `territories` | `Territory[]` | 按队伍序号（`0` 蓝方、`1` 红方）声明的部署区域列表，每项含 `main_region` 与 `regions[]`（`id`、`x_min`、`y_min`、`width`、`height`、`facing`、`active_round`）。 |
+| `towers` | `{ team, structure, x, z }[]` | 地图上全部能量塔的**确切注册顺序**与整米坐标（如蓝方 `energy_tower` → 蓝方 `research_center` → 红方 `research_center` → 红方 `energy_tower`）；`structure` 引用 `rules/entities/structures/<slug>.json`。 |
+| `crystals` | `{ x, z, radius, collider_priority, life, strength }[]` | 中立地图晶体列表，按地图表顺序排布；`x`、`z` 与 `radius` 均为**已向下取整的整米整数**（消除浮点/Q32 小数噪声），`collider_priority` 取值 `1..=16`。 |
+
+### 战术与模式目录（`rules/tactics/` 与 `rules/modes/<mode>/`）
+
+- **`rules/tactics/equipments.json`**：`equipments` 映射（`<slug> -> { card?, filter?, effects }`），`card` 含 `supply` 及可选 `upgrade_supply` / `round_supply`，`filter` 为可选 [`UnitFilter`](skills.md#共享结构定义)，`effects` 为 [`Effect[]`](skills.md#统一效果原语effects)。
+- **`rules/tactics/specialists.json`**：包含 `specialists`（`<slug> -> { opening_core_hp?, card?, economy?, filter?, effects? }`）与 `supply_reinforcements`（`<slug> -> { granted_supply }`）；`economy` 内全部单位、装备、技能引用均使用规范 `slug`。
+- **`rules/tactics/powers.json`**：包含 `powers`（`<slug> -> { cooldown: { initial, spent }, card?, deployment?, standing?: "shield"|"oil", effect }`）；部署阶段指令技能通过 `effect: { category: "deployment_action", action: "recovery"|"redeploy"|"training" }` 自描述，无需独立绑定表。
+- **`rules/tactics/facilities.json`**：包含 `actions`（设施行动：`supply`、`fight_visible?`、`mass_recruit?`、`shop_unit_level?`、`granted?`、`owed?`、`filter?`、`effects?`）与 `upgrades`（设施升级链：`supply`、`successor?`、`grants_power?`、`filter?`、`effects?`）。
+- **`rules/modes/<mode>/economy.json`**：对局经济常量（`technology_repeat_step`、`reinforce_decline`、`round_supply`、`reinforce_levels`）。
+- **`rules/modes/<mode>/opening.json`**：开局配置（`default_scenario`、`starters`、`specialist_groups`、`unit_round_pools`、`scenarios` [映射至 `rules/maps/<map>.json` 与开局核心血量/最大回合]、`opening_structures`）。
+- **`rules/modes/<mode>/reinforcements.json`**：增援发牌配置（`ordinary_count`、`unit_count`、`level_four_powers`、`cards`、`unit_cards` [退役卡以 `"retired": true` 标记，保留解析兼容而不进入活跃发牌池]、`pools`、`weights`、`prevented`、可选 `unit_cost_overrides`）。
+
+### 数值量化与向零截断契约
+
+`rules/` 中所有非整数数值一律以可读 JSON 十进制数声明，编译期按以下确定性规则量化：
+
+1. **通用 Q32.32 规则字段**（`world.json`、`effects[]`、战术/装置/防御建筑数值、`behaviors_v2` 的 Q32 参数与 `q32:<dec>` 表达式）：一律按 **IEEE-754 `f64` 乘以 `2^32` 后向零截断**（`trunc(v * 2^32) as i64`）转为原生 Q32.32 定点整数。拒绝 `NaN`、无穷大与越界值。
+2. **内联技能字段（`skill_slots.<slot>.skill`）**：沿用 [`skills.md`](skills.md#十进制字段量化矩阵) 规定的类型化量化矩阵（`1 mm` 空间格、`0.0005 s` 时间格、`0.001°` 角度格、`trunc` 增益与扫射参数、`round` 主槽比例伤害倍率，以及精确 `f64` 激光递增倍率）。
+3. **地图晶体坐标（`rules/maps/<map>.json`）**：直接存储向下取整后的整米整数，编译为 `x << 32` / `z << 32`。
+
+### 兼容映射表（`compat/`）与零 ID 确定性合成
+
+`compat/` 目录完全可选。
+
+- **未提供 `compat/native_ids.json`（推荐用于全部原创与参考包）**：编译器对每个实体命名空间（`units`、`structures`、`contraptions`、`buffs`、`technologies`、`equipments`、`specialists`、`supply_reinforcements`、`powers`、`facility_actions`、`facility_upgrades`、`maps`、`starters`、`unit_cards`、`unit_round_pools`）按规范 `slug` 字典升序分配从 `1` 开始的连续正整数 ID，确保任意无 `compat/` 的规则包均拥有跨平台完全一致的运行时标识与排序。
+- **提供 `compat/native_ids.json`（用于与历史录制/回放格式保持字节级兼容的规则包）**：按命名空间显式覆写对应 `slug -> integer` 映射（含 `structures.{towers,fortifications}`、`buffs`、`equipment_sub_ids`、`facility_upgrade_officers`、`opening_groups` 及可选 `legacy` 历史兼容项），使 MCFR 内容哈希、回放编解码与发牌随机流与既有基线 100% 一致。
+- **`compat/aliases.json`**：声明历史 `slug` 重命名映射（键采用中性分类名：`units`、`technologies`、`equipments`、`specialists`、`powers`、`structures`、`contraptions`、`facility_upgrades`、`facility_actions`、`starters`），供 `mechcore migrate` 迁移旧文档。
 
 ---
 
-### 声明式行为的执行语义（`behaviors_v1`）
-
-行为文件的完整字段、来源绑定、事件顺序、守卫、动作及拒绝条件由 [`fsm.md`](fsm.md) 定义。此处规定包如何装配这些文件。
-
-- 声明 `behaviors` 的包必须在自身的 `capabilities` 中列出 `behaviors_v1`。
-- 路径指向单个 JSON 文件时，读取一个行为集。指向目录时，按文件名顺序合并其中的 `*.json` 文件，保留各文件内的声明顺序。空目录、文件格式错误或同一包内重复的状态机 `id` 都导致加载失败。
-- 叠层按状态机 `id` 替换或追加定义，合并后按完整规则目录绑定参数。
-
 ## 视觉与本地化资产清单（`assets/`）
 
-`assets/` 为宿主客户端提供本地化文本、二进制/静态文件索引与可选视觉配置。`mechcore-document` 只负责**薄容器级契约**：校验清单顶层 Schema 版本、跨叠层执行 RFC 7396 合并、将每个相对路径重定基（rebase）至其声明源包（`AssetRef { pack_id, path }`）、强制路径防逃逸与存在性校验，以及统一从目录包或 `.mpack` 归档读取声明文件字节（`LoadedAssets::read_file` / `MechEngine::read_asset_bytes`）。具体的渲染管线、VFX 预设、骨骼绑定与 HUD 排版协议完全由客户端宿主自由演进，不在 `mechcore` 中做强类型锁死。
+`assets/` 为宿主客户端提供本地化文本、二进制/静态文件索引与可选视觉配置。`mechcore-document` 只负责**薄容器级契约**：校验清单顶层 Schema 版本、跨叠层执行 RFC 7396 合并、将每个相对路径重定基（rebase）至其声明源包（`AssetRef { pack_id, path }`）、强制路径防逃逸与存在性校验，以及统一从目录包或 `.mpack` 归档读取声明文件字节。具体的渲染管线、VFX 预设、骨骼绑定与 HUD 排版协议由客户端宿主演进。
 
 ### 清单文件 `assets/manifest.json`
 
-顶层采用严格校验（`deny_unknown_fields`）。`i18n` 与 `files` 中的相对资源路径一律**相对于该清单文件所在目录**（默认 `<pack_dir>/assets/`）解析，使用正斜杠，禁止绝对路径或 `..` 逃逸：
+顶层采用严格校验（`deny_unknown_fields`）。`i18n` 与 `files` 中的相对资源路径一律**相对于该清单文件所在目录**解析，使用正斜杠，禁止绝对路径或 `..` 逃逸：
 
 | 字段 | 类型 | 要求 | 说明 |
 | --- | --- | --- | --- |
 | `schema_version` | `u32` | 必填 | 资产清单 Schema 版本，当前固定为 `1`。 |
-| `i18n` | `Map<locale, rel_path>` | 可选 | 语言标签（如 `"en"`、`"zh"`）到相对本地化 JSON 文件路径的映射；加载后合并为 `LoadedAssets.i18n: Map<locale, JsonObject>`。 |
-| `files` | `Map<logical_key, rel_path>` | 可选 | 通用逻辑键到相对文件路径的注册表（图标、立绘、3D 模型、音频、字体或宿主数据表），合并时自动重定基为 `{ pack_id, path }` 并作为文件读取白名单。 |
-| `visuals` | `JsonObject` | 可选 | 客户端自解释的自由视觉/特效配置对象，按 RFC 7396 跨叠层递归合并，`mechcore` 不校验其内部键名。 |
-
-参考包 `assets/manifest.json` 示例：
-
-```json
-{
-  "schema_version": 1,
-  "i18n": {
-    "en": "i18n/en.json",
-    "zh": "i18n/zh.json"
-  },
-  "files": {
-    "units.sniper.portrait": "icons/sniper.png",
-    "units.sniper.model": "models/sniper.glb"
-  },
-  "visuals": {
-    "defaults": {
-      "skills": {
-        "projectile": { "vfx": { "preset": "builtin:projectile", "params": { "color": "#ffd166" } } },
-        "laser": { "vfx": { "preset": "builtin:beam", "params": { "outer": "#3f78ff", "inner": "#ffffff", "width": 2.0 } } }
-      }
-    },
-    "units": {
-      "sniper": {
-        "skills": {
-          "main": {
-            "vfx": { "preset": "builtin:beam", "params": { "outer": "#38bdf8", "inner": "#ffffff", "width": 1.6, "fade_s": 0.25 } }
-          }
-        }
-      }
-    }
-  }
-}
-```
+| `i18n` | `Map<locale, rel_path>` | 可选 | 语言标签（如 `"en"`、`"zh"`）到相对本地化 JSON 文件路径的映射。 |
+| `files` | `Map<logical_key, rel_path>` | 可选 | 通用逻辑键到相对文件路径的注册表，合并时自动重定基为 `{ pack_id, path }` 并作为文件读取白名单。 |
+| `visuals` | `JsonObject` | 可选 | 客户端自解释的视觉/特效配置对象，按 RFC 7396 跨叠层递归合并。 |
 
 ### 本地化文件 `assets/i18n/<locale>.json`
 
-多语言文本存放在 `i18n` 映射指向的 JSON 对象文件中，`mechcore` 按 RFC 7396 跨叠层合并每个 `locale` 的 JSON 对象并原样暴露给宿主（推荐按实体语义键分层组织，由宿主负责回退链与 `{field}` 模板插值）：
-
-```json
-{
-  "units": {
-    "brawler": { "name": "格斗机甲", "summary": "高护甲近战突击单位" },
-    "sniper": { "name": "狙击机甲", "summary": "超远射程高单发精准火力" }
-  },
-  "technologies": {
-    "sniper": {
-      "double_burst": {
-        "name": "二连齐射",
-        "effect": "主武器单次齐射发射 {projectile_count} 枚弹药。"
-      }
-    }
-  }
-}
-```
+`rules/` 中不包含任何展示文案；全部多语言名称与描述集中存放于 `assets/i18n/<locale>.json`，按中性分类键组织（`units`、`technologies`、`equipments`、`specialists`、`powers`、`facility_actions`、`facility_upgrades`、`structures`、`contraptions`、`maps`），跨叠层按 RFC 7396 合并后原样暴露给宿主。
 
 ---
 
 ## 叠层合并语义（Overlay）
 
-引擎支持在 1 个基础包之上按顺序叠加 `0..N` 个叠层包（通过声明式 Profile 或 `mechcore pack profile set <name> --base <base> --overlay <mod1> --overlay <mod2>` 组合，并用 `--profile <name|file>` 加载）：
+引擎支持在 1 个基础包之上按顺序叠加 `0..N` 个叠层包：
 
 1. **基础校验**：基础包必须为 `kind: "pack"`，每个叠层包必须为 `kind: "overlay"`；若叠层包声明了 `extends`，须与基础包的 `id` 完全相等。
-2. **规则数据合并（JSON Merge Patch，RFC 7396）**：
-   - 将基础包数据装配为单一 JSON 对象后，按传入顺序逐个对每个携带规则数据的叠层包执行递归合并（纯资产叠层包跳过此步）；
-   - 当补丁与目标同为 JSON 对象时，按键递归合并：补丁值为 `null` 表示删除目标中的该键（支持实体级移除或可选字段清除）；
-   - 当补丁为数组或标量（数字、字符串、布尔）时，**整体替换**目标对应值，避免数组位置歧义；
-   - 若叠层包自身提供 `compat/aliases.json` 或 `compat/retired.json`，同样按上述规则合并到对应兼容清单后再执行最终合入。
-3. **资产与本地化清单合并（由 `mechcore-document` 执行）**：
-   - 仅当基础包或任一叠层包声明 `assets_manifest` 时启用；
-   - 按基础包 → 叠层包顺序对 `assets/manifest.json` 执行 RFC 7396 合并，并对相同 `locale` 的 `assets/i18n/<locale>.json` 执行 RFC 7396 合并；
-   - **源包路径重定基（Path Rebasing）与载体校验差异**：清单中每一个相对资源路径字段（`i18n.*`、`bundles.*.src`、`model.src`、`portrait`、`icon`）在合并阶段均先相对于各自清单文件所在目录规范化，再绑定其声明源包标识（`(pack_id, normalized_rel_path)`），确保叠层包替换某份本地化文件、图标或模型时指向叠层包自身文件，而未覆盖的其余资产仍指向基础包文件；
-   - **存在性与安全校验**：
-     - **目录形态**：显式加载资产清单时校验全部引用文件真实存在于对应源包的资产目录内，悬空路径或父目录逃逸一律 fail-closed 拒绝；纯仿真路径不触发资产文件 I/O；
-     - **内存/单 JSON 形态（WASM / 测试 / RPC）**：仍强制执行清单 Schema 校验、路径防逃逸规范化、`(pack_id, normalized_rel_path)` 重定基以及随载荷附带的 `i18n` JSON 合并；若调用方一并提供源包文件索引/解析器则同步校验文件存在性，未提供底层文件存储时由渲染宿主按 `(pack_id, normalized_rel_path)` 异步拉取二进制模型/贴图。
-4. **声明式行为合并**：从基础包行为集开始，依次处理各叠层的 `machines`。同 `id` 的状态机在原位整体替换，新 `id` 按声明顺序追加。未声明的状态机保持不变。状态机内部字段不执行 JSON Merge Patch。
-5. **最终校验与编译**：全部叠层合并完毕后，再按 `BuildCatalog` 严格 Schema 反序列化并编译为 `CompiledCatalog` 与 `SimulationCatalog`。若任一叠层引入非法字段、类型不匹配、悬空引用或不支持的能力，整次加载立即报错拒绝。
+2. **规则树合并（JSON Merge Patch，RFC 7396）**：
+   - 将基础包 `rules/` 装配为规范逻辑规则对象（按实体/目录路径归并）后，按传入顺序逐个对每个携带规则数据的叠层包执行递归合并（纯资产叠层包跳过此步）；
+   - 同为 JSON 对象时按键递归合并，补丁值为 `null` 表示删除目标键（支持单单位、单技能槽、单科技或可选字段移除）；
+   - 补丁为数组或标量时整体替换目标值；
+   - 若叠层包提供 `compat/native_ids.json` 或 `compat/aliases.json`，同样按 RFC 7396 合并后再执行编译。
+3. **声明式行为合并**：`rules/behaviors/<template>.json` 按模板 `id` 整体替换或追加；单位私有 `behaviors[]` 随所属单位的 RFC 7396 补丁更新。状态机内部字段不执行逐字段 Merge Patch。
+4. **资产与本地化清单合并**：按基础包 → 叠层包顺序对 `assets/manifest.json` 与同 `locale` 的 `i18n` 执行 RFC 7396 合并，所有相对资源路径重定基至其声明源包 `(pack_id, normalized_rel_path)` 并校验存在性（目录形态）与防逃逸安全。
+5. **最终校验与编译**：全部叠层合并完毕后执行严格 Schema 反序列化、跨表 slug 引用完整性检查与量化编译；任一非法字段、悬空引用、无效数值或不支持的能力均立即 fail-closed 拒绝。
 
 ---
 
 ## 内容指纹与版本匹配
 
-- **内容指纹（`fingerprint`）**：将完成叠层合并与退役卡合入后的规范 `BuildCatalog` 确定性序列化为 JSON 字节。若合并后的行为集非空，依次追加分隔字节串 `\0behaviors_v1\0`（两端各一个零字节）和行为集的确定性 JSON 序列化字节。对完整字节序列计算 32 字节 `blake3` 摘要，编码为 64 位小写十六进制字符串。纯资产叠层不影响指纹。
-- **文档构建匹配**：`layout`、`fight`、`state`、`match` 与 MCFR 中的 `game_build` 字段与当前加载包的 `compat_build`（缺省为 `version`）进行匹配；未声明 `game_build` 的文档默认归属当前已加载包的 `compat_build`。
+- **内容指纹（`fingerprint`）**：将完成叠层合并后的规范规则树与 `compat/native_ids.json`（若存在）按字典键序确定性序列化为 JSON 字节；若包含 `behaviors_v2` 状态机，追加分隔字节串 `\0behaviors_v2\0` 及确定性序列化的行为集字节；计算 32 字节 `blake3` 摘要并编码为 64 位小写十六进制字符串。纯资产叠层与 `compat/aliases.json` 不影响指纹。
+- **文档构建匹配**：`layout`、`fight`、`state`、`match` 与 MCFR 中的 `game_build` / `build` 字段与当前加载包的 `compat_build`（缺省为 `version`）匹配；未声明构建标识的文档默认归属当前已加载包的 `compat_build`。
 
 ---
 
 ## 规范形式
 
 - 所有 JSON 文件采用 UTF-8 无 BOM 编码与 `\n` 行尾；
-- 顶层键与实体映射键按字典升序稳定输出，小叶子对象/数组可紧凑单行排布；
-- 所有路径字段（`data_dir`、`data_file`、`compat_dir`、`assets_manifest`、`behaviors` 及 `assets/manifest.json` 内全部相对资源路径）一律使用正斜杠相对路径，禁止绝对路径与 `..` 父目录逃逸。
+- 实体目录中的文件名必须等于实体规范 `slug` 加 `.json` 后缀，且满足 `^[a-z][a-z0-9_]{0,63}$`；
+- 对象键按字典升序稳定输出，小叶子对象与短数组可紧凑单行排布；
+- 所有路径字段一律使用正斜杠相对路径，禁止绝对路径与 `..` 父目录逃逸。
 
 ---
 
 ## 排除字段
 
 - **运行时状态与用户偏好**：不含随机种子、对局存档、玩家偏好、UI 布局或本地缓存路径；
-- **反编译产物与机器路径**：不得引用本地临时工作目录、资产内部数字路径 ID 或宿主绝对路径；
-- **非确定性脚本代码**：`data/` 分片仅承载静态声明数据，`assets/` 仅承载声明式引用与预注册 `custom:*` 名称，二者均不包含可执行二进制或内嵌脚本文本；
-- **`assets/` 中的战斗数值**：`assets/manifest.json` 不得重复声明生命值、伤害、射程、费用或碰撞半径等战斗数值，避免与 `data/` 形成双份真值。
+- **反编译产物与机器路径**：不得引用外部构建源码路径、资产内部编号路径或宿主绝对路径；
+- **`rules/` 中的数字实体 ID 与本地化文案**：`rules/` 禁止声明实体数字 ID、`localization` 或展示用 `name` 字段（FSM 状态名 `states[].name` 除外）；
+- **`rules/` 中的原始 Q32.32 整数**：禁止在 `rules/` 中直接写入 `2^32` 缩放后的原始定点大整数；
+- **非确定性脚本代码**：`rules/` 仅承载静态声明数据与受限 `behaviors_v2` 封闭状态机原语，`assets/` 仅承载静态引用与声明式配置，均不包含可执行代码；
+- **`assets/` 中的战斗数值**：`assets/manifest.json` 不得重复声明生命值、伤害、射程、费用或碰撞半径等规则真值。
 
 ---
 
 ## 待决问题
 
-1. **文档头 `pack` 显式引用字段**：新创作的 Mod 文档应新增 `pack: "<id>@<version>"`（或 `pack_fingerprint`）替代 `game_build` 字段，还是继续复用 `game_build` 槽位？
-2. **声明式状态机（`behaviors`）格式**：`behaviors` 指向的 JSON IR 应采用何种定点寄存器模型与事件/动作原语集？
+1. **文档头显式包引用字段**：新建原创规则包文档是否引入 `pack: "<id>@<version>"`（或 `pack_fingerprint`）与现有 `game_build` / `build` 并行，抑或继续由 `compat_build` 承载？

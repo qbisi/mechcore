@@ -151,8 +151,8 @@ fn q32_clamp_magnitude_preserves_a_tolerance_equal_zero_speed_delta() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
         mechcore_document::CompiledCatalog::test_mechabellum(),
     );
-    // FPoint's comparison treats this squared magnitude (28 raw) as
-    // equal to zero, so FVector2.ClampMagnitude returns the input delta.
+    // Tolerant Q32.32 comparison treats this squared magnitude (28 raw) as
+    // equal to zero, so magnitude clamping returns the input delta unchanged.
     assert_eq!(
         clamp_magnitude_q32_raw(43_007, -347_649, 0),
         (43_007, -347_649)

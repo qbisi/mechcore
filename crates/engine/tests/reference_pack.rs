@@ -22,7 +22,7 @@ fn reference_pack_catalog_and_document_recognition_work() {
     let engine = reference_engine();
     assert_eq!(engine.game_build(), "1.0.0");
     assert_eq!(engine.pack_info().id, "reference");
-    assert_eq!(engine.default_map_id(), Some(1021));
+    assert_eq!(engine.default_map_id(), Some(1));
     assert_eq!(engine.require_build(None).unwrap(), "1.0.0");
     assert_eq!(engine.require_build(Some("1.0.0")).unwrap(), "1.0.0");
     assert_eq!(
@@ -31,6 +31,7 @@ fn reference_pack_catalog_and_document_recognition_work() {
     );
 
     let exported = engine.export_catalog_json(None).unwrap();
+    assert_eq!(exported["schema_version"], 2);
     assert_eq!(exported["build"], "1.0.0");
     assert!(exported["units"].is_object());
 
@@ -412,7 +413,7 @@ fn mech_engine_applies_pure_asset_overlay_without_changing_fingerprint() {
     fs::create_dir_all(overlay_dir.join("assets/i18n")).unwrap();
     fs::write(
         overlay_dir.join("pack.json"),
-        r#"{"schema_version":1,"kind":"overlay","id":"reference-skin-overlay","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
+        r#"{"schema_version":2,"kind":"overlay","id":"reference-skin-overlay","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
     )
     .unwrap();
     fs::write(
@@ -478,7 +479,7 @@ fn mech_engine_handles_in_memory_pack_assets_cleanly() {
     let ref_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
     let pack = ModPack::load(&ref_dir).expect("load reference ModPack");
     let manifest_json = serde_json::to_string(&pack.manifest).unwrap();
-    let catalog_json = serde_json::to_string(pack.catalog.as_ref()).unwrap();
+    let catalog_json = serde_json::to_string(pack.rules.as_ref()).unwrap();
     let inline_engine =
         MechEngine::from_pack_json(Some(&manifest_json), &catalog_json, None).expect("inline");
     assert!(!inline_engine.has_assets());

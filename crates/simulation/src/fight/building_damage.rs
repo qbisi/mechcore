@@ -103,18 +103,12 @@ impl Simulation {
             {
                 continue;
             }
-            let (strength, damage) = match &projectile.shooter {
-                Shooter::Actor(owner) => {
-                    let source = self
-                        .skill_attacker(
-                            self.skill_at_slot(*owner, usize::from(projectile.skill_slot)),
-                        )
-                        .ok_or_else(|| Error::new("projectile data source is absent"))?;
-                    (source.attack.projectile_strength, source.attack_damage)
-                }
-                // Land-mine missiles use maximum projectile strength.
-                Shooter::Missile(shot) => (i32::MAX, shot.damage),
-            };
+            let source = self
+                .skill_attacker(
+                    self.skill_at_slot(projectile.owner, usize::from(projectile.skill_slot)),
+                )
+                .ok_or_else(|| Error::new("projectile data source is absent"))?;
+            let (strength, damage) = (source.attack.projectile_strength, source.attack_damage);
             if strength <= crystal.strength {
                 return Err(Error::new(format!(
                     "projectile blocked by neutral map crystal is unimplemented (projectile {}, crystal {}, strength {strength} <= {})",
@@ -139,19 +133,19 @@ impl Simulation {
 /// both endpoint angles must be at most 90 degrees, and the sine-derived
 /// perpendicular distance must be at most `radius`.
 fn line_cross_sphere(
-    start: shield::Vector,
-    end: shield::Vector,
-    center: shield::Vector,
+    start: math::Vector,
+    end: math::Vector,
+    center: math::Vector,
     radius: i64,
 ) -> bool {
     const RIGHT_ANGLE: i64 = 0x0477_D1A9 * 90;
-    let sub = |a: shield::Vector, b: shield::Vector| (a.0 - b.0, a.1 - b.1, a.2 - b.2);
+    let sub = |a: math::Vector, b: math::Vector| (a.0 - b.0, a.1 - b.1, a.2 - b.2);
     let direction = sub(end, start);
     let from_start = sub(center, start);
-    let angle = shield::angle_rad(from_start, direction);
+    let angle = math::angle_rad(from_start, direction);
     if !fpoint_less_or_equal(angle, RIGHT_ANGLE)
         || !fpoint_less_or_equal(
-            shield::angle_rad(sub(center, end), sub(start, end)),
+            math::angle_rad(sub(center, end), sub(start, end)),
             RIGHT_ANGLE,
         )
     {

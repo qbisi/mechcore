@@ -1,0 +1,470 @@
+{
+  "powers": {
+    "acid_blast": {
+      "cooldown": {"initial": 0, "spent": 3},
+      "card": {"supply": 100},
+      "deployment": {
+        "positions": 2,
+        "shape": {"type": "line", "width": 40, "length": 140},
+        "map_rule": "overlap"
+      },
+      "effect": {
+        "category": "terrain",
+        "kind": "acid",
+        "range_shape": "line",
+        "count": 7,
+        "rounds": 1,
+        "start_time": 3,
+        "sub_effect_range": 40,
+        "move_speed": 650,
+        "move_time": 4.5,
+        "interval": 0.2,
+        "buff": {
+          "slug": "acid_pool_debuff",
+          "duration": 1,
+          "step_time": 0.5,
+          "debuff": true,
+          "amplify_damage_rate": 1.5,
+          "life_change_rate": -0.015
+        }
+      }
+    },
+    "electromagnetic_blast": {
+      "cooldown": {"initial": 1, "spent": 4},
+      "card": {"supply": 200},
+      "deployment": {
+        "positions": 1,
+        "shape": {"type": "circle", "radius": 130},
+        "map_rule": "overlap"
+      },
+      "effect": {
+        "category": "buff",
+        "range_shape": "circle",
+        "shield_damage": 30000,
+        "start_time": 2.7,
+        "effect_range": 130,
+        "move_speed": 650,
+        "move_time": 4.5,
+        "buff": {
+          "slug": "emp_power_debuff",
+          "duration": 25,
+          "debuff": true,
+          "disable_technology": true,
+          "move_speed_rate": -0.4
+        }
+      }
+    },
+    "electromagnetic_impact": {
+      "cooldown": {"initial": 0, "spent": 2},
+      "card": {"supply": 50},
+      "deployment": {
+        "positions": 1,
+        "shape": {"type": "circle", "radius": 60},
+        "map_rule": "overlap"
+      },
+      "effect": {
+        "category": "buff",
+        "range_shape": "circle",
+        "shield_damage": 20000,
+        "start_time": 2.7,
+        "effect_range": 60,
+        "move_speed": 650,
+        "move_time": 4.5,
+        "buff": {
+          "slug": "emp_power_debuff",
+          "duration": 25,
+          "debuff": true,
+          "disable_technology": true,
+          "move_speed_rate": -0.4
+        }
+      }
+    },
+    "field_recovery": {
+      "cooldown": {"initial": 0, "spent": 0},
+      "effect": {"category": "deployment_action", "action": "recovery"}
+    },
+    "heavy_missile_strike": {
+      "cooldown": {"initial": 0, "spent": 2},
+      "deployment": {
+        "positions": 1,
+        "shape": {"type": "circle", "radius": 40},
+        "map_rule": "overlap"
+      },
+      "effect": {
+        "category": "damage",
+        "range_shape": "circle",
+        "damage": 12000,
+        "count": 1,
+        "start_time": 3,
+        "effect_range": 40,
+        "sub_effect_range": 40,
+        "move_speed": 650,
+        "move_time": 4.5
+      }
+    },
+    "incendiary_bomb": {
+      "cooldown": {"initial": 0, "spent": 3},
+      "card": {"supply": 100},
+      "deployment": {
+        "positions": 2,
+        "shape": {"type": "line", "width": 40, "length": 140},
+        "map_rule": "overlap"
+      },
+      "effect": {
+        "category": "terrain",
+        "kind": "fire",
+        "range_shape": "line",
+        "count": 7,
+        "start_time": 3,
+        "sub_effect_range": 40,
+        "move_speed": 650,
+        "move_time": 4.5,
+        "interval": 0.2,
+        "life_time": 35
+      }
+    },
+    "intensive_training": {
+      "cooldown": {"initial": 0, "spent": 1},
+      "card": {"supply": 50},
+      "effect": {"category": "deployment_action", "action": "training"}
+    },
+    "ion_blast": {
+      "cooldown": {"initial": 1, "spent": 3},
+      "card": {"supply": 200},
+      "deployment": {
+        "positions": 2,
+        "shape": {"type": "line", "width": 20, "length": 180},
+        "map_rule": "overlap"
+      },
+      "effect": {
+        "category": "damage",
+        "range_shape": "line",
+        "damage": 2400,
+        "count": 60,
+        "start_time": 3,
+        "effect_range": 180,
+        "sub_effect_range": 20,
+        "move_speed": 200,
+        "move_time": 1,
+        "interval": 0.3
+      }
+    },
+    "lightning_storm": {
+      "cooldown": {"initial": 1, "spent": 4},
+      "card": {"supply": 250},
+      "deployment": {
+        "positions": 1,
+        "shape": {"type": "random_circle", "outer_radius": 130, "radius": 30},
+        "map_rule": "overlap"
+      },
+      "effect": {
+        "category": "damage",
+        "range_shape": "path",
+        "damage": 2000,
+        "count": 30,
+        "start_time": 3,
+        "effect_range": 130,
+        "sub_effect_range": 30,
+        "move_speed": 10000,
+        "move_time": 0.1,
+        "interval": 0.4,
+        "buff": {"slug": "lightning_storm_slow", "duration": 20, "move_speed_rate": -0.65}
+      }
+    },
+    "missile_strike": {
+      "cooldown": {"initial": 0, "spent": 2},
+      "card": {"supply": 50},
+      "deployment": {
+        "positions": 1,
+        "shape": {"type": "circle", "radius": 40},
+        "map_rule": "overlap"
+      },
+      "effect": {
+        "category": "damage",
+        "range_shape": "circle",
+        "damage": 3000,
+        "count": 1,
+        "start_time": 3,
+        "effect_range": 40,
+        "sub_effect_range": 40,
+        "move_speed": 650,
+        "move_time": 4.5
+      }
+    },
+    "mobile_beacon": {
+      "cooldown": {"initial": 0, "spent": 0},
+      "deployment": {
+        "positions": 3,
+        "shape": {"type": "path", "width": 40, "max_segment": 200},
+        "map_rule": "contained"
+      },
+      "effect": {"category": "waypoint", "sub_effect_range": 40}
+    },
+    "mobile_beacon_card": {
+      "cooldown": {"initial": 0, "spent": 0},
+      "card": {"supply": 0},
+      "deployment": {
+        "positions": 3,
+        "shape": {"type": "path", "width": 40, "max_segment": 200},
+        "map_rule": "contained"
+      },
+      "effect": {"category": "waypoint", "sub_effect_range": 40}
+    },
+    "mobilize_battleship": {
+      "cooldown": {"initial": 0, "spent": 3},
+      "card": {"supply": 250},
+      "deployment": {
+        "positions": 1,
+        "shape": {"type": "circle", "radius": 25},
+        "map_rule": "contained",
+        "tower_exclusion_radius": 25
+      },
+      "effect": {
+        "category": "support",
+        "range_shape": "circle",
+        "unit": "overlord",
+        "max_count": 1,
+        "per_time": 1,
+        "appear": "transition",
+        "start_time": 1.3,
+        "effect_range": 25
+      }
+    },
+    "nuke": {
+      "cooldown": {"initial": 1, "spent": 4},
+      "card": {"supply": 200},
+      "deployment": {
+        "positions": 1,
+        "shape": {"type": "circle", "radius": 100},
+        "map_rule": "overlap"
+      },
+      "effect": {
+        "category": "damage",
+        "range_shape": "circle",
+        "damage": 70000,
+        "count": 1,
+        "start_time": 15,
+        "effect_range": 100,
+        "sub_effect_range": 100,
+        "move_speed": 650,
+        "move_time": 4.5
+      }
+    },
+    "orbital_bombardment": {
+      "cooldown": {"initial": 0, "spent": 4},
+      "card": {"supply": 150},
+      "deployment": {
+        "positions": 1,
+        "shape": {"type": "random_circle", "outer_radius": 130, "radius": 30},
+        "map_rule": "overlap"
+      },
+      "effect": {
+        "category": "damage",
+        "range_shape": "path",
+        "damage": 2500,
+        "count": 15,
+        "start_time": 3,
+        "effect_range": 130,
+        "sub_effect_range": 30,
+        "move_speed": 650,
+        "move_time": 4.5,
+        "interval": 1
+      }
+    },
+    "orbital_javelin": {
+      "cooldown": {"initial": 0, "spent": 3},
+      "card": {"supply": 200},
+      "deployment": {
+        "positions": 1,
+        "shape": {"type": "circle", "radius": 30},
+        "map_rule": "overlap"
+      },
+      "effect": {
+        "category": "damage",
+        "range_shape": "circle",
+        "damage": 70000,
+        "count": 1,
+        "start_time": 3,
+        "effect_range": 30,
+        "sub_effect_range": 30,
+        "move_speed": 1000,
+        "move_time": 2,
+        "crosses_shields": true,
+        "direct_hit": true
+      }
+    },
+    "photon_emission": {
+      "cooldown": {"initial": 0, "spent": 3},
+      "card": {"supply": 100},
+      "deployment": {
+        "positions": 1,
+        "shape": {"type": "circle", "radius": 110},
+        "map_rule": "overlap"
+      },
+      "effect": {
+        "category": "buff",
+        "range_shape": "circle",
+        "start_time": 0.6,
+        "effect_range": 110,
+        "buff": {"slug": "photon_emission", "duration": 20, "invincible": true, "amplify_damage_rate": -0.3}
+      }
+    },
+    "redeployment": {
+      "cooldown": {"initial": 0, "spent": 1},
+      "card": {"supply": 0},
+      "effect": {"category": "deployment_action", "action": "redeploy"}
+    },
+    "rhino_assault": {
+      "cooldown": {"initial": 0, "spent": 3},
+      "card": {"supply": 50},
+      "deployment": {
+        "positions": 1,
+        "shape": {"type": "circle", "radius": 20},
+        "map_rule": "contained",
+        "tower_exclusion_radius": 20
+      },
+      "effect": {
+        "category": "support",
+        "range_shape": "circle",
+        "unit": "rhino",
+        "max_count": 1,
+        "per_time": 1,
+        "appear": "airdrop",
+        "start_time": 1.3,
+        "effect_range": 20
+      }
+    },
+    "shield_airdrop": {
+      "cooldown": {"initial": 0, "spent": 2},
+      "card": {"supply": 100},
+      "deployment": {
+        "positions": 1,
+        "shape": {"type": "circle", "radius": 70},
+        "map_rule": "center",
+        "tower_exclusion_radius": 70
+      },
+      "standing": "shield",
+      "effect": {
+        "category": "shield",
+        "range_shape": "circle",
+        "energy": 50000,
+        "start_time": 1,
+        "effect_range": 70,
+        "move_speed": 10,
+        "move_time": 1
+      }
+    },
+    "smoke_bomb": {
+      "cooldown": {"initial": 0, "spent": 3},
+      "card": {"supply": 100},
+      "deployment": {
+        "positions": 2,
+        "shape": {"type": "line", "width": 50, "length": 160},
+        "map_rule": "overlap"
+      },
+      "effect": {
+        "category": "terrain",
+        "kind": "fog",
+        "range_shape": "line",
+        "count": 7,
+        "rounds": 1,
+        "start_time": 3,
+        "sub_effect_range": 50,
+        "move_speed": 650,
+        "move_time": 4.5,
+        "interval": 0.2,
+        "buff": {
+          "slug": "smoke_range_debuff",
+          "duration": 1,
+          "step_time": 0.5,
+          "attack_range_rate": -0.35,
+          "extra_attack_range_rate": -0.35
+        }
+      }
+    },
+    "sticky_oil_bomb": {
+      "cooldown": {"initial": 0, "spent": 3},
+      "deployment": {
+        "positions": 2,
+        "shape": {"type": "line", "width": 30, "length": 105},
+        "map_rule": "overlap"
+      },
+      "standing": "oil",
+      "effect": {
+        "category": "terrain",
+        "kind": "oil",
+        "range_shape": "line",
+        "count": 7,
+        "rounds": 2,
+        "start_time": 3,
+        "sub_effect_range": 30,
+        "move_speed": 650,
+        "move_time": 4.5,
+        "interval": 0.2,
+        "fire_life_time": 35,
+        "buff": {"slug": "sticky_oil_slow", "duration": 1, "move_speed_rate": -0.55}
+      }
+    },
+    "underground_threat": {
+      "cooldown": {"initial": 0, "spent": 3},
+      "card": {"supply": 50},
+      "deployment": {
+        "positions": 1,
+        "shape": {"type": "circle", "radius": 32},
+        "map_rule": "contained",
+        "tower_exclusion_radius": 32
+      },
+      "effect": {
+        "category": "support",
+        "range_shape": "circle",
+        "unit": "crawler",
+        "max_count": 36,
+        "per_time": 4,
+        "appear": "underground_strike",
+        "start_time": 1.3,
+        "effect_range": 32,
+        "create_interval": 0.25
+      }
+    },
+    "vulcans_descent": {
+      "cooldown": {"initial": 0, "spent": 3},
+      "card": {"supply": 200},
+      "deployment": {
+        "positions": 1,
+        "shape": {"type": "circle", "radius": 25},
+        "map_rule": "contained",
+        "tower_exclusion_radius": 25
+      },
+      "effect": {
+        "category": "support",
+        "range_shape": "circle",
+        "unit": "vulcan",
+        "max_count": 1,
+        "per_time": 1,
+        "appear": "airdrop",
+        "start_time": 1.3,
+        "effect_range": 25
+      }
+    },
+    "wasp_swarm": {
+      "cooldown": {"initial": 0, "spent": 3},
+      "card": {"supply": 50},
+      "deployment": {
+        "positions": 1,
+        "shape": {"type": "circle", "radius": 25},
+        "map_rule": "contained",
+        "tower_exclusion_radius": 25
+      },
+      "effect": {
+        "category": "support",
+        "range_shape": "circle",
+        "unit": "wasp",
+        "max_count": 12,
+        "per_time": 12,
+        "appear": "transition",
+        "start_time": 1.3,
+        "effect_range": 25
+      }
+    }
+  }
+}

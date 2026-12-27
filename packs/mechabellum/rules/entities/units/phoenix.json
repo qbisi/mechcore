@@ -1,0 +1,155 @@
+{
+  "deployable": true,
+  "footprint": {"width": 40, "depth": 20},
+  "formation": {
+    "members": 2,
+    "slot_size": 20,
+    "footprint": {"width": 40, "depth": 20}
+  },
+  "domain": "air",
+  "size": "medium",
+  "max_life": 1491,
+  "collision_radius": 8,
+  "move_speed": 16,
+  "rotate_speed": 80,
+  "has_body": false,
+  "rvo": {"outer_radius": 8, "inner_radius": 3, "size": "m", "collider_priority": 6, "priority": 0.006},
+  "price": {"supply": 200, "upgrade_supply": 100, "unlock_supply": 50},
+  "experience": {
+    "upgrade_exp": [1300, 2929, 4630, 5837, 6774, 7539, 8185, 8746],
+    "loot_exp": [100, 300, 500, 700, 900, 1100, 1300, 1500, 1700]
+  },
+  "core_score": [100, 100, 100, 100, 100, 100, 100, 100, 100],
+  "skill_slots": {
+    "main": {
+      "order": 0,
+      "role": "main",
+      "scheduling": {"kind": "primary"},
+      "topology": {
+        "layout": "single",
+        "indices": [0],
+        "per_skill": 1
+      },
+      "skill": {
+        "targeting": {
+          "targets": {"ground": true, "air": true},
+          "range": 120,
+          "attack_half_angle": 20,
+          "lock_target": true,
+          "quick_switch_target": true
+        },
+        "cadence": {
+          "timing": {
+            "interval": 3.4,
+            "interval_offset": 0.8,
+            "initial_cooldown": 0,
+            "prepare": 1,
+            "attack_point": 0,
+            "backswing": 0,
+            "cooling": 0
+          }
+        },
+        "delivery": {
+          "type": "projectile",
+          "count": 1,
+          "release_interval": 0,
+          "speed": 400,
+          "target_offset_radius": 0,
+          "evenly_allocate_targets": false,
+          "extra_search_range": 0,
+          "pre_flight_height": 0,
+          "simulated_motion": false,
+          "interceptible": false,
+          "max_life": 0
+        },
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {"kind": "flat", "value": 2814},
+              "projectile_strength": 3
+            }
+          ]
+        }
+      }
+    }
+  },
+  "technologies": {
+    "charged_shot": {
+      "supply": 200,
+      "effects": [{"type": "stat_modifiers", "damage_rate": 2, "attack_range_add": -25}]
+    },
+    "electromagnetic_shot": {
+      "supply": 200,
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "on_hit",
+          "cycle": {"domain": "all"},
+          "buff": {
+            "slug": "emp_phoenix",
+            "duration": 4.2,
+            "debuff": true,
+            "disable_technology": true,
+            "clear_on_emp": true,
+            "move_speed_rate": -0.4
+          }
+        }
+      ]
+    },
+    "elite_marksman": {
+      "supply": 400,
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "damage_rate": [0.2, 0.4, 0.6, 0.8, 1, 1.2, 1.4, 1.6, 1.8],
+          "attack_range_add": [5, 10, 15, 20, 25, 30, 35, 40, 45]
+        }
+      ]
+    },
+    "energy_shield": {
+      "supply": 200,
+      "effects": [{"type": "personal_shield", "life_rate": 1}]
+    },
+    "jump_drive": {
+      "supply": 100,
+      "effects": [
+        {"type": "stat_modifiers", "move_speed_add": 5},
+        {"type": "deployment_trait", "trait": "free_redeploy"}
+      ]
+    },
+    "launcher_overload": {
+      "supply": 200,
+      "effects": [{"type": "stat_modifiers", "attack_range_add": -25, "attack_interval_rate": -0.5}]
+    },
+    "quantum_reassembly": {
+      "supply": 150,
+      "effects": [
+        {
+          "type": "rebirth",
+          "unit": "phoenix",
+          "unit_count": 1,
+          "count": 1,
+          "cost_time": 12,
+          "rebirthing_time": 2.5,
+          "follow": {
+            "interval_x": 5,
+            "interval_z": 5,
+            "interval_from_center_z": 10,
+            "random_offset_range": [5, 5, 5],
+            "follow_start_offset_range": [5, 5, 5],
+            "transfer_distance_min": 50,
+            "speed_in_transfer": 40,
+            "per_r": 0.04,
+            "follow_rate": 0.04,
+            "follow_rotate_rate": 0.1
+          }
+        }
+      ]
+    },
+    "range_enhancement": {
+      "supply": 300,
+      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+    }
+  }
+}

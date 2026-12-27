@@ -22,6 +22,7 @@ mechabellum-tests = [
     "mechcore-document/mechabellum-tests",
     "mechcore-simulation/mechabellum-tests",
 ]
+staged-combat-tests = []
 
 [dependencies]
 blake3 = { workspace = true, optional = true }

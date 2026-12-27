@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::CompiledCatalog;
-use crate::build_catalog::{BuildCatalog, CommanderSkillEffectSpec};
+use crate::pack_rules::{PackRules, PowerEffectSpec, ResolvedIds, decimal_to_q32_trunc};
 
 use crate::fixed::{
     C0_1_RAW, LOGIC_DELTA_RAW, clamp_magnitude_q32_raw, fpcs_sqrt_fastest, fpoint_less_or_equal,
@@ -27,64 +27,71 @@ pub(crate) struct EffectsTable {
 }
 
 impl EffectsTable {
-    pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Self {
+    pub(crate) fn from_pack_rules(rules: &PackRules, ids: &ResolvedIds) -> Result<Self, String> {
         let mut damage_skills = Vec::new();
         let mut support_skills = Vec::new();
-        for skill in raw.commander_skills.values() {
-            match &skill.effect {
-                CommanderSkillEffectSpec::Damage {
-                    effect_range_type,
+        for (slug, power) in &rules.powers {
+            let &id = ids
+                .powers
+                .get(slug)
+                .ok_or_else(|| format!("missing resolved id for power {slug:?}"))?;
+            match &power.effect {
+                PowerEffectSpec::Damage {
+                    range_shape,
                     start_time,
                     effect_range,
-                    sub_effect_move_speed,
-                    sub_effect_move_time,
-                    sub_effect_count,
+                    move_speed,
+                    move_time,
+                    count,
                     sub_effect_range,
-                    sub_effect_interval_time,
+                    interval,
                     ..
                 } => {
                     damage_skills.push(DamageRow {
-                        id: skill.id,
-                        effect_range_type: *effect_range_type,
-                        start_time: *start_time,
-                        effect_range: *effect_range,
-                        sub_effect_move_speed: *sub_effect_move_speed,
-                        sub_effect_move_time: *sub_effect_move_time,
-                        sub_effect_count: *sub_effect_count,
-                        sub_effect_range: *sub_effect_range,
-                        sub_effect_interval_time: *sub_effect_interval_time,
+                        id,
+                        effect_range_type: range_shape.code(),
+                        start_time: decimal_to_q32_trunc(*start_time)?,
+                        effect_range: decimal_to_q32_trunc(*effect_range)?,
+                        sub_effect_move_speed: decimal_to_q32_trunc(*move_speed)?,
+                        sub_effect_move_time: decimal_to_q32_trunc(*move_time)?,
+                        sub_effect_count: *count,
+                        sub_effect_range: decimal_to_q32_trunc(*sub_effect_range)?,
+                        sub_effect_interval_time: decimal_to_q32_trunc(*interval)?,
                     });
                 }
-                CommanderSkillEffectSpec::Support {
-                    unit_type_id,
+                PowerEffectSpec::Support {
+                    unit,
                     max_count,
-                    create_count_per_time,
+                    per_time,
                     start_time,
                     effect_range,
-                    sub_effect_move_speed,
-                    sub_effect_move_time,
+                    move_speed,
+                    move_time,
                     create_interval,
                     ..
                 } => {
+                    let unit_type_id = ids
+                        .unit_id(unit)
+                        .ok_or_else(|| format!("power {slug} references unknown unit {unit:?}"))?;
                     support_skills.push(SupportRow {
-                        id: skill.id,
-                        unit_type_id: *unit_type_id,
+                        id,
+                        unit_type_id,
                         max_count: *max_count,
-                        create_count_per_time: *create_count_per_time,
-                        start_time: *start_time,
-                        effect_range: *effect_range,
-                        sub_effect_move_speed: *sub_effect_move_speed,
-                        sub_effect_move_time: *sub_effect_move_time,
-                        create_interval: *create_interval,
+                        create_count_per_time: *per_time,
+                        start_time: decimal_to_q32_trunc(*start_time)?,
+                        effect_range: decimal_to_q32_trunc(*effect_range)?,
+                        sub_effect_move_speed: decimal_to_q32_trunc(*move_speed)?,
+                        sub_effect_move_time: decimal_to_q32_trunc(*move_time)?,
+                        create_interval: decimal_to_q32_trunc(*create_interval)?,
                     });
                 }
                 _ => {}
             }
         }
-        Self {
+        Ok(Self {
             damage_skills,
             support_skills,
-        }
+        })
     }
 }
 

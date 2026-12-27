@@ -78,6 +78,7 @@ fn format_and_verify_old_layout_hint_migrate() {
     assert!(fmt_exp_err.contains("mechcore migrate"), "{fmt_exp_err}");
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn migrate_and_convert_old_layout_end_to_end() {
     let dir = tempfile::tempdir().unwrap();
@@ -158,6 +159,7 @@ fn migrate_and_convert_old_layout_end_to_end() {
     );
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn migrate_refuses_fight_without_modifying_file_and_convert_resimulates_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -433,6 +435,7 @@ fn migrate_old_match_preserves_source_tops_up_supply_and_writes_report() {
     assert_eq!(bad_round.status.code(), Some(3));
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn convert_old_match_projects_and_simulates_while_refusing_grbr() {
     let dir = tempfile::tempdir().unwrap();

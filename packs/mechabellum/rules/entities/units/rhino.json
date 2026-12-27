@@ -1,0 +1,231 @@
+{
+  "deployable": true,
+  "footprint": {"width": 30, "depth": 30},
+  "formation": {
+    "members": 1,
+    "slot_size": 30,
+    "footprint": {"width": 30, "depth": 30}
+  },
+  "domain": "ground",
+  "size": "medium",
+  "max_life": 19297,
+  "collision_radius": 11,
+  "move_speed": 16,
+  "rotate_speed": 100,
+  "has_body": false,
+  "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 8, "priority": 1},
+  "price": {"supply": 200, "upgrade_supply": 100, "unlock_supply": 50},
+  "experience": {
+    "upgrade_exp": [1150, 2591, 4096, 5164, 5992, 6669, 7241, 7736],
+    "loot_exp": [200, 600, 1000, 1400, 1800, 2200, 2600, 3000, 3400]
+  },
+  "core_score": [200, 200, 200, 200, 200, 200, 200, 200, 200],
+  "skill_slots": {
+    "main": {
+      "order": 0,
+      "role": "main",
+      "scheduling": {"kind": "primary"},
+      "topology": {
+        "layout": "single",
+        "indices": [0, 1],
+        "per_skill": 2
+      },
+      "skill": {
+        "targeting": {
+          "targets": {"ground": true, "air": false},
+          "range": 6,
+          "attack_half_angle": 40,
+          "lock_target": true,
+          "quick_switch_target": false,
+          "melee": true,
+          "crosses_shields": true
+        },
+        "cadence": {
+          "timing": {
+            "interval": 0.9,
+            "interval_offset": 0,
+            "initial_cooldown": 0,
+            "prepare": 0,
+            "attack_point": 0.4,
+            "backswing": 0.45,
+            "cooling": 0
+          }
+        },
+        "delivery": {"type": "instant"},
+        "impact": {"splash_radius": 6},
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {"kind": "flat", "value": 3560}
+            }
+          ]
+        }
+      }
+    },
+    "whirlwind": {
+      "order": 10,
+      "role": "extra",
+      "unlock": {"tech": "whirlwind"},
+      "scheduling": {"kind": "transient_preemptive", "preempts": "main"},
+      "topology": {
+        "layout": "single",
+        "indices": [],
+        "per_skill": 0
+      },
+      "policy": {
+        "modifiers": {
+          "attributes": "main",
+          "equipment": "main",
+          "skill_effects": "main_and_extra",
+          "hit_callbacks": "corrected_main",
+          "range_channel": "main"
+        }
+      },
+      "skill": {
+        "targeting": {
+          "targets": {"ground": true, "air": false},
+          "range": 25,
+          "attack_half_angle": 360,
+          "lock_target": true,
+          "quick_switch_target": false,
+          "melee": true,
+          "crosses_shields": true
+        },
+        "cadence": {
+          "timing": {
+            "interval": 1.5,
+            "interval_offset": 0,
+            "initial_cooldown": 0,
+            "prepare": 0,
+            "attack_point": 0.6,
+            "backswing": 0.5,
+            "cooling": 0
+          },
+          "gate": {"type": "around_enemy_count", "select_radius": 25, "target_count": 2}
+        },
+        "delivery": {"type": "instant"},
+        "impact": {
+          "origin": "self",
+          "splash_radius": 35,
+          "windup_interrupt": "uninterruptible",
+          "retained_reaches_stealth": true,
+          "shield_blocks_center": false
+        },
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {"kind": "rate_of_main", "rate": 1.4}
+            }
+          ]
+        }
+      }
+    }
+  },
+  "technologies": {
+    "armor_enhancement": {
+      "supply": 200,
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.5,
+          "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]
+        }
+      ]
+    },
+    "combat_evolvement": {
+      "supply": 150,
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "cycle",
+          "targets": ["self"],
+          "buff": {
+            "slug": "combat_evolvement",
+            "duration": 9999,
+            "step_time": 1,
+            "clear_on_emp": true,
+            "damage_rate": 0.045,
+            "max_life_rate": 0.025,
+            "stacking": {"enabled": true, "condition": "periodic_step"}
+          }
+        }
+      ]
+    },
+    "field_maintenance": {
+      "supply": 200,
+      "effects": [
+        {
+          "type": "behavior",
+          "template": "auto_recovery",
+          "priority": "tech",
+          "params": {
+            "state_condition": "normal",
+            "start_time": 0,
+            "recovery_duration": 0.1,
+            "recovery_life_rate": 0.0045
+          }
+        }
+      ]
+    },
+    "final_blitz": {
+      "supply": 250,
+      "effects": [
+        {
+          "type": "behavior",
+          "template": "death_explosion",
+          "params": {"damage_basis": "max_life", "multiplier": 1, "radius": 48, "friendly_fire": true}
+        }
+      ]
+    },
+    "mechanical_rage": {
+      "supply": 100,
+      "effects": [{"type": "stat_modifiers", "move_speed_add": 5, "attack_interval_add": -0.3}]
+    },
+    "photon_coating": {
+      "supply": 300,
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "cycle",
+          "targets": ["self"],
+          "cycle": {"domain": "all"},
+          "buff": {
+            "slug": "photon_coating",
+            "duration": 30,
+            "invincible": true,
+            "clear_on_emp": true,
+            "amplify_damage_rate": -0.3
+          }
+        }
+      ]
+    },
+    "power_armor": {
+      "supply": 300,
+      "effects": [
+        {"type": "stat_modifiers", "max_life_rate": 0.25},
+        {
+          "type": "buff_immunity",
+          "ignored_effect_kinds": ["move_speed_rate"]
+        }
+      ]
+    },
+    "whirlwind": {
+      "supply": 150,
+      "effects": []
+    },
+    "wreckage_recycling": {
+      "supply": 100,
+      "effects": [
+        {"type": "stat_modifiers", "damage_rate": 0.6},
+        {
+          "type": "behavior",
+          "template": "wreckage_recycling",
+          "params": {"window": 2, "radius": 15},
+          "skill_scope": "all_skills"
+        }
+      ]
+    }
+  }
+}

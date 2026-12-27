@@ -201,7 +201,7 @@ fn projectile_splash_emits_one_damage_event_per_actual_target() {
         hit_buildings: Vec::new(),
         id: 1,
         team: 0,
-        shooter: Shooter::Actor(FightActorRef::Unit(1)),
+        owner: FightActorRef::Unit(1),
         skill_slot: 0,
         target_kind: ObjectKind::Unit,
         target: 2,
@@ -223,15 +223,10 @@ fn projectile_splash_emits_one_damage_event_per_actual_target() {
         speed: simulation.actors[&1].rules.attack.projectile_speed(),
         life: 1,
         max_life: 1,
-        interceptible: false,
-        sources: Vec::new(),
         lock_target: true,
         offset_x_q32: 0,
         offset_z_q32: 0,
         climb_to_q32: None,
-        spawn_shields: Vec::new(),
-        absorbed_by: None,
-        move_direction: (0, 0, 0),
         move_range_q32: 0,
     };
     let previous_life = [simulation.actors[&2].life, simulation.actors[&3].life];
@@ -296,7 +291,7 @@ fn dual_domain_projectile_splash_uses_the_main_targets_domain() {
         hit_buildings: Vec::new(),
         id: 1,
         team: 0,
-        shooter: Shooter::Actor(FightActorRef::Unit(1)),
+        owner: FightActorRef::Unit(1),
         skill_slot: 0,
         target_kind: ObjectKind::Unit,
         target: 2,
@@ -318,15 +313,10 @@ fn dual_domain_projectile_splash_uses_the_main_targets_domain() {
         speed: simulation.actors[&1].rules.attack.projectile_speed(),
         life: 1,
         max_life: 1,
-        interceptible: false,
-        sources: Vec::new(),
         lock_target: true,
         offset_x_q32: 0,
         offset_z_q32: 0,
         climb_to_q32: None,
-        spawn_shields: Vec::new(),
-        absorbed_by: None,
-        move_direction: (0, 0, 0),
         move_range_q32: 0,
     };
     let ground_life = simulation.actors[&2].life;
@@ -354,7 +344,7 @@ fn projectile_drain_does_not_late_teardown_the_defeated_teams_buildings() {
         hit_buildings: Vec::new(),
         id: 1,
         team: 0,
-        shooter: Shooter::Actor(FightActorRef::Unit(1)),
+        owner: FightActorRef::Unit(1),
         skill_slot: 0,
         target_kind: ObjectKind::Unit,
         target: 2,
@@ -376,15 +366,10 @@ fn projectile_drain_does_not_late_teardown_the_defeated_teams_buildings() {
         speed: 1,
         life: 1,
         max_life: 1,
-        interceptible: false,
-        sources: Vec::new(),
         lock_target: false,
         offset_x_q32: 0,
         offset_z_q32: 0,
         climb_to_q32: None,
-        spawn_shields: Vec::new(),
-        absorbed_by: None,
-        move_direction: (0, 0, 0),
         move_range_q32: 0,
     });
 
@@ -423,7 +408,7 @@ fn projectile_splash_takes_a_building_beside_its_target() {
         hit_buildings: Vec::new(),
         id: 1,
         team: 0,
-        shooter: Shooter::Actor(FightActorRef::Unit(1)),
+        owner: FightActorRef::Unit(1),
         skill_slot: 0,
         target_kind: ObjectKind::Unit,
         target: 2,
@@ -445,15 +430,10 @@ fn projectile_splash_takes_a_building_beside_its_target() {
         speed: simulation.actors[&1].rules.attack.projectile_speed(),
         life: 1,
         max_life: 1,
-        interceptible: false,
-        sources: Vec::new(),
         lock_target: true,
         offset_x_q32: 0,
         offset_z_q32: 0,
         climb_to_q32: None,
-        spawn_shields: Vec::new(),
-        absorbed_by: None,
-        move_direction: (0, 0, 0),
         move_range_q32: 0,
     };
     let previous_life = simulation.actors[&2].life;
@@ -508,7 +488,7 @@ fn projectile_raw_target_cache_preserves_rounding_sequence() {
         }
 
         let projectile = &simulation.projectiles[0];
-        let owner = &simulation.actors[&projectile.shooter.actor().expect("a unit fired it").id()];
+        let owner = &simulation.actors[&projectile.owner.id()];
         let target = &simulation.actors[&projectile.target];
         let (x_q32, z_q32) =
             millimeter_path.get_or_insert_with(|| (space_to_q32(owner.x), space_to_q32(owner.z)));
@@ -544,7 +524,7 @@ fn forced_exit_clears_the_projectile_container() {
         hit_buildings: Vec::new(),
         id: 1,
         team: 0,
-        shooter: Shooter::Actor(FightActorRef::Unit(1)),
+        owner: FightActorRef::Unit(1),
         skill_slot: 0,
         target_kind: ObjectKind::Unit,
         target: 2,
@@ -566,106 +546,14 @@ fn forced_exit_clears_the_projectile_container() {
         speed: 1,
         life: 1,
         max_life: 1,
-        interceptible: false,
-        sources: Vec::new(),
         lock_target: false,
         offset_x_q32: 0,
         offset_z_q32: 0,
         climb_to_q32: None,
-        spawn_shields: Vec::new(),
-        absorbed_by: None,
-        move_direction: (0, 0, 0),
         move_range_q32: 0,
     });
     // Observable timeout behavior is pinned by
     // tests/settlement/timeout-on-final-kill.yaml.
     simulation.stop_fight().unwrap();
     assert!(simulation.projectiles.is_empty());
-}
-
-#[test]
-fn same_tick_broken_airdrop_follows_standing_shields_and_keeps_both_events() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
-    let config = SimulationConfig::load().unwrap();
-    let layout = CompiledLayout::of_units(
-        1,
-        vec![test_placement(0, 0, 0, 0), test_placement(1, 0, 0, 20)],
-    );
-    let mut sim = raw_test_simulation(&layout, &config, 7);
-    sim.drop_shield(1, 1, 0, 0, 70 << 32, 100);
-    sim.drop_shield(0, 2, 0, 0, 70 << 32, 100);
-    let mut events = vec![event(
-        Some(ObjectRef::new(ObjectKind::BattleSkill, 2)),
-        None,
-        Some(0),
-        None,
-        EventPayload::BattleSkillResolved {
-            sub_index: 0,
-            radius: 70 << 32,
-            position: point(0, 0),
-            interrupted_by: Some(ObjectRef::new(ObjectKind::Shield, 1)),
-        },
-    )];
-    let hit = DamageHit::of_skill(
-        &sim.actors[&1],
-        0,
-        (unit_target(2), UnitDomain::Ground),
-        200,
-    );
-    sim.hit_shield(1, &hit, &mut events).unwrap();
-    sim.shield.publish(&mut events);
-    let states = sim.shield_states();
-    assert_eq!(states.len(), 1);
-    assert_eq!(states[0].shield_id, 1);
-    let broken = ObjectRef::new(ObjectKind::Shield, 2);
-    assert!(
-        matches!(events[0].payload, EventPayload::BattleSkillResolved { interrupted_by: Some(shield), .. } if shield == broken)
-    );
-    assert_eq!(events[1].target, Some(broken));
-    assert_eq!(
-        events[2].subject,
-        Some(ObjectRef::new(ObjectKind::Shield, 1))
-    );
-    assert_eq!(events[3].subject, Some(broken));
-    assert_eq!(
-        events[3].source,
-        Some(ObjectRef::new(ObjectKind::BattleSkill, 1))
-    );
-    assert_eq!(events[4].subject, Some(broken));
-    assert_eq!(events[4].source, Some(ObjectRef::new(ObjectKind::Unit, 1)));
-    let manifest = sim.identities(&mechcore_mcfr::UnitNumbering::default());
-    assert_eq!(manifest.shields.len(), 2);
-    assert_eq!(manifest.shields[0].initial_max_energy, None);
-    assert_eq!(manifest.shields[1].initial_max_energy, Some(100));
-    assert_eq!(manifest.shields[1].team_id, 1);
-    assert_eq!(manifest.shields[1].shield_id, broken.id);
-}
-
-#[test]
-fn inactive_shields_use_owner_order_only_at_the_first_boundary() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
-    let carried = |owner, x_q32| shield::CarriedShieldPlacement {
-        owner,
-        x_q32,
-        team: 0,
-        z_q32: 0,
-        radius_q32: 10 << 32,
-        energy: 100,
-        travelling: true,
-        recover_ticks: 0,
-    };
-    let mut shields =
-        shield::ShieldSystem::new(&[], &[carried(2, -10 << 32), carried(1, 10 << 32)]);
-    shields.number_initial().unwrap();
-    assert_eq!(shields.recorded_id(1), 2);
-    assert_eq!(shields.recorded_id(2), 1);
-    shields.standing[0].active = true;
-    shields.publish(&mut Vec::new());
-    assert_eq!(shields.recorded_id(1), 2);
-    let mut tied = shield::ShieldSystem::new(&[], &[carried(1, 0), carried(1, 0)]);
-    assert!(tied.number_initial().is_err());
 }

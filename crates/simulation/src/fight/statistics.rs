@@ -1,27 +1,24 @@
 //! Per-round combat damage and kill statistics counters.
 //!
 //! Every hit credits the attacker's recorder and charges the target's recorder.
-//! Deployed formations aggregate across their members, constructions aggregate
-//! across their blocks, and towers are excluded from statistics tracking.
+//! Deployed formations aggregate across their members, team-converted units
+//! record individually, and map towers are excluded from statistics tracking.
 
 use super::*;
 
 /// Statistics entry key: `(team, recorder_kind, recorder_id)`.
 pub(in crate::fight) type RecorderKey = (u32, RecorderKind, u64);
 
-/// Current-round statistics counters and construction-block-to-recorder index.
+/// Current-round statistics counters.
 #[derive(Default)]
 pub(in crate::fight) struct StatisticsSystem {
     /// Damage and kill counters keyed by recorder.
     pub(in crate::fight) recorders: BTreeMap<RecorderKey, DamageStatistics>,
-    /// Mapping from construction block building ID to its combined recorder key.
-    pub(in crate::fight) construction_recorders: BTreeMap<u64, RecorderKey>,
 }
 
 impl Simulation {
-    /// Every formation's and construction's entry, at zero, and each
-    /// construction block's recorder.
-    pub(in crate::fight) fn seed_statistics(&mut self, groups: &BTreeMap<u64, (u32, usize)>) {
+    /// Seeds every deployed formation's statistics entry at zero.
+    pub(in crate::fight) fn seed_statistics(&mut self) {
         let formations = self
             .actors
             .values()
@@ -33,28 +30,7 @@ impl Simulation {
                 )
             })
             .collect::<Vec<_>>();
-        // A construction's blocks are named by the lowest of their buildings.
-        let mut lowest = BTreeMap::<(u32, usize), u64>::new();
-        for (building, group) in groups {
-            let entry = lowest.entry(*group).or_insert(*building);
-            *entry = (*entry).min(*building);
-        }
-        self.statistics.construction_recorders = groups
-            .iter()
-            .map(|(building, group)| {
-                (
-                    *building,
-                    (group.0, RecorderKind::Construction, lowest[group]),
-                )
-            })
-            .collect();
-        let constructions = self
-            .statistics
-            .construction_recorders
-            .values()
-            .copied()
-            .collect::<Vec<_>>();
-        for key in formations.into_iter().chain(constructions) {
+        for key in formations {
             self.statistics
                 .recorders
                 .entry(key)
@@ -70,34 +46,28 @@ impl Simulation {
         }
     }
 
-    /// Summoned and team-converted units record individually rather than under
-    /// a deployed formation.
+    /// Team-converted units record individually rather than under a deployed
+    /// formation; map towers are excluded from statistics tracking.
     fn recorder(&self, object: ObjectRef) -> Option<RecorderKey> {
         match object.kind {
             ObjectKind::Unit => self.actors.get(&object.id).map(|actor| {
-                if actor.summoned || actor.placement.team != actor.original_team {
-                    (actor.placement.team, RecorderKind::Unit, object.id)
-                } else {
+                if actor.placement.team == actor.original_team {
                     (
                         actor.placement.team,
                         RecorderKind::Formation,
                         actor.placement.formation_id,
                     )
+                } else {
+                    (actor.placement.team, RecorderKind::Unit, object.id)
                 }
             }),
-            ObjectKind::Building => self
-                .statistics
-                .construction_recorders
-                .get(&object.id)
-                .copied(),
             _ => None,
         }
     }
 
-    /// A unit recorder is keyed by the native unit independently of side;
-    /// its recorded team reads that unit's current team, including a deployed
-    /// unit returned to its original side on death. Keep its counters while
-    /// projecting the new side. A formation's own entry never moves.
+    /// Moves a unit-level recorder entry when a converted unit changes side
+    /// (including returning to its original side on death) while preserving its
+    /// counters; formation entries never move.
     pub(in crate::fight) fn unit_recorder_changes_side(
         &mut self,
         unit_id: u64,
@@ -116,8 +86,6 @@ impl Simulation {
         }
     }
 
-    /// A recorder's entry: a formation's or a construction's is there from
-    /// deployment, and a unit's from the first hit it counts.
     fn row(&mut self, key: RecorderKey) -> Option<&mut DamageStatistics> {
         if key.1 == RecorderKind::Unit {
             return Some(
@@ -138,20 +106,7 @@ impl Simulation {
         self.statistics.recorders.get_mut(&key)
     }
 
-    /// Charges self-inflicted air-drop landing damage to the summoned unit
-    /// with no attacking source credited.
-    pub(in crate::fight) fn count_self_hit(&mut self, unit_id: u64, taken: i64) -> Result<()> {
-        let taken = i32::try_from(taken).map_err(|_| Error::new("a counted hit exceeds i32"))?;
-        let key = self
-            .recorder(ObjectRef::new(ObjectKind::Unit, unit_id))
-            .ok_or_else(|| Error::new("a summon has no recorder"))?;
-        if let Some(row) = self.row(key) {
-            row.damage_taken = row.damage_taken.wrapping_add(taken);
-        }
-        Ok(())
-    }
-
-    /// One hit's credit to its attacker and charge to its target.
+    /// Credits one hit to its attacker and charges its target.
     pub(in crate::fight) fn count_hit(
         &mut self,
         source: Option<ObjectRef>,
@@ -163,11 +118,7 @@ impl Simulation {
             return Ok(());
         }
         self.count_experience(source, source_team, target, stroke.killed)?;
-        self.count_kill(source, target, stroke.killed)?;
-        // Notify declarative FSM behaviors of actual life lost.
-        if let FightActorRef::Unit(id) = target {
-            self.fsm_on_damaged(id, stroke.actual)?;
-        }
+        // Future hook: kill-count damage scaling and post-damage behavior listeners.
         let narrow =
             |value: i64| i32::try_from(value).map_err(|_| Error::new("a counted hit exceeds i32"));
         if let Some(key) = source.and_then(|source| self.recorder(source)) {

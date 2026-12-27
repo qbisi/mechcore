@@ -354,6 +354,7 @@ pub(crate) fn run_into_pipelined<S: FrameSink + Send>(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(not(feature = "archive"), allow(clippy::unnecessary_wraps))]
 fn build_simulation_result(
     catalog: &crate::SimulationCatalog,
     seed: i32,

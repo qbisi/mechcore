@@ -2,7 +2,7 @@
 //!
 //! A formation may move in the round it arrives, and in no later round unless
 //! something frees it: mobility-granting equipment or technologies configured
-//! in [`crate::build_catalog::SemanticBindings`], or a redeploy skill release
+//! in [`crate::pack_rules::SemanticBindings`], or a redeploy skill release
 //! remembered in the skill panel. The formation's source states whether it
 //! arrived this round.
 

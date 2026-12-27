@@ -136,7 +136,8 @@ impl MechEngine {
         })
     }
 
-    /// Compiles a [`MechEngine`] from in-memory JSON strings (for embedded hosts, RPC, and tests).
+    /// Compiles a [`MechEngine`] from in-memory `ModPack` v2 JSON strings
+    /// (for embedded hosts, RPC, and tests).
     ///
     /// In-memory engines start with no loaded assets; chain
     /// [`MechEngine::with_loaded_assets`] to attach assets validated via
@@ -147,29 +148,29 @@ impl MechEngine {
     /// Returns [`crate::error::ErrorKind::Refused`] if parsing or validation fails.
     pub fn from_pack_json(
         manifest_json: Option<&str>,
-        catalog_json: &str,
+        rules_json: &str,
         aliases_json: Option<&str>,
     ) -> Result<Self> {
-        Self::from_pack_json_with_behaviors(manifest_json, catalog_json, aliases_json, None)
+        Self::from_pack_json_with_compat(manifest_json, rules_json, None, aliases_json)
     }
 
-    /// Compiles a [`MechEngine`] from in-memory JSON strings, including an
-    /// optional pre-merged `behaviors` JSON document.
+    /// Compiles a [`MechEngine`] from in-memory `ModPack` v2 JSON strings,
+    /// including optional `compat/native_ids.json` and `compat/aliases.json`.
     ///
     /// # Errors
     ///
     /// Returns [`crate::error::ErrorKind::Refused`] if parsing or validation fails.
-    pub fn from_pack_json_with_behaviors(
+    pub fn from_pack_json_with_compat(
         manifest_json: Option<&str>,
-        catalog_json: &str,
+        rules_json: &str,
+        native_ids_json: Option<&str>,
         aliases_json: Option<&str>,
-        behaviors_json: Option<&str>,
     ) -> Result<Self> {
-        let pack = ModPack::from_json_with_behaviors(
+        let pack = ModPack::from_json_with_compat(
             manifest_json,
-            catalog_json,
+            rules_json,
+            native_ids_json,
             aliases_json,
-            behaviors_json,
         )
         .map_err(Error::refused)?;
         let simulation = SimulationCatalog::from_pack(&pack)
@@ -315,12 +316,7 @@ impl MechEngine {
             version: doc.pack_version.clone(),
             compat_build: doc.build.clone(),
             fingerprint: doc.fingerprint.clone(),
-            behavior_machines: doc
-                .behaviors
-                .machines
-                .iter()
-                .map(|m| m.id.clone())
-                .collect(),
+            behavior_machines: doc.behaviors.machine_ids().to_vec(),
         }
     }
 

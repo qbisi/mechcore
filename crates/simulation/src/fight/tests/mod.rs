@@ -29,7 +29,6 @@ pub(super) fn placement(
         formation_id: 0,
         formation_index,
         type_name: type_name.to_owned(),
-        record_origin: None,
         world_x,
         world_z,
         rotation: if team == 0 { 0 } else { 180_000 },
@@ -38,10 +37,7 @@ pub(super) fn placement(
         exp: 0,
         experience_rate: crate::data::ExperienceRate::default(),
         unit_experience_rate: crate::data::ExperienceRate::default(),
-        effects: crate::layout::UnitEffects::default(),
-        productions: Vec::new(),
-        travelling: false,
-        surfacing: None,
+        corrections: Vec::new(),
     }
 }
 

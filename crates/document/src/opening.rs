@@ -10,10 +10,10 @@
 //! Initialization advances the reinforcement stream explicitly; map
 //! constructions use a separate stream seeded with the same match seed.
 
-use crate::build_catalog::BuildCatalog;
 use crate::economy::{Economy, OpeningKind};
 use crate::layout::{Position, StaticPlacement};
 use crate::r#match::{Action, OpeningOffer, Turn, TurnActions};
+use crate::pack_rules::{PackRules, ResolvedIds};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -305,7 +305,7 @@ fn passes(
     Ok(true)
 }
 
-/// The shipped inputs to initialization, loaded from [`BuildCatalog::opening`].
+/// The shipped inputs to initialization, loaded from [`PackRules`].
 pub(crate) struct Setup {
     officer_groups: BTreeMap<i32, Vec<i32>>,
     unit_round_pools: Vec<i32>,
@@ -326,43 +326,94 @@ struct Construction {
 }
 
 impl Setup {
-    pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Self {
-        Self {
-            officer_groups: raw.opening.officer_groups.clone(),
-            unit_round_pools: raw.opening.unit_round_pools.clone(),
-            maps: raw
-                .opening
-                .maps
+    pub(crate) fn from_pack_rules(rules: &PackRules, ids: &ResolvedIds) -> Result<Self, String> {
+        let mode = rules
+            .primary_mode()
+            .ok_or_else(|| "pack rules define no game mode".to_owned())?;
+        let opening = &mode.opening;
+
+        let mut officer_groups = BTreeMap::new();
+        for (group_slug, members) in &opening.specialist_groups {
+            let &group_id = ids.specialist_groups.get(group_slug).ok_or_else(|| {
+                format!("missing resolved id for specialist group {group_slug:?}")
+            })?;
+            let member_ids = members
                 .iter()
-                .map(|(&id, map)| {
-                    (
-                        id,
-                        MapSetup {
-                            groups: map.groups.clone(),
-                            centers: map.centers,
-                            reactor_cores: map.reactor_cores.clone(),
-                            max_round: map.max_round,
-                        },
-                    )
+                .map(|m| {
+                    ids.specialists.get(m).copied().ok_or_else(|| {
+                        format!("specialist group {group_slug} references unknown specialist {m:?}")
+                    })
                 })
-                .collect(),
-            constructions: raw
-                .opening
-                .constructions
-                .iter()
-                .map(|(&id, list)| {
-                    (
-                        id,
-                        list.iter()
-                            .map(|c| Construction {
-                                unit: c.unit,
-                                position: c.position,
-                            })
-                            .collect(),
-                    )
-                })
-                .collect(),
+                .collect::<Result<Vec<_>, _>>()?;
+            officer_groups.insert(group_id, member_ids);
         }
+
+        let unit_round_pools = opening
+            .unit_round_pools
+            .iter()
+            .map(|pool_slug| {
+                ids.unit_round_pools.get(pool_slug).copied().ok_or_else(|| {
+                    format!("opening references unknown unit_round_pool {pool_slug:?}")
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+
+        let mut maps = BTreeMap::new();
+        for (scenario_slug, scenario) in &opening.scenarios {
+            let &map_id = ids
+                .scenarios
+                .get(scenario_slug)
+                .ok_or_else(|| format!("missing resolved id for scenario {scenario_slug:?}"))?;
+            let groups = scenario
+                .structure_groups
+                .iter()
+                .map(|g| {
+                    ids.structure_groups.get(g).copied().ok_or_else(|| {
+                        format!("scenario {scenario_slug} references unknown structure group {g:?}")
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            maps.insert(
+                map_id,
+                MapSetup {
+                    groups,
+                    centers: scenario.centers,
+                    reactor_cores: scenario.core_hp.clone(),
+                    max_round: scenario.max_round,
+                },
+            );
+        }
+
+        let mut constructions = BTreeMap::new();
+        for (group_slug, list) in &opening.opening_structures {
+            let &group_id = ids
+                .structure_groups
+                .get(group_slug)
+                .ok_or_else(|| format!("missing resolved id for structure group {group_slug:?}"))?;
+            let entries = list
+                .iter()
+                .map(|c| -> Result<Construction, String> {
+                    let &unit = ids.fortifications.get(&c.structure).ok_or_else(|| {
+                        format!(
+                            "opening structure group {group_slug} references unknown fortification {:?}",
+                            c.structure
+                        )
+                    })?;
+                    Ok(Construction {
+                        unit,
+                        position: c.position,
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            constructions.insert(group_id, entries);
+        }
+
+        Ok(Self {
+            officer_groups,
+            unit_round_pools,
+            maps,
+            constructions,
+        })
     }
 
     fn initialize(&self, seed: i32) -> Initialization {

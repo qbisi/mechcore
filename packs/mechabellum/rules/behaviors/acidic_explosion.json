@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "machine": {
+    "id": "acidic_explosion",
+    "bind": {"kind": "effect"},
+    "initial": "ready",
+    "states": [{"name": "ready"}],
+    "transitions": [
+      {
+        "on": "before_death_explosions",
+        "from": ["ready"],
+        "guard": {"op": "death_effects_active"},
+        "actions": [{"op": "create_terrain", "position": "owner", "source": "param:terrain"}]
+      }
+    ]
+  }
+}

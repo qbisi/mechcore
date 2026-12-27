@@ -1,0 +1,140 @@
+{
+  "deployable": true,
+  "footprint": {"width": 50, "depth": 20},
+  "formation": {
+    "members": 4,
+    "slot_size": 12,
+    "footprint": {"width": 50, "depth": 20}
+  },
+  "domain": "ground",
+  "size": "medium",
+  "max_life": 1149,
+  "collision_radius": 6,
+  "move_speed": 6,
+  "rotate_speed": 50,
+  "has_body": true,
+  "rvo": {"outer_radius": 6.5, "inner_radius": 3, "size": "m", "collider_priority": 4, "priority": 0.004},
+  "price": {"supply": 200, "upgrade_supply": 100, "unlock_supply": 50},
+  "experience": {
+    "upgrade_exp": [1100, 2479, 3918, 4939, 5732, 6379, 6926, 7400],
+    "loot_exp": [50, 150, 250, 350, 450, 550, 650, 750, 850]
+  },
+  "core_score": [50, 50, 50, 50, 50, 50, 50, 50, 50],
+  "skill_slots": {
+    "main": {
+      "order": 0,
+      "role": "main",
+      "scheduling": {"kind": "primary"},
+      "topology": {
+        "layout": "single",
+        "indices": [0, 1],
+        "per_skill": 2
+      },
+      "skill": {
+        "targeting": {
+          "targets": {"ground": true, "air": false},
+          "min_range": 70,
+          "range": 180,
+          "attack_half_angle": 20,
+          "lock_target": false,
+          "quick_switch_target": true
+        },
+        "cadence": {
+          "timing": {
+            "interval": 6.6,
+            "interval_offset": 0,
+            "initial_cooldown": 0,
+            "prepare": 0,
+            "attack_point": 0.9,
+            "backswing": 0,
+            "cooling": 0
+          }
+        },
+        "delivery": {
+          "type": "projectile",
+          "count": 4,
+          "release_interval": 0.15,
+          "speed": 60,
+          "target_offset_radius": 30,
+          "evenly_allocate_targets": false,
+          "extra_search_range": 0,
+          "pre_flight_height": 0,
+          "simulated_motion": false,
+          "interceptible": true,
+          "max_life": 42000
+        },
+        "impact": {"splash_radius": 5.5},
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {"kind": "flat", "value": 772},
+              "projectile_strength": 3
+            }
+          ]
+        }
+      }
+    }
+  },
+  "technologies": {
+    "electromagnetic_explosion": {
+      "supply": 300,
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "on_hit",
+          "cycle": {"domain": "all"},
+          "buff": {
+            "slug": "emp_stormcaller",
+            "duration": 7,
+            "debuff": true,
+            "disable_technology": true,
+            "clear_on_emp": true,
+            "move_speed_rate": -0.4
+          }
+        }
+      ]
+    },
+    "heavy_missile": {
+      "supply": 200,
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "damage_rate": 0.8,
+          "attack_interval_rate": 0.25,
+          "projectile_life_rate": 2
+        }
+      ]
+    },
+    "high_explosive_ammo": {
+      "supply": 150,
+      "effects": [{"type": "stat_modifiers", "damage_rate": -0.5, "splash_range_add": 5}]
+    },
+    "incendiary_bomb": {
+      "supply": 250,
+      "effects": [
+        {"type": "stat_modifiers", "attack_range_add": -15},
+        {
+          "type": "combat_modifier",
+          "kind": "hit_terrain",
+          "terrain": {"kind": "fire", "radius": 5.5, "life_time": 15}
+        }
+      ]
+    },
+    "launcher_overload": {
+      "supply": 250,
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "move_speed_add": 5,
+          "attack_range_add": -30,
+          "attack_interval_rate": -0.5
+        }
+      ]
+    },
+    "range_enhancement": {
+      "supply": 300,
+      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+    }
+  }
+}

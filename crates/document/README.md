@@ -10,10 +10,10 @@ This crate owns
   `PackProfile` resolution (`pack_profile`), RFC 7396 overlay
   merging (including the thin `assets/` file/i18n/visuals container with
   source-pack path rebasing and uniform directory/archive byte reading),
-  declarative `behaviors_v1` FSM schema/compiler
+  declarative `behaviors_v2` FSM schema/compiler
   (`behaviors`), `blake3` catalog fingerprinting, and compiled catalog schemas
   (`pack`, `pack_archive`, `pack_profile`, `assets`, `behaviors`, `skills`,
-  `build_catalog`, `compiled_catalog`, `catalog`),
+  `pack_rules`, `compiled_catalog`, `catalog`),
 - the five document formats—`layout`, `fight`, `state`, `action`, and
   `match`—with canonical serialization, structural diffing, and static
   cross-version migration (`layout`, `fight`, `state`, `match`, `diff`,
@@ -41,7 +41,7 @@ contracts.
 ## Boundaries
 
 - **No embedded game packs or hardcoded version pins**: static rules data is
-  always injected at runtime via `ModPack` (`packs/<id>/data/` and optional
+  always injected at runtime via `ModPack` (`packs/<id>/rules/` and optional
   `compat/`), never baked in with `include_str!` or pinned to a specific
   commercial game build.
 - **No combat simulation or I/O services**: this crate executes no tick-by-tick

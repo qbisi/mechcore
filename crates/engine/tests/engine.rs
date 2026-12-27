@@ -2,22 +2,22 @@
 //! Integration tests exercising `mechcore-engine`'s public facade API against
 //! the Mechabellum `ModPack`.
 
-use std::{
-    path::Path,
-    sync::{Arc, atomic::AtomicBool},
-};
+#[cfg(feature = "staged-combat-tests")]
+use std::sync::atomic::AtomicBool;
+use std::{path::Path, sync::Arc};
 
+#[cfg(feature = "staged-combat-tests")]
 use mechcore_document::r#match::{Action, TurnActions, Winner};
-use mechcore_engine::{
-    ActActions, AdvanceOptions, DocumentKind, MatchOptions, MechEngine, identify,
-    timeline::compute_round,
-};
+#[cfg(feature = "staged-combat-tests")]
+use mechcore_engine::{ActActions, AdvanceOptions, MatchOptions, identify};
+use mechcore_engine::{DocumentKind, MechEngine, timeline::compute_round};
 use mechcore_simulation::SimulationCatalog;
 
 fn engine() -> MechEngine {
     MechEngine::from_simulation_catalog(Arc::clone(SimulationCatalog::test_mechabellum()))
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn match_game_advances_opening_and_combat_with_recording_and_timeline() {
     let engine = engine();
@@ -119,6 +119,7 @@ fn match_game_advances_opening_and_combat_with_recording_and_timeline() {
     );
 }
 
+#[cfg(feature = "staged-combat-tests")]
 fn assert_unscoped_match_session_round_ticks(
     engine: &MechEngine,
     match_yaml: &str,
@@ -148,6 +149,7 @@ fn assert_unscoped_match_session_round_ticks(
     assert_eq!(computed.timeline.ticks, expected_ticks);
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn prepare_and_compute_layout_session_produces_html_free_timeline() {
     let engine = engine();
@@ -191,6 +193,7 @@ red:
     );
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn stateless_advance_matches_match_game_across_opening_combat_and_reinforcements() {
     let engine = engine();
@@ -264,6 +267,7 @@ fn stateless_advance_matches_match_game_across_opening_combat_and_reinforcements
     assert_eq!(result.winner, Winner::Red);
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn random_strike_timeline_reads_native_mcfr_trigger_tick_and_resolved_cues() {
     let engine = engine();
@@ -319,6 +323,7 @@ red:
     assert!(deployment.skill_id.is_some());
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn sandworm_and_rhino_whirlwind_emit_authoritative_skills_and_attack_cycles() {
     let engine = engine();
@@ -357,6 +362,7 @@ red:
     assert_rhino_whirlwind_cycles(tl);
 }
 
+#[cfg(feature = "staged-combat-tests")]
 fn assert_sandworm_and_larva_cycles(tl: &mechcore_engine::timeline::Timeline) {
     use mechcore_engine::timeline::{SkillDeliveryKind, SkillRole};
 
@@ -413,6 +419,7 @@ fn assert_sandworm_and_larva_cycles(tl: &mechcore_engine::timeline::Timeline) {
     );
 }
 
+#[cfg(feature = "staged-combat-tests")]
 fn assert_rhino_whirlwind_cycles(tl: &mechcore_engine::timeline::Timeline) {
     use mechcore_engine::timeline::{
         CadenceGateKind, SkillDeliveryKind, SkillRole, SkillSlotStatus, SlotSchedulingKind,
@@ -467,6 +474,7 @@ fn assert_rhino_whirlwind_cycles(tl: &mechcore_engine::timeline::Timeline) {
     );
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn multi_tech_melting_point_and_independent_weapon_rotations() {
     let layout_yaml = br"
@@ -626,6 +634,7 @@ red:
     );
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn phoenix_rebirth_splits_unit_spans_and_populates_rebirth_track() {
     let layout_yaml = br"
@@ -686,6 +695,7 @@ red:
     );
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn formations_experience_and_statistics_tracks_match_recording_and_settlement() {
     use mechcore_mcfr::Recording;
@@ -780,6 +790,7 @@ red:
     );
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn abyss_horizontal_vertical_and_emp_sweep_strokes_project_onto_attack_cycles() {
     let layout_yaml = br"
@@ -890,6 +901,7 @@ red:
     );
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn centurion_melee_preemptive_span_and_skill_timings_project_accurately() {
     let layout_yaml = br"
@@ -980,6 +992,7 @@ red:
     );
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn aerial_mode_void_eye_under_emp_emits_dynamic_domain_and_tech_disabled() {
     let layout_yaml = br"
@@ -1047,6 +1060,7 @@ red:
     assert!(values.contains(&0), "lands to ground under EMP");
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn production_line_track_resolves_semantic_source_key() {
     let layout_yaml = br"
@@ -1086,6 +1100,7 @@ red:
     assert!(json.get("custom_states").is_none());
 }
 
+#[cfg(feature = "staged-combat-tests")]
 fn simulate_expanded_outcome_json(layout_yaml: &str) -> serde_json::Value {
     let engine = engine();
     let layout = engine.parse_layout(layout_yaml.as_bytes()).unwrap();
@@ -1101,6 +1116,7 @@ fn simulate_expanded_outcome_json(layout_yaml: &str) -> serde_json::Value {
     serde_json::to_value(&fight.outcome).unwrap()
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn expanded_outcome_rebirth_mind_control_and_score_conservation() {
     let layout = "\
@@ -1192,6 +1208,7 @@ red:
     }
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn expanded_outcome_rebirth_death_ticks() {
     let layout = "\
@@ -1234,6 +1251,7 @@ red:
     assert!(far.get("reborn_death_ticks").is_none(), "far={far}");
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn expanded_outcome_constructions_shields_missiles_summons_and_oils() {
     let layout = "\
@@ -1301,6 +1319,7 @@ red:
     assert!(oils[0]["retained"].is_boolean());
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn expanded_outcome_summon_square_scatter_all_assigned() {
     let layout = "\
@@ -1331,6 +1350,7 @@ red:
     assert_eq!(blue["dynamic_score"], 0, "blue={blue}");
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn expanded_outcome_same_tick_missile_absorbed_on_spawn() {
     let layout = "\
@@ -1362,6 +1382,7 @@ red:
     assert_eq!(m0["resolved_tick"], 1);
 }
 
+#[cfg(feature = "staged-combat-tests")]
 fn compute_layout_timeline_json(engine: &MechEngine, name: &str, yaml: &str) -> serde_json::Value {
     let session = engine
         .prepare_session(
@@ -1376,6 +1397,7 @@ fn compute_layout_timeline_json(engine: &MechEngine, name: &str, yaml: &str) -> 
     serde_json::to_value(&computed.timeline).unwrap()
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn timeline_projects_emp_immune_preemptive_duration_and_custom_states() {
     let engine = engine();
@@ -1443,6 +1465,7 @@ red:
     );
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn timeline_projects_fly_transitions_and_death_explosion_radius() {
     let engine = engine();

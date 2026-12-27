@@ -1,0 +1,30 @@
+{
+  "default_scenario": "arena_default",
+  "starters": {
+    "vanguard_squad": {
+      "units": ["trooper", "sniper"],
+      "core_hp_delta": 0
+    }
+  },
+  "specialist_groups": {
+    "group_1": ["elite_sniper_officer", "supply_officer"]
+  },
+  "unit_round_pools": ["pool_1"],
+  "scenarios": {
+    "arena_default": {
+      "map": "arena_default",
+      "structure_groups": ["group_71"],
+      "centers": [{"x": 0, "y": -160}, {"x": 0, "y": -160}],
+      "core_hp": [4000],
+      "max_round": 40
+    }
+  },
+  "opening_structures": {
+    "group_71": [
+      {
+        "structure": "defensive_wall",
+        "position": {"x": 140, "y": 105}
+      }
+    ]
+  }
+}

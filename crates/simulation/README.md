@@ -3,43 +3,64 @@
 Pure deterministic single-round combat simulation kernel.
 
 Given a runtime-compiled `SimulationCatalog` (from a `ModPack`) and a validated
-`Layout`, this crate executes tick-by-tick fixed-point combat and produces an
-MCFR recording, streaming observation, zero-tick deployment preview, or
-recording divergence comparison with uniform cooperative cancellation.
+`Layout`, this crate executes tick-by-tick Q32.32 fixed-point combat and
+produces an MCFR recording, streaming observation, zero-tick deployment
+preview, or recording divergence comparison with uniform cooperative
+cancellation.
 
-This crate owns
+## Architecture
 
-- pre-battle preparation: read-only unit/tower/map specs, three-layer attribute
-  overlays (`data`), layout compilation (`layout/`), and pre-battle modifier
-  assembly (`modifier/`),
-- the deterministic combat kernel (`fight/`): fixed-order tick loop, Q32.32
-  fixed-point math, spatial search, motion and RVO steering, unified weapon
-  skill state machines, declarative `ModPack` FSM runtime (`fight/fsm.rs`),
-  single-pipeline damage resolution, shields, terrains, buffs, rebirths, and
-  battle statistics, and
-- optional Cargo features (all opt-in, `default = []`): `archive` (enables
+`crates/simulation` separates pre-battle preparation, an immutable
+deterministic core kernel, and extensible combat subsystems:
+
+- **Pre-battle preparation & compilation** (`compiled_catalog`, `rules`, `data`,
+  `layout/`, `modifier/`): compiles read-only world/entity/structure/map specs
+  from `CompiledCatalog`, translates neutral `effects[]` and `UnitFilter`
+  declarations into source-tagged three-channel stat overlays, and validates
+  layouts fail-closed.
+- **Immutable core kernel** (`fight/`): Q32.32 fixed-point and 2D/3D vector
+  math (`math`), formation deployment and initial facing (`deploy`),
+  deterministic spatial quadtrees and target scoring (`search`), motion
+  controllers, 4-tick RVO steering, huge-unit structure pathfinding, and
+  neutral crystal collisions (`motion`, `rvo`, `path_finding`,
+  `building_collide`, `building_damage`), tick scheduling and callback timers
+  (`run`, `timers`), experience/statistics/identity tracking (`experience`,
+  `statistics`, `identities`), streaming observation (`observe`), and zero-tick
+  preview (`preview`).
+- **Extensible combat subsystems & hook points** (`fight/`): lean entity state
+  and unified `Attacker` owner view (`mech`, `attacker`), skill state machines
+  and delivery pipelines (`skill/`, `projectile`, `sweep`, `control`,
+  `underground`), single-pipeline damage resolution (`damage`), timed buff
+  channel and base tower rules (`buff`, `tower`), plus ordered tick-phase and
+  damage/lifecycle hook points where staged capabilities attach via side tables.
+- **Optional Cargo features** (all opt-in, `default = []`): `archive` (enables
   on-disk MCFR archive output via `mechcore-mcfr/archive`) and `parallel`
-  (enables Rayon worker parallelism without altering combat determinism or
-  content hashes).
+  (enables deterministic Rayon worker parallelism without altering combat
+  hashes).
 
-[architecture.md](../../docs/spec/simulation/architecture.md) holds the
-architectural invariants and fidelity boundaries, and
-[unit.md](../../docs/spec/modpack/unit.md) holds the unit
-baseline configuration contract.
+Public entry points stay stable behind `SimulationCatalog`, `simulate`,
+`simulate_into`, `simulate_into_pipelined`, `compare_recording`, `Record`,
+`SimulationOptions`, `Parallelism`, `ObservationPlan`, and `Error`.
+
+[architecture.md](../../docs/spec/simulation/architecture.md) defines the
+architectural invariants, tick pipeline order, RNG stream contract, and
+fidelity boundaries; [pack.md](../../docs/spec/modpack/pack.md),
+[unit.md](../../docs/spec/modpack/unit.md), and
+[skills.md](../../docs/spec/modpack/skills.md) define the `ModPack` data
+contracts.
 
 ## Boundaries
 
-- **Deterministic and fail-closed**: subsystem step ordering and entity
-  iteration are strictly deterministic (never hash-map order). Unsupported
-  mechanisms, entity combinations, or pack configurations fail closed by name
-  rather than approximating behavior.
-- **Neutral engine primitives only**: combat rules flow through shared,
-  pack-driven primitives and modifier/buff channels—no embedded game packs, no
-  hardcoded commercial unit/skill IDs, no repository version pins, and no
-  reverse-engineering identifiers.
+- **Deterministic and fail-closed**: subsystem step ordering, RNG stream
+  consumption, and entity iteration are strictly deterministic (never hash-map
+  order). Unsupported effects, entities, or layout features fail closed by name
+  with collected diagnostics rather than approximating behavior.
+- **Neutral engine primitives only**: combat rules flow strictly through
+  pack-driven neutral primitives, source-tagged overlays, and typed hook
+  points—no embedded game packs, no hardcoded commercial entity IDs or slugs,
+  no repository version pins, and no reverse-engineering identifiers.
 - **Single-round scope**: this crate has no cross-round match state, no CLI, no
   network/IPC layer, and reads nothing under the repository's root `tests/`.
-- **Testing**: keep pack-independent kernel tests (math, RVO, spatial search)
-  runnable under default features, and assert structural or relative invariants
-  (such as recovery tick offsets or obstacle deflection against an open-field
-  baseline) when exercising combat behavior.
+- **Testing**: keep pack-independent kernel tests (fixed-point math, RVO,
+  spatial search, overlays, streaming sinks) runnable under default features,
+  and assert concrete structural or relative invariants for combat tests.

@@ -22,7 +22,6 @@ use serde::{Deserialize, Serialize};
 use yaml_serde::{Mapping, Value};
 
 use crate::CompiledCatalog;
-use crate::build_catalog::AliasesCatalog;
 use crate::compile::compile_layout;
 use crate::economy::Economy;
 use crate::layout::{Experience, Layout, StaticPlacement};
@@ -31,6 +30,7 @@ use crate::r#match::{
     Turn, TurnActions,
 };
 use crate::opening::{Stated, StatedOpening, StatedSide};
+use crate::pack_rules::AliasesCatalog;
 
 /// One entity rename applied from `catalogs/aliases.json` during migration.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -97,8 +97,8 @@ impl ReportCollector {
 
     fn check_retired_officer(&mut self, catalog: &CompiledCatalog, name: &str) {
         if catalog
-            .raw
-            .officers
+            .rules
+            .specialists
             .get(name)
             .is_some_and(|row| row.retired)
         {
@@ -108,7 +108,7 @@ impl ReportCollector {
 
     fn check_retired_equipment(&mut self, catalog: &CompiledCatalog, name: &str) {
         if catalog
-            .raw
+            .rules
             .equipments
             .get(name)
             .is_some_and(|row| row.retired)
@@ -119,8 +119,8 @@ impl ReportCollector {
 
     fn check_retired_commander_skill(&mut self, catalog: &CompiledCatalog, name: &str) {
         if catalog
-            .raw
-            .commander_skills
+            .rules
+            .powers
             .get(name)
             .is_some_and(|row| row.retired)
         {
@@ -139,11 +139,7 @@ impl ReportCollector {
             .names
             .unit_card_ids
             .get(&(card_name.to_owned(), round))
-            && catalog
-                .raw
-                .unit_reinforcements
-                .iter()
-                .any(|row| row.id == id && row.retired)
+            && catalog.is_retired_unit_card(id)
         {
             self.record_retired(card_name);
         }
@@ -2430,12 +2426,15 @@ red: {reactor_core: 1500}
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let catalog = crate::CompiledCatalog::test_mechabellum();
         let retired_card = catalog
-            .raw
-            .unit_reinforcements
+            .rules
+            .primary_mode()
+            .unwrap()
+            .reinforcements
+            .unit_cards
             .iter()
             .find(|c| c.retired && c.from_round == 4)
-            .expect("retired.json holds a round 4 unit card");
-        let (unit_name, _) = catalog.unit_type_from_id(retired_card.unit).unwrap();
+            .expect("unit_cards holds a retired round 4 unit card");
+        let unit_name = retired_card.unit.as_str();
         let card_name = format!(
             "{unit_name}_{}x_lv{}",
             retired_card.squads, retired_card.level

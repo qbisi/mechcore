@@ -1,0 +1,103 @@
+{
+  "territories": [
+    {
+      "main_region": 1,
+      "regions": [
+        {
+          "id": 1,
+          "x_min": -300,
+          "y_min": -310,
+          "width": 600,
+          "height": 300,
+          "facing": "forward",
+          "active_round": 2
+        },
+        {
+          "id": 2,
+          "x_min": -360,
+          "y_min": 10,
+          "width": 60,
+          "height": 300,
+          "facing": "right",
+          "active_round": 2
+        },
+        {
+          "id": 3,
+          "x_min": 300,
+          "y_min": 10,
+          "width": 60,
+          "height": 300,
+          "facing": "left",
+          "active_round": 2
+        }
+      ]
+    },
+    {
+      "main_region": 4,
+      "regions": [
+        {
+          "id": 4,
+          "x_min": -300,
+          "y_min": 10,
+          "width": 600,
+          "height": 300,
+          "facing": "back",
+          "active_round": 2
+        },
+        {
+          "id": 5,
+          "x_min": -360,
+          "y_min": -310,
+          "width": 60,
+          "height": 300,
+          "facing": "right",
+          "active_round": 2
+        },
+        {
+          "id": 6,
+          "x_min": 300,
+          "y_min": -310,
+          "width": 60,
+          "height": 300,
+          "facing": "left",
+          "active_round": 2
+        }
+      ]
+    }
+  ],
+  "towers": [
+    {"team": 0, "structure": "energy_tower", "x": -140, "z": -170},
+    {"team": 0, "structure": "research_center", "x": 140, "z": -170},
+    {"team": 1, "structure": "research_center", "x": -140, "z": 170},
+    {"team": 1, "structure": "energy_tower", "x": 140, "z": 170}
+  ],
+  "crystals": [
+    {"x": -279, "z": -496, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": -279, "z": -482, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": -279, "z": -469, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": -279, "z": -457, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": 289, "z": -31, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": 289, "z": -25, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": 276, "z": -18, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": 289, "z": -18, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": -276, "z": -17, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": -261, "z": -17, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": -289, "z": 16, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": -276, "z": 16, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": 276, "z": 16, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": 289, "z": 16, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": -261, "z": 16, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": -289, "z": 22, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": -276, "z": 22, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": -262, "z": 22, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": 276, "z": 22, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": 289, "z": 22, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": -289, "z": 28, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": -276, "z": 28, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": -262, "z": 28, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": -685, "z": 139, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": -655, "z": 1013, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": 82, "z": 1451, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1},
+    {"x": 764, "z": 1510, "radius": 5, "collider_priority": 1, "life": 1, "strength": 1}
+  ]
+}

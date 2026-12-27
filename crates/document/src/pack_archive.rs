@@ -28,8 +28,8 @@ use crate::assets::validate_single_source_assets;
 use crate::pack::path_to_forward_slashes;
 #[cfg(feature = "archive")]
 use crate::pack::{
-    ModPack, PackKind, PackManifest, PackSource, ensure_overlay_non_empty, load_optional_behaviors,
-    load_optional_compat_value, load_overlay_data_value,
+    ModPack, PackKind, PackManifest, PackSource, ensure_overlay_non_empty,
+    load_optional_compat_value, load_overlay_rules_value,
 };
 
 /// Maximum number of entries admitted inside a `.mpack` archive.
@@ -233,6 +233,30 @@ impl PackArchive {
         normalize_lookup_path(rel_path).is_some_and(|key| self.dirs.contains(&key))
     }
 
+    pub(crate) fn list_subdirs(&self, rel_dir: &Path) -> Result<Vec<String>, String> {
+        let key = normalize_lookup_path(rel_dir).ok_or_else(|| {
+            format!(
+                "{}: invalid relative directory {}",
+                self.path.display(),
+                rel_dir.display()
+            )
+        })?;
+        let prefix = format!("{key}/");
+        let dirs = self
+            .dirs
+            .iter()
+            .filter_map(|entry| {
+                let rest = entry.strip_prefix(&prefix)?;
+                if !rest.is_empty() && !rest.contains('/') {
+                    Some(rest.to_owned())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        Ok(dirs)
+    }
+
     pub(crate) fn list_json_files(&self, rel_dir: &Path) -> Result<Vec<PathBuf>, String> {
         let key = normalize_lookup_path(rel_dir).ok_or_else(|| {
             format!(
@@ -330,7 +354,7 @@ pub fn inspect_pack(path: impl AsRef<Path>) -> Result<PackInspection, String> {
             let has_assets = loaded.load_assets()?.is_some();
             let has_compat = load_optional_compat_value(&mut source, &manifest, "aliases.json")?
                 .is_some()
-                || load_optional_compat_value(&mut source, &manifest, "retired.json")?.is_some();
+                || load_optional_compat_value(&mut source, &manifest, "native_ids.json")?.is_some();
             let compat_build = loaded.manifest.effective_compat_build().to_owned();
             Ok(PackInspection {
                 id: loaded.manifest.id,
@@ -348,11 +372,10 @@ pub fn inspect_pack(path: impl AsRef<Path>) -> Result<PackInspection, String> {
         }
         PackKind::Overlay => {
             ensure_overlay_non_empty(&source, &manifest)?;
-            let has_data = load_overlay_data_value(&mut source, &manifest)?.is_some();
+            let has_data = load_overlay_rules_value(&mut source, &manifest)?.is_some();
             let has_compat = load_optional_compat_value(&mut source, &manifest, "aliases.json")?
                 .is_some()
-                || load_optional_compat_value(&mut source, &manifest, "retired.json")?.is_some();
-            let _ = load_optional_behaviors(&mut source, &manifest)?;
+                || load_optional_compat_value(&mut source, &manifest, "native_ids.json")?.is_some();
             let has_assets = validate_single_source_assets(&mut source, &manifest)?;
             let compat_build = manifest.effective_compat_build().to_owned();
             Ok(PackInspection {
@@ -815,15 +838,15 @@ mod tests {
 
         // Build a rule overlay .mpack.
         let rule_overlay_dir = tmp.path().join("fast_sniper");
-        fs::create_dir_all(rule_overlay_dir.join("data")).expect("mkdir");
+        fs::create_dir_all(rule_overlay_dir.join("rules/entities/units")).expect("mkdir");
         fs::write(
             rule_overlay_dir.join("pack.json"),
-            r#"{"schema_version":1,"kind":"overlay","id":"fast-sniper","version":"1.0.0","extends":"reference","data_dir":"data"}"#,
+            r#"{"schema_version":2,"kind":"overlay","id":"fast-sniper","version":"1.0.0","extends":"reference","rules_dir":"rules"}"#,
         )
         .expect("write");
         fs::write(
-            rule_overlay_dir.join("data/units.json"),
-            r#"{"units":{"sniper":{"max_life":2600}}}"#,
+            rule_overlay_dir.join("rules/entities/units/sniper.json"),
+            r#"{"max_life":2600}"#,
         )
         .expect("write");
         let rule_overlay_mpack = tmp.path().join("fast-sniper.mpack");
@@ -837,7 +860,7 @@ mod tests {
         fs::create_dir_all(asset_overlay_dir.join("assets/i18n")).expect("mkdir");
         fs::write(
             asset_overlay_dir.join("pack.json"),
-            r#"{"schema_version":1,"kind":"overlay","id":"alt-skin","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
+            r#"{"schema_version":2,"kind":"overlay","id":"alt-skin","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
         )
         .expect("write");
         fs::write(
@@ -874,7 +897,7 @@ mod tests {
             ModPack::load_with_overlays(&base_mpack, &[&rule_overlay_mpack, &asset_overlay_mpack])
                 .expect("both overlays");
         assert_ne!(base_only.fingerprint, with_both.fingerprint);
-        assert_eq!(with_both.catalog.units["sniper"].max_life, 2600);
+        assert_eq!(with_both.rules.units["sniper"].max_life, 2600);
     }
 
     #[test]

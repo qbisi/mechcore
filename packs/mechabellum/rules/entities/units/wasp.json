@@ -1,0 +1,158 @@
+{
+  "deployable": true,
+  "footprint": {"width": 50, "depth": 20},
+  "formation": {
+    "members": 12,
+    "slot_size": 8,
+    "footprint": {"width": 50, "depth": 20}
+  },
+  "domain": "air",
+  "size": "small",
+  "max_life": 311,
+  "collision_radius": 3.5,
+  "move_speed": 16,
+  "rotate_speed": 120,
+  "has_body": false,
+  "rvo": {"outer_radius": 3.5, "inner_radius": 2, "size": "s", "collider_priority": 4, "priority": 0.004},
+  "price": {"supply": 200, "upgrade_supply": 100, "unlock_supply": 50},
+  "experience": {
+    "upgrade_exp": [900, 2028, 3206, 4041, 4689, 5219, 5667, 6055],
+    "loot_exp": [17, 51, 85, 119, 153, 187, 221, 255, 289]
+  },
+  "core_score": [17, 17, 17, 17, 17, 17, 17, 17, 17],
+  "skill_slots": {
+    "main": {
+      "order": 0,
+      "role": "main",
+      "scheduling": {"kind": "primary"},
+      "topology": {
+        "layout": "single",
+        "indices": [0],
+        "per_skill": 1
+      },
+      "skill": {
+        "targeting": {
+          "targets": {"ground": true, "air": true},
+          "range": 50,
+          "attack_half_angle": 20,
+          "lock_target": true,
+          "quick_switch_target": true
+        },
+        "cadence": {
+          "timing": {
+            "interval": 1.4,
+            "interval_offset": 0.4,
+            "initial_cooldown": 0,
+            "prepare": 0,
+            "attack_point": 0,
+            "backswing": 1.5,
+            "cooling": 0
+          }
+        },
+        "delivery": {
+          "type": "projectile",
+          "count": 1,
+          "release_interval": 0,
+          "speed": 250,
+          "target_offset_radius": 0,
+          "evenly_allocate_targets": false,
+          "extra_search_range": 0,
+          "pre_flight_height": 0,
+          "simulated_motion": false,
+          "interceptible": false,
+          "max_life": 0
+        },
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {"kind": "flat", "value": 202},
+              "projectile_strength": 3
+            }
+          ]
+        }
+      }
+    }
+  },
+  "technologies": {
+    "aerial_specialization": {
+      "supply": 200,
+      "effects": [{"type": "targeting_rule", "air_score_offset": 30, "air_damage_rate": 0.9}]
+    },
+    "armor_piercing_bullets": {
+      "supply": 100,
+      "effects": [{"type": "stat_modifiers", "damage_rate": 0.5}]
+    },
+    "electromagnetic_shot": {
+      "supply": 100,
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "on_hit",
+          "cycle": {"domain": "all"},
+          "buff": {
+            "slug": "emp_wasp",
+            "duration": 2,
+            "debuff": true,
+            "disable_technology": true,
+            "clear_on_emp": true,
+            "move_speed_rate": -0.4
+          }
+        }
+      ]
+    },
+    "elite_marksman": {
+      "supply": 400,
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "damage_rate": [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25],
+          "attack_range_add": [5, 10, 15, 20, 25, 30, 35, 40, 45]
+        }
+      ]
+    },
+    "energy_shield": {
+      "supply": 300,
+      "effects": [{"type": "personal_shield", "life_rate": 1}]
+    },
+    "ground_specialization": {
+      "supply": 200,
+      "effects": [{"type": "targeting_rule", "ground_damage_rate": 2}]
+    },
+    "high_explosive_ammo": {
+      "supply": 100,
+      "effects": [{"type": "stat_modifiers", "damage_rate": -0.3, "splash_range_add": 7}]
+    },
+    "ignite": {
+      "supply": 100,
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "on_hit",
+          "probability": 0.35,
+          "cycle": {"domain": "all"},
+          "buff": {
+            "slug": "ignite_burn",
+            "duration": 2,
+            "step_time": 0.5,
+            "debuff": true,
+            "disable_recover": true,
+            "clear_on_emp": true,
+            "life_change_rate": -0.03
+          }
+        }
+      ]
+    },
+    "jump_drive": {
+      "supply": 100,
+      "effects": [
+        {"type": "stat_modifiers", "move_speed_add": 5},
+        {"type": "deployment_trait", "trait": "free_redeploy"}
+      ]
+    },
+    "range_enhancement": {
+      "supply": 300,
+      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+    }
+  }
+}

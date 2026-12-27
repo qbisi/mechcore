@@ -11,13 +11,19 @@ through `uv run --with`. `check/check-scripts.sh` is POSIX `sh`.
 | Directory | Scripts | What they work on |
 | --- | --- | --- |
 | [`arena/`](arena/) | `random-player.py`, `game-ai-player.py`, `bot_round.py` | Two reference bots and their shared pure-stdlib Python 3 JSON-RPC 2.0 client. The random bot buys legal placements; the game AI models the game's computer opponent over expanded pure-JSON `problem` inputs. |
-| [`check/`](check/) | `check-core-clean.py`, `check-docs.py`, `check-fixture-readers.py`, `check-scripts.sh` | the repository itself: core cleanliness / leak checks (`--report`, `--baseline`, `--strict`), doc/pack validation (auto-skipping optional commercial checks when absent), `check-fixture-readers.py` holding that no crate reads root `tests/`, and fixture verification |
+| [`check/`](check/) | `check-core-clean.py`, `check-docs.py`, `check-fixture-readers.py`, `check-scripts.sh`, `staged-gate.txt` | the repository itself: core cleanliness / leak checks (`--report`, `--baseline`, `--strict`), doc/pack validation (auto-skipping optional commercial checks when absent), `check-fixture-readers.py` holding that no crate reads root `tests/`, fixture verification (`--manifest` / `--expect-refused`), and the ratcheting staged-gate manifest |
 | this directory | `mechcore_rpc.py` | pure-stdlib JSON-RPC 2.0 client for `mechcore rpc` |
 | [`benchmark/`](benchmark/) | `compare.py`, `suite.py`, `comment.py` | [performance comparisons](#performance-comparisons) for local binaries and the optional PR report |
 
 `check/check-scripts.sh` verifies every tracked fight fixture in parallel (or
-only the tracked paths matching optional pathspec arguments) and
-keeps a report for every fixture under a fresh run directory in
+only the tracked paths matching optional pathspec arguments) with default
+concurrency capped at `min(nproc, 16)` (overridable via `JOBS` or
+`MECHCORE_JOBS`). During staged refactors it also supports `--manifest <file>`
+to require 100% passes on an active subset (such as `check/staged-gate.txt`)
+and `--expect-refused <file> [<pathspec>...]` to assert that every unlisted
+tracked `kind: fight` fixture fails closed with a structured simulator refusal
+(failing on unexpected passes, diffs, or panics to enforce a monotonic ratchet).
+It keeps a report for every fixture under a fresh run directory in
 `work/check/fixtures/`, or `FIXTURE_REPORT_DIR` when set. It prints complete
 JSON reports in fixture-path order after the workers finish. `results.jsonl`
 holds every report, `failures.jsonl` the failed ones, and `status.tsv` and
