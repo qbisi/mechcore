@@ -33,6 +33,7 @@ pub(super) fn placement(
         world_z,
         rotation: if team == 0 { 0 } else { 180_000 },
         rotated: false,
+        travelling: false,
         level: 1,
         exp: 0,
         experience_rate: crate::data::ExperienceRate::default(),

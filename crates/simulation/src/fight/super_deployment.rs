@@ -1,0 +1,455 @@
+//! Delayed flank/ambush deployment arrival state.
+//!
+//! Units deployed with `travelling = true` start on the battlefield at their
+//! configured fraction of maximum life, without an RVO steering agent, and
+//! with their skills disabled until arrival. While travelling they remain
+//! targetable and damageable, recover life once per second in transit, and
+//! activate their RVO agents and skills together once their team's travel
+//! timer completes.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::rules::SuperDeploymentConfig;
+
+use super::{
+    ActorMap, NATIVE_LOGIC_DELTA_Q32, Q32_ONE, Simulation,
+    math::{fpoint_greater_or_equal, q32_div, q32_raw_mul as q32_mul},
+};
+
+/// Per-team delayed deployment travel state.
+#[derive(Debug, Clone)]
+struct TeamTravel {
+    /// Units still travelling for this team, in ascending unit-ID activation order.
+    units: Vec<u64>,
+    /// Elapsed travel time in Q32.32 seconds.
+    travelled_q32: i64,
+    /// Periodic 1-second healing accumulator in Q32.32 seconds.
+    recovery_q32: i64,
+    /// Total travel duration in Q32.32 seconds.
+    duration_q32: i64,
+    /// Initial life share on fight start in Q32.32.
+    life_rate_q32: i64,
+}
+
+/// Side-table tracking flank/ambush travelling units without enlarging `Actor`.
+#[derive(Debug, Clone, Default)]
+pub(in crate::fight) struct SuperDeploymentSystem {
+    teams: BTreeMap<u32, TeamTravel>,
+    /// Fast membership table of currently travelling unit IDs.
+    travelling: BTreeSet<u64>,
+}
+
+impl SuperDeploymentSystem {
+    /// Initializes delayed deployment state for all travelling units, setting
+    /// their opening life share from `config`.
+    pub(in crate::fight) fn enter(actors: &mut ActorMap, config: SuperDeploymentConfig) -> Self {
+        let mut system = Self::default();
+        for actor in actors.values_mut() {
+            if !actor.placement.travelling {
+                continue;
+            }
+            let unit_id = actor.placement.unit_id;
+            actor.searched_attack = false;
+            let max_life_q32 = actor.stats.max_life() << 32;
+            actor.life = q32_mul(max_life_q32, config.life_rate_q32) >> 32;
+            let team = actor.placement.team;
+            system
+                .teams
+                .entry(team)
+                .or_insert_with(|| TeamTravel {
+                    units: Vec::new(),
+                    travelled_q32: 0,
+                    recovery_q32: 0,
+                    duration_q32: config.travel_time_q32,
+                    life_rate_q32: config.life_rate_q32,
+                })
+                .units
+                .push(unit_id);
+            system.travelling.insert(unit_id);
+        }
+        system
+    }
+
+    /// Returns whether `unit_id` is still in deployment travel.
+    #[inline]
+    pub(in crate::fight) fn is_travelling(&self, unit_id: u64) -> bool {
+        !self.travelling.is_empty() && self.travelling.contains(&unit_id)
+    }
+
+    /// Returns whether no units are currently travelling.
+    #[inline]
+    pub(in crate::fight) fn is_empty(&self) -> bool {
+        self.travelling.is_empty()
+    }
+}
+
+impl Simulation {
+    /// Returns whether `unit_id` is still in delayed flank/ambush travel.
+    #[inline]
+    pub(in crate::fight) fn is_travelling(&self, unit_id: u64) -> bool {
+        self.super_deployment.is_travelling(unit_id)
+    }
+
+    /// Advances travel timers, applies 1-second transit healing to living
+    /// travelling units, and finishes travel when duration is reached.
+    pub(in crate::fight) fn step_super_deployment(&mut self) {
+        if self.super_deployment.is_empty() {
+            return;
+        }
+        let teams = self
+            .super_deployment
+            .teams
+            .keys()
+            .copied()
+            .collect::<Vec<_>>();
+        for team in teams {
+            let travel = self
+                .super_deployment
+                .teams
+                .get_mut(&team)
+                .expect("a side's travel is kept");
+            if travel.units.is_empty() {
+                continue;
+            }
+            travel.travelled_q32 = travel.travelled_q32.saturating_add(NATIVE_LOGIC_DELTA_Q32);
+            travel.recovery_q32 = travel.recovery_q32.saturating_add(NATIVE_LOGIC_DELTA_Q32);
+            if fpoint_greater_or_equal(travel.recovery_q32, Q32_ONE) {
+                travel.recovery_q32 -= Q32_ONE;
+                let (units, life_rate, travel_time) = (
+                    travel.units.clone(),
+                    travel.life_rate_q32,
+                    travel.duration_q32,
+                );
+                for unit_id in units {
+                    let actor = self
+                        .actors
+                        .get_mut(&unit_id)
+                        .expect("a travelling unit is an actor");
+                    // Zero-life units remain listed until death callbacks run,
+                    // but transit healing skips dead units.
+                    if !actor.alive() {
+                        continue;
+                    }
+                    let max_life = actor.stats.max_life();
+                    let healed =
+                        q32_div(q32_mul(max_life << 32, Q32_ONE - life_rate), travel_time) >> 32;
+                    actor.life = actor.life.saturating_add(healed).min(max_life);
+                }
+            }
+            let finished = {
+                let travel = &self.super_deployment.teams[&team];
+                fpoint_greater_or_equal(travel.travelled_q32, travel.duration_q32)
+            };
+            if finished {
+                self.finish_travel(team);
+            }
+        }
+    }
+
+    /// Exits travel and removes a unit when its death callback runs.
+    pub(in crate::fight) fn super_deployment_on_dead(&mut self, unit_id: u64) {
+        if !self.super_deployment.is_travelling(unit_id) {
+            return;
+        }
+        let team = self
+            .super_deployment
+            .teams
+            .iter()
+            .find_map(|(&team, travel)| travel.units.contains(&unit_id).then_some(team));
+        if let Some(team) = team {
+            self.exit_travel(unit_id);
+            self.super_deployment
+                .teams
+                .get_mut(&team)
+                .expect("a side's travel is kept")
+                .units
+                .retain(|&id| id != unit_id);
+        }
+    }
+
+    /// Activates RVO agents and exits travel for all arriving units on `team`.
+    fn finish_travel(&mut self, team: u32) {
+        let units = std::mem::take(
+            &mut self
+                .super_deployment
+                .teams
+                .get_mut(&team)
+                .expect("a side's travel is kept")
+                .units,
+        );
+        for unit_id in units {
+            let actor = self
+                .actors
+                .get_mut(&unit_id)
+                .expect("a travelling unit is an actor");
+            actor.rvo_max_speed_q32 = actor.stats.move_speed_q32();
+            actor.motion.next_max_speed_q32 = actor.rvo_max_speed_q32;
+            actor.motion.rvo_tree_x_q32 = actor.x_q32;
+            actor.motion.rvo_tree_z_q32 = actor.z_q32;
+            self.rvo.new_agents.insert(unit_id);
+            self.rvo.added_units.push(unit_id);
+            self.exit_travel(unit_id);
+        }
+    }
+
+    /// Exits travel for all remaining travelling units on fight end without
+    /// activating RVO agents.
+    pub(in crate::fight) fn end_super_deployment(&mut self) {
+        if self.super_deployment.is_empty() {
+            return;
+        }
+        let teams = self
+            .super_deployment
+            .teams
+            .keys()
+            .copied()
+            .collect::<Vec<_>>();
+        for team in teams {
+            let units = std::mem::take(
+                &mut self
+                    .super_deployment
+                    .teams
+                    .get_mut(&team)
+                    .expect("a side's travel is kept")
+                    .units,
+            );
+            for unit_id in units {
+                self.exit_travel(unit_id);
+            }
+        }
+    }
+
+    /// Clears a unit's travelling state upon arrival, death, or fight end.
+    fn exit_travel(&mut self, unit_id: u64) {
+        self.super_deployment.travelling.remove(&unit_id);
+        // Future hooks: restore withheld overlays (armor/search-range),
+        // activate effect providers, and reapply EMP technology disable.
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{path::Path, sync::atomic::AtomicBool};
+
+    use mechcore_mcfr::Recording;
+
+    use crate::{ObservationPlan, Record, SimulationCatalog, SimulationOptions, simulate};
+
+    fn reference_catalog() -> SimulationCatalog {
+        let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+        SimulationCatalog::load_pack(pack_dir).expect("reference pack compiles")
+    }
+
+    #[test]
+    fn travelling_unit_starts_at_configured_life_heals_per_second_and_arrives_at_tick_161() {
+        let sim = reference_catalog();
+        // Blue sniper deploys on the left flank (travelling: true); red brawler
+        // starts far away on the opposite edge so the traveller survives transit.
+        let yaml = br"kind: layout
+round: 2
+seed: 42
+blue:
+  units:
+  - {name: sniper, index: 0, position: {x: -330, y: 260}, travelling: true}
+red:
+  units:
+  - {name: brawler, index: 0, position: {x: -265, y: -285}}
+";
+        let layout = sim.document.parse_layout_yaml(yaml).expect("parse layout");
+
+        let plan = ObservationPlan::parse(
+            Some(serde_json::json!({"tick": 0})),
+            Some(serde_json::json!({"preview": "preview"})),
+        )
+        .expect("preview observation plan");
+        let cancel = AtomicBool::new(false);
+        let obs = plan
+            .run(&sim, &layout, &cancel)
+            .expect("deployment preview succeeds");
+        let preview_json = &obs.values["preview"];
+        let blue_obj = preview_json["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|obj| obj["id"] == "blue/unit/0")
+            .expect("blue formation in preview");
+        assert_eq!(blue_obj["members"][0]["travelling"], true);
+        assert!(
+            blue_obj["locks"].as_array().unwrap().is_empty(),
+            "travelling units must not emit preview lock edges"
+        );
+
+        let result = simulate(&sim, &layout, Record::Memory, &SimulationOptions::default())
+            .expect("travelling fight succeeds");
+        let recording = result.recording.expect("memory recording");
+        assert!(
+            recording.terminal_tick() > 161,
+            "expected fight to pass arrival tick 161, ended at {}",
+            recording.terminal_tick()
+        );
+
+        let s0 = recording.state(0).expect("S(0)");
+        let blue_s0 = s0
+            .live_units
+            .iter()
+            .find(|u| u.team_id == 0)
+            .expect("blue sniper in S(0)");
+        let max_life = blue_s0.life.maximum;
+        // 0.4 in Q32.32 is 0x6666_6666 = 1_717_986_918; each 1s heal adds
+        // floor(max_life * (1 - 0.4_q32) / 8).
+        let life_rate = 1_717_986_918_i64;
+        let expected_start = i32::try_from((i64::from(max_life) * life_rate) >> 32).unwrap();
+        let expected_heal = i32::try_from(
+            super::q32_div(
+                super::q32_mul(i64::from(max_life) << 32, super::Q32_ONE - life_rate),
+                8_i64 << 32,
+            ) >> 32,
+        )
+        .unwrap();
+        assert_eq!(blue_s0.life.current, expected_start);
+        assert!(blue_s0.active);
+        assert!(blue_s0.targetable);
+        assert!(
+            blue_s0.skills.iter().all(|slot| slot.enabled.is_none()),
+            "skills must be disabled while travelling"
+        );
+
+        let unit_at = |tick: u32, unit_id: u64| {
+            recording
+                .state(tick)
+                .unwrap()
+                .live_units
+                .iter()
+                .find(|u| u.unit_id == unit_id)
+                .cloned()
+                .expect("traveller alive at tick")
+        };
+
+        // First 1-second transit heal fires at tick 20 (with FPoint tolerance).
+        assert_eq!(unit_at(19, blue_s0.unit_id).life.current, expected_start);
+        assert_eq!(
+            unit_at(20, blue_s0.unit_id).life.current,
+            expected_start + expected_heal
+        );
+
+        // Arrival completes on tick 161 (160 * 0.05_q32 is 128 raw units short of 8.0).
+        let blue_160 = unit_at(160, blue_s0.unit_id);
+        assert!(
+            blue_160.skills.iter().all(|slot| slot.enabled.is_none()),
+            "still travelling at tick 160"
+        );
+
+        let blue_161 = unit_at(161, blue_s0.unit_id);
+        assert!(
+            blue_161.skills.iter().all(|slot| slot.enabled.is_some()),
+            "skills must activate upon arrival at tick 161"
+        );
+        assert_eq!(
+            blue_161.life.current,
+            (expected_start + 8 * expected_heal).min(max_life),
+            "8 fixed-point transit heals apply by arrival"
+        );
+    }
+
+    #[test]
+    fn travelling_unit_can_die_mid_travel_and_early_victory_exits_remaining_travellers() {
+        let sim = reference_catalog();
+
+        // Case 1: travelling unit placed right next to an enemy dies mid-travel.
+        let struck_yaml = br"kind: layout
+round: 2
+seed: 42
+blue:
+  units:
+  - {name: sniper, index: 0, position: {x: -330, y: 150}, travelling: true}
+red:
+  units:
+  - {name: sniper, index: 0, position: {x: 280, y: -150}}
+";
+        let struck_layout = sim
+            .document
+            .parse_layout_yaml(struck_yaml)
+            .expect("parse struck layout");
+        let struck = simulate(
+            &sim,
+            &struck_layout,
+            Record::Memory,
+            &SimulationOptions::default(),
+        )
+        .expect("struck-while-travelling fight succeeds");
+        assert_eq!(struck.winner, Some("red"));
+        assert!(
+            struck.steps < 161,
+            "expected traveller to die before arrival tick 161, ended at {}",
+            struck.steps
+        );
+
+        // Case 2: non-travelling ally wins before tick 161; surviving traveller
+        // exits travel cleanly on battle end so its final snapshot enables skills.
+        let early_end_yaml = br"kind: layout
+round: 2
+seed: 42
+blue:
+  units:
+  - {name: sniper, index: 0, position: {x: -330, y: 260}, travelling: true}
+  - {name: guardian, index: 1, position: {x: 0, y: -30}}
+red:
+  units:
+  - {name: sniper, index: 0, position: {x: 0, y: -30}}
+";
+        let early_layout = sim
+            .document
+            .parse_layout_yaml(early_end_yaml)
+            .expect("parse early-end layout");
+        let early = simulate(
+            &sim,
+            &early_layout,
+            Record::Memory,
+            &SimulationOptions::default(),
+        )
+        .expect("early-victory fight succeeds");
+        assert_eq!(early.winner, Some("blue"));
+        assert!(
+            early.steps < 161,
+            "expected early victory before tick 161, ended at {}",
+            early.steps
+        );
+        let rec = early.recording.expect("memory recording");
+        let final_state = rec.state(rec.terminal_tick()).expect("S(T)");
+        assert!(
+            final_state
+                .live_units
+                .iter()
+                .all(|unit| unit.skills.iter().all(|slot| slot.enabled.is_some())),
+            "surviving travelling units must exit travel on fight end"
+        );
+    }
+
+    #[test]
+    fn super_deployment_config_rejects_invalid_world_parameters() {
+        let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+        let base_pack = mechcore_document::ModPack::load(&pack_dir).expect("load reference pack");
+
+        let mut bad_time = base_pack.clone();
+        std::sync::Arc::make_mut(&mut bad_time.rules)
+            .world
+            .super_deployment
+            .travel_time = 0.0;
+        let err = SimulationCatalog::from_pack(&bad_time).unwrap_err();
+        assert!(
+            err.to_string().contains("travel_time"),
+            "unexpected error: {err}"
+        );
+
+        let mut bad_rate = base_pack;
+        std::sync::Arc::make_mut(&mut bad_rate.rules)
+            .world
+            .super_deployment
+            .life_rate = 1.5;
+        let err = SimulationCatalog::from_pack(&bad_rate).unwrap_err();
+        assert!(
+            err.to_string().contains("life_rate"),
+            "unexpected error: {err}"
+        );
+    }
+}

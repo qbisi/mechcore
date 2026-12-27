@@ -29,6 +29,12 @@ pub(in crate::fight) struct RvoState {
     /// Initial RVO agents in battle-start activation order, frozen so later
     /// team conversions do not reorder initial agents.
     pub(in crate::fight) initial_units: Vec<u64>,
+    /// Units whose RVO agents activated after battle start (e.g. arriving
+    /// flank/ambush travellers), preserved in join order behind `initial_units`.
+    pub(in crate::fight) added_units: Vec<u64>,
+    /// Newly activated agents whose first RVO solve uses `FixedVec2::ZERO` as
+    /// their quadtree position until the first buffer switch populates it.
+    pub(in crate::fight) new_agents: BTreeSet<u64>,
 }
 
 impl RvoState {
@@ -41,6 +47,8 @@ impl RvoState {
             teams: Vec::new(),
             map_crystals,
             initial_units,
+            added_units: Vec::new(),
+            new_agents: BTreeSet::new(),
         }
     }
 }
@@ -426,13 +434,22 @@ impl Simulation {
                 crystal.radius_q32,
             ));
         }
-        // Populate unit agents in frozen initial spatial activation order.
-        let units = self
-            .rvo
-            .initial_units
-            .iter()
-            .filter_map(|actor_id| self.actors.get(actor_id).map(|actor| (*actor_id, actor)))
-            .filter(|(_, actor)| actor.alive());
+        // Populate unit agents in frozen initial spatial activation order,
+        // followed by dynamically activated agents (arriving travellers).
+        let added = &self.rvo.added_units;
+        let super_deployment = &self.super_deployment;
+        let units =
+            self.rvo
+                .initial_units
+                .iter()
+                .filter(|actor_id| !added.contains(actor_id))
+                .filter_map(|actor_id| self.actors.get(actor_id).map(|actor| (*actor_id, actor)))
+                .chain(added.iter().filter_map(|actor_id| {
+                    self.actors.get(actor_id).map(|actor| (*actor_id, actor))
+                }))
+                .filter(|(_, actor)| {
+                    actor.alive() && !super_deployment.is_travelling(actor.placement.unit_id)
+                });
         for (actor_id, actor) in units {
             let mut profile = rvo_profile(&actor.rules);
             // Movement-ability locks override collider priority and full RVO priority.
@@ -469,7 +486,7 @@ impl Simulation {
                 team_radius: 0,
                 passable_by_own_group: false,
                 locked: agent_override.locked.is_some(),
-                tree_position: if first_tree {
+                tree_position: if first_tree || self.rvo.new_agents.contains(&actor_id) {
                     FixedVec2::ZERO
                 } else {
                     rvo_position(actor.motion.rvo_tree_x_q32, actor.motion.rvo_tree_z_q32)
@@ -506,6 +523,7 @@ impl Simulation {
             let RvoAgentKey::Unit(actor_id) = agent.key else {
                 continue;
             };
+            self.rvo.new_agents.remove(&actor_id);
             let Some(actor) = self.actors.get_mut(&actor_id) else {
                 continue;
             };

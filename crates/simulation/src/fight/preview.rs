@@ -174,8 +174,9 @@ pub(crate) fn preview(
                 "min_range":attacker.as_ref().map(|a|q(space_to_q32(a.min_range))),
                 "targets":attacker.as_ref().map(|a|json!({"ground":a.targets.ground,"air":a.targets.air}))}));
         }
+        let travelling = simulation.is_travelling(id);
         let mut member = json!({"unit_id":id,"position":position(state.position,p.team),
-            "level":p.level,"domain":state.domain,"travelling":false,
+            "level":p.level,"domain":state.domain,"travelling":travelling,
             "life":state.life,"personal_shield":state.personal_shield,
             "move_speed":q(state.move_speed),"collision_radius":q(state.collision_radius),
             "attack_damage_ground":actor.stats.attack_damage_against(UnitDomain::Ground),
@@ -186,7 +187,8 @@ pub(crate) fn preview(
             "visibility":state.visibility});
         member["skills"] = Value::Array(skills);
         node.members.push(member);
-        if let Some(target) = actor.skills.main.lock_target {
+        // Travelling units are not active target-search owners until arrival.
+        if !travelling && let Some(target) = actor.skills.main.lock_target {
             attack_owners.push((key.clone(), SkillRef::main(FightActorRef::Unit(id)), target));
             edges.push((
                 key,

@@ -29,6 +29,8 @@ pub(crate) struct Placement {
     pub(crate) world_z: i64,
     pub(crate) rotation: i64,
     pub(crate) rotated: bool,
+    /// Whether this formation starts in delayed flank/ambush deployment travel.
+    pub(crate) travelling: bool,
     /// Formation level (1 to 9), scaling base life and damage linearly.
     pub(crate) level: i64,
     /// Starting experience points within the current level (0 if omitted).
@@ -259,12 +261,6 @@ fn refuse_deferred_side_features(
              in this simulator stage"
         ));
     }
-    if !side.energy_tower_skills.is_empty() {
-        refused.push(format!(
-            "side {side_name} uses facility actions (energy tower skills), which are not enabled \
-             in this simulator stage"
-        ));
-    }
     if !side.standing_shields.is_empty() {
         refused.push(format!(
             "side {side_name} has standing shields, which are not enabled \
@@ -276,6 +272,14 @@ fn refuse_deferred_side_features(
             "side {side_name} has standing oil, which are not enabled \
              in this simulator stage"
         ));
+    }
+    for &action_id in &side.energy_tower_skills {
+        let _ = refused.hold(
+            catalog
+                .modifiers
+                .check_facility_action(action_id)
+                .map_err(|error| error.context(format!("side {side_name}"))),
+        );
     }
     for &specialist_id in &side.techs.officers {
         let _ = refused.hold(
@@ -322,13 +326,6 @@ fn compile_formation(
         ));
         return None;
     }
-    if formation.travelling {
-        refused.push(format!(
-            "side {side_name} unit type {:?} uses delayed flank/ambush travel, \
-             which is not enabled in this simulator stage",
-            formation.type_name
-        ));
-    }
     let Some(rules) = units.get(&formation.type_name) else {
         refused.push(format!(
             "side {side_name} unit type {:?} has no unit configuration",
@@ -372,7 +369,19 @@ fn compile_formation(
             )
             .map_err(|error| error.context(format!("side {side_name}"))),
     );
-    let stats_ok = if techs_ok.is_some() && equips_ok.is_some() {
+    let actions_ok = refused.hold(
+        catalog
+            .modifiers
+            .apply_facility_actions(
+                &side.energy_tower_skills,
+                rules,
+                level,
+                &mut corrections,
+                &mut experience_rate,
+            )
+            .map_err(|error| error.context(format!("side {side_name}"))),
+    );
+    let stats_ok = if techs_ok.is_some() && equips_ok.is_some() && actions_ok.is_some() {
         refused.hold(
             Stats::corrected(rules, level, &corrections)
                 .and_then(|stats| {
@@ -403,9 +412,6 @@ fn compile_formation(
     else {
         return None;
     };
-    if formation.travelling {
-        return None;
-    }
 
     let (world_x, world_z, rotation) = world_placement(&catalog.document, formation.position, team);
     Some(Placement {
@@ -418,6 +424,7 @@ fn compile_formation(
         world_z,
         rotation,
         rotated: formation.rotated,
+        travelling: formation.travelling,
         level,
         exp: i64::from(formation.exp.unwrap_or(0)),
         experience_rate,
@@ -798,13 +805,6 @@ red:
                 ),
             ),
             (
-                "energy_tower_skills",
-                LAYOUT.replace(
-                    "blue:\n  units:",
-                    "blue:\n  energy_tower_skills: [temporary_speed]\n  units:",
-                ),
-            ),
-            (
                 "blueprints",
                 LAYOUT.replace(
                     "blue:\n  units:",
@@ -823,13 +823,6 @@ red:
                 LAYOUT.replace(
                     "blue:\n  units:",
                     "blue:\n  battle_skills: [{name: sticky_oil_bomb, standing: {control_points: [{x: -50, y: 40}, {x: 55, y: 40}], grid_rows: {0: [], 6: []}}}]\n  units:",
-                ),
-            ),
-            (
-                "travelling",
-                LAYOUT.replace(
-                    "{name: marksman, index: 0, position: {x: 0, y: -50}}",
-                    "{name: marksman, index: 0, position: {x: 0, y: -50}, travelling: true}",
                 ),
             ),
             (
@@ -896,5 +889,124 @@ red:
                 "expected deferred feature {label} to fail closed"
             );
         }
+    }
+
+    /// All 5 `packs/mechabellum` facility actions compile cleanly (3 economy
+    /// no-ops + 2 fight-visible stat modifiers); `enhanced_range` reaches ranged
+    /// units including all 4 grouped Wraith slots while leaving melee Rhino
+    /// untouched, and `high_mobility` reaches every unit.
+    #[test]
+    fn facility_actions_compile_filter_and_apply_across_all_grouped_slots() {
+        use mechcore_mcfr::Recording;
+
+        let catalog = crate::SimulationCatalog::test_mechabellum();
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(&catalog.document);
+
+        let supported = catalog.modifiers.supported_facility_actions();
+        assert_eq!(supported.len(), 5, "expected all 5 facility actions");
+        let fight_visible = supported.iter().filter(|&&(_, _, visible)| visible).count();
+        assert_eq!(
+            fight_visible, 2,
+            "expected 2 fight-visible facility actions"
+        );
+
+        let range_id = catalog.document.ids.facility_actions["enhanced_range"];
+        let speed_id = catalog.document.ids.facility_actions["high_mobility"];
+        let both = [range_id, speed_id];
+
+        let marksman = catalog.config.units.get("marksman").unwrap();
+        let mut entries = Vec::new();
+        let mut exp = ExperienceRate::default();
+        catalog
+            .modifiers
+            .apply_facility_actions(&both, marksman, 1, &mut entries, &mut exp)
+            .unwrap();
+        let buffed_marksman = Stats::corrected(marksman, 1, &entries).unwrap();
+        assert_eq!(
+            buffed_marksman.attack_range_against(UnitDomain::Ground),
+            155_000
+        );
+        assert_eq!(buffed_marksman.move_speed_q32(), 11_i64 << 32);
+
+        let rhino = catalog.config.units.get("rhino").unwrap();
+        let plain_rhino = Stats::of(rhino).unwrap();
+        entries.clear();
+        catalog
+            .modifiers
+            .apply_facility_actions(&both, rhino, 1, &mut entries, &mut exp)
+            .unwrap();
+        let buffed_rhino = Stats::corrected(rhino, 1, &entries).unwrap();
+        assert_eq!(
+            buffed_rhino.attack_range_against(UnitDomain::Ground),
+            plain_rhino.attack_range_against(UnitDomain::Ground)
+        );
+        assert_eq!(
+            buffed_rhino.move_speed_q32(),
+            plain_rhino.move_speed_q32() + (3_i64 << 32)
+        );
+
+        // Verify grouped Wraith slots all receive +15m range and +3m/s speed in S(0).
+        let base_yaml = "kind: layout\nround: 1\nseed: 4242\nblue:\n  units: [{name: wraith, index: 0, position: {x: 5, y: -65}}]\nred:\n  units: [{name: arclight, index: 0, position: {x: 0, y: -60}}]\n";
+        let buffed_yaml = base_yaml.replace(
+            "blue:\n  units:",
+            "blue:\n  energy_tower_skills: [enhanced_range, high_mobility]\n  units:",
+        );
+        let base_rec = crate::simulate(
+            catalog,
+            &mechcore_document::parse_yaml(base_yaml.as_bytes()).unwrap(),
+            crate::Record::Memory,
+            &crate::SimulationOptions::default(),
+        )
+        .unwrap()
+        .recording
+        .unwrap();
+        let buffed_rec = crate::simulate(
+            catalog,
+            &mechcore_document::parse_yaml(buffed_yaml.as_bytes()).unwrap(),
+            crate::Record::Memory,
+            &crate::SimulationOptions::default(),
+        )
+        .unwrap()
+        .recording
+        .unwrap();
+
+        let base_s0 = base_rec.state(0).unwrap();
+        let base_wraith = base_s0.live_units.iter().find(|u| u.team_id == 0).unwrap();
+        let buffed_s0 = buffed_rec.state(0).unwrap();
+        let buffed_wraith = buffed_s0
+            .live_units
+            .iter()
+            .find(|u| u.team_id == 0)
+            .unwrap();
+        assert_eq!(buffed_wraith.skills.len(), 4);
+        assert_eq!(
+            buffed_wraith.move_speed,
+            base_wraith.move_speed + (3_i64 << 32)
+        );
+        for (base_slot, buffed_slot) in base_wraith.skills.iter().zip(&buffed_wraith.skills) {
+            let base_range = base_slot.enabled.as_ref().unwrap().attack_range;
+            let buffed_range = buffed_slot.enabled.as_ref().unwrap().attack_range;
+            assert_eq!(buffed_range, base_range + (15_i64 << 32));
+        }
+    }
+
+    #[test]
+    fn travelling_formation_compiles_and_combines_with_facility_actions() {
+        let catalog = crate::SimulationCatalog::test_mechabellum();
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(&catalog.document);
+
+        let yaml = "kind: layout\nround: 2\nseed: 4242\nblue:\n  energy_tower_skills: [enhanced_range, high_mobility]\n  units: [{name: marksman, index: 0, position: {x: -330, y: 150}, travelling: true}]\nred:\n  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\n";
+        let layout = compile_default(yaml).unwrap();
+        assert!(layout.placements[0].travelling);
+        assert!(!layout.placements[1].travelling);
+
+        let result = crate::simulate(
+            catalog,
+            &mechcore_document::parse_yaml(yaml.as_bytes()).unwrap(),
+            crate::Record::Hash,
+            &crate::SimulationOptions::default(),
+        )
+        .unwrap();
+        assert!(result.steps > 161);
     }
 }

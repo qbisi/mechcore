@@ -1378,6 +1378,7 @@ impl Simulation {
         if skill.standalone()
             || skill.mech_searches()
             || skill.is_grouped()
+            || self.is_travelling(actor_id)
             || actor.underground.as_ref().is_some_and(|underground| {
                 underground.state == super::underground::AbilityState::Moving
             })
