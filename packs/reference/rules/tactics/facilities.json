@@ -1,0 +1,26 @@
+{
+  "actions": {
+    "enhanced_range": {
+      "supply": 100,
+      "fight_visible": true,
+      "filter": {"attack_kind": "ranged"},
+      "effects": [{"type": "stat_modifiers", "attack_range_add": 15}]
+    },
+    "high_mobility": {
+      "supply": 100,
+      "fight_visible": true,
+      "effects": [{"type": "stat_modifiers", "move_speed_add": 3}]
+    },
+    "mass_recruit": {"supply": 50, "mass_recruit": true, "granted": 1}
+  },
+  "upgrades": {
+    "attack_boost": {
+      "supply": 100,
+      "effects": [{"type": "stat_modifiers", "damage_rate": 0.12}]
+    },
+    "defense_boost": {
+      "supply": 100,
+      "effects": [{"type": "stat_modifiers", "max_life_rate": 0.12}]
+    }
+  }
+}

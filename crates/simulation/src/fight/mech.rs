@@ -1,3 +1,6 @@
+//! Per-unit runtime actor construction, transform/rotation helpers, and MCFR
+//! state projection.
+
 use super::*;
 
 impl Actor {
@@ -8,11 +11,8 @@ impl Actor {
         Self::at_generated_position(placement, rules, x_q32, z_q32)
     }
 
-    /// Gives this actor another description, and recomputes what the fight
-    /// reads from it.
-    ///
-    /// The build never swaps a description; a test does, and a derived number
-    /// that kept the old one would be a cache telling a lie.
+    /// Replaces the unit's configuration in tests and recomputes derived stats
+    /// and skill performer state.
     #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(in crate::fight) fn describe(&mut self, rules: UnitConfig) {
         self.stats = crate::data::Stats::of(&rules).expect("an uncorrected description resolves");
@@ -21,45 +21,25 @@ impl Actor {
         self.rules = rules;
     }
 
-    #[allow(clippy::too_many_lines)]
     pub(in crate::fight) fn at_generated_position(
         placement: Placement,
         rules: UnitConfig,
         x_q32: i64,
         z_q32: i64,
     ) -> Self {
-        let rules = joined_main_group(rules, &placement);
         let main_skill = main_skill(&rules, &placement);
-        // The layout resolved these when it compiled the placement, which is
-        // where a refusal can name the side and the officer; reaching here
-        // means they resolve.
-        let stats =
-            crate::data::Stats::corrected(&rules, placement.level, &placement.effects.corrections)
-                .expect("the layout verified this loadout resolves");
+        let stats = crate::data::Stats::corrected(&rules, placement.level, &placement.corrections)
+            .expect("the layout verified this loadout resolves");
         let max_life = stats.max_life();
         let x = q32_to_space_rounded(x_q32);
         let z = q32_to_space_rounded(z_q32);
         let max_speed_q32 = stats.move_speed_q32();
-        let shield = placement.effects.energy_shield.map(|source| {
-            let maximum = q32_mul(max_life << 32, source.life_rate_q32) >> 32;
-            PersonalShield {
-                energy: maximum,
-                maximum,
-                enabled: true,
-                record_rate_q32: 0,
-            }
-        });
         let underground = underground::Underground::of_unit(&rules);
         let original_team = placement.team;
         let original_formation = placement.formation_id;
         let path_finding = path_finding::PathFinding::of(&rules);
-        let rvo_radius_change = RvoRadiusChangeState::of(
-            placement.effects.single.rvo_radius_change,
-            placement.travelling,
-        );
         let mut actor = Self {
             preparation_order: 0,
-            record_position: (x_q32, z_q32),
             x,
             z,
             x_q32,
@@ -72,7 +52,6 @@ impl Actor {
             target_query_domain: rules.domain,
             target_query_ranges: (0, 0),
             target_query_targets: rules.attack.targets,
-            target_query_score_offsets: super::attacker::ScoreOffsets::default(),
             body_rotation: placement.rotation,
             body_rotation_q32: mdeg_to_degrees_q32(placement.rotation),
             aim_rotation: placement.rotation,
@@ -83,50 +62,15 @@ impl Actor {
                 .is_some()
                 .then(|| mdeg_to_degrees_q32(placement.rotation)),
             turret_aim_q32: None,
-            buff_slots: Vec::new(),
-            secondary_buff_controller: (!placement.travelling
-                && placement
-                    .effects
-                    .buff_sources
-                    .iter()
-                    .any(|source| source.on_second_damage))
-            .then_some(true),
-            secondary_buff_origin_registered: placement
-                .effects
-                .buff_sources
-                .iter()
-                .any(|source| source.on_second_damage),
-            dead_effects_active: !placement.travelling,
-            sweep_intensified: true,
-            surfacing_line_held: true,
             domain: rules.domain,
-            modifier_domain: rules.domain,
             placed_domain: rules.domain,
-            ignores_speed_rate: false,
-            life_priority: false,
-            chain_records: super::chain::ChainRecords::default(),
-            body_disabled: false,
-            important_effect_enabled: placement.effects.important,
-            important_registered: placement.effects.important,
             placement,
             rules,
             stats,
             life: max_life,
             last_damage_source: None,
-            summoned: false,
-            cleared_summon_effects: None,
-            travelling: false,
             searched_attack: false,
-            command: None,
             buffs: Vec::new(),
-            delayed_buffs: Vec::new(),
-            parasitic: false,
-            created: false,
-            rebirth_count: 0,
-            rebirthing: false,
-            moved_q32: 0,
-            move_mark_q32: (0, 0),
-            shield,
             rvo_max_speed_q32: max_speed_q32,
             visibility: Visibility::Normal,
             skills_active: true,
@@ -137,7 +81,6 @@ impl Actor {
             motion: Motion {
                 rvo_tree_x_q32: x_q32,
                 rvo_tree_z_q32: z_q32,
-                rvo_new_agent: false,
                 current_velocity_x_q32: 0,
                 current_velocity_z_q32: 0,
                 next_target_x_q32: x_q32,
@@ -154,109 +97,16 @@ impl Actor {
                 state: MotionState::Idle,
                 transition_to: None,
                 attack_hold_fire: false,
-                attacker: SkillSlot::Main,
                 path_finding,
-                rvo_radius_change,
             },
             skills: SkillManager::new(main_skill),
         };
-        let travelling = actor.placement.travelling;
-        actor.skills.extras = extra_skills(
-            &actor.placement,
-            actor
-                .placement
-                .effects
-                .extra_weapons
-                .iter()
-                .filter(|weapon| !(travelling && weapon.rules.deferred_on_travel)),
-        );
-        // Hit-effect providers register only on skills existing at activation;
-        // deferred slots added after travel start with an empty provider order.
-        let order = if actor.placement.effects.hit_provider_order.is_empty() {
-            crate::modifier::EffectProvider::ALL.to_vec()
-        } else {
-            actor.placement.effects.hit_provider_order.clone()
-        };
-        for providers in actor.skills.hit_provider_orders_mut() {
-            providers.clone_from(&order);
-        }
         if actor.rules.mech_search
             && let Some(group) = &mut actor.skills.main.group
         {
             group.mech_search_time = Some(0);
         }
         actor
-    }
-
-    /// Installs any `deferred_on_travel` extra slots upon arrival, keeping
-    /// extra skills sorted by ascending `order` and returning the newly
-    /// inserted extra-skill indices.
-    pub(in crate::fight) fn add_deferred_slots(&mut self) -> Vec<usize> {
-        let mut added_ids = Vec::new();
-        let to_add: Vec<crate::layout::ExtraWeapon> = self
-            .placement
-            .effects
-            .extra_weapons
-            .iter()
-            .filter(|weapon| {
-                weapon.rules.deferred_on_travel
-                    && !weapon.joins_main_group
-                    && !self
-                        .skills
-                        .extras
-                        .iter()
-                        .any(|extra| extra.rules.slot_id == weapon.rules.slot_id)
-            })
-            .cloned()
-            .collect();
-        if to_add.is_empty() {
-            return Vec::new();
-        }
-        for weapon in &to_add {
-            added_ids.push(weapon.rules.slot_id.clone());
-        }
-        self.skills
-            .extras
-            .extend(extra_skills(&self.placement, to_add.iter()));
-        debug_assert!(
-            self.skills.can_preempt(),
-            "deferred slot added while main-slot preemption is active"
-        );
-        self.skills.extras.sort_by_key(|extra| extra.rules.order);
-        self.skills
-            .extras
-            .iter()
-            .enumerate()
-            .filter(|(_, extra)| added_ids.iter().any(|id| id == &extra.rules.slot_id))
-            .map(|(index, _)| index)
-            .collect()
-    }
-
-    /// Rotates a bodied unit's shared turret toward `aimed` (or current
-    /// movement velocity when `aimed` is `None`) during movement under an
-    /// extra skill.
-    pub(in crate::fight) fn turn_extra_weapons_to(&mut self, aimed: Option<(i64, i64)>) {
-        if !self.has_body() {
-            return;
-        }
-        let bearing_q32 = aimed.map_or_else(
-            || {
-                let (vx, vz) = (
-                    self.motion.current_velocity_x_q32,
-                    self.motion.current_velocity_z_q32,
-                );
-                (vx != 0 || vz != 0).then(|| direction_degrees_q32_raw(vx, vz))
-            },
-            |(x_q32, z_q32)| {
-                Some(direction_degrees_q32_raw(
-                    x_q32.saturating_sub(self.x_q32),
-                    z_q32.saturating_sub(self.z_q32),
-                ))
-            },
-        );
-        if let Some(bearing_q32) = bearing_q32 {
-            self.rotate_weapons_towards(bearing_q32);
-        }
     }
 
     /// Rotates the unit body toward its current velocity vector before
@@ -267,32 +117,6 @@ impl Actor {
                 self.motion.current_velocity_x_q32,
                 self.motion.current_velocity_z_q32,
             ));
-        }
-    }
-
-    /// Rotates a unit while attacking under an extra skill: bodied units turn
-    /// their turret toward `direction` and their body toward velocity;
-    /// non-bodied units turn their root toward velocity on free-fire commands
-    /// or toward `direction` otherwise.
-    pub(in crate::fight) fn extra_attack_rotate(&mut self, direction: (i64, i64)) {
-        // Reject near-zero direction vectors under Q32.32 tolerance before
-        // converting to an angle.
-        let bearing = (!fpoint_equal(direction.0, 0) || !fpoint_equal(direction.1, 0))
-            .then(|| direction_degrees_q32_raw(direction.0, direction.1));
-        if self.has_body() {
-            if let Some(bearing) = bearing {
-                self.rotate_weapons_towards(bearing);
-            }
-            self.turn_to_move_direction();
-        } else {
-            // Free-fire command movement checks the unit's main-skill 360-degree
-            // firing arc regardless of which skill currently drives motion.
-            if self.command.is_some() && self.rules.attack.attack_half_angle_mdeg() >= 360_000 {
-                self.turn_to_move_direction();
-            } else if let Some(bearing) = bearing {
-                self.rotate_body_towards(bearing);
-            }
-            self.aim_rotation = self.body_rotation;
         }
     }
 
@@ -311,7 +135,6 @@ impl Actor {
         if !solve_due {
             return;
         }
-        self.count_move_distance();
         self.motion.next_target_x_q32 = target_x_q32;
         self.motion.next_target_z_q32 = target_z_q32;
         self.motion.next_speed_q32 = turn_limited_move_speed_q32(
@@ -325,140 +148,14 @@ impl Actor {
         self.motion.next_max_speed_q32 = self.motion.next_speed_q32;
     }
 
-    /// Accumulates 2D distance travelled since the last movement update while
-    /// technologies are enabled.
-    fn count_move_distance(&mut self) {
-        let position = (self.x_q32, self.z_q32);
-        if self.move_mark_q32 != (0, 0) && !self.technology_disabled() {
-            let moved = native_q32_magnitude_3d(
-                position.0.saturating_sub(self.move_mark_q32.0),
-                0,
-                position.1.saturating_sub(self.move_mark_q32.1),
-            );
-            self.moved_q32 = self.moved_q32.saturating_add(moved);
-        }
-        self.move_mark_q32 = position;
-    }
-
-    /// Evaluates whether a skill-modifier scope (`main_skill_effect` /
-    /// `extra_skill_effect`) applies to `slot` via its resolved
-    /// `policy.modifiers.skill_effects`.
-    pub(in crate::fight) fn skill_modifier_scope_applies(
-        &self,
-        slot: usize,
-        main_skill_effect: bool,
-        extra_skill_effect: bool,
-    ) -> bool {
-        use mechcore_document::skills::SkillEffectScope;
-        let (held_by, _) = self.skills.at_slot(slot);
-        match held_by {
-            SkillSlot::Main => main_skill_effect,
-            SkillSlot::Extra(index) => match self.skills.extras[index]
-                .rules
-                .policy
-                .modifiers
-                .skill_effects
-            {
-                SkillEffectScope::Main => main_skill_effect,
-                SkillEffectScope::Extra => extra_skill_effect,
-                SkillEffectScope::MainAndExtra => extra_skill_effect || main_skill_effect,
-            },
-        }
-    }
-
-    /// Returns skill slot indices that receive main-skill hit callbacks
-    /// (`HitCallbackScope::Main | HitCallbackScope::CorrectedMain`).
-    pub(in crate::fight) fn corrected_skill_slots(&self) -> Vec<usize> {
-        use mechcore_document::skills::HitCallbackScope;
-        (0..self.skills.main_slots())
-            .chain(
-                self.skills
-                    .extras
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, extra)| {
-                        matches!(
-                            extra.rules.policy.modifiers.hit_callbacks,
-                            HitCallbackScope::Main | HitCallbackScope::CorrectedMain
-                        )
-                    })
-                    .flat_map(|(index, extra)| self.extra_slots(index, extra)),
-            )
-            .collect()
-    }
-
-    /// Returns skill slot indices reached by a technology hit effect: main
-    /// skill slots, plus all extra skill slots when `extra` is true.
-    pub(in crate::fight) fn technology_skill_slots(&self, extra: bool) -> Vec<usize> {
-        (0..self.skills.main_slots())
-            .chain(
-                self.skills
-                    .extras
-                    .iter()
-                    .enumerate()
-                    .filter(|_| extra)
-                    .flat_map(|(index, skill)| self.extra_slots(index, skill)),
-            )
-            .collect()
-    }
-
-    /// Returns the contiguous skill-slot range occupied by extra skill `index`
-    /// and its grouped siblings.
-    fn extra_slots(&self, index: usize, extra: &ExtraSkill) -> std::ops::Range<usize> {
-        let first = self.skills.extra_first_slot(index);
-        first..first + extra.skill.group_size().max(1)
-    }
-
-    /// Returns the unit-level lock target supplied by its active main searcher:
-    /// an active permanent preemptive skill's lock if active, otherwise the
-    /// main skill's unit lock.
+    /// Returns the unit-level lock target supplied by its main skill.
     pub(in crate::fight) fn mech_lock(&self) -> Option<FightActorRef> {
-        if let Some(index) = self.skills.permanent_preemptive_extra() {
-            return self.skills.extras[index].skill.lock_target;
-        }
         self.skills.main.unit_lock()
     }
 
-    /// Refreshes attack intervals across main skills and eligible extra skills
-    /// (slots sharing the main attribute overlay, plus `own` slots when
-    /// `extra_effect` is true), including disabled skills.
-    pub(in crate::fight) fn refresh_common_skill_data(
-        &mut self,
-        step: u64,
-        extra_effect: bool,
-    ) -> Result<()> {
-        use mechcore_document::skills::AttributeChannelScope;
-        let refresh = |skill: &mut super::skill::Skill, interval| {
-            skill.refresh_datas(interval, step);
-            for sibling in skill.siblings_mut() {
-                sibling.refresh_datas(interval, step);
-            }
-        };
-        refresh(
-            &mut self.skills.main,
-            math::seconds_q32_to_steps(self.stats.attack_interval_q32()).max(1),
-        );
-        for extra in &mut self.skills.extras {
-            let own_attrs = extra.rules.policy.modifiers.attributes == AttributeChannelScope::Own;
-            if !extra_effect && own_attrs {
-                continue;
-            }
-            let own = own_attrs.then_some(extra.skill_corrections.as_slice());
-            let interval = self
-                .stats
-                .interval_of(extra.rules.attack.interval_time_units(), own)?;
-            refresh(
-                &mut extra.skill,
-                math::seconds_q32_to_steps(interval).max(1),
-            );
-        }
-        Ok(())
-    }
-
-    /// Returns whether this unit has an active independent turret/body (i.e.
-    /// configured with a body and not temporarily disabled by a melee mode).
+    /// Returns whether this unit has an independent turret/body.
     pub(in crate::fight) const fn has_body(&self) -> bool {
-        self.rules.has_body && !self.body_disabled
+        self.rules.has_body
     }
 
     pub(in crate::fight) fn alive(&self) -> bool {
@@ -467,21 +164,13 @@ impl Actor {
 
     pub(in crate::fight) fn exit_fight_on_death(&mut self) {
         self.motion.state = MotionState::Idle;
-        // Clear combat state across main and extra skills on death.
-        for skill in std::iter::once(&mut self.skills.main)
-            .chain(self.skills.extras.iter_mut().map(|extra| &mut extra.skill))
-        {
-            skill.set_pending(None);
-            skill.lock_target = None;
-            // Clear cached shield target alongside attack target so subsequent
-            // projectiles cannot reuse it.
-            skill.target_shield = None;
-            skill.search_target_time = SEARCH_TARGET_RESET_TICKS;
-            skill.set_phase(FightSkillPhase::Idle);
-            skill.clear_slots();
-            skill.performer.stop();
-        }
-        self.chain_records.exit_fight();
+        let skill = &mut self.skills.main;
+        skill.set_pending(None);
+        skill.lock_target = None;
+        skill.search_target_time = SEARCH_TARGET_RESET_TICKS;
+        skill.set_phase(FightSkillPhase::Idle);
+        skill.clear_slots();
+        skill.performer.stop();
         self.motion.attack_hold_fire = false;
         self.motion.current_velocity_x_q32 = 0;
         self.motion.current_velocity_z_q32 = 0;
@@ -494,21 +183,13 @@ impl Actor {
         self.motion.published_target_x_q32 = self.x_q32;
         self.motion.published_target_z_q32 = self.z_q32;
         self.motion.published_speed_q32 = 0;
-        self.exit_pilot();
     }
 
-    /// Exits combat state after the tick's motion update (used on death or
-    /// combat end): deactivates velocity, transitions motion to `Idle` without
-    /// publishing a new stop point, clears any move ability only when leaving
-    /// a non-idle state, cancels commands, and restores normal visibility.
+    /// Exits combat state after the tick's motion update (used on combat end):
+    /// deactivates velocity, transitions motion to `Idle` without publishing a
+    /// new stop point, clears any move ability when leaving a non-idle state,
+    /// and restores normal visibility.
     pub(in crate::fight) fn exit_fight(&mut self) {
-        for skill in std::iter::once(&mut self.skills.main)
-            .chain(self.skills.extras.iter_mut().map(|extra| &mut extra.skill))
-        {
-            skill.target_shield = None;
-        }
-        self.chain_records.exit_fight();
-        // Zero current velocity after agent deactivation (final movement was already applied).
         self.motion.current_velocity_x_q32 = 0;
         self.motion.current_velocity_z_q32 = 0;
         if self.motion.state != MotionState::Idle {
@@ -520,27 +201,13 @@ impl Actor {
             self.motion.attack_hold_fire = false;
             self.clear_move_ability();
         }
-        // Reset pilot command and visibility after motion exits.
-        self.exit_pilot();
         self.visibility = Visibility::Normal;
     }
 
-    /// Cancels any active waypoint command so revival resumes automatic movement.
-    fn exit_pilot(&mut self) {
-        self.command = None;
-    }
-
-    /// Updates motion when a skill loses its target: stops in place under
-    /// automatic movement, or switches `Attacking` -> `Moving` under a command.
-    /// Self-searching units and `Stopped` units ignore skill target loss.
+    /// Stops automatic motion when the main skill loses its target.
+    /// Self-searching units ignore skill target loss.
     pub(in crate::fight) fn lose_target_motion(&mut self, publish_point: bool) {
-        if self.skills.main.mech_searches() || self.motion.state == MotionState::Stopped {
-            return;
-        }
-        if self.command.is_some() {
-            if self.motion.state == MotionState::Attacking {
-                self.motion.state = MotionState::Moving;
-            }
+        if self.skills.main.mech_searches() {
             return;
         }
         self.stop_in_place(publish_point);
@@ -567,26 +234,6 @@ impl Actor {
         if let Some(turret) = &mut self.turret_q32 {
             *turret = rotation_q32;
         }
-    }
-
-    /// Teleports the unit and synchronizes its target-query and RVO positions.
-    pub(in crate::fight) fn set_position(&mut self, x_q32: i64, z_q32: i64) {
-        self.x_q32 = x_q32;
-        self.placed_domain = self.domain;
-        self.z_q32 = z_q32;
-        self.x = q32_to_space_rounded(x_q32);
-        self.z = q32_to_space_rounded(z_q32);
-        self.target_query_x_q32 = x_q32;
-        self.target_query_z_q32 = z_q32;
-        let motion = &mut self.motion;
-        motion.rvo_tree_x_q32 = x_q32;
-        motion.rvo_tree_z_q32 = z_q32;
-        motion.next_target_x_q32 = x_q32;
-        motion.next_target_z_q32 = z_q32;
-        motion.solver_target_x_q32 = x_q32;
-        motion.solver_target_z_q32 = z_q32;
-        motion.published_target_x_q32 = x_q32;
-        motion.published_target_z_q32 = z_q32;
     }
 
     pub(in crate::fight) fn face(&mut self, rotation_q32: i64) {
@@ -642,11 +289,9 @@ impl Actor {
         let turn_q32 = self.turn_q32();
         // Motion rotates the turret/body; arc-limited weapons turn during
         // their own skill updates (`Simulation::turn_arc_weapons`). For a
-        // standalone weapon batch driven by the main skill, the turret aims
-        // at `turret_aim_q32` (the active batch weapon's lock); under an extra
-        // skill, it turns toward `target_q32`.
+        // standalone weapon batch, the turret aims at `turret_aim_q32`.
         if let Some(turret) = &mut self.turret_q32 {
-            let aim = if self.skills.main.standalone() && self.motion.attacker == SkillSlot::Main {
+            let aim = if self.skills.main.standalone() {
                 let Some(aim) = self.turret_aim_q32 else {
                     return;
                 };
@@ -657,15 +302,10 @@ impl Actor {
             *turret = rotate_towards_q32(*turret, aim, turn_q32);
             return;
         }
-        // A main skill locked by a permanent preemptive skill stops rotating its weapons.
-        if self.skills.has_permanent_preemption() {
-            return;
-        }
         self.skills.main.turn_weapons_towards(target_q32, turn_q32);
     }
 
-    /// A unit with a body turns its turret, whose rotation every weapon of
-    /// it shares; one without a body has none.
+    /// Returns the unit's turret rotation when it has an independent body.
     pub(in crate::fight) fn turret_rotation(&self) -> Option<i64> {
         if self.turret_q32.is_some() {
             return self.turret_q32;
@@ -740,12 +380,8 @@ impl Actor {
         )
     }
 
-    /// A weapon fixed to the body stands where the unit stands; the core's
-    /// takes the body's rotation whenever the body turns, a sibling's only
-    /// when its own skill updates holding a lock. Any other weapon has no
-    /// transform of its own.
+    /// Returns an independent weapon pose for arc-limited or body-fixed weapons.
     fn fixed_weapon_pose(&self, weapon_index: usize, position: QVec3) -> Option<QPose> {
-        // Arc-limited weapons maintain independent transforms and rotations.
         if self.rules.attack.weapons.arcs.is_some() {
             return Some(QPose {
                 position,
@@ -761,7 +397,7 @@ impl Actor {
         })
     }
 
-    /// Where a recording stands the unit: its weapons stand there too.
+    /// Recorded 3D position of the unit for MCFR snapshots and events.
     pub(in crate::fight) fn recorded_position(&self) -> QVec3 {
         QVec3 {
             x: self.x_q32,
@@ -799,22 +435,17 @@ impl Actor {
                 maximum: i32::try_from(self.stats.max_life()).expect("unit max life fits i32"),
             },
             active: true,
-            rebirth_count: self.rebirth_count,
+            rebirth_count: 0,
             siege_elapsed: None,
             targetable: self.visibility == Visibility::Normal,
             visibility: self.visibility,
             buffs: self.buffs.iter().map(RunningBuff::state).collect(),
             personal_shield: PersonalShieldState {
-                active: self.shield.is_some(),
-                // Cleared while technologies are disabled; units without a shield report enabled.
-                enabled: self.shield.is_none_or(|shield| shield.enabled),
+                active: false,
+                enabled: true,
                 energy: GaugeI32 {
-                    current: self.shield.map_or(0, |shield| {
-                        i32::try_from(shield.energy).expect("shield energy fits i32")
-                    }),
-                    maximum: self.shield.map_or(0, |shield| {
-                        i32::try_from(shield.maximum).expect("shield energy fits i32")
-                    }),
+                    current: 0,
+                    maximum: 0,
                 },
             },
             move_speed: self.stats.move_speed_q32(),
@@ -822,207 +453,47 @@ impl Actor {
             control: None,
         }
     }
-}
 
-impl Actor {
-    /// Collects recorded weapon states paired with their owning skill slot
-    /// index (main skill slots followed by extra skill slots).
+    /// Collects recorded weapon states paired with their owning skill slot index.
     pub(in crate::fight) fn slot_weapons(&self) -> Vec<(usize, WeaponState)> {
         let position = self.recorded_position();
         let group_mode = self.rules.attack.weapons.layout != WeaponLayout::Single;
-        let main = (0..self.skills.main.weapon_rotations_q32.len()).map(|weapon_index| {
-            (
-                if group_mode { weapon_index } else { 0 },
-                WeaponState {
-                    weapon_index: self.rules.attack.weapons.index(weapon_index),
-                    pose: self.fixed_weapon_pose(weapon_index, position),
-                },
-            )
-        });
-        let extras = self
-            .skills
-            .extras
-            .iter()
-            .enumerate()
-            .flat_map(move |(index, extra)| {
-                let first = self.skills.extra_first_slot(index);
-                let grouped = extra.skill.is_grouped();
-                // Only a weapon with a transform of its own records a pose.
-                let arcs = extra.own_transform();
-                extra.skill.weapon_rotations_q32.iter().enumerate().map(
-                    move |(offset, &rotation)| {
-                        (
-                            if grouped { first + offset } else { first },
-                            WeaponState {
-                                weapon_index: extra
-                                    .rules
-                                    .attack
-                                    .weapons
-                                    .index(extra.weapon + offset),
-                                pose: arcs.then_some(QPose { position, rotation }),
-                            },
-                        )
+        (0..self.skills.main.weapon_rotations_q32.len())
+            .map(|weapon_index| {
+                (
+                    if group_mode { weapon_index } else { 0 },
+                    WeaponState {
+                        weapon_index: self.rules.attack.weapons.index(weapon_index),
+                        pose: self.fixed_weapon_pose(weapon_index, position),
                     },
                 )
-            });
-        main.chain(extras).collect()
+            })
+            .collect()
     }
 
-    /// Returns the named attack target of the skill at `slot` (hiding shield
-    /// targets and targets before a unit's first active attack search).
+    /// Returns the named attack target of the skill at `slot` (hiding targets
+    /// before a unit's first active attack search).
     pub(in crate::fight) fn slot_attack_target(&self, slot: usize) -> Option<FightActorRef> {
-        let (held_by, offset) = self.skills.at_slot(slot);
-        let target = match held_by {
-            SkillSlot::Main if self.rules.attack.weapons.layout != WeaponLayout::Single => {
-                // A slot firing at a shield names no target the recording
-                // can.
-                let main = &self.skills.main;
-                main.group_attack_target(offset).filter(|_| {
-                    offset >= main.group_size().max(1)
-                        || main.group_skill(offset).shield_target().is_none()
-                })
-            }
-            SkillSlot::Main => self.skills.main.named_attack_target(),
-            SkillSlot::Extra(index) => {
-                let skill = &self.skills.extras[index].skill;
-                if skill.is_grouped() {
-                    skill
-                        .group_attack_target(offset)
-                        .filter(|_| skill.group_skill(offset).shield_target().is_none())
-                } else {
-                    skill.named_attack_target()
-                }
-            }
+        let (_, offset) = self.skills.at_slot(slot);
+        let target = if self.rules.attack.weapons.layout == WeaponLayout::Single {
+            self.skills.main.named_attack_target()
+        } else {
+            self.skills.main.group_attack_target(offset)
         };
         // Units have not yet run an attack-target search until their first active tick.
         target.filter(|_| self.searched_attack)
     }
 }
 
-/// Builds extra skills added by unlocked `skill_slots` in ascending `order`
-/// (excluding rows that join the main skill group). Standalone rows emit one
-/// skill per `per_skill` weapons; grouped rows with more than one skill create
-/// a grouped skill; `initial_state == Locked` skills start in `Locked`.
-fn extra_skills<'a>(
-    placement: &Placement,
-    weapons: impl Iterator<Item = &'a crate::layout::ExtraWeapon>,
-) -> Vec<ExtraSkill> {
-    let mut weapons: Vec<&crate::layout::ExtraWeapon> =
-        weapons.filter(|weapon| !weapon.joins_main_group).collect();
-    weapons.sort_by_key(|weapon| weapon.rules.order);
-    weapons
-        .into_iter()
-        .flat_map(|weapon| {
-            let rules = &weapon.rules;
-            let count = usize::try_from(rules.attack.weapons.count())
-                .expect("u32 weapon count fits the supported host");
-            // Standalone rows create one skill per `per_skill` weapons; other
-            // modes create a single skill (optionally grouped).
-            let (skills, per_skill, group) = match rules.attack.weapons.layout {
-                WeaponLayout::Standalone => {
-                    let per_skill = usize::try_from(rules.attack.weapons.per_skill)
-                        .expect("u32 weapon count fits the supported host");
-                    (count / per_skill, per_skill, None)
-                }
-                // A grouped row with only one resulting skill stays ungrouped.
-                WeaponLayout::Group => (
-                    1,
-                    count,
-                    group_shape(&rules.attack).filter(|&(skills, _)| skills > 1),
-                ),
-                WeaponLayout::Single => (1, count, None),
-            };
-            (0..skills).map(move |index| {
-                let mut skill = Skill::new(
-                    vec![mdeg_to_degrees_q32(placement.rotation); per_skill],
-                    group,
-                    rules.attack.magazine,
-                    SkillKind::of(&rules.attack.path),
-                );
-                // Locked slots start in `Locked` until activated by their bound FSM.
-                if rules.initial_state == mechcore_document::skills::SlotInitialState::Locked {
-                    skill.enter(super::skill::SkillState::Locked);
-                }
-                ExtraSkill {
-                    skill,
-                    rules: rules.clone(),
-                    terrain: weapon.terrain,
-                    buff: weapon.buff,
-                    dead_fire: weapon.dead_fire,
-                    skill_corrections: weapon.skill_corrections.clone(),
-                    weapon: index * per_skill,
-                }
-            })
-        })
-        .collect()
-}
-
-/// Extends `rules` with weapon indices from any `join_group` extra slots,
-/// ordered by ascending `order`.
-fn joined_main_group(mut rules: UnitConfig, placement: &Placement) -> UnitConfig {
-    let mut joined = placement
-        .effects
-        .extra_weapons
-        .iter()
-        .filter(|weapon| weapon.joins_main_group)
-        .collect::<Vec<_>>();
-    joined.sort_by_key(|weapon| weapon.rules.order);
-    for weapon in joined {
-        rules
-            .attack
-            .weapons
-            .indices
-            .extend(&weapon.rules.attack.weapons.indices);
-    }
-    rules
-}
-
-/// Constructs the unit's main [`Skill`], attaching joined group-slot overrides
-/// (range offset, attack half-angle, and owning technology) and linkers.
+/// Constructs the unit's main [`Skill`].
 fn main_skill(rules: &UnitConfig, placement: &Placement) -> Skill {
     let count = usize::try_from(rules.attack.weapons.count())
         .expect("u32 weapon count fits the supported host");
-    let mut skill = Skill::new(
+    Skill::new(
         vec![mdeg_to_degrees_q32(placement.rotation); count],
         group_shape(&rules.attack),
-        rules.attack.magazine,
         SkillKind::of(&rules.attack.path),
-    );
-    if let Some(group) = skill.group.as_mut() {
-        let mut joined = placement
-            .effects
-            .extra_weapons
-            .iter()
-            .enumerate()
-            .filter(|(_, weapon)| weapon.joins_main_group)
-            .collect::<Vec<_>>();
-        joined.sort_by_key(|(_, weapon)| weapon.rules.order);
-        let own = count.saturating_sub(
-            joined
-                .iter()
-                .map(|(_, weapon)| weapon.rules.attack.weapons.indices.len())
-                .sum(),
-        );
-        group.joined = (1..own)
-            .map(|_| None)
-            .chain(joined.iter().flat_map(|&(extra_weapon_index, weapon)| {
-                let overrides = weapon.rules.join_overrides.unwrap_or_default();
-                let slot = JoinedSlot {
-                    range: crate::rules::quantize_space(overrides.range_offset),
-                    half_angle_mdeg: overrides.attack_half_angle.map_or_else(
-                        || weapon.rules.attack.attack_half_angle_mdeg(),
-                        crate::rules::quantize_angle,
-                    ),
-                    technology: weapon.rules.technology,
-                    extra_weapon_index,
-                };
-                vec![Some(slot); weapon.rules.attack.weapons.indices.len()]
-            }))
-            .collect();
-    }
-    skill.secondary_damage_enabled =
-        !placement.travelling && placement.effects.secondary_damage.is_some();
-    skill
+    )
 }
 
 /// Returns `(skill_count, GroupBehaviour)` for non-`Single` weapon layouts, or

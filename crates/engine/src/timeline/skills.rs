@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use mechcore_document::build_catalog::{AttackTiming, CommanderSkillEffectSpec};
+use mechcore_document::pack_rules::AttackTiming;
 use mechcore_document::skills::{
     CadenceGate, EmpPolicy, SkillDelivery, SkillSlotRole, SkillSpec, SlotScheduling, WeaponLayout,
 };
@@ -309,69 +309,11 @@ pub(crate) struct SweepTickContext<'a> {
 }
 
 /// Collects every catalog `BuffDataKind::Buff` ID whose `disable_technology`
-/// flag is `true` (EMP effects across commander skills, unit technologies,
-/// equipment, and unit extra weapons).
+/// flag is `true` (EMP effects across powers, unit technologies, equipment,
+/// unit skills, and inline behaviors).
 #[must_use]
 pub(crate) fn collect_emp_buff_ids(catalog: &CompiledCatalog) -> HashSet<u32> {
-    let mut ids = HashSet::new();
-    for skill in catalog.raw.commander_skills.values() {
-        match &skill.effect {
-            CommanderSkillEffectSpec::Buff { buff, .. }
-            | CommanderSkillEffectSpec::Damage {
-                buff: Some(buff), ..
-            }
-            | CommanderSkillEffectSpec::Terrain {
-                buff: Some(buff), ..
-            } if buff.disable_technology => {
-                ids.insert(buff.id);
-            }
-            _ => {}
-        }
-    }
-    for tech_map in catalog.raw.technologies.values() {
-        for tech in tech_map.values() {
-            if let Some(buff) = &tech.effect.buff
-                && buff.disable_technology
-            {
-                ids.insert(buff.id);
-            }
-            if let Some(ri) = &tech.effect.buff_range_item
-                && ri.buff.disable_technology
-            {
-                ids.insert(ri.buff.id);
-            }
-            if let Some(acid) = &tech.effect.dead_acid
-                && acid.buff.disable_technology
-            {
-                ids.insert(acid.buff.id);
-            }
-        }
-    }
-    for eq in catalog.raw.equipments.values() {
-        if let Some(buff) = &eq.effect.buff
-            && buff.disable_technology
-        {
-            ids.insert(buff.id);
-        }
-        if let Some(ri) = &eq.effect.buff_range_item
-            && ri.buff.disable_technology
-        {
-            ids.insert(ri.buff.id);
-        }
-    }
-    for skill in catalog.raw.skills.values() {
-        for buff in skill.all_buffs() {
-            if buff.disable_technology {
-                ids.insert(buff.id);
-            }
-        }
-    }
-    for buff in catalog.behaviors.all_self_buffs() {
-        if buff.disable_technology {
-            ids.insert(buff.id);
-        }
-    }
-    ids
+    catalog.emp_buff_ids().iter().copied().collect()
 }
 
 /// Resolves the deterministic unit skill slot table and optional
@@ -387,27 +329,20 @@ pub(crate) fn resolve_unit_skills(
     original_team: u32,
     layout: &Layout,
 ) -> (Vec<SkillSlotMeta>, Option<SweepRuntimeConfig>) {
-    if !catalog.raw.units.contains_key(unit_kind) {
+    if !catalog.is_known_unit_name(unit_kind) {
         return (Vec::new(), None);
     }
     let techs: HashSet<i32> = super::layout_side_techs(layout, original_team)
         .iter()
         .copied()
         .collect();
-    let unit_techs = catalog.raw.technologies.get(unit_kind);
     let mut sweep_config = None;
     let skills = catalog
-        .raw
         .resolve_unit_skill_slots(unit_kind, &techs)
         .into_iter()
         .map(|resolved| {
-            let tech_kind = resolved
-                .tech_slug
-                .and_then(|slug| unit_techs?.get(slug).map(|t| t.effect.kind.as_str()));
             let permanent_delay_q32 =
-                catalog
-                    .behaviors
-                    .slot_permanent_preemption(unit_kind, resolved.slot_id, tech_kind);
+                catalog.slot_permanent_preemption(unit_kind, resolved.slot_id);
             let preemptive = permanent_delay_q32.is_some();
             let preemptive_duration_ticks = permanent_delay_q32.map_or(0, |delay_q32| {
                 if delay_q32 > 0 {
@@ -421,14 +356,14 @@ pub(crate) fn resolve_unit_skills(
             let emp_immune = resolved.role == SkillSlotRole::Extra
                 && (resolved.slot_spec.effective_policy().emp == EmpPolicy::Immune
                     || resolved
-                        .tech_id
-                        .is_some_and(|tid| super::tech_ignores_emp(catalog, unit_kind, tid)));
+                        .tech_slug
+                        .is_some_and(|ts| catalog.is_tech_emp_immune(unit_kind, ts)));
             if sweep_config.is_none()
                 && let Some(cfg) = resolve_sweep_runtime_config(
                     catalog,
                     unit_kind,
                     resolved.slot,
-                    resolved.skill_slug,
+                    resolved.slot_id,
                     resolved.skill,
                     &techs,
                 )
@@ -447,7 +382,7 @@ pub(crate) fn resolve_unit_skills(
                 slot: resolved.slot,
                 slot_id: resolved.slot_id.to_owned(),
                 subslot_index: resolved.subslot_index,
-                skill_slug: resolved.skill_slug.to_owned(),
+                skill_slug: resolved.slot_id.to_owned(),
                 skill_key,
                 tech_key,
                 role: match resolved.role {
@@ -475,13 +410,13 @@ pub(crate) fn resolve_unit_skills(
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "sweep duration in logic ticks is a small positive integer"
+    reason = "sweep duration in logic ticks and centimetre dimensions stay well within target integer ranges"
 )]
 fn resolve_sweep_runtime_config(
     catalog: &CompiledCatalog,
     unit_kind: &str,
     slot: u16,
-    skill_slug: &str,
+    slot_id: &str,
     skill: &SkillSpec,
     techs: &HashSet<i32>,
 ) -> Option<SweepRuntimeConfig> {
@@ -508,31 +443,29 @@ fn resolve_sweep_runtime_config(
         crosses_shields: skill.targeting.crosses_shields,
         duration_ticks: duration_ticks.max(1),
     };
-    let intensify = catalog.raw.technologies.get(unit_kind).and_then(|map| {
-        map.values().find(|tech| {
-            techs.contains(&tech.id)
-                && tech.effect.kind == "sweepSkillIntensifyTechDatas"
-                && tech
-                    .effect
-                    .sweep_skill
-                    .as_deref()
-                    .is_none_or(|target| target == skill_slug)
-        })
-    });
-    let changed = |b: u32, delta: i32| {
-        let total = i64::from(b) + i64::from(delta);
-        if total < 1 { 0 } else { total }
+    let overrides = catalog.sweep_override_techs(unit_kind);
+    let intensify = overrides
+        .iter()
+        .find(|ov| techs.contains(&ov.tech_id) && (ov.slot.is_empty() || ov.slot == slot_id));
+    let changed_cm = |base_m: u32, delta_m: f64| -> i64 {
+        let total = f64::from(base_m) + delta_m;
+        if total < 1.0 {
+            0
+        } else {
+            (total * 100.0).round() as i64
+        }
     };
-    let intensified = intensify.map(|tech| SweepParams {
-        length_cm: changed(*length, tech.effect.sweep_length_value) * 100,
-        width_cm: changed(*width, tech.effect.sweep_width_value) * 100,
-        perpendicular: tech.effect.sweep_perpendicular,
-        reverse: tech.effect.sweep_reverse,
-        fixed_direction: tech.effect.sweep_fixed_direction,
+    let intensified = intensify.map(|ov| SweepParams {
+        length_cm: changed_cm(*length, ov.length_delta),
+        width_cm: changed_cm(*width, ov.width_delta),
+        perpendicular: ov.perpendicular,
+        reverse: ov.reverse,
+        fixed_direction: ov.fixed_direction,
         crosses_shields: skill.targeting.crosses_shields,
         duration_ticks: duration_ticks.max(1),
     });
-    let intensify_emp_immune = intensify.is_some_and(|tech| tech.effect.ignore_electric_effect);
+    let intensify_emp_immune =
+        intensify.is_some_and(|ov| catalog.is_tech_emp_immune(unit_kind, &ov.tech_slug));
     Some(SweepRuntimeConfig {
         slot,
         base,

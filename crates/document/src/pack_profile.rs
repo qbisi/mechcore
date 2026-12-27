@@ -936,7 +936,7 @@ mod tests {
         fs::create_dir_all(dir).unwrap();
         fs::write(
             dir.join("pack.json"),
-            format!(r#"{{"schema_version":1,"id":"{id}","version":"{version}","kind":"pack"}}"#),
+            format!(r#"{{"schema_version":2,"id":"{id}","version":"{version}","kind":"pack"}}"#),
         )
         .unwrap();
     }

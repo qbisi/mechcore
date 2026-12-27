@@ -1,7 +1,7 @@
 //! The board a side deploys on: its three regions and the map's bound, as the
 //! layout every standard 1v1 map shares lays them out.
 //!
-//! `BuildCatalog.maps` holds each map's territory layout: one territory per
+//! `PackRules.maps` holds each map's territory layout: one territory per
 //! seat, a main region and two flanks. The territory here is blue's, in world
 //! metres, which is blue's own frame; red's is the same turned half a turn,
 //! which reading the layout checks. The map's bound is the least rectangle
@@ -9,8 +9,10 @@
 //! measures against.
 
 use crate::CompiledCatalog;
-use crate::build_catalog::{BuildCatalog, MapBuilding, MapRegionSpec, PlayerTerritorySpec};
 use crate::layout::{MAX_TOWER_STRENGTHEN_LEVEL, TOWER_COUNT};
+use crate::pack_rules::{
+    MapRegionSpec, MapTowerPlacement, PackRules, PlayerTerritorySpec, ResolvedIds,
+};
 
 /// A rectangle in metres: its least corner and its greatest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,8 +91,8 @@ pub(crate) struct MapDefaults {
 }
 
 impl MapDefaults {
-    pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Result<Self, String> {
-        read_maps(&raw.maps)
+    pub(crate) fn from_pack_rules(rules: &PackRules, ids: &ResolvedIds) -> Result<Self, String> {
+        read_maps(rules, ids)
             .map_err(|error| format!("catalog maps section lays out no territory: {error}"))
     }
 }
@@ -239,40 +241,41 @@ struct TowerLayout {
 
 type TowerSlot = Option<(usize, (i64, i64))>;
 
-fn read_tower_layout(data_name: &str, objects: &[MapBuilding]) -> Result<TowerLayout, String> {
+fn read_tower_layout(
+    map_slug: &str,
+    towers: &[MapTowerPlacement],
+    tower_slots: &[String],
+) -> Result<TowerLayout, String> {
+    if tower_slots.len() != TOWER_COUNT {
+        return Err(format!(
+            "world.tower_slots holds {} entries, expected {TOWER_COUNT}",
+            tower_slots.len()
+        ));
+    }
     let mut sides: [[TowerSlot; TOWER_COUNT]; 2] = [[None; TOWER_COUNT]; 2];
     let mut seen = [0usize; 2];
-    for object in objects {
-        let MapBuilding::Tower {
-            team_id,
-            building_type_id,
-            x,
-            z,
-        } = *object
-        else {
-            continue;
-        };
-        let seat = usize::try_from(team_id)
+    for tower in towers {
+        let seat = usize::try_from(tower.team)
             .ok()
             .filter(|seat| *seat < 2)
-            .ok_or_else(|| format!("map data {data_name} tower has invalid team_id {team_id}"))?;
-        let doc_index = match building_type_id {
-            1 => 0,
-            2 => 1,
-            other => {
-                return Err(format!(
-                    "map data {data_name} tower has unsupported building_type_id {other}"
-                ));
-            }
-        };
+            .ok_or_else(|| format!("map {map_slug} tower has invalid team {}", tower.team))?;
+        let doc_index = tower_slots
+            .iter()
+            .position(|slot| slot == &tower.structure)
+            .ok_or_else(|| {
+                format!(
+                    "map {map_slug} tower structure {:?} is not in world.tower_slots",
+                    tower.structure
+                )
+            })?;
         let native_index = seen[seat];
         seen[seat] += 1;
         if sides[seat][doc_index]
-            .replace((native_index, (x, z)))
+            .replace((native_index, (tower.x, tower.z)))
             .is_some()
         {
             return Err(format!(
-                "map data {data_name} seat {seat} duplicates fixed tower slot {doc_index}"
+                "map {map_slug} seat {seat} duplicates fixed tower slot {doc_index}"
             ));
         }
     }
@@ -281,12 +284,12 @@ fn read_tower_layout(data_name: &str, objects: &[MapBuilding]) -> Result<TowerLa
     for (seat, (slots, count)) in sides.into_iter().zip(seen).enumerate() {
         if count != TOWER_COUNT {
             return Err(format!(
-                "map data {data_name} seat {seat} holds {count} towers, expected {TOWER_COUNT}"
+                "map {map_slug} seat {seat} holds {count} towers, expected {TOWER_COUNT}"
             ));
         }
         for (doc_index, slot) in slots.into_iter().enumerate() {
             let (native_index, pos) = slot.ok_or_else(|| {
-                format!("map data {data_name} seat {seat} misses fixed tower slot {doc_index}")
+                format!("map {map_slug} seat {seat} misses fixed tower slot {doc_index}")
             })?;
             order[seat][doc_index] = native_index;
             positions[seat][doc_index] = pos;
@@ -309,23 +312,13 @@ fn read_tower_layout(data_name: &str, objects: &[MapBuilding]) -> Result<TowerLa
     })
 }
 
-fn read_territory(maps: &crate::build_catalog::MapsSpec) -> Result<Territory, String> {
-    let mut names = maps.maps.values().map(|data| {
-        maps.layouts
-            .get(data)
-            .ok_or_else(|| format!("map data {data} names no layout"))
-    });
-    let name = names.next().ok_or("no map")??;
-    if names.any(|other| other != Ok(name)) {
-        return Err("the standard maps lay out different territories".to_owned());
-    }
-    let seats = maps
-        .map_layouts
-        .get(name)
-        .ok_or_else(|| format!("layout {name} is not in the config"))?;
-    let [blue, red] = seats.as_slice() else {
+fn read_territory_for_map(
+    map_slug: &str,
+    seats: &[PlayerTerritorySpec],
+) -> Result<Territory, String> {
+    let [blue, red] = seats else {
         return Err(format!(
-            "layout {name} holds {} territories, not 2",
+            "map {map_slug} holds {} territories, not 2",
             seats.len()
         ));
     };
@@ -334,7 +327,7 @@ fn read_territory(maps: &crate::build_catalog::MapsSpec) -> Result<Territory, St
             .regions
             .iter()
             .find(|region| region.id == seat.main_region)
-            .ok_or_else(|| format!("layout {name} has no region {}", seat.main_region))
+            .ok_or_else(|| format!("map {map_slug} has no region {}", seat.main_region))
             .map(region_rect)?;
         let mut flanks = seat
             .regions
@@ -348,7 +341,7 @@ fn read_territory(maps: &crate::build_catalog::MapsSpec) -> Result<Territory, St
     let (main, flanks) = regions(blue)?;
     let [left_flank, right_flank] = flanks[..] else {
         return Err(format!(
-            "layout {name} gives a side {} flanks, not 2",
+            "map {map_slug} gives a side {} flanks, not 2",
             flanks.len()
         ));
     };
@@ -357,7 +350,7 @@ fn read_territory(maps: &crate::build_catalog::MapsSpec) -> Result<Territory, St
     turned.sort_by_key(|rect| rect.min_x);
     if red_main != main.turned() || red_flanks != turned {
         return Err(format!(
-            "layout {name} does not give red blue's territory turned half a turn"
+            "map {map_slug} does not give red blue's territory turned half a turn"
         ));
     }
     let bound = [main, left_flank, right_flank, red_main]
@@ -373,54 +366,84 @@ fn read_territory(maps: &crate::build_catalog::MapsSpec) -> Result<Territory, St
     })
 }
 
-fn read_maps(maps: &crate::build_catalog::MapsSpec) -> Result<MapDefaults, String> {
-    let default_map_id = match maps.default_map_id {
-        Some(id) => id,
-        None => maps
-            .maps
+fn read_maps(rules: &PackRules, ids: &ResolvedIds) -> Result<MapDefaults, String> {
+    let map_entries: Vec<(i32, &str)> = if let Some(mode) = rules.primary_mode() {
+        mode.opening
+            .scenarios
             .iter()
-            .min_by_key(|&(&id, data_name)| {
-                let crystals = maps.map_data.get(data_name).map_or(usize::MAX, |objects| {
-                    objects
-                        .iter()
-                        .filter(|object| matches!(object, MapBuilding::Crystal { .. }))
-                        .count()
-                });
+            .map(|(scenario_slug, scenario)| {
+                let &id = ids
+                    .scenarios
+                    .get(scenario_slug)
+                    .ok_or_else(|| format!("missing resolved id for scenario {scenario_slug:?}"))?;
+                Ok((id, scenario.map.as_str()))
+            })
+            .collect::<Result<Vec<_>, String>>()?
+    } else {
+        rules
+            .maps
+            .keys()
+            .map(|map_slug| {
+                let &id = ids
+                    .scenarios
+                    .get(map_slug)
+                    .ok_or_else(|| format!("missing resolved id for map {map_slug:?}"))?;
+                Ok((id, map_slug.as_str()))
+            })
+            .collect::<Result<Vec<_>, String>>()?
+    };
+
+    let default_map_id = if let Some(mode) = rules.primary_mode() {
+        *ids.scenarios
+            .get(&mode.opening.default_scenario)
+            .ok_or_else(|| {
+                format!(
+                    "default_scenario {:?} is not listed in scenarios",
+                    mode.opening.default_scenario
+                )
+            })?
+    } else {
+        map_entries
+            .iter()
+            .min_by_key(|&&(id, map_slug)| {
+                let crystals = rules
+                    .maps
+                    .get(map_slug)
+                    .map_or(usize::MAX, |m| m.crystals.len());
                 (crystals, id)
             })
-            .map(|(&id, _)| id)
-            .ok_or("no map")?,
+            .map(|&(id, _)| id)
+            .ok_or("no map")?
     };
-    if !maps.maps.contains_key(&default_map_id) {
-        return Err(format!(
-            "default_map_id {default_map_id} is not listed in maps"
-        ));
-    }
-    let mut data_names = maps.maps.values();
-    let first_data = data_names.next().ok_or("no map")?;
-    let first_objects = maps
-        .map_data
-        .get(first_data)
-        .ok_or_else(|| format!("map data {first_data} is not in the config"))?;
-    let towers = read_tower_layout(first_data, first_objects)?;
-    for data in data_names {
-        let objects = maps
-            .map_data
-            .get(data)
-            .ok_or_else(|| format!("map data {data} is not in the config"))?;
-        if read_tower_layout(data, objects)? != towers {
+
+    let mut iter = map_entries.iter().map(|&(_, slug)| slug);
+    let first_slug = iter.next().ok_or("no map")?;
+    let first_map = rules
+        .maps
+        .get(first_slug)
+        .ok_or_else(|| format!("map {first_slug:?} is not in rules.maps"))?;
+    let towers = read_tower_layout(first_slug, &first_map.towers, &rules.world.tower_slots)?;
+    let territory = read_territory_for_map(first_slug, &first_map.territories)?;
+
+    for slug in iter {
+        let map = rules
+            .maps
+            .get(slug)
+            .ok_or_else(|| format!("map {slug:?} is not in rules.maps"))?;
+        if read_tower_layout(slug, &map.towers, &rules.world.tower_slots)? != towers {
             return Err("the standard maps place fixed towers differently".to_owned());
         }
+        if read_territory_for_map(slug, &map.territories)? != territory {
+            return Err("the standard maps lay out different territories".to_owned());
+        }
     }
-    let territory = read_territory(maps)?;
-    let enemy_tower_protection_range = maps.enemy_tower_protection_range.unwrap_or_else(|| {
-        towers
-            .enemy_towers
-            .iter()
-            .map(|&(_, y)| (territory.bound.max_y - y).max(0))
-            .min()
-            .unwrap_or(0)
-    });
+
+    let enemy_tower_protection_range = towers
+        .enemy_towers
+        .iter()
+        .map(|&(_, y)| (territory.bound.max_y - y).max(0))
+        .min()
+        .unwrap_or(0);
     Ok(MapDefaults {
         default_map_id,
         territory,

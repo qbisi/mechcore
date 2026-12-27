@@ -5,7 +5,7 @@
     "secondary_laser_sight": "basic_laser_sight",
     "small_amplifying_core": "basic_amplifying_core"
   },
-  "officers": {
+  "specialists": {
     "mass_production_fire_control_system": "mass_produced_fire_control_system",
     "mass_production_heavy_armor": "mass_produced_heavy_armor",
     "secondary_equipment_expert": "basic_equipment_specialist"

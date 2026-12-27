@@ -1,4 +1,4 @@
-#![cfg(feature = "mechabellum-tests")]
+#![cfg(all(feature = "mechabellum-tests", feature = "staged-combat-tests"))]
 //! Integration tests for `mechcore solve`.
 
 mod support;

@@ -1,4 +1,5 @@
-use super::attacker::ScoreOffsets;
+//! Spatial quadtree indexing and deterministic target selection / scoring.
+
 use super::skill::SkillState;
 use super::*;
 
@@ -50,23 +51,20 @@ pub(in crate::fight) struct QuadtreeEntry {
     path: QuadtreePath,
 }
 
-/// A spatial quadtree for a side's units or a terrain controller's items,
-/// storing each element's insertion bounds and cached node path for O(depth)
-/// updates and removals.
+/// Spatial quadtree for a side's units and map towers, storing each element's
+/// insertion bounds and cached node path for O(depth) updates and removals.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::fight) struct FightQuadtree<E: Ord> {
     pub(in crate::fight) root: FightQuadtreeNode<E>,
     pub(in crate::fight) ranges: BTreeMap<E, QuadtreeEntry>,
-    /// `MaxDepth`: a node this deep never splits.
+    /// Maximum subdivision depth beyond which nodes do not split.
     max_depth: u8,
 }
 
-/// The trees units are found in.
+/// Spatial quadtree type for combat actors (units and map towers).
 pub(in crate::fight) type TargetActorQuadtree = FightQuadtree<FightActorRef>;
 
-/// Strict overlap of two rects: on each axis, twice the distance
-/// between their centres is less than the sum of their widths, which for
-/// well-formed rects (`min <= max`) is equivalent to strict interval overlap.
+/// Strict overlap of two axis-aligned rects (`min <= max`).
 #[inline]
 fn overlaps(one: TargetActorRect, other: TargetActorRect) -> bool {
     one.min_x < other.max_x
@@ -76,7 +74,7 @@ fn overlaps(one: TargetActorRect, other: TargetActorRect) -> bool {
 }
 
 impl TargetActorRect {
-    /// The battlefield, which every fight quadtree's root covers.
+    /// Battlefield bounding rectangle covered by every fight quadtree root.
     pub(in crate::fight) const fn map() -> Self {
         Self {
             min_x: -TARGET_QUADTREE_HALF_WIDTH_Q32,
@@ -200,7 +198,7 @@ impl<E: Copy + Ord> FightQuadtreeNode<E> {
                     .children()
                     .map(|rect| Self::new(rect, self.depth.saturating_add(1))),
             ));
-            // Distribution scans the old list backwards.
+            // Distribution scans the old list backwards to preserve exact split ordering.
             for index in (0..self.elements.len()).rev() {
                 let old = self.elements[index];
                 if let Some(child_index) = self.child_containing(ranges[&old].range) {
@@ -242,8 +240,6 @@ impl<E: Copy + Ord> FightQuadtreeNode<E> {
         node
     }
 
-    /// Queries this subtree: a node the range overlaps answers its
-    /// elements, then each child's, children in order.
     fn query(&self, overlaps: &impl Fn(TargetActorRect) -> bool, found: &mut Vec<E>) -> bool {
         self.query_visit(overlaps, &mut |elem| found.push(elem))
     }
@@ -306,13 +302,12 @@ impl<E: Copy + Ord> FightQuadtreeNode<E> {
 }
 
 impl<E: Copy + Ord> FightQuadtree<E> {
-    /// A side's units' tree: `MaxDepth` 6.
+    /// Creates an empty actor quadtree with default max depth 6.
     pub(in crate::fight) fn new() -> Self {
         Self::with_max_depth(TARGET_QUADTREE_MAX_DEPTH)
     }
 
-    /// An empty tree over the battlefield, splitting no node `max_depth`
-    /// deep.
+    /// Creates an empty quadtree over the battlefield splitting up to `max_depth`.
     pub(in crate::fight) fn with_max_depth(max_depth: u8) -> Self {
         Self {
             root: FightQuadtreeNode::new(TargetActorRect::map(), 0),
@@ -336,8 +331,8 @@ impl<E: Copy + Ord> FightQuadtree<E> {
         self.root.copy_from(&source.root);
     }
 
-    /// Inserts an element by its bounds: into the deepest
-    /// node holding them, or the root when they leave the battlefield.
+    /// Inserts an element by its bounds into the deepest node containing them,
+    /// or the root when they extend beyond the battlefield.
     pub(in crate::fight) fn insert_range(&mut self, candidate: E, range: TargetActorRect) {
         let mut path = QuadtreePath::default();
         self.ranges.insert(candidate, QuadtreeEntry { range, path });
@@ -349,7 +344,7 @@ impl<E: Copy + Ord> FightQuadtree<E> {
         }
     }
 
-    /// Takes an element out, keeping the order of the rest.
+    /// Removes `candidate` while preserving the order of remaining elements.
     pub(in crate::fight) fn remove(&mut self, candidate: E) {
         let Some(entry) = self.ranges.remove(&candidate) else {
             return;
@@ -405,8 +400,7 @@ impl<E: Copy + Ord> FightQuadtree<E> {
             return;
         }
 
-        // Root-external actors retain their root-list ordinal because the
-        // native callback has no parent from which to retry insertion.
+        // Root-external actors retain their root-list ordinal.
         if path.is_empty() {
             return;
         }
@@ -434,11 +428,7 @@ impl<E: Copy + Ord> FightQuadtree<E> {
         );
     }
 
-    /// Queries a square of full width `size` around a
-    /// point, all Q32.32: the root's elements always, then every element of
-    /// each node whose rect overlaps the square, strictly on both axes, with
-    /// no test of the elements themselves; a node's before its children's,
-    /// the children in order.
+    /// Queries a square of full width `size_q32` centered at `(center_x_q32, center_z_q32)`.
     pub(in crate::fight) fn query_square(
         &self,
         center_x_q32: i64,
@@ -496,9 +486,7 @@ impl<E: Copy + Ord> FightQuadtree<E> {
         }
     }
 
-    /// Queries a rect: the root's elements always, then,
-    /// as [`TargetActorQuadtree::query_square`] walks them, every element of
-    /// each node whose rect overlaps it strictly on both axes.
+    /// Queries elements whose nodes overlap `range`; root elements are always included.
     pub(in crate::fight) fn query_rect(&self, range: TargetActorRect) -> Vec<E> {
         self.query(|rect| overlaps(rect, range))
     }
@@ -513,71 +501,13 @@ impl<E: Copy + Ord> FightQuadtree<E> {
         found
     }
 
-    /// Queries a circle:
-    /// the root's elements always, then every element of each node the
-    /// circle overlaps, a node's before its children's, the children in
-    /// order. A circle overlaps a rect when the point
-    /// of the rect nearest its centre, each coordinate clamped, lies strictly
-    /// within its radius, using Q32.32 products.
-    pub(in crate::fight) fn query_circle(&self, x_q32: i64, z_q32: i64, radius_q32: i64) -> Vec<E> {
-        let overlaps = |rect: TargetActorRect| {
-            let dx = x_q32.min(rect.max_x).max(rect.min_x) - x_q32;
-            let dz = z_q32.min(rect.max_z).max(rect.min_z) - z_q32;
-            q32_mul(dz, dz).saturating_add(q32_mul(dx, dx)) < q32_mul(radius_q32, radius_q32)
-        };
-        let mut found = Vec::new();
-        if !self.root.query(&overlaps, &mut found) {
-            found.extend(self.root.elements.iter().copied());
-        }
-        found
-    }
-
-    /// Whether a node holding elements
-    /// overlaps the rect, strictly on both axes.
-    pub(in crate::fight) fn is_interactable(&self, range: TargetActorRect) -> bool {
-        fn walk<E>(node: &FightQuadtreeNode<E>, range: TargetActorRect) -> bool {
-            (!node.elements.is_empty() && overlaps(node.rect, range))
-                || node
-                    .children
-                    .iter()
-                    .flat_map(|children| children.iter())
-                    .any(|child| walk(child, range))
-        }
-        walk(&self.root, range)
-    }
-
-    /// Returns every node
-    /// holding elements whose rect the other tree is interactable with,
-    /// a node before its children, the children in
-    /// order, each child visited whether its parent was taken or not.
-    pub(in crate::fight) fn interactable_nodes<F: Copy + Ord>(
-        &self,
-        target: &FightQuadtree<F>,
-    ) -> Vec<&FightQuadtreeNode<E>> {
-        fn walk<'a, E, F: Copy + Ord>(
-            node: &'a FightQuadtreeNode<E>,
-            target: &FightQuadtree<F>,
-            found: &mut Vec<&'a FightQuadtreeNode<E>>,
-        ) {
-            if !node.elements.is_empty() && target.is_interactable(node.rect) {
-                found.push(node);
-            }
-            for child in node.children.iter().flat_map(|children| children.iter()) {
-                walk(child, target, found);
-            }
-        }
-        let mut found = Vec::new();
-        walk(&self.root, target, &mut found);
-        found
-    }
-
     pub(in crate::fight) fn query_order(&self) -> Vec<E> {
         let mut output = Vec::with_capacity(self.ranges.len());
         self.root.append_query_order(&mut output);
         output
     }
 
-    /// Returns every node holding elements without filtering against a target tree.
+    /// Returns every nonempty node in pre-order traversal.
     pub(in crate::fight) fn all_interactable_nodes(&self) -> Vec<&FightQuadtreeNode<E>> {
         fn append<'a, E>(
             node: &'a FightQuadtreeNode<E>,
@@ -596,10 +526,7 @@ impl<E: Copy + Ord> FightQuadtree<E> {
     }
 }
 
-/// Initializes per-side unit quadtrees in target-search order.
-///
-/// Buildings that cannot be targeted are omitted rather than scored and
-/// rejected.
+/// Initializes per-side unit-only quadtrees in target-search order.
 pub(in crate::fight) fn initialize_mech_quadtrees(
     actors: &ActorMap,
     prepared: &[FightActorRef],
@@ -623,19 +550,15 @@ pub(in crate::fight) fn initialize_mech_quadtrees(
     trees
 }
 
+/// Initializes per-side target quadtrees (map towers in loader order, then units
+/// in prepared spatial order).
 pub(in crate::fight) fn initialize_target_quadtrees(
     actors: &ActorMap,
     buildings: &[BuildingState],
     prepared: &[FightActorRef],
 ) -> BTreeMap<u32, TargetActorQuadtree> {
     let mut trees = BTreeMap::<u32, TargetActorQuadtree>::new();
-    // Fixed towers retain their loader order; the other actors have the
-    // prepared comparer order, which differs from recording identities when
-    // z is nearly equal.
-    for building in buildings
-        .iter()
-        .filter(|building| building.building_type_id != CONSTRUCTION_BUILDING_TYPE)
-    {
+    for building in buildings {
         trees
             .entry(building.team_id)
             .or_insert_with(TargetActorQuadtree::new)
@@ -678,13 +601,13 @@ pub(in crate::fight) fn initialize_target_quadtrees(
     trees
 }
 
-/// Distance score penalty (in millimetres) for an invisible candidate:
-/// scored as if it stood 40 metres further away, while still offered as a
-/// target when no visible candidate is in range.
+/// Distance score penalty (in space units) for an invisible candidate:
+/// scored as if 40 metres farther away, while still selectable when no visible
+/// candidate is in range.
 pub(in crate::fight) const INVISIBLE_DISTANCE_SCORE_OFFSET: i64 = 40_000;
 
-/// What a selector's `IDistanceCalculator` measures from a source to a
-/// candidate: centre to centre, less both radii, never below zero.
+/// Edge-to-edge 2D distance between two circular actors in Q32.32 metres,
+/// clamped at zero.
 pub(in crate::fight) fn target_edge_distance_q32(
     source_x_q32: i64,
     source_z_q32: i64,
@@ -702,7 +625,7 @@ pub(in crate::fight) fn target_edge_distance_q32(
     .max(0)
 }
 
-/// Source data shared by all candidates of a score-rating target search.
+/// Source parameters shared across all candidates of one score-rating search.
 pub(in crate::fight) struct TargetScorer {
     x: i64,
     z: i64,
@@ -734,8 +657,8 @@ impl TargetScorer {
         }
     }
 
-    /// The nearest-actor query needs the edge distance even when this
-    /// candidate cannot improve either score retained by `CheckResultTarget`.
+    /// Computes `(edge_distance_q32, Option<score_q32>)`, skipping full angle
+    /// computation when a conservative lower bound exceeds `cutoff`.
     pub(in crate::fight) fn score(
         &self,
         x: i64,
@@ -744,8 +667,6 @@ impl TargetScorer {
         offset: i64,
         cutoff: Option<i64>,
     ) -> (i64, Option<i64>) {
-        // The angular weight is below one, so even a full angle limit
-        // added to the base is a conservative cap on the multiplier.
         const MAX_FACTOR: i64 = (TARGET_SCORE_BASE_Q32 + TARGET_SCORE_ANGLE_LIMIT_Q32) >> 32;
         let distance = target_edge_distance_q32(self.x, self.z, self.radius, x, z, radius);
         if distance < self.min_range {
@@ -762,10 +683,9 @@ impl TargetScorer {
                 outside,
             )
         };
-        // With a normalized rotation the smallest possible angle is -43
-        // raw (ClampRotation's tolerance). Ignoring the window penalty
-        // gives a lower bound. Only use it where the largest possible
-        // multiplier cannot wrap the fixed-point product.
+        // With a normalized rotation the smallest possible angle is -43 raw
+        // (rotation-clamping tolerance). Ignoring the window penalty gives a
+        // conservative lower bound when the product cannot wrap.
         if let Some(limit) = cutoff
             && (0..=360 * Q32_ONE).contains(&self.rotation)
             && distance.saturating_sub(offset) <= i64::MAX / MAX_FACTOR
@@ -793,10 +713,8 @@ impl TargetScorer {
     }
 }
 
-/// The window `CalculateScore` is handed for a source whose window is its
-/// rotation widened by `half_width_q32` either side, if it checks it: it
-/// checks a window only when it starts above `Angle0` and ends below
-/// `Angle360`.
+/// Computes the clamped `(min, max)` scoring window when it strictly narrows
+/// the full `[0°, 360°]` circle.
 fn rotation_window(rotation_q32: i64, left_q32: i64, right_q32: i64) -> Option<(i64, i64)> {
     let less = fpoint_less_than;
     let full_rotation = 360_i64 << 32;
@@ -838,9 +756,8 @@ pub(in crate::fight) fn clamp_rotation(rotation_q32: i64) -> i64 {
     }
 }
 
-/// Whether a rotation lies between two others, clockwise from the first,
-/// wrapping through 0 when the first is not below the second, using tolerant
-/// Q32.32 comparisons.
+/// Whether `rotation_q32` lies clockwise from `min_q32` to `max_q32` (wrapping
+/// through 0° when `min_q32 >= max_q32`), using tolerant Q32.32 comparisons.
 pub(in crate::fight) fn is_in_range_rotation(
     rotation_q32: i64,
     min_q32: i64,
@@ -865,7 +782,6 @@ pub(in crate::fight) fn full_rotation_score_from_distance_and_angle_q32(
     if distance_q32 < min_range_q32 {
         return None;
     }
-    // Add the clamped angular penalty to the offset distance score.
     let angle_score_q32 = q32_mul(
         angle_q32.min(TARGET_SCORE_ANGLE_LIMIT_Q32),
         TARGET_SCORE_ANGLE_FACTOR_Q32,
@@ -877,16 +793,14 @@ pub(in crate::fight) fn full_rotation_score_from_distance_and_angle_q32(
         distance_score_q32,
         TARGET_SCORE_BASE_Q32.saturating_add(angle_score_q32),
     );
-    // One penalty for a candidate out of range, or in range but outside the
-    // rotation window.
     if distance_q32 > max_range_q32 || outside_rotation_window {
         score_q32 = score_q32.saturating_add(TARGET_SCORE_OUT_OF_RANGE_PENALTY_Q32);
     }
     Some(score_q32.saturating_add(distance_q32))
 }
 
-/// Minimum search window half-width around the searcher in world units:
-/// `max(range, 400)` yields at least an 800-metre square search query.
+/// Minimum search window half-width around the searcher in space units:
+/// `max(range, 400 m)` yields at least an 800-metre square search query.
 const SEARCH_MIN_RADIUS: i64 = 400_000;
 
 /// Tracks the lowest-scored candidate overall and the lowest-scored visible
@@ -899,14 +813,13 @@ pub(in crate::fight) struct Scoring {
 }
 
 impl Scoring {
-    /// Offer one candidate to the selector and return its distance for
+    /// Offers one candidate to the selector and returns its edge distance for
     /// the independent nearest-actor query.
     pub(in crate::fight) fn consider_target(
         &mut self,
         scorer: &TargetScorer,
         candidate: FightActorRef,
         target: FightActorView,
-        offsets: ScoreOffsets,
         live: bool,
     ) -> i64 {
         let (x, z, visible) = if live {
@@ -914,13 +827,13 @@ impl Scoring {
         } else {
             (target.query_x_q32, target.query_z_q32, target.query_visible)
         };
-        let (distance, score) = scorer.score(
-            x,
-            z,
-            target.radius,
-            offsets.for_candidate(target.domain, visible),
-            self.cutoff(visible),
-        );
+        // Future hook: domain-specific distance-intensify score offsets add here.
+        let offset = if visible {
+            0
+        } else {
+            -INVISIBLE_DISTANCE_SCORE_OFFSET
+        };
+        let (distance, score) = scorer.score(x, z, target.radius, offset, self.cutoff(visible));
         if let Some(score) = score {
             self.consider(candidate, score, visible);
         }
@@ -1056,20 +969,16 @@ impl CandidateStampSet {
 }
 
 /// Reusable per-search scratch buffers; passed by `&mut` into the core
-/// selector so future parallel prepared searches can own one per worker.
+/// selector so parallel prepared searches can own one per worker.
 #[derive(Default)]
 pub(in crate::fight) struct SearchScratch {
     nearby: CandidateStampSet,
-    admitted: Vec<(FightActorRef, FightActorView)>,
     /// Indexed by unit ID during deployment presearch only. Buildings and
     /// sparse IDs beyond the initial units still use the regular lookup.
     pub(in crate::fight) presearch_units: Vec<Option<FightActorView>>,
 }
 
-/// Standalone weapons share the owner's main skill reference. Each
-/// scores from its own facing, arc and range delta, and a unit whose
-/// selector turned to life priority reads live coordinates and life
-/// during the actor loop rather than the tick-start snapshot.
+/// Key describing the scoring frame of a cached prepared search result.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct PreparedSearchSource {
     team: u32,
@@ -1145,15 +1054,6 @@ enum NearestUpdate {
     Set(Option<FightActorRef>),
 }
 
-impl NearestUpdate {
-    fn or(self, fallback: Self) -> Self {
-        match self {
-            Self::Set(_) => self,
-            Self::Unchanged => fallback,
-        }
-    }
-}
-
 #[cfg(feature = "parallel")]
 const PREPARED_SEARCH_MIN_TASKS: usize = 48;
 #[cfg(feature = "parallel")]
@@ -1181,8 +1081,9 @@ impl Simulation {
         }
     }
 
-    /// Spare workers can score eligible main skills from the tick snapshot.
-    /// A team, life-priority, or weapon frame change falls back to the serial scorer.
+    /// Precomputes eligible tick-start prepared searches across workers when
+    /// parallelism is enabled. Any team or weapon-frame mismatch falls back to
+    /// the serial scorer.
     #[cfg(feature = "parallel")]
     pub(in crate::fight) fn precompute_prepared_searches(
         &mut self,
@@ -1199,12 +1100,7 @@ impl Simulation {
             .actors
             .iter()
             .filter_map(|(&id, actor)| {
-                if !actor.alive()
-                    || actor.travelling
-                    || actor.life_priority
-                    || !actor.skills_active
-                    || !actor.skills.main.search_prepared
-                {
+                if !actor.alive() || !actor.skills_active || !actor.skills.main.search_prepared {
                     return None;
                 }
                 let needs_search = match actor.skills.main.lock_target {
@@ -1234,10 +1130,7 @@ impl Simulation {
                         }
                     },
                 };
-                if !needs_search || self.is_side_arm(SkillRef::main(FightActorRef::Unit(id))) {
-                    return None;
-                }
-                Some(id)
+                needs_search.then_some(id)
             })
             .collect();
         if !self
@@ -1252,7 +1145,7 @@ impl Simulation {
             .map_init(SearchScratch::default, |scratch, &id| {
                 let skill_ref = SkillRef::main(FightActorRef::Unit(id));
                 let source = self.skill_attacker(skill_ref)?;
-                if !source.searches || source.life_priority {
+                if !source.searches {
                     return None;
                 }
                 let (nearest_actor, scoring) =
@@ -1274,17 +1167,15 @@ impl Simulation {
         }
     }
 
-    /// Captures each skill's ranges, attacked domains, and scoring offsets
-    /// after the previous tick's modules, so mid-tick technology disables
-    /// affect the next tick's searches.
+    /// Captures tick-start building liveness and per-unit search parameters.
     pub(in crate::fight) fn refresh_target_query_snapshot(&mut self) {
         self.prepared_search_cache.clear();
         self.buildings_query_alive = super::standing_buildings(&self.buildings);
         self.snapshot_search_ranges(true);
     }
 
-    /// Read the selectors before any actor updates and then install their
-    /// snapshots in the same order. Deployment needs just the ranges.
+    /// Reads per-unit search ranges and eligibility before any actor updates,
+    /// then installs the tick-start query snapshots.
     pub(in crate::fight) fn snapshot_search_ranges(&mut self, prepare_searches: bool) {
         let mut queued = Vec::with_capacity(if prepare_searches {
             self.actors.len()
@@ -1293,20 +1184,10 @@ impl Simulation {
         });
         let mut ranges = Vec::with_capacity(self.actors.len());
         for (&id, actor) in &self.actors {
-            // Grouped skills are not prepared at tick start and run live
-            // selection whenever they search.
+            // Grouped non-standalone skills run live selection whenever they search.
             let main = &actor.skills.main;
-            // Only score-rating selectors queue prepared searches once the
-            // first tick's modules have run.
-            let eligible = self.step_now > 0
-                && actor.alive()
-                && !actor.travelling
-                && !actor.life_priority
-                && (main.group_size() <= 1 || main.standalone());
-
-            // Idle and attack PreCalculate read the lock's life at this
-            // instant, before any timer or module can change it. The same
-            // value becomes query_alive in the write pass below.
+            let eligible =
+                self.step_now > 0 && actor.alive() && (main.group_size() <= 1 || main.standalone());
             let slots = if !prepare_searches {
                 0
             } else if main.standalone() {
@@ -1326,10 +1207,7 @@ impl Simulation {
                     && match skill.state {
                         SkillState::Idle { .. } => skill.search_target_time < 1 || lock_gone(),
                         SkillState::Attack(_) => lock_gone(),
-                        SkillState::Prepare { .. }
-                        | SkillState::Cooling { .. }
-                        | SkillState::Reloading { .. }
-                        | SkillState::Locked => false,
+                        SkillState::Prepare { .. } | SkillState::Cooling { .. } => false,
                     };
                 queued.push(prepared);
             }
@@ -1337,35 +1215,30 @@ impl Simulation {
                 (self.main_attack_range(id), self.main_min_range(id)),
                 self.skill_targets(SkillRef::main(FightActorRef::Unit(id)))
                     .expect("actor exists"),
-                actor.main_score_offsets(),
                 slots,
             ));
         }
         let mut queued = queued.into_iter();
-        for (actor, (ranges, targets, offsets, slots)) in self.actors.values_mut().zip(ranges) {
+        for (actor, (ranges, targets, slots)) in self.actors.values_mut().zip(ranges) {
             actor.target_query_ranges = ranges;
             actor.target_query_targets = targets;
-            actor.target_query_score_offsets = offsets;
             if !prepare_searches {
                 continue;
             }
             // Tick-start poses stay fixed while earlier actors move.
             actor.target_query_x_q32 = actor.x_q32;
             actor.target_query_z_q32 = actor.z_q32;
-            actor.target_query_source_rotation_q32 =
-                // A bodyless unit scores from its root facing even when its
-                // weapons turn at a different rate, since it has no separate
-                // main weapon transform.
-                if actor.has_body() {
-                    actor
-                        .skills.main
-                        .weapon_rotations_q32
-                        .first()
-                        .copied()
-                        .unwrap_or(actor.body_rotation_q32)
-                } else {
-                    actor.body_rotation_q32
-                };
+            actor.target_query_source_rotation_q32 = if actor.has_body() {
+                actor
+                    .skills
+                    .main
+                    .weapon_rotations_q32
+                    .first()
+                    .copied()
+                    .unwrap_or(actor.body_rotation_q32)
+            } else {
+                actor.body_rotation_q32
+            };
             actor.target_query_alive = actor.alive();
             actor.target_query_visibility = actor.visibility;
             actor.target_query_domain = actor.domain;
@@ -1378,23 +1251,16 @@ impl Simulation {
         debug_assert!(queued.next().is_none());
     }
 
-    /// Whether this skill's search was prepared on the tick-start query
-    /// snapshot. Alive, non-travelling units' ungrouped main skills are
-    /// prepared at tick open; constructions, grouped skills, extra skills,
-    /// and mid-tick summons run live selection against current positions.
+    /// Whether this skill's search was prepared on the tick-start query snapshot.
     pub(in crate::fight) fn prepared_at_tick_start(&self, skill_ref: SkillRef) -> bool {
         self.skill(skill_ref).search_prepared
     }
 
-    /// Refreshes per-team active opponent lists in list order, with visible
-    /// towers first. Domain-specific lists retain that order.
+    /// Refreshes per-team active opponent lists in list order, with map towers
+    /// first. Domain-specific lists retain that order.
     pub(in crate::fight) fn refresh_opponent_actor_lists(&mut self) {
         let mut order = BTreeMap::<u32, Vec<FightActorRef>>::new();
-        for building in self
-            .buildings
-            .iter()
-            .filter(|building| building.building_type_id != CONSTRUCTION_BUILDING_TYPE)
-        {
+        for building in &self.buildings {
             order
                 .entry(building.team_id)
                 .or_default()
@@ -1440,7 +1306,7 @@ impl Simulation {
         }
     }
 
-    /// Appends a converted actor to its old side's opponent lists for its
+    /// Appends a converted actor to its new team's opponent lists for its
     /// current domain.
     pub(in crate::fight) fn add_opponent_actor(&mut self, actor: FightActorRef, team: u32) {
         self.opponent_actors.entry(team).or_default().push(actor);
@@ -1452,8 +1318,7 @@ impl Simulation {
         lists.entry(team).or_default().push(actor);
     }
 
-    /// Returns opponent actors by domain from the last refresh, keeping the
-    /// cached domain even if a module changes flight later.
+    /// Returns opponent actors by domain from the last refresh.
     fn opponent_actor_order(
         &self,
         targets: crate::rules::AttackTargets,
@@ -1472,66 +1337,7 @@ impl Simulation {
             .collect()
     }
 
-    /// Collects alive, targetable, non-underground units of either side within
-    /// `range` of a point (in side search order) matching `domains`,
-    /// subtracting target radius when `target_radius` is set, under tolerant
-    /// Q32.32 comparison.
-    pub(in crate::fight) fn units_in_range(
-        &self,
-        (x_q32, z_q32): (i64, i64),
-        range_q32: i64,
-        (domains, target_radius): (crate::rules::AttackTargets, bool),
-        target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
-    ) -> Vec<u64> {
-        self.actors_in_range(
-            (x_q32, z_q32),
-            range_q32,
-            (domains, target_radius),
-            target_search_order,
-        )
-        .into_iter()
-        .filter_map(FightActorRef::unit_id)
-        .collect()
-    }
-
-    /// The target-quadtree part of `CalculateRangeActorsInternal`. Towers
-    /// are actors in that tree even with `includeBuilding` false; that flag
-    /// only adds the separate `BuildingSystem` collection of constructions.
-    pub(in crate::fight) fn actors_in_range(
-        &self,
-        (x_q32, z_q32): (i64, i64),
-        range_q32: i64,
-        (domains, target_radius): (crate::rules::AttackTargets, bool),
-        target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
-    ) -> Vec<FightActorRef> {
-        target_search_order
-            .values()
-            .flatten()
-            .filter_map(|&candidate| {
-                let actor = self.fight_actor(candidate)?;
-                if !actor.alive
-                    || actor.visibility == Visibility::Hide
-                    || !domains.accepts(actor.domain)
-                {
-                    return None;
-                }
-                let radius = if target_radius {
-                    space_to_q32(actor.radius)
-                } else {
-                    0
-                };
-                let distance = native_q32_magnitude(
-                    actor.x_q32.saturating_sub(x_q32),
-                    actor.z_q32.saturating_sub(z_q32),
-                )
-                .saturating_sub(radius);
-                fpoint_less_or_equal(distance, range_q32).then_some(candidate)
-            })
-            .collect()
-    }
-
-    /// The selector, restricted to units. A test asks for one; the fight
-    /// itself takes whatever stands nearest, buildings included.
+    /// Test helper selecting a unit target with the normal score-rating selector.
     #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(in crate::fight) fn select_normal_unit_target(
         &mut self,
@@ -1559,25 +1365,6 @@ impl Simulation {
             ))),
             None => Ok(None),
         }
-    }
-
-    /// Collects candidates for a skill's target search from opposing spatial
-    /// quadtrees over a square of width `max(2 * range, 800)`. Prepared
-    /// searches query the tick-start snapshot at the searcher's tick-start
-    /// position; live searches query current trees at the searcher's current
-    /// position.
-    fn fill_search_candidates(
-        &self,
-        owner: FightActorRef,
-        prepared: bool,
-        widening: i64,
-        out: &mut CandidateStampSet,
-    ) -> bool {
-        let Some(source) = self.attacker(owner) else {
-            return false;
-        };
-        self.fill_search_candidates_for(&source, prepared, widening, out);
-        true
     }
 
     fn fill_search_candidates_for(
@@ -1613,40 +1400,26 @@ impl Simulation {
         }
     }
 
-    /// `MainSkillSearchTargetController`: the other side's candidates around
-    /// the owner (`fill_search_candidates`) in the order the target
-    /// trees hold them, scored from where the owner stood and
-    /// pointed at the tick's start, the lowest score taken. A unit's skill and
-    /// a construction's ask the same selector.
+    /// Selects the lowest-scored enemy target for `skill_ref` using the
+    /// prepared tick-start snapshot (when `!use_live_candidate_positions`) or
+    /// live candidate positions.
     pub(in crate::fight) fn select_normal_target_with_order(
         &mut self,
         skill_ref: SkillRef,
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
         use_live_candidate_positions: bool,
     ) -> Result<Option<FightActorRef>> {
-        // A side arm's `SideArmSearchTargetController` overrides
-        // `PerformNormalSkillSearch`.
-        if self.is_side_arm(skill_ref) {
-            return Ok(self.select_side_arm_target(skill_ref, target_search_order));
-        }
         let mut scratch = std::mem::take(&mut self.search_scratch);
         let outcome = {
             let source = self
                 .skill_attacker(skill_ref)
                 .ok_or_else(|| Error::new("target selector source is absent"))?;
-            let (found, nearest) = self.perform_normal_skill_search(
+            self.perform_normal_skill_search(
                 &source,
                 target_search_order,
                 !use_live_candidate_positions,
                 &mut scratch,
-            );
-            if skill_ref.slot == SkillSlot::Main {
-                (found, nearest)
-            } else {
-                let (extra_found, extra_nearest) =
-                    self.search_extra_skill(&source, target_search_order, found, &mut scratch);
-                (extra_found, extra_nearest.or(nearest))
-            }
+            )
         };
         self.search_scratch = scratch;
         let (found, updated_nearest) = outcome;
@@ -1654,33 +1427,6 @@ impl Simulation {
             self.skill_mut(skill_ref).nearest_actor = nearest;
         }
         Ok(found)
-    }
-
-    fn search_extra_skill(
-        &self,
-        source: &super::attacker::Attacker<'_>,
-        target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
-        found: Option<FightActorRef>,
-        scratch: &mut SearchScratch,
-    ) -> (Option<FightActorRef>, NearestUpdate) {
-        let Some(building @ FightActorRef::Building(_)) = found else {
-            return (found, NearestUpdate::Unchanged);
-        };
-        if source.attack_damage != 0
-            || self.skill_shield_damage(source.skill).is_none()
-            || self.shield_around(building).is_some()
-        {
-            return (found, NearestUpdate::Unchanged);
-        }
-        let (chosen, nearest) = self.select_in_square_with_scratch(
-            source,
-            target_search_order,
-            true,
-            None,
-            Some(building),
-            scratch,
-        );
-        (chosen, NearestUpdate::Set(nearest))
     }
 
     fn perform_normal_skill_search(
@@ -1695,7 +1441,6 @@ impl Simulation {
         }
         if prepared {
             let cached = if source.skill.slot == SkillSlot::Main
-                && !source.life_priority
                 && self.prepared_search_cache.team_change_epoch == self.team_change_epoch
                 && let FightActorRef::Unit(id) = source.owner
             {
@@ -1726,7 +1471,6 @@ impl Simulation {
                             target_search_order,
                             true,
                             None,
-                            None,
                             scratch,
                         );
                         return (fallback, NearestUpdate::Set(nearest));
@@ -1740,21 +1484,14 @@ impl Simulation {
                 target_search_order,
                 true,
                 Some(widening),
-                None,
                 scratch,
             );
             if chosen.is_some() {
                 return (chosen, NearestUpdate::Set(nearest));
             }
         }
-        let (fallback, nearest) = self.select_in_square_with_scratch(
-            source,
-            target_search_order,
-            true,
-            None,
-            None,
-            scratch,
-        );
+        let (fallback, nearest) =
+            self.select_in_square_with_scratch(source, target_search_order, true, None, scratch);
         (fallback, NearestUpdate::Set(nearest))
     }
 
@@ -1772,7 +1509,6 @@ impl Simulation {
             source,
             target_search_order,
             use_live_candidate_positions,
-            None,
             None,
             scratch,
         );
@@ -1793,7 +1529,6 @@ impl Simulation {
                 target_search_order,
                 false,
                 Some(widening),
-                None,
                 scratch,
             );
             if nearest_actor.is_some() {
@@ -1822,7 +1557,6 @@ impl Simulation {
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
         use_live_candidate_positions: bool,
         widening: Option<i64>,
-        passed_over: Option<FightActorRef>,
         scratch: &mut SearchScratch,
     ) -> (Option<FightActorRef>, Option<FightActorRef>) {
         let (nearest_actor, scoring) = self.score_in_square_with_scratch(
@@ -1830,7 +1564,6 @@ impl Simulation {
             target_search_order,
             use_live_candidate_positions,
             widening,
-            passed_over,
             scratch,
         );
         (self.resolve_scoring(source, scoring), nearest_actor)
@@ -1838,7 +1571,7 @@ impl Simulation {
 
     #[allow(
         clippy::too_many_lines,
-        reason = "keep the native candidate filtering, scoring and attacker fallback together"
+        reason = "candidate filtering, direct quadtree fast path, and fallback scan share scoring state"
     )]
     fn score_in_square_with_scratch(
         &self,
@@ -1846,25 +1579,20 @@ impl Simulation {
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
         use_live_candidate_positions: bool,
         widening: Option<i64>,
-        passed_over: Option<FightActorRef>,
         scratch: &mut SearchScratch,
     ) -> (Option<FightActorRef>, Scoring) {
         let mut scoring = Scoring::default();
-        let (targets, score_offsets) = match source.owner {
+        let targets = match source.owner {
             FightActorRef::Unit(id)
                 if !use_live_candidate_positions && source.skill.slot == SkillSlot::Main =>
             {
-                let actor = &self.actors[&id];
-                (actor.target_query_targets, actor.target_query_score_offsets)
+                self.actors[&id].target_query_targets
             }
-            _ => (source.targets, source.score_offsets),
+            _ => source.targets,
         };
-        // The job scores with its prepared ranges, but TrySelect asks the
-        // live IAttacker whether a visible replacement is still in range.
         let (attack_range, min_range) = match source.owner {
             FightActorRef::Unit(id) if !use_live_candidate_positions => {
                 let (attack_range, min_range) = self.actors[&id].target_query_ranges;
-                // A batch child adds its own row to the parent's range.
                 let child_range = if self.skill(source.skill).standalone() {
                     source
                         .attack_range
@@ -1879,10 +1607,6 @@ impl Simulation {
         // Track the first candidate strictly nearer than any seen so far,
         // regardless of the skill's minimum range.
         let mut nearest: Option<(FightActorRef, i64)> = None;
-        let life_priority = source.life_priority;
-        if life_priority {
-            scratch.admitted.clear();
-        }
 
         let scorer = TargetScorer::new(
             source.query_x_q32,
@@ -1897,83 +1621,44 @@ impl Simulation {
                          target: FightActorView,
                          nearest: &mut Option<(FightActorRef, i64)>,
                          scoring: &mut Scoring| {
-            let distance = scoring.consider_target(
-                &scorer,
-                candidate,
-                target,
-                score_offsets,
-                use_live_candidate_positions,
-            );
+            let distance =
+                scoring.consider_target(&scorer, candidate, target, use_live_candidate_positions);
             if nearest.is_none_or(|(_, least)| distance < least) {
                 *nearest = Some((candidate, distance));
             }
         };
 
-        let admits = |candidate: FightActorRef, target: FightActorView| -> bool {
+        let admits = |target: FightActorView| -> bool {
             let (candidate_alive, candidate_targetable) = if use_live_candidate_positions {
                 (target.alive, target.targetable)
             } else {
                 (target.query_alive, target.query_targetable)
             };
-            // The prepared job scores each unit as the tick opened, on
-            // the side it stood on then, a unit a beam has turned since
-            // among them. `AttackTargetFilter` passes over a unit in
-            // stealth, though not one underground.
             candidate_alive
                 && candidate_targetable
                 && target.searchable(!use_live_candidate_positions)
-                && !matches!(candidate, FightActorRef::Building(id)
-                    if self.unsearchable_buildings.contains(&id))
-                && !(matches!(candidate, FightActorRef::Building(_))
-                    && !self.is_construction(candidate)
-                    && !self.tower_attackable(source.skill, candidate))
                 && targets.accepts(target.domain)
-                && !passed_over.is_some_and(|passed| {
-                    candidate == passed
-                        || (matches!(candidate, FightActorRef::Building(_))
-                            && self.shield_around(candidate).is_none())
-                })
         };
 
         // Direct quadtree square search visits every overlapping node in exact
-        // DFS order with no duplicates. This applies to live search and also
-        // to prepared search whenever no unit has changed team since the tick
-        // opened (`team_change_epoch == prepared_team_change_epoch`), avoiding
-        // both populating `scratch.nearby` and scanning every opponent on the
-        // map.
+        // DFS order with no duplicates when searching live or when no unit has
+        // changed team since tick start.
         let direct_query = if let Some(widening_m) = widening
             && (use_live_candidate_positions
                 || self.team_change_epoch == self.prepared_team_change_epoch)
         {
-            if source.skill.slot == SkillSlot::Main {
-                let (x_q32, z_q32) = if use_live_candidate_positions {
-                    (source.x_q32, source.z_q32)
-                } else {
-                    (source.query_x_q32, source.query_z_q32)
-                };
-                Some((
-                    source.team,
-                    source.attack_range,
-                    x_q32,
-                    z_q32,
-                    widening_m * 1000,
-                ))
+            let (x_q32, z_q32) = if use_live_candidate_positions {
+                (source.x_q32, source.z_q32)
             } else {
-                self.attacker(source.owner).map(|owner_source| {
-                    let (x_q32, z_q32) = if use_live_candidate_positions {
-                        (owner_source.x_q32, owner_source.z_q32)
-                    } else {
-                        (owner_source.query_x_q32, owner_source.query_z_q32)
-                    };
-                    (
-                        owner_source.team,
-                        owner_source.attack_range,
-                        x_q32,
-                        z_q32,
-                        widening_m * 1000,
-                    )
-                })
-            }
+                (source.query_x_q32, source.query_z_q32)
+            };
+            Some((
+                source.team,
+                source.attack_range,
+                x_q32,
+                z_q32,
+                widening_m * 1000,
+            ))
         } else {
             None
         };
@@ -2011,22 +1696,14 @@ impl Simulation {
                         target.domain = target.query_domain;
                     }
                     if (use_live_candidate_positions && target.team == source.team)
-                        || !admits(candidate, target)
+                        || !admits(target)
                     {
                         return;
                     }
-                    if life_priority {
-                        scratch.admitted.push((candidate, target));
-                    } else {
-                        score_one(candidate, target, &mut nearest, &mut scoring);
-                    }
+                    score_one(candidate, target, &mut nearest, &mut scoring);
                 });
             }
         } else {
-            // `PerformSearch` queries the live tree again: movement can change
-            // traversal order, which breaks score ties. Only `TrySelect` keeps
-            // the order prepared at the tick's start. The unbounded fallback is
-            // `GetActors`, not a quadtree query.
             let live_order;
             let target_search_order = if widening.is_none() {
                 self.opponent_actor_order(source.targets)
@@ -2037,30 +1714,18 @@ impl Simulation {
                 target_search_order
             };
             let has_nearby = if let Some(widening_m) = widening {
-                if source.skill.slot == SkillSlot::Main {
-                    self.fill_search_candidates_for(
-                        source,
-                        !use_live_candidate_positions,
-                        widening_m * 1000,
-                        &mut scratch.nearby,
-                    );
-                    true
-                } else {
-                    self.fill_search_candidates(
-                        source.owner,
-                        !use_live_candidate_positions,
-                        widening_m * 1000,
-                        &mut scratch.nearby,
-                    )
-                }
+                self.fill_search_candidates_for(
+                    source,
+                    !use_live_candidate_positions,
+                    widening_m * 1000,
+                    &mut scratch.nearby,
+                );
+                true
             } else {
                 false
             };
 
             for (&team, candidates) in target_search_order {
-                // The prepared trees hold each unit on the side it stood on as the
-                // tick opened; a search made where everything stands now asks the
-                // side it stands on, which a beam may have turned since.
                 if team == source.team && !use_live_candidate_positions {
                     continue;
                 }
@@ -2078,12 +1743,10 @@ impl Simulation {
                         continue;
                     };
                     if !use_live_candidate_positions {
-                        // The queued job owns TargetData.isFly, not the actor's
-                        // flight after this tick's timers and modules ran.
                         target.domain = target.query_domain;
                     }
-                    // A unit turned since the tick opened has left the tree the
-                    // job's candidates came from; the job still holds it.
+                    // A unit converted since tick open left the tree its
+                    // prepared candidates came from; prepared searches still score it.
                     let turned_since = !use_live_candidate_positions && target.team != team;
                     if !turned_since && has_nearby && !scratch.nearby.contains(candidate) {
                         continue;
@@ -2091,84 +1754,15 @@ impl Simulation {
                     if use_live_candidate_positions && target.team == source.team {
                         continue;
                     }
-                    if !admits(candidate, target) {
+                    if !admits(target) {
                         continue;
                     }
-                    if life_priority {
-                        scratch.admitted.push((candidate, target));
-                    } else {
-                        score_one(candidate, target, &mut nearest, &mut scoring);
-                    }
+                    score_one(candidate, target, &mut nearest, &mut scoring);
                 }
             }
-        }
-
-        if life_priority {
-            let mut admitted = self.life_priority(source, std::mem::take(&mut scratch.admitted));
-            for &(candidate, target) in &admitted {
-                score_one(candidate, target, &mut nearest, &mut scoring);
-            }
-            admitted.clear();
-            scratch.admitted = admitted;
         }
 
         (nearest.map(|(candidate, _)| candidate), scoring)
-    }
-
-    /// Highest-life priority filter before score-rating selection: among
-    /// filtered candidates whose edge-to-edge 2D distance lies within
-    /// `[min_range, range]`, keeps all tied for the highest current life;
-    /// falls back to all filtered candidates in order if none stand in range.
-    fn life_priority(
-        &self,
-        source: &super::attacker::Attacker<'_>,
-        admitted: Vec<(FightActorRef, FightActorView)>,
-    ) -> Vec<(FightActorRef, FightActorView)> {
-        let min_q32 = space_to_q32(source.min_range);
-        let range_q32 = space_to_q32(source.attack_range);
-        let mut most = 0;
-        let mut in_range = Vec::new();
-        let mut others = Vec::new();
-        for (candidate, target) in admitted {
-            let distance_q32 = target_edge_distance_q32(
-                source.query_x_q32,
-                source.query_z_q32,
-                source.radius,
-                target.x_q32,
-                target.z_q32,
-                target.radius,
-            );
-            if distance_q32 > min_q32 && distance_q32 <= range_q32 {
-                let life = self.actor_life(candidate);
-                if life < most {
-                    continue;
-                }
-                if life > most {
-                    in_range.clear();
-                }
-                most = life;
-                in_range.push((candidate, target));
-            } else {
-                others.push((candidate, target));
-            }
-        }
-        if in_range.is_empty() {
-            others
-        } else {
-            in_range
-        }
-    }
-
-    /// Returns an actor's current life (unit or building).
-    fn actor_life(&self, actor: FightActorRef) -> i64 {
-        match actor {
-            FightActorRef::Unit(id) => self.actors.get(&id).map_or(0, |actor| actor.life),
-            FightActorRef::Building(id) => self
-                .buildings
-                .iter()
-                .find(|building| building.building_id == id)
-                .map_or(0, |building| i64::from(building.life.current)),
-        }
     }
 
     /// Updates unit-level target search before individual skills: while the
@@ -2208,7 +1802,6 @@ impl Simulation {
                         &source,
                         SkillRef::main(FightActorRef::Unit(actor_id)),
                         None,
-                        false,
                     ),
                 };
                 (selected, updated_nearest)
@@ -2239,50 +1832,26 @@ impl Simulation {
         Ok(())
     }
 
-    /// Whether this skill acts as the unit's primary searcher (main skill
-    /// non-joined slots, or an active permanent preemptive skill).
-    fn searches_for_owner(&self, skill_ref: SkillRef, slot: Option<usize>) -> bool {
-        match skill_ref.slot {
-            SkillSlot::Main => slot.is_none_or(|slot| self.skill(skill_ref).joined(slot).is_none()),
-            SkillSlot::Extra(index) => {
-                self.skills(skill_ref.owner).permanent_preemptive_extra() == Some(index)
-            }
-        }
-    }
-
     /// Fallback alive-target search used when a skill's normal lock search
-    /// finds no attackable target, leaving the skill idle.
-    ///
-    /// A main searcher considers all living opponents across both domains at
-    /// their current positions (offering enemy blocking constructions only if
-    /// no other live target exists), allowing ground-only units to advance
-    /// toward remaining air units.
+    /// finds no attackable target, leaving the skill idle. Considers all living
+    /// opponents across both domains at their current positions so ground-only
+    /// units still advance toward remaining air units.
     pub(in crate::fight) fn select_alive_target(
         &self,
         skill_ref: SkillRef,
         slot: Option<usize>,
     ) -> Result<Option<FightActorRef>> {
-        // It answers nothing for a skill that is no main searcher: an extra
-        // skill's, unless it is the active permanent preemptive one, and a
-        // slot of a row that joined the main skill's group.
-        if !self.searches_for_owner(skill_ref, slot) {
-            return Ok(None);
-        }
         let source = self
             .skill_attacker(skill_ref)
             .ok_or_else(|| Error::new("target selector source is absent"))?;
-        Ok(self.select_alive_target_from(&source, skill_ref, slot, true))
+        Ok(self.select_alive_target_from(&source, skill_ref, slot))
     }
 
-    /// The alive selector scores the collection its controller supplies.
-    /// A skill supplies blocking constructions only after its actor search
-    /// fails; `MechSearchTargetController` supplies the complete actor list.
     fn select_alive_target_from(
         &self,
         source: &super::attacker::Attacker<'_>,
         skill_ref: SkillRef,
         slot: Option<usize>,
-        separate_blocks: bool,
     ) -> Option<FightActorRef> {
         let (rotation_q32, attack_range, rotation_window_q32) = match (skill_ref.owner, slot) {
             (FightActorRef::Unit(actor_id), Some(slot)) if slot > 0 => {
@@ -2313,46 +1882,28 @@ impl Simulation {
             attack_range,
             rotation_window_q32,
         );
-        let select = |blocking: bool| {
-            let mut scoring = Scoring::default();
-            for (&team, candidates) in &self.opponent_actors {
-                if team == source.team {
+        let mut scoring = Scoring::default();
+        for (&team, candidates) in &self.opponent_actors {
+            if team == source.team {
+                continue;
+            }
+            for &candidate in candidates {
+                let Some(target) = self.fight_actor(candidate) else {
+                    continue;
+                };
+                if target.team != team || !target.alive {
                     continue;
                 }
-                for &candidate in candidates {
-                    let Some(target) = self.fight_actor(candidate) else {
-                        continue;
-                    };
-                    let blocks = matches!(candidate, FightActorRef::Building(id)
-                        if self.rvo.passable_constructions.contains(&id));
-                    if target.team != team
-                        || !target.alive
-                        || (separate_blocks && blocks != blocking)
-                    {
-                        continue;
-                    }
-                    // The controller keeps its initial `aliveTargetSelector`
-                    // through changes of search type.
-                    scoring.consider_target(
-                        &scorer,
-                        candidate,
-                        target,
-                        ScoreOffsets::default(),
-                        true,
-                    );
-                }
+                scoring.consider_target(&scorer, candidate, target, true);
             }
-            scoring.chosen(|next| self.slot_target_in_attack_range(skill_ref, slot, next))
-        };
-        select(false).or_else(|| separate_blocks.then(|| select(true)).flatten())
+        }
+        scoring.chosen(|next| self.slot_target_in_attack_range(skill_ref, slot, next))
     }
 }
 
 impl Simulation {
-    /// `PerformGroupedSkillSearch` for a fusillade's core that fell back on
-    /// what its siblings hold: every skill of the group whose lock is what
-    /// the core found drops it (`ChangeLockTarget(null)`), before the core
-    /// takes it.
+    /// Releases `found` from any fusillade sibling currently holding it before
+    /// the core adopts it as its own lock.
     pub(in crate::fight) fn take_from_siblings(
         &mut self,
         skill_ref: SkillRef,
@@ -2368,20 +1919,13 @@ impl Simulation {
         let group = skill.group.as_mut().expect("a fusillade is a group");
         for sibling in &mut group.siblings {
             if sibling.lock_target == Some(found) {
-                // `ChangeAttackTarget(null, shield)` left the skill no attack
-                // target while it fired at a shield.
-                sibling.attack_target_left = sibling
-                    .attack_target()
-                    .filter(|_| sibling.shield_target().is_none());
+                sibling.attack_target_left = sibling.attack_target();
                 sibling.lock_target = None;
                 group.mech_lock = None;
             }
         }
     }
 
-    /// `PerformGroupedSkillSearch` excludes the other slots' locks before
-    /// scoring opponents. If sharing is allowed and that answer cannot be
-    /// attacked, the same selector is asked about the held targets instead.
     fn search_group_slot_normal(
         &mut self,
         actor_id: u64,
@@ -2413,9 +1957,12 @@ impl Simulation {
         Ok(found)
     }
 
+    /// Grouped target search: excludes other slots' locks first; if sharing is
+    /// permitted (or this is a fusillade core) and no distinct target is in
+    /// reach, falls back to targets currently held by sibling slots.
     #[allow(
         clippy::too_many_lines,
-        reason = "keep the native prepared, live and shared-target search branches together"
+        reason = "prepared, live, and shared-target grouped search branches share one scorer"
     )]
     pub(in crate::fight) fn select_group_lock_replacement(
         &mut self,
@@ -2430,8 +1977,7 @@ impl Simulation {
         let standalone = self.skill(skill_ref).standalone();
         let slot_prepared =
             standalone && slot != 0 && self.skill(skill_ref).group_skill(slot).search_prepared;
-        // A standalone weapon's skill searches as a skill of its own: no
-        // group keeps it off what the others hold.
+        // Standalone weapons search independently without sibling exclusion.
         if standalone {
             if slot == 0 {
                 return self.select_lock_replacement(skill_ref, target_search_order);
@@ -2451,14 +1997,10 @@ impl Simulation {
             .enumerate()
             .filter_map(|(index, target)| (index != slot).then_some(target).flatten())
             .collect::<Vec<_>>();
-        // A grouped slot whose siblings hold nothing searches as the core
-        // does.
         if held.is_empty() {
             if slot == 0 {
                 return self.select_lock_replacement(skill_ref, target_search_order);
             }
-            // Grouped slot search runs with the slot's own weapon and range
-            // rather than the core's.
             return self.search_group_slot_normal(
                 actor_id,
                 skill_ref,
@@ -2470,15 +2012,10 @@ impl Simulation {
         let source = &self.actors[&actor_id];
         let skill = self.skill(skill_ref);
         let attack = self.skill_rules(skill_ref);
-        // The group's skill searches with its own selector, which a
-        // technology may have turned to `DistanceIntensify`.
-        let (score_offsets, targets) = self
+        let targets = self
             .skill_attacker(skill_ref)
-            .map(|attacker| (attacker.score_offsets, attacker.targets))
+            .map(|attacker| attacker.targets)
             .ok_or_else(|| Error::new("a grouped skill's owner is absent"))?;
-        // PerformGroupedSkillSearch falls back to the other skills' locks
-        // in skill order, including duplicates, rather than filtering the
-        // opponent list. Equal scores therefore keep the first held lock.
         let mut shared_candidates = BTreeMap::<u32, Vec<FightActorRef>>::new();
         for &target in &held {
             if let Some(view) = self.fight_actor(target) {
@@ -2509,37 +2046,23 @@ impl Simulation {
                     continue;
                 }
                 for &candidate in candidates {
-                    // An enemy tower is an opponent too: a slot with no unit
-                    // left to it is allocated one.
                     let Some(target) = self.fight_actor(candidate) else {
                         continue;
                     };
-                    // A grouped slot searches as it updates, where everything
-                    // stands now: a unit a beam turned since the tick opened
-                    // stands on its own side, though the prepared trees
-                    // still hold it on the other.
                     if (held.contains(&candidate) != shared)
                         || target.team != team
                         || !target.alive
                         || !target.targetable
                         || !target.searchable(false)
-                        || matches!(candidate, FightActorRef::Building(id)
-                            if self.unsearchable_buildings.contains(&id))
                         || !targets.accepts(target.domain)
                     {
                         continue;
                     }
-                    scoring.consider_target(&scorer, candidate, target, score_offsets, true);
+                    scoring.consider_target(&scorer, candidate, target, true);
                 }
             }
-            // Target selection uses this slot as the attacker so range checks
-            // apply the slot's own reach.
-            // visible fallback uses its range, not the group's first gun.
             scoring.chosen(|next| self.slot_actor_in_attack_range(skill_ref, Some(slot), next))
         };
-        // A fusillade's core falls back on what its siblings hold as a
-        // group that shares does, and takes what it finds from them
-        // (`take_from_siblings`).
         let fusillade_core = slot == 0 && skill.fusillade();
         let selected = select(false);
         if (attack.weapons.allow_same_target == Some(true) || fusillade_core)
@@ -2593,8 +2116,6 @@ mod cache_tests {
             source: sim.prepared_search_source(1, &source),
         };
         sim.prepared_search_cache.insert(1, entry);
-        // The other slots share the main skill reference and range. One
-        // faces the diagonal target, another excludes the nearer target.
         for (rotation, window) in [(45, None), (30, Some((20 * Q32_ONE, 20 * Q32_ONE)))] {
             let mut slot = sim.attacker(unit_target(1)).unwrap();
             slot.query_rotation_q32 = rotation * Q32_ONE;
@@ -2606,7 +2127,7 @@ mod cache_tests {
 
     #[cfg(feature = "parallel")]
     #[test]
-    fn prepared_search_cache_skips_life_priority_and_checks_standalone_child_range() {
+    fn prepared_search_cache_checks_standalone_child_range() {
         use crate::fight::tests::{
             placement, raw_test_simulation, set_actor_position, test_placement, unit_target,
         };
@@ -2624,15 +2145,12 @@ mod cache_tests {
         for (id, x, z) in [(1, 0, 0), (2, 0, 50_000), (3, 0, 60_000)] {
             set_actor_position(sim.actors.get_mut(&id).unwrap(), x, z);
         }
-        sim.actors.get_mut(&2).unwrap().life = 100;
-        sim.actors.get_mut(&3).unwrap().life = 10_000;
         sim.refresh_target_query_snapshot();
         sim.prepared_target_quadtrees
             .clone_from(&sim.target_quadtrees);
         let order = sim.target_search_order();
         let mut scratch = SearchScratch::default();
 
-        // Populate cache while life_priority is false (picks nearer unit 2).
         let cached = {
             let source = sim.attacker(unit_target(1)).unwrap();
             let (nearest_actor, scoring) =
@@ -2646,15 +2164,6 @@ mod cache_tests {
         };
         sim.prepared_search_cache.insert(1, cached);
 
-        // Once life_priority activates, lookup must bypass the cache and pick
-        // the higher-life in-range target (unit 3).
-        let mut lp_source = sim.attacker(unit_target(1)).unwrap();
-        lp_source.life_priority = true;
-        let (chosen, _) = sim.perform_normal_skill_search(&lp_source, &order, true, &mut scratch);
-        assert_eq!(chosen, Some(unit_target(3)));
-
-        // Standalone child_range mismatch must also miss a slot-0 cache entry
-        // even if the slot's attack_range equals the cached slot-0 attack_range.
         let mut child_entry = cached;
         child_entry.source.child_range = 10_000;
         sim.prepared_search_cache.insert(1, child_entry);

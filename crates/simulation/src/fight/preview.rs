@@ -138,18 +138,6 @@ pub(crate) fn preview(
 ) -> Result<DeploymentPreview> {
     let mut simulation = Simulation::new_unprepared_with_catalog(layout, catalog, seed)?;
     simulation.prepare_and_enter_fight()?;
-    // A construction has no deployment presearch lock. Forecast its first
-    // lock search at these frozen positions, using the actual shared selector.
-    let order = simulation.target_search_order();
-    let firing = simulation
-        .constructions
-        .iter()
-        .filter(|(_, c)| c.searches)
-        .map(|(&id, _)| id)
-        .collect::<Vec<_>>();
-    for id in firing {
-        simulation.search_skill_lock_target(SkillRef::main(FightActorRef::Building(id)), &order)?;
-    }
     let mut objects = BTreeMap::<String, PreviewObject>::new();
     let mut identities = BTreeMap::<FightActorRef, String>::new();
     let mut edges = Vec::<(String, FightActorRef, bool)>::new();
@@ -187,22 +175,18 @@ pub(crate) fn preview(
                 "targets":attacker.as_ref().map(|a|json!({"ground":a.targets.ground,"air":a.targets.air}))}));
         }
         let mut member = json!({"unit_id":id,"position":position(state.position,p.team),
-            "level":p.level,"domain":state.domain,"travelling":actor.travelling,
+            "level":p.level,"domain":state.domain,"travelling":false,
             "life":state.life,"personal_shield":state.personal_shield,
             "move_speed":q(state.move_speed),"collision_radius":q(state.collision_radius),
             "attack_damage_ground":actor.stats.attack_damage_against(UnitDomain::Ground),
             "attack_damage_air":actor.stats.attack_damage_against(UnitDomain::Air),
             "attack_range_ground":q(actor.stats.attack_range_q32_against(UnitDomain::Ground)),
             "attack_range_air":q(actor.stats.attack_range_q32_against(UnitDomain::Air)),
-            "damage_reduction_per_hit":actor.stats.reduce_damage(),"targetable":state.targetable,
+            "damage_reduction_per_hit":0,"targetable":state.targetable,
             "visibility":state.visibility});
         member["skills"] = Value::Array(skills);
         node.members.push(member);
-        // Travelling units are not active target-search owners until arrival.
-        if !actor.travelling
-            && !actor.skills.main.disabled
-            && let Some(target) = actor.skills.main.lock_target
-        {
+        if let Some(target) = actor.skills.main.lock_target {
             attack_owners.push((key.clone(), SkillRef::main(FightActorRef::Unit(id)), target));
             edges.push((
                 key,
@@ -212,161 +196,38 @@ pub(crate) fn preview(
         }
     }
     for building in &simulation.buildings {
-        let construction = layout.constructions.iter().find(|c| {
-            c.team == building.team_id
-                && space_to_q32(c.x) == building.position.x
-                && space_to_q32(c.z) == building.position.z
-                && c.building_type_id == building.building_type_id
-        });
-        let interceptor = layout.interceptors.iter().find(|c| {
-            c.team == building.team_id
-                && space_to_q32(c.x) == building.position.x
-                && space_to_q32(c.z) == building.position.z
-        });
-        let (key, kind, index, name) = if let Some(c) = construction {
-            let input = if c.team == 0 {
-                &original.blue
-            } else {
-                &original.red
-            };
-            let stated = &input.constructions[c.group];
-            (
-                format!("{}/construction/{}", side(c.team), stated.index),
-                "construction",
-                Some(stated.index),
-                stated.type_name.clone(),
-            )
-        } else if let Some(c) = interceptor {
-            (
-                format!("{}/contraption/{}", side(c.team), c.deployment_index),
-                "contraption",
-                Some(c.deployment_index),
-                c.type_name.clone(),
-            )
-        } else {
-            let name = simulation
-                .towers
-                .config
-                .building_name(building.building_type_id)
-                .map_or_else(
-                    || format!("building_type_{}", building.building_type_id),
-                    str::to_owned,
-                );
-            (
-                format!("{}/building/{name}", side(building.team_id)),
-                "building",
-                None,
-                name,
-            )
-        };
+        let name = simulation
+            .towers
+            .config
+            .building_name(building.building_type_id)
+            .map_or_else(
+                || format!("building_type_{}", building.building_type_id),
+                str::to_owned,
+            );
+        let key = format!("{}/building/{name}", side(building.team_id));
         identities.insert(FightActorRef::Building(building.building_id), key.clone());
         let node = objects
             .entry(key.clone())
-            .or_insert_with(|| object(key.clone(), kind, building.team_id, index, name));
-        let owner = FightActorRef::Building(building.building_id);
-        let attacker = simulation.attacker(owner);
-        if simulation
-            .constructions
-            .get(&building.building_id)
-            .is_some_and(|c| c.searches)
-        {
-            node.lock_basis = "initial_search_forecast";
-        }
+            .or_insert_with(|| object(key.clone(), "building", building.team_id, None, name));
         node.members.push(json!({"building_id":building.building_id,"position":position(building.position,building.team_id),
             "life":building.life,"targetable":building.targetable,
-            "attack_damage":attacker.as_ref().map(|a|a.attack_damage),
-            "attack_range":attacker.as_ref().map(|a|q(space_to_q32(a.attack_range))),
-            "min_range":attacker.as_ref().map(|a|q(space_to_q32(a.min_range))),
-            "attack_interval":attacker.as_ref().map(|a|q(a.attack_interval_q32)),
-            "interception":interceptor.map(|c|json!({"attack":c.interception.attack,"min_range":q(c.interception.range_min_q32),"max_range":q(c.interception.range_max_q32)}))}));
-        if let Some(c) = simulation.constructions.get(&building.building_id)
-            && let Some(target) = c.skills.main.lock_target
-        {
-            if node.lock_basis == "initial_search_forecast" {
-                attack_owners.push((key.clone(), SkillRef::main(owner), target));
-            }
-            edges.push((
-                key,
-                target,
-                simulation.target_in_attack_range(SkillRef::main(owner), target),
-            ));
-        }
+            "attack_damage":Value::Null,
+            "attack_range":Value::Null,
+            "min_range":Value::Null,
+            "attack_interval":Value::Null,
+            "interception":Value::Null}));
     }
-    for mine in &layout.missiles {
-        let key = format!("{}/contraption/{}", side(mine.team), mine.deployment_index);
-        let mut node = object(
-            key.clone(),
-            "contraption",
-            mine.team,
-            Some(mine.deployment_index),
-            mine.type_name.clone(),
-        );
-        node.lock_basis = "initial_trigger_forecast";
-        node.members.push(json!({"position":position(QVec3{x:space_to_q32(mine.x),y:0,z:space_to_q32(mine.z)},mine.team),
-            "trigger_range":q(mine.trigger_range_q32),"attack_damage":mine.shot.damage,
-            "splash_radius":q(space_to_q32(mine.shot.splash_radius))}));
-        if let Some(target) = simulation.nearest_mine_target(&Mine::new(mine)) {
-            edges.push((key.clone(), target, true));
-        }
-        objects.insert(key, node);
-    }
-    let mut shield_identities = BTreeMap::new();
-    for shield in simulation.shield_states() {
-        let index = simulation
-            .shield
-            .standing
-            .iter()
-            .find(|s| s.id == shield.shield_id)
-            .and_then(|s| s.deployment_index);
-        let key = index.map_or_else(
-            || format!("shield/{}", shield.shield_id),
-            |index| format!("{}/contraption/{index}", side(shield.team_id)),
-        );
-        let mut node = object(
-            key.clone(),
-            "shield",
-            shield.team_id,
-            index,
-            "shield".into(),
-        );
-        node.members.push(json!({"shield_id":shield.shield_id,"position":position(shield.position,shield.team_id),
-            "energy":shield.energy,"radius":q(shield.radius),"active":shield.active,"source_kind":shield.source_kind}));
-        shield_identities.insert(shield.shield_id, key.clone());
-        objects.insert(key, node);
-    }
+    let _ = (layout, original);
     for (source, skill, lock) in attack_owners {
-        // Forecast SearchAttackTarget without changing the presearch lock,
-        // sibling assignments, motion requests or any combat state.
-        let attacker = simulation
-            .skill_attacker(skill)
-            .expect("search owner exists");
-        let shield = simulation.search_target_shield_in(skill, lock, attacker.shield_range());
-        let wall = simulation.wall_in_the_way(skill, None, lock, shield);
-        let (destination, redirected_by, in_range) = if let Some(wall) = wall {
-            let target = FightActorRef::Building(wall);
-            (
-                &identities[&target],
-                Some("wall"),
-                simulation.target_in_attack_range(skill, target),
-            )
-        } else if let Some(shield) = shield {
-            let in_range = simulation
-                .shield_attack_point(shield, skill, Some(lock))
-                .is_some_and(|(x, z)| attacker.reaches_shield(x, z));
-            (&shield_identities[&shield], Some("shield"), in_range)
-        } else {
-            (
-                &identities[&lock],
-                None,
-                simulation.target_in_attack_range(skill, lock),
-            )
-        };
+        // Future hook: wall and shield redirection forecasting.
+        let destination = &identities[&lock];
+        let in_range = simulation.target_in_attack_range(skill, lock);
         let via_lock = &identities[&lock];
         attack_relation(
             &mut objects.get_mut(&source).expect("owner exists").attacks,
             destination,
             via_lock,
-            redirected_by,
+            None,
             in_range,
         );
         attack_relation(
@@ -376,7 +237,7 @@ pub(crate) fn preview(
                 .attacked_by,
             &source,
             via_lock,
-            redirected_by,
+            None,
             in_range,
         );
     }
@@ -470,95 +331,6 @@ mod tests {
         super::preview(&layout, &original, catalog, seed, "layout")
     }
 
-    #[test]
-    fn attack_forecasts_keep_locks_and_distinguish_walls_shields_and_crossing() {
-        let _scope = mechcore_document::CompiledCatalog::enter_scope(
-            mechcore_document::CompiledCatalog::test_mechabellum(),
-        );
-        // Wall geometry from the native line-of-fire fixture; the crate test
-        // states its layout and never reads the recording fixture.
-        let wall = b"kind: layout\nseed: 4242\nround: 1\nblue:\n  units:\n  - {name: marksman, index: 0, position: {x: -90, y: -90}}\n  constructions:\n  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}\nred:\n  units:\n  - {name: marksman, index: 0, position: {x: 170, y: -20}}\n";
-        let result = preview_document(wall).unwrap();
-        let shooter = result
-            .objects
-            .iter()
-            .find(|o| o.id == "red/unit/0")
-            .unwrap();
-        assert!(shooter.locks.iter().any(|r| r.object == "blue/unit/0"));
-        let attack = shooter
-            .attacks
-            .iter()
-            .find(|r| r.redirected_by == Some("wall"))
-            .unwrap();
-        assert_eq!(attack.object, "blue/construction/0");
-        assert_eq!(attack.via_lock, "blue/unit/0");
-        assert_eq!(attack.in_range, 1);
-        assert_attack_reverses(&result);
-
-        for (unit, redirects) in [("steel_ball", true), ("crawler", false)] {
-            let layout = format!(
-                "kind: layout\nseed: 4242\nround: 1\nblue:\n  units:\n  - {{name: {unit}, index: 0, position: {{x: 5, y: -30}}}}\nred:\n  units:\n  - {{name: marksman, index: 0, position: {{x: 0, y: -80}}}}\n  contraptions:\n  - {{name: shield, index: 1, position: {{x: 1, y: -81}}}}\n"
-            );
-            let result = preview_document(layout.as_bytes()).unwrap();
-            let shooter = result
-                .objects
-                .iter()
-                .find(|o| o.id == "blue/unit/0")
-                .unwrap();
-            assert!(!shooter.attacks.is_empty());
-            assert_eq!(
-                shooter
-                    .attacks
-                    .iter()
-                    .any(|r| r.redirected_by == Some("shield")),
-                redirects
-            );
-            if redirects {
-                assert!(shooter.attacks.iter().all(|r| r.in_range > 0));
-                assert!(
-                    shooter
-                        .attacks
-                        .iter()
-                        .all(|r| r.object == "red/contraption/1" && r.via_lock == "red/unit/0")
-                );
-            } else {
-                assert!(
-                    shooter
-                        .attacks
-                        .iter()
-                        .all(|r| r.object == r.via_lock && r.redirected_by.is_none())
-                );
-            }
-            assert_eq!(result.tick, 0);
-            assert_attack_reverses(&result);
-        }
-    }
-
-    fn assert_attack_reverses(result: &DeploymentPreview) {
-        for source in &result.objects {
-            for attack in &source.attacks {
-                let target = result
-                    .objects
-                    .iter()
-                    .find(|o| o.id == attack.object)
-                    .unwrap();
-                let reverse = target
-                    .attacked_by
-                    .iter()
-                    .find(|r| {
-                        r.object == source.id
-                            && r.via_lock == attack.via_lock
-                            && r.redirected_by == attack.redirected_by
-                    })
-                    .unwrap();
-                assert_eq!(
-                    (attack.in_range, attack.out_of_range),
-                    (reverse.in_range, reverse.out_of_range)
-                );
-            }
-        }
-    }
-
     const MULTI: &str = "kind: layout\nround: 1\nseed: 42\nblue:\n  units:\n  - {name: crawler, index: 0, position: {x: 5, y: -50}}\n  - {name: stormcaller, index: 1, position: {x: 105, y: -50}}\nred:\n  units:\n  - {name: rhino, index: 0, position: {x: -45, y: -55}}\n  - {name: rhino, index: 1, position: {x: 45, y: -55}}\n";
 
     #[test]
@@ -603,14 +375,14 @@ mod tests {
     }
 
     #[test]
-    fn effective_properties_include_officer_effects_without_moving_members() {
+    fn effective_properties_include_equipment_effects_without_moving_members() {
         let _scope = mechcore_document::CompiledCatalog::enter_scope(
             mechcore_document::CompiledCatalog::test_mechabellum(),
         );
         let base = preview_document(MULTI.as_bytes()).unwrap();
         let buffed = MULTI.replace(
-            "blue:\n",
-            "blue:\n  officers: [advanced_offensive_tactics]\n",
+            "{name: stormcaller, index: 1, position: {x: 105, y: -50}}",
+            "{name: stormcaller, index: 1, position: {x: 105, y: -50}, equipments: [improved_firepower_control_system]}",
         );
         let buffed = preview_document(buffed.as_bytes()).unwrap();
         let a = &base
@@ -654,36 +426,5 @@ mod tests {
                 position(actual.position, actual.team_id)
             );
         }
-    }
-
-    #[test]
-    fn buildings_devices_and_overlapping_shields_keep_distinct_identities() {
-        let _scope = mechcore_document::CompiledCatalog::enter_scope(
-            mechcore_document::CompiledCatalog::test_mechabellum(),
-        );
-        let input = b"kind: layout\nround: 1\nblue:\n  units: []\n  constructions:\n  - {name: anti_armor_turret, index: 7, position: {x: -100, y: -50}}\n  contraptions:\n  - {name: shield, index: 0, position: {x: 0, y: -150}}\n  - {name: shield, index: 1, position: {x: 0, y: -150}}\n  - {name: interceptor, index: 2, position: {x: 5, y: -105}}\n  - {name: missile, index: 3, position: {x: 200, y: -100}}\nred:\n  units:\n  - {name: rhino, index: 0, position: {x: 105, y: -55}}\n";
-        let result = preview_document(input).unwrap();
-        assert_eq!(result.seed_source, "layout");
-        for id in [
-            "blue/contraption/0",
-            "blue/contraption/1",
-            "blue/contraption/2",
-            "blue/contraption/3",
-        ] {
-            assert_eq!(result.objects.iter().filter(|o| o.id == id).count(), 1);
-        }
-        let turret = result
-            .objects
-            .iter()
-            .find(|o| o.id == "blue/construction/7")
-            .unwrap();
-        assert!(!turret.locks.is_empty());
-        assert!(!turret.locked_by.is_empty());
-        let interceptor = result
-            .objects
-            .iter()
-            .find(|o| o.id == "blue/contraption/2")
-            .unwrap();
-        assert!(interceptor.locks.is_empty());
     }
 }

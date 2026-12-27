@@ -422,7 +422,7 @@ fn stopped_attacker_rate_limits_aim_without_rotating_root_body() {
     )
     .unwrap();
     let marksman = simulation.actors.get_mut(&1).unwrap();
-    assert_eq!(marksman.rules.independent_aim, Some(false));
+    assert!(marksman.rules.has_body);
     marksman.motion.state = MotionState::Attacking;
     marksman.skills.main.next_attack_step = u64::MAX;
 

@@ -5,41 +5,34 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
 use mechcore_document::CompiledCatalog;
-use mechcore_document::build_catalog::{BuildCatalog, CommanderSkillEffectSpec, ContraptionSpec};
+use mechcore_document::pack_rules::{
+    CombatModifierEffect, ContraptionSpec, Effect, PowerEffectSpec,
+};
 use mechcore_mcfr::{BuffDataKind, BuffDataRef};
 
-/// Resolves an officer ID to its canonical `ModPack` semantic key.
+/// Resolves an officer (specialist) ID to its canonical `ModPack` semantic key.
 #[must_use]
 pub(crate) fn officer_key(catalog: &CompiledCatalog, id: i32) -> String {
     catalog
-        .raw
-        .officers
-        .iter()
-        .find_map(|(key, spec)| (spec.id == id).then(|| key.clone()))
-        .unwrap_or_else(|| format!("officer_{id}"))
+        .specialist_key(id)
+        .map_or_else(|| format!("officer_{id}"), str::to_owned)
 }
 
-/// Resolves a commander skill ID (area or deployment-phase) to its canonical
-/// `ModPack` semantic key.
+/// Resolves a commander skill (power) ID (area or deployment-phase) to its
+/// canonical `ModPack` semantic key.
 #[must_use]
 pub(crate) fn commander_skill_key(catalog: &CompiledCatalog, id: i32) -> String {
     catalog
-        .raw
-        .commander_skills
-        .iter()
-        .find_map(|(key, spec)| (spec.id == id).then(|| key.clone()))
-        .unwrap_or_else(|| format!("skill_{id}"))
+        .power_key(id)
+        .map_or_else(|| format!("skill_{id}"), str::to_owned)
 }
 
 /// Resolves an equipment ID to its canonical `ModPack` semantic key.
 #[must_use]
 pub(crate) fn equipment_key(catalog: &CompiledCatalog, id: i32) -> String {
     catalog
-        .raw
-        .equipments
-        .iter()
-        .find_map(|(key, spec)| (spec.id == id).then(|| key.clone()))
-        .unwrap_or_else(|| format!("equipment_{id}"))
+        .equipment_key(id)
+        .map_or_else(|| format!("equipment_{id}"), str::to_owned)
 }
 
 /// Resolves a technology ID to its canonical `ModPack` semantic key, preferring
@@ -50,67 +43,52 @@ pub(crate) fn technology_key<'a>(
     unit_kind: Option<&str>,
     id: i32,
 ) -> Option<&'a str> {
-    technology_key_from_raw(&catalog.raw, unit_kind, id)
+    if let Some(unit) = unit_kind
+        && let Some(uid) = catalog.unit_id_from_type(unit)
+        && let Some(key) = catalog.technology_key(uid, id)
+    {
+        return Some(key);
+    }
+    catalog
+        .ids
+        .technologies_by_id
+        .get(&id)
+        .map(|(_, tech_slug)| tech_slug.as_str())
 }
 
-/// Resolves an Energy Tower skill ID to its canonical `ModPack` semantic key.
+/// Resolves an Energy Tower skill (facility action) ID to its canonical
+/// `ModPack` semantic key.
 #[must_use]
 pub(crate) fn energy_tower_skill_key(catalog: &CompiledCatalog, id: i32) -> String {
     catalog
-        .raw
-        .energy_tower_skills
-        .iter()
-        .find_map(|(key, spec)| (spec.id == id).then(|| key.clone()))
-        .unwrap_or_else(|| format!("energy_tower_skill_{id}"))
+        .facility_action_key(id)
+        .map_or_else(|| format!("energy_tower_skill_{id}"), str::to_owned)
 }
 
-/// Resolves a Research Center blueprint ID to its canonical `ModPack` semantic key.
+/// Resolves a Research Center blueprint (facility upgrade) ID to its canonical
+/// `ModPack` semantic key.
 #[must_use]
 pub(crate) fn blueprint_key(catalog: &CompiledCatalog, id: i32) -> String {
     catalog
-        .raw
-        .blueprints
-        .iter()
-        .find_map(|(key, spec)| (spec.id == id).then(|| key.clone()))
-        .unwrap_or_else(|| format!("blueprint_{id}"))
+        .facility_upgrade_key(id)
+        .map_or_else(|| format!("blueprint_{id}"), str::to_owned)
 }
 
-/// Resolves a reinforcement card ID (officer, commander skill, equipment, or
-/// unit reinforcement card) to its canonical `ModPack` semantic key.
+/// Resolves a reinforcement card ID (specialist, power, equipment, or unit
+/// reinforcement card) to its canonical `ModPack` semantic key.
 #[must_use]
 pub(crate) fn reinforce_card_key(catalog: &CompiledCatalog, id: i32) -> String {
-    if let Some(key) = catalog
-        .raw
-        .officers
-        .iter()
-        .find_map(|(key, spec)| (spec.id == id).then(|| key.clone()))
-    {
-        return key;
+    if let Some(key) = catalog.specialist_key(id) {
+        return key.to_owned();
     }
-    if let Some(key) = catalog
-        .raw
-        .commander_skills
-        .iter()
-        .find_map(|(key, spec)| (spec.id == id).then(|| key.clone()))
-    {
-        return key;
+    if let Some(key) = catalog.power_key(id) {
+        return key.to_owned();
     }
-    if let Some(key) = catalog
-        .raw
-        .equipments
-        .iter()
-        .find_map(|(key, spec)| (spec.id == id).then(|| key.clone()))
-    {
-        return key;
+    if let Some(key) = catalog.equipment_key(id) {
+        return key.to_owned();
     }
-    if let Some(card) = catalog
-        .raw
-        .unit_reinforcements
-        .iter()
-        .find(|card| card.id == id)
-        && let Some((unit, _)) = catalog.unit_type_from_id(card.unit)
-    {
-        return format!("{unit}_{}x_lv{}", card.squads, card.level);
+    if let Some(key) = catalog.unit_card_key(id) {
+        return key.to_owned();
     }
     format!("card_{id}")
 }
@@ -126,13 +104,8 @@ pub(crate) fn production_source_key(
     if let Some(key) = technology_key(catalog, Some(unit_kind), source_id) {
         return key.to_owned();
     }
-    if let Some(key) = catalog
-        .raw
-        .equipments
-        .iter()
-        .find_map(|(key, spec)| (spec.id == source_id).then(|| key.clone()))
-    {
-        return key;
+    if let Some(key) = catalog.equipment_key(source_id) {
+        return key.to_owned();
     }
     format!("source_{source_id}")
 }
@@ -154,24 +127,55 @@ fn insert_unique_key(map: &mut HashMap<u32, Option<String>>, id: u32, key: &str)
     }
 }
 
-fn technology_key_from_raw<'a>(
-    raw: &'a BuildCatalog,
-    unit_kind: Option<&str>,
-    tech_id: i32,
-) -> Option<&'a str> {
-    if let Some(unit) = unit_kind
-        && let Some(techs) = raw.technologies.get(unit)
-        && let Some(key) = techs
-            .iter()
-            .find_map(|(key, spec)| (spec.id == tech_id).then_some(key.as_str()))
-    {
-        return Some(key);
+fn record_effect_buffs(
+    catalog: &CompiledCatalog,
+    by_buff_id: &mut HashMap<u32, Option<String>>,
+    effects: &[Effect],
+    semantic_key: &str,
+) {
+    for effect in effects {
+        match effect {
+            Effect::BuffTrigger(bt) => {
+                if let Some(id) = catalog.buff_id(&bt.buff.slug) {
+                    insert_unique_key(by_buff_id, id, semantic_key);
+                }
+                if let Some(terrain) = &bt.hit_terrain
+                    && let Some(buff) = &terrain.buff
+                    && let Some(id) = catalog.buff_id(&buff.slug)
+                {
+                    insert_unique_key(by_buff_id, id, semantic_key);
+                }
+            }
+            Effect::CombatModifier(CombatModifierEffect::SecondarySplash {
+                buff: Some(buff),
+                ..
+            }) => {
+                if let Some(id) = catalog.buff_id(&buff.slug) {
+                    insert_unique_key(by_buff_id, id, semantic_key);
+                }
+            }
+            Effect::CombatModifier(CombatModifierEffect::HitTerrain { terrain }) => {
+                if let Some(buff) = &terrain.buff
+                    && let Some(id) = catalog.buff_id(&buff.slug)
+                {
+                    insert_unique_key(by_buff_id, id, semantic_key);
+                }
+            }
+            Effect::Behavior(beh) => {
+                if let Some(buff_slug) = beh
+                    .params
+                    .get("terrain")
+                    .and_then(|t| t.get("buff"))
+                    .and_then(|b| b.get("slug"))
+                    .and_then(serde_json::Value::as_str)
+                    && let Some(id) = catalog.buff_id(buff_slug)
+                {
+                    insert_unique_key(by_buff_id, id, semantic_key);
+                }
+            }
+            _ => {}
+        }
     }
-    raw.technologies.values().find_map(|techs| {
-        techs
-            .iter()
-            .find_map(|(key, spec)| (spec.id == tech_id).then_some(key.as_str()))
-    })
 }
 
 /// Pre-indexed lookup table mapping MCFR `BuffDataRef` and event `buff_id`
@@ -187,92 +191,82 @@ pub(crate) struct BuffKeyTable {
 impl BuffKeyTable {
     #[must_use]
     pub(crate) fn from_catalog(catalog: &CompiledCatalog) -> Self {
-        let mut table = Self::from_raw(&catalog.raw);
-        for machine in &catalog.behaviors.machines {
-            if let mechcore_document::BehaviorBind::Slot { unit, slot } = &machine.bind {
-                let semantic_key = unit
-                    .as_deref()
-                    .and_then(|u| catalog.raw.units.get(u))
-                    .and_then(|u| u.skill_slots.get(slot))
-                    .and_then(|s| s.unlock.tech_slug())
-                    .unwrap_or(slot.as_str());
-                for buff in &machine.self_buffs {
-                    insert_unique_key(&mut table.by_buff_id, buff.id, semantic_key);
-                }
-            }
-        }
-        table
-    }
-
-    #[must_use]
-    pub(crate) fn from_raw(raw: &BuildCatalog) -> Self {
+        let rules = &catalog.rules;
         let mut by_buff_id = HashMap::new();
         let mut by_tech_id = HashMap::new();
 
-        for level in &raw.tower.levels {
-            if level.buff != 0 {
-                insert_unique_key(&mut by_buff_id, level.buff, "tower_destroyed");
+        for level in &rules.world.tower_levels {
+            if let Some(id) = catalog.buff_id(&level.loss_buff) {
+                insert_unique_key(&mut by_buff_id, id, "tower_destroyed");
             }
         }
 
-        for (slug, skill) in &raw.commander_skills {
-            match &skill.effect {
-                CommanderSkillEffectSpec::Buff { buff, .. }
-                | CommanderSkillEffectSpec::Damage {
+        for (slug, power) in &rules.powers {
+            match &power.effect {
+                PowerEffectSpec::Buff { buff, .. }
+                | PowerEffectSpec::Damage {
                     buff: Some(buff), ..
                 }
-                | CommanderSkillEffectSpec::Terrain {
+                | PowerEffectSpec::Terrain {
                     buff: Some(buff), ..
                 } => {
-                    insert_unique_key(&mut by_buff_id, buff.id, slug);
+                    if let Some(id) = catalog.buff_id(&buff.slug) {
+                        insert_unique_key(&mut by_buff_id, id, slug);
+                    }
                 }
                 _ => {}
             }
         }
 
-        for (slug, eq) in &raw.equipments {
-            if let Some(buff) = &eq.effect.buff {
-                insert_unique_key(&mut by_buff_id, buff.id, slug);
-            }
-            if let Some(ri) = &eq.effect.buff_range_item {
-                insert_unique_key(&mut by_buff_id, ri.buff.id, slug);
-            }
+        for (slug, eq) in &rules.equipments {
+            record_effect_buffs(catalog, &mut by_buff_id, &eq.effects, slug);
         }
 
-        for tech_map in raw.technologies.values() {
-            for (slug, tech) in tech_map {
-                if let Ok(tid) = u32::try_from(tech.id) {
-                    insert_unique_key(&mut by_tech_id, tid, slug);
+        for (unit_slug, unit) in &rules.units {
+            for (tech_slug, tech) in &unit.technologies {
+                if let Some(raw_tid) = catalog.ids.technology_id(unit_slug, tech_slug)
+                    && let Ok(tid) = u32::try_from(raw_tid)
+                {
+                    insert_unique_key(&mut by_tech_id, tid, tech_slug);
                 }
-                if let Some(buff) = &tech.effect.buff {
-                    insert_unique_key(&mut by_buff_id, buff.id, slug);
-                }
-                if let Some(ri) = &tech.effect.buff_range_item {
-                    insert_unique_key(&mut by_buff_id, ri.buff.id, slug);
-                }
-                if let Some(acid) = &tech.effect.dead_acid {
-                    insert_unique_key(&mut by_buff_id, acid.buff.id, slug);
-                }
+                record_effect_buffs(catalog, &mut by_buff_id, &tech.effects, tech_slug);
             }
-        }
 
-        for unit in raw.units.values() {
             for (slot_id, slot) in &unit.skill_slots {
-                let Some(skill) = raw.skills.get(&slot.skill) else {
+                let Some(skill) = &slot.skill else {
                     continue;
                 };
                 let semantic_key = slot.unlock.tech_slug().unwrap_or(slot_id.as_str());
                 for buff in skill.all_buffs() {
-                    insert_unique_key(&mut by_buff_id, buff.id, semantic_key);
+                    if let Some(id) = catalog.buff_id(&buff.slug) {
+                        insert_unique_key(&mut by_buff_id, id, semantic_key);
+                    }
+                }
+            }
+
+            for machine in &unit.behaviors {
+                if let mechcore_document::BehaviorBind::Slot { slot, .. } = &machine.bind {
+                    let semantic_key = unit
+                        .skill_slots
+                        .get(slot)
+                        .and_then(|s| s.unlock.tech_slug())
+                        .unwrap_or(slot.as_str());
+                    for buff in machine.all_self_buffs() {
+                        if let Some(id) = catalog.buff_id(&buff.slug) {
+                            insert_unique_key(&mut by_buff_id, id, semantic_key);
+                        }
+                    }
                 }
             }
         }
 
-        for (slug, contraption) in &raw.contraptions {
-            if let ContraptionSpec::Missile { buff, .. } = contraption
-                && buff.id != 0
+        for (slug, contraption) in &rules.contraptions {
+            if let ContraptionSpec::Missile {
+                buff: Some(buff), ..
+            } = contraption
+                && let Some(id) = catalog.buff_id(&buff.slug)
             {
-                insert_unique_key(&mut by_buff_id, buff.id, slug);
+                insert_unique_key(&mut by_buff_id, id, slug);
             }
         }
 
@@ -306,66 +300,94 @@ impl BuffKeyTable {
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+    use std::sync::Arc;
 
     use super::*;
+    use mechcore_document::NativeIds;
 
-    #[test]
-    fn buff_key_table_resolves_unique_and_omits_ambiguous_ids() {
+    fn build_buff_key_test_catalog() -> CompiledCatalog {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        let catalog = CompiledCatalog::load_pack(dir).expect("packs/reference loads");
-        let mut raw = (*catalog.raw).clone();
+        let base_catalog = CompiledCatalog::load_pack(dir).expect("packs/reference loads");
+        let mut rules = (*base_catalog.rules).clone();
 
-        let template = raw
-            .commander_skills
+        let template = rules
+            .powers
             .get("oil_drop")
             .expect("reference pack has oil_drop")
             .clone();
 
-        // Two distinct skills sharing one buff ID -> ambiguous (must resolve to None).
+        // Two distinct powers sharing one buff slug/ID -> ambiguous (must resolve to None).
         let mut alpha = template.clone();
-        alpha.id = 990_001;
-        if let CommanderSkillEffectSpec::Terrain {
+        if let PowerEffectSpec::Terrain {
             buff: Some(buff), ..
         } = &mut alpha.effect
         {
-            buff.id = 999_001;
+            buff.slug = "shared_effect_buff".to_owned();
         }
-        let mut beta = alpha.clone();
-        beta.id = 990_002;
+        let beta = alpha.clone();
 
-        // One skill whose buff ID collides with a technology ID (`long_barrel` = 2011)
+        // One power whose pinned buff ID collides with a technology ID (`long_barrel` = 2011)
         // under a different slug -> distinct namespaces keep their own BuffDataRef keys,
         // while namespace-less event resolution returns None.
         let mut tech_collision = template;
-        tech_collision.id = 990_003;
-        if let CommanderSkillEffectSpec::Terrain {
+        if let PowerEffectSpec::Terrain {
             buff: Some(buff), ..
         } = &mut tech_collision.effect
         {
-            buff.id = 2011;
+            buff.slug = "conflicting_buff".to_owned();
         }
 
-        raw.commander_skills
-            .insert("shared_effect_alpha".to_owned(), alpha);
-        raw.commander_skills
-            .insert("shared_effect_beta".to_owned(), beta);
-        raw.commander_skills
+        rules.powers.insert("shared_effect_alpha".to_owned(), alpha);
+        rules.powers.insert("shared_effect_beta".to_owned(), beta);
+        rules
+            .powers
             .insert("conflicting_buff_skill".to_owned(), tech_collision);
 
-        let table = BuffKeyTable::from_raw(&raw);
+        let mut native_ids = NativeIds::default();
+        native_ids.buffs.insert("oil_drop_slow".to_owned(), 400_002);
+        native_ids
+            .buffs
+            .insert("shared_effect_buff".to_owned(), 999_001);
+        native_ids.buffs.insert("conflicting_buff".to_owned(), 2011);
+        native_ids
+            .technologies
+            .entry("sniper".to_owned())
+            .or_default()
+            .insert("long_barrel".to_owned(), 2011);
+        native_ids
+            .technologies
+            .entry("sniper".to_owned())
+            .or_default()
+            .insert("double_burst".to_owned(), 2012);
+
+        CompiledCatalog::from_rules(Arc::new(rules), Some(&native_ids))
+            .expect("modified catalog compiles")
+    }
+
+    #[test]
+    fn buff_key_table_resolves_unique_and_omits_ambiguous_ids() {
+        let compiled = build_buff_key_test_catalog();
+        let table = BuffKeyTable::from_catalog(&compiled);
 
         // Unique buff ID resolves cleanly.
+        let oil_buff_id = compiled.buff_id("oil_drop_slow").unwrap();
+        assert_eq!(oil_buff_id, 400_002);
         assert_eq!(
             table.resolve_ref(BuffDataRef {
                 kind: BuffDataKind::Buff,
-                id: 400_002,
+                id: oil_buff_id,
             }),
             Some("oil_drop".to_owned())
         );
-        assert_eq!(table.resolve_event_id(400_002), Some("oil_drop".to_owned()));
+        assert_eq!(
+            table.resolve_event_id(oil_buff_id),
+            Some("oil_drop".to_owned())
+        );
 
         // Same slug repeated across tower levels stays unambiguous.
-        let tower_buff_id = raw.tower.levels[0].buff;
+        let tower_buff_id = compiled
+            .buff_id(&compiled.rules.world.tower_levels[0].loss_buff)
+            .unwrap();
         assert_ne!(tower_buff_id, 0);
         assert_eq!(
             table.resolve_ref(BuffDataRef {
@@ -389,7 +411,7 @@ mod tests {
         assert_eq!(
             table.resolve_ref(BuffDataRef {
                 kind: BuffDataKind::Technology,
-                id: 400_002,
+                id: oil_buff_id,
             }),
             None
         );
@@ -407,9 +429,12 @@ mod tests {
                 kind: BuffDataKind::Technology,
                 id: 2012,
             }),
-            Some("rapid_fire".to_owned())
+            Some("double_burst".to_owned())
         );
-        assert_eq!(table.resolve_event_id(2012), Some("rapid_fire".to_owned()));
+        assert_eq!(
+            table.resolve_event_id(2012),
+            Some("double_burst".to_owned())
+        );
 
         // Cross-namespace numeric collision keeps each BuffDataKind accurate
         // and omits the namespace-less event buff_key.

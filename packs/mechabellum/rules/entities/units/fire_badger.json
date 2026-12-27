@@ -1,0 +1,256 @@
+{
+  "deployable": true,
+  "footprint": {"width": 50, "depth": 20},
+  "formation": {
+    "members": 3,
+    "slot_size": 15,
+    "footprint": {"width": 50, "depth": 20}
+  },
+  "domain": "ground",
+  "size": "medium",
+  "max_life": 4222,
+  "collision_radius": 6,
+  "move_speed": 9,
+  "rotate_speed": 80,
+  "has_body": false,
+  "rvo": {"outer_radius": 8, "inner_radius": 3, "size": "m", "collider_priority": 4, "priority": 0.4},
+  "price": {"supply": 200, "upgrade_supply": 100},
+  "experience": {
+    "upgrade_exp": [1400, 3154, 4987, 6286, 7295, 8118, 8815, 9418],
+    "loot_exp": [67, 201, 335, 469, 603, 737, 871, 1005, 1139]
+  },
+  "core_score": [67, 67, 67, 67, 67, 67, 67, 67, 67],
+  "skill_slots": {
+    "main": {
+      "order": 0,
+      "role": "main",
+      "scheduling": {"kind": "primary"},
+      "topology": {
+        "layout": "single",
+        "indices": [0],
+        "per_skill": 1
+      },
+      "skill": {
+        "targeting": {
+          "targets": {"ground": true, "air": false},
+          "range": 75,
+          "attack_half_angle": 15,
+          "lock_target": true,
+          "quick_switch_target": true
+        },
+        "cadence": {
+          "timing": {
+            "interval": 0.1,
+            "interval_offset": 0,
+            "initial_cooldown": 0,
+            "prepare": 0,
+            "attack_point": 0,
+            "backswing": 0,
+            "cooling": 0
+          }
+        },
+        "delivery": {
+          "type": "projectile",
+          "count": 1,
+          "release_interval": 0,
+          "speed": 400,
+          "target_offset_radius": 0,
+          "evenly_allocate_targets": false,
+          "extra_search_range": 0,
+          "pre_flight_height": 0,
+          "simulated_motion": true,
+          "interceptible": false,
+          "max_life": 0
+        },
+        "impact": {"splash_radius": 7},
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {"kind": "flat", "value": 27},
+              "ignites_oil": true,
+              "projectile_strength": 3
+            }
+          ]
+        }
+      }
+    },
+    "scorching_charge": {
+      "order": 10,
+      "role": "extra",
+      "unlock": {"tech": "scorching_charge"},
+      "initial_state": "locked",
+      "scheduling": {"kind": "fsm_controlled"},
+      "topology": {
+        "layout": "single",
+        "indices": [0],
+        "per_skill": 1
+      },
+      "policy": {
+        "modifiers": {
+          "attributes": "main",
+          "equipment": "main",
+          "skill_effects": "main_and_extra",
+          "hit_callbacks": "corrected_main",
+          "range_channel": "main"
+        }
+      },
+      "skill": {
+        "targeting": {
+          "targets": {"ground": true, "air": false},
+          "range": 1,
+          "attack_half_angle": 360,
+          "lock_target": false,
+          "quick_switch_target": false,
+          "melee": true,
+          "extra_shield_range": 5
+        },
+        "cadence": {
+          "timing": {
+            "interval": 0,
+            "interval_offset": 0,
+            "initial_cooldown": 0,
+            "prepare": 0,
+            "attack_point": 0,
+            "backswing": 0,
+            "cooling": 0
+          }
+        },
+        "delivery": {"type": "instant"},
+        "impact": {"splash_radius": 40},
+        "effects": {
+          "on_cast": [
+            {
+              "type": "self_destruct",
+              "explosion": {
+                "attack_base": 27,
+                "amount": {"kind": "owner_stat", "basis": "current_life", "multiplier": 1},
+                "friendly_fire": true,
+                "dead_fire": {"life_time": 7, "radius": 40}
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "technologies": {
+    "counter_fire": {
+      "supply": 200,
+      "effects": [
+        {"type": "stat_modifiers", "max_life_rate": 0.5},
+        {
+          "type": "buff_trigger",
+          "trigger": "on_damaged",
+          "targets": ["self"],
+          "cycle": {"domain": "all"},
+          "buff": {"slug": "counter_fire_buff", "duration": 20, "clear_on_emp": true, "attack_range_value": 70}
+        }
+      ]
+    },
+    "field_maintenance": {
+      "supply": 150,
+      "effects": [
+        {"type": "stat_modifiers", "max_life_rate": 0.3},
+        {
+          "type": "behavior",
+          "template": "auto_recovery",
+          "priority": "tech",
+          "params": {
+            "state_condition": "normal",
+            "start_time": 0,
+            "recovery_duration": 0.1,
+            "recovery_life_rate": 0.0045
+          }
+        }
+      ]
+    },
+    "ignite": {
+      "supply": 100,
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "on_hit",
+          "probability": 0.7,
+          "cycle": {"domain": "all"},
+          "buff": {
+            "slug": "ignite_burn",
+            "duration": 2,
+            "step_time": 0.5,
+            "debuff": true,
+            "disable_recover": true,
+            "clear_on_emp": true,
+            "life_change_rate": -0.03
+          }
+        }
+      ]
+    },
+    "napalm": {
+      "supply": 250,
+      "effects": [
+        {"type": "stat_modifiers", "max_life_rate": -0.3},
+        {
+          "type": "combat_modifier",
+          "kind": "hit_terrain",
+          "terrain": {"kind": "fire", "radius": 12, "life_time": 8}
+        }
+      ]
+    },
+    "range_enhancement": {
+      "supply": 300,
+      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+    },
+    "scorching_charge": {
+      "supply": 200,
+      "effects": [{"type": "stat_modifiers", "max_life_rate": 0.8}]
+    },
+    "scorching_fire": {
+      "supply": 300,
+      "effects": [{"type": "stat_modifiers", "damage_rate": 0.85}]
+    }
+  },
+  "behaviors": [
+    {
+      "id": "life_preemptive",
+      "bind": {"kind": "slot", "slot": "scorching_charge"},
+      "initial": "dormant",
+      "states": [{"name": "dormant"}, {"name": "active"}],
+      "transitions": [
+        {
+          "on": "preemptive_check",
+          "from": ["dormant"],
+          "guard": {
+            "op": "all",
+            "guards": [
+              {"op": "alive"},
+              {
+                "op": "not",
+                "guard": {"op": "has_permanent_preemption"}
+              },
+              {"op": "tech_enabled"},
+              {"op": "trunc_life_ratio_le", "ratio": 0.5}
+            ]
+          },
+          "to": "active",
+          "actions": [
+            {"op": "try_preempt", "kind": "permanent"},
+            {"op": "clear_command"},
+            {"op": "set_motion_driver", "slot": "bound"},
+            {"op": "reset_slot", "slot": "bound"},
+            {"op": "enter_motion_idle"},
+            {
+              "op": "apply_self_buff",
+              "buff": {
+                "slug": "scorching_charge_rush",
+                "duration": 9999,
+                "step_time": 0.5,
+                "invincible": true,
+                "move_speed_value": 60
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

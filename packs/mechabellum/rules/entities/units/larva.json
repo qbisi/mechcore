@@ -1,0 +1,66 @@
+{
+  "deployable": false,
+  "formation": {
+    "members": 2,
+    "slot_size": 20,
+    "footprint": {"width": 40, "depth": 20}
+  },
+  "domain": "ground",
+  "size": "medium",
+  "max_life": 5746,
+  "collision_radius": 5,
+  "move_speed": 16,
+  "rotate_speed": 90,
+  "has_body": true,
+  "underground": {"enter": 1, "exit": 1.5, "exit_keep": 1, "attack_range": 15},
+  "rvo": {"outer_radius": 6, "inner_radius": 3, "size": "m", "collider_priority": 5, "priority": 0.009},
+  "experience": {
+    "upgrade_exp": [1000, 2253, 3562, 4490, 5210, 5799, 6296, 6727],
+    "loot_exp": [50, 150, 250, 350, 450, 550, 650, 750, 850]
+  },
+  "core_score": [50, 50, 50, 50, 50, 50, 50, 50, 50],
+  "skill_slots": {
+    "main": {
+      "order": 0,
+      "role": "main",
+      "scheduling": {"kind": "primary"},
+      "topology": {
+        "layout": "single",
+        "indices": [0],
+        "per_skill": 1
+      },
+      "skill": {
+        "targeting": {
+          "targets": {"ground": true, "air": false},
+          "range": 30,
+          "attack_half_angle": 30,
+          "lock_target": true,
+          "quick_switch_target": true,
+          "melee": true,
+          "crosses_shields": true
+        },
+        "cadence": {
+          "timing": {
+            "interval": 2,
+            "interval_offset": 0,
+            "initial_cooldown": 0,
+            "prepare": 0,
+            "attack_point": 1,
+            "backswing": 1,
+            "cooling": 0
+          }
+        },
+        "delivery": {"type": "instant"},
+        "impact": {"splash_radius": 6},
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {"kind": "flat", "value": 1027}
+            }
+          ]
+        }
+      }
+    }
+  }
+}

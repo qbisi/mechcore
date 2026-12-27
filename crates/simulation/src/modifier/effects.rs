@@ -1,11 +1,16 @@
-//! Shared numeric modifier fields common across officers, technologies,
-//! equipment, and Energy Tower skills.
+//! Compilation of `ModPack` v2 [`StatModifiersEffect`] records into overlay
+//! corrections and experience-rate multipliers.
 //!
-//! Each modifier source populates [`Fields`], and [`corrections`] routes every
-//! non-zero entry to the unit or skill overlay channel read by
-//! [`crate::data::Stats`].
+//! Decimal rule values are quantized to Q32.32 via [`decimal_to_q32_trunc`],
+//! preserving exact bit parity with the fixed-point stat pipeline. Deferred
+//! stat-modifier fields, non-self scopes, and conditional/aura modifiers fail
+//! closed with descriptive diagnostics.
 
-use crate::data::{Channel, Correction, Index};
+use mechcore_document::pack_rules::{
+    EffectSkillScope, ScalarOrByLevel, StatModifiersEffect, decimal_to_q32_trunc,
+};
+
+use crate::data::{Channel, Correction, ExperienceRate, Index};
 pub(crate) use crate::rules::SPACE_UNITS_PER_METER_SCALE as METERS;
 
 const FIXED_ONE: i128 = 1 << 32;
@@ -18,193 +23,290 @@ pub(crate) fn fixed_to(raw: i64, quantum: i64) -> i64 {
     i64::try_from(scaled).unwrap_or(i64::MAX)
 }
 
-/// Converts a Q32.32 length in metres into quantized space units (millimetres).
-pub(crate) fn fixed_to_space(raw: i64) -> i64 {
-    fixed_to(raw, METERS)
+/// Scalar or per-level quantized Q32.32 curve.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Q32Curve {
+    Scalar(i64),
+    ByLevel(Vec<i64>),
 }
 
-/// Shared numeric modifier fields supplied by an officer, technology,
-/// equipment, or Energy Tower skill row. Zero and `None` both represent no
-/// change.
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct Fields {
-    pub(crate) life_rate: Option<i64>,
-    pub(crate) damage_rate: Option<i64>,
-    pub(crate) damage_rate_by_kill_count: Option<i64>,
-    pub(crate) attack_range_rate: Option<i64>,
-    pub(crate) attack_interval_rate: Option<i64>,
-    pub(crate) attack_range_value: Option<i64>,
-    pub(crate) attack_interval_value: Option<i64>,
-    pub(crate) splash_range_value: Option<i64>,
-    pub(crate) speed_value: Option<i64>,
-    /// Separate base damage reduction rate applied to all weapons, written to
-    /// [`Index::DamageReduceRateBase`].
-    pub(crate) damage_reduce_rate_base: Option<i64>,
-    /// Additive projectile speed delta in Q32.32 metres per second, written to
-    /// [`Index::ProjectileSpeed`].
-    pub(crate) projectile_speed_value: Option<i64>,
-    /// Projectile maximum life multiplier rate in Q32.32, written to
-    /// [`Index::ProjectileLife`].
-    pub(crate) projectile_life_rate: Option<i64>,
-    /// Additive projectile burst count delta, written to
-    /// [`Index::ProjectileCount`].
-    pub(crate) projectile_count_value: Option<i64>,
-    /// Additive inter-projectile burst duration delta in Q32.32 seconds,
-    /// written to [`Index::ProjectileDuration`].
-    pub(crate) projectile_duration_value: Option<i64>,
-    /// Additive projectile scatter radius delta in Q32.32 metres, written to
-    /// [`Index::ProjectileRandomRange`].
-    pub(crate) projectile_random_range_value: Option<i64>,
-    /// When `true`, records one target-lock inversion in
-    /// [`Index::InverseLockTarget`].
-    pub(crate) inverse_lock_target: bool,
-    /// Additive minimum attack range delta in whole metres, written to
-    /// [`Index::MinAttackRange`].
-    pub(crate) min_attack_range_value: Option<i64>,
+impl Q32Curve {
+    fn from_decimal(src: &ScalarOrByLevel<f64>) -> std::result::Result<Self, String> {
+        match src {
+            ScalarOrByLevel::Scalar(v) => Ok(Self::Scalar(decimal_to_q32_trunc(*v)?)),
+            ScalarOrByLevel::ByLevel(vs) => {
+                if vs.is_empty() {
+                    return Err("per-level stat modifier list must not be empty".to_owned());
+                }
+                let raw = vs
+                    .iter()
+                    .map(|v| decimal_to_q32_trunc(*v))
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                Ok(Self::ByLevel(raw))
+            }
+        }
+    }
+
+    /// Evaluates this curve at formation `level` (1-indexed, clamping to bounds).
+    pub(crate) fn at(&self, level: i64) -> i64 {
+        match self {
+            Self::Scalar(raw) => *raw,
+            Self::ByLevel(rows) => {
+                let idx = usize::try_from(level.saturating_sub(1)).unwrap_or(0);
+                rows.get(idx).or_else(|| rows.last()).copied().unwrap_or(0)
+            }
+        }
+    }
 }
 
-/// Converts populated [`Fields`] into channel-tagged overlay corrections.
-///
-/// Multiplicative rates are split by sign: positive values become enhancements
-/// (summed) and negative values become impairments (compounded).
-pub(crate) fn corrections(fields: &Fields) -> Vec<(Channel, Index, Correction)> {
-    let mut written = Vec::new();
-    let mut rate = |value: Option<i64>, channel, index| match value.filter(|value| *value != 0) {
-        None => {}
-        Some(raw) if raw > 0 => {
-            written.push((
-                channel,
-                index,
+/// Compiled pure-numeric stat modifier ready for per-unit evaluation at level.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct CompiledStatModifier {
+    max_life_rate: Option<Q32Curve>,
+    move_speed_add: Option<Q32Curve>,
+    exp_rate: Option<Q32Curve>,
+    damage_rate: Option<Q32Curve>,
+    attack_range_add: Option<Q32Curve>,
+    attack_range_rate: Option<Q32Curve>,
+    attack_interval_add: Option<Q32Curve>,
+    attack_interval_rate: Option<Q32Curve>,
+    splash_range_add: Option<Q32Curve>,
+    projectile_life_rate: Option<Q32Curve>,
+}
+
+impl CompiledStatModifier {
+    /// Compiles one [`StatModifiersEffect`] against the active simulator stage's
+    /// supported pure-stat surface, failing closed on any deferred scope,
+    /// condition, exclusion, or stat field.
+    pub(crate) fn compile(effect: &StatModifiersEffect) -> std::result::Result<Self, String> {
+        reject_deferred_fields(effect)?;
+        Ok(Self {
+            max_life_rate: effect
+                .max_life_rate
+                .as_ref()
+                .map(Q32Curve::from_decimal)
+                .transpose()?,
+            move_speed_add: effect
+                .move_speed_add
+                .as_ref()
+                .map(Q32Curve::from_decimal)
+                .transpose()?,
+            exp_rate: effect
+                .exp_rate
+                .as_ref()
+                .map(Q32Curve::from_decimal)
+                .transpose()?,
+            damage_rate: effect
+                .damage_rate
+                .as_ref()
+                .map(Q32Curve::from_decimal)
+                .transpose()?,
+            attack_range_add: effect
+                .attack_range_add
+                .as_ref()
+                .map(Q32Curve::from_decimal)
+                .transpose()?,
+            attack_range_rate: effect
+                .attack_range_rate
+                .as_ref()
+                .map(Q32Curve::from_decimal)
+                .transpose()?,
+            attack_interval_add: effect
+                .attack_interval_add
+                .as_ref()
+                .map(Q32Curve::from_decimal)
+                .transpose()?,
+            attack_interval_rate: effect
+                .attack_interval_rate
+                .as_ref()
+                .map(Q32Curve::from_decimal)
+                .transpose()?,
+            splash_range_add: effect
+                .splash_range_add
+                .as_ref()
+                .map(Q32Curve::from_decimal)
+                .transpose()?,
+            projectile_life_rate: effect
+                .projectile_life_rate
+                .as_ref()
+                .map(Q32Curve::from_decimal)
+                .transpose()?,
+        })
+    }
+
+    /// Evaluates overlay corrections and experience-rate adjustment at `level`.
+    pub(crate) fn evaluate(
+        &self,
+        level: i64,
+        out: &mut Vec<(Channel, Index, Correction)>,
+        exp_rate: &mut ExperienceRate,
+    ) {
+        let mut push_rate = |curve: Option<&Q32Curve>, channel: Channel, index: Index| {
+            let Some(raw) = curve.map(|c| c.at(level)).filter(|&v| v != 0) else {
+                return;
+            };
+            let correction = if raw > 0 {
                 Correction::Rate {
                     add: raw,
                     reduce: 0,
-                },
-            ));
-        }
-        Some(raw) => written.push((
-            channel,
-            index,
-            Correction::Rate {
-                add: 0,
-                reduce: -raw,
-            },
-        )),
-    };
-    rate(fields.damage_rate, Channel::Skill, Index::AttackDamage);
-    rate(
-        fields.damage_reduce_rate_base,
-        Channel::Skill,
-        Index::DamageReduceRateBase,
-    );
-    // Per-kill damage scaling writes into the skill channel alongside damage rate.
-    rate(
-        fields.damage_rate_by_kill_count,
-        Channel::Skill,
-        Index::DamagePerKill,
-    );
-    rate(
-        fields.attack_interval_rate,
-        Channel::Skill,
-        Index::AttackInterval,
-    );
-    rate(fields.attack_range_rate, Channel::Skill, Index::AttackRange);
-    rate(fields.life_rate, Channel::Unit, Index::MaxLife);
-    rate(
-        fields.projectile_life_rate,
-        Channel::Skill,
-        Index::ProjectileLife,
-    );
+                }
+            } else {
+                Correction::Rate {
+                    add: 0,
+                    reduce: -raw,
+                }
+            };
+            out.push((channel, index, correction));
+        };
 
-    // Q32.32 lengths in metres convert to millimetres for range resolution;
-    // interval deltas remain in Q32.32 seconds so sub-tick fractions are preserved.
-    if let Some(raw) = fields.attack_range_value.filter(|raw| *raw != 0) {
-        written.push((
+        push_rate(
+            self.damage_rate.as_ref(),
             Channel::Skill,
-            Index::AttackRange,
-            Correction::Value(fixed_to(raw, METERS)),
-        ));
-    }
-    // Splash range deltas quantize to millimetres in the skill channel.
-    if let Some(raw) = fields.splash_range_value.filter(|raw| *raw != 0) {
-        written.push((
-            Channel::Skill,
-            Index::SplashRange,
-            Correction::Value(fixed_to(raw, METERS)),
-        ));
-    }
-    if let Some(raw) = fields.projectile_speed_value.filter(|raw| *raw != 0) {
-        written.push((
-            Channel::Skill,
-            Index::ProjectileSpeed,
-            Correction::Value(fixed_to(raw, METERS)),
-        ));
-    }
-    // Whole-metre minimum attack range delta scaled to millimetres.
-    if let Some(raw) = fields.min_attack_range_value.filter(|raw| *raw != 0) {
-        written.push((
-            Channel::Skill,
-            Index::MinAttackRange,
-            Correction::Value(raw.saturating_mul(METERS)),
-        ));
-    }
-    if let Some(raw) = fields.attack_interval_value.filter(|raw| *raw != 0) {
-        written.push((
+            Index::AttackDamage,
+        );
+        push_rate(
+            self.attack_interval_rate.as_ref(),
             Channel::Skill,
             Index::AttackInterval,
-            Correction::Value(raw),
-        ));
-    }
-
-    // Whole-metre move speed delta stored in the unit channel.
-    if let Some(raw) = fields.speed_value.filter(|raw| *raw != 0) {
-        written.push((
-            Channel::Unit,
-            Index::MoveSpeed,
-            Correction::Value(raw.saturating_mul(METERS)),
-        ));
-    }
-    written.extend(burst_corrections(fields));
-    // Target-lock inversion is stored as a count (+1 per source);
-    // `Stats::lock_target` applies the sign relative to the main skill's base flag.
-    if fields.inverse_lock_target {
-        written.push((
+        );
+        push_rate(
+            self.attack_range_rate.as_ref(),
             Channel::Skill,
-            Index::InverseLockTarget,
-            Correction::Value(1),
-        ));
+            Index::AttackRange,
+        );
+        push_rate(self.max_life_rate.as_ref(), Channel::Unit, Index::MaxLife);
+        push_rate(
+            self.projectile_life_rate.as_ref(),
+            Channel::Skill,
+            Index::ProjectileLife,
+        );
+
+        if let Some(raw) = self
+            .attack_range_add
+            .as_ref()
+            .map(|c| c.at(level))
+            .filter(|&v| v != 0)
+        {
+            out.push((
+                Channel::Skill,
+                Index::AttackRange,
+                Correction::Value(fixed_to(raw, METERS)),
+            ));
+        }
+        if let Some(raw) = self
+            .splash_range_add
+            .as_ref()
+            .map(|c| c.at(level))
+            .filter(|&v| v != 0)
+        {
+            out.push((
+                Channel::Skill,
+                Index::SplashRange,
+                Correction::Value(fixed_to(raw, METERS)),
+            ));
+        }
+        if let Some(raw) = self
+            .attack_interval_add
+            .as_ref()
+            .map(|c| c.at(level))
+            .filter(|&v| v != 0)
+        {
+            out.push((
+                Channel::Skill,
+                Index::AttackInterval,
+                Correction::Value(raw),
+            ));
+        }
+        if let Some(raw) = self
+            .move_speed_add
+            .as_ref()
+            .map(|c| c.at(level))
+            .filter(|&v| v != 0)
+        {
+            out.push((
+                Channel::Unit,
+                Index::MoveSpeed,
+                Correction::Value(fixed_to(raw, METERS)),
+            ));
+        }
+        if let Some(raw) = self
+            .exp_rate
+            .as_ref()
+            .map(|c| c.at(level))
+            .filter(|&v| v != 0)
+        {
+            *exp_rate = exp_rate.with(raw);
+        }
     }
-    written
 }
 
-/// Converts burst modifier fields into skill overlay corrections: integer
-/// projectile count, Q32.32 seconds for burst duration, and millimetres for
-/// scatter radius.
-fn burst_corrections(fields: &Fields) -> impl Iterator<Item = (Channel, Index, Correction)> {
-    [
-        (fields.projectile_count_value, Index::ProjectileCount, 1),
+fn reject_deferred_fields(effect: &StatModifiersEffect) -> std::result::Result<(), String> {
+    let rejected = [
         (
-            fields.projectile_duration_value,
-            Index::ProjectileDuration,
-            1,
+            !effect.scope.is_self(),
+            "allied-aura stat modifiers are not enabled in this simulator stage",
         ),
         (
-            fields.projectile_random_range_value,
-            Index::ProjectileRandomRange,
-            METERS,
+            effect.exclude_equipment.is_some(),
+            "equipment-excluded aura modifiers are not enabled in this simulator stage",
         ),
-    ]
-    .into_iter()
-    .filter_map(|(raw, index, quantum)| {
-        let raw = raw.filter(|raw| *raw != 0)?;
-        let value = if quantum == 1 {
-            raw
-        } else {
-            fixed_to(raw, quantum)
-        };
-        Some((Channel::Skill, index, Correction::Value(value)))
-    })
+        (
+            effect.condition.is_some(),
+            "conditional stat modifiers are not enabled in this simulator stage",
+        ),
+        (
+            effect
+                .skill_scope
+                .is_some_and(|scope| scope != EffectSkillScope::Main),
+            "extra-skill stat modifiers are not enabled in this simulator stage",
+        ),
+        (
+            effect.inverse_lock_target,
+            "target lock inversion is not enabled in this simulator stage",
+        ),
+        (
+            effect.armor_add.is_some(),
+            "flat armor damage reduction is not enabled in this simulator stage",
+        ),
+        (
+            effect.damage_reduce_rate_base.is_some(),
+            "base damage reduction rate is not enabled in this simulator stage",
+        ),
+        (
+            effect.damage_per_kill_rate.is_some(),
+            "per-kill damage scaling is not enabled in this simulator stage",
+        ),
+        (
+            effect.min_attack_range_add.is_some(),
+            "minimum attack range modification is not enabled in this simulator stage",
+        ),
+        (
+            effect.projectile_count_add.is_some()
+                || effect.projectile_release_interval_add.is_some()
+                || effect.projectile_scatter_radius_add.is_some(),
+            "projectile burst modification is not enabled in this simulator stage",
+        ),
+        (
+            effect.projectile_speed_add.is_some(),
+            "projectile speed modification is not enabled in this simulator stage",
+        ),
+        (
+            effect.shield_energy_rate.is_some(),
+            "shield energy rate modification is not enabled in this simulator stage",
+        ),
+        (
+            effect.mine_damage_rate.is_some(),
+            "mine damage rate modification is not enabled in this simulator stage",
+        ),
+        (
+            effect.flank_travel_time_rate.is_some(),
+            "flank travel time modification is not enabled in this simulator stage",
+        ),
+    ];
+    for (present, reason) in rejected {
+        if present {
+            return Err(reason.to_owned());
+        }
+    }
+    Ok(())
 }
-
-/// Why a field this build will not apply is refused.
-pub(crate) const VALUE_ELSEWHERE: &str = "no number this simulator derives is the one it corrects";
-pub(crate) const PROJECTILE: &str = "no mechanism here reads a projectile's own numbers";

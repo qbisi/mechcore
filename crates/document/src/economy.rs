@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use crate::CompiledCatalog;
-use crate::build_catalog::{BuildCatalog, ContraptionSpec};
+use crate::pack_rules::{PackRules, ResolvedIds, StructureSpec};
 
 /// Binary build version formatted as `<pkg_version>-<rev>`.
 #[must_use]
@@ -284,14 +284,24 @@ pub struct Blueprint {
 
 impl Economy {
     #[allow(clippy::too_many_lines)]
-    pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Result<Self, String> {
+    pub(crate) fn from_pack_rules(rules: &PackRules, ids: &ResolvedIds) -> Result<Self, String> {
+        let mode = rules
+            .primary_mode()
+            .ok_or_else(|| "pack rules define no game mode".to_owned())?;
+
+        let unit_i32 = |slug: &str| -> Result<i32, String> {
+            let raw_id = ids
+                .unit_id(slug)
+                .ok_or_else(|| format!("unknown unit {slug:?} in economy"))?;
+            i32::try_from(raw_id).map_err(|_| format!("unit id {raw_id} overflows i32"))
+        };
+
         let mut units = BTreeMap::new();
-        for unit in raw.units.values() {
+        for (slug, unit) in &rules.units {
             let Some(price) = unit.price else {
                 continue;
             };
-            let unit_id =
-                i32::try_from(unit.id).map_err(|_| format!("unit id {} overflows i32", unit.id))?;
+            let unit_id = unit_i32(slug)?;
             units.insert(
                 unit_id,
                 UnitPrice {
@@ -306,26 +316,34 @@ impl Economy {
 
         let mut technologies = BTreeMap::new();
         let mut technology_owner = BTreeMap::new();
-        for (unit_name, tech_map) in &raw.technologies {
-            let unit = raw
-                .units
-                .get(unit_name)
-                .ok_or_else(|| format!("technologies reference unknown unit {unit_name}"))?;
-            let unit_id =
-                i32::try_from(unit.id).map_err(|_| format!("unit id {} overflows i32", unit.id))?;
-            for tech in tech_map.values() {
-                technologies.insert(tech.id, tech.supply);
-                technology_owner.insert(tech.id, unit_id);
+        for (unit_slug, unit) in &rules.units {
+            let unit_id = unit_i32(unit_slug)?;
+            for (tech_slug, tech) in &unit.technologies {
+                let tech_id = ids.technology_id(unit_slug, tech_slug).ok_or_else(|| {
+                    format!("missing resolved id for technology {unit_slug}.{tech_slug}")
+                })?;
+                technologies.insert(tech_id, tech.supply);
+                technology_owner.insert(tech_id, unit_id);
             }
         }
 
         let mut cards = BTreeMap::new();
         let mut cooldowns = BTreeMap::new();
-        for skill in raw.commander_skills.values() {
-            cooldowns.insert(skill.id, skill.cooldown);
-            if let Some(card) = skill.card {
+        for (slug, power) in &rules.powers {
+            let &power_id = ids
+                .powers
+                .get(slug)
+                .ok_or_else(|| format!("missing resolved id for power {slug:?}"))?;
+            cooldowns.insert(
+                power_id,
+                Cooldown {
+                    initial: power.cooldown.initial,
+                    spent: power.cooldown.spent,
+                },
+            );
+            if let Some(card) = power.card {
                 cards.insert(
-                    skill.id,
+                    power_id,
                     Card {
                         kind: CardKind::CommanderSkill,
                         supply: card.supply,
@@ -335,26 +353,35 @@ impl Economy {
                 );
             }
         }
-        for equip in raw.equipments.values() {
-            if let Some(card) = equip.card {
-                cards.insert(
-                    equip.id,
-                    Card {
-                        kind: CardKind::Equipment,
-                        supply: card.supply,
-                        upgrade_supply: card.upgrade_supply,
-                        round_supply: card.round_supply,
-                    },
-                );
-            }
+        for (slug, equip) in &rules.equipments {
+            let Some(card) = equip.card else {
+                continue;
+            };
+            let &equip_id = ids
+                .equipments
+                .get(slug)
+                .ok_or_else(|| format!("missing resolved id for equipment {slug:?}"))?;
+            cards.insert(
+                equip_id,
+                Card {
+                    kind: CardKind::Equipment,
+                    supply: card.supply,
+                    upgrade_supply: card.upgrade_supply,
+                    round_supply: card.round_supply,
+                },
+            );
         }
 
         let mut officers = BTreeMap::new();
         let mut advance_teams = BTreeMap::new();
-        for officer in raw.officers.values() {
-            if let Some(card) = officer.card {
+        for (slug, specialist) in &rules.specialists {
+            let &spec_id = ids
+                .specialists
+                .get(slug)
+                .ok_or_else(|| format!("missing resolved id for specialist {slug:?}"))?;
+            if let Some(card) = specialist.card {
                 cards.insert(
-                    officer.id,
+                    spec_id,
                     Card {
                         kind: CardKind::Officer,
                         supply: card.supply,
@@ -363,9 +390,9 @@ impl Economy {
                     },
                 );
             }
-            if let Some(reactor_core) = officer.opening_reactor_core {
+            if let Some(reactor_core) = specialist.opening_core_hp {
                 advance_teams.insert(
-                    officer.id,
+                    spec_id,
                     AdvanceTeam {
                         kind: OpeningKind::Officer,
                         units: Vec::new(),
@@ -373,103 +400,206 @@ impl Economy {
                     },
                 );
             }
-            if let Some(econ) = &officer.economy {
-                officers.insert(officer.id, econ.clone());
+            if let Some(econ) = &specialist.economy {
+                let commander_skills = econ
+                    .powers
+                    .iter()
+                    .map(|p| {
+                        ids.powers.get(p).copied().ok_or_else(|| {
+                            format!("specialist {slug} references unknown power {p:?}")
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                let equipment = econ
+                    .equipments
+                    .iter()
+                    .map(|e| {
+                        ids.equipments.get(e).copied().ok_or_else(|| {
+                            format!("specialist {slug} references unknown equipment {e:?}")
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                let opening_unit = econ
+                    .opening_unit
+                    .as_ref()
+                    .map(|ou| -> Result<OpeningUnit, String> {
+                        Ok(OpeningUnit {
+                            unit: unit_i32(&ou.unit)?,
+                            level: ou.level,
+                            unlock_round: ou.unlock_round,
+                        })
+                    })
+                    .transpose()?;
+                let mut econ_units = econ
+                    .units
+                    .iter()
+                    .map(|u| unit_i32(u))
+                    .collect::<Result<Vec<_>, _>>()?;
+                if let Some(extra) = ids.legacy.specialist_economy_units_extra.get(slug) {
+                    econ_units.extend_from_slice(extra);
+                }
+                officers.insert(
+                    spec_id,
+                    Officer {
+                        unit_supply: econ.unit_supply,
+                        unlock_supply: econ.unlock_supply,
+                        technology_supply: econ.technology_supply,
+                        upgrade_supply: econ.upgrade_supply,
+                        shop_unit_level: econ.shop_unit_level,
+                        shop_buy_count: econ.shop_buy_count,
+                        round_supply: econ.round_supply,
+                        first_round_supply: econ.first_round_supply,
+                        granted_supply: 0,
+                        commander_skills,
+                        equipment,
+                        random_equipment: econ.random_equipment,
+                        equipment_slots: econ.equipment_slots,
+                        active_round: econ.active_round.clone(),
+                        opening_unit,
+                        units: econ_units,
+                    },
+                );
             }
         }
-        for supply_officer in &raw.supply_reinforcement_officers {
+        for (slug, supply_spec) in &rules.supply_reinforcements {
+            let &sup_id = ids
+                .supply_reinforcements
+                .get(slug)
+                .ok_or_else(|| format!("missing resolved id for supply reinforcement {slug:?}"))?;
             officers.insert(
-                supply_officer.id,
+                sup_id,
                 Officer {
-                    granted_supply: supply_officer.granted_supply,
+                    granted_supply: supply_spec.granted_supply,
                     ..Officer::default()
                 },
             );
         }
-        for team in raw.advance_teams.values() {
+        for (slug, starter) in &mode.opening.starters {
+            let &team_id = ids
+                .starters
+                .get(slug)
+                .ok_or_else(|| format!("missing resolved id for starter {slug:?}"))?;
+            let team_units = starter
+                .units
+                .iter()
+                .map(|u| unit_i32(u))
+                .collect::<Result<Vec<_>, _>>()?;
             advance_teams.insert(
-                team.id,
+                team_id,
                 AdvanceTeam {
                     kind: OpeningKind::Units,
-                    units: team.units.clone(),
-                    reactor_core: team.reactor_core,
+                    units: team_units,
+                    reactor_core: starter.core_hp_delta,
                 },
             );
         }
 
-        let unit_reinforcements = raw
-            .unit_reinforcements
-            .iter()
-            .map(|row| {
-                (
-                    row.id,
-                    UnitReinforcement {
-                        supply: row.supply,
-                        unit: row.unit,
-                        squads: row.squads,
-                        level: row.level,
-                        from_round: row.from_round,
-                    },
-                )
-            })
-            .collect();
+        let mut unit_reinforcements = BTreeMap::new();
+        for card in &mode.reinforcements.unit_cards {
+            let &card_id = ids
+                .unit_cards
+                .get(&card.slug)
+                .ok_or_else(|| format!("missing resolved id for unit card {:?}", card.slug))?;
+            let uid = unit_i32(&card.unit)?;
+            unit_reinforcements.insert(
+                card_id,
+                UnitReinforcement {
+                    supply: card.supply,
+                    unit: uid,
+                    squads: card.squads,
+                    level: card.level,
+                    from_round: card.from_round,
+                },
+            );
+        }
 
         let mut blueprints = BTreeMap::new();
         let mut blueprint_successors = BTreeMap::new();
-        for bp in raw.blueprints.values() {
+        for (slug, upg) in &rules.facility_upgrades {
+            let &bp_id = ids
+                .facility_upgrades
+                .get(slug)
+                .ok_or_else(|| format!("missing resolved id for facility upgrade {slug:?}"))?;
+            let grants_skill = upg
+                .grants_power
+                .as_deref()
+                .map(|p| {
+                    ids.powers.get(p).copied().ok_or_else(|| {
+                        format!("facility upgrade {slug} references unknown power {p:?}")
+                    })
+                })
+                .transpose()?;
+            let grants_officer = if upg.grants_chain_officer() {
+                Some(
+                    ids.facility_upgrade_officers
+                        .get(slug)
+                        .copied()
+                        .ok_or_else(|| {
+                            format!("missing resolved officer id for facility upgrade {slug:?}")
+                        })?,
+                )
+            } else {
+                None
+            };
             blueprints.insert(
-                bp.id,
+                bp_id,
                 Blueprint {
-                    supply: bp.supply,
-                    grants_skill: bp.grants_skill,
-                    grants_officer: bp.grants_officer,
+                    supply: upg.supply,
+                    grants_skill,
+                    grants_officer,
                 },
             );
-            if let Some(next) = bp.successor {
-                blueprint_successors.insert(bp.id, next);
+            if let Some(next_slug) = &upg.successor {
+                let &next_id = ids.facility_upgrades.get(next_slug).ok_or_else(|| {
+                    format!("facility upgrade {slug} references unknown successor {next_slug:?}")
+                })?;
+                blueprint_successors.insert(bp_id, next_id);
             }
         }
 
-        let tower_strengthen = raw
-            .tower
-            .levels
+        let tower_strengthen = rules
+            .world
+            .tower_levels
             .iter()
-            .filter_map(|lvl| Some((i32::from(lvl.level), lvl.supply?)))
+            .filter_map(|lvl| Some((i32::try_from(lvl.level).ok()?, lvl.supply?)))
             .collect();
 
-        let energy_tower_skills = raw
-            .energy_tower_skills
-            .values()
-            .map(|skill| {
-                (
-                    skill.id,
-                    EnergyTowerSkill {
-                        shop_unit_level: skill.shop_unit_level,
-                        supply: skill.supply,
-                        granted: skill.granted,
-                        owed: skill.owed,
-                    },
-                )
+        let mut energy_tower_skills = BTreeMap::new();
+        for (slug, action) in &rules.facility_actions {
+            let &aid = ids
+                .facility_actions
+                .get(slug)
+                .ok_or_else(|| format!("missing resolved id for facility action {slug:?}"))?;
+            energy_tower_skills.insert(
+                aid,
+                EnergyTowerSkill {
+                    shop_unit_level: action.shop_unit_level,
+                    supply: action.supply,
+                    granted: action.granted,
+                    owed: action.owed,
+                },
+            );
+        }
+
+        let constructions = rules
+            .structures
+            .iter()
+            .filter_map(|(name, spec)| match spec {
+                StructureSpec::Fortification { recovers, .. } => Some((name.clone(), *recovers)),
+                StructureSpec::Tower { .. } => None,
             })
             .collect();
 
-        let constructions = raw
-            .constructions
-            .iter()
-            .map(|(name, spec)| (name.clone(), spec.recovers))
-            .collect();
+        let mut contraptions = BTreeMap::new();
+        for (slug, spec) in &rules.contraptions {
+            let &cid = ids
+                .contraptions
+                .get(slug)
+                .ok_or_else(|| format!("missing resolved id for contraption {slug:?}"))?;
+            contraptions.insert(cid, spec.supply());
+        }
 
-        let contraptions = raw
-            .contraptions
-            .values()
-            .map(|spec| match spec {
-                ContraptionSpec::Shield { id, supply, .. }
-                | ContraptionSpec::Missile { id, supply, .. }
-                | ContraptionSpec::Interceptor { id, supply, .. } => (*id, *supply),
-            })
-            .collect();
-
-        let econ = &raw.constants.economy;
+        let econ = &mode.economy;
         Ok(Self {
             units,
             technologies,
@@ -489,7 +619,7 @@ impl Economy {
             reinforce_decline: econ.reinforce_decline,
             reinforce_levels: econ.reinforce_levels.clone(),
             cooldowns,
-            init_order: crate::compiled_catalog::build_init_order_metadata(raw),
+            init_order: crate::compiled_catalog::build_init_order_metadata(rules, ids),
         })
     }
 

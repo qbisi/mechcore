@@ -1,6 +1,8 @@
+//! Per-unit motion state machine, RVO steering integration, and obstacle
+//! approach steering.
+
 use super::skill::Flow;
 use super::*;
-use crate::modifier::RvoRadiusChange;
 
 #[derive(Debug, Clone, Copy)]
 pub(in crate::fight) struct RvoProfile {
@@ -11,69 +13,44 @@ pub(in crate::fight) struct RvoProfile {
     pub(in crate::fight) priority_q32: i64,
 }
 
-/// RVO simulator state and static/dynamic obstacle registries.
+/// RVO simulator state and static obstacle registries.
 pub(in crate::fight) struct RvoState {
     /// Logic ticks elapsed since the last RVO quadtree rebuild (every 4 ticks).
     pub(in crate::fight) counter: u8,
-    // Newly created agents have zero initial tree position until the first
-    // buffer switch populates their quadtree coordinates.
+    /// Newly created agents have zero initial tree position until the first
+    /// buffer switch populates their quadtree coordinates.
     pub(in crate::fight) first_tree_pending: bool,
     pub(in crate::fight) workspace: rvo::RvoWorkspace,
     pub(in crate::fight) agents: Vec<RvoAgentInput>,
     pub(in crate::fight) teams: Vec<u32>,
-    /// RVO collider priority of every construction, indexed by building ID.
-    ///
-    /// Passable constructions let friendly units walk through while acting as
-    /// immovable obstacles on their `collider_priority` layer to enemies.
-    pub(in crate::fight) construction_colliders: BTreeMap<u64, i32>,
-    /// Constructions passable by friendly units.
-    pub(in crate::fight) passable_constructions: BTreeSet<u64>,
     /// Neutral map crystals in creation order. Priority-1 crystals stay
     /// outside RVO while still participating in building collision checks.
     pub(in crate::fight) map_crystals: Vec<MapCrystal>,
     /// Initial RVO agents in battle-start activation order, frozen so later
     /// team conversions do not reorder initial agents.
     pub(in crate::fight) initial_units: Vec<u64>,
-    /// Units whose RVO agents joined after battle start (summons, arrivals),
-    /// preserved in join order behind `initial_units`.
-    pub(in crate::fight) added_units: Vec<u64>,
 }
 
 impl RvoState {
-    pub(in crate::fight) fn new(
-        initial_units: Vec<u64>,
-        construction_colliders: BTreeMap<u64, i32>,
-        passable_constructions: BTreeSet<u64>,
-        map_crystals: Vec<MapCrystal>,
-    ) -> Self {
+    pub(in crate::fight) fn new(initial_units: Vec<u64>, map_crystals: Vec<MapCrystal>) -> Self {
         Self {
             counter: 0,
             first_tree_pending: true,
             workspace: rvo::RvoWorkspace::default(),
             agents: Vec::new(),
             teams: Vec::new(),
-            construction_colliders,
-            passable_constructions,
             map_crystals,
             initial_units,
-            added_units: Vec::new(),
         }
     }
 }
 
 /// Per-unit motion controller state: current motion phase, RVO request/solver
-/// buffers, owning attacker slot, pathfinding, and dynamic RVO radius state.
+/// buffers, movement-ability transition target, and obstacle pathfinding.
 #[derive(Debug, Clone)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "the motion mirrors the native agent's independent state flags"
-)]
 pub(in crate::fight) struct Motion {
     pub(in crate::fight) rvo_tree_x_q32: i64,
     pub(in crate::fight) rvo_tree_z_q32: i64,
-    /// True for a newly added RVO agent before its first quadtree build
-    /// (causing its initial tree position to read as `(0, 0)`).
-    pub(in crate::fight) rvo_new_agent: bool,
     pub(in crate::fight) current_velocity_x_q32: i64,
     pub(in crate::fight) current_velocity_z_q32: i64,
     pub(in crate::fight) next_target_x_q32: i64,
@@ -91,68 +68,8 @@ pub(in crate::fight) struct Motion {
     /// Target state of an active movement-ability transition.
     pub(in crate::fight) transition_to: Option<MotionState>,
     pub(in crate::fight) attack_hold_fire: bool,
-    /// Skill slot currently driving motion (usually `SkillSlot::Main`, or an
-    /// extra skill assigned by [`Simulation::hand_motion_after_lock_search`]).
-    pub(in crate::fight) attacker: SkillSlot,
     /// Optional obstacle-bypass pathfinding state for this unit.
     pub(in crate::fight) path_finding: Option<path_finding::PathFinding>,
-    /// Dynamic RVO team-spacing radius state for loose-formation modifiers.
-    pub(in crate::fight) rvo_radius_change: Option<RvoRadiusChangeState>,
-}
-
-/// Dynamic RVO same-type spacing radius state (switching between widened move
-/// spacing when far from the lock and inner collision radius when near).
-#[derive(Debug, Clone, Copy)]
-pub(in crate::fight) struct RvoRadiusChangeState {
-    source: RvoRadiusChange,
-    enabled: bool,
-    near: Nearness,
-    team_radius_q32: i64,
-    /// True when the modifier activated before the RVO agent (e.g. battle start
-    /// or immediate spawn), enrolling the agent in its unit-type spacing team.
-    /// Delayed summons and travelling units activate their agents beforehand
-    /// and therefore do not join a spacing team.
-    in_team: bool,
-}
-
-/// Last evaluated proximity to the unit's lock (`Unasked` until first check).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Nearness {
-    Unasked,
-    Near,
-    Far,
-}
-
-impl RvoRadiusChangeState {
-    /// Initializes dynamic RVO radius state with `source.move_radius_q32`,
-    /// joining the unit-type spacing team unless the RVO agent was already
-    /// active before effect activation.
-    pub(in crate::fight) fn of(
-        source: Option<RvoRadiusChange>,
-        agent_active_before_effects: bool,
-    ) -> Option<Self> {
-        source.map(|source| Self {
-            source,
-            enabled: true,
-            near: Nearness::Unasked,
-            team_radius_q32: source.move_radius_q32,
-            in_team: !agent_active_before_effects,
-        })
-    }
-
-    /// Returns the RVO spacing team ID (unit type ID when enrolled, or 0).
-    pub(in crate::fight) const fn team(&self, unit_type_id: u32) -> i32 {
-        if self.in_team {
-            unit_type_id.cast_signed()
-        } else {
-            0
-        }
-    }
-
-    /// Current RVO same-type spacing radius in Q32.32 metres.
-    pub(in crate::fight) const fn team_radius_q32(&self) -> i64 {
-        self.team_radius_q32
-    }
 }
 
 /// Movement request submitted to the RVO agent `(target_x, target_z, speed, max_speed)` in Q32.32.
@@ -162,73 +79,6 @@ pub(in crate::fight) struct AgentRequest {
     target_z: i64,
     speed: i64,
     max_speed: i64,
-}
-
-impl Simulation {
-    /// Updates dynamic RVO team-spacing radius for `actor_id`: switches to the
-    /// unit's inner radius when its lock is within `near_target_threshold_q32`
-    /// (tolerant Q32.32 `<=`) and to `move_radius_q32` when farther.
-    pub(in crate::fight) fn try_update_rvo_change(&mut self, actor_id: u64) {
-        let actor = &self.actors[&actor_id];
-        let Some(change) = actor
-            .motion
-            .rvo_radius_change
-            .filter(|change| change.enabled)
-        else {
-            return;
-        };
-        let near = actor
-            .mech_lock()
-            .and_then(|lock| self.fight_actor(lock))
-            .is_some_and(|view| {
-                fpoint_less_or_equal(
-                    path_finding::distance_2d(
-                        (actor.x_q32, actor.z_q32),
-                        space_to_q32(actor.rules.collision_radius()),
-                        &view,
-                    ),
-                    change.source.near_target_threshold_q32,
-                )
-            });
-        let nearness = if near { Nearness::Near } else { Nearness::Far };
-        if change.near == nearness {
-            return;
-        }
-        let inner_radius_q32 = rvo_profile(&actor.rules).inner_radius_q32;
-        let change = self
-            .actors
-            .get_mut(&actor_id)
-            .expect("actor identity is stable")
-            .motion
-            .rvo_radius_change
-            .as_mut()
-            .expect("the change was read above");
-        change.team_radius_q32 = if near {
-            inner_radius_q32
-        } else {
-            change.source.move_radius_q32
-        };
-        change.near = nearness;
-    }
-
-    /// Toggles dynamic RVO radius switching on or off for `actor_id`.
-    /// Disabling reverts `team_radius_q32` to the unit's inner radius and
-    /// resets cached nearness; re-enabling resumes switching next tick.
-    pub(in crate::fight) fn switch_rvo_radius_change(&mut self, actor_id: u64, on: bool) {
-        let actor = self
-            .actors
-            .get_mut(&actor_id)
-            .expect("actor identity is stable");
-        let inner_radius_q32 = rvo_profile(&actor.rules).inner_radius_q32;
-        let Some(change) = actor.motion.rvo_radius_change.as_mut() else {
-            return;
-        };
-        if !on {
-            change.team_radius_q32 = inner_radius_q32;
-        }
-        change.enabled = on;
-        change.near = Nearness::Unasked;
-    }
 }
 
 impl Motion {
@@ -386,14 +236,13 @@ pub(in crate::fight) use mechcore_document::fixed::clamp_magnitude_q32_raw;
 impl Simulation {
     pub(in crate::fight) fn step_actor_rvo_position(&mut self, actor_id: u64) {
         let rvo_boundary_due = self.rvo.counter == 3;
-        let suicided = self.suicided_this_tick(actor_id);
         let changed = {
             let actor = self
                 .actors
                 .get_mut(&actor_id)
                 .expect("actor identity is stable");
             // Locked RVO agents remain stationary during position integration.
-            if (!actor.alive() && !suicided) || actor.agent_locked() {
+            if !actor.alive() || actor.agent_locked() {
                 return;
             }
             let maximum_delta_q32 =
@@ -497,12 +346,12 @@ impl Simulation {
         agents.clear();
         let (tower_layer, tower_collides_with) =
             immovable_rvo_collision_masks(TOWER_RVO_COLLIDER_PRIORITY);
-        let immovable = |key, layer, collides_with, group, x, z, radius, passable| RvoAgentInput {
+        let immovable = |key, layer, collides_with, group, x, z, radius| RvoAgentInput {
             key,
             main_layer: 1,
             layer,
             collides_with,
-            passable_by_own_group: passable,
+            passable_by_own_group: false,
             group,
             team: 0,
             team_radius: 0,
@@ -525,11 +374,6 @@ impl Simulation {
             priority: Q32_ONE,
         };
         let building_agent = |building: &BuildingState| {
-            let construction = self
-                .rvo
-                .construction_colliders
-                .get(&building.building_id)
-                .copied();
             // Buildings torn down on defeat stay in the RVO solve for the
             // current tick until deferred death cleanup deactivates them next tick.
             let standing = building_alive(building)
@@ -537,59 +381,33 @@ impl Simulation {
                     .ending
                     .torn_down_buildings
                     .contains(&building.building_id);
-            if !standing || !(rvo_collides(building) || construction.is_some()) {
+            if !standing || !rvo_collides(building) {
                 return None;
             }
-            let (layer, collides_with) = construction.map_or(
-                (tower_layer, tower_collides_with),
-                immovable_rvo_collision_masks,
-            );
             Some(immovable(
                 RvoAgentKey::Building(building.building_id),
-                layer,
-                collides_with,
+                tower_layer,
+                tower_collides_with,
                 i32::try_from(building.team_id).unwrap_or(i32::MAX),
                 building.position.x,
                 building.position.z,
                 building.bounds_width / 2,
-                // Passable constructions let friendly units walk through.
-                self.rvo
-                    .passable_constructions
-                    .contains(&building.building_id),
             ))
         };
-        // Populate immovable agents in activation order: per team (towers,
-        // constructions, then interceptor crystals), then neutral map crystals.
+        // Populate immovable agents in activation order: per-team map towers,
+        // then neutral map crystals.
         let mut teams = std::mem::take(&mut self.rvo.teams);
         teams.clear();
         teams.extend(self.buildings.iter().map(|building| building.team_id));
         teams.sort_unstable();
         teams.dedup();
         for &team in &teams {
-            let (constructions, towers): (Vec<_>, Vec<_>) = self
-                .buildings
-                .iter()
-                .filter(|building| building.team_id == team)
-                .partition(|building| {
-                    self.rvo
-                        .construction_colliders
-                        .contains_key(&building.building_id)
-                });
-            agents.extend(towers.into_iter().filter_map(building_agent));
-            // Per team, constructions activate before interceptor crystals,
-            // each subset sorted spatially via `sort_by_actor_comparer`.
-            for crystals in [false, true] {
-                agents.extend(
-                    deploy::sort_by_actor_comparer(
-                        constructions.iter().copied().filter(|building| {
-                            self.construction_blocks.contains(&building.building_id) != crystals
-                        }),
-                        |building| ((), building.position.z, building.position.x),
-                    )
-                    .into_iter()
+            agents.extend(
+                self.buildings
+                    .iter()
+                    .filter(|building| building.team_id == team)
                     .filter_map(building_agent),
-                );
-            }
+            );
         }
         for (index, crystal) in self.rvo.map_crystals.iter().enumerate() {
             if crystal.collider_priority < deploy::CRYSTAL_MIN_COLLIDER_PRIORITY
@@ -606,34 +424,16 @@ impl Simulation {
                 crystal.x_q32,
                 crystal.z_q32,
                 crystal.radius_q32,
-                false,
             ));
         }
-        // Populate unit agents in frozen initial spatial activation order,
-        // followed by dynamically added units and locked appearing summons.
-        let added = &self.rvo.added_units;
+        // Populate unit agents in frozen initial spatial activation order.
         let units = self
             .rvo
             .initial_units
             .iter()
-            .filter(|actor_id| !added.contains(actor_id))
-            .filter_map(|actor_id| {
-                self.actors
-                    .get(actor_id)
-                    .map(|actor| (*actor_id, actor, false))
-            })
-            .chain(added.iter().filter_map(|actor_id| {
-                self.actors
-                    .get(actor_id)
-                    .map(|actor| (*actor_id, actor, false))
-                    .or_else(|| {
-                        self.appearing_actors()
-                            .find(|actor| actor.placement.unit_id == *actor_id)
-                            .map(|actor| (*actor_id, actor, true))
-                    })
-            }))
-            .filter(|(_, actor, appearing)| *appearing || (actor.alive() && !actor.travelling));
-        for (actor_id, actor, appearing) in units {
+            .filter_map(|actor_id| self.actors.get(actor_id).map(|actor| (*actor_id, actor)))
+            .filter(|(_, actor)| actor.alive());
+        for (actor_id, actor) in units {
             let mut profile = rvo_profile(&actor.rules);
             // Movement-ability locks override collider priority and full RVO priority.
             let agent_override = actor.agent_override();
@@ -665,17 +465,11 @@ impl Simulation {
                 layer,
                 collides_with,
                 group: i32::try_from(actor.placement.team).unwrap_or(i32::MAX),
-                team: actor
-                    .motion
-                    .rvo_radius_change
-                    .map_or(0, |change| change.team(actor.rules.unit_type_id)),
-                team_radius: actor
-                    .motion
-                    .rvo_radius_change
-                    .map_or(0, |change| change.team_radius_q32()),
+                team: 0,
+                team_radius: 0,
                 passable_by_own_group: false,
-                locked: appearing || agent_override.locked.is_some(),
-                tree_position: if first_tree || actor.motion.rvo_new_agent {
+                locked: agent_override.locked.is_some(),
+                tree_position: if first_tree {
                     FixedVec2::ZERO
                 } else {
                     rvo_position(actor.motion.rvo_tree_x_q32, actor.motion.rvo_tree_z_q32)
@@ -715,7 +509,6 @@ impl Simulation {
             let Some(actor) = self.actors.get_mut(&actor_id) else {
                 continue;
             };
-            actor.motion.rvo_new_agent = false;
             actor.motion.solver_target_x_q32 = actor.x_q32.saturating_add(solution.target_delta.x);
             actor.motion.solver_target_z_q32 = actor.z_q32.saturating_add(solution.target_delta.y);
             actor.motion.solver_speed_q32 = solution.speed;
@@ -725,12 +518,10 @@ impl Simulation {
         }
         self.rvo.agents = agents;
         self.rvo.teams = teams;
-        self.appearing_agents_built();
     }
 }
 
-/// Where a unit out of range of what it fires at stands against it, and where
-/// its body goes if it moves.
+/// Target bearing and destination coordinates for an approaching unit.
 #[derive(Debug, Clone, Copy)]
 struct Approach {
     target_rotation_q32: Option<i64>,
@@ -764,7 +555,7 @@ impl Simulation {
                 .expect("actor identity is stable")
                 .motion
                 .set_agent_request(request);
-            self.begin_transition(actor_id, before, after)?;
+            self.begin_transition(actor_id, before, after);
         }
         Ok(())
     }
@@ -775,7 +566,6 @@ impl Simulation {
     fn motion_target(&self, actor_id: u64) -> Option<FightActorRef> {
         let actor = &self.actors[&actor_id];
         let skill = &actor.skills.main;
-        // Self-searching units drive motion from their unit-level lock.
         if skill.mech_searches() {
             return skill.unit_lock();
         }
@@ -789,7 +579,7 @@ impl Simulation {
     }
 
     /// Checks whether the motion-holding standalone weapon's current attack
-    /// target (or shield surface) is within that weapon's own range.
+    /// target is within that weapon's own range.
     fn standalone_in_reach(&self, actor_id: u64) -> Option<bool> {
         let actor = &self.actors[&actor_id];
         let skill = &actor.skills.main;
@@ -805,8 +595,7 @@ impl Simulation {
         })
     }
 
-    /// Returns the actor the unit body advances toward (lock target rather
-    /// than an obstructing construction in the line of fire).
+    /// Returns the actor the unit body advances toward.
     fn walked_on(&self, actor_id: u64, target: FightActorRef) -> Option<FightActorRef> {
         let skill = &self.actors[&actor_id].skills.main;
         if skill.mech_searches() {
@@ -835,20 +624,15 @@ impl Simulation {
     }
 
     /// Returns whether the motion's target is currently in reach (accounting
-    /// for preemptive skills, standalone batch weapons, self-searching units,
-    /// and shield targets).
+    /// for standalone batch weapons and self-searching units).
     fn motion_in_reach(
         &self,
         actor_id: u64,
-        target: FightActorRef,
+        _target: FightActorRef,
         sees_target: bool,
         edge_distance_q32: i64,
     ) -> bool {
         let actor = &self.actors[&actor_id];
-        if !actor.skills.main.mech_searches() && actor.skills.active_preemptive_extra().is_some() {
-            return self
-                .skill_attacker_target_in_range(SkillRef::main(FightActorRef::Unit(actor_id)));
-        }
         if let Some(standalone_in_reach) = self.standalone_in_reach(actor_id) {
             standalone_in_reach
         } else if actor.skills.main.mech_searches() {
@@ -858,51 +642,12 @@ impl Simulation {
                 edge_distance_q32,
                 self.main_attack_range_q32(actor_id)
                     .saturating_sub(1_i64 << 32),
-            ) && self.mech_attack_target_in_range(actor_id, target)
-        } else if actor.skills.main.shield_target().is_some() {
-            // A skill firing at a shield stops once the shield surface is in reach.
-            self.target_in_attack_range(SkillRef::main(FightActorRef::Unit(actor_id)), target)
+            )
         } else {
             sees_target
                 && edge_distance_q32 >= space_to_q32(self.main_min_range(actor_id))
                 && edge_distance_q32 <= space_to_q32(self.main_attack_range(actor_id))
         }
-    }
-
-    /// Secondary range gate for self-searching units: passes if any non-idle
-    /// skill locks `target`, or if no shield covers `target`, or if the
-    /// covering shield's edge lies strictly within `main_attack_range_q32`.
-    fn mech_attack_target_in_range(&self, actor_id: u64, target: FightActorRef) -> bool {
-        let actor = &self.actors[&actor_id];
-        let slots = actor.skills.main_slots()
-            + actor
-                .skills
-                .extras
-                .iter()
-                .map(|extra| extra.skill.group_size().max(1))
-                .sum::<usize>();
-        if (0..slots).any(|slot| {
-            let (holder, offset) = actor.skills.at_slot(slot);
-            actor.skills.get(holder).group_skill(offset).lock_target == Some(target)
-                && !matches!(
-                    actor.skills.get(holder).group_skill(offset).state,
-                    super::skill::SkillState::Idle { .. }
-                )
-        }) {
-            return true;
-        }
-        let Some(shield) = self.shield_around(target) else {
-            return true;
-        };
-        let (x, z, radius) = self
-            .shield_transform(shield)
-            .expect("a covering shield stands");
-        let distance =
-            native_q32_magnitude(x.saturating_sub(actor.x_q32), z.saturating_sub(actor.z_q32))
-                .saturating_sub(space_to_q32(actor.rules.collision_radius()))
-                .saturating_sub(space_to_q32(radius))
-                .max(0);
-        fpoint_less_than(distance, self.main_attack_range_q32(actor_id))
     }
 
     #[allow(clippy::too_many_lines)]
@@ -918,15 +663,8 @@ impl Simulation {
             prepare_finished,
             ..
         } = update;
-        if let SkillSlot::Extra(index) = self.actors[&actor_id].motion.attacker {
-            self.follow_extra_attacker(actor_id, index)?;
-            return Ok(());
-        }
-        // `Stopped` motion (e.g. siege mode) stays stationary while still
-        // rotating toward in-range targets.
-        let stopped = self.actors[&actor_id].motion.state == MotionState::Stopped;
         let actor = &self.actors[&actor_id];
-        if !stopped && actor.command.is_none() && actor.skills.main.standalone() {
+        if actor.skills.main.standalone() {
             // Automatic movement requires the current attacker's lock (unit
             // lock for self-searching units, or motion-slot lock) to be alive;
             // otherwise enter `Idle`.
@@ -956,53 +694,12 @@ impl Simulation {
                 .group
                 .as_ref()
                 .is_none_or(|group| group.motion_slot == 0);
-        if !stopped
-            && core_holds_motion
-            && let Flow::Done = self.hold_dead_target_moving(actor_id, backswing_just_finished)
+        if core_holds_motion
+            && let Flow::Done = self.hold_dead_target(actor_id, backswing_just_finished)
         {
             return Ok(());
         }
-        let target = self.motion_target(actor_id);
-        // Underground units moving under a waypoint command still test lock
-        // exit range even when the idle skill has no attack target.
-        if target.is_none()
-            && self.actors[&actor_id].motion.state == MotionState::Moving
-            && self.actors[&actor_id].underground.is_some()
-            && self.actors[&actor_id].command.is_some()
-            && let Some(lock) = self.actors[&actor_id].skills.main.lock_target
-            && let Some(view) = self.fight_actor(lock)
-        {
-            let actor = &self.actors[&actor_id];
-            let distance = native_q32_magnitude(
-                view.x_q32.saturating_sub(actor.x_q32),
-                view.z_q32.saturating_sub(actor.z_q32),
-            )
-            .saturating_sub(space_to_q32(actor.rules.collision_radius()))
-            .saturating_sub(space_to_q32(view.radius))
-            .max(0);
-            let sees = self.reaches_hidden(FightActorRef::Unit(actor_id), view.visibility);
-            if self
-                .reach_or_surface(actor_id, (lock, distance), (lock, distance), sees)?
-                .is_none()
-            {
-                return Ok(());
-            }
-        }
-        if stopped && target.is_none() {
-            return Ok(());
-        }
-        if target.is_none() && self.actors[&actor_id].command.is_some() {
-            if let Flow::Done = self.attack_under_command(actor_id) {
-                return Ok(());
-            }
-            if let Flow::Done = self.move_into_cooled_target(actor_id)? {
-                return Ok(());
-            }
-            // Active waypoint command without a target: stay in or enter `Moving`.
-            self.follow_command(actor_id)?;
-            return Ok(());
-        }
-        let Some(target) = target else {
+        let Some(target) = self.motion_target(actor_id) else {
             if let Flow::Next = self.walk_on_idle_lock(actor_id, update) {
                 self.enter_motion_idle(actor_id);
             }
@@ -1012,14 +709,8 @@ impl Simulation {
         let target_x_q32 = target_view.x_q32;
         let target_z_q32 = target_view.z_q32;
         let target_radius = target_view.radius;
-        // Skill-owned range checks include visibility; a unit searching
-        // for itself measures its retained lock without that condition.
         let sees_target =
             self.reaches_hidden(FightActorRef::Unit(actor_id), target_view.visibility);
-        // Where the body goes when it moves is the lock's, not the weapons':
-        // a unit held by a construction in its line of fire still advances on
-        // the unit behind it, and only stops because the construction is in
-        // reach. The two coincide in every fight without one.
         let walked_on = self.walked_on(actor_id, target).unwrap_or(target);
         let (body_x_q32, body_z_q32, body_radius) = self
             .fight_actor(walked_on)
@@ -1068,14 +759,12 @@ impl Simulation {
         let Some(in_reach) = self.reach_or_surface(
             actor_id,
             (target, edge_distance_q32),
-            (walked_on, lock_edge_distance_q32),
+            lock_edge_distance_q32,
             sees_target,
-        )?
-        else {
+        ) else {
             return Ok(());
         };
         if in_reach {
-            let was_attacking = self.actors[&actor_id].motion.state == MotionState::Attacking;
             self.attack_in_range(
                 actor_id,
                 step,
@@ -1085,10 +774,6 @@ impl Simulation {
                 backswing_just_finished,
                 prepare_finished,
             )?;
-            self.attack_move(actor_id, was_attacking);
-            return Ok(());
-        }
-        if stopped {
             return Ok(());
         }
         if let Flow::Done = self.mech_leaves_attack(actor_id) {
@@ -1108,42 +793,29 @@ impl Simulation {
     }
 
     /// Checks reach for normal units or surfacing exit-range for underground
-    /// units currently in `Moving`. An underground unit measures its lock
-    /// target's distance (`lock_edge_distance_q32`), not any obstructing
-    /// construction, and begins surfacing (`Ok(None)`) when within exit range;
-    /// fails closed if a non-shield-crossing underground unit approaches a
-    /// shielded lock.
+    /// units currently in `Moving`, beginning a surfacing transition (`None`)
+    /// when within exit range.
     fn reach_or_surface(
         &mut self,
         actor_id: u64,
         (target, edge_distance_q32): (FightActorRef, i64),
-        (lock, lock_edge_distance_q32): (FightActorRef, i64),
+        lock_edge_distance_q32: i64,
         sees_target: bool,
-    ) -> Result<Option<bool>> {
+    ) -> Option<bool> {
         let actor = &self.actors[&actor_id];
         let below = actor
             .underground
             .as_ref()
             .filter(|_| actor.motion.state == MotionState::Moving)
             .and_then(|underground| underground.lock_in_exit_range(lock_edge_distance_q32));
-        if below == Some(true)
-            && !actor.rules.attack.crosses_shields
-            && self.shield_around(lock).is_some()
-        {
-            return Err(Error::new(format!(
-                "unit {actor_id} moves below on a lock within an energy shield, and what \
-                 UndergroundMoveAbility.IsLockTargetInRange reads through a shield is not \
-                 measured"
-            )));
-        }
-        Ok(match below {
+        match below {
             Some(true) => {
-                self.begin_transition(actor_id, MotionState::Moving, MotionState::Attacking)?;
+                self.begin_transition(actor_id, MotionState::Moving, MotionState::Attacking);
                 None
             }
             Some(false) => Some(false),
             None => Some(self.motion_in_reach(actor_id, target, sees_target, edge_distance_q32)),
-        })
+        }
     }
 
     /// Transitions motion to `Idle`, publishing a zero-speed stop point once
@@ -1170,7 +842,6 @@ impl Simulation {
         let actor = &self.actors[&actor_id];
         let main = &actor.skills.main;
         let skill = if main.standalone() && !main.mech_searches() {
-            // Read the standalone weapon slot currently driving motion.
             main.group_skill(main.group.as_ref().map_or(0, |group| group.motion_slot))
         } else {
             main
@@ -1220,12 +891,7 @@ impl Simulation {
         Flow::Done
     }
 
-    /// Assigns `motion.attacker` after a skill finishes lock search.
-    ///
-    /// Self-searching units keep their own lock. Otherwise the main searcher
-    /// (main skill, or active permanent preemptive skill) always reclaims
-    /// motion; an ungrouped extra skill claims motion only when the main
-    /// searcher currently holds no lock.
+    /// Synchronizes unit-level lock and standalone motion slot after a lock search.
     pub(in crate::fight) fn hand_motion_after_lock_search(&mut self, skill_ref: SkillRef) {
         let FightActorRef::Unit(actor_id) = skill_ref.owner else {
             return;
@@ -1236,47 +902,15 @@ impl Simulation {
         if actor.skills.main.mech_searches() {
             return;
         }
-        // When an active permanent preemptive skill acts as main searcher,
-        // other ungrouped extra skills can still claim motion if it has no lock.
-        if let Some(searcher) = actor.skills.permanent_preemptive_extra() {
-            if skill_ref.slot == SkillSlot::Extra(searcher)
-                || (actor.skills.extras[searcher].skill.lock_target.is_none()
-                    && matches!(skill_ref.slot, SkillSlot::Extra(index)
-                        if !actor.skills.extras[index].skill.is_grouped()))
-            {
-                actor.motion.attacker = skill_ref.slot;
-            }
-            return;
+        if !actor.skills.main.standalone() {
+            let lock = actor.skills.main.lock_target;
+            actor.skills.main.set_mech_lock(lock);
         }
-        match skill_ref.slot {
-            SkillSlot::Main => {
-                if !actor.skills.main.standalone() {
-                    actor.motion.attacker = SkillSlot::Main;
-                    let lock = actor.skills.main.lock_target;
-                    actor.skills.main.set_mech_lock(lock);
-                }
-                self.hand_standalone_motion(SkillRef::main(FightActorRef::Unit(actor_id)), 0);
-            }
-            SkillSlot::Extra(index) => {
-                // Check whether any slot in a standalone batch holds a lock.
-                let main = &actor.skills.main;
-                let slots = if main.standalone() {
-                    main.group_size()
-                } else {
-                    1
-                };
-                if !(0..slots).any(|slot| main.slot_lock(slot).is_some())
-                    && !actor.skills.extras[index].skill.is_grouped()
-                {
-                    actor.motion.attacker = skill_ref.slot;
-                }
-            }
-        }
+        self.hand_standalone_motion(SkillRef::main(FightActorRef::Unit(actor_id)), 0);
     }
 
     /// Assigns motion ownership to standalone main-weapon `slot` unless
-    /// another standalone main slot already holds motion with an active lock
-    /// (always replacing an extra-skill motion holder).
+    /// another standalone main slot already holds motion with an active lock.
     pub(in crate::fight) fn hand_standalone_motion(&mut self, skill_ref: SkillRef, slot: usize) {
         let (FightActorRef::Unit(actor_id), SkillSlot::Main) = (skill_ref.owner, skill_ref.slot)
         else {
@@ -1290,206 +924,19 @@ impl Simulation {
             return;
         }
         let holder = skill.group.as_ref().map_or(0, |group| group.motion_slot);
-        if actor.motion.attacker == SkillSlot::Main
-            && holder != slot
-            && skill.slot_lock(holder).is_some()
-        {
+        if holder != slot && skill.slot_lock(holder).is_some() {
             return;
         }
-        // Publish the accepted slot's lock even when its target did not change.
         let lock = skill.slot_lock(slot);
-        actor.motion.attacker = SkillSlot::Main;
         actor.skills.main.set_mech_lock(lock);
         if let Some(group) = actor.skills.main.group.as_mut() {
             group.motion_slot = slot;
         }
     }
 
-    /// Steps motion when an extra skill (`index`) currently drives motion.
-    /// Evaluates idle state, living lock, and extra-skill range (or delegates
-    /// to [`Self::follow_extra_attacker_under_command`] when a waypoint
-    /// command is active). Newly entered states do not update until next tick.
-    #[allow(
-        clippy::too_many_lines,
-        reason = "the build's move, attack and stop states read the same current attacker"
-    )]
-    fn follow_extra_attacker(&mut self, actor_id: u64, index: usize) -> Result<()> {
-        let skill_ref = SkillRef {
-            owner: FightActorRef::Unit(actor_id),
-            slot: SkillSlot::Extra(index),
-        };
-        let skill = self.skill(skill_ref);
-        let idle = skill.idle;
-        let retained_lock = skill.lock_target.and_then(|lock| self.fight_actor(lock));
-        let lock = retained_lock.filter(|view| view.alive);
-        let in_range = self.skill_attacker_target_in_range(skill_ref);
-        // Aim at a living attack target (such as a blocker) before falling
-        // back to the retained lock.
-        let aimed = skill
-            .attack_target()
-            .and_then(|target| self.fight_actor(target))
-            .filter(|view| view.alive)
-            .or(retained_lock);
-        if self.actors[&actor_id].motion.state == MotionState::Stopped {
-            // `Stopped` motion still rotates toward an in-range target while
-            // keeping the unit stationary.
-            let active = self.actors[&actor_id].command.is_some() || lock.is_some();
-            if active && in_range {
-                let point = aimed
-                    .filter(|view| view.alive)
-                    .or(lock)
-                    .map(|view| (view.x_q32, view.z_q32))
-                    .or_else(|| self.command_move_point(actor_id));
-                if let Some((x, z)) = point {
-                    let actor = self
-                        .actors
-                        .get_mut(&actor_id)
-                        .expect("actor identity is stable");
-                    actor.extra_attack_rotate((
-                        x.saturating_sub(actor.x_q32),
-                        z.saturating_sub(actor.z_q32),
-                    ));
-                }
-            }
-            return Ok(());
-        }
-        if self.actors[&actor_id].command.is_some() {
-            let aimed = aimed.map(|aimed| (aimed.x_q32, aimed.z_q32));
-            self.follow_extra_attacker_under_command(actor_id, in_range, aimed)?;
-            return Ok(());
-        }
-        let Some(lock) = lock else {
-            // No living lock: transition to `Idle`.
-            self.enter_motion_idle(actor_id);
-            return Ok(());
-        };
-        let actor = &self.actors[&actor_id];
-        let state = actor.motion.state;
-        let (dx, dz) = (
-            lock.x_q32.saturating_sub(actor.x_q32),
-            lock.z_q32.saturating_sub(actor.z_q32),
-        );
-        let edge_distance_q32 = native_q32_magnitude(dx, dz)
-            .saturating_sub(space_to_q32(actor.rules.collision_radius()))
-            .saturating_sub(space_to_q32(lock.radius))
-            .max(0);
-        // Touch-range check matching [`Self::walk_on_idle_lock`].
-        let in_touch = edge_distance_q32 & !(Q32_ONE - 1) <= actor.touch_range_q32(state);
-        let solve_due = self.rvo_solve_due();
-        let attack_range = self
-            .skill_attack_range(skill_ref)
-            .expect("skill owner identity is stable");
-        let attacking_shield = self.motion_attacking_energy_shield(actor_id);
-        let actor = self
-            .actors
-            .get_mut(&actor_id)
-            .expect("actor identity is stable");
-        match state {
-            MotionState::Attacking if idle => self.enter_motion_idle(actor_id),
-            MotionState::Attacking if !in_range => actor.motion.state = MotionState::Moving,
-            MotionState::Attacking => {
-                // Stop movement and rotate toward the aimed target.
-                actor.motion.next_target_x_q32 = actor.x_q32;
-                actor.motion.next_target_z_q32 = actor.z_q32;
-                actor.motion.next_speed_q32 = 0;
-                actor.motion.next_max_speed_q32 = actor.rvo_max_speed_q32;
-                let direction = aimed.map_or((dx, dz), |aimed| {
-                    (
-                        aimed.x_q32.saturating_sub(actor.x_q32),
-                        aimed.z_q32.saturating_sub(actor.z_q32),
-                    )
-                });
-                actor.extra_attack_rotate(direction);
-            }
-            MotionState::Idle if idle && in_touch => {}
-            // Entering `Attacking` publishes a zero-speed stop point immediately.
-            MotionState::Idle | MotionState::Moving if !idle && in_range => {
-                actor.motion.state = MotionState::Attacking;
-                actor.motion.next_target_x_q32 = actor.x_q32;
-                actor.motion.next_target_z_q32 = actor.z_q32;
-                actor.motion.next_speed_q32 = 0;
-                actor.motion.next_max_speed_q32 = actor.rvo_max_speed_q32;
-            }
-            MotionState::Idle => actor.motion.state = MotionState::Moving,
-            MotionState::Moving if idle && in_touch => self.enter_motion_idle(actor_id),
-            MotionState::Moving => {
-                // Rotate turret/body and advance toward the lock up to `attack_range`.
-                actor.turn_extra_weapons_to(aimed.map(|aimed| (aimed.x_q32, aimed.z_q32)));
-                let (x_q32, z_q32) = native_auto_move_target_point(
-                    actor.x_q32,
-                    actor.z_q32,
-                    actor.rules.collision_radius(),
-                    lock.x_q32,
-                    lock.z_q32,
-                    lock.radius,
-                    attack_range,
-                    attacking_shield,
-                );
-                actor.turn_to_move_direction();
-                self.move_body_to(actor_id, (x_q32, z_q32), false, solve_due);
-            }
-            MotionState::Stopped | MotionState::Transitioning => {}
-        }
-        Ok(())
-    }
-
-    /// Extra-skill motion under an active waypoint command: switches to
-    /// `Attacking` when `in_range` (stopping or walking on as the command
-    /// allows), or follows the command path when out of range.
-    fn follow_extra_attacker_under_command(
-        &mut self,
-        actor_id: u64,
-        in_range: bool,
-        aimed: Option<(i64, i64)>,
-    ) -> Result<()> {
-        let state = self.actors[&actor_id].motion.state;
-        if !in_range {
-            self.follow_command(actor_id)?;
-            return Ok(());
-        }
-        match state {
-            MotionState::Attacking => {
-                let walks_on = self.command_attack_moves(actor_id);
-                let actor = self
-                    .actors
-                    .get_mut(&actor_id)
-                    .expect("actor identity is stable");
-                if !walks_on {
-                    actor.motion.next_target_x_q32 = actor.x_q32;
-                    actor.motion.next_target_z_q32 = actor.z_q32;
-                    actor.motion.next_speed_q32 = 0;
-                    actor.motion.next_max_speed_q32 = actor.rvo_max_speed_q32;
-                }
-                let direction = aimed.map_or(
-                    (
-                        actor.motion.current_velocity_x_q32,
-                        actor.motion.current_velocity_z_q32,
-                    ),
-                    |(x, z)| (x.saturating_sub(actor.x_q32), z.saturating_sub(actor.z_q32)),
-                );
-                actor.extra_attack_rotate(direction);
-                self.attack_move(actor_id, true);
-            }
-            MotionState::Idle | MotionState::Moving => {
-                let actor = self
-                    .actors
-                    .get_mut(&actor_id)
-                    .expect("actor identity is stable");
-                actor.motion.state = MotionState::Attacking;
-                actor.motion.next_target_x_q32 = actor.x_q32;
-                actor.motion.next_target_z_q32 = actor.z_q32;
-                actor.motion.next_speed_q32 = 0;
-                actor.motion.next_max_speed_q32 = actor.rvo_max_speed_q32;
-            }
-            MotionState::Stopped | MotionState::Transitioning => {}
-        }
-        Ok(())
-    }
-
     /// Schedules and (if due immediately) releases a blow for a plain main
-    /// skill already in attack phase during its own skill update (before later
-    /// extra skills run). Grouped, standalone, and self-searching main skills
-    /// are handled by motion instead.
+    /// skill already in attack phase during its own skill update. Grouped,
+    /// standalone, and self-searching main skills are handled separately.
     pub(in crate::fight) fn perform_main_blow(
         &mut self,
         actor_id: u64,
@@ -1499,15 +946,10 @@ impl Simulation {
     ) -> Result<SkillUpdate> {
         let actor = &self.actors[&actor_id];
         let skill = &actor.skills.main;
-        // Skills also fire while stopped (siege mode) or finishing an
-        // attack-bound transition while skills are active.
-        let attacking = matches!(
-            actor.motion.state,
-            MotionState::Attacking | MotionState::Stopped
-        ) || (actor.motion.state == MotionState::Transitioning
-            && actor.motion.transition_to == Some(MotionState::Attacking));
+        let attacking = actor.motion.state == MotionState::Attacking
+            || (actor.motion.state == MotionState::Transitioning
+                && actor.motion.transition_to == Some(MotionState::Attacking));
         if !attacking
-            || actor.motion.attacker != SkillSlot::Main
             || skill.phase() != FightSkillPhase::Attack
             || skill.is_grouped()
             || skill.standalone()
@@ -1546,7 +988,7 @@ impl Simulation {
             false,
             in_attack_angle,
             update.prepare_finished,
-        )?;
+        );
         if self
             .skill(skill_ref)
             .pending()
@@ -1558,181 +1000,6 @@ impl Simulation {
         Ok(update)
     }
 
-    /// Maintains `Attacking` motion under an active waypoint command while a
-    /// dead target or cooling attack target remains within range (rotating
-    /// toward the lock or falling back to velocity when no lock remains).
-    fn attack_under_command(&mut self, actor_id: u64) -> Flow {
-        let actor = &self.actors[&actor_id];
-        // Self-searching units drive motion from their own lock rather than
-        // falling back to command velocity on one weapon's cooling.
-        if actor.skills.main.mech_searches()
-            || actor.command.is_none()
-            || actor.motion.state != MotionState::Attacking
-        {
-            return Flow::Next;
-        }
-        let main = &actor.skills.main;
-        let slot = main.group.as_ref().map_or(0, |group| group.motion_slot);
-        let skill = main.group_skill(slot);
-        let cooling = skill.cooling();
-        let target = match cooling {
-            Some((_, named)) => named,
-            // A living blocker can remain the attack target after the lock
-            // behind it dies. The command stays active on that blocker too.
-            None => skill.attack_target().filter(|&target| {
-                !self.fight_actor_is_alive(target)
-                    || skill
-                        .lock_target
-                        .is_some_and(|lock| !self.fight_actor_is_alive(lock))
-            }),
-        };
-        if target.is_none() && cooling.is_none() {
-            return Flow::Next;
-        }
-        let Some(target_rotation_q32) = self.command_target_in_reach(actor_id, target) else {
-            return Flow::Next;
-        };
-        if !self.command_attack_moves(actor_id) {
-            let actor = self
-                .actors
-                .get_mut(&actor_id)
-                .expect("actor identity is stable");
-            actor.motion.next_target_x_q32 = actor.x_q32;
-            actor.motion.next_target_z_q32 = actor.z_q32;
-            actor.motion.next_speed_q32 = 0;
-            actor.motion.next_max_speed_q32 = actor.rvo_max_speed_q32;
-        }
-        if self.actors[&actor_id].skills.main.lock_target.is_some() {
-            // Prefer a living attack target's bearing before falling back to
-            // the retained lock direction.
-            let rotation = if target.is_some_and(|target| self.fight_actor_is_alive(target)) {
-                target_rotation_q32
-            } else {
-                let (dx, dz) = self.calculate_target_direction(actor_id);
-                direction_degrees_q32_raw(dx, dz)
-            };
-            self.track_target_in_range(actor_id, Some(rotation), false);
-        } else {
-            self.attack_rotate_to_velocity(actor_id);
-        }
-        self.attack_move(actor_id, true);
-        Flow::Done
-    }
-
-    /// Checks whether a command-driven unit's cooling or dead target (or
-    /// cached shield surface) is within edge-to-edge attack range (ignoring
-    /// target liveness), returning its bearing in Q32.32 degrees.
-    fn command_target_in_reach(&self, actor_id: u64, target: Option<FightActorRef>) -> Option<i64> {
-        let actor = &self.actors[&actor_id];
-        let slot = actor
-            .skills
-            .main
-            .group
-            .as_ref()
-            .map_or(0, |group| group.motion_slot);
-        let skill = SkillRef::main(FightActorRef::Unit(actor_id));
-        let current = actor.skills.main.group_skill(slot);
-        if let Some((shield, _)) = current.target_shield {
-            let (x, z) = self.shield_attack_point(shield, skill, current.lock_target)?;
-            let mut attacker = self.skill_attacker(skill)?;
-            attacker.attack_range = self.slot_attack_range(skill, Some(slot));
-            return attacker.reaches_shield(x, z).then(|| {
-                direction_degrees_q32_raw(
-                    x.saturating_sub(actor.x_q32),
-                    z.saturating_sub(actor.z_q32),
-                )
-            });
-        }
-        let target = target?;
-        let in_range = if slot == 0 {
-            self.attack_target_in_range(skill, target)
-        } else {
-            self.slot_actor_in_attack_range(skill, Some(slot), target)
-        };
-        if !in_range {
-            return None;
-        }
-        let view = self.fight_actor(target)?;
-        Some(direction_degrees_q32_raw(
-            view.x_q32.saturating_sub(actor.x_q32),
-            view.z_q32.saturating_sub(actor.z_q32),
-        ))
-    }
-
-    /// Transitions a command-driven moving unit into `Attacking` (publishing a
-    /// stop point immediately) when its lockless cooling skill's retained
-    /// target enters range; newly entered `Attacking` updates on the next tick.
-    pub(in crate::fight) fn move_into_cooled_target(&mut self, actor_id: u64) -> Result<Flow> {
-        let actor = &self.actors[&actor_id];
-        if actor.skills.main.mech_searches() {
-            return Ok(Flow::Next);
-        }
-        let main = &actor.skills.main;
-        let slot = main.group.as_ref().map_or(0, |group| group.motion_slot);
-        let Some((_, target)) = main.group_skill(slot).cooling() else {
-            return Ok(Flow::Next);
-        };
-        if actor.motion.state != MotionState::Moving
-            || self.command_target_in_reach(actor_id, target).is_none()
-        {
-            return Ok(Flow::Next);
-        }
-        if self.transits(actor_id, MotionState::Moving, MotionState::Attacking) {
-            self.begin_transition(actor_id, MotionState::Moving, MotionState::Attacking)?;
-            return Ok(Flow::Done);
-        }
-        let actor = self
-            .actors
-            .get_mut(&actor_id)
-            .expect("actor identity is stable");
-        actor.motion.state = MotionState::Attacking;
-        actor.motion.next_target_x_q32 = actor.x_q32;
-        actor.motion.next_target_z_q32 = actor.z_q32;
-        actor.motion.next_speed_q32 = 0;
-        actor.motion.next_max_speed_q32 = actor.rvo_max_speed_q32;
-        Ok(Flow::Done)
-    }
-
-    /// Rotates body and weapons (or root for bodyless units) toward current
-    /// movement velocity while attacking without a lock; no-op when stationary.
-    fn attack_rotate_to_velocity(&mut self, actor_id: u64) {
-        let actor = self
-            .actors
-            .get_mut(&actor_id)
-            .expect("actor identity is stable");
-        let (dx, dz) = (
-            actor.motion.current_velocity_x_q32,
-            actor.motion.current_velocity_z_q32,
-        );
-        if dx == 0 && dz == 0 {
-            return;
-        }
-        let bearing_q32 = direction_degrees_q32_raw(dx, dz);
-        actor.rotate_body_towards(bearing_q32);
-        if actor.has_body() {
-            actor.rotate_weapons_towards(bearing_q32);
-        } else {
-            actor.aim_rotation = actor.body_rotation;
-        }
-    }
-
-    /// Handles dead targets for both command-driven and automatic motion:
-    /// commands stay active in range via [`Self::attack_under_command`] or
-    /// fall through to moving when out of range; automatic motion delegates
-    /// to [`Self::hold_dead_target`].
-    fn hold_dead_target_moving(&mut self, actor_id: u64, backswing_just_finished: bool) -> Flow {
-        if let Flow::Done = self.attack_under_command(actor_id) {
-            return Flow::Done;
-        }
-        // Waypoint commands stay active after target death rather than taking
-        // automatic movement's dead-lock idle/stop path; leaving attack enters
-        // move without updating until next tick, preserving the last RVO request.
-        if self.actors[&actor_id].command.is_some() {
-            return Flow::Next;
-        }
-        self.hold_dead_target(actor_id, backswing_just_finished)
-    }
-
     /// Keeps motion idle without dropping the dead target while a sweep or
     /// multi-projectile burst is still finishing.
     fn idle_through_sweep(&mut self, actor_id: u64) -> Flow {
@@ -1740,7 +1007,6 @@ impl Simulation {
             .actors
             .get_mut(&actor_id)
             .expect("actor identity is stable");
-        // Keep naming a dead target until any active sweep or burst finishes.
         if !actor.skills.main.performer.sweeping() && !actor.skills.main.burst_releasing {
             return Flow::Next;
         }
@@ -1751,198 +1017,79 @@ impl Simulation {
     }
 
     fn hold_dead_target(&mut self, actor_id: u64, backswing_just_finished: bool) -> Flow {
-        let lock_target = self.actors[&actor_id].skills.main.attack_target();
-        if let Some(target) = lock_target {
-            let target_alive = self.fight_actor_is_alive(target);
-            // A fallen obstructing building in front of a still-living lock
-            // leaves the unit attacking until the skill's next check.
-            let lock = self.actors[&actor_id].skills.main.lock_target;
-            let block_before_live_lock = !target_alive
-                && matches!(target, FightActorRef::Building(_))
-                && lock != Some(target)
-                && lock.is_some_and(|lock| self.fight_actor_is_alive(lock));
-            // Moving units test the retained fallen blocker's range through
-            // the normal range path so entering `Attacking` skips rotation on
-            // the entry tick.
-            if block_before_live_lock && self.actors[&actor_id].motion.state == MotionState::Moving
-            {
-                return Flow::Next;
-            }
-            // If pushed out of reach of where the fallen blocker stood,
-            // fall through to approach the live lock.
-            if block_before_live_lock && !self.reaches_where_it_stood(actor_id, target) {
-                return Flow::Next;
-            }
-            if !target_alive
-                && (block_before_live_lock
-                    || self.actors[&actor_id]
-                        .skills
-                        .main
-                        .backswing_finish_step()
-                        .is_some())
-            {
-                // Enter `Idle` while retaining the dead target through the
-                // remaining backswing (publishing a stop point once on entry).
-                // A fallen obstructing building in front of a living lock
-                // keeps the unit in `Attacking` instead of `Idle`.
-                let holds_a_block = matches!(target, FightActorRef::Building(_))
-                    && lock != Some(target)
-                    && lock.is_some_and(|lock| self.fight_actor_is_alive(lock));
-                // Continue turning toward the live lock behind a fallen blocker.
-                self.turn_past_fallen_wall(actor_id, target);
-                let actor = self
-                    .actors
-                    .get_mut(&actor_id)
-                    .expect("actor identity is stable");
-                let entered_idle = actor.motion.state != MotionState::Idle && !holds_a_block;
-                if !holds_a_block {
-                    actor.motion.state = MotionState::Idle;
-                }
-                // Refresh the stopped target point on entry to `Idle` or each
-                // tick while holding a fallen blocker in `Attacking`.
-                if entered_idle || holds_a_block {
-                    actor.motion.next_target_x_q32 = actor.x_q32;
-                    actor.motion.next_target_z_q32 = actor.z_q32;
-                }
-                actor.motion.next_speed_q32 = 0;
-                actor.motion.next_max_speed_q32 = actor.rvo_max_speed_q32;
-                return Flow::Done;
-            }
-            if !target_alive && backswing_just_finished {
-                let actor = self
-                    .actors
-                    .get_mut(&actor_id)
-                    .expect("actor identity is stable");
-                let entered_idle = actor.motion.state != MotionState::Idle;
-                actor.skills.main.drop_lock();
-                actor.motion.state = MotionState::Idle;
-                if entered_idle {
-                    actor.motion.next_target_x_q32 = actor.x_q32;
-                    actor.motion.next_target_z_q32 = actor.z_q32;
-                }
-                actor.motion.next_speed_q32 = 0;
-                actor.motion.next_max_speed_q32 = actor.rvo_max_speed_q32;
-                return Flow::Done;
-            }
-            let died_this_tick = self
-                .fight_actor(target)
-                .is_some_and(|view| view.query_alive && !view.alive);
-            // Hold a target that died this tick in `Idle` until the skill
-            // observes its death on the following tick.
-            if !target_alive && died_this_tick {
-                let actor = self
-                    .actors
-                    .get_mut(&actor_id)
-                    .expect("actor identity is stable");
-                let entered_idle = actor.motion.state != MotionState::Idle;
-                actor.stop_in_place(entered_idle);
-                return Flow::Done;
-            }
-            if !target_alive && let Flow::Done = self.idle_through_sweep(actor_id) {
-                return Flow::Done;
-            }
-            if !target_alive {
-                self.actors
-                    .get_mut(&actor_id)
-                    .expect("actor identity is stable")
-                    .skills
-                    .main
-                    .drop_lock();
-            }
-            // If the lock behind a living obstructing building died, hold
-            // `Idle` until the skill searches again.
-            if target_alive
-                && lock.is_some_and(|lock| lock != target && !self.fight_actor_is_alive(lock))
-            {
-                let actor = self
-                    .actors
-                    .get_mut(&actor_id)
-                    .expect("actor identity is stable");
-                let entered_idle = actor.motion.state != MotionState::Idle;
-                actor.stop_in_place(entered_idle);
-                return Flow::Done;
-            }
+        let Some(target) = self.actors[&actor_id].skills.main.attack_target() else {
+            return Flow::Next;
+        };
+        if self.fight_actor_is_alive(target) {
+            return Flow::Next;
         }
+        if self.actors[&actor_id]
+            .skills
+            .main
+            .backswing_finish_step()
+            .is_some()
+        {
+            let actor = self
+                .actors
+                .get_mut(&actor_id)
+                .expect("actor identity is stable");
+            let entered_idle = actor.motion.state != MotionState::Idle;
+            actor.stop_in_place(entered_idle);
+            return Flow::Done;
+        }
+        if backswing_just_finished {
+            let actor = self
+                .actors
+                .get_mut(&actor_id)
+                .expect("actor identity is stable");
+            let entered_idle = actor.motion.state != MotionState::Idle;
+            actor.skills.main.drop_lock();
+            actor.stop_in_place(entered_idle);
+            return Flow::Done;
+        }
+        let died_this_tick = self
+            .fight_actor(target)
+            .is_some_and(|view| view.query_alive && !view.alive);
+        // Hold a target that died this tick in `Idle` until the skill
+        // observes its death on the following tick.
+        if died_this_tick {
+            let actor = self
+                .actors
+                .get_mut(&actor_id)
+                .expect("actor identity is stable");
+            let entered_idle = actor.motion.state != MotionState::Idle;
+            actor.stop_in_place(entered_idle);
+            return Flow::Done;
+        }
+        if let Flow::Done = self.idle_through_sweep(actor_id) {
+            return Flow::Done;
+        }
+        self.actors
+            .get_mut(&actor_id)
+            .expect("actor identity is stable")
+            .skills
+            .main
+            .drop_lock();
         Flow::Next
     }
 
-    /// Tests edge-to-edge attack reach to `target`'s last position regardless of liveness.
-    fn reaches_where_it_stood(&self, actor_id: u64, target: FightActorRef) -> bool {
-        let (Some(attacker), Some(view)) = (
-            self.attacker(FightActorRef::Unit(actor_id)),
-            self.fight_actor(target),
-        ) else {
-            return false;
-        };
-        attacker.reaches(view.x_q32, view.z_q32, view.radius)
-    }
-
-    /// Rotates weapons toward the live lock behind a fallen obstructing wall
-    /// while rotating the body toward velocity.
-    fn turn_past_fallen_wall(&mut self, actor_id: u64, target: FightActorRef) {
-        let skill = &self.actors[&actor_id].skills.main;
-        let FightActorRef::Building(building) = target else {
-            return;
-        };
-        if skill.in_the_way.is_none_or(|(wall, _)| wall != building) {
-            return;
-        }
-        let facing = skill
-            .lock_target
-            .filter(|lock| self.fight_actor_is_alive(*lock));
-        let Some(rotation) = facing
-            .and_then(|facing| self.fight_actor(facing))
-            .map(|view| {
-                let actor = &self.actors[&actor_id];
-                direction_degrees_q32_raw(
-                    view.x_q32.saturating_sub(actor.x_q32),
-                    view.z_q32.saturating_sub(actor.z_q32),
-                )
-            })
-        else {
-            return;
-        };
-        self.track_target_in_range(actor_id, Some(rotation), false);
-    }
-
     /// Computes the aim direction vector for `actor_id`: returns current
-    /// velocity when the motion attacker has no lock; otherwise prefers a
-    /// living valid attack target over the retained lock (self-searching units
-    /// always use their unit lock).
+    /// velocity when the main skill has no lock; otherwise points toward the
+    /// active lock (self-searching units always use their unit lock).
     pub(in crate::fight) fn calculate_target_direction(&self, actor_id: u64) -> (i64, i64) {
         let actor = &self.actors[&actor_id];
         let main = &actor.skills.main;
-        let (lock, attack_target) = match actor.motion.attacker {
-            SkillSlot::Main if main.mech_searches() => (main.unit_lock(), None),
-            SkillSlot::Main => {
-                let slot = if main.standalone() {
-                    main.group.as_ref().map_or(0, |group| group.motion_slot)
-                } else {
-                    0
-                };
-                (main.slot_lock(slot), main.group_attack_target(slot))
-            }
-            SkillSlot::Extra(index) => {
-                let skill = &actor.skills.extras[index].skill;
-                (skill.lock_target, skill.attack_target())
-            }
+        let lock = if main.mech_searches() {
+            main.unit_lock()
+        } else {
+            let slot = if main.standalone() {
+                main.group.as_ref().map_or(0, |group| group.motion_slot)
+            } else {
+                0
+            };
+            main.slot_lock(slot)
         };
-        let target = lock.map(|lock| {
-            attack_target
-                .filter(|target| {
-                    self.fight_actor(*target).is_some_and(|target| {
-                        target.alive
-                            && self
-                                .skill_targets(SkillRef {
-                                    owner: FightActorRef::Unit(actor_id),
-                                    slot: actor.motion.attacker,
-                                })
-                                .is_some_and(|targets| targets.accepts(target.domain))
-                    })
-                })
-                .unwrap_or(lock)
-        });
-        target.and_then(|target| self.fight_actor(target)).map_or(
+        lock.and_then(|target| self.fight_actor(target)).map_or(
             (
                 actor.motion.current_velocity_x_q32,
                 actor.motion.current_velocity_z_q32,
@@ -1964,13 +1111,13 @@ impl Simulation {
         step: u64,
         entered_attack: bool,
         prepare_finished: bool,
-    ) -> Result<()> {
+    ) {
         let owner = FightActorRef::Unit(actor_id);
         let Some(own) = self.actors[&actor_id].skills.main.attack_target() else {
-            return Ok(());
+            return;
         };
         if !self.slot_target_in_attack_range(SkillRef::main(owner), Some(0), own) {
-            return Ok(());
+            return;
         }
         let actor = &self.actors[&actor_id];
         let in_own_angle = self.fight_actor(own).is_some_and(|view| {
@@ -1989,14 +1136,13 @@ impl Simulation {
             entered_attack,
             in_own_angle,
             prepare_finished,
-        )?;
-        Ok(())
+        );
     }
 
     #[allow(
         clippy::too_many_arguments,
         clippy::too_many_lines,
-        reason = "the motion's reading of its target, handed on from update_motion"
+        reason = "attack-state entry, blow release, and tracking rotation share one target view"
     )]
     fn attack_in_range(
         &mut self,
@@ -2012,29 +1158,20 @@ impl Simulation {
         // motion rotation runs.
         let view = self.fight_actor(target).expect("target identity is stable");
         let in_attack_angle = self.actor_faces_point(actor_id, view.x_q32, view.z_q32);
-        // Active attack-move commands walk while firing instead of stopping.
-        let walks_on = self.actors[&actor_id].motion.state == MotionState::Attacking
-            && self.command_attack_moves(actor_id);
         let actor = self
             .actors
             .get_mut(&actor_id)
             .expect("actor identity is stable");
         let (entered_attack, release_now, clear_hold_after_motion) = {
-            // Units in `Stopped` (e.g. siege mode) stay stopped while attacking.
-            let stopped = actor.motion.state == MotionState::Stopped;
-            let entered_attack = !stopped && actor.motion.state != MotionState::Attacking;
-            if !stopped {
-                actor.motion.state = MotionState::Attacking;
-            }
+            let entered_attack = actor.motion.state != MotionState::Attacking;
+            actor.motion.state = MotionState::Attacking;
             // Refresh the zero-speed stop point on every stationary attack
             // update while preserving `rvo_max_speed_q32` so neighbours can
             // still push a stopped attacker.
-            if !walks_on {
-                actor.motion.next_target_x_q32 = actor.x_q32;
-                actor.motion.next_target_z_q32 = actor.z_q32;
-                actor.motion.next_speed_q32 = 0;
-                actor.motion.next_max_speed_q32 = actor.rvo_max_speed_q32;
-            }
+            actor.motion.next_target_x_q32 = actor.x_q32;
+            actor.motion.next_target_z_q32 = actor.z_q32;
+            actor.motion.next_speed_q32 = 0;
+            actor.motion.next_max_speed_q32 = actor.rvo_max_speed_q32;
             let completed_attack_reentry_rejected = entered_attack
                 && backswing_just_finished
                 && actor.rules.attack.melee
@@ -2044,10 +1181,6 @@ impl Simulation {
                 actor.motion.state = MotionState::Idle;
                 actor.skills.main.drop_lock();
                 actor.skills.main.set_phase(FightSkillPhase::Idle);
-                actor.motion.next_target_x_q32 = actor.x_q32;
-                actor.motion.next_target_z_q32 = actor.z_q32;
-                actor.motion.next_speed_q32 = 0;
-                actor.motion.next_max_speed_q32 = actor.rvo_max_speed_q32;
                 return Ok(());
             }
             if entered_attack {
@@ -2074,7 +1207,7 @@ impl Simulation {
                     entered_attack,
                     in_attack_angle,
                     prepare_finished,
-                )?;
+                );
             }
             self.start_standalone_slots(actor_id, step);
             (
@@ -2091,10 +1224,7 @@ impl Simulation {
             let _attack_point_rejected =
                 self.release(SkillRef::main(FightActorRef::Unit(actor_id)), events)?;
         }
-        if !matches!(
-            self.actors[&actor_id].motion.state,
-            MotionState::Attacking | MotionState::Stopped
-        ) {
+        if self.actors[&actor_id].motion.state != MotionState::Attacking {
             // Skip rotation if releasing the attack already left `Attacking`
             // (for example on a laser kill during the same tick).
             return Ok(());
@@ -2104,8 +1234,6 @@ impl Simulation {
             // until the following tick.
             return Ok(());
         }
-        // Rotate after release, falling back to the lock direction if the
-        // retained attack target (e.g. a blocker) died.
         let target_rotation_q32 = if self.fight_actor_is_alive(target) {
             target_rotation_q32
         } else {
@@ -2128,7 +1256,6 @@ impl Simulation {
             .actors
             .get_mut(&actor_id)
             .expect("actor identity is stable");
-        // Rotate free weapons toward the target bearing.
         if let Some(rotation) = target_rotation_q32 {
             actor.rotate_weapons_towards(rotation);
         }
@@ -2143,31 +1270,15 @@ impl Simulation {
                     .unwrap_or(actor.body_rotation_q32),
             );
         } else {
-            // Free-fire units moving under a waypoint command turn their root
-            // toward movement velocity rather than the target.
-            let free_fire_move =
-                actor.command.is_some() && actor.rules.attack.attack_half_angle_mdeg() >= 360_000;
-            if !free_fire_move {
-                if let Some(rotation) = target_rotation_q32 {
-                    actor.rotate_body_towards(rotation);
-                }
-            } else if actor.motion.current_velocity_x_q32 != 0
-                || actor.motion.current_velocity_z_q32 != 0
-            {
-                actor.rotate_body_towards(direction_degrees_q32_raw(
-                    actor.motion.current_velocity_x_q32,
-                    actor.motion.current_velocity_z_q32,
-                ));
+            if let Some(rotation) = target_rotation_q32 {
+                actor.rotate_body_towards(rotation);
             }
             actor.aim_rotation = actor.body_rotation;
-            // Apply the subsequent weapon-rotation pass for bodyless units.
             if let Some(rotation) = target_rotation_q32 {
                 actor.rotate_weapons_towards(rotation);
             }
         }
         if clear_hold_after_motion {
-            // Skills ran before motion on this tick; clearing here allows
-            // attacking on the next logic tick.
             actor.motion.attack_hold_fire = false;
         }
         if actor.has_body()
@@ -2181,107 +1292,13 @@ impl Simulation {
         }
     }
 
-    /// Handles an out-of-range target: exits attack through `Idle` (or
-    /// `Moving` under a command) when required, or advances toward the lock.
+    /// Handles an out-of-range target: exits attack through `Idle` when
+    /// required, or advances toward the lock.
     fn leave_or_approach(&mut self, actor_id: u64, approach: Approach, update: SkillUpdate) {
         if let Flow::Done = self.leave_attack_range(actor_id, update) {
-            // Under an active command, leaving attack enters `Moving` rather
-            // than stopping in `Idle`.
-            let actor = self
-                .actors
-                .get_mut(&actor_id)
-                .expect("actor identity is stable");
-            if actor.command.is_some() && actor.motion.state == MotionState::Idle {
-                actor.motion.state = MotionState::Moving;
-            }
             return;
         }
         self.approach(actor_id, approach);
-    }
-
-    /// Advances along a waypoint command while attacking (for commands that
-    /// permit attack-move). Skipped on the tick `Attacking` is first entered;
-    /// does not rotate the body toward movement.
-    fn attack_move(&mut self, actor_id: u64, was_attacking: bool) {
-        if was_attacking
-            && self.actors[&actor_id].motion.state == MotionState::Attacking
-            && self.command_attack_moves(actor_id)
-        {
-            let Some((move_target_x_q32, move_target_z_q32)) = self.command_move_point(actor_id)
-            else {
-                return;
-            };
-            let solve_due = self.rvo_solve_due();
-            self.move_body_to(
-                actor_id,
-                (move_target_x_q32, move_target_z_q32),
-                true,
-                solve_due,
-            );
-        }
-    }
-
-    /// Drives motion under an active waypoint command with no target in range:
-    /// transitions to `Moving` (without stepping on the entry tick) and walks
-    /// toward the current waypoint while aiming weapons toward the attacker's
-    /// target direction (or velocity when lockless).
-    pub(in crate::fight) fn follow_command(&mut self, actor_id: u64) -> Result<()> {
-        let state = self.actors[&actor_id].motion.state;
-        if state != MotionState::Moving && self.transits(actor_id, state, MotionState::Moving) {
-            self.begin_transition(actor_id, state, MotionState::Moving)?;
-            return Ok(());
-        }
-        let actor = self
-            .actors
-            .get_mut(&actor_id)
-            .expect("actor identity is stable");
-        if actor.motion.state != MotionState::Moving {
-            actor.motion.state = MotionState::Moving;
-            actor.motion.attack_hold_fire = false;
-            return Ok(());
-        }
-        self.move_to_command_point(actor_id);
-        // Aim weapons along the current attacker's target direction (falling
-        // back to velocity with no lock, or preserving facing when zero).
-        let (dx, dz) = self.calculate_target_direction(actor_id);
-        let actor = self
-            .actors
-            .get_mut(&actor_id)
-            .expect("actor identity is stable");
-        if dx != 0 || dz != 0 {
-            actor.rotate_weapons_towards(direction_degrees_q32_raw(dx, dz));
-        }
-        if actor.has_body() {
-            actor.aim_rotation = degrees_q32_to_mdeg(
-                actor
-                    .skills
-                    .main
-                    .weapon_rotations_q32
-                    .first()
-                    .copied()
-                    .unwrap_or(actor.body_rotation_q32),
-            );
-        }
-        Ok(())
-    }
-
-    /// Rotates body toward velocity and submits the active waypoint to RVO.
-    fn move_to_command_point(&mut self, actor_id: u64) {
-        let Some((move_target_x_q32, move_target_z_q32)) = self.command_move_point(actor_id) else {
-            return;
-        };
-        let solve_due = self.rvo_solve_due();
-        let actor = self
-            .actors
-            .get_mut(&actor_id)
-            .expect("actor identity is stable");
-        actor.turn_to_move_direction();
-        self.move_body_to(
-            actor_id,
-            (move_target_x_q32, move_target_z_q32),
-            true,
-            solve_due,
-        );
     }
 
     /// Submits a destination point (routed through obstacle pathfinding when
@@ -2329,8 +1346,6 @@ impl Simulation {
             && actor.skills.main.pending().is_none()
             && actor.skills.main.backswing_finish_step().is_none()
         {
-            // Exit `Attacking` through `Idle` so target reacquisition runs on
-            // the following tick rather than entering `Moving` immediately.
             actor.motion.state = MotionState::Idle;
             actor.skills.main.drop_lock();
             actor.skills.main.set_phase(FightSkillPhase::Idle);
@@ -2341,9 +1356,6 @@ impl Simulation {
             return Flow::Done;
         }
         if backswing_just_finished && actor.rules.attack.melee && !actor.has_body() {
-            // After backswing finishes with an out-of-area target, the skill
-            // enters idle synchronously and motion sees one targetless `Idle`
-            // tick before reacquiring on the next tick.
             actor.motion.state = MotionState::Idle;
             actor.skills.main.drop_lock();
             actor.skills.main.set_phase(FightSkillPhase::Idle);
@@ -2356,27 +1368,8 @@ impl Simulation {
         Flow::Next
     }
 
-    /// Returns whether the skill driving `actor_id`'s motion currently has a
-    /// cached battlefield shield target (always false for self-searching units).
-    fn motion_attacking_energy_shield(&self, actor_id: u64) -> bool {
-        let actor = &self.actors[&actor_id];
-        match actor.motion.attacker {
-            SkillSlot::Main if actor.skills.main.mech_searches() => false,
-            SkillSlot::Main => {
-                let main = &actor.skills.main;
-                let slot = if main.standalone() {
-                    main.group.as_ref().map_or(0, |group| group.motion_slot)
-                } else {
-                    0
-                };
-                main.group_skill(slot).target_shield.is_some()
-            }
-            SkillSlot::Extra(index) => actor.skills.extras[index].skill.target_shield.is_some(),
-        }
-    }
-
-    /// Enters or steps `Moving` toward the lock target (or active command
-    /// waypoint), rotating weapons toward the lock and body toward velocity.
+    /// Enters or steps `Moving` toward the lock target, rotating weapons
+    /// toward the lock and body toward velocity.
     fn approach(&mut self, actor_id: u64, approach: Approach) {
         let Approach {
             target_rotation_q32,
@@ -2386,7 +1379,6 @@ impl Simulation {
         } = approach;
         let solve_due = self.rvo_solve_due();
         let attack_range = self.main_attack_range(actor_id);
-        let attacking_shield = self.motion_attacking_energy_shield(actor_id);
         let actor = self
             .actors
             .get_mut(&actor_id)
@@ -2394,7 +1386,6 @@ impl Simulation {
         let entered_move = actor.motion.state != MotionState::Moving;
         // Skip movement-state weapon rotation on the tick `Moving` is first entered.
         if !entered_move {
-            // Preserve current weapon rotation when direction is zero.
             if let Some(rotation) = target_rotation_q32 {
                 actor.rotate_weapons_towards(rotation);
             }
@@ -2415,11 +1406,6 @@ impl Simulation {
         if entered_move {
             return;
         }
-        if actor.command.is_some() {
-            // Waypoint commands walk toward the waypoint rather than the lock.
-            self.move_to_command_point(actor_id);
-            return;
-        }
         let (move_target_x_q32, move_target_z_q32) = native_auto_move_target_point(
             actor.x_q32,
             actor.z_q32,
@@ -2428,7 +1414,7 @@ impl Simulation {
             body_z_q32,
             body_radius,
             attack_range,
-            attacking_shield,
+            false,
         );
         actor.turn_to_move_direction();
         self.move_body_to(
@@ -2437,56 +1423,5 @@ impl Simulation {
             false,
             solve_due,
         );
-    }
-}
-
-#[cfg(all(test, feature = "mechabellum-tests"))]
-mod tests {
-    #[test]
-    fn underground_approach_refuses_a_skill_that_cannot_cross_shields() {
-        let _scope = mechcore_document::CompiledCatalog::enter_scope(
-            mechcore_document::CompiledCatalog::test_mechabellum(),
-        );
-        // The native crossing skill is pinned by
-        // tests/shield/underground-sandworm-crosses.yaml. This synthetic skill
-        // checks the refusal for an unsupported underground approach.
-        let catalog = crate::SimulationCatalog::test_mechabellum();
-        let (_, layout) = crate::layout::compile_with_seed(
-            b"kind: layout\nround: 1\nblue:\n  units:\n  - {name: sandworm, index: 0, position: {x: 0, y: -120}}\nred:\n  units:\n  - {name: vulcan, index: 0, position: {x: 0, y: -120}, equipments: [barrier]}\n",
-            catalog,
-        )
-        .unwrap();
-        let mut simulation = super::super::Simulation::new(
-            &layout,
-            &catalog.config.units,
-            &catalog.config.towers,
-            &catalog.config.maps,
-            4242,
-        )
-        .unwrap();
-        let id = simulation
-            .actors
-            .iter()
-            .find_map(|(&id, actor)| (actor.rules.type_name == "sandworm").then_some(id))
-            .unwrap();
-        let target_id = simulation
-            .actors
-            .iter()
-            .find_map(|(&id, actor)| (actor.rules.type_name == "vulcan").then_some(id))
-            .unwrap();
-        let lock = super::super::FightActorRef::Unit(target_id);
-        assert!(simulation.shield_around(lock).is_some());
-        let target_z = simulation.actors[&target_id].z_q32;
-        let actor = simulation.actors.get_mut(&id).unwrap();
-        actor.z_q32 = target_z - (50 << 32);
-        assert!(actor.rules.attack.crosses_shields);
-        actor.rules.attack.crosses_shields = false;
-        actor.motion.state = super::MotionState::Moving;
-        actor.underground.as_mut().unwrap().state = super::super::underground::AbilityState::Moving;
-        let edge = (50 << 32)
-            - super::super::space_to_q32(actor.rules.collision_radius())
-            - super::super::space_to_q32(simulation.actors[&target_id].rules.collision_radius());
-        let result = simulation.reach_or_surface(id, (lock, edge), (lock, edge), true);
-        assert!(result.unwrap_err().to_string().contains("energy shield"));
     }
 }

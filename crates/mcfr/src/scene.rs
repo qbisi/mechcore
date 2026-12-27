@@ -4,8 +4,7 @@
 use std::collections::BTreeMap;
 
 use mechcore_document::{
-    BattleSkillEntry, CompiledCatalog, Layout, Standing, TowerName, UnitPlacement,
-    build_catalog::{CommanderSkillEffectSpec, ContraptionSpec, TerrainKind},
+    BattleSkillEntry, CompiledCatalog, ContraptionKind, Layout, Standing, TowerName, UnitPlacement,
 };
 
 use crate::{Error, Identities, Recording, Result, WorldSnapshot};
@@ -37,7 +36,7 @@ impl Side {
     }
 }
 
-/// Typed contraption role resolved from the active pack's [`ContraptionSpec`].
+/// Typed contraption role resolved from the active pack's [`ContraptionKind`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ContraptionRole {
     Shield,
@@ -49,63 +48,27 @@ pub(crate) fn contraption_role(
     catalog: &CompiledCatalog,
     type_name: &str,
 ) -> Option<ContraptionRole> {
-    match catalog.raw.contraptions.get(type_name)? {
-        ContraptionSpec::Shield { .. } => Some(ContraptionRole::Shield),
-        ContraptionSpec::Interceptor { .. } => Some(ContraptionRole::Interceptor),
-        ContraptionSpec::Missile { .. } => Some(ContraptionRole::Missile),
+    match catalog.contraption_kind(type_name)? {
+        ContraptionKind::Shield => Some(ContraptionRole::Shield),
+        ContraptionKind::Interceptor => Some(ContraptionRole::Interceptor),
+        ContraptionKind::Missile => Some(ContraptionRole::Missile),
     }
 }
 
 pub(crate) fn tower_name(catalog: &CompiledCatalog, name: &str) -> Option<TowerName> {
-    let entry = catalog
-        .raw
-        .tower
-        .local_positions
-        .iter()
-        .find(|pos| pos.name == name)?;
-    match entry.index {
-        0 => Some(TowerName::EnergyTower),
-        1 => Some(TowerName::ResearchCenter),
-        _ => None,
-    }
+    catalog.tower_slot(name)
 }
 
 pub(crate) fn is_standing_shield_skill(catalog: &CompiledCatalog, type_name: &str) -> bool {
-    catalog.battle_skill_id(type_name) == Some(catalog.bindings.standing_shield_skill)
-        || matches!(
-            catalog
-                .raw
-                .commander_skills
-                .get(type_name)
-                .map(|skill| &skill.effect),
-            Some(CommanderSkillEffectSpec::Shield { .. })
-        )
+    catalog.is_standing_shield_skill_name(type_name)
 }
 
 pub(crate) fn is_standing_oil_skill(catalog: &CompiledCatalog, type_name: &str) -> bool {
-    catalog.battle_skill_id(type_name) == Some(catalog.bindings.standing_oil_skill)
-        || matches!(
-            catalog
-                .raw
-                .commander_skills
-                .get(type_name)
-                .map(|skill| &skill.effect),
-            Some(CommanderSkillEffectSpec::Terrain {
-                kind: TerrainKind::Oil,
-                ..
-            })
-        )
+    catalog.is_standing_oil_skill_name(type_name)
 }
 
 pub(crate) fn is_waypoint_skill(catalog: &CompiledCatalog, type_name: &str) -> bool {
-    matches!(
-        catalog
-            .raw
-            .commander_skills
-            .get(type_name)
-            .map(|skill| &skill.effect),
-        Some(CommanderSkillEffectSpec::Waypoint { .. })
-    )
+    catalog.is_waypoint_skill_name(type_name)
 }
 
 pub(crate) fn is_shield_battle_skill_entry(
@@ -133,10 +96,10 @@ pub(crate) fn battle_skill_label<'a>(
     match entry {
         BattleSkillEntry::Release(release) => &release.type_name,
         BattleSkillEntry::Standing(Standing::Shield { .. }) => catalog
-            .battle_skill_type_from_id(catalog.bindings.standing_shield_skill)
+            .battle_skill_type_from_id(catalog.standing_shield_skill())
             .unwrap_or("standing_shield"),
         BattleSkillEntry::Standing(Standing::Oil(_)) => catalog
-            .battle_skill_type_from_id(catalog.bindings.standing_oil_skill)
+            .battle_skill_type_from_id(catalog.standing_oil_skill())
             .unwrap_or("standing_oil"),
     }
 }
@@ -219,18 +182,30 @@ mod tests {
         assert!(!is_waypoint_skill(&catalog, "oil_drop"));
 
         // Clone and rename every slug to verify zero hardcoded string matching.
-        let mut raw = (*catalog.raw).clone();
-        let shield_spec = raw.contraptions.remove("shield").unwrap();
-        raw.contraptions.insert("aegis_dome".into(), shield_spec);
-        let shield_skill = raw.commander_skills.remove("shield_drop").unwrap();
-        raw.commander_skills
-            .insert("orbital_barrier".into(), shield_skill);
-        let oil_skill = raw.commander_skills.remove("oil_drop").unwrap();
-        raw.commander_skills.insert("tar_field".into(), oil_skill);
-        raw.tower.local_positions[0].name = "left_spire".into();
-        raw.tower.local_positions[1].name = "right_spire".into();
+        let mut rules = (*catalog.rules).clone();
+        let shield_spec = rules.contraptions.remove("shield").unwrap();
+        rules.contraptions.insert("aegis_dome".into(), shield_spec);
+        let shield_skill = rules.powers.remove("shield_drop").unwrap();
+        rules.powers.insert("orbital_barrier".into(), shield_skill);
+        let oil_skill = rules.powers.remove("oil_drop").unwrap();
+        rules.powers.insert("tar_field".into(), oil_skill);
+        let t0 = rules.structures.remove("energy_tower").unwrap();
+        rules.structures.insert("left_spire".into(), t0);
+        let t1 = rules.structures.remove("research_center").unwrap();
+        rules.structures.insert("right_spire".into(), t1);
+        rules.world.tower_slots[0] = "left_spire".into();
+        rules.world.tower_slots[1] = "right_spire".into();
+        for map in rules.maps.values_mut() {
+            for tower in &mut map.towers {
+                if tower.structure == "energy_tower" {
+                    tower.structure = "left_spire".into();
+                } else if tower.structure == "research_center" {
+                    tower.structure = "right_spire".into();
+                }
+            }
+        }
 
-        let renamed = CompiledCatalog::from_build_catalog(Arc::new(raw))
+        let renamed = CompiledCatalog::from_rules(Arc::new(rules), None)
             .expect("renamed catalog should compile");
         assert_eq!(
             contraption_role(&renamed, "aegis_dome"),

@@ -1,0 +1,41 @@
+{
+  "actions": {
+    "elite_recruitment": {"supply": 100, "shop_unit_level": 1},
+    "enhanced_range": {
+      "supply": 100,
+      "fight_visible": true,
+      "filter": {"attack_kind": "ranged"},
+      "effects": [{"type": "stat_modifiers", "attack_range_add": 15}]
+    },
+    "high_mobility": {
+      "supply": 50,
+      "fight_visible": true,
+      "effects": [{"type": "stat_modifiers", "move_speed_add": 3}]
+    },
+    "mass_recruitment": {"supply": 50, "mass_recruit": true},
+    "rapid_resupply": {"supply": 0, "granted": 200, "owed": 300}
+  },
+  "upgrades": {
+    "attack_enhancement": {
+      "supply": 100,
+      "successor": "attack_enhancement_ii",
+      "effects": [{"type": "stat_modifiers", "damage_rate": 0.12}]
+    },
+    "attack_enhancement_ii": {
+      "supply": 300,
+      "effects": [{"type": "stat_modifiers", "damage_rate": 0.36}]
+    },
+    "defense_enhancement": {
+      "supply": 100,
+      "successor": "defense_enhancement_ii",
+      "effects": [{"type": "stat_modifiers", "max_life_rate": 0.15}]
+    },
+    "defense_enhancement_ii": {
+      "supply": 300,
+      "effects": [{"type": "stat_modifiers", "max_life_rate": 0.45}]
+    },
+    "field_recovery": {"supply": 100, "grants_power": "field_recovery"},
+    "mobile_beacon": {"supply": 100, "grants_power": "mobile_beacon"},
+    "sticky_oil_bomb": {"supply": 150, "grants_power": "sticky_oil_bomb"}
+  }
+}

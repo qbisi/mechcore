@@ -1,93 +1,169 @@
-# 单位数值配置规范（Unit Rules）
+# 实体配置规范（Units / Structures / Contraptions）
 
 ## 范围
 
-本契约定义 [`ModPack`](pack.md) 数据分片（`packs/<id>/data/units.json`）中 `units` 映射所承载的所有可部署与衍生编队单位（Formation Units）基线战斗数据。映射键为文档中使用的规范单位名，条目内的 `id` 为规则包单位类型编号。模拟器从这些条目推导每个单位的基础战斗配置；[布局规范](../document/layout.md)决定参战单位，[数据层](../simulation/architecture.md#数据层)在其上叠加各类修正。
+本契约定义 [`ModPack` v2](pack.md) 中 `rules/entities/` 下三类可参战实体目录的静态规则 Schema：
 
-## 文件形态
+- `rules/entities/units/<unit>.json`：所有可部署与衍生单位（Units）的底盘、编队、避障、经济、经验、核心分值、内联技能槽（`skill_slots`）、单位科技（`technologies`）与私有状态机（`behaviors`）；
+- `rules/entities/structures/<structure>.json`：基地能量塔（`kind: "tower"`）与可部署防御建筑（`kind: "fortification"`）；
+- `rules/entities/contraptions/<contraption>.json`：战场装置（护盾发生器 `shield`、哨戒导弹 `missile`、反导拦截器 `interceptor`）。
 
-静态目录的 `units` 分片为 JSON 对象。每个单位条目遵循 [`UnitSpec`](../../../crates/document/src/build_catalog.rs) 结构，涵盖战斗字段、部署与研发元数据、经济参数、经验、反应堆核心分值以及可选本地化文案；未知字段一律拒绝。下例展示战斗核心字段的嵌套形态：
+本契约刻意不定义：
+
+- 技能投射管线、槽位装配细节与统一效果原语 `Effect[]`（见 [`skills.md`](skills.md)）；
+- `behaviors_v2` 状态机的事件、守卫与动作语义（见 [`fsm.md`](fsm.md)）；
+- 仿真单帧推进序、三通道属性合成公式与确定性算法（见 [`architecture.md`](../simulation/architecture.md#数据层)）；
+- 展示名称、多语言文案与视觉模型配置（见 [`pack.md`](pack.md#视觉与本地化资产清单assets)）。
+
+---
+
+## 完整字段形态
+
+### 单位单文件 `rules/entities/units/<unit>.json`
+
+每个单位独立为一个 JSON 文件，文件名 `<unit>` 即其整包唯一规范 `slug`（满足 `^[a-z][a-z0-9_]{0,63}$`）；顶层采用严格校验（`deny_unknown_fields`）。
 
 ```json
 {
-  "units": {
-    "sniper": {
-      "id": 2,
-      "formation": {
-        "members": 1,
-        "slot_size": 20,
-        "footprint": {"width": 20, "depth": 20}
-      },
-      "skill_slots": {
-        "main": {
-          "order": 0,
-          "role": "main",
-          "skill": "sniper_main",
-          "scheduling": {"kind": "primary"},
-          "topology": {"layout": "single", "indices": [0], "per_skill": 1}
-        }
-      }
+  "deployable": true,
+  "footprint": { "width": 20, "depth": 20 },
+  "formation": {
+    "members": 1,
+    "slot_size": 20,
+    "footprint": { "width": 20, "depth": 20 }
+  },
+  "domain": "ground",
+  "size": "medium",
+  "max_life": 1500,
+  "collision_radius": 8,
+  "move_speed": 8,
+  "rotate_speed": 70,
+  "has_body": true,
+  "rvo": { "outer_radius": 8, "inner_radius": 4, "size": "l", "collider_priority": 6, "priority": 0.006 },
+  "price": { "supply": 100, "upgrade_supply": 50 },
+  "experience": {
+    "upgrade_exp": [650, 1400, 2200, 3000, 3800, 4600, 5400, 6200],
+    "loot_exp": [100, 200, 300, 400, 500, 600, 700, 800, 900]
+  },
+  "core_score": [100, 100, 100, 100, 100, 100, 100, 100, 100],
+  "skill_slots": {
+    "main": {
+      "order": 0,
+      "role": "main",
+      "scheduling": { "kind": "primary" },
+      "topology": { "layout": "single", "indices": [0], "per_skill": 1 },
+      "skill": { "...": "内联 SkillSpec，见 skills.md" }
+    }
+  },
+  "technologies": {
+    "long_barrel": {
+      "supply": 200,
+      "effects": [{ "type": "stat_modifiers", "attack_range_add": 40 }]
     }
   }
 }
 ```
 
-## 通用战斗字段
+#### 单位底盘、经济与挂载字段
 
-武器技能逻辑定义在独立分片 [`data/skills.json`](skills.md) 中，单位条目通过 `skill_slots` 挂载技能槽；旧内联字段（`main_skill`、`attack`、`extra_weapons`、顶层 `explosion`、`ammo_pools`）已被移除，出现任一旧字段将在加载期直接拒绝。
+| 字段 | 类型 | 要求 | 说明 |
+| --- | --- | --- | --- |
+| `deployable` | `bool` | 必填 | 是否为商店/布局可直接部署的基础单位；`false` 表示仅能由产兵或召唤衍生的单位。 |
+| `footprint` | `{ width, depth }` | 可部署单位必填 | 单位部署格占地宽深（米）；衍生单位可省略。 |
+| `research_limit` | `u32` | 可选 | 本单位同时可研究的科技上限；省略时回退至 `rules/world.json` 的 `default_research_limit`。 |
+| `formation` | `{ members, slot_size, footprint }` | 必填 | 编队成员数 `members`、单成员网格槽位尺寸 `slot_size`（米）与编队生成占地 `footprint`。 |
+| `domain` | `"ground"` \| `"air"` | 必填 | 单位基础空间域。 |
+| `size` | `"small"` \| `"medium"` \| `"huge"` | 必填 | 单位体型分级，供 `UnitFilter` 匹配与巨型单位绕塔路径判定使用。 |
+| `max_life` | `i64` | 必填 | 未经修正的 1 级单成员最大生命值。 |
+| `collision_radius` | 小数（米） | 必填 | 移动、射程判定与受击检测使用的碰撞半径。 |
+| `move_speed` | 小数（米/秒） | 必填 | 基础移动速度。 |
+| `rotate_speed` | 小数（度/秒） | 必填 | 单位底盘转向速度。 |
+| `has_body` | `bool` | 必填 | 是否具备独立炮塔/车身分离结构。 |
+| `free_move` | `bool` | 可选（默认 `false`） | 移动时是否可无视当前朝向直接以全速行进。 |
+| `mech_search` | `bool` | 可选（默认 `false`） | 单位自身是否运行独立索敌（移动跟随该索敌且不由技能槽改写）。 |
+| `underground` | `{ enter, exit, exit_keep, attack_range }` | 可选 | 仅当单位具备固有潜地移动能力时声明：潜入时长（秒）、破土时长（秒）、破土后维持隐匿时长（秒）及潜地态射程（米）。 |
+| `rvo` | `{ outer_radius, inner_radius, size, collider_priority, priority }` | 必填 | 局部避障（RVO）内外半径（米）、体型档（`xs`/`s`/`m`/`l`/`xl`/`xxl`）、碰撞优先级与避让权重。 |
+| `price` | `{ supply, upgrade_supply, unlock_supply?, wears_equipment? }` | 可部署单位必填 | 购买/升级/解锁费用（补给）及是否可穿戴装备（`wears_equipment` 默认 `true`）。 |
+| `experience` | `{ upgrade_exp: i64[], loot_exp: i64[] }` | 必填 | 按等级升序排列的升级经验表与击杀掉落经验表。 |
+| `core_score` | `i32[]` | 必填 | 战后单名存活成员按等级升序排列的核心伤害分值表。 |
+| `skill_slots` | `Map<slot_id, SkillSlotSpec>` | 必填 | 宿主内唯一键映射的技能槽，含恰好 1 个 `role: "main"` 主槽与 `0..N` 个 `role: "extra"` 副槽；每个非 `join_group` 槽位直接内联 `skill` 对象，`join_group` 槽位省略 `skill` 并继承 `target_slot` 技能。详见 [`skills.md`](skills.md)。 |
+| `technologies` | `Map<tech_slug, TechSpec>` | 可选 | 本单位可研发的科技表，每条声明 `supply: i32`、可选 `emp_immune: bool`（默认 `false`）与 `effects: Effect[]`（见 [`skills.md`](skills.md#统一效果原语effects)）。 |
+| `behaviors` | `BehaviorMachine[]` | 可选 | 仅作用于本单位的私有 `behaviors_v2` 状态机列表（如绑定本单位特定槽位的阈值或血量抢占状态机）；声明非空 `behaviors` 时包清单须包含 `"behaviors_v2"` 能力。详见 [`fsm.md`](fsm.md)。 |
 
-| 字段 | 含义 |
-| --- | --- |
-| 映射键、`id` | 分别对应布局中的规范单位名与 MCFR 中的 `unit_type_id`。 |
-| `skill_slots` | 单位声明的技能槽映射（键为宿主内唯一 `slot_id`），包含恰好 1 个 `role: "main"` 主槽与 0..N 个 `role: "extra"` 副槽；每个槽位绑定 `data/skills.json` 中的 `skill` slug、更新顺序 `order`、解锁条件 `unlock`、初始状态 `initial_state`、传送延迟 `deferred_on_travel`、跨槽调度 `scheduling`、炮口硬件拓扑 `topology`、可选 `join_group` 覆写 `overrides` 与策略 `policy`。完整契约见 [`skills.md`](skills.md)。 |
-| `formation.members` | 单个编队创建的机甲成员数量。 |
-| `formation.slot_size` | 成员网格槽位尺寸，用于推导编队行列数。 |
-| `formation.footprint` | 单位卡牌基础宽深，用于生成各成员相对坐标。 |
-| `domain` | 单位所处空间域：`ground`（地面）或 `air`（空中）。 |
-| `size` | 用于目标筛选与匹配的单位体型分级。 |
-| `rvo` | 局部采样避障（RVO）所需的内外半径、体型、碰撞优先级与避让权重。 |
-| `free_move` | 移动时是否可无视朝向直接以全速行进。省略表示 `false`。 |
-| `max_life` | 未经修正的 1 级单机甲最大血量。 |
-| `collision_radius` | 移动、射程判定与受击检测使用的机甲碰撞半径。 |
-| `move_speed`、`rotate_speed` | 机甲移动速度与主体转向速度。 |
-| `has_body` | 单位是否具有独立的机甲主体（炮塔/车身分离）。 |
-| `mech_search` | 单位自身是否运行独立索敌（移动跟随该索敌且不由技能改写）；省略表示 `false`。 |
-| `independent_aim` | 主武器是否接收独立于机甲主体朝向的瞄准方向。仅具备机甲主体的单位携带此字段；省略表示不适用。 |
-| `underground` | 仅当单位支持潜地移动时存在：潜地时长（`enter`）、破土时长（`exit`）、破土阶段保持隐匿的时长（`exit_keep`）及潜地态射程（`attack_range`）；潜地期间按配置隐匿并切换潜地射程，破土后在 `exit_keep` 窗口内维持隐匿。 |
+#### 编队成员网格排布规则
 
-编队行列数由 `members`、`slot_size` 与 `footprint` 推导：列数为 `footprint.width / slot_size`，行数为容纳全部成员所需的行数。旋转编队不会按转置后的宽深重新切分行列，`MechPositionManager.CalculateMechLocalPosition` 是在宽深互换的占地矩形上交换行列计数排布，即旋转后的行数为未旋转时的列数（例如旋转后的 Fang 排成 3 列 × 6 行，而非 2 列 × 9 行）。两种排布应用相同的单成员抖动偏移。网格及其抖动先按 `+z` 朝向生成，再随编队朝向整体旋转：蓝方主战区不旋转，红方旋转半圈，侧翼部署则旋转四分之一圈并面向战场中央（左侧翼朝向 `+x`，右侧翼朝向 `-x`，不论部署方阵营）。抖动常量、成员随机数流、更新顺序与身份编号分配属于内核机制；真机录制器在 `S(0)` 按阵营、世界 `z`、世界 `x` 顺序分配部署单位 ID，编队成员列表保持原生槽位顺序，首帧更新期间衍生的单位排在全部部署单位之后且无原生编队归属。详见 [MCFR 身份编号与平局规则](../mcfr/mcfr.md#身份编号与平局规则)。
+编队行列数由 `formation.{members, slot_size, footprint}` 推导：列数为 `footprint.width / slot_size`，行数为容纳全部成员所需的行数。旋转编队时不在转置宽深上重切列数，而是在宽深互换的占地矩形上交换行列计数排布（旋转后的行数为未旋转时的列数），并对两种排布应用相同的单成员抖动偏移。网格与抖动先在 `+z` 局部朝向生成，再随编队部署朝向整体旋转：蓝方主战区不旋转，红方旋转 `180°`，左侧翼朝向 `+x`，右侧翼朝向 `-x`。抖动常量、成员随机数流、更新顺序与录制编号分配属于内核契约，见 [`architecture.md`](../simulation/architecture.md) 与 [`mcfr.md`](../mcfr/mcfr.md#身份编号与平局规则)。
 
-`independent_aim` 仅对具有独立机甲主体的单位有意义；无主体单位不存在可供对照的主体朝向，因此该字段必须省略。
+---
 
-## 武器拓扑与技能挂载
+### 建筑单文件 `rules/entities/structures/<structure>.json`
 
-单位的炮口硬件拓扑（`layout`、`indices`、`per_skill`、`fusillade`、`allow_same_target`、`rotation_speed`、`mount`、`arcs`、`fixed_to_body`、`default_rotation_search`）、跨槽调度策略（`primary`、`independent`、`join_group`、`side_arm`、`transient_preemptive`、`fsm_controlled`）与技能投射管线（`targeting`、`cadence`、`delivery`、`impact`、`effects`）统一由 [`skills.md`](skills.md) 规范，不再内联于单位条目中。
+建筑以 `kind` 区分两类形态：
 
-## 量纲与数值边界
+#### 1. 基地能量塔（`kind: "tower"`）
 
-配置值统一采用米、秒、度表示，不附带单位后缀。空间量须量化到 `1 mm`，时间量须量化到 `0.0005 s`，角度量须量化到 `0.001°`。激光/控制光束的无量纲倍率须为正有限实数。底层 Q32.32 定点表示与运算次序归模拟器内核私有。
+由 `rules/world.json` 的 `tower_slots` 索引并在每张地图的 `rules/maps/<map>.json` 中声明具体落点与注册顺序：
 
-## 模拟器读取的配置
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `kind` | `"tower"` | 固定标记。 |
+| `footprint` | `{ width, depth }` | 占地尺寸（米）。 |
+| `local_position` | `{ x, y }` | 蓝方视角基准坐标（用于布局与 UI 定位）。 |
+| `max_life` | `i64` | 0 级基础生命值（升级加成读取 `world.json` 的 `tower_levels`）。 |
+| `exp` | `i64` | 被摧毁时提供的经验值。 |
+| `radius` | 小数（米） | 碰撞与受击半径。 |
+| `collision_enabled` | `bool` | 是否启用碰撞。 |
 
-引擎在运行时从外部加载的 [`ModPack`](pack.md)（`packs/<id>/data/`，支持叠加叠层包）装配静态目录，核心二进制不内嵌具体规则包数据。`SimulationCatalog` 从与文档校验同一份目录编译出单位、技能、能量塔与地图配置。严格路径上拒绝与当前加载包 `compat_build`（缺省为 `pack_version`）不匹配的文档（历史文档须先经 [`mechcore migrate`](../mechcore/migrate.md) 迁移）。加载目录本身不保证模拟器已覆盖所有机制：需要未支持编队生成器或技能拓扑组合的战斗会按名拒绝。
+#### 2. 可部署防御建筑（`kind: "fortification"`）
+
+承载城墙与炮台类建筑：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `kind` | `"fortification"` | 固定标记。 |
+| `footprint` | `{ width, depth }` | 整体部署占地（米）。 |
+| `segment_offsets` | `f64[]` | 多段建筑沿横轴的相对偏移列表（米）。 |
+| `recovers`、`sell_supply` | `i32` | 回收与出售返还补给。 |
+| `count` | `u32` | 单次部署生成的建筑段数。 |
+| `max_life`、`durability`、`exp` | 整数 | 单段最大生命、耐久（`-1` 表示无限）与掉落经验。 |
+| `block_width`、`space`、`grid_column_count`、`grid_row_count`、`real_row_count` | 整数 | 网格与阻挡排布参数。 |
+| `rotate_speed` | 小数（度/秒） | 炮塔转向速度。 |
+| `collider_priority`、`default_visibility` | 整数 | 寻路碰撞优先级与初始可见性。 |
+| `radius`、`path_radius` | 小数（米） | 受击半径与寻路避障半径（十进制米，经向零截断量化为 Q32.32）。 |
+| `special_damage_reduce_rate` | 小数 | 特殊减伤倍率。 |
+| `has_durability`、`can_be_bought`、`can_be_sold`、`affected_by_tower_buff`、`enable_search_target`、`quick_search_target` | `bool` | 建筑行为标志。 |
+| `skill_slots` | `Map<slot_id, SkillSlotSpec>` | 可选（炮台类建筑声明至多 1 个 `role: "main"` 槽位，内联 `skill`，受 [`skills.md`](skills.md#防御建筑宿主约束) 白名单约束）。 |
+
+---
+
+### 装置单文件 `rules/entities/contraptions/<contraption>.json`
+
+按 `category` 标记联合区分三类战场装置，全部空间与时间参数采用可读十进制（米、秒、倍率）：
+
+- **`category: "shield"`**：`supply`、`energy`（护盾总能量）、`radius`（米）、`area_shape`（`"circle"`）。
+- **`category: "missile"`**：`supply`、`count`、`damage`、`max_life`、`trigger_range`（米）、`splash_radius`（米）、`speed`（米/秒）、`interceptible`（bool）、`can_attack_structures`（bool）、`area_shape`、可选 `buff`（[`BuffSpec`](skills.md#共享结构定义)）。
+- **`category: "interceptor"`**：`supply`、`footprint`、`max_life`、`exp`、`slot_size`、`path_radius`、`collider_priority`、`area_shape`、`intercept`（`{ attack, range_min, range_max, prepare_time, interval, cooling_time, rise_interval, decline, lower_limit, rise, probability }`）。
+
+---
 
 ## 规范形式
 
-每份目录为每个单位保留唯一条目，以规范蛇形命名（`snake_case`）为键并按字典升序排列；单位名称与数字 ID 在同一构建内均唯一。
+- 每个实体文件名为 `<slug>.json`，`slug` 全包同类别内唯一；
+- 单位内 `skill_slots` 按 `order` 升序排列，`technologies` 按 `tech_slug` 字典序排列；
+- 等级索引数组从 Lv1 起升序排列；炮口 `indices` 与 `arcs` 严格保持硬件声明顺序；
+- 所有可选布尔字段值为 `false` 时省略（`deployable`、`has_body` 与防御建筑显式标志除外）；所有量纲采用米、秒、度与无量纲小数倍率。
 
-数组顺序承载语义：武器 `indices` 与对应 `arcs` 严格保持炮口声明顺序；各槽位按 `order` 升序参与初始化与更新；按等级索引的数组从最低等级升序排列；编队成员顺序与 MCFR 身份顺序遵循[身份编号与平局规则](../mcfr/mcfr.md#身份编号与平局规则)。
+---
 
 ## 排除字段
 
-本配置仅描述单个单位的静态基线，不承载驱动战斗的运行时机制：
+- **实体数字 ID 与展示文案**：不包含 `id`、`localization` 或展示用 `name`（分别归 `compat/native_ids.json` 与 `assets/i18n/`）；
+- **冗余或无效三态字段**：不保留恒为 `false` 的旧式 `independent_aim` 字段及旧版顶层内联 `attack` / `extra_weapons` / `main_skill`；
+- **运行时状态与修正折叠**：布局、科技、装备、专精与增益在运行时动态叠加，不预先折叠至底盘基线；
+- **内核算法细节**：时钟步长、Q32.32 运算顺序、随机数流与身份分配算法归模拟器内核私有。
 
-- **模拟时钟、数值精度与随机数实现**：归内核所有，原生 Q32.32 表示与运算顺序亦同。
-- **布局、科技、状态与装备**：均在运行时对单位施加修正；预先折叠会破坏基线语义。
-- **抖动常量、成员随机数流、更新顺序与身份分配**：属于内核公共机制，不在单单位配置中重复声明。
-- **仅限研究的诊断字段**。
-- **单单位级版本字段**：`schema_version` 与 `build` 统一声明在目录根节点。
-- **组合形态的攻击路径类型**：不引入 `grouped_projectile` 等组合类型；单/多发由 `path.count` 表达，近战/远程由 `melee` 表达，编组或齐射由武器拓扑表达。
+---
 
 ## 待决问题
 
-**省略字段是否允许表示不同于默认值的第三语义？** 目前 `independent_aim` 是唯一例外：省略代表单位没有可供对照的独立机甲主体，这与显式 `false` 语义不同；其余所有省略字段均等价于其默认值。需要决定本 Schema 是正式接纳这一模式并显式记录规则，还是为 `independent_aim` 引入明确的三态取值。
+无。

@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::ControlFlow;
 
-use mechcore_document::build_catalog::UnitDomain;
+use mechcore_document::pack_rules::UnitDomain;
 use mechcore_document::{CompiledCatalog, Layout};
 use mechcore_mcfr::{
     AbortReason, BuffDataKind, BuffDataRef, BuffState, BuildingIdentity, BuildingKind,
@@ -1172,13 +1172,13 @@ struct OpenBuff {
 impl UnitBuilder {
     fn from_identity(catalog: &CompiledCatalog, layout: &Layout, identity: &UnitIdentity) -> Self {
         let kind = unit_kind_with(catalog, identity.unit_type_id);
-        let spec = catalog.raw.units.get(&kind);
-        let air = spec.is_some_and(|s| s.domain == UnitDomain::Air);
+        let profile = catalog.unit_timeline_profile(&kind);
+        let air = profile.is_some_and(|p| p.domain == UnitDomain::Air);
         #[allow(
             clippy::cast_possible_truncation,
             reason = "collision radius in cm stays well inside i64"
         )]
-        let radius = spec.map_or(0, |s| (s.collision_radius * 100.0).round() as i64);
+        let radius = profile.map_or(0, |p| (p.collision_radius * 100.0).round() as i64);
         let formation = match identity.origin {
             UnitOrigin::Deployed { formation_id } => Some(formation_id),
             UnitOrigin::Summon { .. } | UnitOrigin::Produced { .. } => None,
@@ -1888,33 +1888,20 @@ fn fallback_building_identity(
     catalog: &CompiledCatalog,
     building_type_id: u32,
 ) -> (BuildingCategory, String, Option<i32>, Option<u64>) {
-    if let Some(tower) = catalog
-        .raw
-        .tower
-        .buildings
+    if let Some((slug, _)) = catalog
+        .ids
+        .towers
         .iter()
-        .find(|b| b.team_id == 0 && b.building_type_id == building_type_id)
+        .find(|(_, id)| **id == building_type_id)
     {
-        let name = catalog
-            .raw
-            .tower
-            .local_positions
-            .iter()
-            .find(|lp| {
-                (f64::from(lp.position.x) - tower.position.x).abs() < 1e-6
-                    && (f64::from(lp.position.y) - tower.position.z).abs() < 1e-6
-            })
-            .or_else(|| {
-                let slot = i32::try_from(building_type_id.checked_sub(1)?).ok()?;
-                catalog
-                    .raw
-                    .tower
-                    .local_positions
-                    .iter()
-                    .find(|lp| lp.index == slot)
-            })
-            .map_or_else(|| format!("tower_{building_type_id}"), |lp| lp.name.clone());
-        return (BuildingCategory::Tower, name, None, None);
+        return (BuildingCategory::Tower, slug.clone(), None, None);
+    }
+    if let Some(slot_idx) = building_type_id
+        .checked_sub(1)
+        .and_then(|v| usize::try_from(v).ok())
+        && let Some(slug) = catalog.rules.world.tower_slots.get(slot_idx)
+    {
+        return (BuildingCategory::Tower, slug.clone(), None, None);
     }
     (
         BuildingCategory::Construction,
@@ -1925,13 +1912,7 @@ fn fallback_building_identity(
 }
 
 fn missile_contraption_kind(catalog: &CompiledCatalog) -> Option<String> {
-    catalog.raw.contraptions.iter().find_map(|(name, spec)| {
-        matches!(
-            spec,
-            mechcore_document::build_catalog::ContraptionSpec::Missile { .. }
-        )
-        .then(|| name.clone())
-    })
+    catalog.missile_contraption_slug().map(str::to_owned)
 }
 
 impl BuildingBuilder {

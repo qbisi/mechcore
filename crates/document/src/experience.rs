@@ -1,17 +1,17 @@
 //! How much experience fills a formation's level.
 //!
-//! Each unit's `experience` in [`BuildCatalog`] holds its level table. A
+//! Each unit's `experience` in [`PackRules`] holds its level table. A
 //! level's bar is full at the threshold for advancing to the next level, which
 //! is the `maximum` in a formation's `exp: current/maximum`.
 
 use std::collections::BTreeMap;
 
 use crate::CompiledCatalog;
-use crate::build_catalog::BuildCatalog;
+use crate::pack_rules::PackRules;
 
-pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Result<BTreeMap<String, Vec<i32>>, String> {
+pub(crate) fn from_pack_rules(rules: &PackRules) -> Result<BTreeMap<String, Vec<i32>>, String> {
     let mut table = BTreeMap::new();
-    for (name, unit) in &raw.units {
+    for (name, unit) in &rules.units {
         let levels = unit
             .experience
             .upgrade_exp

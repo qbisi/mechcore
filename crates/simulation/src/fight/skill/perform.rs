@@ -1,6 +1,9 @@
+//! Blow release dispatch, projectile burst scatter generation, pre-flight
+//! climb scaling, and projectile launch.
+
 use super::*;
 
-/// Projectile spawn origin and attacker parameters for creation.
+/// Projectile spawn origin and attacker parameters for launch.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::fight) struct Launch {
     pub(in crate::fight) owner: FightActorRef,
@@ -12,75 +15,15 @@ pub(in crate::fight) struct Launch {
     pub(in crate::fight) z_q32: i64,
     pub(in crate::fight) speed: i64,
     pub(in crate::fight) life: i64,
-    /// Whether an interceptor may take it out of the air: the skill's
-    /// `canBeIntercept`.
-    pub(in crate::fight) interceptible: bool,
     pub(in crate::fight) lock_target: bool,
-    /// How high the projectile climbs before it flies, in space units.
+    /// Pre-flight vertical climb ceiling, in space units.
     pub(in crate::fight) climb: i64,
-    /// Attacker's effective attack range used to scale pre-flight climb height.
+    /// Effective attack range used for launch reach.
     pub(in crate::fight) range: i64,
 }
 
 impl Simulation {
-    /// Count properties affected by the owner's technology data, including
-    /// extra skills sharing that data.
-    pub(in crate::fight) fn projectile_counts(
-        &self,
-        owner: FightActorRef,
-    ) -> Vec<(SkillRef, usize)> {
-        std::iter::once(SkillSlot::Main)
-            .chain((0..self.skills(owner).extras.len()).map(SkillSlot::Extra))
-            .map(|slot| SkillRef { owner, slot })
-            .filter(|&skill_ref| self.skill(skill_ref).kind == SkillKind::Projectile)
-            .map(|skill_ref| {
-                let count = self
-                    .skill_attacker(skill_ref)
-                    .expect("an owner's skill exists")
-                    .projectile_count();
-                (skill_ref, count)
-            })
-            .collect()
-    }
-
-    /// Dispatch the count properties' data-change listeners after a source
-    /// writes or withdraws its corrections.
-    pub(in crate::fight) fn refresh_projectile_performers(
-        &mut self,
-        counts: Vec<(SkillRef, usize)>,
-    ) {
-        for (skill_ref, before) in counts {
-            let after = self
-                .skill_attacker(skill_ref)
-                .expect("an owner's skill exists")
-                .projectile_count();
-            if before != after {
-                self.prepare_projectile_performer(skill_ref);
-            }
-        }
-    }
-
-    /// Rebuilds the projectile performer whenever a skill's projectile count
-    /// changes.
-    pub(in crate::fight) fn prepare_projectile_performer(&mut self, skill_ref: SkillRef) {
-        // Every skill made from this row listens to the same count property.
-        // A skill joined from another row has its own property and listener.
-        for slot in 0..self.skill(skill_ref).group_size().max(1) {
-            if self.skill(skill_ref).joined(slot).is_some() {
-                continue;
-            }
-            let skill = self.skill_mut(skill_ref).group_skill_mut(slot);
-            let attacking = !skill.performer.done();
-            skill.performer = Performer::Projectile {
-                pending: Vec::new(),
-                restart: attacking,
-                evenly: None,
-            };
-        }
-    }
-
-    /// Steps a projectile burst performer: a freshly replaced performer starts
-    /// without counting a new blow; an active performer releases due shots.
+    /// Releases burst projectiles due at or before `step`.
     pub(in crate::fight) fn perform_projectile_burst(
         &mut self,
         skill_ref: SkillRef,
@@ -88,27 +31,6 @@ impl Simulation {
         step: u64,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        if let Performer::Projectile { restart, .. } =
-            &mut self.skill_mut(skill_ref).group_skill_mut(slot).performer
-            && std::mem::take(restart)
-        {
-            let skill = self.skill(skill_ref).group_skill(slot);
-            let target = skill
-                .attack_target()
-                .or(skill.lock_target)
-                .ok_or_else(|| Error::new("a replacement projectile performer has no target"))?;
-            if slot == 0 {
-                self.start_projectile_burst(skill_ref, target, step, events)?;
-            } else {
-                self.release_standalone_projectile(
-                    skill_ref.owner.id(),
-                    slot,
-                    target,
-                    step,
-                    events,
-                )?;
-            }
-        }
         let due = self
             .skill_mut(skill_ref)
             .group_skill_mut(slot)
@@ -122,7 +44,6 @@ impl Simulation {
 
     /// Releases a wound-up blow at its attack point, returning whether the
     /// attack-point check rejected it.
-    #[allow(clippy::too_many_lines)]
     pub(in crate::fight) fn release(
         &mut self,
         skill_ref: SkillRef,
@@ -132,11 +53,7 @@ impl Simulation {
             .skill(skill_ref)
             .pending()
             .ok_or_else(|| Error::new("attack release has no pending action"))?;
-        let release_attackable_invalid =
-            self.bodyless_attackable_invalid(skill_ref, pending.target);
-        if release_attackable_invalid {
-            // Recheck attackability and target angle at the attack point; a
-            // failed check skips release so the skill and motion can exit.
+        if self.bodyless_attackable_invalid(skill_ref, pending.target) {
             let skill = self.skill_mut(skill_ref);
             skill.set_pending(None);
             skill.set_phase(FightSkillPhase::Idle);
@@ -146,21 +63,12 @@ impl Simulation {
         let skill = self.skill_mut(skill_ref);
         let kind = skill.kind;
         skill.set_pending(None);
-        skill.fire_round();
-        // Count the blow as it starts.
         skill.attack_count += 1;
         skill.total_attack_count += 1;
-        if let FightActorRef::Unit(actor_id) = skill_ref.owner {
-            self.fsm_slot_blow_committed(actor_id, skill_ref.slot)?;
-        }
-        let skill = self.skill_mut(skill_ref);
-        // Backswing duration was cached at blow start; a blow without backswing
-        // completes once its performer finishes.
         skill.attacking_unfinished = backswing_steps == 0;
         skill.set_backswing_finish_step(
             (backswing_steps > 0).then(|| pending.step.saturating_add(backswing_steps)),
         );
-        // Stay in Attack phase until a check fails or the attack ends.
         skill.set_phase(FightSkillPhase::Attack);
         if self.attack_start_interrupted(skill_ref, None) {
             self.finish_attacking(skill_ref);
@@ -171,7 +79,7 @@ impl Simulation {
                 let actor_id = skill_ref
                     .owner
                     .unit_id()
-                    .ok_or_else(|| Error::new("a construction's sweep is not supported"))?;
+                    .ok_or_else(|| Error::new("only units can execute sweep attacks"))?;
                 let actor = &self.actors[&actor_id];
                 let aimed = actor
                     .skills
@@ -180,7 +88,6 @@ impl Simulation {
                     .or(actor.skills.main.lock_target);
                 let sweep = super::super::sweep::Sweep::starting(
                     &actor.rules.attack,
-                    actor.sweep_intensify(),
                     aimed,
                     actor.skills.main.total_attack_count,
                 );
@@ -195,20 +102,12 @@ impl Simulation {
                     self.update_sweep(actor_id, events)?;
                 }
             }
-            SkillKind::Suicide => self.fsm_release_skill(skill_ref, events)?,
-            SkillKind::Around => self.around_effect(skill_ref, pending.target, events)?,
-            // Support skills deal no direct blow; their production line spawns units.
-            SkillKind::Support => {}
             SkillKind::Strike => {
-                let actor_id = skill_ref.owner.unit_id().ok_or_else(|| {
-                    Error::new("a construction's skill that strikes is not supported")
-                })?;
-                match skill_ref.slot {
-                    SkillSlot::Main => self.direct_effect(actor_id, pending.target, 0, events)?,
-                    SkillSlot::Extra(_) => {
-                        self.extra_direct_effect(skill_ref, pending.target, events)?;
-                    }
-                }
+                let actor_id = skill_ref
+                    .owner
+                    .unit_id()
+                    .ok_or_else(|| Error::new("only units can execute direct strikes"))?;
+                self.direct_effect(actor_id, pending.target, 0, events)?;
             }
             SkillKind::Laser => self.release_beam(skill_ref, pending.target, events)?,
             SkillKind::Projectile => {
@@ -218,30 +117,8 @@ impl Simulation {
                 self.control_effect(skill_ref, 0, events)?;
             }
         }
-        if !matches!(kind, SkillKind::Projectile | SkillKind::Sweep) {
-            self.perform_skill_attack(skill_ref, 0)?;
-        }
         self.finish_attacking(skill_ref);
         Ok(false)
-    }
-
-    /// Notifies unit attack listeners after each successful skill effect
-    /// (on each burst release, or upon sweep completion).
-    pub(in crate::fight) fn perform_skill_attack(
-        &mut self,
-        skill_ref: SkillRef,
-        slot: usize,
-    ) -> Result<()> {
-        let source_slot = match (skill_ref.slot, self.skill(skill_ref).joined(slot)) {
-            (SkillSlot::Main, Some(joined)) => {
-                super::super::fsm::EventSlot::JoinedExtra(joined.extra_weapon_index)
-            }
-            (skill_slot, _) => super::super::fsm::EventSlot::Skill(skill_slot),
-        };
-        if let FightActorRef::Unit(unit) = skill_ref.owner {
-            self.fsm_on_attack(unit, source_slot)?;
-        }
-        Ok(())
     }
 
     /// Marks a zero-backswing blow cycle finished once its performer completes
@@ -254,8 +131,6 @@ impl Simulation {
         }
     }
 
-    /// A laser skill's blow, the skill's own: the `attack_count`th of its
-    /// attack, at what it fires at.
     fn release_beam(
         &mut self,
         skill_ref: SkillRef,
@@ -278,37 +153,17 @@ impl Simulation {
         step: u64,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        let target_view = self
+        let _target_view = self
             .fight_actor(target)
             .ok_or_else(|| Error::new("projectile target is absent"))?;
-        let target_x_q32 = target_view.x_q32;
-        let target_z_q32 = target_view.z_q32;
         let attacker = self
             .skill_attacker(skill_ref)
             .ok_or_else(|| Error::new("projectile owner is absent"))?;
         let attack = attacker.attack;
-        if let AttackPath::Projectile {
-            evenly_allocate_targets: true,
-            extra_search_range,
-            ..
-        } = attack.path
-        {
-            return self.start_evenly_allocated_burst(
-                skill_ref,
-                target,
-                (target_x_q32, target_z_q32),
-                crate::rules::metres_q32(extra_search_range),
-                step,
-                events,
-            );
-        }
+        // Future hook: evenly allocated multi-target bursts dispatch here.
         let count = attacker.projectile_count();
         let interval = attacker.projectile_interval_steps();
         let radius = attacker.projectile_target_offset_radius();
-        // A standalone skill fires its own weapons (`weapons_per_skill`); any
-        // other fires all unit weapons. Projectiles alternate across two
-        // weapons only when `random_target_range > 0` splits scatter offsets
-        // between two weapons; otherwise the burst fires from weapon 0.
         let weapon_count = usize::try_from(if attack.weapons.layout == WeaponLayout::Standalone {
             attack.weapons.per_skill
         } else {
@@ -320,21 +175,8 @@ impl Simulation {
         } else {
             1
         };
-        // An extra skill fires from the first of its row's weapons it was
-        // made for.
-        let (first_weapon, skill_slot) = (
-            match skill_ref.slot {
-                SkillSlot::Main => 0,
-                SkillSlot::Extra(index) => self.skills(skill_ref.owner).extras[index].weapon,
-            },
-            self.skill_slot(skill_ref),
-        );
-        let source_y = self
-            .skill_attacker(skill_ref)
-            .ok_or_else(|| Error::new("projectile owner is absent"))?
-            .y;
-        // `OnStartFirstPerform` prepares the burst's points about where the
-        // skill aims at its target (`CalculateAttackPosition`).
+        let skill_slot = self.skill_slot(skill_ref);
+        let source_y = attacker.y;
         let (aimed_x_q32, aimed_y_q32, aimed_z_q32) =
             self.attack_position(skill_ref.owner, skill_slot, target, 0, true)?;
         let climb_target = (aimed_x_q32, aimed_z_q32, aimed_y_q32);
@@ -361,344 +203,17 @@ impl Simulation {
                     offset_z_q32: z,
                     climb_target,
                     aims_at_release: radius == 0,
-                    targetless: false,
-                    weapon_index: first_weapon + index % turns,
+                    weapon_index: index % turns,
                     skill_slot,
                 });
         let first = releases
             .next()
             .ok_or_else(|| Error::new("projectile burst contains no release"))?;
-        let Performer::Projectile { pending, .. } = &mut self.skill_mut(skill_ref).performer else {
+        let Performer::Projectile { pending } = &mut self.skill_mut(skill_ref).performer else {
             return Err(Error::new("a burst needs a projectile performer"));
         };
         pending.extend(releases);
         self.release_pending_projectile(skill_ref, first, events)
-    }
-
-    /// Prepares an evenly-allocated projectile burst: collects enemies within
-    /// `attack_range + extra_search_range`, shuffles them with the team RNG,
-    /// distributes burst shots evenly with random remainder picks, and draws
-    /// scatter offsets for each release (resolved at launch by
-    /// [`Simulation::allocate_evenly`]).
-    fn start_evenly_allocated_burst(
-        &mut self,
-        skill_ref: SkillRef,
-        target: FightActorRef,
-        target_q32: (i64, i64),
-        extra_range_q32: i64,
-        step: u64,
-        events: &mut Vec<Event>,
-    ) -> Result<()> {
-        let source = self
-            .skill_attacker(skill_ref)
-            .ok_or_else(|| Error::new("projectile owner is absent"))?;
-        let (team, x_q32, z_q32) = (source.team, source.x_q32, source.z_q32);
-        let self_radius_q32 = space_to_q32(source.radius);
-        let range_q32 = space_to_q32(source.attack_range).saturating_add(extra_range_q32);
-        let targets_accepted = source.targets;
-        let count = source.projectile_count();
-        let interval = source.projectile_interval_steps();
-        let radius_centimeters = i32::try_from(source.projectile_target_offset_radius() / 10)
-            .map_err(|_| Error::new("projectile target offset radius exceeds native range"))?;
-        let mut targets = self.range_targets(
-            team,
-            (x_q32, z_q32),
-            self_radius_q32,
-            range_q32,
-            targets_accepted,
-        );
-        let random = self
-            .team_random
-            .get_mut(&team)
-            .ok_or_else(|| Error::new("projectile owner team random stream is absent"))?;
-        // In-place shuffle swapping each index with a uniform draw across [0, len).
-        let len = i32::try_from(targets.len()).map_err(|_| Error::new("too many targets"))?;
-        for index in 0..targets.len() {
-            let drawn = usize::try_from(random.next_between_inclusive(0, len - 1))
-                .expect("a draw within the list is an index");
-            targets.swap(index, drawn);
-        }
-        // With none within reach the list is the skill's target alone,
-        // a building as a unit: an Abyss shelling a tower.
-        if targets.is_empty() {
-            targets.push(target);
-        }
-        let each = count.checked_div(targets.len()).unwrap_or(0);
-        let left = count - each * targets.len();
-        // `GetRandomTargetsByRemain`: each drawn from those not drawn yet
-        // (`RandomElementSync`).
-        let mut undrawn = targets.clone();
-        let mut drawn = Vec::with_capacity(left);
-        for _ in 0..left.min(undrawn.len()) {
-            let len = i32::try_from(undrawn.len()).map_err(|_| Error::new("too many targets"))?;
-            let index = usize::try_from(random.next_between_inclusive(0, len - 1))
-                .expect("a draw within the list is an index");
-            drawn.push(undrawn.remove(index));
-        }
-        let mut offsets = BTreeMap::<FightActorRef, Vec<(i64, i64)>>::new();
-        for _ in 0..each {
-            for &unit in &targets {
-                offsets
-                    .entry(unit)
-                    .or_default()
-                    .push(random_inside_sphere(random, radius_centimeters));
-            }
-        }
-        for &unit in &drawn {
-            offsets
-                .entry(unit)
-                .or_default()
-                .push(random_inside_sphere(random, radius_centimeters));
-        }
-        let skill_slot = self.skill_slot(skill_ref);
-        let first_weapon = match skill_ref.slot {
-            SkillSlot::Main => 0,
-            SkillSlot::Extra(index) => self.skills(skill_ref.owner).extras[index].weapon,
-        };
-        // `OnStartFirstPerform` hands `Prepare` where the skill aims at its
-        // target (`CalculateAttackPosition`, in three dimensions), which it
-        // keeps as `lastAttackPos` while that is still the origin `Reset` left.
-        let first_aim = self.attack_position(skill_ref.owner, skill_slot, target, 0, true)?;
-        let Performer::Projectile {
-            pending, evenly, ..
-        } = &mut self.skill_mut(skill_ref).performer
-        else {
-            return Err(Error::new("a burst needs a projectile performer"));
-        };
-        *evenly = Some(Box::new(EvenlyAllocated {
-            targets,
-            offsets,
-            weapon: 0,
-            last_attack: first_aim,
-            last_target: None,
-        }));
-        // What each projectile fires at is taken as it leaves.
-        let placeholder = |index: usize| PendingProjectileRelease {
-            step: step.saturating_add(interval.saturating_mul(index as u64)),
-            target_kind: target.kind(),
-            target: target.id(),
-            target_x_q32: target_q32.0,
-            target_y_q32: 0,
-            target_z_q32: target_q32.1,
-            offset_x_q32: 0,
-            offset_z_q32: 0,
-            climb_target: (target_q32.0, target_q32.1, 0),
-            aims_at_release: false,
-            targetless: false,
-            weapon_index: first_weapon,
-            skill_slot,
-        };
-        pending.extend((1..count).map(placeholder));
-        self.release_pending_projectile(skill_ref, placeholder(0), events)
-    }
-
-    /// Queries all fully visible opposing actors in team quadtrees within
-    /// `range_q32` edge-to-edge of `point` (including constructions and towers
-    /// present in the team trees).
-    pub(in crate::fight) fn range_targets(
-        &self,
-        team: u32,
-        (x_q32, z_q32): (i64, i64),
-        self_radius_q32: i64,
-        range_q32: i64,
-        accepted: AttackTargets,
-    ) -> Vec<FightActorRef> {
-        self.target_quadtrees
-            .iter()
-            .filter(|(side, _)| **side != team)
-            .flat_map(|(_, tree)| tree.query_square(x_q32, z_q32, range_q32.saturating_mul(2)))
-            .filter(|&candidate| {
-                let Some(view) = self.fight_actor(candidate) else {
-                    return false;
-                };
-                let distance = native_q32_magnitude(
-                    view.x_q32.saturating_sub(x_q32),
-                    view.z_q32.saturating_sub(z_q32),
-                )
-                .saturating_sub(space_to_q32(view.radius))
-                .saturating_sub(self_radius_q32);
-                view.alive
-                    && view.visibility == Visibility::Normal
-                    && accepted.accepts(view.domain)
-                    && fpoint_less_or_equal(distance, range_q32)
-            })
-            .collect()
-    }
-
-    /// `EvenlyAllocatedAttackTargetPositionController` as a projectile
-    /// leaves: `UpdateCurrentTarget` takes the first unit of its list that
-    /// lives, dropping the dead, and puts it last; `GetWeaponIndex` hands out
-    /// the two weapons in turn; `GetTargetPosition` aims at where the unit
-    /// stands now; and `GetAndDeletePositionOffsets` takes the unit's next
-    /// offset, none when its own have run out. A burst whose every unit is
-    /// gone fires on at nothing ([`Self::allocate_to_nothing`]). A burst
-    /// allocated otherwise leaves as it was scheduled.
-    fn allocate_evenly(
-        &mut self,
-        skill_ref: SkillRef,
-        pending: PendingProjectileRelease,
-    ) -> Result<PendingProjectileRelease> {
-        let alive = |simulation: &Self, target: FightActorRef| {
-            simulation
-                .fight_actor(target)
-                .is_some_and(|view| view.alive)
-        };
-        let Performer::Projectile {
-            evenly: Some(evenly),
-            ..
-        } = &self.skill(skill_ref).performer
-        else {
-            return Ok(pending);
-        };
-        let mut targets = evenly.targets.clone();
-        let current = loop {
-            if targets.is_empty() {
-                break None;
-            }
-            let first = targets.remove(0);
-            if alive(self, first) {
-                targets.push(first);
-                break Some(first);
-            }
-        };
-        let Some(current) = current else {
-            return self.allocate_to_nothing(skill_ref, pending);
-        };
-        // `GetTargetPosition`: where the skill aims at the unit
-        // (`CalculateAttackPosition`, reaching its extra search range too, on
-        // the ground), its offset added.
-        let extra_search_range_q32 = match self
-            .skill_attacker(skill_ref)
-            .ok_or_else(|| Error::new("projectile owner is absent"))?
-            .attack
-            .path
-        {
-            AttackPath::Projectile {
-                extra_search_range, ..
-            } => crate::rules::metres_q32(extra_search_range),
-            _ => 0,
-        };
-        let (aimed_x_q32, aimed_y_q32, aimed_z_q32) = self.attack_position(
-            skill_ref.owner,
-            pending.skill_slot,
-            current,
-            extra_search_range_q32,
-            false,
-        )?;
-        let Performer::Projectile {
-            evenly: Some(evenly),
-            ..
-        } = &mut self.skill_mut(skill_ref).performer
-        else {
-            unreachable!("checked above");
-        };
-        evenly.targets = targets;
-        let weapon = evenly.weapon;
-        evenly.weapon = usize::from(weapon == 0);
-        evenly.last_attack = (aimed_x_q32, aimed_y_q32, aimed_z_q32);
-        evenly.last_target = Some(current);
-        let (offset_x_q32, offset_z_q32) = match evenly.offsets.get_mut(&current) {
-            Some(offsets) if !offsets.is_empty() => {
-                let offset = offsets.remove(0);
-                if offsets.is_empty() {
-                    evenly.offsets.remove(&current);
-                }
-                offset
-            }
-            _ => (0, 0),
-        };
-        Ok(PendingProjectileRelease {
-            target_kind: current.kind(),
-            target: current.id(),
-            target_x_q32: aimed_x_q32.saturating_add(offset_x_q32),
-            target_y_q32: aimed_y_q32,
-            target_z_q32: aimed_z_q32.saturating_add(offset_z_q32),
-            offset_x_q32,
-            offset_z_q32,
-            climb_target: (aimed_x_q32, aimed_z_q32, aimed_y_q32),
-            weapon_index: pending.weapon_index + weapon,
-            ..pending
-        })
-    }
-
-    /// Fallback burst allocation when all candidate targets have died: reuses
-    /// the last aim point with a freshly drawn scatter offset and no target.
-    fn allocate_to_nothing(
-        &mut self,
-        skill_ref: SkillRef,
-        pending: PendingProjectileRelease,
-    ) -> Result<PendingProjectileRelease> {
-        let source = self
-            .skill_attacker(skill_ref)
-            .ok_or_else(|| Error::new("projectile owner is absent"))?;
-        let team = source.team;
-        let radius_centimeters = i32::try_from(source.projectile_target_offset_radius() / 10)
-            .map_err(|_| Error::new("projectile target offset radius exceeds native range"))?;
-        let random = self
-            .team_random
-            .get_mut(&team)
-            .ok_or_else(|| Error::new("projectile owner team random stream is absent"))?;
-        let (offset_x_q32, offset_z_q32) = random_inside_sphere(random, radius_centimeters);
-        let Performer::Projectile {
-            evenly: Some(evenly),
-            ..
-        } = &mut self.skill_mut(skill_ref).performer
-        else {
-            unreachable!("an allocated burst holds its controller");
-        };
-        evenly.targets.clear();
-        let weapon = evenly.weapon;
-        evenly.weapon = usize::from(weapon == 0);
-        let (x_q32, y_q32, z_q32) = evenly.last_attack;
-        let (target_kind, target) = evenly
-            .last_target
-            .map_or((pending.target_kind, pending.target), |last| {
-                (last.kind(), last.id())
-            });
-        Ok(PendingProjectileRelease {
-            target_kind,
-            target,
-            target_x_q32: x_q32.saturating_add(offset_x_q32),
-            target_y_q32: y_q32,
-            target_z_q32: z_q32.saturating_add(offset_z_q32),
-            offset_x_q32,
-            offset_z_q32,
-            aims_at_release: false,
-            targetless: true,
-            // Measure climb to the last aim point before applying scatter offset.
-            climb_target: (x_q32, z_q32, y_q32),
-            weapon_index: pending.weapon_index + weapon,
-            ..pending
-        })
-    }
-
-    /// Computes pre-flight climb height for a projectile launched by a joined
-    /// grouped slot, scaled by distance to the unscattered aim over attack range.
-    pub(in crate::fight) fn climb_joined_slot_projectile(
-        &mut self,
-        skill_ref: SkillRef,
-        slot: usize,
-    ) -> Result<()> {
-        if self.skill(skill_ref).joined(slot).is_none() {
-            return Ok(());
-        }
-        let projectile = self
-            .projectiles
-            .last()
-            .expect("a projectile was just released");
-        let climb_target = (
-            projectile.cached_target_x_q32,
-            projectile.cached_target_z_q32,
-            projectile.cached_target_y_q32,
-        );
-        let climb_q32 = self.projectile_climb_q32(skill_ref, slot, climb_target)?;
-        let projectile = self
-            .projectiles
-            .last_mut()
-            .expect("a projectile was just released");
-        projectile.climb_to_q32 =
-            climb_q32.map(|climb_q32| projectile.y_q32.saturating_add(climb_q32));
-        Ok(())
     }
 
     fn projectile_climb_q32(
@@ -711,12 +226,7 @@ impl Simulation {
             .skill_attacker(skill_ref)
             .ok_or_else(|| Error::new("projectile owner is absent"))?
             .launch();
-        // A slot of a row that joined the main skill's group is its row's
-        // skill, and climbs as an extra skill's projectile does.
-        if source.climb <= 0
-            && skill_ref.slot == SkillSlot::Main
-            && self.skill(skill_ref).joined(slot).is_none()
-        {
+        if source.climb <= 0 {
             return Ok(None);
         }
         let distance_q32 = native_q32_magnitude_3d(
@@ -725,7 +235,6 @@ impl Simulation {
             target_z_q32.saturating_sub(source.z_q32),
         );
         let climb_q32 = space_to_q32(source.climb);
-        // Divide by the full Q32.32 attack range before millimetre rounding.
         let ratio_q32 = q32_div(distance_q32, self.slot_attack_range_q32(skill_ref, slot));
         Ok(Some(q32_mul(ratio_q32, climb_q32).min(climb_q32)))
     }
@@ -742,8 +251,6 @@ impl Simulation {
         if radius == 0 {
             return Ok(vec![(0, 0); count]);
         }
-        // The skill's own weapon count splits its burst independently of the
-        // unit's main weapon.
         let source = self
             .skill_attacker(skill_ref)
             .ok_or_else(|| Error::new("projectile owner is absent"))?;
@@ -757,7 +264,7 @@ impl Simulation {
             weapons.count()
         };
         let radius_centimeters = i32::try_from(radius / 10)
-            .map_err(|_| Error::new("projectile target offset radius exceeds native range"))?;
+            .map_err(|_| Error::new("projectile target offset radius exceeds supported range"))?;
         let random = self
             .team_random
             .get_mut(&team)
@@ -774,15 +281,13 @@ impl Simulation {
                 count,
             )?;
         } else {
-            // A single-weapon burst pops drawn offsets in LIFO order.
+            // Single-weapon bursts pop drawn offsets in LIFO order.
             offsets.reverse();
         }
         Ok(offsets)
     }
 
-    /// Releases a standalone weapon slot's burst: draws scatter offsets at
-    /// burst start, fires the first projectile immediately, and queues the
-    /// remaining shots in the slot's performer at its burst interval.
+    /// Releases a standalone weapon slot's burst.
     pub(in crate::fight) fn release_standalone_projectile(
         &mut self,
         actor_id: u64,
@@ -825,14 +330,13 @@ impl Simulation {
                     offset_z_q32: z,
                     climb_target,
                     aims_at_release: false,
-                    targetless: false,
                     weapon_index: slot,
                     skill_slot: slot,
                 });
         let first = releases
             .next()
             .ok_or_else(|| Error::new("a standalone blow draws one offset"))?;
-        let Performer::Projectile { pending, .. } = &mut self
+        let Performer::Projectile { pending } = &mut self
             .skill_mut(SkillRef::main(owner))
             .sibling_mut(slot)
             .performer
@@ -959,71 +463,12 @@ impl Simulation {
         )
     }
 
-    /// Launches a projectile aimed at a fixed point with no target entity.
-    fn release_targetless(
-        &mut self,
-        skill_ref: SkillRef,
-        pending: PendingProjectileRelease,
-        events: &mut Vec<Event>,
-    ) -> Result<()> {
-        self.release_projectile_to(
-            skill_ref,
-            pending.target_kind,
-            pending.target,
-            (
-                pending.target_x_q32,
-                pending.target_y_q32,
-                pending.target_z_q32,
-            ),
-            0,
-            pending.skill_slot,
-            pending.weapon_index,
-            events,
-        )?;
-        let projectile = self
-            .projectiles
-            .last_mut()
-            .expect("a projectile was just released");
-        projectile.targetless = true;
-        // Targetless projectiles can affect both ground and air targets.
-        projectile.target_reach = Reach::Targets(crate::rules::AttackTargets {
-            ground: true,
-            air: true,
-        });
-        projectile.lock_target = false;
-        let released = projectile.object_ref();
-        if let Some(event) = events.iter_mut().rev().find(|event| {
-            event.subject == Some(released)
-                && matches!(event.payload, EventPayload::ProjectileReleased { .. })
-        }) {
-            event.target = None;
-        }
-        Ok(())
-    }
-
     pub(in crate::fight) fn release_pending_projectile(
         &mut self,
         skill_ref: SkillRef,
         pending: PendingProjectileRelease,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        let mut pending = self.allocate_evenly(skill_ref, pending)?;
-        if pending.targetless {
-            // Fall back to the skill's attack target or lock without an alive check.
-            let skill = self.skill(skill_ref);
-            if let Some(target) = skill.attack_target().or(skill.lock_target) {
-                pending.target_kind = target.kind();
-                pending.target = target.id();
-                pending.targetless = false;
-            } else {
-                self.release_targetless(skill_ref, pending, events)?;
-                self.perform_skill_attack(skill_ref, pending.skill_slot)?;
-                return Ok(());
-            }
-        }
-        // Without an offset controller, PerformEffect calculates the aim
-        // anew for every release, for a building just as for a unit. A burst
-        // with offsets instead keeps the point its controller prepared.
         let target = match pending.target_kind {
             ObjectKind::Unit => Some(FightActorRef::Unit(pending.target)),
             ObjectKind::Building => Some(FightActorRef::Building(pending.target)),
@@ -1040,13 +485,12 @@ impl Simulation {
                 pending.target_z_q32,
             )
         };
-        // Measure climb against the unscattered aim point.
         let climb_target = if pending.aims_at_release {
             (aimed.0, aimed.2, aimed.1)
         } else {
             pending.climb_target
         };
-        let result = match pending.target_kind {
+        match pending.target_kind {
             ObjectKind::Unit => {
                 let climb_q32 =
                     self.projectile_climb_q32(skill_ref, pending.skill_slot, climb_target)?;
@@ -1062,7 +506,6 @@ impl Simulation {
                     .projectiles
                     .last_mut()
                     .expect("a projectile was just released");
-                // Store target offset even when non-tracking in case EMP flips lock_target.
                 projectile.offset_x_q32 = pending.offset_x_q32;
                 projectile.offset_z_q32 = pending.offset_z_q32;
                 projectile.climb_to_q32 =
@@ -1088,13 +531,10 @@ impl Simulation {
                     pending.weapon_index,
                     events,
                 )?;
-                // A projectile that climbs first climbs at a block as at a
-                // unit: an extra skill's always does.
                 let projectile = self
                     .projectiles
                     .last_mut()
                     .expect("a projectile was just released");
-                // Store target offset even when non-tracking in case EMP flips lock_target.
                 projectile.offset_x_q32 = pending.offset_x_q32;
                 projectile.offset_z_q32 = pending.offset_z_q32;
                 projectile.climb_to_q32 =
@@ -1105,15 +545,12 @@ impl Simulation {
             | ObjectKind::Shield
             | ObjectKind::Terrain
             | ObjectKind::BattleSkill => Err(Error::new("projectile target kind is unsupported")),
-        };
-        result?;
-        self.perform_skill_attack(skill_ref, pending.skill_slot)?;
-        Ok(())
+        }
     }
 
     #[allow(
         clippy::too_many_arguments,
-        reason = "the parameters mirror the native projectile release call"
+        reason = "projectile release carries slot, weapon, aim, and event sink"
     )]
     pub(in crate::fight) fn release_projectile_at(
         &mut self,
@@ -1152,7 +589,6 @@ impl Simulation {
         let attacker = self
             .skill_attacker(skill_ref)
             .ok_or_else(|| Error::new("projectile owner is absent"))?;
-        // The weapon is fired by its position and named by the build's index.
         let weapon = attacker.attack.weapons.index(weapon_index);
         let source = attacker.launch();
         self.launch_projectile(
@@ -1171,8 +607,7 @@ impl Simulation {
     /// its creation event.
     #[allow(
         clippy::too_many_arguments,
-        clippy::too_many_lines,
-        reason = "the parameters mirror the native projectile release call"
+        reason = "launch constructs a projectile from full spatial and slot parameters"
     )]
     pub(in crate::fight) fn launch_projectile(
         &mut self,
@@ -1186,7 +621,6 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<()> {
         let projectile_id = self.ids.objects.allocate_object(ObjectKind::Projectile)?.id;
-        // Use the releasing slot's own effective attack range as move_range base.
         let data_source_range_q32 = match source.owner {
             FightActorRef::Unit(id) => {
                 let (held_by, offset) = self.actors[&id].skills.at_slot(skill_slot);
@@ -1202,7 +636,6 @@ impl Simulation {
         };
         let skill_slot =
             u16::try_from(skill_slot).map_err(|_| Error::new("skill slot exceeds u16"))?;
-        // Air-only projectile skills keep air reach; otherwise capture target domain at launch.
         let skill_ref = self.skill_at_slot(source.owner, usize::from(skill_slot));
         let air_only = self.skill(skill_ref).kind == SkillKind::Projectile
             && self
@@ -1219,7 +652,7 @@ impl Simulation {
             hit_buildings: Vec::new(),
             id: projectile_id,
             team: source.team,
-            shooter: Shooter::Actor(source.owner),
+            owner: source.owner,
             skill_slot,
             target_kind,
             target: target_id,
@@ -1241,24 +674,12 @@ impl Simulation {
             speed: source.speed,
             life: source.life,
             max_life: source.life,
-            interceptible: source.interceptible,
-            sources: Vec::new(),
             lock_target: source.lock_target,
             offset_x_q32: 0,
             offset_z_q32: 0,
             climb_to_q32: None,
-            spawn_shields: Vec::new(),
-            absorbed_by: None,
-            move_direction: (0, 0, 0),
             move_range_q32: data_source_range_q32.saturating_add(space_to_q32(target_radius)),
         };
-        // Record enemy shields already containing the projectile at spawn time.
-        projectile.spawn_shields = self.enemy_shields_at(
-            source.team,
-            projectile.x_q32,
-            projectile.y_q32,
-            projectile.z_q32,
-        );
         self.generate_projectile_buildings(&mut projectile);
         let projectile_ref = projectile.object_ref();
         events.push(event(
@@ -1276,8 +697,8 @@ impl Simulation {
     }
 }
 
-/// Draws a random 2D horizontal offset inside a sphere of `radius_q32`
-/// (quantized to centimetres) using the side's deterministic RNG.
+/// Draws a random 2D horizontal offset inside a sphere of `radius_centimeters`
+/// using the side's deterministic RNG.
 fn random_inside_sphere(
     random: &mut super::super::GrRandom,
     radius_centimeters: i32,
@@ -1312,10 +733,8 @@ fn split_between_two_weapons(
                     .saturating_add(offset_z)
                     .saturating_sub(source_z_q32),
             );
-            // The build passes Cross(up, targetDirection) first and the
-            // main-weapon world position second to FPlane(position, normal).
-            // The resulting plane normal is therefore the absolute source
-            // position, not the lateral target-direction normal.
+            // Signed half-space test using the source position as plane normal
+            // and the orthogonalized target direction as plane anchor.
             let direction_x = i64::try_from(direction_x)
                 .expect("projectile target direction remains in Q32 range");
             let direction_z = i64::try_from(direction_z)
@@ -1326,9 +745,6 @@ fn split_between_two_weapons(
             let absolute_value_z = target_z_q32.saturating_add(offset_z);
             let plane_distance = q32_mul(plane_position_x, source_x_q32)
                 .saturating_add(q32_mul(plane_position_z, source_z_q32));
-            // In three dimensions, which is where a flier's weapon and a
-            // flying target meet: two Overlords shooting at each other
-            // split their offsets by it.
             let plane_side = q32_mul(source_x_q32, absolute_value_x)
                 .saturating_add(q32_mul(source_y_q32, target_y_q32))
                 .saturating_add(q32_mul(source_z_q32, absolute_value_z))
@@ -1337,8 +753,6 @@ fn split_between_two_weapons(
                 i64::try_from(value_x).expect("projectile offset direction remains in Q32 range");
             let value_z =
                 i64::try_from(value_z).expect("projectile offset direction remains in Q32 range");
-            // Directions are 3D, from the weapon to a point at the target's
-            // height, so elevation differences affect angular ordering.
             let height_squared = q32_mul(height_q32, height_q32);
             let direction_squared = q32_mul(direction_x, direction_x)
                 .saturating_add(height_squared)

@@ -799,12 +799,7 @@ fn side_rosters(
                     .count(),
             );
             for tech in &mut row.techs {
-                let tech_id = catalog
-                    .raw
-                    .technologies
-                    .get(&row.kind)
-                    .and_then(|map| map.get(&tech.key))
-                    .map(|spec| spec.id);
+                let tech_id = catalog.ids.technology_id(&row.kind, &tech.key);
                 tech.activated_this_round =
                     tech.active && tech_id.is_some_and(|id| !opening.techs.contains(&id));
                 tech.purchase_supply = tech_id.and_then(|id| {

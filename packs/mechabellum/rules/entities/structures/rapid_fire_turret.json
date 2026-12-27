@@ -1,0 +1,84 @@
+{
+  "kind": "fortification",
+  "footprint": {"width": 20, "depth": 20},
+  "segment_offsets": [0],
+  "recovers": 100,
+  "sell_supply": 100,
+  "count": 1,
+  "max_life": 3650,
+  "durability": -1,
+  "block_width": 0,
+  "space": 0,
+  "grid_column_count": 2,
+  "grid_row_count": 2,
+  "real_row_count": 1,
+  "rotate_speed": 120,
+  "exp": 60,
+  "collider_priority": 9,
+  "default_visibility": 0,
+  "radius": 12,
+  "path_radius": 12,
+  "special_damage_reduce_rate": 0,
+  "has_durability": false,
+  "can_be_bought": false,
+  "can_be_sold": true,
+  "affected_by_tower_buff": true,
+  "enable_search_target": true,
+  "quick_search_target": false,
+  "skill_slots": {
+    "main": {
+      "order": 0,
+      "role": "main",
+      "scheduling": {"kind": "primary"},
+      "topology": {
+        "layout": "standalone",
+        "indices": [0],
+        "per_skill": 1
+      },
+      "skill": {
+        "targeting": {
+          "targets": {"ground": true, "air": false},
+          "range": 115,
+          "attack_half_angle": 20,
+          "lock_target": true,
+          "quick_switch_target": true
+        },
+        "cadence": {
+          "timing": {
+            "interval": 0.3,
+            "interval_offset": 0.1,
+            "initial_cooldown": 0,
+            "prepare": 0,
+            "attack_point": 0,
+            "backswing": 0,
+            "cooling": 0
+          },
+          "magazine": {"capacity": 10, "reload": 2.5}
+        },
+        "delivery": {
+          "type": "projectile",
+          "count": 1,
+          "release_interval": 0,
+          "speed": 400,
+          "target_offset_radius": 0,
+          "evenly_allocate_targets": false,
+          "extra_search_range": 0,
+          "pre_flight_height": 0,
+          "simulated_motion": false,
+          "interceptible": false,
+          "max_life": 0
+        },
+        "impact": {"splash_radius": 10},
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {"kind": "flat", "value": 82},
+              "projectile_strength": 3
+            }
+          ]
+        }
+      }
+    }
+  }
+}

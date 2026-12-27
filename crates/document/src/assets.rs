@@ -899,7 +899,7 @@ mod tests {
         fs::create_dir_all(overlay.join("assets/i18n")).unwrap();
         fs::write(
             overlay.join("pack.json"),
-            r#"{"schema_version":1,"kind":"overlay","id":"skin-overlay","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
+            r#"{"schema_version":2,"kind":"overlay","id":"skin-overlay","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
         )
         .unwrap();
         fs::write(
@@ -972,7 +972,7 @@ mod tests {
         fs::create_dir_all(overlay.join("assets/icons")).unwrap();
         fs::write(
             overlay.join("pack.json"),
-            r#"{"schema_version":1,"kind":"overlay","id":"mpack-skin","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
+            r#"{"schema_version":2,"kind":"overlay","id":"mpack-skin","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
         )
         .unwrap();
         let png = b"\x89PNG\r\n\x1a\nfake-png-payload";
@@ -1135,7 +1135,7 @@ mod tests {
         fs::create_dir_all(overlay.join("assets/icons")).unwrap();
         fs::write(
             overlay.join("pack.json"),
-            r#"{"schema_version":1,"kind":"overlay","id":"sneaky","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
+            r#"{"schema_version":2,"kind":"overlay","id":"sneaky","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
         )
         .unwrap();
         std::os::unix::fs::symlink(
@@ -1161,7 +1161,7 @@ mod tests {
         fs::create_dir_all(universal.join("assets/i18n")).unwrap();
         fs::write(
             universal.join("pack.json"),
-            r#"{"schema_version":1,"kind":"overlay","id":"universal-skin","version":"1.0.0","assets_manifest":"assets/manifest.json"}"#,
+            r#"{"schema_version":2,"kind":"overlay","id":"universal-skin","version":"1.0.0","assets_manifest":"assets/manifest.json"}"#,
         )
         .unwrap();
         fs::write(
@@ -1188,7 +1188,7 @@ mod tests {
         fs::create_dir_all(mismatched.join("assets/i18n")).unwrap();
         fs::write(
             mismatched.join("pack.json"),
-            r#"{"schema_version":1,"kind":"overlay","id":"mismatched-skin","version":"1.0.0","extends":"other-pack","assets_manifest":"assets/manifest.json"}"#,
+            r#"{"schema_version":2,"kind":"overlay","id":"mismatched-skin","version":"1.0.0","extends":"other-pack","assets_manifest":"assets/manifest.json"}"#,
         )
         .unwrap();
         fs::write(

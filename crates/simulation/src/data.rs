@@ -51,8 +51,6 @@ pub(crate) enum Index {
     AttackDamage,
     AttackInterval,
     AttackRange,
-    /// Buff rate applied to an extra skill's attack range.
-    ExtraAttackRange,
     /// Flat addition to a skill's splash radius.
     SplashRange,
     /// Rate applied to incoming damage taken by a unit; scales each hit
@@ -61,13 +59,6 @@ pub(crate) enum Index {
     /// Per-kill damage enhancement rate multiplied by the skill's kill count
     /// during damage resolution.
     DamagePerKill,
-    /// Radius of ground fire left by a burning hit, in Q32.32 metres.
-    GroundFireRange,
-    /// Duration of ground fire left by a burning hit, in Q32.32 seconds.
-    GroundFireLifeTime,
-    /// Flat damage subtracted from each incoming hit on the unit, in whole
-    /// damage points.
-    ReduceDamage,
     /// Separate base damage reduction multiplier applied after standard
     /// damage rates compose.
     DamageReduceRateBase,
@@ -137,13 +128,9 @@ impl Index {
             Self::AttackDamage => "attack damage",
             Self::AttackInterval => "attack interval",
             Self::AttackRange => "attack range",
-            Self::ExtraAttackRange => "extra attack range",
             Self::SplashRange => "splash range",
             Self::AmplifyDamage => "damage taken",
             Self::DamagePerKill => "damage per kill",
-            Self::GroundFireRange => "ground fire range",
-            Self::GroundFireLifeTime => "ground fire life time",
-            Self::ReduceDamage => "damage reduction",
             Self::DamageReduceRateBase => "damage reduce rate base",
             Self::RangeAgainst(UnitDomain::Air) => "attack range against an aerial unit",
             Self::RangeAgainst(UnitDomain::Ground) => "attack range against a ground unit",
@@ -211,7 +198,6 @@ impl Correction {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OverlaySource {
     Module(&'static str),
-    Machine(usize),
 }
 
 impl From<&'static str> for OverlaySource {
@@ -283,6 +269,7 @@ impl Overlay {
     }
 
     /// Takes away everything one module wrote.
+    #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(crate) fn withdraw(&mut self, source: impl Into<OverlaySource>) {
         let source = source.into();
         self.entries.retain(|entry| entry.source != source);
@@ -294,15 +281,6 @@ impl Overlay {
         if let Some(position) = self.entries.iter().position(|written| *written == entry) {
             self.entries.remove(position);
         }
-    }
-
-    /// Takes away everything one module wrote, handing it back.
-    pub(crate) fn take(&mut self, source: &str) -> Vec<Entry> {
-        let (taken, kept) = std::mem::take(&mut self.entries)
-            .into_iter()
-            .partition(|entry| entry.source == source);
-        self.entries = kept;
-        taken
     }
 
     fn corrections(&self, index: Index) -> impl Iterator<Item = &Entry> {
@@ -336,15 +314,6 @@ impl Overlay {
         }
         touched.then_some(aggregate)
     }
-}
-
-/// Resolves whether a skill locks its target over `skill`: starts from the
-/// base `row` flag and adds the inversion count (-1 each when `main_row` locks,
-/// +1 each otherwise), returning `true` when the sum equals 1.
-pub(crate) fn lock_target(skill: &Overlay, main_row: bool, row: bool) -> bool {
-    let inversions = skill.value(Index::InverseLockTarget);
-    let written = if main_row { -inversions } else { inversions };
-    i64::from(row).saturating_add(written) == 1
 }
 
 /// Additive modifiers a skill overlay contributes to its projectile bursts:
@@ -469,13 +438,10 @@ fn refuse_fieldless_skill_corrections(skill: &Overlay) -> Result<()> {
         Index::MaxLife,
         Index::AmplifyDamage,
         Index::RemoteDamage,
-        Index::GroundFireRange,
-        Index::GroundFireLifeTime,
-        Index::ReduceDamage,
     ] {
         if skill.aggregate(index).is_some() {
             return Err(Error::new(format!(
-                "the skill DataSet has no field for {}",
+                "the skill overlay has no field for {}",
                 index.name()
             )));
         }
@@ -485,7 +451,7 @@ fn refuse_fieldless_skill_corrections(skill: &Overlay) -> Result<()> {
             && damage.value != 0
         {
             return Err(Error::new(format!(
-                "the skill DataSet has no field for a value of {}",
+                "the skill overlay has no field for a value of {}",
                 index.name()
             )));
         }
@@ -493,7 +459,7 @@ fn refuse_fieldless_skill_corrections(skill: &Overlay) -> Result<()> {
     for index in SKILL_VALUES {
         if skill.aggregate(index).is_some_and(Aggregate::rated) {
             return Err(Error::new(format!(
-                "the skill DataSet has no field for a rate of {}",
+                "the skill overlay has no field for a rate of {}",
                 index.name()
             )));
         }
@@ -504,27 +470,10 @@ fn refuse_fieldless_skill_corrections(skill: &Overlay) -> Result<()> {
         .is_some_and(Aggregate::rated)
     {
         return Err(Error::new(
-            "the skill DataSet has no field for a splash rate",
+            "the skill overlay has no field for a splash rate",
         ));
     }
     Ok(())
-}
-
-/// Resolves which domains a skill can attack by adding the skill overlay's
-/// per-domain integer deltas to the base `row` flags; a domain is attackable
-/// while its sum is positive.
-pub(crate) fn switched_targets(row: AttackTargets, skill: &Overlay) -> AttackTargets {
-    let on = |flag: bool, domain| {
-        i128::from(flag)
-            + skill
-                .aggregate(Index::AttackValueFor(domain))
-                .map_or(0, |aggregate| aggregate.value)
-            > 0
-    };
-    AttackTargets {
-        ground: on(row.ground, UnitDomain::Ground),
-        air: on(row.air, UnitDomain::Air),
-    }
 }
 
 /// The three overlays a unit carries.
@@ -536,32 +485,6 @@ pub(crate) struct Overlays {
 }
 
 impl Overlays {
-    pub(crate) fn has_skill_source(&self, source: &str) -> bool {
-        self.skill
-            .entries
-            .iter()
-            .any(|entry| entry.source == source)
-    }
-
-    /// Scales `amount` by the rate contributions written to `index` by buffs
-    /// from `source`, multiplying in Q32.32 by `(1 + enhance)` and then by the
-    /// impairment remainder, truncating toward zero.
-    pub(crate) fn scaled_by_buffs_of(&self, source: &str, index: Index, amount: i64) -> i64 {
-        let mut aggregate = Aggregate::default();
-        for entry in self
-            .buff
-            .corrections(index)
-            .filter(|entry| entry.source == source)
-        {
-            if let Correction::Rate { add, reduce } = entry.correction {
-                aggregate.enhance += i128::from(add);
-                aggregate.remaining = aggregate.remaining * (ONE - i128::from(reduce)) / ONE;
-            }
-        }
-        let raised = (i128::from(amount) << 32) * (ONE + aggregate.enhance) / ONE;
-        i64::try_from((raised * aggregate.remaining / ONE) >> 32).unwrap_or(i64::MAX)
-    }
-
     pub(crate) const fn channel(&mut self, channel: Channel) -> &mut Overlay {
         match channel {
             Channel::Unit => &mut self.unit,
@@ -656,23 +579,6 @@ impl Overlays {
                 Error::new("attack damage resolved outside the range a number can hold")
             })
         }
-    }
-
-    /// [`Overlays::resolve`] with the enhancements alone: what a number
-    /// comes to before anything reduces it.
-    pub(crate) fn resolve_raised(&self, index: Index, base: i64) -> Result<i64> {
-        let enhance = [&self.unit, &self.skill, &self.buff]
-            .into_iter()
-            .filter_map(|overlay| overlay.aggregate(index))
-            .map(|aggregate| aggregate.enhance)
-            .sum::<i128>();
-        let scaled = i128::from(base) * (ONE + enhance) / ONE;
-        i64::try_from(scaled).map_err(|_| {
-            Error::new(format!(
-                "{} raised is outside the signed range",
-                index.name()
-            ))
-        })
     }
 
     /// [`Overlays::resolve`] for a base held in other units than its values:
@@ -998,20 +904,14 @@ impl Stats {
     }
 
     /// Increments the main skill's kill count and refreshes derived stats.
-    ///
-    /// # Errors
-    ///
-    /// See [`Stats::refresh`].
+    #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(crate) fn add_kill(&mut self, rules: &UnitConfig) -> Result<()> {
         self.kills = self.kills.saturating_add(1);
         self.refresh(rules)
     }
 
     /// Resets the kill count to zero and refreshes derived stats.
-    ///
-    /// # Errors
-    ///
-    /// See [`Stats::refresh`].
+    #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(crate) fn clear_kills(&mut self, rules: &UnitConfig) -> Result<()> {
         if self.kills == 0 {
             return Ok(());
@@ -1058,82 +958,6 @@ impl Stats {
                     .resolve_damage(base, self.kills, true, UnitDomain::Ground)
             })
             .expect("the layout verified the damage corrections")
-    }
-
-    /// Resolves damage for an extra skill sharing the main skill's overlay,
-    /// buff channel, and kill count.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the damage leaves the signed range.
-    pub(crate) fn damage_from(&self, base: i64, against: UnitDomain) -> Result<i64> {
-        self.overlays
-            .resolve_damage(base, self.kills, false, against)
-    }
-
-    /// Baseline damage for an extra skill sharing the main skill's overlay.
-    pub(crate) fn normal_damage_from(&self, base: i64) -> Result<i64> {
-        self.overlays
-            .resolve_damage(base, self.kills, true, UnitDomain::Ground)
-    }
-
-    /// Resolves an extra skill's range in Q32.32 metres using either the main
-    /// skill's overlay (`skill == None`) or its own overlay, combined with
-    /// [`Index::ExtraAttackRange`] buff rates (ignoring main-skill buff range
-    /// deltas).
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the range leaves the signed range.
-    pub(crate) fn extra_attack_range_q32(&self, base: i64, skill: Option<&[Entry]>) -> Result<i64> {
-        let buff = Overlay {
-            entries: self
-                .overlays
-                .buff
-                .entries
-                .iter()
-                .filter(|entry| entry.index == Index::ExtraAttackRange)
-                .map(|entry| Entry {
-                    index: Index::AttackRange,
-                    ..*entry
-                })
-                .collect(),
-        };
-        Overlays {
-            skill: skill.map_or_else(|| self.overlays.skill.clone(), Overlay::of),
-            buff,
-            ..Overlays::default()
-        }
-        .resolve_scaled(
-            Index::AttackRange,
-            space_to_q32(base),
-            |value| value * ONE / i128::from(crate::rules::SPACE_UNITS_PER_METER_SCALE),
-            0,
-            ONE,
-        )
-    }
-
-    /// Resolves damage for an independent extra skill using its own skill
-    /// overlay together with the unit and buff overlays.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the damage leaves the signed range.
-    pub(crate) fn damage_with(
-        &self,
-        base: i64,
-        skill: &[Entry],
-        against: UnitDomain,
-    ) -> Result<i64> {
-        // Independent extra skills do not share the main skill's kill count.
-        self.skill_overlays(Some(skill))
-            .resolve_damage(base, 0, false, against)
-    }
-
-    /// Baseline damage for an independent extra skill.
-    pub(crate) fn normal_damage_with(&self, base: i64, skill: &[Entry]) -> Result<i64> {
-        self.skill_overlays(Some(skill))
-            .resolve_damage(base, 0, true, UnitDomain::Ground)
     }
 
     /// Computes ramped laser damage by truncating the ramped base damage
@@ -1214,7 +1038,7 @@ impl Stats {
             .aggregate(Index::MaxLife)
             .is_some_and(|life| life.value != 0)
         {
-            return Err(Error::new("the unit DataSet has no field for a life value"));
+            return Err(Error::new("the unit overlay has no field for a life value"));
         }
         // Unit move-speed additive deltas must be whole metres.
         if unit.aggregate(Index::MoveSpeed).is_some_and(|speed| {
@@ -1225,22 +1049,9 @@ impl Stats {
             ));
         }
         for index in [
-            Index::GroundFireRange,
-            Index::GroundFireLifeTime,
-            Index::ReduceDamage,
-        ] {
-            if unit.aggregate(index).is_some_and(Aggregate::rated) {
-                return Err(Error::new(format!(
-                    "the unit DataSet has no field for a rate of {}",
-                    index.name()
-                )));
-            }
-        }
-        for index in [
             Index::AttackDamage,
             Index::AttackInterval,
             Index::AttackRange,
-            Index::ExtraAttackRange,
             Index::SplashRange,
             Index::AmplifyDamage,
             Index::DamagePerKill,
@@ -1251,7 +1062,7 @@ impl Stats {
         {
             if unit.aggregate(index).is_some() {
                 return Err(Error::new(format!(
-                    "the unit DataSet has no field for {}",
+                    "the unit overlay has no field for {}",
                     index.name()
                 )));
             }
@@ -1292,17 +1103,6 @@ impl Stats {
         Ok((taken, dealt))
     }
 
-    /// Flat damage subtracted from each incoming hit, summed from the unit
-    /// overlay's [`Index::ReduceDamage`] entries.
-    pub(crate) fn reduce_damage(&self) -> i64 {
-        self.overlays
-            .unit
-            .aggregate(Index::ReduceDamage)
-            .map_or(0, |aggregate| {
-                i64::try_from(aggregate.value).unwrap_or(i64::MAX)
-            })
-    }
-
     pub(crate) const fn attack_interval_q32(&self) -> i64 {
         self.attack_interval_q32
     }
@@ -1323,17 +1123,8 @@ impl Stats {
         self.skill_value(Index::RangeAgainst(against))
     }
 
-    /// Distance score offset subtracted from candidates of `domain` during
-    /// distance-intensified target search, in millimetres.
-    pub(crate) const fn score_offset_for(&self, domain: UnitDomain) -> i64 {
-        match domain {
-            UnitDomain::Ground => self.score_offset[0],
-            UnitDomain::Air => self.score_offset[1],
-        }
-    }
-
     /// Domains the main skill can attack, combining base `row` flags with the
-    /// skill overlay's per-domain attack-value deltas ([`switched_targets`]).
+    /// skill overlay's per-domain attack-value deltas.
     pub(crate) const fn targets(&self, row: AttackTargets) -> AttackTargets {
         AttackTargets {
             ground: (row.ground as i128) + self.attack_value_for[0] > 0,
@@ -1525,7 +1316,7 @@ mod tests {
         }
     }
 
-    /// The level is its own multiplier, applied before the `DataSet`s: a
+    /// The level is its own multiplier, applied before the overlays: a
     /// level-2 Marksman under Advanced Offensive Tactics shoots 6055, which is
     /// `4658 × 1.3` truncated once. Were the level a rate among the officer's,
     /// it would be `2329 × (1 + 1 + 0.3)`, 5356; the recording is not.
@@ -1726,7 +1517,7 @@ mod tests {
     /// Damage composes across channels as it does within one: an officer's
     /// `+0.3` in the skill channel and a lost tower's `-0.9` in the buff
     /// channel meet as one factor, `1.3 × 0.1`, before the damage is
-    /// multiplied, as `DamageProperty.CalculateDamage` computes it.
+    /// multiplied, matching the damage pipeline's cross-channel rate product.
     #[test]
     fn damage_composes_across_channels_as_one_factor() {
         let _scope = mechcore_document::CompiledCatalog::enter_scope(

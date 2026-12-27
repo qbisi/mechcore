@@ -16,7 +16,7 @@
 
 use std::sync::Arc;
 
-use mechcore_document::BuildCatalog;
+use mechcore_document::{CompiledCatalog, pack_rules::decimal_to_q32_trunc};
 
 use super::*;
 use crate::data::ExperienceRate;
@@ -53,7 +53,7 @@ struct ExperienceRow {
     loot_exp: Vec<i64>,
 }
 
-/// Each unit's experience bars and kill loot, loaded from [`BuildCatalog`].
+/// Each unit's experience bars and kill loot, loaded from [`CompiledCatalog`].
 pub(crate) struct ExperienceTable {
     assist_kill_exp_rate: i64,
     /// Metres.
@@ -62,11 +62,15 @@ pub(crate) struct ExperienceTable {
 }
 
 impl ExperienceTable {
-    pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Self {
-        Self {
-            assist_kill_exp_rate: raw.constants.experience.assist_kill_exp_rate,
-            assist_exp_range: raw.constants.experience.assist_exp_range,
-            units: raw
+    pub(crate) fn from_document(doc: &CompiledCatalog) -> Result<Self> {
+        let assist_kill_exp_rate =
+            decimal_to_q32_trunc(doc.rules.world.experience.assist_kill_exp_rate)
+                .map_err(Error::new)?;
+        Ok(Self {
+            assist_kill_exp_rate,
+            assist_exp_range: doc.rules.world.experience.assist_exp_range,
+            units: doc
+                .rules
                 .units
                 .iter()
                 .map(|(name, spec)| {
@@ -79,7 +83,7 @@ impl ExperienceTable {
                     )
                 })
                 .collect(),
-        }
+        })
     }
 
     fn row(&self, type_name: &str) -> Result<&ExperienceRow> {
@@ -226,8 +230,6 @@ impl Simulation {
                     .map(|actor| actor.placement.unit_id)
             })
             .and_then(|unit| self.actors.get(&unit))
-            // A technology switched off takes its data away.
-            .filter(|actor| !actor.technology_disabled())
             .map(|actor| actor.placement.unit_experience_rate)
             .unwrap_or_default();
         if let Some(state) = self.exp.formations.get_mut(&formation) {
@@ -413,9 +415,9 @@ impl Simulation {
             let Some(actor) = self.actors.get(&id) else {
                 continue;
             };
-            // Summons and team-converted units have no eligible formation and
-            // do not dilute the assist pool.
-            if actor.summoned || actor.placement.team != actor.original_team {
+            // Team-converted units have no eligible formation and do not
+            // dilute the assist pool.
+            if actor.placement.team != actor.original_team {
                 continue;
             }
             let formation = actor.placement.formation_id;

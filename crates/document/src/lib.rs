@@ -17,7 +17,6 @@
 pub mod assets;
 pub mod behaviors;
 mod board;
-pub mod build_catalog;
 pub mod catalog;
 pub mod compile;
 pub mod compiled_catalog;
@@ -49,6 +48,7 @@ pub(crate) mod pack;
 #[cfg(feature = "archive-memory")]
 pub(crate) mod pack_archive;
 pub mod pack_profile;
+pub mod pack_rules;
 pub mod project;
 pub mod random;
 pub mod reactor_damage;
@@ -69,21 +69,23 @@ pub use assets::{
     MAX_ASSET_FILE_BYTES,
 };
 pub use behaviors::{
-    BEHAVIORS_SCHEMA_VERSION, BEHAVIORS_V1_CAPABILITY, BehaviorBind, BehaviorSet, CompiledAction,
-    CompiledBehaviorSet, CompiledGuard, CompiledMachine, CompiledOverlay, CompiledSlotTarget,
-    CompiledState, CompiledTransition, CompiledValue, FsmActionSpec, FsmBuffSpec, FsmCmpOp,
-    FsmEvent, FsmGuardSpec, FsmMachineSpec, FsmOverlayChannel, FsmOverlayMode, FsmOverlaySpec,
-    FsmOverlayStat, FsmPhase, FsmPreemptKind, FsmSlotTarget, FsmStateSpec, FsmTransitionSpec,
-    FsmVisibility, MAX_FSM_STATES, MAX_FSM_VARS, ValueExprSpec,
+    AreaDamageAmountSpec, BEHAVIORS_SCHEMA_VERSION, BEHAVIORS_V2_CAPABILITY, BehaviorBind,
+    BehaviorSet, BehaviorTemplateFile, BuffTarget, BuffTriggerKind, CompiledBehaviorSet,
+    FlagExprSpec, FsmActionSpec, FsmCmpOp, FsmDistance, FsmDomain, FsmEvent, FsmGuardSpec,
+    FsmInitialOrder, FsmMachineSpec, FsmOverlayChannel, FsmOverlayMode, FsmOverlaySpec,
+    FsmOverlayStat, FsmPhase, FsmPreemptKind, FsmSlotTarget, FsmStateSpec, FsmTarget,
+    FsmTransitionSpec, FsmVisibility, HitHistorySpec, MAX_FSM_STATES, MAX_FSM_VARS, SkillEffect,
+    ValueExprSpec, VarInitSpec,
 };
-pub use build_catalog::{BuildCatalog, ContraptionKind};
 pub use catalog::{
     NativeFormation, battle_skill_type_from_id, chain_blueprint, chain_officer,
     construction_type_from_id, contraption_kind, contraption_kind_from_id,
     contraption_type_from_id, unit_type_from_id,
 };
 pub use compile::{BattleSkill, Placement, Plan, SidePlan, compile, compile_layout};
-pub use compiled_catalog::{CompiledCatalog, catalog_json};
+pub use compiled_catalog::{
+    CompiledCatalog, SweepOverrideTechSummary, UnitTimelineProfile, catalog_json,
+};
 pub use economy::version;
 pub use fight::{
     ConstructionOutcome, Fight, FightHash, FightKind, FightOutcome, InterceptorOutcome,
@@ -109,6 +111,10 @@ pub use pack_archive::{MAX_ARCHIVE_ENTRIES, MAX_ARCHIVE_UNCOMPRESSED_BYTES, MAX_
 pub use pack_profile::{
     PROFILE_SCHEMA_VERSION, PackProfile, ProfileError, ProfileErrorKind, ProfileOrigin,
     RemovedProfile, ResolvedProfile, StoredProfile,
+};
+pub use pack_rules::{
+    AliasesCatalog, ContraptionKind, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules, ResolvedIds,
+    SemanticBindings,
 };
 pub use rules::{
     BoardGeometry, ShopPrice, SideDeployer, battle_skill_area_legal, evaluate_match_result,

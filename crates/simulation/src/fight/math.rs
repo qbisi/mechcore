@@ -212,17 +212,6 @@ pub(in crate::fight) fn native_q32_magnitude_3d(x: i64, y: i64, z: i64) -> i64 {
     q32_sqrt(square)
 }
 
-/// Returns the 1-indexed level value, clamping to the last entry when `level`
-/// exceeds the slice length, or 0 for an empty slice.
-pub(in crate::fight) fn level_value(values: &[i64], level: i64) -> i64 {
-    let index = usize::try_from(level - 1).unwrap_or_default();
-    values
-        .get(index)
-        .or_else(|| values.last())
-        .copied()
-        .unwrap_or_default()
-}
-
 /// Natural logarithm of a positive Q32.32 number: polynomial on the normalized
 /// mantissa plus exponent times ln(2).
 pub(in crate::fight) fn q32_log(value: i64) -> i64 {
@@ -407,15 +396,6 @@ pub(crate) fn q32_atan2(y: i64, x: i64) -> i64 {
     }
 }
 
-/// Arcsine of a Q32.32 value in `[-1, 1]`, returning `None` outside the domain.
-pub(crate) fn q32_asin(value: i64) -> Option<i64> {
-    if !(-Q32_ONE..=Q32_ONE).contains(&value) {
-        return None;
-    }
-    let complement = q32_mul(Q32_ONE.saturating_sub(value), Q32_ONE.saturating_add(value));
-    Some(q32_atan2(value, q32_sqrt(complement)))
-}
-
 pub(crate) fn q32_acos(value: i64) -> i64 {
     let complement = q32_mul(Q32_ONE.saturating_sub(value), Q32_ONE.saturating_add(value));
     q32_atan2(q32_sqrt(complement), value)
@@ -504,6 +484,84 @@ pub(in crate::fight) fn direction_degrees_q32_raw(dx: i64, dz: i64) -> i64 {
         degrees
     };
     degrees.rem_euclid(360_i64 << 32)
+}
+
+/// Degrees-to-radians conversion factor in Q32.32.
+const DEG_TO_RAD: i64 = 0x0477_D1A9;
+
+/// Quarter turn in Q32.32 radians (`pi / 2`).
+const QUARTER_TURN: i64 = 0x1_921F_B544;
+
+/// Minimum Q32.32 vector magnitude for non-zero normalization.
+const NORMALIZE_EPSILON: i64 = 0xA7C5;
+
+/// Minimum Q32.32 denominator for angle evaluation between 3D vectors.
+const ANGLE_EPSILON: i64 = 4;
+
+/// 3D fixed-point vector `(x, y, z)` in Q32.32.
+pub(in crate::fight) type Vector = (i64, i64, i64);
+
+pub(in crate::fight) fn scale(vector: Vector, factor: i64) -> Vector {
+    (
+        q32_raw_mul(vector.0, factor),
+        q32_raw_mul(vector.1, factor),
+        q32_raw_mul(vector.2, factor),
+    )
+}
+
+/// Squared magnitude in Q32.32: `(y^2 + x^2) + z^2`.
+fn square_magnitude(vector: Vector) -> i64 {
+    q32_raw_mul(vector.1, vector.1)
+        .wrapping_add(q32_raw_mul(vector.0, vector.0))
+        .wrapping_add(q32_raw_mul(vector.2, vector.2))
+}
+
+/// Returns the normalized 3D Q32.32 vector, or zero below `NORMALIZE_EPSILON`.
+pub(in crate::fight) fn normalized(vector: Vector) -> Vector {
+    let length = native_q32_magnitude_3d(vector.0, vector.1, vector.2);
+    if length < NORMALIZE_EPSILON {
+        return (0, 0, 0);
+    }
+    scale(vector, q32_div(Q32_ONE, length))
+}
+
+/// Angle between two 3D vectors in Q32.32 radians.
+pub(in crate::fight) fn angle_rad(from: Vector, to: Vector) -> i64 {
+    let (first, second) = (square_magnitude(from), square_magnitude(to));
+    let denominator = if first.wrapping_add(second) < 0x1_6A09_0000_0001 {
+        q32_sqrt(q32_raw_mul(first, second))
+    } else {
+        q32_raw_mul(q32_sqrt(first), q32_sqrt(second))
+    };
+    if denominator <= ANGLE_EPSILON {
+        return 0;
+    }
+    let dot = q32_raw_mul(from.1, to.1)
+        .wrapping_add(q32_raw_mul(from.0, to.0))
+        .wrapping_add(q32_raw_mul(from.2, to.2));
+    let cosine = q32_div(dot, denominator).clamp(-Q32_ONE, Q32_ONE);
+    q32_acos(cosine)
+}
+
+/// Rotates `(x, 0, z)` by `angle_q32` degrees around `+Y` (`axis_y = 1`) or
+/// `-Y` (`-1`) in Q32.32 fixed-point via half-angle quaternion expansion.
+pub(in crate::fight) fn turn_about_vertical(
+    angle_q32: i64,
+    axis_y: i64,
+    x: i64,
+    z: i64,
+) -> (i64, i64) {
+    let half = q32_div(q32_mul(angle_q32, DEG_TO_RAD), 2 << 32);
+    let qy = q32_mul(axis_y, q32_sin(half));
+    let w = q32_sin(half.saturating_add(QUARTER_TURN));
+    let y2 = qy.saturating_mul(2);
+    let yy = q32_mul(qy, y2);
+    let wy = q32_mul(w, y2);
+    let one = 1_i64 << 32;
+    (
+        q32_mul(x, one - yy) + q32_mul(z, wy),
+        q32_mul(x, -wy) + q32_mul(z, one - yy),
+    )
 }
 
 #[cfg(test)]

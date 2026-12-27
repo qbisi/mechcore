@@ -1,0 +1,45 @@
+{
+  "schema_version": 2,
+  "machine": {
+    "id": "death_explosion",
+    "bind": {"kind": "effect"},
+    "initial": "ready",
+    "states": [{"name": "ready"}],
+    "transitions": [
+      {
+        "on": "fatal_damage",
+        "from": ["ready"],
+        "guard": {
+          "op": "all",
+          "guards": [
+            {"op": "not_travelling"},
+            {
+              "op": "not",
+              "guard": {"op": "has_skill_effect", "effect": "explosion"}
+            },
+            {
+              "op": "any",
+              "guards": [{"op": "invincible"}, {"op": "tech_enabled"}]
+            }
+          ]
+        },
+        "actions": [{"op": "queue_death_effect"}]
+      },
+      {
+        "on": "death_effect",
+        "from": ["ready"],
+        "guard": {"op": "tech_enabled"},
+        "actions": [
+          {
+            "op": "area_damage",
+            "damage": {"basis": "param:damage_basis", "multiplier": "level(param:multiplier)"},
+            "radius": "level(param:radius)",
+            "include_allies": "param:friendly_fire",
+            "scale_with_tower": false,
+            "chain": false
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,5 +1,4 @@
-//! First-class `ModPack` weapon/skill assets (`data/skills.json`) and host
-//! `skill_slots` contracts.
+//! Inline `ModPack` v2 weapon/skill pipelines and host `skill_slots` contracts.
 //!
 //! Implements the schema, preset resolution, deterministic slot expansion, and
 //! fail-closed static validation specified in `docs/spec/modpack/skills.md`.
@@ -8,9 +7,9 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
-use crate::build_catalog::{
-    AttackTargets, AttackTiming, BuildCatalog, DeadFire, ExplosionDamage, Magazine, SweepHitCap,
-    WeaponArc, WeaponMount,
+use crate::pack_rules::{
+    AttackTargets, AttackTiming, BuffSpec, CombatModifierEffect, DeadFire, Effect, ExplosionDamage,
+    Magazine, PackRules, ResolvedIds, StructureSpec, SweepHitCap, UnitSpec, WeaponArc, WeaponMount,
 };
 
 #[allow(
@@ -117,9 +116,9 @@ impl SkillSpec {
 
     /// Returns the single direct `on_hit` buff effect, if declared.
     #[must_use]
-    pub fn direct_buff_effect(&self) -> Option<&SkillBuffSpec> {
+    pub fn direct_buff_effect(&self) -> Option<&BuffSpec> {
         self.effects.on_hit.iter().find_map(|entry| match entry {
-            SkillEffectEntry::ApplyBuff(buff) => Some(buff),
+            SkillEffectEntry::ApplyBuff { buff } => Some(buff),
             _ => None,
         })
     }
@@ -197,16 +196,16 @@ impl SkillSpec {
         self.damage_effect().map_or(0, |d| d.projectile_strength)
     }
 
-    /// Iterates every [`SkillBuffSpec`] referenced by this skill (direct buffs
+    /// Iterates every [`BuffSpec`] referenced by this skill (direct buffs
     /// and terrain aura buffs across all effect phases).
-    pub fn all_buffs(&self) -> impl Iterator<Item = &SkillBuffSpec> {
+    pub fn all_buffs(&self) -> impl Iterator<Item = &BuffSpec> {
         self.effects
             .on_cast
             .iter()
             .chain(self.effects.on_hit.iter())
             .chain(self.effects.on_kill.iter())
             .filter_map(|entry| match entry {
-                SkillEffectEntry::ApplyBuff(buff) => Some(buff),
+                SkillEffectEntry::ApplyBuff { buff } => Some(buff),
                 SkillEffectEntry::SpawnTerrain(terrain) => terrain.buff.as_ref(),
                 _ => None,
             })
@@ -280,7 +279,7 @@ pub enum SkillDelivery {
     ControlBeam {
         warmup_attack_count: u32,
         warmup_damage_multiplier: f64,
-        keeps_buffs: Vec<u32>,
+        keeps_buffs: Vec<String>,
     },
     Sweep {
         perpendicular: bool,
@@ -301,8 +300,6 @@ pub enum SkillDelivery {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProductionLineSpec {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_id: Option<i32>,
     pub unit: String,
     pub level: ProductionLevel,
     pub max_batch: u32,
@@ -482,7 +479,7 @@ impl SkillEffects {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SkillEffectEntry {
     Damage(DamageEffect),
-    ApplyBuff(SkillBuffSpec),
+    ApplyBuff { buff: BuffSpec },
     SpawnTerrain(SpawnTerrainEffect),
     SelfDestruct { explosion: SelfDestructExplosion },
 }
@@ -535,7 +532,7 @@ pub struct SpawnTerrainEffect {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attack_range_rate: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub buff: Option<SkillBuffSpec>,
+    pub buff: Option<BuffSpec>,
 }
 
 /// Self-destruct explosion parameters attached to `on_cast` `self_destruct`.
@@ -563,46 +560,8 @@ pub enum ExplosionAmount {
     },
 }
 
-/// Human-readable decimal buff specification used in `skills.json`.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "buff flags are independent catalog fields"
-)]
-pub struct SkillBuffSpec {
-    pub id: u32,
-    pub duration: f64,
-    #[serde(default, skip_serializing_if = "is_zero_f64")]
-    pub step_time: f64,
-    #[serde(default, skip_serializing_if = "is_zero_i32")]
-    pub divide: i32,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub additive: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub debuff: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub invincible: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub disable_technology: bool,
-    #[serde(default, skip_serializing_if = "is_zero_f64")]
-    pub move_speed_value: f64,
-    #[serde(default, skip_serializing_if = "is_zero_f64")]
-    pub move_speed_rate: f64,
-    #[serde(default, skip_serializing_if = "is_zero_f64")]
-    pub amplify_damage_rate: f64,
-    #[serde(default, skip_serializing_if = "is_zero_f64")]
-    pub attack_range_value: f64,
-    #[serde(default, skip_serializing_if = "is_zero_f64")]
-    pub attack_range_rate: f64,
-    #[serde(default, skip_serializing_if = "is_zero_f64")]
-    pub extra_attack_range_rate: f64,
-    #[serde(default, skip_serializing_if = "is_zero_f64")]
-    pub current_life_rate: f64,
-}
-
 // ============================================================================
-// Host Mounting: Skill Slots (units.json, meta.json)
+// Host Mounting: Skill Slots (rules/entities/{units,structures}/*.json)
 // ============================================================================
 
 /// Slot role within its host (`"main"` or `"extra"`).
@@ -1010,13 +969,12 @@ pub struct ResolvedSlotPolicy {
     pub emp: EmpPolicy,
 }
 
-/// One declared skill slot on a unit or construction host.
+/// One declared skill slot on a unit or fortification host.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SkillSlotSpec {
     pub order: i32,
     pub role: SkillSlotRole,
-    pub skill: String,
     #[serde(default, skip_serializing_if = "SlotUnlock::is_always")]
     pub unlock: SlotUnlock,
     #[serde(default, skip_serializing_if = "is_default_initial_state")]
@@ -1029,6 +987,10 @@ pub struct SkillSlotSpec {
     pub overrides: Option<SlotOverrides>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policy: Option<SlotPolicySpec>,
+    /// Inline skill specification; required unless `scheduling` is `join_group`,
+    /// in which case it must be omitted (inheriting `target_slot`'s skill).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill: Option<SkillSpec>,
 }
 
 impl SkillSlotSpec {
@@ -1083,7 +1045,6 @@ pub struct ResolvedSkillSlot<'a> {
     pub slot: u16,
     pub slot_id: &'a str,
     pub subslot_index: u16,
-    pub skill_slug: &'a str,
     pub tech_slug: Option<&'a str>,
     pub tech_id: Option<i32>,
     pub role: SkillSlotRole,
@@ -1093,99 +1054,105 @@ pub struct ResolvedSkillSlot<'a> {
     pub weapon_indices: Vec<i32>,
 }
 
-impl BuildCatalog {
-    /// Resolves the deterministic runtime skill slot table for `unit_slug`
-    /// under researched technology IDs `researched_techs`.
-    ///
-    /// Order: main slot subslots -> unlocked `join_group` slots (ascending
-    /// `order`) -> remaining unlocked extra slots (ascending `order`).
-    #[must_use]
-    pub fn resolve_unit_skill_slots(
-        &self,
-        unit_slug: &str,
-        researched_techs: &HashSet<i32>,
-    ) -> Vec<ResolvedSkillSlot<'_>> {
-        let Some(unit) = self.units.get(unit_slug) else {
-            return Vec::new();
-        };
-        let unit_techs = self.technologies.get(unit_slug);
-        let mut slots = Vec::new();
+/// Resolves the deterministic runtime skill slot table for `unit_slug` under
+/// researched technology IDs `researched_techs`.
+///
+/// Order: main slot subslots -> unlocked `join_group` slots (ascending
+/// `order`) -> remaining unlocked extra slots (ascending `order`).
+#[must_use]
+pub fn resolve_unit_skill_slots<'a, S: std::hash::BuildHasher>(
+    rules: &'a PackRules,
+    ids: &ResolvedIds,
+    unit_slug: &str,
+    researched_techs: &HashSet<i32, S>,
+) -> Vec<ResolvedSkillSlot<'a>> {
+    let Some(unit) = rules.units.get(unit_slug) else {
+        return Vec::new();
+    };
+    let mut slots = Vec::new();
 
-        if let Some((main_id, main_slot)) = unit
-            .skill_slots
-            .iter()
-            .find(|(_, slot)| slot.role == SkillSlotRole::Main)
-            && let Some(skill) = self.skills.get(&main_slot.skill)
-        {
+    let main_entry = unit
+        .skill_slots
+        .iter()
+        .find(|(_, slot)| slot.role == SkillSlotRole::Main);
+    let main_skill = main_entry.and_then(|(_, slot)| slot.skill.as_ref());
+
+    if let (Some((main_id, main_slot)), Some(skill)) = (main_entry, main_skill) {
+        push_resolved_subslots(
+            &mut slots,
+            main_id,
+            main_slot,
+            skill,
+            None,
+            None,
+            SkillSlotRole::Main,
+            false,
+        );
+    }
+
+    let mut unlocked_extras: Vec<(&str, &SkillSlotSpec, Option<&str>, Option<i32>)> = unit
+        .skill_slots
+        .iter()
+        .filter(|(_, slot)| slot.role == SkillSlotRole::Extra)
+        .filter_map(|(slot_id, slot)| match &slot.unlock {
+            SlotUnlock::Always => Some((slot_id.as_str(), slot, None, None)),
+            SlotUnlock::Tech { tech } => {
+                let tech_id = ids.technology_id(unit_slug, tech)?;
+                researched_techs.contains(&tech_id).then_some((
+                    slot_id.as_str(),
+                    slot,
+                    Some(tech.as_str()),
+                    Some(tech_id),
+                ))
+            }
+        })
+        .collect();
+    unlocked_extras.sort_by_key(|(_, slot, _, _)| slot.order);
+
+    for &(slot_id, slot_spec, tech_slug, tech_id) in unlocked_extras
+        .iter()
+        .filter(|(_, slot, _, _)| slot.joins_main_group())
+    {
+        let inherited = match &slot_spec.scheduling {
+            SlotScheduling::JoinGroup { target_slot } => unit
+                .skill_slots
+                .get(target_slot)
+                .and_then(|t| t.skill.as_ref()),
+            _ => None,
+        };
+        if let Some(skill) = inherited {
             push_resolved_subslots(
                 &mut slots,
-                main_id,
-                main_slot,
+                slot_id,
+                slot_spec,
                 skill,
-                None,
-                None,
-                SkillSlotRole::Main,
+                tech_slug,
+                tech_id,
+                SkillSlotRole::Extra,
+                true,
+            );
+        }
+    }
+
+    for (slot_id, slot_spec, tech_slug, tech_id) in unlocked_extras
+        .into_iter()
+        .filter(|(_, slot, _, _)| !slot.joins_main_group())
+    {
+        if let Some(skill) = slot_spec.skill.as_ref() {
+            push_resolved_subslots(
+                &mut slots,
+                slot_id,
+                slot_spec,
+                skill,
+                tech_slug,
+                tech_id,
+                SkillSlotRole::Extra,
                 false,
             );
         }
-
-        let mut unlocked_extras: Vec<(&str, &SkillSlotSpec, Option<&str>, Option<i32>)> = unit
-            .skill_slots
-            .iter()
-            .filter(|(_, slot)| slot.role == SkillSlotRole::Extra)
-            .filter_map(|(slot_id, slot)| match &slot.unlock {
-                SlotUnlock::Always => Some((slot_id.as_str(), slot, None, None)),
-                SlotUnlock::Tech { tech } => {
-                    let tech_spec = unit_techs?.get(tech)?;
-                    researched_techs.contains(&tech_spec.id).then_some((
-                        slot_id.as_str(),
-                        slot,
-                        Some(tech.as_str()),
-                        Some(tech_spec.id),
-                    ))
-                }
-            })
-            .collect();
-        unlocked_extras.sort_by_key(|(_, slot, _, _)| slot.order);
-
-        for &(slot_id, slot_spec, tech_slug, tech_id) in unlocked_extras
-            .iter()
-            .filter(|(_, slot, _, _)| slot.joins_main_group())
-        {
-            if let Some(skill) = self.skills.get(&slot_spec.skill) {
-                push_resolved_subslots(
-                    &mut slots,
-                    slot_id,
-                    slot_spec,
-                    skill,
-                    tech_slug,
-                    tech_id,
-                    SkillSlotRole::Extra,
-                    true,
-                );
-            }
-        }
-
-        for (slot_id, slot_spec, tech_slug, tech_id) in unlocked_extras
-            .into_iter()
-            .filter(|(_, slot, _, _)| !slot.joins_main_group())
-        {
-            if let Some(skill) = self.skills.get(&slot_spec.skill) {
-                push_resolved_subslots(
-                    &mut slots,
-                    slot_id,
-                    slot_spec,
-                    skill,
-                    tech_slug,
-                    tech_id,
-                    SkillSlotRole::Extra,
-                    false,
-                );
-            }
-        }
-
-        slots
     }
+
+    slots
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1211,7 +1178,6 @@ fn push_resolved_subslots<'a>(
             slot,
             slot_id,
             subslot_index,
-            skill_slug: slot_spec.skill.as_str(),
             tech_slug,
             tech_id,
             role,
@@ -1250,31 +1216,12 @@ fn check_pos(val: f64, ctx: &str, field: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_buff(buff: &SkillBuffSpec, ctx: &str) -> Result<(), String> {
-    check_non_neg(buff.duration, ctx, "duration")?;
-    check_non_neg(buff.step_time, ctx, "step_time")?;
-    check_finite(buff.move_speed_value, ctx, "move_speed_value")?;
-    check_finite(buff.move_speed_rate, ctx, "move_speed_rate")?;
-    check_finite(buff.amplify_damage_rate, ctx, "amplify_damage_rate")?;
-    check_finite(buff.attack_range_value, ctx, "attack_range_value")?;
-    check_finite(buff.attack_range_rate, ctx, "attack_range_rate")?;
-    check_finite(buff.extra_attack_range_rate, ctx, "extra_attack_range_rate")?;
-    check_finite(buff.current_life_rate, ctx, "current_life_rate")?;
-    Ok(())
+fn validate_buff(buff: &BuffSpec, ctx: &str) -> Result<(), String> {
+    buff.validate(ctx)
 }
 
 #[allow(clippy::too_many_lines)]
-fn validate_skill_spec(
-    slug: &str,
-    skill: &SkillSpec,
-    catalog: &BuildCatalog,
-) -> Result<(), String> {
-    if !is_valid_skill_slug(slug) {
-        return Err(format!(
-            "invalid skill slug {slug:?}: must match ^[a-z][a-z0-9_]{{0,63}}$"
-        ));
-    }
-    let ctx = format!("skill {slug:?}");
+fn validate_skill_spec(ctx: &str, skill: &SkillSpec, rules: &PackRules) -> Result<(), String> {
     let t = &skill.targeting;
     let is_gate_prod = matches!(skill.delivery, SkillDelivery::GateProduction { .. });
     if !is_gate_prod && !t.targets.ground && !t.targets.air {
@@ -1282,31 +1229,31 @@ fn validate_skill_spec(
             "{ctx}: `targeting.targets` cannot have both ground and air false"
         ));
     }
-    check_non_neg(t.min_range, &ctx, "targeting.min_range")?;
-    check_non_neg(t.range, &ctx, "targeting.range")?;
+    check_non_neg(t.min_range, ctx, "targeting.min_range")?;
+    check_non_neg(t.range, ctx, "targeting.range")?;
     if t.min_range > t.range {
         return Err(format!(
             "{ctx}: `targeting.min_range` ({}) exceeds `targeting.range` ({})",
             t.min_range, t.range
         ));
     }
-    check_non_neg(t.attack_half_angle, &ctx, "targeting.attack_half_angle")?;
+    check_non_neg(t.attack_half_angle, ctx, "targeting.attack_half_angle")?;
     if t.attack_half_angle > 360.0 {
         return Err(format!(
             "{ctx}: `targeting.attack_half_angle` ({}) exceeds 360",
             t.attack_half_angle
         ));
     }
-    check_non_neg(t.extra_shield_range, &ctx, "targeting.extra_shield_range")?;
+    check_non_neg(t.extra_shield_range, ctx, "targeting.extra_shield_range")?;
 
     let tm = &skill.cadence.timing;
-    check_non_neg(tm.interval, &ctx, "cadence.timing.interval")?;
-    check_non_neg(tm.interval_offset, &ctx, "cadence.timing.interval_offset")?;
-    check_non_neg(tm.initial_cooldown, &ctx, "cadence.timing.initial_cooldown")?;
-    check_non_neg(tm.prepare, &ctx, "cadence.timing.prepare")?;
-    check_non_neg(tm.attack_point, &ctx, "cadence.timing.attack_point")?;
-    check_non_neg(tm.backswing, &ctx, "cadence.timing.backswing")?;
-    check_non_neg(tm.cooling, &ctx, "cadence.timing.cooling")?;
+    check_non_neg(tm.interval, ctx, "cadence.timing.interval")?;
+    check_non_neg(tm.interval_offset, ctx, "cadence.timing.interval_offset")?;
+    check_non_neg(tm.initial_cooldown, ctx, "cadence.timing.initial_cooldown")?;
+    check_non_neg(tm.prepare, ctx, "cadence.timing.prepare")?;
+    check_non_neg(tm.attack_point, ctx, "cadence.timing.attack_point")?;
+    check_non_neg(tm.backswing, ctx, "cadence.timing.backswing")?;
+    check_non_neg(tm.cooling, ctx, "cadence.timing.cooling")?;
     let allows_zero_interval = is_gate_prod
         || (matches!(skill.delivery, SkillDelivery::Instant) && skill.is_self_destruct());
     if !allows_zero_interval && tm.interval <= 0.0 {
@@ -1316,14 +1263,14 @@ fn validate_skill_spec(
         if mag.capacity == 0 {
             return Err(format!("{ctx}: `cadence.magazine.capacity` must be >= 1"));
         }
-        check_non_neg(mag.reload, &ctx, "cadence.magazine.reload")?;
+        check_non_neg(mag.reload, ctx, "cadence.magazine.reload")?;
     }
     if let Some(CadenceGate::AroundEnemyCount {
         select_radius,
         target_count,
     }) = skill.cadence.gate
     {
-        check_pos(select_radius, &ctx, "cadence.gate.select_radius")?;
+        check_pos(select_radius, ctx, "cadence.gate.select_radius")?;
         if target_count == 0 {
             return Err(format!("{ctx}: `cadence.gate.target_count` must be >= 1"));
         }
@@ -1344,16 +1291,16 @@ fn validate_skill_spec(
             if *count == 0 {
                 return Err(format!("{ctx}: `delivery.count` must be >= 1"));
             }
-            check_non_neg(*release_interval, &ctx, "delivery.release_interval")?;
-            check_pos(*speed, &ctx, "delivery.speed")?;
-            check_non_neg(*target_offset_radius, &ctx, "delivery.target_offset_radius")?;
+            check_non_neg(*release_interval, ctx, "delivery.release_interval")?;
+            check_pos(*speed, ctx, "delivery.speed")?;
+            check_non_neg(*target_offset_radius, ctx, "delivery.target_offset_radius")?;
             if *target_offset_radius > 0.0 && *target_offset_radius < 0.01 {
                 return Err(format!(
                     "{ctx}: non-zero `delivery.target_offset_radius` ({target_offset_radius}) must be >= 0.01"
                 ));
             }
-            check_non_neg(*extra_search_range, &ctx, "delivery.extra_search_range")?;
-            check_non_neg(*pre_flight_height, &ctx, "delivery.pre_flight_height")?;
+            check_non_neg(*extra_search_range, ctx, "delivery.extra_search_range")?;
+            check_non_neg(*pre_flight_height, ctx, "delivery.pre_flight_height")?;
             if *max_life < 0 {
                 return Err(format!("{ctx}: `delivery.max_life` must be >= 0"));
             }
@@ -1371,7 +1318,7 @@ fn validate_skill_spec(
                 ));
             }
             for &m in damage_multipliers {
-                check_pos(m, &ctx, "delivery.damage_multipliers[]")?;
+                check_pos(m, ctx, "delivery.damage_multipliers[]")?;
             }
             if skill.damage_effect().is_none() {
                 return Err(format!("{ctx}: `laser` delivery requires `on_hit` damage"));
@@ -1380,7 +1327,7 @@ fn validate_skill_spec(
         SkillDelivery::ControlBeam {
             warmup_attack_count,
             warmup_damage_multiplier,
-            ..
+            keeps_buffs,
         } => {
             if *warmup_attack_count == 0 {
                 return Err(format!(
@@ -1389,9 +1336,16 @@ fn validate_skill_spec(
             }
             check_pos(
                 *warmup_damage_multiplier,
-                &ctx,
+                ctx,
                 "delivery.warmup_damage_multiplier",
             )?;
+            for buff_slug in keeps_buffs {
+                if !is_valid_skill_slug(buff_slug) {
+                    return Err(format!(
+                        "{ctx}: invalid `delivery.keeps_buffs` slug {buff_slug:?}"
+                    ));
+                }
+            }
             if skill.damage_effect().is_none() {
                 return Err(format!(
                     "{ctx}: `control_beam` delivery requires `on_hit` damage"
@@ -1412,16 +1366,16 @@ fn validate_skill_spec(
                 return Err(format!("{ctx}: `sweep` length and width must be > 0"));
             }
             if *sweeps != 1 {
-                return Err(format!("{ctx}: `sweep.sweeps` must be 1 in v1"));
+                return Err(format!("{ctx}: `sweep.sweeps` must be 1"));
             }
             if *damage_times == 0 {
                 return Err(format!("{ctx}: `sweep.damage_times` must be >= 1"));
             }
-            check_pos(*damage_interval, &ctx, "delivery.damage_interval")?;
-            check_non_neg(*damage_delay, &ctx, "delivery.damage_delay")?;
+            check_pos(*damage_interval, ctx, "delivery.damage_interval")?;
+            check_non_neg(*damage_delay, ctx, "delivery.damage_delay")?;
             let mut prev = 0.0_f64;
             for cap in hit_caps {
-                check_pos(cap.radius, &ctx, "delivery.hit_caps[].radius")?;
+                check_pos(cap.radius, ctx, "delivery.hit_caps[].radius")?;
                 if cap.radius <= prev {
                     return Err(format!(
                         "{ctx}: `delivery.hit_caps` radii must be strictly ascending"
@@ -1446,14 +1400,7 @@ fn validate_skill_spec(
                     "{ctx}: `gate_production` requires empty `effects.on_hit`"
                 ));
             }
-            if let Some(source_id) = line.source_id
-                && source_id <= 0
-            {
-                return Err(format!(
-                    "{ctx}: `gate_production.line.source_id` must be > 0"
-                ));
-            }
-            if !catalog.units.contains_key(&line.unit) {
+            if !rules.units.contains_key(&line.unit) {
                 return Err(format!(
                     "{ctx}: `gate_production.line.unit` references unknown unit {:?}",
                     line.unit
@@ -1467,21 +1414,21 @@ fn validate_skill_spec(
                     "{ctx}: `gate_production.line.per_time` must be >= 1"
                 ));
             }
-            check_pos(line.interval, &ctx, "delivery.line.interval")?;
-            check_non_neg(line.appear, &ctx, "delivery.line.appear")?;
+            check_pos(line.interval, ctx, "delivery.line.interval")?;
+            check_non_neg(line.appear, ctx, "delivery.line.appear")?;
             if line.offsets.is_empty() {
                 return Err(format!(
                     "{ctx}: `gate_production.line.offsets` must not be empty"
                 ));
             }
             for offset in &line.offsets {
-                check_finite(offset.x, &ctx, "delivery.line.offsets[].x")?;
-                check_finite(offset.y, &ctx, "delivery.line.offsets[].y")?;
+                check_finite(offset.x, ctx, "delivery.line.offsets[].x")?;
+                check_finite(offset.y, ctx, "delivery.line.offsets[].y")?;
             }
         }
     }
 
-    check_non_neg(skill.impact.splash_radius, &ctx, "impact.splash_radius")?;
+    check_non_neg(skill.impact.splash_radius, ctx, "impact.splash_radius")?;
     if let Some(wave) = skill.impact.wave {
         if !matches!(skill.delivery, SkillDelivery::Instant) {
             return Err(format!(
@@ -1491,8 +1438,8 @@ fn validate_skill_spec(
         if skill.impact.splash_radius <= 0.0 {
             return Err(format!("{ctx}: `impact.wave` requires `splash_radius > 0`"));
         }
-        check_pos(wave.interval, &ctx, "impact.wave.interval")?;
-        check_pos(wave.step_radius, &ctx, "impact.wave.step_radius")?;
+        check_pos(wave.interval, ctx, "impact.wave.interval")?;
+        check_pos(wave.step_radius, ctx, "impact.wave.step_radius")?;
     }
 
     // Validate effects per phase.
@@ -1504,9 +1451,9 @@ fn validate_skill_spec(
                     "{ctx}: `damage` effect is only allowed in `on_hit`"
                 ));
             }
-            SkillEffectEntry::ApplyBuff(buff) => validate_buff(buff, &ctx)?,
+            SkillEffectEntry::ApplyBuff { buff } => validate_buff(buff, ctx)?,
             SkillEffectEntry::SpawnTerrain(terrain) => {
-                validate_terrain(terrain, skill.impact.splash_radius, &ctx)?;
+                validate_terrain(terrain, skill.impact.splash_radius, ctx)?;
             }
             SkillEffectEntry::SelfDestruct { explosion } => {
                 self_destruct_count += 1;
@@ -1537,7 +1484,7 @@ fn validate_skill_spec(
                         }
                     }
                     ExplosionAmount::OwnerStat { basis, multiplier } => {
-                        check_pos(multiplier, &ctx, "self_destruct.amount.multiplier")?;
+                        check_pos(multiplier, ctx, "self_destruct.amount.multiplier")?;
                         if basis == ExplosionDamage::Attack && explosion.attack_base <= 0 {
                             return Err(format!(
                                 "{ctx}: `self_destruct` with `basis = \"attack\"` requires `attack_base > 0`"
@@ -1546,8 +1493,8 @@ fn validate_skill_spec(
                     }
                 }
                 if let Some(fire) = explosion.dead_fire {
-                    check_pos(fire.life_time, &ctx, "self_destruct.dead_fire.life_time")?;
-                    check_pos(fire.radius, &ctx, "self_destruct.dead_fire.radius")?;
+                    check_pos(fire.life_time, ctx, "self_destruct.dead_fire.life_time")?;
+                    check_pos(fire.radius, ctx, "self_destruct.dead_fire.radius")?;
                 }
             }
         }
@@ -1575,7 +1522,7 @@ fn validate_skill_spec(
                         }
                     }
                     DamageAmount::RateOfMain { rate } => {
-                        check_pos(*rate, &ctx, "damage.amount.rate")?;
+                        check_pos(*rate, ctx, "damage.amount.rate")?;
                     }
                 }
                 if let Some(s) = dmg.shield_override
@@ -1584,13 +1531,13 @@ fn validate_skill_spec(
                     return Err(format!("{ctx}: `damage.shield_override` must be >= 0"));
                 }
             }
-            SkillEffectEntry::ApplyBuff(buff) => {
+            SkillEffectEntry::ApplyBuff { buff } => {
                 buff_n += 1;
-                validate_buff(buff, &ctx)?;
+                validate_buff(buff, ctx)?;
             }
             SkillEffectEntry::SpawnTerrain(terrain) => {
                 terrain_n += 1;
-                validate_terrain(terrain, skill.impact.splash_radius, &ctx)?;
+                validate_terrain(terrain, skill.impact.splash_radius, ctx)?;
             }
             SkillEffectEntry::SelfDestruct { .. } => {
                 return Err(format!(
@@ -1612,9 +1559,9 @@ fn validate_skill_spec(
                     "{ctx}: `on_kill` only allows `apply_buff` and `spawn_terrain`"
                 ));
             }
-            SkillEffectEntry::ApplyBuff(buff) => validate_buff(buff, &ctx)?,
+            SkillEffectEntry::ApplyBuff { buff } => validate_buff(buff, ctx)?,
             SkillEffectEntry::SpawnTerrain(terrain) => {
-                validate_terrain(terrain, skill.impact.splash_radius, &ctx)?;
+                validate_terrain(terrain, skill.impact.splash_radius, ctx)?;
             }
         }
     }
@@ -1742,47 +1689,34 @@ fn validate_topology(topo: &SlotTopology, ctx: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Validates `catalog.skills`, every unit's `skill_slots`, every
-/// construction's `skill_slots`, and technology skill references.
+/// Validates every unit's inline `skill_slots`, every fortification's inline
+/// `skill_slots`, and technology `sweep_override` slot references.
 ///
 /// # Errors
 ///
 /// Returns an error naming the first violated invariant from
 /// `docs/spec/modpack/skills.md`.
 #[allow(clippy::too_many_lines)]
-pub fn validate_catalog_skills(catalog: &BuildCatalog) -> Result<(), String> {
-    for (slug, skill) in &catalog.skills {
-        validate_skill_spec(slug, skill, catalog)?;
-    }
-
-    for (unit_slug, unit) in &catalog.units {
-        validate_unit_slots(unit_slug, unit, catalog)?;
-    }
-
-    for (cname, cspec) in &catalog.constructions {
-        validate_construction_slots(
-            &format!("construction {cname:?}"),
-            &cspec.row.skill_slots,
-            catalog,
-        )?;
-    }
-    for row in &catalog.extra_constructions {
-        validate_construction_slots(
-            &format!("extra_construction {} ({:?})", row.id, row.name),
-            &row.skill_slots,
-            catalog,
-        )?;
-    }
-
-    for (unit_slug, tech_map) in &catalog.technologies {
-        for (tech_slug, tech) in tech_map {
-            if let Some(sweep_skill) = &tech.effect.sweep_skill
-                && !catalog.skills.contains_key(sweep_skill)
-            {
-                return Err(format!(
-                    "technology {unit_slug}.{tech_slug}: unknown `sweep_skill` {sweep_skill:?}"
-                ));
+pub fn validate_pack_skills(rules: &PackRules) -> Result<(), String> {
+    for (unit_slug, unit) in &rules.units {
+        validate_unit_slots(unit_slug, unit, rules)?;
+        for (tech_slug, tech) in &unit.technologies {
+            for effect in &tech.effects {
+                if let Effect::CombatModifier(CombatModifierEffect::SweepOverride { slot, .. }) =
+                    effect
+                    && !unit.skill_slots.contains_key(slot)
+                {
+                    return Err(format!(
+                        "technology {unit_slug}.{tech_slug}: unknown `sweep_override.slot` {slot:?}"
+                    ));
+                }
             }
+        }
+    }
+
+    for (slug, structure) in &rules.structures {
+        if let StructureSpec::Fortification { skill_slots, .. } = structure {
+            validate_structure_slots(&format!("structure {slug:?}"), skill_slots, rules)?;
         }
     }
 
@@ -1790,11 +1724,7 @@ pub fn validate_catalog_skills(catalog: &BuildCatalog) -> Result<(), String> {
 }
 
 #[allow(clippy::too_many_lines)]
-fn validate_unit_slots(
-    unit_slug: &str,
-    unit: &crate::build_catalog::UnitSpec,
-    catalog: &BuildCatalog,
-) -> Result<(), String> {
+fn validate_unit_slots(unit_slug: &str, unit: &UnitSpec, rules: &PackRules) -> Result<(), String> {
     let mut main_slot_id: Option<&str> = None;
     let mut orders = BTreeSet::new();
     for (slot_id, slot) in &unit.skill_slots {
@@ -1821,21 +1751,35 @@ fn validate_unit_slots(
         ));
     };
     let main_slot = &unit.skill_slots[main_id];
-    let main_skill = catalog.skills.get(&main_slot.skill).ok_or_else(|| {
-        format!(
-            "unit {unit_slug:?} slot {main_id:?}: references unknown skill {:?}",
-            main_slot.skill
-        )
+    let main_skill = main_slot.skill.as_ref().ok_or_else(|| {
+        format!("unit {unit_slug:?} slot {main_id:?}: `main` slot must declare inline `skill`")
     })?;
 
     let mut side_arm_anchors = BTreeSet::new();
     let mut total_subslots = 0usize;
     for (slot_id, slot) in &unit.skill_slots {
         let ctx = format!("unit {unit_slug:?} slot {slot_id:?}");
-        let skill = catalog
-            .skills
-            .get(&slot.skill)
-            .ok_or_else(|| format!("{ctx}: references unknown skill {:?}", slot.skill))?;
+        let skill = if let SlotScheduling::JoinGroup { target_slot } = &slot.scheduling {
+            if slot.skill.is_some() {
+                return Err(format!(
+                    "{ctx}: `join_group` slot must omit inline `skill` (inherits target_slot)"
+                ));
+            }
+            let target = unit.skill_slots.get(target_slot).ok_or_else(|| {
+                format!("{ctx}: `join_group.target_slot` references unknown slot {target_slot:?}")
+            })?;
+            target.skill.as_ref().ok_or_else(|| {
+                format!("{ctx}: `join_group.target_slot` {target_slot:?} has no inline `skill`")
+            })?
+        } else {
+            let inline = slot
+                .skill
+                .as_ref()
+                .ok_or_else(|| format!("{ctx}: non-join_group slot must declare inline `skill`"))?;
+            validate_skill_spec(&ctx, inline, rules)?;
+            inline
+        };
+
         validate_topology(&slot.topology, &ctx)?;
         total_subslots = total_subslots.saturating_add(slot.topology.subslot_count());
         if total_subslots > usize::from(u16::MAX) {
@@ -1936,24 +1880,18 @@ fn validate_unit_slots(
                     ));
                 }
                 if let SlotUnlock::Tech { tech } = &slot.unlock {
-                    let tech_spec = catalog
-                        .technologies
-                        .get(unit_slug)
-                        .and_then(|m| m.get(tech))
-                        .ok_or_else(|| {
-                            format!(
-                                "{ctx}: `unlock.tech` references unknown tech {unit_slug}.{tech}"
-                            )
-                        })?;
-                    let expected_emp = if tech_spec.effect.ignore_electric_effect {
+                    let tech_spec = unit.technologies.get(tech).ok_or_else(|| {
+                        format!("{ctx}: `unlock.tech` references unknown tech {unit_slug}.{tech}")
+                    })?;
+                    let expected_emp = if tech_spec.emp_immune {
                         EmpPolicy::Immune
                     } else {
                         EmpPolicy::Disableable
                     };
                     if policy.emp != expected_emp {
                         return Err(format!(
-                            "{ctx}: `policy.emp` ({:?}) conflicts with tech {tech:?} ignore_electric_effect={}",
-                            policy.emp, tech_spec.effect.ignore_electric_effect
+                            "{ctx}: `policy.emp` ({:?}) conflicts with tech {tech:?} emp_immune={}",
+                            policy.emp, tech_spec.emp_immune
                         ));
                     }
                 }
@@ -1975,22 +1913,12 @@ fn validate_unit_slots(
             | SlotScheduling::Independent
             | SlotScheduling::FsmControlled => {}
             SlotScheduling::JoinGroup { target_slot } => {
-                let target = unit.skill_slots.get(target_slot).ok_or_else(|| {
-                    format!(
-                        "{ctx}: `join_group.target_slot` references unknown slot {target_slot:?}"
-                    )
-                })?;
+                let target = &unit.skill_slots[target_slot];
                 if target.role != SkillSlotRole::Main
                     || target.topology.layout != WeaponLayout::Group
                 {
                     return Err(format!(
                         "{ctx}: `join_group.target_slot` must reference a `main` slot with `layout = \"group\"`"
-                    ));
-                }
-                if slot.skill != target.skill {
-                    return Err(format!(
-                        "{ctx}: `join_group` slot must reference the same `skill` ({:?}) as target slot ({:?})",
-                        slot.skill, target.skill
                     ));
                 }
                 if slot.topology.layout != WeaponLayout::Group
@@ -2044,13 +1972,13 @@ fn validate_unit_slots(
     Ok(())
 }
 
-fn validate_construction_slots(
+fn validate_structure_slots(
     ctx: &str,
     slots: &BTreeMap<String, SkillSlotSpec>,
-    catalog: &BuildCatalog,
+    rules: &PackRules,
 ) -> Result<(), String> {
     if slots.len() > 1 {
-        return Err(format!("{ctx}: constructions allow at most 1 skill slot"));
+        return Err(format!("{ctx}: structures allow at most 1 skill slot"));
     }
     for (slot_id, slot) in slots {
         if !is_valid_skill_slug(slot_id) {
@@ -2058,9 +1986,7 @@ fn validate_construction_slots(
         }
         let sctx = format!("{ctx} slot {slot_id:?}");
         if slot.role != SkillSlotRole::Main {
-            return Err(format!(
-                "{sctx}: constructions only allow `role = \"main\"`"
-            ));
+            return Err(format!("{sctx}: structures only allow `role = \"main\"`"));
         }
         if !slot.unlock.is_always()
             || slot.initial_state != SlotInitialState::Active
@@ -2068,7 +1994,7 @@ fn validate_construction_slots(
             || !matches!(slot.scheduling, SlotScheduling::Primary)
         {
             return Err(format!(
-                "{sctx}: construction slot violates v1 unlock/state/scheduling whitelist"
+                "{sctx}: structure slot violates unlock/state/scheduling whitelist"
             ));
         }
         validate_topology(&slot.topology, &sctx)?;
@@ -2079,13 +2005,14 @@ fn validate_construction_slots(
             || slot.topology.per_skill != 1
         {
             return Err(format!(
-                "{sctx}: construction slot requires single/standalone topology with 1 weapon index"
+                "{sctx}: structure slot requires single/standalone topology with 1 weapon index"
             ));
         }
-        let skill = catalog
-            .skills
-            .get(&slot.skill)
-            .ok_or_else(|| format!("{sctx}: references unknown skill {:?}", slot.skill))?;
+        let skill = slot
+            .skill
+            .as_ref()
+            .ok_or_else(|| format!("{sctx}: structure slot must declare inline `skill`"))?;
+        validate_skill_spec(&sctx, skill, rules)?;
         let tm = &skill.cadence.timing;
         if tm.initial_cooldown != 0.0
             || tm.prepare != 0.0
@@ -2094,12 +2021,12 @@ fn validate_construction_slots(
             || tm.cooling != 0.0
         {
             return Err(format!(
-                "{sctx}: construction skill requires zero initial_cooldown/prepare/attack_point/backswing/cooling"
+                "{sctx}: structure skill requires zero initial_cooldown/prepare/attack_point/backswing/cooling"
             ));
         }
         if skill.impact.wave.is_some() || skill.is_self_destruct() {
             return Err(format!(
-                "{sctx}: construction skill cannot declare wave or self_destruct"
+                "{sctx}: structure skill cannot declare wave or self_destruct"
             ));
         }
         let SkillDelivery::Projectile {
@@ -2111,12 +2038,12 @@ fn validate_construction_slots(
         } = skill.delivery
         else {
             return Err(format!(
-                "{sctx}: construction skill requires single non-scattered projectile delivery"
+                "{sctx}: structure skill requires single non-scattered projectile delivery"
             ));
         };
         if target_offset_radius != 0.0 || pre_flight_height != 0.0 {
             return Err(format!(
-                "{sctx}: construction skill requires zero target_offset_radius and pre_flight_height"
+                "{sctx}: structure skill requires zero target_offset_radius and pre_flight_height"
             ));
         }
     }
@@ -2130,14 +2057,13 @@ mod tests {
 
     use super::*;
     use crate::behaviors::{BehaviorSet, FsmMachineSpec};
-    use crate::build_catalog::{ConstructionRow, TechnologyEffectRow, UnitSpec};
     use crate::pack::ModPack;
 
-    fn reference_catalog() -> BuildCatalog {
+    fn reference_rules() -> PackRules {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
         ModPack::load(dir)
             .expect("reference pack loads")
-            .catalog
+            .rules
             .as_ref()
             .clone()
     }
@@ -2189,7 +2115,7 @@ mod tests {
     fn sample_slot(
         order: i32,
         role: SkillSlotRole,
-        skill: &str,
+        skill: Option<SkillSpec>,
         scheduling: SlotScheduling,
         indices: Vec<i32>,
     ) -> SkillSlotSpec {
@@ -2197,7 +2123,6 @@ mod tests {
         SkillSlotSpec {
             order,
             role,
-            skill: skill.to_owned(),
             unlock: SlotUnlock::Always,
             initial_state: SlotInitialState::Active,
             deferred_on_travel: false,
@@ -2216,16 +2141,16 @@ mod tests {
             },
             overrides: None,
             policy: None,
+            skill,
         }
     }
 
     #[test]
     fn deny_unknown_fields_rejects_legacy_inline_weapon_schemas() {
-        let catalog = reference_catalog();
+        let rules = reference_rules();
 
-        // UnitSpec rejects legacy `attack`, `extra_weapons`, `main_skill`, `explosion`.
-        for legacy_key in ["attack", "extra_weapons", "main_skill", "explosion"] {
-            let mut unit_val = serde_json::to_value(&catalog.units["sniper"]).expect("to_value");
+        for legacy_key in ["attack", "extra_weapons", "main_skill", "explosion", "id"] {
+            let mut unit_val = serde_json::to_value(&rules.units["sniper"]).expect("to_value");
             unit_val
                 .as_object_mut()
                 .expect("object")
@@ -2236,51 +2161,6 @@ mod tests {
             assert!(err.contains("unknown field"), "{legacy_key}: {err}");
         }
 
-        // ConstructionRow rejects legacy `damage`, `skill_id`, `attack_angle`.
-        let sample_row = catalog
-            .constructions
-            .values()
-            .next()
-            .expect("reference pack has a construction")
-            .row
-            .clone();
-        for legacy_key in ["damage", "skill_id", "attack_angle"] {
-            let mut row_val = serde_json::to_value(&sample_row).expect("to_value");
-            row_val
-                .as_object_mut()
-                .expect("object")
-                .insert(legacy_key.to_owned(), serde_json::json!(0));
-            let err = serde_json::from_value::<ConstructionRow>(row_val)
-                .expect_err("legacy construction field must be rejected")
-                .to_string();
-            assert!(err.contains("unknown field"), "{legacy_key}: {err}");
-        }
-
-        // TechnologyEffect rejects legacy `melee_skill`; UnitSpec rejects legacy `ammo_pools`
-        // and SlotPolicySpec rejects legacy `ammo_pool`.
-        let tech_val = serde_json::json!({ "kind": "unit_attribute", "melee_skill": 1 });
-        let err = serde_json::from_value::<TechnologyEffectRow>(tech_val)
-            .expect_err("legacy melee_skill field must be rejected")
-            .to_string();
-        assert!(err.contains("unknown field"), "{err}");
-
-        let mut unit_val = serde_json::to_value(
-            reference_catalog()
-                .units
-                .values()
-                .next()
-                .expect("reference pack has a unit"),
-        )
-        .expect("to_value");
-        unit_val
-            .as_object_mut()
-            .expect("object")
-            .insert("ammo_pools".to_owned(), serde_json::json!({}));
-        let err = serde_json::from_value::<UnitSpec>(unit_val)
-            .expect_err("legacy ammo_pools field must be rejected")
-            .to_string();
-        assert!(err.contains("unknown field"), "{err}");
-
         let err = serde_json::from_value::<SlotPolicySpec>(serde_json::json!({
             "ammo_pool": "main_ammo"
         }))
@@ -2290,85 +2170,96 @@ mod tests {
     }
 
     #[test]
-    fn rejects_invalid_slugs_dangling_refs_and_slot_invariants() {
-        // Invalid skill slug.
-        let mut cat = reference_catalog();
-        cat.skills
-            .insert("Bad-Slug".to_owned(), base_instant_skill(100));
-        let err = validate_catalog_skills(&cat).unwrap_err();
-        assert!(err.contains("invalid skill slug"), "{err}");
+    fn rejects_invalid_slugs_missing_inline_skills_and_slot_invariants() {
+        // Invalid slot_id.
+        let mut rules = reference_rules();
+        rules.units.get_mut("sniper").unwrap().skill_slots.insert(
+            "Bad-Slot".to_owned(),
+            sample_slot(
+                10,
+                SkillSlotRole::Extra,
+                Some(base_instant_skill(100)),
+                SlotScheduling::Independent,
+                vec![1],
+            ),
+        );
+        let err = validate_pack_skills(&rules).unwrap_err();
+        assert!(err.contains("invalid slot_id"), "{err}");
 
-        // Dangling skill reference on slot.
-        let mut cat = reference_catalog();
-        cat.units
+        // Non-join_group slot missing inline skill.
+        let mut rules = reference_rules();
+        rules
+            .units
             .get_mut("sniper")
             .unwrap()
             .skill_slots
             .get_mut("main")
             .unwrap()
-            .skill = "no_such_skill".to_owned();
-        let err = validate_catalog_skills(&cat).unwrap_err();
-        assert!(err.contains("unknown skill"), "{err}");
+            .skill = None;
+        let err = validate_pack_skills(&rules).unwrap_err();
+        assert!(err.contains("must declare inline `skill`"), "{err}");
 
         // Dangling unlock tech.
-        let mut cat = reference_catalog();
+        let mut rules = reference_rules();
         let mut extra = sample_slot(
             10,
             SkillSlotRole::Extra,
-            "sniper_main",
+            Some(base_instant_skill(100)),
             SlotScheduling::Independent,
             vec![1],
         );
         extra.unlock = SlotUnlock::Tech {
             tech: "missing_tech".to_owned(),
         };
-        cat.units
+        rules
+            .units
             .get_mut("sniper")
             .unwrap()
             .skill_slots
             .insert("aux".to_owned(), extra);
-        let err = validate_catalog_skills(&cat).unwrap_err();
+        let err = validate_pack_skills(&rules).unwrap_err();
         assert!(err.contains("unknown tech"), "{err}");
 
         // Duplicate slot order.
-        let mut cat = reference_catalog();
-        cat.units.get_mut("sniper").unwrap().skill_slots.insert(
+        let mut rules = reference_rules();
+        rules.units.get_mut("sniper").unwrap().skill_slots.insert(
             "aux".to_owned(),
             sample_slot(
                 0,
                 SkillSlotRole::Extra,
-                "sniper_main",
+                Some(base_instant_skill(100)),
                 SlotScheduling::Independent,
                 vec![1],
             ),
         );
-        let err = validate_catalog_skills(&cat).unwrap_err();
+        let err = validate_pack_skills(&rules).unwrap_err();
         assert!(err.contains("duplicate `skill_slots` order"), "{err}");
 
         // Zero main slots.
-        let mut cat = reference_catalog();
-        cat.units.get_mut("sniper").unwrap().skill_slots.clear();
-        let err = validate_catalog_skills(&cat).unwrap_err();
+        let mut rules = reference_rules();
+        rules.units.get_mut("sniper").unwrap().skill_slots.clear();
+        let err = validate_pack_skills(&rules).unwrap_err();
         assert!(err.contains("missing required `role = \"main\"`"), "{err}");
 
         // Two main slots.
-        let mut cat = reference_catalog();
-        cat.units.get_mut("sniper").unwrap().skill_slots.insert(
+        let mut rules = reference_rules();
+        rules.units.get_mut("sniper").unwrap().skill_slots.insert(
             "main_two".to_owned(),
             sample_slot(
                 1,
                 SkillSlotRole::Main,
-                "sniper_main",
+                Some(base_instant_skill(100)),
                 SlotScheduling::Primary,
                 vec![1],
             ),
         );
-        let err = validate_catalog_skills(&cat).unwrap_err();
+        let err = validate_pack_skills(&rules).unwrap_err();
         assert!(err.contains("more than one `role = \"main\"`"), "{err}");
 
         // Non-always main unlock.
-        let mut cat = reference_catalog();
-        cat.units
+        let mut rules = reference_rules();
+        rules
+            .units
             .get_mut("sniper")
             .unwrap()
             .skill_slots
@@ -2377,55 +2268,32 @@ mod tests {
             .unlock = SlotUnlock::Tech {
             tech: "long_barrel".to_owned(),
         };
-        let err = validate_catalog_skills(&cat).unwrap_err();
+        let err = validate_pack_skills(&rules).unwrap_err();
         assert!(
             err.contains("`main` slot must have `unlock = \"always\"`"),
             "{err}"
         );
 
         // `deferred_on_travel` on main slot.
-        let mut cat = reference_catalog();
-        cat.units
+        let mut rules = reference_rules();
+        rules
+            .units
             .get_mut("sniper")
             .unwrap()
             .skill_slots
             .get_mut("main")
             .unwrap()
             .deferred_on_travel = true;
-        let err = validate_catalog_skills(&cat).unwrap_err();
+        let err = validate_pack_skills(&rules).unwrap_err();
         assert!(err.contains("deferred_on_travel"), "{err}");
     }
 
     #[test]
     fn rejects_join_group_and_topology_violations() {
-        // `join_group` pointing at non-group main slot.
-        let mut cat = reference_catalog();
-        let mut jg = sample_slot(
-            10,
-            SkillSlotRole::Extra,
-            "sniper_main",
-            SlotScheduling::JoinGroup {
-                target_slot: "main".to_owned(),
-            },
-            vec![1],
-        );
-        jg.topology.layout = WeaponLayout::Group;
-        jg.topology.fusillade = Some(true);
-        jg.topology.allow_same_target = Some(false);
-        cat.units
-            .get_mut("sniper")
-            .unwrap()
-            .skill_slots
-            .insert("wing".to_owned(), jg);
-        let err = validate_catalog_skills(&cat).unwrap_err();
-        assert!(err.contains("`layout = \"group\"`"), "{err}");
-
-        // Valid group main + mismatched skill on `join_group`.
-        let mut cat = reference_catalog();
-        cat.skills
-            .insert("other_skill".to_owned(), base_instant_skill(50));
+        // `join_group` declaring inline `skill` rejected.
+        let mut rules = reference_rules();
         {
-            let main = cat
+            let main = rules
                 .units
                 .get_mut("sniper")
                 .unwrap()
@@ -2439,7 +2307,7 @@ mod tests {
         let mut jg = sample_slot(
             10,
             SkillSlotRole::Extra,
-            "other_skill",
+            Some(base_instant_skill(50)),
             SlotScheduling::JoinGroup {
                 target_slot: "main".to_owned(),
             },
@@ -2448,34 +2316,36 @@ mod tests {
         jg.topology.layout = WeaponLayout::Group;
         jg.topology.fusillade = Some(true);
         jg.topology.allow_same_target = Some(false);
-        cat.units
+        rules
+            .units
             .get_mut("sniper")
             .unwrap()
             .skill_slots
             .insert("wing".to_owned(), jg.clone());
-        let err = validate_catalog_skills(&cat).unwrap_err();
-        assert!(err.contains("same `skill`"), "{err}");
+        let err = validate_pack_skills(&rules).unwrap_err();
+        assert!(err.contains("must omit inline `skill`"), "{err}");
 
         // `join_group` with `main_plus_offset` range source rejected.
-        jg.skill = "sniper_main".to_owned();
+        jg.skill = None;
         jg.policy = Some(SlotPolicySpec {
             range_source: Some(RangeSource::MainPlusOffset { offset: 10.0 }),
             ..SlotPolicySpec::default()
         });
-        cat.units
+        rules
+            .units
             .get_mut("sniper")
             .unwrap()
             .skill_slots
             .insert("wing".to_owned(), jg);
-        let err = validate_catalog_skills(&cat).unwrap_err();
+        let err = validate_pack_skills(&rules).unwrap_err();
         assert!(err.contains("main_plus_offset"), "{err}");
 
         // `overrides` on non-`join_group` rejected.
-        let mut cat = reference_catalog();
+        let mut rules = reference_rules();
         let mut extra = sample_slot(
             10,
             SkillSlotRole::Extra,
-            "sniper_main",
+            Some(base_instant_skill(100)),
             SlotScheduling::Independent,
             vec![1],
         );
@@ -2483,18 +2353,19 @@ mod tests {
             range_offset: 5.0,
             attack_half_angle: None,
         });
-        cat.units
+        rules
+            .units
             .get_mut("sniper")
             .unwrap()
             .skill_slots
             .insert("aux".to_owned(), extra);
-        let err = validate_catalog_skills(&cat).unwrap_err();
+        let err = validate_pack_skills(&rules).unwrap_err();
         assert!(err.contains("`overrides` is only allowed"), "{err}");
 
         // `projectile` mounted on empty `topology.indices` rejected.
-        let mut cat = reference_catalog();
+        let mut rules = reference_rules();
         {
-            let main = cat
+            let main = rules
                 .units
                 .get_mut("sniper")
                 .unwrap()
@@ -2504,18 +2375,17 @@ mod tests {
             main.topology.indices.clear();
             main.topology.per_skill = 0;
         }
-        let err = validate_catalog_skills(&cat).unwrap_err();
+        let err = validate_pack_skills(&rules).unwrap_err();
         assert!(err.contains("empty `topology.indices`"), "{err}");
     }
 
     #[test]
     fn rejects_delivery_impact_and_effect_matrix_violations() {
         // `gate_production` with `on_hit` rejected.
-        let mut cat = reference_catalog();
+        let mut rules = reference_rules();
         let mut gp = base_instant_skill(10);
         gp.delivery = SkillDelivery::GateProduction {
             line: ProductionLineSpec {
-                source_id: None,
                 unit: "trooper".to_owned(),
                 level: ProductionLevel::Fixed(1),
                 max_batch: 1,
@@ -2527,29 +2397,49 @@ mod tests {
                 offsets: vec![ProductionOffset { x: 0.0, y: 0.0 }],
             },
         };
-        cat.skills.insert("bad_gp".to_owned(), gp);
-        let err = validate_catalog_skills(&cat).unwrap_err();
+        rules.units.get_mut("sniper").unwrap().skill_slots.insert(
+            "bad_gp".to_owned(),
+            sample_slot(
+                10,
+                SkillSlotRole::Extra,
+                Some(gp),
+                SlotScheduling::TransientPreemptive {
+                    preempts: "main".to_owned(),
+                },
+                vec![1],
+            ),
+        );
+        let err = validate_pack_skills(&rules).unwrap_err();
         assert!(
             err.contains("`gate_production` requires empty `effects.on_hit`"),
             "{err}"
         );
 
         // `impact.wave` on `projectile` rejected.
-        let mut cat = reference_catalog();
-        let sniper_skill = cat.skills.get_mut("sniper_main").unwrap();
+        let mut rules = reference_rules();
+        let sniper_skill = rules
+            .units
+            .get_mut("sniper")
+            .unwrap()
+            .skill_slots
+            .get_mut("main")
+            .unwrap()
+            .skill
+            .as_mut()
+            .unwrap();
         sniper_skill.impact.splash_radius = 10.0;
         sniper_skill.impact.wave = Some(ImpactWave {
             interval: 0.2,
             step_radius: 5.0,
         });
-        let err = validate_catalog_skills(&cat).unwrap_err();
+        let err = validate_pack_skills(&rules).unwrap_err();
         assert!(
             err.contains("`impact.wave` is only allowed on `instant`"),
             "{err}"
         );
 
         // `self_destruct` with non-empty `on_hit` rejected.
-        let mut cat = reference_catalog();
+        let mut rules = reference_rules();
         let mut sd = base_instant_skill(10);
         sd.impact.splash_radius = 12.0;
         sd.effects.on_cast.push(SkillEffectEntry::SelfDestruct {
@@ -2560,15 +2450,24 @@ mod tests {
                 dead_fire: None,
             },
         });
-        cat.skills.insert("bad_sd".to_owned(), sd);
-        let err = validate_catalog_skills(&cat).unwrap_err();
+        rules.units.get_mut("sniper").unwrap().skill_slots.insert(
+            "bad_sd".to_owned(),
+            sample_slot(
+                10,
+                SkillSlotRole::Extra,
+                Some(sd),
+                SlotScheduling::Independent,
+                vec![1],
+            ),
+        );
+        let err = validate_pack_skills(&rules).unwrap_err();
         assert!(
             err.contains("`self_destruct` requires empty `effects.on_hit`"),
             "{err}"
         );
 
         // `rate_of_main` on main slot rejected.
-        let mut cat = reference_catalog();
+        let mut rules = reference_rules();
         let mut rom = base_instant_skill(0);
         rom.effects.on_hit = vec![SkillEffectEntry::Damage(DamageEffect {
             amount: DamageAmount::RateOfMain { rate: 1.0 },
@@ -2576,19 +2475,19 @@ mod tests {
             ignites_oil: false,
             projectile_strength: 0,
         })];
-        cat.skills.insert("rom_skill".to_owned(), rom);
-        cat.units
+        rules
+            .units
             .get_mut("sniper")
             .unwrap()
             .skill_slots
             .get_mut("main")
             .unwrap()
-            .skill = "rom_skill".to_owned();
-        let err = validate_catalog_skills(&cat).unwrap_err();
+            .skill = Some(rom);
+        let err = validate_pack_skills(&rules).unwrap_err();
         assert!(err.contains("rate_of_main"), "{err}");
 
         // `sweep` on extra slot rejected.
-        let mut cat = reference_catalog();
+        let mut rules = reference_rules();
         let mut sw = base_instant_skill(100);
         sw.delivery = SkillDelivery::Sweep {
             perpendicular: false,
@@ -2600,46 +2499,44 @@ mod tests {
             damage_delay: 0.0,
             hit_caps: Vec::new(),
         };
-        cat.skills.insert("beam_sweep".to_owned(), sw);
-        cat.units.get_mut("sniper").unwrap().skill_slots.insert(
+        rules.units.get_mut("sniper").unwrap().skill_slots.insert(
             "aux".to_owned(),
             sample_slot(
                 10,
                 SkillSlotRole::Extra,
-                "beam_sweep",
+                Some(sw),
                 SlotScheduling::Independent,
                 vec![1],
             ),
         );
-        let err = validate_catalog_skills(&cat).unwrap_err();
+        let err = validate_pack_skills(&rules).unwrap_err();
         assert!(
             err.contains("`sweep` delivery is only allowed on `main`"),
             "{err}"
         );
 
         // `around_enemy_count` without `transient_preemptive` rejected.
-        let mut cat = reference_catalog();
+        let mut rules = reference_rules();
         let mut around = base_instant_skill(100);
         around.cadence.gate = Some(CadenceGate::AroundEnemyCount {
             select_radius: 15.0,
             target_count: 1,
         });
-        cat.skills.insert("around_skill".to_owned(), around);
-        cat.units.get_mut("sniper").unwrap().skill_slots.insert(
+        rules.units.get_mut("sniper").unwrap().skill_slots.insert(
             "aux".to_owned(),
             sample_slot(
                 10,
                 SkillSlotRole::Extra,
-                "around_skill",
+                Some(around),
                 SlotScheduling::Independent,
                 vec![1],
             ),
         );
-        let err = validate_catalog_skills(&cat).unwrap_err();
+        let err = validate_pack_skills(&rules).unwrap_err();
         assert!(err.contains("transient_preemptive"), "{err}");
 
         // `fog` terrain missing both `buff` and `attack_range_rate` rejected.
-        let mut cat = reference_catalog();
+        let mut rules = reference_rules();
         let mut fog = base_instant_skill(0);
         fog.impact.splash_radius = 20.0;
         fog.effects.on_hit = vec![SkillEffectEntry::SpawnTerrain(SpawnTerrainEffect {
@@ -2651,34 +2548,42 @@ mod tests {
             attack_range_rate: None,
             buff: None,
         })];
-        cat.skills.insert("bad_fog".to_owned(), fog);
-        let err = validate_catalog_skills(&cat).unwrap_err();
+        rules.units.get_mut("sniper").unwrap().skill_slots.insert(
+            "bad_fog".to_owned(),
+            sample_slot(
+                10,
+                SkillSlotRole::Extra,
+                Some(fog),
+                SlotScheduling::Independent,
+                vec![1],
+            ),
+        );
+        let err = validate_pack_skills(&rules).unwrap_err();
         assert!(err.contains("`fog` terrain requires"), "{err}");
     }
 
     #[test]
     fn validates_fsm_slot_bindings_for_gated_and_locked_slots() {
-        let mut cat = reference_catalog();
-        cat.skills
-            .insert("punch_skill".to_owned(), base_instant_skill(500));
+        let mut rules = reference_rules();
         let mut gated_slot = sample_slot(
             10,
             SkillSlotRole::Extra,
-            "punch_skill",
+            Some(base_instant_skill(500)),
             SlotScheduling::FsmControlled,
             vec![1],
         );
         gated_slot.initial_state = SlotInitialState::Gated;
-        cat.units
+        rules
+            .units
             .get_mut("sniper")
             .unwrap()
             .skill_slots
             .insert("punch".to_owned(), gated_slot);
-        validate_catalog_skills(&cat).expect("static skill catalog is valid");
+        validate_pack_skills(&rules).expect("static skill catalog is valid");
 
         // 0 bound authorizers -> fail-closed.
         let empty = BehaviorSet::default();
-        let err = empty.compile_for_catalog(&cat).unwrap_err();
+        let err = empty.compile_for_rules(&rules).unwrap_err();
         assert!(
             err.contains("must bind exactly 1 `slot_start_check`"),
             "{err}"
@@ -2687,7 +2592,7 @@ mod tests {
         let make_auth = |id: &str| -> FsmMachineSpec {
             serde_json::from_value(serde_json::json!({
                 "id": id,
-                "bind": { "kind": "slot", "unit": "sniper", "slot": "punch" },
+                "bind": { "kind": "slot", "slot": "punch" },
                 "initial": "ready",
                 "states": [{ "name": "ready" }],
                 "transitions": [{
@@ -2700,54 +2605,57 @@ mod tests {
         };
 
         // Exactly 1 authorizer -> succeeds.
-        let mut one = BehaviorSet::default();
-        one.machines.push(make_auth("auth_one"));
-        one.compile_for_catalog(&cat)
+        rules
+            .units
+            .get_mut("sniper")
+            .unwrap()
+            .behaviors
+            .push(make_auth("auth_one"));
+        BehaviorSet::from_rules(&rules)
+            .expect("build")
+            .compile_for_rules(&rules)
             .expect("single slot_start_check authorizer passes");
 
         // 2 authorizers -> fail-closed.
-        let mut two = BehaviorSet::default();
-        two.machines.push(make_auth("auth_one"));
-        two.machines.push(make_auth("auth_two"));
-        let err = two.compile_for_catalog(&cat).unwrap_err();
+        rules
+            .units
+            .get_mut("sniper")
+            .unwrap()
+            .behaviors
+            .push(make_auth("auth_two"));
+        let err = BehaviorSet::from_rules(&rules)
+            .expect("build")
+            .compile_for_rules(&rules)
+            .unwrap_err();
         assert!(err.contains("found 2"), "{err}");
 
         // `locked` slot without any bound FSM -> fail-closed.
-        let mut cat_locked = reference_catalog();
-        cat_locked
-            .skills
-            .insert("blade".to_owned(), base_instant_skill(300));
+        let mut rules_locked = reference_rules();
         let mut locked_slot = sample_slot(
             10,
             SkillSlotRole::Extra,
-            "blade",
+            Some(base_instant_skill(300)),
             SlotScheduling::Independent,
             vec![1],
         );
         locked_slot.initial_state = SlotInitialState::Locked;
-        cat_locked
+        rules_locked
             .units
             .get_mut("sniper")
             .unwrap()
             .skill_slots
             .insert("blade_slot".to_owned(), locked_slot);
         let err = BehaviorSet::default()
-            .compile_for_catalog(&cat_locked)
+            .compile_for_rules(&rules_locked)
             .unwrap_err();
         assert!(err.contains("requires a bound FSM machine"), "{err}");
     }
 
     #[test]
     fn resolves_unit_skill_slots_deterministically_and_expands_policy_presets() {
-        let mut cat = reference_catalog();
-        cat.skills
-            .insert("extra_a".to_owned(), base_instant_skill(100));
-        cat.skills
-            .insert("extra_b".to_owned(), base_instant_skill(200));
-        let tech_id = cat.technologies["sniper"]["long_barrel"].id;
-
+        let mut rules = reference_rules();
         {
-            let slots = &mut cat.units.get_mut("sniper").unwrap().skill_slots;
+            let slots = &mut rules.units.get_mut("sniper").unwrap().skill_slots;
             let main = slots.get_mut("main").unwrap();
             main.topology.layout = WeaponLayout::Group;
             main.topology.indices = vec![0, 1];
@@ -2758,7 +2666,7 @@ mod tests {
             let mut jg = sample_slot(
                 30,
                 SkillSlotRole::Extra,
-                "sniper_main",
+                None,
                 SlotScheduling::JoinGroup {
                     target_slot: "main".to_owned(),
                 },
@@ -2773,7 +2681,7 @@ mod tests {
             let mut tech_extra = sample_slot(
                 10,
                 SkillSlotRole::Extra,
-                "extra_a",
+                Some(base_instant_skill(100)),
                 SlotScheduling::Independent,
                 vec![3],
             );
@@ -2785,16 +2693,18 @@ mod tests {
             let always_extra = sample_slot(
                 20,
                 SkillSlotRole::Extra,
-                "extra_b",
+                Some(base_instant_skill(200)),
                 SlotScheduling::Independent,
                 vec![4],
             );
             slots.insert("aux_gun".to_owned(), always_extra);
         }
-        validate_catalog_skills(&cat).expect("synthetic catalog validates");
+        validate_pack_skills(&rules).expect("synthetic catalog validates");
+        let ids = ResolvedIds::resolve(&rules, None).expect("resolve ids");
+        let tech_id = ids.technology_id("sniper", "long_barrel").unwrap();
 
         // Without tech: main(0), main(1), wing(join_group, order 30), aux_gun(order 20).
-        let base_slots = cat.resolve_unit_skill_slots("sniper", &HashSet::new());
+        let base_slots = resolve_unit_skill_slots(&rules, &ids, "sniper", &HashSet::new());
         let summary: Vec<(&str, u16, bool)> = base_slots
             .iter()
             .map(|s| (s.slot_id, s.subslot_index, s.joins_main_group))
@@ -2811,7 +2721,7 @@ mod tests {
 
         // With tech: aa_pod (order 10) sorts before aux_gun (order 20), both after join_group.
         let researched = HashSet::from([tech_id]);
-        let tech_slots = cat.resolve_unit_skill_slots("sniper", &researched);
+        let tech_slots = resolve_unit_skill_slots(&rules, &ids, "sniper", &researched);
         let summary: Vec<(&str, u16, bool)> = tech_slots
             .iter()
             .map(|s| (s.slot_id, s.subslot_index, s.joins_main_group))
@@ -2828,7 +2738,7 @@ mod tests {
         );
 
         // Policy preset defaults and explicit sparse patch.
-        let main_policy = cat.units["sniper"].skill_slots["main"].effective_policy();
+        let main_policy = rules.units["sniper"].skill_slots["main"].effective_policy();
         assert_eq!(
             main_policy.modifiers,
             ResolvedModifierPolicy::from_preset(ModifierPreset::Main)
@@ -2838,7 +2748,7 @@ mod tests {
         let mut patched = sample_slot(
             40,
             SkillSlotRole::Extra,
-            "extra_b",
+            Some(base_instant_skill(200)),
             SlotScheduling::Independent,
             vec![5],
         );

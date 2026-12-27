@@ -2,11 +2,10 @@
 
 use std::{fs, path::PathBuf, sync::atomic::AtomicBool};
 
-use mechcore_mcfr::{
-    EventKind, EventPayload, McfrReader, ObjectKind, ObjectRef, OilOrigin, Recording,
-    TerrainOrigin, UnitOrigin,
-};
-#[cfg(feature = "parallel")]
+use mechcore_mcfr::{EventKind, McfrReader, Recording};
+#[cfg(feature = "staged-combat-tests")]
+use mechcore_mcfr::{EventPayload, ObjectKind, ObjectRef, OilOrigin, TerrainOrigin, UnitOrigin};
+#[cfg(all(feature = "parallel", feature = "staged-combat-tests"))]
 use mechcore_simulation::Parallelism;
 use mechcore_simulation::{Record, SimulationCatalog, SimulationOptions, simulate};
 
@@ -227,6 +226,7 @@ fn the_zero_seed_sentinel_is_refused_from_either_source() {
     );
 }
 
+#[cfg(feature = "staged-combat-tests")]
 fn memory(layout: &str) -> mechcore_mcfr::MemoryRecording {
     let parsed = mechcore_document::parse_yaml(layout.as_bytes()).unwrap();
     simulate(
@@ -240,6 +240,7 @@ fn memory(layout: &str) -> mechcore_mcfr::MemoryRecording {
     .unwrap()
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn immediate_production_follows_every_deployed_id() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
@@ -290,6 +291,7 @@ red:
     ));
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn intercepted_acid_keeps_the_skill_as_periodic_damage_source() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
@@ -358,6 +360,7 @@ red:
     );
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn an_ignited_oil_keeps_its_original_side_and_the_direct_igniter() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
@@ -460,6 +463,7 @@ fn stream_and_read(layout: &str) -> mechcore_simulation::Observation {
     observation
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn simultaneous_missiles_use_projectile_ids_even_when_deployment_order_is_reversed() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
@@ -532,6 +536,7 @@ red:
     );
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn wall_slots_and_skill_effect_geometry_are_independent_of_runtime_order_and_scatter() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
@@ -582,6 +587,7 @@ red:
     }
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn a_summon_killed_by_its_landing_has_no_live_row_but_keeps_its_original_health() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
@@ -621,6 +627,7 @@ red:
     );
 }
 
+#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn a_slot_permutation_fails_comparison_even_if_the_timeline_hash_matches() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
@@ -677,7 +684,7 @@ red:
     assert!(!result.equal);
 }
 
-#[cfg(feature = "parallel")]
+#[cfg(all(feature = "parallel", feature = "staged-combat-tests"))]
 #[test]
 fn prepared_search_parallel_matches_serial_when_turned_unit_regains_life_priority() {
     use std::sync::{Arc, atomic::AtomicUsize};

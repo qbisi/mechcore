@@ -1806,11 +1806,15 @@ mod tests {
 
     fn reference_round_zero_ctx() -> StateContext {
         let sim = Arc::clone(reference_simulation());
+        let doc = &sim.document;
+        let team = doc.ids.starters["vanguard_squad"];
+        let blue_spec = doc.ids.specialists["supply_officer"];
+        let red_spec = doc.ids.specialists["elite_sniper_officer"];
         let state = StandaloneState {
             build: Some("1.0.0".to_owned()),
             reinforce: Some(false),
             max_round: Some(40),
-            map_id: Some(1021),
+            map_id: Some(doc.default_map_id()),
             seed: 42,
             round: 0,
             body: StandaloneBody::Opening(Box::new(
@@ -1820,11 +1824,11 @@ mod tests {
                         supply: Some(0),
                         seed: Some(101),
                         offers: vec![OpeningOffer {
-                            team: 1,
-                            specialist: 30102,
+                            team,
+                            specialist: blue_spec,
                         }],
                         constructions: Vec::new(),
-                        officers: vec![30102],
+                        officers: vec![blue_spec],
                         shop: None,
                         reinforce_chosen: Some(false),
                         tech_loadout: None,
@@ -1834,11 +1838,11 @@ mod tests {
                         supply: Some(0),
                         seed: Some(102),
                         offers: vec![OpeningOffer {
-                            team: 1,
-                            specialist: 30101,
+                            team,
+                            specialist: red_spec,
                         }],
                         constructions: Vec::new(),
-                        officers: vec![30101],
+                        officers: vec![red_spec],
                         shop: None,
                         reinforce_chosen: Some(false),
                         tech_loadout: None,
@@ -1851,12 +1855,13 @@ mod tests {
 
     fn reference_round_one_ctx() -> StateContext {
         let sim = Arc::clone(reference_simulation());
+        let map_id = sim.document.default_map_id();
         let doc = json!({
             "kind": "state",
             "build": "1.0.0",
             "round": 1,
             "seed": 42,
-            "map_id": 1021,
+            "map_id": map_id,
             "blue": {
                 "reactor_core": 4000,
                 "supply": 500,
@@ -1884,8 +1889,8 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let r1_ctx = reference_round_one_ctx();
         let catalog = &reference_simulation().document;
-        let sniper_id = i32::try_from(catalog.raw.units["sniper"].id).unwrap();
-        let trooper_id = i32::try_from(catalog.raw.units["trooper"].id).unwrap();
+        let sniper_id = catalog.unit_id_from_type("sniper").unwrap();
+        let trooper_id = catalog.unit_id_from_type("trooper").unwrap();
 
         let blue_raw = [json!({
             "type": "buy_unit",

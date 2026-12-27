@@ -682,7 +682,6 @@ const DENSE_UNIT_LIMIT: usize = 65_536;
 struct TrackedUnit {
     uid: u64,
     seen_live: bool,
-    seen_reborn_on_orig: bool,
     max_life: Option<i32>,
 }
 
@@ -799,12 +798,7 @@ impl BattleObserver {
                     (Some(Seat::of(b.team_id)), None),
                 );
             }
-            for shield in &sim.manifest.shields {
-                this.identities.insert(
-                    ObjectRef::new(ObjectKind::Shield, sim.shield.recorded_id(shield.shield_id)),
-                    (Some(Seat::of(shield.team_id)), None),
-                );
-            }
+            // Future hook: seed battlefield shield identities when shield subsystem is active.
         }
         if identity || full {
             let mut s0 = sim.snapshot();
@@ -816,7 +810,6 @@ impl BattleObserver {
                     TrackedUnit {
                         uid: unit.unit_id,
                         seen_live: full,
-                        seen_reborn_on_orig: false,
                         max_life: full.then_some(unit.life.maximum),
                     },
                 );
@@ -868,23 +861,13 @@ impl BattleObserver {
                         TrackedUnit {
                             uid: self.numbering.unit(raw_id),
                             seen_live: false,
-                            seen_reborn_on_orig: false,
                             max_life: None,
                         },
                     );
                 }
             }
         }
-        if self.full
-            && events
-                .iter()
-                .any(|e| matches!(e.payload, EventPayload::ShieldCreated { .. }))
-        {
-            for mut shield in sim.shield_states() {
-                shield.owner = shield.owner.map(|r| canonical(&self.numbering, r));
-                self.shields.entry(shield.shield_id).or_insert(shield);
-            }
-        }
+        // Future hook: record dynamic shield states on `ShieldCreated` events.
         if self.full && terminal {
             let mut state = sim.snapshot();
             state.canonicalize();
@@ -915,7 +898,6 @@ impl BattleObserver {
             let tracked = self.tracked.get_or_insert_with(raw_id, || TrackedUnit {
                 uid: numbering.unit(raw_id),
                 seen_live: false,
-                seen_reborn_on_orig: false,
                 max_life: None,
             });
             let uid = tracked.uid;
@@ -923,13 +905,7 @@ impl BattleObserver {
                 self.expanded.units_seen_live.insert(uid);
                 tracked.seen_live = true;
             }
-            if !tracked.seen_reborn_on_orig
-                && actor.rebirth_count > 0
-                && actor.placement.team == actor.original_team
-            {
-                self.expanded.units_seen_reborn_on_orig.insert(uid);
-                tracked.seen_reborn_on_orig = true;
-            }
+            // Future hook: track reborn units on their original side when rebirth returns.
             let max_life = i32::try_from(actor.stats.max_life()).unwrap_or(i32::MAX);
             if tracked.max_life != Some(max_life) {
                 self.expanded.unit_max_life.insert(uid, max_life);

@@ -1,0 +1,66 @@
+{
+  "ordinary_count": 4,
+  "unit_count": 4,
+  "level_four_powers": [],
+  "cards": {
+    "tactical_officer": {"kind": "specialist", "level": 1, "group": 0, "earliest": 0, "latest": 10, "repeated": false},
+    "command_officer": {"kind": "specialist", "level": 1, "group": 0, "earliest": 0, "latest": 10, "repeated": false},
+    "range_optic": {"kind": "equipment", "level": 1, "group": 0, "earliest": 0, "latest": 10, "repeated": true},
+    "vital_core": {"kind": "equipment", "level": 1, "group": 0, "earliest": 0, "latest": 10, "repeated": true}
+  },
+  "unit_cards": [
+    {
+      "slug": "trooper_1x_lv1@2",
+      "unit": "trooper",
+      "squads": 1,
+      "level": 1,
+      "from_round": 2,
+      "supply": 50
+    },
+    {
+      "slug": "sniper_1x_lv1@2",
+      "unit": "sniper",
+      "squads": 1,
+      "level": 1,
+      "from_round": 2,
+      "supply": 50
+    },
+    {
+      "slug": "brawler_1x_lv1@2",
+      "unit": "brawler",
+      "squads": 1,
+      "level": 1,
+      "from_round": 2,
+      "supply": 100
+    },
+    {"slug": "tank_1x_lv1@2", "unit": "tank", "squads": 1, "level": 1, "from_round": 2, "supply": 100},
+    {
+      "slug": "gunship_1x_lv1@2",
+      "unit": "gunship",
+      "squads": 1,
+      "level": 1,
+      "from_round": 2,
+      "supply": 100
+    }
+  ],
+  "pools": {
+    "pool_1": {
+      "rounds": [2, 5, 8, 11],
+      "decline_supply": [50, 150, 400, 700],
+      "supply_round": 40,
+      "supplies": ["supply_reinforcement_400"]
+    }
+  },
+  "weights": {
+    "2": [100, 0, 0, 0, 0]
+  },
+  "prevented": {},
+  "unit_cost_overrides": {
+    "trooper": {"supply": 100, "unlock": 0, "upgrade": 50, "tech_step": 200, "tech_cap": 0},
+    "sniper": {"supply": 100, "unlock": 0, "upgrade": 50, "tech_step": 200, "tech_cap": 0},
+    "brawler": {"supply": 200, "unlock": 0, "upgrade": 100, "tech_step": 200, "tech_cap": 0},
+    "tank": {"supply": 200, "unlock": 0, "upgrade": 100, "tech_step": 200, "tech_cap": 0},
+    "gunship": {"supply": 200, "unlock": 0, "upgrade": 100, "tech_step": 200, "tech_cap": 0},
+    "guardian": {"supply": 400, "unlock": 200, "upgrade": 200, "tech_step": 200, "tech_cap": 0}
+  }
+}

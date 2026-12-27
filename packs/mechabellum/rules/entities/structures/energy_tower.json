@@ -1,0 +1,9 @@
+{
+  "kind": "tower",
+  "footprint": {"width": 20, "depth": 20},
+  "local_position": {"x": -140, "y": -170},
+  "max_life": 3400,
+  "exp": 100,
+  "radius": 10,
+  "collision_enabled": true
+}

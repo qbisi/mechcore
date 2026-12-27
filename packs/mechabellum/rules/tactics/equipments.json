@@ -1,0 +1,288 @@
+{
+  "equipments": {
+    "absorption_module": {
+      "card": {"supply": 100},
+      "effects": [
+        {"type": "stat_modifiers", "max_life_rate": 0.3},
+        {"type": "combat_modifier", "kind": "lifesteal", "multiplier": 0.9, "skill_scope": "all_skills"}
+      ]
+    },
+    "amplifying_core": {
+      "card": {"supply": 150},
+      "effects": [{"type": "stat_modifiers", "max_life_rate": 0.5, "damage_rate": 0.5}]
+    },
+    "anti_air_radar": {
+      "card": {"supply": 200},
+      "filter": {"attack_kind": "ranged"},
+      "effects": [
+        {
+          "type": "targeting_rule",
+          "invert_air_attack": true,
+          "keep_air_attack": true,
+          "skill_scope": "main"
+        }
+      ]
+    },
+    "anti_interference_module": {
+      "card": {"supply": 0},
+      "effects": [
+        {
+          "type": "buff_immunity",
+          "permanent": true,
+          "ignored_buffs": [
+            "tower_loss_lv0",
+            "tower_loss_lv1",
+            "tower_loss_lv2",
+            "tower_loss_lv3",
+            "tower_loss_lv4",
+            "emp_marksman",
+            "emp_melting_point_barrage",
+            "emp_wasp",
+            "emp_stormcaller",
+            "emp_sledgehammer",
+            "emp_hacker",
+            "emp_arclight",
+            "emp_phoenix",
+            "emp_farseer",
+            "emp_raiden",
+            "emp_vortex_cloud",
+            "emp_power_debuff",
+            "electromagnetic_armor"
+          ],
+          "ignore_control_beam": true
+        }
+      ]
+    },
+    "barrier": {
+      "card": {"supply": 100},
+      "filter": {"size": "huge", "domain": "ground"},
+      "effects": [{"type": "carried_shield", "energy": 60000, "radius": 65}]
+    },
+    "basic_amplifying_core": {
+      "effects": [{"type": "stat_modifiers", "max_life_rate": 0.15, "damage_rate": 0.15}]
+    },
+    "basic_fire_control_system": {
+      "effects": [{"type": "stat_modifiers", "damage_rate": 0.25}]
+    },
+    "basic_heavy_armor": {
+      "effects": [{"type": "stat_modifiers", "max_life_rate": 0.3}]
+    },
+    "basic_laser_sight": {
+      "filter": {"attack_kind": "ranged"},
+      "effects": [{"type": "stat_modifiers", "skill_scope": "main", "attack_range_add": 8}]
+    },
+    "deployment_module": {
+      "card": {"supply": 0},
+      "effects": [{"type": "deployment_trait", "trait": "free_redeploy"}]
+    },
+    "dominator_module": {
+      "card": {"supply": 100},
+      "effects": [
+        {"type": "stat_modifiers", "max_life_rate": 1, "damage_rate": 1},
+        {
+          "type": "stat_modifiers",
+          "scope": "other_allies",
+          "exclude_equipment": "dominator_module",
+          "skill_scope": "main",
+          "max_life_rate": -0.1,
+          "damage_rate": -0.1
+        }
+      ]
+    },
+    "dominion_core": {
+      "card": {"supply": 50, "round_supply": 50},
+      "effects": [
+        {"type": "stat_modifiers", "max_life_rate": 1, "damage_rate": 0.5},
+        {"type": "deployment_trait", "trait": "important_unit"}
+      ]
+    },
+    "enhancement_module": {
+      "card": {"supply": 200, "upgrade_supply": -100},
+      "effects": [{"type": "stat_modifiers", "max_life_rate": 0.25, "damage_rate": 0.25}]
+    },
+    "explosive_ammo": {
+      "card": {"supply": 100},
+      "effects": [{"type": "stat_modifiers", "skill_scope": "main", "splash_range_add": 5}]
+    },
+    "haste_module": {
+      "card": {"supply": 0},
+      "effects": [{"type": "stat_modifiers", "damage_rate": 0.35, "move_speed_add": 5}]
+    },
+    "heavy_armor": {
+      "card": {"supply": 50},
+      "effects": [{"type": "stat_modifiers", "max_life_rate": 0.75}]
+    },
+    "improved_firepower_control_system": {
+      "card": {"supply": 50},
+      "effects": [{"type": "stat_modifiers", "damage_rate": 0.65}]
+    },
+    "laser_sights": {
+      "card": {"supply": 50},
+      "filter": {"attack_kind": "ranged"},
+      "effects": [{"type": "stat_modifiers", "skill_scope": "main", "attack_range_add": 20}]
+    },
+    "mustang_production_line": {
+      "card": {"supply": 200},
+      "filter": {"size": "huge"},
+      "effects": [
+        {
+          "type": "production",
+          "trigger": "periodic",
+          "spec": {
+            "unit": "mustang",
+            "level": 1,
+            "max_batch": 8,
+            "max_alive": 20,
+            "per_time": 4,
+            "appear": "transition",
+            "start_time": 2,
+            "interval": 11,
+            "offsets": [{"x": 20, "z": -15}, {"x": -20, "z": -15}, {"x": 10, "z": -15}, {"x": -10, "z": -15}]
+          }
+        }
+      ]
+    },
+    "nano_repair_kit": {
+      "card": {"supply": 100},
+      "effects": [
+        {
+          "type": "behavior",
+          "template": "auto_recovery",
+          "priority": "equipment",
+          "params": {
+            "state_condition": "normal",
+            "start_time": 0,
+            "recovery_duration": 0.1,
+            "recovery_life_rate": 0.0045
+          }
+        }
+      ]
+    },
+    "nullifier_armor": {
+      "card": {"supply": 300},
+      "effects": [
+        {"type": "stat_modifiers", "max_life_rate": 0.5, "damage_rate": 0.5},
+        {
+          "type": "buff_immunity",
+          "permanent": true,
+          "ignored_buffs": [
+            "tower_loss_lv0",
+            "tower_loss_lv1",
+            "tower_loss_lv2",
+            "tower_loss_lv3",
+            "tower_loss_lv4",
+            "emp_marksman",
+            "emp_melting_point_barrage",
+            "emp_wasp",
+            "emp_stormcaller",
+            "emp_sledgehammer",
+            "emp_hacker",
+            "emp_arclight",
+            "emp_phoenix",
+            "emp_farseer",
+            "emp_raiden",
+            "emp_vortex_cloud",
+            "scorpion_acid_pool",
+            "ignite_burn",
+            "sentry_missile_slow",
+            "emp_power_debuff",
+            "sticky_oil_slow",
+            "acid_pool_debuff",
+            "lightning_storm_slow",
+            "degeneration_beam",
+            "suppression_shots",
+            "electromagnetic_armor",
+            "air_defense_mark",
+            "smoke_range_debuff",
+            "sandstorm_range_debuff"
+          ],
+          "ignored_effect_kinds": ["move_speed_rate"],
+          "ignore_control_beam": true
+        }
+      ]
+    },
+    "photon_coating": {
+      "card": {"supply": 0},
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "cycle",
+          "targets": ["self"],
+          "buff": {
+            "slug": "photon_coating",
+            "duration": 30,
+            "invincible": true,
+            "clear_on_emp": true,
+            "amplify_damage_rate": -0.3
+          }
+        }
+      ]
+    },
+    "portable_shield": {
+      "card": {"supply": 150},
+      "effects": [{"type": "personal_shield", "life_rate": 1}]
+    },
+    "regeneration_barrier": {
+      "card": {"supply": 350},
+      "filter": {"size": "huge", "domain": "ground"},
+      "effects": [{"type": "carried_shield", "energy": 80000, "radius": 65, "recover_time": 20}]
+    },
+    "steel_ball_production_line": {
+      "card": {"supply": 200},
+      "filter": {"size": "huge"},
+      "effects": [
+        {
+          "type": "production",
+          "trigger": "periodic",
+          "spec": {
+            "unit": "steel_ball",
+            "level": 1,
+            "max_batch": 6,
+            "max_alive": 20,
+            "per_time": 2,
+            "appear": "transition",
+            "start_time": 2,
+            "interval": 16,
+            "offsets": [{"x": 24, "z": 15}, {"x": -24, "z": 15}]
+          }
+        }
+      ]
+    },
+    "super_heavy_armor": {
+      "card": {"supply": 200},
+      "effects": [{"type": "stat_modifiers", "max_life_rate": 1.5}]
+    },
+    "tank_production_line": {
+      "card": {"supply": 200},
+      "filter": {"size": "huge"},
+      "effects": [
+        {
+          "type": "production",
+          "trigger": "periodic",
+          "spec": {
+            "unit": "sledgehammer",
+            "level": 1,
+            "max_batch": 7,
+            "max_alive": 20,
+            "per_time": 2,
+            "appear": "transition",
+            "start_time": 2,
+            "interval": 13,
+            "offsets": [{"x": 24, "z": 15}, {"x": -24, "z": 15}]
+          }
+        }
+      ]
+    },
+    "vanguard_module": {
+      "card": {"supply": 0},
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "condition": {"kind": "unit_squad_count_le", "max_squads": 1},
+          "max_life_rate": 0.35,
+          "damage_rate": 0.35
+        }
+      ]
+    }
+  }
+}

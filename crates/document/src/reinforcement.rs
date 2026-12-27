@@ -1,10 +1,10 @@
 //! Stateful reinforcement dealing and round-offer prediction.
 
-use crate::build_catalog::BuildCatalog;
 use crate::catalog::{NativeFormation, resolve_unit_type};
 use crate::economy::Economy;
 use crate::r#match::{Action, Offers, PoolDelta, SideState, State, Turn};
 use crate::opening::{Prediction, Stated, Stream};
+use crate::pack_rules::{PackRules, ReinforcementCardKind, ResolvedIds};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -144,81 +144,203 @@ fn delivered_before(economy: &Economy, side: &SideState, round: i32) -> Result<i
 }
 
 impl Config {
-    pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Self {
-        let src = &raw.reinforcements;
-        Self {
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn from_pack_rules(rules: &PackRules, ids: &ResolvedIds) -> Result<Self, String> {
+        let mode = rules
+            .primary_mode()
+            .ok_or_else(|| "pack rules define no game mode".to_owned())?;
+        let src = &mode.reinforcements;
+
+        let unit_i32 = |slug: &str| -> Result<i32, String> {
+            let raw_id = ids
+                .unit_id(slug)
+                .ok_or_else(|| format!("unknown unit {slug:?} in reinforcements"))?;
+            i32::try_from(raw_id).map_err(|_| format!("unit id {raw_id} overflows i32"))
+        };
+
+        let mut level_four_skills = Vec::new();
+        for power_slug in &src.level_four_powers {
+            let &pid = ids.powers.get(power_slug).ok_or_else(|| {
+                format!("level_four_powers references unknown power {power_slug:?}")
+            })?;
+            level_four_skills.push(pid);
+        }
+        level_four_skills.extend_from_slice(&ids.legacy.level_four_powers_extra);
+        level_four_skills.sort_unstable();
+        level_four_skills.dedup();
+
+        let mut cards = BTreeMap::new();
+        for (slug, card) in &src.cards {
+            let id = match card.kind {
+                ReinforcementCardKind::Specialist => ids.specialists.get(slug).copied(),
+                ReinforcementCardKind::Equipment => ids.equipments.get(slug).copied(),
+                ReinforcementCardKind::Power => ids.powers.get(slug).copied(),
+            }
+            .ok_or_else(|| format!("reinforcement card {slug:?} has no resolved id"))?;
+            let absent_units = card
+                .absent_units
+                .iter()
+                .map(|u| unit_i32(u))
+                .collect::<Result<Vec<_>, _>>()?;
+            let supply_share = card
+                .supply_share
+                .as_ref()
+                .map(|share| -> Result<SupplyShare, String> {
+                    Ok(SupplyShare {
+                        low: i64::from(share.low),
+                        high: i64::from(share.high),
+                        units: share
+                            .units
+                            .iter()
+                            .map(|u| unit_i32(u))
+                            .collect::<Result<Vec<_>, _>>()?,
+                    })
+                })
+                .transpose()?;
+            cards.insert(
+                id,
+                Card {
+                    level: card.level,
+                    group: card.group,
+                    earliest: card.earliest,
+                    latest: card.latest,
+                    repeated: card.repeated,
+                    absent_units,
+                    supply_share,
+                },
+            );
+        }
+
+        let mut units = BTreeMap::new();
+        for card in src.unit_cards.iter().filter(|card| !card.retired) {
+            let &card_id = ids
+                .unit_cards
+                .get(&card.slug)
+                .ok_or_else(|| format!("missing resolved id for unit card {:?}", card.slug))?;
+            units.insert(
+                card_id,
+                UnitCard {
+                    unit: unit_i32(&card.unit)?,
+                    round: card.from_round,
+                },
+            );
+        }
+
+        let mut pools = BTreeMap::new();
+        for (pool_slug, pool) in &src.pools {
+            let &pool_id = ids
+                .unit_round_pools
+                .get(pool_slug)
+                .ok_or_else(|| format!("missing resolved id for unit pool {pool_slug:?}"))?;
+            let supplies = pool
+                .supplies
+                .iter()
+                .map(|s| {
+                    ids.supply_reinforcements.get(s).copied().ok_or_else(|| {
+                        format!(
+                            "unit pool {pool_slug} references unknown supply reinforcement {s:?}"
+                        )
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            pools.insert(
+                pool_id,
+                UnitPool {
+                    rounds: pool.rounds.clone(),
+                    decline_supply: pool.decline_supply.clone(),
+                    supply_round: pool.supply_round,
+                    supplies,
+                },
+            );
+        }
+
+        let mut weights = BTreeMap::new();
+        for (&round, row) in &src.weights {
+            let parsed = row
+                .iter()
+                .map(|&w| {
+                    usize::try_from(w).map_err(|_| {
+                        format!("reinforcement weight {w} for round {round} must be non-negative")
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            weights.insert(round, parsed);
+        }
+
+        let mut prevented = BTreeMap::new();
+        for (spec_slug, unit_slugs) in &src.prevented {
+            let &spec_id = ids
+                .specialists
+                .get(spec_slug)
+                .ok_or_else(|| format!("prevented references unknown specialist {spec_slug:?}"))?;
+            let unit_ids = unit_slugs
+                .iter()
+                .map(|u| unit_i32(u))
+                .collect::<Result<Vec<_>, _>>()?;
+            prevented.insert(spec_id, unit_ids);
+        }
+        for (&spec_id, unit_slugs) in &ids.legacy.prevented_extra {
+            let unit_ids = unit_slugs
+                .iter()
+                .map(|u| unit_i32(u))
+                .collect::<Result<Vec<_>, _>>()?;
+            prevented.insert(spec_id, unit_ids);
+        }
+
+        let mut unit_costs = BTreeMap::new();
+        for (slug, unit) in &rules.units {
+            let Some(price) = unit.price else {
+                continue;
+            };
+            let uid = unit_i32(slug)?;
+            unit_costs.insert(
+                uid,
+                UnitCost {
+                    supply: price.supply,
+                    unlock: price.unlock_supply,
+                    upgrade: price.upgrade_supply,
+                    tech_step: 0,
+                    tech_cap: 0,
+                },
+            );
+        }
+        for (slug, cost) in &src.unit_cost_overrides {
+            let uid = unit_i32(slug)?;
+            unit_costs.insert(
+                uid,
+                UnitCost {
+                    supply: cost.supply,
+                    unlock: cost.unlock,
+                    upgrade: cost.upgrade,
+                    tech_step: cost.tech_step,
+                    tech_cap: cost.tech_cap,
+                },
+            );
+        }
+        for (&uid, cost) in &ids.legacy.unit_costs_extra {
+            unit_costs.insert(
+                uid,
+                UnitCost {
+                    supply: cost.supply,
+                    unlock: cost.unlock,
+                    upgrade: cost.upgrade,
+                    tech_step: cost.tech_step,
+                    tech_cap: cost.tech_cap,
+                },
+            );
+        }
+
+        Ok(Self {
             ordinary_count: src.ordinary_count,
             unit_count: src.unit_count,
-            level_four_skills: src.level_four_skills.clone(),
-            cards: src
-                .cards
-                .iter()
-                .map(|(&id, card)| {
-                    (
-                        id,
-                        Card {
-                            level: card.level,
-                            group: card.group,
-                            earliest: card.earliest,
-                            latest: card.latest,
-                            repeated: card.repeated,
-                            absent_units: card.absent_units.clone(),
-                            supply_share: card.supply_share.as_ref().map(|share| SupplyShare {
-                                low: share.low,
-                                high: share.high,
-                                units: share.units.clone(),
-                            }),
-                        },
-                    )
-                })
-                .collect(),
-            units: src
-                .units
-                .iter()
-                .map(|(&id, card)| {
-                    (
-                        id,
-                        UnitCard {
-                            unit: card.unit,
-                            round: card.round,
-                        },
-                    )
-                })
-                .collect(),
-            pools: src
-                .pools
-                .iter()
-                .map(|(&id, pool)| {
-                    (
-                        id,
-                        UnitPool {
-                            rounds: pool.rounds.clone(),
-                            decline_supply: pool.decline_supply.clone(),
-                            supply_round: pool.supply_round,
-                            supplies: pool.supplies.clone(),
-                        },
-                    )
-                })
-                .collect(),
-            weights: src.weights.clone(),
-            prevented: src.prevented.clone(),
-            unit_costs: src
-                .unit_costs
-                .iter()
-                .map(|(&id, cost)| {
-                    (
-                        id,
-                        UnitCost {
-                            supply: cost.supply,
-                            unlock: cost.unlock,
-                            upgrade: cost.upgrade,
-                            tech_step: cost.tech_step,
-                            tech_cap: cost.tech_cap,
-                        },
-                    )
-                })
-                .collect(),
-        }
+            level_four_skills,
+            cards,
+            units,
+            pools,
+            weights,
+            prevented,
+            unit_costs,
+        })
     }
 
     fn decline_supply(&self, economy: &Economy, pool: i32, round: i32) -> Result<i32, String> {

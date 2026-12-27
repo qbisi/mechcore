@@ -1,0 +1,28 @@
+{
+  "tick_rate": 20,
+  "max_fight_ticks": 2360,
+  "default_research_limit": 4,
+  "super_deployment": {"travel_time": 8, "life_rate": 0.4},
+  "core_score_rates": {"support": 0.25, "rebirth": 0.25, "team_changed": 0.25},
+  "ground_fire": {"damage": 50, "interval": 0.2},
+  "experience": {"assist_kill_exp_rate": 1, "assist_exp_range": 65},
+  "tower_slots": ["energy_tower", "research_center"],
+  "tower_levels": [
+    {"level": 0, "life": 0, "loss_buff": "tower_loss_lv0", "duration": 9},
+    {"level": 1, "life": 20000, "loss_buff": "tower_loss_lv1", "duration": 7, "supply": 100},
+    {"level": 2, "life": 36000, "loss_buff": "tower_loss_lv2", "duration": 5, "supply": 150},
+    {"level": 3, "life": 72000, "loss_buff": "tower_loss_lv3", "duration": 3, "supply": 250},
+    {"level": 4, "life": 104000, "loss_buff": "tower_loss_lv4", "duration": 1, "supply": 300}
+  ],
+  "tower_destroyed_buff": {
+    "divide": 1,
+    "additive": true,
+    "debuff": false,
+    "affects_structures": true,
+    "affects_towers": false,
+    "clear_on_emp": true,
+    "move_speed_rate": -0.8,
+    "damage_rate": -0.9,
+    "amplify_damage_rate": 0.5
+  }
+}

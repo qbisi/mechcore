@@ -1,24 +1,26 @@
 //! Deterministic callback timer queue preserving registration order across owners.
+//!
+//! Retained in Phase 1 as the core tick-start callback scheduler hook for
+//! staged subsystems (summons, diffusions, chains, and declarative behaviors).
 
 use super::*;
 
 /// Callback variants scheduled through the shared timer queue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::fight) enum Callback {
-    Summon,
-    Diffusion,
-    Chain,
-    Fsm(usize),
-}
+pub(in crate::fight) enum Callback {}
 
-/// Active callbacks ordered strictly by monotonic registration sequence. Each
-/// owner retains its own counters while the queue determines execution order.
+/// Active callbacks ordered strictly by monotonic registration sequence.
 #[derive(Default)]
 pub(in crate::fight) struct Timers {
     next: u64,
+    #[allow(
+        clippy::zero_sized_map_values,
+        reason = "Callback gains staged variants in later phases"
+    )]
     active: BTreeMap<u64, Callback>,
 }
 
+#[allow(dead_code)]
 impl Timers {
     /// Registers a new callback at the end of the active timer queue.
     pub(in crate::fight) fn start(&mut self, callback: Callback) -> u64 {
@@ -36,25 +38,10 @@ impl Timers {
 impl Simulation {
     /// Steps active timers in registration order. A timer registered during a
     /// callback also executes on the same tick; a stopped timer is skipped.
-    pub(in crate::fight) fn update_timers(
-        &mut self,
-        step: u64,
-        events: &mut Vec<Event>,
-    ) -> Result<()> {
-        let mut previous = 0;
-        while let Some((&timer, &callback)) = self.timers.active.range((previous + 1)..).next() {
+    pub(in crate::fight) fn update_timers(&mut self, _step: u64, _events: &mut Vec<Event>) {
+        if let Some((&timer, &callback)) = self.timers.active.range(1..).next() {
             self.timers.active.remove(&timer);
-            let running = match callback {
-                Callback::Summon => self.join_summon(timer, step, events)?,
-                Callback::Diffusion => self.update_diffusion(timer, events)?,
-                Callback::Chain => self.update_chain(timer, events)?,
-                Callback::Fsm(inst) => self.fsm_timer_tick(inst, timer, step)?,
-            };
-            if running {
-                self.timers.active.insert(timer, callback);
-            }
-            previous = timer;
+            match callback {}
         }
-        Ok(())
     }
 }

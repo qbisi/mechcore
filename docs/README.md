@@ -49,6 +49,6 @@ python3 scripts/check/check-docs.py
 - 全仓相对链接与 `#anchor` 有效；
 - 所有目录说明文件一律大写拼写为 `README.md`；
 - 无意外重复的长段落；
-- `packs/reference/` 的 `ModPack` 清单与 8 分片结构合法一致；
+- `packs/reference/` 的 `ModPack` v2 清单与 `rules/` / `assets/` 目录结构合法一致（无 `compat/`）；
 - 无多余五段式版本钉扎；
 - 当可选对齐目录（`packs/mechabellum/`）存在时，同步校验游戏包与 `GAME_VERSION` 对齐（在仅含参考包的纯核心导出中自动跳过并汇报）。

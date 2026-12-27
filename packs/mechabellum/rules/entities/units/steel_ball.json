@@ -1,0 +1,153 @@
+{
+  "deployable": true,
+  "footprint": {"width": 50, "depth": 20},
+  "formation": {
+    "members": 4,
+    "slot_size": 12,
+    "footprint": {"width": 50, "depth": 20}
+  },
+  "domain": "ground",
+  "size": "medium",
+  "max_life": 4571,
+  "collision_radius": 6,
+  "move_speed": 16,
+  "rotate_speed": 120,
+  "has_body": false,
+  "rvo": {"outer_radius": 6, "inner_radius": 3, "size": "m", "collider_priority": 5, "priority": 0.005},
+  "price": {"supply": 200, "upgrade_supply": 100},
+  "experience": {
+    "upgrade_exp": [1000, 2253, 3562, 4490, 5210, 5799, 6296, 6727],
+    "loot_exp": [50, 150, 250, 350, 450, 550, 650, 750, 850]
+  },
+  "core_score": [50, 50, 50, 50, 50, 50, 50, 50, 50],
+  "skill_slots": {
+    "main": {
+      "order": 0,
+      "role": "main",
+      "scheduling": {"kind": "primary"},
+      "topology": {
+        "layout": "single",
+        "indices": [0, 1],
+        "per_skill": 2
+      },
+      "skill": {
+        "targeting": {
+          "targets": {"ground": true, "air": false},
+          "range": 45,
+          "attack_half_angle": 20,
+          "lock_target": true,
+          "quick_switch_target": false
+        },
+        "cadence": {
+          "timing": {
+            "interval": 0.2,
+            "interval_offset": 0,
+            "initial_cooldown": 0,
+            "prepare": 0.4,
+            "attack_point": 0,
+            "backswing": 0,
+            "cooling": 0
+          }
+        },
+        "delivery": {
+          "type": "laser",
+          "damage_multipliers": [
+            0.0399999998,
+            0.062213219,
+            0.14939072216,
+            0.31796517293,
+            0.57870310592,
+            0.93999999994,
+            1.40886107902,
+            1.99135817192,
+            2.69288527733,
+            3.51831789548,
+            4.47211988783,
+            5.55841903831,
+            6.78106268053,
+            8.14365997096,
+            9.64961484727,
+            11.30215227953,
+            13.10433955374,
+            15.0591037944,
+            17.16924658022,
+            19.43745627883,
+            21.86631855764,
+            24.45832542703,
+            27.21588307829,
+            30.14131872868,
+            33.23688663729,
+            36.5047734254,
+            39.94710280397,
+            43.56593979755,
+            47.36329453462
+          ]
+        },
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {"kind": "flat", "value": 55}
+            }
+          ]
+        }
+      }
+    }
+  },
+  "technologies": {
+    "armor_enhancement": {
+      "supply": 300,
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.35,
+          "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]
+        }
+      ]
+    },
+    "damage_sharing": {
+      "supply": 250,
+      "effects": [
+        {"type": "stat_modifiers", "max_life_rate": 1.2},
+        {"type": "linked_group", "purpose": "damage_sharing", "share_distance": 25, "skill_scope": "main"}
+      ]
+    },
+    "energy_absorption": {
+      "supply": 200,
+      "effects": [
+        {"type": "stat_modifiers", "max_life_rate": 0.4},
+        {"type": "combat_modifier", "kind": "lifesteal", "multiplier": 0.8, "skill_scope": "main"}
+      ]
+    },
+    "fortified_target_lock": {
+      "supply": 200,
+      "effects": [{"type": "targeting_rule", "priority": "highest_current_life", "skill_scope": "main"}]
+    },
+    "kinetic_charge": {
+      "supply": 150,
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "cycle",
+          "targets": ["self"],
+          "buff": {
+            "slug": "kinetic_charge",
+            "duration": 9999,
+            "step_time": 0.5,
+            "clear_on_emp": true,
+            "attack_range_value": 1,
+            "stacking": {"enabled": true, "condition": "distance_moved", "condition_param": 7, "max_stacks": 100}
+          }
+        }
+      ]
+    },
+    "mechanical_division": {
+      "supply": 300,
+      "effects": [{"type": "production", "trigger": "on_death", "unit": "crawler", "count": 5, "level": 1}]
+    },
+    "range_enhancement": {
+      "supply": 300,
+      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+    }
+  }
+}

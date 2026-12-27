@@ -9,6 +9,7 @@ default = []
 archive = ["mechcore-mcfr/archive"]
 parallel = ["dep:rayon"]
 mechabellum-tests = ["archive", "mechcore-document/mechabellum-tests"]
+staged-combat-tests = []
 
 [dependencies]
 blake3.workspace = true

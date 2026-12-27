@@ -4,9 +4,7 @@
 //! destination shifts the waypoint aside by two unit radii, reused for up to
 //! ten moves while the target remains near its previous position.
 
-use super::math::fpoint_less_or_equal;
-use super::shield::{Vector, normalized, scale};
-use super::support_unit::turn_about_vertical;
+use super::math::{Vector, fpoint_less_or_equal, normalized, scale, turn_about_vertical};
 use super::*;
 use crate::rules::UnitSize;
 

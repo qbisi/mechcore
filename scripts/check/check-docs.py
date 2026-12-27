@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Check what a machine can check about the documents.
+"""Check what a machine can check about the documents and ModPack v2 packs.
 
 Relative links resolve, section anchors exist, readmes are spelled README.md,
 no document repeats a paragraph unintentionally, packs/reference/ satisfies the
-ModPack manifest and shard contract, and no tracked file carries stray 5-part
-version pins. When the optional commercial alignment directory
+ModPack v2 manifest and zero-ID rules/ contract, and no tracked file carries
+stray 5-part version pins. When the optional commercial alignment directory
 (`packs/mechabellum/`) is present, this script also validates Mechabellum pack
-alignment to GAME_VERSION; when absent (such as in a clean reference-pack-only
-core export), the commercial check auto-skips cleanly.
+v2 structure and alignment to GAME_VERSION; when absent (such as in a clean
+reference-pack-only core export), the commercial check auto-skips cleanly.
 
 Run from the repository root: python3 scripts/check/check-docs.py
 """
@@ -21,19 +21,22 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 
-CATALOG_SHARDS = (
-    "meta.json",
-    "skills.json",
-    "units.json",
-    "technologies.json",
-    "maps.json",
-    "commander_skills.json",
+SLUG_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+
+TACTICS_FILES = (
     "equipments.json",
-    "officers.json",
+    "specialists.json",
+    "powers.json",
+    "facilities.json",
+)
+
+MODE_FILES = (
+    "economy.json",
+    "opening.json",
     "reinforcements.json",
 )
 
-CATALOG_COMPAT_FILES = ("aliases.json", "retired.json")
+COMPAT_V2_FILES = ("native_ids.json", "aliases.json")
 
 SKIP_WALK_DIRS = {"target", ".git", ".venv", "work", "node_modules"}
 
@@ -50,14 +53,6 @@ OPTIONAL_COMMERCIAL_ROOTS = (
 LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 FENCE = re.compile(r"^\s*```")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
-
-
-def _load_catalog_shards(data_dir: Path) -> dict:
-    catalog = {}
-    for name in CATALOG_SHARDS:
-        shard = json.loads((data_dir / name).read_text(encoding="utf-8"))
-        catalog.update(shard)
-    return catalog
 
 
 def tracked_markdown(root=REPO):
@@ -176,7 +171,7 @@ def check_repeated_paragraphs(paths, fail, root=REPO):
 # A five-part version string, or a build named by number, anywhere else is a
 # second pin that nothing keeps in step.
 VERSION_PIN = re.compile(r"\b[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\b|\b[Bb]uild[- ][0-9]{3,}\b")
-VERSION_WRITERS = {"GAME_VERSION"}
+VERSION_WRITERS = {"GAME_VERSION", "packs/mechabellum/pack.json"}
 
 
 def check_version_pins(fail, root=REPO):
@@ -196,10 +191,7 @@ def check_version_pins(fail, root=REPO):
             and not any(part in SKIP_WALK_DIRS for part in path.relative_to(root).parts)
         ]
     for name in names:
-        if name in VERSION_WRITERS or name in {
-            "packs/mechabellum/pack.json",
-            "packs/mechabellum/data/meta.json",
-        }:
+        if name in VERSION_WRITERS:
             continue
         try:
             text = (root / name).read_text(encoding="utf-8")
@@ -211,178 +203,295 @@ def check_version_pins(fail, root=REPO):
                 fail(f"{name}:{number}: names a game version ({match.group(0)}); GAME_VERSION is the only place")
 
 
-def check_reference_pack(fail, root=REPO):
-    """Validate packs/reference/ ModPack manifest and 9-shard consistency (core check)."""
-    ref_dir = root / "packs" / "reference"
-    manifest_path = ref_dir / "pack.json"
-    if not manifest_path.is_file():
-        fail("packs/reference/pack.json: missing synthetic reference pack manifest")
-        return
-
+def _load_json_object(path: Path, label: str, fail):
+    if not path.is_file():
+        fail(f"{label}: missing required file")
+        return None
     try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
-        fail(f"packs/reference/pack.json: invalid JSON ({exc})")
-        return
+        fail(f"{label}: invalid JSON ({exc})")
+        return None
+    if not isinstance(data, dict):
+        fail(f"{label}: expected JSON object")
+        return None
+    return data
 
-    if not isinstance(manifest, dict):
-        fail("packs/reference/pack.json: manifest must be a JSON object")
-        return
 
-    if manifest.get("schema_version") != 1:
-        fail(f"packs/reference/pack.json: schema_version is {manifest.get('schema_version')!r}, expected 1")
+def _check_rules_purity(data, label: str, fail) -> None:
+    forbidden_keys = {"localization", "unit_id", "building_type_id", "mech_type", "source_id"}
+
+    def walk(obj, path_str: str):
+        if isinstance(obj, dict):
+            for key, value in obj.items():
+                if key in forbidden_keys:
+                    fail(f"{label}:{path_str}.{key}: forbidden v1/i18n/numeric-ID field in rules/")
+                if key == "name" and not path_str.endswith(".states[]"):
+                    fail(f"{label}:{path_str}.name: display name belongs in assets/i18n/, not rules/")
+                walk(value, f"{path_str}.{key}")
+        elif isinstance(obj, list):
+            for item in obj:
+                walk(item, f"{path_str}[]")
+
+    walk(data, "")
+
+
+def _check_assets(pack_dir: Path, pack_rel: str, manifest: dict, fail) -> None:
+    assets_manifest_rel = manifest.get("assets_manifest")
+    if assets_manifest_rel is None:
+        return
+    if not isinstance(assets_manifest_rel, str) or not assets_manifest_rel.strip():
+        fail(f"{pack_rel}/pack.json: assets_manifest must be a non-empty relative path string")
+        return
+    assets_manifest_path = pack_dir / assets_manifest_rel
+    assets_manifest = _load_json_object(
+        assets_manifest_path, f"{pack_rel}/{assets_manifest_rel}", fail
+    )
+    if assets_manifest is None:
+        return
+    if assets_manifest.get("schema_version") != 1:
+        fail(
+            f"{pack_rel}/{assets_manifest_rel}: schema_version is "
+            f"{assets_manifest.get('schema_version')!r}, expected 1"
+        )
+    i18n_map = assets_manifest.get("i18n")
+    if i18n_map is not None:
+        if not isinstance(i18n_map, dict):
+            fail(f"{pack_rel}/{assets_manifest_rel}: i18n must be a JSON object")
+        else:
+            manifest_dir = assets_manifest_path.parent
+            for locale, rel_path in i18n_map.items():
+                if not isinstance(rel_path, str) or not rel_path.strip():
+                    fail(f"{pack_rel}/{assets_manifest_rel}: i18n.{locale} must be a relative path")
+                    continue
+                locale_path = manifest_dir / rel_path
+                _load_json_object(
+                    locale_path, f"{pack_rel}/assets/{rel_path}", fail
+                )
+
+
+def _check_modpack_v2(
+    pack_dir: Path,
+    pack_rel: str,
+    expected_id: str,
+    fail,
+    *,
+    require_compat: bool,
+    forbid_compat: bool,
+):
+    """Validate a ModPack v2 base pack directory (`pack.json`, `rules/`, `compat/`, `assets/`)."""
+    manifest = _load_json_object(pack_dir / "pack.json", f"{pack_rel}/pack.json", fail)
+    if manifest is None:
+        return None
+
+    if manifest.get("schema_version") != 2:
+        fail(f"{pack_rel}/pack.json: schema_version is {manifest.get('schema_version')!r}, expected 2")
     if manifest.get("kind", "pack") != "pack":
-        fail(f"packs/reference/pack.json: kind is {manifest.get('kind')!r}, expected 'pack'")
-    if manifest.get("id") != "reference":
-        fail(f"packs/reference/pack.json: id is {manifest.get('id')!r}, expected 'reference'")
+        fail(f"{pack_rel}/pack.json: kind is {manifest.get('kind')!r}, expected 'pack'")
+    if manifest.get("id") != expected_id:
+        fail(f"{pack_rel}/pack.json: id is {manifest.get('id')!r}, expected {expected_id!r}")
     version = manifest.get("version")
     if not isinstance(version, str) or not version.strip():
-        fail("packs/reference/pack.json: missing or empty version")
-        return
-    compat_build = manifest.get("compat_build", version)
-    data_dir_rel = manifest.get("data_dir", "data")
-    data_dir = ref_dir / data_dir_rel
+        fail(f"{pack_rel}/pack.json: missing or empty version")
 
-    seen_keys = {}
-    for name in CATALOG_SHARDS:
-        shard_path = data_dir / name
-        if not shard_path.is_file():
-            fail(f"packs/reference/{data_dir_rel}/{name}: missing required synthetic reference shard")
+    for legacy in ("data", "behaviors"):
+        if (pack_dir / legacy).exists():
+            fail(f"{pack_rel}/{legacy}: obsolete ModPack v1 directory must not exist in v2 pack")
+
+    caps = manifest.get("capabilities", ["builtin_v2"])
+    if not isinstance(caps, list) or "builtin_v2" not in caps:
+        fail(f"{pack_rel}/pack.json: capabilities must include 'builtin_v2'")
+    has_behaviors_cap = isinstance(caps, list) and "behaviors_v2" in caps
+
+    rules_rel = manifest.get("rules_dir", "rules")
+    rules_dir = pack_dir / rules_rel
+    if not rules_dir.is_dir():
+        fail(f"{pack_rel}/{rules_rel}: missing required rules directory")
+        return manifest
+
+    # 1. rules/world.json
+    world = _load_json_object(rules_dir / "world.json", f"{pack_rel}/{rules_rel}/world.json", fail)
+    if world is not None:
+        _check_rules_purity(world, f"{pack_rel}/{rules_rel}/world.json", fail)
+        for req in ("tick_rate", "max_fight_ticks", "tower_slots", "tower_levels", "tower_destroyed_buff"):
+            if req not in world:
+                fail(f"{pack_rel}/{rules_rel}/world.json: missing required field {req!r}")
+        if "build" in world or "schema_version" in world:
+            fail(f"{pack_rel}/{rules_rel}/world.json: must not duplicate pack manifest build/schema_version")
+
+    # 2. rules/entities/units/*.json
+    units_dir = rules_dir / "entities" / "units"
+    unit_files = sorted(units_dir.glob("*.json")) if units_dir.is_dir() else []
+    if not unit_files:
+        fail(f"{pack_rel}/{rules_rel}/entities/units/: missing unit definition files")
+    has_private_behaviors = False
+    for uf in unit_files:
+        if not SLUG_RE.fullmatch(uf.stem):
+            fail(f"{pack_rel}/{rules_rel}/entities/units/{uf.name}: invalid unit slug")
+        u_obj = _load_json_object(uf, f"{pack_rel}/{rules_rel}/entities/units/{uf.name}", fail)
+        if u_obj is None:
             continue
-        try:
-            shard = json.loads(shard_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
-            fail(f"packs/reference/{data_dir_rel}/{name}: invalid JSON ({exc})")
-            continue
-        if not isinstance(shard, dict):
-            fail(f"packs/reference/{data_dir_rel}/{name}: shard must be a JSON object")
-            continue
-        for key in shard:
-            if key in seen_keys:
+        _check_rules_purity(u_obj, f"{pack_rel}/{rules_rel}/entities/units/{uf.name}", fail)
+        slots = u_obj.get("skill_slots")
+        if not isinstance(slots, dict) or not slots:
+            fail(f"{pack_rel}/{rules_rel}/entities/units/{uf.name}: missing skill_slots object")
+        else:
+            for sid, slot in slots.items():
+                if not isinstance(slot, dict):
+                    continue
+                sched = slot.get("scheduling", {})
+                if isinstance(sched, dict) and sched.get("kind") == "join_group":
+                    if "skill" in slot:
+                        fail(
+                            f"{pack_rel}/{rules_rel}/entities/units/{uf.name}: "
+                            f"join_group slot {sid!r} must omit 'skill'"
+                        )
+                elif "skill" not in slot:
+                    fail(
+                        f"{pack_rel}/{rules_rel}/entities/units/{uf.name}: "
+                        f"non-join_group slot {sid!r} missing inline 'skill'"
+                    )
+        if u_obj.get("behaviors"):
+            has_private_behaviors = True
+
+    # 3. rules/entities/structures/*.json
+    structures_dir = rules_dir / "entities" / "structures"
+    struct_files = sorted(structures_dir.glob("*.json")) if structures_dir.is_dir() else []
+    struct_by_slug = {}
+    for sf in struct_files:
+        s_obj = _load_json_object(sf, f"{pack_rel}/{rules_rel}/entities/structures/{sf.name}", fail)
+        if s_obj is not None:
+            _check_rules_purity(s_obj, f"{pack_rel}/{rules_rel}/entities/structures/{sf.name}", fail)
+            struct_by_slug[sf.stem] = s_obj
+    if world is not None:
+        for t_slot in world.get("tower_slots", []):
+            if t_slot not in struct_by_slug or struct_by_slug[t_slot].get("kind") != "tower":
                 fail(
-                    f"packs/reference/{data_dir_rel}/{name}: duplicate top-level key {key!r} "
-                    f"(already defined in {seen_keys[key]})"
-                )
-            else:
-                seen_keys[key] = name
-        if name == "meta.json":
-            if shard.get("schema_version") != 1:
-                fail(
-                    f"packs/reference/{data_dir_rel}/meta.json: schema_version is "
-                    f"{shard.get('schema_version')!r}, expected 1"
-                )
-            if shard.get("build") != compat_build:
-                fail(
-                    f"packs/reference/{data_dir_rel}/meta.json: build is {shard.get('build')!r}, "
-                    f"expected manifest compat_build {compat_build!r}"
+                    f"{pack_rel}/{rules_rel}/entities/structures/{t_slot}.json: "
+                    f"tower_slot {t_slot!r} missing or not kind='tower'"
                 )
 
-    assets_manifest_rel = manifest.get("assets_manifest")
-    if assets_manifest_rel is not None:
-        if not isinstance(assets_manifest_rel, str) or not assets_manifest_rel.strip():
-            fail("packs/reference/pack.json: assets_manifest must be a non-empty relative path string")
-            return
-        assets_manifest_path = ref_dir / assets_manifest_rel
-        if not assets_manifest_path.is_file():
-            fail(f"packs/reference/{assets_manifest_rel}: missing declared assets manifest")
-            return
-        try:
-            assets_manifest = json.loads(assets_manifest_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
-            fail(f"packs/reference/{assets_manifest_rel}: invalid JSON ({exc})")
-            return
-        if not isinstance(assets_manifest, dict):
-            fail(f"packs/reference/{assets_manifest_rel}: assets manifest must be a JSON object")
-            return
-        if assets_manifest.get("schema_version") != 1:
-            fail(
-                f"packs/reference/{assets_manifest_rel}: schema_version is "
-                f"{assets_manifest.get('schema_version')!r}, expected 1"
-            )
-        i18n_map = assets_manifest.get("i18n")
-        if i18n_map is not None:
-            if not isinstance(i18n_map, dict):
-                fail(f"packs/reference/{assets_manifest_rel}: i18n must be a JSON object")
-            else:
-                manifest_dir = assets_manifest_path.parent
-                for locale, rel_path in i18n_map.items():
-                    if not isinstance(rel_path, str) or not rel_path.strip():
-                        fail(f"packs/reference/{assets_manifest_rel}: i18n.{locale} must be a relative path")
-                        continue
-                    locale_path = manifest_dir / rel_path
-                    if not locale_path.is_file():
-                        fail(f"packs/reference/{assets_manifest_rel}: missing i18n.{locale} file {rel_path}")
-                        continue
-                    try:
-                        locale_data = json.loads(locale_path.read_text(encoding="utf-8"))
-                    except json.JSONDecodeError as exc:
-                        fail(f"{locale_path.relative_to(root)}: invalid JSON ({exc})")
-                        continue
-                    if not isinstance(locale_data, dict):
-                        fail(f"{locale_path.relative_to(root)}: i18n table must be a JSON object")
+    # 4. rules/entities/contraptions/*.json (optional dir, validate if present)
+    contraptions_dir = rules_dir / "entities" / "contraptions"
+    if contraptions_dir.is_dir():
+        for cf in sorted(contraptions_dir.glob("*.json")):
+            c_obj = _load_json_object(cf, f"{pack_rel}/{rules_rel}/entities/contraptions/{cf.name}", fail)
+            if c_obj is not None:
+                _check_rules_purity(c_obj, f"{pack_rel}/{rules_rel}/entities/contraptions/{cf.name}", fail)
+
+    # 5. rules/tactics/*.json
+    tactics_dir = rules_dir / "tactics"
+    for name in TACTICS_FILES:
+        t_obj = _load_json_object(tactics_dir / name, f"{pack_rel}/{rules_rel}/tactics/{name}", fail)
+        if t_obj is not None:
+            _check_rules_purity(t_obj, f"{pack_rel}/{rules_rel}/tactics/{name}", fail)
+
+    # 6. rules/maps/*.json
+    maps_dir = rules_dir / "maps"
+    map_files = sorted(maps_dir.glob("*.json")) if maps_dir.is_dir() else []
+    if not map_files:
+        fail(f"{pack_rel}/{rules_rel}/maps/: missing map files")
+    for mf in map_files:
+        m_obj = _load_json_object(mf, f"{pack_rel}/{rules_rel}/maps/{mf.name}", fail)
+        if m_obj is None:
+            continue
+        _check_rules_purity(m_obj, f"{pack_rel}/{rules_rel}/maps/{mf.name}", fail)
+        for idx, crystal in enumerate(m_obj.get("crystals", [])):
+            if not isinstance(crystal.get("x"), int) or not isinstance(crystal.get("z"), int):
+                fail(f"{pack_rel}/{rules_rel}/maps/{mf.name}: crystals[{idx}] x/z must be integer meters")
+
+    # 7. rules/modes/<mode>/{economy,opening,reinforcements}.json
+    modes_dir = rules_dir / "modes"
+    if modes_dir.is_dir():
+        for mode_sub in sorted(p for p in modes_dir.iterdir() if p.is_dir()):
+            for name in MODE_FILES:
+                m_obj = _load_json_object(
+                    mode_sub / name,
+                    f"{pack_rel}/{rules_rel}/modes/{mode_sub.name}/{name}",
+                    fail,
+                )
+                if m_obj is not None:
+                    _check_rules_purity(
+                        m_obj,
+                        f"{pack_rel}/{rules_rel}/modes/{mode_sub.name}/{name}",
+                        fail,
+                    )
+
+    # 8. rules/behaviors/*.json
+    beh_dir = rules_dir / "behaviors"
+    beh_files = sorted(beh_dir.glob("*.json")) if beh_dir.is_dir() else []
+    if (beh_files or has_private_behaviors) and not has_behaviors_cap:
+        fail(f"{pack_rel}/pack.json: declares behaviors without 'behaviors_v2' in capabilities")
+    for bf in beh_files:
+        b_obj = _load_json_object(bf, f"{pack_rel}/{rules_rel}/behaviors/{bf.name}", fail)
+        if b_obj is None:
+            continue
+        if b_obj.get("schema_version") != 2:
+            fail(f"{pack_rel}/{rules_rel}/behaviors/{bf.name}: schema_version must be 2")
+        machine = b_obj.get("machine")
+        if not isinstance(machine, dict) or machine.get("id") != bf.stem:
+            fail(f"{pack_rel}/{rules_rel}/behaviors/{bf.name}: machine.id must equal filename stem {bf.stem!r}")
+        _check_rules_purity(b_obj, f"{pack_rel}/{rules_rel}/behaviors/{bf.name}", fail)
+
+    # 9. compat/
+    compat_dir = pack_dir / manifest.get("compat_dir", "compat")
+    if forbid_compat and (compat_dir.exists() or "compat_dir" in manifest):
+        fail(f"{pack_rel}: synthetic zero-ID pack must not declare compat/ directory")
+    if require_compat:
+        if not compat_dir.is_dir():
+            fail(f"{pack_rel}/compat/: missing required compat directory")
+        else:
+            if (compat_dir / "retired.json").exists():
+                fail(f"{pack_rel}/compat/retired.json: obsolete v1 file (moved into reinforcements.json)")
+            for cname in COMPAT_V2_FILES:
+                _load_json_object(compat_dir / cname, f"{pack_rel}/compat/{cname}", fail)
+
+    # 10. assets/
+    _check_assets(pack_dir, pack_rel, manifest, fail)
+    return manifest
+
+
+def check_reference_pack(fail, root=REPO):
+    """Validate packs/reference/ ModPack v2 zero-ID contract (core check)."""
+    _check_modpack_v2(
+        root / "packs" / "reference",
+        "packs/reference",
+        "reference",
+        fail,
+        require_compat=False,
+        forbid_compat=True,
+    )
 
 
 def check_mechabellum_pack(fail, root=REPO, skipped=None):
-    """Verify packs/mechabellum/ alignment to GAME_VERSION (optional commercial check)."""
-    if not (
-        (root / "packs" / "mechabellum").is_dir()
-        and (root / "GAME_VERSION").is_file()
-    ):
+    """Verify packs/mechabellum/ ModPack v2 structure & alignment to GAME_VERSION."""
+    mech_dir = root / "packs" / "mechabellum"
+    if not (mech_dir.is_dir() and (root / "GAME_VERSION").is_file()):
         if skipped is not None:
             skipped.append("mechabellum-pack")
         return
 
     version = (root / "GAME_VERSION").read_text(encoding="utf-8").strip()
-
-    if (root / ".git").exists():
-        mech_tracked = {
-            p
-            for p in subprocess.run(
-                ["git", "ls-files", "--cached", "--others", "--exclude-standard", "packs/mechabellum"],
-                cwd=root,
-                capture_output=True,
-                text=True,
-                check=True,
-            ).stdout.split()
-            if (root / p).exists()
-        }
-    else:
-        mech_tracked = {
-            str(p.relative_to(root))
-            for p in (root / "packs" / "mechabellum").rglob("*")
-            if p.is_file()
-        }
-    mech_allowed = (
-        {"packs/mechabellum/pack.json"}
-        | {f"packs/mechabellum/data/{name}" for name in CATALOG_SHARDS}
-        | {f"packs/mechabellum/compat/{name}" for name in CATALOG_COMPAT_FILES}
+    manifest = _check_modpack_v2(
+        mech_dir,
+        "packs/mechabellum",
+        "mechabellum",
+        fail,
+        require_compat=True,
+        forbid_compat=False,
     )
-    for path in sorted(mech_allowed - mech_tracked):
-        fail(f"packs/mechabellum/: missing required file {path}")
-    for path in sorted(mech_tracked - mech_allowed):
-        if path.startswith("packs/mechabellum/behaviors/") and path.endswith(".json") and path.count("/") == 3:
-            try:
-                beh = json.loads((root / path).read_text(encoding="utf-8"))
-            except json.JSONDecodeError as exc:
-                fail(f"{path}: invalid JSON ({exc})")
-                continue
-            if not isinstance(beh, dict) or beh.get("schema_version") != 1:
-                fail(f"{path}: behavior file must be a JSON object with schema_version 1")
-            continue
-        fail(f"{path}: unexpected file under packs/mechabellum/")
+    if manifest is None:
+        return
 
-    meta_path = root / "packs" / "mechabellum" / "data" / "meta.json"
-    if meta_path.is_file():
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        if meta.get("build") != version:
-            fail(f"packs/mechabellum/data/meta.json: build is {meta.get('build')!r}, expected GAME_VERSION {version!r}")
-    manifest_path = root / "packs" / "mechabellum" / "pack.json"
-    if manifest_path.is_file():
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if manifest.get("version") != version:
-            fail(f"packs/mechabellum/pack.json: version is {manifest.get('version')!r}, expected GAME_VERSION {version!r}")
-        if manifest.get("compat_build", manifest.get("version")) != version:
-            fail(f"packs/mechabellum/pack.json: compat_build does not match GAME_VERSION {version!r}")
+    if manifest.get("version") != version:
+        fail(
+            f"packs/mechabellum/pack.json: version is {manifest.get('version')!r}, "
+            f"expected GAME_VERSION {version!r}"
+        )
+    if manifest.get("compat_build", manifest.get("version")) != version:
+        fail(
+            f"packs/mechabellum/pack.json: compat_build does not match GAME_VERSION {version!r}"
+        )
 
 
 def main(argv=None):
@@ -399,7 +508,6 @@ def main(argv=None):
     check_repeated_paragraphs(paths, problems.append, root)
     check_reference_pack(problems.append, root)
     check_version_pins(problems.append, root)
-
     check_mechabellum_pack(problems.append, root, skipped)
 
     for problem in problems:

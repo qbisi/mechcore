@@ -20,7 +20,7 @@
 use std::collections::BTreeMap;
 
 use crate::CompiledCatalog;
-use crate::build_catalog::BuildCatalog;
+use crate::pack_rules::{PackRules, ResolvedIds};
 
 /// One kind of row, named both ways.
 #[derive(Default)]
@@ -61,64 +61,103 @@ pub(crate) struct Names {
 }
 
 impl Names {
-    pub(crate) fn from_build_catalog(
-        raw: &BuildCatalog,
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn from_pack_rules(
+        rules: &PackRules,
+        ids: &ResolvedIds,
         units_by_name: &BTreeMap<String, i32>,
-        units_by_id: &BTreeMap<i32, String>,
     ) -> Result<Self, String> {
+        let mode = rules
+            .primary_mode()
+            .ok_or_else(|| "pack rules define no game mode".to_owned())?;
+
         let mut officers = Named::default();
-        for (name, spec) in &raw.officers {
-            officers.insert(spec.id, name.clone());
+        for name in rules.specialists.keys() {
+            let &id = ids
+                .specialists
+                .get(name)
+                .ok_or_else(|| format!("missing resolved id for specialist {name:?}"))?;
+            officers.insert(id, name.clone());
         }
         let mut technologies = BTreeMap::new();
         let mut owners = BTreeMap::new();
-        for (unit, rows) in &raw.technologies {
+        for (unit_slug, unit) in &rules.units {
+            if unit.technologies.is_empty() {
+                continue;
+            }
             let unit_id = units_by_name
-                .get(unit)
+                .get(unit_slug)
                 .copied()
-                .ok_or_else(|| format!("{unit} is not a unit type"))?;
+                .ok_or_else(|| format!("{unit_slug} is not a deployable unit type"))?;
             let mut named = Named::default();
-            for (name, spec) in rows {
-                owners.insert(spec.id, unit_id);
-                named.insert(spec.id, name.clone());
+            for tech_slug in unit.technologies.keys() {
+                let tech_id = ids.technology_id(unit_slug, tech_slug).ok_or_else(|| {
+                    format!("missing resolved id for technology {unit_slug}.{tech_slug}")
+                })?;
+                owners.insert(tech_id, unit_id);
+                named.insert(tech_id, tech_slug.clone());
             }
             technologies.insert(unit_id, named);
         }
         let mut blueprints = Named::default();
-        for (name, spec) in &raw.blueprints {
-            blueprints.insert(spec.id, name.clone());
+        for name in rules.facility_upgrades.keys() {
+            let &id = ids
+                .facility_upgrades
+                .get(name)
+                .ok_or_else(|| format!("missing resolved id for facility upgrade {name:?}"))?;
+            blueprints.insert(id, name.clone());
         }
         let mut energy_tower_skills = Named::default();
-        for (name, spec) in &raw.energy_tower_skills {
-            energy_tower_skills.insert(spec.id, name.clone());
+        for name in rules.facility_actions.keys() {
+            let &id = ids
+                .facility_actions
+                .get(name)
+                .ok_or_else(|| format!("missing resolved id for facility action {name:?}"))?;
+            energy_tower_skills.insert(id, name.clone());
         }
         let mut commander_skills = Named::default();
-        for (name, spec) in &raw.commander_skills {
-            commander_skills.insert(spec.id, name.clone());
+        for name in rules.powers.keys() {
+            let &id = ids
+                .powers
+                .get(name)
+                .ok_or_else(|| format!("missing resolved id for power {name:?}"))?;
+            commander_skills.insert(id, name.clone());
         }
         let mut equipment = Named::default();
-        for (name, spec) in &raw.equipments {
-            equipment.insert(spec.id, name.clone());
+        for name in rules.equipments.keys() {
+            let &id = ids
+                .equipments
+                .get(name)
+                .ok_or_else(|| format!("missing resolved id for equipment {name:?}"))?;
+            equipment.insert(id, name.clone());
         }
         let mut unit_cards = BTreeMap::new();
         let mut unit_card_ids = BTreeMap::new();
         // Register active unit cards first so active entries always take precedence.
         for retired_pass in [false, true] {
-            for card in raw
-                .unit_reinforcements
+            for card in mode
+                .reinforcements
+                .unit_cards
                 .iter()
                 .filter(|card| card.retired == retired_pass)
             {
-                let unit = units_by_id
-                    .get(&card.unit)
-                    .ok_or_else(|| format!("unit card {} holds unit {}", card.id, card.unit))?;
-                let name = format!("{unit}_{}x_lv{}", card.squads, card.level);
+                let &card_id = ids
+                    .unit_cards
+                    .get(&card.slug)
+                    .ok_or_else(|| format!("missing resolved id for unit card {:?}", card.slug))?;
+                if !units_by_name.contains_key(&card.unit) {
+                    return Err(format!(
+                        "unit card {} holds non-deployable unit {:?}",
+                        card_id, card.unit
+                    ));
+                }
+                let name = format!("{}_{}x_lv{}", card.unit, card.squads, card.level);
                 if retired_pass {
                     unit_card_ids
                         .entry((name.clone(), card.from_round))
-                        .or_insert(card.id);
+                        .or_insert(card_id);
                 } else if unit_card_ids
-                    .insert((name.clone(), card.from_round), card.id)
+                    .insert((name.clone(), card.from_round), card_id)
                     .is_some()
                 {
                     return Err(format!(
@@ -126,7 +165,7 @@ impl Names {
                         card.from_round
                     ));
                 }
-                unit_cards.insert(card.id, name);
+                unit_cards.insert(card_id, name);
             }
         }
         let mut card_names = BTreeMap::new();
@@ -141,8 +180,12 @@ impl Names {
             }
         }
         let mut teams = Named::default();
-        for (name, team) in &raw.advance_teams {
-            teams.insert(team.id, name.clone());
+        for name in mode.opening.starters.keys() {
+            let &id = ids
+                .starters
+                .get(name)
+                .ok_or_else(|| format!("missing resolved id for starter {name:?}"))?;
+            teams.insert(id, name.clone());
         }
         Ok(Self {
             officers,

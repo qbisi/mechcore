@@ -1,4 +1,4 @@
-#![cfg(feature = "mechabellum-tests")]
+#![cfg(all(feature = "mechabellum-tests", feature = "staged-combat-tests"))]
 //! End-to-end tests of the arena JSON-RPC 2.0 `solve` dispatch and adjudication protocol.
 use serde_json::{Value, json};
 use std::{

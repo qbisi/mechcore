@@ -5,7 +5,7 @@
 //! hardcoded Rust constants.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
@@ -23,20 +23,22 @@ impl Drop for ActiveCatalogGuard {
     }
 }
 
-use crate::behaviors::CompiledBehaviorSet;
-pub use crate::build_catalog::{AliasesCatalog, ContraptionKind, SemanticBindings};
-use crate::build_catalog::{
-    BattleSkillMapRuleSpec, BattleSkillShapeSpec, BuildCatalog, CommanderSkillEffectSpec,
-    ContraptionSpec, UnitDomain,
-};
+use crate::behaviors::{BehaviorSet, CompiledBehaviorSet};
 use crate::catalog::{BattleSkillMapRule, BattleSkillShape, BattleSkillSpec, NativeFormation};
 use crate::compile::EquipmentRow;
 use crate::economy::Economy;
 use crate::names::Names;
 use crate::opening::Setup as OpeningSetup;
+pub use crate::pack_rules::{AliasesCatalog, ContraptionKind, SemanticBindings};
+use crate::pack_rules::{
+    BattleSkillMapRuleSpec, BattleSkillShapeSpec, CombatModifierEffect, Effect, NativeIds,
+    PACK_RULES_SCHEMA_VERSION, PackRules, PowerEffectSpec, ResolvedIds, StructureSpec, TerrainKind,
+    UnitDomain, decimal_to_q32_trunc, derive_semantic_bindings,
+};
 use crate::reactor_damage::Table as ReactorDamageTable;
 use crate::reinforcement::Config as ReinforcementConfig;
 use crate::skill_effects::EffectsTable as SkillEffectsTable;
+use crate::skills::{ResolvedSkillSlot, SkillSlotRole, SlotUnlock};
 use crate::targets::{Category, UnitRow};
 use crate::territory::{MapDefaults, Territory};
 
@@ -62,12 +64,38 @@ pub struct UnitCatalogEntry {
 }
 
 /// Build-static identity and deployment geometry for a construction type.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ConstructionCatalogEntry {
     pub id: i32,
     pub name: String,
     pub footprint: Option<(i64, i64)>,
     pub count: u32,
+    pub segment_offsets: Vec<f64>,
+}
+
+/// Static unit metadata exposed to timeline builders and playback hosts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnitTimelineProfile {
+    pub domain: UnitDomain,
+    pub collision_radius: f64,
+    pub siege_unpack_delay_s: Option<f64>,
+    pub fly_landing_duration_s: Option<f64>,
+    pub death_explosion_radius_m: Option<f64>,
+    pub death_explosion_emp_immune: bool,
+    pub underground: Option<UnitUndergroundTiming>,
+}
+
+/// Summary of a sweep-override technology on a unit (for timeline rendering).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SweepOverrideTechSummary {
+    pub tech_id: i32,
+    pub tech_slug: String,
+    pub slot: String,
+    pub width_delta: f64,
+    pub length_delta: f64,
+    pub perpendicular: bool,
+    pub reverse: bool,
+    pub fixed_direction: bool,
 }
 
 /// Build-static identity and deployment geometry for a contraption type.
@@ -159,7 +187,8 @@ pub struct SkillPresentation {
 
 /// Complete compiled static catalog for one loaded [`crate::ModPack`].
 pub struct CompiledCatalog {
-    pub raw: Arc<BuildCatalog>,
+    pub rules: Arc<PackRules>,
+    pub ids: Arc<ResolvedIds>,
     pub pack_id: String,
     pub pack_version: String,
     pub fingerprint: String,
@@ -185,6 +214,9 @@ pub struct CompiledCatalog {
     pub(crate) skill_effects: SkillEffectsTable,
     pub(crate) equipment_targets: Vec<EquipmentRow>,
     pub(crate) unit_categories: BTreeMap<String, UnitRow>,
+    retired_unit_card_ids: BTreeSet<i32>,
+    emp_buff_ids: BTreeSet<u32>,
+    unit_timeline_profiles: BTreeMap<String, UnitTimelineProfile>,
     pub tower_cards: TowerCardCatalog,
     pub skill_presentations: BTreeMap<String, SkillPresentation>,
     pub exit_time_rates: BTreeMap<i32, (String, f64)>,
@@ -580,52 +612,70 @@ impl CompiledCatalog {
     ///
     /// Returns an error if cross-table validation fails.
     pub fn from_pack(pack: &crate::pack::ModPack) -> Result<Self, String> {
-        let behaviors = Arc::new(pack.behaviors.compile_for_catalog(&pack.catalog)?);
+        let behaviors = Arc::new(pack.behaviors.compile_for_rules(&pack.rules)?);
+        let build = pack.manifest.effective_compat_build().to_owned();
         Self::from_parts(
-            Arc::clone(&pack.catalog),
+            Arc::clone(&pack.rules),
+            pack.native_ids.as_deref(),
             pack.manifest.id.clone(),
             pack.manifest.version.clone(),
+            build,
             pack.fingerprint.clone(),
             pack.aliases.clone(),
             behaviors,
         )
     }
 
-    /// Compiles a [`CompiledCatalog`] from a parsed [`BuildCatalog`].
+    /// Compiles a [`CompiledCatalog`] directly from parsed [`PackRules`] and
+    /// optional [`NativeIds`].
     ///
     /// # Errors
     ///
-    /// Returns an error if any section of `raw` fails cross-table validation.
-    pub fn from_build_catalog(raw: Arc<BuildCatalog>) -> Result<Self, String> {
-        let fingerprint = crate::pack::compute_fingerprint(&raw)?;
-        let version = raw.build.clone();
+    /// Returns an error if validation or cross-table compilation fails.
+    pub fn from_rules(
+        rules: Arc<PackRules>,
+        native_ids: Option<&NativeIds>,
+    ) -> Result<Self, String> {
+        rules.validate()?;
+        let behavior_set = BehaviorSet::from_rules(&rules)?;
+        let behaviors = Arc::new(behavior_set.compile_for_rules(&rules)?);
+        let fingerprint = crate::pack::compute_fingerprint(&rules, native_ids, &behavior_set)?;
+        let build = rules.build.clone().unwrap_or_else(|| "inline".to_owned());
         Self::from_parts(
-            raw,
+            rules,
+            native_ids,
             "inline".to_owned(),
-            version,
+            build.clone(),
+            build,
             fingerprint,
             AliasesCatalog::default(),
-            Arc::new(CompiledBehaviorSet::default()),
+            behaviors,
         )
     }
 
-    #[allow(clippy::too_many_lines)]
+    #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
     fn from_parts(
-        raw: Arc<BuildCatalog>,
+        rules: Arc<PackRules>,
+        native_ids: Option<&NativeIds>,
         pack_id: String,
         pack_version: String,
+        build: String,
         fingerprint: String,
         aliases: AliasesCatalog,
         behaviors: Arc<CompiledBehaviorSet>,
     ) -> Result<Self, String> {
-        let build = raw.build.clone();
+        let ids = Arc::new(ResolvedIds::resolve(&rules, native_ids)?);
 
-        // 1. Units (deployable + spawned-only).
+        // 1. Units (deployable + spawned-only) & timeline profiles.
         let mut units = BTreeMap::new();
         let mut units_by_id = BTreeMap::new();
-        for (name, spec) in &raw.units {
-            let id = i32::try_from(spec.id)
-                .map_err(|_| format!("unit {name} id {} overflows i32", spec.id))?;
+        let mut unit_timeline_profiles = BTreeMap::new();
+        for (name, spec) in &rules.units {
+            let raw_id = ids
+                .unit_id(name)
+                .ok_or_else(|| format!("missing resolved id for unit {name:?}"))?;
+            let id = i32::try_from(raw_id)
+                .map_err(|_| format!("unit {name} id {raw_id} overflows i32"))?;
             let footprint = spec.footprint.map(|fp| (fp.width, fp.depth));
             let underground = spec.underground.map(|u| UnitUndergroundTiming {
                 enter: u.enter,
@@ -633,6 +683,9 @@ impl CompiledCatalog {
                 exit_keep: u.exit_keep,
                 attack_range: u.attack_range,
             });
+            let research_limit = spec
+                .research_limit
+                .unwrap_or(rules.world.default_research_limit);
             units_by_id.insert(id, name.clone());
             units.insert(
                 name.clone(),
@@ -642,26 +695,91 @@ impl CompiledCatalog {
                     deployable: spec.deployable,
                     footprint,
                     members: spec.formation.members,
-                    research_limit: spec.research_limit,
+                    research_limit,
+                    underground,
+                },
+            );
+
+            let mut siege_unpack_delay_s = None;
+            let mut fly_landing_duration_s = None;
+            let mut death_explosion_radius_m = None;
+            let mut death_explosion_emp_immune = false;
+            for tech in spec.technologies.values() {
+                for effect in &tech.effects {
+                    let Effect::Behavior(beh) = effect else {
+                        continue;
+                    };
+                    match beh.template.as_str() {
+                        "siege_mode" => {
+                            if let Some(delay) = beh
+                                .params
+                                .get("animation_delay")
+                                .and_then(serde_json::Value::as_f64)
+                            {
+                                siege_unpack_delay_s = Some(delay);
+                            }
+                        }
+                        "domain_transition" => {
+                            if let Some(dur) = beh
+                                .params
+                                .get("landing_duration")
+                                .and_then(serde_json::Value::as_f64)
+                            {
+                                fly_landing_duration_s = Some(dur);
+                            }
+                        }
+                        "death_explosion" => {
+                            if let Some(radius) =
+                                beh.params.get("radius").and_then(serde_json::Value::as_f64)
+                            {
+                                death_explosion_radius_m = Some(radius);
+                                death_explosion_emp_immune = tech.emp_immune;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            unit_timeline_profiles.insert(
+                name.clone(),
+                UnitTimelineProfile {
+                    domain: spec.domain,
+                    collision_radius: spec.collision_radius,
+                    siege_unpack_delay_s,
+                    fly_landing_duration_s,
+                    death_explosion_radius_m,
+                    death_explosion_emp_immune,
                     underground,
                 },
             );
         }
 
-        // 2. Constructions.
+        // 2. Constructions (fortifications).
         let mut constructions = BTreeMap::new();
         let mut constructions_by_id = BTreeMap::new();
-        for (name, spec) in &raw.constructions {
-            let count = u32::try_from(spec.row.count)
-                .map_err(|_| format!("construction {name} count {} is negative", spec.row.count))?;
-            constructions_by_id.insert(spec.row.id, name.clone());
+        for (name, spec) in &rules.structures {
+            let StructureSpec::Fortification {
+                footprint,
+                segment_offsets,
+                count,
+                ..
+            } = spec
+            else {
+                continue;
+            };
+            let &id = ids
+                .fortifications
+                .get(name)
+                .ok_or_else(|| format!("missing resolved id for fortification {name:?}"))?;
+            constructions_by_id.insert(id, name.clone());
             constructions.insert(
                 name.clone(),
                 ConstructionCatalogEntry {
-                    id: spec.row.id,
+                    id,
                     name: name.clone(),
-                    footprint: Some((spec.footprint.width, spec.footprint.depth)),
-                    count,
+                    footprint: Some((footprint.width, footprint.depth)),
+                    count: *count,
+                    segment_offsets: segment_offsets.clone(),
                 },
             );
         }
@@ -669,16 +787,14 @@ impl CompiledCatalog {
         // 3. Contraptions.
         let mut contraptions = BTreeMap::new();
         let mut contraptions_by_id = BTreeMap::new();
-        for (name, spec) in &raw.contraptions {
+        for (name, spec) in &rules.contraptions {
+            let &id = ids
+                .contraptions
+                .get(name)
+                .ok_or_else(|| format!("missing resolved id for contraption {name:?}"))?;
             let kind = spec.kind();
             let shield_radius = spec.shield_radius_metres();
-            let (id, footprint) = match spec {
-                ContraptionSpec::Shield { id, footprint, .. }
-                | ContraptionSpec::Missile { id, footprint, .. }
-                | ContraptionSpec::Interceptor { id, footprint, .. } => {
-                    (*id, footprint.map(|fp| (fp.width, fp.depth)))
-                }
-            };
+            let footprint = spec.footprint().map(|fp| (fp.width, fp.depth));
             contraptions_by_id.insert(id, name.clone());
             contraptions.insert(
                 name.clone(),
@@ -692,14 +808,18 @@ impl CompiledCatalog {
             );
         }
 
-        // 4. Battle skills & player presentation geometry.
+        // 4. Battle skills (powers with deployment) & player presentation geometry.
         let mut battle_skills = BTreeMap::new();
         let mut battle_skills_by_id = BTreeMap::new();
         let mut skill_presentations = BTreeMap::new();
-        for (name, skill) in &raw.commander_skills {
-            let Some(deploy) = skill.deployment else {
+        for (name, power) in &rules.powers {
+            let Some(deploy) = power.deployment else {
                 continue;
             };
+            let &power_id = ids
+                .powers
+                .get(name)
+                .ok_or_else(|| format!("missing resolved id for power {name:?}"))?;
             let shape = match deploy.shape {
                 BattleSkillShapeSpec::Circle { radius } => BattleSkillShape::Circle { radius },
                 BattleSkillShapeSpec::RandomCircle {
@@ -722,13 +842,13 @@ impl CompiledCatalog {
                 BattleSkillMapRuleSpec::Contained => BattleSkillMapRule::Contained,
             };
             let spec = BattleSkillSpec {
-                commander_skill_id: skill.id,
+                commander_skill_id: power_id,
                 positions: deploy.positions,
                 shape,
                 map_rule,
                 tower_exclusion_radius: deploy.tower_exclusion_radius,
             };
-            battle_skills_by_id.insert(skill.id, name.clone());
+            battle_skills_by_id.insert(power_id, name.clone());
             battle_skills.insert(name.clone(), spec);
 
             let geometry = match shape {
@@ -738,87 +858,85 @@ impl CompiledCatalog {
                 }
                 BattleSkillShape::Path { .. } => SkillPresentationGeometry::Path,
             };
-            let presentation = match &skill.effect {
-                CommanderSkillEffectSpec::Terrain {
+            let presentation = match &power.effect {
+                PowerEffectSpec::Terrain {
                     start_time,
-                    sub_effect_interval_time,
-                    sub_effect_count,
+                    interval,
+                    count,
                     sub_effect_range,
                     ..
                 } => Some(SkillPresentation {
-                    id: skill.id,
+                    id: power_id,
                     geometry,
-                    radius_q32: *sub_effect_range,
-                    start_time_q32: *start_time,
-                    interval_time_q32: *sub_effect_interval_time,
-                    count: *sub_effect_count,
+                    radius_q32: decimal_to_q32_trunc(*sub_effect_range)?,
+                    start_time_q32: decimal_to_q32_trunc(*start_time)?,
+                    interval_time_q32: decimal_to_q32_trunc(*interval)?,
+                    count: *count,
                 }),
-                CommanderSkillEffectSpec::Damage {
+                PowerEffectSpec::Damage {
                     effect_range,
                     start_time,
-                    sub_effect_interval_time,
-                    sub_effect_count,
+                    interval,
+                    count,
                     sub_effect_range,
                     ..
                 } => {
                     let radius = match shape {
                         BattleSkillShape::Line { .. } | BattleSkillShape::Path { .. } => {
-                            *sub_effect_range
+                            decimal_to_q32_trunc(*sub_effect_range)?
                         }
                         BattleSkillShape::Circle { .. } | BattleSkillShape::RandomCircle { .. } => {
-                            *effect_range
+                            decimal_to_q32_trunc(*effect_range)?
                         }
                     };
                     Some(SkillPresentation {
-                        id: skill.id,
+                        id: power_id,
                         geometry,
                         radius_q32: radius,
-                        start_time_q32: *start_time,
-                        interval_time_q32: *sub_effect_interval_time,
-                        count: *sub_effect_count,
+                        start_time_q32: decimal_to_q32_trunc(*start_time)?,
+                        interval_time_q32: decimal_to_q32_trunc(*interval)?,
+                        count: *count,
                     })
                 }
-                CommanderSkillEffectSpec::Support {
+                PowerEffectSpec::Support {
                     start_time,
                     effect_range,
                     ..
                 } => Some(SkillPresentation {
-                    id: skill.id,
+                    id: power_id,
                     geometry,
-                    radius_q32: *effect_range,
+                    radius_q32: decimal_to_q32_trunc(*effect_range)?,
                     // Support-unit countdown adds the 1 s appear duration (1 << 32).
-                    start_time_q32: *start_time + (1_i64 << 32),
+                    start_time_q32: decimal_to_q32_trunc(*start_time)? + (1_i64 << 32),
                     interval_time_q32: 0,
                     count: 1,
                 }),
-                CommanderSkillEffectSpec::Buff {
+                PowerEffectSpec::Buff {
                     start_time,
                     effect_range,
                     ..
                 }
-                | CommanderSkillEffectSpec::Shield {
+                | PowerEffectSpec::Shield {
                     start_time,
                     effect_range,
                     ..
                 } => Some(SkillPresentation {
-                    id: skill.id,
+                    id: power_id,
                     geometry,
-                    radius_q32: *effect_range,
-                    start_time_q32: *start_time,
+                    radius_q32: decimal_to_q32_trunc(*effect_range)?,
+                    start_time_q32: decimal_to_q32_trunc(*start_time)?,
                     interval_time_q32: 0,
                     count: 1,
                 }),
-                CommanderSkillEffectSpec::Waypoint { sub_effect_range } => {
-                    Some(SkillPresentation {
-                        id: skill.id,
-                        geometry,
-                        radius_q32: *sub_effect_range,
-                        start_time_q32: 0,
-                        interval_time_q32: 0,
-                        count: 1,
-                    })
-                }
-                CommanderSkillEffectSpec::Other { .. } => None,
+                PowerEffectSpec::Waypoint { sub_effect_range } => Some(SkillPresentation {
+                    id: power_id,
+                    geometry,
+                    radius_q32: decimal_to_q32_trunc(*sub_effect_range)?,
+                    start_time_q32: 0,
+                    interval_time_q32: 0,
+                    count: 1,
+                }),
+                PowerEffectSpec::DeploymentAction { .. } => None,
             };
             if let Some(pres) = presentation {
                 skill_presentations.insert(name.clone(), pres);
@@ -826,54 +944,69 @@ impl CompiledCatalog {
         }
 
         // 5. Semantic bindings.
-        let bindings = raw.bindings.clone();
+        let bindings = derive_semantic_bindings(&rules, &ids);
 
         // 6. Sub-tables.
-        let economy = Economy::from_build_catalog(&raw)?;
+        let economy = Economy::from_pack_rules(&rules, &ids)?;
         let deployable_unit_ids: BTreeMap<String, i32> = units
             .values()
             .filter(|entry| entry.deployable)
             .map(|entry| (entry.name.clone(), entry.id))
             .collect();
-        let deployable_units_by_id: BTreeMap<i32, String> = units
-            .values()
-            .filter(|entry| entry.deployable)
-            .map(|entry| (entry.id, entry.name.clone()))
-            .collect();
-        let names = Names::from_build_catalog(&raw, &deployable_unit_ids, &deployable_units_by_id)?;
-        let opening = OpeningSetup::from_build_catalog(&raw);
-        let reinforcement = ReinforcementConfig::from_build_catalog(&raw);
-        let territory = MapDefaults::from_build_catalog(&raw)?;
-        let experience = crate::experience::from_build_catalog(&raw)?;
-        let reactor_damage = ReactorDamageTable::from_build_catalog(&raw);
-        let skill_effects = SkillEffectsTable::from_build_catalog(&raw);
-        let equipment_targets = crate::compile::equipment_rows_from_catalog(&raw, &units_by_id);
-        let unit_categories = crate::targets::unit_rows_from_catalog(&raw)
+        let names = Names::from_pack_rules(&rules, &ids, &deployable_unit_ids)?;
+        let opening = OpeningSetup::from_pack_rules(&rules, &ids)?;
+        let reinforcement = ReinforcementConfig::from_pack_rules(&rules, &ids)?;
+        let territory = MapDefaults::from_pack_rules(&rules, &ids)?;
+        let experience = crate::experience::from_pack_rules(&rules)?;
+        let reactor_damage = ReactorDamageTable::from_pack_rules(&rules, &ids)?;
+        let skill_effects = SkillEffectsTable::from_pack_rules(&rules, &ids)?;
+        let equipment_targets = crate::compile::equipment_rows_from_rules(&rules, &ids);
+        let unit_categories = crate::targets::unit_rows_from_rules(&rules)
             .into_iter()
             .map(|row| (row.type_name.clone(), row))
             .collect();
 
+        let retired_unit_card_ids: BTreeSet<i32> = rules
+            .primary_mode()
+            .into_iter()
+            .flat_map(|mode| mode.reinforcements.unit_cards.iter())
+            .filter(|card| card.retired)
+            .filter_map(|card| ids.unit_cards.get(&card.slug).copied())
+            .collect();
+
+        let emp_buff_ids: BTreeSet<u32> = rules
+            .collect_emp_buff_slugs()
+            .iter()
+            .filter_map(|slug| ids.buff_id(slug))
+            .collect();
+
         // 7. Player presentation tables (sorted by ID to match HUD order).
-        let mut energy_tower_cards: Vec<TowerCardChoiceEntry> = raw
-            .energy_tower_skills
-            .values()
-            .map(|row| TowerCardChoiceEntry {
-                id: row.id,
-                name: row.name.clone(),
-                supply: row.supply,
-                granted: row.granted,
+        let mut energy_tower_cards: Vec<TowerCardChoiceEntry> = rules
+            .facility_actions
+            .iter()
+            .filter_map(|(slug, action)| {
+                let &id = ids.facility_actions.get(slug)?;
+                Some(TowerCardChoiceEntry {
+                    id,
+                    name: slug.clone(),
+                    supply: action.supply,
+                    granted: action.granted,
+                })
             })
             .collect();
         energy_tower_cards.sort_by_key(|row| row.id);
 
-        let mut blueprint_cards: Vec<TowerCardChoiceEntry> = raw
-            .blueprints
-            .values()
-            .map(|row| TowerCardChoiceEntry {
-                id: row.id,
-                name: row.name.clone(),
-                supply: row.supply,
-                granted: 0,
+        let mut blueprint_cards: Vec<TowerCardChoiceEntry> = rules
+            .facility_upgrades
+            .iter()
+            .filter_map(|(slug, upg)| {
+                let &id = ids.facility_upgrades.get(slug)?;
+                Some(TowerCardChoiceEntry {
+                    id,
+                    name: slug.clone(),
+                    supply: upg.supply,
+                    granted: 0,
+                })
             })
             .collect();
         blueprint_cards.sort_by_key(|row| row.id);
@@ -884,21 +1017,28 @@ impl CompiledCatalog {
         };
 
         let mut exit_time_rates = BTreeMap::new();
-        for (unit_name, tech_map) in &raw.technologies {
-            for tech in tech_map.values() {
-                if tech.effect.exit_time_rate != 0 {
-                    #[allow(
-                        clippy::cast_precision_loss,
-                        reason = "Q32.32 rate values fit cleanly within f64 mantissa"
-                    )]
-                    let rate = (tech.effect.exit_time_rate as f64) / 4_294_967_296.0;
-                    exit_time_rates.insert(tech.id, (unit_name.clone(), rate));
+        for (unit_name, unit) in &rules.units {
+            for (tech_slug, tech) in &unit.technologies {
+                let Some(tech_id) = ids.technology_id(unit_name, tech_slug) else {
+                    continue;
+                };
+                for effect in &tech.effects {
+                    if let Effect::Behavior(beh) = effect
+                        && let Some(rate) = beh
+                            .params
+                            .get("exit_time_rate")
+                            .and_then(serde_json::Value::as_f64)
+                        && rate != 0.0
+                    {
+                        exit_time_rates.insert(tech_id, (unit_name.clone(), rate));
+                    }
                 }
             }
         }
 
         Ok(Self {
-            raw,
+            rules,
+            ids,
             pack_id,
             pack_version,
             fingerprint,
@@ -924,6 +1064,9 @@ impl CompiledCatalog {
             skill_effects,
             equipment_targets,
             unit_categories,
+            retired_unit_card_ids,
+            emp_buff_ids,
+            unit_timeline_profiles,
             tower_cards,
             skill_presentations,
             exit_time_rates,
@@ -931,7 +1074,8 @@ impl CompiledCatalog {
         })
     }
 
-    /// Exports this catalog's lossless [`BuildCatalog`] as cached JSON.
+    /// Exports this catalog's lossless [`PackRules`] as cached JSON with
+    /// `schema_version: 2` and `build` populated.
     ///
     /// # Errors
     ///
@@ -940,8 +1084,11 @@ impl CompiledCatalog {
         if let Some(cached) = self.catalog_json_cache.get() {
             return Ok(cached.clone());
         }
-        let value = serde_json::to_value(self.raw.as_ref())
-            .map_err(|error| format!("cannot serialize build catalog: {error}"))?;
+        let mut exported = (*self.rules).clone();
+        exported.schema_version = PACK_RULES_SCHEMA_VERSION;
+        exported.build = Some(self.build.clone());
+        let value = serde_json::to_value(&exported)
+            .map_err(|error| format!("cannot serialize pack rules catalog: {error}"))?;
         let _ = self.catalog_json_cache.set(value.clone());
         Ok(value)
     }
@@ -1242,15 +1389,15 @@ impl CompiledCatalog {
     /// Radius in whole metres of a single standing oil terrain point.
     #[must_use]
     pub fn standing_oil_radius(&self) -> i64 {
-        self.raw
-            .commander_skills
-            .values()
-            .find(|skill| skill.id == self.bindings.standing_oil_skill)
-            .and_then(|skill| match &skill.effect {
-                CommanderSkillEffectSpec::Terrain {
+        self.battle_skill_type_from_id(self.bindings.standing_oil_skill)
+            .and_then(|slug| self.rules.powers.get(slug))
+            .and_then(|power| match &power.effect {
+                PowerEffectSpec::Terrain {
                     sub_effect_range, ..
-                } if *sub_effect_range > 0 => Some(*sub_effect_range >> 32),
-                _ => skill.deployment.map(|dep| match dep.shape {
+                } if *sub_effect_range > 0.0 => decimal_to_q32_trunc(*sub_effect_range)
+                    .ok()
+                    .map(|v| v >> 32),
+                _ => power.deployment.map(|dep| match dep.shape {
                     BattleSkillShapeSpec::Line { width, .. }
                     | BattleSkillShapeSpec::Path { width, .. } => width,
                     BattleSkillShapeSpec::Circle { radius }
@@ -1258,6 +1405,222 @@ impl CompiledCatalog {
                 }),
             })
             .unwrap_or(30)
+    }
+
+    // ---- Cross-crate facade queries (MCFR, timeline, playback, CLI) ----
+
+    /// Resolves a tower structure slug to its fixed [`crate::TowerName`] slot.
+    #[must_use]
+    pub fn tower_slot(&self, name: &str) -> Option<crate::TowerName> {
+        match self
+            .rules
+            .world
+            .tower_slots
+            .iter()
+            .position(|s| s == name)?
+        {
+            0 => Some(crate::TowerName::EnergyTower),
+            1 => Some(crate::TowerName::ResearchCenter),
+            _ => None,
+        }
+    }
+
+    /// Returns whether `type_name` is a standing shield power by binding or effect category.
+    #[must_use]
+    pub fn is_standing_shield_skill_name(&self, type_name: &str) -> bool {
+        self.battle_skill_id(type_name) == Some(self.bindings.standing_shield_skill)
+            || matches!(
+                self.rules.powers.get(type_name).map(|p| &p.effect),
+                Some(PowerEffectSpec::Shield { .. })
+            )
+    }
+
+    /// Returns whether `type_name` is a standing oil terrain power by binding or effect category.
+    #[must_use]
+    pub fn is_standing_oil_skill_name(&self, type_name: &str) -> bool {
+        self.battle_skill_id(type_name) == Some(self.bindings.standing_oil_skill)
+            || matches!(
+                self.rules.powers.get(type_name).map(|p| &p.effect),
+                Some(PowerEffectSpec::Terrain {
+                    kind: TerrainKind::Oil,
+                    ..
+                })
+            )
+    }
+
+    /// Returns whether `type_name` is a waypoint power (`PowerEffectSpec::Waypoint`).
+    #[must_use]
+    pub fn is_waypoint_skill_name(&self, type_name: &str) -> bool {
+        matches!(
+            self.rules.powers.get(type_name).map(|p| &p.effect),
+            Some(PowerEffectSpec::Waypoint { .. })
+        )
+    }
+
+    /// Returns whether unit reinforcement card `id` is marked retired.
+    #[must_use]
+    pub fn is_retired_unit_card(&self, id: i32) -> bool {
+        self.retired_unit_card_ids.contains(&id)
+    }
+
+    /// Resolves active skill slots for `unit_slug` given a set of researched tech IDs.
+    #[must_use]
+    pub fn resolve_unit_skill_slots<S: std::hash::BuildHasher>(
+        &self,
+        unit_slug: &str,
+        researched_techs: &HashSet<i32, S>,
+    ) -> Vec<ResolvedSkillSlot<'_>> {
+        crate::skills::resolve_unit_skill_slots(&self.rules, &self.ids, unit_slug, researched_techs)
+    }
+
+    /// Resolves a buff slug to its numeric runtime buff ID.
+    #[must_use]
+    pub fn buff_id(&self, slug: &str) -> Option<u32> {
+        self.ids.buff_id(slug)
+    }
+
+    /// Resolves a numeric runtime buff ID to its canonical buff slug.
+    #[must_use]
+    pub fn buff_slug(&self, id: u32) -> Option<&str> {
+        self.ids.buff_slug(id)
+    }
+
+    /// Set of numeric buff IDs that disable technology (`disable_technology == true`).
+    #[must_use]
+    pub const fn emp_buff_ids(&self) -> &BTreeSet<u32> {
+        &self.emp_buff_ids
+    }
+
+    /// Per-segment longitudinal offsets (metres) for a fortification structure.
+    #[must_use]
+    pub fn structure_segment_offsets(&self, name: &str) -> Option<&[f64]> {
+        self.constructions
+            .get(name)
+            .map(|entry| entry.segment_offsets.as_slice())
+    }
+
+    /// Returns the first missile contraption slug defined in this pack, if any.
+    #[must_use]
+    pub fn missile_contraption_slug(&self) -> Option<&str> {
+        self.contraptions
+            .values()
+            .find(|entry| entry.kind == ContraptionKind::Missile)
+            .map(|entry| entry.name.as_str())
+    }
+
+    /// Static timeline profile for `unit_slug`.
+    #[must_use]
+    pub fn unit_timeline_profile(&self, unit_slug: &str) -> Option<&UnitTimelineProfile> {
+        self.unit_timeline_profiles.get(unit_slug)
+    }
+
+    /// Returns all sweep-override technologies configured on `unit_slug`.
+    #[must_use]
+    pub fn sweep_override_techs(&self, unit_slug: &str) -> Vec<SweepOverrideTechSummary> {
+        let Some(unit) = self.rules.units.get(unit_slug) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for (tech_slug, tech) in &unit.technologies {
+            let Some(tech_id) = self.ids.technology_id(unit_slug, tech_slug) else {
+                continue;
+            };
+            for effect in &tech.effects {
+                if let Effect::CombatModifier(CombatModifierEffect::SweepOverride {
+                    slot,
+                    width_delta,
+                    length_delta,
+                    perpendicular,
+                    reverse,
+                    fixed_direction,
+                }) = effect
+                {
+                    out.push(SweepOverrideTechSummary {
+                        tech_id,
+                        tech_slug: tech_slug.clone(),
+                        slot: slot.clone(),
+                        width_delta: *width_delta,
+                        length_delta: *length_delta,
+                        perpendicular: *perpendicular,
+                        reverse: *reverse,
+                        fixed_direction: *fixed_direction,
+                    });
+                }
+            }
+        }
+        out.sort_by_key(|s| s.tech_id);
+        out
+    }
+
+    /// Returns whether technology `tech_slug` on `unit_slug` is EMP-immune.
+    #[must_use]
+    pub fn is_tech_emp_immune(&self, unit_slug: &str, tech_slug: &str) -> bool {
+        self.rules
+            .units
+            .get(unit_slug)
+            .and_then(|u| u.technologies.get(tech_slug))
+            .is_some_and(|t| t.emp_immune)
+    }
+
+    /// Returns the Q32.32 permanent preemption delay for a unit skill slot
+    /// driven by a `behaviors_v2` FSM, if any.
+    #[must_use]
+    pub fn slot_permanent_preemption(&self, unit_slug: &str, slot_id: &str) -> Option<i64> {
+        self.behaviors.slot_permanent_preemption(unit_slug, slot_id)
+    }
+
+    /// Semantic slug for specialist ID `id`.
+    #[must_use]
+    pub fn specialist_key(&self, id: i32) -> Option<&str> {
+        self.names.officers.name(id)
+    }
+
+    /// Semantic slug for power (commander skill) ID `id`.
+    #[must_use]
+    pub fn power_key(&self, id: i32) -> Option<&str> {
+        self.names.commander_skills.name(id)
+    }
+
+    /// Semantic slug for equipment ID `id`.
+    #[must_use]
+    pub fn equipment_key(&self, id: i32) -> Option<&str> {
+        self.names.equipment.name(id)
+    }
+
+    /// Semantic slug for technology `tech_id` belonging to `unit_id`.
+    #[must_use]
+    pub fn technology_key(&self, unit_id: i32, tech_id: i32) -> Option<&str> {
+        self.names.technologies.get(&unit_id)?.name(tech_id)
+    }
+
+    /// Semantic slug for facility action (energy tower skill) ID `id`.
+    #[must_use]
+    pub fn facility_action_key(&self, id: i32) -> Option<&str> {
+        self.names.energy_tower_skills.name(id)
+    }
+
+    /// Semantic slug for facility upgrade (blueprint) ID `id`.
+    #[must_use]
+    pub fn facility_upgrade_key(&self, id: i32) -> Option<&str> {
+        self.names.blueprints.name(id)
+    }
+
+    /// Semantic slug for starter (advance team) ID `id`.
+    #[must_use]
+    pub fn starter_key(&self, id: i32) -> Option<&str> {
+        self.names.teams.name(id)
+    }
+
+    /// Semantic slug for unit reinforcement card ID `id`.
+    #[must_use]
+    pub fn unit_card_key(&self, id: i32) -> Option<&str> {
+        self.names.unit_cards.get(&id).map(String::as_str)
+    }
+
+    /// Semantic slug for runtime buff ID `id`.
+    #[must_use]
+    pub fn buff_key(&self, id: u32) -> Option<&str> {
+        self.ids.buff_slug(id)
     }
 
     // ---- Sub-table accessors ----
@@ -1480,7 +1843,7 @@ impl CompiledCatalog {
     }
 }
 
-/// Returns the cached lossless [`BuildCatalog`] JSON for the requested `build`
+/// Returns the cached lossless [`PackRules`] JSON for the requested `build`
 /// (defaulting to the active pack's build when `None`).
 ///
 /// # Errors
@@ -1492,61 +1855,91 @@ pub fn catalog_json(build: Option<&str>) -> Result<serde_json::Value, String> {
     catalog.export_json()
 }
 
-pub(crate) fn build_init_order_metadata(raw: &BuildCatalog) -> InitOrderMetadata {
+fn slug_to_display_label(slug: &str) -> String {
+    slug.split('_')
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) => format!("{}{}", first.to_ascii_uppercase(), chars.as_str()),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub(crate) fn build_init_order_metadata(rules: &PackRules, ids: &ResolvedIds) -> InitOrderMetadata {
     let mut meta = InitOrderMetadata::default();
-    for (unit_slug, tech_map) in &raw.technologies {
-        let Some(unit) = raw.units.get(unit_slug) else {
-            continue;
-        };
-        let unit_label = unit
-            .localization
-            .as_ref()
-            .map(|loc| loc.en.as_str())
-            .filter(|en| !en.is_empty())
-            .unwrap_or(unit_slug.as_str())
-            .to_owned();
+    for (unit_slug, unit) in &rules.units {
+        let unit_label = slug_to_display_label(unit_slug);
         let mut air_to_ground: Vec<(i32, String)> = Vec::new();
         let mut extra_weapons: Vec<(i32, String)> = Vec::new();
 
-        for tech in tech_map.values() {
-            match tech.effect.kind.as_str() {
-                "moveAbilityDynamicTechDatas" if tech.effect.cloak_delay > 0 => {
-                    meta.cloak_techs.push(InitOrderTech {
-                        tech_id: tech.id,
-                        tech_name: tech.name.clone(),
-                        unit_slug: unit_slug.clone(),
-                        unit_label: unit_label.clone(),
-                    });
-                }
-                "flyTechDatas" => match unit.domain {
-                    UnitDomain::Ground => {
-                        meta.ground_to_air_techs.push(InitOrderTech {
-                            tech_id: tech.id,
-                            tech_name: tech.name.clone(),
+        for (tech_slug, tech) in &unit.technologies {
+            let Some(tech_id) = ids.technology_id(unit_slug, tech_slug) else {
+                continue;
+            };
+            let tech_label = slug_to_display_label(tech_slug);
+            for effect in &tech.effects {
+                let Effect::Behavior(beh) = effect else {
+                    continue;
+                };
+                match beh.template.as_str() {
+                    "cloak"
+                        if beh
+                            .params
+                            .get("enter_delay")
+                            .and_then(serde_json::Value::as_f64)
+                            .is_some_and(|v| v > 0.0) =>
+                    {
+                        meta.cloak_techs.push(InitOrderTech {
+                            tech_id,
+                            tech_name: tech_label.clone(),
                             unit_slug: unit_slug.clone(),
                             unit_label: unit_label.clone(),
                         });
                     }
-                    UnitDomain::Air => {
-                        air_to_ground.push((tech.id, tech.name.clone()));
+                    "domain_transition" => match unit.domain {
+                        UnitDomain::Ground => {
+                            meta.ground_to_air_techs.push(InitOrderTech {
+                                tech_id,
+                                tech_name: tech_label.clone(),
+                                unit_slug: unit_slug.clone(),
+                                unit_label: unit_label.clone(),
+                            });
+                        }
+                        UnitDomain::Air => {
+                            air_to_ground.push((tech_id, tech_label.clone()));
+                        }
+                    },
+                    "terrain_clear" => {
+                        meta.terrain_clear_techs.push(InitOrderTech {
+                            tech_id,
+                            tech_name: tech_label.clone(),
+                            unit_slug: unit_slug.clone(),
+                            unit_label: unit_label.clone(),
+                        });
                     }
-                },
-                "clearRangeItemTechDatas" => {
-                    meta.terrain_clear_techs.push(InitOrderTech {
-                        tech_id: tech.id,
-                        tech_name: tech.name.clone(),
-                        unit_slug: unit_slug.clone(),
-                        unit_label: unit_label.clone(),
-                    });
+                    _ => {}
                 }
-                "extraWeaponTechnologies" if unit.domain == UnitDomain::Air => {
-                    extra_weapons.push((tech.id, tech.name.clone()));
-                }
-                _ => {}
             }
         }
+
+        if unit.domain == UnitDomain::Air {
+            for slot in unit.skill_slots.values() {
+                if slot.role == SkillSlotRole::Extra
+                    && let SlotUnlock::Tech { tech } = &slot.unlock
+                    && let Some(tech_id) = ids.technology_id(unit_slug, tech)
+                {
+                    extra_weapons.push((tech_id, slug_to_display_label(tech)));
+                }
+            }
+        }
+
         air_to_ground.sort_by_key(|(id, _)| *id);
         extra_weapons.sort_by_key(|(id, _)| *id);
+        extra_weapons.dedup_by_key(|(id, _)| *id);
         for (land_tech_id, land_tech_name) in &air_to_ground {
             for (extra_weapon_tech_id, extra_weapon_tech_name) in &extra_weapons {
                 meta.landed_extra_weapon_pairs.push(LandedExtraWeaponPair {
@@ -1566,13 +1959,14 @@ pub(crate) fn build_init_order_metadata(raw: &BuildCatalog) -> InitOrderMetadata
     meta.landed_extra_weapon_pairs
         .sort_by_key(|entry| (entry.land_tech_id, entry.extra_weapon_tech_id));
 
-    for officer in raw.officers.values() {
-        if officer
-            .effect
+    for (slug, specialist) in &rules.specialists {
+        if specialist
+            .filter
             .as_ref()
-            .is_some_and(|effect| effect.mech_type == 1)
+            .is_some_and(|filter| filter.domain == Some(UnitDomain::Air))
+            && let Some(&id) = ids.specialists.get(slug)
         {
-            meta.air_officers.push((officer.id, officer.name.clone()));
+            meta.air_officers.push((id, slug_to_display_label(slug)));
         }
     }
     meta.air_officers.sort_by_key(|(id, _)| *id);
@@ -1582,7 +1976,7 @@ pub(crate) fn build_init_order_metadata(raw: &BuildCatalog) -> InitOrderMetadata
 #[cfg(test)]
 mod reference_pack_tests {
     use super::*;
-    use crate::build_catalog::SCHEMA_VERSION;
+    use crate::pack_rules::PACK_RULES_SCHEMA_VERSION;
     use crate::reactor_damage::Survivor;
 
     #[test]
@@ -1614,12 +2008,12 @@ mod reference_pack_tests {
 
         let exported = CompiledCatalog::scope(catalog, || catalog_json(None))
             .expect("export reference catalog");
-        assert_eq!(exported["schema_version"], SCHEMA_VERSION);
+        assert_eq!(exported["schema_version"], PACK_RULES_SCHEMA_VERSION);
         assert_eq!(exported["build"], "1.0.0");
         assert!(!exported.as_object().unwrap().contains_key("version"));
         assert!(CompiledCatalog::scope(catalog, || catalog_json(Some("0.0.0"))).is_err());
 
-        let parsed: BuildCatalog =
+        let parsed: PackRules =
             serde_json::from_value(exported).expect("reference catalog round-trips");
         assert_eq!(parsed.units.len(), 6);
 
@@ -1666,7 +2060,7 @@ red:
     #[test]
     fn reference_pack_map_towers_contraptions_and_standing_bindings() {
         let catalog = CompiledCatalog::test_reference();
-        assert_eq!(catalog.default_map_id(), 1021);
+        assert_eq!(catalog.default_map_id(), 1);
         assert_eq!(catalog.own_towers_local(), [(-140, -170), (140, -170)]);
         assert_eq!(catalog.enemy_towers_local(), [(-140, 170), (140, 170)]);
         assert_eq!(catalog.enemy_tower_protection_range(), 140);
@@ -1762,7 +2156,7 @@ red:
 #[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
-    use crate::build_catalog::SCHEMA_VERSION;
+    use crate::pack_rules::PACK_RULES_SCHEMA_VERSION;
 
     #[test]
     fn compiled_catalog_covers_all_player_presentation_and_semantic_bindings() {
@@ -1786,10 +2180,34 @@ mod tests {
         assert_eq!(catalog.init_order().terrain_clear_techs.len(), 1);
         assert_eq!(catalog.init_order().landed_extra_weapon_pairs.len(), 1);
         assert_eq!(catalog.init_order().air_officers.len(), 1);
+        assert!(!catalog.emp_buff_ids().is_empty());
+        assert!(catalog.missile_contraption_slug().is_some());
+        assert_eq!(
+            catalog
+                .unit_timeline_profile("rhino")
+                .unwrap()
+                .death_explosion_radius_m,
+            Some(48.0)
+        );
+        assert_eq!(
+            catalog
+                .unit_timeline_profile("sabertooth")
+                .unwrap()
+                .siege_unpack_delay_s,
+            Some(0.3)
+        );
+        assert_eq!(
+            catalog
+                .unit_timeline_profile("wraith")
+                .unwrap()
+                .fly_landing_duration_s,
+            Some(1.0)
+        );
+        assert_eq!(catalog.sweep_override_techs("abyss").len(), 1);
     }
 
     #[test]
-    fn exported_catalog_json_matches_build_catalog_without_rev() {
+    fn exported_catalog_json_matches_pack_rules_without_rev() {
         let catalog = CompiledCatalog::test_mechabellum();
         let _scope = CompiledCatalog::enter_scope(catalog);
         let value = catalog_json(None).expect("catalog builds cleanly");
@@ -1797,32 +2215,33 @@ mod tests {
 
         // No mechcore git revision / version field.
         assert!(!obj.contains_key("version"));
-        assert_eq!(value["schema_version"], SCHEMA_VERSION);
+        assert_eq!(value["schema_version"], PACK_RULES_SCHEMA_VERSION);
         assert_eq!(value["build"], catalog.build);
-        assert_eq!(value["constants"]["tick_rate"], 20);
-        assert_eq!(value["constants"]["max_fight_ticks"], 2360);
+        assert_eq!(value["world"]["tick_rate"], 20);
+        assert_eq!(value["world"]["max_fight_ticks"], 2360);
 
-        // Lossless round-trip back to BuildCatalog.
-        let parsed: BuildCatalog =
-            serde_json::from_value(value).expect("exported catalog parses as BuildCatalog");
+        // Lossless round-trip back to PackRules.
+        let parsed: PackRules =
+            serde_json::from_value(value).expect("exported catalog parses as PackRules");
         assert_eq!(parsed.units.len(), 35);
-        assert_eq!(parsed.constructions.len(), 3);
+        assert_eq!(parsed.structures.len(), 5);
         assert_eq!(parsed.contraptions.len(), 3);
-        assert_eq!(parsed.commander_skills.len(), 25);
+        assert_eq!(parsed.powers.len(), 25);
         assert_eq!(parsed.equipments.len(), 28);
-        assert_eq!(parsed.officers.len(), 105);
-        assert_eq!(parsed.blueprints.len(), 7);
-        assert_eq!(parsed.energy_tower_skills.len(), 5);
-        assert_eq!(parsed.advance_teams.len(), 29);
+        assert_eq!(parsed.specialists.len(), 105);
+        assert_eq!(parsed.facility_upgrades.len(), 7);
+        assert_eq!(parsed.facility_actions.len(), 5);
+        let mode = parsed.primary_mode().unwrap();
+        assert_eq!(mode.opening.starters.len(), 29);
         assert_eq!(
-            parsed
-                .unit_reinforcements
+            mode.reinforcements
+                .unit_cards
                 .iter()
                 .filter(|card| !card.retired)
                 .count(),
             491
         );
-        assert_eq!(parsed.unit_reinforcements.len(), 537);
+        assert_eq!(mode.reinforcements.unit_cards.len(), 537);
         assert!(catalog_json(Some("0.0.0.0.1")).is_err());
     }
 }

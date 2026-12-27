@@ -1,0 +1,127 @@
+{
+  "deployable": true,
+  "footprint": {"width": 50, "depth": 20},
+  "formation": {
+    "members": 18,
+    "slot_size": 8,
+    "footprint": {"width": 50, "depth": 20}
+  },
+  "domain": "ground",
+  "size": "small",
+  "max_life": 117,
+  "collision_radius": 2,
+  "move_speed": 6,
+  "rotate_speed": 120,
+  "has_body": false,
+  "rvo": {"outer_radius": 2, "inner_radius": 1.5, "size": "xs", "collider_priority": 2, "priority": 0.001},
+  "price": {"supply": 100, "upgrade_supply": 50},
+  "experience": {
+    "upgrade_exp": [600, 1352, 2137, 2694, 3126, 3479, 3778, 4036],
+    "loot_exp": [6, 18, 30, 42, 54, 66, 78, 90, 102]
+  },
+  "core_score": [6, 6, 6, 6, 6, 6, 6, 6, 6],
+  "skill_slots": {
+    "main": {
+      "order": 0,
+      "role": "main",
+      "scheduling": {"kind": "primary"},
+      "topology": {
+        "layout": "single",
+        "indices": [0],
+        "per_skill": 1
+      },
+      "skill": {
+        "targeting": {
+          "targets": {"ground": true, "air": true},
+          "range": 75,
+          "attack_half_angle": 20,
+          "lock_target": true,
+          "quick_switch_target": true
+        },
+        "cadence": {
+          "timing": {
+            "interval": 1.5,
+            "interval_offset": 0.4,
+            "initial_cooldown": 0,
+            "prepare": 0.1,
+            "attack_point": 0,
+            "backswing": 0,
+            "cooling": 0
+          }
+        },
+        "delivery": {
+          "type": "projectile",
+          "count": 1,
+          "release_interval": 0,
+          "speed": 280,
+          "target_offset_radius": 0,
+          "evenly_allocate_targets": false,
+          "extra_search_range": 0,
+          "pre_flight_height": 0,
+          "simulated_motion": false,
+          "interceptible": false,
+          "max_life": 0
+        },
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {"kind": "flat", "value": 63},
+              "projectile_strength": 3
+            }
+          ]
+        }
+      }
+    }
+  },
+  "technologies": {
+    "armor_piercing_bullets": {
+      "supply": 100,
+      "effects": [{"type": "stat_modifiers", "damage_rate": 0.5}]
+    },
+    "grenade_launcher": {
+      "supply": 100,
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": 10,
+          "splash_range_add": 7,
+          "projectile_speed_add": -140
+        },
+        {"type": "targeting_rule", "invert_air_attack": true, "skill_scope": "all_skills"}
+      ]
+    },
+    "ignite": {
+      "supply": 100,
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "on_hit",
+          "probability": 0.14,
+          "cycle": {"domain": "all"},
+          "buff": {
+            "slug": "ignite_burn",
+            "duration": 2,
+            "step_time": 0.5,
+            "debuff": true,
+            "disable_recover": true,
+            "clear_on_emp": true,
+            "life_change_rate": -0.03
+          }
+        }
+      ]
+    },
+    "mechanical_rage": {
+      "supply": 250,
+      "effects": [{"type": "stat_modifiers", "move_speed_add": 5, "attack_interval_add": -0.5}]
+    },
+    "portable_shield": {
+      "supply": 450,
+      "effects": [{"type": "personal_shield", "life_rate": 1}]
+    },
+    "range_enhancement": {
+      "supply": 300,
+      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+    }
+  }
+}

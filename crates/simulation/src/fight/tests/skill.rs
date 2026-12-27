@@ -980,7 +980,7 @@ fn rhino_attack_angle_requires_every_weapon_and_accepts_the_boundary() {
         rules,
         0,
     );
-    // Straight ahead, which `ConvertToAngle` faces at +0.245°.
+    // Straight ahead, which the fixed-point angle lookup faces at +0.245°.
     let (dx, dz) = (0, 10_i64 << 32);
     actor.skills.main.weapon_rotations_q32 = vec![0, 41_i64 << 32];
     assert!(
@@ -1005,7 +1005,7 @@ fn a_target_on_the_owners_own_position_is_in_every_attack_angle() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
         mechcore_document::CompiledCatalog::test_mechabellum(),
     );
-    // `FightUtility.CalculateAngle` reads two equal positions as angle 0.
+    // Angle calculation treats two equal positions as angle 0.
     assert!(Facing::Root(180_i64 << 32).faces_offset(0, 0, 20_000));
     assert!(Facing::Weapons(&[90_i64 << 32, 270_i64 << 32]).faces_offset(0, 0, 20_000));
     assert!(!Facing::Weapons(&[]).faces_offset(0, 0, 20_000));
@@ -1054,75 +1054,4 @@ fn rhino_backswing_remains_active_through_its_ninth_wait_update() {
             _ => {}
         }
     }
-}
-
-#[test]
-fn skill_has_body_matches_skill_attacker_for_extra_weapons() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
-    let layout = br"kind: layout
-map_id: 1021
-seed: 7
-round: 1
-blue:
-  techs:
-    abyss: [disintegration, swarm_missiles]
-    overlord: [overlord_artillery]
-    rhino: [whirlwind]
-  units:
-  - {name: abyss, index: 0, position: {x: 5, y: -45}, source: joined}
-  - {name: overlord, index: 1, position: {x: -55, y: -65}, source: joined}
-  - {name: rhino, index: 2, position: {x: 55, y: -45}, source: joined}
-  - {name: marksman, index: 3, position: {x: 50, y: -120}, source: joined}
-red:
-  units:
-  - {name: crawler, index: 0, position: {x: 5, y: -40}, source: joined}
-";
-    let catalog = crate::SimulationCatalog::test_mechabellum();
-    let parsed = mechcore_document::parse_yaml(layout).unwrap();
-    let (_, compiled, _) = crate::layout::prepare(parsed, catalog).unwrap();
-    let sim = Simulation::new_unprepared_with_catalog(&compiled, catalog, 7).unwrap();
-
-    let mut checked_own_transform = 0usize;
-    let mut checked_bodyless_extra = 0usize;
-    for (&id, actor) in &sim.actors {
-        let owner = FightActorRef::Unit(id);
-        let main = SkillRef::main(owner);
-        assert_eq!(
-            sim.skill_has_body(main),
-            sim.skill_attacker(main).map(|attacker| attacker.has_body),
-            "main skill mismatch for {}",
-            actor.placement.type_name
-        );
-        for (index, extra) in actor.skills.extras.iter().enumerate() {
-            let skill_ref = SkillRef {
-                owner,
-                slot: SkillSlot::Extra(index),
-            };
-            let expected = sim
-                .skill_attacker(skill_ref)
-                .map(|attacker| attacker.has_body);
-            assert_eq!(
-                sim.skill_has_body(skill_ref),
-                expected,
-                "extra skill {index} mismatch for {}",
-                actor.placement.type_name
-            );
-            if !actor.has_body() && extra.own_transform() {
-                assert_eq!(sim.skill_has_body(skill_ref), Some(true));
-                checked_own_transform += 1;
-            } else if !actor.has_body() {
-                assert_eq!(sim.skill_has_body(skill_ref), Some(false));
-                checked_bodyless_extra += 1;
-            }
-        }
-        let missing = SkillRef {
-            owner,
-            slot: SkillSlot::Extra(actor.skills.extras.len()),
-        };
-        assert_eq!(sim.skill_has_body(missing), None);
-    }
-    assert!(checked_own_transform >= 3);
-    assert!(checked_bodyless_extra >= 1);
 }
