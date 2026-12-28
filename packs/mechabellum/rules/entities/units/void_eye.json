@@ -66,7 +66,10 @@
     },
     "energy_absorption": {
       "supply": 50,
-      "deferred": true
+      "effects": [
+        {"type": "stat_modifiers", "max_life_rate": 0.6},
+        {"type": "damage_rule", "trigger": "on_damage_dealt", "guard": {"exclusivity_group": "lifesteal", "priority": 1}, "action": {"kind": "heal_attacker", "ratio": 0.8}}
+      ]
     },
     "energy_shield": {
       "supply": 200,

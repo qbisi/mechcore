@@ -1,22 +1,25 @@
 //! Deterministic callback timer queue preserving registration order across owners.
 //!
-//! Retained in Phase 1 as the core tick-start callback scheduler hook for
-//! staged subsystems (summons, diffusions, chains, and declarative behaviors).
+//! Drives tick-start delayed callbacks (such as reactive damage-rule chain
+//! bounces and future staged timers) strictly in registration sequence order.
 
 use super::*;
 
 /// Callback variants scheduled through the shared timer queue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::fight) enum Callback {}
+pub(in crate::fight) enum Callback {
+    /// Delayed reactive damage-rule timer (e.g. chain bounce hop).
+    DamageRuleTimer {
+        unit_id: u64,
+        rule_index: usize,
+        skill_slot: u16,
+    },
+}
 
 /// Active callbacks ordered strictly by monotonic registration sequence.
 #[derive(Default)]
 pub(in crate::fight) struct Timers {
     next: u64,
-    #[allow(
-        clippy::zero_sized_map_values,
-        reason = "Callback gains staged variants in later phases"
-    )]
     active: BTreeMap<u64, Callback>,
 }
 
@@ -38,10 +41,25 @@ impl Timers {
 impl Simulation {
     /// Steps active timers in registration order. A timer registered during a
     /// callback also executes on the same tick; a stopped timer is skipped.
-    pub(in crate::fight) fn update_timers(&mut self, _step: u64, _events: &mut Vec<Event>) {
-        if let Some((&timer, &callback)) = self.timers.active.range(1..).next() {
-            self.timers.active.remove(&timer);
-            match callback {}
+    pub(in crate::fight) fn update_timers(
+        &mut self,
+        _step: u64,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
+        let mut cursor = 0_u64;
+        while let Some((&timer, &callback)) = self.timers.active.range((cursor + 1)..).next() {
+            cursor = timer;
+            let done = match callback {
+                Callback::DamageRuleTimer {
+                    unit_id,
+                    rule_index,
+                    skill_slot,
+                } => self.step_damage_rule_timer(unit_id, rule_index, skill_slot, events)?,
+            };
+            if done {
+                self.timers.active.remove(&timer);
+            }
         }
+        Ok(())
     }
 }

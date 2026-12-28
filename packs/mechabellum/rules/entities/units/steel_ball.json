@@ -86,15 +86,23 @@
   "technologies": {
     "armor_enhancement": {
       "supply": 300,
-      "deferred": true
+      "effects": [
+        {"type": "stat_modifiers", "max_life_rate": 0.35, "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+      ]
     },
     "damage_sharing": {
       "supply": 250,
-      "deferred": true
+      "effects": [
+        {"type": "stat_modifiers", "max_life_rate": 1.2},
+        {"type": "squad_link", "link_distance": 25, "mode": {"kind": "share_damage"}}
+      ]
     },
     "energy_absorption": {
       "supply": 200,
-      "deferred": true
+      "effects": [
+        {"type": "stat_modifiers", "max_life_rate": 0.4},
+        {"type": "damage_rule", "trigger": "on_damage_dealt", "guard": {"exclusivity_group": "lifesteal", "priority": 1}, "action": {"kind": "heal_attacker", "ratio": 0.8}}
+      ]
     },
     "fortified_target_lock": {
       "supply": 200,

@@ -58,7 +58,9 @@
     },
     "armor_enhancement": {
       "supply": 100,
-      "deferred": true
+      "effects": [
+        {"type": "stat_modifiers", "max_life_rate": 0.5, "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+      ]
     },
     "charged_shot": {
       "supply": 100,
@@ -84,7 +86,10 @@
     },
     "shockwave": {
       "supply": 250,
-      "deferred": true
+      "effects": [
+        {"type": "stat_modifiers", "attack_range_add": -5},
+        {"type": "damage_rule", "trigger": "on_hit", "guard": {"primary_only": true}, "action": {"kind": "secondary_splash", "damage": 75, "splash_radius": 30, "affected_by_buff": true}}
+      ]
     }
   }
 }

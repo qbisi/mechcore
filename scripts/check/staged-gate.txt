@@ -12,8 +12,8 @@
 # - Root `tests/` stays 100% untouched (`git diff pre-refactor-baseline -- tests/`
 #   must remain empty).
 #
-# Phase 1 + Wave 2 + Wave 3 + Track 4B active scope (585 fights = 21 tests/corpus/* + 152 tests/mechanics/* + 412 tests/units/*;
-# 797 deferred fights; 2 non-fight layout probes excluded):
+# Phase 1 + Wave 2 + Wave 3 + Phase 4 active scope (607 fights = 23 tests/corpus/* + 172 tests/mechanics/* + 412 tests/units/*;
+# 775 deferred fights; 2 non-fight layout probes excluded):
 #   - 33/33 deployable basic units (all standard layouts + base regressions)
 #   - 65 pure-stat technologyDatas + 8 splashTechnologies (high_explosive_ammo)
 #   - 12 pure-stat equipments (11 unconditional equipmentDatas + explosive_ammo)
@@ -28,6 +28,10 @@
 #   - Track 4B: generic targeting_rule (air-attack toggle/keep, domain range/score/damage bias, highest_life),
 #               weapon delivery stat overrides & inverse_lock_target (multi-attack/burst, siege_mode),
 #               sweep_override (vertical_sweep), formation_rvo (loose_formation), and jump_drive (free_redeploy)
+#   - Track 4A: flat armor (armor_add), unified reactive damage_rule (heal_attacker, execute,
+#               percent_remaining_life, secondary_splash, chain_bounce), and proximity squad_link
+#               (share_damage, scale_damage), plus 2 Phase 4 cross-track combo fights
+tests/corpus/134258634-r4.yaml
 tests/corpus/134259672-r1.yaml
 tests/corpus/134260717-r1.yaml
 tests/corpus/134265566-r1.yaml
@@ -38,6 +42,7 @@ tests/corpus/201370830-r1.yaml
 tests/corpus/201371791-r1.yaml
 tests/corpus/201372157-r2.yaml
 tests/corpus/201373545-r1.yaml
+tests/corpus/201373545-r4.yaml
 tests/corpus/201377411-r2.yaml
 tests/corpus/268447927-r1.yaml
 tests/corpus/268487043-r4.yaml
@@ -49,6 +54,10 @@ tests/corpus/67159970-r2.yaml
 tests/corpus/67160345-r1.yaml
 tests/corpus/67160729-r1.yaml
 tests/corpus/67260372-r4.yaml
+tests/mechanics/buffs/absorption-module-over-technology.yaml
+tests/mechanics/buffs/absorption-module.yaml
+tests/mechanics/buffs/technology-lifesteal-beam.yaml
+tests/mechanics/buffs/technology-lifesteal.yaml
 tests/mechanics/constructions/anti-armor-advance-team-not-old.yaml
 tests/mechanics/constructions/anti-armor-arclights.yaml
 tests/mechanics/constructions/anti-armor-beside-officers.yaml
@@ -82,9 +91,14 @@ tests/mechanics/constructions/wall-splash.yaml
 tests/mechanics/constructions/wall-weapon-group.yaml
 tests/mechanics/control/controlled-ordinary-equipment.yaml
 tests/mechanics/control/explosive-ammo-crawlers.yaml
+tests/mechanics/damage/apart.yaml
 tests/mechanics/damage/assault-mode.yaml
+tests/mechanics/damage/beams.yaml
+tests/mechanics/damage/culling-rounds-crawlers.yaml
+tests/mechanics/damage/culling-rounds-level-three.yaml
 tests/mechanics/damage/explosive-ammo-arclight.yaml
 tests/mechanics/damage/explosive-ammo.yaml
+tests/mechanics/damage/hackers.yaml
 tests/mechanics/damage/high-explosive-ammo-mustang.yaml
 tests/mechanics/damage/high-explosive-ammo-overlord.yaml
 tests/mechanics/damage/high-explosive-ammo-phantom_ray.yaml
@@ -95,6 +109,15 @@ tests/mechanics/damage/high-explosive-ammo-wasp.yaml
 tests/mechanics/damage/high-explosive-ammo-wraith.yaml
 tests/mechanics/damage/improved-overlord.yaml
 tests/mechanics/damage/improved-tarantula.yaml
+tests/mechanics/damage/mountain-plating.yaml
+tests/mechanics/damage/raiden-mustangs.yaml
+tests/mechanics/damage/rhino-armor-enhancement-3.yaml
+tests/mechanics/damage/rhino-armor-enhancement.yaml
+tests/mechanics/damage/shockwave-crawlers.yaml
+tests/mechanics/damage/shockwave-marksmen.yaml
+tests/mechanics/damage/sledgehammers.yaml
+tests/mechanics/damage/steel-balls.yaml
+tests/mechanics/damage/vortexes.yaml
 tests/mechanics/modifiers/dominator-module.yaml
 tests/mechanics/modifiers/far-control.yaml
 tests/mechanics/modifiers/firepower-officer.yaml
@@ -103,6 +126,7 @@ tests/mechanics/modifiers/heavy-armor-officer.yaml
 tests/mechanics/modifiers/heavy-armor.yaml
 tests/mechanics/modifiers/laser-sights-far.yaml
 tests/mechanics/modifiers/laser-sights.yaml
+tests/mechanics/modifiers/life-rates-multiply-in-turn.yaml
 tests/mechanics/modifiers/marksman-2-rate.yaml
 tests/mechanics/modifiers/marksman-2.yaml
 tests/mechanics/modifiers/marksman-3.yaml
@@ -136,6 +160,7 @@ tests/mechanics/modifiers/vanguard-module-inactive.yaml
 tests/mechanics/movement/arrives.yaml
 tests/mechanics/movement/energy-tower-skills.yaml
 tests/mechanics/movement/flank-facing.yaml
+tests/mechanics/movement/keeps-checking-distant-towers.yaml
 tests/mechanics/movement/loose-crawler-rhino.yaml
 tests/mechanics/movement/loose-crawler-travelling.yaml
 tests/mechanics/movement/officers-and-equipment.yaml

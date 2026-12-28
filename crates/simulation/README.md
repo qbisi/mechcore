@@ -30,10 +30,12 @@ deterministic core kernel, and extensible combat subsystems:
 - **Extensible combat subsystems & hook points** (`fight/`): lean entity state
   and unified `Attacker` owner view (`mech`, `attacker`), skill state machines
   and delivery pipelines (`skill/`, `projectile`, `sweep`, `control`,
-  `underground`), single-pipeline damage resolution (`damage`), timed buff
-  channel, base tower rules, and deployed fortification structures (`buff`,
-  `tower`, `construction`), plus ordered tick-phase and damage/lifecycle hook
-  points where staged capabilities attach via side tables.
+  `underground`), single-pipeline damage resolution (`damage`), reactive
+  damage-pipeline rules and proximity squad-link side tables (`damage_rules`,
+  `squad_link`), timed buff channel, base tower rules, and deployed
+  fortification structures (`buff`, `tower`, `construction`), plus ordered
+  tick-phase and damage/lifecycle hook points where staged capabilities attach
+  via side tables.
 - **Optional Cargo features** (all opt-in, `default = []`): `archive` (enables
   on-disk MCFR archive output via `mechcore-mcfr/archive`) and `parallel`
   (enables deterministic Rayon worker parallelism without altering combat

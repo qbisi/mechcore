@@ -231,7 +231,8 @@ impl Simulation {
     /// Clears a unit's travelling state upon arrival, death, or fight end.
     fn exit_travel(&mut self, unit_id: u64) {
         self.super_deployment.travelling.remove(&unit_id);
-        // Future hooks: restore withheld overlays (armor/search-range),
+        let _ = self.on_squad_link_arrived(unit_id);
+        // Future hooks: restore withheld overlays (search-range),
         // activate effect providers, and reapply EMP technology disable.
     }
 }

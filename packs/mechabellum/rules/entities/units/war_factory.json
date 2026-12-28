@@ -71,7 +71,9 @@
   "technologies": {
     "armor_enhancement": {
       "supply": 350,
-      "deferred": true
+      "effects": [
+        {"type": "stat_modifiers", "max_life_rate": 0.5, "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+      ]
     },
     "high_explosive_ammo": {
       "supply": 350,
