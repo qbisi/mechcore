@@ -392,13 +392,21 @@ impl Simulation {
         }
     }
 
-    /// Lists every unit skill (including grouped siblings) currently locked
-    /// onto `unit`, optionally excluding skills owned by `except`.
+    /// Lists every unit and construction skill (including grouped siblings)
+    /// currently locked onto `unit`, optionally excluding skills owned by
+    /// `except`.
     fn skills_locked_on(&self, unit: FightActorRef, except: Option<u64>) -> Vec<(SkillRef, usize)> {
         self.actors
             .keys()
             .filter(|id| Some(**id) != except)
             .map(|&id| FightActorRef::Unit(id))
+            .chain(
+                self.constructions
+                    .active
+                    .keys()
+                    .copied()
+                    .map(FightActorRef::Building),
+            )
             .flat_map(|owner| {
                 let skill = &self.skills(owner).main;
                 (0..skill.group_size().max(1))

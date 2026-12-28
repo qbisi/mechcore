@@ -63,6 +63,7 @@ impl Simulation {
         let skill = self.skill_mut(skill_ref);
         let kind = skill.kind;
         skill.set_pending(None);
+        skill.fire_round();
         skill.attack_count += 1;
         skill.total_attack_count += 1;
         skill.attacking_unfinished = backswing_steps == 0;

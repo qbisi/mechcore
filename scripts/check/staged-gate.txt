@@ -12,8 +12,8 @@
 # - Root `tests/` stays 100% untouched (`git diff pre-refactor-baseline -- tests/`
 #   must remain empty).
 #
-# Phase 1 + Wave 2A active scope (473 fights = 410 tests/units/* + 63 tests/mechanics/*;
-# 909 deferred fights; 2 non-fight layout probes excluded):
+# Phase 1 + Wave 2 active scope (510 fights = 7 tests/corpus/* + 92 tests/mechanics/* + 411 tests/units/*;
+# 872 deferred fights; 2 non-fight layout probes excluded):
 #   - 33/33 deployable basic units (all standard layouts + base regressions)
 #   - 65 pure-stat technologyDatas + 8 splashTechnologies (high_explosive_ammo)
 #   - 12 pure-stat equipments (11 unconditional equipmentDatas + explosive_ammo)
@@ -22,13 +22,44 @@
 #   - Destructible neutral map crystals (maps including map_id 1001 & 1021)
 #   - Wave 2A: delayed flank/ambush deployment travel (travelling) via world.super_deployment
 #   - Wave 2A: facility actions (energy_tower_skills: enhanced_range, high_mobility, economy no-ops)
+#   - Wave 2B: deployed structures / fortifications (defensive_wall, anti_armor_turret, rapid_fire_turret)
+tests/corpus/134259672-r1.yaml
+tests/corpus/201371791-r1.yaml
+tests/corpus/268447927-r1.yaml
+tests/corpus/67152171-r1.yaml
+tests/corpus/67156074-r2.yaml
+tests/corpus/67156074-r5.yaml
+tests/corpus/67160729-r1.yaml
+tests/mechanics/constructions/anti-armor-advance-team-not-old.yaml
+tests/mechanics/constructions/anti-armor-arclights.yaml
+tests/mechanics/constructions/anti-armor-faces-delivered-squad-mirrored.yaml
+tests/mechanics/constructions/anti-armor-faces-delivered-squad-moved.yaml
+tests/mechanics/constructions/anti-armor-faces-delivered-squad.yaml
+tests/mechanics/constructions/anti-armor-faces-restored-squad.yaml
+tests/mechanics/constructions/anti-armor-head-on.yaml
+tests/mechanics/constructions/anti-armor-old-unit.yaml
 tests/mechanics/constructions/hound-m1-mirror-1787720817.yaml
+tests/mechanics/constructions/laser-fells-turret.yaml
 tests/mechanics/constructions/mustangs-over-crystals.yaml
 tests/mechanics/constructions/phantom-ray-m1-mirror-1787720817.yaml
+tests/mechanics/constructions/rapid-fire-flank.yaml
+tests/mechanics/constructions/rapid-fire-head-on-second-seed.yaml
+tests/mechanics/constructions/rapid-fire-head-on.yaml
 tests/mechanics/constructions/scorpion-m4-wasp-1787720817.yaml
 tests/mechanics/constructions/sledgehammer-m1-mirror-1787720817.yaml
 tests/mechanics/constructions/stormcaller-m1-mirror-4242.yaml
 tests/mechanics/constructions/tower-level-0.yaml
+tests/mechanics/constructions/wall-aside.yaml
+tests/mechanics/constructions/wall-block.yaml
+tests/mechanics/constructions/wall-laser.yaml
+tests/mechanics/constructions/wall-line-of-fire.yaml
+tests/mechanics/constructions/wall-line-tolerance.yaml
+tests/mechanics/constructions/wall-passage.yaml
+tests/mechanics/constructions/wall-rhino.yaml
+tests/mechanics/constructions/wall-splash-behind.yaml
+tests/mechanics/constructions/wall-splash-line.yaml
+tests/mechanics/constructions/wall-splash.yaml
+tests/mechanics/constructions/wall-weapon-group.yaml
 tests/mechanics/control/explosive-ammo-crawlers.yaml
 tests/mechanics/damage/assault-mode.yaml
 tests/mechanics/damage/explosive-ammo-arclight.yaml
@@ -72,6 +103,10 @@ tests/mechanics/towers/tower-level-1.yaml
 tests/mechanics/towers/tower-level-2.yaml
 tests/mechanics/towers/tower-level-3.yaml
 tests/mechanics/towers/tower-level-4.yaml
+tests/mechanics/towers/turret-buff-cleared-as-fight-ends.yaml
+tests/mechanics/towers/turret-falls-under-the-loss.yaml
+tests/mechanics/towers/turret-outlasts-the-loss.yaml
+tests/mechanics/towers/turret-untouched.yaml
 tests/mechanics/towers/wraith-slots.yaml
 tests/mechanics/weapons/anti-air-missile-control.yaml
 tests/mechanics/weapons/domain-1787720817.yaml
@@ -85,6 +120,8 @@ tests/mechanics/weapons/scorching-charge-control.yaml
 tests/mechanics/weapons/secondary-armament-control.yaml
 tests/mechanics/weapons/secondary-armament-takes-motion-control.yaml
 tests/mechanics/weapons/sticky-oil-bomb-control.yaml
+tests/mechanics/weapons/turret-1787720817.yaml
+tests/mechanics/weapons/turret-4242.yaml
 tests/units/abyss/m1-mirror-1787720817.yaml
 tests/units/abyss/m1-mirror-4242.yaml
 tests/units/abyss/m2-rhino-1787720817.yaml
@@ -234,6 +271,7 @@ tests/units/melting_point/m5-rotated-1787720817.yaml
 tests/units/melting_point/m5-rotated-4242.yaml
 tests/units/melting_point/m6-formations-1787720817.yaml
 tests/units/melting_point/m6-formations-4242.yaml
+tests/units/mountain/guns-fire-at-a-wall-in-the-way.yaml
 tests/units/mountain/m1-mirror-1787720817.yaml
 tests/units/mountain/m1-mirror-4242.yaml
 tests/units/mountain/m2-rhino-1787720817.yaml

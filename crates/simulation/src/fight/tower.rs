@@ -61,6 +61,12 @@ impl TowersConfig {
         Ok(self.level(level)?.buff)
     }
 
+    /// Whether the tower-destruction debuff reaches eligible fortification
+    /// structures.
+    pub(in crate::fight) const fn reaches_constructions(&self) -> bool {
+        self.destroyed_buff.affects_structures
+    }
+
     /// Overlay entries written into `Channel::Buff` by a tower's destruction.
     fn entries(&self) -> Vec<Entry> {
         [
@@ -88,9 +94,9 @@ impl Simulation {
         matches!(target, FightActorRef::Building(id) if self.towers.losses.contains_key(&id))
     }
 
-    /// Applies a destroyed tower's loss debuff to every live unit on its team
-    /// in active join order and queues the resulting events to emit after
-    /// `building_destroyed`.
+    /// Applies a destroyed tower's loss debuff to every live unit and eligible
+    /// structure on its team in active join order and queues the resulting
+    /// events to emit after `building_destroyed`.
     pub(in crate::fight) fn lose_tower(&mut self, building_id: u64) -> Result<()> {
         let Some(loss) = self.towers.losses.get(&building_id).copied() else {
             return Ok(());
@@ -101,24 +107,36 @@ impl Simulation {
             self.towers.config.entries(),
         );
         let mut applied = Vec::new();
+        let reaches_constructions = self.towers.config.reaches_constructions();
         let reached = self
             .active_actors
             .iter()
             .copied()
-            .filter_map(|actor| match actor {
-                FightActorRef::Unit(id)
-                    if self
-                        .actors
-                        .get(&id)
-                        .is_some_and(|a| a.placement.team == loss.team && a.alive()) =>
-                {
-                    Some(id)
+            .filter(|&actor| match actor {
+                FightActorRef::Unit(id) => self
+                    .actors
+                    .get(&id)
+                    .is_some_and(|a| a.placement.team == loss.team && a.alive()),
+                FightActorRef::Building(id) => {
+                    reaches_constructions
+                        && self.constructions.tower_buffed.contains(&id)
+                        && self.buildings.iter().any(|building| {
+                            building.building_id == id
+                                && building.team_id == loss.team
+                                && building.life.current > 0
+                        })
                 }
-                _ => None,
             })
             .collect::<Vec<_>>();
-        for actor_id in reached {
-            self.write_buff(actor_id, None, loss.team, &row, &mut applied)?;
+        for actor in reached {
+            match actor {
+                FightActorRef::Unit(actor_id) => {
+                    self.write_buff(actor_id, None, loss.team, &row, &mut applied)?;
+                }
+                FightActorRef::Building(construction_id) => {
+                    self.write_building_buff(construction_id, loss.team, &row, &mut applied)?;
+                }
+            }
         }
         self.buffs.tower_events.insert(building_id, applied);
         Ok(())

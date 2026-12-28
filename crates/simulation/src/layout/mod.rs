@@ -5,7 +5,7 @@
 //! pre-battle stat overlay corrections. Every layout feature outside the
 //! active stage fails closed with a structured refusal before combat begins.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mechcore_document::{NativeFormation, SidePlan};
 
@@ -14,6 +14,9 @@ use crate::{
     data::{Channel, Entry, ExperienceRate, Stats},
     rules::{UnitConfig, UnitConfigs},
 };
+
+mod structures;
+pub(crate) use structures::{StructureBlock, StructureConfigs};
 
 #[derive(Debug, Clone)]
 pub(crate) struct Placement {
@@ -27,6 +30,10 @@ pub(crate) struct Placement {
     pub(crate) type_name: String,
     pub(crate) world_x: i64,
     pub(crate) world_z: i64,
+    /// Recorded prior-round pose `(world_x, world_z, rotation, rotated)` when
+    /// `recordPosition` or `recordRotated` is set; used for round-opening
+    /// turret facing.
+    pub(crate) record_origin: Option<(i64, i64, i64, bool)>,
     pub(crate) rotation: i64,
     pub(crate) rotated: bool,
     /// Whether this formation starts in delayed flank/ambush deployment travel.
@@ -47,6 +54,12 @@ pub(crate) struct Placement {
 pub(crate) struct CompiledLayout {
     pub(crate) round: u32,
     pub(crate) placements: Vec<Placement>,
+    /// Deployed fortification structure blocks across both sides.
+    pub(crate) structures: Vec<StructureBlock>,
+    /// `(team, formation_index)` pairs of formations persisting from earlier rounds.
+    pub(crate) legacy: BTreeSet<(u32, i32)>,
+    /// `(team, formation_index)` pairs of officer-delivered formations.
+    pub(crate) delivered: BTreeSet<(u32, i32)>,
     /// Each side's tower strengthen levels, in the order the side's towers
     /// stand in the map; a side that strengthened none has none.
     pub(crate) tower_levels: BTreeMap<u32, Vec<u8>>,
@@ -61,6 +74,9 @@ impl CompiledLayout {
         Self {
             round,
             placements,
+            structures: Vec::new(),
+            legacy: BTreeSet::new(),
+            delivered: BTreeSet::new(),
             tower_levels: BTreeMap::new(),
             map_id: crate::SimulationCatalog::test_mechabellum()
                 .document
@@ -192,6 +208,7 @@ fn compile_plan_with_units(
     ];
     let mut refused = Refusals::default();
     let mut placements = Vec::new();
+    let mut structures = Vec::new();
     let mut tower_levels = BTreeMap::new();
 
     for (name, team, side, has_blueprints) in sides {
@@ -210,6 +227,18 @@ fn compile_plan_with_units(
             ));
         }
 
+        for (group, construction) in side.constructions.iter().enumerate() {
+            if let Some(blocks) = refused.hold(
+                catalog
+                    .config
+                    .structures
+                    .blocks(team, group, construction)
+                    .map_err(|error| error.context(format!("side {name}"))),
+            ) {
+                structures.extend(blocks);
+            }
+        }
+
         if let Some(levels) = refused.hold(tower_strengthen_levels(side)) {
             tower_levels.insert(team, levels);
         }
@@ -217,17 +246,36 @@ fn compile_plan_with_units(
 
     refused.settle()?;
 
+    let side_plans = [(0_u32, &plan.blue), (1_u32, &plan.red)];
     Ok((
         plan.seed,
         CompiledLayout {
             round: u32::try_from(plan.round).expect("validated layout round is positive"),
             placements,
+            structures,
+            legacy: formations_of(&side_plans, mechcore_document::UnitSource::Legacy),
+            delivered: formations_of(&side_plans, mechcore_document::UnitSource::Delivered),
             tower_levels,
             map_id: plan
                 .map_id
                 .unwrap_or_else(|| catalog.document.default_map_id()),
         },
     ))
+}
+
+fn formations_of(
+    sides: &[(u32, &SidePlan); 2],
+    source: mechcore_document::UnitSource,
+) -> BTreeSet<(u32, i32)> {
+    sides
+        .iter()
+        .flat_map(|(team, side)| {
+            side.units
+                .iter()
+                .filter(move |unit| unit.source == source)
+                .filter_map(move |unit| unit.index.map(|index| (*team, index)))
+        })
+        .collect()
 }
 
 fn refuse_deferred_side_features(
@@ -246,12 +294,6 @@ fn refuse_deferred_side_features(
     if !side.battle_skills.is_empty() {
         refused.push(format!(
             "side {side_name} uses battle skills (powers), which are not enabled \
-             in this simulator stage"
-        ));
-    }
-    if !side.constructions.is_empty() {
-        refused.push(format!(
-            "side {side_name} uses constructions (fortifications), which are not enabled \
              in this simulator stage"
         ));
     }
@@ -422,6 +464,20 @@ fn compile_formation(
         type_name: formation.type_name.clone(),
         world_x,
         world_z,
+        record_origin: (formation.record_position.is_some() || formation.record_rotated.is_some())
+            .then(|| {
+                let (x, z, facing) = world_placement(
+                    &catalog.document,
+                    formation.record_position.unwrap_or(formation.position),
+                    team,
+                );
+                (
+                    x,
+                    z,
+                    facing,
+                    formation.record_rotated.unwrap_or(formation.rotated),
+                )
+            }),
         rotation,
         rotated: formation.rotated,
         travelling: formation.travelling,
@@ -791,13 +847,6 @@ red:
                 ),
             ),
             (
-                "constructions",
-                LAYOUT.replace(
-                    "blue:\n  units:",
-                    "blue:\n  constructions: [{name: defensive_wall, index: 0, position: {x: 140, y: -105}}]\n  units:",
-                ),
-            ),
-            (
                 "contraptions",
                 LAYOUT.replace(
                     "blue:\n  units:",
@@ -1008,5 +1057,27 @@ red:
         )
         .unwrap();
         assert!(result.steps > 161);
+    }
+
+    #[test]
+    fn historical_pose_defaults_each_component_independently() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
+        let value = LAYOUT.replace(
+            "{name: arclight, index: 0, position: {x: 0, y: -50}}",
+            "{name: typhoon, index: 0, position: {x: 0, y: -100}, rotated: true, recordRotated: false}",
+        );
+        let layout = compile_default(&value).unwrap();
+        assert_eq!(
+            layout.placements[1].record_origin,
+            Some((0, 100, 180_000, false))
+        );
+        let value = value.replace("recordRotated: false", "recordPosition: {x: 40, y: -100}");
+        let layout = compile_default(&value).unwrap();
+        assert_eq!(
+            layout.placements[1].record_origin,
+            Some((-40, 100, 180_000, true))
+        );
     }
 }

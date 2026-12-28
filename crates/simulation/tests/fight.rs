@@ -2,9 +2,12 @@
 
 use std::{fs, path::PathBuf, sync::atomic::AtomicBool};
 
-use mechcore_mcfr::{EventKind, McfrReader, Recording};
+use mechcore_mcfr::{
+    BuffRemovedReason, BuildingKind, EventKind, EventPayload, McfrReader, ObjectKind, ObjectRef,
+    Recording,
+};
 #[cfg(feature = "staged-combat-tests")]
-use mechcore_mcfr::{EventPayload, ObjectKind, ObjectRef, OilOrigin, TerrainOrigin, UnitOrigin};
+use mechcore_mcfr::{OilOrigin, TerrainOrigin, UnitOrigin};
 #[cfg(all(feature = "parallel", feature = "staged-combat-tests"))]
 use mechcore_simulation::Parallelism;
 use mechcore_simulation::{Record, SimulationCatalog, SimulationOptions, simulate};
@@ -226,7 +229,6 @@ fn the_zero_seed_sentinel_is_refused_from_either_source() {
     );
 }
 
-#[cfg(feature = "staged-combat-tests")]
 fn memory(layout: &str) -> mechcore_mcfr::MemoryRecording {
     let parsed = mechcore_document::parse_yaml(layout.as_bytes()).unwrap();
     simulate(
@@ -791,4 +793,368 @@ red:
     });
     assert_eq!(serial.len(), 101);
     assert_eq!(parallel, serial);
+}
+
+#[test]
+fn wall_building_identity_members_follow_outward_from_center_order() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
+    let fight = memory(
+        r"kind: layout
+round: 1
+blue:
+  units:
+  - {name: marksman, index: 3, position: {x: 0, y: -200}}
+  constructions:
+  - {name: defensive_wall, index: 2, position: {x: -140, y: -55}}
+red:
+  units:
+  - {name: marksman, index: 6, position: {x: 0, y: -200}}
+  constructions:
+  - {name: defensive_wall, index: 4, position: {x: -140, y: -55}}
+",
+    );
+    let walls = fight
+        .identities()
+        .buildings
+        .iter()
+        .filter(|b| b.members.len() == 5)
+        .collect::<Vec<_>>();
+    assert_eq!(walls.len(), 2);
+    assert_eq!(walls[0].members, [5, 6, 4, 7, 3]);
+    assert_eq!(
+        walls[0].kind,
+        BuildingKind::Construction {
+            construction_index: 2,
+            recorder_id: 3,
+        }
+    );
+    assert_eq!(walls[1].members, [12, 13, 11, 14, 10]);
+    assert_eq!(
+        walls[1].kind,
+        BuildingKind::Construction {
+            construction_index: 4,
+            recorder_id: 10,
+        }
+    );
+}
+
+#[test]
+fn turret_magazine_empties_reloads_and_resumes_firing() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
+    let fight = memory(
+        r"kind: layout
+round: 1
+blue:
+  units:
+  - {name: fortress, index: 0, level: 5, position: {x: 140, y: -30}}
+red:
+  units:
+  - {name: fortress, index: 0, level: 5, position: {x: -140, y: -30}}
+  constructions:
+  - {name: rapid_fire_turret, index: 0, position: {x: -140, y: -100}}
+",
+    );
+    let turret_id = fight
+        .identities()
+        .buildings
+        .iter()
+        .find(|b| b.name == "rapid_fire_turret")
+        .unwrap()
+        .members[0];
+    let turret_ref = ObjectRef::new(ObjectKind::Building, turret_id);
+    let mut shot_ticks = Vec::new();
+    for tick in 1..=fight.terminal_tick() {
+        for event in &fight.events(tick).unwrap().events {
+            if event.kind() == EventKind::ProjectileReleased && event.source == Some(turret_ref) {
+                shot_ticks.push(tick);
+            }
+        }
+    }
+    assert!(
+        shot_ticks.len() >= 12,
+        "expected turret to fire through at least one full magazine + reload, got {shot_ticks:?}"
+    );
+    // First 10 shots are spaced by ~0.3s (6 ticks, +/-0.1s stagger).
+    for pair in shot_ticks[..10].windows(2) {
+        let gap = pair[1] - pair[0];
+        assert!(
+            gap <= 10,
+            "intra-magazine shot gap should stay short, got {gap} in {shot_ticks:?}"
+        );
+    }
+    // Reload after shot #10 is 2.5s (50 ticks) before shot #11.
+    let reload_gap = shot_ticks[10] - shot_ticks[9];
+    assert!(
+        reload_gap >= 50,
+        "expected >=50-tick reload pause between shots 10 and 11, got {reload_gap} in {shot_ticks:?}"
+    );
+    // Lock target persists throughout the reload window.
+    let mid_reload_tick = shot_ticks[9] + 25;
+    let mid_state = fight.state(mid_reload_tick).unwrap();
+    let mid_turret = mid_state
+        .buildings
+        .iter()
+        .find(|b| b.building_id == turret_id)
+        .unwrap();
+    assert!(
+        mid_turret
+            .skill
+            .as_ref()
+            .and_then(|s| s.lock_target)
+            .is_some(),
+        "turret should keep its lock target during reload"
+    );
+}
+
+#[test]
+fn turret_tower_loss_debuff_amplifies_damage_and_clears_before_destruction() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
+    // Red Crawlers rush Blue's right tower at world (+140, -170) while a Red
+    // Marksman walks into range of Blue's anti_armor_turret at world
+    // (-140, -100), landing one unbuffed hit before the tower falls and then
+    // an amplified killing blow while the tower-loss debuff is active.
+    let fall_under_loss = memory(
+        r"kind: layout
+round: 1
+blue:
+  units:
+  - {name: fortress, index: 0, level: 5, position: {x: -260, y: -260}}
+  constructions:
+  - {name: anti_armor_turret, index: 0, position: {x: -140, y: -100}}
+red:
+  units:
+  - {name: crawler, index: 0, level: 3, position: {x: -145, y: -20}}
+  - {name: marksman, index: 1, position: {x: 140, y: -140}}
+",
+    );
+    let turret_id = fall_under_loss
+        .identities()
+        .buildings
+        .iter()
+        .find(|b| b.name == "anti_armor_turret")
+        .unwrap()
+        .members[0];
+    let turret_ref = ObjectRef::new(ObjectKind::Building, turret_id);
+    let mut applied_tick = None;
+    let mut cleared_before_destroy = false;
+    let mut hits_before = Vec::new();
+    let mut hits_after = Vec::new();
+    for tick in 1..=fall_under_loss.terminal_tick() {
+        let batch = fall_under_loss.events(tick).unwrap();
+        let mut removed_idx = None;
+        let mut destroyed_idx = None;
+        for (idx, event) in batch.events.iter().enumerate() {
+            match event.payload {
+                EventPayload::BuffApplied { .. } if event.target == Some(turret_ref) => {
+                    applied_tick = Some(tick);
+                }
+                EventPayload::BuffRemoved {
+                    reason: BuffRemovedReason::Cleared,
+                    ..
+                } if event.target == Some(turret_ref) => {
+                    removed_idx = Some(idx);
+                }
+                EventPayload::BuildingDestroyed { .. } if event.subject == Some(turret_ref) => {
+                    destroyed_idx = Some(idx);
+                }
+                EventPayload::Damage { amount, .. } if event.target == Some(turret_ref) => {
+                    if applied_tick.is_none() {
+                        hits_before.push(amount);
+                    } else {
+                        hits_after.push(amount);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let (Some(rem), Some(dest)) = (removed_idx, destroyed_idx) {
+            assert!(
+                rem < dest,
+                "BuffRemoved(Cleared) must precede BuildingDestroyed on tick {tick}"
+            );
+            cleared_before_destroy = true;
+        }
+    }
+    assert!(
+        applied_tick.is_some(),
+        "expected tower-loss debuff to apply to anti_armor_turret"
+    );
+    assert!(
+        cleared_before_destroy,
+        "expected BuffRemoved(Cleared) immediately before turret BuildingDestroyed"
+    );
+    assert!(
+        !hits_before.is_empty() && !hits_after.is_empty(),
+        "expected hits before ({hits_before:?}) and after ({hits_after:?}) tower loss"
+    );
+    assert!(
+        hits_after.iter().copied().max().unwrap() > hits_before.iter().copied().max().unwrap(),
+        "tower-loss debuff should amplify turret damage taken: before={hits_before:?}, after={hits_after:?}"
+    );
+}
+
+#[test]
+fn turret_tower_loss_debuff_clears_on_terminal_tick_when_surviving() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
+    // A Red Steel Ball fells Blue's left tower at world (-140, -170), applying
+    // the tower-loss debuff to Blue's distant turret, and Blue's Marksmen then
+    // finish the Steel Ball so Blue wins while the turret is still alive and
+    // debuffed — exercising fight-end `BuffRemoved(Cleared)`.
+    let survive_under_loss = memory(
+        r"kind: layout
+round: 1
+blue:
+  units:
+  - {name: marksman, index: 0, level: 5, position: {x: 0, y: -280}}
+  - {name: marksman, index: 1, level: 5, position: {x: 40, y: -280}}
+  - {name: marksman, index: 2, level: 5, position: {x: 80, y: -280}}
+  - {name: marksman, index: 3, level: 5, position: {x: -40, y: -280}}
+  constructions:
+  - {name: rapid_fire_turret, index: 0, position: {x: 260, y: -260}}
+red:
+  units:
+  - {name: steel_ball, index: 0, position: {x: 145, y: -20}}
+",
+    );
+    let turret_id = survive_under_loss
+        .identities()
+        .buildings
+        .iter()
+        .find(|b| b.name == "rapid_fire_turret")
+        .unwrap()
+        .members[0];
+    let turret_ref = ObjectRef::new(ObjectKind::Building, turret_id);
+    let terminal = survive_under_loss.terminal_tick();
+    let applied = (1..=terminal).any(|tick| {
+        survive_under_loss
+            .events(tick)
+            .unwrap()
+            .events
+            .iter()
+            .any(|e| {
+                e.target == Some(turret_ref)
+                    && matches!(e.payload, EventPayload::BuffApplied { .. })
+            })
+    });
+    assert!(
+        applied,
+        "expected tower-loss debuff to apply to surviving turret"
+    );
+    let cleared_at_end = survive_under_loss
+        .events(terminal)
+        .unwrap()
+        .events
+        .iter()
+        .any(|e| {
+            e.target == Some(turret_ref)
+                && matches!(
+                    e.payload,
+                    EventPayload::BuffRemoved {
+                        reason: BuffRemovedReason::Cleared,
+                        ..
+                    }
+                )
+        });
+    assert!(
+        cleared_at_end,
+        "expected surviving debuffed turret to emit BuffRemoved(Cleared) on terminal tick {terminal}"
+    );
+    assert!(
+        survive_under_loss
+            .state(terminal)
+            .unwrap()
+            .buildings
+            .iter()
+            .any(|b| b.building_id == turret_id && b.life.current > 0),
+        "turret must still be standing at fight end"
+    );
+}
+
+#[test]
+fn wall_obstructs_ground_line_of_fire_until_destroyed() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
+    let fight = memory(
+        r"kind: layout
+round: 1
+blue:
+  units:
+  - {name: marksman, index: 0, level: 3, position: {x: -140, y: -30}}
+red:
+  units:
+  - {name: marksman, index: 0, position: {x: 140, y: -100}}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+",
+    );
+    let wall_ids: std::collections::BTreeSet<u64> = fight
+        .identities()
+        .buildings
+        .iter()
+        .find(|b| b.name == "defensive_wall")
+        .unwrap()
+        .members
+        .iter()
+        .copied()
+        .collect();
+    let blue_marksman = ObjectRef::new(ObjectKind::Unit, 1);
+    let red_marksman = ObjectRef::new(ObjectKind::Unit, 2);
+
+    let mut saw_redirected_state = false;
+    let mut first_wall_damage_tick = None;
+    let mut wall_destroyed_tick = None;
+    let mut first_red_unit_damage_tick = None;
+
+    for tick in 1..=fight.terminal_tick() {
+        let state = fight.state(tick).unwrap();
+        if let Some(unit) = state.live_units.iter().find(|u| u.unit_id == 1)
+            && let Some(skill) = unit.skills.first().and_then(|s| s.enabled.as_ref())
+            && skill.lock_target == Some(red_marksman)
+            && skill
+                .attack_target
+                .is_some_and(|t| t.kind == ObjectKind::Building && wall_ids.contains(&t.id))
+        {
+            saw_redirected_state = true;
+        }
+        for event in &fight.events(tick).unwrap().events {
+            match event.payload {
+                EventPayload::Damage { .. } if event.source == Some(blue_marksman) => {
+                    if let Some(target) = event.target {
+                        if target.kind == ObjectKind::Building && wall_ids.contains(&target.id) {
+                            first_wall_damage_tick.get_or_insert(tick);
+                        } else if target == red_marksman {
+                            first_red_unit_damage_tick.get_or_insert(tick);
+                        }
+                    }
+                }
+                EventPayload::BuildingDestroyed { .. }
+                    if event.subject.is_some_and(|s| wall_ids.contains(&s.id)) =>
+                {
+                    wall_destroyed_tick.get_or_insert(tick);
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(
+        saw_redirected_state,
+        "expected marksman to lock the unit behind the wall while redirecting attack_target to a wall block"
+    );
+    let wall_hit = first_wall_damage_tick.expect("expected blue marksman to damage the wall");
+    let wall_fell = wall_destroyed_tick.expect("expected blocking wall segment to fall");
+    let unit_hit = first_red_unit_damage_tick
+        .expect("expected blue marksman to hit red marksman after wall falls");
+    assert!(
+        wall_hit <= wall_fell && wall_fell < unit_hit,
+        "expected wall hit ({wall_hit}) <= wall destroyed ({wall_fell}) < red unit hit ({unit_hit})"
+    );
 }

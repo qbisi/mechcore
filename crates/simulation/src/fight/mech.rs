@@ -492,6 +492,7 @@ fn main_skill(rules: &UnitConfig, placement: &Placement) -> Skill {
     Skill::new(
         vec![mdeg_to_degrees_q32(placement.rotation); count],
         group_shape(&rules.attack),
+        rules.attack.magazine,
         SkillKind::of(&rules.attack.path),
     )
 }

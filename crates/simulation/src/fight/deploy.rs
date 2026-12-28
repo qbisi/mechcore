@@ -3,18 +3,42 @@
 //! presearch.
 
 use super::*;
+use crate::layout::StructureBlock;
+use crate::rules::CONSTRUCTION_BUILDING_TYPE;
 
-/// Initial map buildings (towers) and associated destruction debuff/XP maps.
+/// Initial map towers and deployed fortification structures plus their
+/// normalized side-table registrations.
 pub(in crate::fight) struct InitialBuildings {
     pub(in crate::fight) states: Vec<BuildingState>,
+    /// Buildings excluded from normal target selection (passive walls).
+    pub(in crate::fight) unsearchable: BTreeSet<u64>,
+    /// RVO collider priority of each deployed structure, keyed by building ID.
+    pub(in crate::fight) colliders: BTreeMap<u64, i32>,
+    /// Fortification blocks that obstruct enemy line of fire and let friendly
+    /// units pass through in RVO.
+    pub(in crate::fight) passable_constructions: BTreeSet<u64>,
     /// Destruction debuff metadata keyed by tower building ID.
     pub(in crate::fight) tower_losses: BTreeMap<u64, TowerLoss>,
+    /// Structures eligible for tower-destruction debuffs.
+    pub(in crate::fight) tower_buffed_constructions: BTreeSet<u64>,
+    /// All deployed fortification block IDs.
+    pub(in crate::fight) construction_blocks: BTreeSet<u64>,
+    /// Mapping from construction block building ID to `(team_id, placement_group)`.
+    pub(in crate::fight) construction_groups: BTreeMap<u64, (u32, usize)>,
     /// Experience awarded when each building is destroyed.
     pub(in crate::fight) building_exp: BTreeMap<u64, i64>,
 }
 
-/// Raw map building before normalized ID assignment.
+/// Prior-round recorded member positions keyed by unit ID for battle-start
+/// structure facing.
+pub(in crate::fight) type RecordPositions = BTreeMap<u64, (i64, i64)>;
+
+/// Raw map tower or deployed structure block before normalized ID assignment.
 #[derive(Debug, Clone, Copy)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent building catalog property"
+)]
 struct RawBuilding {
     team_id: u32,
     building_type_id: u32,
@@ -23,7 +47,12 @@ struct RawBuilding {
     radius: i64,
     life: i64,
     collision_enabled: bool,
+    searchable: bool,
+    collider_priority: Option<i32>,
     loss: Option<(u32, u32)>,
+    tower_buff: bool,
+    enable_block: bool,
+    group: Option<usize>,
     exp: i64,
 }
 
@@ -118,12 +147,23 @@ pub(in crate::fight) fn generate_formation_positions(
     Ok(positions)
 }
 
+#[cfg(all(test, feature = "mechabellum-tests"))]
 pub(in crate::fight) fn initialize_actors(
     layout: &CompiledLayout,
     configs: &UnitConfigs,
     document: &mechcore_document::CompiledCatalog,
     seed: i32,
 ) -> Result<ActorMap> {
+    initialize_actors_with_record_positions(layout, configs, document, seed)
+        .map(|(actors, _)| actors)
+}
+
+pub(in crate::fight) fn initialize_actors_with_record_positions(
+    layout: &CompiledLayout,
+    configs: &UnitConfigs,
+    document: &mechcore_document::CompiledCatalog,
+    seed: i32,
+) -> Result<(ActorMap, RecordPositions)> {
     let flanked = flanked_sides(&layout.placements, document);
     let mut initial = Vec::new();
     for placement in &layout.placements {
@@ -134,7 +174,17 @@ pub(in crate::fight) fn initialize_actors(
             ))
         })?;
         let positions = generate_formation_positions(placement, rules, seed)?;
-        for (x_q32, z_q32) in positions {
+        let record_positions = if let Some((x, z, rotation, rotated)) = placement.record_origin {
+            let mut recorded = placement.clone();
+            recorded.world_x = x;
+            recorded.world_z = z;
+            recorded.rotation = rotation;
+            recorded.rotated = rotated;
+            generate_formation_positions(&recorded, rules, seed)?
+        } else {
+            positions.clone()
+        };
+        for ((x_q32, z_q32), record_position) in positions.into_iter().zip(record_positions) {
             let mut actor =
                 Actor::at_generated_position(placement.clone(), rules.clone(), x_q32, z_q32);
             let facing = attack_facing(placement, x_q32, z_q32, &flanked);
@@ -142,15 +192,15 @@ pub(in crate::fight) fn initialize_actors(
                 actor.face(mdeg_to_degrees_q32(facing));
             }
             actor.preparation_order = initial.len();
-            initial.push(actor);
+            initial.push((actor, record_position));
         }
     }
     // Assign initial identities strictly in ascending `(team, z_q32, x_q32)`.
-    initial.sort_by_key(|actor| (actor.placement.team, actor.z_q32, actor.x_q32));
+    initial.sort_by_key(|(actor, _)| (actor.placement.team, actor.z_q32, actor.x_q32));
     for pair in initial.windows(2) {
-        if pair[0].placement.team == pair[1].placement.team
-            && pair[0].x_q32 == pair[1].x_q32
-            && pair[0].z_q32 == pair[1].z_q32
+        if pair[0].0.placement.team == pair[1].0.placement.team
+            && pair[0].0.x_q32 == pair[1].0.x_q32
+            && pair[0].0.z_q32 == pair[1].0.z_q32
         {
             return Err(Error::new(
                 "two initial same-team units have equal world coordinates",
@@ -161,7 +211,8 @@ pub(in crate::fight) fn initialize_actors(
     let mut identities = IdentityAllocator::new();
     let mut formation_ids = BTreeMap::new();
     let mut actors = ActorMap::new();
-    for mut actor in initial {
+    let mut record_positions = BTreeMap::new();
+    for (mut actor, record_position) in initial {
         let unit_id = identities.allocate_object(ObjectKind::Unit)?.id;
         let formation_key = (actor.placement.team, actor.placement.formation_index);
         let formation_id = if let Some(id) = formation_ids.get(&formation_key) {
@@ -175,8 +226,9 @@ pub(in crate::fight) fn initialize_actors(
         actor.placement.formation_id = formation_id;
         actor.original_formation = formation_id;
         actors.insert(unit_id, actor);
+        record_positions.insert(unit_id, record_position);
     }
-    Ok(actors)
+    Ok((actors, record_positions))
 }
 
 /// Team-local main deployment rectangle `x in [-300, 300)`, `y in [-310, -10)`
@@ -286,11 +338,37 @@ fn map_buildings(
                 radius: building.radius(),
                 life: building.life + towers.life_added(level)?,
                 collision_enabled: building.collision_enabled,
+                searchable: true,
+                collider_priority: None,
                 loss: Some((towers.loss_buff(level)?, towers.loss_ticks(level)?)),
+                tower_buff: false,
+                enable_block: false,
+                group: None,
                 exp: building.exp,
             })
         })
         .collect()
+}
+
+fn structure_building(block: &StructureBlock) -> RawBuilding {
+    RawBuilding {
+        team_id: block.team,
+        building_type_id: block.building_type_id,
+        x: block.x,
+        z: block.z,
+        radius: block.radius,
+        life: block.life,
+        // Fortifications report collision enabled in MCFR snapshots; RVO
+        // obstacle participation routes through `RvoState::construction_colliders`.
+        collision_enabled: true,
+        searchable: block.searchable,
+        collider_priority: Some(block.collider_priority),
+        loss: None,
+        tower_buff: block.tower_buff,
+        enable_block: block.enable_block,
+        group: Some(block.group),
+        exp: block.exp,
+    }
 }
 
 /// A neutral map crystal. Priority-1 crystals stay outside RVO while still
@@ -422,9 +500,13 @@ fn building_state(building: &RawBuilding, building_id: u64) -> Result<BuildingSt
 
 pub(in crate::fight) fn initialize_buildings(
     towers: &TowersConfig,
+    structures: &[StructureBlock],
     tower_levels: &BTreeMap<u32, Vec<u8>>,
 ) -> Result<InitialBuildings> {
-    let raw = map_buildings(towers, tower_levels)?;
+    let mut raw = map_buildings(towers, tower_levels)?;
+    let tower_count = raw.len();
+    raw.extend(structures.iter().map(structure_building));
+
     let building_key = |building: &RawBuilding| {
         (
             building.team_id,
@@ -444,16 +526,35 @@ pub(in crate::fight) fn initialize_buildings(
             return Err(Error::new("two buildings stand in the same place"));
         }
     }
+    let id_of = |building: &RawBuilding| normalized_ids[&building_key(building)];
+    let unsearchable = raw
+        .iter()
+        .filter(|building| !building.searchable)
+        .map(id_of)
+        .collect::<BTreeSet<_>>();
+    let colliders = raw
+        .iter()
+        .filter_map(|building| {
+            building
+                .collider_priority
+                .map(|priority| (id_of(building), priority))
+        })
+        .collect::<BTreeMap<_, _>>();
+    let passable_constructions = raw
+        .iter()
+        .filter(|building| building.enable_block)
+        .map(id_of)
+        .collect::<BTreeSet<_>>();
     let states = raw
         .iter()
-        .map(|building| building_state(building, normalized_ids[&building_key(building)]))
+        .map(|building| building_state(building, id_of(building)))
         .collect::<Result<Vec<_>>>()?;
     let tower_losses = raw
         .iter()
         .filter_map(|building| {
             building.loss.map(|(buff_id, ticks)| {
                 (
-                    normalized_ids[&building_key(building)],
+                    id_of(building),
                     TowerLoss {
                         team: building.team_id,
                         buff_id,
@@ -463,20 +564,42 @@ pub(in crate::fight) fn initialize_buildings(
             })
         })
         .collect();
+    let construction_blocks = raw[tower_count..]
+        .iter()
+        .map(id_of)
+        .collect::<BTreeSet<_>>();
+    let construction_groups = raw
+        .iter()
+        .filter_map(|building| Some((id_of(building), (building.team_id, building.group?))))
+        .collect();
     let building_exp = raw
         .iter()
-        .map(|building| (normalized_ids[&building_key(building)], building.exp))
+        .map(|building| (id_of(building), building.exp))
+        .collect();
+    let tower_buffed_constructions = raw
+        .iter()
+        .filter(|building| building.tower_buff)
+        .map(id_of)
         .collect();
     Ok(InitialBuildings {
         states,
+        unsearchable,
+        colliders,
+        passable_constructions,
         tower_losses,
+        tower_buffed_constructions,
+        construction_blocks,
+        construction_groups,
         building_exp,
     })
 }
 
 /// Returns whether a building participates in RVO as a tower obstacle.
+///
+/// Fortification structures (`CONSTRUCTION_BUILDING_TYPE`) enter RVO via
+/// `RvoState::construction_colliders` and `RvoState::passable_constructions`.
 pub(in crate::fight) const fn rvo_collides(building: &BuildingState) -> bool {
-    building.collision_enabled
+    building.collision_enabled && building.building_type_id != CONSTRUCTION_BUILDING_TYPE
 }
 
 impl Simulation {
@@ -543,15 +666,119 @@ impl Simulation {
     }
 }
 
-/// Builds the initial active-actor ordering per team sorted by
-/// [`sort_by_actor_comparer`].
-pub(in crate::fight) fn prepare_actors(actors: &ActorMap) -> Vec<FightActorRef> {
-    sort_by_actor_comparer(actors, |(_, actor)| {
+/// Orients searchable constructions at battle start toward their highest-
+/// scoring opposing target among enemy towers, targetable searchable enemy
+/// buildings, legacy formations (using prior-round recorded positions), and
+/// officer-delivered formations (scored at `(0, 0)`). Newly joined current-
+/// round formations are excluded.
+impl Simulation {
+    pub(in crate::fight) fn face_constructions_at_fight_start(
+        &mut self,
+        legacy: &BTreeSet<(u32, i32)>,
+        delivered: &BTreeSet<(u32, i32)>,
+        record_positions: &BTreeMap<u64, (i64, i64)>,
+    ) {
+        let ids = self
+            .constructions
+            .active
+            .iter()
+            .filter(|(_, construction)| construction.searches)
+            .map(|(&id, _)| id)
+            .collect::<Vec<_>>();
+        for id in ids {
+            let Some(source) = self.attacker(FightActorRef::Building(id)) else {
+                continue;
+            };
+            let mut best: Option<(i64, i64, i64)> = None;
+            let scorer = TargetScorer::new(
+                source.x_q32,
+                source.z_q32,
+                source.radius,
+                source.query_rotation_q32,
+                source.min_range,
+                source.attack_range,
+                source.rotation_window_q32,
+            );
+            let mut consider = |x_q32: i64, z_q32: i64, radius: i64| {
+                if let (_, Some(score)) =
+                    scorer.score(x_q32, z_q32, radius, 0, best.map(|(score, _, _)| score))
+                {
+                    best = Some((score, x_q32, z_q32));
+                }
+            };
+            for building in &self.buildings {
+                let found = self.is_tower(FightActorRef::Building(building.building_id))
+                    || (building.targetable
+                        && !self
+                            .constructions
+                            .unsearchable
+                            .contains(&building.building_id));
+                if building.team_id != source.team
+                    && found
+                    && building_alive(building)
+                    && source.targets.accepts(UnitDomain::Ground)
+                {
+                    consider(
+                        building.position.x,
+                        building.position.z,
+                        building_radius(building),
+                    );
+                }
+            }
+            for (&unit_id, actor) in &self.actors {
+                let formation = (actor.placement.team, actor.placement.formation_index);
+                let delivered_squad = delivered.contains(&formation);
+                let old = delivered_squad || legacy.contains(&formation);
+                if actor.placement.team != source.team
+                    && old
+                    && actor.alive()
+                    && source.targets.accepts(actor.domain)
+                {
+                    let (x_q32, z_q32) = if delivered_squad {
+                        (0, 0)
+                    } else {
+                        record_positions
+                            .get(&unit_id)
+                            .copied()
+                            .unwrap_or((actor.x_q32, actor.z_q32))
+                    };
+                    consider(x_q32, z_q32, actor.rules.collision_radius());
+                }
+            }
+            let Some((_, tx, tz)) = best else {
+                continue;
+            };
+            let bearing = direction_degrees_q32_raw(
+                tx.saturating_sub(source.x_q32),
+                tz.saturating_sub(source.z_q32),
+            );
+            self.skill_mut(SkillRef::main(FightActorRef::Building(id)))
+                .weapon_rotations_q32
+                .fill(bearing);
+        }
+    }
+}
+
+/// Builds the initial active-actor ordering per team: units followed by
+/// deployed fortification structures, each sorted by [`sort_by_actor_comparer`].
+pub(in crate::fight) fn prepare_actors(
+    actors: &ActorMap,
+    buildings: &[BuildingState],
+) -> Vec<FightActorRef> {
+    let units = sort_by_actor_comparer(actors, |(_, actor)| {
         (actor.placement.team, actor.z_q32, actor.x_q32)
     })
     .into_iter()
-    .map(|(&id, _)| FightActorRef::Unit(id))
-    .collect()
+    .map(|(&id, _)| FightActorRef::Unit(id));
+    let structures = sort_by_actor_comparer(
+        buildings
+            .iter()
+            .filter(|building| building.building_type_id == CONSTRUCTION_BUILDING_TYPE),
+        |building| (building.team_id, building.position.z, building.position.x),
+    )
+    .into_iter()
+    .map(|building| FightActorRef::Building(building.building_id));
+    units.chain(structures).collect()
 }
 
 /// Stable insertion sort ordered by `(leading_key, z, x)` where `z` values

@@ -23,6 +23,10 @@ pub(in crate::fight) struct RvoState {
     pub(in crate::fight) workspace: rvo::RvoWorkspace,
     pub(in crate::fight) agents: Vec<RvoAgentInput>,
     pub(in crate::fight) teams: Vec<u32>,
+    /// RVO collider priority of every deployed structure, keyed by building ID.
+    pub(in crate::fight) construction_colliders: BTreeMap<u64, i32>,
+    /// Blocking fortification structures passable by friendly units in RVO.
+    pub(in crate::fight) passable_constructions: BTreeSet<u64>,
     /// Neutral map crystals in creation order. Priority-1 crystals stay
     /// outside RVO while still participating in building collision checks.
     pub(in crate::fight) map_crystals: Vec<MapCrystal>,
@@ -38,13 +42,20 @@ pub(in crate::fight) struct RvoState {
 }
 
 impl RvoState {
-    pub(in crate::fight) fn new(initial_units: Vec<u64>, map_crystals: Vec<MapCrystal>) -> Self {
+    pub(in crate::fight) fn new(
+        initial_units: Vec<u64>,
+        construction_colliders: BTreeMap<u64, i32>,
+        passable_constructions: BTreeSet<u64>,
+        map_crystals: Vec<MapCrystal>,
+    ) -> Self {
         Self {
             counter: 0,
             first_tree_pending: true,
             workspace: rvo::RvoWorkspace::default(),
             agents: Vec::new(),
             teams: Vec::new(),
+            construction_colliders,
+            passable_constructions,
             map_crystals,
             initial_units,
             added_units: Vec::new(),
@@ -354,34 +365,40 @@ impl Simulation {
         agents.clear();
         let (tower_layer, tower_collides_with) =
             immovable_rvo_collision_masks(TOWER_RVO_COLLIDER_PRIORITY);
-        let immovable = |key, layer, collides_with, group, x, z, radius| RvoAgentInput {
-            key,
-            main_layer: 1,
-            layer,
-            collides_with,
-            passable_by_own_group: false,
-            group,
-            team: 0,
-            team_radius: 0,
-            locked: true,
-            tree_position: if first_tree {
-                FixedVec2::ZERO
-            } else {
-                rvo_position(x, z)
-            },
-            position: rvo_position(x, z),
-            current_velocity: FixedVec2::ZERO,
-            desired_velocity: FixedVec2::ZERO,
-            desired_target_delta: FixedVec2::ZERO,
-            desired_speed: 0,
-            max_speed: 0,
-            published_calculated_speed: 0,
-            radius_outer: radius,
-            radius_inner: radius,
-            size: AgentSizeType::M,
-            priority: Q32_ONE,
-        };
+        let immovable =
+            |key, layer, collides_with, group, x, z, radius, passable_by_own_group| RvoAgentInput {
+                key,
+                main_layer: 1,
+                layer,
+                collides_with,
+                passable_by_own_group,
+                group,
+                team: 0,
+                team_radius: 0,
+                locked: true,
+                tree_position: if first_tree {
+                    FixedVec2::ZERO
+                } else {
+                    rvo_position(x, z)
+                },
+                position: rvo_position(x, z),
+                current_velocity: FixedVec2::ZERO,
+                desired_velocity: FixedVec2::ZERO,
+                desired_target_delta: FixedVec2::ZERO,
+                desired_speed: 0,
+                max_speed: 0,
+                published_calculated_speed: 0,
+                radius_outer: radius,
+                radius_inner: radius,
+                size: AgentSizeType::M,
+                priority: Q32_ONE,
+            };
         let building_agent = |building: &BuildingState| {
+            let construction = self
+                .rvo
+                .construction_colliders
+                .get(&building.building_id)
+                .copied();
             // Buildings torn down on defeat stay in the RVO solve for the
             // current tick until deferred death cleanup deactivates them next tick.
             let standing = building_alive(building)
@@ -389,32 +406,50 @@ impl Simulation {
                     .ending
                     .torn_down_buildings
                     .contains(&building.building_id);
-            if !standing || !rvo_collides(building) {
+            if !standing || !(rvo_collides(building) || construction.is_some()) {
                 return None;
             }
+            let (layer, collides_with) = construction.map_or(
+                (tower_layer, tower_collides_with),
+                immovable_rvo_collision_masks,
+            );
             Some(immovable(
                 RvoAgentKey::Building(building.building_id),
-                tower_layer,
-                tower_collides_with,
+                layer,
+                collides_with,
                 i32::try_from(building.team_id).unwrap_or(i32::MAX),
                 building.position.x,
                 building.position.z,
                 building.bounds_width / 2,
+                self.rvo
+                    .passable_constructions
+                    .contains(&building.building_id),
             ))
         };
-        // Populate immovable agents in activation order: per-team map towers,
-        // then neutral map crystals.
+        // Populate immovable agents in activation order: per team (towers, then
+        // deployed structures sorted spatially), then neutral map crystals.
         let mut teams = std::mem::take(&mut self.rvo.teams);
         teams.clear();
         teams.extend(self.buildings.iter().map(|building| building.team_id));
         teams.sort_unstable();
         teams.dedup();
         for &team in &teams {
+            let (constructions, towers): (Vec<_>, Vec<_>) = self
+                .buildings
+                .iter()
+                .filter(|building| building.team_id == team)
+                .partition(|building| {
+                    self.rvo
+                        .construction_colliders
+                        .contains_key(&building.building_id)
+                });
+            agents.extend(towers.into_iter().filter_map(building_agent));
             agents.extend(
-                self.buildings
-                    .iter()
-                    .filter(|building| building.team_id == team)
-                    .filter_map(building_agent),
+                deploy::sort_by_actor_comparer(constructions.iter().copied(), |building| {
+                    ((), building.position.z, building.position.x)
+                })
+                .into_iter()
+                .filter_map(building_agent),
             );
         }
         for (index, crystal) in self.rvo.map_crystals.iter().enumerate() {
@@ -432,6 +467,7 @@ impl Simulation {
                 crystal.x_q32,
                 crystal.z_q32,
                 crystal.radius_q32,
+                false,
             ));
         }
         // Populate unit agents in frozen initial spatial activation order,
@@ -1038,21 +1074,57 @@ impl Simulation {
         let Some(target) = self.actors[&actor_id].skills.main.attack_target() else {
             return Flow::Next;
         };
+        let lock = self.actors[&actor_id].skills.main.lock_target;
         if self.fight_actor_is_alive(target) {
+            // If the lock behind a living obstructing wall died, hold `Idle`
+            // until the skill searches again.
+            if lock.is_some_and(|lock| lock != target && !self.fight_actor_is_alive(lock)) {
+                let actor = self
+                    .actors
+                    .get_mut(&actor_id)
+                    .expect("actor identity is stable");
+                let entered_idle = actor.motion.state != MotionState::Idle;
+                actor.stop_in_place(entered_idle);
+                return Flow::Done;
+            }
             return Flow::Next;
         }
-        if self.actors[&actor_id]
-            .skills
-            .main
-            .backswing_finish_step()
-            .is_some()
+        let block_before_live_lock = matches!(target, FightActorRef::Building(_))
+            && lock != Some(target)
+            && lock.is_some_and(|lock| self.fight_actor_is_alive(lock));
+        // Moving units test the retained fallen blocker's range through the
+        // normal range path so entering `Attacking` skips rotation on entry.
+        if block_before_live_lock && self.actors[&actor_id].motion.state == MotionState::Moving {
+            return Flow::Next;
+        }
+        // If pushed out of reach of where the fallen blocker stood, fall
+        // through to approach the live lock.
+        if block_before_live_lock && !self.reaches_where_it_stood(actor_id, target) {
+            return Flow::Next;
+        }
+        if block_before_live_lock
+            || self.actors[&actor_id]
+                .skills
+                .main
+                .backswing_finish_step()
+                .is_some()
         {
+            // Continue turning toward the live lock behind a fallen blocker.
+            self.turn_past_fallen_wall(actor_id, target);
             let actor = self
                 .actors
                 .get_mut(&actor_id)
                 .expect("actor identity is stable");
-            let entered_idle = actor.motion.state != MotionState::Idle;
-            actor.stop_in_place(entered_idle);
+            let entered_idle = actor.motion.state != MotionState::Idle && !block_before_live_lock;
+            if !block_before_live_lock {
+                actor.motion.state = MotionState::Idle;
+            }
+            if entered_idle || block_before_live_lock {
+                actor.motion.next_target_x_q32 = actor.x_q32;
+                actor.motion.next_target_z_q32 = actor.z_q32;
+            }
+            actor.motion.next_speed_q32 = 0;
+            actor.motion.next_max_speed_q32 = actor.rvo_max_speed_q32;
             return Flow::Done;
         }
         if backswing_just_finished {
@@ -1091,23 +1163,74 @@ impl Simulation {
         Flow::Next
     }
 
+    fn reaches_where_it_stood(&self, actor_id: u64, target: FightActorRef) -> bool {
+        let (Some(attacker), Some(view)) = (
+            self.attacker(FightActorRef::Unit(actor_id)),
+            self.fight_actor(target),
+        ) else {
+            return false;
+        };
+        attacker.reaches(view.x_q32, view.z_q32, view.radius)
+    }
+
+    /// Rotates weapons toward the live lock behind a fallen obstructing wall
+    /// while rotating the body toward velocity.
+    fn turn_past_fallen_wall(&mut self, actor_id: u64, target: FightActorRef) {
+        let skill = &self.actors[&actor_id].skills.main;
+        let FightActorRef::Building(building) = target else {
+            return;
+        };
+        if skill.in_the_way.is_none_or(|(wall, _)| wall != building) {
+            return;
+        }
+        let facing = skill
+            .lock_target
+            .filter(|lock| self.fight_actor_is_alive(*lock));
+        let Some(rotation) = facing
+            .and_then(|facing| self.fight_actor(facing))
+            .map(|view| {
+                let actor = &self.actors[&actor_id];
+                direction_degrees_q32_raw(
+                    view.x_q32.saturating_sub(actor.x_q32),
+                    view.z_q32.saturating_sub(actor.z_q32),
+                )
+            })
+        else {
+            return;
+        };
+        self.track_target_in_range(actor_id, Some(rotation), false);
+    }
+
     /// Computes the aim direction vector for `actor_id`: returns current
-    /// velocity when the main skill has no lock; otherwise points toward the
-    /// active lock (self-searching units always use their unit lock).
+    /// velocity when the main skill has no lock; otherwise prefers a living
+    /// valid attack target over the retained lock (self-searching units always
+    /// use their unit lock).
     pub(in crate::fight) fn calculate_target_direction(&self, actor_id: u64) -> (i64, i64) {
         let actor = &self.actors[&actor_id];
         let main = &actor.skills.main;
-        let lock = if main.mech_searches() {
-            main.unit_lock()
+        let (lock, attack_target) = if main.mech_searches() {
+            (main.unit_lock(), None)
         } else {
             let slot = if main.standalone() {
                 main.group.as_ref().map_or(0, |group| group.motion_slot)
             } else {
                 0
             };
-            main.slot_lock(slot)
+            (main.slot_lock(slot), main.group_attack_target(slot))
         };
-        lock.and_then(|target| self.fight_actor(target)).map_or(
+        let target = lock.map(|lock| {
+            attack_target
+                .filter(|target| {
+                    self.fight_actor(*target).is_some_and(|target| {
+                        target.alive
+                            && self
+                                .skill_targets(SkillRef::main(FightActorRef::Unit(actor_id)))
+                                .is_some_and(|targets| targets.accepts(target.domain))
+                    })
+                })
+                .unwrap_or(lock)
+        });
+        target.and_then(|target| self.fight_actor(target)).map_or(
             (
                 actor.motion.current_velocity_x_q32,
                 actor.motion.current_velocity_z_q32,
