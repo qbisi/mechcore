@@ -1,15 +1,15 @@
 //! L1 battlefield power (`battle_skills`) side-table (`PowerSystem`).
 //!
-//! Executes ModPack-declared battlefield powers (`Damage`, `Buff`, `Shield`)
+//! Executes ModPack-declared battlefield powers (`Damage`, `Buff`, `Shield`, `Terrain`)
 //! cleanly in a side-table without adding fields to [`Actor`] or [`Placement`]:
 //! - Allocates dense `BattleSkill` identities (`1..=N`, blue then red in layout
 //!   order) and pre-generates sub-effect target coordinates (`Circle`, `Line`,
 //!   `RandomCircle`) from the casting team's RNG stream before units draw their
 //!   initial attack-interval staggers.
 //! - Steps waiting/falling sub-effects each tick in the pre-core phase (after
-//!   periodic buff sources, before sentry missiles), testing mid-fall enemy
+//!   periodic buff sources, before sentry missiles), testing mid-fall
 //!   shield interception, emitting `BattleSkillResolved`, and routing effects
-//!   through the unified damage, buff, and shield pipelines.
+//!   through the damage, buff, shield, and terrain pipelines.
 
 use mechcore_mcfr::{Event, EventPayload, ObjectKind, ObjectRef, QVec3, SkillIdentity, Visibility};
 
@@ -23,8 +23,8 @@ use super::{
     C0_1_RAW, DamageHit, EffectTarget, FightActorRef, HitKind, NATIVE_LOGIC_DELTA_Q32, Provider,
     Q32_ONE, Reach, Simulation, event,
     math::{
-        fpoint_less_or_equal, native_q32_magnitude, normalized, q32_div, q32_mul, q32_sqrt, scale,
-        seconds_q32_to_steps, space_to_q32,
+        fpoint_less_or_equal, native_q32_magnitude, q32_mul, q32_sqrt, seconds_q32_to_steps,
+        space_to_q32,
     },
 };
 
@@ -53,23 +53,42 @@ struct ActivePower {
     subs: Vec<SubEffect>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PowerShieldInterception {
+    None,
+    EnemyOnly,
+    AnyShield,
+}
+
 impl ActivePower {
-    /// Whether falling sub-effects test mid-fall interception against active
-    /// enemy battlefield dome shields.
-    const fn intercepted_by_enemy_shields(&self) -> bool {
+    /// Shield interception policy for falling sub-effects.
+    const fn shield_interception(&self) -> PowerShieldInterception {
         if self.move_speed_q32 <= 0 {
-            return false;
+            return PowerShieldInterception::None;
         }
         match &self.effect {
             CompiledPowerEffect::Damage {
                 crosses_shields, ..
-            } => !*crosses_shields,
+            } => {
+                if *crosses_shields {
+                    PowerShieldInterception::None
+                } else {
+                    PowerShieldInterception::EnemyOnly
+                }
+            }
             CompiledPowerEffect::Buff {
                 shield_damage,
                 buff,
                 ..
-            } => *shield_damage > 0 || buff.debuff,
-            CompiledPowerEffect::Shield { .. } => false,
+            } => {
+                if *shield_damage > 0 || buff.debuff {
+                    PowerShieldInterception::EnemyOnly
+                } else {
+                    PowerShieldInterception::None
+                }
+            }
+            CompiledPowerEffect::Shield { .. } => PowerShieldInterception::None,
+            CompiledPowerEffect::Terrain { .. } => PowerShieldInterception::AnyShield,
         }
     }
 }
@@ -115,21 +134,6 @@ impl Simulation {
 
             let (count, start_time_q32, move_speed_q32, move_time_q32, interval_q32, target_y_q32) =
                 match &compiled.effect {
-                    CompiledPowerEffect::Damage {
-                        count,
-                        start_time_q32,
-                        move_speed_q32,
-                        move_time_q32,
-                        interval_q32,
-                        ..
-                    } => (
-                        *count,
-                        *start_time_q32,
-                        *move_speed_q32,
-                        *move_time_q32,
-                        *interval_q32,
-                        0,
-                    ),
                     CompiledPowerEffect::Buff {
                         start_time_q32,
                         move_speed_q32,
@@ -148,6 +152,29 @@ impl Simulation {
                         *move_time_q32,
                         0,
                         compiled.shape.sub_radius_q32(),
+                    ),
+                    CompiledPowerEffect::Damage {
+                        count,
+                        start_time_q32,
+                        move_speed_q32,
+                        move_time_q32,
+                        interval_q32,
+                        ..
+                    }
+                    | CompiledPowerEffect::Terrain {
+                        count,
+                        start_time_q32,
+                        move_speed_q32,
+                        move_time_q32,
+                        interval_q32,
+                        ..
+                    } => (
+                        *count,
+                        *start_time_q32,
+                        *move_speed_q32,
+                        *move_time_q32,
+                        *interval_q32,
+                        0,
                     ),
                 };
 
@@ -233,15 +260,14 @@ impl Simulation {
                 if count <= 1 {
                     return Ok(vec![(p0.x, p0.z)]);
                 }
-                let delta = (p1.x.saturating_sub(p0.x), 0, p1.z.saturating_sub(p0.z));
-                let dist = native_q32_magnitude(delta.0, delta.2);
-                let dir = normalized(delta);
-                let spacings = i64::from(count - 1) << 32;
-                let step_len = q32_div(dist, spacings);
                 let mut pts = Vec::with_capacity(count_usize);
                 for i in 0..count {
-                    let offset = scale(dir, step_len.saturating_mul(i64::from(i)));
-                    pts.push((p0.x.saturating_add(offset.0), p0.z.saturating_add(offset.2)));
+                    pts.push(mechcore_document::skill_effects::line_point(
+                        (p0.x, p0.z),
+                        (p1.x, p1.z),
+                        i64::from(count),
+                        i64::from(i),
+                    ));
                 }
                 Ok(pts)
             }
@@ -281,20 +307,10 @@ impl Simulation {
         let tick = step.saturating_add(1);
         let power_count = self.powers.powers.len();
         for power_idx in 0..power_count {
-            let (team, target_y_q32, fall_step_q32, move_speed_q32, intercepts_shields, sub_count) = {
-                let power = &self.powers.powers[power_idx];
-                (
-                    power.team,
-                    power.target_y_q32,
-                    power.fall_step_q32,
-                    power.move_speed_q32,
-                    power.intercepted_by_enemy_shields(),
-                    power.subs.len(),
-                )
-            };
-            let mut due: Vec<(u32, QVec3, Option<ObjectRef>)> = Vec::new();
-            for sub_idx in 0..sub_count {
-                let sub = &mut self.powers.powers[power_idx].subs[sub_idx];
+            let power = &mut self.powers.powers[power_idx];
+            let interception = power.shield_interception();
+            let mut due = Vec::new();
+            for sub in &mut power.subs {
                 if sub.resolved {
                     continue;
                 }
@@ -304,13 +320,13 @@ impl Simulation {
                     }
                     continue;
                 }
-                if move_speed_q32 <= 0 {
+                if power.move_speed_q32 <= 0 {
                     sub.resolved = true;
                     due.push((
                         sub.sub_index,
                         QVec3 {
                             x: sub.x_q32,
-                            y: target_y_q32,
+                            y: power.target_y_q32,
                             z: sub.z_q32,
                         },
                         None,
@@ -318,26 +334,28 @@ impl Simulation {
                     continue;
                 }
                 let prev_y_q32 = sub.y_q32;
-                sub.y_q32 = sub.y_q32.saturating_sub(fall_step_q32);
+                sub.y_q32 = sub.y_q32.saturating_sub(power.fall_step_q32);
                 let (x_q32, cur_y_q32, z_q32, sub_index) =
                     (sub.x_q32, sub.y_q32, sub.z_q32, sub.sub_index);
 
-                if intercepts_shields
-                    && self.shields.has_battle_shields()
-                    && let Some(shield_id) = self.shields.first_enemy_shield_containing(
-                        team,
-                        x_q32,
-                        cur_y_q32,
-                        z_q32,
-                        &[],
-                    )
-                {
+                let intercepted_shield = match interception {
+                    PowerShieldInterception::None => None,
+                    PowerShieldInterception::EnemyOnly => self
+                        .shields
+                        .first_enemy_shield_containing(power.team, x_q32, cur_y_q32, z_q32, &[]),
+                    PowerShieldInterception::AnyShield => {
+                        self.shields.first_any_shield_containing_nearest(
+                            (x_q32, cur_y_q32, z_q32),
+                            (x_q32, prev_y_q32, z_q32),
+                        )
+                    }
+                };
+                if let Some(shield_id) = intercepted_shield {
                     let surface = self
                         .shields
                         .get(shield_id)
                         .expect("intercepting active shield exists")
                         .surface_point((x_q32, cur_y_q32, z_q32), (x_q32, prev_y_q32, z_q32));
-                    let sub = &mut self.powers.powers[power_idx].subs[sub_idx];
                     sub.resolved = true;
                     due.push((
                         sub_index,
@@ -351,14 +369,13 @@ impl Simulation {
                     continue;
                 }
 
-                if cur_y_q32 <= target_y_q32 {
-                    let sub = &mut self.powers.powers[power_idx].subs[sub_idx];
+                if cur_y_q32 <= power.target_y_q32 {
                     sub.resolved = true;
                     due.push((
                         sub_index,
                         QVec3 {
                             x: x_q32,
-                            y: target_y_q32,
+                            y: power.target_y_q32,
                             z: z_q32,
                         },
                         None,
@@ -574,6 +591,83 @@ impl Simulation {
                     sub_radius_q32,
                     energy,
                 )?;
+            }
+            CompiledPowerEffect::Terrain {
+                kind,
+                rounds,
+                life_time_q32,
+                fire_life_time_q32,
+                buff,
+                ..
+            } => {
+                if interrupted_by.is_some() {
+                    if let Some(compiled_buff) = buff {
+                        let targets: Vec<u64> = self
+                            .target_search_order()
+                            .into_values()
+                            .flatten()
+                            .filter_map(|candidate| match candidate {
+                                FightActorRef::Unit(unit_id) => {
+                                    let unit = &self.actors[&unit_id];
+                                    if !unit.alive() || unit.visibility == Visibility::Hide {
+                                        return None;
+                                    }
+                                    let dist = native_q32_magnitude(
+                                        unit.x_q32.saturating_sub(position.x),
+                                        unit.z_q32.saturating_sub(position.z),
+                                    )
+                                    .saturating_sub(space_to_q32(unit.rules.collision_radius()));
+                                    if !fpoint_less_or_equal(dist, sub_radius_q32) {
+                                        return None;
+                                    }
+                                    if self.shields.has_battle_shields()
+                                        && let Some(upos) =
+                                            self.fight_actor_3d_pos(FightActorRef::Unit(unit_id))
+                                        && self.shields.has_friendly_shield_containing(
+                                            unit.placement.team,
+                                            upos,
+                                        )
+                                    {
+                                        return None;
+                                    }
+                                    Some(unit_id)
+                                }
+                                FightActorRef::Building(_) => None,
+                            })
+                            .collect();
+                        for unit_id in targets {
+                            self.try_apply_compiled_buff(
+                                unit_id,
+                                Some(skill_ref),
+                                team,
+                                &compiled_buff,
+                                Q32_ONE,
+                                events,
+                            )?;
+                        }
+                    }
+                } else {
+                    self.spawn_terrain(super::terrain::TerrainSpawn {
+                        source: skill_ref,
+                        origin: mechcore_mcfr::TerrainOrigin::BattleSkill {
+                            skill_id,
+                            sub_index,
+                        },
+                        team_id: team,
+                        terrain_type: super::terrain::map_terrain_type(kind),
+                        position_q32: (position.x, position.y, position.z),
+                        radius_q32: sub_radius_q32,
+                        life_time_q32,
+                        fire_life_time_q32,
+                        remote_damage_reduction_q32: 0,
+                        buff,
+                        spec_rounds: rounds,
+                        elapsed_rounds: 0,
+                        cut_by_shields: true,
+                        converted: false,
+                        initial_grid: None,
+                    })?;
+                }
             }
         }
         Ok(())
@@ -1117,22 +1211,21 @@ red:
             "harmful buff power must drain enemy dome shield_damage"
         );
 
-        // Fail-closed checks: terrain (`oil_drop`) and waypoint (`test_waypoint`) must refuse.
-        for bad_skill in ["oil_drop", "test_waypoint"] {
-            let bad_yaml = format!(
-                "kind: layout\nround: 1\nseed: 1\nblue:\n  units: [{{name: guardian, index: 0, position: {{x: 0, y: -50}}}}]\n  battle_skills:\n    - {{name: {bad_skill}, positions: [{{x: 0, y: 0}}]}}\nred:\n  units: [{{name: guardian, index: 0, position: {{x: 0, y: -50}}}}]\n"
-            );
-            let parsed = catalog
-                .document
-                .parse_layout_yaml(bad_yaml.as_bytes())
-                .expect("document parses");
-            let err =
-                prepare(parsed, &catalog).expect_err("unsupported power category must fail closed");
-            assert!(
-                err.to_string().contains(bad_skill),
-                "refusal should name {bad_skill}: {err}"
-            );
-        }
+        let parsed = catalog
+            .document
+            .parse_layout_yaml(
+                br"kind: layout
+round: 1
+blue:
+  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]
+  battle_skills: [{name: test_waypoint, positions: [{x: 0, y: 0}]}]
+red:
+  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]
+",
+            )
+            .unwrap();
+        let err = prepare(parsed, &catalog).expect_err("unsupported waypoint must fail closed");
+        assert!(err.to_string().contains("test_waypoint"));
     }
 
     #[test]

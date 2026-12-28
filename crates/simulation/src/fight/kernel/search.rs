@@ -1631,7 +1631,9 @@ impl Simulation {
             _ => source.targets,
         };
         let (attack_range, min_range) = match source.owner {
-            FightActorRef::Unit(id) if !use_live_candidate_positions => {
+            FightActorRef::Unit(id)
+                if !use_live_candidate_positions && source.skill.slot == SkillSlot::Main =>
+            {
                 let (attack_range, min_range) = self.actors[&id].target_query_ranges;
                 let child_range = if self.skill(source.skill).standalone() {
                     source
@@ -2010,6 +2012,9 @@ impl Simulation {
                     if target.team != team
                         || !target.alive
                         || (separate_blocks && blocks != blocking)
+                        || (matches!(candidate, FightActorRef::Building(_))
+                            && !self.is_deployed_building(candidate)
+                            && !self.tower_attackable(skill_ref, candidate))
                     {
                         continue;
                     }

@@ -435,8 +435,12 @@ impl Simulation {
             .get(&unit_id)
             .ok_or_else(|| Error::new("damage target unit is absent"))?;
         let (taken, mut amount) = if amplified {
-            unit.stats
-                .apply_damage_taken_rate(amount, provider.remote())?
+            let terrain_remote_reduction_q32 = self.terrains.remote_damage_reduction_q32(unit_id);
+            unit.stats.apply_damage_taken_rate_with_terrain(
+                amount,
+                provider.remote(),
+                terrain_remote_reduction_q32,
+            )?
         } else {
             (amount, amount)
         };
@@ -666,6 +670,18 @@ impl Simulation {
         let mut struck =
             self.strike_targets_with_shield_absorbed(&hit, targets, shield_absorbed, events)?;
         struck.absorbed_by = splash_absorbed_by;
+        if hit.kind == HitKind::Primary
+            && hit.splash_radius > 0
+            && self.hit_ignites_oil(&hit)
+            && let Some(igniter) = hit.recorded_source()
+        {
+            self.ignite_oils_in_circle(
+                igniter,
+                hit.source_team,
+                hit.center_q32,
+                space_to_q32(hit.splash_radius),
+            )?;
+        }
         if had_targets || !hit_any_shield {
             self.dispatch_secondary_splashes(&hit, &mut struck, events)?;
         }
@@ -703,7 +719,7 @@ impl Simulation {
             })
         });
         let center_pos = (hit.center_q32.0, center_y_q32, hit.center_q32.1);
-        let mut extra_blocked = Vec::new();
+        let mut aimed_blocker = None;
         let primary_shield = hit.shield.filter(|&sid| self.shields.is_active(sid));
         targets.retain(|&target| {
             let Some(tpos) = self.fight_actor_3d_pos(target) else {
@@ -721,8 +737,11 @@ impl Simulation {
                 .shields
                 .first_blocking_enemy_shield(hit.team, center_pos, tpos)
             {
-                if !extra_blocked.contains(&sid) {
-                    extra_blocked.push(sid);
+                // A secondary target's body can overlap the splash even when
+                // its shield does not. Only a block on the aimed target can
+                // drain a shield beyond the blast radius.
+                if hit.aimed == Some(target) {
+                    aimed_blocker = Some(sid);
                 }
                 false
             } else {
@@ -737,7 +756,7 @@ impl Simulation {
             center_pos,
             space_to_q32(hit.splash_radius),
             primary_shield,
-            &extra_blocked,
+            aimed_blocker.as_slice(),
         );
         let mut shield_absorbed = 0_i64;
         let mut last_absorbed_by = None;
@@ -895,25 +914,50 @@ impl Simulation {
         }
     }
 
+    /// Returns whether `hit` originates from a skill whose damage ignites oil.
+    fn hit_ignites_oil(&self, hit: &DamageHit) -> bool {
+        match hit.skill_damage {
+            Some(SkillDamage::Skill { skill_ref } | SkillDamage::Laser { skill_ref, .. }) => self
+                .skill_attack_rules(skill_ref)
+                .is_some_and(|attack| attack.fire_damage),
+            None => hit.source.is_some_and(|src| {
+                let owner = match src.kind {
+                    ObjectKind::Unit => FightActorRef::Unit(src.id),
+                    ObjectKind::Building => FightActorRef::Building(src.id),
+                    _ => return false,
+                };
+                let slot = usize::from(hit.skill_slot.unwrap_or(0));
+                let skill_ref = self.skill_at_slot(owner, slot);
+                self.skill_attack_rules(skill_ref)
+                    .is_some_and(|attack| attack.fire_damage)
+            }),
+        }
+    }
+
     /// Computes `skill_ref`'s hit damage against a target in `domain`.
     pub(in crate::fight) fn skill_damage_against(
         &self,
         skill_ref: SkillRef,
         domain: UnitDomain,
     ) -> Result<i64> {
-        match skill_ref.owner {
-            FightActorRef::Building(id) => Ok(self
+        match (skill_ref.owner, skill_ref.slot) {
+            (FightActorRef::Building(id), _) => Ok(self
                 .constructions
                 .active
                 .get(&id)
                 .map_or(0, |construction| construction.attack_damage)),
-            FightActorRef::Unit(actor_id) => {
+            (FightActorRef::Unit(actor_id), SkillSlot::Main) => {
                 let actor = self
                     .actors
                     .get(&actor_id)
                     .ok_or_else(|| Error::new("skill owner is absent"))?;
                 Ok(actor.stats.attack_damage_against(domain))
             }
+            (FightActorRef::Unit(actor_id), SkillSlot::Extra(idx)) => Ok(self
+                .extra_skills
+                .get(&actor_id)
+                .and_then(|list| list.get(idx))
+                .map_or(0, |cfg| cfg.attack.base_damage)),
         }
     }
 

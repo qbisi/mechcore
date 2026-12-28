@@ -32,6 +32,19 @@ impl Simulation {
         step: u64,
         events: &mut Vec<Event>,
     ) -> Result<()> {
+        let performer = &mut self.skill_mut(skill_ref).group_skill_mut(slot).performer;
+        if let Performer::RestartProjectile { target } = *performer {
+            performer.stop();
+            if slot == 0 {
+                self.start_projectile_burst(skill_ref, target, step, events)?;
+            } else {
+                let actor_id = skill_ref
+                    .owner
+                    .unit_id()
+                    .expect("only units have sibling bursts");
+                self.release_standalone_projectile(actor_id, slot, target, step, events)?;
+            }
+        }
         let due = self
             .skill_mut(skill_ref)
             .group_skill_mut(slot)
@@ -244,7 +257,11 @@ impl Simulation {
         );
         let climb_q32 = space_to_q32(source.climb);
         let ratio_q32 = q32_div(distance_q32, self.slot_attack_range_q32(skill_ref, slot));
-        Ok(Some(q32_mul(ratio_q32, climb_q32).min(climb_q32)))
+        let climb = q32_mul(ratio_q32, climb_q32).min(climb_q32);
+        Ok(Some(match skill_ref.slot {
+            SkillSlot::Main => space_to_q32(source.y).saturating_add(climb),
+            SkillSlot::Extra(_) => climb,
+        }))
     }
 
     pub(in crate::fight) fn projectile_target_offsets(
@@ -516,8 +533,7 @@ impl Simulation {
                     .expect("a projectile was just released");
                 projectile.offset_x_q32 = pending.offset_x_q32;
                 projectile.offset_z_q32 = pending.offset_z_q32;
-                projectile.climb_to_q32 =
-                    climb_q32.map(|climb_q32| projectile.y_q32.saturating_add(climb_q32));
+                projectile.climb_to_q32 = climb_q32;
                 Ok(())
             }
             ObjectKind::Building => {
@@ -545,8 +561,7 @@ impl Simulation {
                     .expect("a projectile was just released");
                 projectile.offset_x_q32 = pending.offset_x_q32;
                 projectile.offset_z_q32 = pending.offset_z_q32;
-                projectile.climb_to_q32 =
-                    climb_q32.map(|climb_q32| projectile.y_q32.saturating_add(climb_q32));
+                projectile.climb_to_q32 = climb_q32;
                 Ok(())
             }
             ObjectKind::Projectile

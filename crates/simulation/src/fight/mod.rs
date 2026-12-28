@@ -553,6 +553,8 @@ struct Simulation {
     terrains: terrain::TerrainSystem,
     /// Side-table managing stationary siege-stance units.
     siege: siege::SiegeSystem,
+    /// Sparse side-table of compiled independent extra skills per unit.
+    extra_skills: BTreeMap<u64, Vec<crate::rules::ExtraSkillConfig>>,
     /// Monotonic counter incremented whenever an actor changes side mid-fight,
     /// invalidating tick-start precomputed prepared searches.
     team_change_epoch: u64,
@@ -632,6 +634,33 @@ impl Simulation {
         }
         let (mut actors, record_positions, unit_traits) =
             initialize_actors_with_record_positions(layout, configs, &document, seed)?;
+        let mut extra_skills = BTreeMap::new();
+        if !layout.extra_skills.is_empty() {
+            let unit_ids: Vec<u64> = actors.keys().copied().collect();
+            for unit_id in unit_ids {
+                let key = {
+                    let actor = &actors[&unit_id];
+                    (actor.placement.team, actor.placement.formation_index)
+                };
+                if let Some(configs) = layout.extra_skills.get(&key)
+                    && !configs.is_empty()
+                {
+                    let actor = actors.get_mut(&unit_id).expect("actor exists");
+                    let init_rot = mdeg_to_degrees_q32(actor.placement.rotation);
+                    for cfg in configs {
+                        let count = usize::try_from(cfg.attack.weapons.count())
+                            .expect("u32 weapon count fits the supported host");
+                        actor.skills.extras.push(Skill::new(
+                            vec![init_rot; count],
+                            None,
+                            cfg.attack.magazine,
+                            SkillKind::of(&cfg.attack.path),
+                        ));
+                    }
+                    extra_skills.insert(unit_id, configs.clone());
+                }
+            }
+        }
         let mut target_priorities = BTreeMap::new();
         let mut sweep_overrides = BTreeMap::new();
         let mut rvo_team_groups = BTreeMap::new();
@@ -743,8 +772,9 @@ impl Simulation {
             squad_links,
             shields,
             powers: power::PowerSystem::default(),
-            terrains: terrain::TerrainSystem::default(),
+            terrains: terrain::TerrainSystem::new(catalog.config.ground_fire),
             siege,
+            extra_skills,
             buildings,
             opponent_actors: BTreeMap::new(),
             opponent_ground_actors: BTreeMap::new(),
@@ -790,6 +820,7 @@ impl Simulation {
         simulation.seed_experience()?;
         simulation.start_side_streams(layout.round);
         simulation.start_powers(layout)?;
+        simulation.start_standing_oils(layout)?;
         simulation.deploy_attack_intervals()?;
         simulation.enter_initial_siege_modes()?;
         simulation.refresh_opponent_actor_lists();

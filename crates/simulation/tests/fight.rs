@@ -2,12 +2,12 @@
 
 use std::{fs, path::PathBuf, sync::atomic::AtomicBool};
 
+#[cfg(feature = "staged-combat-tests")]
+use mechcore_mcfr::UnitOrigin;
 use mechcore_mcfr::{
     BuffRemovedReason, BuildingKind, EventKind, EventPayload, McfrReader, ObjectKind, ObjectRef,
-    Recording,
+    OilOrigin, Recording, TerrainOrigin,
 };
-#[cfg(feature = "staged-combat-tests")]
-use mechcore_mcfr::{OilOrigin, TerrainOrigin, UnitOrigin};
 #[cfg(all(feature = "parallel", feature = "staged-combat-tests"))]
 use mechcore_simulation::Parallelism;
 use mechcore_simulation::{Record, SimulationCatalog, SimulationOptions, simulate};
@@ -293,7 +293,6 @@ red:
     ));
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn intercepted_acid_keeps_the_skill_as_periodic_damage_source() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
@@ -362,7 +361,6 @@ red:
     );
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn an_ignited_oil_keeps_its_original_side_and_the_direct_igniter() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(

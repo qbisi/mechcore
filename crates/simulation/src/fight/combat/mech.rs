@@ -171,6 +171,15 @@ impl Actor {
         skill.set_phase(FightSkillPhase::Idle);
         skill.clear_slots();
         skill.performer.stop();
+        for extra in &mut self.skills.extras {
+            extra.set_pending(None);
+            extra.lock_target = None;
+            extra.search_target_time = SEARCH_TARGET_RESET_TICKS;
+            extra.set_phase(FightSkillPhase::Idle);
+            extra.performer.stop();
+        }
+        self.skills.motion_attacker = SkillSlot::Main;
+        self.skills.main_cooled_motion = false;
         self.motion.attack_hold_fire = false;
         self.motion.current_velocity_x_q32 = 0;
         self.motion.current_velocity_z_q32 = 0;
@@ -456,39 +465,61 @@ impl Actor {
     }
 
     /// Collects recorded weapon states paired with their owning skill slot index.
-    pub(in crate::fight) fn slot_weapons(&self) -> Vec<(usize, WeaponState)> {
+    pub(in crate::fight) fn slot_weapons(
+        &self,
+        extra_skills: Option<&[crate::rules::ExtraSkillConfig]>,
+    ) -> Vec<(usize, WeaponState)> {
         let position = self.recorded_position();
         let group_mode = self.rules.attack.weapons.layout != WeaponLayout::Single;
-        (0..self.skills.main.weapon_rotations_q32.len())
-            .map(|weapon_index| {
-                (
-                    if group_mode { weapon_index } else { 0 },
-                    WeaponState {
-                        weapon_index: self.rules.attack.weapons.index(weapon_index),
-                        pose: self.fixed_weapon_pose(weapon_index, position),
-                    },
-                )
-            })
-            .collect()
+        let mut weapons: Vec<(usize, WeaponState)> =
+            (0..self.skills.main.weapon_rotations_q32.len())
+                .map(|weapon_index| {
+                    (
+                        if group_mode { weapon_index } else { 0 },
+                        WeaponState {
+                            weapon_index: self.rules.attack.weapons.index(weapon_index),
+                            pose: self.fixed_weapon_pose(weapon_index, position),
+                        },
+                    )
+                })
+                .collect();
+        if let Some(extras) = extra_skills {
+            let main_slots = self.skills.main_slots();
+            for (extra_idx, cfg) in extras.iter().enumerate() {
+                let slot = main_slots + extra_idx;
+                let count = usize::try_from(cfg.attack.weapons.count())
+                    .expect("u32 weapon count fits the supported host");
+                for weapon_index in 0..count {
+                    weapons.push((
+                        slot,
+                        WeaponState {
+                            weapon_index: cfg.attack.weapons.index(weapon_index),
+                            pose: None,
+                        },
+                    ));
+                }
+            }
+        }
+        weapons
     }
 
     /// Returns the named attack target of the skill at `slot` (hiding targets
     /// before a unit's first active attack search or while targeting a shield).
     pub(in crate::fight) fn slot_attack_target(&self, slot: usize) -> Option<FightActorRef> {
-        let (_, offset) = self.skills.at_slot(slot);
-        if self
-            .skills
-            .main
-            .group_skill(offset)
-            .active_shield_target()
-            .is_some()
-        {
+        let (held_by, offset) = self.skills.at_slot(slot);
+        let holder = self.skills.get(held_by);
+        if holder.group_skill(offset).active_shield_target().is_some() {
             return None;
         }
-        let target = if self.rules.attack.weapons.layout == WeaponLayout::Single {
-            self.skills.main.named_attack_target()
-        } else {
-            self.skills.main.group_attack_target(offset)
+        let target = match held_by {
+            SkillSlot::Main => {
+                if self.rules.attack.weapons.layout == WeaponLayout::Single {
+                    self.skills.main.named_attack_target()
+                } else {
+                    self.skills.main.group_attack_target(offset)
+                }
+            }
+            SkillSlot::Extra(_) => holder.named_attack_target(),
         };
         // Units have not yet run an attack-target search until their first active tick.
         target.filter(|_| self.searched_attack)

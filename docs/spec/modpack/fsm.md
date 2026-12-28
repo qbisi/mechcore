@@ -92,6 +92,8 @@
 | `on_post_deployment_tick` | 行进抵达结算之后、死亡清理之前，按 `(team_id, position)` 确定性顺序派发（用于周期性自回复）。 |
 | `on_hit_target_died` | 曾受宿主命中的目标单位在阶段 6 死亡清理时，按 `(position, unit_id)` 序向仍存活的订阅宿主派发（可附带滚动时间窗与边缘距离守卫，并支持同目标死亡的回血份额均分）。 |
 | `on_team_changed` | 宿主单位因控制光束转换阵营时即时派发（位于旧阵营迁移完成、写入 `unit_team_changed` 之前）。 |
+| `on_emerge_finish` | 地下移动单位完成破土上浮动作、切回地面可见态时即时派发。 |
+| `on_post_collision_tick` | 死亡清理与地图水晶碰撞之后、晚回复之前，按确定性更新序派发（可配合 `odd_tick` 守卫实现隔帧清除地形等周期动作）。 |
 | `on_late_healing_tick` | 死亡清理与地图水晶碰撞之后的晚回复阶段，按位置序派发（用于周期性范围治疗）。 |
 | `on_death` | 单步阶段 6 死亡清理时派发，随后强制撤除该单位全部活跃行为叠加层并停用实例。 |
 | `on_fight_ending` | 单步阶段 10 正常收盘或超时强停时派发，随后强制撤除全部残留活跃叠加层并停用实例。 |
@@ -117,6 +119,7 @@
 | `life_below_max` | 无 | 宿主单位存活且 `life < max_life`。 |
 | `life_ratio` | `op`、`value`（倍率 `[0, 1]`） | 将宿主当前生命比例 `trunc((life << 32) / max_life)` 与 `value` 按容差定点比较（`fpoint_*`）求值。 |
 | `underground` | 无 | 宿主单位当前处于地下移动态（入地完成至破土开始之间）。 |
+| `odd_tick` | 无 | 当前逻辑步号为奇数（`step % 2 == 1`）时求值为真。 |
 | `timer` | `slot: "primary" \| "delay"`（默认 `"primary"`）、`op`、`value`（秒）、`exact`（默认 `false`）、`after_step`（默认 `false`） | 读取指定计时器槽（`after_step: true` 时先预加一个逻辑步长 `LOGIC_DELTA_RAW`），按精确整数（`exact: true`）或容差定点（`exact: false`）与 `value` 比较。 |
 | `hit_context` | `main_skill`（默认 `true`）、`extra_skill`（默认 `true`）、`allow_secondary`（默认 `true`）、可选 `max_window`（秒，`> 0`）、可选 `max_distance`（米，`>= 0`） | 校验 `on_lethal_hit` / `on_hit_target_died` 命中上下文的技能槽位来源、是否允许二次溅射链式触发、滚动时间窗与边到边距离。 |
 
@@ -149,6 +152,8 @@
 | `heal_area` | `range`（米，`> 0`）、`flat_heal`（非负整数或 `integer_curve`）、`max_life_rate`（倍率，`>= 0`）、`units_only`（当前阶段须为 `true`，`false` 编译期 fail-closed 拒绝）、`include_air`、`include_enemies`；仅允许在具备事件输出的迁移钩子中声明 | 按确定性目标搜索顺序遍历范围内合资格单位（边距离 `<= range`），跳过回复禁用目标，按 `trunc(max_life * max_life_rate) + flat_heal(level)` 治疗并写入 `healing` 事件。 |
 | `recycle_wreckage_heal` | 无；仅允许在 `on_hit_target_died` 迁移中声明 | 将死亡目标最大生命按所有同时满足触发条件的回收实例数均分（下限 `1`），回复宿主生命并将 `healing` 事件紧接该目标 `unit_died` 之后输出。 |
 | `detonate_target` | `damage_base`（正整数）、`range`（米，`> 0`）、`include_allies`、`scale_with_modifiers`；仅允许在 `on_lethal_hit` 迁移中声明 | 以被击杀目标坐标与所属空间域（`Domain(killed.domain)`）为中心，按 `level * damage_base`（`scale_with_modifiers: true` 时叠加塔防减益修正）经统一伤害管线触发 `SecondarySplash` 范围爆炸。 |
+| `spawn_terrain` | `terrain: TerrainKind`（不含 `oil`，行为动作无点火时长配置，声明 `oil` 在编译期 fail-closed 拒绝）、`radius`（米，`> 0`）、`life_time`（秒，`> 0`）与 `rounds`（正整数）二选一、可选 `remote_damage_reduction`（负倍率）、可选 `buff: BuffSpec`；仅允许在 `on_emerge_finish` / `on_death` 迁移中声明 | 在宿主当前 `(x, z)` 位置生成一块圆形战场地形（登记于对应类型控制器并排队输出 `terrain_created` 事件）。 |
+| `clear_terrain` | `radius`（米，量化后 `> 0`）、`add_collision_radius`（布尔，是否累加宿主碰撞半径）、`kinds: TerrainKind[]`（非空）；仅允许在 `on_post_collision_tick` 迁移中声明 | 以宿主当前 `(x, z)` 为中心，按 5 米网格裁剪有效半径内属于 `kinds` 的地形。保留未清除的格子，全部清空时移除地形并排队输出 `terrain_removed`（`grid_depleted`）。 |
 | `collapse_team_if_last_anchor` | `reason: "dominion_core"`；仅允许在 `on_death` / `on_team_changed` 迁移中声明 | 反注册当前实例的 `team_anchor`；若该阵营已无任何剩余存活锚点，则按更新序令该阵营全部存活单位（含行进单位、无视个人护盾且不产生伤害事件）立即死亡并写入指定 `reason` 的 `unit_died` 事件。 |
 
 ### 8. 迁移规则（`transitions[]`）

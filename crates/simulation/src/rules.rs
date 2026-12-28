@@ -401,6 +401,199 @@ impl SuperDeploymentConfig {
     }
 }
 
+/// Global ground-fire damage and periodic tick interval compiled from
+/// `rules/world.json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct GroundFireConfig {
+    pub(crate) damage: i64,
+    pub(crate) interval_steps: u32,
+}
+
+impl GroundFireConfig {
+    fn from_document(doc: &CompiledCatalog) -> Result<Self> {
+        let spec = doc.rules.world.ground_fire;
+        if spec.damage <= 0 {
+            return Err(Error::new("world.ground_fire.damage must be positive"));
+        }
+        let interval_q32 = pr::decimal_to_q32_trunc(spec.interval).map_err(Error::new)?;
+        let steps = crate::fight::seconds_q32_to_steps(interval_q32);
+        let interval_steps = u32::try_from(steps)
+            .ok()
+            .filter(|&s| s >= 1)
+            .ok_or_else(|| Error::new("world.ground_fire.interval must resolve to >= 1 tick"))?;
+        Ok(Self {
+            damage: spec.damage,
+            interval_steps,
+        })
+    }
+}
+
+/// Compiled `on_hit.spawn_terrain` effect on an extra skill slot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CompiledSkillTerrain {
+    pub(crate) kind: pr::TerrainKind,
+    pub(crate) radius_q32: i64,
+    pub(crate) life_time_q32: Option<i64>,
+    pub(crate) fire_life_time_q32: Option<i64>,
+    pub(crate) rounds: u32,
+    pub(crate) buff: Option<crate::modifier::CompiledBuff>,
+}
+
+/// Compiled independent extra skill slot unlocked by a unit technology.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ExtraSkillConfig {
+    pub(crate) slot_id: String,
+    pub(crate) order: i32,
+    pub(crate) tech_id: Option<i32>,
+    pub(crate) emp_immune: bool,
+    pub(crate) attack: AttackConfig,
+    pub(crate) direct_buff: Option<crate::modifier::CompiledBuff>,
+    pub(crate) spawn_terrain: Option<CompiledSkillTerrain>,
+}
+
+/// Compiles one technology-unlocked extra skill slot, failing closed on any
+/// scheduling, topology, policy, or delivery outside the active simulator stage.
+pub(crate) fn compile_extra_skill_slot(
+    doc: &CompiledCatalog,
+    unit_slug: &str,
+    slot_id: &str,
+    slot: &sk::SkillSlotSpec,
+    tech_id: Option<i32>,
+    emp_immune: bool,
+) -> std::result::Result<ExtraSkillConfig, String> {
+    let ctx = format!("unit {unit_slug:?} extra skill slot {slot_id:?}");
+    if !matches!(slot.scheduling, sk::SlotScheduling::Independent) {
+        return Err(format!(
+            "{ctx}: scheduling {:?} is not enabled in this simulator stage",
+            slot.scheduling
+        ));
+    }
+    if slot.initial_state != sk::SlotInitialState::Active {
+        return Err(format!(
+            "{ctx}: initial_state {:?} is not enabled in this simulator stage",
+            slot.initial_state
+        ));
+    }
+    if slot.deferred_on_travel {
+        return Err(format!(
+            "{ctx}: deferred_on_travel is not enabled in this simulator stage"
+        ));
+    }
+    if slot.topology.layout != sk::WeaponLayout::Single {
+        return Err(format!(
+            "{ctx}: weapon layout {:?} is not enabled for extra skill slots",
+            slot.topology.layout
+        ));
+    }
+    let policy = slot.effective_policy();
+    if policy.range_source != sk::RangeSource::Own {
+        return Err(format!(
+            "{ctx}: non-own range_source {:?} is not enabled for extra skill slots",
+            policy.range_source
+        ));
+    }
+    if policy.modifiers != sk::ResolvedModifierPolicy::from_preset(sk::ModifierPreset::Extra) {
+        return Err(format!(
+            "{ctx}: modifier policy {:?} is not enabled for extra skill slots",
+            policy.modifiers
+        ));
+    }
+    let skill = slot
+        .skill
+        .as_ref()
+        .ok_or_else(|| format!("{ctx}: missing inline skill specification"))?;
+    if !matches!(
+        skill.delivery,
+        sk::SkillDelivery::Projectile {
+            evenly_allocate_targets: false,
+            ..
+        }
+    ) {
+        return Err(format!(
+            "{ctx}: only standard projectile delivery is enabled for extra skill slots"
+        ));
+    }
+    if skill.cadence.gate.is_some()
+        || skill.impact.wave.is_some()
+        || skill.is_self_destruct()
+        || !skill.effects.on_cast.is_empty()
+    {
+        return Err(format!(
+            "{ctx}: cadence gates, impact waves, and on_cast effects are not enabled for extra skill slots"
+        ));
+    }
+    if let Some(dmg) = skill.damage_effect() {
+        if !matches!(dmg.amount, sk::DamageAmount::Flat { value } if value >= 0) {
+            return Err(format!(
+                "{ctx}: only flat damage is enabled for extra skill slots"
+            ));
+        }
+        if dmg.shield_override.is_some() {
+            return Err(format!(
+                "{ctx}: shield_override is not enabled for extra skill slots"
+            ));
+        }
+    }
+    let attack = attack_config_from_slot_and_skill(doc, unit_slug, slot, skill)
+        .map_err(|e| format!("{ctx}: {e}"))?;
+    attack.validate().map_err(|e| format!("{ctx}: {e}"))?;
+    let direct_buff = skill
+        .direct_buff_effect()
+        .map(|b| crate::modifier::CompiledBuff::compile(b, doc))
+        .transpose()
+        .map_err(|e| format!("{ctx}: {e}"))?;
+    let spawn_terrain = skill
+        .terrain_effect()
+        .map(|t| compile_skill_terrain(t, skill.impact.splash_radius, doc))
+        .transpose()
+        .map_err(|e| format!("{ctx}: {e}"))?;
+    Ok(ExtraSkillConfig {
+        slot_id: slot_id.to_owned(),
+        order: slot.order,
+        tech_id,
+        emp_immune,
+        attack,
+        direct_buff,
+        spawn_terrain,
+    })
+}
+
+fn compile_skill_terrain(
+    spec: &sk::SpawnTerrainEffect,
+    default_splash: f64,
+    doc: &CompiledCatalog,
+) -> std::result::Result<CompiledSkillTerrain, String> {
+    let kind = match spec.kind {
+        sk::SkillTerrainKind::Fire => pr::TerrainKind::Fire,
+        sk::SkillTerrainKind::Oil => pr::TerrainKind::Oil,
+        sk::SkillTerrainKind::Fog => pr::TerrainKind::Fog,
+        sk::SkillTerrainKind::Acid => pr::TerrainKind::Acid,
+    };
+    let radius = spec.radius.unwrap_or(default_splash);
+    let radius_q32 = pr::decimal_to_q32_trunc(radius)?;
+    if radius_q32 <= 0 {
+        return Err("spawn_terrain radius must quantize to > 0".to_owned());
+    }
+    let life_time_q32 = spec.life_time.map(pr::decimal_to_q32_trunc).transpose()?;
+    let fire_life_time_q32 = spec
+        .fire_life_time
+        .map(pr::decimal_to_q32_trunc)
+        .transpose()?;
+    let buff = spec
+        .buff
+        .as_ref()
+        .map(|b| crate::modifier::CompiledBuff::compile(b, doc))
+        .transpose()?;
+    Ok(CompiledSkillTerrain {
+        kind,
+        radius_q32,
+        life_time_q32,
+        fire_life_time_q32,
+        rounds: spec.rounds,
+        buff,
+    })
+}
+
 pub(crate) struct SimulationConfig {
     pub(crate) game_build: String,
     pub(crate) units: UnitConfigs,
@@ -410,6 +603,7 @@ pub(crate) struct SimulationConfig {
     pub(crate) towers: TowersConfig,
     pub(crate) maps: MapsConfig,
     pub(crate) super_deployment: SuperDeploymentConfig,
+    pub(crate) ground_fire: GroundFireConfig,
 }
 
 /// One building placed on a map: a fixed side tower or a destructible neutral crystal.
@@ -506,6 +700,7 @@ impl SimulationConfig {
         let contraptions = crate::layout::ContraptionConfigs::from_document(doc)?;
         let powers = crate::layout::PowerConfigs::from_document(doc)?;
         let super_deployment = SuperDeploymentConfig::from_document(doc)?;
+        let ground_fire = GroundFireConfig::from_document(doc)?;
         Ok(Self {
             game_build: doc.build.clone(),
             units,
@@ -515,6 +710,7 @@ impl SimulationConfig {
             towers,
             maps,
             super_deployment,
+            ground_fire,
         })
     }
 

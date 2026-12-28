@@ -197,13 +197,15 @@ impl HitRecord {
 
 /// Subscription bitmask for O(1) fast-path skips when no active behavior in a
 /// fight listens on a given lifecycle hook.
-const HOOK_PRE_STEP: u8 = 1 << 0;
-const HOOK_BEFORE_REPAIR: u8 = 1 << 1;
-const HOOK_POST_DEPLOYMENT: u8 = 1 << 2;
-const HOOK_LATE_HEALING: u8 = 1 << 3;
-const HOOK_LETHAL_HIT: u8 = 1 << 4;
-const HOOK_HIT_KILLED: u8 = 1 << 5;
-const HOOK_HIT_DEATH: u8 = 1 << 6;
+const HOOK_PRE_STEP: u16 = 1 << 0;
+const HOOK_BEFORE_REPAIR: u16 = 1 << 1;
+const HOOK_POST_DEPLOYMENT: u16 = 1 << 2;
+const HOOK_LATE_HEALING: u16 = 1 << 3;
+const HOOK_LETHAL_HIT: u16 = 1 << 4;
+const HOOK_HIT_KILLED: u16 = 1 << 5;
+const HOOK_HIT_DEATH: u16 = 1 << 6;
+const HOOK_EMERGE_FINISH: u16 = 1 << 7;
+const HOOK_POST_COLLISION: u16 = 1 << 8;
 
 /// Transient hook-specific payload threaded through guard evaluation and action
 /// execution without storing temporary fields on `BehaviorSystem`.
@@ -256,7 +258,7 @@ pub(in crate::fight) struct BehaviorSystem {
     /// Units whose technologies are currently EMP-disabled.
     tech_disabled_units: BTreeSet<u64>,
     /// Precomputed fast-path hook subscription bitmask (zero overhead when unused).
-    hook_mask: u8,
+    hook_mask: u16,
     /// `None` when any `OnHitTargetKilled` / `OnHitTargetDied` subscriber needs
     /// unbounded history; `Some(max_window_q32)` when all use bounded windows.
     hit_history_max_window_q32: Option<i64>,
@@ -308,6 +310,15 @@ impl BehaviorSystem {
                     {
                         system.hook_mask |= HOOK_HIT_KILLED;
                     }
+                    if bound.machine.subscribes_hook(BehaviorHook::OnEmergeFinish) {
+                        system.hook_mask |= HOOK_EMERGE_FINISH;
+                    }
+                    if bound
+                        .machine
+                        .subscribes_hook(BehaviorHook::OnPostCollisionTick)
+                    {
+                        system.hook_mask |= HOOK_POST_COLLISION;
+                    }
                     if let Some(window) = bound.machine.hit_history_window_q32() {
                         system.hook_mask |= HOOK_HIT_DEATH;
                         match window {
@@ -333,7 +344,7 @@ impl BehaviorSystem {
     }
 
     #[inline]
-    const fn has_hook(&self, flag: u8) -> bool {
+    const fn has_hook(&self, flag: u16) -> bool {
         self.hook_mask & flag != 0
     }
 
@@ -790,6 +801,52 @@ impl Simulation {
         Ok(())
     }
 
+    /// Surfacing hook (`OnEmergeFinish`): fires when a living burrowed unit
+    /// finishes surfacing back to the ground layer.
+    pub(in crate::fight) fn on_behaviors_emerge_finished(&mut self, unit_id: u64) -> Result<()> {
+        if !self.behaviors.has_hook(HOOK_EMERGE_FINISH)
+            || !self.behaviors.has_unit(unit_id)
+            || !self.actors[&unit_id].alive()
+            || self.is_travelling(unit_id)
+        {
+            return Ok(());
+        }
+        let _ = self.dispatch_behavior_hook(
+            unit_id,
+            BehaviorHook::OnEmergeFinish,
+            BehaviorHookContext::None,
+            None,
+            None,
+        )?;
+        Ok(())
+    }
+
+    /// Post-collision tick hook (`OnPostCollisionTick`): evaluates behaviors
+    /// such as terrain clearing in deterministic update order immediately after
+    /// building collisions.
+    pub(in crate::fight) fn step_post_collision_behaviors(&mut self) -> Result<()> {
+        if !self.behaviors.has_hook(HOOK_POST_COLLISION) {
+            return Ok(());
+        }
+        let ordered: Vec<u64> = self
+            .units_in_update_order()
+            .into_iter()
+            .filter(|&id| {
+                self.behaviors.has_unit(id) && self.actors[&id].alive() && !self.is_travelling(id)
+            })
+            .collect();
+        for unit_id in ordered {
+            let _ = self.dispatch_behavior_hook(
+                unit_id,
+                BehaviorHook::OnPostCollisionTick,
+                BehaviorHookContext::None,
+                None,
+                None,
+            )?;
+        }
+        Ok(())
+    }
+
     /// Post-death tick hook: advances rolling hit-history ages by one logic
     /// step and drops entries expired past the maximum rolling window when no
     /// unbounded `OnHitTargetDied` subscriber is active.
@@ -840,13 +897,16 @@ impl Simulation {
         if !self.behaviors.has_unit(unit_id) || !self.actors[&unit_id].alive() {
             return Ok(());
         }
-        let _ = self.dispatch_behavior_hook(
+        let stats_changed = self.dispatch_behavior_hook(
             unit_id,
             BehaviorHook::OnTeamChanged,
             BehaviorHookContext::None,
             None,
             None,
         )?;
+        if stats_changed {
+            self.refresh_skill_attack_intervals_for_emp(unit_id);
+        }
         Ok(())
     }
 
@@ -1381,6 +1441,67 @@ impl Simulation {
                 CompiledBehaviorAction::CollapseTeamIfLastAnchor { reason } => {
                     self.execute_collapse_team_if_last_anchor(unit_id, idx, *reason);
                 }
+                CompiledBehaviorAction::SpawnTerrain {
+                    kind,
+                    radius_q32,
+                    life_time_q32,
+                    rounds,
+                    remote_damage_reduction_q32,
+                    buff,
+                } => {
+                    if *kind == mechcore_modpack::pack_rules::TerrainKind::Oil {
+                        return Err(Error::new("behavior spawn_terrain does not support oil"));
+                    }
+                    let (owner_ref, team_id, x_q32, z_q32) = {
+                        let actor = &self.actors[&unit_id];
+                        (
+                            actor.object_ref(),
+                            actor.placement.team,
+                            actor.x_q32,
+                            actor.z_q32,
+                        )
+                    };
+                    let compiled_buff = buff
+                        .as_deref()
+                        .map(|b| {
+                            crate::modifier::CompiledBuff::from_behavior_buff(b, &self.document)
+                                .map_err(Error::new)
+                        })
+                        .transpose()?;
+                    self.spawn_terrain(super::terrain::TerrainSpawn {
+                        source: owner_ref,
+                        origin: mechcore_mcfr::TerrainOrigin::Unit { owner: owner_ref },
+                        team_id,
+                        terrain_type: super::terrain::map_terrain_type(*kind),
+                        position_q32: (x_q32, 0, z_q32),
+                        radius_q32: *radius_q32,
+                        life_time_q32: *life_time_q32,
+                        fire_life_time_q32: None,
+                        remote_damage_reduction_q32: *remote_damage_reduction_q32,
+                        buff: compiled_buff,
+                        spec_rounds: rounds.unwrap_or(1),
+                        elapsed_rounds: 0,
+                        cut_by_shields: false,
+                        converted: false,
+                        initial_grid: None,
+                    })?;
+                }
+                CompiledBehaviorAction::ClearTerrain {
+                    radius_q32,
+                    add_collision_radius,
+                    kinds,
+                } => {
+                    let (x_q32, z_q32, eff_radius_q32) = {
+                        let actor = &self.actors[&unit_id];
+                        let extra = if *add_collision_radius {
+                            space_to_q32(actor.rules.collision_radius())
+                        } else {
+                            0
+                        };
+                        (actor.x_q32, actor.z_q32, radius_q32.saturating_add(extra))
+                    };
+                    self.clear_terrains_in_radius((x_q32, z_q32), eff_radius_q32, kinds);
+                }
             }
         }
         Ok(())
@@ -1627,6 +1748,7 @@ impl Simulation {
                 .underground
                 .as_ref()
                 .is_some_and(|u| u.state == underground::AbilityState::Moving),
+            CompiledGuard::OddTick => self.step_now % 2 == 1,
             CompiledGuard::Timer {
                 slot,
                 op,

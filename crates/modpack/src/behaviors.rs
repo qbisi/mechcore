@@ -15,7 +15,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    pack_rules::{Effect, PackRules, ScalarOrByLevel, decimal_to_q32_trunc},
+    pack_rules::{
+        BuffDuration, BuffSpec, Effect, PackRules, ScalarOrByLevel, TerrainKind,
+        decimal_to_q32_trunc,
+    },
     skills::is_valid_skill_slug,
 };
 
@@ -260,6 +263,8 @@ pub enum BehaviorHook {
     OnPreStep,
     /// Stage 4: immediately after unit motion update and before RVO integration.
     OnPostMove,
+    /// Fired immediately when an underground unit finishes surfacing alive.
+    OnEmergeFinish,
     /// Fired immediately on the victim unit when a hit removes actual HP (> 0).
     OnDamaged,
     /// Fired on the attacking unit when a primary main-skill hit completes.
@@ -279,6 +284,8 @@ pub enum BehaviorHook {
     OnHitTargetDied,
     /// Fired immediately when a unit changes teams via conversion.
     OnTeamChanged,
+    /// Stage 10a: post-death / post-collision tick hook (e.g. terrain clearing).
+    OnPostCollisionTick,
     /// Stage 10b: post-death / post-collision late healing phase ordered by position.
     OnLateHealingTick,
     /// Stage 10: fight-end teardown (retraction follows transition).
@@ -353,6 +360,7 @@ pub enum BehaviorGuardTemplateSpec {
         value: ParamSlot<f64>,
     },
     Underground {},
+    OddTick {},
     Timer {
         #[serde(default, skip_serializing_if = "is_default_timer_slot")]
         slot: BehaviorTimerSlot,
@@ -429,6 +437,24 @@ pub enum BehaviorActionTemplateSpec {
     },
     CollapseTeamIfLastAnchor {
         reason: BehaviorCollapseReason,
+    },
+    SpawnTerrain {
+        terrain: TerrainKind,
+        radius: ParamSlot<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        life_time: Option<ParamSlot<f64>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rounds: Option<ParamSlot<i64>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        remote_damage_reduction: Option<ParamSlot<f64>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        buff: Option<Box<BuffSpec>>,
+    },
+    ClearTerrain {
+        radius: ParamSlot<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        add_collision_radius: Option<ParamSlot<bool>>,
+        kinds: Vec<TerrainKind>,
     },
 }
 
@@ -570,6 +596,7 @@ pub enum BehaviorGuardSpec {
         value: f64,
     },
     Underground {},
+    OddTick {},
     Timer {
         #[serde(default, skip_serializing_if = "is_default_timer_slot")]
         slot: BehaviorTimerSlot,
@@ -646,6 +673,24 @@ pub enum BehaviorActionSpec {
     },
     CollapseTeamIfLastAnchor {
         reason: BehaviorCollapseReason,
+    },
+    SpawnTerrain {
+        terrain: TerrainKind,
+        radius: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        life_time: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rounds: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        remote_damage_reduction: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        buff: Option<Box<BuffSpec>>,
+    },
+    ClearTerrain {
+        radius: f64,
+        #[serde(default, skip_serializing_if = "is_false")]
+        add_collision_radius: bool,
+        kinds: Vec<TerrainKind>,
     },
 }
 
@@ -784,6 +829,7 @@ pub enum CompiledGuard {
         value_q32: i64,
     },
     Underground,
+    OddTick,
     Timer {
         slot: BehaviorTimerSlot,
         op: CompareOp,
@@ -849,6 +895,87 @@ pub enum CompiledBehaviorAction {
     CollapseTeamIfLastAnchor {
         reason: BehaviorCollapseReason,
     },
+    SpawnTerrain {
+        kind: TerrainKind,
+        radius_q32: i64,
+        life_time_q32: Option<i64>,
+        rounds: Option<u32>,
+        remote_damage_reduction_q32: i64,
+        buff: Option<Box<CompiledBehaviorBuff>>,
+    },
+    ClearTerrain {
+        radius_q32: i64,
+        add_collision_radius: bool,
+        kinds: Vec<TerrainKind>,
+    },
+}
+
+/// Pre-quantized buff descriptor attached to a compiled `SpawnTerrain` behavior action.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "mirrors orthogonal catalog buff flags"
+)]
+pub struct CompiledBehaviorBuff {
+    pub slug: String,
+    pub permanent: bool,
+    pub duration_q32: i64,
+    pub step_time_q32: i64,
+    pub debuff: bool,
+    pub invincible: bool,
+    pub disable_technology: bool,
+    pub disable_recover: bool,
+    pub clear_on_emp: bool,
+    pub exclude_units: Vec<String>,
+    pub damage_rate_q32: i64,
+    pub amplify_damage_rate_q32: i64,
+    pub max_life_rate_q32: i64,
+    pub life_change_rate_q32: i64,
+    pub move_speed_rate_q32: i64,
+    pub move_speed_value_q32: i64,
+    pub attack_range_value_q32: i64,
+    pub attack_range_rate_q32: i64,
+    pub extra_attack_range_rate_q32: i64,
+}
+
+impl CompiledBehaviorBuff {
+    fn compile(who: &str, buff: &BuffSpec) -> Result<Self, String> {
+        buff.validate(who)?;
+        if buff.stacking.is_some()
+            || buff.on_death_summon.is_some()
+            || buff.current_life_rate != 0.0
+        {
+            return Err(format!(
+                "{who}: behavior terrain buff {:?} does not support stacking, on_death_summon, or current_life_rate",
+                buff.slug
+            ));
+        }
+        let (permanent, duration_q32) = match buff.duration {
+            BuffDuration::Permanent => (true, 0),
+            BuffDuration::Seconds(secs) => (false, decimal_to_q32_trunc(secs)?),
+        };
+        Ok(Self {
+            slug: buff.slug.clone(),
+            permanent,
+            duration_q32,
+            step_time_q32: decimal_to_q32_trunc(buff.step_time)?,
+            debuff: buff.debuff,
+            invincible: buff.invincible,
+            disable_technology: buff.disable_technology,
+            disable_recover: buff.disable_recover,
+            clear_on_emp: buff.clear_on_emp,
+            exclude_units: buff.exclude_units.clone(),
+            damage_rate_q32: decimal_to_q32_trunc(buff.damage_rate)?,
+            amplify_damage_rate_q32: decimal_to_q32_trunc(buff.amplify_damage_rate)?,
+            max_life_rate_q32: decimal_to_q32_trunc(buff.max_life_rate)?,
+            life_change_rate_q32: decimal_to_q32_trunc(buff.life_change_rate)?,
+            move_speed_rate_q32: decimal_to_q32_trunc(buff.move_speed_rate)?,
+            move_speed_value_q32: decimal_to_q32_trunc(buff.move_speed_value)?,
+            attack_range_value_q32: decimal_to_q32_trunc(buff.attack_range_value)?,
+            attack_range_rate_q32: decimal_to_q32_trunc(buff.attack_range_rate)?,
+            extra_attack_range_rate_q32: decimal_to_q32_trunc(buff.extra_attack_range_rate)?,
+        })
+    }
 }
 
 /// Compiled reversible stat overlay with all decimal fields quantized to Q32.32.
@@ -1271,6 +1398,17 @@ fn resolve_slot_i64(
     }
 }
 
+fn resolve_rounds(
+    who: &str,
+    slot: &ParamSlot<i64>,
+    args: &BTreeMap<String, BehaviorParamValue>,
+) -> Result<u32, String> {
+    u32::try_from(resolve_slot_i64(who, slot, args)?)
+        .ok()
+        .filter(|&n| n > 0)
+        .ok_or_else(|| format!("{who}.rounds: must be in 1..=u32::MAX"))
+}
+
 fn validate_transition_from_names(
     who: &str,
     from: &TransitionFrom,
@@ -1319,7 +1457,8 @@ impl BehaviorGuardTemplateSpec {
             | Self::HasLockTarget {}
             | Self::EmpDisabled {}
             | Self::LifeBelowMax {}
-            | Self::Underground {} => Ok(()),
+            | Self::Underground {}
+            | Self::OddTick {} => Ok(()),
             Self::All { guards } | Self::Any { guards } => {
                 if guards.is_empty() {
                     return Err(format!("{who}: compound guard list must not be empty"));
@@ -1441,6 +1580,7 @@ impl BehaviorGuardTemplateSpec {
             Self::EmpDisabled {} => Ok(BehaviorGuardSpec::EmpDisabled {}),
             Self::LifeBelowMax {} => Ok(BehaviorGuardSpec::LifeBelowMax {}),
             Self::Underground {} => Ok(BehaviorGuardSpec::Underground {}),
+            Self::OddTick {} => Ok(BehaviorGuardSpec::OddTick {}),
             Self::All { guards } => Ok(BehaviorGuardSpec::All {
                 guards: guards
                     .iter()
@@ -1655,6 +1795,90 @@ impl BehaviorActionTemplateSpec {
                 validate_param_slot_bool(who, "include_allies", include_allies, params)?;
                 validate_param_slot_bool(who, "scale_with_modifiers", scale_with_modifiers, params)
             }
+            Self::SpawnTerrain {
+                terrain,
+                radius,
+                life_time,
+                rounds,
+                remote_damage_reduction,
+                buff,
+            } => {
+                if *terrain == TerrainKind::Oil {
+                    return Err(format!(
+                        "{who}.terrain: behavior spawn_terrain does not support oil"
+                    ));
+                }
+                validate_param_slot_f64(who, "radius", radius, BehaviorParamType::Meters, params)?;
+                if let ParamSlot::Literal(v) = radius
+                    && decimal_to_q32_trunc(*v)? <= 0
+                {
+                    return Err(format!("{who}.radius: must quantize to > 0"));
+                }
+                if life_time.is_some() == rounds.is_some() {
+                    return Err(format!(
+                        "{who}: spawn_terrain requires exactly one of life_time and rounds"
+                    ));
+                }
+                if let Some(lt) = life_time {
+                    validate_param_slot_f64(
+                        who,
+                        "life_time",
+                        lt,
+                        BehaviorParamType::Seconds,
+                        params,
+                    )?;
+                    if let ParamSlot::Literal(v) = lt
+                        && decimal_to_q32_trunc(*v)? <= 0
+                    {
+                        return Err(format!("{who}.life_time: must quantize to > 0"));
+                    }
+                }
+                if let Some(r) = rounds {
+                    validate_param_slot_i64(who, "rounds", r, params, true)?;
+                    if let ParamSlot::Literal(v) = r
+                        && (*v <= 0 || u32::try_from(*v).is_err())
+                    {
+                        return Err(format!("{who}.rounds: must be in 1..=u32::MAX"));
+                    }
+                }
+                if let Some(red) = remote_damage_reduction {
+                    validate_param_slot_f64(
+                        who,
+                        "remote_damage_reduction",
+                        red,
+                        BehaviorParamType::Rate,
+                        params,
+                    )?;
+                    if let ParamSlot::Literal(v) = red
+                        && (*v > 0.0 || *v < -1.0)
+                    {
+                        return Err(format!("{who}.remote_damage_reduction: must be in [-1, 0]"));
+                    }
+                }
+                if let Some(b) = buff {
+                    b.validate(&format!("{who}.buff"))?;
+                }
+                Ok(())
+            }
+            Self::ClearTerrain {
+                radius,
+                add_collision_radius,
+                kinds,
+            } => {
+                validate_param_slot_f64(who, "radius", radius, BehaviorParamType::Meters, params)?;
+                if let ParamSlot::Literal(v) = radius
+                    && decimal_to_q32_trunc(*v)? <= 0
+                {
+                    return Err(format!("{who}.radius: must quantize to > 0"));
+                }
+                if let Some(flag) = add_collision_radius {
+                    validate_param_slot_bool(who, "add_collision_radius", flag, params)?;
+                }
+                if kinds.is_empty() {
+                    return Err(format!("{who}.kinds: must not be empty"));
+                }
+                Ok(())
+            }
         }
     }
 
@@ -1725,6 +1949,41 @@ impl BehaviorActionTemplateSpec {
             Self::CollapseTeamIfLastAnchor { reason } => {
                 Ok(BehaviorActionSpec::CollapseTeamIfLastAnchor { reason: *reason })
             }
+            Self::SpawnTerrain {
+                terrain,
+                radius,
+                life_time,
+                rounds,
+                remote_damage_reduction,
+                buff,
+            } => Ok(BehaviorActionSpec::SpawnTerrain {
+                terrain: *terrain,
+                radius: resolve_slot_f64(who, radius, BehaviorParamType::Meters, args)?,
+                life_time: life_time
+                    .as_ref()
+                    .map(|lt| resolve_slot_f64(who, lt, BehaviorParamType::Seconds, args))
+                    .transpose()?,
+                rounds: rounds
+                    .as_ref()
+                    .map(|r| resolve_rounds(who, r, args))
+                    .transpose()?,
+                remote_damage_reduction: remote_damage_reduction
+                    .as_ref()
+                    .map(|r| resolve_slot_f64(who, r, BehaviorParamType::Rate, args))
+                    .transpose()?,
+                buff: buff.clone(),
+            }),
+            Self::ClearTerrain {
+                radius,
+                add_collision_radius,
+                kinds,
+            } => Ok(BehaviorActionSpec::ClearTerrain {
+                radius: resolve_slot_f64(who, radius, BehaviorParamType::Meters, args)?,
+                add_collision_radius: add_collision_radius
+                    .as_ref()
+                    .map_or(Ok(false), |flag| resolve_slot_bool(who, flag, args))?,
+                kinds: kinds.clone(),
+            }),
         }
     }
 }
@@ -2177,6 +2436,7 @@ impl BehaviorGuardSpec {
             Self::EmpDisabled {} => Ok(CompiledGuard::EmpDisabled),
             Self::LifeBelowMax {} => Ok(CompiledGuard::LifeBelowMax),
             Self::Underground {} => Ok(CompiledGuard::Underground),
+            Self::OddTick {} => Ok(CompiledGuard::OddTick),
             Self::BoolLiteral { value } => {
                 if *value {
                     Ok(CompiledGuard::Always)
@@ -2421,6 +2681,88 @@ impl BehaviorActionSpec {
             }
             Self::CollapseTeamIfLastAnchor { reason } => {
                 Ok(CompiledBehaviorAction::CollapseTeamIfLastAnchor { reason: *reason })
+            }
+            Self::SpawnTerrain {
+                terrain,
+                radius,
+                life_time,
+                rounds,
+                remote_damage_reduction,
+                buff,
+            } => {
+                if *terrain == TerrainKind::Oil {
+                    return Err(format!(
+                        "{who}.terrain: behavior spawn_terrain does not support oil"
+                    ));
+                }
+                let radius_q32 =
+                    decimal_to_q32_trunc(*radius).map_err(|e| format!("{who}.radius: {e}"))?;
+                if radius_q32 <= 0 {
+                    return Err(format!("{who}.radius: must quantize to > 0"));
+                }
+                let life_time_q32 = life_time
+                    .map(|lt| {
+                        let q = decimal_to_q32_trunc(lt)
+                            .map_err(|e| format!("{who}.life_time: {e}"))?;
+                        if q <= 0 {
+                            return Err(format!("{who}.life_time: must quantize to > 0"));
+                        }
+                        Ok(q)
+                    })
+                    .transpose()?;
+                if let Some(r) = rounds
+                    && *r == 0
+                {
+                    return Err(format!("{who}.rounds: must be >= 1"));
+                }
+                if life_time_q32.is_some() == rounds.is_some() {
+                    return Err(format!(
+                        "{who}: spawn_terrain requires exactly one of life_time and rounds"
+                    ));
+                }
+                let remote_damage_reduction_q32 = match remote_damage_reduction {
+                    Some(v) => {
+                        if !v.is_finite() || *v > 0.0 || *v < -1.0 {
+                            return Err(format!(
+                                "{who}.remote_damage_reduction: must be in [-1, 0]"
+                            ));
+                        }
+                        decimal_to_q32_trunc(*v)
+                            .map_err(|e| format!("{who}.remote_damage_reduction: {e}"))?
+                    }
+                    None => 0,
+                };
+                let compiled_buff = buff
+                    .as_deref()
+                    .map(|b| CompiledBehaviorBuff::compile(&format!("{who}.buff"), b).map(Box::new))
+                    .transpose()?;
+                Ok(CompiledBehaviorAction::SpawnTerrain {
+                    kind: *terrain,
+                    radius_q32,
+                    life_time_q32,
+                    rounds: *rounds,
+                    remote_damage_reduction_q32,
+                    buff: compiled_buff,
+                })
+            }
+            Self::ClearTerrain {
+                radius,
+                add_collision_radius,
+                kinds,
+            } => {
+                let radius_q32 =
+                    decimal_to_q32_trunc(*radius).map_err(|e| format!("{who}.radius: {e}"))?;
+                if radius_q32 <= 0 {
+                    return Err(format!("{who}.radius: must quantize to > 0"));
+                }
+                if kinds.is_empty() {
+                    return Err(format!("{who}.kinds: must not be empty"));
+                }
+                Ok(CompiledBehaviorAction::ClearTerrain {
+                    radius_q32,
+                    add_collision_radius: *add_collision_radius,
+                    kinds: kinds.clone(),
+                })
             }
         }
     }
@@ -2694,6 +3036,23 @@ fn validate_action_hook_placement(
                 ));
             }
         }
+        CompiledBehaviorAction::SpawnTerrain { .. } => {
+            if !matches!(
+                hook,
+                Some(BehaviorHook::OnEmergeFinish | BehaviorHook::OnDeath)
+            ) {
+                return Err(format!(
+                    "{who}: spawn_terrain is only valid on on_emerge_finish or on_death transitions"
+                ));
+            }
+        }
+        CompiledBehaviorAction::ClearTerrain { .. } => {
+            if hook != Some(BehaviorHook::OnPostCollisionTick) {
+                return Err(format!(
+                    "{who}: clear_terrain is only valid on on_post_collision_tick transitions"
+                ));
+            }
+        }
         CompiledBehaviorAction::SetCounter { .. }
         | CompiledBehaviorAction::AddCounter { .. }
         | CompiledBehaviorAction::SetCounterLinear { .. }
@@ -2705,7 +3064,48 @@ fn validate_action_hook_placement(
     Ok(())
 }
 
+impl BehaviorTemplateSpec {
+    /// Visits every [`BuffSpec`] declared inside this template's actions.
+    pub fn visit_buffs<'a>(&'a self, mut visit: impl FnMut(&'a BuffSpec)) {
+        for state in self.states.values() {
+            for act in &state.on_enter {
+                if let BehaviorActionTemplateSpec::SpawnTerrain { buff: Some(b), .. } = act {
+                    visit(b);
+                }
+            }
+        }
+        for tr in &self.transitions {
+            for act in &tr.actions {
+                if let BehaviorActionTemplateSpec::SpawnTerrain { buff: Some(b), .. } = act {
+                    visit(b);
+                }
+            }
+        }
+    }
+}
+
 impl BehaviorEffect {
+    /// Visits every [`BuffSpec`] declared inside an inline behavior machine.
+    pub fn visit_inline_buffs<'a>(&'a self, mut visit: impl FnMut(&'a BuffSpec)) {
+        let Self::Inline(machine) = self else {
+            return;
+        };
+        for state in machine.states.values() {
+            for act in &state.on_enter {
+                if let BehaviorActionSpec::SpawnTerrain { buff: Some(b), .. } = act {
+                    visit(b);
+                }
+            }
+        }
+        for tr in &machine.transitions {
+            for act in &tr.actions {
+                if let BehaviorActionSpec::SpawnTerrain { buff: Some(b), .. } = act {
+                    visit(b);
+                }
+            }
+        }
+    }
+
     /// Expands (when referencing a template) and compiles this behavior effect
     /// into canonical [`CompiledBehavior`] IR.
     ///
@@ -3035,6 +3435,56 @@ mod tests {
             }
         ]
     }"#;
+
+    #[test]
+    fn terrain_actions_require_valid_lifetimes_masks_and_hooks() {
+        let compile = |hook: &str, action: serde_json::Value| {
+            let effect: BehaviorEffect = serde_json::from_value(serde_json::json!({
+                "initial":"ready", "states":{"ready":{}},
+                "transitions":[{"from":"ready","on":hook,"actions":[action],"to":"ready"}]
+            }))
+            .unwrap();
+            effect.compile("test", &BTreeMap::new())
+        };
+        let mut spawn =
+            serde_json::json!({"kind":"spawn_terrain","terrain":"acid","radius":5,"rounds":1});
+        compile("on_death", spawn.clone()).unwrap();
+        assert!(compile("on_pre_step", spawn.clone()).is_err());
+        for (key, value) in [
+            ("rounds", serde_json::json!(0)),
+            ("radius", serde_json::json!(0)),
+            ("life_time", serde_json::json!(1)),
+            ("remote_damage_reduction", serde_json::json!(1)),
+            ("terrain", serde_json::json!("oil")),
+        ] {
+            let mut bad = spawn.clone();
+            bad[key] = value;
+            assert!(compile("on_death", bad).is_err());
+        }
+        let oil_tpl: BehaviorTemplateSpec = serde_json::from_value(serde_json::json!({
+            "params": {},
+            "initial": "ready",
+            "states": {"ready": {}},
+            "transitions": [{
+                "from": "ready",
+                "on": "on_death",
+                "actions": [{"kind": "spawn_terrain", "terrain": "oil", "radius": 5, "rounds": 1}],
+                "to": "ready"
+            }]
+        }))
+        .unwrap();
+        assert!(oil_tpl.validate("oil_tpl").is_err());
+        spawn.as_object_mut().unwrap().remove("rounds");
+        assert!(compile("on_death", spawn.clone()).is_err());
+        spawn["life_time"] = 2.into();
+        compile("on_emerge_finish", spawn).unwrap();
+
+        let mut clear = serde_json::json!({"kind":"clear_terrain","radius":5,"kinds":["fire"]});
+        compile("on_post_collision_tick", clear.clone()).unwrap();
+        assert!(compile("on_death", clear.clone()).is_err());
+        clear["kinds"] = serde_json::json!([]);
+        assert!(compile("on_post_collision_tick", clear).is_err());
+    }
 
     #[test]
     fn template_expansion_matches_inline_compiled_ir_identically() {

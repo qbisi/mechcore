@@ -61,6 +61,7 @@ pub(in crate::fight) struct BuffStatTemplate {
     pub(in crate::fight) move_speed_value_mm: i64,
     pub(in crate::fight) attack_range_value_mm: i64,
     pub(in crate::fight) attack_range_rate_q32: i64,
+    pub(in crate::fight) extra_attack_range_rate_q32: i64,
 }
 
 impl BuffStatTemplate {
@@ -73,6 +74,7 @@ impl BuffStatTemplate {
             move_speed_value_mm: c.move_speed_value_mm,
             attack_range_value_mm: c.attack_range_value_mm,
             attack_range_rate_q32: c.attack_range_rate_q32,
+            extra_attack_range_rate_q32: c.extra_attack_range_rate_q32,
         }
     }
 
@@ -101,6 +103,11 @@ impl BuffStatTemplate {
         );
         push_rate(&mut entries, Index::MaxLife, self.max_life_rate_q32);
         push_rate(&mut entries, Index::AttackRange, self.attack_range_rate_q32);
+        push_rate(
+            &mut entries,
+            Index::ExtraAttackRange,
+            self.extra_attack_range_rate_q32,
+        );
         let range_val = self.attack_range_value_mm.saturating_mul(multiplier);
         if range_val != 0 {
             entries.push(Entry {
@@ -691,7 +698,6 @@ impl Simulation {
                 .expect("actor identity is stable");
             add_buff(&mut actor.buffs, row, source, team)
         };
-        let mut post_emp_events = Vec::new();
         if added {
             if let Some(st) = row.stacking
                 && matches!(
@@ -721,7 +727,7 @@ impl Simulation {
                 }
             }
             if row.disable_technology {
-                self.sync_unit_emp_state(actor_id, events, &mut post_emp_events)?;
+                self.sync_unit_emp_state(actor_id, events)?;
             }
             if row.disable_recover {
                 self.sync_unit_recover_disabled(actor_id);
@@ -759,7 +765,6 @@ impl Simulation {
         let mut application = buff_applied(ObjectRef::new(ObjectKind::Unit, actor_id), &running);
         application.source = source;
         events.push(application);
-        events.extend(post_emp_events);
         Ok(())
     }
 
@@ -780,7 +785,6 @@ impl Simulation {
         &mut self,
         actor_id: u64,
         events: &mut Vec<Event>,
-        post_events: &mut Vec<Event>,
     ) -> Result<()> {
         let was_disabled = self.is_tech_disabled(actor_id);
         let now_disabled = self
@@ -855,23 +859,8 @@ impl Simulation {
                     .suspended_tech_overlays
                     .insert(actor_id, (unit_taken, skill_taken));
             }
-        } else if let Some((unit_saved, skill_saved)) =
-            self.buffs.suspended_tech_overlays.remove(&actor_id)
-        {
-            let actor = self
-                .actors
-                .get_mut(&actor_id)
-                .expect("actor identity is stable");
-            actor
-                .stats
-                .overlays
-                .channel(Channel::Unit)
-                .restore_entries(unit_saved);
-            actor
-                .stats
-                .overlays
-                .channel(Channel::Skill)
-                .restore_entries(skill_saved);
+        } else {
+            self.restore_tech_overlays(actor_id);
         }
 
         // 3. Reconcile buff-slow overlays if a tech slow-immunity flipped, then
@@ -922,91 +911,38 @@ impl Simulation {
             })
             .flatten();
         if prev_projectile_count != next_projectile_count {
-            self.rebuild_projectile_bursts_for_count_change(actor_id, post_events)?;
+            let main = &mut self
+                .actors
+                .get_mut(&actor_id)
+                .expect("EMP target exists")
+                .skills
+                .main;
+            for slot in 0..main.group_size().max(1) {
+                main.group_skill_mut(slot).performer.restart_burst();
+            }
         }
         Ok(())
     }
 
-    /// Replaces every active projectile burst performer on `actor_id` (slot 0
-    /// and any grouped siblings) when EMP changes `projectile_count` mid-burst,
-    /// firing the rebuilt burst's initial shot without starting a new blow.
-    fn rebuild_projectile_bursts_for_count_change(
-        &mut self,
-        actor_id: u64,
-        events: &mut Vec<Event>,
-    ) -> Result<()> {
-        if !self.actors.get(&actor_id).is_some_and(Actor::alive) {
-            return Ok(());
+    fn restore_tech_overlays(&mut self, actor_id: u64) {
+        if let Some((unit_saved, skill_saved)) =
+            self.buffs.suspended_tech_overlays.remove(&actor_id)
+        {
+            let actor = self
+                .actors
+                .get_mut(&actor_id)
+                .expect("actor identity is stable");
+            actor
+                .stats
+                .overlays
+                .channel(Channel::Unit)
+                .restore_entries(unit_saved);
+            actor
+                .stats
+                .overlays
+                .channel(Channel::Skill)
+                .restore_entries(skill_saved);
         }
-        let owner = FightActorRef::Unit(actor_id);
-        let skill_ref = super::SkillRef::main(owner);
-        if self.skill(skill_ref).kind != super::SkillKind::Projectile {
-            return Ok(());
-        }
-        let step = self.step_now;
-        let slot_count = self.skill(skill_ref).group_size().max(1);
-        let standalone = self.skill(skill_ref).standalone();
-        for slot in 0..slot_count {
-            let slot_target = {
-                let slot_skill = self.skill(skill_ref).group_skill(slot);
-                if slot_skill.performer.done() {
-                    continue;
-                }
-                slot_skill.attack_target().or_else(|| {
-                    slot_skill.performer.pending().first().map(|pending| {
-                        if pending.target_kind == ObjectKind::Building {
-                            FightActorRef::Building(pending.target)
-                        } else {
-                            FightActorRef::Unit(pending.target)
-                        }
-                    })
-                })
-            };
-            let Some(target) = slot_target else {
-                continue;
-            };
-            if self.fight_actor(target).is_none() {
-                continue;
-            }
-            if slot == 0 {
-                self.skill_mut(skill_ref).performer.stop();
-                self.start_projectile_burst(skill_ref, target, step, events)?;
-                self.finish_attacking(skill_ref);
-            } else {
-                self.skill_mut(skill_ref).sibling_mut(slot).performer.stop();
-                if standalone {
-                    self.release_standalone_projectile(actor_id, slot, target, step, events)?;
-                } else {
-                    match target {
-                        FightActorRef::Unit(target_id) => {
-                            self.release_projectile(skill_ref, target_id, slot, slot, events)?;
-                        }
-                        FightActorRef::Building(building_id) => {
-                            if let Some(radius) = self
-                                .buildings
-                                .iter()
-                                .find(|b| b.building_id == building_id)
-                                .map(super::building_radius)
-                            {
-                                let aimed = self.attack_position(owner, slot, target, 0, true)?;
-                                self.release_projectile_to(
-                                    skill_ref,
-                                    ObjectKind::Building,
-                                    building_id,
-                                    aimed,
-                                    radius,
-                                    slot,
-                                    slot,
-                                    events,
-                                )?;
-                            }
-                        }
-                    }
-                }
-                self.finish_group_slot_attacking(skill_ref, slot);
-            }
-        }
-        Ok(())
     }
 
     /// Reconciles `slow_entries` of every running buff on `actor_id` with its
@@ -1040,7 +976,9 @@ impl Simulation {
     /// Refreshes `current_attack_interval` on `actor_id`'s main skill (and
     /// grouped siblings) to the current plain un-staggered interval while
     /// preserving `attack_time_anchor` and already-fitted backswing steps.
-    fn refresh_skill_attack_intervals_for_emp(&mut self, actor_id: u64) {
+    /// Refreshes skill attack intervals on `actor_id` to plain un-staggered
+    /// durations without resetting elapsed attack clocks.
+    pub(in crate::fight) fn refresh_skill_attack_intervals_for_emp(&mut self, actor_id: u64) {
         let new_interval = {
             let actor = &self.actors[&actor_id];
             seconds_q32_to_steps(actor.stats.attack_interval_q32())
@@ -1525,9 +1463,7 @@ impl Simulation {
             self.sync_unit_recover_disabled(actor_id);
         }
         if removed_emp {
-            let mut post_emp_events = Vec::new();
-            self.sync_unit_emp_state(actor_id, events, &mut post_emp_events)?;
-            events.extend(post_emp_events);
+            self.sync_unit_emp_state(actor_id, events)?;
         }
         if removed {
             self.prune_move_tracker_if_unused(actor_id);
@@ -1710,9 +1646,7 @@ impl Simulation {
                     self.sync_unit_recover_disabled(actor_id);
                 }
                 if had_emp {
-                    let mut post_emp_events = Vec::new();
-                    self.sync_unit_emp_state(actor_id, events, &mut post_emp_events)?;
-                    events.extend(post_emp_events);
+                    self.sync_unit_emp_state(actor_id, events)?;
                 }
                 if has_buffs {
                     self.actors
@@ -1777,9 +1711,10 @@ impl Simulation {
             self.sync_unit_recover_disabled(actor_id);
         }
         if had_emp {
-            let mut ignored = Vec::new();
-            let mut post_ignored = Vec::new();
-            self.sync_unit_emp_state(actor_id, &mut ignored, &mut post_ignored)?;
+            // In-flight hits read restored attacker stats. Keep the behavior
+            // machine suspended through its death hook.
+            self.damage_rules.set_tech_disabled(actor_id, false);
+            self.restore_tech_overlays(actor_id);
         }
         self.actors
             .get_mut(&actor_id)
@@ -1874,9 +1809,7 @@ impl Simulation {
                     self.sync_unit_recover_disabled(actor_id);
                 }
                 if buff.disable_technology {
-                    let mut post_emp_events = Vec::new();
-                    self.sync_unit_emp_state(actor_id, events, &mut post_emp_events)?;
-                    events.extend(post_emp_events);
+                    self.sync_unit_emp_state(actor_id, events)?;
                 }
                 self.prune_move_tracker_if_unused(actor_id);
                 self.actors
@@ -1991,32 +1924,66 @@ impl Simulation {
                 return Ok(());
             }
             let target = FightActorRef::Unit(actor_id);
-            let stroke = self.land(
-                actor_id,
-                Some((source_ref, source_team)),
-                (amount, amount),
-                false,
-            )?;
+            // Direct periodic buff DoT bypasses personal shields on solo targets,
+            // while damage-sharing links redistribute each member share as an
+            // ordinary hit that personal shields still absorb.
+            let strokes: Vec<(FightActorRef, super::damage::Stroke)> =
+                if let Some(members) = self.squad_links.shared_damage_members(actor_id) {
+                    let count = i64::try_from(members.len())
+                        .map_err(|_| Error::new("squad link group size exceeds i64"))?;
+                    let share = amount / count;
+                    if share < 1 {
+                        return Ok(());
+                    }
+                    let mut out = Vec::with_capacity(members.len());
+                    for member_id in members {
+                        if !self.actors.get(&member_id).is_some_and(Actor::alive) {
+                            continue;
+                        }
+                        let stroke = self.land(
+                            member_id,
+                            Some((source_ref, source_team)),
+                            (share, share),
+                            false,
+                        )?;
+                        out.push((FightActorRef::Unit(member_id), stroke));
+                    }
+                    out
+                } else {
+                    let stroke = self.land(
+                        actor_id,
+                        Some((source_ref, source_team)),
+                        (amount, amount),
+                        true,
+                    )?;
+                    vec![(target, stroke)]
+                };
             // Periodic buff DoT charges target `damage_taken` and triggers death
             // experience payout without crediting attacker damage/kill counters.
-            self.count_hit(None, source_team, target, &stroke)?;
-            self.turned_unit_fell(target, &stroke);
-            if stroke.actual > 0 {
-                self.trace_cause(target, source_ref, source_team, &stroke);
-                events.push(event(
-                    None,
-                    source_ref,
-                    Some(source_team),
-                    Some(target.object_ref()),
-                    EventPayload::Damage {
-                        amount: i32::try_from(stroke.actual)
-                            .map_err(|_| Error::new("buff dot damage exceeds i32"))?,
-                        skill_slot: None,
-                    },
-                ));
+            let mut ends = Vec::new();
+            for (reached, stroke) in strokes {
+                self.count_hit(None, source_team, reached, &stroke)?;
+                self.turned_unit_fell(reached, &stroke);
+                if stroke.actual > 0 {
+                    self.trace_cause(reached, source_ref, source_team, &stroke);
+                    events.push(event(
+                        None,
+                        source_ref,
+                        Some(source_team),
+                        Some(reached.object_ref()),
+                        EventPayload::Damage {
+                            amount: i32::try_from(stroke.actual)
+                                .map_err(|_| Error::new("buff dot damage exceeds i32"))?,
+                            skill_slot: None,
+                        },
+                    ));
+                }
+                if let Some(position) = stroke.death {
+                    ends.push((reached, position));
+                }
             }
-            if let Some(position) = stroke.death {
-                self.record_ends(vec![(target, position)], events);
+            if !ends.is_empty() {
+                self.record_ends(ends, events);
             }
         } else if delta > 0 && !self.is_recover_disabled(actor_id) {
             let actor = self
@@ -2898,7 +2865,8 @@ red:
                 crate::fight::NATIVE_LOGIC_DELTA_Q32 * 3,
                 acid_buff.clone(),
             )
-            .unwrap();
+            .unwrap()
+            .expect("terrain created");
         let mut events = Vec::new();
         sim.flush_terrain_events(&mut events);
         assert!(events.iter().any(|e| matches!(
@@ -2920,6 +2888,7 @@ red:
         assert_eq!(sim.terrains.snapshots().len(), 1);
         sim.step_terrains(&mut events).unwrap();
         assert_eq!(sim.terrains.snapshots().len(), 0);
+        sim.flush_terrain_events(&mut events);
         assert!(events.iter().any(|e| {
             e.subject == Some(ObjectRef::new(ObjectKind::Terrain, tid1))
                 && matches!(
@@ -2942,9 +2911,11 @@ red:
                 10_i64 << 32,
                 acid_buff,
             )
-            .unwrap();
+            .unwrap()
+            .expect("terrain created");
         events.clear();
-        sim.clear_terrains_as_the_fight_ends(&mut events);
+        sim.clear_terrains_as_the_fight_ends();
+        sim.flush_terrain_events(&mut events);
         assert!(events.iter().any(|e| {
             e.subject == Some(ObjectRef::new(ObjectKind::Terrain, tid2))
                 && matches!(

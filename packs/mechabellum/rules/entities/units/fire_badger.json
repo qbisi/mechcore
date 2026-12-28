@@ -138,7 +138,22 @@
     },
     "napalm": {
       "supply": 250,
-      "deferred": true
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": -0.3,
+          "fire_range_add": 12,
+          "fire_life_time_add": 8
+        },
+        {
+          "type": "damage_rule",
+          "trigger": "on_hit",
+          "skill_scope": "main",
+          "action": {
+            "kind": "spawn_ground_fire"
+          }
+        }
+      ]
     },
     "range_enhancement": {
       "supply": 300,

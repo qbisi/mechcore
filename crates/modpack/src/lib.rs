@@ -24,7 +24,7 @@ pub use behaviors::{
     BehaviorActionSpec, BehaviorActionTemplateSpec, BehaviorCollapseReason, BehaviorEffect,
     BehaviorEmpPolicy, BehaviorHook, BehaviorMachineSpec, BehaviorOwnerKey, BehaviorParamType,
     BehaviorParamValue, BehaviorSet, BehaviorTemplateRef, BehaviorTemplateSpec, BehaviorTimerSlot,
-    BehaviorVisibility, CompareOp, CompiledBehavior, CompiledBehaviorAction,
+    BehaviorVisibility, CompareOp, CompiledBehavior, CompiledBehaviorAction, CompiledBehaviorBuff,
     CompiledBehaviorOverlay, CompiledBehaviorSet, CompiledBehaviorStatOverlay,
     CompiledBehaviorState, CompiledBehaviorTransition, CompiledGuard, CompiledTransitionFrom,
 };

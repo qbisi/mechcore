@@ -70,6 +70,21 @@ impl Simulation {
         };
         for (owner, main) in settled {
             refresh(self.skill_mut(SkillRef::main(owner)), main);
+            if let FightActorRef::Unit(unit_id) = owner
+                && let Some(extras) = self.extra_skills.get(&unit_id)
+            {
+                let extra_intervals: Vec<u64> = extras
+                    .iter()
+                    .map(|cfg| {
+                        seconds_q32_to_steps(crate::data::attack_interval_property(
+                            time_units_to_seconds_q32(cfg.attack.interval_time_units()),
+                        ))
+                    })
+                    .collect();
+                for (extra_idx, interval) in extra_intervals.into_iter().enumerate() {
+                    refresh(self.skill_mut(SkillRef::extra(owner, extra_idx)), interval);
+                }
+            }
         }
     }
 
@@ -284,7 +299,7 @@ impl Simulation {
                     self.on_buff_unit_dead(unit_id);
                     self.on_siege_unit_dead(unit_id)?;
                     if self.actors[&unit_id].motion.state == MotionState::Transitioning {
-                        self.exit_transition(unit_id);
+                        self.exit_transition(unit_id)?;
                     }
                     self.actors
                         .get_mut(&unit_id)
@@ -295,6 +310,7 @@ impl Simulation {
                     self.on_behaviors_unit_dead(unit_id)?;
                     self.on_interceptor_unit_dead(unit_id);
                     self.on_shield_unit_dead(unit_id);
+                    self.on_terrain_unit_dead(unit_id);
                     self.super_deployment_on_dead(unit_id);
                     // Stop control beams owned by the dead unit so targets
                     // release their translation entries on this tick.
@@ -306,9 +322,11 @@ impl Simulation {
         for unit_id in std::mem::take(&mut self.turned_fallen) {
             self.turned_unit_died(unit_id);
         }
-        // Post-death subsystems: neutral crystal collisions, hit-history expiry,
-        // and late-healing behaviors.
+        // Post-death subsystems: neutral crystal collisions, post-collision
+        // behaviors (e.g. terrain clearing), hit-history expiry, and
+        // late-healing behaviors.
         self.step_building_collisions();
+        self.step_post_collision_behaviors()?;
         self.step_behavior_hit_history();
         let mut late_events = Vec::new();
         self.step_late_healing_behaviors(&mut late_events)?;
@@ -414,6 +432,20 @@ impl Simulation {
                         skill.set_cooling(None);
                         skill.set_phase(FightSkillPhase::Idle);
                     }
+                    for extra in &mut actor.skills.extras {
+                        extra.drop_lock();
+                        if ready_to_finish || !matches!(extra.state, skill::SkillState::Idle { .. })
+                        {
+                            extra.attack_target_left = None;
+                        }
+                        let cooling_before = extra
+                            .cooling()
+                            .is_some_and(|(started, _)| core_step_was_finished || started < step);
+                        if ready_to_finish || !cooling_before {
+                            extra.set_cooling(None);
+                            extra.set_phase(FightSkillPhase::Idle);
+                        }
+                    }
                 }
             }
             for construction in self.constructions.active.values_mut() {
@@ -478,17 +510,18 @@ impl Simulation {
         self.behaviors.clear_death_follow_events();
         self.buffs.dropped.clear();
         self.flush_shield_events(&mut events);
-        self.flush_terrain_events(&mut events);
         // Run battle-end teardown after all tick death callbacks have emitted.
         if self.ready_to_finish() {
             self.on_behaviors_fight_ending()?;
             self.flush_shield_events(&mut events);
-            self.flush_terrain_events(&mut events);
-            self.clear_terrains_as_the_fight_ends(&mut events);
             self.clear_buffs_as_the_fight_ends(&mut events)?;
+            self.clear_terrains_as_the_fight_ends();
+            self.flush_terrain_events(&mut events);
             self.settle_intervals(true, step);
             self.on_siege_fight_ending()?;
             self.score_the_fight()?;
+        } else {
+            self.flush_terrain_events(&mut events);
         }
         if !self.buffs.tower_events.is_empty() {
             return Err(Error::new(
@@ -636,7 +669,8 @@ impl Simulation {
         let mut ignored = Vec::new();
         self.on_behaviors_fight_ending()?;
         self.on_siege_fight_ending()?;
-        self.clear_terrains_as_the_fight_ends(&mut ignored);
+        self.clear_terrains_as_the_fight_ends();
+        self.flush_terrain_events(&mut ignored);
         self.clear_buffs_as_the_fight_ends(&mut ignored)?;
         self.prune_experience();
         self.score_the_fight()

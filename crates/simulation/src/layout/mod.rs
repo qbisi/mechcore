@@ -28,8 +28,8 @@ pub(crate) use contraptions::{
     CompiledMissileContraption, CompiledShieldContraption, ContraptionConfigs,
 };
 pub(crate) use powers::{
-    CompiledBattleSkill, CompiledPowerEffect, CompiledPowerShape, CompiledStandingShield,
-    PowerConfigs,
+    CompiledBattleSkill, CompiledPowerEffect, CompiledPowerShape, CompiledStandingOil,
+    CompiledStandingShield, PowerConfigs,
 };
 pub(crate) use structures::{StructureBlock, StructureConfigs};
 
@@ -82,6 +82,8 @@ pub(crate) struct CompiledLayout {
     pub(crate) shield_contraptions: Vec<CompiledShieldContraption>,
     /// Prior-round standing battlefield power shields across both sides.
     pub(crate) standing_shields: Vec<CompiledStandingShield>,
+    /// Prior-round standing battlefield oil fields across both sides.
+    pub(crate) standing_oil: Vec<CompiledStandingOil>,
     /// Released battlefield powers (`battle_skills`) across both sides, blue then red.
     pub(crate) battle_skills: Vec<CompiledBattleSkill>,
     /// `(team, formation_index)` pairs of formations persisting from earlier rounds.
@@ -118,6 +120,9 @@ pub(crate) struct CompiledLayout {
     pub(crate) buff_immunities: BTreeMap<(u32, i32), Vec<BoundBuffImmunity>>,
     /// Per-formation bound stationary siege-stance rules keyed by `(team, formation_index)`.
     pub(crate) siege_modes: BTreeMap<(u32, i32), Vec<BoundSiegeMode>>,
+    /// Per-formation unlocked independent extra skill slots keyed by `(team, formation_index)`,
+    /// sorted ascending by `(order, slot_id)`.
+    pub(crate) extra_skills: BTreeMap<(u32, i32), Vec<crate::rules::ExtraSkillConfig>>,
 }
 
 impl CompiledLayout {
@@ -133,6 +138,7 @@ impl CompiledLayout {
             interceptors: Vec::new(),
             shield_contraptions: Vec::new(),
             standing_shields: Vec::new(),
+            standing_oil: Vec::new(),
             battle_skills: Vec::new(),
             legacy: BTreeSet::new(),
             delivered: BTreeSet::new(),
@@ -150,6 +156,7 @@ impl CompiledLayout {
             buff_triggers: BTreeMap::new(),
             buff_immunities: BTreeMap::new(),
             siege_modes: BTreeMap::new(),
+            extra_skills: BTreeMap::new(),
         }
     }
 }
@@ -326,6 +333,7 @@ fn compile_plan_with_units(
     let mut interceptors = Vec::new();
     let mut shield_contraptions = Vec::new();
     let mut standing_shields = Vec::new();
+    let mut standing_oil = Vec::new();
     let mut battle_skills = Vec::new();
     let mut travel_time_rates = BTreeMap::new();
     let mut tower_levels = BTreeMap::new();
@@ -338,6 +346,7 @@ fn compile_plan_with_units(
     let mut buff_triggers = BTreeMap::new();
     let mut buff_immunities = BTreeMap::new();
     let mut siege_modes = BTreeMap::new();
+    let mut extra_skills = BTreeMap::new();
 
     for (name, team, side) in sides {
         refuse_deferred_side_features(name, side, catalog, &mut refused);
@@ -397,6 +406,9 @@ fn compile_plan_with_units(
                 if !compiled.siege_modes.is_empty() {
                     siege_modes.insert(key, compiled.siege_modes);
                 }
+                if !compiled.extra_skills.is_empty() {
+                    extra_skills.insert(key, compiled.extra_skills);
+                }
                 placements.push(compiled.placement);
                 if !compiled.traits.is_empty() {
                     placement_traits.insert(placement_index, compiled.traits);
@@ -424,6 +436,18 @@ fn compile_plan_with_units(
                     .map_err(|error| error.context(format!("side {name}"))),
             ) {
                 standing_shields.push(compiled);
+            }
+        }
+        let oil_ordinal_offset = side.standing_shields.len();
+        for (ordinal, area) in side.standing_oil.iter().enumerate() {
+            if let Some(compiled) = refused.hold(
+                catalog
+                    .config
+                    .powers
+                    .compile_standing_oil(team, oil_ordinal_offset + ordinal, area)
+                    .map_err(|error| error.context(format!("side {name}"))),
+            ) {
+                standing_oil.push(compiled);
             }
         }
         let release_ordinal_offset = side.standing_shields.len() + side.standing_oil.len();
@@ -458,6 +482,7 @@ fn compile_plan_with_units(
             interceptors,
             shield_contraptions,
             standing_shields,
+            standing_oil,
             battle_skills,
             legacy: formations_of(&side_plans, mechcore_document::UnitSource::Legacy),
             delivered: formations_of(&side_plans, mechcore_document::UnitSource::Delivered),
@@ -475,6 +500,7 @@ fn compile_plan_with_units(
             buff_triggers,
             buff_immunities,
             siege_modes,
+            extra_skills,
         },
     ))
 }
@@ -517,12 +543,6 @@ fn refuse_deferred_side_features(
     catalog: &crate::SimulationCatalog,
     refused: &mut Refusals,
 ) {
-    if !side.standing_oil.is_empty() {
-        refused.push(format!(
-            "side {side_name} has standing oil, which are not enabled \
-             in this simulator stage"
-        ));
-    }
     for &action_id in &side.energy_tower_skills {
         let _ = refused.hold(
             catalog
@@ -571,6 +591,7 @@ struct CompiledFormation {
     buff_triggers: Vec<BoundBuffTrigger>,
     buff_immunities: Vec<BoundBuffImmunity>,
     siege_modes: Vec<BoundSiegeMode>,
+    extra_skills: Vec<crate::rules::ExtraSkillConfig>,
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -620,6 +641,7 @@ fn compile_formation(
     let mut buff_triggers = Vec::new();
     let mut buff_immunities = Vec::new();
     let mut siege_modes = Vec::new();
+    let mut extra_skills = Vec::new();
 
     // Preserve exact overlay insertion order: specialists (incl. expanded
     // chain blueprints) -> unit technologies -> active worn equipments ->
@@ -657,9 +679,15 @@ fn compile_formation(
                 &mut buff_triggers,
                 &mut buff_immunities,
                 &mut siege_modes,
+                &mut extra_skills,
             )
             .map_err(|error| error.context(format!("side {side_name}"))),
     );
+    extra_skills.sort_by(|a, b| {
+        a.order
+            .cmp(&b.order)
+            .then_with(|| a.slot_id.cmp(&b.slot_id))
+    });
     let equips_ok = refused.hold(
         catalog
             .modifiers
@@ -804,6 +832,7 @@ fn compile_formation(
         buff_triggers,
         buff_immunities,
         siege_modes,
+        extra_skills,
     })
 }
 
@@ -1060,14 +1089,15 @@ red:
             || modified.targets(rules.attack.targets) != base.targets(rules.attack.targets)
             || modified.lock_target(rules.attack.lock_target, rules.attack.lock_target)
                 != base.lock_target(rules.attack.lock_target, rules.attack.lock_target)
+            || modified.ground_fire_stats(false) != base.ground_fire_stats(false)
     }
 
-    /// Every one of the 181 supported unit technologies (73 Phase 3, 25 Track 4B,
-    /// 26 Track 4A, 11 Track 5A, 4 Track 5B, 15 Track 6B, 25 Track 6A, and 2
-    /// Track 6A+6B) compiles cleanly, modifies derived stats, exp rate, runtime
-    /// traits, reactive damage rules, squad links, unit interceptors, shields,
-    /// buffs, siege stances, or behaviors, and runs a deterministic combat
-    /// simulation without error.
+    /// Every one of the 192 supported unit technologies (73 Phase 3, 25 Track 4B,
+    /// 26 Track 4A, 11 Track 5A, 4 Track 5B, 15 Track 6B, 25 Track 6A, 2
+    /// Track 6A+6B, and 11 Track 6C) compiles cleanly, modifies derived stats,
+    /// exp rate, runtime traits, reactive damage rules, squad links, unit
+    /// interceptors, shields, buffs, siege stances, extra skills, or behaviors,
+    /// and runs a deterministic combat simulation without error.
     #[test]
     #[allow(clippy::too_many_lines)]
     fn all_supported_unit_technologies_compile_and_modify_stats() {
@@ -1077,8 +1107,8 @@ red:
         let supported = catalog.modifiers.supported_technologies();
         assert_eq!(
             supported.len(),
-            181,
-            "expected 73 Phase 3 + 25 Track 4B + 26 Track 4A + 11 Track 5A + 4 Track 5B + 15 Track 6B + 25 Track 6A + 2 Track 6A+6B technologies"
+            192,
+            "expected 73 Phase 3 + 25 Track 4B + 26 Track 4A + 11 Track 5A + 4 Track 5B + 15 Track 6B + 25 Track 6A + 2 Track 6A+6B + 11 Track 6C technologies"
         );
         let high_explosive_count = supported
             .iter()
@@ -1106,10 +1136,12 @@ red:
                 mut buff_triggers,
                 mut buff_immunities,
                 mut siege_modes,
+                mut extra_skills,
             ) = (
                 Vec::new(),
                 ExperienceRate::default(),
                 UnitRuntimeTraits::default(),
+                Vec::new(),
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
@@ -1139,6 +1171,7 @@ red:
                     &mut buff_triggers,
                     &mut buff_immunities,
                     &mut siege_modes,
+                    &mut extra_skills,
                 )
                 .unwrap_or_else(|err| panic!("{unit_slug}.{tech_slug} failed to apply: {err}"));
             traits
@@ -1158,10 +1191,11 @@ red:
                 || !carried_shields.is_empty()
                 || !buff_triggers.is_empty()
                 || !buff_immunities.is_empty()
-                || !siege_modes.is_empty();
+                || !siege_modes.is_empty()
+                || !extra_skills.is_empty();
             assert!(
                 changed,
-                "{unit_slug}.{tech_slug} did not change any derived stat, exp rate, trait, rule, link, interceptor, shield, buff, siege, or behavior"
+                "{unit_slug}.{tech_slug} did not change any derived stat, exp rate, trait, rule, link, interceptor, shield, buff, siege, extra skill, or behavior"
             );
 
             // Also verify level-2 per-level curves stay valid.
@@ -1176,6 +1210,7 @@ red:
                     &mut lv2_corrections,
                     &mut ExperienceRate::default(),
                     &mut UnitRuntimeTraits::default(),
+                    &mut Vec::new(),
                     &mut Vec::new(),
                     &mut Vec::new(),
                     &mut Vec::new(),
@@ -1331,13 +1366,6 @@ red:
         );
         let cases = [
             (
-                "terrain_power",
-                LAYOUT.replace(
-                    "blue:\n  units:",
-                    "blue:\n  battle_skills: [{name: acid_blast, positions: [{x: -70, y: 40}, {x: 70, y: 40}]}]\n  units:",
-                ),
-            ),
-            (
                 "support_power",
                 LAYOUT.replace(
                     "blue:\n  units:",
@@ -1352,17 +1380,10 @@ red:
                 ),
             ),
             (
-                "standing_oil",
-                LAYOUT.replace(
-                    "blue:\n  units:",
-                    "blue:\n  battle_skills: [{name: sticky_oil_bomb, standing: {control_points: [{x: -50, y: 40}, {x: 55, y: 40}], grid_rows: {0: [], 6: []}}}]\n  units:",
-                ),
-            ),
-            (
-                "deferred_terrain_tech",
+                "deferred_summon_tech",
                 LAYOUT.replace(
                     "units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]",
-                    "techs: {crawler: [acidic_explosion]}\n  units: [{name: crawler, index: 0, position: {x: 0, y: -50}}]",
+                    "techs: {rhino: [final_blitz]}\n  units: [{name: rhino, index: 0, position: {x: 5, y: -55}}]",
                 ),
             ),
             (

@@ -31,6 +31,7 @@ deterministic core kernel, and extensible combat subsystems:
   `path_finding`, `underground`, `crystal_collide`, `crystal_damage`).
 - **L1 core combat pipeline** (`fight/combat/`): lean entity state and unified
   `Attacker` owner view (`mech`, `attacker`), skill state machines (`skill/`),
+  independent extra skills that can steer while the main skill has no lock,
   delivery pipelines (`projectile`, `sweep`, `control`), single-pipeline damage
   resolution (`damage`), and unified reactive damage-pipeline rules
   (`damage_rules`).
@@ -39,9 +40,15 @@ deterministic core kernel, and extensible combat subsystems:
   sentry missile contraptions (`missile`), unified anti-missile interception
   contraptions and unit interception groups (`interceptor`), battlefield shield
   contraptions, carried/regenerating dome barriers, temporary spawned shields,
-  and personal energy shields (`shield`), circular buff-zone terrains
-  (`terrain`), battlefield powers (`power`), and delayed flank/ambush arrival
-  state (`arrival`).
+  and personal energy shields (`shield`), circular battlefield terrains (`fire`,
+  `oil`, `fog`, `fog_sand`, `acid`) whose quadtree controllers tick in that
+  order (`terrain`), battlefield powers (`power`), and delayed flank/ambush
+  arrival state (`arrival`). Terrain powers can be intercepted by either
+  side’s dome. On interception the optional buff reaches exposed units
+  without creating terrain. Shield cuts and clearing use 5 m cell masks.
+  Standing oil restores surviving cells in world coordinates. Ignition
+  removes each overlapping batch before converting it depth first. The
+  final snapshot retains surviving oil with its updated round count.
 - **L1/L3 pluggable side-tables & declarative rules** (`fight/systems/`):
   timed/stacking buff, immunity, periodic aura, and global EMP sweep subsystem
   (`buff`), stationary siege stances (`siege`), proximity squad links
