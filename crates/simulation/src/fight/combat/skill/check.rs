@@ -278,37 +278,28 @@ impl Simulation {
 
     /// Returns whether `target` stands strictly closer than `skill_ref`'s minimum range.
     fn target_inside_min_range(&self, skill_ref: SkillRef, target: FightActorRef) -> bool {
-        if let Some((shield_id, _)) = self.skill(skill_ref).active_shield_target()
-            && self.shields.is_active(shield_id)
-            && let Some(source) = self.skill_attacker(skill_ref)
-        {
-            let target_xz = if self.skill(skill_ref).kind == SkillKind::Sweep {
-                self.fight_actor(target).map(|v| (v.x_q32, v.z_q32))
-            } else {
-                self.shield_attack_surface_point(skill_ref, shield_id, Some(target))
-                    .map(|p| (p.0, p.2))
-            };
-            if let Some((tx, tz)) = target_xz {
-                let distance = native_q32_magnitude(
-                    tx.saturating_sub(source.x_q32),
-                    tz.saturating_sub(source.z_q32),
-                )
-                .saturating_sub(space_to_q32(source.radius))
-                .max(0);
-                return distance < space_to_q32(source.min_range);
-            }
-        }
-        let (Some(source), Some(target)) =
-            (self.skill_attacker(skill_ref), self.fight_actor(target))
-        else {
+        let Some(source) = self.skill_attacker(skill_ref) else {
             return false;
         };
-        let distance =
-            native_q32_magnitude(target.x_q32 - source.x_q32, target.z_q32 - source.z_q32)
-                .saturating_sub(space_to_q32(source.radius))
-                .saturating_sub(space_to_q32(target.radius))
-                .max(0);
-        distance < space_to_q32(source.min_range)
+        let aim = self
+            .skill(skill_ref)
+            .active_shield_target()
+            .filter(|&(id, _)| self.shields.is_active(id))
+            .and_then(|(id, _)| self.shield_range_target(skill_ref, id, Some(target)))
+            .or_else(|| {
+                self.fight_actor(target)
+                    .map(|v| (v.x_q32, v.z_q32, v.radius))
+            });
+        aim.is_some_and(|(x, z, radius)| {
+            native_q32_magnitude(
+                x.saturating_sub(source.x_q32),
+                z.saturating_sub(source.z_q32),
+            )
+            .saturating_sub(space_to_q32(source.radius))
+            .saturating_sub(space_to_q32(radius))
+            .max(0)
+                < space_to_q32(source.min_range)
+        })
     }
 
     pub(in crate::fight) fn slot_target_in_attack_area(
@@ -413,7 +404,7 @@ impl Simulation {
     ) -> bool {
         let skill = self.skill(skill_ref).group_skill(slot.unwrap_or(0));
         let waiting = skill.pending().is_none()
-            && skill.performer.pending().is_empty()
+            && !skill.performer.burst_active()
             && !skill.performer.sweeping()
             && skill
                 .backswing_finish_step()
@@ -500,6 +491,9 @@ impl Simulation {
     /// Returns whether an arc-constrained weapon is currently clamped at
     /// either boundary of its firing arc.
     fn weapon_at_arc_edge(&self, skill_ref: SkillRef, slot: Option<usize>) -> bool {
+        if skill_ref.slot != SkillSlot::Main {
+            return false;
+        }
         let FightActorRef::Unit(actor_id) = skill_ref.owner else {
             return false;
         };
@@ -561,15 +555,28 @@ impl Simulation {
         self.cool_motion(skill_ref);
     }
 
-    /// Transitions unit motion to idle when a skill cools without a lock.
+    /// Records that the main skill cooled without a lock so `step_motion`
+    /// transitions unit motion to idle unless an extra skill claims
+    /// `motion_attacker` on the same tick.
     pub(in crate::fight) fn cool_motion(&mut self, skill_ref: SkillRef) {
         if let Some(actor) = self.moving_mut(skill_ref) {
             if actor.motion.state == MotionState::Transitioning {
                 return;
             }
-            let entered_idle = actor.motion.state != MotionState::Idle;
-            actor.lose_target_motion(entered_idle);
+            actor.skills.main_cooled_motion = true;
         }
+    }
+
+    /// Applies a deferred main-skill cool-motion transition to idle.
+    pub(in crate::fight) fn apply_cool_motion(&mut self, actor_id: u64) {
+        let Some(actor) = self.actors.get_mut(&actor_id) else {
+            return;
+        };
+        if actor.motion.state == MotionState::Transitioning {
+            return;
+        }
+        let entered_idle = actor.motion.state != MotionState::Idle;
+        actor.lose_target_motion(entered_idle);
     }
 
     /// Resolves a mid-tick lock replacement search using prepared tick-start

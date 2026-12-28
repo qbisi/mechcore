@@ -96,7 +96,22 @@
     },
     "incendiary_bomb": {
       "supply": 250,
-      "deferred": true
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": -15,
+          "fire_range_add": 5.5,
+          "fire_life_time_add": 15
+        },
+        {
+          "type": "damage_rule",
+          "trigger": "on_hit",
+          "skill_scope": "main",
+          "action": {
+            "kind": "spawn_ground_fire"
+          }
+        }
+      ]
     },
     "launcher_overload": {
       "supply": 250,

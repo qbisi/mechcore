@@ -28,8 +28,8 @@ impl Simulation {
     fn skill_states(&self, id: u64) -> Vec<SkillState> {
         let actor = &self.actors[&id];
         let owner = FightActorRef::Unit(id);
-        let slots = actor.skills.main_slots();
-        let mut weapons = actor.slot_weapons();
+        let slots = actor.skills.total_slots();
+        let mut weapons = actor.slot_weapons(self.extra_skills.get(&id).map(Vec::as_slice));
         weapons.sort_by_key(|(slot, weapon)| (*slot, weapon.weapon_index));
         (0..slots)
             .map(|slot| {
@@ -40,7 +40,12 @@ impl Simulation {
                     owner,
                     slot: held_by,
                 };
-                let enabled = (!self.is_travelling(id)).then(|| EnabledSkill {
+                let slot_enabled = !self.is_travelling(id)
+                    && match held_by {
+                        SkillSlot::Main => true,
+                        SkillSlot::Extra(idx) => self.extra_skill_enabled(id, idx),
+                    };
+                let enabled = slot_enabled.then(|| EnabledSkill {
                     lock_target: skill.lock_target.map(FightActorRef::object_ref),
                     attack_target: actor
                         .slot_attack_target(slot)
@@ -103,6 +108,15 @@ impl Simulation {
                     - self.slot_attack_range(skill_ref, Some(0));
                 main.saturating_add(math::space_to_q32(addend))
             }
+            SkillSlot::Extra(idx) => {
+                let actor = &self.actors[&id];
+                let base = self.extra_skills[&id][idx].attack.range();
+                actor
+                    .stats
+                    .extra_attack_range(base)
+                    .unwrap_or((base, math::space_to_q32(base)))
+                    .1
+            }
         }
     }
 
@@ -120,6 +134,11 @@ impl Simulation {
                 }
                 _ => actor.stats.normal_damage(&actor.rules),
             },
+            SkillSlot::Extra(idx) => self
+                .extra_skills
+                .get(&actor.placement.unit_id)
+                .and_then(|list| list.get(idx))
+                .map_or(0, |cfg| cfg.attack.base_damage),
         };
         i32::try_from(damage).unwrap_or(i32::MAX)
     }
@@ -188,7 +207,9 @@ fn recorded_attack_phase(skill: &Skill, step: u64) -> Option<AttackPhase> {
             (step < finish_step).then_some(AttackPhase::After)
         }
         skill::SkillState::Attack(skill::Blow::Waiting) => match &skill.performer {
-            skill::Performer::Projectile { .. } if !skill.performer.done() => {
+            skill::Performer::Projectile { .. } | skill::Performer::RestartProjectile { .. }
+                if !skill.performer.done() =>
+            {
                 Some(AttackPhase::Attacking)
             }
             skill::Performer::Sweep(sweep) if !sweep.over() => Some(AttackPhase::Attacking),

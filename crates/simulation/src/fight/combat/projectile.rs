@@ -135,17 +135,21 @@ impl Simulation {
         // preserving forward registration order for subsequent ticks.
         for mut projectile in std::mem::take(&mut self.projectiles).into_iter().rev() {
             if let Some(height_q32) = projectile.climb_to_q32 {
-                let dy_q32 = height_q32.saturating_sub(projectile.y_q32);
-                let distance_q32 = native_q32_magnitude_3d(0, dy_q32, 0);
-                let move_q32 = projectile_step_q32(&projectile);
-                if distance_q32 > 0 {
-                    let reciprocal = q32_div(Q32_ONE, distance_q32);
-                    let climbed = q32_mul(q32_mul(dy_q32, reciprocal), move_q32);
-                    projectile.y_q32 = projectile.y_q32.saturating_add(climbed);
-                }
-                projectile.y = q32_to_space_rounded(projectile.y_q32);
                 if projectile.y_q32 >= height_q32 {
                     projectile.climb_to_q32 = None;
+                } else {
+                    let dy_q32 = height_q32.saturating_sub(projectile.y_q32);
+                    let distance_q32 = native_q32_magnitude_3d(0, dy_q32, 0);
+                    let move_q32 = projectile_step_q32(&projectile);
+                    if distance_q32 > 0 {
+                        let reciprocal = q32_div(Q32_ONE, distance_q32);
+                        let climbed = q32_mul(q32_mul(dy_q32, reciprocal), move_q32);
+                        projectile.y_q32 = projectile.y_q32.saturating_add(climbed);
+                    }
+                    projectile.y = q32_to_space_rounded(projectile.y_q32);
+                    if projectile.y_q32 >= height_q32 {
+                        projectile.climb_to_q32 = None;
+                    }
                 }
                 retained.push(projectile);
                 continue;
@@ -438,7 +442,7 @@ impl Simulation {
                     center_y_q32: Some(surface.1),
                     splash_radius,
                     skill_damage: Some(super::damage::SkillDamage::Skill { skill_ref }),
-                    shield: Some(shield_id),
+                    shield: self.projectile_impact_shield(*owner, splash_radius, shield_id),
                     ..DamageHit::of_projectile(projectile, aimed, amount, projectile.target_reach)
                 };
                 let struck = self.perform_damage(hit, events)?;
@@ -457,9 +461,7 @@ impl Simulation {
                 (struck, None, None)
             }
         };
-        let absorbed_by = struck
-            .absorbed_by
-            .or_else(|| Some(ObjectRef::new(ObjectKind::Shield, shield_id)));
+        let absorbed_by = struck.absorbed_by;
         events.push(event(
             Some(projectile.object_ref()),
             removed_source,
@@ -632,6 +634,26 @@ impl Simulation {
         Ok(struck)
     }
 
+    // The shooter can enter the dome between launch and detonation. Keep the
+    // surface collision point, but resolve a direct hit against the target.
+    fn projectile_impact_shield(
+        &self,
+        owner: FightActorRef,
+        splash_radius: i64,
+        shield_id: u64,
+    ) -> Option<u64> {
+        if splash_radius == 0
+            && let Some((x, y, z)) = self.fight_actor_3d_pos(owner)
+            && self
+                .shields
+                .get(shield_id)
+                .is_some_and(|shield| shield.contains_3d(x, y, z))
+        {
+            return None;
+        }
+        Some(shield_id)
+    }
+
     /// Resolves a unit projectile impact through the single damage pipeline.
     fn actor_hit(
         &mut self,
@@ -673,15 +695,19 @@ impl Simulation {
         } else {
             let shield =
                 if splash_radius == 0 && !crosses_shields && self.shields.has_battle_shields() {
-                    self.fight_actor_3d_pos(target).and_then(|pos| {
-                        self.shields.first_enemy_shield_containing(
-                            projectile.team,
-                            pos.0,
-                            pos.1,
-                            pos.2,
-                            &projectile.spawn_containing_shields,
-                        )
-                    })
+                    self.fight_actor_3d_pos(target)
+                        .and_then(|pos| {
+                            self.shields.first_enemy_shield_containing(
+                                projectile.team,
+                                pos.0,
+                                pos.1,
+                                pos.2,
+                                &projectile.spawn_containing_shields,
+                            )
+                        })
+                        .and_then(|id| {
+                            self.projectile_impact_shield(skill_ref.owner, splash_radius, id)
+                        })
                 } else {
                     None
                 };
@@ -693,10 +719,77 @@ impl Simulation {
                 shield,
                 ..DamageHit::of_projectile(projectile, aimed, amount, reach)
             };
-            // Future hook: on-hit direct skill buff and ground terrain.
-            self.perform_damage(hit, events)?
+            let struck = self.perform_damage(hit, events)?;
+            self.apply_extra_projectile_effects(projectile, skill_ref, &struck, events)?;
+            struck
         };
         Ok(struck)
+    }
+
+    pub(in crate::fight) fn apply_extra_projectile_effects(
+        &mut self,
+        projectile: &Projectile,
+        skill_ref: SkillRef,
+        struck: &super::damage::Struck,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
+        if let (FightActorRef::Unit(owner_id), SkillSlot::Extra(extra_idx)) =
+            (skill_ref.owner, skill_ref.slot)
+            && let Some((direct_buff, spawn_terrain)) = self
+                .extra_skills
+                .get(&owner_id)
+                .and_then(|list| list.get(extra_idx))
+                .map(|cfg| (cfg.direct_buff.clone(), cfg.spawn_terrain.clone()))
+        {
+            let source_team = self
+                .fight_actor(skill_ref.owner)
+                .filter(|view| view.alive)
+                .map_or(projectile.team, |view| view.team);
+            let owner_ref = skill_ref.owner.object_ref();
+            if let Some(buff) = direct_buff {
+                self.apply_struck_buff(
+                    &struck.targets,
+                    Some(owner_ref),
+                    source_team,
+                    &buff,
+                    events,
+                )?;
+            }
+            if let Some(st) = spawn_terrain {
+                let terrain_type = super::terrain::map_terrain_type(st.kind);
+                let (radius_q32, life_time_q32) =
+                    if st.kind == mechcore_modpack::pack_rules::TerrainKind::Fire {
+                        match self.resolve_unit_ground_fire_params(
+                            owner_id,
+                            false,
+                            st.life_time_q32.map(|lt| (st.radius_q32, lt)),
+                        ) {
+                            Some((r, lt)) => (r, Some(lt)),
+                            None => (st.radius_q32, st.life_time_q32),
+                        }
+                    } else {
+                        (st.radius_q32, st.life_time_q32)
+                    };
+                self.spawn_terrain(super::terrain::TerrainSpawn {
+                    source: owner_ref,
+                    origin: mechcore_mcfr::TerrainOrigin::Unit { owner: owner_ref },
+                    team_id: source_team,
+                    terrain_type,
+                    position_q32: (projectile.x_q32, projectile.y_q32, projectile.z_q32),
+                    radius_q32,
+                    life_time_q32,
+                    fire_life_time_q32: st.fire_life_time_q32,
+                    remote_damage_reduction_q32: 0,
+                    buff: st.buff,
+                    spec_rounds: st.rounds.max(1),
+                    elapsed_rounds: 0,
+                    cut_by_shields: false,
+                    converted: false,
+                    initial_grid: None,
+                })?;
+            }
+        }
+        Ok(())
     }
 }
 

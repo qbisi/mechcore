@@ -93,7 +93,40 @@
     },
     "sandstorm": {
       "supply": 200,
-      "deferred": true
+      "effects": [
+        {
+          "type": "behavior",
+          "initial": "enabled",
+          "emp_policy": "suspend",
+          "states": {
+            "enabled": {}
+          },
+          "transitions": [
+            {
+              "from": "enabled",
+              "on": "on_emerge_finish",
+              "actions": [
+                {
+                  "kind": "spawn_terrain",
+                  "terrain": "sandstorm",
+                  "radius": 120,
+                  "life_time": 7,
+                  "remote_damage_reduction": -0.3,
+                  "buff": {
+                    "slug": "sandstorm_range_debuff",
+                    "duration": 1,
+                    "step_time": 0.5,
+                    "attack_range_rate": -0.5,
+                    "extra_attack_range_rate": -0.5,
+                    "clear_on_emp": true
+                  }
+                }
+              ],
+              "to": "enabled"
+            }
+          ]
+        }
+      ]
     },
     "strike": {
       "supply": 100,

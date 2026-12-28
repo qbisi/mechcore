@@ -2224,33 +2224,33 @@ mod tests {
         assert_eq!(catalog.init_order().air_officers.len(), 1);
         assert!(!catalog.emp_buff_ids().is_empty());
         assert!(catalog.missile_contraption_slug().is_some());
-        assert_eq!(
-            catalog.behaviors.machine_ids(),
-            &[
-                "tech:abyss.wreckage_recycling#1",
-                "tech:centurion.reactive_armor#0",
-                "tech:crawler.loose_formation#2",
-                "tech:fire_badger.field_maintenance#1",
-                "tech:overlord.field_maintenance#1",
-                "tech:rhino.field_maintenance#0",
-                "tech:rhino.wreckage_recycling#1",
-                "tech:sabertooth.field_maintenance#1",
-                "tech:sandworm.burrow_maintenance#1",
-                "tech:scorpion.field_maintenance#1",
-                "tech:sledgehammer.field_maintenance#1",
-                "tech:tarantula.field_maintenance#1",
-                "tech:typhoon.maintenance_array#0",
-                "tech:typhoon.reactive_armor#0",
-                "tech:typhoon.wreckage_detonation#0",
-                "tech:vortex.accumulator_shield#0",
-                "tech:vortex.emergency_armor#0",
-                "tech:vortex.field_maintenance#1",
-                "tech:wraith.field_maintenance#1",
-                "equipment:dominion_core#0",
-                "equipment:nano_repair_kit#0",
-                "specialist:berserk_rhino#0",
-            ]
-        );
+        let mut expected = Vec::new();
+        let mut record = |owner: String, effects: &[mechcore_modpack::pack_rules::Effect]| {
+            for (index, effect) in effects.iter().enumerate() {
+                if matches!(effect, mechcore_modpack::pack_rules::Effect::Behavior(_)) {
+                    expected.push(format!("{owner}#{index}"));
+                }
+            }
+        };
+        for (unit, spec) in &catalog.rules.units {
+            for (tech, technology) in &spec.technologies {
+                record(format!("tech:{unit}.{tech}"), &technology.effects);
+            }
+        }
+        for (slug, equipment) in &catalog.rules.equipments {
+            record(format!("equipment:{slug}"), &equipment.effects);
+        }
+        for (slug, specialist) in &catalog.rules.specialists {
+            record(format!("specialist:{slug}"), &specialist.effects);
+        }
+        for (slug, action) in &catalog.rules.facility_actions {
+            record(format!("facility_action:{slug}"), &action.effects);
+        }
+        for (slug, upgrade) in &catalog.rules.facility_upgrades {
+            record(format!("facility_upgrade:{slug}"), &upgrade.effects);
+        }
+        assert_ne!(expected, Vec::<String>::new());
+        assert_eq!(catalog.behaviors.machine_ids(), expected);
     }
 
     #[test]

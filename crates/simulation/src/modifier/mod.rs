@@ -12,20 +12,20 @@
 
 mod effects;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use mechcore_document::CompiledCatalog;
 use mechcore_modpack::{
-    CompiledBehavior, CompiledBehaviorSet,
+    CompiledBehavior, CompiledBehaviorAction, CompiledBehaviorSet,
     fixed::Q32_ONE,
     pack_rules::{DeploymentTraitKind, Effect, EffectCondition, UnitFilter},
-    skills::SlotUnlock,
+    skills::{SkillSlotRole, SlotUnlock},
 };
 
 use crate::{
     Error, Result,
     data::{Channel, Entry, ExperienceRate},
-    rules::UnitConfig,
+    rules::{ExtraSkillConfig, UnitConfig, compile_extra_skill_slot},
 };
 
 pub(crate) use effects::{
@@ -66,6 +66,7 @@ struct CompiledTechnologyBody {
     buff_triggers: Vec<CompiledBuffTrigger>,
     buff_immunities: Vec<CompiledBuffImmunity>,
     siege_modes: Vec<CompiledSiegeMode>,
+    extra_skills: Vec<ExtraSkillConfig>,
     free_redeploy: bool,
 }
 
@@ -152,34 +153,44 @@ impl ModifierTable {
     pub(crate) fn from_document(doc: &CompiledCatalog) -> Self {
         let mut technologies = BTreeMap::new();
         for (unit_slug, unit) in &doc.rules.units {
-            let slot_unlock_techs: BTreeSet<&str> = unit
-                .skill_slots
-                .values()
-                .filter_map(|slot| match &slot.unlock {
-                    SlotUnlock::Always => None,
-                    SlotUnlock::Tech { tech } => Some(tech.as_str()),
-                })
-                .collect();
+            let mut unlocked_by_tech: BTreeMap<
+                &str,
+                Vec<(&str, &mechcore_modpack::skills::SkillSlotSpec)>,
+            > = BTreeMap::new();
+            for (slot_id, slot) in &unit.skill_slots {
+                if slot.role() == SkillSlotRole::Extra
+                    && let SlotUnlock::Tech { tech } = &slot.unlock
+                {
+                    unlocked_by_tech
+                        .entry(tech.as_str())
+                        .or_default()
+                        .push((slot_id.as_str(), slot));
+                }
+            }
+            for slots in unlocked_by_tech.values_mut() {
+                slots.sort_by_key(|(slot_id, slot)| (slot.order, *slot_id));
+            }
 
             for (tech_slug, tech) in &unit.technologies {
                 let Some(tech_id) = doc.ids.technology_id(unit_slug, tech_slug) else {
                     continue;
                 };
+                let unlocked_slots = unlocked_by_tech
+                    .get(tech_slug.as_str())
+                    .map_or(&[][..], Vec::as_slice);
                 let outcome = if tech.deferred {
                     Err(format!(
                         "technology {unit_slug}.{tech_slug} is deferred and not enabled in this simulator stage"
                     ))
-                } else if slot_unlock_techs.contains(tech_slug.as_str()) {
-                    Err(format!(
-                        "technology {unit_slug}.{tech_slug} unlocks an extra skill slot, \
-                         which is not enabled in this simulator stage"
-                    ))
                 } else {
-                    compile_technology_effects(
+                    compile_technology_body(
                         &format!("technology {unit_slug}.{tech_slug}"),
                         unit_slug,
                         tech_slug,
+                        tech_id,
+                        tech.emp_immune,
                         &tech.effects,
+                        unlocked_slots,
                         doc,
                         &doc.behaviors,
                     )
@@ -410,6 +421,7 @@ impl ModifierTable {
         buff_triggers: &mut Vec<BoundBuffTrigger>,
         buff_immunities: &mut Vec<BoundBuffImmunity>,
         siege_modes: &mut Vec<BoundSiegeMode>,
+        extra_skills: &mut Vec<ExtraSkillConfig>,
     ) -> Result<()> {
         for &tech_id in tech_ids {
             let Some(entry) = self.technologies.get(&tech_id) else {
@@ -510,6 +522,9 @@ impl ModifierTable {
             }
             for &siege in &body.siege_modes {
                 siege_modes.push(siege.bind(RuleSourceKind::Technology, tech_id, entry.emp_immune));
+            }
+            for extra in &body.extra_skills {
+                extra_skills.push(extra.clone());
             }
         }
         Ok(())
@@ -791,6 +806,7 @@ fn compile_specialists(doc: &CompiledCatalog) -> BTreeMap<i32, CompiledSpecialis
                 &format!("specialist {slug:?}"),
                 Some(slug.as_str()),
                 &spec.effects,
+                doc,
                 &doc.behaviors,
             )
         };
@@ -810,6 +826,7 @@ fn compile_specialists(doc: &CompiledCatalog) -> BTreeMap<i32, CompiledSpecialis
                 &format!("facility upgrade {slug:?}"),
                 None,
                 &upgrade.effects,
+                doc,
                 &doc.behaviors,
             ),
             _ => Err(format!(
@@ -829,11 +846,38 @@ fn compile_specialists(doc: &CompiledCatalog) -> BTreeMap<i32, CompiledSpecialis
     specialists
 }
 
+fn validate_behavior_terrain_buffs(
+    who: &str,
+    machine: &CompiledBehavior,
+    doc: &CompiledCatalog,
+) -> std::result::Result<(), String> {
+    let check_actions = |actions: &[CompiledBehaviorAction]| -> std::result::Result<(), String> {
+        for action in actions {
+            if let CompiledBehaviorAction::SpawnTerrain {
+                buff: Some(buff), ..
+            } = action
+            {
+                let _ = CompiledBuff::from_behavior_buff(buff, doc)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+            }
+        }
+        Ok(())
+    };
+    for state in &machine.states {
+        check_actions(&state.on_enter)?;
+    }
+    for tr in &machine.transitions {
+        check_actions(&tr.actions)?;
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_lines)]
 fn compile_specialist_effects(
     who: &str,
     specialist_slug: Option<&str>,
     effects: &[Effect],
+    doc: &CompiledCatalog,
     compiled_behaviors: &CompiledBehaviorSet,
 ) -> std::result::Result<CompiledSpecialistBody, String> {
     if effects.is_empty() {
@@ -879,6 +923,7 @@ fn compile_specialist_effects(
                     .ok_or_else(|| {
                         format!("{who} effect[{idx}]: missing pre-compiled behavior IR")
                     })?;
+                validate_behavior_terrain_buffs(who, compiled, doc)?;
                 body.behaviors.push(compiled.clone());
             }
             Effect::DeploymentTrait { .. } => {
@@ -1000,7 +1045,7 @@ fn compile_equipment_effects(
                 body.rvo_team_group = true;
             }
             Effect::DamageRule(rule) => {
-                let compiled = CompiledDamageRule::compile(rule)
+                let compiled = CompiledDamageRule::compile(rule, doc)
                     .map_err(|reason| format!("{who}: {reason}"))?;
                 body.damage_rules.push(compiled);
             }
@@ -1020,6 +1065,7 @@ fn compile_equipment_effects(
                     .ok_or_else(|| {
                         format!("{who} effect[{idx}]: missing pre-compiled behavior IR")
                     })?;
+                validate_behavior_terrain_buffs(who, compiled, doc)?;
                 body.behaviors.push(compiled.clone());
             }
             Effect::Shield(shield) => {
@@ -1047,20 +1093,29 @@ fn compile_equipment_effects(
     Ok(body)
 }
 
-fn compile_technology_effects(
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn compile_technology_body(
     who: &str,
     unit_slug: &str,
     tech_slug: &str,
+    tech_id: i32,
+    emp_immune: bool,
     effects: &[Effect],
+    unlocked_slots: &[(&str, &mechcore_modpack::skills::SkillSlotSpec)],
     doc: &CompiledCatalog,
     compiled_behaviors: &CompiledBehaviorSet,
 ) -> std::result::Result<CompiledTechnologyBody, String> {
-    if effects.is_empty() {
+    if effects.is_empty() && unlocked_slots.is_empty() {
         return Err(format!(
             "{who} has no supported effects in this simulator stage"
         ));
     }
     let mut body = CompiledTechnologyBody::default();
+    for &(slot_id, slot) in unlocked_slots {
+        let extra =
+            compile_extra_skill_slot(doc, unit_slug, slot_id, slot, Some(tech_id), emp_immune)?;
+        body.extra_skills.push(extra);
+    }
     for (idx, effect) in effects.iter().enumerate() {
         match effect {
             Effect::StatModifiers(stats) => {
@@ -1089,7 +1144,7 @@ fn compile_technology_effects(
                 body.rvo_team_group = true;
             }
             Effect::DamageRule(rule) => {
-                let compiled = CompiledDamageRule::compile(rule)
+                let compiled = CompiledDamageRule::compile(rule, doc)
                     .map_err(|reason| format!("{who}: {reason}"))?;
                 body.damage_rules.push(compiled);
             }
@@ -1109,6 +1164,7 @@ fn compile_technology_effects(
                     .ok_or_else(|| {
                         format!("{who} effect[{idx}]: missing pre-compiled behavior IR")
                     })?;
+                validate_behavior_terrain_buffs(who, compiled, doc)?;
                 body.behaviors.push(compiled.clone());
             }
             Effect::Shield(shield) => {

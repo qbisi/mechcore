@@ -250,6 +250,7 @@ impl Simulation {
             .actors
             .get(&lock)
             .map_or((0, 0), |actor| (actor.x_q32, actor.z_q32));
+        self.on_conversion_power(actor_id, i64::from(power), events)?;
         self.dispatch_on_be_hit_buff_triggers(lock, actor_id, events)?;
         self.dispatch_on_hit_buff_triggers(
             actor_id,

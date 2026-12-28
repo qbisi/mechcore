@@ -59,6 +59,70 @@
           ]
         }
       }
+    },
+    "smoke_bomb": {
+      "order": 1,
+      "unlock": {"tech": "smoke_bomb"},
+      "scheduling": {"kind": "independent"},
+      "topology": {
+        "layout": "single",
+        "indices": [2]
+      },
+      "skill": {
+        "targeting": {
+          "targets": {"ground": true, "air": false},
+          "min_range": 80,
+          "range": 180,
+          "attack_half_angle": 180,
+          "lock_target": false,
+          "quick_switch_target": true
+        },
+        "cadence": {
+          "timing": {"interval": 25}
+        },
+        "delivery": {
+          "type": "projectile",
+          "count": 8,
+          "release_interval": 0.2,
+          "speed": 60,
+          "target_offset_radius": 40,
+          "pre_flight_height": 60,
+          "interceptible": true,
+          "max_life": 182250
+        },
+        "impact": {"splash_radius": 18},
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {"kind": "flat", "value": 0}
+            },
+            {
+              "type": "apply_buff",
+              "buff": {
+                "slug": "smoke_range_debuff",
+                "duration": 1,
+                "step_time": 0.5,
+                "attack_range_rate": -0.35,
+                "extra_attack_range_rate": -0.35
+              }
+            },
+            {
+              "type": "spawn_terrain",
+              "kind": "fog",
+              "radius": 18,
+              "rounds": 1,
+              "buff": {
+                "slug": "smoke_range_debuff",
+                "duration": 1,
+                "step_time": 0.5,
+                "attack_range_rate": -0.35,
+                "extra_attack_range_rate": -0.35
+              }
+            }
+          ]
+        }
+      }
     }
   },
   "technologies": {
@@ -106,7 +170,7 @@
     },
     "smoke_bomb": {
       "supply": 350,
-      "deferred": true
+      "effects": []
     }
   }
 }

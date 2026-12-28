@@ -229,7 +229,7 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<bool> {
         let sibling = self.skill(main).sibling(slot);
-        let lost = !sibling.performer.pending().is_empty()
+        let lost = sibling.performer.burst_active()
             && sibling
                 .attack_target()
                 .is_some_and(|target| !self.fight_actor_is_alive(target));

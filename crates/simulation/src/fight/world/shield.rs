@@ -571,6 +571,79 @@ impl ShieldSystem {
         out
     }
 
+    /// Finds the active standing shield (across either side) containing `now`
+    /// that minimizes `dist_3d(prev, (shield.x, 0, shield.z)) - shield.radius`,
+    /// used for falling terrain-power interception.
+    pub(in crate::fight) fn first_any_shield_containing_nearest(
+        &self,
+        now: Vector,
+        prev: Vector,
+    ) -> Option<u64> {
+        let mut best: Option<(i64, u64)> = None;
+        for indices in self.active_by_group.values() {
+            for &idx in indices {
+                let shield = &self.shields[idx];
+                if !shield.active || shield.destroyed || shield.energy <= 0 {
+                    continue;
+                }
+                if !shield.contains_3d(now.0, now.1, now.2) {
+                    continue;
+                }
+                let score = native_q32_magnitude_3d(
+                    prev.0.saturating_sub(shield.x_q32),
+                    prev.1,
+                    prev.2.saturating_sub(shield.z_q32),
+                )
+                .saturating_sub(shield.radius_q32);
+                if best.is_none_or(|(best_score, _)| score < best_score) {
+                    best = Some((score, shield.id));
+                }
+            }
+        }
+        best.map(|(_, id)| id)
+    }
+
+    /// Returns `(x_q32, z_q32, radius_q32)` for every active standing shield
+    /// (across both sides) whose ground circle overlaps `(cx, cz, radius_q32)`.
+    pub(in crate::fight) fn active_shields_overlapping_2d(
+        &self,
+        cx: i64,
+        cz: i64,
+        radius_q32: i64,
+    ) -> Vec<(i64, i64, i64)> {
+        let mut out = Vec::new();
+        for indices in self.active_by_group.values() {
+            for &idx in indices {
+                let shield = &self.shields[idx];
+                if !shield.active || shield.destroyed || shield.energy <= 0 {
+                    continue;
+                }
+                let dist = native_q32_magnitude(
+                    shield.x_q32.saturating_sub(cx),
+                    shield.z_q32.saturating_sub(cz),
+                );
+                if fpoint_less_or_equal(dist, radius_q32.saturating_add(shield.radius_q32)) {
+                    out.push((shield.x_q32, shield.z_q32, shield.radius_q32));
+                }
+            }
+        }
+        out
+    }
+
+    /// Returns whether any active standing shield owned by `team` contains 3D `pos`.
+    pub(in crate::fight) fn has_friendly_shield_containing(&self, team: u32, pos: Vector) -> bool {
+        let Some(indices) = self.active_by_group.get(&team) else {
+            return false;
+        };
+        indices.iter().any(|&idx| {
+            let shield = &self.shields[idx];
+            shield.active
+                && !shield.destroyed
+                && shield.energy > 0
+                && shield.contains_3d(pos.0, pos.1, pos.2)
+        })
+    }
+
     /// Finds the first active enemy shield (`group != shooter_team`) in active-list
     /// order containing `(x_q32, y_q32, z_q32)` and not listed in `excluded`.
     pub(in crate::fight) fn first_enemy_shield_containing(
@@ -1306,8 +1379,8 @@ impl Simulation {
                 } else {
                     0
                 };
+                // EMP suspends absorption without undoing deployment.
                 personal.enabled = false;
-                personal.active = false;
                 personal.energy = 0;
             } else {
                 personal.enabled = true;
@@ -1381,27 +1454,38 @@ impl Simulation {
         Some((view.x_q32, y_q32, view.z_q32))
     }
 
-    /// Computes the blocking shield's surface attack point `(x_q32, y_q32, z_q32)`
-    /// for a skill currently targeting shield `shield_id` with optional `lock`.
-    pub(in crate::fight) fn shield_attack_surface_point(
+    /// A sweep can begin when its strip reaches the nearer dome center or
+    /// the locked target's center. Other attacks aim at the dome surface.
+    pub(in crate::fight) fn shield_range_target(
         &self,
         skill_ref: SkillRef,
         shield_id: u64,
         lock: Option<FightActorRef>,
-    ) -> Option<Vector> {
+    ) -> Option<(i64, i64, i64)> {
         let shield = self.shields.get(shield_id)?;
         let attacker = self.skill_attacker(skill_ref)?;
         let outside = (attacker.x_q32, space_to_q32(attacker.y), attacker.z_q32);
+        if self.skill(skill_ref).kind == super::SkillKind::Sweep {
+            let view = self.fight_actor(lock?)?;
+            let distance = |x: i64, z: i64| {
+                native_q32_magnitude(
+                    x.saturating_sub(attacker.x_q32),
+                    z.saturating_sub(attacker.z_q32),
+                )
+            };
+            if distance(shield.x_q32, shield.z_q32) < distance(view.x_q32, view.z_q32) {
+                return Some((shield.x_q32, shield.z_q32, 0));
+            }
+            return Some((view.x_q32, view.z_q32, 0));
+        }
         let inside = lock
             .and_then(|t| self.fight_actor_3d_pos(t))
             .filter(|&(x, y, z)| shield.contains_3d(x, y, z))
             .unwrap_or((shield.x_q32, 0, shield.z_q32));
-        Some(shield.surface_point(inside, outside))
+        let (x, _, z) = shield.surface_point(inside, outside);
+        Some((x, z, 0))
     }
 
-    /// Checks whether a skill targeting `shield_id` is within attack range
-    /// `[min_range, slot_range]` of the shield's surface point (without
-    /// subtracting any target radius).
     pub(in crate::fight) fn skill_shield_in_attack_range(
         &self,
         skill_ref: SkillRef,
@@ -1415,25 +1499,9 @@ impl Simulation {
         let Some(attacker) = self.skill_attacker(skill_ref) else {
             return false;
         };
-        let (target_x, target_z) = if self.skill(skill_ref).kind == super::SkillKind::Sweep {
-            let Some(view) = lock.and_then(|t| self.fight_actor(t)) else {
-                return false;
-            };
-            (view.x_q32, view.z_q32)
-        } else {
-            let Some(surface) = self.shield_attack_surface_point(skill_ref, shield_id, lock) else {
-                return false;
-            };
-            (surface.0, surface.2)
-        };
-        let edge_dist_q32 = native_q32_magnitude(
-            target_x.saturating_sub(attacker.x_q32),
-            target_z.saturating_sub(attacker.z_q32),
-        )
-        .saturating_sub(space_to_q32(attacker.radius))
-        .max(0);
         let range = self.slot_attack_range(skill_ref, slot);
-        edge_dist_q32 >= space_to_q32(attacker.min_range) && edge_dist_q32 <= space_to_q32(range)
+        self.shield_range_target(skill_ref, shield_id, lock)
+            .is_some_and(|(x, z, radius)| attacker.reaches_within(x, z, radius, range))
     }
 
     /// Checks whether a skill targeting `shield_id` is within its attack angle
@@ -1707,7 +1775,7 @@ red:
         // EMP disables tech shield, zeroes live energy, then restores 50% fraction.
         sim.set_shield_tech_disabled(blue_id, true);
         let disabled = sim.shields.personal_shield_state(blue_id);
-        assert!(!disabled.active && !disabled.enabled && disabled.energy.current == 0);
+        assert!(disabled.active && !disabled.enabled && disabled.energy.current == 0);
         assert_eq!(sim.absorb_personal_shield(blue_id, 100), None);
         sim.set_shield_tech_disabled(blue_id, false);
         let restored = sim.shields.personal_shield_state(blue_id);
@@ -2092,6 +2160,7 @@ red:
                                     splash_radius: 30.0,
                                     hits_main_target: false,
                                     affected_by_buff: false,
+                                    apply_buff: None,
                                 },
                         },
                     )],

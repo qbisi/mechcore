@@ -44,7 +44,7 @@ pub(in crate::fight) fn fitted_attack_timing(
 
 /// Converts a Q32.32 duration in seconds to whole logic ticks by dividing by
 /// `NATIVE_LOGIC_DELTA_Q32` and keeping the integer part.
-pub(in crate::fight) fn seconds_q32_to_steps(seconds_q32: i64) -> u64 {
+pub(crate) fn seconds_q32_to_steps(seconds_q32: i64) -> u64 {
     q32_div(seconds_q32, NATIVE_LOGIC_DELTA_Q32)
         .max(0)
         .cast_unsigned()

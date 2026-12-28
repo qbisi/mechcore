@@ -72,7 +72,27 @@
     },
     "electromagnetic_cloud": {
       "supply": 400,
-      "deferred": true
+      "effects": [
+        {
+          "type": "damage_rule",
+          "trigger": "on_hit",
+          "skill_scope": "main",
+          "action": {
+            "kind": "secondary_splash",
+            "damage": 0,
+            "splash_radius": 10,
+            "hits_main_target": true,
+            "apply_buff": {
+              "slug": "emp_vortex_cloud",
+              "duration": 2,
+              "debuff": true,
+              "disable_technology": true,
+              "move_speed_rate": -0.4,
+              "clear_on_emp": true
+            }
+          }
+        }
+      ]
     },
     "electromagnetic_twin": {
       "supply": 300,

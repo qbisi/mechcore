@@ -149,6 +149,16 @@ impl Actor {
         }
         self.skills.main.clear_slots();
         self.skills.main.performer.stop();
+        for extra in &mut self.skills.extras {
+            let extra_was_idle = matches!(extra.state, SkillState::Idle { .. });
+            extra.attack_target_left = extra_was_idle.then(|| extra.attack_target()).flatten();
+            extra.set_pending(None);
+            extra.drop_lock();
+            if !extra_was_idle {
+                extra.enter(SkillState::Idle { ready_step: None });
+            }
+            extra.performer.stop();
+        }
     }
 }
 
@@ -232,13 +242,13 @@ impl Simulation {
 
     /// Advances an active burrow or surfacing transition, returning `Flow::Done`
     /// while the motion tick is consumed by the transition.
-    pub(in crate::fight) fn update_transition(&mut self, actor_id: u64) -> Flow {
+    pub(in crate::fight) fn update_transition(&mut self, actor_id: u64) -> Result<Flow> {
         let actor = self
             .actors
             .get_mut(&actor_id)
             .expect("actor identity is stable");
         if actor.motion.state != MotionState::Transitioning {
-            return Flow::Next;
+            return Ok(Flow::Next);
         }
         let underground = actor
             .underground
@@ -252,15 +262,15 @@ impl Simulation {
             actor.visibility = Visibility::Normal;
         }
         if !fpoint_greater_or_equal(underground.time_q32, underground.translation_q32) {
-            return Flow::Done;
+            return Ok(Flow::Done);
         }
-        self.end_transition(actor_id);
-        Flow::Done
+        self.end_transition(actor_id)?;
+        Ok(Flow::Done)
     }
 
     /// Completes the transition and switches to the queued target motion state.
-    fn end_transition(&mut self, actor_id: u64) {
-        self.exit_transition(actor_id);
+    fn end_transition(&mut self, actor_id: u64) -> Result<()> {
+        self.exit_transition(actor_id)?;
         let actor = self
             .actors
             .get_mut(&actor_id)
@@ -278,17 +288,29 @@ impl Simulation {
             actor.motion.next_speed_q32 = 0;
             actor.motion.next_max_speed_q32 = actor.rvo_max_speed_q32;
         }
+        Ok(())
     }
 
     /// Finalizes the active burrow or surfacing transition (also invoked if
     /// death interrupts the transition).
-    pub(in crate::fight) fn exit_transition(&mut self, actor_id: u64) {
-        let actor = self
-            .actors
-            .get_mut(&actor_id)
-            .expect("actor identity is stable");
-        actor.end_move_ability_transition();
-        // Future hook: move-exit-finished behavior event when surfaced.
+    pub(in crate::fight) fn exit_transition(&mut self, actor_id: u64) -> Result<()> {
+        let surfaced_alive = {
+            let actor = self
+                .actors
+                .get_mut(&actor_id)
+                .expect("actor identity is stable");
+            let surfaced = actor.alive()
+                && actor
+                    .underground
+                    .as_ref()
+                    .is_some_and(|u| u.state == AbilityState::Exit);
+            actor.end_move_ability_transition();
+            surfaced
+        };
+        if surfaced_alive {
+            self.on_behaviors_emerge_finished(actor_id)?;
+        }
+        Ok(())
     }
 }
 

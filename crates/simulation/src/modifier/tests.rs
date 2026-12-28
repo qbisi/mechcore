@@ -529,6 +529,7 @@ fn reference_targeting_rule_air_toggle_and_keep_work() {
                 &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
+                &mut Vec::new(),
             )
             .unwrap();
         sim.modifiers
@@ -599,6 +600,7 @@ fn reference_targeting_rule_domain_bias_favors_air_target() {
             &mut entries,
             &mut exp,
             &mut traits,
+            &mut Vec::new(),
             &mut Vec::new(),
             &mut Vec::new(),
             &mut Vec::new(),
@@ -907,6 +909,7 @@ red:
             &mut entries,
             &mut exp,
             &mut traits,
+            &mut Vec::new(),
             &mut Vec::new(),
             &mut Vec::new(),
             &mut Vec::new(),

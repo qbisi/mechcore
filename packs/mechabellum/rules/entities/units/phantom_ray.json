@@ -57,6 +57,68 @@
           ]
         }
       }
+    },
+    "sticky_oil_bomb": {
+      "order": 1,
+      "unlock": {"tech": "sticky_oil_bomb"},
+      "scheduling": {"kind": "independent"},
+      "topology": {
+        "layout": "single",
+        "indices": [1]
+      },
+      "skill": {
+        "targeting": {
+          "targets": {"ground": true, "air": false},
+          "range": 180,
+          "attack_half_angle": 180,
+          "lock_target": true,
+          "quick_switch_target": true
+        },
+        "cadence": {
+          "timing": {"interval": 12, "attack_point": 0.2, "cooling": 0.8}
+        },
+        "delivery": {
+          "type": "projectile",
+          "count": 1,
+          "release_interval": 0.12,
+          "speed": 60,
+          "target_offset_radius": 30,
+          "pre_flight_height": 60,
+          "interceptible": true,
+          "max_life": 226800
+        },
+        "impact": {"splash_radius": 40},
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {"kind": "flat", "value": 0}
+            },
+            {
+              "type": "apply_buff",
+              "buff": {
+                "slug": "sticky_oil_slow",
+                "duration": 1,
+                "debuff": true,
+                "move_speed_rate": -0.55
+              }
+            },
+            {
+              "type": "spawn_terrain",
+              "kind": "oil",
+              "radius": 40,
+              "fire_life_time": 7,
+              "rounds": 1,
+              "buff": {
+                "slug": "sticky_oil_slow",
+                "duration": 1,
+                "debuff": true,
+                "move_speed_rate": -0.55
+              }
+            }
+          ]
+        }
+      }
     }
   },
   "technologies": {
@@ -103,7 +165,13 @@
     },
     "sticky_oil_bomb": {
       "supply": 100,
-      "deferred": true
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "fire_range_add": 40,
+          "fire_life_time_add": 7
+        }
+      ]
     }
   }
 }

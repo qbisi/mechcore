@@ -492,7 +492,9 @@ impl PackRules {
             if let Some(deployment) = &power.deployment {
                 deployment.validate(&format!("power {slug}"))?;
             }
-            power.effect.validate(self, &format!("power {slug}"))?;
+            power
+                .effect
+                .validate(&self.units, &format!("power {slug}"))?;
         }
 
         for (slug, action) in &self.facility_actions {
@@ -622,28 +624,67 @@ impl PackRules {
     }
 
     fn validate_effect_refs(&self, effect: &Effect, who: &str) -> Result<(), String> {
-        if let Effect::BuffTrigger(trigger) = effect {
-            if let Some(filter) = &trigger.filter {
-                filter.validate(self, who)?;
-            }
-            for excluded in &trigger.buff.exclude_units {
-                if !self.units.contains_key(excluded) {
-                    return Err(format!(
-                        "{who}: buff {:?} exclude_units references unknown unit {excluded:?}",
-                        trigger.buff.slug
-                    ));
+        match effect {
+            Effect::BuffTrigger(trigger) => {
+                if let Some(filter) = &trigger.filter {
+                    filter.validate(self, who)?;
                 }
-            }
-            if let Some(terrain) = &trigger.spawn_terrain {
-                for excluded in &terrain.buff.exclude_units {
+                for excluded in &trigger.buff.exclude_units {
                     if !self.units.contains_key(excluded) {
                         return Err(format!(
-                            "{who}: terrain buff {:?} exclude_units references unknown unit {excluded:?}",
-                            terrain.buff.slug
+                            "{who}: buff {:?} exclude_units references unknown unit {excluded:?}",
+                            trigger.buff.slug
                         ));
                     }
                 }
+                if let Some(terrain) = &trigger.spawn_terrain {
+                    for excluded in &terrain.buff.exclude_units {
+                        if !self.units.contains_key(excluded) {
+                            return Err(format!(
+                                "{who}: terrain buff {:?} exclude_units references unknown unit {excluded:?}",
+                                terrain.buff.slug
+                            ));
+                        }
+                    }
+                }
             }
+            Effect::DamageRule(rule) => {
+                if let DamageRuleAction::SecondarySplash {
+                    apply_buff: Some(buff),
+                    ..
+                } = &rule.action
+                {
+                    for excluded in &buff.exclude_units {
+                        if !self.units.contains_key(excluded) {
+                            return Err(format!(
+                                "{who}: secondary_splash buff {:?} exclude_units references unknown unit {excluded:?}",
+                                buff.slug
+                            ));
+                        }
+                    }
+                }
+            }
+            Effect::Behavior(beh) => {
+                let mut err = None;
+                beh.visit_inline_buffs(|buff| {
+                    if err.is_some() {
+                        return;
+                    }
+                    for excluded in &buff.exclude_units {
+                        if !self.units.contains_key(excluded) {
+                            err = Some(format!(
+                                "{who}: behavior buff {:?} exclude_units references unknown unit {excluded:?}",
+                                buff.slug
+                            ));
+                            return;
+                        }
+                    }
+                });
+                if let Some(e) = err {
+                    return Err(e);
+                }
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -705,6 +746,11 @@ impl PackRules {
                 slugs.insert(b.slug.clone());
             }
         }
+        for tpl in self.behaviors.values() {
+            tpl.visit_buffs(|b| {
+                slugs.insert(b.slug.clone());
+            });
+        }
         for power in self.powers.values() {
             match &power.effect {
                 PowerEffectSpec::Damage { buff: Some(b), .. }
@@ -764,6 +810,9 @@ impl PackRules {
                 record_emp_buff(b, &mut slugs);
             }
         }
+        for tpl in self.behaviors.values() {
+            tpl.visit_buffs(|b| record_emp_buff(b, &mut slugs));
+        }
         for power in self.powers.values() {
             match &power.effect {
                 PowerEffectSpec::Damage { buff: Some(b), .. }
@@ -790,6 +839,20 @@ fn collect_effect_buff_slugs(effects: &[Effect], slugs: &mut BTreeSet<String>) {
                     slugs.insert(slug.clone());
                 }
             }
+            Effect::DamageRule(rule) => {
+                if let DamageRuleAction::SecondarySplash {
+                    apply_buff: Some(buff),
+                    ..
+                } = &rule.action
+                {
+                    slugs.insert(buff.slug.clone());
+                }
+            }
+            Effect::Behavior(beh) => {
+                beh.visit_inline_buffs(|b| {
+                    slugs.insert(b.slug.clone());
+                });
+            }
             _ => {}
         }
     }
@@ -797,11 +860,26 @@ fn collect_effect_buff_slugs(effects: &[Effect], slugs: &mut BTreeSet<String>) {
 
 fn collect_effect_emp_buff_slugs(effects: &[Effect], slugs: &mut BTreeSet<String>) {
     for effect in effects {
-        if let Effect::BuffTrigger(trigger) = effect {
-            record_emp_buff(&trigger.buff, slugs);
-            if let Some(terrain) = &trigger.spawn_terrain {
-                record_emp_buff(&terrain.buff, slugs);
+        match effect {
+            Effect::BuffTrigger(trigger) => {
+                record_emp_buff(&trigger.buff, slugs);
+                if let Some(terrain) = &trigger.spawn_terrain {
+                    record_emp_buff(&terrain.buff, slugs);
+                }
             }
+            Effect::DamageRule(rule) => {
+                if let DamageRuleAction::SecondarySplash {
+                    apply_buff: Some(buff),
+                    ..
+                } = &rule.action
+                {
+                    record_emp_buff(buff, slugs);
+                }
+            }
+            Effect::Behavior(beh) => {
+                beh.visit_inline_buffs(|b| record_emp_buff(b, slugs));
+            }
+            _ => {}
         }
     }
 }
@@ -1788,6 +1866,10 @@ pub struct StatModifiersEffect {
     pub mine_damage_rate: Option<ScalarOrByLevel<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shield_energy_rate: Option<ScalarOrByLevel<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fire_range_add: Option<ScalarOrByLevel<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fire_life_time_add: Option<ScalarOrByLevel<f64>>,
 }
 
 /// Target selection priority policy applied by [`TargetingRuleEffect`].
@@ -1960,13 +2042,19 @@ pub enum DamageRuleAction {
     /// Emits a secondary splash hit around the primary impact center after
     /// primary hit callbacks complete.
     SecondarySplash {
+        #[serde(default)]
         damage: i64,
         splash_radius: f64,
         #[serde(default, skip_serializing_if = "is_false")]
         hits_main_target: bool,
         #[serde(default, skip_serializing_if = "is_false")]
         affected_by_buff: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        apply_buff: Option<Box<BuffSpec>>,
     },
+    /// Spawns ground fire at the primary impact center using the unit's
+    /// summed ground-fire radius and lifetime stats.
+    SpawnGroundFire {},
     /// Schedules delayed chain bounces from the impact position to nearby
     /// unignored enemy targets.
     ChainBounce {
@@ -2039,6 +2127,7 @@ impl DamageRuleEffect {
                 DamageRuleAction::SecondarySplash {
                     damage,
                     splash_radius,
+                    apply_buff,
                     ..
                 },
             ) => {
@@ -2047,12 +2136,21 @@ impl DamageRuleEffect {
                         "{who}: damage_rule secondary_splash damage must be >= 0"
                     ));
                 }
+                if *damage == 0 && apply_buff.is_none() {
+                    return Err(format!(
+                        "{who}: damage_rule secondary_splash with damage == 0 requires apply_buff"
+                    ));
+                }
                 Self::validate_positive_q32(
                     who,
                     "damage_rule.action.splash_radius",
                     *splash_radius,
                 )?;
+                if let Some(buff) = apply_buff {
+                    buff.validate(&format!("{who}.secondary_splash.apply_buff"))?;
+                }
             }
+            (DamageRuleTrigger::OnHit, DamageRuleAction::SpawnGroundFire {}) => {}
             (
                 DamageRuleTrigger::OnHit,
                 DamageRuleAction::ChainBounce {
@@ -2717,6 +2815,8 @@ impl StatModifiersEffect {
             ("flank_travel_time_rate", &self.flank_travel_time_rate),
             ("mine_damage_rate", &self.mine_damage_rate),
             ("shield_energy_rate", &self.shield_energy_rate),
+            ("fire_range_add", &self.fire_range_add),
+            ("fire_life_time_add", &self.fire_life_time_add),
         ] {
             if let Some(src) = value {
                 validate_scalar_or_by_level_f64(who, field, src)?;
@@ -3135,16 +3235,17 @@ impl BattleSkillDeploymentSpec {
     }
 }
 
+fn validate_power_clock(who: &str, field: &str, v: f64) -> Result<(), String> {
+    validate_finite_f64(field, v).map_err(|e| format!("{who}: {e}"))?;
+    if v < 0.0 {
+        return Err(format!("{who}: {field} must be >= 0"));
+    }
+    decimal_to_q32_trunc(v).map_err(|e| format!("{who}.{field}: {e}"))?;
+    Ok(())
+}
+
 impl PowerEffectSpec {
-    fn validate(&self, rules: &PackRules, who: &str) -> Result<(), String> {
-        let validate_nonneg_q32 = |field: &str, v: f64| -> Result<(), String> {
-            validate_finite_f64(field, v).map_err(|e| format!("{who}: {e}"))?;
-            if v < 0.0 {
-                return Err(format!("{who}: {field} must be >= 0"));
-            }
-            decimal_to_q32_trunc(v).map_err(|e| format!("{who}.{field}: {e}"))?;
-            Ok(())
-        };
+    fn validate(&self, units: &BTreeMap<String, UnitSpec>, who: &str) -> Result<(), String> {
         match self {
             Self::Damage {
                 damage,
@@ -3164,10 +3265,10 @@ impl PowerEffectSpec {
                         "{who}: count must be in 1..={MAX_POWER_SUB_EFFECT_COUNT}"
                     ));
                 }
-                validate_nonneg_q32("start_time", *start_time)?;
-                validate_nonneg_q32("move_speed", *move_speed)?;
-                validate_nonneg_q32("move_time", *move_time)?;
-                validate_nonneg_q32("interval", *interval)?;
+                validate_power_clock(who, "start_time", *start_time)?;
+                validate_power_clock(who, "move_speed", *move_speed)?;
+                validate_power_clock(who, "move_time", *move_time)?;
+                validate_power_clock(who, "interval", *interval)?;
                 if let Some(b) = buff {
                     b.validate(who)?;
                 }
@@ -3182,9 +3283,9 @@ impl PowerEffectSpec {
                 if *shield_damage < 0 || i32::try_from(*shield_damage).is_err() {
                     return Err(format!("{who}: shield_damage must be in 0..=i32::MAX"));
                 }
-                validate_nonneg_q32("start_time", *start_time)?;
-                validate_nonneg_q32("move_speed", *move_speed)?;
-                validate_nonneg_q32("move_time", *move_time)?;
+                validate_power_clock(who, "start_time", *start_time)?;
+                validate_power_clock(who, "move_speed", *move_speed)?;
+                validate_power_clock(who, "move_time", *move_time)?;
                 buff.validate(who)?;
             }
             Self::Shield {
@@ -3196,12 +3297,44 @@ impl PowerEffectSpec {
                 if *energy <= 0 || i32::try_from(*energy).is_err() {
                     return Err(format!("{who}: shield energy must be in 1..=i32::MAX"));
                 }
-                validate_nonneg_q32("start_time", *start_time)?;
-                validate_nonneg_q32("move_speed", *move_speed)?;
-                validate_nonneg_q32("move_time", *move_time)?;
+                validate_power_clock(who, "start_time", *start_time)?;
+                validate_power_clock(who, "move_speed", *move_speed)?;
+                validate_power_clock(who, "move_time", *move_time)?;
             }
-            Self::Terrain { buff: Some(b), .. } => b.validate(who)?,
-            Self::Support { unit, .. } if !rules.units.contains_key(unit) => {
+            Self::Terrain {
+                kind,
+                count,
+                rounds,
+                start_time,
+                move_speed,
+                move_time,
+                interval,
+                life_time,
+                fire_life_time,
+                buff,
+            } => {
+                if *count == 0 || *count > MAX_POWER_SUB_EFFECT_COUNT {
+                    return Err(format!(
+                        "{who}: terrain count must be in 1..={MAX_POWER_SUB_EFFECT_COUNT}"
+                    ));
+                }
+                if *rounds == 0 {
+                    return Err(format!("{who}: terrain rounds must be >= 1"));
+                }
+                validate_power_clock(who, "start_time", *start_time)?;
+                validate_power_clock(who, "move_speed", *move_speed)?;
+                validate_power_clock(who, "move_time", *move_time)?;
+                validate_power_clock(who, "interval", *interval)?;
+                validate_power_clock(who, "life_time", *life_time)?;
+                validate_power_clock(who, "fire_life_time", *fire_life_time)?;
+                if *kind == TerrainKind::Oil && decimal_to_q32_trunc(*fire_life_time)? == 0 {
+                    return Err(format!("{who}: oil fire_life_time must quantize to > 0"));
+                }
+                if let Some(b) = buff {
+                    b.validate(who)?;
+                }
+            }
+            Self::Support { unit, .. } if !units.contains_key(unit) => {
                 return Err(format!(
                     "{who}: support power references unknown unit {unit:?}"
                 ));
@@ -4435,9 +4568,47 @@ mod tests {
     }
 
     #[test]
+    fn terrain_power_validates_counts_clocks_and_ignition() {
+        let validate = |json| {
+            let effect: PowerEffectSpec = serde_json::from_value(json).unwrap();
+            effect.validate(&BTreeMap::new(), "zone")
+        };
+        let valid = serde_json::json!({
+            "category":"terrain", "kind":"oil", "count":MAX_POWER_SUB_EFFECT_COUNT,
+            "start_time":0, "fire_life_time":1, "rounds":2
+        });
+        validate(valid.clone()).unwrap();
+        for (field, value) in [
+            ("count", 0),
+            ("count", MAX_POWER_SUB_EFFECT_COUNT + 1),
+            ("rounds", 0),
+            ("fire_life_time", 0),
+        ] {
+            let mut bad = valid.clone();
+            bad[field] = value.into();
+            assert!(validate(bad).unwrap_err().contains(field));
+        }
+        for field in [
+            "start_time",
+            "move_speed",
+            "move_time",
+            "interval",
+            "life_time",
+            "fire_life_time",
+        ] {
+            for value in [-0.01, 1e20] {
+                let mut bad = valid.clone();
+                bad[field] = value.into();
+                assert!(validate(bad).unwrap_err().contains(field));
+            }
+        }
+        let mut bad = valid;
+        bad["buff"] = serde_json::json!({"slug":"slow","duration":-1});
+        assert!(validate(bad).is_err());
+    }
+
+    #[test]
     fn power_spec_validation_enforces_bounds_fail_closed() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        let pack = crate::ModPack::load(dir).expect("load reference pack");
         let parse_power = |json: &str| -> PowerSpec {
             serde_json::from_str(json).unwrap_or_else(|e| panic!("failed to parse {json}: {e}"))
         };
@@ -4445,7 +4616,7 @@ mod tests {
             if let Some(dep) = &spec.deployment {
                 dep.validate("test_power")?;
             }
-            spec.effect.validate(&pack.rules, "test_power")
+            spec.effect.validate(&BTreeMap::new(), "test_power")
         };
         let valid = [
             r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":30},"map_rule":"overlap"},"effect":{"category":"damage","damage":1000,"count":1,"start_time":2,"move_speed":200,"move_time":1}}"#,

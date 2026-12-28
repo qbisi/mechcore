@@ -99,6 +99,15 @@ pub(crate) enum Index {
     InverseLockTarget,
     /// Flat addition to a skill's minimum attack range, in millimetres.
     MinAttackRange,
+    /// Multiplicative range modifier applied in `Channel::Buff` to extra skills
+    /// (e.g. smoke/sandstorm range reductions).
+    ExtraAttackRange,
+    /// Flat addition to direct ground-fire spawn radius on `Channel::Unit`, in
+    /// Q32.32 metres.
+    GroundFireRange,
+    /// Flat addition to direct ground-fire lifetime on `Channel::Unit`, in
+    /// Q32.32 seconds.
+    GroundFireLifeTime,
 }
 
 impl Index {
@@ -115,7 +124,7 @@ impl Index {
     /// Whether this property multiplies by `(1 + enhance)` and then by the
     /// remainder separately rather than combining both into a single factor.
     const fn multiplies_rates_in_turn(self) -> bool {
-        matches!(self, Self::AttackRange)
+        matches!(self, Self::AttackRange | Self::ExtraAttackRange)
     }
 
     /// Whether this property multiplies a Q32.32 representation by
@@ -152,6 +161,9 @@ impl Index {
             Self::ProjectileRandomRange => "projectile random range",
             Self::InverseLockTarget => "lock target inversions",
             Self::MinAttackRange => "minimum attack range",
+            Self::ExtraAttackRange => "extra attack range",
+            Self::GroundFireRange => "ground fire range",
+            Self::GroundFireLifeTime => "ground fire life time",
         }
     }
 }
@@ -468,6 +480,9 @@ fn refuse_fieldless_skill_corrections(skill: &Overlay) -> Result<()> {
         Index::FlatArmor,
         Index::AmplifyDamage,
         Index::RemoteDamage,
+        Index::ExtraAttackRange,
+        Index::GroundFireRange,
+        Index::GroundFireLifeTime,
     ] {
         if skill.aggregate(index).is_some() {
             return Err(Error::new(format!(
@@ -996,6 +1011,44 @@ impl Stats {
         i64::try_from(total).unwrap_or(i64::MAX).max(0)
     }
 
+    /// Active direct ground-fire `(range_q32, life_time_q32)` summed from
+    /// additive entries in the unit overlay, optionally excluding
+    /// technology-sourced entries while technologies are EMP-disabled.
+    pub(crate) fn ground_fire_stats(&self, tech_disabled: bool) -> (i64, i64) {
+        let sum_index = |index: Index| {
+            let mut total = 0_i128;
+            for entry in self.overlays.unit.corrections(index) {
+                if tech_disabled && entry.source == crate::modifier::TECH_MODIFIER_SOURCE {
+                    continue;
+                }
+                if let Correction::Value(add) = entry.correction {
+                    total += i128::from(add);
+                }
+            }
+            i64::try_from(total).unwrap_or(i64::MAX).max(0)
+        };
+        (
+            sum_index(Index::GroundFireRange),
+            sum_index(Index::GroundFireLifeTime),
+        )
+    }
+
+    /// Resolves an extra skill's `(space_units, q32_metres)` attack range from
+    /// its static `base_space` plus any active `Index::ExtraAttackRange` buff
+    /// rates, using the same sequential rate multiplication as `AttackRange`.
+    pub(crate) fn extra_attack_range(&self, base_space: i64) -> Result<(i64, i64)> {
+        let Some(agg) = self.overlays.buff.aggregate(Index::ExtraAttackRange) else {
+            return Ok((base_space, space_to_q32(base_space)));
+        };
+        let scale = |base: i64| -> Result<i64> {
+            let scaled = i128::from(base) * (ONE + agg.enhance) / ONE * agg.remaining / ONE;
+            i64::try_from(scaled).map_err(|_| {
+                Error::new("extra attack range resolved outside the range a number can hold")
+            })
+        };
+        Ok((scale(base_space)?, scale(space_to_q32(base_space))?))
+    }
+
     /// Main skill's resolved attack damage against a target of `against`'s domain.
     pub(crate) const fn attack_damage_against(&self, against: UnitDomain) -> i64 {
         match against {
@@ -1100,6 +1153,14 @@ impl Stats {
                 "the unit overlay has no field for a flat armor rate",
             ));
         }
+        for index in [Index::GroundFireRange, Index::GroundFireLifeTime] {
+            if unit.aggregate(index).is_some_and(Aggregate::rated) {
+                return Err(Error::new(format!(
+                    "the unit overlay has no field for a rate of {}",
+                    index.name()
+                )));
+            }
+        }
         // Unit move-speed additive deltas must be whole metres.
         if unit.aggregate(Index::MoveSpeed).is_some_and(|speed| {
             speed.value % i128::from(crate::rules::SPACE_UNITS_PER_METER_SCALE) != 0
@@ -1115,6 +1176,7 @@ impl Stats {
             Index::SplashRange,
             Index::AmplifyDamage,
             Index::ProjectileLife,
+            Index::ExtraAttackRange,
         ]
         .into_iter()
         .chain(SKILL_VALUES)
@@ -1137,7 +1199,20 @@ impl Stats {
     /// # Errors
     ///
     /// Returns an error when the scaled hit leaves the signed range.
+    #[cfg(test)]
     pub(crate) fn apply_damage_taken_rate(&self, amount: i64, remote: bool) -> Result<(i64, i64)> {
+        self.apply_damage_taken_rate_with_terrain(amount, remote, 0)
+    }
+
+    /// Variant of [`Self::apply_damage_taken_rate`] that also multiplies in
+    /// any active terrain remote damage reduction (`terrain_remote_reduce_q32`,
+    /// negative Q32.32 rate such as `-0.3` from sandstorm) when `remote` is true.
+    pub(crate) fn apply_damage_taken_rate_with_terrain(
+        &self,
+        amount: i64,
+        remote: bool,
+        terrain_remote_reduce_q32: i64,
+    ) -> Result<(i64, i64)> {
         let buff = self
             .overlays
             .buff
@@ -1150,9 +1225,14 @@ impl Stats {
             .unwrap_or_default();
         let mut add = buff.enhance + unit.enhance;
         let mut reduce = buff.remaining * unit.remaining / ONE;
-        if remote && let Some(remote_agg) = self.overlays.unit.aggregate(Index::RemoteDamage) {
-            add += remote_agg.enhance;
-            reduce = reduce * remote_agg.remaining / ONE;
+        if remote {
+            if let Some(remote_agg) = self.overlays.unit.aggregate(Index::RemoteDamage) {
+                add += remote_agg.enhance;
+                reduce = reduce * remote_agg.remaining / ONE;
+            }
+            if terrain_remote_reduce_q32 < 0 {
+                reduce = reduce * (ONE + i128::from(terrain_remote_reduce_q32)).max(0) / ONE;
+            }
         }
         let raised = ((i128::from(amount) << 32) * (ONE + add)) >> 32;
         let taken = i64::try_from(raised >> 32)

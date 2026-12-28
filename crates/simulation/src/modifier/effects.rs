@@ -9,7 +9,7 @@
 
 use mechcore_document::CompiledCatalog;
 use mechcore_modpack::{
-    CompiledBehavior, CompiledBehaviorStatOverlay,
+    CompiledBehavior, CompiledBehaviorBuff, CompiledBehaviorStatOverlay,
     fixed::Q32_ONE,
     pack_rules::{
         BuffDuration, BuffImmunityEffect, BuffSpec, BuffTargetScope, BuffTerrainSpec,
@@ -169,6 +169,8 @@ pub(crate) struct CompiledStatModifier {
     projectile_release_interval_add: Option<Q32Curve>,
     projectile_scatter_radius_add: Option<Q32Curve>,
     projectile_life_rate: Option<Q32Curve>,
+    fire_range_add: Option<Q32Curve>,
+    fire_life_time_add: Option<Q32Curve>,
 }
 
 /// Compiled targeting, air-attack, domain-bias, lock-inversion, and priority rule.
@@ -652,7 +654,9 @@ pub(crate) enum CompiledDamageAction {
         splash_radius: i64,
         hits_main_target: bool,
         affected_by_buff: bool,
+        apply_buff: Option<Box<CompiledBuff>>,
     },
+    SpawnGroundFire,
     ChainBounce {
         select_range_q32: i64,
         preferred_range_q32: i64,
@@ -689,7 +693,9 @@ pub(crate) enum BoundDamageAction {
         splash_radius: i64,
         hits_main_target: bool,
         affected_by_buff: bool,
+        apply_buff: Option<Box<CompiledBuff>>,
     },
+    SpawnGroundFire,
     ChainBounce {
         select_range_q32: i64,
         preferred_range_q32: i64,
@@ -714,7 +720,10 @@ pub(crate) struct BoundDamageRule {
 
 impl CompiledDamageRule {
     /// Validates and quantizes one [`DamageRuleEffect`].
-    pub(crate) fn compile(effect: &DamageRuleEffect) -> std::result::Result<Self, String> {
+    pub(crate) fn compile(
+        effect: &DamageRuleEffect,
+        doc: &CompiledCatalog,
+    ) -> std::result::Result<Self, String> {
         effect.validate("damage_rule")?;
         let action = match &effect.action {
             DamageRuleAction::HealAttacker { ratio } => CompiledDamageAction::HealAttacker {
@@ -737,12 +746,14 @@ impl CompiledDamageRule {
                 splash_radius,
                 hits_main_target,
                 affected_by_buff,
+                apply_buff,
             } => {
-                if *damage == 0 {
-                    return Err(
-                        "zero-damage secondary_splash (buff-only) is not enabled in this simulator stage"
-                            .to_owned(),
-                    );
+                let compiled_buff = apply_buff
+                    .as_deref()
+                    .map(|b| CompiledBuff::compile(b, doc).map(Box::new))
+                    .transpose()?;
+                if *damage == 0 && compiled_buff.is_none() {
+                    return Err("zero-damage secondary_splash requires apply_buff".to_owned());
                 }
                 let splash_radius_space = fixed_to(decimal_to_q32_trunc(*splash_radius)?, METERS);
                 if splash_radius_space <= 0 {
@@ -756,8 +767,10 @@ impl CompiledDamageRule {
                     splash_radius: splash_radius_space,
                     hits_main_target: *hits_main_target,
                     affected_by_buff: *affected_by_buff,
+                    apply_buff: compiled_buff,
                 }
             }
+            DamageRuleAction::SpawnGroundFire {} => CompiledDamageAction::SpawnGroundFire,
             DamageRuleAction::ChainBounce {
                 select_range,
                 preferred_range,
@@ -809,12 +822,15 @@ impl CompiledDamageRule {
                 splash_radius,
                 hits_main_target,
                 affected_by_buff,
+                apply_buff,
             } => BoundDamageAction::SecondarySplash {
                 damage: *damage,
                 splash_radius: *splash_radius,
                 hits_main_target: *hits_main_target,
                 affected_by_buff: *affected_by_buff,
+                apply_buff: apply_buff.clone(),
             },
+            CompiledDamageAction::SpawnGroundFire => BoundDamageAction::SpawnGroundFire,
             CompiledDamageAction::ChainBounce {
                 select_range_q32,
                 preferred_range_q32,
@@ -1175,6 +1191,7 @@ pub(crate) struct CompiledBuff {
     pub(crate) move_speed_value_mm: i64,
     pub(crate) attack_range_value_mm: i64,
     pub(crate) attack_range_rate_q32: i64,
+    pub(crate) extra_attack_range_rate_q32: i64,
     pub(crate) stacking: Option<CompiledBuffStacking>,
 }
 
@@ -1197,12 +1214,6 @@ impl CompiledBuff {
         if spec.current_life_rate != 0.0 {
             return Err(format!(
                 "buff {:?} current_life_rate is not enabled in this simulator stage",
-                spec.slug
-            ));
-        }
-        if spec.extra_attack_range_rate != 0.0 {
-            return Err(format!(
-                "buff {:?} extra_attack_range_rate is not enabled in this simulator stage",
                 spec.slug
             ));
         }
@@ -1257,7 +1268,60 @@ impl CompiledBuff {
             move_speed_value_mm: quantize_mm(spec.move_speed_value)?,
             attack_range_value_mm: quantize_mm(spec.attack_range_value)?,
             attack_range_rate_q32: decimal_to_q32_trunc(spec.attack_range_rate)?,
+            extra_attack_range_rate_q32: decimal_to_q32_trunc(spec.extra_attack_range_rate)?,
             stacking,
+        })
+    }
+
+    /// Resolves a pre-quantized [`CompiledBehaviorBuff`] against `doc`,
+    /// failing closed on unknown buff or excluded-unit slugs.
+    pub(crate) fn from_behavior_buff(
+        b: &CompiledBehaviorBuff,
+        doc: &CompiledCatalog,
+    ) -> std::result::Result<Self, String> {
+        let id = doc
+            .buff_id(&b.slug)
+            .ok_or_else(|| format!("unknown behavior terrain buff slug {:?}", b.slug))?;
+        if b.life_change_rate_q32 != 0 && b.step_time_q32 <= 0 {
+            return Err(format!(
+                "behavior terrain buff {:?} periodic life_change_rate requires step_time > 0",
+                b.slug
+            ));
+        }
+        let mut exclude_unit_types = Vec::with_capacity(b.exclude_units.len());
+        for unit_slug in &b.exclude_units {
+            let unit_id = doc.ids.units.get(unit_slug).copied().ok_or_else(|| {
+                format!(
+                    "behavior terrain buff {:?} exclude_units references unknown unit {unit_slug:?}",
+                    b.slug
+                )
+            })?;
+            exclude_unit_types.push(unit_id);
+        }
+        let to_mm = |raw: i64| if raw == 0 { 0 } else { fixed_to(raw, METERS) };
+        Ok(Self {
+            id,
+            divide: 0,
+            additive: false,
+            permanent: b.permanent,
+            duration_q32: b.duration_q32,
+            step_time_q32: b.step_time_q32,
+            debuff: b.debuff,
+            invincible: b.invincible,
+            disable_technology: b.disable_technology,
+            disable_recover: b.disable_recover,
+            clear_on_emp: b.clear_on_emp,
+            exclude_unit_types,
+            damage_rate_q32: b.damage_rate_q32,
+            amplify_damage_rate_q32: b.amplify_damage_rate_q32,
+            max_life_rate_q32: b.max_life_rate_q32,
+            life_change_rate_q32: b.life_change_rate_q32,
+            move_speed_rate_q32: b.move_speed_rate_q32,
+            move_speed_value_mm: to_mm(b.move_speed_value_q32),
+            attack_range_value_mm: to_mm(b.attack_range_value_q32),
+            attack_range_rate_q32: b.attack_range_rate_q32,
+            extra_attack_range_rate_q32: b.extra_attack_range_rate_q32,
+            stacking: None,
         })
     }
 }
@@ -1755,6 +1819,8 @@ impl CompiledStatModifier {
             && self.projectile_release_interval_add.is_none()
             && self.projectile_scatter_radius_add.is_none()
             && self.projectile_life_rate.is_none()
+            && self.fire_range_add.is_none()
+            && self.fire_life_time_add.is_none()
     }
 
     /// Evaluates overlay corrections and experience-rate adjustment at `level`.
@@ -1835,6 +1901,13 @@ impl CompiledStatModifier {
             push_raw_curve(out, curve, level, Channel::Skill, index);
         }
 
+        for (curve, index) in [
+            (self.fire_range_add.as_ref(), Index::GroundFireRange),
+            (self.fire_life_time_add.as_ref(), Index::GroundFireLifeTime),
+        ] {
+            push_raw_curve(out, curve, level, Channel::Unit, index);
+        }
+
         if let Some(armor) = self
             .armor_add
             .as_ref()
@@ -1855,11 +1928,8 @@ impl CompiledStatModifier {
                 Correction::Value(delta),
             ));
         }
-        if let Some(raw) = self
-            .exp_rate
-            .as_ref()
-            .map(|c| c.at(level))
-            .filter(|&v| v != 0)
+        if let Some(raw) = self.exp_rate.as_ref().map(|rate| rate.at(level))
+            && raw != 0
         {
             *exp_rate = exp_rate.with(raw);
         }
@@ -1996,6 +2066,16 @@ fn compile_unit_fields(
             .transpose()?,
         projectile_life_rate: effect
             .projectile_life_rate
+            .as_ref()
+            .map(Q32Curve::from_decimal)
+            .transpose()?,
+        fire_range_add: effect
+            .fire_range_add
+            .as_ref()
+            .map(Q32Curve::from_decimal)
+            .transpose()?,
+        fire_life_time_add: effect
+            .fire_life_time_add
             .as_ref()
             .map(Q32Curve::from_decimal)
             .transpose()?,
