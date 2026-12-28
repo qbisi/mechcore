@@ -202,6 +202,7 @@ impl Correction {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OverlaySource {
     Module(&'static str),
+    Behavior { unit_id: u64, instance_index: u32 },
 }
 
 impl From<&'static str> for OverlaySource {

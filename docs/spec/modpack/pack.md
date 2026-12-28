@@ -18,7 +18,7 @@
 
 - [`unit.md`](unit.md)：定义 `rules/entities/{units,structures,contraptions}/` 中单位、建筑与装置的静态战斗与经济配置，以及内联 `skill_slots` 与 `technologies`；
 - [`skills.md`](skills.md)：定义内联技能管线（`SkillSpec`）、槽位挂载契约（`SkillSlotSpec`）、统一效果原语（`effects: Effect[]`）与共享结构（`UnitFilter`、`BuffSpec`、`TerrainKind`）；
-- [`fsm.md`](fsm.md)：定义声明式行为扩展的契约定位与准入边界；
+- [`fsm.md`](fsm.md)：定义编译期类型化行为模板（`rules/behaviors/*.json`）与 L3 声明式战斗状态机（`Effect::Behavior`）契约；
 - [`architecture.md`](../simulation/architecture.md)：定义仿真单帧推进序、三通道属性求值、确定性不变量与保真边界；
 - [`layout.md`](../document/layout.md)、[`state.md`](../document/state.md)、[`match.md`](../document/match.md)、[`fight.md`](../document/fight.md)、[`action.md`](../document/action.md)：定义消费 `ModPack` 实体名称与规则的文档格式；
 - [`timeline.md`](../engine/timeline.md)：定义前端回放时间轴如何以语义键关联本规范中的 `assets/` 视觉与本地化清单；
@@ -53,6 +53,8 @@
 │   │   ├── specialists.json          # 专精（specialists）
 │   │   ├── powers.json               # 战场与部署阶段指挥技能（powers）
 │   │   └── facilities.json           # 设施行动（actions）与设施升级链（upgrades）
+│   ├── behaviors/                    # 可选：编译期类型化行为模板（参与 RFC 7396 合并与规则指纹）
+│   │   └── <template>.json
 │   ├── maps/                         # 必填：每物理地图单文件（整米晶体与可选部署区/塔覆写）
 │   │   └── <map>.json
 │   └── modes/                        # 可选（对局模式完整包必填，如 standard_1v1）

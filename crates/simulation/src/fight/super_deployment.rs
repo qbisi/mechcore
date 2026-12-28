@@ -101,9 +101,9 @@ impl Simulation {
 
     /// Advances travel timers, applies 1-second transit healing to living
     /// travelling units, and finishes travel when duration is reached.
-    pub(in crate::fight) fn step_super_deployment(&mut self) {
+    pub(in crate::fight) fn step_super_deployment(&mut self) -> crate::Result<()> {
         if self.super_deployment.is_empty() {
-            return;
+            return Ok(());
         }
         let teams = self
             .super_deployment
@@ -150,9 +150,10 @@ impl Simulation {
                 fpoint_greater_or_equal(travel.travelled_q32, travel.duration_q32)
             };
             if finished {
-                self.finish_travel(team);
+                self.finish_travel(team)?;
             }
         }
+        Ok(())
     }
 
     /// Exits travel and removes a unit when its death callback runs.
@@ -177,7 +178,7 @@ impl Simulation {
     }
 
     /// Activates RVO agents and exits travel for all arriving units on `team`.
-    fn finish_travel(&mut self, team: u32) {
+    fn finish_travel(&mut self, team: u32) -> crate::Result<()> {
         let units = std::mem::take(
             &mut self
                 .super_deployment
@@ -198,7 +199,9 @@ impl Simulation {
             self.rvo.new_agents.insert(unit_id);
             self.rvo.added_units.push(unit_id);
             self.exit_travel(unit_id);
+            self.on_behaviors_unit_arrived(unit_id)?;
         }
+        Ok(())
     }
 
     /// Exits travel for all remaining travelling units on fight end without

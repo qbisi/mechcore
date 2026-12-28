@@ -65,7 +65,15 @@
       "supply": 250,
       "effects": [
         {"type": "stat_modifiers", "max_life_rate": -0.4},
-        {"type": "formation_rvo", "move_radius": 3.4, "near_target_threshold": 25}
+        {"type": "deployment_trait", "trait": "rvo_team_group"},
+        {
+          "type": "behavior",
+          "template": "dynamic_rvo_spacing",
+          "params": {
+            "move_radius": 3.4,
+            "near_target_threshold": 25
+          }
+        }
       ]
     },
     "mechanical_rage": {

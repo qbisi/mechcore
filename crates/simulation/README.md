@@ -31,11 +31,11 @@ deterministic core kernel, and extensible combat subsystems:
   and unified `Attacker` owner view (`mech`, `attacker`), skill state machines
   and delivery pipelines (`skill/`, `projectile`, `sweep`, `control`,
   `underground`), single-pipeline damage resolution (`damage`), reactive
-  damage-pipeline rules and proximity squad-link side tables (`damage_rules`,
-  `squad_link`), timed buff channel, base tower rules, and deployed
-  fortification structures (`buff`, `tower`, `construction`), plus ordered
-  tick-phase and damage/lifecycle hook points where staged capabilities attach
-  via side tables.
+  damage-pipeline rules, proximity squad-link, and minimal L3 state-machine
+  side tables (`damage_rules`, `squad_link`, `behavior`), timed buff channel,
+  base tower rules, and deployed fortification structures (`buff`, `tower`,
+  `construction`), plus ordered tick-phase and damage/lifecycle hook points
+  where staged capabilities attach via side tables.
 - **Optional Cargo features** (all opt-in, `default = []`): `archive` (enables
   on-disk MCFR archive output via `mechcore-mcfr/archive`) and `parallel`
   (enables deterministic Rayon worker parallelism without altering combat
@@ -48,8 +48,9 @@ Public entry points stay stable behind `SimulationCatalog`, `simulate`,
 [architecture.md](../../docs/spec/simulation/architecture.md) defines the
 architectural invariants, tick pipeline order, RNG stream contract, and
 fidelity boundaries; [pack.md](../../docs/spec/modpack/pack.md),
-[unit.md](../../docs/spec/modpack/unit.md), and
-[skills.md](../../docs/spec/modpack/skills.md) define the `ModPack` data
+[unit.md](../../docs/spec/modpack/unit.md),
+[skills.md](../../docs/spec/modpack/skills.md), and
+[fsm.md](../../docs/spec/modpack/fsm.md) define the `ModPack` data
 contracts.
 
 ## Boundaries

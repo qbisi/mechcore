@@ -1,0 +1,43 @@
+{
+  "params": {
+    "move_radius": "meters",
+    "near_target_threshold": "meters"
+  },
+  "initial": "spread",
+  "states": {
+    "spread": {
+      "overlays": [
+        {
+          "type": "rvo_team_radius",
+          "radius": {"param": "move_radius"}
+        }
+      ]
+    },
+    "engaged": {}
+  },
+  "transitions": [
+    {
+      "from": "spread",
+      "on": "on_post_move",
+      "guard": {
+        "kind": "lock_target_edge_distance",
+        "op": "le",
+        "value": {"param": "near_target_threshold"}
+      },
+      "to": "engaged"
+    },
+    {
+      "from": "engaged",
+      "on": "on_post_move",
+      "guard": {
+        "kind": "not",
+        "guard": {
+          "kind": "lock_target_edge_distance",
+          "op": "le",
+          "value": {"param": "near_target_threshold"}
+        }
+      },
+      "to": "spread"
+    }
+  ]
+}

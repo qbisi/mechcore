@@ -612,7 +612,8 @@ impl CompiledCatalog {
     ///
     /// Returns an error if cross-table validation fails.
     pub fn from_pack(pack: &crate::pack::ModPack) -> Result<Self, String> {
-        let behaviors = Arc::new(pack.behaviors.compile_for_rules(&pack.rules)?);
+        let behavior_set = BehaviorSet::from_rules(&pack.rules)?;
+        let behaviors = Arc::new(behavior_set.compile_for_rules(&pack.rules)?);
         let build = pack.manifest.effective_compat_build().to_owned();
         Self::from_parts(
             Arc::clone(&pack.rules),
@@ -2069,7 +2070,10 @@ mod tests {
         assert_eq!(catalog.init_order().air_officers.len(), 1);
         assert!(!catalog.emp_buff_ids().is_empty());
         assert!(catalog.missile_contraption_slug().is_some());
-        assert_eq!(catalog.behaviors.machine_ids().len(), 0);
+        assert_eq!(
+            catalog.behaviors.machine_ids(),
+            &["tech:crawler.loose_formation#2"]
+        );
     }
 
     #[test]

@@ -960,14 +960,10 @@ fn load_rules_tree_from_source(
         );
     }
 
-    // Reject obsolete legacy rules/behaviors/ directory fail-closed.
-    let behaviors_dir = rules_dir.join("behaviors");
-    if source.has_dir(&behaviors_dir) || source.has_file(&behaviors_dir) {
-        return Err(format!(
-            "{}: obsolete legacy rules path {} is not supported in ModPack v2",
-            source.path().display(),
-            behaviors_dir.display()
-        ));
+    // Optional compile-time typed behavior templates (`rules/behaviors/*.json`).
+    if let Some(behaviors) = load_entity_dir(source, &rules_dir.join("behaviors"), false, !is_base)?
+    {
+        assembled.insert("behaviors".to_owned(), Value::Object(behaviors));
     }
 
     // 1. world.json
@@ -1323,9 +1319,10 @@ mod tests {
     }
 
     #[test]
-    fn rejects_legacy_behaviors_dir_capability_and_unit_field() {
+    fn rejects_legacy_behaviors_capability_and_unit_field_and_supports_typed_templates() {
         let tmp = tempfile::tempdir().expect("tempdir");
 
+        // Legacy `behaviors_v2` capability remains strictly rejected.
         let legacy_cap = PackManifest::from_json(
             r#"{"schema_version":2,"id":"legacy_beh","version":"1.0.0","capabilities":["builtin_v2","behaviors_v2"]}"#,
         )
@@ -1335,7 +1332,7 @@ mod tests {
             "{legacy_cap}"
         );
 
-        // Overlay containing legacy rules/behaviors/ fails closed.
+        // Legacy v1-style `{ "machine": {} }` inside rules/behaviors/ fails closed via deny_unknown_fields.
         let legacy_beh_overlay = tmp.path().join("legacy_beh_overlay");
         fs::create_dir_all(legacy_beh_overlay.join("rules/behaviors")).expect("mkdir");
         fs::write(
@@ -1351,18 +1348,7 @@ mod tests {
         let beh_err =
             ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&legacy_beh_overlay])
                 .unwrap_err();
-        assert!(beh_err.contains("rules/behaviors"), "{beh_err}");
-
-        // Base pack containing legacy rules/behaviors/ also fails closed.
-        let legacy_base = tmp.path().join("legacy_beh_base");
-        fs::create_dir_all(legacy_base.join("rules/behaviors")).expect("mkdir");
-        fs::write(
-            legacy_base.join("pack.json"),
-            r#"{"schema_version":2,"kind":"pack","id":"legacy-base","version":"1.0.0"}"#,
-        )
-        .expect("write");
-        let base_beh_err = ModPack::load(&legacy_base).unwrap_err();
-        assert!(base_beh_err.contains("rules/behaviors"), "{base_beh_err}");
+        assert!(beh_err.contains("unknown field `machine`"), "{beh_err}");
 
         // Overlay injecting legacy unit behaviors[] fails closed via deny_unknown_fields.
         let legacy_unit_beh = tmp.path().join("legacy_unit_beh");
@@ -1384,6 +1370,97 @@ mod tests {
             unit_beh_err.contains("unknown field `behaviors`"),
             "{unit_beh_err}"
         );
+    }
+
+    #[test]
+    fn typed_behavior_template_overlays_merge_delete_and_affect_fingerprint() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+
+        let add_tpl = tmp.path().join("add_tpl");
+        fs::create_dir_all(add_tpl.join("rules/behaviors")).expect("mkdir");
+        fs::write(
+            add_tpl.join("pack.json"),
+            r#"{"schema_version":2,"kind":"overlay","id":"add-tpl","version":"1.0.0","extends":"reference"}"#,
+        )
+        .expect("write");
+        fs::write(
+            add_tpl.join("rules/behaviors/custom_stance.json"),
+            r#"{
+                "params": {"bonus": "rate"},
+                "initial": "ready",
+                "states": {"ready": {"overlays": [{"type": "stat_modifiers", "damage_rate": {"param": "bonus"}}]}},
+                "transitions": []
+            }"#,
+        )
+        .expect("write");
+
+        let patch_tpl = tmp.path().join("patch_tpl");
+        fs::create_dir_all(patch_tpl.join("rules/behaviors")).expect("mkdir");
+        fs::write(
+            patch_tpl.join("pack.json"),
+            r#"{"schema_version":2,"kind":"overlay","id":"patch-tpl","version":"1.0.0","extends":"reference"}"#,
+        )
+        .expect("write");
+        fs::write(
+            patch_tpl.join("rules/behaviors/custom_stance.json"),
+            r#"{"emp_policy": "reset"}"#,
+        )
+        .expect("write");
+
+        let delete_tpl = tmp.path().join("delete_tpl");
+        fs::create_dir_all(delete_tpl.join("rules/behaviors")).expect("mkdir");
+        fs::write(
+            delete_tpl.join("pack.json"),
+            r#"{"schema_version":2,"kind":"overlay","id":"delete-tpl","version":"1.0.0","extends":"reference"}"#,
+        )
+        .expect("write");
+        fs::write(
+            delete_tpl.join("rules/behaviors/custom_stance.json"),
+            "null",
+        )
+        .expect("write");
+
+        let base = ModPack::load(repo_packs_dir().join("reference")).expect("base");
+        let with_tpl = ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&add_tpl])
+            .expect("overlay adds typed template");
+        assert!(with_tpl.rules.behaviors.contains_key("custom_stance"));
+        assert_ne!(base.fingerprint, with_tpl.fingerprint);
+
+        let patched = ModPack::load_with_overlays(
+            repo_packs_dir().join("reference"),
+            &[&add_tpl, &patch_tpl],
+        )
+        .expect("overlay patches template via RFC 7396");
+        assert_eq!(
+            patched.rules.behaviors["custom_stance"].emp_policy,
+            crate::behaviors::BehaviorEmpPolicy::Reset
+        );
+        assert_ne!(with_tpl.fingerprint, patched.fingerprint);
+
+        let deleted = ModPack::load_with_overlays(
+            repo_packs_dir().join("reference"),
+            &[&add_tpl, &delete_tpl],
+        )
+        .expect("overlay deletes template with null tombstone");
+        assert!(!deleted.rules.behaviors.contains_key("custom_stance"));
+        assert_eq!(deleted.fingerprint, base.fingerprint);
+
+        // Deleting a template still referenced by a unit technology fails closed.
+        let delete_used = tmp.path().join("delete_used");
+        fs::create_dir_all(delete_used.join("rules/behaviors")).expect("mkdir");
+        fs::write(
+            delete_used.join("pack.json"),
+            r#"{"schema_version":2,"kind":"overlay","id":"delete-used","version":"1.0.0","extends":"reference"}"#,
+        )
+        .expect("write");
+        fs::write(
+            delete_used.join("rules/behaviors/dynamic_rvo_spacing.json"),
+            "null",
+        )
+        .expect("write");
+        let err = ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&delete_used])
+            .unwrap_err();
+        assert!(err.contains("unknown behavior template"), "{err}");
     }
 
     #[test]

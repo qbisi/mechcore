@@ -37,6 +37,7 @@ use crate::{
 };
 
 mod attacker;
+mod behavior;
 mod buff;
 mod building_collide;
 mod building_damage;
@@ -544,8 +545,8 @@ struct Simulation {
     target_priorities: BTreeMap<u64, mechcore_document::pack_rules::TargetPriority>,
     /// Sparse side-table of active per-unit sweep corridor overrides.
     sweep_overrides: BTreeMap<u64, crate::modifier::SweepOverrideSpec>,
-    /// Side-table of dynamic RVO formation spacing and team-radius grouping rules.
-    formation_rvo: FormationRvoSystem,
+    /// Sparse side-table running declarative L3 combat behavior state machines.
+    behaviors: behavior::BehaviorSystem,
     /// Side-table running declarative reactive damage-pipeline rules.
     damage_rules: damage_rules::DamageRuleSystem,
     /// Side-table managing proximity squad-link groups and overlays.
@@ -635,6 +636,7 @@ impl Simulation {
         )]
         let mut target_priorities = BTreeMap::new();
         let mut sweep_overrides = BTreeMap::new();
+        let mut rvo_team_groups = BTreeMap::new();
         for (&unit_id, traits) in &unit_traits {
             if let Some(priority) = traits.target_priority {
                 target_priorities.insert(unit_id, priority);
@@ -642,8 +644,16 @@ impl Simulation {
             if let Some(sweep) = traits.sweep_override {
                 sweep_overrides.insert(unit_id, sweep);
             }
+            if traits.rvo_team_group
+                && let Some(actor) = actors.get(&unit_id)
+                && !actor.placement.travelling
+                && let Ok(team_id) = i32::try_from(actor.rules.unit_type_id)
+                && team_id > 0
+            {
+                rvo_team_groups.insert(unit_id, team_id);
+            }
         }
-        let formation_rvo = FormationRvoSystem::enter(&actors, &unit_traits);
+        let behaviors = behavior::BehaviorSystem::enter(&actors, &layout.behaviors);
         let super_deployment = super_deployment::SuperDeploymentSystem::enter(
             &mut actors,
             &layout.travel_time_rates,
@@ -699,7 +709,7 @@ impl Simulation {
             super_deployment,
             target_priorities,
             sweep_overrides,
-            formation_rvo,
+            behaviors,
             damage_rules,
             squad_links,
             buildings,
@@ -713,6 +723,7 @@ impl Simulation {
             parallelism: crate::Parallelism::Serial,
             rvo: RvoState::new(
                 initial_rvo_units,
+                rvo_team_groups,
                 colliders,
                 passable_constructions,
                 map_crystals,
@@ -758,7 +769,8 @@ impl Simulation {
     pub(in crate::fight) fn prepare_and_enter_fight(&mut self) -> Result<()> {
         self.initialize_presearch_targets()?;
         self.start_squad_links()?;
-        // Future hook: post-presearch behavior activation, interception sorting, shield IDs.
+        self.start_behaviors()?;
+        // Future hook: interception sorting, shield IDs.
         self.snapshot_search_ranges(false);
         Ok(())
     }
@@ -1059,7 +1071,8 @@ impl Simulation {
                 });
         }
         // Pre-core subsystems in deterministic tick order:
-        // Future hooks: tick-start behaviors, periodic buff sources, commander powers, mines.
+        self.step_pre_step_behaviors()?;
+        // Future hooks: periodic buff sources, commander powers, mines.
         self.update_translations(step, &mut events)?;
         // Future hook: carried shield recovery.
         self.update_squad_links()?;
@@ -1111,7 +1124,7 @@ impl Simulation {
                     &target_search_order,
                     &mut events,
                 )?;
-                self.update_formation_rvo(actor_id);
+                self.step_post_move_behaviors(actor_id)?;
                 self.step_actor_rvo_position(actor_id);
                 if buffs_due {
                     self.step_actor_buffs(actor_id, &mut events)?;
@@ -1148,7 +1161,7 @@ impl Simulation {
         // Post-projectile arrivals and deferred lifecycle hooks:
         // Future hook: interceptors before arrival, then post-deployment
         // behaviors, support-unit production, death explosions/summons, rebirths.
-        self.step_super_deployment();
+        self.step_super_deployment()?;
         self.finish_crystal_deaths();
         // Run per-actor death cleanup in shared death order (including towers).
         let mut dead_index = 0;
@@ -1185,6 +1198,7 @@ impl Simulation {
                         .exit_fight_on_death();
                     self.on_damage_rules_unit_dead(unit_id);
                     self.on_squad_link_unit_dead(unit_id)?;
+                    self.on_behaviors_unit_dead(unit_id)?;
                     self.super_deployment_on_dead(unit_id);
                     // Stop control beams owned by the dead unit so targets
                     // release their translation entries on this tick.
@@ -1343,6 +1357,7 @@ impl Simulation {
         self.buffs.dropped.clear();
         // Run battle-end teardown after all tick death callbacks have emitted.
         if self.ready_to_finish() {
+            self.on_behaviors_fight_ending()?;
             self.clear_buffs_as_the_fight_ends(&mut events)?;
             self.score_the_fight()?;
         }
@@ -1550,6 +1565,7 @@ impl Simulation {
     fn stop_fight(&mut self) -> Result<()> {
         self.projectiles.clear();
         let mut ignored = Vec::new();
+        self.on_behaviors_fight_ending()?;
         self.clear_buffs_as_the_fight_ends(&mut ignored)?;
         self.prune_experience();
         self.score_the_fight()

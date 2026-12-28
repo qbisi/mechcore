@@ -68,7 +68,13 @@ pub use assets::{
     ASSETS_SCHEMA_VERSION, AssetLayerInput, AssetRef, AssetsManifest, LoadedAssets,
     MAX_ASSET_FILE_BYTES,
 };
-pub use behaviors::{BehaviorSet, CompiledBehaviorSet};
+pub use behaviors::{
+    BehaviorEffect, BehaviorEmpPolicy, BehaviorHook, BehaviorMachineSpec, BehaviorOwnerKey,
+    BehaviorParamType, BehaviorParamValue, BehaviorSet, BehaviorTemplateRef, BehaviorTemplateSpec,
+    CompareOp, CompiledBehavior, CompiledBehaviorOverlay, CompiledBehaviorSet,
+    CompiledBehaviorStatOverlay, CompiledBehaviorState, CompiledBehaviorTransition, CompiledGuard,
+    CompiledTransitionFrom,
+};
 pub use catalog::{
     NativeFormation, battle_skill_type_from_id, chain_blueprint, chain_officer,
     construction_type_from_id, contraption_kind, contraption_kind_from_id,

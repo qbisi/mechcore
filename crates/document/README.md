@@ -10,7 +10,8 @@ This crate owns
   `PackProfile` resolution (`pack_profile`), RFC 7396 overlay
   merging (including the thin `assets/` file/i18n/visuals container with
   source-pack path rebasing and uniform directory/archive byte reading),
-  clean-room behavior registry placeholder (`behaviors`), `blake3` catalog
+  compile-time typed combat behavior templates and canonical `CompiledBehavior`
+  IR expansion (`behaviors`), `blake3` catalog
   fingerprinting, and compiled catalog schemas
   (`pack`, `pack_archive`, `pack_profile`, `assets`, `behaviors`, `skills`,
   `pack_rules`, `compiled_catalog`, `catalog`),
