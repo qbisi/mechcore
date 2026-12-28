@@ -15,7 +15,7 @@ mod effects;
 use std::collections::{BTreeMap, BTreeSet};
 
 use mechcore_document::{
-    CompiledCatalog,
+    CompiledBehavior, CompiledBehaviorSet, CompiledCatalog,
     fixed::Q32_ONE,
     pack_rules::{DeploymentTraitKind, Effect, EffectCondition, UnitFilter},
     skills::SlotUnlock,
@@ -28,12 +28,13 @@ use crate::{
 };
 
 pub(crate) use effects::{
-    BoundDamageAction, BoundDamageRule, BoundSquadLink, CompiledSquadLinkMode,
+    BoundBehavior, BoundDamageAction, BoundDamageRule, BoundSquadLink, CompiledSquadLinkMode,
     CompiledSweepOverride as SweepOverrideSpec, RuleSourceKind, SquadLinkKey, UnitRuntimeTraits,
+    evaluate_behavior_stat_overlay,
 };
 use effects::{
-    CompiledDamageRule, CompiledFormationRvo, CompiledSquadLink, CompiledStatModifier,
-    CompiledSweepOverride, CompiledTargetingRule,
+    CompiledDamageRule, CompiledSquadLink, CompiledStatModifier, CompiledSweepOverride,
+    CompiledTargetingRule,
 };
 
 /// Overlay source tag written by unit technologies, equipments, specialists,
@@ -52,9 +53,10 @@ struct CompiledTechnologyBody {
     stat_modifiers: Vec<CompiledStatModifier>,
     targeting_rules: Vec<CompiledTargetingRule>,
     sweep_overrides: Vec<CompiledSweepOverride>,
-    formation_rvo: Option<CompiledFormationRvo>,
+    rvo_team_group: bool,
     damage_rules: Vec<CompiledDamageRule>,
     squad_links: Vec<CompiledSquadLink>,
+    behaviors: Vec<CompiledBehavior>,
     free_redeploy: bool,
 }
 
@@ -80,9 +82,10 @@ struct CompiledEquipmentBody {
     allied_auras: Vec<AlliedAura>,
     targeting_rules: Vec<CompiledTargetingRule>,
     sweep_overrides: Vec<CompiledSweepOverride>,
-    formation_rvo: Option<CompiledFormationRvo>,
+    rvo_team_group: bool,
     damage_rules: Vec<CompiledDamageRule>,
     squad_links: Vec<CompiledSquadLink>,
+    behaviors: Vec<CompiledBehavior>,
     free_redeploy: bool,
 }
 
@@ -158,7 +161,10 @@ impl ModifierTable {
                 } else {
                     compile_technology_effects(
                         &format!("technology {unit_slug}.{tech_slug}"),
+                        unit_slug,
+                        tech_slug,
                         &tech.effects,
+                        &doc.behaviors,
                     )
                 };
                 technologies.insert(
@@ -186,8 +192,10 @@ impl ModifierTable {
             } else {
                 compile_equipment_effects(
                     &format!("equipment {slug:?}"),
+                    slug,
                     &equip.effects,
                     &doc.ids.equipments,
+                    &doc.behaviors,
                 )
             };
             equipments.insert(
@@ -310,8 +318,8 @@ impl ModifierTable {
     }
 
     /// Evaluates researched technologies belonging to `unit_slug` at `level`,
-    /// appending overlay entries, reactive damage rules, squad links, updating
-    /// `unit_exp_rate`, and populating side-table runtime `traits`.
+    /// appending overlay entries, reactive damage rules, squad links, combat
+    /// behaviors, updating `unit_exp_rate`, and populating side-table `traits`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn apply_technologies(
         &self,
@@ -324,6 +332,7 @@ impl ModifierTable {
         traits: &mut UnitRuntimeTraits,
         damage_rules: &mut Vec<BoundDamageRule>,
         squad_links: &mut Vec<BoundSquadLink>,
+        behaviors: &mut Vec<BoundBehavior>,
     ) -> Result<()> {
         for &tech_id in tech_ids {
             let Some(entry) = self.technologies.get(&tech_id) else {
@@ -345,8 +354,8 @@ impl ModifierTable {
             for &sweep in &body.sweep_overrides {
                 traits.apply_sweep_override(sweep);
             }
-            if let Some(rvo) = body.formation_rvo {
-                traits.set_formation_rvo(rvo)?;
+            if body.rvo_team_group {
+                traits.rvo_team_group = true;
             }
             out.extend(raw.into_iter().map(|(channel, index, correction)| {
                 let source = if index == Index::FlatArmor && !entry.emp_immune {
@@ -381,14 +390,22 @@ impl ModifierTable {
                     entry.emp_immune,
                 ));
             }
+            for machine in &body.behaviors {
+                behaviors.push(BoundBehavior {
+                    source_kind: RuleSourceKind::Technology,
+                    source_id: tech_id,
+                    emp_immune: entry.emp_immune,
+                    machine: machine.clone(),
+                });
+            }
         }
         Ok(())
     }
 
     /// Evaluates worn equipments for a unit matching `rules` at `level`,
     /// gating conditional modifiers on `same_type_count`, appending overlay
-    /// entries, reactive damage rules, squad links, updating `exp_rate`, and
-    /// populating side-table runtime `traits`.
+    /// entries, reactive damage rules, squad links, combat behaviors, updating
+    /// `exp_rate`, and populating side-table `traits`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn apply_equipments(
         &self,
@@ -401,6 +418,7 @@ impl ModifierTable {
         traits: &mut UnitRuntimeTraits,
         damage_rules: &mut Vec<BoundDamageRule>,
         squad_links: &mut Vec<BoundSquadLink>,
+        behaviors: &mut Vec<BoundBehavior>,
     ) -> Result<()> {
         let category = rules.category();
         for &equip_id in equip_ids {
@@ -429,8 +447,8 @@ impl ModifierTable {
             for &sweep in &body.sweep_overrides {
                 traits.apply_sweep_override(sweep);
             }
-            if let Some(rvo) = body.formation_rvo {
-                traits.set_formation_rvo(rvo)?;
+            if body.rvo_team_group {
+                traits.rvo_team_group = true;
             }
             out.extend(raw.into_iter().map(|(channel, index, correction)| {
                 (
@@ -449,6 +467,14 @@ impl ModifierTable {
                 let decl_index = u16::try_from(decl_idx)
                     .map_err(|_| Error::new("squad_link declaration index exceeds u16"))?;
                 squad_links.push(link.bind(RuleSourceKind::Equipment, equip_id, decl_index, true));
+            }
+            for machine in &body.behaviors {
+                behaviors.push(BoundBehavior {
+                    source_kind: RuleSourceKind::Equipment,
+                    source_id: equip_id,
+                    emp_immune: true,
+                    machine: machine.clone(),
+                });
             }
         }
         Ok(())
@@ -680,9 +706,9 @@ fn compile_specialist_effects(
                     "{who} uses sweep_override effect, which is not enabled on specialists"
                 ));
             }
-            Effect::FormationRvo(_) => {
+            Effect::Behavior(_) => {
                 return Err(format!(
-                    "{who} uses formation_rvo effect, which is not enabled on specialists"
+                    "{who} uses behavior effect, which is not enabled on specialists in this simulator stage"
                 ));
             }
             Effect::DeploymentTrait { .. } => {
@@ -712,8 +738,10 @@ fn compile_specialist_effects(
 
 fn compile_equipment_effects(
     who: &str,
+    slug: &str,
     effects: &[Effect],
     equip_ids: &BTreeMap<String, i32>,
+    compiled_behaviors: &CompiledBehaviorSet,
 ) -> std::result::Result<CompiledEquipmentBody, String> {
     if effects.is_empty() {
         return Err(format!(
@@ -721,7 +749,7 @@ fn compile_equipment_effects(
         ));
     }
     let mut body = CompiledEquipmentBody::default();
-    for effect in effects {
+    for (idx, effect) in effects.iter().enumerate() {
         match effect {
             Effect::StatModifiers(stats) => {
                 let compiled = CompiledStatModifier::compile_for_equipment(stats)
@@ -755,20 +783,15 @@ fn compile_equipment_effects(
                     .map_err(|reason| format!("{who}: {reason}"))?;
                 body.sweep_overrides.push(compiled);
             }
-            Effect::FormationRvo(rvo) => {
-                if body.formation_rvo.is_some() {
-                    return Err(format!(
-                        "{who}: duplicate formation_rvo effect on the same equipment"
-                    ));
-                }
-                let compiled = CompiledFormationRvo::compile(rvo)
-                    .map_err(|reason| format!("{who}: {reason}"))?;
-                body.formation_rvo = Some(compiled);
-            }
             Effect::DeploymentTrait {
                 trait_kind: DeploymentTraitKind::FreeRedeploy,
             } => {
                 body.free_redeploy = true;
+            }
+            Effect::DeploymentTrait {
+                trait_kind: DeploymentTraitKind::RvoTeamGroup,
+            } => {
+                body.rvo_team_group = true;
             }
             Effect::DamageRule(rule) => {
                 let compiled = CompiledDamageRule::compile(rule)
@@ -780,6 +803,14 @@ fn compile_equipment_effects(
                     .map_err(|reason| format!("{who}: {reason}"))?;
                 body.squad_links.push(compiled);
             }
+            Effect::Behavior(_) => {
+                let compiled = compiled_behaviors
+                    .equipment_behavior(slug, idx)
+                    .ok_or_else(|| {
+                        format!("{who} effect[{idx}]: missing pre-compiled behavior IR")
+                    })?;
+                body.behaviors.push(compiled.clone());
+            }
         }
     }
     Ok(body)
@@ -787,7 +818,10 @@ fn compile_equipment_effects(
 
 fn compile_technology_effects(
     who: &str,
+    unit_slug: &str,
+    tech_slug: &str,
     effects: &[Effect],
+    compiled_behaviors: &CompiledBehaviorSet,
 ) -> std::result::Result<CompiledTechnologyBody, String> {
     if effects.is_empty() {
         return Err(format!(
@@ -795,7 +829,7 @@ fn compile_technology_effects(
         ));
     }
     let mut body = CompiledTechnologyBody::default();
-    for effect in effects {
+    for (idx, effect) in effects.iter().enumerate() {
         match effect {
             Effect::StatModifiers(stats) => {
                 let modifier = CompiledStatModifier::compile(stats)
@@ -812,20 +846,15 @@ fn compile_technology_effects(
                     .map_err(|reason| format!("{who}: {reason}"))?;
                 body.sweep_overrides.push(compiled);
             }
-            Effect::FormationRvo(rvo) => {
-                if body.formation_rvo.is_some() {
-                    return Err(format!(
-                        "{who}: duplicate formation_rvo effect on the same technology"
-                    ));
-                }
-                let compiled = CompiledFormationRvo::compile(rvo)
-                    .map_err(|reason| format!("{who}: {reason}"))?;
-                body.formation_rvo = Some(compiled);
-            }
             Effect::DeploymentTrait {
                 trait_kind: DeploymentTraitKind::FreeRedeploy,
             } => {
                 body.free_redeploy = true;
+            }
+            Effect::DeploymentTrait {
+                trait_kind: DeploymentTraitKind::RvoTeamGroup,
+            } => {
+                body.rvo_team_group = true;
             }
             Effect::DamageRule(rule) => {
                 let compiled = CompiledDamageRule::compile(rule)
@@ -836,6 +865,14 @@ fn compile_technology_effects(
                 let compiled = CompiledSquadLink::compile(link)
                     .map_err(|reason| format!("{who}: {reason}"))?;
                 body.squad_links.push(compiled);
+            }
+            Effect::Behavior(_) => {
+                let compiled = compiled_behaviors
+                    .technology_behavior(unit_slug, tech_slug, idx)
+                    .ok_or_else(|| {
+                        format!("{who} effect[{idx}]: missing pre-compiled behavior IR")
+                    })?;
+                body.behaviors.push(compiled.clone());
             }
         }
     }
@@ -895,9 +932,9 @@ fn compile_effect_list(
                     "{who} uses sweep_override effect, which is not enabled on facility actions"
                 ));
             }
-            Effect::FormationRvo(_) => {
+            Effect::Behavior(_) => {
                 return Err(format!(
-                    "{who} uses formation_rvo effect, which is not enabled on facility actions"
+                    "{who} uses behavior effect, which is not enabled on facility actions in this simulator stage"
                 ));
             }
             Effect::DeploymentTrait { .. } => {
@@ -975,6 +1012,7 @@ mod tests {
                 &mut sniper_entries,
                 &mut exp,
                 &mut traits,
+                &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
             )
@@ -1069,6 +1107,7 @@ mod tests {
                     dst,
                     &mut exp,
                     &mut traits,
+                    &mut Vec::new(),
                     &mut Vec::new(),
                     &mut Vec::new(),
                 )
@@ -1317,6 +1356,7 @@ mod tests {
                     &mut traits,
                     &mut Vec::new(),
                     &mut Vec::new(),
+                    &mut Vec::new(),
                 )
                 .unwrap_err()
                 .to_string()
@@ -1421,6 +1461,7 @@ mod tests {
                     &mut traits,
                     &mut Vec::new(),
                     &mut Vec::new(),
+                    &mut Vec::new(),
                 )
                 .unwrap();
             sim.modifiers
@@ -1432,6 +1473,7 @@ mod tests {
                     &mut entries,
                     &mut exp,
                     &mut traits,
+                    &mut Vec::new(),
                     &mut Vec::new(),
                     &mut Vec::new(),
                 )
@@ -1485,6 +1527,7 @@ mod tests {
                 &mut entries,
                 &mut exp,
                 &mut traits,
+                &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
             )
@@ -1790,6 +1833,7 @@ red:
                 &mut traits,
                 &mut Vec::new(),
                 &mut Vec::new(),
+                &mut Vec::new(),
             )
             .unwrap();
         assert_eq!(
@@ -1986,65 +2030,5 @@ red:
             hits_in_first_sweep("  techs: {guardian: [line_sweep]}\n"),
             2
         );
-    }
-
-    #[test]
-    fn reference_formation_rvo_widens_advancing_squad_and_skips_travelling() {
-        use mechcore_mcfr::Recording;
-
-        let mut pack = load_reference_pack();
-        insert_tech(
-            &mut pack,
-            "trooper",
-            "wide_spacing",
-            vec![pack_rules::Effect::FormationRvo(
-                pack_rules::FormationRvoEffect {
-                    move_radius: 6.0,
-                    near_target_threshold: 25.0,
-                },
-            )],
-        );
-        let sim = SimulationCatalog::from_pack(&pack).expect("pack compiles");
-
-        let x_spread = |with_tech: bool, travelling: bool, sample_tick: u32| {
-            let tech_line = if with_tech {
-                "  techs: {trooper: [wide_spacing]}\n"
-            } else {
-                ""
-            };
-            let pos = if travelling {
-                "position: {x: -330, y: 45}, travelling: true"
-            } else {
-                "position: {x: 5, y: -110}"
-            };
-            let yaml = format!(
-                "kind: layout\nround: 2\nseed: 42\nblue:\n{tech_line}  units: [{{name: trooper, index: 0, {pos}}}]\nred:\n  units: [{{name: brawler, index: 0, position: {{x: 5, y: -115}}}}]\n"
-            );
-            let rec = crate::simulate(
-                &sim,
-                &sim.document.parse_layout_yaml(yaml.as_bytes()).unwrap(),
-                crate::Record::Memory,
-                &crate::SimulationOptions::default(),
-            )
-            .unwrap()
-            .recording
-            .unwrap();
-            let state = rec.state(sample_tick.min(rec.terminal_tick())).unwrap();
-            let xs: Vec<i64> = state
-                .live_units
-                .iter()
-                .filter(|u| u.team_id == 0)
-                .map(|u| u.position.x)
-                .collect();
-            *xs.iter().max().unwrap() - *xs.iter().min().unwrap()
-        };
-
-        let base_spread = x_spread(false, false, 60);
-        let wide_spread = x_spread(true, false, 60);
-        assert!(
-            wide_spread > base_spread,
-            "expected FormationRvo to widen advancing squad spread ({wide_spread} vs {base_spread})"
-        );
-        assert_eq!(x_spread(true, true, 200), x_spread(false, true, 200));
     }
 }

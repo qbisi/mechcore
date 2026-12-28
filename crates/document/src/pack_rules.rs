@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
+use crate::behaviors::{BehaviorEffect, BehaviorTemplateSpec};
 use crate::economy::RoundSupply;
 use crate::layout::Position;
 use crate::skills::{SkillSlotRole, SkillSlotSpec, is_valid_skill_slug};
@@ -218,6 +219,9 @@ pub struct PackRules {
     pub facility_actions: BTreeMap<String, FacilityActionSpec>,
     #[serde(default)]
     pub facility_upgrades: BTreeMap<String, FacilityUpgradeSpec>,
+    /// Optional compile-time typed combat behavior templates (`rules/behaviors/*.json`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub behaviors: BTreeMap<String, BehaviorTemplateSpec>,
     pub maps: BTreeMap<String, MapSpec>,
     #[serde(default)]
     pub modes: BTreeMap<String, ModeRulesSpec>,
@@ -329,6 +333,10 @@ impl PackRules {
             return Err("pack rules must define at least one map".to_owned());
         }
 
+        for (slug, tpl) in &self.behaviors {
+            tpl.validate(slug)?;
+        }
+
         for (slug, unit) in &self.units {
             if !is_valid_skill_slug(slug) {
                 return Err(format!("invalid unit slug {slug:?}"));
@@ -364,7 +372,10 @@ impl PackRules {
                     ));
                 }
                 for effect in &tech.effects {
-                    effect.validate(&format!("unit {slug} technology {tech_slug}"))?;
+                    effect.validate_with_templates(
+                        &format!("unit {slug} technology {tech_slug}"),
+                        &self.behaviors,
+                    )?;
                 }
             }
         }
@@ -435,7 +446,7 @@ impl PackRules {
                 filter.validate(self, &format!("equipment {slug}"))?;
             }
             for effect in &equip.effects {
-                effect.validate(&format!("equipment {slug}"))?;
+                effect.validate_with_templates(&format!("equipment {slug}"), &self.behaviors)?;
             }
         }
 
@@ -447,7 +458,7 @@ impl PackRules {
                 filter.validate(self, &format!("specialist {slug}"))?;
             }
             for effect in &spec.effects {
-                effect.validate(&format!("specialist {slug}"))?;
+                effect.validate_with_templates(&format!("specialist {slug}"), &self.behaviors)?;
             }
         }
 
@@ -473,7 +484,8 @@ impl PackRules {
                 filter.validate(self, &format!("facility_action {slug}"))?;
             }
             for effect in &action.effects {
-                effect.validate(&format!("facility_action {slug}"))?;
+                effect
+                    .validate_with_templates(&format!("facility_action {slug}"), &self.behaviors)?;
             }
         }
 
@@ -496,7 +508,10 @@ impl PackRules {
                 ));
             }
             for effect in &upgrade.effects {
-                effect.validate(&format!("facility_upgrade {slug}"))?;
+                effect.validate_with_templates(
+                    &format!("facility_upgrade {slug}"),
+                    &self.behaviors,
+                )?;
             }
         }
 
@@ -1638,23 +1653,15 @@ pub struct SweepOverrideEffect {
     pub width_add: f64,
 }
 
-/// Generic dynamic RVO formation spacing and unit-type grouping modifier
-/// (`type: "formation_rvo"`).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FormationRvoEffect {
-    /// Avoidance radius (metres) used while advancing beyond `near_target_threshold`.
-    pub move_radius: f64,
-    /// Edge-to-edge target distance threshold (metres) below or equal to which
-    /// the unit reverts to its base inner avoidance radius.
-    pub near_target_threshold: f64,
-}
-
-/// Deployment & global identity trait (`type: "deployment_trait"`).
+/// Deployment & static battlefield capability trait (`type: "deployment_trait"`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DeploymentTraitKind {
+    /// Allows free redeployment during the preparation phase.
     FreeRedeploy,
+    /// Non-travelling units join their unit-type RVO avoidance group (`team = unit_type_id`)
+    /// at battle start with default `team_radius = rvo.inner_radius`.
+    RvoTeamGroup,
 }
 
 #[allow(
@@ -1980,13 +1987,13 @@ pub enum Effect {
     StatModifiers(StatModifiersEffect),
     TargetingRule(TargetingRuleEffect),
     SweepOverride(SweepOverrideEffect),
-    FormationRvo(FormationRvoEffect),
     DeploymentTrait {
         #[serde(rename = "trait")]
         trait_kind: DeploymentTraitKind,
     },
     DamageRule(DamageRuleEffect),
     SquadLink(SquadLinkEffect),
+    Behavior(BehaviorEffect),
 }
 
 fn validate_scalar_or_by_level_f64(
@@ -2121,37 +2128,37 @@ impl SweepOverrideEffect {
     }
 }
 
-impl FormationRvoEffect {
-    fn validate(&self, who: &str) -> Result<(), String> {
-        let move_radius_q32 = decimal_to_q32_trunc(self.move_radius)
-            .map_err(|e| format!("{who}.move_radius: {e}"))?;
-        if move_radius_q32 <= 0 {
-            return Err(format!("{who}.move_radius must be > 0"));
-        }
-        let threshold_q32 = decimal_to_q32_trunc(self.near_target_threshold)
-            .map_err(|e| format!("{who}.near_target_threshold: {e}"))?;
-        if threshold_q32 < 0 {
-            return Err(format!("{who}.near_target_threshold must be >= 0"));
-        }
-        Ok(())
-    }
-}
-
 impl Effect {
-    /// Validates finite numeric ranges and structural invariants of an effect.
+    /// Validates finite numeric ranges and structural invariants of an effect
+    /// without external behavior templates (inline behaviors validate standalone).
     ///
     /// # Errors
     ///
     /// Returns an error naming the first violated invariant.
     pub fn validate(&self, who: &str) -> Result<(), String> {
+        let empty = BTreeMap::new();
+        self.validate_with_templates(who, &empty)
+    }
+
+    /// Validates finite numeric ranges, structural invariants, and any
+    /// compile-time behavior template references against `templates`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first violated invariant.
+    pub fn validate_with_templates(
+        &self,
+        who: &str,
+        templates: &BTreeMap<String, BehaviorTemplateSpec>,
+    ) -> Result<(), String> {
         match self {
             Self::StatModifiers(stats) => stats.validate(who),
             Self::TargetingRule(rule) => rule.validate(who),
             Self::SweepOverride(sweep) => sweep.validate(who),
-            Self::FormationRvo(rvo) => rvo.validate(who),
             Self::DeploymentTrait { .. } => Ok(()),
             Self::DamageRule(rule) => rule.validate(who),
             Self::SquadLink(link) => link.validate(who),
+            Self::Behavior(behavior) => behavior.compile(who, templates).map(|_| ()),
         }
     }
 }
@@ -3355,7 +3362,8 @@ mod tests {
             r#"{"type":"targeting_rule","skill_scope":"main","toggle_air_attack":true,"keep_air_attack":true}"#,
             r#"{"type":"targeting_rule","air_range_add":30,"air_score_offset":-30,"air_damage_rate":0.9,"inverse_lock_target":true,"priority":"highest_life"}"#,
             r#"{"type":"sweep_override","perpendicular":false,"reverse":true,"disable_direction_change":true,"length_add":10,"width_add":2}"#,
-            r#"{"type":"formation_rvo","move_radius":3.4,"near_target_threshold":25}"#,
+            r#"{"type":"deployment_trait","trait":"rvo_team_group"}"#,
+            r#"{"type":"behavior","initial":"spread","states":{"spread":{"overlays":[{"type":"rvo_team_radius","radius":3.4}]},"engaged":{}},"transitions":[{"from":"spread","on":"on_post_move","guard":{"kind":"lock_target_edge_distance","op":"le","value":25},"to":"engaged"}]}"#,
         ];
         for raw in cases {
             let effect: Effect = serde_json::from_str(raw).expect("valid effect JSON");
@@ -3375,14 +3383,6 @@ mod tests {
                 ..TargetingRuleEffect::default()
             }),
             Effect::SweepOverride(SweepOverrideEffect::default()),
-            Effect::FormationRvo(FormationRvoEffect {
-                move_radius: 0.0,
-                near_target_threshold: 25.0,
-            }),
-            Effect::FormationRvo(FormationRvoEffect {
-                move_radius: 3.4,
-                near_target_threshold: -1.0,
-            }),
             Effect::StatModifiers(StatModifiersEffect {
                 projectile_count_add: Some(ScalarOrByLevel::ByLevel(Vec::new())),
                 ..StatModifiersEffect::default()

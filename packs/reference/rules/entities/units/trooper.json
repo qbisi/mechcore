@@ -64,6 +64,20 @@
     "rapid_fire": {
       "supply": 200,
       "effects": [{"type": "stat_modifiers", "attack_interval_rate": -0.25}]
+    },
+    "wide_formation": {
+      "supply": 200,
+      "effects": [
+        {"type": "deployment_trait", "trait": "rvo_team_group"},
+        {
+          "type": "behavior",
+          "template": "dynamic_rvo_spacing",
+          "params": {
+            "move_radius": 6,
+            "near_target_threshold": 25
+          }
+        }
+      ]
     }
   }
 }

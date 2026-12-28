@@ -66,6 +66,20 @@
     "heavy_plating": {
       "supply": 200,
       "effects": [{"type": "stat_modifiers", "max_life_rate": 0.5}]
+    },
+    "close_quarters_stance": {
+      "supply": 200,
+      "effects": [
+        {
+          "type": "behavior",
+          "template": "proximity_stance",
+          "params": {
+            "threshold": 25,
+            "damage_rate": 0.5,
+            "move_speed_add": 4
+          }
+        }
+      ]
     }
   }
 }

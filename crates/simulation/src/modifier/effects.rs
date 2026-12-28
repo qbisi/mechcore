@@ -1,6 +1,6 @@
 //! Compilation of `ModPack` v2 effect primitives (`stat_modifiers`,
-//! `targeting_rule`, `sweep_override`, `formation_rvo`, `damage_rule`, and
-//! `squad_link`) into overlay corrections, experience-rate multipliers, and
+//! `targeting_rule`, `sweep_override`, `damage_rule`, `squad_link`, and
+//! `behavior`) into overlay corrections, experience-rate multipliers, and
 //! side-table runtime rules/traits.
 //!
 //! Decimal rule values are quantized to Q32.32 via [`decimal_to_q32_trunc`],
@@ -8,19 +8,20 @@
 //! or out-of-range fields fail closed with descriptive diagnostics.
 
 use mechcore_document::{
+    CompiledBehavior, CompiledBehaviorStatOverlay,
     fixed::Q32_ONE,
     pack_rules::{
         DamageRuleAction, DamageRuleEffect, DamageRuleGuard, DamageRuleTrigger, EffectCondition,
-        EffectSkillScope, FormationRvoEffect, ModifierScope, ScalarOrByLevel, SquadLinkEffect,
-        SquadLinkMode, StatModifiersEffect, SweepOverrideEffect, TargetPriority,
-        TargetingRuleEffect, decimal_to_q32_trunc,
+        EffectSkillScope, ModifierScope, ScalarOrByLevel, SquadLinkEffect, SquadLinkMode,
+        StatModifiersEffect, SweepOverrideEffect, TargetPriority, TargetingRuleEffect,
+        decimal_to_q32_trunc,
     },
 };
 
 pub(crate) use crate::rules::SPACE_UNITS_PER_METER_SCALE as METERS;
 use crate::{
     Error, Result,
-    data::{Channel, Correction, ExperienceRate, Index},
+    data::{Channel, Correction, Entry, ExperienceRate, Index, OverlaySource},
     rules::{AttackPath, UnitConfig, UnitDomain},
 };
 
@@ -375,52 +376,20 @@ impl CompiledSweepOverride {
     }
 }
 
-/// Compiled dynamic RVO formation spacing and team-radius grouping descriptor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct CompiledFormationRvo {
-    pub(crate) move_radius_q32: i64,
-    pub(crate) near_target_threshold_q32: i64,
-}
-
-impl CompiledFormationRvo {
-    /// Compiles one [`FormationRvoEffect`], enforcing positive `move_radius`
-    /// and non-negative `near_target_threshold`.
-    pub(crate) fn compile(effect: &FormationRvoEffect) -> std::result::Result<Self, String> {
-        let move_radius_q32 = decimal_to_q32_trunc(effect.move_radius)?;
-        if move_radius_q32 <= 0 {
-            return Err(format!(
-                "formation_rvo move_radius {} must be > 0",
-                effect.move_radius
-            ));
-        }
-        let near_target_threshold_q32 = decimal_to_q32_trunc(effect.near_target_threshold)?;
-        if near_target_threshold_q32 < 0 {
-            return Err(format!(
-                "formation_rvo near_target_threshold {} must be >= 0",
-                effect.near_target_threshold
-            ));
-        }
-        Ok(Self {
-            move_radius_q32,
-            near_target_threshold_q32,
-        })
-    }
-}
-
 /// Per-placement non-overlay combat traits wired into simulation side tables
 /// (zero fields added to `Actor`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct UnitRuntimeTraits {
     pub(crate) target_priority: Option<TargetPriority>,
     pub(crate) sweep_override: Option<CompiledSweepOverride>,
-    pub(crate) formation_rvo: Option<CompiledFormationRvo>,
+    /// Static capability: non-travelling units join their unit-type RVO group
+    /// (`team = unit_type_id`) at battle start with default `rvo.inner_radius`.
+    pub(crate) rvo_team_group: bool,
 }
 
 impl UnitRuntimeTraits {
     pub(crate) const fn is_empty(&self) -> bool {
-        self.target_priority.is_none()
-            && self.sweep_override.is_none()
-            && self.formation_rvo.is_none()
+        self.target_priority.is_none() && self.sweep_override.is_none() && !self.rvo_team_group
     }
 
     pub(crate) fn set_target_priority(&mut self, priority: TargetPriority) -> Result<()> {
@@ -442,16 +411,6 @@ impl UnitRuntimeTraits {
         }
     }
 
-    pub(crate) fn set_formation_rvo(&mut self, rvo: CompiledFormationRvo) -> Result<()> {
-        if self.formation_rvo.is_some() {
-            return Err(Error::new(
-                "multiple formation_rvo modifiers on the same unit are not supported",
-            ));
-        }
-        self.formation_rvo = Some(rvo);
-        Ok(())
-    }
-
     /// Validates that runtime traits are compatible with `rules` (fail-closed).
     pub(crate) fn validate(&self, rules: &UnitConfig) -> Result<()> {
         if let Some(sweep) = self.sweep_override {
@@ -470,6 +429,161 @@ impl UnitRuntimeTraits {
             }
         }
         Ok(())
+    }
+}
+
+/// Formation-bound compiled L3 combat behavior machine attached to a unit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BoundBehavior {
+    pub(crate) source_kind: RuleSourceKind,
+    pub(crate) source_id: i32,
+    pub(crate) emp_immune: bool,
+    pub(crate) machine: CompiledBehavior,
+}
+
+/// Converts a compiled reversible behavior state stat overlay into tagged
+/// `Channel::Unit` / `Channel::Skill` entries owned by `source`.
+pub(crate) fn evaluate_behavior_stat_overlay(
+    stats: CompiledBehaviorStatOverlay,
+    source: OverlaySource,
+    out: &mut Vec<(Channel, Entry)>,
+) {
+    for (raw, channel, index) in [
+        (stats.max_life_rate_q32, Channel::Unit, Index::MaxLife),
+        (stats.move_speed_rate_q32, Channel::Unit, Index::MoveSpeed),
+        (stats.damage_rate_q32, Channel::Skill, Index::AttackDamage),
+        (
+            stats.attack_range_rate_q32,
+            Channel::Skill,
+            Index::AttackRange,
+        ),
+        (
+            stats.attack_interval_rate_q32,
+            Channel::Skill,
+            Index::AttackInterval,
+        ),
+        (
+            stats.projectile_life_rate_q32,
+            Channel::Skill,
+            Index::ProjectileLife,
+        ),
+    ] {
+        push_behavior_rate(out, raw, source, channel, index);
+    }
+
+    for (raw, channel, index) in [
+        (stats.move_speed_add_q32, Channel::Unit, Index::MoveSpeed),
+        (
+            stats.attack_range_add_q32,
+            Channel::Skill,
+            Index::AttackRange,
+        ),
+        (
+            stats.splash_range_add_q32,
+            Channel::Skill,
+            Index::SplashRange,
+        ),
+        (
+            stats.min_attack_range_add_q32,
+            Channel::Skill,
+            Index::MinAttackRange,
+        ),
+        (
+            stats.projectile_speed_add_q32,
+            Channel::Skill,
+            Index::ProjectileSpeed,
+        ),
+        (
+            stats.projectile_scatter_radius_add_q32,
+            Channel::Skill,
+            Index::ProjectileRandomRange,
+        ),
+    ] {
+        push_behavior_meters(out, raw, source, channel, index);
+    }
+
+    for (raw, channel, index) in [
+        (stats.armor_add, Channel::Unit, Index::FlatArmor),
+        (
+            stats.attack_interval_add_q32,
+            Channel::Skill,
+            Index::AttackInterval,
+        ),
+        (
+            stats.projectile_count_add,
+            Channel::Skill,
+            Index::ProjectileCount,
+        ),
+        (
+            stats.projectile_release_interval_add_q32,
+            Channel::Skill,
+            Index::ProjectileDuration,
+        ),
+    ] {
+        push_behavior_raw(out, raw, source, channel, index);
+    }
+}
+
+fn push_behavior_rate(
+    out: &mut Vec<(Channel, Entry)>,
+    raw: Option<i64>,
+    source: OverlaySource,
+    channel: Channel,
+    index: Index,
+) {
+    let Some(v) = raw.filter(|&x| x != 0) else {
+        return;
+    };
+    let correction = if v > 0 {
+        Correction::Rate { add: v, reduce: 0 }
+    } else {
+        Correction::Rate { add: 0, reduce: -v }
+    };
+    out.push((
+        channel,
+        Entry {
+            index,
+            source,
+            correction,
+        },
+    ));
+}
+
+fn push_behavior_meters(
+    out: &mut Vec<(Channel, Entry)>,
+    raw: Option<i64>,
+    source: OverlaySource,
+    channel: Channel,
+    index: Index,
+) {
+    if let Some(v) = raw.filter(|&x| x != 0) {
+        out.push((
+            channel,
+            Entry {
+                index,
+                source,
+                correction: Correction::Value(fixed_to(v, METERS)),
+            },
+        ));
+    }
+}
+
+fn push_behavior_raw(
+    out: &mut Vec<(Channel, Entry)>,
+    raw: Option<i64>,
+    source: OverlaySource,
+    channel: Channel,
+    index: Index,
+) {
+    if let Some(v) = raw.filter(|&x| x != 0) {
+        out.push((
+            channel,
+            Entry {
+                index,
+                source,
+                correction: Correction::Value(v),
+            },
+        ));
     }
 }
 

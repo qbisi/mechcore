@@ -27,7 +27,7 @@
 #             vanguard_module (unit_squad_count_le), dominator_module (other_allies aura), deployment_module (free_redeploy)
 #   - Track 4B: generic targeting_rule (air-attack toggle/keep, domain range/score/damage bias, highest_life),
 #               weapon delivery stat overrides & inverse_lock_target (multi-attack/burst, siege_mode),
-#               sweep_override (vertical_sweep), formation_rvo (loose_formation), and jump_drive (free_redeploy)
+#               sweep_override (vertical_sweep), L3 behavior + rvo_team_group (loose_formation), and jump_drive (free_redeploy)
 #   - Track 4A: flat armor (armor_add), unified reactive damage_rule (heal_attacker, execute,
 #               percent_remaining_life, secondary_splash, chain_bounce), and proximity squad_link
 #               (share_damage, scale_damage), plus 2 Phase 4 cross-track combo fights

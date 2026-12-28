@@ -12,7 +12,9 @@ use mechcore_document::{NativeFormation, SidePlan};
 use crate::{
     Error, Result,
     data::{Channel, Entry, ExperienceRate, Stats},
-    modifier::{BoundDamageRule, BoundSquadLink, CompiledSquadLinkMode, UnitRuntimeTraits},
+    modifier::{
+        BoundBehavior, BoundDamageRule, BoundSquadLink, CompiledSquadLinkMode, UnitRuntimeTraits,
+    },
     rules::{UnitConfig, UnitConfigs},
 };
 
@@ -78,6 +80,9 @@ pub(crate) struct CompiledLayout {
     /// Per-formation bound proximity squad-link rules keyed by
     /// `(team, formation_index)` (populated only for formations with links).
     pub(crate) squad_links: BTreeMap<(u32, i32), Vec<BoundSquadLink>>,
+    /// Per-formation bound L3 combat behavior machines keyed by
+    /// `(team, formation_index)` (populated only for formations with behaviors).
+    pub(crate) behaviors: BTreeMap<(u32, i32), Vec<BoundBehavior>>,
 }
 
 impl CompiledLayout {
@@ -98,6 +103,7 @@ impl CompiledLayout {
                 .default_map_id(),
             damage_rules: BTreeMap::new(),
             squad_links: BTreeMap::new(),
+            behaviors: BTreeMap::new(),
         }
     }
 }
@@ -218,6 +224,7 @@ fn compile_plan_with_units(
     let mut tower_levels = BTreeMap::new();
     let mut damage_rules = BTreeMap::new();
     let mut squad_links = BTreeMap::new();
+    let mut behaviors = BTreeMap::new();
 
     for (name, team, side) in sides {
         refuse_deferred_side_features(name, side, catalog, &mut refused);
@@ -232,25 +239,11 @@ fn compile_plan_with_units(
             travel_time_rates.insert(team, rate);
         }
 
-        let mut type_counts: BTreeMap<&str, usize> = BTreeMap::new();
-        for formation in &side.units {
-            *type_counts.entry(formation.type_name.as_str()).or_default() += 1;
-        }
-        let side_equipments: Vec<(usize, &[i32])> = side
-            .units
-            .iter()
-            .map(|formation| {
-                let count = type_counts
-                    .get(formation.type_name.as_str())
-                    .copied()
-                    .unwrap_or(0);
-                (count, formation.equipment.as_slice())
-            })
-            .collect();
+        let side_equipments = side_equipment_summary(side);
 
         for (index, formation) in side.units.iter().enumerate() {
             let same_type_count = side_equipments[index].0;
-            if let Some((placement, traits, formation_rules, formation_links)) = compile_formation(
+            if let Some(compiled) = compile_formation(
                 name,
                 team,
                 index,
@@ -263,16 +256,19 @@ fn compile_plan_with_units(
                 &mut refused,
             ) {
                 let placement_index = placements.len();
-                let key = (placement.team, placement.formation_index);
-                if !formation_rules.is_empty() {
-                    damage_rules.insert(key, formation_rules);
+                let key = (compiled.placement.team, compiled.placement.formation_index);
+                if !compiled.damage_rules.is_empty() {
+                    damage_rules.insert(key, compiled.damage_rules);
                 }
-                if !formation_links.is_empty() {
-                    squad_links.insert(key, formation_links);
+                if !compiled.squad_links.is_empty() {
+                    squad_links.insert(key, compiled.squad_links);
                 }
-                placements.push(placement);
-                if !traits.is_empty() {
-                    placement_traits.insert(placement_index, traits);
+                if !compiled.behaviors.is_empty() {
+                    behaviors.insert(key, compiled.behaviors);
+                }
+                placements.push(compiled.placement);
+                if !compiled.traits.is_empty() {
+                    placement_traits.insert(placement_index, compiled.traits);
                 }
             }
         }
@@ -313,8 +309,26 @@ fn compile_plan_with_units(
                 .unwrap_or_else(|| catalog.document.default_map_id()),
             damage_rules,
             squad_links,
+            behaviors,
         },
     ))
+}
+
+fn side_equipment_summary(side: &SidePlan) -> Vec<(usize, &[i32])> {
+    let mut type_counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for formation in &side.units {
+        *type_counts.entry(formation.type_name.as_str()).or_default() += 1;
+    }
+    side.units
+        .iter()
+        .map(|formation| {
+            let count = type_counts
+                .get(formation.type_name.as_str())
+                .copied()
+                .unwrap_or(0);
+            (count, formation.equipment.as_slice())
+        })
+        .collect()
 }
 
 fn formations_of(
@@ -398,6 +412,14 @@ fn tower_strengthen_levels(side: &SidePlan) -> Result<Vec<u8>> {
         .collect()
 }
 
+struct CompiledFormation {
+    placement: Placement,
+    traits: UnitRuntimeTraits,
+    damage_rules: Vec<BoundDamageRule>,
+    squad_links: Vec<BoundSquadLink>,
+    behaviors: Vec<BoundBehavior>,
+}
+
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn compile_formation(
     side_name: &str,
@@ -410,12 +432,7 @@ fn compile_formation(
     side: &SidePlan,
     catalog: &crate::SimulationCatalog,
     refused: &mut Refusals,
-) -> Option<(
-    Placement,
-    UnitRuntimeTraits,
-    Vec<BoundDamageRule>,
-    Vec<BoundSquadLink>,
-)> {
+) -> Option<CompiledFormation> {
     if !matches!(formation.native, NativeFormation::Unit(_)) {
         refused.push(format!(
             "side {side_name} holds a placement that is not a unit"
@@ -443,6 +460,7 @@ fn compile_formation(
     let mut traits = UnitRuntimeTraits::default();
     let mut damage_rules = Vec::new();
     let mut squad_links = Vec::new();
+    let mut behaviors = Vec::new();
 
     // Preserve exact overlay insertion order: specialists (incl. expanded
     // chain blueprints) -> unit technologies -> active worn equipments ->
@@ -472,6 +490,7 @@ fn compile_formation(
                 &mut traits,
                 &mut damage_rules,
                 &mut squad_links,
+                &mut behaviors,
             )
             .map_err(|error| error.context(format!("side {side_name}"))),
     );
@@ -488,6 +507,7 @@ fn compile_formation(
                 &mut traits,
                 &mut damage_rules,
                 &mut squad_links,
+                &mut behaviors,
             )
             .map_err(|error| error.context(format!("side {side_name}"))),
     );
@@ -569,8 +589,8 @@ fn compile_formation(
     };
 
     let (world_x, world_z, rotation) = world_placement(&catalog.document, formation.position, team);
-    Some((
-        Placement {
+    Some(CompiledFormation {
+        placement: Placement {
             team,
             unit_id: 0,
             formation_id: 0,
@@ -605,7 +625,8 @@ fn compile_formation(
         traits,
         damage_rules,
         squad_links,
-    ))
+        behaviors,
+    })
 }
 
 /// Converts a side-local placement coordinate to world space (red mirrored
@@ -876,10 +897,18 @@ red:
                 .get(unit_slug)
                 .unwrap_or_else(|| panic!("missing unit config for {unit_slug}"));
             let base = Stats::of(rules).unwrap();
-            let (mut corrections, mut unit_exp, mut traits, mut damage_rules, mut squad_links) = (
+            let (
+                mut corrections,
+                mut unit_exp,
+                mut traits,
+                mut damage_rules,
+                mut squad_links,
+                mut behaviors,
+            ) = (
                 Vec::new(),
                 ExperienceRate::default(),
                 UnitRuntimeTraits::default(),
+                Vec::new(),
                 Vec::new(),
                 Vec::new(),
             );
@@ -895,6 +924,7 @@ red:
                     &mut traits,
                     &mut damage_rules,
                     &mut squad_links,
+                    &mut behaviors,
                 )
                 .unwrap_or_else(|err| panic!("{unit_slug}.{tech_slug} failed to apply: {err}"));
             traits
@@ -907,10 +937,11 @@ red:
                 || unit_exp != ExperienceRate::default()
                 || !traits.is_empty()
                 || !damage_rules.is_empty()
-                || !squad_links.is_empty();
+                || !squad_links.is_empty()
+                || !behaviors.is_empty();
             assert!(
                 changed,
-                "{unit_slug}.{tech_slug} did not change any derived stat, exp rate, trait, rule, or link"
+                "{unit_slug}.{tech_slug} did not change any derived stat, exp rate, trait, rule, link, or behavior"
             );
 
             // Also verify level-2 per-level curves stay valid.
@@ -925,6 +956,7 @@ red:
                     &mut lv2_corrections,
                     &mut ExperienceRate::default(),
                     &mut UnitRuntimeTraits::default(),
+                    &mut Vec::new(),
                     &mut Vec::new(),
                     &mut Vec::new(),
                 )
@@ -1002,6 +1034,7 @@ red:
                     &mut corrections,
                     &mut exp_rate,
                     &mut traits,
+                    &mut Vec::new(),
                     &mut Vec::new(),
                     &mut Vec::new(),
                 )
