@@ -1,0 +1,418 @@
+//! Action execution, healing, and team-collapse helpers for [`BehaviorSystem`].
+
+use mechcore_mcfr::{Event, EventPayload, ObjectKind, ObjectRef, UnitDeathReason};
+use mechcore_modpack::{
+    BehaviorCollapseReason, CompiledBehaviorAction, pack_rules::ScalarOrByLevel,
+};
+
+use crate::{
+    Error, Result,
+    fight::{
+        math::{native_q32_magnitude, q32_to_space_rounded, space_to_q32},
+        terrain,
+    },
+    rules::UnitDomain,
+};
+
+use super::{
+    BehaviorHookContext, DamageHit, EffectTarget, FightActorRef, HitKind, NATIVE_LOGIC_DELTA_Q32,
+    Provider, Reach, Simulation, Struck, event,
+};
+
+fn eval_int_curve(curve: &ScalarOrByLevel<i64>, level: i64) -> i64 {
+    match curve {
+        ScalarOrByLevel::Scalar(v) => *v,
+        ScalarOrByLevel::ByLevel(rows) => {
+            let idx = usize::try_from(level.saturating_sub(1)).unwrap_or(0);
+            rows.get(idx).or_else(|| rows.last()).copied().unwrap_or(0)
+        }
+    }
+}
+
+impl Simulation {
+    #[allow(clippy::too_many_lines)]
+    pub(super) fn execute_behavior_actions(
+        &mut self,
+        unit_id: u64,
+        idx: usize,
+        actions: &[CompiledBehaviorAction],
+        ctx: BehaviorHookContext,
+        mut events: Option<&mut Vec<Event>>,
+        mut struck: Option<&mut Struck>,
+    ) -> Result<()> {
+        for action in actions {
+            match action {
+                CompiledBehaviorAction::SetCounter { value } => {
+                    self.behaviors.instances.get_mut(&unit_id).unwrap()[idx].counter = *value;
+                }
+                CompiledBehaviorAction::AddCounter { by } => {
+                    let inst = &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
+                    inst.counter = inst.counter.saturating_add(*by);
+                }
+                CompiledBehaviorAction::SetCounterLinear { base, step } => {
+                    let inst = &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
+                    inst.counter = base.saturating_add(inst.cycles.saturating_mul(*step));
+                }
+                CompiledBehaviorAction::AddCycles { by } => {
+                    let inst = &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
+                    inst.cycles = inst.cycles.saturating_add(*by);
+                }
+                CompiledBehaviorAction::SpawnTemporaryShield { radius_q32, energy } => {
+                    let level = self.behaviors.instances[&unit_id][idx].level;
+                    let resolved_energy = eval_int_curve(energy, level);
+                    let _ = self.spawn_temporary_shield(unit_id, *radius_q32, resolved_energy)?;
+                }
+                CompiledBehaviorAction::SetTimer { slot, value_q32 } => {
+                    let inst = &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
+                    *inst.timer_mut(*slot) = *value_q32;
+                }
+                CompiledBehaviorAction::AdvanceTimer { slot } => {
+                    let inst = &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
+                    let timer = inst.timer_mut(*slot);
+                    *timer = timer.saturating_add(NATIVE_LOGIC_DELTA_Q32);
+                }
+                CompiledBehaviorAction::HealSelf {
+                    life_rate_q32,
+                    flat,
+                } => {
+                    self.heal_unit_by_rate_and_flat(
+                        unit_id,
+                        *life_rate_q32,
+                        *flat,
+                        events.as_deref_mut(),
+                    )?;
+                }
+                CompiledBehaviorAction::HealArea {
+                    range_q32,
+                    flat_heal,
+                    max_life_rate_q32,
+                    units_only,
+                    include_air,
+                    include_enemies,
+                } => {
+                    let level = self.behaviors.instances[&unit_id][idx].level;
+                    let flat = eval_int_curve(flat_heal, level);
+                    self.execute_heal_area(
+                        unit_id,
+                        *range_q32,
+                        flat,
+                        *max_life_rate_q32,
+                        *units_only,
+                        *include_air,
+                        *include_enemies,
+                        events.as_deref_mut(),
+                    )?;
+                }
+                CompiledBehaviorAction::RecycleWreckageHeal => {
+                    if let BehaviorHookContext::HitTargetDied {
+                        dead_max_life,
+                        recycle_share_count,
+                        ..
+                    } = ctx
+                    {
+                        let share = i64::try_from(recycle_share_count.max(1)).unwrap_or(1);
+                        let heal_amount = (dead_max_life / share).max(1);
+                        self.heal_unit_by_amount(unit_id, heal_amount, events.as_deref_mut())?;
+                    }
+                }
+                CompiledBehaviorAction::DetonateTarget {
+                    damage_base,
+                    range_q32,
+                    include_allies,
+                    scale_with_modifiers,
+                } => {
+                    if let BehaviorHookContext::LethalHit {
+                        killed_unit_id,
+                        source_team,
+                        ..
+                    } = ctx
+                        && let Some(out_events) = events.as_deref_mut()
+                    {
+                        let amount = if *scale_with_modifiers {
+                            self.apply_tower_debuff_damage_rate(unit_id, *damage_base)?
+                        } else {
+                            *damage_base
+                        };
+                        let (killed_x, killed_z, killed_domain) = {
+                            let killed = &self.actors[&killed_unit_id];
+                            (killed.x_q32, killed.z_q32, killed.domain)
+                        };
+                        let attacker_team = self.actors[&unit_id].placement.team;
+                        let det_hit = DamageHit {
+                            cause: None,
+                            source: Some(ObjectRef::new(ObjectKind::Unit, unit_id)),
+                            source_team,
+                            team: attacker_team,
+                            effect: if *include_allies {
+                                EffectTarget::Both
+                            } else {
+                                EffectTarget::Opponent
+                            },
+                            amount,
+                            provider: Provider::Skill { melee: false },
+                            projectile: None,
+                            skill_slot: None,
+                            aimed: None,
+                            center_q32: (killed_x, killed_z),
+                            center_y_q32: None,
+                            strikes_buildings: true,
+                            splash_radius: q32_to_space_rounded(*range_q32),
+                            reach: Reach::Domain(killed_domain),
+                            skill_damage: None,
+                            kind: HitKind::SecondarySplash,
+                            shield: None,
+                        };
+                        let det_struck = self.perform_damage(det_hit, out_events)?;
+                        if let Some(outer_struck) = struck.as_deref_mut() {
+                            outer_struck.ends.extend(det_struck.ends);
+                        }
+                    }
+                }
+                CompiledBehaviorAction::CollapseTeamIfLastAnchor { reason } => {
+                    self.execute_collapse_team_if_last_anchor(unit_id, idx, *reason);
+                }
+                CompiledBehaviorAction::SpawnTerrain {
+                    kind,
+                    radius_q32,
+                    life_time_q32,
+                    rounds,
+                    remote_damage_reduction_q32,
+                    buff,
+                } => {
+                    if *kind == mechcore_modpack::pack_rules::TerrainKind::Oil {
+                        return Err(Error::new("behavior spawn_terrain does not support oil"));
+                    }
+                    let (owner_ref, team_id, x_q32, z_q32) = {
+                        let actor = &self.actors[&unit_id];
+                        (
+                            actor.object_ref(),
+                            actor.placement.team,
+                            actor.x_q32,
+                            actor.z_q32,
+                        )
+                    };
+                    let compiled_buff = buff
+                        .as_deref()
+                        .map(|b| {
+                            crate::modifier::CompiledBuff::from_behavior_buff(b, &self.document)
+                                .map_err(Error::new)
+                        })
+                        .transpose()?;
+                    self.spawn_terrain(terrain::TerrainSpawn {
+                        source: owner_ref,
+                        origin: mechcore_mcfr::TerrainOrigin::Unit { owner: owner_ref },
+                        team_id,
+                        terrain_type: terrain::map_terrain_type(*kind),
+                        position_q32: (x_q32, 0, z_q32),
+                        radius_q32: *radius_q32,
+                        life_time_q32: *life_time_q32,
+                        fire_life_time_q32: None,
+                        remote_damage_reduction_q32: *remote_damage_reduction_q32,
+                        buff: compiled_buff,
+                        spec_rounds: rounds.unwrap_or(1),
+                        elapsed_rounds: 0,
+                        cut_by_shields: false,
+                        converted: false,
+                        initial_grid: None,
+                    })?;
+                }
+                CompiledBehaviorAction::ClearTerrain {
+                    radius_q32,
+                    add_collision_radius,
+                    kinds,
+                } => {
+                    let (x_q32, z_q32, eff_radius_q32) = {
+                        let actor = &self.actors[&unit_id];
+                        let extra = if *add_collision_radius {
+                            space_to_q32(actor.rules.collision_radius())
+                        } else {
+                            0
+                        };
+                        (actor.x_q32, actor.z_q32, radius_q32.saturating_add(extra))
+                    };
+                    self.clear_terrains_in_radius((x_q32, z_q32), eff_radius_q32, kinds);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn heal_unit_by_rate_and_flat(
+        &mut self,
+        target_id: u64,
+        life_rate_q32: i64,
+        flat: i64,
+        events: Option<&mut Vec<Event>>,
+    ) -> Result<()> {
+        let Some(max_life) = self
+            .actors
+            .get(&target_id)
+            .filter(|a| a.alive())
+            .map(|a| a.stats.max_life())
+        else {
+            return Ok(());
+        };
+        let rate_part = (i128::from(max_life) * i128::from(life_rate_q32)) >> 32;
+        let heal_raw =
+            i64::try_from(rate_part.saturating_add(i128::from(flat))).unwrap_or(i64::MAX);
+        self.heal_unit_by_amount(target_id, heal_raw, events)
+    }
+
+    fn heal_unit_by_amount(
+        &mut self,
+        target_id: u64,
+        amount: i64,
+        events: Option<&mut Vec<Event>>,
+    ) -> Result<()> {
+        if amount <= 0 || self.is_recover_disabled(target_id) {
+            return Ok(());
+        }
+        let Some(actor) = self.actors.get_mut(&target_id) else {
+            return Ok(());
+        };
+        if !actor.alive() {
+            return Ok(());
+        }
+        let missing = actor.stats.max_life().saturating_sub(actor.life).max(0);
+        let actual = amount.min(missing);
+        if actual <= 0 {
+            return Ok(());
+        }
+        let Some(out_events) = events else {
+            return Err(Error::new(
+                "behavior healing action invoked in a hook context without an event sink",
+            ));
+        };
+        actor.life = actor.life.saturating_add(actual);
+        let target_ref = actor.object_ref();
+        out_events.push(event(
+            None,
+            None,
+            None,
+            Some(target_ref),
+            EventPayload::Healing {
+                amount: i32::try_from(actual).map_err(|_| Error::new("heal amount exceeds i32"))?,
+            },
+        ));
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn execute_heal_area(
+        &mut self,
+        healer_id: u64,
+        range_q32: i64,
+        flat_heal: i64,
+        max_life_rate_q32: i64,
+        units_only: bool,
+        include_air: bool,
+        include_enemies: bool,
+        mut events: Option<&mut Vec<Event>>,
+    ) -> Result<()> {
+        let (healer_team, healer_x_q32, healer_z_q32) = {
+            let healer = &self.actors[&healer_id];
+            (healer.placement.team, healer.x_q32, healer.z_q32)
+        };
+        if !units_only {
+            return Err(Error::new(
+                "heal_area with units_only: false (building healing) is not supported in this simulator stage",
+            ));
+        }
+        let mut target_units = Vec::new();
+        for (team, candidates) in self.target_search_order() {
+            if !include_enemies && team != healer_team {
+                continue;
+            }
+            for candidate in candidates {
+                if let FightActorRef::Unit(target_id) = candidate {
+                    let target = &self.actors[&target_id];
+                    if !target.alive()
+                        || self.is_travelling(target_id)
+                        || (!include_air && target.domain == UnitDomain::Air)
+                    {
+                        continue;
+                    }
+                    let dist_q32 = native_q32_magnitude(
+                        target.x_q32.saturating_sub(healer_x_q32),
+                        target.z_q32.saturating_sub(healer_z_q32),
+                    )
+                    .saturating_sub(space_to_q32(target.rules.collision_radius()));
+                    if dist_q32 <= range_q32 {
+                        target_units.push(target_id);
+                    }
+                }
+            }
+        }
+        for target_id in target_units {
+            self.heal_unit_by_rate_and_flat(
+                target_id,
+                max_life_rate_q32,
+                flat_heal,
+                events.as_deref_mut(),
+            )?;
+        }
+        Ok(())
+    }
+
+    fn execute_collapse_team_if_last_anchor(
+        &mut self,
+        unit_id: u64,
+        idx: usize,
+        reason: BehaviorCollapseReason,
+    ) {
+        let Some(anchor_team) = self.behaviors.anchor_teams.remove(&(unit_id, idx)) else {
+            return;
+        };
+        if let Some(anchors) = self.behaviors.team_anchors.get_mut(&anchor_team) {
+            anchors.remove(&(unit_id, idx));
+            if !anchors.is_empty() {
+                return;
+            }
+        }
+        let victims: Vec<u64> = self
+            .units_in_update_order()
+            .into_iter()
+            .filter(|&uid| {
+                uid != unit_id
+                    && self
+                        .actors
+                        .get(&uid)
+                        .is_some_and(|a| a.alive() && a.placement.team == anchor_team)
+            })
+            .collect();
+        let death_reason = match reason {
+            BehaviorCollapseReason::DominionCore => UnitDeathReason::DominionCore,
+        };
+        let source_ref = Some(ObjectRef::new(ObjectKind::Unit, unit_id));
+        for victim_id in victims {
+            let (position, was_turned) = {
+                let actor = self
+                    .actors
+                    .get_mut(&victim_id)
+                    .expect("collapse victim exists");
+                if !actor.alive() {
+                    continue;
+                }
+                actor.life = 0;
+                (
+                    actor.recorded_position(),
+                    actor.placement.team != actor.original_team,
+                )
+            };
+            if was_turned {
+                self.turned_fallen.push(victim_id);
+            }
+            self.on_actor_dead(victim_id);
+            self.fallen_buildings.push(event(
+                Some(ObjectRef::new(ObjectKind::Unit, victim_id)),
+                source_ref,
+                Some(anchor_team),
+                None,
+                EventPayload::UnitDied {
+                    position,
+                    reason: death_reason,
+                },
+            ));
+        }
+    }
+}

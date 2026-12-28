@@ -1,0 +1,466 @@
+//! Reversible state-overlay application, retraction, and atomic transition
+//! helpers for [`BehaviorSystem`].
+
+use mechcore_mcfr::Visibility;
+use mechcore_modpack::{BehaviorVisibility, CompiledBehaviorOverlay};
+
+use crate::{
+    Error, Result,
+    data::{Channel, Correction, Entry, Index, OverlaySource},
+    modifier::evaluate_behavior_stat_overlay,
+};
+
+use super::{InstanceLifecycle, Simulation};
+
+const fn to_mcfr_visibility(vis: BehaviorVisibility) -> Visibility {
+    match vis {
+        BehaviorVisibility::Normal => Visibility::Normal,
+        BehaviorVisibility::Stealth => Visibility::Stealth,
+    }
+}
+
+fn overlay_has_stats(overlay: &CompiledBehaviorOverlay) -> bool {
+    matches!(
+        overlay,
+        CompiledBehaviorOverlay::StatModifiers(_)
+            | CompiledBehaviorOverlay::ScaledStatModifiers { .. }
+    )
+}
+
+pub(super) fn state_has_scaled_stats(overlays: &[CompiledBehaviorOverlay]) -> bool {
+    overlays
+        .iter()
+        .any(|ov| matches!(ov, CompiledBehaviorOverlay::ScaledStatModifiers { .. }))
+}
+
+fn push_scaled_damage_rate(
+    out: &mut Vec<(Channel, Entry)>,
+    damage_rate_per_counter_q32: i64,
+    counter: i32,
+    source: OverlaySource,
+) {
+    let rate = damage_rate_per_counter_q32.saturating_mul(i64::from(counter));
+    if rate == 0 {
+        return;
+    }
+    let correction = if rate > 0 {
+        Correction::Rate {
+            add: rate,
+            reduce: 0,
+        }
+    } else {
+        Correction::Rate {
+            add: 0,
+            reduce: -rate,
+        }
+    };
+    out.push((
+        Channel::Skill,
+        Entry {
+            index: Index::AttackDamage,
+            source,
+            correction,
+        },
+    ));
+}
+
+impl Simulation {
+    fn refresh_behavior_actor_stats(&mut self, unit_id: u64) -> Result<()> {
+        let travelling = self.is_travelling(unit_id);
+        let actor = self
+            .actors
+            .get_mut(&unit_id)
+            .expect("behavior owner exists");
+        actor.refresh_life_data()?;
+        if i32::try_from(actor.stats.max_life()).is_err() || i32::try_from(actor.life).is_err() {
+            return Err(Error::new(format!(
+                "unit {unit_id}: behavior overlay resolved life outside i32 range"
+            )));
+        }
+        if !travelling {
+            actor.rvo_max_speed_q32 = actor.stats.move_speed_q32();
+        }
+        Ok(())
+    }
+
+    /// Re-evaluates all stat overlays (`StatModifiers` and `ScaledStatModifiers`)
+    /// for the currently active state of `(unit_id, idx)` after `counter` changed.
+    pub(super) fn refresh_behavior_stat_overlays(
+        &mut self,
+        unit_id: u64,
+        idx: usize,
+    ) -> Result<()> {
+        let (overlays, counter) = {
+            let inst = &self.behaviors.instances[&unit_id][idx];
+            (
+                inst.machine.states[inst.current_state].overlays.clone(),
+                inst.counter,
+            )
+        };
+        let instance_index =
+            u32::try_from(idx).map_err(|_| Error::new("behavior instance index exceeds u32"))?;
+        let source = OverlaySource::Behavior {
+            unit_id,
+            instance_index,
+        };
+        let mut entries = Vec::new();
+        for overlay in overlays {
+            match overlay {
+                CompiledBehaviorOverlay::StatModifiers(stats) => {
+                    evaluate_behavior_stat_overlay(&stats, source, &mut entries);
+                }
+                CompiledBehaviorOverlay::ScaledStatModifiers {
+                    damage_rate_per_counter_q32,
+                } => {
+                    push_scaled_damage_rate(
+                        &mut entries,
+                        damage_rate_per_counter_q32,
+                        counter,
+                        source,
+                    );
+                }
+                _ => {}
+            }
+        }
+        let actor = self
+            .actors
+            .get_mut(&unit_id)
+            .expect("behavior owner exists");
+        actor.stats.overlays.channel(Channel::Unit).withdraw(source);
+        actor
+            .stats
+            .overlays
+            .channel(Channel::Skill)
+            .withdraw(source);
+        for (channel, entry) in entries {
+            actor.stats.overlays.channel(channel).write(entry);
+        }
+        self.refresh_behavior_actor_stats(unit_id)
+    }
+
+    /// Atomically swaps state overlays from `current_state` to `next_state`
+    /// with at most one [`Actor::refresh_life_data`] call, preventing double
+    /// rounding loss when `max_life` is unchanged across states.
+    #[allow(clippy::too_many_lines)]
+    pub(super) fn transition_behavior_overlays(
+        &mut self,
+        unit_id: u64,
+        idx: usize,
+        next_state: usize,
+    ) -> Result<bool> {
+        let (was_applied, counter, old_overlays, new_overlays) = {
+            let inst = &self.behaviors.instances[&unit_id][idx];
+            (
+                inst.overlays_applied(),
+                inst.counter,
+                inst.machine.states[inst.current_state].overlays.clone(),
+                inst.machine.states[next_state].overlays.clone(),
+            )
+        };
+        let instance_index =
+            u32::try_from(idx).map_err(|_| Error::new("behavior instance index exceeds u32"))?;
+        let source = OverlaySource::Behavior {
+            unit_id,
+            instance_index,
+        };
+        let mut new_rvo_radius = None;
+        let mut new_visibility = None;
+        let mut new_team_anchor = false;
+        let mut new_entries = Vec::new();
+        for overlay in new_overlays {
+            match overlay {
+                CompiledBehaviorOverlay::RvoTeamRadius { radius_q32 } => {
+                    if let Some(&(owner, _)) = self.behaviors.active_rvo_radius.get(&unit_id)
+                        && owner != idx
+                    {
+                        return Err(Error::new(format!(
+                            "unit {unit_id}: conflicting simultaneous rvo_team_radius overlays from behavior instances {owner} and {idx}"
+                        )));
+                    }
+                    new_rvo_radius = Some(radius_q32);
+                }
+                CompiledBehaviorOverlay::Visibility { visibility } => {
+                    if let Some(&(owner, _)) = self.behaviors.active_visibility.get(&unit_id)
+                        && owner != idx
+                    {
+                        return Err(Error::new(format!(
+                            "unit {unit_id}: conflicting simultaneous visibility overlays from behavior instances {owner} and {idx}"
+                        )));
+                    }
+                    new_visibility = Some(visibility);
+                }
+                CompiledBehaviorOverlay::TeamAnchor => {
+                    new_team_anchor = true;
+                }
+                CompiledBehaviorOverlay::StatModifiers(stats) => {
+                    evaluate_behavior_stat_overlay(&stats, source, &mut new_entries);
+                }
+                CompiledBehaviorOverlay::ScaledStatModifiers {
+                    damage_rate_per_counter_q32,
+                } => {
+                    push_scaled_damage_rate(
+                        &mut new_entries,
+                        damage_rate_per_counter_q32,
+                        counter,
+                        source,
+                    );
+                }
+            }
+        }
+        let had_old_stats = was_applied && old_overlays.iter().any(overlay_has_stats);
+        let stats_changed = had_old_stats || !new_entries.is_empty();
+        if stats_changed {
+            let actor = self
+                .actors
+                .get_mut(&unit_id)
+                .expect("behavior owner exists");
+            if had_old_stats {
+                actor.stats.overlays.channel(Channel::Unit).withdraw(source);
+                actor
+                    .stats
+                    .overlays
+                    .channel(Channel::Skill)
+                    .withdraw(source);
+            }
+            for (channel, entry) in new_entries {
+                actor.stats.overlays.channel(channel).write(entry);
+            }
+            self.refresh_behavior_actor_stats(unit_id)?;
+        }
+        if was_applied
+            && self
+                .behaviors
+                .active_rvo_radius
+                .get(&unit_id)
+                .is_some_and(|&(owner, _)| owner == idx)
+        {
+            self.behaviors.active_rvo_radius.remove(&unit_id);
+        }
+        if let Some(radius_q32) = new_rvo_radius {
+            self.behaviors
+                .active_rvo_radius
+                .insert(unit_id, (idx, radius_q32));
+        }
+        if was_applied
+            && let Some(&(owner, old_vis)) = self.behaviors.active_visibility.get(&unit_id)
+            && owner == idx
+            && new_visibility.is_none()
+        {
+            self.behaviors.active_visibility.remove(&unit_id);
+            let actor = self
+                .actors
+                .get_mut(&unit_id)
+                .expect("behavior owner exists");
+            if actor.visibility == to_mcfr_visibility(old_vis) {
+                actor.visibility = Visibility::Normal;
+            }
+        }
+        if let Some(vis) = new_visibility {
+            self.behaviors.active_visibility.insert(unit_id, (idx, vis));
+            self.actors
+                .get_mut(&unit_id)
+                .expect("behavior owner exists")
+                .visibility = to_mcfr_visibility(vis);
+        }
+        if was_applied
+            && !new_team_anchor
+            && let Some(team) = self.behaviors.anchor_teams.remove(&(unit_id, idx))
+            && let Some(anchors) = self.behaviors.team_anchors.get_mut(&team)
+        {
+            anchors.remove(&(unit_id, idx));
+        }
+        if new_team_anchor && !self.behaviors.anchor_teams.contains_key(&(unit_id, idx)) {
+            let team = self.actors[&unit_id].placement.team;
+            self.behaviors
+                .team_anchors
+                .entry(team)
+                .or_default()
+                .insert((unit_id, idx));
+            self.behaviors.anchor_teams.insert((unit_id, idx), team);
+        }
+        let inst = &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
+        inst.current_state = next_state;
+        inst.lifecycle = InstanceLifecycle::Active {
+            overlays_applied: true,
+        };
+        Ok(stats_changed)
+    }
+
+    pub(super) fn apply_behavior_overlays(&mut self, unit_id: u64, idx: usize) -> Result<bool> {
+        let (already_applied, counter, overlays) = {
+            let inst = &self.behaviors.instances[&unit_id][idx];
+            (
+                inst.overlays_applied(),
+                inst.counter,
+                inst.machine.states[inst.current_state].overlays.clone(),
+            )
+        };
+        if already_applied {
+            return Ok(false);
+        }
+        let instance_index =
+            u32::try_from(idx).map_err(|_| Error::new("behavior instance index exceeds u32"))?;
+        let source = OverlaySource::Behavior {
+            unit_id,
+            instance_index,
+        };
+        let mut new_rvo_radius = None;
+        let mut new_visibility = None;
+        let mut new_team_anchor = false;
+        let mut entries = Vec::new();
+        for overlay in overlays {
+            match overlay {
+                CompiledBehaviorOverlay::RvoTeamRadius { radius_q32 } => {
+                    if let Some(&(owner, _)) = self.behaviors.active_rvo_radius.get(&unit_id)
+                        && owner != idx
+                    {
+                        return Err(Error::new(format!(
+                            "unit {unit_id}: conflicting simultaneous rvo_team_radius overlays from behavior instances {owner} and {idx}"
+                        )));
+                    }
+                    new_rvo_radius = Some(radius_q32);
+                }
+                CompiledBehaviorOverlay::Visibility { visibility } => {
+                    if let Some(&(owner, _)) = self.behaviors.active_visibility.get(&unit_id)
+                        && owner != idx
+                    {
+                        return Err(Error::new(format!(
+                            "unit {unit_id}: conflicting simultaneous visibility overlays from behavior instances {owner} and {idx}"
+                        )));
+                    }
+                    new_visibility = Some(visibility);
+                }
+                CompiledBehaviorOverlay::TeamAnchor => {
+                    new_team_anchor = true;
+                }
+                CompiledBehaviorOverlay::StatModifiers(stats) => {
+                    evaluate_behavior_stat_overlay(&stats, source, &mut entries);
+                }
+                CompiledBehaviorOverlay::ScaledStatModifiers {
+                    damage_rate_per_counter_q32,
+                } => {
+                    push_scaled_damage_rate(
+                        &mut entries,
+                        damage_rate_per_counter_q32,
+                        counter,
+                        source,
+                    );
+                }
+            }
+        }
+        let stats_changed = !entries.is_empty();
+        if stats_changed {
+            let actor = self
+                .actors
+                .get_mut(&unit_id)
+                .expect("behavior owner exists");
+            for (channel, entry) in entries {
+                actor.stats.overlays.channel(channel).write(entry);
+            }
+            self.refresh_behavior_actor_stats(unit_id)?;
+        }
+        if let Some(radius_q32) = new_rvo_radius {
+            self.behaviors
+                .active_rvo_radius
+                .insert(unit_id, (idx, radius_q32));
+        }
+        if let Some(vis) = new_visibility {
+            self.behaviors.active_visibility.insert(unit_id, (idx, vis));
+            self.actors
+                .get_mut(&unit_id)
+                .expect("behavior owner exists")
+                .visibility = to_mcfr_visibility(vis);
+        }
+        if new_team_anchor {
+            let team = self.actors[&unit_id].placement.team;
+            self.behaviors
+                .team_anchors
+                .entry(team)
+                .or_default()
+                .insert((unit_id, idx));
+            self.behaviors.anchor_teams.insert((unit_id, idx), team);
+        }
+        self.behaviors.instances.get_mut(&unit_id).unwrap()[idx].lifecycle =
+            InstanceLifecycle::Active {
+                overlays_applied: true,
+            };
+        Ok(stats_changed)
+    }
+
+    pub(super) fn retract_behavior_overlays(&mut self, unit_id: u64, idx: usize) -> Result<bool> {
+        let (applied, overlays) = {
+            let inst = &self.behaviors.instances[&unit_id][idx];
+            (
+                inst.overlays_applied(),
+                inst.machine.states[inst.current_state].overlays.clone(),
+            )
+        };
+        if !applied {
+            return Ok(false);
+        }
+        let mut had_stats = false;
+        for overlay in overlays {
+            match overlay {
+                CompiledBehaviorOverlay::RvoTeamRadius { .. } => {
+                    if self
+                        .behaviors
+                        .active_rvo_radius
+                        .get(&unit_id)
+                        .is_some_and(|&(owner, _)| owner == idx)
+                    {
+                        self.behaviors.active_rvo_radius.remove(&unit_id);
+                    }
+                }
+                CompiledBehaviorOverlay::Visibility { .. } => {
+                    if let Some(&(owner, old_vis)) = self.behaviors.active_visibility.get(&unit_id)
+                        && owner == idx
+                    {
+                        self.behaviors.active_visibility.remove(&unit_id);
+                        let actor = self
+                            .actors
+                            .get_mut(&unit_id)
+                            .expect("behavior owner exists");
+                        if actor.visibility == to_mcfr_visibility(old_vis) {
+                            actor.visibility = Visibility::Normal;
+                        }
+                    }
+                }
+                CompiledBehaviorOverlay::TeamAnchor => {
+                    if let Some(team) = self.behaviors.anchor_teams.remove(&(unit_id, idx))
+                        && let Some(anchors) = self.behaviors.team_anchors.get_mut(&team)
+                    {
+                        anchors.remove(&(unit_id, idx));
+                    }
+                }
+                CompiledBehaviorOverlay::StatModifiers(_)
+                | CompiledBehaviorOverlay::ScaledStatModifiers { .. } => {
+                    had_stats = true;
+                }
+            }
+        }
+        if had_stats {
+            let instance_index = u32::try_from(idx)
+                .map_err(|_| Error::new("behavior instance index exceeds u32"))?;
+            let source = OverlaySource::Behavior {
+                unit_id,
+                instance_index,
+            };
+            let actor = self
+                .actors
+                .get_mut(&unit_id)
+                .expect("behavior owner exists");
+            actor.stats.overlays.channel(Channel::Unit).withdraw(source);
+            actor
+                .stats
+                .overlays
+                .channel(Channel::Skill)
+                .withdraw(source);
+            self.refresh_behavior_actor_stats(unit_id)?;
+        }
+        self.behaviors.instances.get_mut(&unit_id).unwrap()[idx].lifecycle =
+            InstanceLifecycle::Active {
+                overlays_applied: false,
+            };
+        Ok(had_stats)
+    }
+}

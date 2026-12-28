@@ -15,9 +15,11 @@ This crate owns
   overlay merging, and uniform directory/`.mpack` file byte reading (`assets`),
 - zero-ID `ModPack` v2 rule schemas, inline skill pipelines, shared value
   types, deterministic ID resolution, semantic bindings, and `blake3` catalog
-  fingerprinting (`pack_rules`, `skills`, `types`),
-- compile-time typed combat behavior templates (`rules/behaviors/*.json`) and
-  canonical `CompiledBehavior` IR expansion (`behaviors`), and
+  fingerprinting (`pack_rules/{mod,world,entities,effects,tactics,modes,compat}`,
+  `skills`, `types`),
+- compile-time typed combat behavior templates (`rules/behaviors/*.json`),
+  unified `ParamSlot`-parameterized AST, and canonical `CompiledBehavior` IR
+  expansion (`behaviors/{mod,schema,compile}`), and
 - deterministic Q32.32 fixed-point arithmetic shared by pack compilation and
   combat simulation (`fixed`).
 

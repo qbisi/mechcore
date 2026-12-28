@@ -1,0 +1,906 @@
+//! Clean-room `ModPack` v2 rules schema, decimal-to-Q32 quantization,
+//! compatibility ID/alias maps, and deterministic ID synthesis.
+//!
+//! Implements the runtime rules schema specified in `docs/spec/modpack/pack.md`,
+//! `docs/spec/modpack/unit.md`, and `docs/spec/modpack/skills.md`.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+
+use crate::behaviors::BehaviorTemplateSpec;
+use crate::skills::is_valid_skill_slug;
+
+mod compat;
+mod effects;
+mod entities;
+mod modes;
+mod tactics;
+#[cfg(test)]
+mod tests;
+mod world;
+
+pub use compat::*;
+pub use effects::*;
+pub use entities::*;
+pub use modes::*;
+pub use tactics::*;
+pub use world::*;
+
+/// Current supported `ModPack` rules schema version.
+pub const PACK_RULES_SCHEMA_VERSION: u32 = 2;
+
+/// `2^32` as exact IEEE-754 `f64` for Q32.32 scaling.
+const Q32_SCALE: f64 = 4_294_967_296.0;
+
+/// Maximum magnitude in Q32.32 that fits safely in `i64`.
+const Q32_MAX_ABS: f64 = 2_147_483_647.0;
+
+// ============================================================================
+// Serde helpers
+// ============================================================================
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+pub(super) fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+pub(super) fn is_true(v: &bool) -> bool {
+    *v
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+pub(super) fn is_zero_i32(v: &i32) -> bool {
+    *v == 0
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+pub(super) fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+pub(super) fn is_zero_f64(v: &f64) -> bool {
+    *v == 0.0
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+pub(super) fn is_one_f64(v: &f64) -> bool {
+    (*v - 1.0).abs() == 0.0
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+pub(super) fn is_one_u32(v: &u32) -> bool {
+    *v == 1
+}
+
+pub(super) const fn default_true() -> bool {
+    true
+}
+
+pub(super) const fn default_one_u32() -> u32 {
+    1
+}
+
+pub(super) const fn default_one_f64() -> f64 {
+    1.0
+}
+
+pub(super) const fn default_schema_version() -> u32 {
+    PACK_RULES_SCHEMA_VERSION
+}
+
+// ============================================================================
+// Decimal -> Q32.32 Quantization
+// ============================================================================
+
+/// Validates that a JSON decimal field is finite.
+///
+/// # Errors
+///
+/// Returns an error if `v` is `NaN` or infinite.
+pub fn validate_finite_f64(field: &str, v: f64) -> Result<f64, String> {
+    if !v.is_finite() {
+        return Err(format!("non-finite decimal value in `{field}`"));
+    }
+    Ok(v)
+}
+
+/// Converts a readable decimal rule value to a Q32.32 fixed-point integer by
+/// scaling by `2^32` and truncating toward zero (`trunc(v * 2^32) as i64`).
+///
+/// # Errors
+///
+/// Returns an error if `v` is non-finite or overflows signed Q32.32.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "explicit range guard ensures scaled value fits in i64"
+)]
+pub fn decimal_to_q32_trunc(v: f64) -> Result<i64, String> {
+    if !v.is_finite() || v.abs() > Q32_MAX_ABS {
+        return Err(format!("decimal value {v} out of Q32.32 range"));
+    }
+    Ok((v * Q32_SCALE).trunc() as i64)
+}
+
+/// Converts a readable decimal rule value to a Q32.32 fixed-point integer by
+/// scaling by `2^32` and rounding half away from zero (`round(v * 2^32) as i64`).
+///
+/// # Errors
+///
+/// Returns an error if `v` is non-finite or overflows signed Q32.32.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "explicit range guard ensures scaled value fits in i64"
+)]
+pub fn decimal_to_q32_round(v: f64) -> Result<i64, String> {
+    if !v.is_finite() || v.abs() > Q32_MAX_ABS {
+        return Err(format!("decimal value {v} out of Q32.32 range"));
+    }
+    Ok((v * Q32_SCALE).round() as i64)
+}
+
+/// Converts an integer metre or unit value to Q32.32 (`v << 32`).
+#[must_use]
+pub const fn int_to_q32(v: i64) -> i64 {
+    v << 32
+}
+
+// ============================================================================
+// ScalarOrByLevel<T>
+// ============================================================================
+
+/// Rule parameter declared either as a single level-independent value or a
+/// 1-based level-indexed array (`[lv1, lv2, ...]`, clamped at the tail).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ScalarOrByLevel<T> {
+    Scalar(T),
+    ByLevel(Vec<T>),
+}
+
+impl<T: Copy> ScalarOrByLevel<T> {
+    /// Returns the value for 1-based `level`, clamping past the tail.
+    #[must_use]
+    pub fn at_level(&self, level: usize) -> Option<T> {
+        match self {
+            Self::Scalar(v) => Some(*v),
+            Self::ByLevel(list) => {
+                if list.is_empty() {
+                    return None;
+                }
+                let idx = level.saturating_sub(1).min(list.len() - 1);
+                Some(list[idx])
+            }
+        }
+    }
+
+    /// Returns the level-1 (or scalar) value.
+    #[must_use]
+    pub fn first(&self) -> Option<T> {
+        self.at_level(1)
+    }
+
+    /// Returns whether all entries are present (non-empty for arrays).
+    #[must_use]
+    pub fn is_non_empty(&self) -> bool {
+        match self {
+            Self::Scalar(_) => true,
+            Self::ByLevel(list) => !list.is_empty(),
+        }
+    }
+}
+
+// ============================================================================
+// Root PackRules (ModPack v2)
+// ============================================================================
+
+/// Complete, merged, schema-validated `ModPack` v2 rules document.
+///
+/// Assembled either from a `rules/` directory tree or parsed directly from a
+/// single merged `rules_file` / exported RPC catalog JSON.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PackRules {
+    #[serde(default = "default_schema_version")]
+    pub schema_version: u32,
+    /// Optional compatibility build identifier populated on export/inline JSON.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<String>,
+    pub world: WorldSpec,
+    pub units: BTreeMap<String, UnitSpec>,
+    pub structures: BTreeMap<String, StructureSpec>,
+    #[serde(default)]
+    pub contraptions: BTreeMap<String, ContraptionSpec>,
+    #[serde(default)]
+    pub equipments: BTreeMap<String, EquipmentSpec>,
+    #[serde(default)]
+    pub specialists: BTreeMap<String, SpecialistSpec>,
+    #[serde(default)]
+    pub powers: BTreeMap<String, PowerSpec>,
+    #[serde(default)]
+    pub facility_actions: BTreeMap<String, FacilityActionSpec>,
+    #[serde(default)]
+    pub facility_upgrades: BTreeMap<String, FacilityUpgradeSpec>,
+    /// Optional compile-time typed combat behavior templates (`rules/behaviors/*.json`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub behaviors: BTreeMap<String, BehaviorTemplateSpec>,
+    pub maps: BTreeMap<String, MapSpec>,
+    #[serde(default)]
+    pub modes: BTreeMap<String, ModeRulesSpec>,
+}
+
+impl PackRules {
+    /// Parses and validates a merged `ModPack` v2 rules JSON string.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if JSON decoding or cross-table validation fails.
+    pub fn from_json(text: &str) -> Result<Self, String> {
+        let rules: Self = serde_json::from_str(text)
+            .map_err(|error| format!("invalid ModPack v2 rules JSON: {error}"))?;
+        rules.validate()?;
+        Ok(rules)
+    }
+
+    /// Returns the active match mode rules (`standard_1v1` if present, else the
+    /// sole configured mode).
+    #[must_use]
+    pub fn primary_mode(&self) -> Option<&ModeRulesSpec> {
+        self.modes.get("standard_1v1").or_else(|| {
+            (self.modes.len() == 1)
+                .then(|| self.modes.values().next())
+                .flatten()
+        })
+    }
+
+    /// Returns the effective player territories for `map` (per-map override if
+    /// present, otherwise `world.territories`).
+    #[must_use]
+    pub fn map_territories<'a>(&'a self, map: &'a MapSpec) -> &'a [PlayerTerritorySpec] {
+        map.territories
+            .as_deref()
+            .unwrap_or(self.world.territories.as_slice())
+    }
+
+    /// Returns the effective tower placements for `map` (per-map override if
+    /// present, otherwise `world.towers`).
+    #[must_use]
+    pub fn map_towers<'a>(&'a self, map: &'a MapSpec) -> &'a [MapTowerPlacement] {
+        map.towers
+            .as_deref()
+            .unwrap_or(self.world.towers.as_slice())
+    }
+
+    /// Validates cross-table slug references, finite decimal ranges, and
+    /// `skills.md` / `unit.md` invariants.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first violated invariant.
+    #[allow(clippy::too_many_lines)]
+    pub fn validate(&self) -> Result<(), String> {
+        if self.schema_version != PACK_RULES_SCHEMA_VERSION {
+            return Err(format!(
+                "unsupported pack rules schema_version {}, expected {PACK_RULES_SCHEMA_VERSION}",
+                self.schema_version
+            ));
+        }
+        if self.world.tick_rate == 0 {
+            return Err("world.tick_rate must be > 0".to_owned());
+        }
+        if self.world.max_fight_ticks == 0 {
+            return Err("world.max_fight_ticks must be > 0".to_owned());
+        }
+        if self.world.default_research_limit == 0 {
+            return Err("world.default_research_limit must be > 0".to_owned());
+        }
+        let _ = decimal_to_q32_trunc(self.world.super_deployment.travel_time)?;
+        let _ = decimal_to_q32_trunc(self.world.super_deployment.life_rate)?;
+        let _ = decimal_to_q32_trunc(self.world.core_score_rates.support)?;
+        let _ = decimal_to_q32_trunc(self.world.core_score_rates.rebirth)?;
+        let _ = decimal_to_q32_trunc(self.world.core_score_rates.team_changed)?;
+        let _ = decimal_to_q32_trunc(self.world.ground_fire.interval)?;
+        let _ = decimal_to_q32_trunc(self.world.experience.assist_kill_exp_rate)?;
+        let _ = decimal_to_q32_trunc(self.world.tower_destroyed_buff.move_speed_rate)?;
+        let _ = decimal_to_q32_trunc(self.world.tower_destroyed_buff.damage_rate)?;
+        let _ = decimal_to_q32_trunc(self.world.tower_destroyed_buff.amplify_damage_rate)?;
+        for lvl in &self.world.tower_levels {
+            if !is_valid_skill_slug(&lvl.loss_buff) {
+                return Err(format!("invalid tower loss_buff slug {:?}", lvl.loss_buff));
+            }
+            let _ = decimal_to_q32_trunc(lvl.duration)?;
+        }
+        if self.world.tower_slots.is_empty() {
+            return Err("world.tower_slots must not be empty".to_owned());
+        }
+        for slot in &self.world.tower_slots {
+            match self.structures.get(slot) {
+                Some(StructureSpec::Tower { .. }) => {}
+                Some(StructureSpec::Fortification { .. }) => {
+                    return Err(format!(
+                        "world.tower_slots references fortification {slot:?}, expected kind \"tower\""
+                    ));
+                }
+                None => {
+                    return Err(format!(
+                        "world.tower_slots references unknown structure {slot:?}"
+                    ));
+                }
+            }
+        }
+        if self.units.is_empty() {
+            return Err("pack rules must define at least one unit".to_owned());
+        }
+        if self.maps.is_empty() {
+            return Err("pack rules must define at least one map".to_owned());
+        }
+
+        for (slug, tpl) in &self.behaviors {
+            tpl.validate(slug)?;
+        }
+
+        for (slug, unit) in &self.units {
+            if !is_valid_skill_slug(slug) {
+                return Err(format!("invalid unit slug {slug:?}"));
+            }
+            if unit.formation.members == 0 {
+                return Err(format!("unit {slug:?} formation.members must be > 0"));
+            }
+            validate_finite_f64("formation.footprint.width", unit.formation.footprint.width)?;
+            validate_finite_f64("formation.footprint.depth", unit.formation.footprint.depth)?;
+            if unit.deployable {
+                let w = unit.formation.footprint.width;
+                let d = unit.formation.footprint.depth;
+                if w <= 0.0
+                    || d <= 0.0
+                    || (w - w.round()).abs() > 1e-9
+                    || (d - d.round()).abs() > 1e-9
+                {
+                    return Err(format!(
+                        "deployable unit {slug:?} formation.footprint ({w}, {d}) must be positive whole metres"
+                    ));
+                }
+            }
+            if !unit.core_score.is_non_empty() {
+                return Err(format!("unit {slug:?} core_score must not be empty"));
+            }
+            validate_finite_f64("unit.collision_radius", unit.collision_radius)?;
+            validate_finite_f64("unit.move_speed", unit.move_speed)?;
+            validate_finite_f64("unit.rotate_speed", unit.rotate_speed)?;
+            for (tech_slug, tech) in &unit.technologies {
+                if !is_valid_skill_slug(tech_slug) {
+                    return Err(format!(
+                        "unit {slug:?} declares invalid technology slug {tech_slug:?}"
+                    ));
+                }
+                for effect in &tech.effects {
+                    effect.validate_with_templates(
+                        &format!("unit {slug} technology {tech_slug}"),
+                        &self.behaviors,
+                    )?;
+                    self.validate_effect_refs(
+                        effect,
+                        &format!("unit {slug} technology {tech_slug}"),
+                    )?;
+                }
+            }
+        }
+
+        for (slug, structure) in &self.structures {
+            if !is_valid_skill_slug(slug) {
+                return Err(format!("invalid structure slug {slug:?}"));
+            }
+            match structure {
+                StructureSpec::Tower { radius, .. } => {
+                    validate_finite_f64("tower.radius", *radius)?;
+                }
+                StructureSpec::Fortification {
+                    segment_offsets,
+                    radius,
+                    rotate_speed,
+                    ..
+                } => {
+                    if segment_offsets.is_empty() {
+                        return Err(format!(
+                            "fortification {slug:?} segment_offsets must not be empty"
+                        ));
+                    }
+                    validate_finite_f64("fortification.radius", *radius)?;
+                    validate_finite_f64("fortification.rotate_speed", *rotate_speed)?;
+                }
+            }
+        }
+
+        for (slug, contraption) in &self.contraptions {
+            if !is_valid_skill_slug(slug) {
+                return Err(format!("invalid contraption slug {slug:?}"));
+            }
+            match contraption {
+                ContraptionSpec::Shield { radius, .. } => {
+                    let _ = decimal_to_q32_trunc(*radius)?;
+                }
+                ContraptionSpec::Missile {
+                    trigger_range,
+                    splash_radius,
+                    speed,
+                    buff,
+                    ..
+                } => {
+                    let _ = decimal_to_q32_trunc(*trigger_range)?;
+                    let _ = decimal_to_q32_trunc(*splash_radius)?;
+                    let _ = decimal_to_q32_trunc(*speed)?;
+                    if let Some(b) = buff {
+                        b.validate(&format!("contraption {slug}"))?;
+                    }
+                }
+                ContraptionSpec::Interceptor {
+                    path_radius,
+                    intercept,
+                    ..
+                } => {
+                    validate_finite_f64("interceptor.path_radius", *path_radius)?;
+                    intercept.validate(&format!("contraption {slug}"))?;
+                }
+            }
+        }
+
+        for (slug, equip) in &self.equipments {
+            if !is_valid_skill_slug(slug) {
+                return Err(format!("invalid equipment slug {slug:?}"));
+            }
+            if let Some(filter) = &equip.filter {
+                filter.validate(self, &format!("equipment {slug}"))?;
+            }
+            for effect in &equip.effects {
+                effect.validate_with_templates(&format!("equipment {slug}"), &self.behaviors)?;
+                self.validate_effect_refs(effect, &format!("equipment {slug}"))?;
+            }
+        }
+
+        for (slug, spec) in &self.specialists {
+            if !is_valid_skill_slug(slug) {
+                return Err(format!("invalid specialist slug {slug:?}"));
+            }
+            if let Some(filter) = &spec.filter {
+                filter.validate(self, &format!("specialist {slug}"))?;
+            }
+            for effect in &spec.effects {
+                effect.validate_with_templates(&format!("specialist {slug}"), &self.behaviors)?;
+                self.validate_effect_refs(effect, &format!("specialist {slug}"))?;
+            }
+        }
+
+        for (slug, power) in &self.powers {
+            if !is_valid_skill_slug(slug) {
+                return Err(format!("invalid power slug {slug:?}"));
+            }
+            if !matches!(power.effect, PowerEffectSpec::DeploymentAction { .. })
+                && power.deployment.is_none()
+            {
+                return Err(format!(
+                    "power {slug:?} requires `deployment` for non-deployment_action effect"
+                ));
+            }
+            if let Some(deployment) = &power.deployment {
+                deployment.validate(&format!("power {slug}"))?;
+            }
+            power
+                .effect
+                .validate(&self.units, &format!("power {slug}"))?;
+        }
+
+        for (slug, action) in &self.facility_actions {
+            if !is_valid_skill_slug(slug) {
+                return Err(format!("invalid facility action slug {slug:?}"));
+            }
+            if let Some(filter) = &action.filter {
+                filter.validate(self, &format!("facility_action {slug}"))?;
+            }
+            for effect in &action.effects {
+                effect
+                    .validate_with_templates(&format!("facility_action {slug}"), &self.behaviors)?;
+                self.validate_effect_refs(effect, &format!("facility_action {slug}"))?;
+            }
+        }
+
+        for (slug, upgrade) in &self.facility_upgrades {
+            if !is_valid_skill_slug(slug) {
+                return Err(format!("invalid facility upgrade slug {slug:?}"));
+            }
+            if let Some(succ) = &upgrade.successor
+                && !self.facility_upgrades.contains_key(succ)
+            {
+                return Err(format!(
+                    "facility upgrade {slug:?} successor {succ:?} does not exist"
+                ));
+            }
+            if let Some(power) = &upgrade.grants_power
+                && !self.powers.contains_key(power)
+            {
+                return Err(format!(
+                    "facility upgrade {slug:?} grants_power {power:?} does not exist"
+                ));
+            }
+            for effect in &upgrade.effects {
+                effect.validate_with_templates(
+                    &format!("facility_upgrade {slug}"),
+                    &self.behaviors,
+                )?;
+                self.validate_effect_refs(effect, &format!("facility_upgrade {slug}"))?;
+            }
+        }
+
+        for tower in &self.world.towers {
+            if !matches!(
+                self.structures.get(&tower.structure),
+                Some(StructureSpec::Tower { .. })
+            ) {
+                return Err(format!(
+                    "world.towers references non-tower structure {:?}",
+                    tower.structure
+                ));
+            }
+        }
+
+        for (map_slug, map) in &self.maps {
+            if !is_valid_skill_slug(map_slug) {
+                return Err(format!("invalid map slug {map_slug:?}"));
+            }
+            let territories = self.map_territories(map);
+            if territories.is_empty() {
+                return Err(format!(
+                    "map {map_slug:?} has no territories (neither per-map nor world.territories)"
+                ));
+            }
+            let towers = self.map_towers(map);
+            if towers.is_empty() {
+                return Err(format!(
+                    "map {map_slug:?} has no towers (neither per-map nor world.towers)"
+                ));
+            }
+            for tower in towers {
+                if !matches!(
+                    self.structures.get(&tower.structure),
+                    Some(StructureSpec::Tower { .. })
+                ) {
+                    return Err(format!(
+                        "map {map_slug:?} tower references non-tower structure {:?}",
+                        tower.structure
+                    ));
+                }
+            }
+        }
+
+        for (mode_slug, mode) in &self.modes {
+            let mut seen_grouped = BTreeSet::new();
+            for (group_slug, members) in &mode.opening.specialist_groups {
+                for member in members {
+                    if !seen_grouped.insert(member.as_str()) {
+                        return Err(format!(
+                            "mode {mode_slug:?}: specialist {member:?} appears in multiple specialist_groups (including {group_slug:?})"
+                        ));
+                    }
+                }
+            }
+            for (sc_slug, sc) in &mode.opening.scenarios {
+                if !self.maps.contains_key(&sc.map) {
+                    return Err(format!(
+                        "mode {mode_slug:?} scenario {sc_slug:?} references unknown map {:?}",
+                        sc.map
+                    ));
+                }
+            }
+            for (pool_slug, pool) in &mode.reinforcements.pools {
+                if !pool.decline_supply.is_empty() && pool.decline_supply.len() != pool.rounds.len()
+                {
+                    return Err(format!(
+                        "mode {mode_slug:?} pool {pool_slug:?}: decline_supply length must match rounds length"
+                    ));
+                }
+                if pool.decline_supply.is_empty() {
+                    for round in &pool.rounds {
+                        if !mode.reinforcements.unit_decline_supply.contains_key(round) {
+                            return Err(format!(
+                                "mode {mode_slug:?} pool {pool_slug:?}: missing unit_decline_supply entry for round {round}"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        // Validate all inline skill_slots across units and fortifications.
+        crate::skills::validate_pack_skills(self)?;
+
+        Ok(())
+    }
+
+    fn validate_effect_refs(&self, effect: &Effect, who: &str) -> Result<(), String> {
+        match effect {
+            Effect::BuffTrigger(trigger) => {
+                if let Some(filter) = &trigger.filter {
+                    filter.validate(self, who)?;
+                }
+                for excluded in &trigger.buff.exclude_units {
+                    if !self.units.contains_key(excluded) {
+                        return Err(format!(
+                            "{who}: buff {:?} exclude_units references unknown unit {excluded:?}",
+                            trigger.buff.slug
+                        ));
+                    }
+                }
+                if let Some(terrain) = &trigger.spawn_terrain {
+                    for excluded in &terrain.buff.exclude_units {
+                        if !self.units.contains_key(excluded) {
+                            return Err(format!(
+                                "{who}: terrain buff {:?} exclude_units references unknown unit {excluded:?}",
+                                terrain.buff.slug
+                            ));
+                        }
+                    }
+                }
+            }
+            Effect::DamageRule(rule) => {
+                if let DamageRuleAction::SecondarySplash {
+                    apply_buff: Some(buff),
+                    ..
+                } = &rule.action
+                {
+                    for excluded in &buff.exclude_units {
+                        if !self.units.contains_key(excluded) {
+                            return Err(format!(
+                                "{who}: secondary_splash buff {:?} exclude_units references unknown unit {excluded:?}",
+                                buff.slug
+                            ));
+                        }
+                    }
+                }
+            }
+            Effect::Behavior(beh) => {
+                let mut err = None;
+                beh.visit_inline_buffs(|buff| {
+                    if err.is_some() {
+                        return;
+                    }
+                    for excluded in &buff.exclude_units {
+                        if !self.units.contains_key(excluded) {
+                            err = Some(format!(
+                                "{who}: behavior buff {:?} exclude_units references unknown unit {excluded:?}",
+                                buff.slug
+                            ));
+                            return;
+                        }
+                    }
+                });
+                if let Some(e) = err {
+                    return Err(e);
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Collects every distinct buff slug declared anywhere in these rules
+    /// (world tower levels, inline unit/fortification skills, contraption
+    /// missiles, powers, and unified `effects[]` buff triggers / immunities).
+    #[must_use]
+    pub fn collect_all_buff_slugs(&self) -> BTreeSet<String> {
+        let mut slugs = BTreeSet::new();
+        for lvl in &self.world.tower_levels {
+            slugs.insert(lvl.loss_buff.clone());
+        }
+
+        for unit in self.units.values() {
+            for slot in unit.skill_slots.values() {
+                if let Some(skill) = &slot.skill {
+                    for buff in skill.all_buffs() {
+                        slugs.insert(buff.slug.clone());
+                    }
+                    if let crate::skills::SkillDelivery::ControlBeam { keeps_buffs, .. } =
+                        &skill.delivery
+                    {
+                        for s in keeps_buffs {
+                            slugs.insert(s.clone());
+                        }
+                    }
+                }
+            }
+            for tech in unit.technologies.values() {
+                collect_effect_buff_slugs(&tech.effects, &mut slugs);
+            }
+        }
+        for equip in self.equipments.values() {
+            collect_effect_buff_slugs(&equip.effects, &mut slugs);
+        }
+        for spec in self.specialists.values() {
+            collect_effect_buff_slugs(&spec.effects, &mut slugs);
+        }
+        for action in self.facility_actions.values() {
+            collect_effect_buff_slugs(&action.effects, &mut slugs);
+        }
+        for upgrade in self.facility_upgrades.values() {
+            collect_effect_buff_slugs(&upgrade.effects, &mut slugs);
+        }
+        for structure in self.structures.values() {
+            if let StructureSpec::Fortification { skill_slots, .. } = structure {
+                for slot in skill_slots.values() {
+                    if let Some(skill) = &slot.skill {
+                        for buff in skill.all_buffs() {
+                            slugs.insert(buff.slug.clone());
+                        }
+                    }
+                }
+            }
+        }
+        for contraption in self.contraptions.values() {
+            if let ContraptionSpec::Missile { buff: Some(b), .. } = contraption {
+                slugs.insert(b.slug.clone());
+            }
+        }
+        for tpl in self.behaviors.values() {
+            tpl.visit_buffs(|b| {
+                slugs.insert(b.slug.clone());
+            });
+        }
+        for power in self.powers.values() {
+            match &power.effect {
+                PowerEffectSpec::Damage { buff: Some(b), .. }
+                | PowerEffectSpec::Terrain { buff: Some(b), .. }
+                | PowerEffectSpec::Buff { buff: b, .. } => {
+                    slugs.insert(b.slug.clone());
+                }
+                _ => {}
+            }
+        }
+        slugs
+    }
+
+    /// Collects every distinct buff slug whose [`BuffSpec`] disables
+    /// technology (`disable_technology == true`).
+    #[must_use]
+    pub fn collect_emp_buff_slugs(&self) -> BTreeSet<String> {
+        let mut slugs = BTreeSet::new();
+
+        for unit in self.units.values() {
+            for slot in unit.skill_slots.values() {
+                if let Some(skill) = &slot.skill {
+                    for b in skill.all_buffs() {
+                        record_emp_buff(b, &mut slugs);
+                    }
+                }
+            }
+            for tech in unit.technologies.values() {
+                collect_effect_emp_buff_slugs(&tech.effects, &mut slugs);
+            }
+        }
+        for equip in self.equipments.values() {
+            collect_effect_emp_buff_slugs(&equip.effects, &mut slugs);
+        }
+        for spec in self.specialists.values() {
+            collect_effect_emp_buff_slugs(&spec.effects, &mut slugs);
+        }
+        for action in self.facility_actions.values() {
+            collect_effect_emp_buff_slugs(&action.effects, &mut slugs);
+        }
+        for upgrade in self.facility_upgrades.values() {
+            collect_effect_emp_buff_slugs(&upgrade.effects, &mut slugs);
+        }
+        for structure in self.structures.values() {
+            if let StructureSpec::Fortification { skill_slots, .. } = structure {
+                for slot in skill_slots.values() {
+                    if let Some(skill) = &slot.skill {
+                        for b in skill.all_buffs() {
+                            record_emp_buff(b, &mut slugs);
+                        }
+                    }
+                }
+            }
+        }
+        for contraption in self.contraptions.values() {
+            if let ContraptionSpec::Missile { buff: Some(b), .. } = contraption {
+                record_emp_buff(b, &mut slugs);
+            }
+        }
+        for tpl in self.behaviors.values() {
+            tpl.visit_buffs(|b| record_emp_buff(b, &mut slugs));
+        }
+        for power in self.powers.values() {
+            match &power.effect {
+                PowerEffectSpec::Damage { buff: Some(b), .. }
+                | PowerEffectSpec::Terrain { buff: Some(b), .. }
+                | PowerEffectSpec::Buff { buff: b, .. } => record_emp_buff(b, &mut slugs),
+                _ => {}
+            }
+        }
+        slugs
+    }
+}
+
+fn collect_effect_buff_slugs(effects: &[Effect], slugs: &mut BTreeSet<String>) {
+    for effect in effects {
+        match effect {
+            Effect::BuffTrigger(trigger) => {
+                slugs.insert(trigger.buff.slug.clone());
+                if let Some(terrain) = &trigger.spawn_terrain {
+                    slugs.insert(terrain.buff.slug.clone());
+                }
+            }
+            Effect::BuffImmunity(immunity) => {
+                for slug in &immunity.ignore_buff_slugs {
+                    slugs.insert(slug.clone());
+                }
+            }
+            Effect::DamageRule(rule) => {
+                if let DamageRuleAction::SecondarySplash {
+                    apply_buff: Some(buff),
+                    ..
+                } = &rule.action
+                {
+                    slugs.insert(buff.slug.clone());
+                }
+            }
+            Effect::Behavior(beh) => {
+                beh.visit_inline_buffs(|b| {
+                    slugs.insert(b.slug.clone());
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
+fn collect_effect_emp_buff_slugs(effects: &[Effect], slugs: &mut BTreeSet<String>) {
+    for effect in effects {
+        match effect {
+            Effect::BuffTrigger(trigger) => {
+                record_emp_buff(&trigger.buff, slugs);
+                if let Some(terrain) = &trigger.spawn_terrain {
+                    record_emp_buff(&terrain.buff, slugs);
+                }
+            }
+            Effect::DamageRule(rule) => {
+                if let DamageRuleAction::SecondarySplash {
+                    apply_buff: Some(buff),
+                    ..
+                } = &rule.action
+                {
+                    record_emp_buff(buff, slugs);
+                }
+            }
+            Effect::Behavior(beh) => {
+                beh.visit_inline_buffs(|b| record_emp_buff(b, slugs));
+            }
+            _ => {}
+        }
+    }
+}
+
+fn record_emp_buff(b: &BuffSpec, slugs: &mut BTreeSet<String>) {
+    if b.disable_technology {
+        slugs.insert(b.slug.clone());
+    }
+}

@@ -1,0 +1,629 @@
+use std::collections::BTreeMap;
+
+use super::*;
+
+const DYNAMIC_RVO_TEMPLATE: &str = r#"{
+    "params": {
+        "move_radius": "meters",
+        "near_target_threshold": "meters"
+    },
+    "initial": "spread",
+    "states": {
+        "spread": {
+            "overlays": [
+                {"type": "rvo_team_radius", "radius": {"param": "move_radius"}}
+            ]
+        },
+        "engaged": {}
+    },
+    "transitions": [
+        {
+            "from": "spread",
+            "on": "on_post_move",
+            "guard": {
+                "kind": "lock_target_edge_distance",
+                "op": "le",
+                "value": {"param": "near_target_threshold"}
+            },
+            "to": "engaged"
+        },
+        {
+            "from": "engaged",
+            "on": "on_post_move",
+            "guard": {
+                "kind": "not",
+                "guard": {
+                    "kind": "lock_target_edge_distance",
+                    "op": "le",
+                    "value": {"param": "near_target_threshold"}
+                }
+            },
+            "to": "spread"
+        }
+    ]
+}"#;
+
+#[test]
+fn terrain_actions_require_valid_lifetimes_masks_and_hooks() {
+    let compile = |hook: &str, action: serde_json::Value| {
+        let effect: BehaviorEffect = serde_json::from_value(serde_json::json!({
+            "initial":"ready", "states":{"ready":{}},
+            "transitions":[{"from":"ready","on":hook,"actions":[action],"to":"ready"}]
+        }))
+        .unwrap();
+        effect.compile("test", &BTreeMap::new())
+    };
+    let mut spawn =
+        serde_json::json!({"kind":"spawn_terrain","terrain":"acid","radius":5,"rounds":1});
+    compile("on_death", spawn.clone()).unwrap();
+    assert!(compile("on_pre_step", spawn.clone()).is_err());
+    for (key, value) in [
+        ("rounds", serde_json::json!(0)),
+        ("radius", serde_json::json!(0)),
+        ("life_time", serde_json::json!(1)),
+        ("remote_damage_reduction", serde_json::json!(1)),
+        ("terrain", serde_json::json!("oil")),
+    ] {
+        let mut bad = spawn.clone();
+        bad[key] = value;
+        assert!(compile("on_death", bad).is_err());
+    }
+    let oil_tpl: BehaviorTemplateSpec = serde_json::from_value(serde_json::json!({
+        "params": {},
+        "initial": "ready",
+        "states": {"ready": {}},
+        "transitions": [{
+            "from": "ready",
+            "on": "on_death",
+            "actions": [{"kind": "spawn_terrain", "terrain": "oil", "radius": 5, "rounds": 1}],
+            "to": "ready"
+        }]
+    }))
+    .unwrap();
+    assert!(oil_tpl.validate("oil_tpl").is_err());
+    spawn.as_object_mut().unwrap().remove("rounds");
+    assert!(compile("on_death", spawn.clone()).is_err());
+    spawn["life_time"] = 2.into();
+    compile("on_emerge_finish", spawn).unwrap();
+
+    let mut clear = serde_json::json!({"kind":"clear_terrain","radius":5,"kinds":["fire"]});
+    compile("on_post_collision_tick", clear.clone()).unwrap();
+    assert!(compile("on_death", clear.clone()).is_err());
+    clear["kinds"] = serde_json::json!([]);
+    assert!(compile("on_post_collision_tick", clear).is_err());
+}
+
+#[test]
+fn template_expansion_matches_inline_compiled_ir_identically() {
+    let tpl: BehaviorTemplateSpec =
+        serde_json::from_str(DYNAMIC_RVO_TEMPLATE).expect("parse template");
+    tpl.validate("dynamic_rvo_spacing")
+        .expect("template validates");
+    let mut templates = BTreeMap::new();
+    templates.insert("dynamic_rvo_spacing".to_owned(), tpl);
+
+    let from_template: BehaviorEffect = serde_json::from_str(
+        r#"{
+            "template": "dynamic_rvo_spacing",
+            "params": {"move_radius": 3.4, "near_target_threshold": 25}
+        }"#,
+    )
+    .expect("parse template ref");
+    let inline: BehaviorEffect = serde_json::from_str(
+        r#"{
+            "initial": "spread",
+            "states": {
+                "spread": {
+                    "overlays": [{"type": "rvo_team_radius", "radius": 3.4}]
+                },
+                "engaged": {}
+            },
+            "transitions": [
+                {
+                    "from": "spread",
+                    "on": "on_post_move",
+                    "guard": {"kind": "lock_target_edge_distance", "op": "le", "value": 25},
+                    "to": "engaged"
+                },
+                {
+                    "from": "engaged",
+                    "on": "on_post_move",
+                    "guard": {
+                        "kind": "not",
+                        "guard": {"kind": "lock_target_edge_distance", "op": "le", "value": 25}
+                    },
+                    "to": "spread"
+                }
+            ]
+        }"#,
+    )
+    .expect("parse inline");
+
+    let compiled_tpl = from_template
+        .compile("from_template", &templates)
+        .expect("compile template");
+    let compiled_inline = inline
+        .compile("inline", &templates)
+        .expect("compile inline");
+    assert_eq!(compiled_tpl, compiled_inline);
+    assert_eq!(compiled_tpl.emp_policy, BehaviorEmpPolicy::Suspend);
+    assert_eq!(compiled_tpl.states.len(), 2);
+    assert_eq!(compiled_tpl.transitions.len(), 2);
+}
+
+#[test]
+fn template_validation_and_expansion_reject_invalid_schemas_fail_closed() {
+    let tpl: BehaviorTemplateSpec =
+        serde_json::from_str(DYNAMIC_RVO_TEMPLATE).expect("parse template");
+    let mut templates = BTreeMap::new();
+    templates.insert("dynamic_rvo_spacing".to_owned(), tpl);
+
+    // Unknown template, missing param, extra param, wrong-type param, non-positive radius, negative distance.
+    for raw in [
+        r#"{"template":"unknown","params":{}}"#,
+        r#"{"template":"dynamic_rvo_spacing","params":{"move_radius":3.4}}"#,
+        r#"{"template":"dynamic_rvo_spacing","params":{"move_radius":3.4,"near_target_threshold":25,"extra":1}}"#,
+        r#"{"template":"dynamic_rvo_spacing","params":{"move_radius":true,"near_target_threshold":25}}"#,
+        r#"{"template":"dynamic_rvo_spacing","params":{"move_radius":0,"near_target_threshold":25}}"#,
+        r#"{"template":"dynamic_rvo_spacing","params":{"move_radius":-1,"near_target_threshold":25}}"#,
+        r#"{"template":"dynamic_rvo_spacing","params":{"move_radius":3.4,"near_target_threshold":-5}}"#,
+    ] {
+        let effect: BehaviorEffect = serde_json::from_str(raw).expect("parse call");
+        assert!(
+            effect.compile("bad_call", &templates).is_err(),
+            "expected failure for {raw}"
+        );
+    }
+
+    // Inline machines must fail closed on any `{"param": ...}` reference.
+    let inline_with_param: BehaviorEffect = serde_json::from_str(
+        r#"{
+            "initial": "spread",
+            "states": {"spread": {"overlays": [{"type": "rvo_team_radius", "radius": {"param": "r"}}]}},
+            "transitions": []
+        }"#,
+    )
+    .expect("parse inline with param");
+    let err = inline_with_param
+        .compile("inline_param", &templates)
+        .expect_err("inline behavior must reject template param refs");
+    assert!(
+        err.contains("inline behavior cannot reference template parameter"),
+        "{err}"
+    );
+
+    // Strict integer & boolean param type checking.
+    let typed_tpl: BehaviorTemplateSpec = serde_json::from_str(
+        r#"{
+            "params": {"armor": "integer", "flag": "boolean"},
+            "initial": "on",
+            "states": {"on": {"overlays": [{"type": "stat_modifiers", "armor_add": {"param": "armor"}}]}},
+            "transitions": []
+        }"#,
+    )
+    .expect("parse typed template");
+    typed_tpl.validate("typed").expect("validates");
+    let mut typed_map = BTreeMap::new();
+    typed_map.insert("typed".to_owned(), typed_tpl);
+    let ok: BehaviorEffect =
+        serde_json::from_str(r#"{"template":"typed","params":{"armor":50,"flag":true}}"#).unwrap();
+    assert!(ok.compile("ok", &typed_map).is_ok());
+    for bad in [
+        r#"{"template":"typed","params":{"armor":50.5,"flag":true}}"#,
+        r#"{"template":"typed","params":{"armor":50,"flag":1}}"#,
+        r#"{"template":"typed","params":{"armor":-1,"flag":true}}"#,
+    ] {
+        let eff: BehaviorEffect = serde_json::from_str(bad).unwrap();
+        assert!(eff.compile("bad", &typed_map).is_err(), "reject {bad}");
+    }
+
+    // Undeclared param ref, wrong param dimension, invalid state refs, empty states, wildcard in list,
+    // invalid literal modifiers, and invalid hook placement on uninstantiated templates.
+    for bad_tpl in [
+        r#"{"params":{},"initial":"a","states":{"a":{"overlays":[{"type":"rvo_team_radius","radius":{"param":"missing"}}]}},"transitions":[]}"#,
+        r#"{"params":{"r":"seconds"},"initial":"a","states":{"a":{"overlays":[{"type":"rvo_team_radius","radius":{"param":"r"}}]}},"transitions":[]}"#,
+        r#"{"params":{},"initial":"missing","states":{"a":{}},"transitions":[]}"#,
+        r#"{"params":{},"initial":"a","states":{},"transitions":[]}"#,
+        r#"{"params":{},"initial":"a","states":{"a":{}},"transitions":[{"from":"missing","on":"on_pre_step","to":"a"}]}"#,
+        r#"{"params":{},"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_pre_step","to":"missing"}]}"#,
+        r#"{"params":{},"initial":"a","states":{"a":{}},"transitions":[{"from":["*","a"],"on":"on_pre_step","to":"a"}]}"#,
+        r#"{"params":{},"initial":"a","states":{"a":{"overlays":[{"type":"stat_modifiers"}]}},"transitions":[]}"#,
+        r#"{"params":{},"initial":"a","states":{"a":{"overlays":[{"type":"stat_modifiers","damage_rate":0}]}},"transitions":[]}"#,
+        r#"{"params":{},"initial":"a","states":{"a":{"overlays":[{"type":"stat_modifiers","projectile_count_add":2147483648}]}},"transitions":[]}"#,
+        r#"{"params":{},"initial":"a","states":{"a":{"overlays":[{"type":"rvo_team_radius","radius":2},{"type":"rvo_team_radius","radius":3}]}},"transitions":[]}"#,
+        r#"{"params":{},"initial":"a","states":{"a":{"on_enter":[{"kind":"heal_self","life_rate":0.1}]}},"transitions":[]}"#,
+    ] {
+        let parsed: BehaviorTemplateSpec =
+            serde_json::from_str(bad_tpl).expect("deserialize bad template");
+        assert!(
+            parsed.validate("bad").is_err(),
+            "expected template validation failure for {bad_tpl}"
+        );
+    }
+
+    // Mixing template & inline fields or injecting unknown fields (including on empty
+    // guard variants) fails closed during deserialization.
+    assert!(
+        serde_json::from_str::<BehaviorEffect>(
+            r#"{"template":"x","initial":"a","states":{"a":{}}}"#
+        )
+        .is_err()
+    );
+    assert!(
+        serde_json::from_str::<BehaviorTemplateSpec>(
+            r#"{"initial":"a","states":{"a":{}},"machine":{}}"#
+        )
+        .is_err()
+    );
+    for bad_guard in [
+        r#"{"kind":"always","guard":{"kind":"always"}}"#,
+        r#"{"kind":"has_lock_target","extra":1}"#,
+        r#"{"kind":"emp_disabled","foo":true}"#,
+    ] {
+        assert!(
+            serde_json::from_str::<BehaviorGuardSpec>(bad_guard).is_err(),
+            "expected BehaviorGuardSpec to reject unknown fields: {bad_guard}"
+        );
+    }
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn charged_damage_reduction_and_hit_counter_shield_templates_compile_and_reject_bad_args() {
+    let charged_tpl: BehaviorTemplateSpec = serde_json::from_str(
+        r#"{
+            "params": {"charges": "integer", "damage_taken_rate": "rate"},
+            "initial": "charged",
+            "emp_policy": "suspend",
+            "states": {
+                "charged": {
+                    "on_enter": [{"kind": "set_counter", "value": {"param": "charges"}}],
+                    "overlays": [
+                        {"type": "stat_modifiers", "amplify_damage_rate": {"param": "damage_taken_rate"}}
+                    ]
+                },
+                "depleted": {}
+            },
+            "transitions": [
+                {
+                    "from": "charged",
+                    "on": "on_damaged",
+                    "guard": {"kind": "counter", "op": "le", "value": 1},
+                    "actions": [{"kind": "set_counter", "value": 0}],
+                    "to": "depleted"
+                },
+                {
+                    "from": "charged",
+                    "on": "on_damaged",
+                    "guard": {"kind": "counter", "op": "gt", "value": 1},
+                    "actions": [{"kind": "add_counter", "by": -1}],
+                    "to": "charged"
+                }
+            ]
+        }"#,
+    )
+    .expect("parse charged template");
+    charged_tpl
+        .validate("charged_damage_reduction")
+        .expect("validate charged template");
+
+    let hit_counter_tpl: BehaviorTemplateSpec = serde_json::from_str(
+        r#"{
+            "params": {
+                "first_hits": "integer",
+                "hits_step": "integer",
+                "max_spawns": "integer",
+                "radius": "meters",
+                "energy": "integer_curve"
+            },
+            "initial": "counting",
+            "emp_policy": "suspend",
+            "states": {
+                "counting": {
+                    "on_enter": [{"kind": "set_counter", "value": {"param": "first_hits"}}]
+                },
+                "exhausted": {}
+            },
+            "transitions": [
+                {
+                    "from": "counting",
+                    "on": "on_primary_hit",
+                    "guard": {
+                        "kind": "all",
+                        "guards": [
+                            {"kind": "counter", "op": "le", "value": 1},
+                            {"kind": "cycles", "op": "lt", "value": {"param": "max_spawns"}}
+                        ]
+                    },
+                    "actions": [
+                        {"kind": "spawn_temporary_shield", "radius": {"param": "radius"}, "energy": {"param": "energy"}},
+                        {"kind": "add_cycles", "by": 1},
+                        {"kind": "set_counter_linear", "base": {"param": "first_hits"}, "step": {"param": "hits_step"}}
+                    ],
+                    "to": "counting"
+                },
+                {
+                    "from": "counting",
+                    "on": "on_primary_hit",
+                    "guard": {"kind": "counter", "op": "gt", "value": 1},
+                    "actions": [{"kind": "add_counter", "by": -1}],
+                    "to": "counting"
+                }
+            ]
+        }"#,
+    )
+    .expect("parse hit_counter template");
+    hit_counter_tpl
+        .validate("hit_counter_spawn_shield")
+        .expect("validate hit_counter template");
+
+    let mut templates = BTreeMap::new();
+    templates.insert("charged_damage_reduction".to_owned(), charged_tpl);
+    templates.insert("hit_counter_spawn_shield".to_owned(), hit_counter_tpl);
+
+    let reactive: BehaviorEffect = serde_json::from_str(
+        r#"{"template":"charged_damage_reduction","params":{"charges":7,"damage_taken_rate":-0.8}}"#,
+    )
+    .expect("parse reactive call");
+    let compiled_reactive = reactive
+        .compile("reactive", &templates)
+        .expect("compile reactive");
+    assert_eq!(compiled_reactive.states.len(), 2);
+    assert_eq!(compiled_reactive.transitions.len(), 2);
+
+    let accumulator: BehaviorEffect = serde_json::from_str(
+        r#"{"template":"hit_counter_spawn_shield","params":{"first_hits":3,"hits_step":5,"max_spawns":100,"radius":40,"energy":[2500,5000,7500]}}"#,
+    )
+    .expect("parse accumulator call");
+    let compiled_acc = accumulator
+        .compile("accumulator", &templates)
+        .expect("compile accumulator");
+    assert_eq!(compiled_acc.transitions[0].on, BehaviorHook::OnPrimaryHit);
+
+    // Fail-closed checks: empty energy list, non-positive energy, non-positive radius, float energy.
+    for bad in [
+        r#"{"template":"hit_counter_spawn_shield","params":{"first_hits":3,"hits_step":5,"max_spawns":100,"radius":40,"energy":[]}}"#,
+        r#"{"template":"hit_counter_spawn_shield","params":{"first_hits":3,"hits_step":5,"max_spawns":100,"radius":40,"energy":[2500,0]}}"#,
+        r#"{"template":"hit_counter_spawn_shield","params":{"first_hits":3,"hits_step":5,"max_spawns":100,"radius":0,"energy":2500}}"#,
+        r#"{"template":"hit_counter_spawn_shield","params":{"first_hits":3,"hits_step":5,"max_spawns":100,"radius":40,"energy":2500.5}}"#,
+    ] {
+        let eff: BehaviorEffect = serde_json::from_str(bad).expect("parse bad call");
+        assert!(
+            eff.compile("bad", &templates).is_err(),
+            "expected failure for {bad}"
+        );
+    }
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn phase6_behavior_primitives_compile_compute_hit_windows_and_fail_closed() {
+    // 1. Timer, bool_param folding, life_below_max, underground, heal_self.
+    let recovery_tpl: BehaviorTemplateSpec = serde_json::from_str(
+        r#"{
+            "params": {
+                "start_time": "seconds",
+                "interval": "seconds",
+                "life_rate": "rate",
+                "underground_only": "boolean"
+            },
+            "initial": "warmup",
+            "states": {
+                "warmup": {
+                    "on_enter": [
+                        {"kind": "set_timer", "slot": "delay", "value": -1.0},
+                        {"kind": "set_timer", "slot": "primary", "value": 0.0}
+                    ]
+                }
+            },
+            "transitions": [
+                {
+                    "from": "warmup",
+                    "on": "on_post_deployment_tick",
+                    "guard": {
+                        "kind": "all",
+                        "guards": [
+                            {"kind": "life_below_max"},
+                            {
+                                "kind": "any",
+                                "guards": [
+                                    {"kind": "not", "guard": {"kind": "bool_param", "value": {"param": "underground_only"}}},
+                                    {"kind": "underground"}
+                                ]
+                            },
+                            {"kind": "timer", "slot": "delay", "op": "ge", "value": {"param": "start_time"}, "after_step": true},
+                            {"kind": "timer", "slot": "primary", "op": "ge", "value": {"param": "interval"}, "after_step": true}
+                        ]
+                    },
+                    "actions": [
+                        {"kind": "set_timer", "slot": "primary", "value": 0.0},
+                        {"kind": "heal_self", "life_rate": {"param": "life_rate"}}
+                    ],
+                    "to": "warmup"
+                }
+            ]
+        }"#,
+    )
+    .expect("parse recovery template");
+    recovery_tpl.validate("auto_recovery").expect("validates");
+    let mut templates = BTreeMap::new();
+    templates.insert("auto_recovery".to_owned(), recovery_tpl);
+
+    let rec_call: BehaviorEffect = serde_json::from_str(
+        r#"{"template":"auto_recovery","params":{"start_time":0,"interval":0.1,"life_rate":0.0045,"underground_only":false}}"#,
+    )
+    .unwrap();
+    let rec_ir = rec_call.compile("rec", &templates).expect("compile rec");
+    assert!(rec_ir.subscribes_hook(BehaviorHook::OnPostDeploymentTick));
+    assert_eq!(rec_ir.hit_history_window_q32(), None);
+
+    // 2. Bounded vs unbounded hit_history_window_q32.
+    let bounded: BehaviorEffect = serde_json::from_str(
+        r#"{
+            "initial": "tracking",
+            "states": {"tracking": {}},
+            "transitions": [{
+                "from": "tracking",
+                "on": "on_hit_target_died",
+                "guard": {
+                    "kind": "all",
+                    "guards": [
+                        {"kind": "life_below_max"},
+                        {"kind": "hit_context", "max_window": 2.0, "max_distance": 15.0}
+                    ]
+                },
+                "actions": [{"kind": "recycle_wreckage_heal"}],
+                "to": "tracking"
+            }]
+        }"#,
+    )
+    .unwrap();
+    let bounded_ir = bounded.compile("bounded", &templates).unwrap();
+    assert_eq!(bounded_ir.hit_history_window_q32(), Some(Some(2_i64 << 32)));
+
+    let unbounded: BehaviorEffect = serde_json::from_str(
+        r#"{
+            "initial": "active",
+            "emp_policy": "explicit",
+            "states": {
+                "active": {
+                    "overlays": [{"type": "scaled_stat_modifiers", "damage_rate_per_counter": 0.1}]
+                }
+            },
+            "transitions": [{
+                "from": "active",
+                "on": "on_hit_target_killed",
+                "actions": [{"kind": "add_counter", "by": 1}],
+                "to": "active"
+            }]
+        }"#,
+    )
+    .unwrap();
+    let unbounded_ir = unbounded.compile("unbounded", &templates).unwrap();
+    assert_eq!(unbounded_ir.hit_history_window_q32(), Some(None));
+
+    // 3. Fail-closed bounds on new guards, overlays, and actions.
+    for bad_inline in [
+        // bool_param is rejected in inline machines (must use bool_literal)
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_pre_step","guard":{"kind":"bool_param","value":true},"to":"a"}]}"#,
+        // life_ratio outside [0, 1]
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_damaged","guard":{"kind":"life_ratio","op":"le","value":1.5},"to":"a"}]}"#,
+        // hit_context with both main_skill and extra_skill false
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","guard":{"kind":"hit_context","main_skill":false,"extra_skill":false},"to":"a"}]}"#,
+        // non-positive max_window
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_hit_target_died","guard":{"kind":"hit_context","max_window":0},"to":"a"}]}"#,
+        // negative max_distance
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_hit_target_died","guard":{"kind":"hit_context","max_distance":-1},"to":"a"}]}"#,
+        // duplicate visibility overlay
+        r#"{"initial":"a","states":{"a":{"overlays":[{"type":"visibility","visibility":"stealth"},{"type":"visibility","visibility":"normal"}]}},"transitions":[]}"#,
+        // duplicate team_anchor overlay
+        r#"{"initial":"a","states":{"a":{"overlays":[{"type":"team_anchor"},{"type":"team_anchor"}]}},"transitions":[]}"#,
+        // zero damage_rate_per_counter
+        r#"{"initial":"a","states":{"a":{"overlays":[{"type":"scaled_stat_modifiers","damage_rate_per_counter":0}]}},"transitions":[]}"#,
+        // zero heal_self
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_post_deployment_tick","actions":[{"kind":"heal_self","life_rate":0,"flat":0}],"to":"a"}]}"#,
+        // zero heal_area
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_late_healing_tick","actions":[{"kind":"heal_area","range":10,"flat_heal":0,"max_life_rate":0,"units_only":true,"include_air":true,"include_enemies":false}],"to":"a"}]}"#,
+        // non-positive detonate_target damage_base or range
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","actions":[{"kind":"detonate_target","damage_base":0,"range":12,"include_allies":true,"scale_with_modifiers":true}],"to":"a"}]}"#,
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","actions":[{"kind":"detonate_target","damage_base":100,"range":0,"include_allies":true,"scale_with_modifiers":true}],"to":"a"}]}"#,
+        // heal_area with units_only: false fails closed
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_late_healing_tick","actions":[{"kind":"heal_area","range":10,"flat_heal":100,"max_life_rate":0,"units_only":false,"include_air":true,"include_enemies":false}],"to":"a"}]}"#,
+        // heal_self on non-event hook or state on_enter fails closed
+        r#"{"initial":"a","states":{"a":{"on_enter":[{"kind":"heal_self","life_rate":0.1}]}},"transitions":[]}"#,
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_pre_step","actions":[{"kind":"heal_self","life_rate":0.1}],"to":"a"}]}"#,
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_damaged","actions":[{"kind":"heal_area","range":10,"flat_heal":100,"max_life_rate":0,"units_only":true,"include_air":true,"include_enemies":false}],"to":"a"}]}"#,
+        // recycle_wreckage_heal outside on_hit_target_died (e.g. on_hit_target_killed) fails closed
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_hit_target_killed","actions":[{"kind":"recycle_wreckage_heal"}],"to":"a"}]}"#,
+        // detonate_target outside on_lethal_hit fails closed
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_primary_hit","actions":[{"kind":"detonate_target","damage_base":100,"range":12,"include_allies":true,"scale_with_modifiers":true}],"to":"a"}]}"#,
+        // collapse_team_if_last_anchor outside on_death / on_team_changed fails closed
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_pre_step","actions":[{"kind":"collapse_team_if_last_anchor","reason":"dominion_core"}],"to":"a"}]}"#,
+    ] {
+        let eff: BehaviorEffect =
+            serde_json::from_str(bad_inline).expect("parse bad inline machine");
+        assert!(
+            eff.compile("bad_inline", &templates).is_err(),
+            "expected fail-closed rejection for {bad_inline}"
+        );
+    }
+}
+
+#[test]
+fn inline_and_template_canonical_serialization_and_explicit_null_rejection() {
+    let templates = BTreeMap::new();
+
+    // 1. Canonical inline serialization preserves `bool_literal` tag and omits
+    //    explicit default booleans on `hit_context` (true) and `clear_terrain` (false).
+    let inline_bool: BehaviorMachineSpec = serde_json::from_str(
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_pre_step","guard":{"kind":"bool_literal","value":true},"to":"a"}]}"#,
+    )
+    .expect("parse bool_literal");
+    let serialized_bool = serde_json::to_string(&inline_bool).expect("serialize bool_literal");
+    assert!(
+        serialized_bool.contains(r#""kind":"bool_literal""#),
+        "got: {serialized_bool}"
+    );
+    assert!(
+        !serialized_bool.contains("bool_param"),
+        "got: {serialized_bool}"
+    );
+    assert!(
+        BehaviorEffect::Inline(inline_bool)
+            .compile("inline_bool", &templates)
+            .is_ok()
+    );
+
+    let inline_hit: BehaviorMachineSpec = serde_json::from_str(
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","guard":{"kind":"hit_context","main_skill":true,"extra_skill":true,"allow_secondary":true},"to":"a"}]}"#,
+    )
+    .expect("parse hit_context");
+    let serialized_hit = serde_json::to_string(&inline_hit).expect("serialize hit_context");
+    assert!(
+        !serialized_hit.contains("main_skill")
+            && !serialized_hit.contains("extra_skill")
+            && !serialized_hit.contains("allow_secondary"),
+        "explicit default true flags should be omitted canonically, got: {serialized_hit}"
+    );
+
+    let inline_clear: BehaviorMachineSpec = serde_json::from_str(
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_post_collision_tick","actions":[{"kind":"clear_terrain","radius":5,"add_collision_radius":false,"kinds":["fire"]}],"to":"a"}]}"#,
+    )
+    .expect("parse clear_terrain");
+    let serialized_clear = serde_json::to_string(&inline_clear).expect("serialize clear_terrain");
+    assert!(
+        !serialized_clear.contains("add_collision_radius"),
+        "explicit default false add_collision_radius should be omitted canonically, got: {serialized_clear}"
+    );
+
+    // 2. Template `bool_param` round-trips canonically; `bool_literal` fails closed in templates.
+    let tpl_param: BehaviorTemplateSpec = serde_json::from_str(
+        r#"{"params":{"flag":"boolean"},"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_pre_step","guard":{"kind":"bool_param","value":{"param":"flag"}},"to":"a"}]}"#,
+    )
+    .expect("parse template bool_param");
+    let serialized_tpl = serde_json::to_string(&tpl_param).expect("serialize template");
+    assert!(
+        serialized_tpl.contains(r#""kind":"bool_param""#),
+        "got: {serialized_tpl}"
+    );
+    assert!(tpl_param.validate("tpl_param").is_ok());
+
+    let tpl_literal: BehaviorTemplateSpec = serde_json::from_str(
+        r#"{"params":{},"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_pre_step","guard":{"kind":"bool_literal","value":true},"to":"a"}]}"#,
+    )
+    .expect("parse template bool_literal");
+    assert!(tpl_literal.validate("tpl_literal").is_err());
+
+    // 3. Explicit JSON `null` in defaulted boolean fields fails deserialization fail-closed.
+    for null_json in [
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","guard":{"kind":"hit_context","main_skill":null},"to":"a"}]}"#,
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","guard":{"kind":"hit_context","extra_skill":null},"to":"a"}]}"#,
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","guard":{"kind":"hit_context","allow_secondary":null},"to":"a"}]}"#,
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_post_collision_tick","actions":[{"kind":"clear_terrain","radius":5,"add_collision_radius":null,"kinds":["fire"]}],"to":"a"}]}"#,
+    ] {
+        assert!(
+            serde_json::from_str::<BehaviorMachineSpec>(null_json).is_err(),
+            "expected explicit null to fail deserialization: {null_json}"
+        );
+    }
+}

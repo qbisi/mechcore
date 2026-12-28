@@ -1,0 +1,1648 @@
+//! Single-pass validation and compilation from the unified behavior AST
+//! ([`super::schema`]) into canonical [`CompiledBehavior`] IR.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::{
+    pack_rules::{BuffDuration, BuffSpec, ScalarOrByLevel, TerrainKind, decimal_to_q32_trunc},
+    skills::is_valid_skill_slug,
+};
+
+use super::schema::{
+    BehaviorActionSpec, BehaviorCollapseReason, BehaviorEffect, BehaviorEmpPolicy,
+    BehaviorGuardSpec, BehaviorHook, BehaviorMachineSpec, BehaviorOverlaySpec, BehaviorParamType,
+    BehaviorParamValue, BehaviorStatOverlaySpec, BehaviorStateSpec, BehaviorTemplateSpec,
+    BehaviorTimerSlot, BehaviorTransitionSpec, BehaviorVisibility, CompareOp, MAX_GUARD_DEPTH,
+    ParamRef, ParamSlot, TransitionFrom,
+};
+
+// ============================================================================
+// Compiled Behavior IR (consumed directly by crates/simulation)
+// ============================================================================
+
+/// Compiled Q32.32 / integer guard expression.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CompiledGuard {
+    Always,
+    All(Vec<Self>),
+    Any(Vec<Self>),
+    Not(Box<Self>),
+    HasLockTarget,
+    LockTargetEdgeDistance {
+        op: CompareOp,
+        value_q32: i64,
+    },
+    Counter {
+        op: CompareOp,
+        value: i32,
+    },
+    Cycles {
+        op: CompareOp,
+        value: i32,
+    },
+    EmpDisabled,
+    LifeBelowMax,
+    LifeRatio {
+        op: CompareOp,
+        value_q32: i64,
+    },
+    Underground,
+    OddTick,
+    Timer {
+        slot: BehaviorTimerSlot,
+        op: CompareOp,
+        value_q32: i64,
+        exact: bool,
+        after_step: bool,
+    },
+    HitContext {
+        main_skill: bool,
+        extra_skill: bool,
+        allow_secondary: bool,
+        max_window_q32: Option<i64>,
+        max_distance_q32: Option<i64>,
+    },
+}
+
+/// Compiled deterministic action executed on state entry or transition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CompiledBehaviorAction {
+    SetCounter {
+        value: i32,
+    },
+    AddCounter {
+        by: i32,
+    },
+    SetCounterLinear {
+        base: i32,
+        step: i32,
+    },
+    AddCycles {
+        by: i32,
+    },
+    SpawnTemporaryShield {
+        radius_q32: i64,
+        energy: ScalarOrByLevel<i64>,
+    },
+    SetTimer {
+        slot: BehaviorTimerSlot,
+        value_q32: i64,
+    },
+    AdvanceTimer {
+        slot: BehaviorTimerSlot,
+    },
+    HealSelf {
+        life_rate_q32: i64,
+        flat: i64,
+    },
+    HealArea {
+        range_q32: i64,
+        flat_heal: ScalarOrByLevel<i64>,
+        max_life_rate_q32: i64,
+        units_only: bool,
+        include_air: bool,
+        include_enemies: bool,
+    },
+    RecycleWreckageHeal,
+    DetonateTarget {
+        damage_base: i64,
+        range_q32: i64,
+        include_allies: bool,
+        scale_with_modifiers: bool,
+    },
+    CollapseTeamIfLastAnchor {
+        reason: BehaviorCollapseReason,
+    },
+    SpawnTerrain {
+        kind: TerrainKind,
+        radius_q32: i64,
+        life_time_q32: Option<i64>,
+        rounds: Option<u32>,
+        remote_damage_reduction_q32: i64,
+        buff: Option<Box<CompiledBehaviorBuff>>,
+    },
+    ClearTerrain {
+        radius_q32: i64,
+        add_collision_radius: bool,
+        kinds: Vec<TerrainKind>,
+    },
+}
+
+/// Pre-quantized buff descriptor attached to a compiled `SpawnTerrain` behavior action.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "mirrors orthogonal catalog buff flags"
+)]
+pub struct CompiledBehaviorBuff {
+    pub slug: String,
+    pub permanent: bool,
+    pub duration_q32: i64,
+    pub step_time_q32: i64,
+    pub debuff: bool,
+    pub invincible: bool,
+    pub disable_technology: bool,
+    pub disable_recover: bool,
+    pub clear_on_emp: bool,
+    pub exclude_units: Vec<String>,
+    pub damage_rate_q32: i64,
+    pub amplify_damage_rate_q32: i64,
+    pub max_life_rate_q32: i64,
+    pub life_change_rate_q32: i64,
+    pub move_speed_rate_q32: i64,
+    pub move_speed_value_q32: i64,
+    pub attack_range_value_q32: i64,
+    pub attack_range_rate_q32: i64,
+    pub extra_attack_range_rate_q32: i64,
+}
+
+impl CompiledBehaviorBuff {
+    fn compile(who: &str, buff: &BuffSpec) -> Result<Self, String> {
+        buff.validate(who)?;
+        if buff.stacking.is_some()
+            || buff.on_death_summon.is_some()
+            || buff.current_life_rate != 0.0
+        {
+            return Err(format!(
+                "{who}: behavior terrain buff {:?} does not support stacking, on_death_summon, or current_life_rate",
+                buff.slug
+            ));
+        }
+        let (permanent, duration_q32) = match buff.duration {
+            BuffDuration::Permanent => (true, 0),
+            BuffDuration::Seconds(secs) => (false, decimal_to_q32_trunc(secs)?),
+        };
+        Ok(Self {
+            slug: buff.slug.clone(),
+            permanent,
+            duration_q32,
+            step_time_q32: decimal_to_q32_trunc(buff.step_time)?,
+            debuff: buff.debuff,
+            invincible: buff.invincible,
+            disable_technology: buff.disable_technology,
+            disable_recover: buff.disable_recover,
+            clear_on_emp: buff.clear_on_emp,
+            exclude_units: buff.exclude_units.clone(),
+            damage_rate_q32: decimal_to_q32_trunc(buff.damage_rate)?,
+            amplify_damage_rate_q32: decimal_to_q32_trunc(buff.amplify_damage_rate)?,
+            max_life_rate_q32: decimal_to_q32_trunc(buff.max_life_rate)?,
+            life_change_rate_q32: decimal_to_q32_trunc(buff.life_change_rate)?,
+            move_speed_rate_q32: decimal_to_q32_trunc(buff.move_speed_rate)?,
+            move_speed_value_q32: decimal_to_q32_trunc(buff.move_speed_value)?,
+            attack_range_value_q32: decimal_to_q32_trunc(buff.attack_range_value)?,
+            attack_range_rate_q32: decimal_to_q32_trunc(buff.attack_range_rate)?,
+            extra_attack_range_rate_q32: decimal_to_q32_trunc(buff.extra_attack_range_rate)?,
+        })
+    }
+}
+
+/// Compiled reversible stat overlay with all decimal fields quantized to Q32.32.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CompiledBehaviorStatOverlay {
+    pub max_life_rate_q32: Option<i64>,
+    pub armor_add: Option<i64>,
+    pub amplify_damage_rate_q32: Option<i64>,
+    pub move_speed_add_q32: Option<i64>,
+    pub move_speed_rate_q32: Option<i64>,
+    pub damage_rate_q32: Option<i64>,
+    pub attack_range_add_q32: Option<i64>,
+    pub attack_range_rate_q32: Option<i64>,
+    pub attack_interval_add_q32: Option<i64>,
+    pub attack_interval_rate_q32: Option<i64>,
+    pub splash_range_add_q32: Option<i64>,
+    pub min_attack_range_add_q32: Option<i64>,
+    pub projectile_speed_add_q32: Option<i64>,
+    pub projectile_count_add: Option<i64>,
+    pub projectile_release_interval_add_q32: Option<i64>,
+    pub projectile_scatter_radius_add_q32: Option<i64>,
+    pub projectile_life_rate_q32: Option<i64>,
+}
+
+impl CompiledBehaviorStatOverlay {
+    /// Returns `true` when every field is `None` or zero.
+    #[must_use]
+    pub const fn is_noop(self) -> bool {
+        matches!(self.max_life_rate_q32, None | Some(0))
+            && matches!(self.armor_add, None | Some(0))
+            && matches!(self.amplify_damage_rate_q32, None | Some(0))
+            && matches!(self.move_speed_add_q32, None | Some(0))
+            && matches!(self.move_speed_rate_q32, None | Some(0))
+            && matches!(self.damage_rate_q32, None | Some(0))
+            && matches!(self.attack_range_add_q32, None | Some(0))
+            && matches!(self.attack_range_rate_q32, None | Some(0))
+            && matches!(self.attack_interval_add_q32, None | Some(0))
+            && matches!(self.attack_interval_rate_q32, None | Some(0))
+            && matches!(self.splash_range_add_q32, None | Some(0))
+            && matches!(self.min_attack_range_add_q32, None | Some(0))
+            && matches!(self.projectile_speed_add_q32, None | Some(0))
+            && matches!(self.projectile_count_add, None | Some(0))
+            && matches!(self.projectile_release_interval_add_q32, None | Some(0))
+            && matches!(self.projectile_scatter_radius_add_q32, None | Some(0))
+            && matches!(self.projectile_life_rate_q32, None | Some(0))
+    }
+}
+
+/// Compiled reversible overlay owned by one behavior state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CompiledBehaviorOverlay {
+    RvoTeamRadius { radius_q32: i64 },
+    StatModifiers(Box<CompiledBehaviorStatOverlay>),
+    Visibility { visibility: BehaviorVisibility },
+    ScaledStatModifiers { damage_rate_per_counter_q32: i64 },
+    TeamAnchor,
+}
+
+/// Compiled state within a [`CompiledBehavior`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompiledBehaviorState {
+    pub name: String,
+    pub overlays: Vec<CompiledBehaviorOverlay>,
+    pub on_enter: Vec<CompiledBehaviorAction>,
+}
+
+/// Compiled source-state matcher for a behavior transition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CompiledTransitionFrom {
+    Any,
+    States(Vec<usize>),
+}
+
+impl CompiledTransitionFrom {
+    #[must_use]
+    pub fn matches(&self, state: usize) -> bool {
+        match self {
+            Self::Any => true,
+            Self::States(states) => states.contains(&state),
+        }
+    }
+}
+
+/// Compiled transition rule evaluated in declaration order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompiledBehaviorTransition {
+    pub from: CompiledTransitionFrom,
+    pub on: BehaviorHook,
+    pub guard: CompiledGuard,
+    pub actions: Vec<CompiledBehaviorAction>,
+    pub to: usize,
+}
+
+/// Canonical compiled state machine IR produced identically from either a
+/// template reference or an inline machine declaration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompiledBehavior {
+    pub emp_policy: BehaviorEmpPolicy,
+    pub initial_state: usize,
+    pub states: Vec<CompiledBehaviorState>,
+    pub transitions: Vec<CompiledBehaviorTransition>,
+}
+
+impl CompiledBehavior {
+    /// Returns whether any transition in this machine subscribes to `hook`.
+    #[must_use]
+    pub fn subscribes_hook(&self, hook: BehaviorHook) -> bool {
+        self.transitions.iter().any(|tr| tr.on == hook)
+    }
+
+    /// Returns the required hit-history retention window for `OnHitTargetKilled`
+    /// or `OnHitTargetDied`:
+    /// - `None`: machine does not subscribe to target-death hit history.
+    /// - `Some(None)`: unbounded hit-history retention across the fight.
+    /// - `Some(Some(window_q32))`: rolling retention window in Q32.32 seconds.
+    #[must_use]
+    pub fn hit_history_window_q32(&self) -> Option<Option<i64>> {
+        let mut subscribed = false;
+        let mut max_window: Option<i64> = Some(0);
+        for tr in &self.transitions {
+            if !matches!(
+                tr.on,
+                BehaviorHook::OnHitTargetKilled | BehaviorHook::OnHitTargetDied
+            ) {
+                continue;
+            }
+            subscribed = true;
+            match guard_hit_window_q32(&tr.guard) {
+                None => max_window = None,
+                Some(w) => {
+                    if let Some(cur) = max_window {
+                        max_window = Some(cur.max(w));
+                    }
+                }
+            }
+        }
+        subscribed.then_some(max_window)
+    }
+}
+
+fn guard_hit_window_q32(guard: &CompiledGuard) -> Option<i64> {
+    match guard {
+        CompiledGuard::HitContext { max_window_q32, .. } => *max_window_q32,
+        CompiledGuard::All(guards) => {
+            let mut bounded: Option<i64> = None;
+            for g in guards {
+                if let Some(w) = guard_hit_window_q32(g) {
+                    bounded = Some(bounded.map_or(w, |cur| cur.min(w)));
+                }
+            }
+            bounded
+        }
+        CompiledGuard::Any(guards) => {
+            let mut max_w: Option<i64> = Some(0);
+            for g in guards {
+                let w = guard_hit_window_q32(g)?;
+                if let Some(cur) = max_w {
+                    max_w = Some(cur.max(w));
+                }
+            }
+            max_w
+        }
+        _ => None,
+    }
+}
+
+// ============================================================================
+// Unified Single-Pass Validation & Compilation Context
+// ============================================================================
+
+#[derive(Clone, Copy)]
+enum SlotEval<'a> {
+    /// Validate an uninstantiated template: verify declared parameter dimensions
+    /// and check all literal bounds; parameter slots return `Ok(None)`.
+    Template(&'a BTreeMap<String, BehaviorParamType>),
+    /// Compile a template call with concrete arguments (always returns `Some`).
+    Args(&'a BTreeMap<String, BehaviorParamValue>),
+    /// Compile an inline machine: reject any `ParamSlot::Param` (always returns `Some`).
+    Inline,
+}
+
+impl SlotEval<'_> {
+    fn check_declared(
+        params: &BTreeMap<String, BehaviorParamType>,
+        who: &str,
+        field: &str,
+        param: &str,
+        expected: BehaviorParamType,
+    ) -> Result<(), String> {
+        let Some(&declared) = params.get(param) else {
+            return Err(format!(
+                "{who}.{field}: references undeclared parameter {param:?}"
+            ));
+        };
+        if declared != expected {
+            return Err(format!(
+                "{who}.{field}: parameter {param:?} has type {}, expected {}",
+                declared.as_str(),
+                expected.as_str()
+            ));
+        }
+        Ok(())
+    }
+
+    fn reject_inline_param(who: &str, field: &str, param: &str) -> String {
+        format!("{who}.{field}: inline behavior cannot reference template parameter {param:?}")
+    }
+
+    fn f64(
+        self,
+        who: &str,
+        field: &str,
+        slot: &ParamSlot<f64>,
+        expected: BehaviorParamType,
+    ) -> Result<Option<(f64, i64)>, String> {
+        let val = match (self, slot) {
+            (Self::Template(params), ParamSlot::Param(ParamRef { param })) => {
+                Self::check_declared(params, who, field, param, expected)?;
+                return Ok(None);
+            }
+            (Self::Args(args), ParamSlot::Param(ParamRef { param })) => {
+                let raw = args
+                    .get(param)
+                    .ok_or_else(|| format!("{who}: missing parameter {param:?}"))?;
+                raw.as_f64(who, param, expected)?
+            }
+            (Self::Inline, ParamSlot::Param(ParamRef { param })) => {
+                return Err(Self::reject_inline_param(who, field, param));
+            }
+            (_, ParamSlot::Literal(v)) => *v,
+        };
+        let q32 = decimal_to_q32_trunc(val).map_err(|e| format!("{who}.{field}: {e}"))?;
+        Ok(Some((val, q32)))
+    }
+
+    fn i64(self, who: &str, field: &str, slot: &ParamSlot<i64>) -> Result<Option<i64>, String> {
+        match (self, slot) {
+            (Self::Template(params), ParamSlot::Param(ParamRef { param })) => {
+                Self::check_declared(params, who, field, param, BehaviorParamType::Integer)?;
+                Ok(None)
+            }
+            (Self::Args(args), ParamSlot::Param(ParamRef { param })) => {
+                let raw = args
+                    .get(param)
+                    .ok_or_else(|| format!("{who}: missing parameter {param:?}"))?;
+                Ok(Some(raw.as_i64(who, param)?))
+            }
+            (Self::Inline, ParamSlot::Param(ParamRef { param })) => {
+                Err(Self::reject_inline_param(who, field, param))
+            }
+            (_, ParamSlot::Literal(v)) => Ok(Some(*v)),
+        }
+    }
+
+    fn i32(self, who: &str, field: &str, slot: &ParamSlot<i64>) -> Result<Option<i32>, String> {
+        let Some(v) = self.i64(who, field, slot)? else {
+            return Ok(None);
+        };
+        let narrowed = i32::try_from(v).map_err(|_| format!("{who}.{field}: out of i32 range"))?;
+        Ok(Some(narrowed))
+    }
+
+    fn bool(self, who: &str, field: &str, slot: &ParamSlot<bool>) -> Result<Option<bool>, String> {
+        match (self, slot) {
+            (Self::Template(params), ParamSlot::Param(ParamRef { param })) => {
+                Self::check_declared(params, who, field, param, BehaviorParamType::Boolean)?;
+                Ok(None)
+            }
+            (Self::Args(args), ParamSlot::Param(ParamRef { param })) => {
+                let raw = args
+                    .get(param)
+                    .ok_or_else(|| format!("{who}: missing parameter {param:?}"))?;
+                Ok(Some(raw.as_bool(who, param)?))
+            }
+            (Self::Inline, ParamSlot::Param(ParamRef { param })) => {
+                Err(Self::reject_inline_param(who, field, param))
+            }
+            (_, ParamSlot::Literal(v)) => Ok(Some(*v)),
+        }
+    }
+
+    fn int_curve(
+        self,
+        who: &str,
+        field: &str,
+        slot: &ParamSlot<ScalarOrByLevel<i64>>,
+        require_positive: bool,
+    ) -> Result<Option<ScalarOrByLevel<i64>>, String> {
+        let curve = match (self, slot) {
+            (Self::Template(params), ParamSlot::Param(ParamRef { param })) => {
+                Self::check_declared(params, who, field, param, BehaviorParamType::IntegerCurve)?;
+                return Ok(None);
+            }
+            (Self::Args(args), ParamSlot::Param(ParamRef { param })) => {
+                let raw = args
+                    .get(param)
+                    .ok_or_else(|| format!("{who}: missing parameter {param:?}"))?;
+                raw.as_int_curve(who, param)?
+            }
+            (Self::Inline, ParamSlot::Param(ParamRef { param })) => {
+                return Err(Self::reject_inline_param(who, field, param));
+            }
+            (_, ParamSlot::Literal(c)) => c.clone(),
+        };
+        validate_int_curve(who, field, &curve, require_positive)?;
+        Ok(Some(curve))
+    }
+}
+
+fn validate_int_curve(
+    who: &str,
+    field: &str,
+    curve: &ScalarOrByLevel<i64>,
+    require_positive: bool,
+) -> Result<(), String> {
+    let min = i64::from(require_positive);
+    let bounds_msg = if require_positive {
+        "1..=i32::MAX"
+    } else {
+        "0..=i32::MAX"
+    };
+    match curve {
+        ScalarOrByLevel::Scalar(v) => {
+            if *v < min || i32::try_from(*v).is_err() {
+                return Err(format!("{who}.{field}: must be in {bounds_msg}"));
+            }
+        }
+        ScalarOrByLevel::ByLevel(vs) => {
+            if vs.is_empty() {
+                return Err(format!("{who}.{field}: level array must not be empty"));
+            }
+            if vs.iter().any(|&v| v < min || i32::try_from(v).is_err()) {
+                return Err(format!(
+                    "{who}.{field}: all level entries must be in {bounds_msg}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_transition_from_names(
+    who: &str,
+    from: &TransitionFrom,
+    state_names: &BTreeSet<&str>,
+) -> Result<(), String> {
+    match from {
+        TransitionFrom::Single(name) => {
+            if name != "*" && !state_names.contains(name.as_str()) {
+                return Err(format!("{who}: unknown source state {name:?}"));
+            }
+        }
+        TransitionFrom::Many(names) => {
+            if names.is_empty() {
+                return Err(format!("{who}: `from` state list must not be empty"));
+            }
+            for name in names {
+                if name == "*" {
+                    return Err(format!(
+                        "{who}: wildcard \"*\" must be written as scalar `from: \"*\"`, not inside a list"
+                    ));
+                }
+                if !state_names.contains(name.as_str()) {
+                    return Err(format!("{who}: unknown source state {name:?}"));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Validates fail-closed that context- or event-requiring behavior actions are
+/// only declared on lifecycle hooks that supply their required runtime context
+/// and event sink (`hook == None` denotes state `on_enter`).
+fn validate_action_hook_placement(
+    who: &str,
+    hook: Option<BehaviorHook>,
+    action: &BehaviorActionSpec,
+) -> Result<(), String> {
+    match action {
+        BehaviorActionSpec::HealSelf { .. } | BehaviorActionSpec::HealArea { .. } => {
+            if !matches!(
+                hook,
+                Some(
+                    BehaviorHook::OnPostDeploymentTick
+                        | BehaviorHook::OnLateHealingTick
+                        | BehaviorHook::OnLethalHit
+                        | BehaviorHook::OnHitTargetDied
+                )
+            ) {
+                return Err(format!(
+                    "{who}: healing actions require an event-emitting hook \
+                     (on_post_deployment_tick, on_late_healing_tick, on_lethal_hit, or on_hit_target_died)"
+                ));
+            }
+        }
+        BehaviorActionSpec::RecycleWreckageHeal {} => {
+            if hook != Some(BehaviorHook::OnHitTargetDied) {
+                return Err(format!(
+                    "{who}: recycle_wreckage_heal is only valid on on_hit_target_died transitions"
+                ));
+            }
+        }
+        BehaviorActionSpec::DetonateTarget { .. } => {
+            if hook != Some(BehaviorHook::OnLethalHit) {
+                return Err(format!(
+                    "{who}: detonate_target is only valid on on_lethal_hit transitions"
+                ));
+            }
+        }
+        BehaviorActionSpec::CollapseTeamIfLastAnchor { .. } => {
+            if !matches!(
+                hook,
+                Some(BehaviorHook::OnDeath | BehaviorHook::OnTeamChanged)
+            ) {
+                return Err(format!(
+                    "{who}: collapse_team_if_last_anchor is only valid on on_death or on_team_changed transitions"
+                ));
+            }
+        }
+        BehaviorActionSpec::SpawnTerrain { .. } => {
+            if !matches!(
+                hook,
+                Some(BehaviorHook::OnEmergeFinish | BehaviorHook::OnDeath)
+            ) {
+                return Err(format!(
+                    "{who}: spawn_terrain is only valid on on_emerge_finish or on_death transitions"
+                ));
+            }
+        }
+        BehaviorActionSpec::ClearTerrain { .. } => {
+            if hook != Some(BehaviorHook::OnPostCollisionTick) {
+                return Err(format!(
+                    "{who}: clear_terrain is only valid on on_post_collision_tick transitions"
+                ));
+            }
+        }
+        BehaviorActionSpec::SetCounter { .. }
+        | BehaviorActionSpec::AddCounter { .. }
+        | BehaviorActionSpec::SetCounterLinear { .. }
+        | BehaviorActionSpec::AddCycles { .. }
+        | BehaviorActionSpec::SpawnTemporaryShield { .. }
+        | BehaviorActionSpec::SetTimer { .. }
+        | BehaviorActionSpec::AdvanceTimer { .. } => {}
+    }
+    Ok(())
+}
+
+// ============================================================================
+// AST Node Evaluation & Compilation
+// ============================================================================
+
+impl BehaviorGuardSpec {
+    #[allow(clippy::too_many_lines)]
+    fn eval(
+        &self,
+        who: &str,
+        eval: SlotEval<'_>,
+        depth: usize,
+    ) -> Result<Option<CompiledGuard>, String> {
+        if depth > MAX_GUARD_DEPTH {
+            return Err(format!(
+                "{who}: guard nesting depth exceeds maximum {MAX_GUARD_DEPTH}"
+            ));
+        }
+        match self {
+            Self::Always {} => Ok(Some(CompiledGuard::Always)),
+            Self::HasLockTarget {} => Ok(Some(CompiledGuard::HasLockTarget)),
+            Self::EmpDisabled {} => Ok(Some(CompiledGuard::EmpDisabled)),
+            Self::LifeBelowMax {} => Ok(Some(CompiledGuard::LifeBelowMax)),
+            Self::Underground {} => Ok(Some(CompiledGuard::Underground)),
+            Self::OddTick {} => Ok(Some(CompiledGuard::OddTick)),
+            Self::All { guards } => {
+                if guards.is_empty() {
+                    return Err(format!("{who}: `all` guard list must not be empty"));
+                }
+                let mut compiled = Vec::with_capacity(guards.len());
+                let mut all_concrete = true;
+                for g in guards {
+                    match g.eval(who, eval, depth + 1)? {
+                        Some(cg) => compiled.push(cg),
+                        None => all_concrete = false,
+                    }
+                }
+                Ok(all_concrete.then_some(CompiledGuard::All(compiled)))
+            }
+            Self::Any { guards } => {
+                if guards.is_empty() {
+                    return Err(format!("{who}: `any` guard list must not be empty"));
+                }
+                let mut compiled = Vec::with_capacity(guards.len());
+                let mut all_concrete = true;
+                for g in guards {
+                    match g.eval(who, eval, depth + 1)? {
+                        Some(cg) => compiled.push(cg),
+                        None => all_concrete = false,
+                    }
+                }
+                Ok(all_concrete.then_some(CompiledGuard::Any(compiled)))
+            }
+            Self::Not { guard } => Ok(guard
+                .eval(who, eval, depth + 1)?
+                .map(|g| CompiledGuard::Not(Box::new(g)))),
+            Self::LockTargetEdgeDistance { op, value } => {
+                let resolved = eval.f64(who, "guard.value", value, BehaviorParamType::Meters)?;
+                if let Some((_, q32)) = resolved
+                    && q32 < 0
+                {
+                    return Err(format!(
+                        "{who}: lock_target_edge_distance value must be >= 0"
+                    ));
+                }
+                Ok(
+                    resolved.map(|(_, value_q32)| CompiledGuard::LockTargetEdgeDistance {
+                        op: *op,
+                        value_q32,
+                    }),
+                )
+            }
+            Self::Counter { op, value } => Ok(eval
+                .i32(who, "guard.value", value)?
+                .map(|value| CompiledGuard::Counter { op: *op, value })),
+            Self::Cycles { op, value } => Ok(eval
+                .i32(who, "guard.value", value)?
+                .map(|value| CompiledGuard::Cycles { op: *op, value })),
+            Self::BoolParam { value } => {
+                if matches!(eval, SlotEval::Inline) {
+                    return Err(format!(
+                        "{who}: bool_param guard is only valid inside behavior templates (use bool_literal in inline machines)"
+                    ));
+                }
+                Ok(eval.bool(who, "guard.value", value)?.map(|v| {
+                    if v {
+                        CompiledGuard::Always
+                    } else {
+                        CompiledGuard::Not(Box::new(CompiledGuard::Always))
+                    }
+                }))
+            }
+            Self::BoolLiteral { value } => {
+                if !matches!(eval, SlotEval::Inline) {
+                    return Err(format!(
+                        "{who}: bool_literal guard is only valid inside inline behavior machines (use bool_param in templates)"
+                    ));
+                }
+                Ok(Some(if *value {
+                    CompiledGuard::Always
+                } else {
+                    CompiledGuard::Not(Box::new(CompiledGuard::Always))
+                }))
+            }
+            Self::LifeRatio { op, value } => {
+                let resolved = eval.f64(who, "guard.value", value, BehaviorParamType::Rate)?;
+                if let Some((raw, _)) = resolved
+                    && !(0.0..=1.0).contains(&raw)
+                {
+                    return Err(format!("{who}: life_ratio value must be in [0, 1]"));
+                }
+                Ok(resolved.map(|(_, value_q32)| CompiledGuard::LifeRatio { op: *op, value_q32 }))
+            }
+            Self::Timer {
+                slot,
+                op,
+                value,
+                exact,
+                after_step,
+            } => Ok(eval
+                .f64(who, "guard.value", value, BehaviorParamType::Seconds)?
+                .map(|(_, value_q32)| CompiledGuard::Timer {
+                    slot: *slot,
+                    op: *op,
+                    value_q32,
+                    exact: *exact,
+                    after_step: *after_step,
+                })),
+            Self::HitContext {
+                main_skill,
+                extra_skill,
+                allow_secondary,
+                max_window,
+                max_distance,
+            } => {
+                let main = eval.bool(who, "guard.main_skill", main_skill)?;
+                let extra = eval.bool(who, "guard.extra_skill", extra_skill)?;
+                let allow_sec = eval.bool(who, "guard.allow_secondary", allow_secondary)?;
+                if matches!((main, extra), (Some(false), Some(false))) {
+                    return Err(format!(
+                        "{who}: hit_context must allow at least one of main_skill or extra_skill"
+                    ));
+                }
+                let win = match max_window {
+                    Some(s) => {
+                        let r = eval.f64(who, "guard.max_window", s, BehaviorParamType::Seconds)?;
+                        if let Some((_, q)) = r
+                            && q <= 0
+                        {
+                            return Err(format!("{who}: hit_context.max_window must be > 0"));
+                        }
+                        r.map(|(_, q)| Some(q))
+                    }
+                    None => Some(None),
+                };
+                let dist = match max_distance {
+                    Some(s) => {
+                        let r =
+                            eval.f64(who, "guard.max_distance", s, BehaviorParamType::Meters)?;
+                        if let Some((_, q)) = r
+                            && q < 0
+                        {
+                            return Err(format!("{who}: hit_context.max_distance must be >= 0"));
+                        }
+                        r.map(|(_, q)| Some(q))
+                    }
+                    None => Some(None),
+                };
+                Ok(match (main, extra, allow_sec, win, dist) {
+                    (
+                        Some(main_skill),
+                        Some(extra_skill),
+                        Some(allow_secondary),
+                        Some(max_window_q32),
+                        Some(max_distance_q32),
+                    ) => Some(CompiledGuard::HitContext {
+                        main_skill,
+                        extra_skill,
+                        allow_secondary,
+                        max_window_q32,
+                        max_distance_q32,
+                    }),
+                    _ => None,
+                })
+            }
+        }
+    }
+}
+
+impl BehaviorActionSpec {
+    #[allow(clippy::too_many_lines)]
+    fn eval(
+        &self,
+        who: &str,
+        eval: SlotEval<'_>,
+    ) -> Result<Option<CompiledBehaviorAction>, String> {
+        match self {
+            Self::SetCounter { value } => Ok(eval
+                .i32(who, "value", value)?
+                .map(|value| CompiledBehaviorAction::SetCounter { value })),
+            Self::AddCounter { by } => Ok(eval
+                .i32(who, "by", by)?
+                .map(|by| CompiledBehaviorAction::AddCounter { by })),
+            Self::SetCounterLinear { base, step } => {
+                let base = eval.i32(who, "base", base)?;
+                let step = eval.i32(who, "step", step)?;
+                Ok(base
+                    .zip(step)
+                    .map(|(base, step)| CompiledBehaviorAction::SetCounterLinear { base, step }))
+            }
+            Self::AddCycles { by } => Ok(eval
+                .i32(who, "by", by)?
+                .map(|by| CompiledBehaviorAction::AddCycles { by })),
+            Self::SpawnTemporaryShield { radius, energy } => {
+                let rad = eval.f64(who, "radius", radius, BehaviorParamType::Meters)?;
+                if let Some((_, q)) = rad
+                    && q <= 0
+                {
+                    return Err(format!("{who}.radius: must quantize to > 0"));
+                }
+                let en = eval.int_curve(who, "energy", energy, true)?;
+                Ok(rad.zip(en).map(|((_, radius_q32), energy)| {
+                    CompiledBehaviorAction::SpawnTemporaryShield { radius_q32, energy }
+                }))
+            }
+            Self::SetTimer { slot, value } => Ok(eval
+                .f64(who, "value", value, BehaviorParamType::Seconds)?
+                .map(|(_, value_q32)| CompiledBehaviorAction::SetTimer {
+                    slot: *slot,
+                    value_q32,
+                })),
+            Self::AdvanceTimer { slot } => {
+                Ok(Some(CompiledBehaviorAction::AdvanceTimer { slot: *slot }))
+            }
+            Self::HealSelf { life_rate, flat } => {
+                let rate = eval.f64(who, "life_rate", life_rate, BehaviorParamType::Rate)?;
+                if let Some((_, q)) = rate
+                    && q < 0
+                {
+                    return Err(format!("{who}.life_rate: must be >= 0"));
+                }
+                let flat_val = match flat {
+                    Some(f) => eval.i64(who, "flat", f)?,
+                    None => Some(0),
+                };
+                if let Some(v) = flat_val
+                    && (v < 0 || i32::try_from(v).is_err())
+                {
+                    return Err(format!("{who}.flat: must be in 0..=i32::MAX"));
+                }
+                if let (Some((_, 0)), Some(0)) = (rate, flat_val) {
+                    return Err(format!(
+                        "{who}: heal_self requires positive life_rate or flat"
+                    ));
+                }
+                Ok(rate.zip(flat_val).map(|((_, life_rate_q32), flat)| {
+                    CompiledBehaviorAction::HealSelf {
+                        life_rate_q32,
+                        flat,
+                    }
+                }))
+            }
+            Self::HealArea {
+                range,
+                flat_heal,
+                max_life_rate,
+                units_only,
+                include_air,
+                include_enemies,
+            } => {
+                let rng = eval.f64(who, "range", range, BehaviorParamType::Meters)?;
+                if let Some((_, q)) = rng
+                    && q <= 0
+                {
+                    return Err(format!("{who}.range: must quantize to > 0"));
+                }
+                let flat = eval.int_curve(who, "flat_heal", flat_heal, false)?;
+                let rate =
+                    eval.f64(who, "max_life_rate", max_life_rate, BehaviorParamType::Rate)?;
+                if let Some((_, q)) = rate
+                    && q < 0
+                {
+                    return Err(format!("{who}.max_life_rate: must be >= 0"));
+                }
+                let u_only = eval.bool(who, "units_only", units_only)?;
+                if u_only == Some(false) {
+                    return Err(format!(
+                        "{who}.units_only: heal_area with units_only: false (building healing) is not supported in this simulator stage"
+                    ));
+                }
+                let inc_air = eval.bool(who, "include_air", include_air)?;
+                let inc_enemies = eval.bool(who, "include_enemies", include_enemies)?;
+                if let (Some(flat_c), Some((_, 0))) = (&flat, rate) {
+                    let flat_has_pos = match flat_c {
+                        ScalarOrByLevel::Scalar(v) => *v > 0,
+                        ScalarOrByLevel::ByLevel(vs) => vs.iter().any(|&v| v > 0),
+                    };
+                    if !flat_has_pos {
+                        return Err(format!(
+                            "{who}: heal_area requires positive flat_heal or max_life_rate"
+                        ));
+                    }
+                }
+                Ok(match (rng, flat, rate, u_only, inc_air, inc_enemies) {
+                    (
+                        Some((_, range_q32)),
+                        Some(flat_heal),
+                        Some((_, max_life_rate_q32)),
+                        Some(units_only),
+                        Some(include_air),
+                        Some(include_enemies),
+                    ) => Some(CompiledBehaviorAction::HealArea {
+                        range_q32,
+                        flat_heal,
+                        max_life_rate_q32,
+                        units_only,
+                        include_air,
+                        include_enemies,
+                    }),
+                    _ => None,
+                })
+            }
+            Self::RecycleWreckageHeal {} => Ok(Some(CompiledBehaviorAction::RecycleWreckageHeal)),
+            Self::DetonateTarget {
+                damage_base,
+                range,
+                include_allies,
+                scale_with_modifiers,
+            } => {
+                let dmg = eval.i64(who, "damage_base", damage_base)?;
+                if let Some(v) = dmg
+                    && (v <= 0 || i32::try_from(v).is_err())
+                {
+                    return Err(format!("{who}.damage_base: must be in 1..=i32::MAX"));
+                }
+                let rng = eval.f64(who, "range", range, BehaviorParamType::Meters)?;
+                if let Some((_, q)) = rng
+                    && q <= 0
+                {
+                    return Err(format!("{who}.range: must quantize to > 0"));
+                }
+                let allies = eval.bool(who, "include_allies", include_allies)?;
+                let scaled = eval.bool(who, "scale_with_modifiers", scale_with_modifiers)?;
+                Ok(match (dmg, rng, allies, scaled) {
+                    (
+                        Some(damage_base),
+                        Some((_, range_q32)),
+                        Some(include_allies),
+                        Some(scale_with_modifiers),
+                    ) => Some(CompiledBehaviorAction::DetonateTarget {
+                        damage_base,
+                        range_q32,
+                        include_allies,
+                        scale_with_modifiers,
+                    }),
+                    _ => None,
+                })
+            }
+            Self::CollapseTeamIfLastAnchor { reason } => {
+                Ok(Some(CompiledBehaviorAction::CollapseTeamIfLastAnchor {
+                    reason: *reason,
+                }))
+            }
+            Self::SpawnTerrain {
+                terrain,
+                radius,
+                life_time,
+                rounds,
+                remote_damage_reduction,
+                buff,
+            } => {
+                if *terrain == TerrainKind::Oil {
+                    return Err(format!(
+                        "{who}.terrain: behavior spawn_terrain does not support oil"
+                    ));
+                }
+                let rad = eval.f64(who, "radius", radius, BehaviorParamType::Meters)?;
+                if let Some((_, q)) = rad
+                    && q <= 0
+                {
+                    return Err(format!("{who}.radius: must quantize to > 0"));
+                }
+                if life_time.is_some() == rounds.is_some() {
+                    return Err(format!(
+                        "{who}: spawn_terrain requires exactly one of life_time and rounds"
+                    ));
+                }
+                let lt = match life_time {
+                    Some(s) => {
+                        let r = eval.f64(who, "life_time", s, BehaviorParamType::Seconds)?;
+                        if let Some((_, q)) = r
+                            && q <= 0
+                        {
+                            return Err(format!("{who}.life_time: must quantize to > 0"));
+                        }
+                        r.map(|(_, q)| Some(q))
+                    }
+                    None => Some(None),
+                };
+                let rds = match rounds {
+                    Some(s) => {
+                        let r = eval.i64(who, "rounds", s)?;
+                        if let Some(v) = r {
+                            let narrowed = u32::try_from(v)
+                                .ok()
+                                .filter(|&n| n > 0)
+                                .ok_or_else(|| format!("{who}.rounds: must be in 1..=u32::MAX"))?;
+                            Some(Some(narrowed))
+                        } else {
+                            None
+                        }
+                    }
+                    None => Some(None),
+                };
+                let red = match remote_damage_reduction {
+                    Some(s) => {
+                        let r =
+                            eval.f64(who, "remote_damage_reduction", s, BehaviorParamType::Rate)?;
+                        if let Some((raw, _)) = r
+                            && (!raw.is_finite() || raw > 0.0 || raw < -1.0)
+                        {
+                            return Err(format!(
+                                "{who}.remote_damage_reduction: must be in [-1, 0]"
+                            ));
+                        }
+                        r.map(|(_, q)| q)
+                    }
+                    None => Some(0),
+                };
+                let compiled_buff = buff
+                    .as_deref()
+                    .map(|b| CompiledBehaviorBuff::compile(&format!("{who}.buff"), b).map(Box::new))
+                    .transpose()?;
+                Ok(match (rad, lt, rds, red) {
+                    (
+                        Some((_, radius_q32)),
+                        Some(life_time_q32),
+                        Some(rounds),
+                        Some(remote_damage_reduction_q32),
+                    ) => Some(CompiledBehaviorAction::SpawnTerrain {
+                        kind: *terrain,
+                        radius_q32,
+                        life_time_q32,
+                        rounds,
+                        remote_damage_reduction_q32,
+                        buff: compiled_buff,
+                    }),
+                    _ => None,
+                })
+            }
+            Self::ClearTerrain {
+                radius,
+                add_collision_radius,
+                kinds,
+            } => {
+                let rad = eval.f64(who, "radius", radius, BehaviorParamType::Meters)?;
+                if let Some((_, q)) = rad
+                    && q <= 0
+                {
+                    return Err(format!("{who}.radius: must quantize to > 0"));
+                }
+                let add_col = eval.bool(who, "add_collision_radius", add_collision_radius)?;
+                if kinds.is_empty() {
+                    return Err(format!("{who}.kinds: must not be empty"));
+                }
+                Ok(rad
+                    .zip(add_col)
+                    .map(|((_, radius_q32), add_collision_radius)| {
+                        CompiledBehaviorAction::ClearTerrain {
+                            radius_q32,
+                            add_collision_radius,
+                            kinds: kinds.clone(),
+                        }
+                    }))
+            }
+        }
+    }
+}
+
+impl BehaviorStatOverlaySpec {
+    #[allow(clippy::too_many_lines)]
+    fn eval(
+        &self,
+        who: &str,
+        eval: SlotEval<'_>,
+    ) -> Result<Option<CompiledBehaviorStatOverlay>, String> {
+        let mut any = false;
+        let mut has_unresolved = false;
+        let mut has_non_zero = false;
+
+        let mut eval_dec = |field: &str,
+                            slot: &Option<ParamSlot<f64>>,
+                            ty: BehaviorParamType|
+         -> Result<Option<i64>, String> {
+            let Some(s) = slot else {
+                return Ok(None);
+            };
+            any = true;
+            if let Some((_, q)) = eval.f64(who, field, s, ty)? {
+                if q != 0 {
+                    has_non_zero = true;
+                }
+                Ok(Some(q))
+            } else {
+                has_unresolved = true;
+                Ok(None)
+            }
+        };
+
+        let max_life_rate_q32 = eval_dec(
+            "max_life_rate",
+            &self.max_life_rate,
+            BehaviorParamType::Rate,
+        )?;
+        let amplify_damage_rate_q32 = eval_dec(
+            "amplify_damage_rate",
+            &self.amplify_damage_rate,
+            BehaviorParamType::Rate,
+        )?;
+        let move_speed_add_q32 = eval_dec(
+            "move_speed_add",
+            &self.move_speed_add,
+            BehaviorParamType::Meters,
+        )?;
+        let move_speed_rate_q32 = eval_dec(
+            "move_speed_rate",
+            &self.move_speed_rate,
+            BehaviorParamType::Rate,
+        )?;
+        let damage_rate_q32 = eval_dec("damage_rate", &self.damage_rate, BehaviorParamType::Rate)?;
+        let attack_range_add_q32 = eval_dec(
+            "attack_range_add",
+            &self.attack_range_add,
+            BehaviorParamType::Meters,
+        )?;
+        let attack_range_rate_q32 = eval_dec(
+            "attack_range_rate",
+            &self.attack_range_rate,
+            BehaviorParamType::Rate,
+        )?;
+        let attack_interval_add_q32 = eval_dec(
+            "attack_interval_add",
+            &self.attack_interval_add,
+            BehaviorParamType::Seconds,
+        )?;
+        let attack_interval_rate_q32 = eval_dec(
+            "attack_interval_rate",
+            &self.attack_interval_rate,
+            BehaviorParamType::Rate,
+        )?;
+        let splash_range_add_q32 = eval_dec(
+            "splash_range_add",
+            &self.splash_range_add,
+            BehaviorParamType::Meters,
+        )?;
+        let min_attack_range_add_q32 = eval_dec(
+            "min_attack_range_add",
+            &self.min_attack_range_add,
+            BehaviorParamType::Meters,
+        )?;
+        let projectile_speed_add_q32 = eval_dec(
+            "projectile_speed_add",
+            &self.projectile_speed_add,
+            BehaviorParamType::Meters,
+        )?;
+        let projectile_release_interval_add_q32 = eval_dec(
+            "projectile_release_interval_add",
+            &self.projectile_release_interval_add,
+            BehaviorParamType::Seconds,
+        )?;
+        let projectile_scatter_radius_add_q32 = eval_dec(
+            "projectile_scatter_radius_add",
+            &self.projectile_scatter_radius_add,
+            BehaviorParamType::Meters,
+        )?;
+        let projectile_life_rate_q32 = eval_dec(
+            "projectile_life_rate",
+            &self.projectile_life_rate,
+            BehaviorParamType::Rate,
+        )?;
+
+        let armor_add = match &self.armor_add {
+            Some(s) => {
+                any = true;
+                if let Some(v) = eval.i64(who, "armor_add", s)? {
+                    if v < 0 {
+                        return Err(format!("{who}.armor_add: must be >= 0"));
+                    }
+                    if v != 0 {
+                        has_non_zero = true;
+                    }
+                    Some(v)
+                } else {
+                    has_unresolved = true;
+                    None
+                }
+            }
+            None => None,
+        };
+
+        let projectile_count_add = match &self.projectile_count_add {
+            Some(s) => {
+                any = true;
+                if let Some(v) = eval.i64(who, "projectile_count_add", s)? {
+                    if i32::try_from(v).is_err() {
+                        return Err(format!("{who}.projectile_count_add: out of i32 range"));
+                    }
+                    if v != 0 {
+                        has_non_zero = true;
+                    }
+                    Some(v)
+                } else {
+                    has_unresolved = true;
+                    None
+                }
+            }
+            None => None,
+        };
+
+        if !any || (!has_unresolved && !has_non_zero) {
+            return Err(format!(
+                "{who}: stat_modifiers overlay must specify at least one non-zero modifier"
+            ));
+        }
+
+        if has_unresolved {
+            return Ok(None);
+        }
+
+        Ok(Some(CompiledBehaviorStatOverlay {
+            max_life_rate_q32,
+            armor_add,
+            amplify_damage_rate_q32,
+            move_speed_add_q32,
+            move_speed_rate_q32,
+            damage_rate_q32,
+            attack_range_add_q32,
+            attack_range_rate_q32,
+            attack_interval_add_q32,
+            attack_interval_rate_q32,
+            splash_range_add_q32,
+            min_attack_range_add_q32,
+            projectile_speed_add_q32,
+            projectile_count_add,
+            projectile_release_interval_add_q32,
+            projectile_scatter_radius_add_q32,
+            projectile_life_rate_q32,
+        }))
+    }
+}
+
+impl BehaviorOverlaySpec {
+    fn eval(
+        &self,
+        who: &str,
+        eval: SlotEval<'_>,
+    ) -> Result<Option<CompiledBehaviorOverlay>, String> {
+        match self {
+            Self::RvoTeamRadius { radius } => {
+                let rad = eval.f64(who, "radius", radius, BehaviorParamType::Meters)?;
+                if let Some((_, q)) = rad
+                    && q <= 0
+                {
+                    return Err(format!("{who}: rvo_team_radius.radius must be > 0"));
+                }
+                Ok(
+                    rad.map(|(_, radius_q32)| CompiledBehaviorOverlay::RvoTeamRadius {
+                        radius_q32,
+                    }),
+                )
+            }
+            Self::StatModifiers(stats) => Ok(stats
+                .eval(who, eval)?
+                .map(|c| CompiledBehaviorOverlay::StatModifiers(Box::new(c)))),
+            Self::Visibility { visibility } => Ok(Some(CompiledBehaviorOverlay::Visibility {
+                visibility: *visibility,
+            })),
+            Self::ScaledStatModifiers {
+                damage_rate_per_counter,
+            } => {
+                let rate = eval.f64(
+                    who,
+                    "damage_rate_per_counter",
+                    damage_rate_per_counter,
+                    BehaviorParamType::Rate,
+                )?;
+                if let Some((_, q)) = rate
+                    && q == 0
+                {
+                    return Err(format!(
+                        "{who}: scaled_stat_modifiers.damage_rate_per_counter must be non-zero"
+                    ));
+                }
+                Ok(rate.map(|(_, damage_rate_per_counter_q32)| {
+                    CompiledBehaviorOverlay::ScaledStatModifiers {
+                        damage_rate_per_counter_q32,
+                    }
+                }))
+            }
+            Self::TeamAnchor {} => Ok(Some(CompiledBehaviorOverlay::TeamAnchor)),
+        }
+    }
+}
+
+/// Validates and (when `eval` is `Args` or `Inline`) compiles a behavior machine
+/// body in a single shared pass so template validation, template compilation,
+/// and inline compilation enforce identical invariants.
+#[allow(clippy::too_many_lines)]
+fn eval_machine_body(
+    who: &str,
+    initial: &str,
+    emp_policy: BehaviorEmpPolicy,
+    states_map: &BTreeMap<String, BehaviorStateSpec>,
+    transition_specs: &[BehaviorTransitionSpec],
+    eval: SlotEval<'_>,
+) -> Result<Option<CompiledBehavior>, String> {
+    if states_map.is_empty() {
+        return Err(format!("{who}: behavior states must not be empty"));
+    }
+    let build_ir = !matches!(eval, SlotEval::Template(_));
+    let mut state_indices: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut compiled_states = Vec::with_capacity(if build_ir { states_map.len() } else { 0 });
+
+    for (state_slug, state) in states_map {
+        if !is_valid_skill_slug(state_slug) {
+            return Err(format!("{who}: invalid behavior state slug {state_slug:?}"));
+        }
+        let idx = state_indices.len();
+        state_indices.insert(state_slug.as_str(), idx);
+
+        let (mut rvo_count, mut vis_count, mut anchor_count) = (0usize, 0usize, 0usize);
+        let mut overlays = Vec::with_capacity(if build_ir { state.overlays.len() } else { 0 });
+        for (ov_idx, ov) in state.overlays.iter().enumerate() {
+            match ov {
+                BehaviorOverlaySpec::RvoTeamRadius { .. } => {
+                    rvo_count += 1;
+                    if rvo_count > 1 {
+                        return Err(format!(
+                            "{who} state {state_slug:?}: cannot declare multiple rvo_team_radius overlays"
+                        ));
+                    }
+                }
+                BehaviorOverlaySpec::Visibility { .. } => {
+                    vis_count += 1;
+                    if vis_count > 1 {
+                        return Err(format!(
+                            "{who} state {state_slug:?}: cannot declare multiple visibility overlays"
+                        ));
+                    }
+                }
+                BehaviorOverlaySpec::TeamAnchor {} => {
+                    anchor_count += 1;
+                    if anchor_count > 1 {
+                        return Err(format!(
+                            "{who} state {state_slug:?}: cannot declare multiple team_anchor overlays"
+                        ));
+                    }
+                }
+                _ => {}
+            }
+            let compiled = ov.eval(
+                &format!("{who} state {state_slug:?} overlay[{ov_idx}]"),
+                eval,
+            )?;
+            if build_ir {
+                overlays.push(compiled.expect("concrete overlay compiled"));
+            }
+        }
+
+        let mut on_enter = Vec::with_capacity(if build_ir { state.on_enter.len() } else { 0 });
+        for (act_idx, act) in state.on_enter.iter().enumerate() {
+            let act_who = format!("{who} state {state_slug:?} on_enter[{act_idx}]");
+            validate_action_hook_placement(&act_who, None, act)?;
+            let compiled = act.eval(&act_who, eval)?;
+            if build_ir {
+                on_enter.push(compiled.expect("concrete on_enter action compiled"));
+            }
+        }
+
+        if build_ir {
+            compiled_states.push(CompiledBehaviorState {
+                name: state_slug.clone(),
+                overlays,
+                on_enter,
+            });
+        }
+    }
+
+    let Some(&initial_state) = state_indices.get(initial) else {
+        return Err(format!(
+            "{who}: initial state {initial:?} is not declared in states"
+        ));
+    };
+
+    let state_names: BTreeSet<&str> = state_indices.keys().copied().collect();
+    let mut compiled_transitions =
+        Vec::with_capacity(if build_ir { transition_specs.len() } else { 0 });
+
+    for (idx, tr) in transition_specs.iter().enumerate() {
+        let tr_who = format!("{who} transition[{idx}]");
+        validate_transition_from_names(&tr_who, &tr.from, &state_names)?;
+        let Some(&to) = state_indices.get(tr.to.as_str()) else {
+            return Err(format!("{tr_who}: unknown target state {:?}", tr.to));
+        };
+        let compiled_guard = match &tr.guard {
+            Some(g) => g.eval(&tr_who, eval, 0)?,
+            None => Some(CompiledGuard::Always),
+        };
+        let mut compiled_actions = Vec::with_capacity(if build_ir { tr.actions.len() } else { 0 });
+        for (act_idx, act) in tr.actions.iter().enumerate() {
+            let act_who = format!("{tr_who} action[{act_idx}]");
+            validate_action_hook_placement(&act_who, Some(tr.on), act)?;
+            let compiled = act.eval(&act_who, eval)?;
+            if build_ir {
+                compiled_actions.push(compiled.expect("concrete transition action compiled"));
+            }
+        }
+        if build_ir {
+            let from = match &tr.from {
+                TransitionFrom::Single(s) if s == "*" => CompiledTransitionFrom::Any,
+                TransitionFrom::Single(s) => {
+                    CompiledTransitionFrom::States(vec![state_indices[s.as_str()]])
+                }
+                TransitionFrom::Many(list) => {
+                    let mut indices = Vec::with_capacity(list.len());
+                    for s in list {
+                        let i = state_indices[s.as_str()];
+                        if !indices.contains(&i) {
+                            indices.push(i);
+                        }
+                    }
+                    CompiledTransitionFrom::States(indices)
+                }
+            };
+            compiled_transitions.push(CompiledBehaviorTransition {
+                from,
+                on: tr.on,
+                guard: compiled_guard.expect("concrete guard compiled"),
+                actions: compiled_actions,
+                to,
+            });
+        }
+    }
+
+    Ok(build_ir.then_some(CompiledBehavior {
+        emp_policy,
+        initial_state,
+        states: compiled_states,
+        transitions: compiled_transitions,
+    }))
+}
+
+fn visit_machine_buffs<'a>(
+    states: &'a BTreeMap<String, BehaviorStateSpec>,
+    transitions: &'a [BehaviorTransitionSpec],
+    mut visit: impl FnMut(&'a BuffSpec),
+) {
+    for state in states.values() {
+        for act in &state.on_enter {
+            if let BehaviorActionSpec::SpawnTerrain { buff: Some(b), .. } = act {
+                visit(b);
+            }
+        }
+    }
+    for tr in transitions {
+        for act in &tr.actions {
+            if let BehaviorActionSpec::SpawnTerrain { buff: Some(b), .. } = act {
+                visit(b);
+            }
+        }
+    }
+}
+
+impl BehaviorTemplateSpec {
+    /// Validates template parameter declarations, state graph, typed slot references,
+    /// hook placements, and literal bounds.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first violated invariant.
+    pub fn validate(&self, slug: &str) -> Result<(), String> {
+        let who = format!("behavior template {slug:?}");
+        if !is_valid_skill_slug(slug) {
+            return Err(format!("invalid behavior template slug {slug:?}"));
+        }
+        for param_name in self.params.keys() {
+            if !is_valid_skill_slug(param_name) {
+                return Err(format!("{who}: invalid parameter name {param_name:?}"));
+            }
+        }
+        let _ = eval_machine_body(
+            &who,
+            &self.initial,
+            self.emp_policy,
+            &self.states,
+            &self.transitions,
+            SlotEval::Template(&self.params),
+        )?;
+        Ok(())
+    }
+
+    /// Instantiates and compiles this template directly into [`CompiledBehavior`] IR
+    /// in one pass with strict call-site argument checking.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any declared parameter is missing, any undeclared
+    /// parameter is provided, any argument violates its declared dimension, or
+    /// the resulting machine violates any invariant.
+    pub fn compile_with_args(
+        &self,
+        who: &str,
+        args: &BTreeMap<String, BehaviorParamValue>,
+    ) -> Result<CompiledBehavior, String> {
+        for (name, &expected_ty) in &self.params {
+            let Some(val) = args.get(name) else {
+                return Err(format!(
+                    "{who}: missing required template parameter {name:?}"
+                ));
+            };
+            val.validate_for_type(who, name, expected_ty)?;
+        }
+        for arg_name in args.keys() {
+            if !self.params.contains_key(arg_name) {
+                return Err(format!("{who}: unexpected template parameter {arg_name:?}"));
+            }
+        }
+        eval_machine_body(
+            who,
+            &self.initial,
+            self.emp_policy,
+            &self.states,
+            &self.transitions,
+            SlotEval::Args(args),
+        )?
+        .ok_or_else(|| format!("{who}: internal error compiling template"))
+    }
+
+    /// Visits every [`BuffSpec`] declared inside this template's actions.
+    pub fn visit_buffs<'a>(&'a self, visit: impl FnMut(&'a BuffSpec)) {
+        visit_machine_buffs(&self.states, &self.transitions, visit);
+    }
+}
+
+impl BehaviorMachineSpec {
+    /// Validates and compiles an inline behavior machine into [`CompiledBehavior`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error on parameter references, invalid state slugs/references,
+    /// empty states, bad guard/overlay/action bounds, invalid hook placements,
+    /// or duplicate exclusive overlays in one state.
+    pub fn compile(&self, who: &str) -> Result<CompiledBehavior, String> {
+        eval_machine_body(
+            who,
+            &self.initial,
+            self.emp_policy,
+            &self.states,
+            &self.transitions,
+            SlotEval::Inline,
+        )?
+        .ok_or_else(|| format!("{who}: internal error compiling inline behavior"))
+    }
+}
+
+impl BehaviorEffect {
+    /// Visits every [`BuffSpec`] declared inside an inline behavior machine.
+    pub fn visit_inline_buffs<'a>(&'a self, visit: impl FnMut(&'a BuffSpec)) {
+        if let Self::Inline(machine) = self {
+            visit_machine_buffs(&machine.states, &machine.transitions, visit);
+        }
+    }
+
+    /// Expands (when referencing a template) and compiles this behavior effect
+    /// into canonical [`CompiledBehavior`] IR.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a referenced template is unknown, parameters fail
+    /// strict type/completeness checks, or the resulting machine fails validation.
+    pub fn compile(
+        &self,
+        who: &str,
+        templates: &BTreeMap<String, BehaviorTemplateSpec>,
+    ) -> Result<CompiledBehavior, String> {
+        match self {
+            Self::Template(inv) => {
+                if !is_valid_skill_slug(&inv.template) {
+                    return Err(format!(
+                        "{who}: invalid behavior template slug {:?}",
+                        inv.template
+                    ));
+                }
+                let Some(tpl) = templates.get(&inv.template) else {
+                    return Err(format!(
+                        "{who}: references unknown behavior template {:?}",
+                        inv.template
+                    ));
+                };
+                tpl.compile_with_args(who, &inv.params)
+            }
+            Self::Inline(machine) => machine.compile(who),
+        }
+    }
+}

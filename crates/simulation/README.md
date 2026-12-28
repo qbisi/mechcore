@@ -40,9 +40,9 @@ deterministic core kernel, and extensible combat subsystems:
   sentry missile contraptions (`missile`), unified anti-missile interception
   contraptions and unit interception groups (`interceptor`), battlefield shield
   contraptions, carried/regenerating dome barriers, temporary spawned shields,
-  and personal energy shields (`shield`), circular battlefield terrains (`fire`,
+  and personal energy shields (`shield/`), circular battlefield terrains (`fire`,
   `oil`, `fog`, `fog_sand`, `acid`) whose quadtree controllers tick in that
-  order (`terrain`), battlefield powers (`power`), and delayed flank/ambush
+  order (`terrain/`), battlefield powers (`power/`), and delayed flank/ambush
   arrival state (`arrival`). Terrain powers can be intercepted by either
   side’s dome. On interception the optional buff reaches exposed units
   without creating terrain. Shield cuts and clearing use 5 m cell masks.
@@ -51,8 +51,9 @@ deterministic core kernel, and extensible combat subsystems:
   final snapshot retains surviving oil with its updated round count.
 - **L1/L3 pluggable side-tables & declarative rules** (`fight/systems/`):
   timed/stacking buff, immunity, periodic aura, and global EMP sweep subsystem
-  (`buff`), stationary siege stances (`siege`), proximity squad links
-  (`squad_link`), and minimal L3 state-machine side-table (`behavior`).
+  (`buff/{mod,emp,auras}`), stationary siege stances (`siege`), proximity squad
+  links (`squad_link`), and minimal L3 state-machine side-table
+  (`behavior/{mod,hit_history,actions,overlays}`).
 - **Execution loop, snapshots & observation** (`fight/runtime/`): fight runner
   and recording comparison (`run`), MCFR world/entity snapshot builders
   (`snapshot`), zero-tick deployment preview (`preview`), streaming observation

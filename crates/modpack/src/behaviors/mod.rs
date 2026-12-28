@@ -1,0 +1,286 @@
+//! Clean-room L3 declarative combat behavior state machines and compile-time
+//! typed templates (`docs/spec/modpack/fsm.md`).
+//!
+//! Behavior templates live under `rules/behaviors/<template>.json` and declare
+//! strongly typed parameters (`meters`, `seconds`, `rate`, `integer`,
+//! `integer_curve`, `boolean`). Call sites reference a template via
+//! `{"type": "behavior", "template": ..., "params": ...}` or embed an inline
+//! machine via `{"type": "behavior", "initial": ..., "states": ..., ...}`.
+//!
+//! Both forms share a single unified AST ([`schema`]) and validate/compile
+//! **in one pass at pack compile time** into identical [`CompiledBehavior`] IR
+//! ([`compile`]), so `crates/simulation` never looks up templates at runtime
+//! and never interprets scripts or string reflection paths.
+
+mod compile;
+mod schema;
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeMap;
+
+use crate::pack_rules::{Effect, PackRules};
+
+pub use compile::{
+    CompiledBehavior, CompiledBehaviorAction, CompiledBehaviorBuff, CompiledBehaviorOverlay,
+    CompiledBehaviorStatOverlay, CompiledBehaviorState, CompiledBehaviorTransition, CompiledGuard,
+    CompiledTransitionFrom,
+};
+pub use schema::{
+    BehaviorActionSpec, BehaviorCollapseReason, BehaviorEffect, BehaviorEmpPolicy,
+    BehaviorGuardSpec, BehaviorHook, BehaviorMachineSpec, BehaviorOverlaySpec, BehaviorParamType,
+    BehaviorParamValue, BehaviorStatOverlaySpec, BehaviorStateSpec, BehaviorTemplateRef,
+    BehaviorTemplateSpec, BehaviorTimerSlot, BehaviorTransitionSpec, BehaviorVisibility, CompareOp,
+    MAX_GUARD_DEPTH, ParamRef, ParamSlot, TransitionFrom,
+};
+
+// ============================================================================
+// BehaviorSet & CompiledBehaviorSet Registries
+// ============================================================================
+
+/// Deterministic owner key locating a compiled behavior effect in a [`PackRules`].
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum BehaviorOwnerKey {
+    Technology {
+        unit: String,
+        tech: String,
+        effect_index: usize,
+    },
+    Equipment {
+        slug: String,
+        effect_index: usize,
+    },
+    Specialist {
+        slug: String,
+        effect_index: usize,
+    },
+    FacilityAction {
+        slug: String,
+        effect_index: usize,
+    },
+    FacilityUpgrade {
+        slug: String,
+        effect_index: usize,
+    },
+}
+
+impl BehaviorOwnerKey {
+    fn canonical_id(&self) -> String {
+        match self {
+            Self::Technology {
+                unit,
+                tech,
+                effect_index,
+            } => format!("tech:{unit}.{tech}#{effect_index}"),
+            Self::Equipment { slug, effect_index } => format!("equipment:{slug}#{effect_index}"),
+            Self::Specialist { slug, effect_index } => format!("specialist:{slug}#{effect_index}"),
+            Self::FacilityAction { slug, effect_index } => {
+                format!("facility_action:{slug}#{effect_index}")
+            }
+            Self::FacilityUpgrade { slug, effect_index } => {
+                format!("facility_upgrade:{slug}#{effect_index}")
+            }
+        }
+    }
+}
+
+/// Validated behavior template registry attached to a loaded [`crate::ModPack`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BehaviorSet {
+    templates: BTreeMap<String, BehaviorTemplateSpec>,
+}
+
+impl BehaviorSet {
+    /// Builds and validates the behavior template registry from [`PackRules`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any template in `rules.behaviors` fails validation.
+    pub fn from_rules(rules: &PackRules) -> Result<Self, String> {
+        for (slug, tpl) in &rules.behaviors {
+            tpl.validate(slug)?;
+        }
+        Ok(Self {
+            templates: rules.behaviors.clone(),
+        })
+    }
+
+    /// Returns `true` when no behavior templates are registered.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.templates.is_empty()
+    }
+
+    /// Returns all validated compile-time behavior templates keyed by slug.
+    #[must_use]
+    pub const fn templates(&self) -> &BTreeMap<String, BehaviorTemplateSpec> {
+        &self.templates
+    }
+
+    /// Validates templates and compiles every `Effect::Behavior` across `rules`
+    /// into canonical [`CompiledBehavior`] IR (expanding all template calls at
+    /// compile time).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any template or `Effect::Behavior` fails validation
+    /// or compilation.
+    pub fn compile_for_rules(&self, rules: &PackRules) -> Result<CompiledBehaviorSet, String> {
+        for (slug, tpl) in &rules.behaviors {
+            tpl.validate(slug)?;
+        }
+        let mut machines = BTreeMap::new();
+
+        for (unit_slug, unit) in &rules.units {
+            for (tech_slug, tech) in &unit.technologies {
+                for (idx, effect) in tech.effects.iter().enumerate() {
+                    if let Effect::Behavior(beh) = effect {
+                        let who = format!("unit {unit_slug} technology {tech_slug} effect[{idx}]");
+                        let compiled = beh.compile(&who, &rules.behaviors)?;
+                        machines.insert(
+                            BehaviorOwnerKey::Technology {
+                                unit: unit_slug.clone(),
+                                tech: tech_slug.clone(),
+                                effect_index: idx,
+                            },
+                            compiled,
+                        );
+                    }
+                }
+            }
+        }
+        for (slug, equip) in &rules.equipments {
+            for (idx, effect) in equip.effects.iter().enumerate() {
+                if let Effect::Behavior(beh) = effect {
+                    let who = format!("equipment {slug} effect[{idx}]");
+                    let compiled = beh.compile(&who, &rules.behaviors)?;
+                    machines.insert(
+                        BehaviorOwnerKey::Equipment {
+                            slug: slug.clone(),
+                            effect_index: idx,
+                        },
+                        compiled,
+                    );
+                }
+            }
+        }
+        for (slug, spec) in &rules.specialists {
+            for (idx, effect) in spec.effects.iter().enumerate() {
+                if let Effect::Behavior(beh) = effect {
+                    let who = format!("specialist {slug} effect[{idx}]");
+                    let compiled = beh.compile(&who, &rules.behaviors)?;
+                    machines.insert(
+                        BehaviorOwnerKey::Specialist {
+                            slug: slug.clone(),
+                            effect_index: idx,
+                        },
+                        compiled,
+                    );
+                }
+            }
+        }
+        for (slug, action) in &rules.facility_actions {
+            for (idx, effect) in action.effects.iter().enumerate() {
+                if let Effect::Behavior(beh) = effect {
+                    let who = format!("facility_action {slug} effect[{idx}]");
+                    let compiled = beh.compile(&who, &rules.behaviors)?;
+                    machines.insert(
+                        BehaviorOwnerKey::FacilityAction {
+                            slug: slug.clone(),
+                            effect_index: idx,
+                        },
+                        compiled,
+                    );
+                }
+            }
+        }
+        for (slug, upgrade) in &rules.facility_upgrades {
+            for (idx, effect) in upgrade.effects.iter().enumerate() {
+                if let Effect::Behavior(beh) = effect {
+                    let who = format!("facility_upgrade {slug} effect[{idx}]");
+                    let compiled = beh.compile(&who, &rules.behaviors)?;
+                    machines.insert(
+                        BehaviorOwnerKey::FacilityUpgrade {
+                            slug: slug.clone(),
+                            effect_index: idx,
+                        },
+                        compiled,
+                    );
+                }
+            }
+        }
+
+        let machine_ids = machines
+            .keys()
+            .map(BehaviorOwnerKey::canonical_id)
+            .collect();
+        Ok(CompiledBehaviorSet {
+            machine_ids,
+            machines,
+        })
+    }
+}
+
+/// Compiled declarative behavior registry produced from a [`BehaviorSet`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CompiledBehaviorSet {
+    machine_ids: Vec<String>,
+    machines: BTreeMap<BehaviorOwnerKey, CompiledBehavior>,
+}
+
+impl CompiledBehaviorSet {
+    /// Canonical identifiers of all compiled behavior machines in this pack.
+    #[must_use]
+    pub fn machine_ids(&self) -> &[String] {
+        &self.machine_ids
+    }
+
+    /// Looks up a pre-compiled behavior machine by its owner key.
+    #[must_use]
+    pub fn get(&self, key: &BehaviorOwnerKey) -> Option<&CompiledBehavior> {
+        self.machines.get(key)
+    }
+
+    /// Looks up the pre-compiled behavior machine for `(unit, tech, effect_index)`.
+    #[must_use]
+    pub fn technology_behavior(
+        &self,
+        unit: &str,
+        tech: &str,
+        effect_index: usize,
+    ) -> Option<&CompiledBehavior> {
+        self.machines.get(&BehaviorOwnerKey::Technology {
+            unit: unit.to_owned(),
+            tech: tech.to_owned(),
+            effect_index,
+        })
+    }
+
+    /// Looks up the pre-compiled behavior machine for `(equipment_slug, effect_index)`.
+    #[must_use]
+    pub fn equipment_behavior(&self, slug: &str, effect_index: usize) -> Option<&CompiledBehavior> {
+        self.machines.get(&BehaviorOwnerKey::Equipment {
+            slug: slug.to_owned(),
+            effect_index,
+        })
+    }
+
+    /// Looks up the pre-compiled behavior machine for `(specialist_slug, effect_index)`.
+    #[must_use]
+    pub fn specialist_behavior(
+        &self,
+        slug: &str,
+        effect_index: usize,
+    ) -> Option<&CompiledBehavior> {
+        self.machines.get(&BehaviorOwnerKey::Specialist {
+            slug: slug.to_owned(),
+            effect_index,
+        })
+    }
+
+    /// Permanent preemption delay (Q32.32 seconds) for a unit skill slot, if any.
+    #[must_use]
+    pub const fn slot_permanent_preemption(&self, _unit_slug: &str, _slot_id: &str) -> Option<i64> {
+        None
+    }
+}
