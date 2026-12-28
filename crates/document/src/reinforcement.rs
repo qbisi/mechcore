@@ -4,7 +4,7 @@ use crate::catalog::{NativeFormation, resolve_unit_type};
 use crate::economy::Economy;
 use crate::r#match::{Action, Offers, PoolDelta, SideState, State, Turn};
 use crate::opening::{Prediction, Stated, Stream};
-use crate::pack_rules::{PackRules, ReinforcementCardKind, ResolvedIds};
+use crate::pack_rules::{PackRules, ResolvedIds};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -95,8 +95,6 @@ pub(crate) struct UnitPool {
     /// What declining the unit offer of the round at the same position in
     /// `rounds` pays.
     pub(crate) decline_supply: Vec<i32>,
-    supply_round: i32,
-    supplies: Vec<i32>,
 }
 
 struct UnitCost {
@@ -158,25 +156,36 @@ impl Config {
             i32::try_from(raw_id).map_err(|_| format!("unit id {raw_id} overflows i32"))
         };
 
-        let mut level_four_skills = Vec::new();
-        for power_slug in &src.level_four_powers {
-            let &pid = ids.powers.get(power_slug).ok_or_else(|| {
-                format!("level_four_powers references unknown power {power_slug:?}")
+        // Map each specialist slug to its opening specialist_group numeric ID.
+        let mut specialist_group_by_slug: BTreeMap<&str, i32> = BTreeMap::new();
+        for (group_slug, members) in &mode.opening.specialist_groups {
+            let &group_id = ids.specialist_groups.get(group_slug).ok_or_else(|| {
+                format!("missing resolved id for specialist group {group_slug:?}")
             })?;
-            level_four_skills.push(pid);
+            for member in members {
+                specialist_group_by_slug.insert(member.as_str(), group_id);
+            }
         }
-        level_four_skills.extend_from_slice(&ids.legacy.level_four_powers_extra);
-        level_four_skills.sort_unstable();
-        level_four_skills.dedup();
 
+        let mut level_four_skills = Vec::new();
         let mut cards = BTreeMap::new();
         for (slug, card) in &src.cards {
-            let id = match card.kind {
-                ReinforcementCardKind::Specialist => ids.specialists.get(slug).copied(),
-                ReinforcementCardKind::Equipment => ids.equipments.get(slug).copied(),
-                ReinforcementCardKind::Power => ids.powers.get(slug).copied(),
+            let (id, is_power) = if let Some(&id) = ids.specialists.get(slug) {
+                (id, false)
+            } else if let Some(&id) = ids.equipments.get(slug) {
+                (id, false)
+            } else if let Some(&id) = ids.powers.get(slug) {
+                (id, true)
+            } else {
+                return Err(format!("reinforcement card {slug:?} has no resolved id"));
+            };
+            if is_power && card.level == 4 {
+                level_four_skills.push(id);
             }
-            .ok_or_else(|| format!("reinforcement card {slug:?} has no resolved id"))?;
+            let group = specialist_group_by_slug
+                .get(slug.as_str())
+                .copied()
+                .unwrap_or(0);
             let absent_units = card
                 .absent_units
                 .iter()
@@ -201,7 +210,7 @@ impl Config {
                 id,
                 Card {
                     level: card.level,
-                    group: card.group,
+                    group,
                     earliest: card.earliest,
                     latest: card.latest,
                     repeated: card.repeated,
@@ -210,6 +219,9 @@ impl Config {
                 },
             );
         }
+        level_four_skills.extend_from_slice(&ids.legacy.level_four_powers_extra);
+        level_four_skills.sort_unstable();
+        level_four_skills.dedup();
 
         let mut units = BTreeMap::new();
         for card in src.unit_cards.iter().filter(|card| !card.retired) {
@@ -232,24 +244,28 @@ impl Config {
                 .unit_round_pools
                 .get(pool_slug)
                 .ok_or_else(|| format!("missing resolved id for unit pool {pool_slug:?}"))?;
-            let supplies = pool
-                .supplies
-                .iter()
-                .map(|s| {
-                    ids.supply_reinforcements.get(s).copied().ok_or_else(|| {
-                        format!(
-                            "unit pool {pool_slug} references unknown supply reinforcement {s:?}"
-                        )
+            let decline_supply = if pool.decline_supply.is_empty() {
+                pool.rounds
+                    .iter()
+                    .map(|round| {
+                        src.unit_decline_supply
+                            .get(round)
+                            .copied()
+                            .ok_or_else(|| {
+                                format!(
+                                    "unit pool {pool_slug:?} has no unit_decline_supply entry for round {round}"
+                                )
+                            })
                     })
-                })
-                .collect::<Result<Vec<_>, _>>()?;
+                    .collect::<Result<Vec<_>, _>>()?
+            } else {
+                pool.decline_supply.clone()
+            };
             pools.insert(
                 pool_id,
                 UnitPool {
                     rounds: pool.rounds.clone(),
-                    decline_supply: pool.decline_supply.clone(),
-                    supply_round: pool.supply_round,
-                    supplies,
+                    decline_supply,
                 },
             );
         }
@@ -279,13 +295,6 @@ impl Config {
                 .collect::<Result<Vec<_>, _>>()?;
             prevented.insert(spec_id, unit_ids);
         }
-        for (&spec_id, unit_slugs) in &ids.legacy.prevented_extra {
-            let unit_ids = unit_slugs
-                .iter()
-                .map(|u| unit_i32(u))
-                .collect::<Result<Vec<_>, _>>()?;
-            prevented.insert(spec_id, unit_ids);
-        }
 
         let mut unit_costs = BTreeMap::new();
         for (slug, unit) in &rules.units {
@@ -298,7 +307,7 @@ impl Config {
                 UnitCost {
                     supply: price.supply,
                     unlock: price.unlock_supply,
-                    upgrade: price.upgrade_supply,
+                    upgrade: price.effective_upgrade_supply(),
                     tech_step: 0,
                     tech_cap: 0,
                 },
@@ -306,18 +315,6 @@ impl Config {
         }
         for (slug, cost) in &src.unit_cost_overrides {
             let uid = unit_i32(slug)?;
-            unit_costs.insert(
-                uid,
-                UnitCost {
-                    supply: cost.supply,
-                    unlock: cost.unlock,
-                    upgrade: cost.upgrade,
-                    tech_step: cost.tech_step,
-                    tech_cap: cost.tech_cap,
-                },
-            );
-        }
-        for (&uid, cost) in &ids.legacy.unit_costs_extra {
             unit_costs.insert(
                 uid,
                 UnitCost {
@@ -1014,19 +1011,6 @@ impl<'a> Dealer<'a> {
             let (_, id, unit) = candidates[self.stream.pick(0, count)];
             offers.push(id);
             candidates.retain(|candidate| candidate.2 != unit);
-        }
-        let schedule = &self.config.pools[&self.pool_id];
-        if round >= schedule.supply_round {
-            let at = usize::try_from(round - schedule.supply_round)
-                .map_err(|error| error.to_string())?;
-            let at = at.min(schedule.supplies.len().saturating_sub(1));
-            let supply = *schedule
-                .supplies
-                .get(at)
-                .ok_or("unit reinforcement supply list is empty")?;
-            *offers
-                .last_mut()
-                .ok_or("unit reinforcement deal is empty")? = supply;
         }
         Ok(offers)
     }

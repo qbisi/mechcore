@@ -326,6 +326,10 @@ struct Construction {
 }
 
 impl Setup {
+    #[allow(
+        clippy::too_many_lines,
+        reason = "resolves all opening tables from pack rules in one constructor"
+    )]
     pub(crate) fn from_pack_rules(rules: &PackRules, ids: &ResolvedIds) -> Result<Self, String> {
         let mode = rules
             .primary_mode()
@@ -348,24 +352,32 @@ impl Setup {
             officer_groups.insert(group_id, member_ids);
         }
 
-        let unit_round_pools = opening
-            .unit_round_pools
-            .iter()
-            .map(|pool_slug| {
-                ids.unit_round_pools.get(pool_slug).copied().ok_or_else(|| {
-                    format!("opening references unknown unit_round_pool {pool_slug:?}")
+        // Derive the ordered pool ID list from `reinforcements.pools` sorted by
+        // resolved pool ID (matches native ascending pool-ID selection order).
+        let mut unit_round_pools: Vec<i32> =
+            mode.reinforcements
+                .pools
+                .keys()
+                .map(|pool_slug| {
+                    ids.unit_round_pools.get(pool_slug).copied().ok_or_else(|| {
+                        format!("missing resolved id for unit_round_pool {pool_slug:?}")
+                    })
                 })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+                .collect::<Result<Vec<_>, _>>()?;
+        unit_round_pools.sort_unstable();
 
+        let defaults = &opening.scenario_defaults;
         let mut maps = BTreeMap::new();
         for (scenario_slug, scenario) in &opening.scenarios {
             let &map_id = ids
                 .scenarios
                 .get(scenario_slug)
                 .ok_or_else(|| format!("missing resolved id for scenario {scenario_slug:?}"))?;
-            let groups = scenario
+            let structure_groups = scenario
                 .structure_groups
+                .as_deref()
+                .unwrap_or(defaults.structure_groups.as_slice());
+            let groups = structure_groups
                 .iter()
                 .map(|g| {
                     ids.structure_groups.get(g).copied().ok_or_else(|| {
@@ -373,13 +385,28 @@ impl Setup {
                     })
                 })
                 .collect::<Result<Vec<_>, _>>()?;
+            let centers = scenario.centers.or(defaults.centers).ok_or_else(|| {
+                format!("scenario {scenario_slug:?} is missing `centers` (and no scenario_defaults.centers)")
+            })?;
+            let core_hp = scenario
+                .core_hp
+                .as_deref()
+                .unwrap_or(defaults.core_hp.as_slice());
+            if core_hp.is_empty() {
+                return Err(format!(
+                    "scenario {scenario_slug:?} is missing `core_hp` (and no scenario_defaults.core_hp)"
+                ));
+            }
+            let max_round = scenario.max_round.or(defaults.max_round).ok_or_else(|| {
+                format!("scenario {scenario_slug:?} is missing `max_round` (and no scenario_defaults.max_round)")
+            })?;
             maps.insert(
                 map_id,
                 MapSetup {
                     groups,
-                    centers: scenario.centers,
-                    reactor_cores: scenario.core_hp.clone(),
-                    max_round: scenario.max_round,
+                    centers,
+                    reactor_cores: core_hp.to_vec(),
+                    max_round,
                 },
             );
         }

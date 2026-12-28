@@ -1431,12 +1431,7 @@ pub(crate) fn unit_death_explosion_radius(
     if let Some(extra) = resolved_slots.iter().find(|s| {
         s.role == mechcore_document::skills::SkillSlotRole::Extra && s.skill.is_self_destruct()
     }) {
-        let extra_emp_immune = extra.slot_spec.effective_policy().emp
-            == mechcore_document::skills::EmpPolicy::Immune
-            || extra
-                .tech_slug
-                .is_some_and(|ts| catalog.is_tech_emp_immune(&unit.kind, ts));
-        if reason == UnitDeathReason::Suicide || !emp_disabled || extra_emp_immune {
+        if reason == UnitDeathReason::Suicide || !emp_disabled || extra.emp_immune {
             let splash_cm = (extra.skill.impact.splash_radius * 100.0).round() as i64;
             return Some(splash_cm.saturating_add(collision_cm));
         }

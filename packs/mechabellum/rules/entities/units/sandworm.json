@@ -1,6 +1,5 @@
 {
   "deployable": true,
-  "footprint": {"width": 40, "depth": 40},
   "formation": {
     "members": 1,
     "slot_size": 40,
@@ -15,21 +14,19 @@
   "has_body": true,
   "underground": {"enter": 1, "exit": 1.5, "exit_keep": 1, "attack_range": 30},
   "rvo": {"outer_radius": 15, "inner_radius": 9, "size": "xl", "collider_priority": 9, "priority": 0.009},
-  "price": {"supply": 400, "upgrade_supply": 200, "unlock_supply": 200},
+  "price": {"supply": 400, "unlock_supply": 200},
   "experience": {
     "upgrade_exp": [2000, 4506, 7124, 8981, 10421, 11598, 12593, 13455],
     "loot_exp": [400, 1200, 2000, 2800, 3600, 4400, 5200, 6000, 6800]
   },
-  "core_score": [350, 350, 350, 350, 350, 350, 350, 350, 350],
+  "core_score": 350,
   "skill_slots": {
     "main": {
       "order": 0,
-      "role": "main",
       "scheduling": {"kind": "primary"},
       "topology": {
         "layout": "single",
-        "indices": [0],
-        "per_skill": 1
+        "indices": [0]
       },
       "skill": {
         "targeting": {
@@ -42,15 +39,7 @@
           "crosses_shields": true
         },
         "cadence": {
-          "timing": {
-            "interval": 2.5,
-            "interval_offset": 0,
-            "initial_cooldown": 0,
-            "prepare": 0,
-            "attack_point": 1,
-            "backswing": 1.5,
-            "cooling": 0
-          }
+          "timing": {"interval": 2.5, "attack_point": 1, "backswing": 1.5}
         },
         "delivery": {"type": "instant"},
         "impact": {"splash_radius": 12},
@@ -91,18 +80,21 @@
           "type": "behavior",
           "template": "auto_recovery",
           "priority": "tech",
-          "params": {
-            "state_condition": "underground",
-            "start_time": 0,
-            "recovery_duration": 0.1,
-            "recovery_life_rate": 0.02
-          }
+          "params": {"state_condition": "underground", "recovery_life_rate": 0.02}
         }
       ]
     },
     "mechanical_division": {
       "supply": 200,
-      "effects": [{"type": "production", "trigger": "on_death", "unit": "larva", "count": 4, "level": "parent"}]
+      "effects": [
+        {
+          "type": "production",
+          "trigger": "on_death",
+          "unit": "larva",
+          "count": 4,
+          "level": "parent"
+        }
+      ]
     },
     "mechanical_rage": {
       "supply": 150,
@@ -135,8 +127,6 @@
           "type": "behavior",
           "template": "sandstorm",
           "params": {
-            "move_type": 1,
-            "trigger_time": 3,
             "terrain": {
               "kind": "sandstorm",
               "radius": 120,
@@ -161,13 +151,7 @@
         {
           "type": "behavior",
           "template": "strike",
-          "params": {
-            "exit_time_rate": -0.5,
-            "trigger_count": 1,
-            "damage_rate": 0.3,
-            "splash_range_add": 10,
-            "attack_point": 0
-          }
+          "params": {"exit_time_rate": -0.5, "trigger_count": 1, "damage_rate": 0.3, "splash_range_add": 10}
         }
       ]
     }

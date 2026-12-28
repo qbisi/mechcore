@@ -1,7 +1,5 @@
 {
-  "schema_version": 2,
   "machine": {
-    "id": "wreckage_detonation",
     "bind": {"kind": "effect"},
     "initial": "ready",
     "states": [{"name": "ready"}],

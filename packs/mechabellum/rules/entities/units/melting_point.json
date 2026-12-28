@@ -1,6 +1,5 @@
 {
   "deployable": true,
-  "footprint": {"width": 40, "depth": 40},
   "formation": {
     "members": 1,
     "slot_size": 40,
@@ -15,21 +14,19 @@
   "has_body": true,
   "free_move": true,
   "rvo": {"outer_radius": 16, "inner_radius": 8, "size": "xl", "collider_priority": 9, "priority": 0.009},
-  "price": {"supply": 400, "upgrade_supply": 200, "unlock_supply": 200},
+  "price": {"supply": 400, "unlock_supply": 200},
   "experience": {
     "upgrade_exp": [1400, 3154, 4987, 6286, 7295, 8118, 8815, 9418],
     "loot_exp": [400, 1200, 2000, 2800, 3600, 4400, 5200, 6000, 6800]
   },
-  "core_score": [350, 350, 350, 350, 350, 350, 350, 350, 350],
+  "core_score": 350,
   "skill_slots": {
     "main": {
       "order": 0,
-      "role": "main",
       "scheduling": {"kind": "primary"},
       "topology": {
         "layout": "single",
-        "indices": [0],
-        "per_skill": 1
+        "indices": [0]
       },
       "skill": {
         "targeting": {
@@ -40,15 +37,7 @@
           "quick_switch_target": false
         },
         "cadence": {
-          "timing": {
-            "interval": 0.2,
-            "interval_offset": 0,
-            "initial_cooldown": 0,
-            "prepare": 0.3,
-            "attack_point": 0,
-            "backswing": 0,
-            "cooling": 0
-          }
+          "timing": {"interval": 0.2, "prepare": 0.3}
         },
         "delivery": {
           "type": "laser",
@@ -97,13 +86,11 @@
     },
     "electromagnetic_barrage": {
       "order": 10,
-      "role": "extra",
       "unlock": {"tech": "electromagnetic_barrage"},
       "scheduling": {"kind": "independent"},
       "topology": {
         "layout": "single",
-        "indices": [5, 6],
-        "per_skill": 2
+        "indices": [5, 6]
       },
       "skill": {
         "targeting": {
@@ -114,15 +101,7 @@
           "quick_switch_target": false
         },
         "cadence": {
-          "timing": {
-            "interval": 15,
-            "interval_offset": 0,
-            "initial_cooldown": 0,
-            "prepare": 0,
-            "attack_point": 0,
-            "backswing": 0,
-            "cooling": 0
-          }
+          "timing": {"interval": 15}
         },
         "delivery": {
           "type": "projectile",
@@ -130,10 +109,7 @@
           "release_interval": 0.12,
           "speed": 150,
           "target_offset_radius": 55,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
           "pre_flight_height": 60,
-          "simulated_motion": false,
           "interceptible": true,
           "max_life": 58000
         },
@@ -143,8 +119,7 @@
             {
               "type": "damage",
               "amount": {"kind": "flat", "value": 0},
-              "shield_override": 6000,
-              "projectile_strength": 3
+              "shield_override": 6000
             },
             {
               "type": "apply_buff",
@@ -162,7 +137,6 @@
     },
     "energy_diffraction": {
       "order": 20,
-      "role": "extra",
       "unlock": {"tech": "energy_diffraction"},
       "scheduling": {"kind": "independent"},
       "topology": {
@@ -173,13 +147,7 @@
         "allow_same_target": true
       },
       "policy": {
-        "modifiers": {
-          "attributes": "main",
-          "equipment": "main",
-          "skill_effects": "main",
-          "hit_callbacks": "corrected_main",
-          "range_channel": "main"
-        },
+        "modifiers": "main_corrected",
         "range_source": {"kind": "main_plus_offset", "offset": 10}
       },
       "skill": {
@@ -191,15 +159,7 @@
           "quick_switch_target": false
         },
         "cadence": {
-          "timing": {
-            "interval": 0.2,
-            "interval_offset": 0,
-            "initial_cooldown": 0,
-            "prepare": 0.3,
-            "attack_point": 0,
-            "backswing": 0,
-            "cooling": 0
-          }
+          "timing": {"interval": 0.2, "prepare": 0.3}
         },
         "delivery": {
           "type": "laser",
@@ -279,10 +239,7 @@
         }
       ]
     },
-    "electromagnetic_barrage": {
-      "supply": 300,
-      "effects": []
-    },
+    "electromagnetic_barrage": {"supply": 300},
     "energy_absorption": {
       "supply": 200,
       "effects": [

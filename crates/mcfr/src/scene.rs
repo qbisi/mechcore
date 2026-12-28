@@ -195,12 +195,21 @@ mod tests {
         rules.structures.insert("right_spire".into(), t1);
         rules.world.tower_slots[0] = "left_spire".into();
         rules.world.tower_slots[1] = "right_spire".into();
+        for tower in &mut rules.world.towers {
+            if tower.structure == "energy_tower" {
+                tower.structure = "left_spire".into();
+            } else if tower.structure == "research_center" {
+                tower.structure = "right_spire".into();
+            }
+        }
         for map in rules.maps.values_mut() {
-            for tower in &mut map.towers {
-                if tower.structure == "energy_tower" {
-                    tower.structure = "left_spire".into();
-                } else if tower.structure == "research_center" {
-                    tower.structure = "right_spire".into();
+            if let Some(towers) = &mut map.towers {
+                for tower in towers {
+                    if tower.structure == "energy_tower" {
+                        tower.structure = "left_spire".into();
+                    } else if tower.structure == "research_center" {
+                        tower.structure = "right_spire".into();
+                    }
                 }
             }
         }

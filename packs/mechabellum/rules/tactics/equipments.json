@@ -4,7 +4,12 @@
       "card": {"supply": 100},
       "effects": [
         {"type": "stat_modifiers", "max_life_rate": 0.3},
-        {"type": "combat_modifier", "kind": "lifesteal", "multiplier": 0.9, "skill_scope": "all_skills"}
+        {
+          "type": "combat_modifier",
+          "kind": "lifesteal",
+          "multiplier": 0.9,
+          "skill_scope": "all_skills"
+        }
       ]
     },
     "amplifying_core": {
@@ -144,19 +149,7 @@
     },
     "nano_repair_kit": {
       "card": {"supply": 100},
-      "effects": [
-        {
-          "type": "behavior",
-          "template": "auto_recovery",
-          "priority": "equipment",
-          "params": {
-            "state_condition": "normal",
-            "start_time": 0,
-            "recovery_duration": 0.1,
-            "recovery_life_rate": 0.0045
-          }
-        }
-      ]
+      "effects": [{"type": "behavior", "template": "auto_recovery", "priority": "equipment"}]
     },
     "nullifier_armor": {
       "card": {"supply": 300},

@@ -17,16 +17,14 @@
 
 `behaviors_v2` 包含两类等价的状态机载体：
 
-1. **共享参数化模板**（`rules/behaviors/<template>.json`）：文件顶层为 `{ "schema_version": 2, "machine": BehaviorMachine }`，`machine.id` 必须等于文件名 `<template>`。
-2. **单位私有状态机**（`rules/entities/units/<unit>.json` 的 `behaviors[]` 数组）：直接包含 `BehaviorMachine` 对象，无需外层包装，作用域限定于所属单位。
+1. **共享参数化模板**（`rules/behaviors/<template>.json`）：文件顶层为 `{ "machine": BehaviorMachine }`（可选 `"schema_version": 2`，省略默认 `2`；`machine.id` 可省略并默认等于文件名 `<template>`，显式填写时须与文件名一致）。
+2. **单位私有状态机**（`rules/entities/units/<unit>.json` 的 `behaviors[]` 数组）：直接包含 `BehaviorMachine` 对象，无需外层包装，须显式填写 `id`，作用域限定于所属单位。
 
-下例展示一个通过 `Effect::behavior` 复用的参数化模板：
+下例展示一个通过 `Effect::behavior` 复用的参数化模板（`rules/behaviors/periodic_shield.json`）：
 
 ```json
 {
-  "schema_version": 2,
   "machine": {
-    "id": "periodic_shield",
     "bind": { "kind": "effect" },
     "vars": { "count": 0 },
     "initial": "ready",
@@ -55,7 +53,7 @@
 
 | 字段 | 类型与约束 |
 | --- | --- |
-| `id` | 必填规范 `slug`；共享模板内整包唯一，单位私有行为在本单位内唯一。 |
+| `id` | 规范 `slug`；共享模板文件中可省略（默认等于文件名 `<template>`，全包唯一），单位私有行为必填（在本单位内唯一）。 |
 | `bind` | 必填绑定声明，见下表。 |
 | `initial` | 必填字符串，引用一个已声明状态。 |
 | `states` | 必填数组，1 至 32 个状态，`name` 在本机内唯一。 |
@@ -64,7 +62,7 @@
 | `params` | 可选默认参数表（可被 `Effect::behavior.params` 覆写）。 |
 | `phase` | 接收 `tick` 的阶段，默认 `"none"`。 |
 | `initial_order` | 开战注册顺序，默认 `"unit_id"`（另支持 `"team_position"`、`"position_id"`、`"position"`）。 |
-| `invert_air_targeting` | 布尔值，默认 `false`（也可由绑定的 `Effect::behavior` 显式声明）。 |
+| `invert_air_targeting` | 布尔值，默认 `false`（由状态机模板唯一声明，不在调用点重复）。 |
 | `export_elapsed_var` | 可选寄存器名，指定录制快照读取的计时值。 |
 
 ### 绑定模式（`bind`）
@@ -136,8 +134,8 @@
 
 ## 规范形式
 
-- 共享模板文件显式写出 `"schema_version": 2` 与 `"machine"` 对象，文件名与 `machine.id` 严格一致；
-- 单位私有行为作为数组置于 `rules/entities/units/<unit>.json` 的 `behaviors` 字段中；
+- 共享模板文件省略等于默认值的 `schema_version: 2` 与重复文件名的 `machine.id`（显式声明时须分别为 `2` 与文件名 `<template>`）；
+- 单位私有行为作为数组置于 `rules/entities/units/<unit>.json` 的 `behaviors` 字段中，并显式声明本单位内唯一的 `id`；
 - 所有数值参数、阈值与延时采用可读十进制，所有地形种类与状态条件采用语义字符串，转换与动作严格保留声明数组顺序。
 
 ---

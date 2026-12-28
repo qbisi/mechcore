@@ -1,6 +1,5 @@
 {
   "deployable": true,
-  "footprint": {"width": 70, "depth": 70},
   "research_limit": 6,
   "formation": {
     "members": 1,
@@ -21,21 +20,19 @@
     "collider_priority": 10,
     "priority": 0.005
   },
-  "price": {"supply": 800, "upgrade_supply": 400, "unlock_supply": 350, "wears_equipment": false},
+  "price": {"supply": 800, "unlock_supply": 350, "wears_equipment": false},
   "experience": {
     "upgrade_exp": [4800, 10815, 17097, 21553, 25010, 27835, 30223, 32291],
     "loot_exp": [800, 2400, 4000, 5600, 7200, 8800, 10400, 12000, 13600]
   },
-  "core_score": [500, 500, 500, 500, 500, 500, 500, 500, 500],
+  "core_score": 500,
   "skill_slots": {
     "main": {
       "order": 0,
-      "role": "main",
       "scheduling": {"kind": "primary"},
       "topology": {
         "layout": "single",
-        "indices": [3],
-        "per_skill": 1
+        "indices": [3]
       },
       "skill": {
         "targeting": {
@@ -46,15 +43,7 @@
           "quick_switch_target": false
         },
         "cadence": {
-          "timing": {
-            "interval": 4,
-            "interval_offset": 0.4,
-            "initial_cooldown": 0,
-            "prepare": 0,
-            "attack_point": 0,
-            "backswing": 0,
-            "cooling": 0
-          }
+          "timing": {"interval": 4, "interval_offset": 0.4}
         },
         "delivery": {
           "type": "sweep",
@@ -79,7 +68,6 @@
     },
     "disintegration": {
       "order": 10,
-      "role": "extra",
       "unlock": {"tech": "disintegration"},
       "scheduling": {"kind": "independent"},
       "topology": {
@@ -98,15 +86,7 @@
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {
-            "interval": 15,
-            "interval_offset": 0,
-            "initial_cooldown": 0,
-            "prepare": 0,
-            "attack_point": 3,
-            "backswing": 0,
-            "cooling": 0
-          }
+          "timing": {"interval": 15, "attack_point": 3}
         },
         "delivery": {"type": "instant"},
         "impact": {
@@ -120,7 +100,12 @@
           "on_hit": [
             {
               "type": "apply_buff",
-              "buff": {"slug": "abyss_disintegration", "duration": 5, "move_speed_rate": -0.4, "current_life_rate": -0.2}
+              "buff": {
+                "slug": "abyss_disintegration",
+                "duration": 5,
+                "move_speed_rate": -0.4,
+                "current_life_rate": -0.2
+              }
             }
           ]
         }
@@ -128,7 +113,6 @@
     },
     "swarm_missiles": {
       "order": 20,
-      "role": "extra",
       "unlock": {"tech": "swarm_missiles"},
       "scheduling": {"kind": "independent"},
       "topology": {
@@ -146,15 +130,7 @@
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {
-            "interval": 15,
-            "interval_offset": 0,
-            "initial_cooldown": 0,
-            "prepare": 0,
-            "attack_point": 0,
-            "backswing": 0,
-            "cooling": 0
-          }
+          "timing": {"interval": 15}
         },
         "delivery": {
           "type": "projectile",
@@ -165,7 +141,6 @@
           "evenly_allocate_targets": true,
           "extra_search_range": 20,
           "pre_flight_height": 40,
-          "simulated_motion": false,
           "interceptible": true,
           "max_life": 44373
         },
@@ -177,8 +152,7 @@
               "amount": {
                 "kind": "by_level",
                 "values": [400, 800, 1200, 1600, 2000, 2400, 2800, 3200, 3600]
-              },
-              "projectile_strength": 3
+              }
             }
           ]
         }
@@ -199,7 +173,6 @@
             "max_alive": 100,
             "per_time": 1,
             "appear": "immediate",
-            "interval": 1000000,
             "produce_time": 0.3,
             "frame": "parent",
             "offsets": [{"x": 0, "z": 40}],
@@ -208,10 +181,7 @@
         }
       ]
     },
-    "disintegration": {
-      "supply": 350,
-      "effects": []
-    },
+    "disintegration": {"supply": 350},
     "photon_coating": {
       "supply": 250,
       "effects": [
@@ -219,7 +189,6 @@
           "type": "buff_trigger",
           "trigger": "cycle",
           "targets": ["self"],
-          "cycle": {"domain": "all"},
           "buff": {
             "slug": "photon_coating",
             "duration": 30,
@@ -234,10 +203,7 @@
       "supply": 500,
       "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
     },
-    "swarm_missiles": {
-      "supply": 500,
-      "effects": []
-    },
+    "swarm_missiles": {"supply": 500},
     "vertical_sweep": {
       "supply": 350,
       "effects": [
@@ -261,7 +227,7 @@
         {
           "type": "behavior",
           "template": "wreckage_recycling",
-          "params": {"window": 2, "radius": 250},
+          "params": {"radius": 250},
           "skill_scope": "all_skills"
         }
       ]

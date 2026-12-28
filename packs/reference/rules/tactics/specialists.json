@@ -18,8 +18,5 @@
       "card": {"supply": 100},
       "effects": [{"type": "stat_modifiers", "damage_rate": 0.15}]
     }
-  },
-  "supply_reinforcements": {
-    "supply_reinforcement_400": {"granted_supply": 400}
   }
 }

@@ -1,7 +1,5 @@
 {
-  "schema_version": 2,
   "machine": {
-    "id": "buff_source",
     "bind": {"kind": "buff_source"},
     "vars": {"elapsed": 0, "frame": 0},
     "initial": "idle",
@@ -139,7 +137,10 @@
         "from": ["delay"],
         "guard": {"op": "var_cmp", "var": "elapsed", "cmp": "ge", "rhs": "buff:delay_steps"},
         "to": "idle",
-        "actions": [{"op": "set_var", "var": "elapsed", "value": 0}, {"op": "apply_buff", "target": "configured"}]
+        "actions": [
+          {"op": "set_var", "var": "elapsed", "value": 0},
+          {"op": "apply_buff", "target": "configured"}
+        ]
       },
       {
         "on": "buff_tick",

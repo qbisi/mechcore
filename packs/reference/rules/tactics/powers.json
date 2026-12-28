@@ -8,15 +8,12 @@
         "shape": {"type": "circle", "radius": 35},
         "map_rule": "overlap"
       },
-      "standing": "oil",
       "effect": {
         "category": "terrain",
         "kind": "oil",
-        "range_shape": "circle",
         "count": 1,
         "rounds": 1,
         "start_time": 0,
-        "sub_effect_range": 35,
         "fire_life_time": 10,
         "buff": {"slug": "oil_drop_slow", "duration": 1, "debuff": true, "move_speed_rate": -0.5}
       }
@@ -29,15 +26,7 @@
         "shape": {"type": "circle", "radius": 30},
         "map_rule": "overlap"
       },
-      "effect": {
-        "category": "damage",
-        "range_shape": "circle",
-        "damage": 4000,
-        "count": 1,
-        "start_time": 2,
-        "effect_range": 30,
-        "sub_effect_range": 30
-      }
+      "effect": {"category": "damage", "damage": 4000, "count": 1, "start_time": 2}
     },
     "recover": {
       "cooldown": {"initial": 0, "spent": 1},
@@ -57,14 +46,7 @@
         "shape": {"type": "circle", "radius": 70},
         "map_rule": "overlap"
       },
-      "standing": "shield",
-      "effect": {
-        "category": "shield",
-        "range_shape": "circle",
-        "energy": 40000,
-        "start_time": 0,
-        "effect_range": 70
-      }
+      "effect": {"category": "shield", "energy": 40000, "start_time": 0}
     },
     "training": {
       "cooldown": {"initial": 0, "spent": 2},

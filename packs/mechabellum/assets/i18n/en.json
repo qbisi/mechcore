@@ -10,6 +10,7 @@
     "fortress": {"name": "Fortress"},
     "hacker": {"name": "Hacker"},
     "hound": {"name": "Hound"},
+    "larva": {"name": "Larva"},
     "marksman": {"name": "Marksman"},
     "melting_point": {"name": "Melting Point"},
     "mountain": {"name": "Mountain"},
@@ -23,6 +24,7 @@
     "sandworm": {"name": "Sandworm"},
     "scorpion": {"name": "Scorpion"},
     "sledgehammer": {"name": "Sledgehammer"},
+    "spider_mine": {"name": "Spider Mine"},
     "steel_ball": {"name": "Steel Ball"},
     "stormcaller": {"name": "Stormcaller"},
     "tarantula": {"name": "Tarantula"},
@@ -346,7 +348,9 @@
   "structures": {
     "anti_armor_turret": {"name": "Anti-Armor Cannon"},
     "defensive_wall": {"name": "Defensive Wall"},
-    "rapid_fire_turret": {"name": "Rapid-Fire Cannon"}
+    "energy_tower": {"name": "Energy Tower"},
+    "rapid_fire_turret": {"name": "Rapid-Fire Cannon"},
+    "research_center": {"name": "Research Center"}
   },
   "contraptions": {
     "interceptor": {"name": "Missile Interceptor"},

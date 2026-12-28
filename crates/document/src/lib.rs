@@ -113,8 +113,8 @@ pub use pack_profile::{
     RemovedProfile, ResolvedProfile, StoredProfile,
 };
 pub use pack_rules::{
-    AliasesCatalog, ContraptionKind, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules, ResolvedIds,
-    SemanticBindings,
+    AliasesCatalog, BuffDuration, ContraptionKind, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules,
+    ResolvedIds, SemanticBindings,
 };
 pub use rules::{
     BoardGeometry, ShopPrice, SideDeployer, battle_skill_area_legal, evaluate_match_result,

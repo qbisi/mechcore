@@ -1,8 +1,7 @@
 {
-  "schema_version": 2,
   "machine": {
-    "id": "wreckage_recycling",
     "bind": {"kind": "effect"},
+    "params": {"window": 2},
     "initial_order": "position_id",
     "initial": "inactive",
     "states": [

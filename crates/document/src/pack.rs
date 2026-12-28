@@ -53,12 +53,20 @@ fn default_capabilities() -> Vec<String> {
     vec![BUILTIN_CAPABILITY.to_owned()]
 }
 
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+fn is_default_pack_kind(kind: &PackKind) -> bool {
+    *kind == PackKind::Pack
+}
+
 /// Strict schema for `ModPack` v2 `pack.json`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackManifest {
     pub schema_version: u32,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_default_pack_kind")]
     pub kind: PackKind,
     pub id: String,
     pub version: String,
@@ -1076,9 +1084,6 @@ fn load_rules_tree_from_source(
         let mut obj = expect_object(read_json_object_from_source(source, &sp_rel)?)?;
         if let Some(v) = obj.remove("specialists") {
             assembled.insert("specialists".to_owned(), v);
-        }
-        if let Some(v) = obj.remove("supply_reinforcements") {
-            assembled.insert("supply_reinforcements".to_owned(), v);
         }
         if !obj.is_empty() {
             return Err(format!(

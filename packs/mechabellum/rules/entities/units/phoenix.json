@@ -1,6 +1,5 @@
 {
   "deployable": true,
-  "footprint": {"width": 40, "depth": 20},
   "formation": {
     "members": 2,
     "slot_size": 20,
@@ -14,21 +13,19 @@
   "rotate_speed": 80,
   "has_body": false,
   "rvo": {"outer_radius": 8, "inner_radius": 3, "size": "m", "collider_priority": 6, "priority": 0.006},
-  "price": {"supply": 200, "upgrade_supply": 100, "unlock_supply": 50},
+  "price": {"supply": 200, "unlock_supply": 50},
   "experience": {
     "upgrade_exp": [1300, 2929, 4630, 5837, 6774, 7539, 8185, 8746],
     "loot_exp": [100, 300, 500, 700, 900, 1100, 1300, 1500, 1700]
   },
-  "core_score": [100, 100, 100, 100, 100, 100, 100, 100, 100],
+  "core_score": 100,
   "skill_slots": {
     "main": {
       "order": 0,
-      "role": "main",
       "scheduling": {"kind": "primary"},
       "topology": {
         "layout": "single",
-        "indices": [0],
-        "per_skill": 1
+        "indices": [0]
       },
       "skill": {
         "targeting": {
@@ -39,35 +36,14 @@
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {
-            "interval": 3.4,
-            "interval_offset": 0.8,
-            "initial_cooldown": 0,
-            "prepare": 1,
-            "attack_point": 0,
-            "backswing": 0,
-            "cooling": 0
-          }
+          "timing": {"interval": 3.4, "interval_offset": 0.8, "prepare": 1}
         },
-        "delivery": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 400,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
-        },
+        "delivery": {"type": "projectile", "speed": 400},
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 2814},
-              "projectile_strength": 3
+              "amount": {"kind": "flat", "value": 2814}
             }
           ]
         }
@@ -85,7 +61,6 @@
         {
           "type": "buff_trigger",
           "trigger": "on_hit",
-          "cycle": {"domain": "all"},
           "buff": {
             "slug": "emp_phoenix",
             "duration": 4.2,

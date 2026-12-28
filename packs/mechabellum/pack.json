@@ -1,12 +1,8 @@
 {
   "schema_version": 2,
-  "kind": "pack",
   "id": "mechabellum",
   "version": "2.2.0.0.2409",
   "name": {"en": "Mechabellum", "zh": "钢铁指挥官"},
-  "compat_build": "2.2.0.0.2409",
-  "rules_dir": "rules",
-  "compat_dir": "compat",
   "assets_manifest": "assets/manifest.json",
   "capabilities": ["builtin_v2", "behaviors_v2"]
 }

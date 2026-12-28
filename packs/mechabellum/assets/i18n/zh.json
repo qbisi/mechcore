@@ -10,6 +10,7 @@
     "fortress": {"name": "堡垒"},
     "hacker": {"name": "骇客"},
     "hound": {"name": "猎犬"},
+    "larva": {"name": "幼虫"},
     "marksman": {"name": "长弓"},
     "melting_point": {"name": "熔点"},
     "mountain": {"name": "泰山"},
@@ -23,6 +24,7 @@
     "sandworm": {"name": "沙虫"},
     "scorpion": {"name": "狂蝎"},
     "sledgehammer": {"name": "铁锤"},
+    "spider_mine": {"name": "蜘蛛雷"},
     "steel_ball": {"name": "钢球"},
     "stormcaller": {"name": "暴雨"},
     "tarantula": {"name": "狼蛛"},
@@ -342,6 +344,18 @@
       "land_cruiser": {"name": "地面巡航"},
       "range_enhancement": {"name": "射程强化"}
     }
+  },
+  "structures": {
+    "anti_armor_turret": {"name": "反装甲炮"},
+    "defensive_wall": {"name": "防御墙"},
+    "energy_tower": {"name": "能量塔"},
+    "rapid_fire_turret": {"name": "速射炮"},
+    "research_center": {"name": "研究中心"}
+  },
+  "contraptions": {
+    "interceptor": {"name": "导弹拦截装置"},
+    "missile": {"name": "哨戒导弹"},
+    "shield": {"name": "护盾装置"}
   },
   "equipments": {
     "absorption_module": {"name": "汲取模块"},

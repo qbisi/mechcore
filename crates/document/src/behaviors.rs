@@ -4,7 +4,8 @@
 //! Implements the `behaviors_v2` contract specified in
 //! `docs/spec/modpack/fsm.md`:
 //! - Shared parameterized templates live in `rules/behaviors/<template>.json`
-//!   (`{ "schema_version": 2, "machine": FsmMachineSpec }`, `machine.id == stem`).
+//!   (`{ "machine": FsmMachineSpec }`, with optional `schema_version: 2` and
+//!   optional `machine.id` defaulting to `<template>`).
 //! - Unit-private machines live inline in `rules/entities/units/<unit>.json`'s
 //!   `behaviors[]` array.
 //! - Packs declaring any shared template or unit-private machine must list
@@ -43,11 +44,22 @@ const fn default_schema_version() -> u32 {
     BEHAVIORS_SCHEMA_VERSION
 }
 
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+fn is_default_schema_version(v: &u32) -> bool {
+    *v == BEHAVIORS_SCHEMA_VERSION
+}
+
 /// Wrapper document for one `rules/behaviors/<template>.json` template file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BehaviorTemplateFile {
-    #[serde(default = "default_schema_version")]
+    #[serde(
+        default = "default_schema_version",
+        skip_serializing_if = "is_default_schema_version"
+    )]
     pub schema_version: u32,
     pub machine: FsmMachineSpec,
 }
@@ -55,12 +67,16 @@ pub struct BehaviorTemplateFile {
 impl BehaviorTemplateFile {
     /// Parses and validates a single `rules/behaviors/<stem>.json` document.
     ///
+    /// When `machine.id` is omitted and `expected_stem` is provided, `machine.id`
+    /// defaults to `expected_stem`. When `machine.id` is explicitly set, it must
+    /// match `expected_stem`.
+    ///
     /// # Errors
     ///
     /// Returns an error if `schema_version != 2`, the machine fails validation,
-    /// or `machine.id != expected_stem`.
+    /// or an explicit `machine.id != expected_stem`.
     pub fn from_json(text: &str, expected_stem: Option<&str>) -> Result<Self, String> {
-        let doc: Self = serde_json::from_str(text)
+        let mut doc: Self = serde_json::from_str(text)
             .map_err(|error| format!("invalid behaviors_v2 template JSON: {error}"))?;
         if doc.schema_version != BEHAVIORS_SCHEMA_VERSION {
             return Err(format!(
@@ -68,13 +84,15 @@ impl BehaviorTemplateFile {
                 doc.schema_version
             ));
         }
-        if let Some(stem) = expected_stem
-            && doc.machine.id != stem
-        {
-            return Err(format!(
-                "behavior template file {stem:?} declares mismatched machine.id {:?}",
-                doc.machine.id
-            ));
+        if let Some(stem) = expected_stem {
+            if doc.machine.id.is_empty() {
+                stem.clone_into(&mut doc.machine.id);
+            } else if doc.machine.id != stem {
+                return Err(format!(
+                    "behavior template file {stem:?} declares mismatched machine.id {:?}",
+                    doc.machine.id
+                ));
+            }
         }
         doc.machine.validate(None)?;
         Ok(doc)
@@ -1018,6 +1036,7 @@ pub struct FsmTransitionSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FsmMachineSpec {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub id: String,
     pub bind: BehaviorBind,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -1205,5 +1224,32 @@ mod tests {
         }"#;
         let err = BehaviorTemplateFile::from_json(too_many_vars, Some("five_vars")).unwrap_err();
         assert!(err.contains("exceeds limit"), "{err}");
+
+        // Omitting `schema_version` and `machine.id` defaults cleanly from filename stem.
+        let minimal = r#"{
+            "machine": {
+                "bind": { "kind": "effect" },
+                "initial": "ready",
+                "states": [{ "name": "ready" }],
+                "transitions": []
+            }
+        }"#;
+        let parsed = BehaviorTemplateFile::from_json(minimal, Some("auto_stem"))
+            .expect("minimal behavior template parses");
+        assert_eq!(parsed.schema_version, BEHAVIORS_SCHEMA_VERSION);
+        assert_eq!(parsed.machine.id, "auto_stem");
+
+        // Mismatched explicit `machine.id` is still rejected.
+        let mismatched = r#"{
+            "machine": {
+                "id": "other_name",
+                "bind": { "kind": "effect" },
+                "initial": "ready",
+                "states": [{ "name": "ready" }],
+                "transitions": []
+            }
+        }"#;
+        let err = BehaviorTemplateFile::from_json(mismatched, Some("auto_stem")).unwrap_err();
+        assert!(err.contains("mismatched machine.id"), "{err}");
     }
 }

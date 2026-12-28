@@ -1,14 +1,11 @@
 {
   "category": "missile",
   "supply": 50,
-  "count": 1,
   "damage": 5000,
   "max_life": 300000,
   "trigger_range": 120,
   "splash_radius": 40,
   "speed": 65,
   "interceptible": true,
-  "can_attack_structures": true,
-  "area_shape": "circle",
   "buff": {"slug": "missile_slow", "duration": 14, "move_speed_rate": -0.65}
 }

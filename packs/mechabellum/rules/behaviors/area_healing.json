@@ -1,11 +1,9 @@
 {
-  "schema_version": 2,
   "machine": {
-    "id": "area_healing",
     "bind": {"kind": "effect"},
+    "vars": {"elapsed": 0},
     "phase": "late_healing",
     "initial_order": "position",
-    "vars": {"elapsed": 0},
     "initial": "inactive",
     "states": [{"name": "inactive"}, {"name": "active"}, {"name": "disabled"}],
     "transitions": [

@@ -45,7 +45,7 @@ pub(crate) struct StructureBlock {
     /// RVO avoidance layer priority used by opposing units.
     pub(crate) collider_priority: i32,
     /// Whether this structure blocks line of fire and is passable by friendly
-    /// units (`block_width > 0 && default_visibility < 2`).
+    /// units.
     pub(crate) enable_block: bool,
     /// Whether tower-destruction debuffs apply to this structure.
     pub(crate) tower_buff: bool,
@@ -57,7 +57,6 @@ pub(crate) struct StructureBlock {
 
 #[derive(Debug, Clone)]
 struct CompiledFortification {
-    count: u32,
     segment_offsets_space: Vec<i64>,
     radius: i64,
     max_life: i64,
@@ -67,7 +66,6 @@ struct CompiledFortification {
     enable_block: bool,
     tower_buff: bool,
     rotate_speed_mdeg: i64,
-    special_damage_reduce_rate: f64,
     skill: Option<(String, AttackConfig)>,
     extra_skill_slots: usize,
 }
@@ -91,15 +89,12 @@ impl StructureConfigs {
         for (slug, spec) in &doc.rules.structures {
             let pr::StructureSpec::Fortification {
                 segment_offsets,
-                count,
                 max_life,
-                block_width,
                 rotate_speed,
                 exp,
                 collider_priority,
-                default_visibility,
                 radius,
-                special_damage_reduce_rate,
+                enable_block,
                 affected_by_tower_buff,
                 enable_search_target,
                 skill_slots,
@@ -143,17 +138,15 @@ impl StructureConfigs {
             fortifications.insert(
                 slug.clone(),
                 CompiledFortification {
-                    count: *count,
                     segment_offsets_space,
                     radius,
                     max_life: *max_life,
                     exp: *exp,
                     searchable: *enable_search_target,
                     collider_priority: *collider_priority,
-                    enable_block: *block_width > 0 && *default_visibility < 2,
+                    enable_block: *enable_block,
                     tower_buff: *affected_by_tower_buff,
                     rotate_speed_mdeg,
-                    special_damage_reduce_rate: *special_damage_reduce_rate,
                     skill,
                     extra_skill_slots: skill_slots.len().saturating_sub(1),
                 },
@@ -168,9 +161,8 @@ impl StructureConfigs {
     /// # Errors
     ///
     /// Fails closed if the placement is not a fortification, names an unknown
-    /// structure, has mismatched segment offsets, sets non-zero
-    /// `special_damage_reduce_rate`, declares more than one skill slot, or
-    /// carries an unsupported turret skill configuration.
+    /// structure, has empty segment offsets, declares more than one skill slot,
+    /// or carries an unsupported turret skill configuration.
     pub(crate) fn blocks(
         &self,
         team: u32,
@@ -193,17 +185,9 @@ impl StructureConfigs {
                 ))
             })?;
         let named = format!("structure {:?}", placement.type_name);
-        if spec.segment_offsets_space.len() != spec.count as usize || spec.count == 0 {
+        if spec.segment_offsets_space.is_empty() {
             return Err(Error::new(format!(
-                "{named} declares count={} with {} segment_offsets; counts must match and be positive",
-                spec.count,
-                spec.segment_offsets_space.len()
-            )));
-        }
-        if spec.special_damage_reduce_rate != 0.0 {
-            return Err(Error::new(format!(
-                "{named} sets special_damage_reduce_rate={}, which is not supported",
-                spec.special_damage_reduce_rate
+                "{named} has empty segment_offsets; at least one segment is required"
             )));
         }
         if spec.extra_skill_slots > 0 {
@@ -266,8 +250,7 @@ fn validate_turret_skill(
     named: &str,
 ) -> Result<AttackConfig> {
     let timing = &attack.timing;
-    let supported = timing.initial_cooldown == 0.0
-        && timing.prepare == 0.0
+    let supported = timing.prepare == 0.0
         && timing.attack_point == 0.0
         && timing.backswing == 0.0
         && timing.cooling == 0.0
@@ -357,27 +340,14 @@ mod pure_tests {
             [(-164, 55), (-152, 55), (-140, 55), (-128, 55), (-116, 55)]
         );
 
-        // Fail closed on non-zero special_damage_reduce_rate.
-        let mut bad_reduce = sim.config.structures.clone();
-        bad_reduce
-            .fortifications
-            .get_mut("defensive_wall")
-            .unwrap()
-            .special_damage_reduce_rate = 0.25;
-        let err = bad_reduce
-            .blocks(0, 0, &placement("defensive_wall", 1, -140, -55))
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("special_damage_reduce_rate"), "{err}");
-
-        // Fail closed on segment_offsets.len() != count.
+        // Fail closed on empty segment_offsets.
         let mut bad_offsets = sim.config.structures.clone();
         bad_offsets
             .fortifications
             .get_mut("defensive_wall")
             .unwrap()
             .segment_offsets_space
-            .pop();
+            .clear();
         let err = bad_offsets
             .blocks(0, 0, &placement("defensive_wall", 1, -140, -55))
             .unwrap_err()

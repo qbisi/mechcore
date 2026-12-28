@@ -250,7 +250,6 @@ pub(crate) struct AttackTargets {
 pub(crate) struct AttackTiming {
     pub(crate) interval: f64,
     pub(crate) interval_offset: f64,
-    pub(crate) initial_cooldown: f64,
     pub(crate) prepare: f64,
     pub(crate) attack_point: f64,
     pub(crate) backswing: f64,
@@ -300,7 +299,6 @@ pub(crate) struct WeaponTopology {
 pub(crate) enum WeaponMount {
     #[default]
     Default,
-    Mech,
     MechBody,
 }
 
@@ -546,8 +544,9 @@ impl TowersConfig {
             ))
         })?;
 
-        let mut buildings = Vec::with_capacity(default_map.towers.len());
-        for placed in &default_map.towers {
+        let default_towers = rules.map_towers(default_map);
+        let mut buildings = Vec::with_capacity(default_towers.len());
+        for placed in default_towers {
             let &building_type_id = ids.towers.get(&placed.structure).ok_or_else(|| {
                 Error::new(format!(
                     "map tower structure {:?} has no resolved id",
@@ -597,20 +596,20 @@ impl TowersConfig {
         };
 
         let mut levels = Vec::with_capacity(rules.world.tower_levels.len());
-        for lvl in &rules.world.tower_levels {
-            let level = u8::try_from(lvl.level)
-                .map_err(|_| Error::new(format!("tower level {} exceeds u8", lvl.level)))?;
+        for (idx, lvl) in rules.world.tower_levels.iter().enumerate() {
+            let level = u8::try_from(idx)
+                .map_err(|_| Error::new(format!("tower level {idx} exceeds u8")))?;
             let buff = doc.buff_id(&lvl.loss_buff).ok_or_else(|| {
                 Error::new(format!(
-                    "tower level {} loss_buff {:?} has no resolved buff id",
-                    lvl.level, lvl.loss_buff
+                    "tower level {idx} loss_buff {:?} has no resolved buff id",
+                    lvl.loss_buff
                 ))
             })?;
             validate_scaled(lvl.duration, 1.0, "tower_levels.duration", true)?;
             let duration = u32::try_from(quantize_u64(lvl.duration, 1.0)).map_err(|_| {
                 Error::new(format!(
-                    "tower level {} duration {} exceeds u32",
-                    lvl.level, lvl.duration
+                    "tower level {idx} duration {} exceeds u32",
+                    lvl.duration
                 ))
             })?;
             levels.push(TowerLevel {
@@ -681,8 +680,9 @@ impl MapsConfig {
 
         let mut map_data = BTreeMap::new();
         for (map_slug, spec) in &rules.maps {
-            let mut buildings = Vec::with_capacity(spec.towers.len() + spec.crystals.len());
-            for tower in &spec.towers {
+            let map_towers = rules.map_towers(spec);
+            let mut buildings = Vec::with_capacity(map_towers.len() + spec.crystals.len());
+            for tower in map_towers {
                 let &building_type_id = ids.towers.get(&tower.structure).ok_or_else(|| {
                     Error::new(format!(
                         "map {map_slug:?} tower {:?} has no resolved id",
@@ -1047,7 +1047,6 @@ impl AttackConfig {
             true,
         )?;
         for (value, field) in [
-            (self.timing.initial_cooldown, "timing.initial_cooldown"),
             (self.timing.prepare, "timing.prepare"),
             (self.timing.attack_point, "timing.attack_point"),
             (self.timing.backswing, "timing.backswing"),
@@ -1392,11 +1391,9 @@ fn unit_config_from_document(
         .ok_or_else(|| Error::new(format!("unit {type_name:?} declares no main skill")))?;
 
     let mut unsupported_reason = None;
-    if src
-        .skill_slots
-        .values()
-        .any(|slot| slot.role == sk::SkillSlotRole::Extra && slot.unlock == sk::SlotUnlock::Always)
-    {
+    if src.skill_slots.values().any(|slot| {
+        slot.role() == sk::SkillSlotRole::Extra && slot.unlock == sk::SlotUnlock::Always
+    }) {
         unsupported_reason = Some("has an always-active extra skill slot".to_owned());
     } else if main_skill.direct_buff_effect().is_some() {
         unsupported_reason = Some("applies a direct on-hit buff on its main skill".to_owned());
@@ -1479,6 +1476,7 @@ pub(crate) fn attack_config_from_slot_and_skill(
             simulated_motion,
             interceptible,
             max_life,
+            ..
         } => {
             if *evenly_allocate_targets {
                 AttackPath::Unsupported {
@@ -1529,13 +1527,6 @@ pub(crate) fn attack_config_from_slot_and_skill(
                 })?;
                 resolved.push(id);
             }
-            if let Some(extra) = doc.ids.legacy.keeps_buffs_extra.get(unit_slug) {
-                for &id in extra {
-                    if !resolved.contains(&id) {
-                        resolved.push(id);
-                    }
-                }
-            }
             AttackPath::ControlBeam {
                 warmup_attack_count: *warmup_attack_count,
                 warmup_damage_multiplier: *warmup_damage_multiplier,
@@ -1574,16 +1565,10 @@ pub(crate) fn attack_config_from_slot_and_skill(
 
     let arcs = topo.arcs.as_ref().map(|arcs| {
         arcs.iter()
-            .map(|arc| {
-                // In ModPack v2 `WeaponArc`, omitted `left`/`right` on unconstrained
-                // main-slot mounts deserialize as `0.0`.
-                let left = (arc.left != 0.0).then(|| quantize_i64(arc.left, 1.0) as i32);
-                let right = (arc.right != 0.0).then(|| quantize_i64(arc.right, 1.0) as i32);
-                WeaponArc {
-                    default: quantize_i64(arc.default, 1.0) as i32,
-                    left,
-                    right,
-                }
+            .map(|arc| WeaponArc {
+                default: quantize_i64(arc.default, 1.0) as i32,
+                left: arc.left.map(|v| quantize_i64(v, 1.0) as i32),
+                right: arc.right.map(|v| quantize_i64(v, 1.0) as i32),
             })
             .collect()
     });
@@ -1603,7 +1588,6 @@ pub(crate) fn attack_config_from_slot_and_skill(
         timing: AttackTiming {
             interval: tm.interval,
             interval_offset: tm.interval_offset,
-            initial_cooldown: tm.initial_cooldown,
             prepare: tm.prepare,
             attack_point: tm.attack_point,
             backswing: tm.backswing,
@@ -1619,7 +1603,7 @@ pub(crate) fn attack_config_from_slot_and_skill(
             layout: topo.layout,
             is_side_arm,
             indices: topo.indices.clone(),
-            per_skill: topo.per_skill,
+            per_skill: topo.effective_per_skill(),
             fusillade: topo.fusillade,
             allow_same_target: topo.allow_same_target,
             rotation_speed: topo.rotation_speed,
@@ -1627,7 +1611,6 @@ pub(crate) fn attack_config_from_slot_and_skill(
             arcs,
             mount: match topo.mount {
                 pr::WeaponMount::Default => WeaponMount::Default,
-                pr::WeaponMount::Mech => WeaponMount::Mech,
                 pr::WeaponMount::MechBody => WeaponMount::MechBody,
             },
         },
@@ -1876,6 +1859,48 @@ mod tests {
         direct_standalone.attack.weapons.layout = WeaponLayout::Standalone;
         let err = direct_standalone.fired().unwrap_err().to_string();
         assert!(err.contains("rhino") && err.contains("standalone"), "{err}");
+    }
+
+    #[test]
+    fn weapon_arc_distinguishes_free_rotation_from_zero_lock() {
+        let _scope = CompiledCatalog::enter_scope(CompiledCatalog::test_mechabellum());
+        let catalog = CompiledCatalog::active().unwrap();
+        let config = SimulationConfig::load().unwrap();
+
+        let mountain_arcs = config
+            .units
+            .get("mountain")
+            .unwrap()
+            .attack
+            .weapons
+            .arcs
+            .as_ref()
+            .expect("mountain has arcs");
+        assert_eq!(mountain_arcs[0].default, 10);
+        assert_eq!(mountain_arcs[0].left, None);
+        assert_eq!(mountain_arcs[0].right, None);
+        assert_eq!(mountain_arcs[1].left, Some(10));
+        assert_eq!(mountain_arcs[1].right, Some(10));
+
+        let abyss = catalog.rules.units.get("abyss").unwrap();
+        let disintegration = abyss.skill_slots.get("disintegration").unwrap();
+        let disint_arcs = disintegration.topology.arcs.as_ref().unwrap();
+        assert_eq!(disint_arcs.len(), 1);
+        assert_eq!(disint_arcs[0].left, Some(0.0));
+        assert_eq!(disint_arcs[0].right, Some(0.0));
+
+        let disint_attack = attack_config_from_slot_and_skill(
+            &catalog,
+            "abyss",
+            disintegration,
+            disintegration.skill.as_ref().unwrap(),
+        )
+        .unwrap();
+        let compiled_arcs = disint_attack.weapons.arcs.as_ref().unwrap();
+        assert_eq!(compiled_arcs.len(), 1);
+        assert_eq!(compiled_arcs[0].default, 0);
+        assert_eq!(compiled_arcs[0].left, Some(0));
+        assert_eq!(compiled_arcs[0].right, Some(0));
     }
 
     #[test]

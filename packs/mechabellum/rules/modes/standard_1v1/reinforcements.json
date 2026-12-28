@@ -1,38 +1,27 @@
 {
   "ordinary_count": 4,
   "unit_count": 4,
-  "level_four_powers": [
-    "electromagnetic_blast",
-    "nuke",
-    "lightning_storm",
-    "ion_blast",
-    "orbital_javelin",
-    "mobilize_battleship",
-    "vulcans_descent"
-  ],
   "cards": {
-    "super_supply_enhancement": {"kind": "specialist", "level": 4, "group": 0, "earliest": 0, "latest": 8, "repeated": true},
-    "additional_deployment_slot": {"kind": "specialist", "level": 3, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "advanced_shield_device": {"kind": "specialist", "level": 1, "group": 0, "earliest": 0, "latest": 0, "repeated": false},
-    "advanced_missile_device": {"kind": "specialist", "level": 1, "group": 0, "earliest": 0, "latest": 0, "repeated": false},
-    "quick_teleport": {"kind": "specialist", "level": 1, "group": 0, "earliest": 0, "latest": 0, "repeated": false},
-    "mass_produced_laser_sight": {"kind": "specialist", "level": 3, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "mass_produced_fire_control_system": {"kind": "specialist", "level": 3, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "mass_produced_heavy_armor": {"kind": "specialist", "level": 3, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "equipment_expansion": {"kind": "specialist", "level": 1, "group": 0, "earliest": 0, "latest": 0, "repeated": false},
-    "mining_outpost": {"kind": "specialist", "level": 2, "group": 0, "earliest": 0, "latest": 6, "repeated": false},
-    "advanced_defensive_tactics": {"kind": "specialist", "level": 4, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "advanced_offensive_tactics": {"kind": "specialist", "level": 4, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "efficient_tech_research": {"kind": "specialist", "level": 3, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "advanced_power_system": {"kind": "specialist", "level": 3, "group": 0, "earliest": 0, "latest": 0, "repeated": false},
-    "advanced_targeting_system": {"kind": "specialist", "level": 4, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "supply_enhancement": {"kind": "specialist", "level": 3, "group": 0, "earliest": 0, "latest": 5, "repeated": true},
-    "efficient_giant_manufacturing": {"kind": "specialist", "level": 3, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "efficient_light_manufacturing": {"kind": "specialist", "level": 4, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
+    "super_supply_enhancement": {"level": 4, "earliest": 0, "latest": 8, "repeated": true},
+    "additional_deployment_slot": {"level": 3, "earliest": 0, "latest": 0, "repeated": true},
+    "advanced_shield_device": {"level": 1, "earliest": 0, "latest": 0, "repeated": false},
+    "advanced_missile_device": {"level": 1, "earliest": 0, "latest": 0, "repeated": false},
+    "quick_teleport": {"level": 1, "earliest": 0, "latest": 0, "repeated": false},
+    "mass_produced_laser_sight": {"level": 3, "earliest": 0, "latest": 0, "repeated": true},
+    "mass_produced_fire_control_system": {"level": 3, "earliest": 0, "latest": 0, "repeated": true},
+    "mass_produced_heavy_armor": {"level": 3, "earliest": 0, "latest": 0, "repeated": true},
+    "equipment_expansion": {"level": 1, "earliest": 0, "latest": 0, "repeated": false},
+    "mining_outpost": {"level": 2, "earliest": 0, "latest": 6, "repeated": false},
+    "advanced_defensive_tactics": {"level": 4, "earliest": 0, "latest": 0, "repeated": true},
+    "advanced_offensive_tactics": {"level": 4, "earliest": 0, "latest": 0, "repeated": true},
+    "efficient_tech_research": {"level": 3, "earliest": 0, "latest": 0, "repeated": true},
+    "advanced_power_system": {"level": 3, "earliest": 0, "latest": 0, "repeated": false},
+    "advanced_targeting_system": {"level": 4, "earliest": 0, "latest": 0, "repeated": true},
+    "supply_enhancement": {"level": 3, "earliest": 0, "latest": 5, "repeated": true},
+    "efficient_giant_manufacturing": {"level": 3, "earliest": 0, "latest": 0, "repeated": true},
+    "efficient_light_manufacturing": {"level": 4, "earliest": 0, "latest": 0, "repeated": true},
     "mass_produced_fortress": {
-      "kind": "specialist",
       "level": 2,
-      "group": 1,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -43,9 +32,7 @@
       }
     },
     "assault_fortress": {
-      "kind": "specialist",
       "level": 2,
-      "group": 1,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -56,18 +43,14 @@
       }
     },
     "improved_fortress": {
-      "kind": "specialist",
       "level": 1,
-      "group": 1,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["fortress"]
     },
     "extended_range_fortress": {
-      "kind": "specialist",
       "level": 1,
-      "group": 1,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -78,9 +61,7 @@
       }
     },
     "extended_range_marksman": {
-      "kind": "specialist",
       "level": 2,
-      "group": 2,
       "earliest": 0,
       "latest": 4,
       "repeated": false,
@@ -91,9 +72,7 @@
       }
     },
     "smart_marksman": {
-      "kind": "specialist",
       "level": 1,
-      "group": 2,
       "earliest": 0,
       "latest": 4,
       "repeated": false,
@@ -104,9 +83,7 @@
       }
     },
     "subsidized_marksman": {
-      "kind": "specialist",
       "level": 3,
-      "group": 2,
       "earliest": 0,
       "latest": 5,
       "repeated": false,
@@ -117,18 +94,14 @@
       }
     },
     "elite_marksman": {
-      "kind": "specialist",
       "level": 1,
-      "group": 2,
       "earliest": 5,
       "latest": 0,
       "repeated": false,
       "absent_units": ["marksman"]
     },
     "extended_range_vulcan": {
-      "kind": "specialist",
       "level": 2,
-      "group": 3,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -139,9 +112,7 @@
       }
     },
     "assault_vulcan": {
-      "kind": "specialist",
       "level": 1,
-      "group": 3,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -152,9 +123,7 @@
       }
     },
     "assault_melting_point": {
-      "kind": "specialist",
       "level": 1,
-      "group": 4,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -165,18 +134,14 @@
       }
     },
     "improved_melting_point": {
-      "kind": "specialist",
       "level": 1,
-      "group": 4,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["melting_point"]
     },
     "mass_produced_melting_point": {
-      "kind": "specialist",
       "level": 1,
-      "group": 4,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -187,9 +152,7 @@
       }
     },
     "mass_produced_rhino": {
-      "kind": "specialist",
       "level": 1,
-      "group": 5,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -200,9 +163,7 @@
       }
     },
     "berserk_rhino": {
-      "kind": "specialist",
       "level": 1,
-      "group": 5,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -213,18 +174,14 @@
       }
     },
     "elite_rhino": {
-      "kind": "specialist",
       "level": 1,
-      "group": 5,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["rhino"]
     },
     "mass_produced_wasp": {
-      "kind": "specialist",
       "level": 1,
-      "group": 6,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -235,27 +192,21 @@
       }
     },
     "improved_wasp": {
-      "kind": "specialist",
       "level": 2,
-      "group": 6,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["wasp"]
     },
     "elite_wasp": {
-      "kind": "specialist",
       "level": 1,
-      "group": 6,
       "earliest": 4,
       "latest": 0,
       "repeated": false,
       "absent_units": ["wasp"]
     },
     "subsidized_mustang": {
-      "kind": "specialist",
       "level": 3,
-      "group": 7,
       "earliest": 0,
       "latest": 5,
       "repeated": false,
@@ -266,9 +217,7 @@
       }
     },
     "fortified_mustang": {
-      "kind": "specialist",
       "level": 2,
-      "group": 7,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -279,18 +228,14 @@
       }
     },
     "elite_mustang": {
-      "kind": "specialist",
       "level": 1,
-      "group": 7,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["mustang"]
     },
     "subsidized_steel_ball": {
-      "kind": "specialist",
       "level": 3,
-      "group": 8,
       "earliest": 0,
       "latest": 5,
       "repeated": false,
@@ -301,27 +246,21 @@
       }
     },
     "improved_steel_ball": {
-      "kind": "specialist",
       "level": 1,
-      "group": 8,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["steel_ball"]
     },
     "elite_steel_ball": {
-      "kind": "specialist",
       "level": 1,
-      "group": 8,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["steel_ball"]
     },
     "elite_fang": {
-      "kind": "specialist",
       "level": 1,
-      "group": 9,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -332,9 +271,7 @@
       }
     },
     "assault_fang": {
-      "kind": "specialist",
       "level": 1,
-      "group": 9,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -345,9 +282,7 @@
       }
     },
     "subsidized_crawler": {
-      "kind": "specialist",
       "level": 3,
-      "group": 10,
       "earliest": 0,
       "latest": 5,
       "repeated": false,
@@ -358,9 +293,7 @@
       }
     },
     "elite_crawler": {
-      "kind": "specialist",
       "level": 1,
-      "group": 10,
       "earliest": 4,
       "latest": 0,
       "repeated": false,
@@ -371,9 +304,7 @@
       }
     },
     "fortified_overlord": {
-      "kind": "specialist",
       "level": 1,
-      "group": 11,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -384,9 +315,7 @@
       }
     },
     "mass_produced_overlord": {
-      "kind": "specialist",
       "level": 1,
-      "group": 11,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -397,18 +326,14 @@
       }
     },
     "improved_overlord": {
-      "kind": "specialist",
       "level": 2,
-      "group": 11,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["overlord"]
     },
     "assault_stormcaller": {
-      "kind": "specialist",
       "level": 1,
-      "group": 12,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -419,9 +344,7 @@
       }
     },
     "extended_range_stormcaller": {
-      "kind": "specialist",
       "level": 2,
-      "group": 12,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -432,9 +355,7 @@
       }
     },
     "subsidized_stormcaller": {
-      "kind": "specialist",
       "level": 2,
-      "group": 12,
       "earliest": 0,
       "latest": 5,
       "repeated": false,
@@ -445,18 +366,14 @@
       }
     },
     "elite_stormcaller": {
-      "kind": "specialist",
       "level": 1,
-      "group": 12,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["stormcaller"]
     },
     "mass_produced_sledgehammer": {
-      "kind": "specialist",
       "level": 1,
-      "group": 13,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -467,54 +384,42 @@
       }
     },
     "extended_range_sledgehammer": {
-      "kind": "specialist",
       "level": 1,
-      "group": 13,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["sledgehammer"]
     },
     "improved_sledgehammer": {
-      "kind": "specialist",
       "level": 1,
-      "group": 13,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["sledgehammer"]
     },
     "elite_sledgehammer": {
-      "kind": "specialist",
       "level": 1,
-      "group": 13,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["sledgehammer"]
     },
     "fortified_hacker": {
-      "kind": "specialist",
       "level": 1,
-      "group": 14,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["hacker"]
     },
     "elite_hacker": {
-      "kind": "specialist",
       "level": 1,
-      "group": 14,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["hacker"]
     },
     "subsidized_arclight": {
-      "kind": "specialist",
       "level": 3,
-      "group": 15,
       "earliest": 0,
       "latest": 5,
       "repeated": false,
@@ -525,9 +430,7 @@
       }
     },
     "smart_arclight": {
-      "kind": "specialist",
       "level": 1,
-      "group": 15,
       "earliest": 0,
       "latest": 4,
       "repeated": false,
@@ -538,9 +441,7 @@
       }
     },
     "fortified_arclight": {
-      "kind": "specialist",
       "level": 3,
-      "group": 15,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -551,9 +452,7 @@
       }
     },
     "extended_range_arclight": {
-      "kind": "specialist",
       "level": 2,
-      "group": 15,
       "earliest": 0,
       "latest": 4,
       "repeated": false,
@@ -564,18 +463,14 @@
       }
     },
     "elite_arclight": {
-      "kind": "specialist",
       "level": 1,
-      "group": 15,
       "earliest": 4,
       "latest": 0,
       "repeated": false,
       "absent_units": ["arclight"]
     },
     "mass_produced_phoenix": {
-      "kind": "specialist",
       "level": 1,
-      "group": 16,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -586,9 +481,7 @@
       }
     },
     "extended_range_phoenix": {
-      "kind": "specialist",
       "level": 1,
-      "group": 16,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -599,45 +492,35 @@
       }
     },
     "improved_phoenix": {
-      "kind": "specialist",
       "level": 1,
-      "group": 16,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["phoenix"]
     },
     "elite_phoenix": {
-      "kind": "specialist",
       "level": 1,
-      "group": 16,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["phoenix"]
     },
     "extended_range_war_factory": {
-      "kind": "specialist",
       "level": 1,
-      "group": 17,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["war_factory"]
     },
     "improved_war_factory": {
-      "kind": "specialist",
       "level": 1,
-      "group": 17,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["war_factory"]
     },
     "mass_produced_wraith": {
-      "kind": "specialist",
       "level": 1,
-      "group": 18,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -648,18 +531,14 @@
       }
     },
     "improved_wraith": {
-      "kind": "specialist",
       "level": 1,
-      "group": 18,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["wraith"]
     },
     "assault_scorpion": {
-      "kind": "specialist",
       "level": 2,
-      "group": 19,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -670,9 +549,7 @@
       }
     },
     "mass_produced_scorpion": {
-      "kind": "specialist",
       "level": 1,
-      "group": 19,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -683,18 +560,14 @@
       }
     },
     "improved_scorpion": {
-      "kind": "specialist",
       "level": 1,
-      "group": 19,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["scorpion"]
     },
     "extended_range_sabertooth": {
-      "kind": "specialist",
       "level": 1,
-      "group": 21,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -705,9 +578,7 @@
       }
     },
     "mass_produced_sabertooth": {
-      "kind": "specialist",
       "level": 1,
-      "group": 21,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -718,27 +589,21 @@
       }
     },
     "improved_sabertooth": {
-      "kind": "specialist",
       "level": 1,
-      "group": 21,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["sabertooth"]
     },
     "improved_sandworm": {
-      "kind": "specialist",
       "level": 1,
-      "group": 23,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["sandworm"]
     },
     "mass_produced_sandworm": {
-      "kind": "specialist",
       "level": 1,
-      "group": 23,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -749,27 +614,21 @@
       }
     },
     "improved_tarantula": {
-      "kind": "specialist",
       "level": 1,
-      "group": 24,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["tarantula"]
     },
     "elite_tarantula": {
-      "kind": "specialist",
       "level": 1,
-      "group": 24,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["tarantula"]
     },
     "extended_range_phantom_ray": {
-      "kind": "specialist",
       "level": 1,
-      "group": 25,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
@@ -780,99 +639,103 @@
       }
     },
     "mass_produced_farseer": {
-      "kind": "specialist",
       "level": 1,
-      "group": 26,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["farseer"]
     },
     "fortified_farseer": {
-      "kind": "specialist",
       "level": 1,
-      "group": 26,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["farseer"]
     },
     "assault_raiden": {
-      "kind": "specialist",
       "level": 1,
-      "group": 27,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["raiden"]
     },
     "strike_hound": {
-      "kind": "specialist",
       "level": 1,
-      "group": 28,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["hound"]
     },
     "improved_void_eye": {
-      "kind": "specialist",
       "level": 1,
-      "group": 30,
       "earliest": 0,
       "latest": 0,
       "repeated": false,
       "absent_units": ["void_eye"]
     },
-    "incendiary_bomb": {"kind": "power", "level": 3, "group": 0, "earliest": 0, "latest": 0, "repeated": false},
-    "regeneration_barrier": {"kind": "equipment", "level": 4, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "anti_air_radar": {"kind": "equipment", "level": 4, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "electromagnetic_impact": {"kind": "power", "level": 2, "group": 0, "earliest": 0, "latest": 0, "repeated": false},
-    "electromagnetic_blast": {"kind": "power", "level": 4, "group": 0, "earliest": 0, "latest": 0, "repeated": false},
-    "photon_emission": {"kind": "power", "level": 3, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "missile_strike": {"kind": "power", "level": 2, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "orbital_bombardment": {"kind": "power", "level": 3, "group": 0, "earliest": 0, "latest": 0, "repeated": false},
-    "nuke": {"kind": "power", "level": 4, "group": 0, "earliest": 0, "latest": 0, "repeated": false},
-    "lightning_storm": {"kind": "power", "level": 4, "group": 0, "earliest": 0, "latest": 0, "repeated": false},
-    "ion_blast": {"kind": "power", "level": 4, "group": 0, "earliest": 0, "latest": 0, "repeated": false},
-    "orbital_javelin": {"kind": "power", "level": 4, "group": 0, "earliest": 0, "latest": 0, "repeated": false},
-    "acid_blast": {"kind": "power", "level": 3, "group": 0, "earliest": 0, "latest": 0, "repeated": false},
-    "smoke_bomb": {"kind": "power", "level": 3, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "shield_airdrop": {"kind": "power", "level": 3, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "redeployment": {"kind": "power", "level": 1, "group": 0, "earliest": 0, "latest": 0, "repeated": false},
-    "intensive_training": {"kind": "power", "level": 2, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "underground_threat": {"kind": "power", "level": 2, "group": 0, "earliest": 3, "latest": 0, "repeated": true},
-    "rhino_assault": {"kind": "power", "level": 2, "group": 0, "earliest": 3, "latest": 0, "repeated": true},
-    "wasp_swarm": {"kind": "power", "level": 2, "group": 0, "earliest": 3, "latest": 0, "repeated": true},
-    "mobilize_battleship": {"kind": "power", "level": 4, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "vulcans_descent": {"kind": "power", "level": 4, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "photon_coating": {"kind": "equipment", "level": 1, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "tank_production_line": {"kind": "equipment", "level": 4, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "mustang_production_line": {"kind": "equipment", "level": 4, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "steel_ball_production_line": {"kind": "equipment", "level": 4, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "barrier": {"kind": "equipment", "level": 3, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "anti_interference_module": {"kind": "equipment", "level": 1, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "nullifier_armor": {"kind": "equipment", "level": 4, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "absorption_module": {"kind": "equipment", "level": 3, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "mobile_beacon_card": {"kind": "power", "level": 1, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "portable_shield": {"kind": "equipment", "level": 3, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "nano_repair_kit": {"kind": "equipment", "level": 3, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "laser_sights": {"kind": "equipment", "level": 2, "group": 0, "earliest": 3, "latest": 0, "repeated": true},
-    "heavy_armor": {"kind": "equipment", "level": 2, "group": 0, "earliest": 3, "latest": 0, "repeated": true},
-    "improved_firepower_control_system": {"kind": "equipment", "level": 2, "group": 0, "earliest": 3, "latest": 0, "repeated": true},
-    "enhancement_module": {"kind": "equipment", "level": 4, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "haste_module": {"kind": "equipment", "level": 1, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "super_heavy_armor": {"kind": "equipment", "level": 4, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "amplifying_core": {"kind": "equipment", "level": 3, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "dominion_core": {"kind": "equipment", "level": 2, "group": 0, "earliest": 0, "latest": 0, "repeated": false},
-    "vanguard_module": {"kind": "equipment", "level": 1, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "dominator_module": {"kind": "equipment", "level": 3, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "deployment_module": {"kind": "equipment", "level": 1, "group": 0, "earliest": 0, "latest": 0, "repeated": true},
-    "explosive_ammo": {"kind": "equipment", "level": 3, "group": 0, "earliest": 0, "latest": 0, "repeated": true}
+    "incendiary_bomb": {"level": 3, "earliest": 0, "latest": 0, "repeated": false},
+    "regeneration_barrier": {"level": 4, "earliest": 0, "latest": 0, "repeated": true},
+    "anti_air_radar": {"level": 4, "earliest": 0, "latest": 0, "repeated": true},
+    "electromagnetic_impact": {"level": 2, "earliest": 0, "latest": 0, "repeated": false},
+    "electromagnetic_blast": {"level": 4, "earliest": 0, "latest": 0, "repeated": false},
+    "photon_emission": {"level": 3, "earliest": 0, "latest": 0, "repeated": true},
+    "missile_strike": {"level": 2, "earliest": 0, "latest": 0, "repeated": true},
+    "orbital_bombardment": {"level": 3, "earliest": 0, "latest": 0, "repeated": false},
+    "nuke": {"level": 4, "earliest": 0, "latest": 0, "repeated": false},
+    "lightning_storm": {"level": 4, "earliest": 0, "latest": 0, "repeated": false},
+    "ion_blast": {"level": 4, "earliest": 0, "latest": 0, "repeated": false},
+    "orbital_javelin": {"level": 4, "earliest": 0, "latest": 0, "repeated": false},
+    "acid_blast": {"level": 3, "earliest": 0, "latest": 0, "repeated": false},
+    "smoke_bomb": {"level": 3, "earliest": 0, "latest": 0, "repeated": true},
+    "shield_airdrop": {"level": 3, "earliest": 0, "latest": 0, "repeated": true},
+    "redeployment": {"level": 1, "earliest": 0, "latest": 0, "repeated": false},
+    "intensive_training": {"level": 2, "earliest": 0, "latest": 0, "repeated": true},
+    "underground_threat": {"level": 2, "earliest": 3, "latest": 0, "repeated": true},
+    "rhino_assault": {"level": 2, "earliest": 3, "latest": 0, "repeated": true},
+    "wasp_swarm": {"level": 2, "earliest": 3, "latest": 0, "repeated": true},
+    "mobilize_battleship": {"level": 4, "earliest": 0, "latest": 0, "repeated": true},
+    "vulcans_descent": {"level": 4, "earliest": 0, "latest": 0, "repeated": true},
+    "photon_coating": {"level": 1, "earliest": 0, "latest": 0, "repeated": true},
+    "tank_production_line": {"level": 4, "earliest": 0, "latest": 0, "repeated": true},
+    "mustang_production_line": {"level": 4, "earliest": 0, "latest": 0, "repeated": true},
+    "steel_ball_production_line": {"level": 4, "earliest": 0, "latest": 0, "repeated": true},
+    "barrier": {"level": 3, "earliest": 0, "latest": 0, "repeated": true},
+    "anti_interference_module": {"level": 1, "earliest": 0, "latest": 0, "repeated": true},
+    "nullifier_armor": {"level": 4, "earliest": 0, "latest": 0, "repeated": true},
+    "absorption_module": {"level": 3, "earliest": 0, "latest": 0, "repeated": true},
+    "mobile_beacon_card": {"level": 1, "earliest": 0, "latest": 0, "repeated": true},
+    "portable_shield": {"level": 3, "earliest": 0, "latest": 0, "repeated": true},
+    "nano_repair_kit": {"level": 3, "earliest": 0, "latest": 0, "repeated": true},
+    "laser_sights": {"level": 2, "earliest": 3, "latest": 0, "repeated": true},
+    "heavy_armor": {"level": 2, "earliest": 3, "latest": 0, "repeated": true},
+    "improved_firepower_control_system": {"level": 2, "earliest": 3, "latest": 0, "repeated": true},
+    "enhancement_module": {"level": 4, "earliest": 0, "latest": 0, "repeated": true},
+    "haste_module": {"level": 1, "earliest": 0, "latest": 0, "repeated": true},
+    "super_heavy_armor": {"level": 4, "earliest": 0, "latest": 0, "repeated": true},
+    "amplifying_core": {"level": 3, "earliest": 0, "latest": 0, "repeated": true},
+    "dominion_core": {"level": 2, "earliest": 0, "latest": 0, "repeated": false},
+    "vanguard_module": {"level": 1, "earliest": 0, "latest": 0, "repeated": true},
+    "dominator_module": {"level": 3, "earliest": 0, "latest": 0, "repeated": true},
+    "deployment_module": {"level": 1, "earliest": 0, "latest": 0, "repeated": true},
+    "explosive_ammo": {"level": 3, "earliest": 0, "latest": 0, "repeated": true}
   },
   "unit_cards": [
-    {"slug": "rhino_1x_lv1@2", "unit": "rhino", "squads": 1, "level": 1, "from_round": 2, "supply": 50},
-    {"slug": "wasp_1x_lv1@2", "unit": "wasp", "squads": 1, "level": 1, "from_round": 2, "supply": 50},
+    {
+      "slug": "rhino_1x_lv1@2",
+      "unit": "rhino",
+      "squads": 1,
+      "level": 1,
+      "from_round": 2,
+      "supply": 50
+    },
+    {
+      "slug": "wasp_1x_lv1@2",
+      "unit": "wasp",
+      "squads": 1,
+      "level": 1,
+      "from_round": 2,
+      "supply": 50
+    },
     {
       "slug": "mustang_1x_lv1@2",
       "unit": "mustang",
@@ -905,8 +768,22 @@
       "from_round": 2,
       "supply": 50
     },
-    {"slug": "fang_2x_lv1@2", "unit": "fang", "squads": 2, "level": 1, "from_round": 2, "supply": 50},
-    {"slug": "wasp_1x_lv2@3", "unit": "wasp", "squads": 1, "level": 2, "from_round": 3, "supply": 50},
+    {
+      "slug": "fang_2x_lv1@2",
+      "unit": "fang",
+      "squads": 2,
+      "level": 1,
+      "from_round": 2,
+      "supply": 50
+    },
+    {
+      "slug": "wasp_1x_lv2@3",
+      "unit": "wasp",
+      "squads": 1,
+      "level": 2,
+      "from_round": 3,
+      "supply": 50
+    },
     {
       "slug": "mustang_1x_lv2@3",
       "unit": "mustang",
@@ -915,8 +792,22 @@
       "from_round": 3,
       "supply": 0
     },
-    {"slug": "rhino_2x_lv1@3", "unit": "rhino", "squads": 2, "level": 1, "from_round": 3, "supply": 150},
-    {"slug": "wasp_2x_lv1@3", "unit": "wasp", "squads": 2, "level": 1, "from_round": 3, "supply": 150},
+    {
+      "slug": "rhino_2x_lv1@3",
+      "unit": "rhino",
+      "squads": 2,
+      "level": 1,
+      "from_round": 3,
+      "supply": 150
+    },
+    {
+      "slug": "wasp_2x_lv1@3",
+      "unit": "wasp",
+      "squads": 2,
+      "level": 1,
+      "from_round": 3,
+      "supply": 150
+    },
     {
       "slug": "mustang_2x_lv1@3",
       "unit": "mustang",
@@ -950,7 +841,14 @@
       "from_round": 3,
       "supply": 50
     },
-    {"slug": "fang_3x_lv1@3", "unit": "fang", "squads": 3, "level": 1, "from_round": 3, "supply": 50},
+    {
+      "slug": "fang_3x_lv1@3",
+      "unit": "fang",
+      "squads": 3,
+      "level": 1,
+      "from_round": 3,
+      "supply": 50
+    },
     {
       "slug": "fortress_1x_lv1@4",
       "unit": "fortress",
@@ -975,8 +873,22 @@
       "from_round": 4,
       "supply": 100
     },
-    {"slug": "wasp_1x_lv3@4", "unit": "wasp", "squads": 1, "level": 3, "from_round": 4, "supply": 100},
-    {"slug": "rhino_2x_lv1@4", "unit": "rhino", "squads": 2, "level": 1, "from_round": 4, "supply": 0},
+    {
+      "slug": "wasp_1x_lv3@4",
+      "unit": "wasp",
+      "squads": 1,
+      "level": 3,
+      "from_round": 4,
+      "supply": 100
+    },
+    {
+      "slug": "rhino_2x_lv1@4",
+      "unit": "rhino",
+      "squads": 2,
+      "level": 1,
+      "from_round": 4,
+      "supply": 0
+    },
     {"slug": "wasp_2x_lv1@4", "unit": "wasp", "squads": 2, "level": 1, "from_round": 4, "supply": 0},
     {
       "slug": "marksman_2x_lv3@4",
@@ -986,7 +898,14 @@
       "from_round": 4,
       "supply": 100
     },
-    {"slug": "fang_3x_lv2@4", "unit": "fang", "squads": 3, "level": 2, "from_round": 4, "supply": 50},
+    {
+      "slug": "fang_3x_lv2@4",
+      "unit": "fang",
+      "squads": 3,
+      "level": 2,
+      "from_round": 4,
+      "supply": 50
+    },
     {
       "slug": "fortress_1x_lv1@5",
       "unit": "fortress",
@@ -1011,8 +930,22 @@
       "from_round": 5,
       "supply": 100
     },
-    {"slug": "wasp_1x_lv3@5", "unit": "wasp", "squads": 1, "level": 3, "from_round": 5, "supply": 100},
-    {"slug": "rhino_2x_lv1@5", "unit": "rhino", "squads": 2, "level": 1, "from_round": 5, "supply": 0},
+    {
+      "slug": "wasp_1x_lv3@5",
+      "unit": "wasp",
+      "squads": 1,
+      "level": 3,
+      "from_round": 5,
+      "supply": 100
+    },
+    {
+      "slug": "rhino_2x_lv1@5",
+      "unit": "rhino",
+      "squads": 2,
+      "level": 1,
+      "from_round": 5,
+      "supply": 0
+    },
     {"slug": "wasp_2x_lv1@5", "unit": "wasp", "squads": 2, "level": 1, "from_round": 5, "supply": 0},
     {
       "slug": "marksman_2x_lv3@5",
@@ -1022,7 +955,14 @@
       "from_round": 5,
       "supply": 100
     },
-    {"slug": "fang_2x_lv4@5", "unit": "fang", "squads": 2, "level": 4, "from_round": 5, "supply": 50},
+    {
+      "slug": "fang_2x_lv4@5",
+      "unit": "fang",
+      "squads": 2,
+      "level": 4,
+      "from_round": 5,
+      "supply": 50
+    },
     {
       "slug": "marksman_3x_lv2@5",
       "unit": "marksman",
@@ -1031,8 +971,22 @@
       "from_round": 5,
       "supply": 150
     },
-    {"slug": "fang_3x_lv2@5", "unit": "fang", "squads": 3, "level": 2, "from_round": 5, "supply": 50},
-    {"slug": "fang_3x_lv3@5", "unit": "fang", "squads": 3, "level": 3, "from_round": 5, "supply": 200},
+    {
+      "slug": "fang_3x_lv2@5",
+      "unit": "fang",
+      "squads": 3,
+      "level": 2,
+      "from_round": 5,
+      "supply": 50
+    },
+    {
+      "slug": "fang_3x_lv3@5",
+      "unit": "fang",
+      "squads": 3,
+      "level": 3,
+      "from_round": 5,
+      "supply": 200
+    },
     {
       "slug": "fortress_1x_lv1@6",
       "unit": "fortress",
@@ -1041,7 +995,14 @@
       "from_round": 6,
       "supply": 0
     },
-    {"slug": "vulcan_1x_lv1@6", "unit": "vulcan", "squads": 1, "level": 1, "from_round": 6, "supply": 0},
+    {
+      "slug": "vulcan_1x_lv1@6",
+      "unit": "vulcan",
+      "squads": 1,
+      "level": 1,
+      "from_round": 6,
+      "supply": 0
+    },
     {
       "slug": "melting_point_1x_lv1@6",
       "unit": "melting_point",
@@ -1050,7 +1011,14 @@
       "from_round": 6,
       "supply": 0
     },
-    {"slug": "rhino_2x_lv2@6", "unit": "rhino", "squads": 2, "level": 2, "from_round": 6, "supply": 200},
+    {
+      "slug": "rhino_2x_lv2@6",
+      "unit": "rhino",
+      "squads": 2,
+      "level": 2,
+      "from_round": 6,
+      "supply": 200
+    },
     {
       "slug": "mustang_2x_lv2@6",
       "unit": "mustang",
@@ -1083,7 +1051,14 @@
       "from_round": 6,
       "supply": 50
     },
-    {"slug": "fang_3x_lv3@6", "unit": "fang", "squads": 3, "level": 3, "from_round": 6, "supply": 100},
+    {
+      "slug": "fang_3x_lv3@6",
+      "unit": "fang",
+      "squads": 3,
+      "level": 3,
+      "from_round": 6,
+      "supply": 100
+    },
     {
       "slug": "vulcan_1x_lv2@7",
       "unit": "vulcan",
@@ -1092,8 +1067,22 @@
       "from_round": 7,
       "supply": 200
     },
-    {"slug": "rhino_2x_lv2@7", "unit": "rhino", "squads": 2, "level": 2, "from_round": 7, "supply": 100},
-    {"slug": "wasp_2x_lv2@7", "unit": "wasp", "squads": 2, "level": 2, "from_round": 7, "supply": 150},
+    {
+      "slug": "rhino_2x_lv2@7",
+      "unit": "rhino",
+      "squads": 2,
+      "level": 2,
+      "from_round": 7,
+      "supply": 100
+    },
+    {
+      "slug": "wasp_2x_lv2@7",
+      "unit": "wasp",
+      "squads": 2,
+      "level": 2,
+      "from_round": 7,
+      "supply": 150
+    },
     {
       "slug": "mustang_2x_lv2@7",
       "unit": "mustang",
@@ -1119,7 +1108,14 @@
       "supply": 50
     },
     {"slug": "fang_3x_lv3@7", "unit": "fang", "squads": 3, "level": 3, "from_round": 7, "supply": 0},
-    {"slug": "fang_3x_lv4@7", "unit": "fang", "squads": 3, "level": 4, "from_round": 7, "supply": 150},
+    {
+      "slug": "fang_3x_lv4@7",
+      "unit": "fang",
+      "squads": 3,
+      "level": 4,
+      "from_round": 7,
+      "supply": 150
+    },
     {
       "slug": "fortress_1x_lv2@8",
       "unit": "fortress",
@@ -1144,9 +1140,30 @@
       "from_round": 8,
       "supply": 250
     },
-    {"slug": "wasp_1x_lv4@8", "unit": "wasp", "squads": 1, "level": 4, "from_round": 8, "supply": 50},
-    {"slug": "rhino_2x_lv2@8", "unit": "rhino", "squads": 2, "level": 2, "from_round": 8, "supply": 100},
-    {"slug": "wasp_2x_lv2@8", "unit": "wasp", "squads": 2, "level": 2, "from_round": 8, "supply": 150},
+    {
+      "slug": "wasp_1x_lv4@8",
+      "unit": "wasp",
+      "squads": 1,
+      "level": 4,
+      "from_round": 8,
+      "supply": 50
+    },
+    {
+      "slug": "rhino_2x_lv2@8",
+      "unit": "rhino",
+      "squads": 2,
+      "level": 2,
+      "from_round": 8,
+      "supply": 100
+    },
+    {
+      "slug": "wasp_2x_lv2@8",
+      "unit": "wasp",
+      "squads": 2,
+      "level": 2,
+      "from_round": 8,
+      "supply": 150
+    },
     {
       "slug": "mustang_2x_lv2@8",
       "unit": "mustang",
@@ -1179,9 +1196,30 @@
       "from_round": 8,
       "supply": 250
     },
-    {"slug": "fang_2x_lv6@8", "unit": "fang", "squads": 2, "level": 6, "from_round": 8, "supply": 50},
-    {"slug": "rhino_3x_lv1@8", "unit": "rhino", "squads": 3, "level": 1, "from_round": 8, "supply": 50},
-    {"slug": "wasp_3x_lv1@8", "unit": "wasp", "squads": 3, "level": 1, "from_round": 8, "supply": 50},
+    {
+      "slug": "fang_2x_lv6@8",
+      "unit": "fang",
+      "squads": 2,
+      "level": 6,
+      "from_round": 8,
+      "supply": 50
+    },
+    {
+      "slug": "rhino_3x_lv1@8",
+      "unit": "rhino",
+      "squads": 3,
+      "level": 1,
+      "from_round": 8,
+      "supply": 50
+    },
+    {
+      "slug": "wasp_3x_lv1@8",
+      "unit": "wasp",
+      "squads": 3,
+      "level": 1,
+      "from_round": 8,
+      "supply": 50
+    },
     {
       "slug": "mustang_3x_lv1@8",
       "unit": "mustang",
@@ -1207,8 +1245,22 @@
       "supply": 200
     },
     {"slug": "fang_3x_lv3@8", "unit": "fang", "squads": 3, "level": 3, "from_round": 8, "supply": 0},
-    {"slug": "fang_3x_lv4@8", "unit": "fang", "squads": 3, "level": 4, "from_round": 8, "supply": 150},
-    {"slug": "fang_3x_lv5@8", "unit": "fang", "squads": 3, "level": 5, "from_round": 8, "supply": 300},
+    {
+      "slug": "fang_3x_lv4@8",
+      "unit": "fang",
+      "squads": 3,
+      "level": 4,
+      "from_round": 8,
+      "supply": 150
+    },
+    {
+      "slug": "fang_3x_lv5@8",
+      "unit": "fang",
+      "squads": 3,
+      "level": 5,
+      "from_round": 8,
+      "supply": 300
+    },
     {
       "slug": "fortress_1x_lv2@9",
       "unit": "fortress",
@@ -1249,8 +1301,22 @@
       "from_round": 9,
       "supply": 250
     },
-    {"slug": "rhino_2x_lv2@9", "unit": "rhino", "squads": 2, "level": 2, "from_round": 9, "supply": 0},
-    {"slug": "wasp_2x_lv2@9", "unit": "wasp", "squads": 2, "level": 2, "from_round": 9, "supply": 50},
+    {
+      "slug": "rhino_2x_lv2@9",
+      "unit": "rhino",
+      "squads": 2,
+      "level": 2,
+      "from_round": 9,
+      "supply": 0
+    },
+    {
+      "slug": "wasp_2x_lv2@9",
+      "unit": "wasp",
+      "squads": 2,
+      "level": 2,
+      "from_round": 9,
+      "supply": 50
+    },
     {
       "slug": "steel_ball_2x_lv3@9",
       "unit": "steel_ball",
@@ -1275,8 +1341,22 @@
       "from_round": 9,
       "supply": 100
     },
-    {"slug": "fang_3x_lv4@9", "unit": "fang", "squads": 3, "level": 4, "from_round": 9, "supply": 50},
-    {"slug": "fang_3x_lv5@9", "unit": "fang", "squads": 3, "level": 5, "from_round": 9, "supply": 200},
+    {
+      "slug": "fang_3x_lv4@9",
+      "unit": "fang",
+      "squads": 3,
+      "level": 4,
+      "from_round": 9,
+      "supply": 50
+    },
+    {
+      "slug": "fang_3x_lv5@9",
+      "unit": "fang",
+      "squads": 3,
+      "level": 5,
+      "from_round": 9,
+      "supply": 200
+    },
     {
       "slug": "fortress_1x_lv2@10",
       "unit": "fortress",
@@ -1333,7 +1413,14 @@
       "from_round": 10,
       "supply": 250
     },
-    {"slug": "wasp_2x_lv3@10", "unit": "wasp", "squads": 2, "level": 3, "from_round": 10, "supply": 250},
+    {
+      "slug": "wasp_2x_lv3@10",
+      "unit": "wasp",
+      "squads": 2,
+      "level": 3,
+      "from_round": 10,
+      "supply": 250
+    },
     {
       "slug": "mustang_2x_lv3@10",
       "unit": "mustang",
@@ -1406,8 +1493,22 @@
       "from_round": 10,
       "supply": 300
     },
-    {"slug": "fang_3x_lv5@10", "unit": "fang", "squads": 3, "level": 5, "from_round": 10, "supply": 100},
-    {"slug": "fang_3x_lv6@10", "unit": "fang", "squads": 3, "level": 6, "from_round": 10, "supply": 250},
+    {
+      "slug": "fang_3x_lv5@10",
+      "unit": "fang",
+      "squads": 3,
+      "level": 5,
+      "from_round": 10,
+      "supply": 100
+    },
+    {
+      "slug": "fang_3x_lv6@10",
+      "unit": "fang",
+      "squads": 3,
+      "level": 6,
+      "from_round": 10,
+      "supply": 250
+    },
     {
       "slug": "fortress_1x_lv3@11",
       "unit": "fortress",
@@ -1456,7 +1557,14 @@
       "from_round": 11,
       "supply": 150
     },
-    {"slug": "wasp_2x_lv3@11", "unit": "wasp", "squads": 2, "level": 3, "from_round": 11, "supply": 150},
+    {
+      "slug": "wasp_2x_lv3@11",
+      "unit": "wasp",
+      "squads": 2,
+      "level": 3,
+      "from_round": 11,
+      "supply": 150
+    },
     {
       "slug": "mustang_2x_lv3@11",
       "unit": "mustang",
@@ -1505,7 +1613,14 @@
       "from_round": 11,
       "supply": 200
     },
-    {"slug": "wasp_3x_lv2@11", "unit": "wasp", "squads": 3, "level": 2, "from_round": 11, "supply": 250},
+    {
+      "slug": "wasp_3x_lv2@11",
+      "unit": "wasp",
+      "squads": 3,
+      "level": 2,
+      "from_round": 11,
+      "supply": 250
+    },
     {
       "slug": "mustang_3x_lv2@11",
       "unit": "mustang",
@@ -1530,9 +1645,30 @@
       "from_round": 11,
       "supply": 200
     },
-    {"slug": "fang_3x_lv5@11", "unit": "fang", "squads": 3, "level": 5, "from_round": 11, "supply": 0},
-    {"slug": "fang_3x_lv6@11", "unit": "fang", "squads": 3, "level": 6, "from_round": 11, "supply": 150},
-    {"slug": "fang_3x_lv7@11", "unit": "fang", "squads": 3, "level": 7, "from_round": 11, "supply": 300},
+    {
+      "slug": "fang_3x_lv5@11",
+      "unit": "fang",
+      "squads": 3,
+      "level": 5,
+      "from_round": 11,
+      "supply": 0
+    },
+    {
+      "slug": "fang_3x_lv6@11",
+      "unit": "fang",
+      "squads": 3,
+      "level": 6,
+      "from_round": 11,
+      "supply": 150
+    },
+    {
+      "slug": "fang_3x_lv7@11",
+      "unit": "fang",
+      "squads": 3,
+      "level": 7,
+      "from_round": 11,
+      "supply": 300
+    },
     {
       "slug": "fortress_1x_lv3@12",
       "unit": "fortress",
@@ -1565,7 +1701,14 @@
       "from_round": 12,
       "supply": 50
     },
-    {"slug": "wasp_2x_lv3@12", "unit": "wasp", "squads": 2, "level": 3, "from_round": 12, "supply": 50},
+    {
+      "slug": "wasp_2x_lv3@12",
+      "unit": "wasp",
+      "squads": 2,
+      "level": 3,
+      "from_round": 12,
+      "supply": 50
+    },
     {
       "slug": "mustang_2x_lv3@12",
       "unit": "mustang",
@@ -1606,7 +1749,14 @@
       "from_round": 12,
       "supply": 100
     },
-    {"slug": "wasp_3x_lv2@12", "unit": "wasp", "squads": 3, "level": 2, "from_round": 12, "supply": 150},
+    {
+      "slug": "wasp_3x_lv2@12",
+      "unit": "wasp",
+      "squads": 3,
+      "level": 2,
+      "from_round": 12,
+      "supply": 150
+    },
     {
       "slug": "mustang_3x_lv2@12",
       "unit": "mustang",
@@ -1631,8 +1781,22 @@
       "from_round": 12,
       "supply": 100
     },
-    {"slug": "fang_3x_lv6@12", "unit": "fang", "squads": 3, "level": 6, "from_round": 12, "supply": 50},
-    {"slug": "fang_3x_lv7@12", "unit": "fang", "squads": 3, "level": 7, "from_round": 12, "supply": 200},
+    {
+      "slug": "fang_3x_lv6@12",
+      "unit": "fang",
+      "squads": 3,
+      "level": 6,
+      "from_round": 12,
+      "supply": 50
+    },
+    {
+      "slug": "fang_3x_lv7@12",
+      "unit": "fang",
+      "squads": 3,
+      "level": 7,
+      "from_round": 12,
+      "supply": 200
+    },
     {
       "slug": "fortress_1x_lv3@13",
       "unit": "fortress",
@@ -1665,7 +1829,14 @@
       "from_round": 13,
       "supply": 300
     },
-    {"slug": "wasp_2x_lv4@13", "unit": "wasp", "squads": 2, "level": 4, "from_round": 13, "supply": 300},
+    {
+      "slug": "wasp_2x_lv4@13",
+      "unit": "wasp",
+      "squads": 2,
+      "level": 4,
+      "from_round": 13,
+      "supply": 300
+    },
     {
       "slug": "mustang_2x_lv4@13",
       "unit": "mustang",
@@ -1698,8 +1869,22 @@
       "from_round": 13,
       "supply": 250
     },
-    {"slug": "rhino_3x_lv2@13", "unit": "rhino", "squads": 3, "level": 2, "from_round": 13, "supply": 0},
-    {"slug": "wasp_3x_lv2@13", "unit": "wasp", "squads": 3, "level": 2, "from_round": 13, "supply": 50},
+    {
+      "slug": "rhino_3x_lv2@13",
+      "unit": "rhino",
+      "squads": 3,
+      "level": 2,
+      "from_round": 13,
+      "supply": 0
+    },
+    {
+      "slug": "wasp_3x_lv2@13",
+      "unit": "wasp",
+      "squads": 3,
+      "level": 2,
+      "from_round": 13,
+      "supply": 50
+    },
     {
       "slug": "marksman_3x_lv5@13",
       "unit": "marksman",
@@ -1708,8 +1893,22 @@
       "from_round": 13,
       "supply": 250
     },
-    {"slug": "fang_3x_lv7@13", "unit": "fang", "squads": 3, "level": 7, "from_round": 13, "supply": 100},
-    {"slug": "fang_3x_lv8@13", "unit": "fang", "squads": 3, "level": 8, "from_round": 13, "supply": 250},
+    {
+      "slug": "fang_3x_lv7@13",
+      "unit": "fang",
+      "squads": 3,
+      "level": 7,
+      "from_round": 13,
+      "supply": 100
+    },
+    {
+      "slug": "fang_3x_lv8@13",
+      "unit": "fang",
+      "squads": 3,
+      "level": 8,
+      "from_round": 13,
+      "supply": 250
+    },
     {
       "slug": "stormcaller_1x_lv1@2",
       "unit": "stormcaller",
@@ -1766,7 +1965,14 @@
       "from_round": 2,
       "supply": 50
     },
-    {"slug": "hound_1x_lv2@2", "unit": "hound", "squads": 1, "level": 2, "from_round": 2, "supply": 0},
+    {
+      "slug": "hound_1x_lv2@2",
+      "unit": "hound",
+      "squads": 1,
+      "level": 2,
+      "from_round": 2,
+      "supply": 0
+    },
     {
       "slug": "arclight_1x_lv3@2",
       "unit": "arclight",
@@ -1799,7 +2005,14 @@
       "from_round": 2,
       "supply": 50
     },
-    {"slug": "hound_2x_lv1@2", "unit": "hound", "squads": 2, "level": 1, "from_round": 2, "supply": 50},
+    {
+      "slug": "hound_2x_lv1@2",
+      "unit": "hound",
+      "squads": 2,
+      "level": 1,
+      "from_round": 2,
+      "supply": 50
+    },
     {
       "slug": "void_eye_2x_lv1@2",
       "unit": "void_eye",
@@ -1816,7 +2029,14 @@
       "from_round": 2,
       "supply": 50
     },
-    {"slug": "wraith_1x_lv1@3", "unit": "wraith", "squads": 1, "level": 1, "from_round": 3, "supply": 0},
+    {
+      "slug": "wraith_1x_lv1@3",
+      "unit": "wraith",
+      "squads": 1,
+      "level": 1,
+      "from_round": 3,
+      "supply": 0
+    },
     {
       "slug": "scorpion_1x_lv1@3",
       "unit": "scorpion",
@@ -1977,7 +2197,14 @@
       "from_round": 3,
       "supply": 50
     },
-    {"slug": "hound_2x_lv2@3", "unit": "hound", "squads": 2, "level": 2, "from_round": 3, "supply": 100},
+    {
+      "slug": "hound_2x_lv2@3",
+      "unit": "hound",
+      "squads": 2,
+      "level": 2,
+      "from_round": 3,
+      "supply": 100
+    },
     {
       "slug": "void_eye_2x_lv2@3",
       "unit": "void_eye",
@@ -2010,7 +2237,14 @@
       "from_round": 3,
       "supply": 50
     },
-    {"slug": "hound_3x_lv1@3", "unit": "hound", "squads": 3, "level": 1, "from_round": 3, "supply": 50},
+    {
+      "slug": "hound_3x_lv1@3",
+      "unit": "hound",
+      "squads": 3,
+      "level": 1,
+      "from_round": 3,
+      "supply": 50
+    },
     {
       "slug": "void_eye_3x_lv1@3",
       "unit": "void_eye",
@@ -2315,7 +2549,14 @@
       "from_round": 5,
       "supply": 100
     },
-    {"slug": "hound_2x_lv3@5", "unit": "hound", "squads": 2, "level": 3, "from_round": 5, "supply": 150},
+    {
+      "slug": "hound_2x_lv3@5",
+      "unit": "hound",
+      "squads": 2,
+      "level": 3,
+      "from_round": 5,
+      "supply": 150
+    },
     {
       "slug": "void_eye_2x_lv3@5",
       "unit": "void_eye",
@@ -2396,8 +2637,22 @@
       "from_round": 6,
       "supply": 0
     },
-    {"slug": "raiden_1x_lv1@6", "unit": "raiden", "squads": 1, "level": 1, "from_round": 6, "supply": 0},
-    {"slug": "wraith_1x_lv2@6", "unit": "wraith", "squads": 1, "level": 2, "from_round": 6, "supply": 0},
+    {
+      "slug": "raiden_1x_lv1@6",
+      "unit": "raiden",
+      "squads": 1,
+      "level": 1,
+      "from_round": 6,
+      "supply": 0
+    },
+    {
+      "slug": "wraith_1x_lv2@6",
+      "unit": "wraith",
+      "squads": 1,
+      "level": 2,
+      "from_round": 6,
+      "supply": 0
+    },
     {
       "slug": "typhoon_1x_lv3@6",
       "unit": "typhoon",
@@ -2510,7 +2765,14 @@
       "from_round": 6,
       "supply": 200
     },
-    {"slug": "hound_2x_lv3@6", "unit": "hound", "squads": 2, "level": 3, "from_round": 6, "supply": 50},
+    {
+      "slug": "hound_2x_lv3@6",
+      "unit": "hound",
+      "squads": 2,
+      "level": 3,
+      "from_round": 6,
+      "supply": 50
+    },
     {
       "slug": "arclight_2x_lv4@6",
       "unit": "arclight",
@@ -2527,7 +2789,14 @@
       "from_round": 6,
       "supply": 50
     },
-    {"slug": "hound_3x_lv2@6", "unit": "hound", "squads": 3, "level": 2, "from_round": 6, "supply": 100},
+    {
+      "slug": "hound_3x_lv2@6",
+      "unit": "hound",
+      "squads": 3,
+      "level": 2,
+      "from_round": 6,
+      "supply": 100
+    },
     {
       "slug": "void_eye_3x_lv2@6",
       "unit": "void_eye",
@@ -2600,7 +2869,14 @@
       "from_round": 7,
       "supply": 50
     },
-    {"slug": "wraith_2x_lv1@7", "unit": "wraith", "squads": 2, "level": 1, "from_round": 7, "supply": 0},
+    {
+      "slug": "wraith_2x_lv1@7",
+      "unit": "wraith",
+      "squads": 2,
+      "level": 1,
+      "from_round": 7,
+      "supply": 0
+    },
     {
       "slug": "scorpion_2x_lv1@7",
       "unit": "scorpion",
@@ -2697,7 +2973,14 @@
       "from_round": 7,
       "supply": 50
     },
-    {"slug": "hound_3x_lv2@7", "unit": "hound", "squads": 3, "level": 2, "from_round": 7, "supply": 0},
+    {
+      "slug": "hound_3x_lv2@7",
+      "unit": "hound",
+      "squads": 3,
+      "level": 2,
+      "from_round": 7,
+      "supply": 0
+    },
     {
       "slug": "crawler_3x_lv3@7",
       "unit": "crawler",
@@ -2778,7 +3061,14 @@
       "from_round": 8,
       "supply": 200
     },
-    {"slug": "wraith_2x_lv1@8", "unit": "wraith", "squads": 2, "level": 1, "from_round": 8, "supply": 0},
+    {
+      "slug": "wraith_2x_lv1@8",
+      "unit": "wraith",
+      "squads": 2,
+      "level": 1,
+      "from_round": 8,
+      "supply": 0
+    },
     {
       "slug": "scorpion_2x_lv1@8",
       "unit": "scorpion",
@@ -2947,7 +3237,14 @@
       "from_round": 8,
       "supply": 50
     },
-    {"slug": "hound_3x_lv2@8", "unit": "hound", "squads": 3, "level": 2, "from_round": 8, "supply": 0},
+    {
+      "slug": "hound_3x_lv2@8",
+      "unit": "hound",
+      "squads": 3,
+      "level": 2,
+      "from_round": 8,
+      "supply": 0
+    },
     {
       "slug": "crawler_3x_lv3@8",
       "unit": "crawler",
@@ -3188,7 +3485,14 @@
       "from_round": 9,
       "supply": 100
     },
-    {"slug": "hound_3x_lv3@9", "unit": "hound", "squads": 3, "level": 3, "from_round": 9, "supply": 250},
+    {
+      "slug": "hound_3x_lv3@9",
+      "unit": "hound",
+      "squads": 3,
+      "level": 3,
+      "from_round": 9,
+      "supply": 250
+    },
     {
       "slug": "void_eye_3x_lv3@9",
       "unit": "void_eye",
@@ -4724,727 +5028,191 @@
       "retired": true
     }
   ],
+  "unit_decline_supply": {
+    "2": 50,
+    "3": 100,
+    "4": 150,
+    "5": 150,
+    "6": 250,
+    "7": 350,
+    "8": 400,
+    "9": 500,
+    "10": 600,
+    "11": 700,
+    "12": 800,
+    "13": 900
+  },
   "pools": {
     "pool_1": {
-      "rounds": [2, 5, 8, 11],
-      "decline_supply": [50, 150, 400, 700],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [2, 5, 8, 11]
     },
     "pool_2": {
-      "rounds": [2, 5, 8, 12],
-      "decline_supply": [50, 150, 400, 800],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [2, 5, 8, 12]
     },
     "pool_3": {
-      "rounds": [2, 5, 8, 13],
-      "decline_supply": [50, 150, 400, 900],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [2, 5, 8, 13]
     },
     "pool_4": {
-      "rounds": [2, 5, 9, 11],
-      "decline_supply": [50, 150, 500, 700],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [2, 5, 9, 11]
     },
     "pool_5": {
-      "rounds": [2, 5, 9, 12],
-      "decline_supply": [50, 150, 500, 800],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [2, 5, 9, 12]
     },
     "pool_6": {
-      "rounds": [2, 5, 9, 13],
-      "decline_supply": [50, 150, 500, 900],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [2, 5, 9, 13]
     },
     "pool_7": {
-      "rounds": [2, 5, 10, 12],
-      "decline_supply": [50, 150, 600, 800],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [2, 5, 10, 12]
     },
     "pool_8": {
-      "rounds": [2, 5, 10, 13],
-      "decline_supply": [50, 150, 600, 900],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [2, 5, 10, 13]
     },
     "pool_9": {
-      "rounds": [2, 6, 8, 11],
-      "decline_supply": [50, 250, 400, 700],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [2, 6, 8, 11]
     },
     "pool_10": {
-      "rounds": [2, 6, 8, 12],
-      "decline_supply": [50, 250, 400, 800],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [2, 6, 8, 12]
     },
     "pool_11": {
-      "rounds": [2, 6, 8, 13],
-      "decline_supply": [50, 250, 400, 900],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [2, 6, 8, 13]
     },
     "pool_12": {
-      "rounds": [2, 6, 9, 11],
-      "decline_supply": [50, 250, 500, 700],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [2, 6, 9, 11]
     },
     "pool_13": {
-      "rounds": [2, 6, 9, 12],
-      "decline_supply": [50, 250, 500, 800],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [2, 6, 9, 12]
     },
     "pool_14": {
-      "rounds": [2, 6, 9, 13],
-      "decline_supply": [50, 250, 500, 900],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [2, 6, 9, 13]
     },
     "pool_15": {
-      "rounds": [2, 6, 10, 12],
-      "decline_supply": [50, 250, 600, 800],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [2, 6, 10, 12]
     },
     "pool_16": {
-      "rounds": [2, 6, 10, 13],
-      "decline_supply": [50, 250, 600, 900],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [2, 6, 10, 13]
     },
     "pool_17": {
-      "rounds": [2, 7, 9, 11],
-      "decline_supply": [50, 350, 500, 700],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [2, 7, 9, 11]
     },
     "pool_18": {
-      "rounds": [2, 7, 9, 12],
-      "decline_supply": [50, 350, 500, 800],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [2, 7, 9, 12]
     },
     "pool_19": {
-      "rounds": [2, 7, 9, 13],
-      "decline_supply": [50, 350, 500, 900],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [2, 7, 9, 13]
     },
     "pool_20": {
-      "rounds": [2, 7, 10, 12],
-      "decline_supply": [50, 350, 600, 800],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [2, 7, 10, 12]
     },
     "pool_21": {
-      "rounds": [2, 7, 10, 13],
-      "decline_supply": [50, 350, 600, 900],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [2, 7, 10, 13]
     },
     "pool_22": {
-      "rounds": [3, 5, 8, 11],
-      "decline_supply": [100, 150, 400, 700],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [3, 5, 8, 11]
     },
     "pool_23": {
-      "rounds": [3, 5, 8, 12],
-      "decline_supply": [100, 150, 400, 800],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [3, 5, 8, 12]
     },
     "pool_24": {
-      "rounds": [3, 5, 8, 13],
-      "decline_supply": [100, 150, 400, 900],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [3, 5, 8, 13]
     },
     "pool_25": {
-      "rounds": [3, 5, 9, 11],
-      "decline_supply": [100, 150, 500, 700],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [3, 5, 9, 11]
     },
     "pool_26": {
-      "rounds": [3, 5, 9, 12],
-      "decline_supply": [100, 150, 500, 800],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [3, 5, 9, 12]
     },
     "pool_27": {
-      "rounds": [3, 5, 9, 13],
-      "decline_supply": [100, 150, 500, 900],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [3, 5, 9, 13]
     },
     "pool_28": {
-      "rounds": [3, 5, 10, 12],
-      "decline_supply": [100, 150, 600, 800],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [3, 5, 10, 12]
     },
     "pool_29": {
-      "rounds": [3, 5, 10, 13],
-      "decline_supply": [100, 150, 600, 900],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [3, 5, 10, 13]
     },
     "pool_30": {
-      "rounds": [3, 6, 8, 11],
-      "decline_supply": [100, 250, 400, 700],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [3, 6, 8, 11]
     },
     "pool_31": {
-      "rounds": [3, 6, 8, 12],
-      "decline_supply": [100, 250, 400, 800],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [3, 6, 8, 12]
     },
     "pool_32": {
-      "rounds": [3, 6, 8, 13],
-      "decline_supply": [100, 250, 400, 900],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [3, 6, 8, 13]
     },
     "pool_33": {
-      "rounds": [3, 6, 9, 11],
-      "decline_supply": [100, 250, 500, 700],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [3, 6, 9, 11]
     },
     "pool_34": {
-      "rounds": [3, 6, 9, 12],
-      "decline_supply": [100, 250, 500, 800],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [3, 6, 9, 12]
     },
     "pool_35": {
-      "rounds": [3, 6, 9, 13],
-      "decline_supply": [100, 250, 500, 900],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [3, 6, 9, 13]
     },
     "pool_36": {
-      "rounds": [3, 6, 10, 12],
-      "decline_supply": [100, 250, 600, 800],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [3, 6, 10, 12]
     },
     "pool_37": {
-      "rounds": [3, 6, 10, 13],
-      "decline_supply": [100, 250, 600, 900],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [3, 6, 10, 13]
     },
     "pool_38": {
-      "rounds": [3, 7, 9, 11],
-      "decline_supply": [100, 350, 500, 700],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [3, 7, 9, 11]
     },
     "pool_39": {
-      "rounds": [3, 7, 9, 12],
-      "decline_supply": [100, 350, 500, 800],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [3, 7, 9, 12]
     },
     "pool_40": {
-      "rounds": [3, 7, 9, 13],
-      "decline_supply": [100, 350, 500, 900],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [3, 7, 9, 13]
     },
     "pool_41": {
-      "rounds": [3, 7, 10, 12],
-      "decline_supply": [100, 350, 600, 800],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [3, 7, 10, 12]
     },
     "pool_42": {
-      "rounds": [3, 7, 10, 13],
-      "decline_supply": [100, 350, 600, 900],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [3, 7, 10, 13]
     },
     "pool_43": {
-      "rounds": [4, 6, 8, 11],
-      "decline_supply": [150, 250, 400, 700],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [4, 6, 8, 11]
     },
     "pool_44": {
-      "rounds": [4, 6, 8, 12],
-      "decline_supply": [150, 250, 400, 800],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [4, 6, 8, 12]
     },
     "pool_45": {
-      "rounds": [4, 6, 8, 13],
-      "decline_supply": [150, 250, 400, 900],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [4, 6, 8, 13]
     },
     "pool_46": {
-      "rounds": [4, 6, 9, 11],
-      "decline_supply": [150, 250, 500, 700],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [4, 6, 9, 11]
     },
     "pool_47": {
-      "rounds": [4, 6, 9, 12],
-      "decline_supply": [150, 250, 500, 800],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [4, 6, 9, 12]
     },
     "pool_48": {
-      "rounds": [4, 6, 9, 13],
-      "decline_supply": [150, 250, 500, 900],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [4, 6, 9, 13]
     },
     "pool_49": {
-      "rounds": [4, 6, 10, 12],
-      "decline_supply": [150, 250, 600, 800],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [4, 6, 10, 12]
     },
     "pool_50": {
-      "rounds": [4, 6, 10, 13],
-      "decline_supply": [150, 250, 600, 900],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [4, 6, 10, 13]
     },
     "pool_51": {
-      "rounds": [4, 7, 9, 11],
-      "decline_supply": [150, 350, 500, 700],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [4, 7, 9, 11]
     },
     "pool_52": {
-      "rounds": [4, 7, 9, 12],
-      "decline_supply": [150, 350, 500, 800],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [4, 7, 9, 12]
     },
     "pool_53": {
-      "rounds": [4, 7, 9, 13],
-      "decline_supply": [150, 350, 500, 900],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [4, 7, 9, 13]
     },
     "pool_54": {
-      "rounds": [4, 7, 10, 12],
-      "decline_supply": [150, 350, 600, 800],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [4, 7, 10, 12]
     },
     "pool_55": {
-      "rounds": [4, 7, 10, 13],
-      "decline_supply": [150, 350, 600, 900],
-      "supply_round": 40,
-      "supplies": [
-        "supply_reinforcement_400",
-        "supply_reinforcement_500",
-        "supply_reinforcement_600",
-        "supply_reinforcement_700",
-        "supply_reinforcement_800",
-        "supply_reinforcement_900"
-      ]
+      "rounds": [4, 7, 10, 13]
     }
   },
   "weights": {
-    "2": [70, 30, 0, 0, 0],
-    "3": [30, 40, 30, 0, 0],
-    "4": [25, 25, 25, 25, 0]
+    "2": [70, 30, 0, 0],
+    "3": [30, 40, 30, 0],
+    "4": [25, 25, 25, 25]
   },
   "prevented": {
     "sabertooth_specialist": ["sabertooth"],
@@ -5476,9 +5244,5 @@
     "improved_tarantula": ["tarantula"],
     "mass_produced_farseer": ["farseer"],
     "improved_void_eye": ["void_eye"]
-  },
-  "unit_cost_overrides": {
-    "larva": {"supply": 200, "unlock": 0, "upgrade": 100, "tech_step": 0, "tech_cap": 0},
-    "spider_mine": {"supply": 34, "unlock": 0, "upgrade": 17, "tech_step": 0, "tech_cap": 0}
   }
 }

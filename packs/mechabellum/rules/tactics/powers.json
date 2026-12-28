@@ -11,11 +11,9 @@
       "effect": {
         "category": "terrain",
         "kind": "acid",
-        "range_shape": "line",
         "count": 7,
         "rounds": 1,
         "start_time": 3,
-        "sub_effect_range": 40,
         "move_speed": 650,
         "move_time": 4.5,
         "interval": 0.2,
@@ -39,10 +37,8 @@
       },
       "effect": {
         "category": "buff",
-        "range_shape": "circle",
         "shield_damage": 30000,
         "start_time": 2.7,
-        "effect_range": 130,
         "move_speed": 650,
         "move_time": 4.5,
         "buff": {
@@ -64,10 +60,8 @@
       },
       "effect": {
         "category": "buff",
-        "range_shape": "circle",
         "shield_damage": 20000,
         "start_time": 2.7,
-        "effect_range": 60,
         "move_speed": 650,
         "move_time": 4.5,
         "buff": {
@@ -92,12 +86,9 @@
       },
       "effect": {
         "category": "damage",
-        "range_shape": "circle",
         "damage": 12000,
         "count": 1,
         "start_time": 3,
-        "effect_range": 40,
-        "sub_effect_range": 40,
         "move_speed": 650,
         "move_time": 4.5
       }
@@ -113,10 +104,8 @@
       "effect": {
         "category": "terrain",
         "kind": "fire",
-        "range_shape": "line",
         "count": 7,
         "start_time": 3,
-        "sub_effect_range": 40,
         "move_speed": 650,
         "move_time": 4.5,
         "interval": 0.2,
@@ -138,12 +127,9 @@
       },
       "effect": {
         "category": "damage",
-        "range_shape": "line",
         "damage": 2400,
         "count": 60,
         "start_time": 3,
-        "effect_range": 180,
-        "sub_effect_range": 20,
         "move_speed": 200,
         "move_time": 1,
         "interval": 0.3
@@ -159,12 +145,9 @@
       },
       "effect": {
         "category": "damage",
-        "range_shape": "path",
         "damage": 2000,
         "count": 30,
         "start_time": 3,
-        "effect_range": 130,
-        "sub_effect_range": 30,
         "move_speed": 10000,
         "move_time": 0.1,
         "interval": 0.4,
@@ -181,12 +164,9 @@
       },
       "effect": {
         "category": "damage",
-        "range_shape": "circle",
         "damage": 3000,
         "count": 1,
         "start_time": 3,
-        "effect_range": 40,
-        "sub_effect_range": 40,
         "move_speed": 650,
         "move_time": 4.5
       }
@@ -198,7 +178,7 @@
         "shape": {"type": "path", "width": 40, "max_segment": 200},
         "map_rule": "contained"
       },
-      "effect": {"category": "waypoint", "sub_effect_range": 40}
+      "effect": {"category": "waypoint"}
     },
     "mobile_beacon_card": {
       "cooldown": {"initial": 0, "spent": 0},
@@ -208,7 +188,7 @@
         "shape": {"type": "path", "width": 40, "max_segment": 200},
         "map_rule": "contained"
       },
-      "effect": {"category": "waypoint", "sub_effect_range": 40}
+      "effect": {"category": "waypoint"}
     },
     "mobilize_battleship": {
       "cooldown": {"initial": 0, "spent": 3},
@@ -221,13 +201,11 @@
       },
       "effect": {
         "category": "support",
-        "range_shape": "circle",
         "unit": "overlord",
         "max_count": 1,
         "per_time": 1,
         "appear": "transition",
-        "start_time": 1.3,
-        "effect_range": 25
+        "start_time": 1.3
       }
     },
     "nuke": {
@@ -240,12 +218,9 @@
       },
       "effect": {
         "category": "damage",
-        "range_shape": "circle",
         "damage": 70000,
         "count": 1,
         "start_time": 15,
-        "effect_range": 100,
-        "sub_effect_range": 100,
         "move_speed": 650,
         "move_time": 4.5
       }
@@ -260,12 +235,9 @@
       },
       "effect": {
         "category": "damage",
-        "range_shape": "path",
         "damage": 2500,
         "count": 15,
         "start_time": 3,
-        "effect_range": 130,
-        "sub_effect_range": 30,
         "move_speed": 650,
         "move_time": 4.5,
         "interval": 1
@@ -281,12 +253,9 @@
       },
       "effect": {
         "category": "damage",
-        "range_shape": "circle",
         "damage": 70000,
         "count": 1,
         "start_time": 3,
-        "effect_range": 30,
-        "sub_effect_range": 30,
         "move_speed": 1000,
         "move_time": 2,
         "crosses_shields": true,
@@ -303,9 +272,7 @@
       },
       "effect": {
         "category": "buff",
-        "range_shape": "circle",
         "start_time": 0.6,
-        "effect_range": 110,
         "buff": {"slug": "photon_emission", "duration": 20, "invincible": true, "amplify_damage_rate": -0.3}
       }
     },
@@ -325,13 +292,11 @@
       },
       "effect": {
         "category": "support",
-        "range_shape": "circle",
         "unit": "rhino",
         "max_count": 1,
         "per_time": 1,
         "appear": "airdrop",
-        "start_time": 1.3,
-        "effect_range": 20
+        "start_time": 1.3
       }
     },
     "shield_airdrop": {
@@ -343,16 +308,7 @@
         "map_rule": "center",
         "tower_exclusion_radius": 70
       },
-      "standing": "shield",
-      "effect": {
-        "category": "shield",
-        "range_shape": "circle",
-        "energy": 50000,
-        "start_time": 1,
-        "effect_range": 70,
-        "move_speed": 10,
-        "move_time": 1
-      }
+      "effect": {"category": "shield", "energy": 50000, "start_time": 1, "move_speed": 10, "move_time": 1}
     },
     "smoke_bomb": {
       "cooldown": {"initial": 0, "spent": 3},
@@ -365,11 +321,9 @@
       "effect": {
         "category": "terrain",
         "kind": "fog",
-        "range_shape": "line",
         "count": 7,
         "rounds": 1,
         "start_time": 3,
-        "sub_effect_range": 50,
         "move_speed": 650,
         "move_time": 4.5,
         "interval": 0.2,
@@ -389,15 +343,12 @@
         "shape": {"type": "line", "width": 30, "length": 105},
         "map_rule": "overlap"
       },
-      "standing": "oil",
       "effect": {
         "category": "terrain",
         "kind": "oil",
-        "range_shape": "line",
         "count": 7,
         "rounds": 2,
         "start_time": 3,
-        "sub_effect_range": 30,
         "move_speed": 650,
         "move_time": 4.5,
         "interval": 0.2,
@@ -416,13 +367,11 @@
       },
       "effect": {
         "category": "support",
-        "range_shape": "circle",
         "unit": "crawler",
         "max_count": 36,
         "per_time": 4,
         "appear": "underground_strike",
         "start_time": 1.3,
-        "effect_range": 32,
         "create_interval": 0.25
       }
     },
@@ -437,13 +386,11 @@
       },
       "effect": {
         "category": "support",
-        "range_shape": "circle",
         "unit": "vulcan",
         "max_count": 1,
         "per_time": 1,
         "appear": "airdrop",
-        "start_time": 1.3,
-        "effect_range": 25
+        "start_time": 1.3
       }
     },
     "wasp_swarm": {
@@ -457,13 +404,11 @@
       },
       "effect": {
         "category": "support",
-        "range_shape": "circle",
         "unit": "wasp",
         "max_count": 12,
         "per_time": 12,
         "appear": "transition",
-        "start_time": 1.3,
-        "effect_range": 25
+        "start_time": 1.3
       }
     }
   }

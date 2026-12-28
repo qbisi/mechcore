@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use crate::CompiledCatalog;
-use crate::pack_rules::{PackRules, ResolvedIds, decimal_to_q32_trunc};
+use crate::pack_rules::{PackRules, ResolvedIds, ScalarOrByLevel, decimal_to_q32_trunc};
 
 /// Q32.32 unit value (`1.0`).
 const ONE: i64 = 1 << 32;
@@ -23,12 +23,16 @@ pub(crate) struct Table {
 
 impl Table {
     pub(crate) fn from_pack_rules(rules: &PackRules, ids: &ResolvedIds) -> Result<Self, String> {
-        let mut scores = ids.legacy.extra_core_scores.clone();
+        let mut scores = BTreeMap::new();
         for (slug, unit) in &rules.units {
             let unit_id = ids
                 .unit_id(slug)
                 .ok_or_else(|| format!("missing resolved id for unit {slug:?}"))?;
-            scores.insert(unit_id, unit.core_score.clone());
+            let row = match &unit.core_score {
+                ScalarOrByLevel::Scalar(v) => vec![*v],
+                ScalarOrByLevel::ByLevel(vs) => vs.clone(),
+            };
+            scores.insert(unit_id, row);
         }
         Ok(Self {
             support: decimal_to_q32_trunc(rules.world.core_score_rates.support)?,

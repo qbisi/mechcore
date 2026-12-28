@@ -311,6 +311,8 @@ def _check_modpack_v2(
 
     # 1. rules/world.json
     world = _load_json_object(rules_dir / "world.json", f"{pack_rel}/{rules_rel}/world.json", fail)
+    world_has_territories = False
+    world_has_towers = False
     if world is not None:
         _check_rules_purity(world, f"{pack_rel}/{rules_rel}/world.json", fail)
         for req in ("tick_rate", "max_fight_ticks", "tower_slots", "tower_levels", "tower_destroyed_buff"):
@@ -318,6 +320,8 @@ def _check_modpack_v2(
                 fail(f"{pack_rel}/{rules_rel}/world.json: missing required field {req!r}")
         if "build" in world or "schema_version" in world:
             fail(f"{pack_rel}/{rules_rel}/world.json: must not duplicate pack manifest build/schema_version")
+        world_has_territories = bool(world.get("territories"))
+        world_has_towers = bool(world.get("towers"))
 
     # 2. rules/entities/units/*.json
     units_dir = rules_dir / "entities" / "units"
@@ -396,6 +400,10 @@ def _check_modpack_v2(
         if m_obj is None:
             continue
         _check_rules_purity(m_obj, f"{pack_rel}/{rules_rel}/maps/{mf.name}", fail)
+        if not (m_obj.get("territories") or world_has_territories):
+            fail(f"{pack_rel}/{rules_rel}/maps/{mf.name}: missing territories (neither map nor world.json)")
+        if not (m_obj.get("towers") or world_has_towers):
+            fail(f"{pack_rel}/{rules_rel}/maps/{mf.name}: missing towers (neither map nor world.json)")
         for idx, crystal in enumerate(m_obj.get("crystals", [])):
             if not isinstance(crystal.get("x"), int) or not isinstance(crystal.get("z"), int):
                 fail(f"{pack_rel}/{rules_rel}/maps/{mf.name}: crystals[{idx}] x/z must be integer meters")
@@ -426,10 +434,12 @@ def _check_modpack_v2(
         b_obj = _load_json_object(bf, f"{pack_rel}/{rules_rel}/behaviors/{bf.name}", fail)
         if b_obj is None:
             continue
-        if b_obj.get("schema_version") != 2:
+        if "schema_version" in b_obj and b_obj.get("schema_version") != 2:
             fail(f"{pack_rel}/{rules_rel}/behaviors/{bf.name}: schema_version must be 2")
         machine = b_obj.get("machine")
-        if not isinstance(machine, dict) or machine.get("id") != bf.stem:
+        if not isinstance(machine, dict):
+            fail(f"{pack_rel}/{rules_rel}/behaviors/{bf.name}: missing machine object")
+        elif "id" in machine and machine.get("id") != bf.stem:
             fail(f"{pack_rel}/{rules_rel}/behaviors/{bf.name}: machine.id must equal filename stem {bf.stem!r}")
         _check_rules_purity(b_obj, f"{pack_rel}/{rules_rel}/behaviors/{bf.name}", fail)
 

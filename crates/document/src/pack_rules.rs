@@ -6,11 +6,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use serde_json::Value;
 
 use crate::behaviors::FsmMachineSpec;
-use crate::economy::{ReinforceLevel, RoundSupply};
+use crate::economy::RoundSupply;
 use crate::layout::Position;
 use crate::skills::{ProductionLevel, SkillSlotRole, SkillSlotSpec, is_valid_skill_slug};
 use crate::targets::{Category, UnitSize};
@@ -219,8 +219,6 @@ pub struct PackRules {
     #[serde(default)]
     pub specialists: BTreeMap<String, SpecialistSpec>,
     #[serde(default)]
-    pub supply_reinforcements: BTreeMap<String, SupplyReinforcementSpec>,
-    #[serde(default)]
     pub powers: BTreeMap<String, PowerSpec>,
     #[serde(default)]
     pub facility_actions: BTreeMap<String, FacilityActionSpec>,
@@ -263,6 +261,24 @@ impl PackRules {
     #[must_use]
     pub fn has_behaviors(&self) -> bool {
         !self.behaviors.is_empty() || self.units.values().any(|u| !u.behaviors.is_empty())
+    }
+
+    /// Returns the effective player territories for `map` (per-map override if
+    /// present, otherwise `world.territories`).
+    #[must_use]
+    pub fn map_territories<'a>(&'a self, map: &'a MapSpec) -> &'a [PlayerTerritorySpec] {
+        map.territories
+            .as_deref()
+            .unwrap_or(self.world.territories.as_slice())
+    }
+
+    /// Returns the effective tower placements for `map` (per-map override if
+    /// present, otherwise `world.towers`).
+    #[must_use]
+    pub fn map_towers<'a>(&'a self, map: &'a MapSpec) -> &'a [MapTowerPlacement] {
+        map.towers
+            .as_deref()
+            .unwrap_or(self.world.towers.as_slice())
     }
 
     /// Validates cross-table slug references, finite decimal ranges, and
@@ -333,13 +349,25 @@ impl PackRules {
             if !is_valid_skill_slug(slug) {
                 return Err(format!("invalid unit slug {slug:?}"));
             }
-            if unit.deployable && unit.footprint.is_none() {
-                return Err(format!("deployable unit {slug:?} is missing `footprint`"));
-            }
             if unit.formation.members == 0 {
                 return Err(format!("unit {slug:?} formation.members must be > 0"));
             }
-            if unit.core_score.is_empty() {
+            validate_finite_f64("formation.footprint.width", unit.formation.footprint.width)?;
+            validate_finite_f64("formation.footprint.depth", unit.formation.footprint.depth)?;
+            if unit.deployable {
+                let w = unit.formation.footprint.width;
+                let d = unit.formation.footprint.depth;
+                if w <= 0.0
+                    || d <= 0.0
+                    || (w - w.round()).abs() > 1e-9
+                    || (d - d.round()).abs() > 1e-9
+                {
+                    return Err(format!(
+                        "deployable unit {slug:?} formation.footprint ({w}, {d}) must be positive whole metres"
+                    ));
+                }
+            }
+            if !unit.core_score.is_non_empty() {
                 return Err(format!("unit {slug:?} core_score must not be empty"));
             }
             validate_finite_f64("unit.collision_radius", unit.collision_radius)?;
@@ -366,20 +394,18 @@ impl PackRules {
                     validate_finite_f64("tower.radius", *radius)?;
                 }
                 StructureSpec::Fortification {
+                    segment_offsets,
                     radius,
-                    path_radius,
                     rotate_speed,
-                    special_damage_reduce_rate,
-                    count,
                     ..
                 } => {
-                    if *count == 0 {
-                        return Err(format!("fortification {slug:?} count must be > 0"));
+                    if segment_offsets.is_empty() {
+                        return Err(format!(
+                            "fortification {slug:?} segment_offsets must not be empty"
+                        ));
                     }
                     validate_finite_f64("fortification.radius", *radius)?;
-                    validate_finite_f64("fortification.path_radius", *path_radius)?;
                     validate_finite_f64("fortification.rotate_speed", *rotate_speed)?;
-                    let _ = decimal_to_q32_trunc(*special_damage_reduce_rate)?;
                 }
             }
         }
@@ -445,6 +471,13 @@ impl PackRules {
             if !is_valid_skill_slug(slug) {
                 return Err(format!("invalid power slug {slug:?}"));
             }
+            if !matches!(power.effect, PowerEffectSpec::DeploymentAction { .. })
+                && power.deployment.is_none()
+            {
+                return Err(format!(
+                    "power {slug:?} requires `deployment` for non-deployment_action effect"
+                ));
+            }
             power.effect.validate(self, &format!("power {slug}"))?;
         }
 
@@ -483,11 +516,35 @@ impl PackRules {
             }
         }
 
+        for tower in &self.world.towers {
+            if !matches!(
+                self.structures.get(&tower.structure),
+                Some(StructureSpec::Tower { .. })
+            ) {
+                return Err(format!(
+                    "world.towers references non-tower structure {:?}",
+                    tower.structure
+                ));
+            }
+        }
+
         for (map_slug, map) in &self.maps {
             if !is_valid_skill_slug(map_slug) {
                 return Err(format!("invalid map slug {map_slug:?}"));
             }
-            for tower in &map.towers {
+            let territories = self.map_territories(map);
+            if territories.is_empty() {
+                return Err(format!(
+                    "map {map_slug:?} has no territories (neither per-map nor world.territories)"
+                ));
+            }
+            let towers = self.map_towers(map);
+            if towers.is_empty() {
+                return Err(format!(
+                    "map {map_slug:?} has no towers (neither per-map nor world.towers)"
+                ));
+            }
+            for tower in towers {
                 if !matches!(
                     self.structures.get(&tower.structure),
                     Some(StructureSpec::Tower { .. })
@@ -501,12 +558,39 @@ impl PackRules {
         }
 
         for (mode_slug, mode) in &self.modes {
+            let mut seen_grouped = BTreeSet::new();
+            for (group_slug, members) in &mode.opening.specialist_groups {
+                for member in members {
+                    if !seen_grouped.insert(member.as_str()) {
+                        return Err(format!(
+                            "mode {mode_slug:?}: specialist {member:?} appears in multiple specialist_groups (including {group_slug:?})"
+                        ));
+                    }
+                }
+            }
             for (sc_slug, sc) in &mode.opening.scenarios {
                 if !self.maps.contains_key(&sc.map) {
                     return Err(format!(
                         "mode {mode_slug:?} scenario {sc_slug:?} references unknown map {:?}",
                         sc.map
                     ));
+                }
+            }
+            for (pool_slug, pool) in &mode.reinforcements.pools {
+                if !pool.decline_supply.is_empty() && pool.decline_supply.len() != pool.rounds.len()
+                {
+                    return Err(format!(
+                        "mode {mode_slug:?} pool {pool_slug:?}: decline_supply length must match rounds length"
+                    ));
+                }
+                if pool.decline_supply.is_empty() {
+                    for round in &pool.rounds {
+                        if !mode.reinforcements.unit_decline_supply.contains_key(round) {
+                            return Err(format!(
+                                "mode {mode_slug:?} pool {pool_slug:?}: missing unit_decline_supply entry for round {round}"
+                            ));
+                        }
+                    }
                 }
             }
         }
@@ -762,6 +846,10 @@ pub struct WorldSpec {
     pub tower_slots: Vec<String>,
     pub tower_levels: Vec<TowerLevelSpec>,
     pub tower_destroyed_buff: TowerDestroyedBuffSpec,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub territories: Vec<PlayerTerritorySpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub towers: Vec<MapTowerPlacement>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -796,7 +884,6 @@ pub struct ExperienceSpec {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TowerLevelSpec {
-    pub level: u32,
     pub life: i64,
     pub loss_buff: String,
     pub duration: f64,
@@ -806,17 +893,10 @@ pub struct TowerLevelSpec {
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "tower buff flags are independent catalog booleans"
-)]
 pub struct TowerDestroyedBuffSpec {
     pub divide: i32,
     pub additive: bool,
-    pub debuff: bool,
     pub affects_structures: bool,
-    pub affects_towers: bool,
-    pub clear_on_emp: bool,
     pub move_speed_rate: f64,
     pub damage_rate: f64,
     pub amplify_damage_rate: f64,
@@ -896,11 +976,24 @@ pub struct UndergroundConfig {
 #[serde(deny_unknown_fields)]
 pub struct UnitPriceSpec {
     pub supply: i32,
-    pub upgrade_supply: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upgrade_supply: Option<i32>,
     #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub unlock_supply: i32,
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub wears_equipment: bool,
+}
+
+impl UnitPriceSpec {
+    /// Returns the effective level-upgrade supply cost (`upgrade_supply` if
+    /// specified, otherwise `supply / 2`).
+    #[must_use]
+    pub const fn effective_upgrade_supply(self) -> i32 {
+        match self.upgrade_supply {
+            Some(v) => v,
+            None => self.supply / 2,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -925,15 +1018,20 @@ pub struct AttackTargets {
     pub air: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AttackTiming {
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub interval: f64,
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub interval_offset: f64,
-    pub initial_cooldown: f64,
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub prepare: f64,
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub attack_point: f64,
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub backswing: f64,
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub cooling: f64,
 }
 
@@ -942,7 +1040,6 @@ pub struct AttackTiming {
 pub enum WeaponMount {
     #[default]
     Default,
-    Mech,
     MechBody,
 }
 
@@ -951,10 +1048,10 @@ pub enum WeaponMount {
 pub struct WeaponArc {
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub default: f64,
-    #[serde(default, skip_serializing_if = "is_zero_f64")]
-    pub left: f64,
-    #[serde(default, skip_serializing_if = "is_zero_f64")]
-    pub right: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub right: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -988,8 +1085,6 @@ pub struct DeadFire {
 pub struct UnitSpec {
     pub deployable: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub footprint: Option<Footprint>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub research_limit: Option<usize>,
     pub formation: FormationConfig,
     pub domain: UnitDomain,
@@ -1009,7 +1104,7 @@ pub struct UnitSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price: Option<UnitPriceSpec>,
     pub experience: UnitExperienceSpec,
-    pub core_score: Vec<i32>,
+    pub core_score: ScalarOrByLevel<i32>,
     pub skill_slots: BTreeMap<String, SkillSlotSpec>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub technologies: BTreeMap<String, TechSpec>,
@@ -1023,7 +1118,7 @@ impl UnitSpec {
     pub fn main_skill(&self) -> Option<(&str, &SkillSlotSpec, &crate::skills::SkillSpec)> {
         self.skill_slots
             .iter()
-            .find(|(_, slot)| slot.role == SkillSlotRole::Main)
+            .find(|(_, slot)| slot.role() == SkillSlotRole::Main)
             .and_then(|(id, slot)| Some((id.as_str(), slot, slot.skill.as_ref()?)))
     }
 }
@@ -1034,7 +1129,7 @@ pub struct TechSpec {
     pub supply: i32,
     #[serde(default, skip_serializing_if = "is_false")]
     pub emp_immune: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<Effect>,
 }
 
@@ -1044,14 +1139,9 @@ pub struct TechSpec {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "fortification flags mirror orthogonal rules properties"
-)]
 pub enum StructureSpec {
     Tower {
         footprint: Footprint,
-        local_position: Position,
         max_life: i64,
         exp: i64,
         radius: f64,
@@ -1061,28 +1151,18 @@ pub enum StructureSpec {
         footprint: Footprint,
         segment_offsets: Vec<f64>,
         recovers: i32,
-        sell_supply: i32,
-        count: u32,
         max_life: i64,
-        durability: i64,
-        block_width: i32,
-        space: i32,
-        grid_column_count: i32,
-        grid_row_count: i32,
-        real_row_count: i32,
+        #[serde(default, skip_serializing_if = "is_zero_f64")]
         rotate_speed: f64,
         exp: i64,
         collider_priority: i32,
-        default_visibility: i32,
         radius: f64,
-        path_radius: f64,
-        special_damage_reduce_rate: f64,
-        has_durability: bool,
-        can_be_bought: bool,
-        can_be_sold: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        enable_block: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
         affected_by_tower_buff: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
         enable_search_target: bool,
-        quick_search_target: bool,
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         skill_slots: BTreeMap<String, SkillSlotSpec>,
     },
@@ -1167,21 +1247,17 @@ pub enum ContraptionSpec {
         supply: i32,
         energy: i64,
         radius: f64,
-        area_shape: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         footprint: Option<Footprint>,
     },
     Missile {
         supply: i32,
-        count: u32,
         damage: i64,
         max_life: i64,
         trigger_range: f64,
         splash_radius: f64,
         speed: f64,
         interceptible: bool,
-        can_attack_structures: bool,
-        area_shape: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         footprint: Option<Footprint>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1195,7 +1271,6 @@ pub enum ContraptionSpec {
         slot_size: f64,
         path_radius: f64,
         collider_priority: i32,
-        area_shape: String,
         intercept: InterceptSpec,
     },
 }
@@ -1330,8 +1405,6 @@ impl UnitFilter {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BuffStackingSpec {
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub condition: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1347,8 +1420,76 @@ pub struct BuffStackingSpec {
 #[serde(deny_unknown_fields)]
 pub struct BuffDeathSummonSpec {
     pub unit: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub inherit_level: Option<bool>,
+}
+
+/// Duration of a [`BuffSpec`]: either `"permanent"` (persists until cleared)
+/// or a finite non-negative duration in seconds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BuffDuration {
+    Permanent,
+    Seconds(f64),
+}
+
+impl BuffDuration {
+    /// Returns `true` when this buff has permanent duration.
+    #[must_use]
+    pub const fn is_permanent(self) -> bool {
+        matches!(self, Self::Permanent)
+    }
+
+    /// Returns the finite duration in seconds, or `None` for `"permanent"`.
+    #[must_use]
+    pub const fn seconds(self) -> Option<f64> {
+        match self {
+            Self::Permanent => None,
+            Self::Seconds(s) => Some(s),
+        }
+    }
+}
+
+impl Serialize for BuffDuration {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match *self {
+            Self::Permanent => serializer.serialize_str("permanent"),
+            Self::Seconds(s) => serializer.serialize_f64(s),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for BuffDuration {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl de::Visitor<'_> for Visitor {
+            type Value = BuffDuration;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("\"permanent\" or a non-negative number of seconds")
+            }
+
+            fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                if v == "permanent" {
+                    Ok(BuffDuration::Permanent)
+                } else {
+                    Err(E::custom(format!("expected \"permanent\", found {v:?}")))
+                }
+            }
+
+            fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                #[allow(clippy::cast_precision_loss, reason = "small duration integers")]
+                Ok(BuffDuration::Seconds(v as f64))
+            }
+
+            fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                #[allow(clippy::cast_precision_loss, reason = "small duration integers")]
+                Ok(BuffDuration::Seconds(v as f64))
+            }
+
+            fn visit_f64<E: de::Error>(self, v: f64) -> Result<Self::Value, E> {
+                Ok(BuffDuration::Seconds(v))
+            }
+        }
+        deserializer.deserialize_any(Visitor)
+    }
 }
 
 /// Unified decimal buff/debuff specification shared across skills, effects,
@@ -1361,13 +1502,9 @@ pub struct BuffDeathSummonSpec {
 )]
 pub struct BuffSpec {
     pub slug: String,
-    pub duration: f64,
+    pub duration: BuffDuration,
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub step_time: f64,
-    #[serde(default, skip_serializing_if = "is_zero_i32")]
-    pub divide: i32,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub additive: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub debuff: bool,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -1378,10 +1515,6 @@ pub struct BuffSpec {
     pub disable_recover: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub clear_on_emp: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub affects_structures: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub affects_towers: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exclude_units: Vec<String>,
     #[serde(default, skip_serializing_if = "is_zero_f64")]
@@ -1415,7 +1548,9 @@ impl BuffSpec {
         if !is_valid_skill_slug(&self.slug) {
             return Err(format!("{who}: invalid buff slug {:?}", self.slug));
         }
-        if !self.duration.is_finite() || self.duration < 0.0 {
+        if let BuffDuration::Seconds(secs) = self.duration
+            && (!secs.is_finite() || secs < 0.0)
+        {
             return Err(format!(
                 "{who}: buff {:?} duration must be finite and >= 0",
                 self.slug
@@ -1471,8 +1606,6 @@ pub struct TerrainSpec {
     #[serde(default = "default_one_u32", skip_serializing_if = "is_one_u32")]
     pub rounds: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub attack_range_rate: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reduce_damage_from_remote: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub buff: Option<BuffSpec>,
@@ -1521,12 +1654,6 @@ pub struct ProductionSpec {
     pub unit_life_rate: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit_damage_rate: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unit_attack_range_add: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub intensify_mode: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_create_count: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summon_time: Option<f64>,
 }
@@ -1678,6 +1805,8 @@ pub enum BuffTriggerMode {
 }
 
 /// Cycle / aura query parameters for `buff_trigger`.
+///
+/// Omitting `domain` matches both ground and air units.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BuffTriggerCycle {
@@ -1688,11 +1817,24 @@ pub struct BuffTriggerCycle {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interval: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub domain: Option<String>,
+    pub domain: Option<UnitDomain>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attack_kind: Option<AttackKind>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub include_target_radius: bool,
+}
+
+impl BuffTriggerCycle {
+    /// Returns `true` when all cycle parameters are absent/default.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.range.is_none()
+            && self.delay.is_none()
+            && self.interval.is_none()
+            && self.domain.is_none()
+            && self.attack_kind.is_none()
+            && !self.include_target_radius
+    }
 }
 
 /// Buff trigger effect (`type: "buff_trigger"`).
@@ -1910,8 +2052,6 @@ pub struct BehaviorEffect {
     pub template: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority: Option<BehaviorPriority>,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub invert_air_targeting: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skill_scope: Option<EffectSkillScope>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -2036,8 +2176,6 @@ pub struct EquipmentSpec {
     pub filter: Option<UnitFilter>,
     #[serde(default)]
     pub effects: Vec<Effect>,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub retired: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2096,14 +2234,6 @@ pub struct SpecialistSpec {
     pub filter: Option<UnitFilter>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<Effect>,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub retired: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SupplyReinforcementSpec {
-    pub granted_supply: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -2111,32 +2241,6 @@ pub struct SupplyReinforcementSpec {
 pub struct PowerCooldownSpec {
     pub initial: i32,
     pub spent: i32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StandingKind {
-    Shield,
-    Oil,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RangeShape {
-    Circle,
-    Line,
-    Path,
-}
-
-impl RangeShape {
-    #[must_use]
-    pub const fn code(self) -> i32 {
-        match self {
-            Self::Circle => 0,
-            Self::Line => 1,
-            Self::Path => 2,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -2166,6 +2270,34 @@ pub enum BattleSkillShapeSpec {
     Path { width: i64, max_segment: i64 },
 }
 
+impl BattleSkillShapeSpec {
+    /// Primary outer radius or line length in whole metres.
+    #[must_use]
+    pub const fn outer_span_metres(self) -> i64 {
+        match self {
+            Self::Circle { radius } => radius,
+            Self::RandomCircle { outer_radius, .. } => outer_radius,
+            Self::Line { length, .. } => length,
+            Self::Path { width, .. } => width,
+        }
+    }
+
+    /// Individual sub-effect radius (or line/path half-width) in whole metres.
+    #[must_use]
+    pub const fn sub_radius_metres(self) -> i64 {
+        match self {
+            Self::Circle { radius } | Self::RandomCircle { radius, .. } => radius,
+            Self::Line { width, .. } | Self::Path { width, .. } => width,
+        }
+    }
+
+    /// Whether this shape scatters sub-effects randomly inside an outer circle.
+    #[must_use]
+    pub const fn is_random_circle(self) -> bool {
+        matches!(self, Self::RandomCircle { .. })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BattleSkillMapRuleSpec {
@@ -2178,14 +2310,9 @@ pub enum BattleSkillMapRuleSpec {
 #[serde(tag = "category", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PowerEffectSpec {
     Damage {
-        range_shape: RangeShape,
         damage: i64,
         count: u32,
         start_time: f64,
-        #[serde(default, skip_serializing_if = "is_zero_f64")]
-        effect_range: f64,
-        #[serde(default, skip_serializing_if = "is_zero_f64")]
-        sub_effect_range: f64,
         #[serde(default, skip_serializing_if = "is_zero_f64")]
         move_speed: f64,
         #[serde(default, skip_serializing_if = "is_zero_f64")]
@@ -2201,13 +2328,10 @@ pub enum PowerEffectSpec {
     },
     Terrain {
         kind: TerrainKind,
-        range_shape: RangeShape,
         count: u32,
         #[serde(default = "default_one_u32", skip_serializing_if = "is_one_u32")]
         rounds: u32,
         start_time: f64,
-        #[serde(default, skip_serializing_if = "is_zero_f64")]
-        sub_effect_range: f64,
         #[serde(default, skip_serializing_if = "is_zero_f64")]
         move_speed: f64,
         #[serde(default, skip_serializing_if = "is_zero_f64")]
@@ -2222,13 +2346,11 @@ pub enum PowerEffectSpec {
         buff: Option<BuffSpec>,
     },
     Support {
-        range_shape: RangeShape,
         unit: String,
         max_count: u32,
         per_time: u32,
         appear: String,
         start_time: f64,
-        effect_range: f64,
         #[serde(default, skip_serializing_if = "is_zero_f64")]
         move_speed: f64,
         #[serde(default, skip_serializing_if = "is_zero_f64")]
@@ -2237,11 +2359,9 @@ pub enum PowerEffectSpec {
         create_interval: f64,
     },
     Buff {
-        range_shape: RangeShape,
         #[serde(default, skip_serializing_if = "is_zero_i64")]
         shield_damage: i64,
         start_time: f64,
-        effect_range: f64,
         #[serde(default, skip_serializing_if = "is_zero_f64")]
         move_speed: f64,
         #[serde(default, skip_serializing_if = "is_zero_f64")]
@@ -2249,18 +2369,14 @@ pub enum PowerEffectSpec {
         buff: BuffSpec,
     },
     Shield {
-        range_shape: RangeShape,
         energy: i64,
         start_time: f64,
-        effect_range: f64,
         #[serde(default, skip_serializing_if = "is_zero_f64")]
         move_speed: f64,
         #[serde(default, skip_serializing_if = "is_zero_f64")]
         move_time: f64,
     },
-    Waypoint {
-        sub_effect_range: f64,
-    },
+    Waypoint,
     DeploymentAction {
         action: DeploymentActionKind,
     },
@@ -2299,11 +2415,7 @@ pub struct PowerSpec {
     pub card: Option<CardEconomy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deployment: Option<BattleSkillDeploymentSpec>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub standing: Option<StandingKind>,
     pub effect: PowerEffectSpec,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub retired: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2334,8 +2446,6 @@ pub struct FacilityUpgradeSpec {
     pub successor: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grants_power: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub filter: Option<UnitFilter>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<Effect>,
 }
@@ -2360,8 +2470,6 @@ pub struct MapRegionSpec {
     pub y_min: i64,
     pub width: i64,
     pub height: i64,
-    pub facing: String,
-    pub active_round: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2391,12 +2499,14 @@ pub struct MapCrystalSpec {
     pub strength: i32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MapSpec {
-    pub territories: Vec<PlayerTerritorySpec>,
-    pub towers: Vec<MapTowerPlacement>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub territories: Option<Vec<PlayerTerritorySpec>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub towers: Option<Vec<MapTowerPlacement>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub crystals: Vec<MapCrystalSpec>,
 }
 
@@ -2418,7 +2528,6 @@ pub struct EconomyModeSpec {
     pub technology_repeat_step: i32,
     pub reinforce_decline: i32,
     pub round_supply: RoundSupply,
-    pub reinforce_levels: Vec<ReinforceLevel>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2428,15 +2537,42 @@ pub struct StarterSpec {
     pub core_hp_delta: i32,
 }
 
+/// Shared default values inherited by [`ScenarioSpec`] entries that omit them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScenarioDefaultsSpec {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub structure_groups: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub centers: Option<[Position; 2]>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub core_hp: Vec<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_round: Option<i32>,
+}
+
+impl ScenarioDefaultsSpec {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.structure_groups.is_empty()
+            && self.centers.is_none()
+            && self.core_hp.is_empty()
+            && self.max_round.is_none()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScenarioSpec {
     pub map: String,
-    #[serde(default)]
-    pub structure_groups: Vec<String>,
-    pub centers: [Position; 2],
-    pub core_hp: Vec<i32>,
-    pub max_round: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structure_groups: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub centers: Option<[Position; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core_hp: Option<Vec<i32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_round: Option<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2452,18 +2588,11 @@ pub struct OpeningModeSpec {
     pub default_scenario: String,
     pub starters: BTreeMap<String, StarterSpec>,
     pub specialist_groups: BTreeMap<String, Vec<String>>,
-    pub unit_round_pools: Vec<String>,
+    #[serde(default, skip_serializing_if = "ScenarioDefaultsSpec::is_empty")]
+    pub scenario_defaults: ScenarioDefaultsSpec,
     pub scenarios: BTreeMap<String, ScenarioSpec>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub opening_structures: BTreeMap<String, Vec<OpeningStructureSpec>>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ReinforcementCardKind {
-    Specialist,
-    Equipment,
-    Power,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2477,9 +2606,7 @@ pub struct SupplyShareSpec {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReinforcementCardSpec {
-    pub kind: ReinforcementCardKind,
     pub level: i32,
-    pub group: i32,
     pub earliest: i32,
     pub latest: i32,
     pub repeated: bool,
@@ -2506,18 +2633,22 @@ pub struct UnitCardSpec {
 #[serde(deny_unknown_fields)]
 pub struct UnitPoolSpec {
     pub rounds: Vec<i32>,
+    /// Optional per-pool decline supply overrides aligned with `rounds`;
+    /// when omitted, looked up from `ReinforcementModeSpec::unit_decline_supply`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub decline_supply: Vec<i32>,
-    pub supply_round: i32,
-    pub supplies: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UnitCostSpec {
     pub supply: i32,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub unlock: i32,
     pub upgrade: i32,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub tech_step: i32,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub tech_cap: i32,
 }
 
@@ -2526,15 +2657,15 @@ pub struct UnitCostSpec {
 pub struct ReinforcementModeSpec {
     pub ordinary_count: usize,
     pub unit_count: usize,
-    #[serde(default)]
-    pub level_four_powers: Vec<String>,
     pub cards: BTreeMap<String, ReinforcementCardSpec>,
     pub unit_cards: Vec<UnitCardSpec>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub unit_decline_supply: BTreeMap<i32, i32>,
     pub pools: BTreeMap<String, UnitPoolSpec>,
-    pub weights: BTreeMap<i32, [i32; 5]>,
-    #[serde(default)]
+    pub weights: BTreeMap<i32, [i32; 4]>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub prevented: BTreeMap<String, Vec<String>>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub unit_cost_overrides: BTreeMap<String, UnitCostSpec>,
 }
 
@@ -2563,22 +2694,10 @@ pub struct OpeningGroupNativeIds {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LegacyCompatIds {
-    #[serde(default)]
-    pub keeps_buffs_extra: BTreeMap<String, Vec<u32>>,
-    #[serde(default)]
-    pub ignored_buffs_extra: BTreeMap<String, Vec<u32>>,
-    #[serde(default)]
-    pub specialist_economy_units_extra: BTreeMap<String, Vec<i32>>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub level_four_powers_extra: Vec<i32>,
-    #[serde(default)]
-    pub prevented_extra: BTreeMap<i32, Vec<String>>,
-    #[serde(default)]
-    pub unit_costs_extra: BTreeMap<i32, UnitCostSpec>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recovery_powers_extra: Vec<i32>,
-    #[serde(default)]
-    pub extra_core_scores: BTreeMap<u32, Vec<i32>>,
 }
 
 /// Optional `compat/native_ids.json` mapping rules slugs to pinned numeric IDs
@@ -2599,8 +2718,6 @@ pub struct NativeIds {
     #[serde(default)]
     pub specialists: BTreeMap<String, i32>,
     #[serde(default)]
-    pub supply_reinforcements: BTreeMap<String, i32>,
-    #[serde(default)]
     pub powers: BTreeMap<String, i32>,
     #[serde(default)]
     pub facility_actions: BTreeMap<String, i32>,
@@ -2608,8 +2725,6 @@ pub struct NativeIds {
     pub facility_upgrades: BTreeMap<String, i32>,
     #[serde(default)]
     pub facility_upgrade_officers: BTreeMap<String, i32>,
-    #[serde(default)]
-    pub equipment_sub_ids: BTreeMap<String, Value>,
     #[serde(default)]
     pub starters: BTreeMap<String, i32>,
     #[serde(default)]
@@ -2783,7 +2898,6 @@ pub struct ResolvedIds {
     pub technologies_by_id: BTreeMap<i32, (String, String)>,
     pub equipments: BTreeMap<String, i32>,
     pub specialists: BTreeMap<String, i32>,
-    pub supply_reinforcements: BTreeMap<String, i32>,
     pub facility_upgrade_officers: BTreeMap<String, i32>,
     pub powers: BTreeMap<String, i32>,
     pub facility_actions: BTreeMap<String, i32>,
@@ -2795,7 +2909,6 @@ pub struct ResolvedIds {
     pub structure_groups: BTreeMap<String, i32>,
     pub unit_round_pools: BTreeMap<String, i32>,
     pub unit_cards: BTreeMap<String, i32>,
-    pub equipment_sub_ids: BTreeMap<String, Value>,
     pub legacy: LegacyCompatIds,
 }
 
@@ -2810,9 +2923,6 @@ impl ResolvedIds {
     #[allow(clippy::too_many_lines)]
     pub fn resolve(rules: &PackRules, native: Option<&NativeIds>) -> Result<Self, String> {
         let mut out = Self {
-            equipment_sub_ids: native
-                .map(|n| n.equipment_sub_ids.clone())
-                .unwrap_or_default(),
             legacy: native.map(|n| n.legacy.clone()).unwrap_or_default(),
             ..Self::default()
         };
@@ -2905,7 +3015,7 @@ impl ResolvedIds {
         )?;
 
         // Shared card/officer/opening ID space: keep synthesized IDs mutually
-        // disjoint across specialists, supply_reinforcements, facility_upgrade_officers,
+        // disjoint across specialists, facility_upgrade_officers,
         // starters, equipments, and powers so Economy.cards, Economy.officers,
         // Economy.advance_teams, and ReinforcementConfig.cards never collide.
         let mut shared_used = BTreeSet::new();
@@ -2915,13 +3025,6 @@ impl ResolvedIds {
             "specialists",
             rules.specialists.keys(),
             native.map(|n| &n.specialists),
-            &mut shared_used,
-            &mut shared_next,
-        )?;
-        out.supply_reinforcements = resolve_i32_shared(
-            "supply_reinforcements",
-            rules.supply_reinforcements.keys(),
-            native.map(|n| &n.supply_reinforcements),
             &mut shared_used,
             &mut shared_next,
         )?;
@@ -3180,17 +3283,18 @@ pub fn derive_semantic_bindings(rules: &PackRules, ids: &ResolvedIds) -> Semanti
         let Some(&pid) = ids.powers.get(slug) else {
             continue;
         };
-        if let PowerEffectSpec::DeploymentAction { action } = power.effect {
-            match action {
+        match power.effect {
+            PowerEffectSpec::DeploymentAction { action } => match action {
                 DeploymentActionKind::Redeploy => redeploy_skills.push(pid),
                 DeploymentActionKind::Recovery => recovery_skills.push(pid),
                 DeploymentActionKind::Training => training_skills.push(pid),
-            }
-        }
-        match power.standing {
-            Some(StandingKind::Shield) => standing_shield_skill = pid,
-            Some(StandingKind::Oil) => standing_oil_skill = pid,
-            None => {}
+            },
+            PowerEffectSpec::Shield { .. } => standing_shield_skill = pid,
+            PowerEffectSpec::Terrain {
+                kind: TerrainKind::Oil,
+                ..
+            } => standing_oil_skill = pid,
+            _ => {}
         }
     }
     redeploy_skills.sort_unstable();

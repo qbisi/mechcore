@@ -8,21 +8,42 @@
   "experience": {"assist_kill_exp_rate": 1, "assist_exp_range": 65},
   "tower_slots": ["energy_tower", "research_center"],
   "tower_levels": [
-    {"level": 0, "life": 0, "loss_buff": "tower_loss_lv0", "duration": 9},
-    {"level": 1, "life": 20000, "loss_buff": "tower_loss_lv1", "duration": 7, "supply": 100},
-    {"level": 2, "life": 36000, "loss_buff": "tower_loss_lv2", "duration": 5, "supply": 150},
-    {"level": 3, "life": 72000, "loss_buff": "tower_loss_lv3", "duration": 3, "supply": 250},
-    {"level": 4, "life": 104000, "loss_buff": "tower_loss_lv4", "duration": 1, "supply": 300}
+    {"life": 0, "loss_buff": "tower_loss_lv0", "duration": 9},
+    {"life": 20000, "loss_buff": "tower_loss_lv1", "duration": 7, "supply": 100},
+    {"life": 36000, "loss_buff": "tower_loss_lv2", "duration": 5, "supply": 150},
+    {"life": 72000, "loss_buff": "tower_loss_lv3", "duration": 3, "supply": 250},
+    {"life": 104000, "loss_buff": "tower_loss_lv4", "duration": 1, "supply": 300}
   ],
   "tower_destroyed_buff": {
     "divide": 1,
     "additive": true,
-    "debuff": false,
     "affects_structures": true,
-    "affects_towers": false,
-    "clear_on_emp": true,
     "move_speed_rate": -0.8,
     "damage_rate": -0.9,
     "amplify_damage_rate": 0.5
-  }
+  },
+  "territories": [
+    {
+      "main_region": 1,
+      "regions": [
+        {"id": 1, "x_min": -300, "y_min": -310, "width": 600, "height": 300},
+        {"id": 2, "x_min": -360, "y_min": 10, "width": 60, "height": 300},
+        {"id": 3, "x_min": 300, "y_min": 10, "width": 60, "height": 300}
+      ]
+    },
+    {
+      "main_region": 4,
+      "regions": [
+        {"id": 4, "x_min": -300, "y_min": 10, "width": 600, "height": 300},
+        {"id": 5, "x_min": -360, "y_min": -310, "width": 60, "height": 300},
+        {"id": 6, "x_min": 300, "y_min": -310, "width": 60, "height": 300}
+      ]
+    }
+  ],
+  "towers": [
+    {"team": 0, "structure": "energy_tower", "x": -140, "z": -170},
+    {"team": 0, "structure": "research_center", "x": 140, "z": -170},
+    {"team": 1, "structure": "research_center", "x": -140, "z": 170},
+    {"team": 1, "structure": "energy_tower", "x": 140, "z": 170}
+  ]
 }

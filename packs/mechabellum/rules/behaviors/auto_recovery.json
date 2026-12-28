@@ -1,11 +1,15 @@
 {
-  "schema_version": 2,
   "machine": {
-    "id": "auto_recovery",
     "bind": {"kind": "effect"},
+    "vars": {"start": "q32:-1", "elapsed": 0, "condition": 0},
+    "params": {
+      "state_condition": "normal",
+      "start_time": 0,
+      "recovery_duration": 0.1,
+      "recovery_life_rate": 0.0045
+    },
     "phase": "after_deployment",
     "initial_order": "team_position",
-    "vars": {"start": "q32:-1", "elapsed": 0, "condition": 0},
     "initial": "inactive",
     "states": [{"name": "inactive"}, {"name": "active"}, {"name": "disabled"}],
     "transitions": [
@@ -54,7 +58,10 @@
               {"op": "below_max_life"},
               {
                 "op": "any",
-                "guards": [{"op": "var_cmp", "var": "condition", "cmp": "eq", "rhs": "normal"}, {"op": "underground"}]
+                "guards": [
+                  {"op": "var_cmp", "var": "condition", "cmp": "eq", "rhs": "normal"},
+                  {"op": "underground"}
+                ]
               }
             ]
           }

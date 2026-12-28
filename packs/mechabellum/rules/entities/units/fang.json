@@ -1,6 +1,5 @@
 {
   "deployable": true,
-  "footprint": {"width": 50, "depth": 20},
   "formation": {
     "members": 18,
     "slot_size": 8,
@@ -14,21 +13,19 @@
   "rotate_speed": 120,
   "has_body": false,
   "rvo": {"outer_radius": 2, "inner_radius": 1.5, "size": "xs", "collider_priority": 2, "priority": 0.001},
-  "price": {"supply": 100, "upgrade_supply": 50},
+  "price": {"supply": 100},
   "experience": {
     "upgrade_exp": [600, 1352, 2137, 2694, 3126, 3479, 3778, 4036],
     "loot_exp": [6, 18, 30, 42, 54, 66, 78, 90, 102]
   },
-  "core_score": [6, 6, 6, 6, 6, 6, 6, 6, 6],
+  "core_score": 6,
   "skill_slots": {
     "main": {
       "order": 0,
-      "role": "main",
       "scheduling": {"kind": "primary"},
       "topology": {
         "layout": "single",
-        "indices": [0],
-        "per_skill": 1
+        "indices": [0]
       },
       "skill": {
         "targeting": {
@@ -39,35 +36,14 @@
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {
-            "interval": 1.5,
-            "interval_offset": 0.4,
-            "initial_cooldown": 0,
-            "prepare": 0.1,
-            "attack_point": 0,
-            "backswing": 0,
-            "cooling": 0
-          }
+          "timing": {"interval": 1.5, "interval_offset": 0.4, "prepare": 0.1}
         },
-        "delivery": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 280,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
-        },
+        "delivery": {"type": "projectile", "speed": 280},
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 63},
-              "projectile_strength": 3
+              "amount": {"kind": "flat", "value": 63}
             }
           ]
         }
@@ -98,7 +74,6 @@
           "type": "buff_trigger",
           "trigger": "on_hit",
           "probability": 0.14,
-          "cycle": {"domain": "all"},
           "buff": {
             "slug": "ignite_burn",
             "duration": 2,
