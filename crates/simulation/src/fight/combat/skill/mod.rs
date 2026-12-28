@@ -3,8 +3,11 @@
 mod check;
 mod group;
 mod perform;
+mod preemptive;
+mod side_arm;
 
 pub(in crate::fight) use perform::Launch;
+pub(in crate::fight) use preemptive::{MainPreemption, PreemptionHolder, PreemptionKind};
 
 use super::*;
 
@@ -36,9 +39,21 @@ pub(in crate::fight) struct PendingProjectileRelease {
     /// Whether each subsequent shot re-aims at the target's live position at release
     /// (bursts without scatter offsets draw no initial points).
     pub(in crate::fight) aims_at_release: bool,
+    /// True when an evenly-allocated burst ran out of living targets and fires targetless.
+    pub(in crate::fight) targetless: bool,
     pub(in crate::fight) weapon_index: usize,
     /// Flat skill slot index firing this projectile.
     pub(in crate::fight) skill_slot: usize,
+}
+
+/// Live target-allocation state for an evenly-allocated multi-target burst.
+#[derive(Debug, Clone)]
+pub(in crate::fight) struct EvenlyAllocated {
+    pub(in crate::fight) targets: Vec<FightActorRef>,
+    pub(in crate::fight) offsets: BTreeMap<FightActorRef, Vec<(i64, i64)>>,
+    pub(in crate::fight) weapon: usize,
+    pub(in crate::fight) last_attack: (i64, i64, i64),
+    pub(in crate::fight) last_target: Option<FightActorRef>,
 }
 
 /// Dispatch kind for a skill's attack delivery path.
@@ -49,6 +64,8 @@ pub(in crate::fight) enum SkillKind {
     Projectile,
     ControlBeam,
     Sweep,
+    Around,
+    Suicide,
 }
 
 impl SkillKind {
@@ -59,6 +76,8 @@ impl SkillKind {
             AttackPath::Projectile { .. } => Self::Projectile,
             AttackPath::ControlBeam { .. } => Self::ControlBeam,
             AttackPath::Sweep { .. } => Self::Sweep,
+            AttackPath::Around { .. } => Self::Around,
+            AttackPath::Suicide { .. } => Self::Suicide,
             AttackPath::Unsupported { .. } => {
                 unreachable!("deferred attack path rejected during layout compilation")
             }
@@ -74,6 +93,7 @@ pub(in crate::fight) enum Performer {
     /// Multi-projectile burst queue with remaining scheduled shots.
     Projectile {
         pending: Vec<PendingProjectileRelease>,
+        evenly: Option<Box<EvenlyAllocated>>,
     },
     /// A count change invalidated scatter. Re-aim on the next performer tick.
     RestartProjectile { target: FightActorRef },
@@ -87,10 +107,14 @@ impl Performer {
         match kind {
             SkillKind::Projectile => Self::Projectile {
                 pending: Vec::new(),
+                evenly: None,
             },
-            SkillKind::Strike | SkillKind::Laser | SkillKind::ControlBeam | SkillKind::Sweep => {
-                Self::Normal
-            }
+            SkillKind::Strike
+            | SkillKind::Laser
+            | SkillKind::ControlBeam
+            | SkillKind::Sweep
+            | SkillKind::Around
+            | SkillKind::Suicide => Self::Normal,
         }
     }
 
@@ -98,7 +122,7 @@ impl Performer {
     pub(in crate::fight) fn done(&self) -> bool {
         match self {
             Self::Normal => true,
-            Self::Projectile { pending } => pending.is_empty(),
+            Self::Projectile { pending, .. } => pending.is_empty(),
             Self::RestartProjectile { .. } => false,
             Self::Sweep(sweep) => sweep.over(),
         }
@@ -112,7 +136,7 @@ impl Performer {
     }
 
     pub(in crate::fight) fn restart_burst(&mut self) {
-        if let Self::Projectile { pending } = self
+        if let Self::Projectile { pending, .. } = self
             && let Some(next) = pending.first()
         {
             let target = match next.target_kind {
@@ -131,7 +155,10 @@ impl Performer {
     /// Cancels any active burst queue or sweep.
     pub(in crate::fight) fn stop(&mut self) {
         match self {
-            Self::Projectile { pending } => pending.clear(),
+            Self::Projectile { pending, evenly } => {
+                pending.clear();
+                *evenly = None;
+            }
             Self::RestartProjectile { .. } => *self = Self::of(SkillKind::Projectile),
             Self::Sweep(_) => *self = Self::Normal,
             Self::Normal => {}
@@ -140,7 +167,7 @@ impl Performer {
 
     /// Drains burst projectiles whose release step is due at or before `step`.
     pub(in crate::fight) fn take_due(&mut self, step: u64) -> Vec<PendingProjectileRelease> {
-        let Self::Projectile { pending } = self else {
+        let Self::Projectile { pending, .. } = self else {
             return Vec::new();
         };
         let mut due = Vec::new();
@@ -217,6 +244,63 @@ pub(in crate::fight) struct Group {
     pub(in crate::fight) mech_search_time: Option<i32>,
     /// Slot currently driving movement for standalone weapon batches.
     pub(in crate::fight) motion_slot: usize,
+    /// Per-slot configuration (slot 1 first) for `join_group` slots appended
+    /// to the main group, or `None` for native main-group siblings.
+    pub(in crate::fight) joined: Vec<Option<JoinedSlot>>,
+}
+
+/// Per-slot overrides for a technology-unlocked `join_group` slot appended to
+/// the unit's main weapon group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::fight) struct JoinedSlot {
+    /// Additional attack range beyond the main skill's effective range, in millimetres.
+    pub(in crate::fight) range: i64,
+    /// Attack half-angle override in millidegrees.
+    pub(in crate::fight) half_angle_mdeg: i64,
+    /// Whether this joined slot stays active while technologies are EMP-disabled.
+    pub(in crate::fight) emp_immune: bool,
+    /// Owning technology ID, if any.
+    pub(in crate::fight) tech_id: Option<i32>,
+}
+
+/// Runtime metadata for one expanded extra skill slot held in the sparse
+/// `Simulation::extra_skills` side-table (1-to-1 with `actor.skills.extras`).
+#[derive(Debug, Clone)]
+pub(in crate::fight) struct ExtraSkillRuntime {
+    pub(in crate::fight) slot_id: String,
+    pub(in crate::fight) order: i32,
+    pub(in crate::fight) initial_state: mechcore_modpack::skills::SlotInitialState,
+    pub(in crate::fight) transient_preemptive: bool,
+    pub(in crate::fight) emp_immune: bool,
+    pub(in crate::fight) tech_damage_reduce_rate_base: Vec<crate::data::Entry>,
+    pub(in crate::fight) policy: mechcore_modpack::skills::ResolvedSlotPolicy,
+    pub(in crate::fight) damage_amount: Option<mechcore_modpack::skills::DamageAmount>,
+    pub(in crate::fight) shield_override: Option<i64>,
+    pub(in crate::fight) attack: AttackConfig,
+    pub(in crate::fight) direct_buff: Option<crate::modifier::CompiledBuff>,
+    pub(in crate::fight) spawn_terrain: Option<crate::rules::CompiledSkillTerrain>,
+    /// First weapon offset within `attack.weapons.indices` owned by this subslot.
+    pub(in crate::fight) weapon: usize,
+    /// Independent skill-local attribute corrections for `AttributeChannelScope::Own`.
+    pub(in crate::fight) skill_corrections: Vec<crate::data::Entry>,
+}
+
+impl ExtraSkillRuntime {
+    /// Whether this extra skill rotates on its own weapon transform rather than
+    /// inheriting the unit's root or turret facing.
+    pub(in crate::fight) fn own_transform(&self) -> bool {
+        let weapons = &self.attack.weapons;
+        weapons.arcs.is_some() || weapons.layout == WeaponLayout::Standalone || weapons.is_side_arm
+    }
+
+    /// Returns the weapon arc for sub-weapon `offset` of this runtime slot.
+    pub(in crate::fight) fn arc(&self, offset: usize) -> Option<&WeaponArc> {
+        self.attack
+            .weapons
+            .arcs
+            .as_ref()
+            .and_then(|arcs| arcs.get(self.weapon + offset))
+    }
 }
 
 /// Attack-range bonus for a grouped sibling slot: 10 metres beyond slot 0's range.
@@ -240,6 +324,8 @@ pub(in crate::fight) struct SkillManager {
     pub(in crate::fight) main: Skill,
     /// Independent technology-granted extra skills in `(order, slot_id)` order.
     pub(in crate::fight) extras: Vec<Skill>,
+    /// Active main-slot preemption lease shared by extra skills and interceptors.
+    pub(in crate::fight) preemption: Option<MainPreemption>,
     /// Skill slot currently driving unit motion transitions and facing.
     pub(in crate::fight) motion_attacker: SkillSlot,
     /// Deferred main-skill cool-motion request applied in `step_motion` unless
@@ -252,9 +338,103 @@ impl SkillManager {
         Self {
             main,
             extras: Vec::new(),
+            preemption: None,
             motion_attacker: SkillSlot::Main,
             main_cooled_motion: false,
         }
+    }
+
+    /// Returns whether no preemptor currently holds the main-slot lock.
+    pub(in crate::fight) const fn can_preempt(&self) -> bool {
+        self.preemption.is_none()
+    }
+
+    /// Returns whether a permanent takeover currently holds the main-slot lock.
+    pub(in crate::fight) const fn has_permanent_preemption(&self) -> bool {
+        matches!(
+            self.preemption,
+            Some(MainPreemption {
+                kind: PreemptionKind::Permanent,
+                ..
+            })
+        )
+    }
+
+    /// Returns the extra-skill index holding a permanent takeover, if any.
+    pub(in crate::fight) const fn permanent_preemptive_extra(&self) -> Option<usize> {
+        match self.preemption {
+            Some(MainPreemption {
+                holder: PreemptionHolder::Extra(index),
+                kind: PreemptionKind::Permanent,
+            }) => Some(index),
+            _ => None,
+        }
+    }
+
+    /// Returns the extra-skill index currently preempting `main` (transient or permanent).
+    pub(in crate::fight) const fn active_preemptive_extra(&self) -> Option<usize> {
+        match self.preemption {
+            Some(MainPreemption {
+                holder: PreemptionHolder::Extra(index),
+                ..
+            }) => Some(index),
+            _ => None,
+        }
+    }
+
+    /// Resets `slot` through lock -> unlock so targets clear and search restarts.
+    pub(in crate::fight) fn reset_slot(&mut self, slot: SkillSlot) {
+        let skill = self.get_mut(slot);
+        preemptive::lock(skill);
+        preemptive::unlock(skill);
+    }
+
+    /// Attempts to acquire the unique main-slot preemption lock for `holder`.
+    ///
+    /// `Transient` succeeds only when no preemption lease is held. `Permanent`
+    /// succeeds unless another `Permanent` takeover is already active,
+    /// superseding any running `Transient` holder.
+    pub(in crate::fight) fn try_preempt(
+        &mut self,
+        holder: PreemptionHolder,
+        kind: PreemptionKind,
+    ) -> bool {
+        let allowed = matches!(
+            (self.preemption, kind),
+            (None, _)
+                | (
+                    Some(MainPreemption {
+                        kind: PreemptionKind::Transient,
+                        ..
+                    }),
+                    PreemptionKind::Permanent,
+                )
+        );
+        if !allowed {
+            return false;
+        }
+        self.preemption = Some(MainPreemption { holder, kind });
+        preemptive::lock(&mut self.main);
+        true
+    }
+
+    /// Releases a `Transient` main-slot preemption lock owned by `holder` and
+    /// unlocks `main`. Returns `false` without mutating `main` if no lease is
+    /// held, a different holder owns it, or the lease is `Permanent`.
+    pub(in crate::fight) fn release_preemption(&mut self, holder: PreemptionHolder) -> bool {
+        let owns_transient = matches!(
+            self.preemption,
+            Some(MainPreemption {
+                holder: current,
+                kind: PreemptionKind::Transient,
+            }) if current == holder
+        );
+        if !owns_transient {
+            return false;
+        }
+        self.preemption = None;
+        preemptive::unlock(&mut self.main);
+        true
     }
 
     /// Pauses skill clocks during a tick with no skill update.
@@ -275,6 +455,12 @@ impl SkillManager {
             extra.attack_time_anchor += 1;
             extra.attack_time_step += 1;
             extra.hold_cooling();
+            for sibling in extra.siblings_mut() {
+                sibling.next_attack_step = sibling.next_attack_step.saturating_add(1);
+                sibling.attack_time_anchor += 1;
+                sibling.attack_time_step += 1;
+                sibling.hold_cooling();
+            }
         }
     }
 
@@ -289,19 +475,40 @@ impl SkillManager {
         self.main.group_size().max(1)
     }
 
+    /// First flat skill slot index occupied by `extras[index]`.
+    pub(in crate::fight) fn extra_first_slot(&self, index: usize) -> usize {
+        self.main_slots()
+            + self.extras[..index]
+                .iter()
+                .map(|extra| extra.group_size().max(1))
+                .sum::<usize>()
+    }
+
     /// Total flat skill slots recorded in MCFR snapshots (`main_slots + extras`).
     pub(in crate::fight) fn total_slots(&self) -> usize {
-        self.main_slots() + self.extras.len()
+        self.main_slots()
+            + self
+                .extras
+                .iter()
+                .map(|extra| extra.group_size().max(1))
+                .sum::<usize>()
     }
 
     /// Maps flat slot index to `(SkillSlot, group_offset)`.
     pub(in crate::fight) fn at_slot(&self, slot: usize) -> (SkillSlot, usize) {
         let main = self.main_slots();
         if slot < main {
-            (SkillSlot::Main, slot)
-        } else {
-            (SkillSlot::Extra(slot - main), 0)
+            return (SkillSlot::Main, slot);
         }
+        let mut remaining = slot - main;
+        for (index, extra) in self.extras.iter().enumerate() {
+            let width = extra.group_size().max(1);
+            if remaining < width {
+                return (SkillSlot::Extra(index), remaining);
+            }
+            remaining -= width;
+        }
+        (SkillSlot::Extra(self.extras.len()), remaining)
     }
 
     pub(in crate::fight) fn get(&self, slot: SkillSlot) -> &Skill {
@@ -369,6 +576,9 @@ pub(in crate::fight) struct Skill {
     /// Enemy blocking wall obstructing line of fire, paired with the lock it
     /// was found for so it invalidates automatically once `lock_target` changes.
     pub(in crate::fight) in_the_way: Option<(u64, FightActorRef)>,
+    /// Cached attack target retained across a lock change until the next
+    /// attack-target search, paired with the new lock.
+    pub(in crate::fight) kept_attack_target: Option<(Option<FightActorRef>, FightActorRef)>,
     /// Active enemy battlefield shield blocking line of fire toward `lock_target`,
     /// paired with the lock it was found for.
     pub(in crate::fight) shield_target: Option<(u64, FightActorRef)>,
@@ -406,8 +616,17 @@ pub(in crate::fight) struct Skill {
     pub(in crate::fight) attack_target_left: Option<FightActorRef>,
     /// True when lock search fell back to a non-attackable live enemy (movement only).
     pub(in crate::fight) idle: bool,
+    /// Main skill's side-arm turn alternation flag (`true` = side arm's turn).
+    pub(in crate::fight) side_arm_fires: bool,
+    /// Remaining ticks the side arm waits in its turn before it may begin a blow.
+    pub(in crate::fight) side_arm_fire_delay: u64,
+    /// Previous lock target saved across lock changes so a side arm can search
+    /// around it while the main skill holds no lock.
+    pub(in crate::fight) prev_lock_for_side_arm: Option<FightActorRef>,
     /// Active control-beam binding while attacking.
     pub(in crate::fight) beam: Option<super::control::Beam>,
+    /// True while this technology-backed skill slot is suppressed by EMP.
+    pub(in crate::fight) disabled: bool,
 }
 
 impl Skill {
@@ -432,6 +651,7 @@ impl Skill {
             behaviour,
             mech_search_time: None,
             motion_slot: 0,
+            joined: vec![None; skills.saturating_sub(1)],
         });
         Self {
             weapon_rotations_q32,
@@ -441,6 +661,7 @@ impl Skill {
             attack_time_step: -1,
             lock_target: None,
             in_the_way: None,
+            kept_attack_target: None,
             shield_target: None,
             nearest_wall: None,
             search_target_time: SEARCH_TARGET_RESET_TICKS,
@@ -461,8 +682,24 @@ impl Skill {
             rounds: magazine.map(|magazine| magazine.capacity),
             attack_target_left: None,
             idle: false,
+            side_arm_fires: false,
+            side_arm_fire_delay: 0,
+            prev_lock_for_side_arm: None,
             beam: None,
+            disabled: false,
         }
+    }
+
+    /// Returns joined extra-slot overrides for sibling `slot` (1-based), if joined.
+    pub(in crate::fight) fn joined(&self, slot: usize) -> Option<JoinedSlot> {
+        if slot == 0 {
+            return None;
+        }
+        self.group
+            .as_ref()
+            .and_then(|group| group.joined.get(slot - 1))
+            .copied()
+            .flatten()
     }
 
     /// Initializes a grouped sibling slot (weapon poses and group metadata live on slot 0).
@@ -478,6 +715,11 @@ impl Skill {
         if let Some(rounds) = &mut self.rounds {
             *rounds = rounds.saturating_sub(1);
         }
+    }
+
+    /// Whether this skill has committed at least one blow since entering attack state.
+    pub(in crate::fight) const fn performed(&self) -> bool {
+        self.attack_count > ATTACK_COUNT_RESET
     }
 
     /// Reported attack count including any blow currently winding up before its attack point.
@@ -684,12 +926,25 @@ impl Skill {
     /// recorded for the current lock, or `lock_target` itself, even when an
     /// alive-only fallback left the skill idle.
     pub(in crate::fight) fn checked_attack_target(&self) -> Option<FightActorRef> {
+        if let Some((kept, under)) = self.kept_attack_target
+            && self.lock_target == Some(under)
+        {
+            return kept;
+        }
         match self.in_the_way {
             Some((building, found_for)) if self.lock_target == Some(found_for) => {
                 Some(FightActorRef::Building(building))
             }
             _ => self.lock_target,
         }
+    }
+
+    /// Underlying actor target excluding any active shield replacement.
+    pub(in crate::fight) fn checked_actor_target(&self) -> Option<FightActorRef> {
+        self.checked_attack_target().filter(|_| {
+            self.shield_target
+                .is_none_or(|(_, found_for)| self.lock_target != Some(found_for))
+        })
     }
 
     /// Returns `(shield_id, lock)` when this skill currently targets an enemy
@@ -736,6 +991,7 @@ impl Skill {
                 continue;
             }
             *sibling = Self {
+                disabled: sibling.disabled,
                 current_attack_interval: sibling.current_attack_interval,
                 attack_time_anchor: sibling.attack_time_anchor,
                 attack_time_step: sibling.attack_time_step,
@@ -745,11 +1001,35 @@ impl Skill {
         }
     }
 
+    /// Updates this skill's attack interval without losing elapsed attack time,
+    /// preserving readiness when the clock had already reached the old interval.
+    pub(in crate::fight) fn refresh_datas(&mut self, interval: u64, step: u64) {
+        let now = self.attack_time_step;
+        let ready = now - self.attack_time_anchor
+            == i64::try_from(self.current_attack_interval).unwrap_or(i64::MAX);
+        self.current_attack_interval = interval;
+        if ready {
+            self.attack_time_anchor = now - i64::try_from(interval).unwrap_or(i64::MAX);
+            self.next_attack_step = step;
+        } else {
+            self.next_attack_step = u64::try_from(
+                self.attack_time_anchor
+                    .saturating_add(i64::try_from(interval).unwrap_or(i64::MAX))
+                    .max(0),
+            )
+            .unwrap_or_default();
+        }
+    }
+
     /// Updates the skill's lock target and sets `lock_written` on change.
+    /// Updates the skill's lock target and records previous lock for side-arm anchoring.
     pub(in crate::fight) fn write_lock(&mut self, lock: Option<FightActorRef>) {
         let changed = lock != self.lock_target;
         if lock.is_some() {
             self.attack_target_left = None;
+        }
+        if lock != self.lock_target && self.lock_target.is_some() {
+            self.prev_lock_for_side_arm = self.lock_target;
         }
         self.lock_target = lock;
         self.lock_written |= changed;
@@ -965,12 +1245,19 @@ impl Simulation {
         true
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "target-search timer, side-arm, grouped-core, and fallback selection share local lock state"
+    )]
     pub(in crate::fight) fn update_fight_skill_target_search(
         &mut self,
         skill_ref: SkillRef,
         step: u64,
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
     ) -> Result<()> {
+        if self.is_side_arm(skill_ref) {
+            return self.update_side_arm_idle_search(skill_ref, target_search_order);
+        }
         let quick_switch_target = self
             .skill_attack_rules(skill_ref)
             .expect("skill owner identity is stable")
@@ -1024,7 +1311,10 @@ impl Simulation {
                 .siblings()
                 .iter()
                 .any(|slot| slot.lock_target.is_some());
-        let mut selected_candidate = if grouped_core {
+        let side_arm_lock = self.side_arm_lock_for_main(skill_ref);
+        let mut selected_candidate = if side_arm_lock.is_some() {
+            side_arm_lock
+        } else if grouped_core {
             self.select_group_lock_replacement(skill_ref, 0, target_search_order)
                 .map_err(located)?
         } else {
@@ -1121,13 +1411,17 @@ impl Simulation {
         self.update_buffs(actor_id, events)
     }
 
-    /// Returns whether technology-granted extra skill `extra_idx` on `actor_id`
-    /// is currently enabled (not suppressed by EMP).
-    pub(in crate::fight) fn extra_skill_enabled(&self, actor_id: u64, extra_idx: usize) -> bool {
-        self.extra_skills
-            .get(&actor_id)
-            .and_then(|list| list.get(extra_idx))
-            .is_some_and(|cfg| cfg.emp_immune || !self.is_tech_disabled(actor_id))
+    /// Partitions a unit's extra skills into those updating before vs. after
+    /// its main skill, ordered by ascending slot `order`.
+    pub(in crate::fight) fn extra_skills_around_main(
+        &self,
+        actor_id: u64,
+    ) -> (Vec<usize>, Vec<usize>) {
+        let Some(extras) = self.extra_skills.get(&actor_id) else {
+            return (Vec::new(), Vec::new());
+        };
+        let main_order = self.actors[&actor_id].rules.main_order;
+        (0..extras.len()).partition(|&index| extras[index].order < main_order)
     }
 
     #[allow(clippy::too_many_lines)]
@@ -1147,7 +1441,22 @@ impl Simulation {
             self.update_transition(actor_id)?;
             return Ok(());
         }
+        let (extras_before, extras_after) = self.extra_skills_around_main(actor_id);
+        if !extras_before.is_empty() {
+            self.step_extra_skills(actor_id, &extras_before, step, target_search_order, events)?;
+            if !self.actors[&actor_id].alive() {
+                return Ok(());
+            }
+        }
         let core_lock = self.actors[&actor_id].skills.main.lock_target;
+        let motion_before = self.actors[&actor_id].motion.state;
+        let motion = &self.actors[&actor_id].motion;
+        let target_before = (
+            motion.next_target_x_q32,
+            motion.next_target_z_q32,
+            motion.next_speed_q32,
+            motion.next_max_speed_q32,
+        );
         let core_attack_state_before = matches!(
             self.actors[&actor_id].skills.main.state,
             SkillState::Attack(_)
@@ -1230,15 +1539,15 @@ impl Simulation {
         if !self.actors[&actor_id].alive() {
             return Ok(());
         }
-        if !self.actors[&actor_id].skills.extras.is_empty() {
-            self.step_extra_skills(actor_id, step, target_search_order, events)?;
+        if !extras_after.is_empty() {
+            self.step_extra_skills(actor_id, &extras_after, step, target_search_order, events)?;
         }
         if !self.actors[&actor_id].alive() {
             return Ok(());
         }
         let arc_parent_before = self.actors[&actor_id].arc_parent_q32();
         self.aim_standalone_turret(actor_id);
-        self.step_motion(actor_id, step, events, update)?;
+        self.step_motion(actor_id, step, events, update, motion_before, target_before)?;
         self.turn_arc_weapons(actor_id, arc_parent_before);
         if self.actors[&actor_id].skills.main.is_grouped()
             && fusillade
@@ -1267,73 +1576,136 @@ impl Simulation {
         Ok(())
     }
 
-    /// Steps independent technology-granted extra skills after the unit's main
-    /// skill update and before `step_motion`, in ascending slot order.
+    /// Steps the requested extra skill indices on `actor_id` in order.
     fn step_extra_skills(
         &mut self,
         actor_id: u64,
+        indices: &[usize],
         step: u64,
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        let extra_count = self.actors[&actor_id].skills.extras.len();
-        for extra_idx in 0..extra_count {
+        for &extra_idx in indices {
             if !self.actors[&actor_id].alive() {
                 break;
             }
-            let skill_ref = SkillRef::extra(FightActorRef::Unit(actor_id), extra_idx);
-            if !self.extra_skill_enabled(actor_id, extra_idx) {
-                let actor = self
-                    .actors
-                    .get_mut(&actor_id)
-                    .expect("actor identity is stable");
-                if actor.skills.motion_attacker == SkillSlot::Extra(extra_idx) {
-                    actor.skills.motion_attacker = SkillSlot::Main;
-                }
-                let skill = actor.skills.get_mut(SkillSlot::Extra(extra_idx));
-                skill.next_attack_step = skill.next_attack_step.saturating_add(1);
-                skill.attack_time_anchor += 1;
-                skill.attack_time_step += 1;
-                skill.hold_cooling();
-                skill.drop_lock();
-                skill.set_pending(None);
-                skill.enter(SkillState::Idle { ready_step: None });
-                skill.performer.stop();
-                continue;
-            }
-            let attack_state_before = matches!(self.skill(skill_ref).state, SkillState::Attack(_));
-            self.skill_mut(skill_ref).lock_written = false;
-            let update = self.update_skill(skill_ref, step, target_search_order, events)?;
-            if let Some(update) = update
-                && matches!(
-                    self.skill(skill_ref).phase(),
-                    FightSkillPhase::Idle | FightSkillPhase::Attack
-                )
-                && let Some(target) = self.skill(skill_ref).attack_target()
-                && self.target_in_attack_area(skill_ref, target)
-            {
-                self.try_start_attack(
-                    skill_ref,
-                    step,
-                    target,
-                    false,
-                    true,
-                    update.prepare_finished,
-                );
-                if self
-                    .skill(skill_ref)
-                    .pending()
-                    .is_some_and(|pending| pending.step == step)
-                {
-                    let _attack_point_rejected = self.release(skill_ref, events)?;
-                }
-            }
-            let skill = self.skill_mut(skill_ref);
-            if attack_state_before && matches!(skill.state, SkillState::Attack(_)) {
-                skill.refresh_search_target_time();
-            }
+            self.step_extra_skill(actor_id, extra_idx, step, target_search_order, events)?;
         }
         Ok(())
+    }
+
+    /// Steps one extra skill: runs its state machine, starts attacks in reach,
+    /// advances grouped siblings, and rotates independently mounted weapons.
+    fn step_extra_skill(
+        &mut self,
+        actor_id: u64,
+        extra_idx: usize,
+        step: u64,
+        target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
+        let skill_ref = SkillRef::extra(FightActorRef::Unit(actor_id), extra_idx);
+        if self.skill(skill_ref).state == SkillState::Lock {
+            return Ok(());
+        }
+        let parent = self.actors[&actor_id].body_rotation_q32;
+        let was_idle = matches!(self.skill(skill_ref).state, SkillState::Idle { .. });
+        self.skill_mut(skill_ref).lock_written = false;
+        let was_attacking = self.skill(skill_ref).phase() == FightSkillPhase::Attack;
+        let attack_state_before = matches!(self.skill(skill_ref).state, SkillState::Attack(_));
+        if let Some(update) = self.update_skill(skill_ref, step, target_search_order, events)? {
+            self.attack_in_reach(skill_ref, step, update, events)?;
+        }
+        if self.skill(skill_ref).state == SkillState::Lock {
+            return Ok(());
+        }
+        if attack_state_before && matches!(self.skill(skill_ref).state, SkillState::Attack(_)) {
+            self.skill_mut(skill_ref).refresh_search_target_time();
+        }
+        if self.skill(skill_ref).is_grouped() && self.actors[&actor_id].alive() {
+            let core_entered_attack =
+                !was_attacking && self.skill(skill_ref).phase() == FightSkillPhase::Attack;
+            self.update_group_slots(
+                skill_ref,
+                step,
+                core_entered_attack,
+                parent,
+                target_search_order,
+                events,
+            )?;
+        }
+        // Non-permanent preemptive hooks: take over main skill on leaving idle,
+        // restore it on returning to idle (fast-path transient_preemptive or FSM).
+        let is_idle = matches!(self.skill(skill_ref).state, SkillState::Idle { .. });
+        if self.takes_main_place(skill_ref) {
+            if was_idle && !is_idle {
+                self.preemptive_leaves_idle(skill_ref, target_search_order)?;
+            } else if !was_idle && is_idle {
+                self.preemptive_enters_idle(actor_id, extra_idx);
+            }
+        } else if was_idle && !is_idle {
+            self.on_behaviors_slot_leave_idle(skill_ref, target_search_order)?;
+        } else if !was_idle && is_idle {
+            self.on_behaviors_slot_enter_idle(actor_id, skill_ref.slot)?;
+        }
+        if !self.actors[&actor_id].alive() {
+            return Ok(());
+        }
+        self.turn_extra_weapon(actor_id, extra_idx, parent);
+        Ok(())
+    }
+
+    /// Rotates an extra skill's independently mounted weapons toward its lock,
+    /// clamped within any configured firing arc relative to its parent mount.
+    fn turn_extra_weapon(&mut self, actor_id: u64, index: usize, chassis: i64) {
+        if self.ending.stop_step.is_some() {
+            return;
+        }
+        let Some(extra) = self.extra_skills.get(&actor_id).and_then(|v| v.get(index)) else {
+            return;
+        };
+        if !extra.own_transform() {
+            return;
+        }
+        let actor = &self.actors[&actor_id];
+        let Some(view) = actor.skills.extras[index]
+            .lock_target
+            .and_then(|target| self.fight_actor(target))
+        else {
+            return;
+        };
+        let weapons = &extra.attack.weapons;
+        let turn = weapons.rotation_speed_mdeg_per_second().map_or_else(
+            || actor.turn_q32(),
+            |speed| q32_mul(mdeg_to_degrees_q32(speed), NATIVE_LOGIC_DELTA_Q32),
+        );
+        let parent = match (weapons.mount, actor.turret_rotation()) {
+            (crate::rules::WeaponMount::MechBody, Some(turret)) => turret,
+            _ => chassis,
+        };
+        let weapon_count = actor.skills.extras[index].weapon_rotations_q32.len();
+        let arcs = (0..weapon_count)
+            .map(|offset| extra.arc(offset).copied())
+            .collect::<Vec<_>>();
+        let is_side_arm = weapons.is_side_arm;
+        let bearing = turn_direction_q32(
+            view.x_q32.saturating_sub(actor.x_q32),
+            view.z_q32.saturating_sub(actor.z_q32),
+        );
+        let skill = &mut self
+            .actors
+            .get_mut(&actor_id)
+            .expect("actor identity is stable")
+            .skills
+            .extras[index];
+        for (rotation, arc) in skill.weapon_rotations_q32.iter_mut().zip(arcs) {
+            let turned = bearing.map_or(*rotation, |bearing| {
+                rotate_towards_q32(*rotation, bearing, turn)
+            });
+            *rotation = arc.map_or(turned, |arc| {
+                group::held_within_arc(turned, parent, &arc, is_side_arm)
+            });
+        }
     }
 
     /// Updates unit motion after skills: steps any active movement transition
@@ -1344,29 +1716,56 @@ impl Simulation {
         step: u64,
         events: &mut Vec<Event>,
         update: Option<SkillUpdate>,
+        motion_before: MotionState,
+        target_before: (i64, i64, i64, i64),
     ) -> Result<()> {
+        if let SkillSlot::Extra(_) = self.actors[&actor_id].skills.motion_attacker
+            && self.actors[&actor_id]
+                .skills
+                .permanent_preemptive_extra()
+                .is_none_or(|p| self.actors[&actor_id].skills.extras[p].state != SkillState::Lock)
+        {
+            // The main skill dropping its target idles motion during its own
+            // update; an extra skill that claimed motion since finds motion in
+            // the pre-skill state.
+            let motion = &mut self
+                .actors
+                .get_mut(&actor_id)
+                .expect("actor identity is stable")
+                .motion;
+            motion.state = motion_before;
+            (
+                motion.next_target_x_q32,
+                motion.next_target_z_q32,
+                motion.next_speed_q32,
+                motion.next_max_speed_q32,
+            ) = target_before;
+        }
+        // Preemptive-skill transitions resolve at the end of skill updates,
+        // before motion updates.
+        self.on_behaviors_preemptive_check(actor_id, events)?;
         if let Flow::Done = self.update_transition(actor_id)? {
             // A running transition handles the entire motion update.
             return Ok(());
         }
-        match self.actors[&actor_id].skills.motion_attacker {
-            SkillSlot::Main => {
-                if let Some(update) = update {
-                    self.update_motion(actor_id, step, events, update)?;
-                } else if self.actors[&actor_id].skills.main_cooled_motion {
-                    self.apply_cool_motion(actor_id);
-                } else if self.actors[&actor_id].skills.main.standalone()
-                    && (self.ending.stop_step.is_none()
-                        || self.actors[&actor_id].skills.main.mech_searches())
-                {
-                    self.update_motion(actor_id, step, events, SkillUpdate::default())?;
-                }
-            }
-            SkillSlot::Extra(extra_idx) => {
-                if self.ending.stop_step.is_none() {
-                    self.update_extra_motion(actor_id, extra_idx);
-                }
-            }
+        if let Some(update) = update {
+            self.update_motion(actor_id, step, events, update)?;
+        } else if matches!(
+            self.actors[&actor_id].skills.motion_attacker,
+            SkillSlot::Extra(_)
+        ) {
+            self.update_motion(actor_id, step, events, SkillUpdate::default())?;
+        } else if self.actors[&actor_id].skills.main.state == SkillState::Lock {
+            // Motion queries the locked main skill (which dropped its lock),
+            // leaving the unit idle while the preemptive extra skill prepares.
+            self.update_motion(actor_id, step, events, SkillUpdate::default())?;
+        } else if self.actors[&actor_id].skills.main_cooled_motion {
+            self.apply_cool_motion(actor_id);
+        } else if self.actors[&actor_id].skills.main.standalone()
+            && (self.ending.stop_step.is_none()
+                || self.actors[&actor_id].skills.main.mech_searches())
+        {
+            self.update_motion(actor_id, step, events, SkillUpdate::default())?;
         }
         Ok(())
     }
@@ -1399,6 +1798,9 @@ impl Simulation {
         if matches!(self.skill(skill_ref).state, SkillState::Lock) {
             return Ok(Some(SkillUpdate::default()));
         }
+        if skill_ref.slot == SkillSlot::Main {
+            self.count_side_arm_fire_delay(skill_ref.owner);
+        }
         if let Flow::Done = self.update_reload(skill_ref, step) {
             return Ok(None);
         }
@@ -1416,11 +1818,24 @@ impl Simulation {
                 .is_some_and(|lock| self.fight_actor_is_alive(lock));
             return Ok(lock_lives.then(SkillUpdate::default));
         }
-        self.update_fight_skill_target_search(skill_ref, step, target_search_order)?;
-        if self.skill(skill_ref).phase() == FightSkillPhase::Idle && !self.skill(skill_ref).idle {
-            self.search_attack_target(skill_ref);
+        // A disabled skill performs no idle search or attack start and keeps
+        // its existing target fields (a disabled side arm still yields its turn).
+        if self.skill(skill_ref).disabled
+            && matches!(self.skill(skill_ref).state, SkillState::Idle { .. })
+        {
+            self.try_side_arm_reset_fire_mark(skill_ref);
+            return Ok(None);
         }
-        self.try_perform_main(skill_ref, step);
+        if self.is_side_arm(skill_ref) {
+            self.update_side_arm_idle_search(skill_ref, target_search_order)?;
+        } else {
+            self.update_fight_skill_target_search(skill_ref, step, target_search_order)?;
+            if self.skill(skill_ref).phase() == FightSkillPhase::Idle && !self.skill(skill_ref).idle
+            {
+                self.search_attack_target(skill_ref);
+            }
+        }
+        self.try_perform_main(skill_ref, step)?;
         let prepare_finished = self.advance_skill_state(skill_ref, step, backswing_just_finished);
         if let Flow::Done = self.retarget_pending_blow(skill_ref) {
             return Ok(None);
@@ -1486,9 +1901,12 @@ impl Simulation {
         let prepare_steps = native_time_units_to_steps(attack.prepare_time_units());
         let attack_point_steps = native_time_units_to_steps(attack.attack_point_time_units());
         let backswing_steps = native_time_units_to_steps(attack.backswing_time_units());
+        let in_turn = self.can_fire_by_take_turns(skill_ref);
+        let side_arm = self.is_side_arm(skill_ref);
         let skill = self.skill_mut(skill_ref);
         let mut entered_skill_phase = false;
-        if in_attack_angle
+        if in_turn
+            && in_attack_angle
             && skill.pending().is_none()
             && skill.backswing_finish_step().is_none()
             && skill.phase() == FightSkillPhase::Idle
@@ -1503,7 +1921,8 @@ impl Simulation {
             });
             entered_skill_phase = prepare_steps > 0 || entered_attack || from_idle_state;
         }
-        let blow_due = skill.pending().is_none()
+        let blow_due = in_turn
+            && skill.pending().is_none()
             && skill.backswing_finish_step().is_none()
             && skill.performer.done()
             && !skill.burst_releasing
@@ -1512,6 +1931,9 @@ impl Simulation {
             && skill.started_from_idle != Some(step)
             && !prepare_finished
             && step >= skill.next_attack_step;
+        if blow_due && !in_attack_angle && side_arm {
+            self.force_side_arm_end_fire_turn(skill_ref);
+        }
         if blow_due && in_attack_angle {
             let interval = self
                 .draw_attack_interval(skill_ref)
@@ -1519,6 +1941,7 @@ impl Simulation {
             let timing = fitted_attack_timing(attack_point_steps, backswing_steps, interval);
             self.skill_mut(skill_ref)
                 .schedule_blow(step, interval, timing, target);
+            self.set_fire_turns_mark(skill_ref);
         }
     }
 
@@ -1530,6 +1953,10 @@ impl Simulation {
         step: u64,
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
     ) -> Result<Flow> {
+        // While cooling, a side arm first checks whether it keeps its turn.
+        if matches!(self.skill(skill_ref).state, SkillState::Cooling { .. }) {
+            self.try_side_arm_reset_fire_mark(skill_ref);
+        }
         if self.hold_through_cooling(skill_ref, step) {
             return Ok(Flow::Done);
         }
@@ -1538,8 +1965,16 @@ impl Simulation {
             FightSkillPhase::Prepare { .. }
         ) && !self.check_attackable(skill_ref, target_search_order)?
         {
+            self.force_side_arm_end_fire_turn(skill_ref);
             self.enter_idle_clearing_targets(skill_ref);
             return Ok(Flow::Done);
+        }
+        // While attacking, a side arm re-checks its lock before other checks.
+        if matches!(self.skill(skill_ref).state, SkillState::Attack(_))
+            && self.is_side_arm(skill_ref)
+            && self.need_refresh_side_arm_target(skill_ref)
+        {
+            self.search_skill_lock_target(skill_ref, target_search_order)?;
         }
         if self.between_blows(skill_ref, None, step) {
             if !self.attack_state_check_attackable(skill_ref, None, target_search_order)? {
@@ -1622,17 +2057,20 @@ impl Simulation {
         Flow::Next
     }
 
-    /// Advances an idle main or extra skill into prepare or attack when its
-    /// attack target is in the attack area, regardless of subsequent motion updates.
-    fn try_perform_main(&mut self, skill_ref: SkillRef, step: u64) {
+    /// Advances an idle main skill into prepare or attack when its attack
+    /// target is in the attack area, regardless of subsequent motion updates.
+    fn try_perform_main(&mut self, skill_ref: SkillRef, step: u64) -> Result<()> {
         let FightActorRef::Unit(actor_id) = skill_ref.owner else {
-            return;
+            return Ok(());
         };
+        if skill_ref.slot != SkillSlot::Main {
+            return Ok(());
+        }
         let actor = &self.actors[&actor_id];
-        let skill = actor.skills.get(skill_ref.slot);
-        let main_only_blocked = skill_ref.slot == SkillSlot::Main
-            && (skill.standalone() || skill.mech_searches() || skill.is_grouped());
-        if main_only_blocked
+        let skill = &actor.skills.main;
+        if skill.standalone()
+            || skill.mech_searches()
+            || skill.is_grouped()
             || self.is_travelling(actor_id)
             || actor.underground.as_ref().is_some_and(|underground| {
                 underground.state == super::underground::AbilityState::Moving
@@ -1643,13 +2081,16 @@ impl Simulation {
             || skill.pending().is_some()
             || skill.backswing_finish_step().is_some()
         {
-            return;
+            return Ok(());
         }
         let Some(target) = skill.attack_target() else {
-            return;
+            return Ok(());
         };
-        if !self.target_in_attack_area(skill_ref, target) {
-            return;
+        if !self.can_fire_by_take_turns(skill_ref)
+            || !self.target_in_attack_area(skill_ref, target)
+            || !self.may_start_attack(skill_ref)?
+        {
+            return Ok(());
         }
         let prepare_steps = native_time_units_to_steps(
             self.skill_attack_rules(skill_ref)
@@ -1665,6 +2106,7 @@ impl Simulation {
                 finish_step: step.saturating_add(prepare_steps),
             }
         });
+        Ok(())
     }
 
     /// Whether an opposing side still has an active or same-tick-fallen unit.
@@ -1796,7 +2238,7 @@ impl Simulation {
             self.update_sweep(actor_id, events)?;
         }
         self.finish_attacking(skill_ref);
-        if self.skill(skill_ref).is_grouped() {
+        if skill_ref.slot == SkillSlot::Main && self.skill(skill_ref).is_grouped() {
             let actor_id = skill_ref
                 .owner
                 .unit_id()

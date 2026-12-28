@@ -284,37 +284,38 @@ impl Overlay {
             random_range: self.value(Index::ProjectileRandomRange),
         }
     }
+}
 
+/// Resolves target locking for an independent extra skill from its own skill
+/// overlay, given the main skill's base lock flag (`main_row`) and this
+/// skill's base lock flag (`row`).
+pub(crate) fn lock_target(skill: &Overlay, main_row: bool, row: bool) -> bool {
+    let inversions = skill.value(Index::InverseLockTarget);
+    let written = if main_row { -inversions } else { inversions };
+    i64::from(row).saturating_add(written) == 1
+}
+
+/// Resolves targetable domains for an independent extra skill from its own
+/// skill overlay.
+pub(crate) fn switched_targets(row: AttackTargets, skill: &Overlay) -> AttackTargets {
+    let on = |flag: bool, domain| {
+        i128::from(flag)
+            + skill
+                .aggregate(Index::AttackValueFor(domain))
+                .map_or(0, |aggregate| aggregate.value)
+            > 0
+    };
+    AttackTargets {
+        ground: on(row.ground, UnitDomain::Ground),
+        air: on(row.air, UnitDomain::Air),
+    }
+}
+
+impl Overlay {
     /// Takes away everything one module wrote.
     pub(crate) fn withdraw(&mut self, source: impl Into<OverlaySource>) {
         let source = source.into();
         self.entries.retain(|entry| entry.source != source);
-    }
-
-    /// Extracts every entry owned by `source` along with its original index so
-    /// it can later be restored in identical relative order.
-    pub(crate) fn take_source(&mut self, source: impl Into<OverlaySource>) -> Vec<(usize, Entry)> {
-        let source = source.into();
-        let mut taken = Vec::new();
-        let mut kept = Vec::with_capacity(self.entries.len());
-        for (idx, entry) in self.entries.drain(..).enumerate() {
-            if entry.source == source {
-                taken.push((idx, entry));
-            } else {
-                kept.push(entry);
-            }
-        }
-        self.entries = kept;
-        taken
-    }
-
-    /// Reinserts entries previously extracted by [`Self::take_source`] in
-    /// ascending index order, clamping past the current length.
-    pub(crate) fn restore_entries(&mut self, entries: Vec<(usize, Entry)>) {
-        for (idx, entry) in entries {
-            let pos = idx.min(self.entries.len());
-            self.entries.insert(pos, entry);
-        }
     }
 
     /// Takes away one entry equal to `entry`, if one is there: what one
@@ -536,6 +537,14 @@ impl Overlays {
             Channel::Skill => &mut self.skill,
             Channel::Buff => &mut self.buff,
         }
+    }
+
+    pub(crate) fn has_skill_source(&self, source: impl Into<OverlaySource>) -> bool {
+        let source = source.into();
+        self.skill
+            .entries
+            .iter()
+            .any(|entry| entry.source == source)
     }
 
     /// Resolves a base property value with all active overlay corrections.
@@ -1033,20 +1042,68 @@ impl Stats {
         )
     }
 
-    /// Resolves an extra skill's `(space_units, q32_metres)` attack range from
-    /// its static `base_space` plus any active `Index::ExtraAttackRange` buff
-    /// rates, using the same sequential rate multiplication as `AttackRange`.
-    pub(crate) fn extra_attack_range(&self, base_space: i64) -> Result<(i64, i64)> {
-        let Some(agg) = self.overlays.buff.aggregate(Index::ExtraAttackRange) else {
-            return Ok((base_space, space_to_q32(base_space)));
+    /// Resolves an extra skill's range in Q32.32 metres using either the main
+    /// skill's overlay (`skill == None`) or its own overlay, combined with
+    /// [`Index::ExtraAttackRange`] buff rates (ignoring main-skill buff range
+    /// deltas).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the range leaves the signed range.
+    pub(crate) fn extra_attack_range_q32(&self, base: i64, skill: Option<&[Entry]>) -> Result<i64> {
+        let buff = Overlay {
+            entries: self
+                .overlays
+                .buff
+                .entries
+                .iter()
+                .filter(|entry| entry.index == Index::ExtraAttackRange)
+                .map(|entry| Entry {
+                    index: Index::AttackRange,
+                    ..*entry
+                })
+                .collect(),
         };
-        let scale = |base: i64| -> Result<i64> {
-            let scaled = i128::from(base) * (ONE + agg.enhance) / ONE * agg.remaining / ONE;
-            i64::try_from(scaled).map_err(|_| {
-                Error::new("extra attack range resolved outside the range a number can hold")
-            })
-        };
-        Ok((scale(base_space)?, scale(space_to_q32(base_space))?))
+        Overlays {
+            skill: skill.map_or_else(|| self.overlays.skill.clone(), Overlay::of),
+            buff,
+            ..Overlays::default()
+        }
+        .resolve_scaled(
+            Index::AttackRange,
+            space_to_q32(base),
+            |value| value * ONE / i128::from(crate::rules::SPACE_UNITS_PER_METER_SCALE),
+            0,
+            ONE,
+        )
+    }
+
+    /// Resolves hit damage for an extra skill sharing the main skill's overlay.
+    pub(crate) fn damage_from(&self, base: i64, against: UnitDomain) -> Result<i64> {
+        self.overlays.resolve_damage(base, false, against)
+    }
+
+    /// Baseline snapshot damage for an extra skill sharing the main skill's overlay.
+    pub(crate) fn normal_damage_from(&self, base: i64) -> Result<i64> {
+        self.overlays.resolve_damage(base, true, UnitDomain::Ground)
+    }
+
+    /// Resolves hit damage for an independent extra skill using its own skill
+    /// overlay together with the unit and buff overlays.
+    pub(crate) fn damage_with(
+        &self,
+        base: i64,
+        skill: &[Entry],
+        against: UnitDomain,
+    ) -> Result<i64> {
+        self.skill_overlays(Some(skill))
+            .resolve_damage(base, false, against)
+    }
+
+    /// Baseline snapshot damage for an independent extra skill.
+    pub(crate) fn normal_damage_with(&self, base: i64, skill: &[Entry]) -> Result<i64> {
+        self.skill_overlays(Some(skill))
+            .resolve_damage(base, true, UnitDomain::Ground)
     }
 
     /// Main skill's resolved attack damage against a target of `against`'s domain.

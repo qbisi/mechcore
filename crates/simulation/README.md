@@ -30,10 +30,12 @@ deterministic core kernel, and extensible combat subsystems:
   underground state, and neutral crystal collisions/damage (`motion`, `rvo`,
   `path_finding`, `underground`, `crystal_collide`, `crystal_damage`).
 - **L1 core combat pipeline** (`fight/combat/`): lean entity state and unified
-  `Attacker` owner view (`mech`, `attacker`), skill state machines (`skill/`),
-  independent extra skills that can steer while the main skill has no lock,
-  delivery pipelines (`projectile`, `sweep`, `control`), single-pipeline damage
-  resolution (`damage`), and unified reactive damage-pipeline rules
+  `Attacker` owner view (`mech`, `attacker`), skill state machines (`skill/`
+  including unified `SkillManager` preemption leases in `preemptive` and
+  alternating turn-taking in `side_arm`), independent extra skills, proximity
+  AoE (`Around`), self-destruct (`Suicide`), and `join_group` slots, delivery
+  pipelines (`projectile`, `sweep`, `control`, `diffusion`), single-pipeline
+  damage resolution (`damage`), and unified reactive damage-pipeline rules
   (`damage_rules`).
 - **L1 battlefield structures & physical entities** (`fight/world/`): base
   tower rules (`tower`), deployed fortification structures (`construction`),
@@ -43,11 +45,11 @@ deterministic core kernel, and extensible combat subsystems:
   and personal energy shields (`shield/`), circular battlefield terrains (`fire`,
   `oil`, `fog`, `fog_sand`, `acid`) whose quadtree controllers tick in that
   order (`terrain/`), battlefield powers (`power/`), and delayed flank/ambush
-  arrival state (`arrival`). Terrain powers can be intercepted by either
-  side’s dome. On interception the optional buff reaches exposed units
-  without creating terrain. Shield cuts and clearing use 5 m cell masks.
-  Standing oil restores surviving cells in world coordinates. Ignition
-  removes each overlapping batch before converting it depth first. The
+  arrival state (`arrival`). Falling non-piercing powers can be intercepted by
+  either side’s dome. On interception terrain powers apply their optional buff
+  to exposed units without creating terrain. Shield cuts and clearing use 5 m
+  cell masks. Standing oil restores surviving cells in world coordinates.
+  Ignition removes each overlapping batch before converting it depth first. The
   final snapshot retains surviving oil with its updated round count.
 - **L1/L3 pluggable side-tables & declarative rules** (`fight/systems/`):
   timed/stacking buff, immunity, periodic aura, and global EMP sweep subsystem

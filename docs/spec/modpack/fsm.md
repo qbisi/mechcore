@@ -90,6 +90,7 @@
 | `on_hit_target_killed` | 曾受宿主命中的目标单位在致命伤害落点（生命跌至 `0` 时）即时向仍存活的订阅宿主派发，使同一范围攻击中的后续目标立即观察到更新后的倍率叠加。 |
 | `on_before_repair` | 弹道与拦截结算之后、行进抵达与自回复之前，按确定性更新序派发（用于定时隐身/掩护窗口倒计时）。 |
 | `on_post_deployment_tick` | 行进抵达结算之后、死亡清理之前，按 `(team_id, position)` 确定性顺序派发（用于周期性自回复）。 |
+| `on_deferred_death` | 行进抵达与后部署钩子之后、死亡单位 Buff 撤除之前，按 FIFO 死亡队列顺序派发（支持链式死亡爆炸依次入队，并自然受死亡时刻 EMP 状态压制）。 |
 | `on_hit_target_died` | 曾受宿主命中的目标单位在阶段 6 死亡清理时，按 `(position, unit_id)` 序向仍存活的订阅宿主派发（可附带滚动时间窗与边缘距离守卫，并支持同目标死亡的回血份额均分）。 |
 | `on_team_changed` | 宿主单位因控制光束转换阵营时即时派发（位于旧阵营迁移完成、写入 `unit_team_changed` 之前）。 |
 | `on_emerge_finish` | 地下移动单位完成破土上浮动作、切回地面可见态时即时派发。 |
@@ -99,6 +100,11 @@
 | `on_fight_ending` | 单步阶段 10 正常收盘或超时强停时派发，随后强制撤除全部残留活跃叠加层并停用实例。 |
 | `on_emp_disabled` | 单位科技进入 EMP 禁用态时向 `emp_policy: "explicit"` 实例即时派发。 |
 | `on_emp_enabled` | 单位科技解除 EMP 禁用态时向 `emp_policy: "explicit"` 实例即时派发。 |
+| `on_slot_start_check` | 同步起手门禁：在 `fsm_controlled` 槽位进入起手判定（`may_start_attack`）时按槽位派发，仅当匹配迁移执行 `authorize_slot_start` 时放行。 |
+| `on_slot_blow_committed` | 技能槽位完成一次出手提交时派发（携带当前槽位标识）。 |
+| `on_slot_leave_idle` | 额外技能槽位由 `Idle` 迁出至活跃攻击态时派发（携带槽位标识与当前索敌序，供 `try_preempt` 抢占主槽并刷新锁定）。 |
+| `on_slot_enter_idle` | 额外技能槽位迁回 `Idle`（含控制转阵营回闲）时派发，供 `release_preemption` 归还临时抢占租约。 |
+| `on_preemptive_check` | 单步技能更新完毕、运动控制执行之前派发（用于生命阈值永久抢占切换）。 |
 
 ### 5. 守卫表达式（`guard`）
 
@@ -122,6 +128,11 @@
 | `odd_tick` | 无 | 当前逻辑步号为奇数（`step % 2 == 1`）时求值为真。 |
 | `timer` | `slot: "primary" \| "delay"`（默认 `"primary"`）、`op`、`value`（秒）、`exact`（默认 `false`）、`after_step`（默认 `false`） | 读取指定计时器槽（`after_step: true` 时先预加一个逻辑步长 `LOGIC_DELTA_RAW`），按精确整数（`exact: true`）或容差定点（`exact: false`）与 `value` 比较。 |
 | `hit_context` | `main_skill`（默认 `true`）、`extra_skill`（默认 `true`）、`allow_secondary`（默认 `true`）、可选 `max_window`（秒，`> 0`）、可选 `max_distance`（米，`>= 0`） | 校验 `on_lethal_hit` / `on_hit_target_died` 命中上下文的技能槽位来源、是否允许二次溅射链式触发、滚动时间窗与边到边距离。 |
+| `slot_is` | `slot`（规范槽位标识） | 校验当前槽位生命周期钩子（`on_slot_*`）的来源槽位标识是否等于 `slot`。 |
+| `can_preempt` | 无 | 宿主单位当前未持有任何主槽抢占租约（`SkillManager::can_preempt`）。 |
+| `has_permanent_preemption` | 无 | 宿主单位当前已处于永久主槽抢占态（`SkillManager::has_permanent_preemption`）。 |
+| `main_at_rest` | 无 | 宿主单位主技能当前处于可被抢占的静止态（空闲、无活跃表演者且已完成至少一次出手，或后摇已结束）。 |
+| `slot_target_in_range` | `slot`（规范槽位标识） | 宿主单位的 `slot` 槽位当前存在攻击目标且位于其有效射程内。 |
 
 ### 6. 可逆状态叠加层（`states.<state>.overlays[]`）
 
@@ -152,9 +163,17 @@
 | `heal_area` | `range`（米，`> 0`）、`flat_heal`（非负整数或 `integer_curve`）、`max_life_rate`（倍率，`>= 0`）、`units_only`（当前阶段须为 `true`，`false` 编译期 fail-closed 拒绝）、`include_air`、`include_enemies`；仅允许在具备事件输出的迁移钩子中声明 | 按确定性目标搜索顺序遍历范围内合资格单位（边距离 `<= range`），跳过回复禁用目标，按 `trunc(max_life * max_life_rate) + flat_heal(level)` 治疗并写入 `healing` 事件。 |
 | `recycle_wreckage_heal` | 无；仅允许在 `on_hit_target_died` 迁移中声明 | 将死亡目标最大生命按所有同时满足触发条件的回收实例数均分（下限 `1`），回复宿主生命并将 `healing` 事件紧接该目标 `unit_died` 之后输出。 |
 | `detonate_target` | `damage_base`（正整数）、`range`（米，`> 0`）、`include_allies`、`scale_with_modifiers`；仅允许在 `on_lethal_hit` 迁移中声明 | 以被击杀目标坐标与所属空间域（`Domain(killed.domain)`）为中心，按 `damage_base`（`scale_with_modifiers: true` 时叠加攻击倍率/塔防减益修正）经统一伤害管线触发 `SecondarySplash` 范围爆炸。 |
-| `spawn_terrain` | `terrain: TerrainKind`（不含 `oil`，行为动作无点火时长配置，声明 `oil` 在编译期 fail-closed 拒绝）、`radius`（米，`> 0`）、`life_time`（秒，`> 0`）与 `rounds`（正整数）二选一、可选 `remote_damage_reduction`（负倍率）、可选 `buff: BuffSpec`；仅允许在 `on_emerge_finish` / `on_death` 迁移中声明 | 在宿主当前 `(x, z)` 位置生成一块圆形战场地形（登记于对应类型控制器并排队输出 `terrain_created` 事件）。 |
+| `detonate_self` | `damage_basis: "attack" \| "max_life" \| "current_life"`、`multiplier`（倍率，`> 0`）、`radius`（米，`> 0`）、`include_allies`；仅允许在 `on_deferred_death` 迁移中声明 | 以死亡宿主自身坐标为中心、有效半径 `round(radius) + collision_radius`，按 `trunc(basis * multiplier)` 经统一伤害管线（`Provider::Other`、`Reach::Targets(owner.attack.targets)`、可命中建筑与护盾）触发范围爆炸，并将爆炸击杀结果归入延迟死亡结算。 |
+| `spawn_terrain` | `terrain: TerrainKind`（不含 `oil`，行为动作无点火时长配置，声明 `oil` 在编译期 fail-closed 拒绝）、`radius`（米，`> 0`）、`life_time`（秒，`> 0`）与 `rounds`（正整数）二选一、可选 `remote_damage_reduction`（负倍率）、可选 `buff: BuffSpec`；仅允许在 `on_emerge_finish` / `on_death` / `on_deferred_death` 迁移中声明 | 在宿主当前 `(x, z)` 位置生成一块圆形战场地形（登记于对应类型控制器并排队输出 `terrain_created` 事件）。 |
 | `clear_terrain` | `radius`（米，量化后 `> 0`）、`add_collision_radius`（布尔，是否累加宿主碰撞半径）、`kinds: TerrainKind[]`（非空）；仅允许在 `on_post_collision_tick` 迁移中声明 | 以宿主当前 `(x, z)` 为中心，按 5 米网格裁剪有效半径内属于 `kinds` 的地形。保留未清除的格子，全部清空时移除地形并排队输出 `terrain_removed`（`grid_depleted`）。 |
 | `collapse_team_if_last_anchor` | `reason: "dominion_core"`；仅允许在 `on_death` / `on_team_changed` 迁移中声明 | 反注册当前实例的 `team_anchor`；若该阵营已无任何剩余存活锚点，则按更新序令该阵营全部存活单位（含行进单位、无视个人护盾且不产生伤害事件）立即死亡并写入指定 `reason` 的 `unit_died` 事件。 |
+| `authorize_slot_start` | 无；仅允许在 `on_slot_start_check` 迁移中声明 | 向当前同步起手门禁返回允许（`true`）。 |
+| `try_preempt` | `slot`（规范槽位标识）、`mode: "transient" \| "permanent"`；仅允许在 `on_slot_leave_idle` / `on_preemptive_check` 迁移中声明 | 向宿主 `SkillManager` 申请指定槽位的主槽抢占租约；在 `on_slot_leave_idle` 中获得 `transient` 租约后同步刷新该槽位的锁定目标。 |
+| `release_preemption` | `slot`（规范槽位标识）；仅允许在 `on_slot_enter_idle` 迁移中声明 | 归还由 `slot` 持有的 `transient` 主槽抢占租约并解锁主技能。 |
+| `reset_slot` | `slot`（规范槽位标识）；仅允许在 `on_preemptive_check` / `on_slot_leave_idle` / `on_slot_enter_idle` 迁移中声明 | 对 `slot` 执行一次 `lock -> unlock` 重置，清空陈旧目标并重置搜索计时。 |
+| `set_motion_driver` | `slot`（规范槽位标识）；仅允许在 `on_preemptive_check` / `on_slot_leave_idle` / `on_slot_enter_idle` 迁移中声明 | 将宿主单位的运动驱动槽位（`motion_attacker`）切换至 `slot`。 |
+| `enter_motion_idle` | 无；仅允许在 `on_preemptive_check` / `on_slot_leave_idle` / `on_slot_enter_idle` 迁移中声明 | 将宿主单位运动状态切换为空闲并清空运动目标。 |
+| `apply_self_buff` | `buff: BuffSpec`；仅允许在 `on_preemptive_check` 迁移中声明 | 向宿主单位施加一条内联静态 `BuffSpec` 自身 Buff（经统一 `BuffSpec` 校验与编译期量化，不引入额外硬编码公式）。 |
 
 ### 8. 迁移规则（`transitions[]`）
 

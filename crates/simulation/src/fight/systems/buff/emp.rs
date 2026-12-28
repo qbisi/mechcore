@@ -5,9 +5,8 @@ use mechcore_mcfr::{BuffRemovedReason, Event, ObjectKind, ObjectRef};
 
 use crate::{
     Result,
-    data::Channel,
+    data::{Channel, Index},
     fight::{FightActorRef, Skill, SkillKind, math::seconds_q32_to_steps},
-    modifier::TECH_MODIFIER_SOURCE,
 };
 
 use super::{Simulation, buff_removed};
@@ -25,8 +24,11 @@ impl Simulation {
     }
 
     /// Returns whether `unit_id` currently has an active immunity blocking
-    /// buff-applied move-speed impairments.
+    /// buff-applied move-speed impairments (inactive while still travelling).
     pub(in crate::fight) fn unit_ignores_buff_slow(&self, unit_id: u64) -> bool {
+        if self.is_travelling(unit_id) {
+            return false;
+        }
         let Some(list) = self.buffs.immunities.get(&unit_id) else {
             return false;
         };
@@ -86,6 +88,11 @@ impl Simulation {
         actor_id: u64,
         events: &mut Vec<Event>,
     ) -> Result<()> {
+        // While travelling only permanent effects are active; non-permanent
+        // technology toggles defer until arrival (`finish_travel`).
+        if self.is_travelling(actor_id) {
+            return Ok(());
+        }
         let was_disabled = self.is_tech_disabled(actor_id);
         let now_disabled = self
             .actors
@@ -93,6 +100,22 @@ impl Simulation {
             .is_some_and(|actor| actor.buffs.iter().any(|b| b.disable_technology));
         if now_disabled == was_disabled {
             return Ok(());
+        }
+        // Fail closed if EMP tries to disable a non-emp_immune technology
+        // while its permanent preemptive takeover is active.
+        if now_disabled
+            && let Some(actor) = self.actors.get(&actor_id)
+            && let Some(index) = actor.skills.permanent_preemptive_extra()
+            && self
+                .extra_skills
+                .get(&actor_id)
+                .and_then(|list| list.get(index))
+                .is_some_and(|extra| !extra.emp_immune)
+        {
+            return Err(crate::Error::new(format!(
+                "unit {actor_id}'s technologies are disabled while its permanent preemptive \
+                 skill is active, and giving it up is not measured"
+            )));
         }
         let is_projectile_attacker = self
             .actors
@@ -118,9 +141,30 @@ impl Simulation {
                 for index in (0..actor.buffs.len()).rev() {
                     let b = &actor.buffs[index];
                     if b.clear_on_emp && !b.disable_technology && b.source_actor == Some(self_ref) {
-                        let removed = actor.buffs.remove(index);
-                        actor.withdraw_buff(&removed);
-                        cleared.push(removed.buff_id);
+                        if b.stacking.is_some() {
+                            // Stacking self-buffs zero their `Channel::Buff`
+                            // rates under EMP while keeping the buff row and
+                            // `stacks` intact (`Channel::Unit` max-life rate is
+                            // reconciled on the buff's next periodic step).
+                            let old_entries = std::mem::take(&mut actor.buffs[index].entries);
+                            let old_slow = std::mem::take(&mut actor.buffs[index].slow_entries);
+                            let was_slow =
+                                std::mem::replace(&mut actor.buffs[index].slow_applied, false);
+                            let channel = actor.stats.overlays.channel(Channel::Buff);
+                            for entry in &old_entries {
+                                channel.remove(*entry);
+                            }
+                            if was_slow {
+                                for entry in &old_slow {
+                                    channel.remove(*entry);
+                                }
+                            }
+                            actor.buffs[index].written_stacks = 0;
+                        } else {
+                            let removed = actor.buffs.remove(index);
+                            actor.withdraw_buff(&removed);
+                            cleared.push(removed.buff_id);
+                        }
                     }
                 }
             }
@@ -134,53 +178,10 @@ impl Simulation {
             self.sync_unit_recover_disabled(actor_id);
         }
 
-        // 2. Suspend or restore non-emp_immune unit technology stat overlays.
-        if now_disabled {
-            let (unit_taken, skill_taken) = {
-                let actor = self
-                    .actors
-                    .get_mut(&actor_id)
-                    .expect("actor identity is stable");
-                (
-                    actor
-                        .stats
-                        .overlays
-                        .channel(Channel::Unit)
-                        .take_source(TECH_MODIFIER_SOURCE),
-                    actor
-                        .stats
-                        .overlays
-                        .channel(Channel::Skill)
-                        .take_source(TECH_MODIFIER_SOURCE),
-                )
-            };
-            if !unit_taken.is_empty() || !skill_taken.is_empty() {
-                self.buffs
-                    .suspended_tech_overlays
-                    .insert(actor_id, (unit_taken, skill_taken));
-            }
-        } else {
-            self.restore_tech_overlays(actor_id);
-        }
-
-        // 3. Reconcile buff-slow overlays if a tech slow-immunity flipped, then
-        //    recompute derived stats and proportional life immediately so
-        //    downstream subsystems (such as squad-link stat refreshes) never
-        //    observe an unscaled life > max_life after tech overlays drop.
-        self.sync_buff_slow_overlays(actor_id);
-        {
-            let actor = self
-                .actors
-                .get_mut(&actor_id)
-                .expect("actor identity is stable");
-            actor.refresh_life_data()?;
-        }
-
-        // 4. Notify L3 behaviors and shields (BehaviorSystem::set_tech_disabled
-        //    also calls set_shield_tech_disabled).
+        // 2. Notify L3 behaviors, shields, squad links, interceptors, periodic
+        //    buff sources, siege, and EMP-affected extra / joined skill slots.
+        //    Already-written buff slow overlays persist until their buff expires.
         self.set_tech_disabled(actor_id, now_disabled)?;
-
-        // 5. Notify proximity squad links, interceptors, periodic buff sources, and siege.
         if now_disabled {
             self.on_squad_link_tech_disabled(actor_id)?;
             self.on_interceptor_tech_disabled(actor_id);
@@ -189,20 +190,59 @@ impl Simulation {
             self.on_squad_link_tech_enabled(actor_id)?;
         }
         self.on_periodic_buff_sources_tech_disabled(actor_id, now_disabled);
+        self.sync_extra_and_joined_skills_for_emp(actor_id, now_disabled);
         self.prune_move_tracker_if_unused(actor_id);
 
-        // 6. Recompute derived stats (and proportional life) for any secondary
-        //    overlay changes and refresh skill attack intervals to plain
-        //    un-staggered durations without resetting elapsed attack clocks.
-        {
-            let actor = self
-                .actors
-                .get_mut(&actor_id)
-                .expect("actor identity is stable");
-            actor.refresh_life_data()?;
-        }
-        if self.buffs.emp_tech_units.contains(&actor_id) {
-            self.refresh_skill_attack_intervals_for_emp(actor_id);
+        // 3. Toggle each non-emp_immune unit technology overlay source
+        //    individually in ascending tech-ID order, refreshing max-life on
+        //    each `MaxLife` entry and refreshing skill attack clocks per source.
+        if let Some(sources) = self.buffs.emp_tech_sources.get(&actor_id).cloned() {
+            for source in sources {
+                for (channel, entry) in source.corrections {
+                    {
+                        let actor = self
+                            .actors
+                            .get_mut(&actor_id)
+                            .expect("actor identity is stable");
+                        let ch = actor.stats.overlays.channel(channel);
+                        if now_disabled {
+                            ch.remove(entry);
+                        } else {
+                            ch.write(entry);
+                        }
+                    }
+                    if entry.index == Index::MaxLife {
+                        self.refresh_unit_life_data(actor_id)?;
+                    }
+                    if entry.index == Index::AttackValueFor(crate::rules::UnitDomain::Air)
+                        && source.inverse_air_extra_skills
+                        && let Some(extras) = self.extra_skills.get_mut(&actor_id)
+                    {
+                        for extra in extras.iter_mut().filter(|extra| {
+                            extra.policy.modifiers.attributes
+                                == mechcore_modpack::skills::AttributeChannelScope::Own
+                                && extra.policy.modifiers.invert_air
+                        }) {
+                            if now_disabled {
+                                if let Some(pos) =
+                                    extra.skill_corrections.iter().position(|e| *e == entry)
+                                {
+                                    extra.skill_corrections.remove(pos);
+                                }
+                            } else {
+                                extra.skill_corrections.push(entry);
+                            }
+                        }
+                    }
+                }
+                self.refresh_unit_life_data(actor_id)?;
+                self.refresh_skill_attack_intervals_for_emp(
+                    actor_id,
+                    source.inverse_air_extra_skills,
+                )?;
+            }
+        } else {
+            self.refresh_unit_life_data(actor_id)?;
         }
         let next_projectile_count = is_projectile_attacker
             .then(|| {
@@ -224,83 +264,106 @@ impl Simulation {
         Ok(())
     }
 
+    /// Restores EMP-suspended technology overlays when a unit dies while
+    /// EMP-disabled so in-flight projectiles read restored attacker stats.
     pub(super) fn restore_tech_overlays(&mut self, actor_id: u64) {
-        if let Some((unit_saved, skill_saved)) =
-            self.buffs.suspended_tech_overlays.remove(&actor_id)
-        {
-            let actor = self
-                .actors
-                .get_mut(&actor_id)
-                .expect("actor identity is stable");
-            actor
-                .stats
-                .overlays
-                .channel(Channel::Unit)
-                .restore_entries(unit_saved);
-            actor
-                .stats
-                .overlays
-                .channel(Channel::Skill)
-                .restore_entries(skill_saved);
-        }
-    }
-
-    /// Reconciles `slow_entries` of every running buff on `actor_id` with its
-    /// current `unit_ignores_buff_slow` state.
-    pub(super) fn sync_buff_slow_overlays(&mut self, actor_id: u64) {
-        let ignores_slow = self.unit_ignores_buff_slow(actor_id);
+        let Some(sources) = self.buffs.emp_tech_sources.get(&actor_id).cloned() else {
+            return;
+        };
         let actor = self
             .actors
             .get_mut(&actor_id)
             .expect("actor identity is stable");
-        for buff in &mut actor.buffs {
-            if buff.slow_entries.is_empty() {
-                continue;
-            }
-            if ignores_slow && buff.slow_applied {
-                let channel = actor.stats.overlays.channel(Channel::Buff);
-                for entry in &buff.slow_entries {
-                    channel.remove(*entry);
-                }
-                buff.slow_applied = false;
-            } else if !ignores_slow && !buff.slow_applied {
-                let channel = actor.stats.overlays.channel(Channel::Buff);
-                for entry in &buff.slow_entries {
-                    channel.write(*entry);
-                }
-                buff.slow_applied = true;
+        for source in sources {
+            for (channel, entry) in source.corrections {
+                actor.stats.overlays.channel(channel).write(entry);
             }
         }
     }
 
-    /// Refreshes `current_attack_interval` on `actor_id`'s main skill (and
-    /// grouped siblings) to the current plain un-staggered interval while
-    /// preserving `attack_time_anchor` and already-fitted backswing steps.
+    /// Toggles `disabled` on non-`emp_immune` extra skills (including grouped
+    /// siblings) and joined main-group slots.
+    fn sync_extra_and_joined_skills_for_emp(&mut self, actor_id: u64, now_disabled: bool) {
+        if let Some(extras) = self.extra_skills.get(&actor_id) {
+            let actor = self
+                .actors
+                .get_mut(&actor_id)
+                .expect("actor identity is stable");
+            for (idx, extra) in extras.iter().enumerate() {
+                if !extra.emp_immune {
+                    let skill = &mut actor.skills.extras[idx];
+                    skill.disabled = now_disabled;
+                    for sibling in skill.siblings_mut() {
+                        sibling.disabled = now_disabled;
+                    }
+                }
+            }
+        }
+        if let Some(actor) = self.actors.get_mut(&actor_id) {
+            let main = &mut actor.skills.main;
+            for slot in 1..main.group_size() {
+                if main.joined(slot).is_some_and(|joined| !joined.emp_immune) {
+                    main.sibling_mut(slot).disabled = now_disabled;
+                }
+            }
+        }
+    }
+
     /// Refreshes skill attack intervals on `actor_id` to plain un-staggered
-    /// durations without resetting elapsed attack clocks.
-    pub(in crate::fight) fn refresh_skill_attack_intervals_for_emp(&mut self, actor_id: u64) {
-        let new_interval = {
+    /// durations without resetting elapsed attack clocks (main skill and
+    /// siblings, plus extra skills sharing the main attribute overlay or whose
+    /// independent air-attack flag toggled).
+    pub(in crate::fight) fn refresh_skill_attack_intervals_for_emp(
+        &mut self,
+        actor_id: u64,
+        extra_effect: bool,
+    ) -> Result<()> {
+        use mechcore_modpack::skills::AttributeChannelScope;
+        let new_main_interval = {
             let actor = &self.actors[&actor_id];
-            seconds_q32_to_steps(actor.stats.attack_interval_q32())
+            seconds_q32_to_steps(actor.stats.attack_interval_q32()).max(1)
         };
-        let update_slot = |skill: &mut Skill| {
-            skill.current_attack_interval = new_interval;
-            if skill.attack_time_anchor >= 0 {
-                let next = skill
-                    .attack_time_anchor
-                    .saturating_add(i64::try_from(new_interval).unwrap_or(i64::MAX));
-                skill.next_attack_step = u64::try_from(next.max(0)).unwrap_or(0);
+        let extra_intervals: Vec<Option<u64>> = self
+            .extra_skills
+            .get(&actor_id)
+            .map(|extras| {
+                let actor = &self.actors[&actor_id];
+                extras
+                    .iter()
+                    .map(|extra| {
+                        let own_attrs =
+                            extra.policy.modifiers.attributes == AttributeChannelScope::Own;
+                        if !extra_effect && own_attrs {
+                            return Ok(None);
+                        }
+                        let own = own_attrs.then_some(extra.skill_corrections.as_slice());
+                        let interval_q32 = actor
+                            .stats
+                            .interval_of(extra.attack.interval_time_units(), own)?;
+                        Ok(Some(seconds_q32_to_steps(interval_q32).max(1)))
+                    })
+                    .collect::<Result<Vec<_>>>()
+            })
+            .transpose()?
+            .unwrap_or_default();
+        let step = self.step_now;
+        let refresh = |skill: &mut Skill, new_interval: u64| {
+            skill.refresh_datas(new_interval, step);
+            for sibling in skill.siblings_mut() {
+                sibling.refresh_datas(new_interval, step);
             }
         };
-        let main = &mut self
+        let skills = &mut self
             .actors
             .get_mut(&actor_id)
             .expect("actor identity is stable")
-            .skills
-            .main;
-        update_slot(main);
-        for sibling in main.siblings_mut() {
-            update_slot(sibling);
+            .skills;
+        refresh(&mut skills.main, new_main_interval);
+        for (idx, maybe_interval) in extra_intervals.into_iter().enumerate() {
+            if let Some(interval) = maybe_interval {
+                refresh(&mut skills.extras[idx], interval);
+            }
         }
+        Ok(())
     }
 }

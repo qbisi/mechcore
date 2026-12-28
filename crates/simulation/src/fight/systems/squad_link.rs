@@ -1089,6 +1089,8 @@ mod tests {
             effect: EffectTarget::Opponent,
             amount,
             provider: Provider::Skill { melee: false },
+            crosses_shields: false,
+            shield_damage: None,
             projectile: None,
             skill_slot: Some(0),
             aimed: Some(FightActorRef::Unit(target)),

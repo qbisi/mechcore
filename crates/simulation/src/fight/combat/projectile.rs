@@ -426,11 +426,18 @@ impl Simulation {
             .surface_point(inside_pos, outside_pos);
         let (struck, removed_source, removed_source_team) = match &projectile.owner {
             ProjectileOwner::Actor { owner, skill_slot } => {
-                let skill_ref = self.skill_at_slot(*owner, usize::from(*skill_slot));
-                let splash_radius = self
+                let (held_by, slot_offset) = self.skills(*owner).at_slot(usize::from(*skill_slot));
+                let skill_ref = SkillRef {
+                    owner: *owner,
+                    slot: held_by,
+                };
+                let (splash_radius, crosses_shields) = self
                     .skill_attacker(skill_ref)
-                    .map_or(0, |attacker| attacker.splash_radius);
-                let amount = self.skill_damage_against(skill_ref, self.domain_of(aimed))?;
+                    .map_or((0, false), |attacker| {
+                        (attacker.splash_radius, attacker.attack.crosses_shields)
+                    });
+                let amount =
+                    self.skill_damage_against_slot(skill_ref, slot_offset, self.domain_of(aimed))?;
                 let source_team = self
                     .fight_actor(*owner)
                     .filter(|view| view.alive)
@@ -441,11 +448,23 @@ impl Simulation {
                     center_q32: (surface.0, surface.2),
                     center_y_q32: Some(surface.1),
                     splash_radius,
-                    skill_damage: Some(super::damage::SkillDamage::Skill { skill_ref }),
+                    crosses_shields,
+                    shield_damage: self.skill_shield_damage(skill_ref),
+                    skill_damage: Some(super::damage::SkillDamage::Skill {
+                        skill_ref,
+                        slot_offset,
+                    }),
                     shield: self.projectile_impact_shield(*owner, splash_radius, shield_id),
                     ..DamageHit::of_projectile(projectile, aimed, amount, projectile.target_reach)
                 };
                 let struck = self.perform_damage(hit, events)?;
+                self.extra_hit_effect(
+                    skill_ref,
+                    &struck.targets,
+                    surface,
+                    projectile.team,
+                    events,
+                )?;
                 (struck, Some(owner.object_ref()), Some(source_team))
             }
             ProjectileOwner::Missile(payload) => {
@@ -668,7 +687,11 @@ impl Simulation {
             .skill_attacker(skill_ref)
             .map(|attacker| (attacker.splash_radius, attacker.attack.crosses_shields))
             .ok_or_else(|| Error::new("projectile owner is absent"))?;
-        let amount = self.skill_damage_against(skill_ref, self.domain_of(aimed))?;
+        let (_, slot_offset) = self
+            .skills(skill_ref.owner)
+            .at_slot(usize::from(skill_slot));
+        let amount =
+            self.skill_damage_against_slot(skill_ref, slot_offset, self.domain_of(aimed))?;
         let simulated = self.skill_attacker(skill_ref).is_some_and(|attacker| {
             matches!(
                 attacker.attack.path,
@@ -715,22 +738,30 @@ impl Simulation {
                 source: Some(skill_ref.owner.object_ref()),
                 skill_slot: Some(skill_slot),
                 splash_radius,
-                skill_damage: Some(super::damage::SkillDamage::Skill { skill_ref }),
+                crosses_shields,
+                shield_damage: self.skill_shield_damage(skill_ref),
+                skill_damage: Some(super::damage::SkillDamage::Skill {
+                    skill_ref,
+                    slot_offset,
+                }),
                 shield,
                 ..DamageHit::of_projectile(projectile, aimed, amount, reach)
             };
             let struck = self.perform_damage(hit, events)?;
-            self.apply_extra_projectile_effects(projectile, skill_ref, &struck, events)?;
+            let center = (projectile.x_q32, projectile.y_q32, projectile.z_q32);
+            self.extra_hit_effect(skill_ref, &struck.targets, center, projectile.team, events)?;
             struck
         };
         Ok(struck)
     }
 
-    pub(in crate::fight) fn apply_extra_projectile_effects(
+    /// Applies an extra skill's direct on-hit buff and/or ground terrain at `center`.
+    pub(in crate::fight) fn extra_hit_effect(
         &mut self,
-        projectile: &Projectile,
         skill_ref: SkillRef,
-        struck: &super::damage::Struck,
+        struck_targets: &[FightActorRef],
+        center: (i64, i64, i64),
+        fallback_team: u32,
         events: &mut Vec<Event>,
     ) -> Result<()> {
         if let (FightActorRef::Unit(owner_id), SkillSlot::Extra(extra_idx)) =
@@ -744,11 +775,11 @@ impl Simulation {
             let source_team = self
                 .fight_actor(skill_ref.owner)
                 .filter(|view| view.alive)
-                .map_or(projectile.team, |view| view.team);
+                .map_or(fallback_team, |view| view.team);
             let owner_ref = skill_ref.owner.object_ref();
             if let Some(buff) = direct_buff {
                 self.apply_struck_buff(
-                    &struck.targets,
+                    struck_targets,
                     Some(owner_ref),
                     source_team,
                     &buff,
@@ -775,7 +806,7 @@ impl Simulation {
                     origin: mechcore_mcfr::TerrainOrigin::Unit { owner: owner_ref },
                     team_id: source_team,
                     terrain_type,
-                    position_q32: (projectile.x_q32, projectile.y_q32, projectile.z_q32),
+                    position_q32: center,
                     radius_q32,
                     life_time_q32,
                     fire_life_time_q32: st.fire_life_time_q32,

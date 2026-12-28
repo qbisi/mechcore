@@ -104,6 +104,72 @@
           ]
         }
       }
+    },
+    "overlord_artillery": {
+      "order": 10,
+      "unlock": {
+        "tech": "overlord_artillery"
+      },
+      "scheduling": {
+        "kind": "independent"
+      },
+      "topology": {
+        "layout": "standalone",
+        "indices": [
+          0,
+          1
+        ],
+        "per_skill": 2,
+        "rotation_speed": 50
+      },
+      "skill": {
+        "targeting": {
+          "targets": {
+            "ground": true,
+            "air": false
+          },
+          "range": 140,
+          "attack_half_angle": 20,
+          "lock_target": true,
+          "quick_switch_target": true
+        },
+        "cadence": {
+          "timing": {
+            "interval": 3,
+            "interval_offset": 0.3,
+            "cooling": 0.5
+          }
+        },
+        "delivery": {
+          "type": "projectile",
+          "release_interval": 0.05,
+          "speed": 400
+        },
+        "impact": {
+          "splash_radius": 4.5
+        },
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {
+                "kind": "by_level",
+                "values": [
+                  7000,
+                  14000,
+                  21000,
+                  28000,
+                  35000,
+                  42000,
+                  49000,
+                  56000,
+                  63000
+                ]
+              }
+            }
+          ]
+        }
+      }
     }
   },
   "technologies": {
@@ -130,11 +196,19 @@
     "field_maintenance": {
       "supply": 150,
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.3},
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.3
+        },
         {
           "type": "behavior",
           "template": "auto_recovery",
-          "params": {"start_time": 0, "interval": 0.1, "life_rate": 0.0045, "underground_only": false}
+          "params": {
+            "start_time": 0,
+            "interval": 0.1,
+            "life_rate": 0.0045,
+            "underground_only": false
+          }
         }
       ]
     },
@@ -176,8 +250,7 @@
       "deferred": true
     },
     "overlord_artillery": {
-      "supply": 300,
-      "deferred": true
+      "supply": 300
     },
     "photon_emission": {
       "supply": 300,

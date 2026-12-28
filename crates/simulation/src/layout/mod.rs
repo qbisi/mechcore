@@ -123,6 +123,9 @@ pub(crate) struct CompiledLayout {
     /// Per-formation unlocked independent extra skill slots keyed by `(team, formation_index)`,
     /// sorted ascending by `(order, slot_id)`.
     pub(crate) extra_skills: BTreeMap<(u32, i32), Vec<crate::rules::ExtraSkillConfig>>,
+    /// Per-formation non-`emp_immune` unit technology stat/targeting overlay
+    /// sources in ascending technology ID order for per-source EMP refresh.
+    pub(crate) emp_tech_sources: BTreeMap<(u32, i32), Vec<crate::modifier::EmpTechSource>>,
 }
 
 impl CompiledLayout {
@@ -157,6 +160,7 @@ impl CompiledLayout {
             buff_immunities: BTreeMap::new(),
             siege_modes: BTreeMap::new(),
             extra_skills: BTreeMap::new(),
+            emp_tech_sources: BTreeMap::new(),
         }
     }
 }
@@ -347,6 +351,7 @@ fn compile_plan_with_units(
     let mut buff_immunities = BTreeMap::new();
     let mut siege_modes = BTreeMap::new();
     let mut extra_skills = BTreeMap::new();
+    let mut emp_tech_sources = BTreeMap::new();
 
     for (name, team, side) in sides {
         refuse_deferred_side_features(name, side, catalog, &mut refused);
@@ -408,6 +413,9 @@ fn compile_plan_with_units(
                 }
                 if !compiled.extra_skills.is_empty() {
                     extra_skills.insert(key, compiled.extra_skills);
+                }
+                if !compiled.emp_tech_sources.is_empty() {
+                    emp_tech_sources.insert(key, compiled.emp_tech_sources);
                 }
                 placements.push(compiled.placement);
                 if !compiled.traits.is_empty() {
@@ -501,6 +509,7 @@ fn compile_plan_with_units(
             buff_immunities,
             siege_modes,
             extra_skills,
+            emp_tech_sources,
         },
     ))
 }
@@ -592,6 +601,7 @@ struct CompiledFormation {
     buff_immunities: Vec<BoundBuffImmunity>,
     siege_modes: Vec<BoundSiegeMode>,
     extra_skills: Vec<crate::rules::ExtraSkillConfig>,
+    emp_tech_sources: Vec<crate::modifier::EmpTechSource>,
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -642,6 +652,7 @@ fn compile_formation(
     let mut buff_immunities = Vec::new();
     let mut siege_modes = Vec::new();
     let mut extra_skills = Vec::new();
+    let mut emp_tech_sources = Vec::new();
 
     // Preserve exact overlay insertion order: specialists (incl. expanded
     // chain blueprints) -> unit technologies -> active worn equipments ->
@@ -680,6 +691,7 @@ fn compile_formation(
                 &mut buff_immunities,
                 &mut siege_modes,
                 &mut extra_skills,
+                &mut emp_tech_sources,
             )
             .map_err(|error| error.context(format!("side {side_name}"))),
     );
@@ -710,6 +722,27 @@ fn compile_formation(
             )
             .map_err(|error| error.context(format!("side {side_name}"))),
     );
+    // Drop EMP refresh entries for single-source technologies superseded by
+    // higher-priority equipment (personal shield, carried dome, or lifesteal).
+    let equip_personal_shield = personal_shields
+        .iter()
+        .any(|s| s.source_kind == crate::modifier::RuleSourceKind::Equipment);
+    let equip_carried_shield = carried_shields
+        .iter()
+        .any(|s| s.source_kind == crate::modifier::RuleSourceKind::Equipment);
+    let equip_heal_attacker = damage_rules.iter().any(|r| {
+        r.source_kind == crate::modifier::RuleSourceKind::Equipment
+            && matches!(
+                r.action,
+                crate::modifier::BoundDamageAction::HealAttacker { .. }
+            )
+    });
+    emp_tech_sources.retain(|src| match src.superseded_if {
+        Some(crate::modifier::EmpSingleSourceKind::PersonalShield) => !equip_personal_shield,
+        Some(crate::modifier::EmpSingleSourceKind::CarriedShield) => !equip_carried_shield,
+        Some(crate::modifier::EmpSingleSourceKind::HealAttacker) => !equip_heal_attacker,
+        None => true,
+    });
     // Run registered hit callbacks in ascending order of their first source ID.
     damage_rules.sort_by_key(|rule| rule.source_id);
     buff_triggers.sort_by_key(|trigger| (trigger.source_id, trigger.declaration_index));
@@ -736,6 +769,22 @@ fn compile_formation(
             )
             .map_err(|error| error.context(format!("side {side_name}"))),
     );
+    let extra_mods_ok = refused.hold(
+        catalog
+            .modifiers
+            .apply_extra_skill_modifiers(
+                &formation.type_name,
+                rules,
+                level,
+                same_type_count,
+                &formation.equipment,
+                &side.energy_tower_skills,
+                &side.techs.officers,
+                &side.techs.units,
+                &mut extra_skills,
+            )
+            .map_err(|error| error.context(format!("side {side_name}"))),
+    );
     let related_ok = refused.hold(
         catalog
             .modifiers
@@ -753,6 +802,7 @@ fn compile_formation(
         && techs_ok.is_some()
         && equips_ok.is_some()
         && actions_ok.is_some()
+        && extra_mods_ok.is_some()
         && related_ok.is_some()
     {
         refused.hold(
@@ -833,6 +883,7 @@ fn compile_formation(
         buff_immunities,
         siege_modes,
         extra_skills,
+        emp_tech_sources,
     })
 }
 
@@ -1092,12 +1143,12 @@ red:
             || modified.ground_fire_stats(false) != base.ground_fire_stats(false)
     }
 
-    /// Every one of the 192 supported unit technologies (73 Phase 3, 25 Track 4B,
+    /// Every one of the 217 supported unit technologies (73 Phase 3, 25 Track 4B,
     /// 26 Track 4A, 11 Track 5A, 4 Track 5B, 15 Track 6B, 25 Track 6A, 2
-    /// Track 6A+6B, and 11 Track 6C) compiles cleanly, modifies derived stats,
-    /// exp rate, runtime traits, reactive damage rules, squad links, unit
-    /// interceptors, shields, buffs, siege stances, extra skills, or behaviors,
-    /// and runs a deterministic combat simulation without error.
+    /// Track 6A+6B, 11 Track 6C, and 25 Track 7A) compiles cleanly, modifies
+    /// derived stats, exp rate, runtime traits, reactive damage rules, squad
+    /// links, unit interceptors, shields, buffs, siege stances, extra skills,
+    /// or behaviors, and runs a deterministic combat simulation without error.
     #[test]
     #[allow(clippy::too_many_lines)]
     fn all_supported_unit_technologies_compile_and_modify_stats() {
@@ -1107,8 +1158,8 @@ red:
         let supported = catalog.modifiers.supported_technologies();
         assert_eq!(
             supported.len(),
-            192,
-            "expected 73 Phase 3 + 25 Track 4B + 26 Track 4A + 11 Track 5A + 4 Track 5B + 15 Track 6B + 25 Track 6A + 2 Track 6A+6B + 11 Track 6C technologies"
+            217,
+            "expected 73 Phase 3 + 25 Track 4B + 26 Track 4A + 11 Track 5A + 4 Track 5B + 15 Track 6B + 25 Track 6A + 2 Track 6A+6B + 11 Track 6C + 25 Track 7A technologies"
         );
         let high_explosive_count = supported
             .iter()
@@ -1172,6 +1223,7 @@ red:
                     &mut buff_immunities,
                     &mut siege_modes,
                     &mut extra_skills,
+                    &mut Vec::new(),
                 )
                 .unwrap_or_else(|err| panic!("{unit_slug}.{tech_slug} failed to apply: {err}"));
             traits
@@ -1210,6 +1262,7 @@ red:
                     &mut lv2_corrections,
                     &mut ExperienceRate::default(),
                     &mut UnitRuntimeTraits::default(),
+                    &mut Vec::new(),
                     &mut Vec::new(),
                     &mut Vec::new(),
                     &mut Vec::new(),
@@ -1383,7 +1436,7 @@ red:
                 "deferred_summon_tech",
                 LAYOUT.replace(
                     "units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]",
-                    "techs: {rhino: [final_blitz]}\n  units: [{name: rhino, index: 0, position: {x: 5, y: -55}}]",
+                    "techs: {fortress: [fang_production]}\n  units: [{name: fortress, index: 0, position: {x: 0, y: -70}}]",
                 ),
             ),
             (

@@ -62,15 +62,24 @@ impl Simulation {
     }
 
     fn beam_skills(&self, actor_id: u64) -> Vec<BeamSource> {
-        let skill = &self.actors[&actor_id].skills.main;
-        if skill.kind != SkillKind::ControlBeam {
-            return Vec::new();
-        }
-        (0..skill.group_size().max(1))
-            .map(|offset| BeamSource {
-                owner: actor_id,
-                slot: SkillSlot::Main,
-                offset,
+        let actor = &self.actors[&actor_id];
+        let (before, after) = self.extra_skills_around_main(actor_id);
+        before
+            .into_iter()
+            .map(|index| (SkillSlot::Extra(index), &actor.skills.extras[index]))
+            .chain(std::iter::once((SkillSlot::Main, &actor.skills.main)))
+            .chain(
+                after
+                    .into_iter()
+                    .map(|index| (SkillSlot::Extra(index), &actor.skills.extras[index])),
+            )
+            .filter(|(_, skill)| skill.kind == SkillKind::ControlBeam)
+            .flat_map(|(slot, skill)| {
+                (0..skill.group_size().max(1)).map(move |offset| BeamSource {
+                    owner: actor_id,
+                    slot,
+                    offset,
+                })
             })
             .collect()
     }
@@ -160,9 +169,15 @@ impl Simulation {
             .skill_attacker(skill_ref)
             .expect("skill owner identity is stable");
         let target = self.skill(skill_ref).group_skill(offset).attack_target();
-        let damage = self.actors[&skill_ref.owner.id()]
-            .stats
-            .attack_damage_against(self.attack_domain(target));
+        let domain = self.attack_domain(target);
+        let damage = match skill_ref.slot {
+            SkillSlot::Main => self.actors[&skill_ref.owner.id()]
+                .stats
+                .attack_damage_against(domain),
+            SkillSlot::Extra(_) => self
+                .skill_damage_against_slot(skill_ref, offset, domain)
+                .expect("the layout verified the beam damage corrections"),
+        };
         let AttackPath::ControlBeam {
             warmup_attack_count,
             warmup_damage_multiplier,
@@ -195,10 +210,13 @@ impl Simulation {
         else {
             unreachable!("a control beam's damage needs a control beam's path")
         };
-        let warm = warm_up(
-            actor.stats.normal_damage(&actor.rules),
-            warmup_damage_multiplier,
-        );
+        let base_normal = match skill_ref.slot {
+            SkillSlot::Main => actor.stats.normal_damage(&actor.rules),
+            SkillSlot::Extra(index) => self
+                .extra_skill_damage(actor, index, skill_ref, 0, None)
+                .expect("the layout verified the beam damage corrections"),
+        };
+        let warm = warm_up(base_normal, warmup_damage_multiplier);
         Some(i32::try_from(warm).unwrap_or(i32::MAX))
     }
 
@@ -291,20 +309,36 @@ impl Simulation {
                 .actors
                 .get(&target)
                 .is_some_and(|actor| actor.alive() && actor.life <= i64::from(entry.progress));
-            let turner = entry
+            let turner = entry.sources.first().and_then(|source| {
+                let owner = self.actors.get(&source.owner)?;
+                let skill_ref = SkillRef {
+                    owner: FightActorRef::Unit(source.owner),
+                    slot: source.slot,
+                };
+                let kept = match &self.skill_attack_rules(skill_ref)?.path {
+                    AttackPath::ControlBeam { keeps_buffs, .. } => keeps_buffs.clone(),
+                    _ => Vec::new(),
+                };
+                Some((owner.placement.team, kept))
+            });
+            let recovery_q32 = entry
                 .sources
-                .first()
-                .and_then(|source| self.actors.get(&source.owner))
-                .map(|owner| {
-                    let kept = match &owner.rules.attack.path {
-                        AttackPath::ControlBeam { keeps_buffs, .. } => keeps_buffs.clone(),
-                        _ => Vec::new(),
-                    };
-                    (owner.placement.team, kept)
-                });
-            if let (true, Some((team, kept))) = (due, turner) {
-                let _ = self.change_team(target, (team, &kept), step, events)?;
-                // Future hook: post-conversion life recovery modifier.
+                .iter()
+                .map(|source| self.control_recovery_rate_q32(source.owner, source.slot))
+                .find(|&rate| rate > 0)
+                .unwrap_or_default();
+            if let (true, Some((team, kept))) = (due, turner)
+                && self.change_team(target, (team, &kept), step, events)?
+                && recovery_q32 > 0
+            {
+                let lacking = {
+                    let actor = &self.actors[&target];
+                    let up_to = q32_mul(actor.stats.max_life() << 32, recovery_q32) >> 32;
+                    up_to.saturating_sub(actor.life)
+                };
+                if lacking > 0 {
+                    self.heal_unit_by_amount(target, lacking, Some(events))?;
+                }
             }
         }
         Ok(())
@@ -375,17 +409,47 @@ impl Simulation {
         self.joins_side_last(unit_id);
         let step = self.step_now;
         for (skill_ref, offset) in self.skills_locked_on(unit, Some(unit_id)) {
-            self.lock_changed_team(skill_ref, offset, step);
+            let _ = self.lock_changed_team(skill_ref, offset, step);
         }
     }
 
     /// Handles a skill whose lock (or owner) changed teams: drops the lock,
     /// stops the performer, and transitions to cooling or idle.
-    fn lock_changed_team(&mut self, skill_ref: SkillRef, offset: usize, cooling_from: u64) {
+    fn lock_changed_team(
+        &mut self,
+        skill_ref: SkillRef,
+        offset: usize,
+        cooling_from: u64,
+    ) -> Result<()> {
         let cooling_steps =
             native_time_units_to_steps(self.skill_rules(skill_ref).cooling_time_units());
+        // Inactive permanently-locked extra skills and a main skill currently
+        // locked by an active permanent takeover stay in `Lock`.
+        let permanent_holds = match (skill_ref.owner, skill_ref.slot) {
+            (_, SkillSlot::Main) => self.skills(skill_ref.owner).has_permanent_preemption(),
+            (FightActorRef::Unit(actor_id), SkillSlot::Extra(index)) => {
+                self.skills(skill_ref.owner).permanent_preemptive_extra() != Some(index)
+                    && self
+                        .extra_skills
+                        .get(&actor_id)
+                        .and_then(|list| list.get(index))
+                        .is_some_and(|extra| {
+                            extra.initial_state
+                                == mechcore_modpack::skills::SlotInitialState::Locked
+                        })
+            }
+            (FightActorRef::Building(_), SkillSlot::Extra(_)) => false,
+        };
+        let extra_idle_index =
+            (offset == 0)
+                .then_some(skill_ref.slot)
+                .and_then(|slot| match slot {
+                    SkillSlot::Extra(index) => Some(index),
+                    SkillSlot::Main => None,
+                });
+        let takes_main = extra_idle_index.is_some() && self.takes_main_place(skill_ref);
         let core = self.skill_mut(skill_ref);
-        if offset > 0 && skill_ref.slot == SkillSlot::Main {
+        if offset > 0 && skill_ref.slot == SkillSlot::Main && core.joined(offset).is_none() {
             core.set_mech_lock(None);
         }
         let skill = core.group_skill_mut(offset);
@@ -396,6 +460,13 @@ impl Simulation {
         };
         skill.drop_lock();
         skill.performer.stop();
+        if permanent_holds {
+            if let FightActorRef::Unit(actor_id) = skill_ref.owner {
+                self.sync_beam(actor_id);
+            }
+            return Ok(());
+        }
+        let was_idle = matches!(skill.state, SkillState::Idle { .. });
         match skill.state {
             SkillState::Idle { .. } => skill.attack_target_left = fired_at,
             SkillState::Cooling { .. } if cooling_steps > 0 => {}
@@ -413,9 +484,20 @@ impl Simulation {
                 skill.search_target_time = 0;
             }
         }
+        let entered_idle = !was_idle && matches!(skill.state, SkillState::Idle { .. });
         if let FightActorRef::Unit(actor_id) = skill_ref.owner {
+            if let Some(index) = extra_idle_index
+                && entered_idle
+            {
+                if takes_main {
+                    self.preemptive_enters_idle(actor_id, index);
+                } else {
+                    self.on_behaviors_slot_enter_idle(actor_id, SkillSlot::Extra(index))?;
+                }
+            }
             self.sync_beam(actor_id);
         }
+        Ok(())
     }
 
     /// Lists every unit and construction skill (including grouped siblings)
@@ -434,11 +516,21 @@ impl Simulation {
                     .map(FightActorRef::Building),
             )
             .flat_map(|owner| {
-                let skill = &self.skills(owner).main;
-                (0..skill.group_size().max(1))
-                    .filter(|&offset| skill.group_skill(offset).lock_target == Some(unit))
-                    .map(move |offset| (SkillRef::main(owner), offset))
-                    .collect::<Vec<_>>()
+                let skills = self.skills(owner);
+                let mut matches = Vec::new();
+                for offset in 0..skills.main.group_size().max(1) {
+                    if skills.main.group_skill(offset).lock_target == Some(unit) {
+                        matches.push((SkillRef::main(owner), offset));
+                    }
+                }
+                for (index, extra) in skills.extras.iter().enumerate() {
+                    for offset in 0..extra.group_size().max(1) {
+                        if extra.group_skill(offset).lock_target == Some(unit) {
+                            matches.push((SkillRef::extra(owner, index), offset));
+                        }
+                    }
+                }
+                matches
             })
             .collect()
     }
@@ -496,14 +588,22 @@ impl Simulation {
         self.on_interceptor_team_changed(unit_id, team);
         self.on_shield_team_changed(unit_id, team);
         self.on_behaviors_team_changed(unit_id)?;
-        let main = &self.actors[&unit_id].skills.main;
-        let mut locked: Vec<_> = (0..main.group_size().max(1))
-            .map(|offset| (SkillRef::main(unit), offset))
-            .collect();
+        let mut locked = Vec::new();
+        {
+            let skills = &self.actors[&unit_id].skills;
+            for offset in 0..skills.main.group_size().max(1) {
+                locked.push((SkillRef::main(unit), offset));
+            }
+            for (index, extra) in skills.extras.iter().enumerate() {
+                for offset in 0..extra.group_size().max(1) {
+                    locked.push((SkillRef::extra(unit, index), offset));
+                }
+            }
+        }
         locked.extend(self.skills_locked_on(unit, None));
         // Runs before unit updates so skills entering cooling advance on this tick.
         for (skill_ref, offset) in locked {
-            self.lock_changed_team(skill_ref, offset, step.saturating_sub(1));
+            self.lock_changed_team(skill_ref, offset, step.saturating_sub(1))?;
         }
         events.push(event(
             Some(ObjectRef::new(ObjectKind::Unit, unit_id)),

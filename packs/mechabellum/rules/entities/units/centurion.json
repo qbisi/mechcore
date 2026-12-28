@@ -3,7 +3,10 @@
   "formation": {
     "members": 1,
     "slot_size": 30,
-    "footprint": {"width": 30, "depth": 30}
+    "footprint": {
+      "width": 30,
+      "depth": 30
+    }
   },
   "domain": "ground",
   "size": "medium",
@@ -12,38 +15,201 @@
   "move_speed": 10,
   "rotate_speed": 150,
   "has_body": true,
-  "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 8, "priority": 1},
-  "price": {"supply": 300, "unlock_supply": 50},
+  "rvo": {
+    "outer_radius": 10,
+    "inner_radius": 6,
+    "size": "l",
+    "collider_priority": 8,
+    "priority": 1
+  },
+  "price": {
+    "supply": 300,
+    "unlock_supply": 50
+  },
   "experience": {
-    "upgrade_exp": [2250, 5070, 8014, 10103, 11724, 13047, 14167, 15137],
-    "loot_exp": [300, 900, 1500, 2100, 2700, 3300, 3900, 4500, 5100]
+    "upgrade_exp": [
+      2250,
+      5070,
+      8014,
+      10103,
+      11724,
+      13047,
+      14167,
+      15137
+    ],
+    "loot_exp": [
+      300,
+      900,
+      1500,
+      2100,
+      2700,
+      3300,
+      3900,
+      4500,
+      5100
+    ]
   },
   "core_score": 250,
   "skill_slots": {
     "main": {
       "order": 0,
-      "scheduling": {"kind": "primary"},
+      "scheduling": {
+        "kind": "primary"
+      },
       "topology": {
         "layout": "single",
-        "indices": [0]
+        "indices": [
+          0
+        ]
       },
       "skill": {
         "targeting": {
-          "targets": {"ground": true, "air": true},
+          "targets": {
+            "ground": true,
+            "air": true
+          },
           "range": 110,
           "attack_half_angle": 10,
           "lock_target": true,
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {"interval": 1, "prepare": 0.1, "attack_point": 0.1, "cooling": 0.1}
+          "timing": {
+            "interval": 1,
+            "prepare": 0.1,
+            "attack_point": 0.1,
+            "cooling": 0.1
+          }
         },
-        "delivery": {"type": "projectile", "speed": 500},
+        "delivery": {
+          "type": "projectile",
+          "speed": 500
+        },
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 1813}
+              "amount": {
+                "kind": "flat",
+                "value": 1813
+              }
+            }
+          ]
+        }
+      }
+    },
+    "dual_wield": {
+      "order": 20,
+      "unlock": {
+        "tech": "dual_wield"
+      },
+      "scheduling": {
+        "kind": "side_arm",
+        "anchor_slot": "main",
+        "search_range": 40,
+        "fire_delay": 0.2
+      },
+      "topology": {
+        "layout": "single",
+        "indices": [
+          2
+        ]
+      },
+      "policy": {
+        "modifiers": "main_corrected_shared",
+        "range_source": {
+          "kind": "main_plus_offset",
+          "offset": 0
+        }
+      },
+      "skill": {
+        "targeting": {
+          "targets": {
+            "ground": true,
+            "air": true
+          },
+          "range": 0,
+          "attack_half_angle": 360,
+          "lock_target": true,
+          "quick_switch_target": true
+        },
+        "cadence": {
+          "timing": {
+            "interval": 1,
+            "prepare": 0.1,
+            "attack_point": 0.1,
+            "cooling": 0.1
+          }
+        },
+        "delivery": {
+          "type": "projectile",
+          "speed": 500
+        },
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {
+                "kind": "rate_of_main",
+                "rate": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    "homing_missile": {
+      "order": 30,
+      "unlock": {
+        "tech": "homing_missile"
+      },
+      "scheduling": {
+        "kind": "independent"
+      },
+      "topology": {
+        "layout": "single",
+        "indices": [
+          1
+        ]
+      },
+      "skill": {
+        "targeting": {
+          "targets": {
+            "ground": true,
+            "air": true
+          },
+          "min_range": 45,
+          "range": 160,
+          "attack_half_angle": 360,
+          "lock_target": true,
+          "quick_switch_target": true
+        },
+        "cadence": {
+          "timing": {
+            "interval": 5
+          }
+        },
+        "delivery": {
+          "type": "projectile",
+          "count": 2,
+          "release_interval": 0.25,
+          "speed": 200,
+          "interceptible": true,
+          "max_life": 46400
+        },
+        "impact": {
+          "splash_radius": 5
+        },
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {
+                "kind": "by_level",
+                "values": [
+                  2000
+                ]
+              }
             }
           ]
         }
@@ -54,11 +220,15 @@
     "dual_wield": {
       "supply": 300,
       "emp_immune": true,
-      "deferred": true
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": -25
+        }
+      ]
     },
     "homing_missile": {
-      "supply": 250,
-      "deferred": true
+      "supply": 250
     },
     "melee_mode": {
       "supply": 100,
@@ -67,7 +237,12 @@
     },
     "range_enhancement": {
       "supply": 300,
-      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": 40
+        }
+      ]
     },
     "reactive_armor": {
       "supply": 150,
@@ -75,7 +250,10 @@
         {
           "type": "behavior",
           "template": "charged_damage_reduction",
-          "params": {"charges": 7, "damage_taken_rate": -0.8}
+          "params": {
+            "charges": 7,
+            "damage_taken_rate": -0.8
+          }
         }
       ]
     },

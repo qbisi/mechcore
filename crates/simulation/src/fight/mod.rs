@@ -553,8 +553,11 @@ struct Simulation {
     terrains: terrain::TerrainSystem,
     /// Side-table managing stationary siege-stance units.
     siege: siege::SiegeSystem,
-    /// Sparse side-table of compiled independent extra skills per unit.
-    extra_skills: BTreeMap<u64, Vec<crate::rules::ExtraSkillConfig>>,
+    /// Sparse side-table of compiled runtime extra skills per unit (1-to-1 with
+    /// `actor.skills.extras`).
+    extra_skills: BTreeMap<u64, Vec<skill::ExtraSkillRuntime>>,
+    /// Active expanding (diffusing) splash damage waves in start order.
+    diffusions: Vec<combat::diffusion::Diffusion>,
     /// Monotonic counter incremented whenever an actor changes side mid-fight,
     /// invalidating tick-start precomputed prepared searches.
     team_change_epoch: u64,
@@ -642,38 +645,145 @@ impl Simulation {
                     let actor = &actors[&unit_id];
                     (actor.placement.team, actor.placement.formation_index)
                 };
-                if let Some(configs) = layout.extra_skills.get(&key)
-                    && !configs.is_empty()
-                {
-                    let actor = actors.get_mut(&unit_id).expect("actor exists");
-                    let init_rot = mdeg_to_degrees_q32(actor.placement.rotation);
-                    for cfg in configs {
-                        let count = usize::try_from(cfg.attack.weapons.count())
-                            .expect("u32 weapon count fits the supported host");
-                        actor.skills.extras.push(Skill::new(
-                            vec![init_rot; count],
-                            None,
-                            cfg.attack.magazine,
-                            SkillKind::of(&cfg.attack.path),
-                        ));
+                let Some(configs) = layout.extra_skills.get(&key) else {
+                    continue;
+                };
+                if configs.is_empty() {
+                    continue;
+                }
+                let air_toggles = unit_traits
+                    .get(&unit_id)
+                    .map_or([0, 0], |t| t.extra_air_toggles);
+                let actor = actors.get_mut(&unit_id).expect("actor exists");
+                let init_rot = mdeg_to_degrees_q32(actor.placement.rotation);
+                let mut joined_slots: Vec<skill::JoinedSlot> = Vec::new();
+                let own_main_weapons = actor.rules.attack.weapons.indices.len();
+                let mut runtime_extras: Vec<skill::ExtraSkillRuntime> = Vec::new();
+                for cfg in configs {
+                    match &cfg.kind {
+                        crate::rules::CompiledSlotKind::JoinMainGroup { indices, overrides } => {
+                            actor.rules.attack.weapons.indices.extend(indices);
+                            let half_angle_mdeg = overrides
+                                .attack_half_angle_mdeg
+                                .unwrap_or_else(|| actor.rules.attack.attack_half_angle_mdeg());
+                            let slot = skill::JoinedSlot {
+                                range: overrides.range_offset_mm,
+                                half_angle_mdeg,
+                                emp_immune: cfg.emp_immune,
+                                tech_id: cfg.tech_id,
+                            };
+                            joined_slots.extend(std::iter::repeat_n(slot, indices.len()));
+                        }
+                        crate::rules::CompiledSlotKind::Extra(slot) => {
+                            let crate::rules::CompiledExtraSlot {
+                                initial_state,
+                                transient_preemptive,
+                                policy,
+                                damage_amount,
+                                shield_override,
+                                attack,
+                                direct_buff,
+                                spawn_terrain,
+                                skill_corrections: base_skill_corrections,
+                            } = slot.as_ref();
+                            let count = usize::try_from(attack.weapons.count())
+                                .expect("u32 weapon count fits the supported host");
+                            let (skills, per_skill, group) = match attack.weapons.layout {
+                                WeaponLayout::Standalone => {
+                                    let per_skill = usize::try_from(attack.weapons.per_skill)
+                                        .expect("u32 weapon count fits the supported host");
+                                    (count / per_skill, per_skill, None)
+                                }
+                                WeaponLayout::Group => (
+                                    1,
+                                    count,
+                                    combat::mech::group_shape(attack)
+                                        .filter(|&(skills, _)| skills > 1),
+                                ),
+                                WeaponLayout::Single => (1, count, None),
+                            };
+                            let mut skill_corrections = base_skill_corrections.clone();
+                            if policy.modifiers.attributes
+                                == mechcore_modpack::skills::AttributeChannelScope::Own
+                                && policy.modifiers.invert_air
+                            {
+                                if air_toggles[0] != 0 {
+                                    skill_corrections.push(crate::data::Entry {
+                                        index: crate::data::Index::AttackValueFor(UnitDomain::Air),
+                                        source: crate::modifier::MODIFIER_SOURCE.into(),
+                                        correction: crate::data::Correction::Value(air_toggles[0]),
+                                    });
+                                }
+                                if air_toggles[1] != 0 {
+                                    skill_corrections.push(crate::data::Entry {
+                                        index: crate::data::Index::AttackValueFor(UnitDomain::Air),
+                                        source: crate::modifier::TECH_MODIFIER_SOURCE.into(),
+                                        correction: crate::data::Correction::Value(air_toggles[1]),
+                                    });
+                                }
+                            }
+                            for sub_idx in 0..skills {
+                                let mut extra_skill = Skill::new(
+                                    vec![init_rot; per_skill],
+                                    group,
+                                    attack.magazine,
+                                    SkillKind::of(&attack.path),
+                                );
+                                if *initial_state
+                                    == mechcore_modpack::skills::SlotInitialState::Locked
+                                {
+                                    extra_skill.enter(skill::SkillState::Lock);
+                                }
+                                actor.skills.extras.push(extra_skill);
+                                runtime_extras.push(skill::ExtraSkillRuntime {
+                                    slot_id: cfg.slot_id.clone(),
+                                    order: cfg.order,
+                                    initial_state: *initial_state,
+                                    transient_preemptive: *transient_preemptive,
+                                    emp_immune: cfg.emp_immune,
+                                    tech_damage_reduce_rate_base: cfg
+                                        .tech_damage_reduce_rate_base
+                                        .clone(),
+                                    policy: policy.clone(),
+                                    damage_amount: damage_amount.clone(),
+                                    shield_override: *shield_override,
+                                    attack: attack.clone(),
+                                    direct_buff: direct_buff.clone(),
+                                    spawn_terrain: spawn_terrain.clone(),
+                                    weapon: sub_idx * per_skill,
+                                    skill_corrections: skill_corrections.clone(),
+                                });
+                            }
+                        }
                     }
-                    extra_skills.insert(unit_id, configs.clone());
+                }
+                if !joined_slots.is_empty() {
+                    let mut rebuilt = combat::mech::main_skill(&actor.rules, &actor.placement);
+                    if let Some(group) = rebuilt.group.as_mut() {
+                        group.joined = (1..own_main_weapons)
+                            .map(|_| None)
+                            .chain(joined_slots.into_iter().map(Some))
+                            .collect();
+                        if actor.rules.mech_search {
+                            group.mech_search_time = Some(0);
+                        }
+                    }
+                    actor.skills.main = rebuilt;
+                }
+                if !runtime_extras.is_empty() {
+                    extra_skills.insert(unit_id, runtime_extras);
                 }
             }
         }
         let mut target_priorities = BTreeMap::new();
         let mut sweep_overrides = BTreeMap::new();
         let mut rvo_team_groups = BTreeMap::new();
-        let mut emp_tech_units = BTreeSet::new();
         for (&unit_id, traits) in &unit_traits {
             if let Some(priority) = traits.target_priority {
                 target_priorities.insert(unit_id, (priority, traits.target_priority_emp_affected));
             }
             if let Some(sweep) = traits.sweep_override {
                 sweep_overrides.insert(unit_id, (sweep, traits.non_emp_sweep_override));
-            }
-            if traits.has_emp_affected_tech {
-                emp_tech_units.insert(unit_id);
             }
             if traits.rvo_team_group
                 && let Some(actor) = actors.get(&unit_id)
@@ -703,7 +813,7 @@ impl Simulation {
             &actors,
             &layout.buff_triggers,
             &layout.buff_immunities,
-            emp_tech_units,
+            &layout.emp_tech_sources,
         );
         let siege = siege::SiegeSystem::enter(&actors, &layout.siege_modes)?;
         let InitialBuildings {
@@ -775,6 +885,7 @@ impl Simulation {
             terrains: terrain::TerrainSystem::new(catalog.config.ground_fire),
             siege,
             extra_skills,
+            diffusions: Vec::new(),
             buildings,
             opponent_actors: BTreeMap::new(),
             opponent_ground_actors: BTreeMap::new(),

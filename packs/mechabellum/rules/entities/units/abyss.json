@@ -113,6 +113,158 @@
           ]
         }
       }
+    },
+    "disintegration": {
+      "order": 10,
+      "unlock": {
+        "tech": "disintegration"
+      },
+      "scheduling": {
+        "kind": "independent"
+      },
+      "topology": {
+        "layout": "standalone",
+        "indices": [
+          2
+        ],
+        "per_skill": 1,
+        "arcs": [
+          {
+            "default": 0,
+            "left": 0,
+            "right": 0
+          }
+        ]
+      },
+      "policy": {
+        "modifiers": "isolated"
+      },
+      "skill": {
+        "targeting": {
+          "targets": {
+            "ground": true,
+            "air": false
+          },
+          "range": 190,
+          "attack_half_angle": 360,
+          "lock_target": true,
+          "quick_switch_target": true
+        },
+        "cadence": {
+          "timing": {
+            "interval": 15,
+            "attack_point": 3
+          }
+        },
+        "delivery": {
+          "type": "instant"
+        },
+        "impact": {
+          "origin": "self",
+          "splash_radius": 280,
+          "windup_interrupt": "uninterruptible",
+          "retained_reaches_stealth": true,
+          "wave": {
+            "interval": 0.5,
+            "step_radius": 30
+          }
+        },
+        "effects": {
+          "on_hit": [
+            {
+              "type": "apply_buff",
+              "buff": {
+                "slug": "abyss_disintegration",
+                "duration": 5,
+                "move_speed_rate": -0.4,
+                "current_life_rate": -0.2
+              }
+            }
+          ]
+        }
+      }
+    },
+    "swarm_missiles": {
+      "order": 20,
+      "unlock": {
+        "tech": "swarm_missiles"
+      },
+      "scheduling": {
+        "kind": "independent"
+      },
+      "topology": {
+        "layout": "standalone",
+        "indices": [
+          0,
+          1
+        ],
+        "per_skill": 2,
+        "arcs": [
+          {
+            "default": 0,
+            "left": 0,
+            "right": 0
+          },
+          {
+            "default": 0,
+            "left": 0,
+            "right": 0
+          }
+        ]
+      },
+      "skill": {
+        "targeting": {
+          "targets": {
+            "ground": true,
+            "air": false
+          },
+          "range": 180,
+          "attack_half_angle": 360,
+          "lock_target": false,
+          "quick_switch_target": true
+        },
+        "cadence": {
+          "timing": {
+            "interval": 15
+          }
+        },
+        "delivery": {
+          "type": "projectile",
+          "count": 46,
+          "release_interval": 0.05,
+          "speed": 75,
+          "target_offset_radius": 3,
+          "evenly_allocate_targets": true,
+          "extra_search_range": 20,
+          "pre_flight_height": 40,
+          "interceptible": true,
+          "max_life": 44373
+        },
+        "impact": {
+          "splash_radius": 4.5
+        },
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {
+                "kind": "by_level",
+                "values": [
+                  400,
+                  800,
+                  1200,
+                  1600,
+                  2000,
+                  2400,
+                  2800,
+                  3200,
+                  3600
+                ]
+              }
+            }
+          ]
+        }
+      }
     }
   },
   "technologies": {
@@ -121,8 +273,7 @@
       "deferred": true
     },
     "disintegration": {
-      "supply": 350,
-      "deferred": true
+      "supply": 350
     },
     "photon_coating": {
       "supply": 250,
@@ -151,8 +302,7 @@
       ]
     },
     "swarm_missiles": {
-      "supply": 500,
-      "deferred": true
+      "supply": 500
     },
     "vertical_sweep": {
       "supply": 350,
@@ -171,11 +321,19 @@
     "wreckage_recycling": {
       "supply": 200,
       "effects": [
-        {"type": "stat_modifiers", "damage_rate": 0.35},
+        {
+          "type": "stat_modifiers",
+          "damage_rate": 0.35
+        },
         {
           "type": "behavior",
           "template": "wreckage_recycling",
-          "params": {"window": 2, "distance": 250, "main_skill": true, "extra_skill": true}
+          "params": {
+            "window": 2,
+            "distance": 250,
+            "main_skill": true,
+            "extra_skill": true
+          }
         }
       ]
     }

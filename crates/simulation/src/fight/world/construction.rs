@@ -183,17 +183,29 @@ impl Simulation {
 
     /// Starts or continues an attack for a stationary construction skill whose
     /// target is in reach, releasing immediately if its attack point is due.
-    fn attack_in_reach(
+    pub(in crate::fight) fn attack_in_reach(
         &mut self,
         skill_ref: SkillRef,
         step: u64,
         update: SkillUpdate,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        let Some(target) = self.skill(skill_ref).attack_target() else {
+        let skill = self.skill(skill_ref);
+        let Some(target) = skill
+            .attack_target()
+            .or_else(|| skill.active_shield_target().and(skill.lock_target))
+        else {
             return Ok(());
         };
         if !self.target_in_attack_range(skill_ref, target) {
+            return Ok(());
+        }
+        // Idle skills must pass their start-attack precondition before entering attack.
+        if matches!(
+            self.skill(skill_ref).state,
+            super::skill::SkillState::Idle { .. }
+        ) && !self.may_start_attack(skill_ref)?
+        {
             return Ok(());
         }
         let entered_attack = self.skill(skill_ref).phase() == FightSkillPhase::Idle;

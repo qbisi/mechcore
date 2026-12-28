@@ -107,6 +107,33 @@
           ]
         }
       }
+    },
+    "floating_artillery_array": {
+      "order": 10,
+      "unlock": {
+        "tech": "floating_artillery_array"
+      },
+      "scheduling": {
+        "kind": "join_group",
+        "target_slot": "main"
+      },
+      "topology": {
+        "layout": "group",
+        "indices": [
+          4,
+          5,
+          6,
+          7
+        ],
+        "per_skill": 1,
+        "fusillade": false,
+        "allow_same_target": true,
+        "rotation_speed": 90
+      },
+      "overrides": {
+        "range_offset": 5,
+        "attack_half_angle": 360
+      }
     }
   },
   "technologies": {
@@ -156,18 +183,24 @@
     "field_maintenance": {
       "supply": 200,
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.3},
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.3
+        },
         {
           "type": "behavior",
           "template": "auto_recovery",
-          "params": {"start_time": 0, "interval": 0.1, "life_rate": 0.0045, "underground_only": false}
+          "params": {
+            "start_time": 0,
+            "interval": 0.1,
+            "life_rate": 0.0045,
+            "underground_only": false
+          }
         }
       ]
     },
     "floating_artillery_array": {
-      "supply": 400,
-      "deferred": true,
-      "init_order": "extra_weapon"
+      "supply": 400
     },
     "high_explosive_ammo": {
       "supply": 150,

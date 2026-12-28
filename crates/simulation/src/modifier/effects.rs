@@ -102,6 +102,37 @@ impl IntCurve {
         }
     }
 
+    fn from_positive_q32(
+        src: &ScalarOrByLevel<f64>,
+        field: &str,
+    ) -> std::result::Result<Self, String> {
+        match src {
+            ScalarOrByLevel::Scalar(v) => {
+                let raw = decimal_to_q32_trunc(*v)?;
+                if raw <= 0 {
+                    return Err(format!("{field} must quantize to > 0"));
+                }
+                Ok(Self::Scalar(raw))
+            }
+            ScalarOrByLevel::ByLevel(vs) => {
+                if vs.is_empty() {
+                    return Err(format!("per-level {field} list must not be empty"));
+                }
+                let mut out = Vec::with_capacity(vs.len());
+                for &v in vs {
+                    let raw = decimal_to_q32_trunc(v)?;
+                    if raw <= 0 {
+                        return Err(format!(
+                            "per-level {field} entries must all quantize to > 0"
+                        ));
+                    }
+                    out.push(raw);
+                }
+                Ok(Self::ByLevel(out))
+            }
+        }
+    }
+
     /// Evaluates this curve at formation `level` (1-indexed, clamping to bounds).
     pub(crate) fn at(&self, level: i64) -> i64 {
         match self {
@@ -158,6 +189,7 @@ pub(crate) struct CompiledStatModifier {
     move_speed_add: Option<Q32Curve>,
     exp_rate: Option<Q32Curve>,
     damage_rate: Option<Q32Curve>,
+    damage_reduce_rate_base: Option<Q32Curve>,
     attack_range_add: Option<Q32Curve>,
     attack_range_rate: Option<Q32Curve>,
     attack_interval_add: Option<Q32Curve>,
@@ -175,9 +207,14 @@ pub(crate) struct CompiledStatModifier {
 
 /// Compiled targeting, air-attack, domain-bias, lock-inversion, and priority rule.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "orthogonal targeting flags compiled once at catalog load"
+)]
 pub(crate) struct CompiledTargetingRule {
     toggle_air_attack: bool,
     keep_air_attack: bool,
+    inverse_air_extra_skills: bool,
     inverse_lock_target: bool,
     air_range_add_mm: i64,
     ground_range_add_mm: i64,
@@ -249,6 +286,8 @@ impl CompiledTargetingRule {
         Ok(Self {
             toggle_air_attack: effect.toggle_air_attack,
             keep_air_attack: effect.keep_air_attack,
+            inverse_air_extra_skills: effect.toggle_air_attack
+                && effect.skill_scope == Some(EffectSkillScope::AllSkills),
             inverse_lock_target: effect.inverse_lock_target,
             air_range_add_mm,
             ground_range_add_mm,
@@ -258,6 +297,13 @@ impl CompiledTargetingRule {
             ground_damage_rate_q32,
             priority: effect.priority,
         })
+    }
+
+    /// Returns whether this targeting rule propagates air-attack inversion to
+    /// own-attribute extra skills.
+    #[inline]
+    pub(crate) const fn inverses_air_extra_skills(&self) -> bool {
+        self.inverse_air_extra_skills
     }
 
     /// Evaluates overlay entries and side-table target priority for `rules`.
@@ -274,6 +320,9 @@ impl CompiledTargetingRule {
                 Index::AttackValueFor(UnitDomain::Air),
                 Correction::Value(1),
             ));
+            if self.inverse_air_extra_skills {
+                traits.record_extra_air_attack(1, emp_affected);
+            }
         } else if self.toggle_air_attack {
             let delta = if rules.attack.targets.air { -1 } else { 1 };
             out.push((
@@ -281,6 +330,9 @@ impl CompiledTargetingRule {
                 Index::AttackValueFor(UnitDomain::Air),
                 Correction::Value(delta),
             ));
+            if self.inverse_air_extra_skills {
+                traits.record_extra_air_attack(delta, emp_affected);
+            }
         }
         if self.inverse_lock_target {
             out.push((
@@ -396,10 +448,9 @@ pub(crate) struct UnitRuntimeTraits {
     /// Static capability: non-travelling units join their unit-type RVO group
     /// (`team = unit_type_id`) at battle start with default `rvo.inner_radius`.
     pub(crate) rvo_team_group: bool,
-    /// True when this placement carries at least one non-`emp_immune` unit
-    /// technology (so EMP transitions switch technologies and refresh skill
-    /// attack intervals).
-    pub(crate) has_emp_affected_tech: bool,
+    /// Air-attack toggle deltas propagated to independent extra skills whose
+    /// policy enables `invert_air`: `(delta, emp_affected)`.
+    pub(crate) extra_air_toggles: [i64; 2],
 }
 
 impl UnitRuntimeTraits {
@@ -407,7 +458,13 @@ impl UnitRuntimeTraits {
         self.target_priority.is_none()
             && self.sweep_override.is_none()
             && !self.rvo_team_group
-            && !self.has_emp_affected_tech
+            && self.extra_air_toggles[0] == 0
+            && self.extra_air_toggles[1] == 0
+    }
+
+    pub(crate) fn record_extra_air_attack(&mut self, delta: i64, emp_affected: bool) {
+        let slot = usize::from(emp_affected);
+        self.extra_air_toggles[slot] = self.extra_air_toggles[slot].saturating_add(delta);
     }
 
     pub(crate) fn set_target_priority(
@@ -664,6 +721,9 @@ pub(crate) enum CompiledDamageAction {
         max_hops: u32,
         damage_rate_per_hop_q32: i64,
     },
+    HealConvertedTarget {
+        recovery_rate: IntCurve,
+    },
 }
 
 /// Compiled reactive damage-pipeline rule prior to per-formation level binding.
@@ -702,6 +762,9 @@ pub(crate) enum BoundDamageAction {
         delay_q32: i64,
         max_hops: u32,
         damage_rate_per_hop_q32: i64,
+    },
+    HealConvertedTarget {
+        rate_q32: i64,
     },
 }
 
@@ -784,6 +847,14 @@ impl CompiledDamageRule {
                 max_hops: *max_hops,
                 damage_rate_per_hop_q32: decimal_to_q32_trunc(*damage_rate_per_hop)?,
             },
+            DamageRuleAction::HealConvertedTarget { recovery_rate } => {
+                CompiledDamageAction::HealConvertedTarget {
+                    recovery_rate: IntCurve::from_positive_q32(
+                        recovery_rate,
+                        "heal_converted_target.recovery_rate",
+                    )?,
+                }
+            }
         };
         Ok(Self {
             trigger: effect.trigger,
@@ -844,6 +915,11 @@ impl CompiledDamageRule {
                 max_hops: *max_hops,
                 damage_rate_per_hop_q32: *damage_rate_per_hop_q32,
             },
+            CompiledDamageAction::HealConvertedTarget { recovery_rate } => {
+                BoundDamageAction::HealConvertedTarget {
+                    rate_q32: recovery_rate.at(level),
+                }
+            }
         };
         BoundDamageRule {
             source_kind,
@@ -1045,6 +1121,7 @@ pub(crate) struct CompiledEquipmentStat {
     pub(crate) scope: ModifierScope,
     pub(crate) exclude_equipment: Option<String>,
     pub(crate) condition: Option<EffectCondition>,
+    pub(crate) reaches_extra_skills: bool,
     pub(crate) modifier: CompiledStatModifier,
 }
 
@@ -1161,7 +1238,10 @@ pub(crate) enum CompiledBuffStackCondition {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CompiledBuffStacking {
     pub(crate) condition: CompiledBuffStackCondition,
+    /// Maximum stacks (`0` = unbounded).
     pub(crate) max_stacks: u32,
+    /// Whether dealing primary projectile damage resets stacks to 0.
+    pub(crate) resets_on_projectile_hit: bool,
 }
 
 /// Quantized, ID-resolved runtime buff definition compiled from [`BuffSpec`].
@@ -1187,6 +1267,7 @@ pub(crate) struct CompiledBuff {
     pub(crate) amplify_damage_rate_q32: i64,
     pub(crate) max_life_rate_q32: i64,
     pub(crate) life_change_rate_q32: i64,
+    pub(crate) current_life_rate_q32: i64,
     pub(crate) move_speed_rate_q32: i64,
     pub(crate) move_speed_value_mm: i64,
     pub(crate) attack_range_value_mm: i64,
@@ -1208,12 +1289,6 @@ impl CompiledBuff {
         if spec.on_death_summon.is_some() {
             return Err(format!(
                 "buff {:?} uses on_death_summon, which is not enabled in this simulator stage",
-                spec.slug
-            ));
-        }
-        if spec.current_life_rate != 0.0 {
-            return Err(format!(
-                "buff {:?} current_life_rate is not enabled in this simulator stage",
                 spec.slug
             ));
         }
@@ -1264,6 +1339,7 @@ impl CompiledBuff {
             amplify_damage_rate_q32: decimal_to_q32_trunc(spec.amplify_damage_rate)?,
             max_life_rate_q32: decimal_to_q32_trunc(spec.max_life_rate)?,
             life_change_rate_q32: decimal_to_q32_trunc(spec.life_change_rate)?,
+            current_life_rate_q32: decimal_to_q32_trunc(spec.current_life_rate)?,
             move_speed_rate_q32: decimal_to_q32_trunc(spec.move_speed_rate)?,
             move_speed_value_mm: quantize_mm(spec.move_speed_value)?,
             attack_range_value_mm: quantize_mm(spec.attack_range_value)?,
@@ -1316,6 +1392,7 @@ impl CompiledBuff {
             amplify_damage_rate_q32: b.amplify_damage_rate_q32,
             max_life_rate_q32: b.max_life_rate_q32,
             life_change_rate_q32: b.life_change_rate_q32,
+            current_life_rate_q32: 0,
             move_speed_rate_q32: b.move_speed_rate_q32,
             move_speed_value_mm: to_mm(b.move_speed_value_q32),
             attack_range_value_mm: to_mm(b.attack_range_value_q32),
@@ -1357,22 +1434,30 @@ fn compile_buff_stacking(
             ));
         }
     };
-    let max_stacks = st.max_stacks.unwrap_or(1);
-    if max_stacks == 0 {
-        return Err(format!(
-            "buff {:?} stacking.max_stacks must be > 0",
-            spec.slug
-        ));
-    }
-    if let Some(other) = st.reset_condition.as_deref() {
-        return Err(format!(
-            "buff {:?} stacking.reset_condition {other:?} is not enabled in this simulator stage",
-            spec.slug
-        ));
-    }
+    let max_stacks = match st.max_stacks {
+        Some(0) => {
+            return Err(format!(
+                "buff {:?} stacking.max_stacks must be > 0",
+                spec.slug
+            ));
+        }
+        Some(n) => n,
+        None => 0,
+    };
+    let resets_on_projectile_hit = match st.reset_condition.as_deref() {
+        None => false,
+        Some("on_projectile_hit") => true,
+        Some(other) => {
+            return Err(format!(
+                "buff {:?} unsupported stacking.reset_condition {other:?}",
+                spec.slug
+            ));
+        }
+    };
     Ok(Some(CompiledBuffStacking {
         condition,
         max_stacks,
+        resets_on_projectile_hit,
     }))
 }
 
@@ -1797,6 +1882,7 @@ impl CompiledStatModifier {
             scope: effect.scope,
             exclude_equipment: effect.exclude_equipment.clone(),
             condition: effect.condition.clone(),
+            reaches_extra_skills: effect.skill_scope != Some(EffectSkillScope::Main),
             modifier,
         })
     }
@@ -1808,6 +1894,7 @@ impl CompiledStatModifier {
             && self.move_speed_add.is_none()
             && self.exp_rate.is_none()
             && self.damage_rate.is_none()
+            && self.damage_reduce_rate_base.is_none()
             && self.attack_range_add.is_none()
             && self.attack_range_rate.is_none()
             && self.attack_interval_add.is_none()
@@ -1824,6 +1911,7 @@ impl CompiledStatModifier {
     }
 
     /// Evaluates overlay corrections and experience-rate adjustment at `level`.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn evaluate(
         &self,
         level: i64,
@@ -1835,6 +1923,11 @@ impl CompiledStatModifier {
                 self.damage_rate.as_ref(),
                 Channel::Skill,
                 Index::AttackDamage,
+            ),
+            (
+                self.damage_reduce_rate_base.as_ref(),
+                Channel::Skill,
+                Index::DamageReduceRateBase,
             ),
             (
                 self.attack_interval_rate.as_ref(),
@@ -2014,6 +2107,11 @@ fn compile_unit_fields(
             .as_ref()
             .map(Q32Curve::from_decimal)
             .transpose()?,
+        damage_reduce_rate_base: effect
+            .damage_reduce_rate_base
+            .as_ref()
+            .map(Q32Curve::from_decimal)
+            .transpose()?,
         attack_range_add: effect
             .attack_range_add
             .as_ref()
@@ -2100,12 +2198,9 @@ fn reject_non_self_scope_and_condition(
 }
 
 fn reject_deferred_stat_fields(effect: &StatModifiersEffect) -> std::result::Result<(), String> {
-    if effect
-        .skill_scope
-        .is_some_and(|scope| scope != EffectSkillScope::Main)
-    {
+    if effect.skill_scope == Some(EffectSkillScope::Extra) {
         return Err(
-            "extra-skill stat modifiers are not enabled in this simulator stage".to_owned(),
+            "extra-skill-only stat modifiers are not enabled in this simulator stage".to_owned(),
         );
     }
     Ok(())

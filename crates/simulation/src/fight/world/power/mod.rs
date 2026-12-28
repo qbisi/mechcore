@@ -53,42 +53,24 @@ struct ActivePower {
     subs: Vec<SubEffect>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PowerShieldInterception {
-    None,
-    EnemyOnly,
-    AnyShield,
-}
-
 impl ActivePower {
-    /// Shield interception policy for falling sub-effects.
-    const fn shield_interception(&self) -> PowerShieldInterception {
+    /// Whether falling sub-effects of this power can be intercepted mid-air by
+    /// any standing battlefield shield.
+    const fn intercepts_shields(&self) -> bool {
         if self.move_speed_q32 <= 0 {
-            return PowerShieldInterception::None;
+            return false;
         }
         match &self.effect {
             CompiledPowerEffect::Damage {
                 crosses_shields, ..
-            } => {
-                if *crosses_shields {
-                    PowerShieldInterception::None
-                } else {
-                    PowerShieldInterception::EnemyOnly
-                }
-            }
+            } => !*crosses_shields,
             CompiledPowerEffect::Buff {
                 shield_damage,
                 buff,
                 ..
-            } => {
-                if *shield_damage > 0 || buff.debuff {
-                    PowerShieldInterception::EnemyOnly
-                } else {
-                    PowerShieldInterception::None
-                }
-            }
-            CompiledPowerEffect::Shield { .. } => PowerShieldInterception::None,
-            CompiledPowerEffect::Terrain { .. } => PowerShieldInterception::AnyShield,
+            } => *shield_damage > 0 || buff.debuff,
+            CompiledPowerEffect::Shield { .. } => false,
+            CompiledPowerEffect::Terrain { .. } => true,
         }
     }
 }
@@ -308,7 +290,7 @@ impl Simulation {
         let power_count = self.powers.powers.len();
         for power_idx in 0..power_count {
             let power = &mut self.powers.powers[power_idx];
-            let interception = power.shield_interception();
+            let intercepts_shields = power.intercepts_shields();
             let mut due = Vec::new();
             for sub in &mut power.subs {
                 if sub.resolved {
@@ -338,18 +320,14 @@ impl Simulation {
                 let (x_q32, cur_y_q32, z_q32, sub_index) =
                     (sub.x_q32, sub.y_q32, sub.z_q32, sub.sub_index);
 
-                let intercepted_shield = match interception {
-                    PowerShieldInterception::None => None,
-                    PowerShieldInterception::EnemyOnly => self
-                        .shields
-                        .first_enemy_shield_containing(power.team, x_q32, cur_y_q32, z_q32, &[]),
-                    PowerShieldInterception::AnyShield => {
+                let intercepted_shield = intercepts_shields
+                    .then(|| {
                         self.shields.first_any_shield_containing_nearest(
                             (x_q32, cur_y_q32, z_q32),
                             (x_q32, prev_y_q32, z_q32),
                         )
-                    }
-                };
+                    })
+                    .flatten();
                 if let Some(shield_id) = intercepted_shield {
                     let surface = self
                         .shields
@@ -470,6 +448,8 @@ impl Simulation {
                     skill_damage: None,
                     kind: HitKind::Primary,
                     shield: interrupted_by.map(|r| r.id),
+                    crosses_shields,
+                    shield_damage: None,
                 };
                 let struck = self.perform_damage(hit, events)?;
                 self.record_ends(struck.ends, events);
@@ -525,22 +505,25 @@ impl Simulation {
                         .filter(|&sid| self.shields.is_active(sid));
                     let mut extra_blocked = Vec::new();
                     targets.retain(|&unit_id| {
+                        let unit_team = self.actors[&unit_id].placement.team;
                         let Some(upos) = self.fight_actor_3d_pos(FightActorRef::Unit(unit_id))
                         else {
                             return false;
                         };
                         if let Some(sid) = primary_shield
-                            && self
-                                .shields
-                                .get(sid)
-                                .is_some_and(|s| s.contains_3d(upos.0, upos.1, upos.2))
+                            && self.shields.get(sid).is_some_and(|s| {
+                                s.group == unit_team && s.contains_3d(upos.0, upos.1, upos.2)
+                            })
                         {
                             return false;
                         }
-                        if let Some(sid) = self
-                            .shields
-                            .first_blocking_enemy_shield(team, center_pos, upos)
-                        {
+                        if let Some(sid) = self.shields.first_blocking_shield_for_target(
+                            team,
+                            affects_both_sides,
+                            unit_team,
+                            center_pos,
+                            upos,
+                        ) {
                             if !extra_blocked.contains(&sid) {
                                 extra_blocked.push(sid);
                             }
@@ -550,8 +533,9 @@ impl Simulation {
                         }
                     });
                     if shield_damage > 0 {
-                        let shields_to_hit = self.shields.enemy_shields_for_splash(
+                        let shields_to_hit = self.shields.shields_for_splash(
                             team,
+                            affects_both_sides,
                             center_pos,
                             sub_radius_q32,
                             primary_shield,

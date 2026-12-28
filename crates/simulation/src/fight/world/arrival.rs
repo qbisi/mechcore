@@ -204,6 +204,8 @@ impl Simulation {
             self.on_behaviors_unit_arrived(unit_id)?;
             self.on_buff_sources_unit_arrived(unit_id);
             self.on_siege_unit_arrived(unit_id)?;
+            let mut arrival_events = Vec::new();
+            self.sync_unit_emp_state(unit_id, &mut arrival_events)?;
         }
         Ok(())
     }

@@ -11,9 +11,9 @@ use mechcore_mcfr::{BuildingState, Event, EventPayload, QVec3};
 use super::{
     ActorMap, NATIVE_LOGIC_DELTA_Q32, Simulation, building_alive, deploy, event,
     math::{
-        fpoint_greater_or_equal, fpoint_less_than, native_q32_magnitude_3d, q32_div, space_to_q32,
+        fpoint_greater_or_equal, fpoint_less_than, native_q32_magnitude_3d, q32_mul, space_to_q32,
     },
-    skill::SkillState,
+    skill::{PreemptionHolder, PreemptionKind},
     unit_height,
 };
 use crate::{
@@ -42,6 +42,7 @@ enum SlotState {
 
 #[derive(Debug, Clone, Copy)]
 struct InterceptorSlot {
+    lease_key: u64,
     state: SlotState,
     target: Option<u64>,
     hit_success: bool,
@@ -52,8 +53,9 @@ struct InterceptorSlot {
 }
 
 impl InterceptorSlot {
-    const fn new(base_attack: i64) -> Self {
+    const fn new(lease_key: u64, base_attack: i64) -> Self {
         Self {
+            lease_key,
             state: SlotState::Idle,
             target: None,
             hit_success: false,
@@ -71,11 +73,12 @@ struct InterceptorGroup {
     /// Original team fixed at deployment for deterministic update ordering
     /// across team conversions.
     origin_team: u32,
-    /// Current team used for enemy-projectile discovery and RNG consumption.
-    current_team: u32,
+    /// Team responsible for discovering new projectiles: starts as `origin_team`
+    /// and updates on post-activation team conversions.
+    discovery_team: u32,
     /// Battle-start spatial sort key (or monotonic arrival key).
     update_key: u64,
-    /// Discovery order key within `current_team`.
+    /// Discovery order key within `discovery_team`.
     discovery_key: u64,
     config: CompiledInterceptConfig,
     preemptive: bool,
@@ -83,6 +86,9 @@ struct InterceptorGroup {
     /// Enemy interceptable projectile IDs currently inside `[range_min, range_max)`.
     candidates: Vec<u64>,
     active: bool,
+    /// Set permanently on death/destruction so existing target locks continue
+    /// contributing reserved damage while preventing updates or re-activation.
+    removed: bool,
 }
 
 impl InterceptorGroup {
@@ -93,19 +99,28 @@ impl InterceptorGroup {
         weapon_count: u32,
         preemptive: bool,
         active: bool,
+        next_lease_key: &mut u64,
     ) -> Self {
         let slot_count = usize::try_from(weapon_count).unwrap_or(1).max(1);
+        let slots = (0..slot_count)
+            .map(|_| {
+                let key = *next_lease_key;
+                *next_lease_key = next_lease_key.saturating_add(1);
+                InterceptorSlot::new(key, config.attack)
+            })
+            .collect();
         Self {
             owner,
             origin_team: team,
-            current_team: team,
+            discovery_team: team,
             update_key: 0,
             discovery_key: 0,
             config,
             preemptive,
-            slots: vec![InterceptorSlot::new(config.attack); slot_count],
+            slots,
             candidates: Vec::new(),
             active,
+            removed: false,
         }
     }
 }
@@ -117,6 +132,8 @@ pub(in crate::fight) struct InterceptorSystem {
     groups: Vec<InterceptorGroup>,
     /// Deployed interceptor contraption building metadata: `building_id -> (team, contraption_index)`.
     building_contraptions: BTreeMap<u64, (u32, i32)>,
+    /// Group indices currently tracking each in-flight projectile (`projectile_id -> group indices`).
+    projectile_sources: BTreeMap<u64, Vec<usize>>,
     next_update_key: u64,
     next_discovery_key: u64,
 }
@@ -131,6 +148,7 @@ impl InterceptorSystem {
         unit_interceptors: &BTreeMap<(u32, i32), Vec<BoundUnitInterceptor>>,
     ) -> Result<Self> {
         let mut system = Self::default();
+        let mut next_lease_key = 1_u64;
         for interceptor in contraptions {
             let building = buildings
                 .iter()
@@ -152,6 +170,7 @@ impl InterceptorSystem {
                 1,
                 false,
                 true,
+                &mut next_lease_key,
             ));
         }
 
@@ -173,6 +192,7 @@ impl InterceptorSystem {
                     entry.weapon_count,
                     entry.preemptive,
                     active,
+                    &mut next_lease_key,
                 ));
             }
         }
@@ -228,7 +248,8 @@ impl Simulation {
         let ordered = deploy::sort_by_actor_comparer(active_indices, |idx| {
             let group = &self.interceptors.groups[idx];
             let (x_q32, _, z_q32) = self.interceptor_position(group.owner).unwrap_or((0, 0, 0));
-            (group.current_team, z_q32, x_q32)
+            let team = self.interceptor_team(group.owner, group.origin_team);
+            (team, z_q32, x_q32)
         });
         for (ordinal, idx) in ordered.into_iter().enumerate() {
             let key = u64::try_from(ordinal).unwrap_or(u64::MAX);
@@ -239,6 +260,23 @@ impl Simulation {
         let next = u64::try_from(self.interceptors.groups.len()).unwrap_or(u64::MAX);
         self.interceptors.next_update_key = next;
         self.interceptors.next_discovery_key = next;
+    }
+
+    /// Returns the live team of an interceptor owner (reading the actor's
+    /// current team dynamically so team conversions and converted-unit death
+    /// restoration are observed immediately).
+    fn interceptor_team(&self, owner: InterceptorOwner, fallback: u32) -> u32 {
+        match owner {
+            InterceptorOwner::Building(bid) => self
+                .interceptors
+                .building_contraptions
+                .get(&bid)
+                .map_or(fallback, |&(team, _)| team),
+            InterceptorOwner::Unit { unit_id, .. } => self
+                .actors
+                .get(&unit_id)
+                .map_or(fallback, |actor| actor.placement.team),
+        }
     }
 
     /// Returns the live 3D Q32.32 position of an interceptor owner.
@@ -256,8 +294,12 @@ impl Simulation {
         }
     }
 
-    /// Updates candidate pools for all active opposing interceptor groups after
-    /// an interceptable projectile completes a non-climbing movement step.
+    /// Updates candidate pools for all interceptor groups after an
+    /// interceptable projectile completes a non-climbing movement step.
+    ///
+    /// Previously registered sources are drained and re-checked against the
+    /// owner's live team and 3D reach; only active non-removed groups whose
+    /// discovery team matches their live opposing team are re-registered.
     pub(in crate::fight) fn on_projectile_moved(
         &mut self,
         projectile_id: u64,
@@ -269,16 +311,56 @@ impl Simulation {
         if self.interceptors.is_empty() {
             return;
         }
+        if let Some(previous_sources) = self.interceptors.projectile_sources.remove(&projectile_id)
+        {
+            for idx in previous_sources {
+                let (owner, origin_team, range_min_q32, range_max_q32) = {
+                    let group = &self.interceptors.groups[idx];
+                    (
+                        group.owner,
+                        group.origin_team,
+                        group.config.range_min_q32,
+                        group.config.range_max_q32,
+                    )
+                };
+                let live_team = self.interceptor_team(owner, origin_team);
+                let keeps = live_team != projectile_team
+                    && self
+                        .interceptor_position(owner)
+                        .is_some_and(|(ix, iy, iz)| {
+                            let dist = native_q32_magnitude_3d(
+                                proj_x_q32.saturating_sub(ix),
+                                proj_y_q32.saturating_sub(iy),
+                                proj_z_q32.saturating_sub(iz),
+                            );
+                            fpoint_greater_or_equal(dist, range_min_q32)
+                                && fpoint_less_than(dist, range_max_q32)
+                        });
+                if !keeps {
+                    self.detach_projectile_from_group(idx, projectile_id);
+                }
+            }
+        }
+
+        // Join active non-removed opposing groups whose discovery team matches
+        // their live team, in discovery order.
         let mut discovery_order: Vec<usize> = self
             .interceptors
             .groups
             .iter()
             .enumerate()
-            .filter(|(_, group)| group.active && group.current_team != projectile_team)
+            .filter(|(_, group)| {
+                if !group.active || group.removed {
+                    return false;
+                }
+                let live_team = self.interceptor_team(group.owner, group.origin_team);
+                group.discovery_team == live_team && live_team != projectile_team
+            })
             .map(|(index, _)| index)
             .collect();
         discovery_order.sort_by_key(|&idx| self.interceptors.groups[idx].discovery_key);
 
+        let mut next_sources = Vec::new();
         for idx in discovery_order {
             let (owner, range_min_q32, range_max_q32) = {
                 let group = &self.interceptors.groups[idx];
@@ -296,46 +378,45 @@ impl Simulation {
                 proj_y_q32.saturating_sub(iy),
                 proj_z_q32.saturating_sub(iz),
             );
-            let in_range = fpoint_greater_or_equal(dist, range_min_q32)
-                && fpoint_less_than(dist, range_max_q32);
-            let group = &mut self.interceptors.groups[idx];
-            if in_range {
+            if fpoint_greater_or_equal(dist, range_min_q32) && fpoint_less_than(dist, range_max_q32)
+            {
+                next_sources.push(idx);
+                let group = &mut self.interceptors.groups[idx];
                 if !group.candidates.contains(&projectile_id) {
                     group.candidates.push(projectile_id);
                 }
-            } else if let Some(pos) = group.candidates.iter().position(|&id| id == projectile_id) {
-                group.candidates.remove(pos);
-                for slot in &mut group.slots {
-                    if slot.target == Some(projectile_id) {
-                        slot.target = None;
-                        slot.sum_time_q32 = 0;
-                        if slot.state == SlotState::Preparing {
-                            slot.state = SlotState::Resetting;
-                        }
-                    }
-                }
+            }
+        }
+        if !next_sources.is_empty() {
+            self.interceptors
+                .projectile_sources
+                .insert(projectile_id, next_sources);
+        }
+    }
+
+    /// Detaches `projectile_id` from one group, resetting any slot locked onto it.
+    fn detach_projectile_from_group(&mut self, idx: usize, projectile_id: u64) {
+        let group = &mut self.interceptors.groups[idx];
+        group.candidates.retain(|&id| id != projectile_id);
+        for slot in &mut group.slots {
+            if slot.target == Some(projectile_id) {
+                slot.target = None;
+                slot.sum_time_q32 = 0;
+                slot.state = SlotState::Resetting;
             }
         }
     }
 
-    /// Removes `projectile_id` from every interceptor group's candidate pool
-    /// and clears active target bindings on it (`sum_time_q32 = 0`, moving any
-    /// `Preparing` slot into `Resetting` so its reset interval runs before
-    /// returning to `Idle`).
+    /// Removes `projectile_id` from every interceptor group currently tracking
+    /// it and clears active target bindings on it (`sum_time_q32 = 0`, moving
+    /// any locked slot into `Resetting`).
     pub(in crate::fight) fn on_projectile_removed(&mut self, projectile_id: u64) {
         if self.interceptors.is_empty() {
             return;
         }
-        for group in &mut self.interceptors.groups {
-            group.candidates.retain(|&id| id != projectile_id);
-            for slot in &mut group.slots {
-                if slot.target == Some(projectile_id) {
-                    slot.target = None;
-                    slot.sum_time_q32 = 0;
-                    if slot.state == SlotState::Preparing {
-                        slot.state = SlotState::Resetting;
-                    }
-                }
+        if let Some(sources) = self.interceptors.projectile_sources.remove(&projectile_id) {
+            for idx in sources {
+                self.detach_projectile_from_group(idx, projectile_id);
             }
         }
     }
@@ -360,19 +441,20 @@ impl Simulation {
         });
 
         for idx in order {
-            let (owner, current_team, config, preemptive, slot_count) = {
+            let (owner, origin_team, config, preemptive, slot_count) = {
                 let g = &self.interceptors.groups[idx];
-                if !g.active {
+                if !g.active || g.removed {
                     continue;
                 }
                 (
                     g.owner,
-                    g.current_team,
+                    g.origin_team,
                     g.config,
                     g.preemptive,
                     g.slots.len(),
                 )
             };
+            let current_team = self.interceptor_team(owner, origin_team);
             if let InterceptorOwner::Unit {
                 unit_id,
                 emp_immune: false,
@@ -396,45 +478,41 @@ impl Simulation {
                             .get_mut(&current_team)
                             .ok_or_else(|| Error::new("interceptor team random stream is absent"))?
                             .next_between_inclusive(0, 999);
-                        let roll_rate = q32_div(i64::from(roll) << 32, 1000_i64 << 32);
-                        let hit_success = roll_rate < config.probability_q32;
+                        let threshold =
+                            i32::try_from(q32_mul(config.probability_q32, 1000_i64 << 32) >> 32)
+                                .unwrap_or(1000);
+                        let hit_success = roll < threshold;
                         let slot = &mut self.interceptors.groups[idx].slots[slot_idx];
                         slot.state = SlotState::Preparing;
                         slot.target = Some(proj_id);
                         slot.hit_success = hit_success;
                         slot.sum_time_q32 = 0;
-                        slot.sum_cooling_q32 = 0;
                         slot.cooling = false;
+                        let lease_key = slot.lease_key;
                         if preemptive && let InterceptorOwner::Unit { unit_id, .. } = owner {
-                            self.lock_preemptive_main_skill(unit_id);
+                            self.lock_preemptive_main_skill(unit_id, lease_key);
                         }
                     } else {
                         let slot = &mut self.interceptors.groups[idx].slots[slot_idx];
-                        if slot.current_attack < config.attack {
-                            if slot.cooling {
-                                slot.sum_cooling_q32 =
-                                    slot.sum_cooling_q32.saturating_add(NATIVE_LOGIC_DELTA_Q32);
-                                if fpoint_greater_or_equal(
-                                    slot.sum_cooling_q32,
-                                    config.rise_interval_q32,
-                                ) {
-                                    slot.sum_cooling_q32 = 0;
-                                    slot.current_attack = slot
-                                        .current_attack
-                                        .saturating_add(config.rise_step)
-                                        .min(config.attack);
-                                }
-                            } else {
-                                slot.sum_cooling_q32 =
-                                    slot.sum_cooling_q32.saturating_add(NATIVE_LOGIC_DELTA_Q32);
-                                if fpoint_greater_or_equal(
-                                    slot.sum_cooling_q32,
-                                    config.cooling_time_q32,
-                                ) {
-                                    slot.cooling = true;
-                                    slot.sum_cooling_q32 = 0;
-                                }
+                        slot.sum_cooling_q32 =
+                            slot.sum_cooling_q32.saturating_add(NATIVE_LOGIC_DELTA_Q32);
+                        if slot.cooling {
+                            if fpoint_greater_or_equal(
+                                slot.sum_cooling_q32,
+                                config.rise_interval_q32,
+                            ) {
+                                slot.sum_cooling_q32 = 0;
+                                slot.current_attack = slot
+                                    .current_attack
+                                    .saturating_add(config.rise_step)
+                                    .min(config.attack);
                             }
+                        } else if fpoint_greater_or_equal(
+                            slot.sum_cooling_q32,
+                            config.cooling_time_q32,
+                        ) {
+                            slot.cooling = true;
+                            slot.sum_cooling_q32 = 0;
                         }
                     }
                     continue;
@@ -478,7 +556,7 @@ impl Simulation {
                 }
 
                 // Second sequential check in the SAME tick: advance `Resetting`.
-                let finished_reset = {
+                let finished_lease = {
                     let slot = &mut self.interceptors.groups[idx].slots[slot_idx];
                     if slot.state == SlotState::Resetting {
                         slot.sum_time_q32 =
@@ -487,19 +565,19 @@ impl Simulation {
                             slot.sum_time_q32 = 0;
                             slot.target = None;
                             slot.state = SlotState::Idle;
-                            true
+                            Some(slot.lease_key)
                         } else {
-                            false
+                            None
                         }
                     } else {
-                        false
+                        None
                     }
                 };
-                if finished_reset
+                if let Some(lease_key) = finished_lease
                     && preemptive
                     && let InterceptorOwner::Unit { unit_id, .. } = owner
                 {
-                    self.unlock_preemptive_main_skill(unit_id);
+                    self.unlock_preemptive_main_skill(unit_id, lease_key);
                 }
             }
         }
@@ -535,15 +613,12 @@ impl Simulation {
         best.map(|(_, proj_id)| proj_id)
     }
 
-    /// Sums `current_attack` across every active slot currently targeting
-    /// `proj_id` (both `Preparing` and `Resetting` slots retain their target
-    /// until their cycle finishes or the projectile is removed).
+    /// Sums `current_attack` across every slot currently targeting `proj_id`,
+    /// including recently removed groups whose existing target locks remain
+    /// reserved against new target selection until the projectile is removed.
     fn reserved_intercept_attack(&self, proj_id: u64) -> i64 {
         let mut total = 0_i64;
         for group in &self.interceptors.groups {
-            if !group.active {
-                continue;
-            }
             for slot in &group.slots {
                 if slot.target == Some(proj_id) {
                     total = total.saturating_add(slot.current_attack);
@@ -598,70 +673,52 @@ impl Simulation {
         true
     }
 
-    /// Preemptively locks `unit_id`'s main attack skill while intercepting.
-    fn lock_preemptive_main_skill(&mut self, unit_id: u64) {
+    /// Acquires a transient main-slot preemption lease on `unit_id`'s
+    /// unified [`SkillManager`] arbiter while intercepting.
+    fn lock_preemptive_main_skill(&mut self, unit_id: u64, lease_key: u64) {
         let Some(actor) = self.actors.get_mut(&unit_id) else {
             return;
         };
         if !actor.alive() {
             return;
         }
-        let skill = &mut actor.skills.main;
-        if matches!(skill.state, SkillState::Lock) {
-            return;
-        }
-        skill.drop_lock();
-        skill.attack_target_left = None;
-        skill.set_pending(None);
-        skill.set_backswing_finish_step(None);
-        skill.enter(SkillState::Lock);
-        skill.clear_slots();
+        actor.skills.try_preempt(
+            PreemptionHolder::Interceptor(lease_key),
+            PreemptionKind::Transient,
+        );
     }
 
-    /// Unlocks `unit_id`'s main attack skill once all preemptive interception
-    /// slots owned by `unit_id` are idle.
-    fn unlock_preemptive_main_skill(&mut self, unit_id: u64) {
-        let still_busy = self.interceptors.groups.iter().any(|group| {
-            group.active
-                && group.preemptive
-                && matches!(group.owner, InterceptorOwner::Unit { unit_id: id, .. } if id == unit_id)
-                && group.slots.iter().any(|slot| slot.state != SlotState::Idle)
-        });
-        if still_busy {
-            return;
-        }
-        let Some(actor) = self.actors.get_mut(&unit_id) else {
-            return;
-        };
-        let skill = &mut actor.skills.main;
-        if matches!(skill.state, SkillState::Lock) {
-            skill.enter(SkillState::Idle { ready_step: None });
-            skill.search_target_time = 0;
+    /// Releases the transient main-slot preemption lease owned by `lease_key`.
+    fn unlock_preemptive_main_skill(&mut self, unit_id: u64, lease_key: u64) {
+        if let Some(actor) = self.actors.get_mut(&unit_id) {
+            actor
+                .skills
+                .release_preemption(PreemptionHolder::Interceptor(lease_key));
         }
     }
 
     /// Deactivates a destroyed interceptor contraption building during
-    /// end-of-tick death cleanup so it finishes its death tick and goes silent
-    /// starting on the next tick.
+    /// end-of-tick death cleanup without clearing existing target locks (their
+    /// reserved damage still counts against new target selection).
     pub(in crate::fight) fn on_interceptor_building_dead(&mut self, building_id: u64) {
         for group in &mut self.interceptors.groups {
             if group.owner == InterceptorOwner::Building(building_id) {
                 group.active = false;
-                group.candidates.clear();
-                for slot in &mut group.slots {
-                    slot.state = SlotState::Idle;
-                    slot.target = None;
-                    slot.sum_time_q32 = 0;
-                }
+                group.removed = true;
             }
         }
     }
 
-    /// Removes unit-owned interceptor groups when `unit_id` dies.
+    /// Marks unit-owned interceptor groups as removed on death without clearing
+    /// existing target locks (their reserved damage still counts against new
+    /// target selection).
     pub(in crate::fight) fn on_interceptor_unit_dead(&mut self, unit_id: u64) {
-        self.interceptors.groups.retain(|group| {
-            !matches!(group.owner, InterceptorOwner::Unit { unit_id: id, .. } if id == unit_id)
-        });
+        for group in &mut self.interceptors.groups {
+            if matches!(group.owner, InterceptorOwner::Unit { unit_id: id, .. } if id == unit_id) {
+                group.active = false;
+                group.removed = true;
+            }
+        }
     }
 
     /// Activates flank-arriving unit interceptors and appends them to the end
@@ -669,6 +726,7 @@ impl Simulation {
     pub(in crate::fight) fn on_interceptor_unit_arrived(&mut self, unit_id: u64) {
         for group in &mut self.interceptors.groups {
             if !group.active
+                && !group.removed
                 && matches!(group.owner, InterceptorOwner::Unit { unit_id: id, .. } if id == unit_id)
             {
                 group.active = true;
@@ -684,40 +742,27 @@ impl Simulation {
 
     /// Updates a team-converted unit's interceptor group: keeps its original
     /// `(origin_team, update_key)` for updates while moving it to the back of
-    /// discovery order under `new_team` and clearing prior locks/candidates.
+    /// discovery order under `new_team`. Existing candidates are detached on
+    /// the next projectile step when the unit's live team matches `projectile_team`.
     pub(in crate::fight) fn on_interceptor_team_changed(&mut self, unit_id: u64, new_team: u32) {
-        let mut unlock = false;
         for group in &mut self.interceptors.groups {
-            if matches!(group.owner, InterceptorOwner::Unit { unit_id: id, .. } if id == unit_id) {
-                group.current_team = new_team;
+            if !group.removed
+                && group.active
+                && matches!(group.owner, InterceptorOwner::Unit { unit_id: id, .. } if id == unit_id)
+            {
+                group.discovery_team = new_team;
                 group.discovery_key = self.interceptors.next_discovery_key;
                 self.interceptors.next_discovery_key =
                     self.interceptors.next_discovery_key.saturating_add(1);
-                group.candidates.clear();
-                for slot in &mut group.slots {
-                    slot.state = SlotState::Idle;
-                    slot.target = None;
-                    slot.sum_time_q32 = 0;
-                }
-                if group.preemptive {
-                    unlock = true;
-                }
             }
-        }
-        if unlock {
-            self.unlock_preemptive_main_skill(unit_id);
         }
     }
 
     /// Immediately clears lock targets, releases reserved projectile damage,
-    /// and unlocks preemptive main skills when `unit_id`'s technologies are
-    /// EMP-disabled.
-    #[allow(
-        dead_code,
-        reason = "wired for EMP technology-disable integration and exercised by unit tests"
-    )]
+    /// and releases transient preemption leases when `unit_id`'s technologies
+    /// are EMP-disabled.
     pub(in crate::fight) fn on_interceptor_tech_disabled(&mut self, unit_id: u64) {
-        let mut unlock = false;
+        let mut released_keys = Vec::new();
         for group in &mut self.interceptors.groups {
             if matches!(
                 group.owner,
@@ -728,17 +773,17 @@ impl Simulation {
                 } if id == unit_id
             ) {
                 for slot in &mut group.slots {
+                    if group.preemptive && slot.state != SlotState::Idle {
+                        released_keys.push(slot.lease_key);
+                    }
                     slot.state = SlotState::Idle;
                     slot.target = None;
                     slot.sum_time_q32 = 0;
                 }
-                if group.preemptive {
-                    unlock = true;
-                }
             }
         }
-        if unlock {
-            self.unlock_preemptive_main_skill(unit_id);
+        for key in released_keys {
+            self.unlock_preemptive_main_skill(unit_id, key);
         }
     }
 }
@@ -751,6 +796,7 @@ mod tests {
 
     use super::*;
     use crate::SimulationCatalog;
+    use crate::fight::combat::skill::SkillState;
 
     fn make_interceptor_pack() -> ModPack {
         let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
@@ -880,11 +926,13 @@ red:
         ));
 
         sim.on_interceptor_team_changed(immune_id, 1);
+        // Team conversion updates discovery team and clears stale candidates
+        // while keeping any in-flight interception cycle running until reset.
         assert!(matches!(
             sim.actors[&immune_id].skills.main.state,
-            SkillState::Idle { .. }
+            SkillState::Lock
         ));
-        assert_eq!(sim.reserved_intercept_attack(proj_id), 0);
+        assert_eq!(sim.reserved_intercept_attack(proj_id), 100_000);
         let immune_group = sim
             .interceptors
             .groups
@@ -894,8 +942,7 @@ red:
             })
             .unwrap();
         assert_eq!(immune_group.origin_team, 0);
-        assert_eq!(immune_group.current_team, 1);
-        assert_eq!(immune_group.candidates, Vec::<u64>::new());
+        assert_eq!(immune_group.discovery_team, 1);
     }
 
     #[test]

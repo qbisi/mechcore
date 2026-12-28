@@ -10,15 +10,13 @@ use mechcore_modpack::pack_rules::{BuffTargetScope, BuffTriggerKind};
 use crate::{
     Result,
     fight::math::{
-        fpoint_greater_or_equal, fpoint_less_or_equal, native_q32_magnitude,
-        native_q32_magnitude_3d, space_to_q32,
+        fpoint_less_or_equal, native_q32_magnitude, native_q32_magnitude_3d, seconds_q32_to_steps,
+        space_to_q32,
     },
     modifier::{BoundBuffTrigger, CompiledBuffStackCondition},
 };
 
-use super::{
-    Actor, FightActorRef, NATIVE_LOGIC_DELTA_Q32, PendingUnitBuff, PeriodicSourcePhase, Simulation,
-};
+use super::{Actor, FightActorRef, PendingUnitBuff, PeriodicSourcePhase, Simulation};
 
 /// Number of `Tracking` ticks before a continuous periodic aura first applies
 /// (1 tick in `Starting` + 8 ticks counting `frame` `1..=8` => tick 9).
@@ -26,21 +24,23 @@ const CONTINUOUS_AURA_WARMUP_FRAMES: u32 = 8;
 
 pub(super) fn initial_periodic_phase(trigger: &BoundBuffTrigger) -> PeriodicSourcePhase {
     match trigger.trigger {
-        BuffTriggerKind::OnBattleStart => {
-            if trigger.delay_q32 > 0 {
-                PeriodicSourcePhase::Delay { elapsed_q32: 0 }
-            } else {
-                PeriodicSourcePhase::Immediate
-            }
-        }
+        BuffTriggerKind::OnBattleStart => PeriodicSourcePhase::Delay {
+            elapsed_steps: 0,
+            repeats: false,
+        },
         BuffTriggerKind::Periodic => {
             if trigger.continuous {
                 PeriodicSourcePhase::Starting
             } else {
-                PeriodicSourcePhase::Interval { elapsed_q32: 0 }
+                PeriodicSourcePhase::Delay {
+                    elapsed_steps: 0,
+                    repeats: true,
+                }
             }
         }
-        BuffTriggerKind::OnHit | BuffTriggerKind::OnBeHit => PeriodicSourcePhase::Done,
+        BuffTriggerKind::OnHit | BuffTriggerKind::OnBeHit | BuffTriggerKind::OnDamaged => {
+            PeriodicSourcePhase::Done
+        }
     }
 }
 
@@ -177,12 +177,55 @@ impl Simulation {
         Ok(())
     }
 
+    /// Dispatches `on_damaged` self-buff triggers owned by `unit_id` after HP
+    /// deduction (skipped while travelling or when technologies are disabled).
+    pub(in crate::fight) fn dispatch_on_damaged_buff_triggers(
+        &mut self,
+        unit_id: u64,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
+        if self.buffs.damaged_triggers.is_empty() || self.is_travelling(unit_id) {
+            return Ok(());
+        }
+        let Some(triggers) = self.buffs.damaged_triggers.get(&unit_id).cloned() else {
+            return Ok(());
+        };
+        let Some(owner_team) = self
+            .actors
+            .get(&unit_id)
+            .filter(|a| a.alive())
+            .map(|a| a.placement.team)
+        else {
+            return Ok(());
+        };
+        let tech_disabled = self.is_tech_disabled(unit_id);
+        let source_ref = ObjectRef::new(ObjectKind::Unit, unit_id);
+        for trigger in triggers {
+            if trigger.affected_by_emp() && tech_disabled {
+                continue;
+            }
+            if !self.unit_matches_buff_filter(unit_id, trigger.filter.as_ref()) {
+                continue;
+            }
+            self.try_apply_compiled_buff(
+                unit_id,
+                Some(source_ref),
+                owner_team,
+                &trigger.buff,
+                trigger.probability_q32,
+                events,
+            )?;
+        }
+        Ok(())
+    }
+
     /// Pre-unit tick update for all battle-start and periodic aura buff sources.
+    #[allow(clippy::too_many_lines)]
     pub(in crate::fight) fn step_periodic_buff_sources(
         &mut self,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        if self.buffs.periodic_sources.is_empty() || self.ending.stop_step.is_some() {
+        if self.buffs.periodic_sources.is_empty() {
             return Ok(());
         }
         let count = self.buffs.periodic_sources.len();
@@ -198,14 +241,33 @@ impl Simulation {
                 let src = &mut self.buffs.periodic_sources[idx];
                 match &mut src.phase {
                     PeriodicSourcePhase::WaitingArrival | PeriodicSourcePhase::Done => None,
-                    PeriodicSourcePhase::Immediate => {
-                        src.phase = PeriodicSourcePhase::Done;
-                        Some(false)
+                    PeriodicSourcePhase::Delay {
+                        elapsed_steps,
+                        repeats,
+                    } => {
+                        *elapsed_steps = elapsed_steps.saturating_add(1);
+                        let delay_steps =
+                            u32::try_from(seconds_q32_to_steps(src.trigger.delay_q32))
+                                .unwrap_or(u32::MAX);
+                        if *elapsed_steps >= delay_steps {
+                            if *repeats {
+                                let rem = elapsed_steps.saturating_sub(delay_steps);
+                                src.phase = PeriodicSourcePhase::Repeat { elapsed_steps: rem };
+                            } else {
+                                src.phase = PeriodicSourcePhase::Done;
+                            }
+                            Some(false)
+                        } else {
+                            None
+                        }
                     }
-                    PeriodicSourcePhase::Delay { elapsed_q32 } => {
-                        *elapsed_q32 = elapsed_q32.saturating_add(NATIVE_LOGIC_DELTA_Q32);
-                        if fpoint_greater_or_equal(*elapsed_q32, src.trigger.delay_q32) {
-                            src.phase = PeriodicSourcePhase::Done;
+                    PeriodicSourcePhase::Repeat { elapsed_steps } => {
+                        *elapsed_steps = elapsed_steps.saturating_add(1);
+                        let interval_steps =
+                            u32::try_from(seconds_q32_to_steps(src.trigger.interval_q32))
+                                .unwrap_or(u32::MAX);
+                        if *elapsed_steps >= interval_steps {
+                            *elapsed_steps = elapsed_steps.saturating_sub(interval_steps);
                             Some(false)
                         } else {
                             None
@@ -222,15 +284,6 @@ impl Simulation {
                         *frame = frame.saturating_add(1);
                         if *frame >= CONTINUOUS_AURA_WARMUP_FRAMES {
                             Some(true)
-                        } else {
-                            None
-                        }
-                    }
-                    PeriodicSourcePhase::Interval { elapsed_q32 } => {
-                        *elapsed_q32 = elapsed_q32.saturating_add(NATIVE_LOGIC_DELTA_Q32);
-                        if fpoint_greater_or_equal(*elapsed_q32, src.trigger.interval_q32) {
-                            *elapsed_q32 = 0;
-                            Some(false)
                         } else {
                             None
                         }
@@ -298,30 +351,30 @@ impl Simulation {
             BuffTargetScope::Enemies => owner_team ^ 1,
             BuffTargetScope::SelfUnit => unreachable!(),
         };
-        // Query from the target side's spatial quadtree in deterministic order.
+        // Iterate target team's actors in deterministic target-search order
+        // (matching `actors_in_range`: excludes `Visibility::Hide` only, not
+        // `Visibility::Stealth`, and applies no arbitrary spatial-box clip).
         let mut out = Vec::new();
-        if let Some(tree) = self.target_quadtrees.get(&target_team) {
-            let query_width = range_q32.saturating_mul(2).saturating_add(40_i64 << 32);
-            tree.query_square_visit(ox, oz, query_width, &mut |candidate| {
+        let search_order = self.target_search_order();
+        if let Some(candidates) = search_order.get(&target_team) {
+            for &candidate in candidates {
                 let FightActorRef::Unit(uid) = candidate else {
-                    return;
+                    continue;
                 };
                 if trigger.target == BuffTargetScope::OtherAllies && uid == owner_id {
-                    return;
+                    continue;
                 }
                 let Some(actor) = self.actors.get(&uid) else {
-                    return;
+                    continue;
                 };
                 if !actor.alive()
                     || actor.placement.team != target_team
                     || actor.visibility == Visibility::Hide
-                    || (trigger.target == BuffTargetScope::Enemies
-                        && actor.visibility == Visibility::Stealth)
                 {
-                    return;
+                    continue;
                 }
                 if !self.unit_matches_buff_filter(uid, trigger.filter.as_ref()) {
-                    return;
+                    continue;
                 }
                 let mut dist = native_q32_magnitude(
                     actor.x_q32.saturating_sub(ox),
@@ -335,7 +388,7 @@ impl Simulation {
                 if fpoint_less_or_equal(dist, range_q32) && !out.contains(&uid) {
                     out.push(uid);
                 }
-            });
+            }
         }
         out
     }
@@ -418,12 +471,14 @@ impl Simulation {
             if disabled {
                 src.enabled = false;
             } else {
-                match &mut src.phase {
-                    PeriodicSourcePhase::Delay { elapsed_q32 }
-                    | PeriodicSourcePhase::Interval { elapsed_q32 } => {
-                        *elapsed_q32 = 0;
+                if !src.enabled {
+                    match &mut src.phase {
+                        PeriodicSourcePhase::Delay { elapsed_steps, .. }
+                        | PeriodicSourcePhase::Repeat { elapsed_steps } => {
+                            *elapsed_steps = 0;
+                        }
+                        _ => {}
                     }
-                    _ => {}
                 }
                 src.enabled = true;
             }

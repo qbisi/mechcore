@@ -270,6 +270,23 @@ pub enum BehaviorCollapseReason {
     DominionCore,
 }
 
+/// Stat basis used to compute self-detonation damage in [`BehaviorActionSpec::DetonateSelf`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BehaviorDamageBasis {
+    Attack,
+    MaxLife,
+    CurrentLife,
+}
+
+/// Main-slot preemption lease kind acquired by [`BehaviorActionSpec::TryPreempt`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BehaviorPreemptKind {
+    Transient,
+    Permanent,
+}
+
 /// Deterministic lifecycle hook points where behavior transitions evaluate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -295,6 +312,9 @@ pub enum BehaviorHook {
     OnHitTargetKilled,
     /// Stage 6: per-unit death cleanup (retraction follows transition).
     OnDeath,
+    /// Stage 8c: FIFO deferred death-effect queue running before dead-unit buff
+    /// teardown (e.g. death explosions and self-destruct blasts).
+    OnDeferredDeath,
     /// Stage 6: fired after a unit dies for every living attacker with matching hit history.
     OnHitTargetDied,
     /// Fired immediately when a unit changes teams via conversion.
@@ -309,6 +329,16 @@ pub enum BehaviorHook {
     OnEmpDisabled,
     /// Fired immediately when EMP stops disabling a unit's technologies (`Explicit` policy).
     OnEmpEnabled,
+    /// Synchronous gate evaluated inside `may_start_attack` for an `fsm_controlled` slot.
+    OnSlotStartCheck,
+    /// Fired when a skill slot commits a blow at release/start.
+    OnSlotBlowCommitted,
+    /// Fired when an extra skill slot transitions from `Idle` to non-`Idle`.
+    OnSlotLeaveIdle,
+    /// Fired when an extra skill slot transitions from non-`Idle` to `Idle`.
+    OnSlotEnterIdle,
+    /// Fired at the end of a unit's skill updates, immediately before motion runs.
+    OnPreemptiveCheck,
 }
 
 /// Exact Q32.32 fixed-point comparison operator (`fpoint_*`).
@@ -410,6 +440,15 @@ pub enum BehaviorGuardSpec {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_distance: Option<ParamSlot<f64>>,
     },
+    SlotIs {
+        slot: String,
+    },
+    CanPreempt {},
+    HasPermanentPreemption {},
+    MainAtRest {},
+    SlotTargetInRange {
+        slot: String,
+    },
 }
 
 /// Deterministic side-effect action executed on state entry or transition.
@@ -462,6 +501,12 @@ pub enum BehaviorActionSpec {
         include_allies: ParamSlot<bool>,
         scale_with_modifiers: ParamSlot<bool>,
     },
+    DetonateSelf {
+        damage_basis: BehaviorDamageBasis,
+        multiplier: ParamSlot<f64>,
+        radius: ParamSlot<f64>,
+        include_allies: ParamSlot<bool>,
+    },
     CollapseTeamIfLastAnchor {
         reason: BehaviorCollapseReason,
     },
@@ -485,6 +530,24 @@ pub enum BehaviorActionSpec {
         )]
         add_collision_radius: ParamSlot<bool>,
         kinds: Vec<TerrainKind>,
+    },
+    AuthorizeSlotStart {},
+    TryPreempt {
+        slot: String,
+        mode: BehaviorPreemptKind,
+    },
+    ReleasePreemption {
+        slot: String,
+    },
+    ResetSlot {
+        slot: String,
+    },
+    SetMotionDriver {
+        slot: String,
+    },
+    EnterMotionIdle {},
+    ApplySelfBuff {
+        buff: Box<BuffSpec>,
     },
 }
 

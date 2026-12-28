@@ -109,6 +109,33 @@ impl Actor {
         actor
     }
 
+    /// Rotates a bodied unit's shared turret toward `aimed` (or current
+    /// movement velocity when `aimed` is `None`) during movement under an
+    /// extra skill.
+    pub(in crate::fight) fn turn_extra_weapons_to(&mut self, aimed: Option<(i64, i64)>) {
+        if !self.has_body() {
+            return;
+        }
+        let bearing_q32 = aimed.map_or_else(
+            || {
+                let (vx, vz) = (
+                    self.motion.current_velocity_x_q32,
+                    self.motion.current_velocity_z_q32,
+                );
+                (vx != 0 || vz != 0).then(|| direction_degrees_q32_raw(vx, vz))
+            },
+            |(x_q32, z_q32)| {
+                Some(direction_degrees_q32_raw(
+                    x_q32.saturating_sub(self.x_q32),
+                    z_q32.saturating_sub(self.z_q32),
+                ))
+            },
+        );
+        if let Some(bearing_q32) = bearing_q32 {
+            self.rotate_weapons_towards(bearing_q32);
+        }
+    }
+
     /// Rotates the unit body toward its current velocity vector before
     /// turn-limited movement speed is computed.
     pub(in crate::fight) fn turn_to_move_direction(&mut self) {
@@ -117,6 +144,25 @@ impl Actor {
                 self.motion.current_velocity_x_q32,
                 self.motion.current_velocity_z_q32,
             ));
+        }
+    }
+
+    /// Rotates a unit while attacking under an extra skill: bodied units turn
+    /// their turret toward `direction` and their body toward velocity;
+    /// non-bodied units turn their root toward `direction`.
+    pub(in crate::fight) fn extra_attack_rotate(&mut self, direction: (i64, i64)) {
+        let bearing = (!fpoint_equal(direction.0, 0) || !fpoint_equal(direction.1, 0))
+            .then(|| direction_degrees_q32_raw(direction.0, direction.1));
+        if self.has_body() {
+            if let Some(bearing) = bearing {
+                self.rotate_weapons_towards(bearing);
+            }
+            self.turn_to_move_direction();
+        } else {
+            if let Some(bearing) = bearing {
+                self.rotate_body_towards(bearing);
+            }
+            self.aim_rotation = self.body_rotation;
         }
     }
 
@@ -148,8 +194,13 @@ impl Actor {
         self.motion.next_max_speed_q32 = self.motion.next_speed_q32;
     }
 
-    /// Returns the unit-level lock target supplied by its main skill.
+    /// Returns the unit-level lock target supplied by its active main searcher:
+    /// an active permanent preemptive skill's lock if active, otherwise the
+    /// main skill's unit lock.
     pub(in crate::fight) fn mech_lock(&self) -> Option<FightActorRef> {
+        if let Some(index) = self.skills.permanent_preemptive_extra() {
+            return self.skills.extras[index].lock_target;
+        }
         self.skills.main.unit_lock()
     }
 
@@ -176,6 +227,7 @@ impl Actor {
             extra.lock_target = None;
             extra.search_target_time = SEARCH_TARGET_RESET_TICKS;
             extra.set_phase(FightSkillPhase::Idle);
+            extra.clear_slots();
             extra.performer.stop();
         }
         self.skills.motion_attacker = SkillSlot::Main;
@@ -301,7 +353,9 @@ impl Actor {
         // their own skill updates (`Simulation::turn_arc_weapons`). For a
         // standalone weapon batch, the turret aims at `turret_aim_q32`.
         if let Some(turret) = &mut self.turret_q32 {
-            let aim = if self.skills.main.standalone() {
+            let aim = if self.skills.main.standalone()
+                && self.skills.motion_attacker == SkillSlot::Main
+            {
                 let Some(aim) = self.turret_aim_q32 else {
                     return;
                 };
@@ -467,7 +521,7 @@ impl Actor {
     /// Collects recorded weapon states paired with their owning skill slot index.
     pub(in crate::fight) fn slot_weapons(
         &self,
-        extra_skills: Option<&[crate::rules::ExtraSkillConfig]>,
+        extra_skills: Option<&[skill::ExtraSkillRuntime]>,
     ) -> Vec<(usize, WeaponState)> {
         let position = self.recorded_position();
         let group_mode = self.rules.attack.weapons.layout != WeaponLayout::Single;
@@ -484,17 +538,17 @@ impl Actor {
                 })
                 .collect();
         if let Some(extras) = extra_skills {
-            let main_slots = self.skills.main_slots();
-            for (extra_idx, cfg) in extras.iter().enumerate() {
-                let slot = main_slots + extra_idx;
-                let count = usize::try_from(cfg.attack.weapons.count())
-                    .expect("u32 weapon count fits the supported host");
-                for weapon_index in 0..count {
+            for (extra_idx, extra_cfg) in extras.iter().enumerate() {
+                let first = self.skills.extra_first_slot(extra_idx);
+                let extra_skill = &self.skills.extras[extra_idx];
+                let grouped = extra_skill.is_grouped();
+                let own_transform = extra_cfg.own_transform();
+                for (offset, &rotation) in extra_skill.weapon_rotations_q32.iter().enumerate() {
                     weapons.push((
-                        slot,
+                        if grouped { first + offset } else { first },
                         WeaponState {
-                            weapon_index: cfg.attack.weapons.index(weapon_index),
-                            pose: None,
+                            weapon_index: extra_cfg.attack.weapons.index(extra_cfg.weapon + offset),
+                            pose: own_transform.then_some(QPose { position, rotation }),
                         },
                     ));
                 }
@@ -519,7 +573,13 @@ impl Actor {
                     self.skills.main.group_attack_target(offset)
                 }
             }
-            SkillSlot::Extra(_) => holder.named_attack_target(),
+            SkillSlot::Extra(_) => {
+                if holder.is_grouped() {
+                    holder.group_attack_target(offset)
+                } else {
+                    holder.named_attack_target()
+                }
+            }
         };
         // Units have not yet run an attack-target search until their first active tick.
         target.filter(|_| self.searched_attack)
@@ -527,7 +587,7 @@ impl Actor {
 }
 
 /// Constructs the unit's main [`Skill`].
-fn main_skill(rules: &UnitConfig, placement: &Placement) -> Skill {
+pub(in crate::fight) fn main_skill(rules: &UnitConfig, placement: &Placement) -> Skill {
     let count = usize::try_from(rules.attack.weapons.count())
         .expect("u32 weapon count fits the supported host");
     Skill::new(
@@ -540,7 +600,7 @@ fn main_skill(rules: &UnitConfig, placement: &Placement) -> Skill {
 
 /// Returns `(skill_count, GroupBehaviour)` for non-`Single` weapon layouts, or
 /// `None` for a single ungrouped skill.
-fn group_shape(attack: &AttackConfig) -> Option<(usize, GroupBehaviour)> {
+pub(in crate::fight) fn group_shape(attack: &AttackConfig) -> Option<(usize, GroupBehaviour)> {
     let weapons = &attack.weapons;
     // Each skill in the group controls `per_skill` weapons.
     (weapons.layout != WeaponLayout::Single).then(|| {

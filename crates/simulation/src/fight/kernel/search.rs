@@ -1440,6 +1440,41 @@ impl Simulation {
         }
     }
 
+    /// Returns all live, non-hidden actors whose 2D distance (minus target
+    /// radius when requested) from `(x_q32, z_q32)` is at most `range_q32`.
+    pub(in crate::fight) fn actors_in_range(
+        &self,
+        (x_q32, z_q32): (i64, i64),
+        range_q32: i64,
+        (domains, target_radius): (crate::rules::AttackTargets, bool),
+        target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
+    ) -> Vec<FightActorRef> {
+        target_search_order
+            .values()
+            .flatten()
+            .filter_map(|&candidate| {
+                let actor = self.fight_actor(candidate)?;
+                if !actor.alive
+                    || actor.visibility == Visibility::Hide
+                    || !domains.accepts(actor.domain)
+                {
+                    return None;
+                }
+                let radius = if target_radius {
+                    space_to_q32(actor.radius)
+                } else {
+                    0
+                };
+                let distance = native_q32_magnitude(
+                    actor.x_q32.saturating_sub(x_q32),
+                    actor.z_q32.saturating_sub(z_q32),
+                )
+                .saturating_sub(radius);
+                fpoint_less_or_equal(distance, range_q32).then_some(candidate)
+            })
+            .collect()
+    }
+
     /// Selects the lowest-scored enemy target for `skill_ref` using the
     /// prepared tick-start snapshot (when `!use_live_candidate_positions`) or
     /// live candidate positions.
@@ -1449,17 +1484,31 @@ impl Simulation {
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
         use_live_candidate_positions: bool,
     ) -> Result<Option<FightActorRef>> {
+        if self.is_side_arm(skill_ref) {
+            return Ok(self.select_side_arm_target(skill_ref, target_search_order));
+        }
         let mut scratch = std::mem::take(&mut self.search_scratch);
         let outcome = {
             let source = self
                 .skill_attacker(skill_ref)
                 .ok_or_else(|| Error::new("target selector source is absent"))?;
-            self.perform_normal_skill_search(
+            let (found, nearest) = self.perform_normal_skill_search(
                 &source,
                 target_search_order,
                 !use_live_candidate_positions,
                 &mut scratch,
-            )
+            );
+            if matches!(skill_ref.slot, SkillSlot::Extra(_)) {
+                let (re_found, re_nearest) =
+                    self.search_extra_skill(&source, target_search_order, found, &mut scratch);
+                let final_nearest = match re_nearest {
+                    NearestUpdate::Unchanged => nearest,
+                    set @ NearestUpdate::Set(_) => set,
+                };
+                (re_found, final_nearest)
+            } else {
+                (found, nearest)
+            }
         };
         self.search_scratch = scratch;
         let (found, updated_nearest) = outcome;
@@ -1467,6 +1516,33 @@ impl Simulation {
             self.skill_mut(skill_ref).nearest_actor = nearest;
         }
         Ok(found)
+    }
+
+    fn search_extra_skill(
+        &self,
+        source: &super::attacker::Attacker<'_>,
+        target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
+        found: Option<FightActorRef>,
+        scratch: &mut SearchScratch,
+    ) -> (Option<FightActorRef>, NearestUpdate) {
+        let Some(building @ FightActorRef::Building(_)) = found else {
+            return (found, NearestUpdate::Unchanged);
+        };
+        if source.attack_damage != 0
+            || self.skill_shield_damage(source.skill).is_none()
+            || self.shield_around(building).is_some()
+        {
+            return (found, NearestUpdate::Unchanged);
+        }
+        let (chosen, nearest) = self.select_in_square_with_scratch(
+            source,
+            target_search_order,
+            true,
+            None,
+            Some(building),
+            scratch,
+        );
+        (chosen, NearestUpdate::Set(nearest))
     }
 
     fn perform_normal_skill_search(
@@ -1511,6 +1587,7 @@ impl Simulation {
                             target_search_order,
                             true,
                             None,
+                            None,
                             scratch,
                         );
                         return (fallback, NearestUpdate::Set(nearest));
@@ -1524,14 +1601,21 @@ impl Simulation {
                 target_search_order,
                 true,
                 Some(widening),
+                None,
                 scratch,
             );
             if chosen.is_some() {
                 return (chosen, NearestUpdate::Set(nearest));
             }
         }
-        let (fallback, nearest) =
-            self.select_in_square_with_scratch(source, target_search_order, true, None, scratch);
+        let (fallback, nearest) = self.select_in_square_with_scratch(
+            source,
+            target_search_order,
+            true,
+            None,
+            None,
+            scratch,
+        );
         (fallback, NearestUpdate::Set(nearest))
     }
 
@@ -1549,6 +1633,7 @@ impl Simulation {
             source,
             target_search_order,
             use_live_candidate_positions,
+            None,
             None,
             scratch,
         );
@@ -1569,6 +1654,7 @@ impl Simulation {
                 target_search_order,
                 false,
                 Some(widening),
+                None,
                 scratch,
             );
             if nearest_actor.is_some() {
@@ -1597,6 +1683,7 @@ impl Simulation {
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
         use_live_candidate_positions: bool,
         widening: Option<i64>,
+        exclude: Option<FightActorRef>,
         scratch: &mut SearchScratch,
     ) -> (Option<FightActorRef>, Option<FightActorRef>) {
         let (nearest_actor, scoring) = self.score_in_square_with_scratch(
@@ -1604,6 +1691,7 @@ impl Simulation {
             target_search_order,
             use_live_candidate_positions,
             widening,
+            exclude,
             scratch,
         );
         (self.resolve_scoring(source, scoring), nearest_actor)
@@ -1619,6 +1707,7 @@ impl Simulation {
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
         use_live_candidate_positions: bool,
         widening: Option<i64>,
+        exclude: Option<FightActorRef>,
         scratch: &mut SearchScratch,
     ) -> (Option<FightActorRef>, Scoring) {
         let mut scoring = Scoring::default();
@@ -1717,6 +1806,9 @@ impl Simulation {
             };
 
         let admits = |candidate: FightActorRef, target: FightActorView| -> bool {
+            if exclude == Some(candidate) {
+                return false;
+            }
             let (candidate_alive, candidate_targetable) = if use_live_candidate_positions {
                 (target.alive, target.targetable)
             } else {
@@ -1950,11 +2042,23 @@ impl Simulation {
     /// finds no attackable target, leaving the skill idle. Considers all living
     /// opponents across both domains at their current positions so ground-only
     /// units still advance toward remaining air units.
+    fn searches_for_owner(&self, skill_ref: SkillRef, slot: Option<usize>) -> bool {
+        match skill_ref.slot {
+            SkillSlot::Main => slot.is_none_or(|slot| self.skill(skill_ref).joined(slot).is_none()),
+            SkillSlot::Extra(index) => {
+                self.skills(skill_ref.owner).permanent_preemptive_extra() == Some(index)
+            }
+        }
+    }
+
     pub(in crate::fight) fn select_alive_target(
         &self,
         skill_ref: SkillRef,
         slot: Option<usize>,
     ) -> Result<Option<FightActorRef>> {
+        if !self.searches_for_owner(skill_ref, slot) {
+            return Ok(None);
+        }
         let source = self
             .skill_attacker(skill_ref)
             .ok_or_else(|| Error::new("target selector source is absent"))?;
