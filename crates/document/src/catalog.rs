@@ -69,15 +69,15 @@ pub fn contraption_type_from_id(id: i32) -> Option<String> {
     })
 }
 
-/// Resolves a contraption type name to its semantic [`crate::ContraptionKind`].
+/// Resolves a contraption type name to its semantic [`mechcore_modpack::ContraptionKind`].
 #[must_use]
-pub fn contraption_kind(type_name: &str) -> Option<crate::ContraptionKind> {
+pub fn contraption_kind(type_name: &str) -> Option<mechcore_modpack::ContraptionKind> {
     crate::CompiledCatalog::with_current(|catalog| catalog.contraption_kind(type_name))
 }
 
-/// Resolves a native contraption type ID to its semantic [`crate::ContraptionKind`].
+/// Resolves a native contraption type ID to its semantic [`mechcore_modpack::ContraptionKind`].
 #[must_use]
-pub fn contraption_kind_from_id(id: i32) -> Option<crate::ContraptionKind> {
+pub fn contraption_kind_from_id(id: i32) -> Option<mechcore_modpack::ContraptionKind> {
     crate::CompiledCatalog::with_current(|catalog| catalog.contraption_kind_from_id(id))
 }
 

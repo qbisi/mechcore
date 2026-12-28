@@ -7,8 +7,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use mechcore_document::{
-    PackInspection, PackKind, extract_archive_to_dir, inspect_pack,
+use mechcore_document::CompiledCatalog;
+use mechcore_modpack::{
+    PackInspection, PackKind, extract_archive_to_dir,
     pack_profile::{
         bucket_dir, cmp_versions, installed_versions_for_id, is_explicit_path, is_valid_identifier,
         parse_pack_ref, read_sorted_subdirs, validate_pack_id, validate_version_segment,
@@ -566,7 +567,7 @@ fn install_from_archive_file(
         .tempdir_in(store)
         .map_err(|error| format_io_failure("cannot create staging dir in Pack Store", &error))?;
     extract_archive_to_dir(archive_path, staging.path()).map_err(Failure::refused)?;
-    let inspection = inspect_pack(staging.path()).map_err(Failure::refused)?;
+    let inspection = CompiledCatalog::inspect_pack(staging.path()).map_err(Failure::refused)?;
 
     if let Some(expected_fp) = expected_fingerprint {
         match &inspection.fingerprint {
@@ -599,7 +600,7 @@ fn install_from_archive_file(
 fn install_from_dir(store: &Path, dir: &Path, force: bool) -> Result<InstalledPack, Failure> {
     let canonical = fs::canonicalize(dir)
         .map_err(|error| format_io_failure(&format!("cannot resolve {}", dir.display()), &error))?;
-    let inspection = inspect_pack(&canonical).map_err(Failure::refused)?;
+    let inspection = CompiledCatalog::inspect_pack(&canonical).map_err(Failure::refused)?;
 
     fs::create_dir_all(store)
         .map_err(|error| format_io_failure("cannot create Pack Store", &error))?;
@@ -608,7 +609,7 @@ fn install_from_dir(store: &Path, dir: &Path, force: bool) -> Result<InstalledPa
         .tempdir_in(store)
         .map_err(|error| format_io_failure("cannot create staging dir in Pack Store", &error))?;
     copy_pack_dir(&canonical, staging.path())?;
-    let rechecked = inspect_pack(staging.path()).map_err(Failure::refused)?;
+    let rechecked = CompiledCatalog::inspect_pack(staging.path()).map_err(Failure::refused)?;
     if rechecked.fingerprint != inspection.fingerprint {
         return Err(Failure::failed(
             "staged directory fingerprint diverged from source directory",
@@ -823,7 +824,7 @@ fn read_installed_entry(pack_dir: &Path, kind: PackKind) -> Result<InstalledPack
             path: pack_dir.to_path_buf(),
         });
     }
-    let inspected = inspect_pack(pack_dir).map_err(Failure::failed)?;
+    let inspected = CompiledCatalog::inspect_pack(pack_dir).map_err(Failure::failed)?;
     Ok(InstalledPack {
         id: inspected.id,
         version: inspected.version,
@@ -1080,4 +1081,29 @@ fn validate_sha256_hex(label: &str, hex: &str) -> Result<(), Failure> {
 
 fn format_io_failure(context: &str, error: &std::io::Error) -> Failure {
     Failure::failed(format!("{context}: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_installed_entry_rejects_uncompilable_manual_base_pack() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let ref_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+        let bad_pack = tmp.path().join("packs/reference/1.0.0");
+        copy_pack_dir(&ref_dir, &bad_pack).expect("copy reference pack");
+        fs::create_dir_all(bad_pack.join("compat")).expect("mkdir compat");
+        fs::write(
+            bad_pack.join("compat/native_ids.json"),
+            r#"{"units":{"trooper":2147483648}}"#,
+        )
+        .expect("write native_ids");
+
+        let err = read_installed_entry(&bad_pack, PackKind::Pack)
+            .unwrap_err()
+            .reason()
+            .to_owned();
+        assert!(err.contains("overflows i32"), "{err}");
+    }
 }

@@ -1,4 +1,4 @@
-pub(crate) use mechcore_document::fixed::{
+pub(crate) use mechcore_modpack::fixed::{
     clamp_magnitude_q32_raw, fpcs_sqrt_fastest as q32_sqrt, fpoint_less_or_equal, fpoint_less_than,
     native_q32_magnitude, q32_div, q32_mul, q32_raw_mul,
 };

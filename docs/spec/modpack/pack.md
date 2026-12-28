@@ -6,11 +6,11 @@
 
 引入 `ModPack` v2 的核心边界：
 
-- **引擎与游戏数据解耦**：核心引擎 crate（`mechcore-document`、`mechcore-simulation`、`mechcore-mcfr`、`mechcore-engine`）不内嵌任何具体游戏的数据或版本号；一切规则数据通过运行时加载的 `ModPack` 注入。
+- **引擎与游戏数据解耦**：核心引擎 crate（`mechcore-modpack`、`mechcore-document`、`mechcore-simulation`、`mechcore-mcfr`、`mechcore-engine`）不内嵌任何具体游戏的数据或版本号；一切规则数据通过运行时加载的 `ModPack` 注入。
 - **规则纯净性（零数字 ID、零本地化文案、全十进制）**：`rules/` 目录下的全部实体与跨表引用均使用规范蛇形标识（`slug`），不包含数字实体 ID、自然语言展示文案或原始 Q32.32 定点大整数。未提供 `compat/native_ids.json` 的规则包由编译器按各命名空间字典序确定性合成致密数字序号（`1..=N`），使原创与第三方规则包零负担运行。
 - **确定性与可复现性**：相同的基础包与规则叠层序列编译出完全一致的 `CompiledCatalog` 与 `blake3` 内容指纹（`fingerprint`），支撑回放校验、跨端联机与多包并存对比。
 - **规则与表现分离（统一载体、独立校验）**：
-  - `mechcore-document` 负责 `rules/`、`compat/` 与 `assets/`（清单结构校验、源包路径重定基与 RFC 7396 叠层合并）的静态解析；
+  - `mechcore-modpack` 负责 `rules/`、`compat/` 与 `assets/`（清单结构校验、源包路径重定基与 RFC 7396 叠层合并）的静态解析；
   - `mechcore-simulation` 与 `mechcore-mcfr` 只读取编译后的规则目录，完全忽略 `assets/`；`assets/` 的任何变更均**不影响** `fingerprint`；
   - 既支持自创完整包将 `rules/` 与 `assets/` 一体化打包，也支持在纯规则基础包之上叠加**纯资产叠层包（Asset-only Overlay）**。
 
@@ -235,7 +235,7 @@
 
 ## 视觉与本地化资产清单（`assets/`）
 
-`assets/` 为宿主客户端提供本地化文本、二进制/静态文件索引与可选视觉配置。`mechcore-document` 只负责**薄容器级契约**：校验清单顶层 Schema 版本、跨叠层执行 RFC 7396 合并、将每个相对路径重定基（rebase）至其声明源包（`AssetRef { pack_id, path }`）、强制路径防逃逸与存在性校验，以及统一从目录包或 `.mpack` 归档读取声明文件字节。具体的渲染管线、VFX 预设、骨骼绑定与 HUD 排版协议由客户端宿主演进。
+`assets/` 为宿主客户端提供本地化文本、二进制/静态文件索引与可选视觉配置。`mechcore-modpack` 只负责**薄容器级契约**：校验清单顶层 Schema 版本、跨叠层执行 RFC 7396 合并、将每个相对路径重定基（rebase）至其声明源包（`AssetRef { pack_id, path }`）、强制路径防逃逸与存在性校验，以及统一从目录包或 `.mpack` 归档读取声明文件字节。具体的渲染管线、VFX 预设、骨骼绑定与 HUD 排版协议由客户端宿主演进。
 
 ### 清单文件 `assets/manifest.json`
 

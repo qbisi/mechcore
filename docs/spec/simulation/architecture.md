@@ -15,7 +15,7 @@
 
 ## 分层架构
 
-`crates/simulation` 严格划分为三层：**战前准备与编译层**、**不可变核心内核**与**可扩展战斗子系统**。跨层数据流单向推进：外部 `ModPack` 经由 `mechcore-document` 编译为只读 `CompiledCatalog`，再与布局输入一起编译为无歧义的战斗计划后移交核心内核执行。
+`crates/simulation` 严格划分为三层：**战前准备与编译层**、**不可变核心内核**与**可扩展战斗子系统**。跨层数据流单向推进：外部 `ModPack` 经由 `mechcore-modpack` 加载并由 `mechcore-document` 编译为只读 `CompiledCatalog`，再与布局输入一起编译为无歧义的战斗计划后移交核心内核执行。
 
 ### 1. 战前准备与编译层
 

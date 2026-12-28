@@ -4,17 +4,16 @@
 use serde::{Deserialize, Serialize};
 
 use crate::CompiledCatalog;
-use crate::pack_rules::{
-    PackRules, PowerEffectSpec, ResolvedIds, decimal_to_q32_trunc, int_to_q32,
-};
-
-use crate::fixed::{
-    C0_1_RAW, LOGIC_DELTA_RAW, clamp_magnitude_q32_raw, fpcs_sqrt_fastest, fpoint_less_or_equal,
-    native_q32_magnitude, q32_div, q32_mul, q32_to_f64_rounded,
-};
 use crate::layout::Position;
 use crate::r#match::{PanelSkill, SkillTarget};
 use crate::random::GrRandom;
+use mechcore_modpack::fixed::{
+    C0_1_RAW, LOGIC_DELTA_RAW, clamp_magnitude_q32_raw, fpcs_sqrt_fastest, fpoint_less_or_equal,
+    native_q32_magnitude, q32_div, q32_mul, q32_to_f64_rounded,
+};
+use mechcore_modpack::pack_rules::{
+    PackRules, PowerEffectSpec, ResolvedIds, decimal_to_q32_trunc, int_to_q32,
+};
 
 const GRID_SIZE: i64 = 5 << 32;
 const GRID_HALF_SIZE: i64 = GRID_SIZE / 2;

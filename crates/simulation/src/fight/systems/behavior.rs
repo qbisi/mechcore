@@ -16,7 +16,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mechcore_document::{
+use mechcore_modpack::{
     BehaviorEmpPolicy, BehaviorHook, CompareOp, CompiledBehavior, CompiledBehaviorOverlay,
     CompiledGuard,
 };
@@ -683,7 +683,8 @@ impl Simulation {
 mod tests {
     use std::{path::Path, sync::OnceLock};
 
-    use mechcore_document::{
+    use mechcore_mcfr::Recording;
+    use mechcore_modpack::{
         ModPack,
         behaviors::{
             BehaviorEffect, BehaviorEmpPolicy, BehaviorGuardSpec, BehaviorHook,
@@ -692,7 +693,6 @@ mod tests {
         },
         pack_rules,
     };
-    use mechcore_mcfr::Recording;
 
     use crate::{
         Record, SimulationCatalog, SimulationOptions,
@@ -1187,7 +1187,7 @@ red:
         // Guards evaluate against the currently held `mech_lock()` (including same-tick
         // dead targets before lock clear, matching `life-rates-multiply-in-turn.yaml`),
         // and evaluate false once the lock is cleared.
-        let dist_guard = mechcore_document::CompiledGuard::LockTargetEdgeDistance {
+        let dist_guard = mechcore_modpack::CompiledGuard::LockTargetEdgeDistance {
             op: CompareOp::Ge,
             value_q32: 0,
         };
@@ -1195,7 +1195,7 @@ red:
         assert!(sim.eval_behavior_guard(
             blue_id,
             false,
-            &mechcore_document::CompiledGuard::HasLockTarget
+            &mechcore_modpack::CompiledGuard::HasLockTarget
         ));
         assert!(sim.eval_behavior_guard(blue_id, false, &dist_guard));
 
@@ -1208,7 +1208,7 @@ red:
         assert!(!sim.eval_behavior_guard(
             blue_id,
             false,
-            &mechcore_document::CompiledGuard::HasLockTarget
+            &mechcore_modpack::CompiledGuard::HasLockTarget
         ));
         assert!(!sim.eval_behavior_guard(blue_id, false, &dist_guard));
     }

@@ -255,7 +255,7 @@ pub(in crate::fight) fn native_auto_move_target_point(
     )
 }
 
-pub(in crate::fight) use mechcore_document::fixed::clamp_magnitude_q32_raw;
+pub(in crate::fight) use mechcore_modpack::fixed::clamp_magnitude_q32_raw;
 
 impl Simulation {
     pub(in crate::fight) fn step_actor_rvo_position(&mut self, actor_id: u64) {

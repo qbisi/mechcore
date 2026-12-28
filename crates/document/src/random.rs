@@ -1,6 +1,6 @@
 //! Deterministic xoshiro256** PRNG stream and its bounded integer / fixed-point projections.
 
-use crate::fixed::q32_mul;
+use mechcore_modpack::fixed::q32_mul;
 
 #[derive(Debug, Clone, Copy)]
 pub struct GrRandom {

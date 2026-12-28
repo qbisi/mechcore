@@ -4,8 +4,9 @@
 use std::collections::BTreeMap;
 
 use mechcore_document::{
-    BattleSkillEntry, CompiledCatalog, ContraptionKind, Layout, Standing, TowerName, UnitPlacement,
+    BattleSkillEntry, CompiledCatalog, Layout, Standing, TowerName, UnitPlacement,
 };
+use mechcore_modpack::ContraptionKind;
 
 use crate::{Error, Identities, Recording, Result, WorldSnapshot};
 

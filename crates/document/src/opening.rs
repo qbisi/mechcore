@@ -13,7 +13,7 @@
 use crate::economy::{Economy, OpeningKind};
 use crate::layout::{Position, StaticPlacement};
 use crate::r#match::{Action, OpeningOffer, Turn, TurnActions};
-use crate::pack_rules::{PackRules, ResolvedIds};
+use mechcore_modpack::{PackRules, ResolvedIds};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 

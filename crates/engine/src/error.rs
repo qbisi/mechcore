@@ -143,12 +143,12 @@ impl From<mechcore_mcfr::Error> for Error {
     }
 }
 
-impl From<mechcore_document::ProfileError> for Error {
-    fn from(error: mechcore_document::ProfileError) -> Self {
+impl From<mechcore_modpack::ProfileError> for Error {
+    fn from(error: mechcore_modpack::ProfileError) -> Self {
         match error.kind {
-            mechcore_document::ProfileErrorKind::Usage => Self::usage(error.message),
-            mechcore_document::ProfileErrorKind::Refused => Self::refused(error.message),
-            mechcore_document::ProfileErrorKind::Failed => Self::failed(error.message),
+            mechcore_modpack::ProfileErrorKind::Usage => Self::usage(error.message),
+            mechcore_modpack::ProfileErrorKind::Refused => Self::refused(error.message),
+            mechcore_modpack::ProfileErrorKind::Failed => Self::failed(error.message),
         }
     }
 }

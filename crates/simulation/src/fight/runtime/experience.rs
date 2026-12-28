@@ -16,7 +16,8 @@
 
 use std::sync::Arc;
 
-use mechcore_document::{CompiledCatalog, pack_rules::decimal_to_q32_trunc};
+use mechcore_document::CompiledCatalog;
+use mechcore_modpack::pack_rules::decimal_to_q32_trunc;
 
 use super::*;
 use crate::data::ExperienceRate;

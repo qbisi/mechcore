@@ -14,8 +14,9 @@ mod effects;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mechcore_document::{
-    CompiledBehavior, CompiledBehaviorSet, CompiledCatalog,
+use mechcore_document::CompiledCatalog;
+use mechcore_modpack::{
+    CompiledBehavior, CompiledBehaviorSet,
     fixed::Q32_ONE,
     pack_rules::{DeploymentTraitKind, Effect, EffectCondition, UnitFilter},
     skills::SlotUnlock,

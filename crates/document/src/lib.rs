@@ -14,8 +14,6 @@
 //! `record`, `convert`, `layout_replay` and `match_replay` modules read and
 //! write external replay streams.
 
-pub mod assets;
-pub mod behaviors;
 mod board;
 pub mod catalog;
 pub mod compile;
@@ -27,7 +25,6 @@ pub mod diff;
 pub mod economy;
 pub(crate) mod experience;
 pub mod fight;
-pub mod fixed;
 #[cfg(feature = "convert")]
 mod grbr;
 pub(crate) mod kind;
@@ -44,11 +41,6 @@ pub(crate) mod mobility;
 pub(crate) mod names;
 pub mod normalize;
 pub mod opening;
-pub(crate) mod pack;
-#[cfg(feature = "archive-memory")]
-pub(crate) mod pack_archive;
-pub mod pack_profile;
-pub mod pack_rules;
 pub mod project;
 pub mod random;
 pub mod reactor_damage;
@@ -57,24 +49,12 @@ pub mod record;
 pub mod reinforcement;
 pub mod rules;
 pub mod skill_effects;
-pub mod skills;
 pub mod spelling;
 pub mod standalone;
 pub mod targets;
 pub mod territory;
 pub mod transition;
 
-pub use assets::{
-    ASSETS_SCHEMA_VERSION, AssetLayerInput, AssetRef, AssetsManifest, LoadedAssets,
-    MAX_ASSET_FILE_BYTES,
-};
-pub use behaviors::{
-    BehaviorEffect, BehaviorEmpPolicy, BehaviorHook, BehaviorMachineSpec, BehaviorOwnerKey,
-    BehaviorParamType, BehaviorParamValue, BehaviorSet, BehaviorTemplateRef, BehaviorTemplateSpec,
-    CompareOp, CompiledBehavior, CompiledBehaviorOverlay, CompiledBehaviorSet,
-    CompiledBehaviorStatOverlay, CompiledBehaviorState, CompiledBehaviorTransition, CompiledGuard,
-    CompiledTransitionFrom,
-};
 pub use catalog::{
     NativeFormation, battle_skill_type_from_id, chain_blueprint, chain_officer,
     construction_type_from_id, contraption_kind, contraption_kind_from_id,
@@ -97,22 +77,6 @@ pub use layout::{
     MAX_TOWER_STRENGTHEN_LEVEL, OilArea, Position, Region, Side, Standing, StaticPlacement,
     TOWER_COUNT, Techs, UnitPlacement, UnitSource, canonical_embedded_yaml, canonical_yaml,
     parse_embedded_yaml, parse_yaml,
-};
-pub use pack::{ModPack, PackKind, PackManifest};
-#[cfg(feature = "archive")]
-pub use pack_archive::{
-    BundleReport, PackInspection, bundle_pack_dir, extract_archive_to_dir, inspect_pack,
-    sha256_bytes, sha256_file,
-};
-#[cfg(feature = "archive-memory")]
-pub use pack_archive::{MAX_ARCHIVE_ENTRIES, MAX_ARCHIVE_UNCOMPRESSED_BYTES, MAX_JSON_ENTRY_BYTES};
-pub use pack_profile::{
-    PROFILE_SCHEMA_VERSION, PackProfile, ProfileError, ProfileErrorKind, ProfileOrigin,
-    RemovedProfile, ResolvedProfile, StoredProfile,
-};
-pub use pack_rules::{
-    AliasesCatalog, BuffDuration, ContraptionKind, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules,
-    ResolvedIds, SemanticBindings,
 };
 pub use rules::{
     BoardGeometry, ShopPrice, SideDeployer, battle_skill_area_legal, evaluate_match_result,

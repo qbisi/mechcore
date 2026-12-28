@@ -1659,7 +1659,7 @@ impl Simulation {
         )
         .with_score_offset(source.score_offset);
         let highest_life = source.target_priority
-            == Some(mechcore_document::pack_rules::TargetPriority::HighestLife);
+            == Some(mechcore_modpack::pack_rules::TargetPriority::HighestLife);
         let min_range_q32 = space_to_q32(min_range);
         let max_range_q32 = space_to_q32(attack_range);
         let mut max_in_range_life: Option<i64> = None;
@@ -2139,7 +2139,7 @@ impl Simulation {
         let targets = attacker.targets;
         let score_offset = attacker.score_offset;
         let highest_life = attacker.target_priority
-            == Some(mechcore_document::pack_rules::TargetPriority::HighestLife);
+            == Some(mechcore_modpack::pack_rules::TargetPriority::HighestLife);
         let min_range = attacker.min_range;
         let slot_range = self.slot_attack_range(skill_ref, Some(slot));
         let mut shared_candidates = BTreeMap::<u32, Vec<FightActorRef>>::new();

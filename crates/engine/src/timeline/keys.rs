@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
 use mechcore_document::CompiledCatalog;
-use mechcore_document::pack_rules::{ContraptionSpec, PowerEffectSpec};
 use mechcore_mcfr::{BuffDataKind, BuffDataRef};
+use mechcore_modpack::pack_rules::{ContraptionSpec, PowerEffectSpec};
 
 /// Resolves an officer (specialist) ID to its canonical `ModPack` semantic key.
 #[must_use]
@@ -230,7 +230,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use mechcore_document::NativeIds;
+    use mechcore_modpack::NativeIds;
 
     fn build_buff_key_test_catalog() -> CompiledCatalog {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");

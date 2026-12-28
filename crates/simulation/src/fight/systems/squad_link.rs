@@ -1010,11 +1010,11 @@ impl Simulation {
 mod tests {
     use std::{path::Path, sync::OnceLock};
 
-    use mechcore_document::{
+    use mechcore_mcfr::EventPayload;
+    use mechcore_modpack::{
         ModPack,
         pack_rules::{Effect, SquadLinkEffect, SquadLinkMode, TechSpec},
     };
-    use mechcore_mcfr::EventPayload;
 
     use crate::{
         SimulationCatalog,

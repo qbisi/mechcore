@@ -7,10 +7,10 @@
 
 use std::{path::PathBuf, process::ExitCode, sync::Arc};
 
-use mechcore_document::pack_profile::{
+use mechcore_engine::MechEngine;
+use mechcore_modpack::pack_profile::{
     ProfileError, ProfileErrorKind, ResolvedProfile, resolve_effective_profile,
 };
-use mechcore_engine::MechEngine;
 use serde::Serialize;
 
 /// Why an operation did not happen.

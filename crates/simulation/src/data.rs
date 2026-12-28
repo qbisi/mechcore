@@ -19,7 +19,7 @@
 //! aggregate values and enhancements across channels while multiplying
 //! remainders. Any other property corrected in multiple channels fails closed.
 
-use mechcore_document::fixed::LOGIC_DELTA_RAW;
+use mechcore_modpack::fixed::LOGIC_DELTA_RAW;
 
 use crate::{
     Error, Result,

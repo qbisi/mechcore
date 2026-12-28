@@ -4,7 +4,7 @@ use crate::catalog::{NativeFormation, resolve_unit_type};
 use crate::economy::Economy;
 use crate::r#match::{Action, Offers, PoolDelta, SideState, State, Turn};
 use crate::opening::{Prediction, Stated, Stream};
-use crate::pack_rules::{PackRules, ResolvedIds};
+use mechcore_modpack::{PackRules, ResolvedIds};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 

@@ -1638,7 +1638,7 @@ impl Simulation {
         };
         !attacker.has_body
             && attacker.attack.impact.windup_interrupt
-                != mechcore_document::skills::WindupInterrupt::Uninterruptible
+                != mechcore_modpack::skills::WindupInterrupt::Uninterruptible
             && !self.target_in_attack_area(skill_ref, target)
     }
 

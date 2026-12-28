@@ -9,6 +9,7 @@ default = []
 archive = [
     "mechcore-document/archive",
     "mechcore-mcfr/archive",
+    "mechcore-modpack/archive",
     "mechcore-simulation/archive",
 ]
 parallel = ["mechcore-simulation/parallel"]
@@ -20,6 +21,7 @@ mechabellum-tests = [
     "timeline",
     "convert",
     "mechcore-document/mechabellum-tests",
+    "mechcore-modpack/mechabellum-tests",
     "mechcore-simulation/mechabellum-tests",
 ]
 staged-combat-tests = []
@@ -28,6 +30,7 @@ staged-combat-tests = []
 blake3 = { workspace = true, optional = true }
 mechcore-document.workspace = true
 mechcore-mcfr = { workspace = true, default-features = false }
+mechcore-modpack.workspace = true
 mechcore-simulation = { workspace = true, default-features = false }
 serde = { workspace = true }
 serde_json = { workspace = true }

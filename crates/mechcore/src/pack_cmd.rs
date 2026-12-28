@@ -4,16 +4,16 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use mechcore_document::{
-    PROFILE_SCHEMA_VERSION, PackKind, PackProfile, ProfileOrigin, StoredProfile, bundle_pack_dir,
-    inspect_pack,
+use mechcore_document::CompiledCatalog;
+use mechcore_engine::{MechEngine, PackInfo};
+use mechcore_modpack::{
+    PROFILE_SCHEMA_VERSION, PackKind, PackProfile, ProfileOrigin, StoredProfile,
     pack_profile::{
         clear_active_profile, list_profiles, normalize_stored_entry, read_active_profile,
         remove_profile, resolve_pack_profile, resolve_pack_target, resolve_profile_target_in,
         resolve_stored_profile, save_profile, set_active_profile, store_root,
     },
 };
-use mechcore_engine::{MechEngine, PackInfo};
 use serde::Serialize;
 
 use crate::cli::{Args, Failure, Format, Outcome, Verdict, emit};
@@ -228,7 +228,7 @@ fn run_inspect(mut args: Args) -> Outcome {
         PackKind::Pack
     };
     let resolved = resolve_pack_target(&target, kind_hint)?;
-    let report = inspect_pack(&resolved).map_err(Failure::refused)?;
+    let report = CompiledCatalog::inspect_pack(&resolved).map_err(Failure::refused)?;
     let out = PackInspectOutput {
         schema: "mechcore.pack-inspect",
         path: resolved.display().to_string(),
@@ -277,7 +277,8 @@ fn run_bundle(mut args: Args) -> Outcome {
     let dir = args.path("a pack directory")?;
     args.finish()?;
 
-    let report = bundle_pack_dir(&dir, Path::new(&output_flag), force).map_err(Failure::refused)?;
+    let report = CompiledCatalog::bundle_pack_dir(&dir, Path::new(&output_flag), force)
+        .map_err(Failure::refused)?;
     let out = PackBundleOutput {
         schema: "mechcore.pack-bundle",
         output: report.output.display().to_string(),

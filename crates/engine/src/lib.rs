@@ -29,11 +29,12 @@ pub use document::{DocumentKind, identify, read_file};
 pub use engine::{MechEngine, PackInfo};
 pub use error::{Error, ErrorKind, Result};
 pub use mechcore_document::{
-    CompiledCatalog, Fight, Layout, ModPack, PackKind, PackManifest, assets,
+    CompiledCatalog, Fight, Layout,
     r#match::{Action, Match, MatchFormat, TurnActions},
-    pack_profile, rules,
+    rules,
     standalone::StandaloneState,
 };
+pub use mechcore_modpack::{ModPack, PackKind, PackManifest, assets, pack_profile};
 pub use mechcore_simulation::SimulationCatalog;
 pub use side::Side;
 pub use simulate::{

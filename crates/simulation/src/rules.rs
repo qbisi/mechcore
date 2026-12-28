@@ -6,7 +6,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mechcore_document::{CompiledCatalog, pack_rules as pr, skills as sk};
+use mechcore_document::CompiledCatalog;
+use mechcore_modpack::{pack_rules as pr, skills as sk};
 
 use crate::{Error, Result};
 
@@ -195,7 +196,7 @@ pub(crate) enum UnitDomain {
     Air,
 }
 
-pub(crate) use mechcore_document::targets::UnitSize;
+pub(crate) use mechcore_modpack::UnitSize;
 
 #[derive(Debug, Clone, PartialEq)]
 #[allow(
@@ -270,7 +271,7 @@ impl Magazine {
     }
 }
 
-pub(crate) use mechcore_document::skills::WeaponLayout;
+pub(crate) use mechcore_modpack::skills::WeaponLayout;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WeaponTopology {
@@ -380,7 +381,7 @@ impl SuperDeploymentConfig {
         let spec = doc.rules.world.super_deployment;
         let travel_time_q32 = pr::decimal_to_q32_trunc(spec.travel_time).map_err(Error::new)?;
         let life_rate_q32 = pr::decimal_to_q32_trunc(spec.life_rate).map_err(Error::new)?;
-        let q32_one = mechcore_document::fixed::Q32_ONE;
+        let q32_one = mechcore_modpack::fixed::Q32_ONE;
         if travel_time_q32 <= 0 {
             return Err(Error::new(
                 "world.super_deployment.travel_time must be positive",
@@ -838,8 +839,8 @@ impl UnitConfigs {
 
 impl UnitConfig {
     /// Targeting category metadata for this unit type.
-    pub(crate) fn category(&self) -> mechcore_document::targets::Category<'_> {
-        mechcore_document::targets::Category {
+    pub(crate) fn category(&self) -> mechcore_modpack::Category<'_> {
+        mechcore_modpack::Category {
             type_name: &self.type_name,
             melee: self.attack.melee,
             ground: self.domain == UnitDomain::Ground,
@@ -1891,7 +1892,7 @@ mod tests {
             .get("main")
             .unwrap()
             .clone();
-        locked_slot.topology.arcs = Some(vec![mechcore_document::pack_rules::WeaponArc {
+        locked_slot.topology.arcs = Some(vec![mechcore_modpack::pack_rules::WeaponArc {
             default: 0.0,
             left: Some(0.0),
             right: Some(0.0),

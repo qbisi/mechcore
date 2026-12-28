@@ -7,7 +7,7 @@
 //! preserving exact bit parity with the fixed-point stat pipeline. Unsupported
 //! or out-of-range fields fail closed with descriptive diagnostics.
 
-use mechcore_document::{
+use mechcore_modpack::{
     CompiledBehavior, CompiledBehaviorStatOverlay,
     fixed::Q32_ONE,
     pack_rules::{

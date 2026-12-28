@@ -256,26 +256,26 @@ mod tests {
     #[test]
     fn flank_travel_time_rate_halves_transit_duration_and_doubles_each_heal() {
         let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        let mut pack = mechcore_document::ModPack::load(pack_dir).expect("load reference pack");
+        let mut pack = mechcore_modpack::ModPack::load(pack_dir).expect("load reference pack");
         std::sync::Arc::make_mut(&mut pack.rules)
             .specialists
             .insert(
                 "fast_flank".to_owned(),
-                mechcore_document::pack_rules::SpecialistSpec {
+                mechcore_modpack::pack_rules::SpecialistSpec {
                     opening_core_hp: None,
                     card: None,
                     economy: None,
-                    filter: Some(mechcore_document::pack_rules::UnitFilter {
+                    filter: Some(mechcore_modpack::pack_rules::UnitFilter {
                         non_unit: true,
-                        ..mechcore_document::pack_rules::UnitFilter::default()
+                        ..mechcore_modpack::pack_rules::UnitFilter::default()
                     }),
                     deferred: false,
-                    effects: vec![mechcore_document::pack_rules::Effect::StatModifiers(
-                        mechcore_document::pack_rules::StatModifiersEffect {
+                    effects: vec![mechcore_modpack::pack_rules::Effect::StatModifiers(
+                        mechcore_modpack::pack_rules::StatModifiersEffect {
                             flank_travel_time_rate: Some(
-                                mechcore_document::pack_rules::ScalarOrByLevel::Scalar(-0.5),
+                                mechcore_modpack::pack_rules::ScalarOrByLevel::Scalar(-0.5),
                             ),
-                            ..mechcore_document::pack_rules::StatModifiersEffect::default()
+                            ..mechcore_modpack::pack_rules::StatModifiersEffect::default()
                         },
                     )],
                 },
@@ -518,7 +518,7 @@ red:
     #[test]
     fn super_deployment_config_rejects_invalid_world_parameters() {
         let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
-        let base_pack = mechcore_document::ModPack::load(&pack_dir).expect("load reference pack");
+        let base_pack = mechcore_modpack::ModPack::load(&pack_dir).expect("load reference pack");
 
         let mut bad_time = base_pack.clone();
         std::sync::Arc::make_mut(&mut bad_time.rules)

@@ -1,0 +1,28 @@
+[package]
+name = "mechcore-modpack"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[features]
+# `.mpack` archive consumers opt in; bare directory/JSON pack consumers need no ZIP/tempfile deps.
+default = []
+# Pure in-memory `.mpack` ZIP reader (wasm32-compatible, no tempfile/sha2 dependency).
+archive-memory = ["dep:zip"]
+archive = ["archive-memory", "dep:sha2", "dep:tempfile"]
+# Opt-in tests that load the external `packs/mechabellum/` ModPack.
+mechabellum-tests = []
+
+[dependencies]
+blake3.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }
+zip = { workspace = true, features = ["deflate-flate2-zlib-rs"], optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

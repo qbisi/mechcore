@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use crate::CompiledCatalog;
-use crate::pack_rules::PackRules;
+use mechcore_modpack::PackRules;
 
 pub(crate) fn from_pack_rules(rules: &PackRules) -> Result<BTreeMap<String, Vec<i32>>, String> {
     let mut table = BTreeMap::new();

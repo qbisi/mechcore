@@ -1517,7 +1517,7 @@ impl BehaviorSet {
     }
 }
 
-/// Compiled declarative behavior registry stored inside [`crate::CompiledCatalog`].
+/// Compiled declarative behavior registry produced from a [`BehaviorSet`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CompiledBehaviorSet {
     machine_ids: Vec<String>,

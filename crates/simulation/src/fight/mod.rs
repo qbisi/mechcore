@@ -62,8 +62,8 @@ use damage::*;
 use deploy::*;
 pub(crate) use experience::ExperienceTable;
 pub(crate) use math::*;
-use mechcore_document::fixed::{C0_1_RAW, LOGIC_DELTA_RAW as NATIVE_LOGIC_DELTA_Q32, Q32_ONE};
 use mechcore_document::random::GrRandom;
+use mechcore_modpack::fixed::{C0_1_RAW, LOGIC_DELTA_RAW as NATIVE_LOGIC_DELTA_Q32, Q32_ONE};
 use motion::*;
 use projectile::*;
 pub(crate) use runtime::preview::preview;
@@ -528,7 +528,7 @@ struct Simulation {
         clippy::zero_sized_map_values,
         reason = "TargetPriority is an extensible targeting-policy enum"
     )]
-    target_priorities: BTreeMap<u64, mechcore_document::pack_rules::TargetPriority>,
+    target_priorities: BTreeMap<u64, mechcore_modpack::pack_rules::TargetPriority>,
     /// Sparse side-table of active per-unit sweep corridor overrides.
     sweep_overrides: BTreeMap<u64, crate::modifier::SweepOverrideSpec>,
     /// Sparse side-table running declarative L3 combat behavior state machines.

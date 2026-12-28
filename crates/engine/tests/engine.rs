@@ -829,7 +829,7 @@ red:
     );
     assert_eq!(
         blue_abyss.skills[0].weapon_layout,
-        mechcore_document::skills::WeaponLayout::Single
+        mechcore_modpack::skills::WeaponLayout::Single
     );
 
     // Blue abyss has no vertical_sweep: its sweep runs horizontally (|dx| >> |dz|).
@@ -958,7 +958,7 @@ red:
     );
     assert_eq!(
         dual_meta.weapon_layout,
-        mechcore_document::skills::WeaponLayout::Single
+        mechcore_modpack::skills::WeaponLayout::Single
     );
     assert!(!dual_meta.preemptive);
 

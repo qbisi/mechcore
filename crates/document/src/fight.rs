@@ -5,9 +5,9 @@
 //! trajectory pins (`ticks`, `hash`). [`project`] extracts the pure layout;
 //! [`parse_yaml`] validates that layout, the outcome invariants, and trajectory.
 
-use crate::ContraptionKind;
 use crate::compile::compile_layout;
 use crate::layout::{BattleSkillEntry, Layout, Side, Standing};
+use mechcore_modpack::ContraptionKind;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 

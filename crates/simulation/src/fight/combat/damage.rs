@@ -726,7 +726,7 @@ impl Simulation {
             .ok_or_else(|| Error::new("a striking skill's owner is absent"))?;
         let (splash_radius, impact) = (skill.splash_radius, skill.attack.impact);
         let attacker = &self.actors[&actor_id];
-        let center_q32 = if impact.origin == mechcore_document::skills::ImpactOrigin::SelfOrigin
+        let center_q32 = if impact.origin == mechcore_modpack::skills::ImpactOrigin::SelfOrigin
             && splash_radius > 0
         {
             (attacker.x_q32, attacker.z_q32)

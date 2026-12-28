@@ -25,6 +25,7 @@ mechabellum-tests = [
     "parallel",
     "mechcore-document/mechabellum-tests",
     "mechcore-engine/mechabellum-tests",
+    "mechcore-modpack/mechabellum-tests",
 ]
 staged-combat-tests = ["mechcore-engine/staged-combat-tests"]
 
@@ -33,6 +34,7 @@ blake3.workspace = true
 mechcore-document = { workspace = true, features = ["archive"] }
 mechcore-engine = { workspace = true, default-features = false, features = ["archive"] }
 mechcore-mcfr = { workspace = true, features = ["archive"] }
+mechcore-modpack = { workspace = true, features = ["archive"] }
 rayon = { workspace = true, optional = true }
 rusqlite = { version = "0.40.2", features = ["bundled", "hooks", "functions"], optional = true }
 serde.workspace = true

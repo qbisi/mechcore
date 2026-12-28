@@ -1335,7 +1335,7 @@ pub(crate) fn unit_death_explosion_radius(
     // 1. Main-skill self-destruct explosion: always detonates.
     if let Some(main) = resolved_slots
         .iter()
-        .find(|s| s.role == mechcore_document::skills::SkillSlotRole::Main)
+        .find(|s| s.role == mechcore_modpack::skills::SkillSlotRole::Main)
         && main.skill.is_self_destruct()
     {
         let splash_cm = (main.skill.impact.splash_radius * 100.0).round() as i64;
@@ -1345,7 +1345,7 @@ pub(crate) fn unit_death_explosion_radius(
     // 2. Extra-skill self-destruct explosion (e.g. a suicide charge tech):
     // detonates on suicide or any non-EMP death (or when EMP-immune).
     if let Some(extra) = resolved_slots.iter().find(|s| {
-        s.role == mechcore_document::skills::SkillSlotRole::Extra && s.skill.is_self_destruct()
+        s.role == mechcore_modpack::skills::SkillSlotRole::Extra && s.skill.is_self_destruct()
     }) {
         if reason == UnitDeathReason::Suicide || !emp_disabled || extra.emp_immune {
             let splash_cm = (extra.skill.impact.splash_radius * 100.0).round() as i64;

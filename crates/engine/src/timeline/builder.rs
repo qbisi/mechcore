@@ -7,7 +7,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::ControlFlow;
 
-use mechcore_document::pack_rules::UnitDomain;
 use mechcore_document::{CompiledCatalog, Layout};
 use mechcore_mcfr::{
     AbortReason, BuffDataKind, BuffDataRef, BuffState, BuildingIdentity, BuildingKind,
@@ -18,6 +17,7 @@ use mechcore_mcfr::{
     ShieldRoundPolicy, ShieldSourceKind, ShieldState, SkillIdentity, TerrainOrigin, TerrainState,
     TransitionEvents, UnitIdentity, UnitOrigin, Visibility, WorldSnapshot,
 };
+use mechcore_modpack::pack_rules::UnitDomain;
 
 use super::deployment::deployments_with;
 use super::keys::{BuffKeyTable, officer_key, production_source_key};

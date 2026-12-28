@@ -9,20 +9,17 @@ rust-version.workspace = true
 default = []
 convert = ["dep:quick-xml"]
 # Pure in-memory `.mpack` ZIP reader (wasm32-compatible, no tempfile/sha2 dependency).
-archive-memory = ["dep:zip"]
-archive = ["archive-memory", "dep:sha2", "dep:tempfile"]
+archive-memory = ["mechcore-modpack/archive-memory"]
+archive = ["archive-memory", "mechcore-modpack/archive"]
 # Opt-in tests that load the external `packs/mechabellum/` ModPack.
-mechabellum-tests = []
+mechabellum-tests = ["mechcore-modpack/mechabellum-tests"]
 
 [dependencies]
-blake3.workspace = true
+mechcore-modpack.workspace = true
 quick-xml = { version = "0.42", features = ["serialize"], optional = true }
 serde.workspace = true
 serde_json.workspace = true
-sha2 = { workspace = true, optional = true }
-tempfile = { workspace = true, optional = true }
 yaml_serde.workspace = true
-zip = { workspace = true, features = ["deflate-flate2-zlib-rs"], optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true

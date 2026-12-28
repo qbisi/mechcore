@@ -1291,7 +1291,7 @@ fn rpc_catalog_export_and_param_validation() {
         cat1["powers"]["sticky_oil_bomb"]["effect"]["category"],
         "terrain"
     );
-    let parsed: mechcore_document::PackRules =
+    let parsed: mechcore_modpack::PackRules =
         serde_json::from_value(cat1.clone()).expect("RPC catalog parses losslessly");
     assert_eq!(parsed.build.as_deref(), Some(mechabellum_build()));
 }

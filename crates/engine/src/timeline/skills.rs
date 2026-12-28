@@ -4,14 +4,14 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use mechcore_document::pack_rules::AttackTiming;
-use mechcore_document::skills::{
-    CadenceGate, SkillDelivery, SkillSlotRole, SkillSpec, SlotScheduling, WeaponLayout,
-};
 use mechcore_document::{CompiledCatalog, Layout};
 use mechcore_mcfr::{
     AttackPhase, EnabledSkill, LiveUnitState, ObjectKind, ObjectRef, ShieldState,
     SkillMachineState, SkillState,
+};
+use mechcore_modpack::pack_rules::AttackTiming;
+use mechcore_modpack::skills::{
+    CadenceGate, SkillDelivery, SkillSlotRole, SkillSpec, SlotScheduling, WeaponLayout,
 };
 use serde::Serialize;
 
@@ -347,7 +347,7 @@ pub(crate) fn resolve_unit_skills(
             let preemptive_duration_ticks = permanent_delay_q32.map_or(0, |delay_q32| {
                 if delay_q32 > 0 {
                     super::ticks_from_seconds(
-                        delay_q32 as f64 / mechcore_document::fixed::Q32_ONE as f64,
+                        delay_q32 as f64 / mechcore_modpack::fixed::Q32_ONE as f64,
                     )
                 } else {
                     0

@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use crate::CompiledCatalog;
-use crate::pack_rules::{PackRules, ResolvedIds, ScalarOrByLevel, decimal_to_q32_trunc};
+use mechcore_modpack::pack_rules::{PackRules, ResolvedIds, ScalarOrByLevel, decimal_to_q32_trunc};
 
 /// Q32.32 unit value (`1.0`).
 const ONE: i64 = 1 << 32;

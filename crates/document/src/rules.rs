@@ -8,8 +8,10 @@
 
 use std::collections::BTreeMap;
 
+use mechcore_modpack::ContraptionKind;
+
 use crate::{
-    CompiledCatalog, ContraptionKind, Position, Region,
+    CompiledCatalog, Position, Region,
     catalog::unit_id_from_type,
     compile::{compile_side_placement, validate_battle_skill_area_by_name},
     economy::Economy,
