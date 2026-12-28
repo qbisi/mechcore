@@ -17,7 +17,7 @@ through `uv run --with`. `check/check-scripts.sh` is POSIX `sh`.
 
 `check/check-scripts.sh` verifies every tracked fight fixture in parallel (or
 only the tracked paths matching optional pathspec arguments) with default
-concurrency capped at `min(nproc, 16)` (overridable via `JOBS` or
+concurrency capped at `min(nproc, 48)` (overridable via `JOBS` or
 `MECHCORE_JOBS`). During staged refactors it also supports `--manifest <file>`
 to require 100% passes on an active subset (such as `check/staged-gate.txt`)
 and `--expect-refused <file> [<pathspec>...]` to assert that every unlisted
