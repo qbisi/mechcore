@@ -8,7 +8,7 @@ const MAX_DEPTH: u8 = 7;
 /// Quadtrees and per-crystal recheck delays for neutral map crystals.
 pub(in crate::fight) struct BuildingCollisions {
     tree: FightQuadtree<usize>,
-    pub(super) damage_tree: FightQuadtree<usize>,
+    pub(in crate::fight) damage_tree: FightQuadtree<usize>,
     delays: BTreeMap<usize, i32>,
     /// Neutral crystals have no recorded identity, but their death cleanup
     /// still runs in the next dead-effect step and holds its finish gate.

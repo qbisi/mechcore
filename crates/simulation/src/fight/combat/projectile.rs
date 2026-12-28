@@ -6,7 +6,7 @@ use super::*;
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct Projectile {
     pub(in crate::fight) id: u64,
-    pub(in crate::fight) hit_buildings: Vec<building_damage::HitBuilding>,
+    pub(in crate::fight) hit_buildings: Vec<crystal_damage::HitBuilding>,
     pub(in crate::fight) team: u32,
     /// Owning attacker that launched this projectile.
     pub(in crate::fight) owner: FightActorRef,

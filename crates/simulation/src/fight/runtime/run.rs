@@ -4,14 +4,14 @@ use std::sync::Arc;
 use super::*;
 
 #[derive(Clone, Copy)]
-pub(super) struct Clock {
+pub(in crate::fight) struct Clock {
     #[cfg(not(target_arch = "wasm32"))]
     inner: std::time::Instant,
 }
 
 impl Clock {
     #[inline]
-    pub(super) fn now() -> Self {
+    pub(in crate::fight) fn now() -> Self {
         Self {
             #[cfg(not(target_arch = "wasm32"))]
             inner: std::time::Instant::now(),
@@ -20,7 +20,7 @@ impl Clock {
 
     #[inline]
     #[cfg_attr(target_arch = "wasm32", allow(clippy::unused_self))]
-    pub(super) fn elapsed(self) -> Duration {
+    pub(in crate::fight) fn elapsed(self) -> Duration {
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.inner.elapsed()
@@ -1094,7 +1094,7 @@ fn execute_into_pipelined<S: FrameSink + Send>(
     }
 }
 
-pub(super) fn fight_ticks() -> u64 {
+pub(in crate::fight) fn fight_ticks() -> u64 {
     FIGHT_TIME_SECONDS
         .saturating_mul(TIME_UNITS_PER_SECOND)
         .div_ceil(LOGIC_TICK_TIME_UNITS)
@@ -1102,7 +1102,7 @@ pub(super) fn fight_ticks() -> u64 {
 
 /// Advances a prepared fight through settlement. A sink or observer can stop
 /// early by returning `true` from `observe`.
-pub(super) fn advance_fight(
+pub(in crate::fight) fn advance_fight(
     simulation: &mut Simulation,
     cancel: Option<&std::sync::atomic::AtomicBool>,
     mut observe: impl FnMut(&Simulation, u32, TransitionEvents, Clock) -> Result<bool>,

@@ -14,28 +14,37 @@ cancellation.
 deterministic core kernel, and extensible combat subsystems:
 
 - **Pre-battle preparation & compilation** (`compiled_catalog`, `rules`, `data`,
-  `layout/`, `modifier/`): compiles read-only world/entity/structure/map specs
-  from `CompiledCatalog`, translates neutral `effects[]` and `UnitFilter`
-  declarations into source-tagged three-channel stat overlays, and validates
-  layouts fail-closed.
-- **Immutable core kernel** (`fight/`): Q32.32 fixed-point and 2D/3D vector
-  math (`math`), formation deployment and initial facing (`deploy`),
-  deterministic spatial quadtrees and target scoring (`search`), motion
-  controllers, 4-tick RVO steering, huge-unit structure pathfinding, and
-  neutral crystal collisions (`motion`, `rvo`, `path_finding`,
-  `building_collide`, `building_damage`), tick scheduling and callback timers
-  (`run`, `timers`), experience/statistics/identity tracking (`experience`,
-  `statistics`, `identities`), streaming observation (`observe`), and zero-tick
-  preview (`preview`).
-- **Extensible combat subsystems & hook points** (`fight/`): lean entity state
-  and unified `Attacker` owner view (`mech`, `attacker`), skill state machines
-  and delivery pipelines (`skill/`, `projectile`, `sweep`, `control`,
-  `underground`), single-pipeline damage resolution (`damage`), reactive
-  damage-pipeline rules, proximity squad-link, and minimal L3 state-machine
-  side tables (`damage_rules`, `squad_link`, `behavior`), timed buff channel,
-  base tower rules, and deployed fortification structures (`buff`, `tower`,
-  `construction`), plus ordered tick-phase and damage/lifecycle hook points
-  where staged capabilities attach via side tables.
+  `layout/`, `modifier/{mod,effects,tests}`): compiles read-only
+  world/entity/structure/map specs from `CompiledCatalog`, translates neutral
+  `effects[]` and `UnitFilter` declarations into source-tagged three-channel
+  stat overlays, and validates layouts fail-closed.
+- **Simulation orchestration & tick pipeline** (`fight/{mod,step}`): core
+  `Simulation` / `Actor` / `ActorMap` state and battle-start assembly (`mod`),
+  plus the ten-stage deterministic tick loop, event ordering, fight-ending
+  drain logic, and settlement (`step`).
+- **L0 immutable core kernel** (`fight/kernel/`): Q32.32 fixed-point and 2D/3D
+  vector math (`math`, `line_range`), deterministic callback timers and object
+  identities (`timers`, `identities`), formation deployment and initial facing
+  (`deploy`), spatial quadtrees and target scoring (`search`), motion
+  controllers, 4-tick RVO steering, huge-unit structure pathfinding,
+  underground state, and neutral crystal collisions/damage (`motion`, `rvo`,
+  `path_finding`, `underground`, `crystal_collide`, `crystal_damage`).
+- **L1 core combat pipeline** (`fight/combat/`): lean entity state and unified
+  `Attacker` owner view (`mech`, `attacker`), skill state machines (`skill/`),
+  delivery pipelines (`projectile`, `sweep`, `control`), single-pipeline damage
+  resolution (`damage`), and unified reactive damage-pipeline rules
+  (`damage_rules`).
+- **L1 battlefield structures & physical entities** (`fight/world/`): base
+  tower rules (`tower`), deployed fortification structures (`construction`),
+  and delayed flank/ambush arrival state (`arrival`).
+- **L1/L3 pluggable side-tables & declarative rules** (`fight/systems/`):
+  timed buff channel (`buff`), proximity squad links (`squad_link`), and
+  minimal L3 state-machine side-table (`behavior`).
+- **Execution loop, snapshots & observation** (`fight/runtime/`): fight runner
+  and recording comparison (`run`), MCFR world/entity snapshot builders
+  (`snapshot`), zero-tick deployment preview (`preview`), streaming observation
+  (`observe`), and experience/statistics accounting (`experience`,
+  `statistics`), plus in-process fight kernel tests under `fight/tests/`.
 - **Optional Cargo features** (all opt-in, `default = []`): `archive` (enables
   on-disk MCFR archive output via `mechcore-mcfr/archive`) and `parallel`
   (enables deterministic Rayon worker parallelism without altering combat

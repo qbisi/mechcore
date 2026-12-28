@@ -46,7 +46,7 @@ pub(crate) struct DeploymentPreview {
 impl DeploymentPreview {
     /// Each member already owns its JSON, including all of its skills.
     /// Serialize the small headers and relations and move the members in.
-    pub(super) fn into_value(mut self) -> Value {
+    pub(in crate::fight) fn into_value(mut self) -> Value {
         let objects = std::mem::take(&mut self.objects)
             .into_iter()
             .map(|mut object| {
