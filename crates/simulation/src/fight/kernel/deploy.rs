@@ -3,17 +3,19 @@
 //! presearch.
 
 use super::*;
-use crate::layout::StructureBlock;
+use crate::layout::{CompiledInterceptorContraption, StructureBlock};
 use crate::rules::CONSTRUCTION_BUILDING_TYPE;
 
-/// Initial map towers and deployed fortification structures plus their
-/// normalized side-table registrations.
+/// Initial map towers, deployed fortification structures, and deployed
+/// interceptor contraptions plus their normalized side-table registrations.
 pub(in crate::fight) struct InitialBuildings {
     pub(in crate::fight) states: Vec<BuildingState>,
     /// Buildings excluded from normal target selection (passive walls).
     pub(in crate::fight) unsearchable: BTreeSet<u64>,
-    /// RVO collider priority of each deployed structure, keyed by building ID.
+    /// RVO collider priority of each deployed fortification structure, keyed by building ID.
     pub(in crate::fight) colliders: BTreeMap<u64, i32>,
+    /// RVO collider priority of each deployed interceptor contraption, keyed by building ID.
+    pub(in crate::fight) interceptor_colliders: BTreeMap<u64, i32>,
     /// Fortification blocks that obstruct enemy line of fire and let friendly
     /// units pass through in RVO.
     pub(in crate::fight) passable_constructions: BTreeSet<u64>,
@@ -49,6 +51,7 @@ struct RawBuilding {
     collision_enabled: bool,
     searchable: bool,
     collider_priority: Option<i32>,
+    interceptor_collider_priority: Option<i32>,
     loss: Option<(u32, u32)>,
     tower_buff: bool,
     enable_block: bool,
@@ -349,6 +352,7 @@ fn map_buildings(
                 collision_enabled: building.collision_enabled,
                 searchable: true,
                 collider_priority: None,
+                interceptor_collider_priority: None,
                 loss: Some((towers.loss_buff(level)?, towers.loss_ticks(level)?)),
                 tower_buff: false,
                 enable_block: false,
@@ -372,11 +376,32 @@ fn structure_building(block: &StructureBlock) -> RawBuilding {
         collision_enabled: true,
         searchable: block.searchable,
         collider_priority: Some(block.collider_priority),
+        interceptor_collider_priority: None,
         loss: None,
         tower_buff: block.tower_buff,
         enable_block: block.enable_block,
         group: Some(block.group),
         exp: block.exp,
+    }
+}
+
+fn interceptor_building(interceptor: &CompiledInterceptorContraption) -> RawBuilding {
+    RawBuilding {
+        team_id: interceptor.team,
+        building_type_id: interceptor.building_type_id,
+        x: interceptor.x,
+        z: interceptor.z,
+        radius: interceptor.radius,
+        life: interceptor.life,
+        collision_enabled: true,
+        searchable: true,
+        collider_priority: None,
+        interceptor_collider_priority: Some(interceptor.collider_priority),
+        loss: None,
+        tower_buff: false,
+        enable_block: false,
+        group: None,
+        exp: interceptor.exp,
     }
 }
 
@@ -510,11 +535,14 @@ fn building_state(building: &RawBuilding, building_id: u64) -> Result<BuildingSt
 pub(in crate::fight) fn initialize_buildings(
     towers: &TowersConfig,
     structures: &[StructureBlock],
+    interceptors: &[CompiledInterceptorContraption],
     tower_levels: &BTreeMap<u32, Vec<u8>>,
 ) -> Result<InitialBuildings> {
     let mut raw = map_buildings(towers, tower_levels)?;
     let tower_count = raw.len();
     raw.extend(structures.iter().map(structure_building));
+    let structure_end = raw.len();
+    raw.extend(interceptors.iter().map(interceptor_building));
 
     let building_key = |building: &RawBuilding| {
         (
@@ -549,6 +577,14 @@ pub(in crate::fight) fn initialize_buildings(
                 .map(|priority| (id_of(building), priority))
         })
         .collect::<BTreeMap<_, _>>();
+    let interceptor_colliders = raw
+        .iter()
+        .filter_map(|building| {
+            building
+                .interceptor_collider_priority
+                .map(|priority| (id_of(building), priority))
+        })
+        .collect::<BTreeMap<_, _>>();
     let passable_constructions = raw
         .iter()
         .filter(|building| building.enable_block)
@@ -573,7 +609,7 @@ pub(in crate::fight) fn initialize_buildings(
             })
         })
         .collect();
-    let construction_blocks = raw[tower_count..]
+    let construction_blocks = raw[tower_count..structure_end]
         .iter()
         .map(id_of)
         .collect::<BTreeSet<_>>();
@@ -594,6 +630,7 @@ pub(in crate::fight) fn initialize_buildings(
         states,
         unsearchable,
         colliders,
+        interceptor_colliders,
         passable_constructions,
         tower_losses,
         tower_buffed_constructions,

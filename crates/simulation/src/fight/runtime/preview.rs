@@ -217,6 +217,12 @@ pub(crate) fn preview(
                 && space_to_q32(s.z) == building.position.z
                 && s.building_type_id == building.building_type_id
         });
+        let interceptor = layout.interceptors.iter().find(|i| {
+            i.team == building.team_id
+                && space_to_q32(i.x) == building.position.x
+                && space_to_q32(i.z) == building.position.z
+                && i.building_type_id == building.building_type_id
+        });
         let (key, kind, index, name) = if let Some(s) = structure {
             let input = if s.team == 0 {
                 &original.blue
@@ -229,6 +235,13 @@ pub(crate) fn preview(
                 "construction",
                 Some(stated.index),
                 stated.type_name.clone(),
+            )
+        } else if let Some(i) = interceptor {
+            (
+                format!("{}/contraption/{}", side(i.team), i.contraption_index),
+                "contraption",
+                Some(i.contraption_index),
+                i.name.clone(),
             )
         } else {
             let name = simulation
@@ -260,13 +273,20 @@ pub(crate) fn preview(
         {
             node.lock_basis = "initial_search_forecast";
         }
+        let interception = interceptor.map(|i| {
+            json!({
+                "attack": i.intercept.attack,
+                "min_range": q(i.intercept.range_min_q32),
+                "max_range": q(i.intercept.range_max_q32),
+            })
+        });
         node.members.push(json!({"building_id":building.building_id,"position":position(building.position,building.team_id),
             "life":building.life,"targetable":building.targetable,
             "attack_damage":attacker.as_ref().map(|a|a.attack_damage),
             "attack_range":attacker.as_ref().map(|a|q(space_to_q32(a.attack_range))),
             "min_range":attacker.as_ref().map(|a|q(space_to_q32(a.min_range))),
             "attack_interval":attacker.as_ref().map(|a|q(a.attack_interval_q32)),
-            "interception":Value::Null}));
+            "interception":interception}));
         if let Some(c) = simulation.constructions.active.get(&building.building_id)
             && let Some(target) = c.skills.main.lock_target
         {
@@ -278,6 +298,44 @@ pub(crate) fn preview(
                 target,
                 simulation.target_in_attack_range(SkillRef::main(owner), target),
             ));
+        }
+    }
+    for missile in &layout.missiles {
+        let key = format!(
+            "{}/contraption/{}",
+            side(missile.team),
+            missile.contraption_index
+        );
+        let node = objects.entry(key.clone()).or_insert_with(|| {
+            object(
+                key.clone(),
+                "contraption",
+                missile.team,
+                Some(missile.contraption_index),
+                missile.name.clone(),
+            )
+        });
+        node.lock_basis = "initial_trigger_forecast";
+        node.members.push(json!({
+            "position": position(
+                QVec3 {
+                    x: missile.x_q32,
+                    y: 0,
+                    z: missile.z_q32,
+                },
+                missile.team,
+            ),
+            "trigger_range": q(missile.trigger_range_q32),
+            "attack_damage": missile.damage,
+            "splash_radius": q(space_to_q32(missile.splash_radius)),
+        }));
+        if let Some(target) = simulation.find_missile_target(
+            missile.team,
+            missile.x_q32,
+            missile.z_q32,
+            missile.trigger_range_q32,
+        ) {
+            edges.push((key, target, true));
         }
     }
     for (source, skill, lock) in attack_owners {
@@ -566,5 +624,115 @@ red:
         assert_eq!(turret.attacks.len(), 1);
         assert_eq!(turret.attacks[0].object, "blue/unit/1");
         assert_eq!(turret.attacks[0].redirected_by, None);
+    }
+}
+
+#[cfg(test)]
+mod contraption_preview_tests {
+    use std::path::Path;
+
+    use mechcore_modpack::{ModPack, pack_rules};
+
+    use super::*;
+
+    #[test]
+    fn preview_includes_missiles_with_trigger_forecast_and_interceptor_ranges() {
+        let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+        let mut pack = ModPack::load(pack_dir).expect("load reference pack");
+        std::sync::Arc::make_mut(&mut pack.rules)
+            .specialists
+            .insert(
+                "boosted_mines".to_owned(),
+                pack_rules::SpecialistSpec {
+                    opening_core_hp: None,
+                    card: None,
+                    economy: None,
+                    filter: None,
+                    deferred: false,
+                    effects: vec![pack_rules::Effect::StatModifiers(
+                        pack_rules::StatModifiersEffect {
+                            mine_damage_rate: Some(pack_rules::ScalarOrByLevel::Scalar(2.0)),
+                            ..pack_rules::StatModifiersEffect::default()
+                        },
+                    )],
+                },
+            );
+        let catalog = crate::SimulationCatalog::from_pack(&pack).expect("reference catalog");
+        let doc = br"kind: layout
+round: 1
+seed: 42
+blue:
+  officers: [boosted_mines]
+  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+  contraptions:
+  - {name: missile, index: 0, position: {x: 0, y: -10}}
+  - {name: missile, index: 1, position: {x: -150, y: -180}}
+  - {name: interceptor, index: 2, position: {x: 5, y: -75}}
+red:
+  units: [{name: guardian, index: 0, position: {x: 0, y: -30}}]
+";
+        let original = catalog.document.parse_layout_yaml(doc).unwrap();
+        let (seed, compiled) =
+            crate::layout::compile_deployment(original.clone(), &catalog, true).unwrap();
+        let result =
+            super::preview(&compiled, &original, &catalog, seed.unwrap_or(1), "layout").unwrap();
+        let by_id = |id: &str| result.objects.iter().find(|o| o.id == id).unwrap();
+
+        let near_missile = by_id("blue/contraption/0");
+        assert_eq!(
+            (
+                near_missile.kind,
+                near_missile.side,
+                near_missile.index,
+                near_missile.lock_basis
+            ),
+            ("contraption", "blue", Some(0), "initial_trigger_forecast")
+        );
+        assert_eq!(near_missile.name, "missile");
+        assert_eq!(near_missile.members.len(), 1);
+        assert_eq!(
+            near_missile.members[0],
+            json!({
+                "position": {"x": 0.0, "y": -10.0, "height": 0.0},
+                "trigger_range": 120.0,
+                "attack_damage": 15_000,
+                "splash_radius": 40.0,
+            })
+        );
+        assert_eq!(near_missile.locks.len(), 1);
+        assert_eq!(near_missile.locks[0].object, "red/unit/0");
+        assert_eq!(
+            (
+                near_missile.locks[0].in_range,
+                near_missile.locks[0].out_of_range
+            ),
+            (1, 0)
+        );
+        assert_eq!(near_missile.attacks.len(), 0);
+        assert!(by_id("red/unit/0").locked_by.iter().any(|edge| {
+            edge.object == "blue/contraption/0" && edge.in_range == 1 && edge.out_of_range == 0
+        }));
+
+        let far_missile = by_id("blue/contraption/1");
+        assert_eq!(far_missile.lock_basis, "initial_trigger_forecast");
+        assert_eq!((far_missile.locks.len(), far_missile.attacks.len()), (0, 0));
+
+        let interceptor = by_id("blue/contraption/2");
+        assert_eq!(
+            (interceptor.kind, interceptor.lock_basis),
+            ("contraption", "none")
+        );
+        assert_eq!(
+            interceptor.members[0]["interception"],
+            json!({"attack": 60_000, "min_range": 25.0, "max_range": 150.0})
+        );
+        assert_eq!((interceptor.locks.len(), interceptor.attacks.len()), (0, 0));
+
+        let tower = result
+            .objects
+            .iter()
+            .find(|o| o.kind == "building")
+            .unwrap();
+        assert_eq!(tower.members[0]["interception"], Value::Null);
     }
 }

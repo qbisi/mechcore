@@ -103,12 +103,17 @@ impl Simulation {
             {
                 continue;
             }
-            let source = self
-                .skill_attacker(
-                    self.skill_at_slot(projectile.owner, usize::from(projectile.skill_slot)),
-                )
-                .ok_or_else(|| Error::new("projectile data source is absent"))?;
-            let (strength, damage) = (source.attack.projectile_strength, source.attack_damage);
+            let (strength, damage) = match &projectile.owner {
+                ProjectileOwner::Actor { owner, skill_slot } => {
+                    let source = self
+                        .skill_attacker(self.skill_at_slot(*owner, usize::from(*skill_slot)))
+                        .ok_or_else(|| Error::new("projectile data source is absent"))?;
+                    (source.attack.projectile_strength, source.attack_damage)
+                }
+                ProjectileOwner::Missile(payload) => {
+                    (world::missile::MISSILE_PROJECTILE_STRENGTH, payload.damage)
+                }
+            };
             if strength <= crystal.strength {
                 return Err(Error::new(format!(
                     "projectile blocked by neutral map crystal is unimplemented (projectile {}, crystal {}, strength {strength} <= {})",

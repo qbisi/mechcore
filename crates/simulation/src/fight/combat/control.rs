@@ -467,6 +467,7 @@ impl Simulation {
         self.add_opponent_actor(unit, team);
         self.joins_side_last(unit_id);
         self.on_squad_link_team_changed(unit_id, old_team, team)?;
+        self.on_interceptor_team_changed(unit_id, team);
         let main = &self.actors[&unit_id].skills.main;
         let mut locked: Vec<_> = (0..main.group_size().max(1))
             .map(|offset| (SkillRef::main(unit), offset))

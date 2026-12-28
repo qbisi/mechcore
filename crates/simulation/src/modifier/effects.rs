@@ -12,9 +12,9 @@ use mechcore_modpack::{
     fixed::Q32_ONE,
     pack_rules::{
         DamageRuleAction, DamageRuleEffect, DamageRuleGuard, DamageRuleTrigger, EffectCondition,
-        EffectSkillScope, ModifierScope, ScalarOrByLevel, SquadLinkEffect, SquadLinkMode,
-        StatModifiersEffect, SweepOverrideEffect, TargetPriority, TargetingRuleEffect,
-        decimal_to_q32_trunc,
+        EffectSkillScope, InterceptMissileEffect, InterceptSpec, ModifierScope, ScalarOrByLevel,
+        SquadLinkEffect, SquadLinkMode, StatModifiersEffect, SweepOverrideEffect, TargetPriority,
+        TargetingRuleEffect, decimal_to_q32_trunc,
     },
 };
 
@@ -882,6 +882,107 @@ impl CompiledSquadLink {
     }
 }
 
+/// Quantized Q32.32 anti-missile interception parameters shared by interceptor
+/// contraptions and unit `intercept_missile` technologies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CompiledInterceptConfig {
+    pub(crate) attack: i64,
+    pub(crate) decline_step: i64,
+    pub(crate) lower_limit_attack: i64,
+    pub(crate) rise_step: i64,
+    pub(crate) range_min_q32: i64,
+    pub(crate) range_max_q32: i64,
+    pub(crate) prepare_time_q32: i64,
+    pub(crate) reset_time_q32: i64,
+    pub(crate) cooling_time_q32: i64,
+    pub(crate) rise_interval_q32: i64,
+    pub(crate) probability_q32: i64,
+}
+
+impl CompiledInterceptConfig {
+    /// Validates and quantizes one [`InterceptSpec`] into Q32.32 fixed-point
+    /// runtime parameters.
+    pub(crate) fn compile(spec: &InterceptSpec) -> std::result::Result<Self, String> {
+        spec.validate("intercept")?;
+        let _attack_q32 = spec
+            .attack
+            .checked_mul(Q32_ONE)
+            .ok_or_else(|| "intercept attack overflows Q32.32".to_owned())?;
+        let range_min_q32 = decimal_to_q32_trunc(spec.range_min)?;
+        let range_max_q32 = decimal_to_q32_trunc(spec.range_max)?;
+        let prepare_time_q32 = decimal_to_q32_trunc(spec.prepare_time)?;
+        let interval_q32 = decimal_to_q32_trunc(spec.interval)?;
+        let reset_time_q32 = interval_q32.saturating_sub(prepare_time_q32).max(0);
+        let cooling_time_q32 = decimal_to_q32_trunc(spec.cooling_time)?;
+        let rise_interval_q32 = decimal_to_q32_trunc(spec.rise_interval)?;
+        let decline_q32 = decimal_to_q32_trunc(spec.decline)?;
+        let lower_limit_q32 = decimal_to_q32_trunc(spec.lower_limit)?;
+        let rise_q32 = decimal_to_q32_trunc(spec.rise)?;
+        let probability_q32 = decimal_to_q32_trunc(spec.probability)?;
+        let scale = |rate_q32: i64| -> std::result::Result<i64, String> {
+            let scaled = (i128::from(spec.attack) * i128::from(rate_q32)) >> 32;
+            i64::try_from(scaled).map_err(|_| "intercept attack scaling overflows i64".to_owned())
+        };
+        let decline_step = scale(decline_q32)?;
+        let lower_limit_attack = scale(lower_limit_q32)?.max(1);
+        let rise_step = scale(rise_q32)?;
+        Ok(Self {
+            attack: spec.attack,
+            decline_step,
+            lower_limit_attack,
+            rise_step,
+            range_min_q32,
+            range_max_q32,
+            prepare_time_q32,
+            reset_time_q32,
+            cooling_time_q32,
+            rise_interval_q32,
+            probability_q32,
+        })
+    }
+}
+
+/// Compiled unit `intercept_missile` effect prior to technology source binding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CompiledInterceptMissile {
+    pub(crate) intercept: CompiledInterceptConfig,
+    pub(crate) weapon_count: u32,
+    pub(crate) preemptive: bool,
+}
+
+/// Source-bound unit anti-missile interception descriptor registered into
+/// `InterceptorSystem` per formation member.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BoundUnitInterceptor {
+    pub(crate) source_id: i32,
+    pub(crate) emp_immune: bool,
+    pub(crate) intercept: CompiledInterceptConfig,
+    pub(crate) weapon_count: u32,
+    pub(crate) preemptive: bool,
+}
+
+impl CompiledInterceptMissile {
+    /// Validates and quantizes one [`InterceptMissileEffect`].
+    pub(crate) fn compile(effect: &InterceptMissileEffect) -> std::result::Result<Self, String> {
+        effect.validate("intercept_missile")?;
+        Ok(Self {
+            intercept: CompiledInterceptConfig::compile(&effect.intercept)?,
+            weapon_count: effect.weapon_count,
+            preemptive: effect.preemptive,
+        })
+    }
+
+    pub(crate) const fn bind(self, source_id: i32, emp_immune: bool) -> BoundUnitInterceptor {
+        BoundUnitInterceptor {
+            source_id,
+            emp_immune,
+            intercept: self.intercept,
+            weapon_count: self.weapon_count,
+            preemptive: self.preemptive,
+        }
+    }
+}
+
 /// Compiled equipment stat-modifier entry preserving scope, exclusion, and condition.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CompiledEquipmentStat {
@@ -892,17 +993,18 @@ pub(crate) struct CompiledEquipmentStat {
 }
 
 /// Compiled specialist stat-modifier entry separating unit overlays from
-/// side-wide flank travel-time scaling.
+/// side-wide flank travel-time and mine-damage scaling.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct CompiledSpecialistStat {
     pub(crate) modifier: CompiledStatModifier,
     pub(crate) flank_travel_time_rate: i64,
+    pub(crate) mine_damage_rate: i64,
 }
 
 impl CompiledStatModifier {
     /// Compiles one [`StatModifiersEffect`] for unit technologies or facility
     /// actions, failing closed on non-self scopes, conditions, exclusions,
-    /// side-wide travel-time scaling, or unsupported stat fields.
+    /// side-wide tactical scaling, or unsupported stat fields.
     pub(crate) fn compile(effect: &StatModifiersEffect) -> std::result::Result<Self, String> {
         reject_non_self_scope_and_condition(effect)?;
         if effect.flank_travel_time_rate.is_some() {
@@ -911,12 +1013,18 @@ impl CompiledStatModifier {
                     .to_owned(),
             );
         }
+        if effect.mine_damage_rate.is_some() {
+            return Err(
+                "mine damage rate modification is only supported on side-wide specialists"
+                    .to_owned(),
+            );
+        }
         compile_unit_fields(effect)
     }
 
     /// Compiles one [`StatModifiersEffect`] for a side-wide specialist or chain
-    /// facility upgrade, permitting scalar `flank_travel_time_rate` alongside
-    /// unit stat modifiers.
+    /// facility upgrade, permitting scalar `flank_travel_time_rate` and
+    /// `mine_damage_rate` alongside unit stat modifiers.
     pub(crate) fn compile_for_specialist(
         effect: &StatModifiersEffect,
     ) -> std::result::Result<CompiledSpecialistStat, String> {
@@ -939,10 +1047,29 @@ impl CompiledStatModifier {
                 );
             }
         };
+        let mine_damage_rate = match &effect.mine_damage_rate {
+            None => 0,
+            Some(ScalarOrByLevel::Scalar(value)) => {
+                let raw = decimal_to_q32_trunc(*value)?;
+                if Q32_ONE.saturating_add(raw) <= 0 {
+                    return Err(format!(
+                        "mine_damage_rate {value} reduces mine damage to zero or below"
+                    ));
+                }
+                raw
+            }
+            Some(ScalarOrByLevel::ByLevel(_)) => {
+                return Err(
+                    "per-level mine_damage_rate is not supported on side-wide specialists"
+                        .to_owned(),
+                );
+            }
+        };
         let modifier = compile_unit_fields(effect)?;
         Ok(CompiledSpecialistStat {
             modifier,
             flank_travel_time_rate,
+            mine_damage_rate,
         })
     }
 
@@ -953,6 +1080,9 @@ impl CompiledStatModifier {
     ) -> std::result::Result<CompiledEquipmentStat, String> {
         if effect.flank_travel_time_rate.is_some() {
             return Err("flank travel time modification is not supported on equipments".to_owned());
+        }
+        if effect.mine_damage_rate.is_some() {
+            return Err("mine damage rate modification is not supported on equipments".to_owned());
         }
         if effect.exclude_equipment.is_some() && effect.scope.is_self() {
             return Err(

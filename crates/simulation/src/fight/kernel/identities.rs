@@ -46,9 +46,11 @@ impl Simulation {
     }
 
     fn seed_building_identities(&mut self, layout: &CompiledLayout) {
-        let (towers, blocks) = self
-            .buildings
-            .split_at(self.buildings.len() - layout.structures.len());
+        let deployed_count = layout.structures.len() + layout.interceptors.len();
+        let tower_count = self.buildings.len() - deployed_count;
+        let towers = &self.buildings[..tower_count];
+        let blocks = &self.buildings[tower_count..tower_count + layout.structures.len()];
+        let interceptors = &self.buildings[tower_count + layout.structures.len()..];
         let ids = &mut self.manifest.buildings;
         for tower in towers {
             ids.push(BuildingIdentity {
@@ -100,6 +102,17 @@ impl Simulation {
             }
             group.members = slots;
             ids.push(group);
+        }
+        for (state, spec) in interceptors.iter().zip(&layout.interceptors) {
+            ids.push(BuildingIdentity {
+                building_type_id: state.building_type_id,
+                kind: BuildingKind::Interceptor {
+                    contraption_index: spec.contraption_index,
+                },
+                members: vec![state.building_id],
+                name: spec.name.clone(),
+                team_id: state.team_id,
+            });
         }
         ids.sort_by_key(|entry| entry.members.iter().min().copied());
     }

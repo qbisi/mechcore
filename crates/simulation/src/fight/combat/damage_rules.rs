@@ -796,7 +796,7 @@ impl Simulation {
                         (actor.x_q32, actor.z_q32, actor.rules.collision_radius())
                     }
                     FightActorRef::Building(id) => {
-                        if !self.is_construction(candidate) {
+                        if !self.is_deployed_building(candidate) {
                             continue;
                         }
                         let Some(building) = self.buildings.iter().find(|b| {
