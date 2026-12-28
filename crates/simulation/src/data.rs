@@ -922,14 +922,12 @@ impl Stats {
     }
 
     /// Increments the main skill's kill count and refreshes derived stats.
-    #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(crate) fn add_kill(&mut self, rules: &UnitConfig) -> Result<()> {
         self.kills = self.kills.saturating_add(1);
         self.refresh(rules)
     }
 
     /// Resets the kill count to zero and refreshes derived stats.
-    #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(crate) fn clear_kills(&mut self, rules: &UnitConfig) -> Result<()> {
         if self.kills == 0 {
             return Ok(());

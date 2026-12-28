@@ -46,6 +46,7 @@ mod damage;
 mod deploy;
 mod experience;
 mod identities;
+mod kills;
 mod line_range;
 mod math;
 mod mech;
@@ -513,6 +514,8 @@ struct Simulation {
     buildings_query_alive: BTreeSet<u64>,
     /// Per-unit and per-formation battle statistics counters.
     statistics: statistics::StatisticsSystem,
+    /// Per-target attacker tracking for damage-per-kill scaling.
+    kills: kills::KillCounts,
     /// Formation experience state, per-target attacker lists, and building bounties.
     exp: experience::ExpSystem,
     /// Document catalog used for reactor damage scoring without thread-local lookups.
@@ -614,6 +617,7 @@ impl Simulation {
             initialize_actors_with_record_positions(layout, configs, &document, seed)?;
         let super_deployment = super_deployment::SuperDeploymentSystem::enter(
             &mut actors,
+            &layout.travel_time_rates,
             catalog.config.super_deployment,
         );
         let InitialBuildings {
@@ -692,6 +696,7 @@ impl Simulation {
             },
             buffs: buff::BuffState::default(),
             statistics: statistics::StatisticsSystem::default(),
+            kills: kills::KillCounts::default(),
             exp: experience::ExpSystem::new(experience, building_exp),
             document,
             team_change_epoch: 0,
@@ -1479,6 +1484,7 @@ impl Simulation {
         self.settle_intervals_if_finishing();
         if self.ready_to_finish() {
             self.prune_experience();
+            self.clear_kills()?;
             self.score_the_fight()?;
         }
         Ok(())
@@ -1504,6 +1510,7 @@ impl Simulation {
         let mut ignored = Vec::new();
         self.clear_buffs_as_the_fight_ends(&mut ignored)?;
         self.prune_experience();
+        self.clear_kills()?;
         self.score_the_fight()
     }
 

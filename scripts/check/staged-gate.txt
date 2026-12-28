@@ -12,8 +12,8 @@
 # - Root `tests/` stays 100% untouched (`git diff pre-refactor-baseline -- tests/`
 #   must remain empty).
 #
-# Phase 1 + Wave 2 active scope (510 fights = 7 tests/corpus/* + 92 tests/mechanics/* + 411 tests/units/*;
-# 872 deferred fights; 2 non-fight layout probes excluded):
+# Phase 1 + Wave 2 + Wave 3A active scope (552 fights = 21 tests/corpus/* + 119 tests/mechanics/* + 412 tests/units/*;
+# 830 deferred fights; 2 non-fight layout probes excluded):
 #   - 33/33 deployable basic units (all standard layouts + base regressions)
 #   - 65 pure-stat technologyDatas + 8 splashTechnologies (high_explosive_ammo)
 #   - 12 pure-stat equipments (11 unconditional equipmentDatas + explosive_ammo)
@@ -23,15 +23,32 @@
 #   - Wave 2A: delayed flank/ambush deployment travel (travelling) via world.super_deployment
 #   - Wave 2A: facility actions (energy_tower_skills: enhanced_range, high_mobility, economy no-ops)
 #   - Wave 2B: deployed structures / fortifications (defensive_wall, anti_armor_turret, rapid_fire_turret)
+#   - Wave 3A: specialists (103/105), chain facility upgrades (blueprints), quick_teleport, berserk_rhino (KillCounts),
+#              vanguard_module (unit_squad_count_le), dominator_module (other_allies aura), deployment_module (free_redeploy)
 tests/corpus/134259672-r1.yaml
+tests/corpus/134260717-r1.yaml
+tests/corpus/134265566-r1.yaml
+tests/corpus/134266831-r1.yaml
+tests/corpus/134266831-r3.yaml
+tests/corpus/134520979-r2.yaml
+tests/corpus/201370830-r1.yaml
 tests/corpus/201371791-r1.yaml
+tests/corpus/201372157-r2.yaml
+tests/corpus/201373545-r1.yaml
+tests/corpus/201377411-r2.yaml
 tests/corpus/268447927-r1.yaml
+tests/corpus/268487043-r4.yaml
 tests/corpus/67152171-r1.yaml
 tests/corpus/67156074-r2.yaml
 tests/corpus/67156074-r5.yaml
+tests/corpus/67158166-r1.yaml
+tests/corpus/67159970-r2.yaml
+tests/corpus/67160345-r1.yaml
 tests/corpus/67160729-r1.yaml
+tests/corpus/67260372-r4.yaml
 tests/mechanics/constructions/anti-armor-advance-team-not-old.yaml
 tests/mechanics/constructions/anti-armor-arclights.yaml
+tests/mechanics/constructions/anti-armor-beside-officers.yaml
 tests/mechanics/constructions/anti-armor-faces-delivered-squad-mirrored.yaml
 tests/mechanics/constructions/anti-armor-faces-delivered-squad-moved.yaml
 tests/mechanics/constructions/anti-armor-faces-delivered-squad.yaml
@@ -60,6 +77,7 @@ tests/mechanics/constructions/wall-splash-behind.yaml
 tests/mechanics/constructions/wall-splash-line.yaml
 tests/mechanics/constructions/wall-splash.yaml
 tests/mechanics/constructions/wall-weapon-group.yaml
+tests/mechanics/control/controlled-ordinary-equipment.yaml
 tests/mechanics/control/explosive-ammo-crawlers.yaml
 tests/mechanics/damage/assault-mode.yaml
 tests/mechanics/damage/explosive-ammo-arclight.yaml
@@ -72,25 +90,50 @@ tests/mechanics/damage/high-explosive-ammo-tarantula.yaml
 tests/mechanics/damage/high-explosive-ammo-war_factory.yaml
 tests/mechanics/damage/high-explosive-ammo-wasp.yaml
 tests/mechanics/damage/high-explosive-ammo-wraith.yaml
+tests/mechanics/damage/improved-overlord.yaml
+tests/mechanics/damage/improved-tarantula.yaml
+tests/mechanics/modifiers/dominator-module.yaml
 tests/mechanics/modifiers/far-control.yaml
+tests/mechanics/modifiers/firepower-officer.yaml
 tests/mechanics/modifiers/firepower.yaml
+tests/mechanics/modifiers/heavy-armor-officer.yaml
 tests/mechanics/modifiers/heavy-armor.yaml
 tests/mechanics/modifiers/laser-sights-far.yaml
 tests/mechanics/modifiers/laser-sights.yaml
+tests/mechanics/modifiers/marksman-2-rate.yaml
 tests/mechanics/modifiers/marksman-2.yaml
 tests/mechanics/modifiers/marksman-3.yaml
 tests/mechanics/modifiers/officer-composition-none.yaml
+tests/mechanics/modifiers/officer-composition-once.yaml
+tests/mechanics/modifiers/officer-composition-twice.yaml
+tests/mechanics/modifiers/officer-exp-rate-arclight.yaml
+tests/mechanics/modifiers/officer-exp-rate-marksman.yaml
 tests/mechanics/modifiers/officer-exp-rate-none.yaml
+tests/mechanics/modifiers/officer-impair-once.yaml
+tests/mechanics/modifiers/officer-impair-twice.yaml
+tests/mechanics/modifiers/officer-kills-assist.yaml
+tests/mechanics/modifiers/officer-kills-crawlers.yaml
+tests/mechanics/modifiers/officer-kills-others.yaml
+tests/mechanics/modifiers/officer-life-rate.yaml
 tests/mechanics/modifiers/officer-range-none.yaml
+tests/mechanics/modifiers/officer-range-value.yaml
+tests/mechanics/modifiers/officer-speed-once.yaml
+tests/mechanics/modifiers/officer-speed-twice.yaml
 tests/mechanics/modifiers/targeting-ranged-none.yaml
+tests/mechanics/modifiers/targeting-ranged.yaml
 tests/mechanics/modifiers/technology-elite-marksman.yaml
 tests/mechanics/modifiers/technology-exp-rate.yaml
 tests/mechanics/modifiers/technology-interval-clean.yaml
 tests/mechanics/modifiers/technology-interval-value.yaml
+tests/mechanics/modifiers/technology-range.yaml
 tests/mechanics/modifiers/two-items.yaml
+tests/mechanics/modifiers/vanguard-module-active.yaml
+tests/mechanics/modifiers/vanguard-module-inactive.yaml
 tests/mechanics/movement/arrives.yaml
 tests/mechanics/movement/energy-tower-skills.yaml
 tests/mechanics/movement/flank-facing.yaml
+tests/mechanics/movement/officers-and-equipment.yaml
+tests/mechanics/movement/quick-teleport.yaml
 tests/mechanics/movement/struck-while-travelling.yaml
 tests/mechanics/movement/technologies.yaml
 tests/mechanics/settlement/towers-torn-down-stand-in-the-solve.yaml
@@ -234,6 +277,7 @@ tests/units/hacker/m5-rotated-1787720817.yaml
 tests/units/hacker/m5-rotated-4242.yaml
 tests/units/hacker/m6-formations-1787720817.yaml
 tests/units/hacker/m6-formations-4242.yaml
+tests/units/hacker/warm-up-reads-unreduced-damage.yaml
 tests/units/hound/m1-mirror-1787720817.yaml
 tests/units/hound/m1-mirror-4242.yaml
 tests/units/hound/m2-rhino-1787720817.yaml

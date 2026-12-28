@@ -1,13 +1,15 @@
 //! Pre-battle modifier compilation for unit technologies, equipments,
-//! facility actions, and economy-only specialists from `ModPack` v2
-//! [`CompiledCatalog`].
+//! specialists, chain facility upgrades, and facility actions from `ModPack`
+//! v2 [`CompiledCatalog`].
 //!
-//! Supported pure-stat modifiers compile directly into [`Entry`] overlay
-//! corrections and [`ExperienceRate`] multipliers. Economy-only specialists
-//! and facility actions with empty `effects[]` compile as combat no-ops.
-//! Every deferred effect primitive, extra skill-slot technology,
-//! behavior-bound modifier, or combat specialist fails closed with a crisp
-//! reason.
+//! Supported pure-stat modifiers, conditional self-modifiers, allied-aura
+//! equipment modifiers, per-kill damage scaling, and flank travel-time scaling
+//! compile directly into [`Entry`] overlay corrections, [`ExperienceRate`]
+//! multipliers, and side-wide travel-time rates. Economy-only specialists,
+//! economy-only facility actions, and `free_redeploy` deployment traits compile
+//! as combat no-ops. Every deferred effect primitive, extra skill-slot
+//! technology, behavior-bound modifier, or contraption-stat specialist fails
+//! closed with a crisp reason.
 
 mod effects;
 
@@ -15,7 +17,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mechcore_document::{
     CompiledCatalog,
-    pack_rules::{Effect, UnitFilter},
+    fixed::Q32_ONE,
+    pack_rules::{DeploymentTraitKind, Effect, EffectCondition, UnitFilter},
     skills::SlotUnlock,
 };
 
@@ -27,8 +30,12 @@ use crate::{
 
 use effects::CompiledStatModifier;
 
-/// Overlay source tag written by unit technologies and equipments.
+/// Overlay source tag written by unit technologies, equipments, specialists,
+/// chain facility upgrades, and facility actions.
 pub(crate) const MODIFIER_SOURCE: &str = "Modifier";
+
+/// Overlay source tag written by side-wide allied-aura equipment modifiers.
+pub(crate) const RELATED_SOURCE: &str = "RelatedEquipment";
 
 #[derive(Debug, Clone)]
 struct CompiledTechnology {
@@ -39,16 +46,39 @@ struct CompiledTechnology {
 }
 
 #[derive(Debug, Clone)]
+struct AlliedAura {
+    exclude_equipment_id: Option<i32>,
+    condition: Option<EffectCondition>,
+    modifier: CompiledStatModifier,
+}
+
+#[derive(Debug, Clone, Default)]
+struct CompiledEquipmentBody {
+    self_modifiers: Vec<(Option<EffectCondition>, CompiledStatModifier)>,
+    allied_auras: Vec<AlliedAura>,
+    free_redeploy: bool,
+}
+
+#[derive(Debug, Clone)]
 struct CompiledEquipment {
     #[cfg(all(test, feature = "mechabellum-tests"))]
     slug: String,
     filter: Option<UnitFilter>,
-    outcome: std::result::Result<Vec<CompiledStatModifier>, String>,
+    outcome: std::result::Result<CompiledEquipmentBody, String>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct CompiledSpecialistBody {
+    unit_modifiers: Vec<CompiledStatModifier>,
+    flank_travel_time_rate: i64,
 }
 
 #[derive(Debug, Clone)]
 struct CompiledSpecialist {
-    outcome: std::result::Result<(), String>,
+    #[cfg(all(test, feature = "mechabellum-tests"))]
+    slug: String,
+    filter: Option<UnitFilter>,
+    outcome: std::result::Result<CompiledSpecialistBody, String>,
 }
 
 #[derive(Debug, Clone)]
@@ -71,7 +101,8 @@ pub(crate) struct ModifierTable {
 }
 
 impl ModifierTable {
-    /// Compiles all technologies, equipments, and specialists declared by `doc`.
+    /// Compiles all technologies, equipments, specialists, chain facility
+    /// upgrades, and facility actions declared by `doc`.
     pub(crate) fn from_document(doc: &CompiledCatalog) -> Self {
         let mut technologies = BTreeMap::new();
         for (unit_slug, unit) in &doc.rules.units {
@@ -116,7 +147,11 @@ impl ModifierTable {
             let Some(&equip_id) = doc.ids.equipments.get(slug) else {
                 continue;
             };
-            let outcome = compile_effect_list(&format!("equipment {slug:?}"), &equip.effects);
+            let outcome = compile_equipment_effects(
+                &format!("equipment {slug:?}"),
+                &equip.effects,
+                &doc.ids.equipments,
+            );
             equipments.insert(
                 equip_id,
                 CompiledEquipment {
@@ -128,34 +163,7 @@ impl ModifierTable {
             );
         }
 
-        let mut specialists = BTreeMap::new();
-        for (slug, spec) in &doc.rules.specialists {
-            let Some(&spec_id) = doc.ids.specialists.get(slug) else {
-                continue;
-            };
-            let outcome = if spec.effects.is_empty() {
-                Ok(())
-            } else {
-                Err(format!(
-                    "specialist {slug:?} applies combat effects that are not enabled \
-                     in this simulator stage"
-                ))
-            };
-            specialists.insert(spec_id, CompiledSpecialist { outcome });
-        }
-        // Chain facility upgrades expand into implicit officer IDs in `SidePlan`;
-        // refuse them here as defense-in-depth alongside blueprint rejection.
-        for (slug, &officer_id) in &doc.ids.facility_upgrade_officers {
-            specialists.insert(
-                officer_id,
-                CompiledSpecialist {
-                    outcome: Err(format!(
-                        "facility upgrade {slug:?} is not enabled in this simulator stage"
-                    )),
-                },
-            );
-        }
-
+        let specialists = compile_specialists(doc);
         let facility_actions = compile_facility_actions(doc);
 
         Self {
@@ -166,17 +174,15 @@ impl ModifierTable {
         }
     }
 
-    /// Validates that specialist `specialist_id` is an economy-only combat no-op.
+    /// Validates that specialist or chain facility upgrade `specialist_id` is
+    /// supported in this stage.
     pub(crate) fn check_specialist(&self, specialist_id: i32) -> Result<()> {
         let Some(entry) = self.specialists.get(&specialist_id) else {
             return Err(Error::new(format!(
                 "specialist {specialist_id} is not defined in the loaded catalog"
             )));
         };
-        match &entry.outcome {
-            Ok(()) => Ok(()),
-            Err(reason) => Err(Error::new(reason)),
-        }
+        entry.outcome.as_ref().map(|_| ()).map_err(Error::new)
     }
 
     /// Validates that researched technology `tech_id` is supported in this stage.
@@ -197,6 +203,72 @@ impl ModifierTable {
             )));
         };
         entry.outcome.as_ref().map(|_| ()).map_err(Error::new)
+    }
+
+    /// Returns the combined side-wide flank travel-time rate (Q32.32) for
+    /// `specialist_ids`.
+    pub(crate) fn flank_travel_time_rate(&self, specialist_ids: &[i32]) -> Result<i64> {
+        let mut total = 0_i64;
+        for &specialist_id in specialist_ids {
+            let Some(entry) = self.specialists.get(&specialist_id) else {
+                return Err(Error::new(format!(
+                    "specialist {specialist_id} is not defined in the loaded catalog"
+                )));
+            };
+            let body = entry.outcome.as_ref().map_err(Error::new)?;
+            total = total.saturating_add(body.flank_travel_time_rate);
+        }
+        if Q32_ONE.saturating_add(total) <= 0 {
+            return Err(Error::new(
+                "combined flank travel time rate reduces travel duration to zero or below",
+            ));
+        }
+        Ok(total)
+    }
+
+    /// Evaluates active specialists and expanded chain facility upgrades for a
+    /// unit matching `rules` at `level`, appending overlay entries and updating
+    /// formation-level `exp_rate`.
+    pub(crate) fn apply_specialists(
+        &self,
+        specialist_ids: &[i32],
+        rules: &UnitConfig,
+        level: i64,
+        out: &mut Vec<(Channel, Entry)>,
+        exp_rate: &mut ExperienceRate,
+    ) -> Result<()> {
+        let category = rules.category();
+        for &specialist_id in specialist_ids {
+            let Some(entry) = self.specialists.get(&specialist_id) else {
+                return Err(Error::new(format!(
+                    "specialist {specialist_id} is not defined in the loaded catalog"
+                )));
+            };
+            let body = entry.outcome.as_ref().map_err(Error::new)?;
+            if body.unit_modifiers.is_empty()
+                || entry
+                    .filter
+                    .as_ref()
+                    .is_some_and(|filter| !filter.matches(&category))
+            {
+                continue;
+            }
+            let mut raw = Vec::new();
+            for modifier in &body.unit_modifiers {
+                modifier.evaluate(level, &mut raw, exp_rate);
+            }
+            out.extend(raw.into_iter().map(|(channel, index, correction)| {
+                (
+                    channel,
+                    Entry {
+                        index,
+                        source: MODIFIER_SOURCE.into(),
+                        correction,
+                    },
+                )
+            }));
+        }
+        Ok(())
     }
 
     /// Evaluates researched technologies belonging to `unit_slug` at `level`,
@@ -238,10 +310,12 @@ impl ModifierTable {
     }
 
     /// Evaluates worn equipments for a unit matching `rules` at `level`,
-    /// appending overlay entries and updating `exp_rate`.
+    /// gating conditional modifiers on `same_type_count` and appending overlay
+    /// entries and updating `exp_rate`.
     pub(crate) fn apply_equipments(
         &self,
         equip_ids: &[i32],
+        same_type_count: usize,
         rules: &UnitConfig,
         level: i64,
         out: &mut Vec<(Channel, Entry)>,
@@ -254,7 +328,7 @@ impl ModifierTable {
                     "equipment {equip_id} is not defined in the loaded catalog"
                 )));
             };
-            let modifiers = entry.outcome.as_ref().map_err(Error::new)?;
+            let body = entry.outcome.as_ref().map_err(Error::new)?;
             if entry
                 .filter
                 .as_ref()
@@ -263,8 +337,10 @@ impl ModifierTable {
                 continue;
             }
             let mut raw = Vec::new();
-            for modifier in modifiers {
-                modifier.evaluate(level, &mut raw, exp_rate);
+            for (condition, modifier) in &body.self_modifiers {
+                if condition_holds(condition.as_ref(), same_type_count) {
+                    modifier.evaluate(level, &mut raw, exp_rate);
+                }
             }
             out.extend(raw.into_iter().map(|(channel, index, correction)| {
                 (
@@ -276,6 +352,52 @@ impl ModifierTable {
                     },
                 )
             }));
+        }
+        Ok(())
+    }
+
+    /// Evaluates side-wide allied-aura equipment modifiers emitted by all
+    /// deployed formations on a side onto one formation wearing `own_equipment`.
+    pub(crate) fn apply_related_equipments(
+        &self,
+        side_equipments: &[(usize, &[i32])],
+        own_equipment: &[i32],
+        level: i64,
+        out: &mut Vec<(Channel, Entry)>,
+        exp_rate: &mut ExperienceRate,
+    ) -> Result<()> {
+        for &(wearer_count, worn) in side_equipments {
+            for &equip_id in worn {
+                let Some(entry) = self.equipments.get(&equip_id) else {
+                    return Err(Error::new(format!(
+                        "equipment {equip_id} is not defined in the loaded catalog"
+                    )));
+                };
+                let body = entry.outcome.as_ref().map_err(Error::new)?;
+                for aura in &body.allied_auras {
+                    if !condition_holds(aura.condition.as_ref(), wearer_count) {
+                        continue;
+                    }
+                    if aura
+                        .exclude_equipment_id
+                        .is_some_and(|exclude_id| own_equipment.contains(&exclude_id))
+                    {
+                        continue;
+                    }
+                    let mut raw = Vec::new();
+                    aura.modifier.evaluate(level, &mut raw, exp_rate);
+                    out.extend(raw.into_iter().map(|(channel, index, correction)| {
+                        (
+                            channel,
+                            Entry {
+                                index,
+                                source: RELATED_SOURCE.into(),
+                                correction,
+                            },
+                        )
+                    }));
+                }
+            }
         }
         Ok(())
     }
@@ -336,11 +458,22 @@ impl ModifierTable {
             .collect()
     }
 
-    /// Iterates `(equip_id, slug)` for every supported pure-stat equipment in
-    /// this catalog (for catalog-driven tests).
+    /// Iterates `(equip_id, slug)` for every supported equipment in this
+    /// catalog (for catalog-driven tests).
     #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(crate) fn supported_equipments(&self) -> Vec<(i32, &str)> {
         self.equipments
+            .iter()
+            .filter(|(_, entry)| entry.outcome.is_ok())
+            .map(|(&id, entry)| (id, entry.slug.as_str()))
+            .collect()
+    }
+
+    /// Iterates `(specialist_id, slug)` for every supported specialist and
+    /// chain facility upgrade in this catalog (for catalog-driven tests).
+    #[cfg(all(test, feature = "mechabellum-tests"))]
+    pub(crate) fn supported_specialists(&self) -> Vec<(i32, &str)> {
+        self.specialists
             .iter()
             .filter(|(_, entry)| entry.outcome.is_ok())
             .map(|(&id, entry)| (id, entry.slug.as_str()))
@@ -357,6 +490,149 @@ impl ModifierTable {
             .map(|(&id, entry)| (id, entry.slug.as_str(), entry.fight_visible))
             .collect()
     }
+}
+
+fn condition_holds(condition: Option<&EffectCondition>, same_type_count: usize) -> bool {
+    match condition {
+        None => true,
+        Some(EffectCondition::UnitSquadCountLe { max_squads }) => {
+            usize::try_from(*max_squads).is_ok_and(|max| same_type_count <= max)
+        }
+    }
+}
+
+fn compile_specialists(doc: &CompiledCatalog) -> BTreeMap<i32, CompiledSpecialist> {
+    let mut specialists = BTreeMap::new();
+    for (slug, spec) in &doc.rules.specialists {
+        let Some(&spec_id) = doc.ids.specialists.get(slug) else {
+            continue;
+        };
+        let outcome = compile_specialist_effects(&format!("specialist {slug:?}"), &spec.effects);
+        specialists.insert(
+            spec_id,
+            CompiledSpecialist {
+                #[cfg(all(test, feature = "mechabellum-tests"))]
+                slug: slug.clone(),
+                filter: spec.filter.clone(),
+                outcome,
+            },
+        );
+    }
+    for (slug, &officer_id) in &doc.ids.facility_upgrade_officers {
+        let outcome = match doc.rules.facility_upgrades.get(slug) {
+            Some(upgrade) if upgrade.grants_chain_officer() => {
+                compile_specialist_effects(&format!("facility upgrade {slug:?}"), &upgrade.effects)
+            }
+            _ => Err(format!(
+                "facility upgrade {slug:?} is not a supported chain enhancement"
+            )),
+        };
+        specialists.insert(
+            officer_id,
+            CompiledSpecialist {
+                #[cfg(all(test, feature = "mechabellum-tests"))]
+                slug: slug.clone(),
+                filter: None,
+                outcome,
+            },
+        );
+    }
+    specialists
+}
+
+fn compile_specialist_effects(
+    who: &str,
+    effects: &[Effect],
+) -> std::result::Result<CompiledSpecialistBody, String> {
+    if effects.is_empty() {
+        return Ok(CompiledSpecialistBody::default());
+    }
+    let mut body = CompiledSpecialistBody::default();
+    for effect in effects {
+        match effect {
+            Effect::StatModifiers(stats) => {
+                let compiled = CompiledStatModifier::compile_for_specialist(stats)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                body.flank_travel_time_rate = body
+                    .flank_travel_time_rate
+                    .saturating_add(compiled.flank_travel_time_rate);
+                if !compiled.modifier.is_empty() {
+                    body.unit_modifiers.push(compiled.modifier);
+                }
+            }
+            other => {
+                return Err(format!(
+                    "{who} uses {} effect, which is not enabled in this simulator stage",
+                    effect_kind_label(other)
+                ));
+            }
+        }
+    }
+    if Q32_ONE.saturating_add(body.flank_travel_time_rate) <= 0 {
+        return Err(format!(
+            "{who}: combined flank travel time rate reduces travel duration to zero or below"
+        ));
+    }
+    Ok(body)
+}
+
+fn compile_equipment_effects(
+    who: &str,
+    effects: &[Effect],
+    equip_ids: &BTreeMap<String, i32>,
+) -> std::result::Result<CompiledEquipmentBody, String> {
+    if effects.is_empty() {
+        return Err(format!(
+            "{who} has no supported stat modifiers in this simulator stage"
+        ));
+    }
+    let mut body = CompiledEquipmentBody::default();
+    for effect in effects {
+        match effect {
+            Effect::StatModifiers(stats) => {
+                let compiled = CompiledStatModifier::compile_for_equipment(stats)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                if compiled.scope.is_self() {
+                    body.self_modifiers
+                        .push((compiled.condition, compiled.modifier));
+                } else {
+                    let exclude_equipment_id = match compiled.exclude_equipment.as_deref() {
+                        Some(slug) => Some(*equip_ids.get(slug).ok_or_else(|| {
+                            format!(
+                                "{who}: exclude_equipment references unknown equipment {slug:?}"
+                            )
+                        })?),
+                        None => None,
+                    };
+                    body.allied_auras.push(AlliedAura {
+                        exclude_equipment_id,
+                        condition: compiled.condition,
+                        modifier: compiled.modifier,
+                    });
+                }
+            }
+            Effect::DeploymentTrait {
+                trait_kind: DeploymentTraitKind::FreeRedeploy,
+            } => {
+                body.free_redeploy = true;
+            }
+            Effect::DeploymentTrait {
+                trait_kind: DeploymentTraitKind::ImportantUnit,
+            } => {
+                return Err(format!(
+                    "{who} uses important_unit deployment trait, which is not enabled \
+                     in this simulator stage"
+                ));
+            }
+            other => {
+                return Err(format!(
+                    "{who} uses {} effect, which is not enabled in this simulator stage",
+                    effect_kind_label(other)
+                ));
+            }
+        }
+    }
+    Ok(body)
 }
 
 fn compile_facility_actions(doc: &CompiledCatalog) -> BTreeMap<i32, CompiledFacilityAction> {
@@ -442,6 +718,160 @@ mod tests {
         data::{ExperienceRate, Stats},
         rules::UnitDomain,
     };
+
+    #[test]
+    fn reference_specialists_upgrades_and_free_redeploy_equipment_apply_cleanly() {
+        let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+        let sim = SimulationCatalog::load_pack(pack_dir).expect("reference catalog");
+        let sniper = sim.config.units.get("sniper").unwrap();
+        let brawler = sim.config.units.get("brawler").unwrap();
+        let base_sniper = Stats::at_level(sniper, 1).unwrap();
+        let base_brawler = Stats::at_level(brawler, 1).unwrap();
+
+        let elite_sniper = sim.document.ids.specialists["elite_sniper_officer"];
+        let tactical = sim.document.ids.specialists["tactical_officer"];
+        let supply = sim.document.ids.specialists["supply_officer"];
+        let attack_boost = sim.document.ids.facility_upgrade_officers["attack_boost"];
+        let defense_boost = sim.document.ids.facility_upgrade_officers["defense_boost"];
+        let jump_thruster = sim.document.ids.equipments["jump_thruster"];
+
+        for id in [elite_sniper, tactical, supply, attack_boost, defense_boost] {
+            sim.modifiers.check_specialist(id).unwrap();
+        }
+
+        // Elite sniper (+10% damage to snipers only) + tactical (+15%) + attack_boost (+12%)
+        // + defense_boost (+12% life) + jump_thruster (+4m/s speed + free_redeploy no-op).
+        let mut sniper_entries = Vec::new();
+        let mut exp = ExperienceRate::default();
+        sim.modifiers
+            .apply_specialists(
+                &[elite_sniper, tactical, supply, attack_boost, defense_boost],
+                sniper,
+                1,
+                &mut sniper_entries,
+                &mut exp,
+            )
+            .unwrap();
+        sim.modifiers
+            .apply_equipments(
+                &[jump_thruster],
+                1,
+                sniper,
+                1,
+                &mut sniper_entries,
+                &mut exp,
+            )
+            .unwrap();
+        let buffed_sniper = Stats::corrected(sniper, 1, &sniper_entries).unwrap();
+        assert!(
+            buffed_sniper.attack_damage_against(UnitDomain::Ground)
+                > base_sniper.attack_damage_against(UnitDomain::Ground)
+        );
+        assert!(buffed_sniper.max_life() > base_sniper.max_life());
+        assert_eq!(
+            buffed_sniper.move_speed_q32(),
+            base_sniper.move_speed_q32() + (4_i64 << 32)
+        );
+
+        // Unit-filtered specialist (`elite_sniper_officer`) leaves brawler untouched.
+        let mut brawler_entries = Vec::new();
+        sim.modifiers
+            .apply_specialists(&[elite_sniper], brawler, 1, &mut brawler_entries, &mut exp)
+            .unwrap();
+        assert_eq!(brawler_entries.as_slice(), []);
+        assert_eq!(
+            Stats::corrected(brawler, 1, &brawler_entries)
+                .unwrap()
+                .attack_damage_against(UnitDomain::Ground),
+            base_brawler.attack_damage_against(UnitDomain::Ground)
+        );
+    }
+
+    #[test]
+    fn reference_conditional_and_allied_aura_equipments_gate_and_compound() {
+        let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+        let mut pack = ModPack::load(pack_dir).expect("load reference pack");
+        let rules = std::sync::Arc::make_mut(&mut pack.rules);
+        rules.equipments.insert(
+            "solo_boost".to_owned(),
+            pack_rules::EquipmentSpec {
+                card: None,
+                filter: None,
+                effects: vec![pack_rules::Effect::StatModifiers(
+                    pack_rules::StatModifiersEffect {
+                        condition: Some(pack_rules::EffectCondition::UnitSquadCountLe {
+                            max_squads: 1,
+                        }),
+                        max_life_rate: Some(pack_rules::ScalarOrByLevel::Scalar(0.5)),
+                        ..pack_rules::StatModifiersEffect::default()
+                    },
+                )],
+            },
+        );
+        rules.equipments.insert(
+            "drain_aura".to_owned(),
+            pack_rules::EquipmentSpec {
+                card: None,
+                filter: None,
+                effects: vec![
+                    pack_rules::Effect::StatModifiers(pack_rules::StatModifiersEffect {
+                        max_life_rate: Some(pack_rules::ScalarOrByLevel::Scalar(1.0)),
+                        ..pack_rules::StatModifiersEffect::default()
+                    }),
+                    pack_rules::Effect::StatModifiers(pack_rules::StatModifiersEffect {
+                        scope: pack_rules::ModifierScope::OtherAllies,
+                        exclude_equipment: Some("drain_aura".to_owned()),
+                        max_life_rate: Some(pack_rules::ScalarOrByLevel::Scalar(-0.1)),
+                        ..pack_rules::StatModifiersEffect::default()
+                    }),
+                ],
+            },
+        );
+        let sim = SimulationCatalog::from_pack(&pack).expect("pack compiles");
+        let solo_id = sim.document.ids.equipments["solo_boost"];
+        let drain_id = sim.document.ids.equipments["drain_aura"];
+        let sniper = sim.config.units.get("sniper").unwrap();
+        let base_life = Stats::at_level(sniper, 1).unwrap().max_life();
+
+        // Active when squad count <= 1, inactive when squad count == 2.
+        let mut active = Vec::new();
+        let mut inactive = Vec::new();
+        let mut exp = ExperienceRate::default();
+        sim.modifiers
+            .apply_equipments(&[solo_id], 1, sniper, 1, &mut active, &mut exp)
+            .unwrap();
+        sim.modifiers
+            .apply_equipments(&[solo_id], 2, sniper, 1, &mut inactive, &mut exp)
+            .unwrap();
+        assert!(Stats::corrected(sniper, 1, &active).unwrap().max_life() > base_life);
+        assert_eq!(
+            Stats::corrected(sniper, 1, &inactive).unwrap().max_life(),
+            base_life
+        );
+
+        // Two aura wearers exclude each other and compound 0.9 * 0.9 on a non-wearer.
+        let side = [
+            (1_usize, &[drain_id][..]),
+            (1, &[][..]),
+            (1, &[drain_id][..]),
+        ];
+        let mut wearer_aura = Vec::new();
+        let mut ally_aura = Vec::new();
+        sim.modifiers
+            .apply_related_equipments(&side, &[drain_id], 1, &mut wearer_aura, &mut exp)
+            .unwrap();
+        sim.modifiers
+            .apply_related_equipments(&side, &[], 1, &mut ally_aura, &mut exp)
+            .unwrap();
+        assert_eq!(wearer_aura.as_slice(), []);
+        assert_eq!(ally_aura.len(), 2);
+        assert!(
+            ally_aura
+                .iter()
+                .all(|(_, entry)| entry.source == super::RELATED_SOURCE)
+        );
+        assert!(Stats::corrected(sniper, 1, &ally_aura).unwrap().max_life() < base_life);
+    }
 
     #[test]
     fn reference_facility_actions_filter_stats_and_treat_economy_actions_as_noops() {
