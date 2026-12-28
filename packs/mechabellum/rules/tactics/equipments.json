@@ -55,10 +55,7 @@
     },
     "dominion_core": {
       "card": {"supply": 50, "round_supply": 50},
-      "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 1, "damage_rate": 0.5},
-        {"type": "deployment_trait", "trait": "important_unit"}
-      ]
+      "deferred": true
     },
     "enhancement_module": {
       "card": {"supply": 200, "upgrade_supply": -100},

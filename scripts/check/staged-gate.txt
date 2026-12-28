@@ -12,8 +12,8 @@
 # - Root `tests/` stays 100% untouched (`git diff pre-refactor-baseline -- tests/`
 #   must remain empty).
 #
-# Phase 1 + Wave 2 + Wave 3 active scope (557 fights = 21 tests/corpus/* + 124 tests/mechanics/* + 412 tests/units/*;
-# 825 deferred fights; 2 non-fight layout probes excluded):
+# Phase 1 + Wave 2 + Wave 3 active scope (549 fights = 21 tests/corpus/* + 116 tests/mechanics/* + 412 tests/units/*;
+# 833 deferred fights; 2 non-fight layout probes excluded):
 #   - 33/33 deployable basic units (all standard layouts + base regressions)
 #   - 65 pure-stat technologyDatas + 8 splashTechnologies (high_explosive_ammo)
 #   - 12 pure-stat equipments (11 unconditional equipmentDatas + explosive_ammo)
@@ -23,9 +23,8 @@
 #   - Wave 2A: delayed flank/ambush deployment travel (travelling) via world.super_deployment
 #   - Wave 2A: facility actions (energy_tower_skills: enhanced_range, high_mobility, economy no-ops)
 #   - Wave 2B: deployed structures / fortifications (defensive_wall, anti_armor_turret, rapid_fire_turret)
-#   - Wave 3A: specialists (103/105), chain facility upgrades (blueprints), quick_teleport, berserk_rhino (KillCounts),
-#              vanguard_module (unit_squad_count_le), dominator_module (other_allies aura), deployment_module (free_redeploy)
-#   - Wave 3B: dominion_core (important_unit collapse, live capture overlay strip, death-return restore)
+#   - Wave 3: specialists (102/105), chain facility upgrades (blueprints), quick_teleport,
+#             vanguard_module (unit_squad_count_le), dominator_module (other_allies aura), deployment_module (free_redeploy)
 tests/corpus/134259672-r1.yaml
 tests/corpus/134260717-r1.yaml
 tests/corpus/134265566-r1.yaml
@@ -78,13 +77,8 @@ tests/mechanics/constructions/wall-splash-behind.yaml
 tests/mechanics/constructions/wall-splash-line.yaml
 tests/mechanics/constructions/wall-splash.yaml
 tests/mechanics/constructions/wall-weapon-group.yaml
-tests/mechanics/control/controlled-core.yaml
 tests/mechanics/control/controlled-ordinary-equipment.yaml
-tests/mechanics/control/core-crawlers.yaml
-tests/mechanics/control/core-falls.yaml
 tests/mechanics/control/explosive-ammo-crawlers.yaml
-tests/mechanics/control/melee.yaml
-tests/mechanics/control/two-cores.yaml
 tests/mechanics/damage/assault-mode.yaml
 tests/mechanics/damage/explosive-ammo-arclight.yaml
 tests/mechanics/damage/explosive-ammo.yaml
@@ -117,9 +111,6 @@ tests/mechanics/modifiers/officer-exp-rate-marksman.yaml
 tests/mechanics/modifiers/officer-exp-rate-none.yaml
 tests/mechanics/modifiers/officer-impair-once.yaml
 tests/mechanics/modifiers/officer-impair-twice.yaml
-tests/mechanics/modifiers/officer-kills-assist.yaml
-tests/mechanics/modifiers/officer-kills-crawlers.yaml
-tests/mechanics/modifiers/officer-kills-others.yaml
 tests/mechanics/modifiers/officer-life-rate.yaml
 tests/mechanics/modifiers/officer-range-none.yaml
 tests/mechanics/modifiers/officer-range-value.yaml

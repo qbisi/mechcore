@@ -69,7 +69,6 @@ pub(crate) struct CompiledStatModifier {
     move_speed_add: Option<Q32Curve>,
     exp_rate: Option<Q32Curve>,
     damage_rate: Option<Q32Curve>,
-    damage_per_kill_rate: Option<Q32Curve>,
     attack_range_add: Option<Q32Curve>,
     attack_range_rate: Option<Q32Curve>,
     attack_interval_add: Option<Q32Curve>,
@@ -170,7 +169,6 @@ impl CompiledStatModifier {
             && self.move_speed_add.is_none()
             && self.exp_rate.is_none()
             && self.damage_rate.is_none()
-            && self.damage_per_kill_rate.is_none()
             && self.attack_range_add.is_none()
             && self.attack_range_rate.is_none()
             && self.attack_interval_add.is_none()
@@ -208,11 +206,6 @@ impl CompiledStatModifier {
             self.damage_rate.as_ref(),
             Channel::Skill,
             Index::AttackDamage,
-        );
-        push_rate(
-            self.damage_per_kill_rate.as_ref(),
-            Channel::Skill,
-            Index::DamagePerKill,
         );
         push_rate(
             self.attack_interval_rate.as_ref(),
@@ -315,11 +308,6 @@ fn compile_unit_fields(
             .as_ref()
             .map(Q32Curve::from_decimal)
             .transpose()?,
-        damage_per_kill_rate: effect
-            .damage_per_kill_rate
-            .as_ref()
-            .map(compile_non_negative_curve)
-            .transpose()?,
         attack_range_add: effect
             .attack_range_add
             .as_ref()
@@ -351,20 +339,6 @@ fn compile_unit_fields(
             .map(Q32Curve::from_decimal)
             .transpose()?,
     })
-}
-
-fn compile_non_negative_curve(src: &ScalarOrByLevel<f64>) -> std::result::Result<Q32Curve, String> {
-    let curve = Q32Curve::from_decimal(src)?;
-    let has_negative = match &curve {
-        Q32Curve::Scalar(v) => *v < 0,
-        Q32Curve::ByLevel(vs) => vs.iter().any(|&v| v < 0),
-    };
-    if has_negative {
-        return Err(
-            "negative damage_per_kill_rate is not supported in this simulator stage".to_owned(),
-        );
-    }
-    Ok(curve)
 }
 
 fn reject_non_self_scope_and_condition(

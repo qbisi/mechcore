@@ -110,8 +110,8 @@
 
 | `type` | 核心字段与语义 |
 | --- | --- |
-| `stat_modifiers` | 纯数值属性修正（支持单值或按 Lv1..Lv9 索引的数组）；可选 `scope: "self" \| "other_allies"`（搭配 `exclude_equipment` 实现友军光环排除）、`skill_scope: "main" \| "all_skills" \| "extra"` 与 `condition: { "kind": "unit_squad_count_le", "max_squads": u32 }`。允许字段：<br>- 单位通道：`max_life_rate`、`move_speed_add`（米/秒）、`exp_rate`；<br>- 技能通道：`damage_rate`、`damage_per_kill_rate`、`attack_range_add`（米）、`attack_range_rate`、`attack_interval_add`（秒）、`attack_interval_rate`、`splash_range_add`（米）、`projectile_life_rate`；<br>- 全局战术通道（专精）：`flank_travel_time_rate`。 |
-| `deployment_trait` | 部署与全局特性：`trait: "free_redeploy" \| "important_unit"`。 |
+| `stat_modifiers` | 纯数值属性修正（支持单值或按 Lv1..Lv9 索引的数组）；可选 `scope: "self" \| "other_allies"`（搭配 `exclude_equipment` 实现友军光环排除）、`skill_scope: "main" \| "all_skills" \| "extra"` 与 `condition: { "kind": "unit_squad_count_le", "max_squads": u32 }`。允许字段：<br>- 单位通道：`max_life_rate`、`move_speed_add`（米/秒）、`exp_rate`；<br>- 技能通道：`damage_rate`、`attack_range_add`（米）、`attack_range_rate`、`attack_interval_add`（秒）、`attack_interval_rate`、`splash_range_add`（米）、`projectile_life_rate`；<br>- 全局战术通道（专精）：`flank_travel_time_rate`。 |
+| `deployment_trait` | 部署特性：`trait: "free_redeploy"`。 |
 
 ---
 

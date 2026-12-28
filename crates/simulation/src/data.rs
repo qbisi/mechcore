@@ -56,9 +56,6 @@ pub(crate) enum Index {
     /// Rate applied to incoming damage taken by a unit; scales each hit
     /// rather than modifying a base description property.
     AmplifyDamage,
-    /// Per-kill damage enhancement rate multiplied by the skill's kill count
-    /// during damage resolution.
-    DamagePerKill,
     /// Separate base damage reduction multiplier applied after standard
     /// damage rates compose.
     DamageReduceRateBase,
@@ -130,7 +127,6 @@ impl Index {
             Self::AttackRange => "attack range",
             Self::SplashRange => "splash range",
             Self::AmplifyDamage => "damage taken",
-            Self::DamagePerKill => "damage per kill",
             Self::DamageReduceRateBase => "damage reduce rate base",
             Self::RangeAgainst(UnitDomain::Air) => "attack range against an aerial unit",
             Self::RangeAgainst(UnitDomain::Ground) => "attack range against a ground unit",
@@ -405,9 +401,8 @@ impl Aggregate {
 }
 
 /// Skill properties stored purely as multiplicative rates.
-const SKILL_RATES: [Index; 4] = [
+const SKILL_RATES: [Index; 3] = [
     Index::AttackDamage,
-    Index::DamagePerKill,
     Index::DamageReduceRateBase,
     Index::ProjectileLife,
 ];
@@ -546,17 +541,7 @@ impl Overlays {
     /// - `normal == false` (per-hit damage): includes matching per-target
     ///   domain modifiers and multiplies Q32.32 factors in turn:
     ///   `((base << 32) * (1 + add) >> 32) * (reduce * reduce_base) >> 32`.
-    fn resolve_damage(
-        &self,
-        base: i64,
-        kills: i64,
-        normal: bool,
-        against: UnitDomain,
-    ) -> Result<i64> {
-        let per_kill = self
-            .skill
-            .aggregate(Index::DamagePerKill)
-            .map_or(0, |aggregate| aggregate.enhance);
+    fn resolve_damage(&self, base: i64, normal: bool, against: UnitDomain) -> Result<i64> {
         let extra_add = self
             .skill
             .aggregate(Index::DamageRateAgainst(against))
@@ -567,13 +552,7 @@ impl Overlays {
             .aggregate(Index::DamageReduceRateBase)
             .map_or(ONE, |aggregate| aggregate.remaining);
         if normal {
-            self.resolve_scaled(
-                Index::AttackDamage,
-                base,
-                |value| value,
-                per_kill * i128::from(kills),
-                reduce_base,
-            )
+            self.resolve_scaled(Index::AttackDamage, base, |value| value, 0, reduce_base)
         } else {
             let mut total = Aggregate::default();
             for overlay in [&self.unit, &self.skill, &self.buff] {
@@ -583,7 +562,6 @@ impl Overlays {
                     total.remaining = total.remaining * aggregate.remaining / ONE;
                 }
             }
-            total.enhance += per_kill * i128::from(kills);
             if extra_add > 0 {
                 total.enhance += extra_add;
             } else if extra_add < 0 {
@@ -715,9 +693,6 @@ pub(crate) struct Stats {
     /// Unit level multiplier applied to base max life and base attack damage
     /// before overlay corrections.
     level: i64,
-    /// Kill count accumulated by the main skill (extra skills track kills
-    /// independently).
-    pub(crate) kills: i64,
     /// Move speed in Q32.32 metres per second, preserving sub-millimetre rate
     /// precision.
     move_speed_q32: i64,
@@ -761,7 +736,6 @@ impl Stats {
         let mut stats = Self {
             overlays: Overlays::default(),
             level,
-            kills: 0,
             move_speed_q32: 0,
             max_life: 0,
             attack_damage: 0,
@@ -827,10 +801,10 @@ impl Stats {
         let base_damage = self.base(rules.attack.base_damage)?;
         self.attack_damage =
             self.overlays
-                .resolve_damage(base_damage, self.kills, false, UnitDomain::Ground)?;
+                .resolve_damage(base_damage, false, UnitDomain::Ground)?;
         self.attack_damage_air =
             self.overlays
-                .resolve_damage(base_damage, self.kills, false, UnitDomain::Air)?;
+                .resolve_damage(base_damage, false, UnitDomain::Air)?;
         self.attack_interval_q32 = self.interval_of(rules.attack.interval_time_units(), None)?;
         // Add per-domain range deltas before applying skill and buff rates.
         // Melee skills bypass range rate/value overlays but retain domain adds.
@@ -921,21 +895,6 @@ impl Stats {
         self.skill_overlays(skill).resolve(Index::SplashRange, base)
     }
 
-    /// Increments the main skill's kill count and refreshes derived stats.
-    pub(crate) fn add_kill(&mut self, rules: &UnitConfig) -> Result<()> {
-        self.kills = self.kills.saturating_add(1);
-        self.refresh(rules)
-    }
-
-    /// Resets the kill count to zero and refreshes derived stats.
-    pub(crate) fn clear_kills(&mut self, rules: &UnitConfig) -> Result<()> {
-        if self.kills == 0 {
-            return Ok(());
-        }
-        self.kills = 0;
-        self.refresh(rules)
-    }
-
     /// A base number scaled by this unit's level.
     fn base(&self, description: i64) -> Result<i64> {
         description
@@ -969,10 +928,7 @@ impl Stats {
     /// omitting per-target domain modifiers.
     pub(crate) fn normal_damage(&self, rules: &UnitConfig) -> i64 {
         self.base(rules.attack.base_damage)
-            .and_then(|base| {
-                self.overlays
-                    .resolve_damage(base, self.kills, true, UnitDomain::Ground)
-            })
+            .and_then(|base| self.overlays.resolve_damage(base, true, UnitDomain::Ground))
             .expect("the layout verified the damage corrections")
     }
 
@@ -996,7 +952,7 @@ impl Stats {
             rules.attack.base_damage,
             damage_multipliers,
             (1.0, attack_count),
-            (self.kills, against),
+            against,
             false,
         )
     }
@@ -1011,7 +967,7 @@ impl Stats {
             rules.attack.base_damage,
             damage_multipliers,
             (1.0, attack_count),
-            (self.kills, UnitDomain::Ground),
+            UnitDomain::Ground,
             true,
         )
     }
@@ -1029,7 +985,7 @@ impl Stats {
         base_damage: i64,
         damage_multipliers: &[f64],
         (damage_rate, attack_count): (f64, usize),
-        (kills, against): (i64, UnitDomain),
+        against: UnitDomain,
         normal: bool,
     ) -> i64 {
         let base = self
@@ -1038,7 +994,7 @@ impl Stats {
         let multiplier = damage_multipliers[attack_count.min(damage_multipliers.len() - 1)];
         let ramped = (base as f64 * damage_rate * multiplier).trunc() as i64;
         self.overlays
-            .resolve_damage(ramped, kills, normal, against)
+            .resolve_damage(ramped, normal, against)
             .expect("the layout verified the damage corrections")
     }
 
@@ -1070,7 +1026,6 @@ impl Stats {
             Index::AttackRange,
             Index::SplashRange,
             Index::AmplifyDamage,
-            Index::DamagePerKill,
             Index::ProjectileLife,
         ]
         .into_iter()
@@ -1264,44 +1219,6 @@ mod tests {
     /// else, before any overlay: `tests/level/`'s recordings read 3244 and
     /// 4658 at level 2, 4866 and 6987 at level 3, and move speed, interval and
     /// range unchanged.
-    /// A kill-count rate adds its enhancement once per kill, and the fight's
-    /// end takes the kills away: `tests/modifier/officer-kills-crawlers.yaml`
-    /// reads 4983 after four kills and 3560 again on its last tick.
-    #[test]
-    fn each_kill_adds_the_kill_count_rate_to_the_damage() {
-        let _scope = mechcore_document::CompiledCatalog::enter_scope(
-            mechcore_document::CompiledCatalog::test_mechabellum(),
-        );
-        let rhino = crate::rules::UnitConfigs::load()
-            .unwrap()
-            .get("rhino")
-            .unwrap()
-            .clone();
-        let per_kill = (
-            Channel::Skill,
-            Entry {
-                index: Index::DamagePerKill,
-                source: "test".into(),
-                correction: Correction::Rate {
-                    add: 429_496_729,
-                    reduce: 0,
-                },
-            },
-        );
-        let mut stats = Stats::corrected(&rhino, 1, &[per_kill]).unwrap();
-        assert_eq!(
-            stats.attack_damage_against(UnitDomain::Ground),
-            3560,
-            "no kill, no change"
-        );
-        for _ in 0..4 {
-            stats.add_kill(&rhino).unwrap();
-        }
-        assert_eq!(stats.attack_damage_against(UnitDomain::Ground), 4983);
-        stats.clear_kills(&rhino).unwrap();
-        assert_eq!(stats.attack_damage_against(UnitDomain::Ground), 3560);
-    }
-
     #[test]
     fn a_level_multiplies_base_life_and_damage() {
         let _scope = mechcore_document::CompiledCatalog::enter_scope(

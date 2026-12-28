@@ -302,20 +302,14 @@ impl Simulation {
     }
 
     /// Returns a dead converted unit to its original team and formation during
-    /// end-of-tick death cleanup, stopping any skills still locked on it and
-    /// restoring any stripped important-unit stat overlays.
-    pub(in crate::fight) fn turned_unit_died(
-        &mut self,
-        unit_id: u64,
-        events: &mut Vec<Event>,
-    ) -> Result<()> {
+    /// end-of-tick death cleanup, stopping any skills still locked on it.
+    pub(in crate::fight) fn turned_unit_died(&mut self, unit_id: u64) {
         let Some(actor) = self.actors.get(&unit_id) else {
-            return Ok(());
+            return;
         };
         if actor.placement.team == actor.original_team {
-            return Ok(());
+            return;
         }
-        let old_team = actor.placement.team;
         let (team, formation_id) = (actor.original_team, actor.original_formation);
         self.actor_change_team(unit_id, team);
         self.actors
@@ -326,8 +320,6 @@ impl Simulation {
         // Death return restores team membership for dead effects without
         // emitting a `UnitTeamChanged` capture event.
         self.returned_dead.insert(unit_id);
-        self.important_unit_change_team(unit_id, old_team, events)?;
-        Ok(())
     }
 
     /// Moves `unit_id` from its current team's spatial trees and lists to
@@ -493,7 +485,6 @@ impl Simulation {
                 new_team_id: team,
             },
         ));
-        self.important_unit_change_team(unit_id, old_team, events)?;
         Ok(true)
     }
 }
