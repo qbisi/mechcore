@@ -53,7 +53,8 @@
   "technologies": {
     "aerial_mode": {
       "supply": 150,
-      "deferred": true
+      "deferred": true,
+      "init_order": "domain_transition"
     },
     "charged_shot": {
       "supply": 100,

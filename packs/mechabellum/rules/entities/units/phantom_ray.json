@@ -86,7 +86,8 @@
     },
     "stealth_cloak": {
       "supply": 150,
-      "deferred": true
+      "deferred": true,
+      "init_order": "cloak"
     },
     "sticky_oil_bomb": {
       "supply": 100,

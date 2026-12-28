@@ -1105,6 +1105,7 @@ mod tests {
                 supply: 200,
                 emp_immune: false,
                 deferred: true,
+                init_order: None,
                 effects: vec![pack_rules::Effect::StatModifiers(
                     pack_rules::StatModifiersEffect {
                         damage_rate: Some(pack_rules::ScalarOrByLevel::Scalar(0.5)),

@@ -1054,18 +1054,7 @@ mod tests {
     }
 
     fn recorded_history(opened: &SideState, history: &[Action]) -> DeploymentHistory {
-        recorded_history_with(
-            &crate::CompiledCatalog::test_mechabellum().economy,
-            opened,
-            history,
-        )
-    }
-
-    fn recorded_history_with(
-        economy: &Economy,
-        opened: &SideState,
-        history: &[Action],
-    ) -> DeploymentHistory {
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut dependencies = DeploymentHistory::default();
         let mut position = opened.clone();
         for action in history {
@@ -1076,53 +1065,10 @@ mod tests {
         dependencies
     }
 
-    fn economy_with_init_order_test_rules() -> Economy {
-        let mut economy = crate::CompiledCatalog::test_mechabellum().economy.clone();
-        economy
-            .init_order
-            .cloak_techs
-            .push(crate::compiled_catalog::InitOrderTech {
-                tech_id: 3925,
-                tech_name: "Stealth Cloak".to_owned(),
-                unit_slug: "phantom_ray".to_owned(),
-                unit_label: "Phantom Ray".to_owned(),
-            });
-        economy
-            .init_order
-            .ground_to_air_techs
-            .push(crate::compiled_catalog::InitOrderTech {
-                tech_id: 4430,
-                tech_name: "Aerial Mode".to_owned(),
-                unit_slug: "void_eye".to_owned(),
-                unit_label: "Void Eye".to_owned(),
-            });
-        economy
-            .init_order
-            .terrain_clear_techs
-            .push(crate::compiled_catalog::InitOrderTech {
-                tech_id: 4228,
-                tech_name: "Fire Extinguisher".to_owned(),
-                unit_slug: "hound".to_owned(),
-                unit_label: "Hound".to_owned(),
-            });
-        economy.init_order.landed_extra_weapon_pairs.push(
-            crate::compiled_catalog::LandedExtraWeaponPair {
-                land_tech_id: 4418,
-                land_tech_name: "Land Cruiser".to_owned(),
-                extra_weapon_tech_id: 110_181,
-                extra_weapon_tech_name: "Floating Artillery Array".to_owned(),
-                unit_slug: "wraith".to_owned(),
-                unit_label: "Wraith".to_owned(),
-            },
-        );
-        economy
-    }
-
     #[test]
     fn cloak_history_keeps_crossings_and_research_between_move_runs() {
         let _scope =
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let economy = economy_with_init_order_test_rules();
         let mut opened = side();
         opened.units[0].type_name = "phantom_ray".into();
         opened.units[0].position.as_mut().unwrap().x = -100;
@@ -1144,12 +1090,8 @@ mod tests {
         let ended = close(&opened, &history);
         let standard = normalized(&opened, &ended);
         assert_eq!(standard.first(), Some(&research));
-        let actions = normalized_with_history_for(
-            &economy,
-            &opened,
-            &ended,
-            &recorded_history_with(&economy, &opened, &history),
-        );
+        let actions =
+            normalized_with_history(&opened, &ended, &recorded_history(&opened, &history));
         assert_eq!(
             actions,
             vec![
@@ -1166,7 +1108,6 @@ mod tests {
     fn purchased_cloak_units_keep_research_after_flank_deployment() {
         let _scope =
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let economy = economy_with_init_order_test_rules();
         let opened = side();
         let history = vec![
             bought(25, -150, -260),
@@ -1178,12 +1119,7 @@ mod tests {
         ];
         let ended = close(&opened, &history);
         assert_eq!(
-            normalized_with_history_for(
-                &economy,
-                &opened,
-                &ended,
-                &recorded_history_with(&economy, &opened, &history),
-            ),
+            normalized_with_history(&opened, &ended, &recorded_history(&opened, &history),),
             history
         );
     }
@@ -1192,7 +1128,6 @@ mod tests {
     fn other_initialization_warnings_also_retain_history() {
         let _scope =
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let economy = economy_with_init_order_test_rules();
         for (name, tech, initial_techs, officers, destination) in [
             ("void_eye", 4430, vec![], vec![20021], (330, 50)),
             ("hound", 4228, vec![], vec![], (330, 50)),
@@ -1211,12 +1146,7 @@ mod tests {
             ];
             let ended = close(&opened, &history);
             assert_eq!(
-                normalized_with_history_for(
-                    &economy,
-                    &opened,
-                    &ended,
-                    &recorded_history_with(&economy, &opened, &history),
-                ),
+                normalized_with_history(&opened, &ended, &recorded_history(&opened, &history),),
                 history,
                 "{name}"
             );
@@ -1282,20 +1212,7 @@ mod tests {
         closed: &SideState,
         dependencies: &DeploymentHistory,
     ) -> Vec<Action> {
-        normalized_with_history_for(
-            &crate::CompiledCatalog::test_mechabellum().economy,
-            opened,
-            closed,
-            dependencies,
-        )
-    }
-
-    fn normalized_with_history_for(
-        economy: &Economy,
-        opened: &SideState,
-        closed: &SideState,
-        dependencies: &DeploymentHistory,
-    ) -> Vec<Action> {
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let actions =
             deployment_with_history(economy, opened, closed, None, false, dependencies).unwrap();
         let reproduced =
@@ -1308,7 +1225,7 @@ mod tests {
                 &reproduced,
                 None,
                 false,
-                &recorded_history_with(economy, opened, &actions)
+                &recorded_history(opened, &actions)
             )
             .unwrap(),
             actions

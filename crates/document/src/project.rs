@@ -804,17 +804,7 @@ mod tests {
     fn deployment_warns_for_historical_cloak_after_flank_movement() {
         let _scope =
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let mut economy = crate::CompiledCatalog::test_mechabellum().economy.clone();
-        economy
-            .init_order
-            .cloak_techs
-            .push(crate::compiled_catalog::InitOrderTech {
-                tech_id: 3925,
-                tech_name: "Cloak".to_owned(),
-                unit_slug: "phantom_ray".to_owned(),
-                unit_label: "Phantom Ray".to_owned(),
-            });
-        let economy = &economy;
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut opening = State {
             blue: SideState {
                 supply: 100_000,
@@ -885,17 +875,7 @@ mod tests {
     fn aerial_mode_history_warning_survives_canonical_order_and_stays_scoped() {
         let _scope =
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let mut economy = crate::CompiledCatalog::test_mechabellum().economy.clone();
-        economy
-            .init_order
-            .ground_to_air_techs
-            .push(crate::compiled_catalog::InitOrderTech {
-                tech_id: 4430,
-                tech_name: "Aerial Mode".to_owned(),
-                unit_slug: "void_eye".to_owned(),
-                unit_label: "Void Eye".to_owned(),
-            });
-        let economy = &economy;
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut opening = State {
             blue: SideState {
                 supply: 100_000,
@@ -983,18 +963,7 @@ mod tests {
     fn landed_wraith_extra_weapon_history_warning_stays_scoped() {
         let _scope =
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        let mut economy = crate::CompiledCatalog::test_mechabellum().economy.clone();
-        economy.init_order.landed_extra_weapon_pairs.push(
-            crate::compiled_catalog::LandedExtraWeaponPair {
-                land_tech_id: 4418,
-                land_tech_name: "Land Cruiser".to_owned(),
-                extra_weapon_tech_id: 110_181,
-                extra_weapon_tech_name: "Floating Artillery Array".to_owned(),
-                unit_slug: "wraith".to_owned(),
-                unit_label: "Wraith".to_owned(),
-            },
-        );
-        let economy = &economy;
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let opening = State {
             blue: SideState {
                 supply: 100_000,

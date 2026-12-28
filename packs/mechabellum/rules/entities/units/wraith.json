@@ -71,7 +71,8 @@
     },
     "floating_artillery_array": {
       "supply": 400,
-      "deferred": true
+      "deferred": true,
+      "init_order": "extra_weapon"
     },
     "high_explosive_ammo": {
       "supply": 150,
@@ -79,7 +80,8 @@
     },
     "land_cruiser": {
       "supply": 300,
-      "deferred": true
+      "deferred": true,
+      "init_order": "domain_transition"
     },
     "range_enhancement": {
       "supply": 300,
