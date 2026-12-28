@@ -71,7 +71,13 @@
     },
     "reactive_armor": {
       "supply": 150,
-      "deferred": true
+      "effects": [
+        {
+          "type": "behavior",
+          "template": "charged_damage_reduction",
+          "params": {"charges": 7, "damage_taken_rate": -0.8}
+        }
+      ]
     },
     "summon_hounds": {
       "supply": 200,

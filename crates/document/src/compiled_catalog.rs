@@ -2226,7 +2226,12 @@ mod tests {
         assert!(catalog.missile_contraption_slug().is_some());
         assert_eq!(
             catalog.behaviors.machine_ids(),
-            &["tech:crawler.loose_formation#2"]
+            &[
+                "tech:centurion.reactive_armor#0",
+                "tech:crawler.loose_formation#2",
+                "tech:typhoon.reactive_armor#0",
+                "tech:vortex.accumulator_shield#0",
+            ]
         );
     }
 

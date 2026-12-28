@@ -1,9 +1,8 @@
 //! Compilation and fail-closed validation of battlefield contraptions
-//! (sentry missiles and missile interceptors).
+//! (shield domes, sentry missiles, and missile interceptors).
 //!
 //! Reads [`mechcore_modpack::pack_rules::ContraptionSpec`] declarations from
-//! `ModPack` v2 `CompiledCatalog` by canonical slug. Shield contraptions remain
-//! refused fail-closed in this simulator stage.
+//! `ModPack` v2 `CompiledCatalog` by canonical slug.
 
 use std::collections::BTreeMap;
 
@@ -67,15 +66,32 @@ pub(crate) struct CompiledInterceptorContraption {
     pub(crate) intercept: CompiledInterceptConfig,
 }
 
+/// One deployed battlefield shield contraption compiled into world coordinates
+/// with side-wide `shield_energy_rate` scaling already applied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CompiledShieldContraption {
+    pub(crate) team: u32,
+    pub(crate) contraption_index: i32,
+    pub(crate) x_q32: i64,
+    pub(crate) z_q32: i64,
+    pub(crate) energy: i64,
+    pub(crate) radius_q32: i64,
+}
+
 /// Result of compiling one layout contraption placement.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum CompiledContraption {
+    Shield(CompiledShieldContraption),
     Missile(CompiledMissileContraption),
     Interceptor(CompiledInterceptorContraption),
 }
 
 #[derive(Debug, Clone)]
 enum CompiledContraptionSpec {
+    Shield {
+        energy: i64,
+        radius_q32: i64,
+    },
     Missile {
         damage: i64,
         max_life: i64,
@@ -91,9 +107,6 @@ enum CompiledContraptionSpec {
         radius: i64,
         collider_priority: i32,
         intercept: CompiledInterceptConfig,
-    },
-    Unsupported {
-        category: &'static str,
     },
 }
 
@@ -111,12 +124,29 @@ impl ContraptionConfigs {
     ///
     /// Fails closed if any supported contraption field violates numeric or
     /// quantization invariants.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn from_document(doc: &CompiledCatalog) -> Result<Self> {
         let mut specs = BTreeMap::new();
         for (slug, spec) in &doc.rules.contraptions {
             let compiled = match spec {
-                pr::ContraptionSpec::Shield { .. } => {
-                    CompiledContraptionSpec::Unsupported { category: "shield" }
+                pr::ContraptionSpec::Shield { energy, radius, .. } => {
+                    if *energy <= 0 || i32::try_from(*energy).is_err() {
+                        return Err(Error::new(format!(
+                            "shield contraption {slug:?} energy {energy} must be in 1..=i32::MAX"
+                        )));
+                    }
+                    let radius_q32 = decimal_to_q32_trunc(*radius).map_err(|e| {
+                        Error::new(format!("shield contraption {slug:?}.radius: {e}"))
+                    })?;
+                    if radius_q32 <= 0 {
+                        return Err(Error::new(format!(
+                            "shield contraption {slug:?}.radius must quantize to > 0"
+                        )));
+                    }
+                    CompiledContraptionSpec::Shield {
+                        energy: *energy,
+                        radius_q32,
+                    }
                 }
                 pr::ContraptionSpec::Missile {
                     damage,
@@ -203,18 +233,19 @@ impl ContraptionConfigs {
     }
 
     /// Compiles one validated layout contraption placement into world-space
-    /// coordinates, applying `mine_damage_rate` (Q32.32) to missile contraptions.
+    /// coordinates, applying `mine_damage_rate` (Q32.32) to missile contraptions
+    /// and `shield_energy_rate` (Q32.32) to shield contraptions.
     ///
     /// # Errors
     ///
     /// Fails closed if the placement is not a contraption, names an unknown
-    /// slug, lacks a placement index, or uses a contraption category outside
-    /// this simulator stage (such as `shield`).
+    /// slug, lacks a placement index, or scales outside `1..=i32::MAX`.
     pub(crate) fn compile_contraption(
         &self,
         team: u32,
         placement: &Placement,
         mine_damage_rate: i64,
+        shield_energy_rate: i64,
     ) -> Result<CompiledContraption> {
         if !matches!(placement.native, NativeFormation::Contraption(_)) {
             return Err(Error::new(format!(
@@ -298,42 +329,65 @@ impl ContraptionConfigs {
                     intercept: *intercept,
                 },
             )),
-            CompiledContraptionSpec::Unsupported { category } => Err(Error::new(format!(
-                "contraption {:?} (category {category}) is not enabled in this simulator stage",
-                placement.type_name
-            ))),
+            CompiledContraptionSpec::Shield { energy, radius_q32 } => {
+                let scaled_energy = scale_contraption_stat(
+                    "shield",
+                    &placement.type_name,
+                    "energy",
+                    *energy,
+                    shield_energy_rate,
+                )?;
+                Ok(CompiledContraption::Shield(CompiledShieldContraption {
+                    team,
+                    contraption_index,
+                    x_q32,
+                    z_q32,
+                    energy: scaled_energy,
+                    radius_q32: *radius_q32,
+                }))
+            }
         }
     }
 }
 
 fn scale_missile_damage(name: &str, damage: i64, mine_damage_rate: i64) -> Result<i64> {
-    let scaled_damage = if mine_damage_rate == 0 {
-        damage
+    scale_contraption_stat("missile", name, "damage", damage, mine_damage_rate)
+}
+
+fn scale_contraption_stat(
+    kind: &str,
+    name: &str,
+    field: &str,
+    base: i64,
+    rate: i64,
+) -> Result<i64> {
+    let scaled = if rate == 0 {
+        base
     } else {
-        let factor_q32 = i128::from(Q32_ONE) + i128::from(mine_damage_rate);
+        let factor_q32 = i128::from(Q32_ONE) + i128::from(rate);
         if factor_q32 <= 0 {
             return Err(Error::new(format!(
-                "missile contraption {name:?} scaled damage must be positive"
+                "{kind} contraption {name:?} scaled {field} must be positive"
             )));
         }
-        let product = i128::from(damage).checked_mul(factor_q32).ok_or_else(|| {
+        let product = i128::from(base).checked_mul(factor_q32).ok_or_else(|| {
             Error::new(format!(
-                "missile contraption {name:?} scaled damage overflows"
+                "{kind} contraption {name:?} scaled {field} overflows"
             ))
         })?;
         i64::try_from(product >> 32).map_err(|_| {
             Error::new(format!(
-                "missile contraption {name:?} scaled damage overflows i64"
+                "{kind} contraption {name:?} scaled {field} overflows i64"
             ))
         })?
     };
-    if scaled_damage <= 0 || scaled_damage > i64::from(i32::MAX) {
+    if scaled <= 0 || scaled > i64::from(i32::MAX) {
         return Err(Error::new(format!(
-            "missile contraption {name:?} scaled damage {scaled_damage} is outside 1..={}",
+            "{kind} contraption {name:?} scaled {field} {scaled} is outside 1..={}",
             i32::MAX
         )));
     }
-    Ok(scaled_damage)
+    Ok(scaled)
 }
 
 fn compile_contraption_buff(
@@ -472,6 +526,16 @@ mod tests {
         assert!(scale_missile_damage("missile", 1_500_000_000, 2 * Q32_ONE).is_err());
         assert!(scale_missile_damage("missile", 3_000_000_000, 0).is_err());
         assert!(scale_missile_damage("missile", 5_000, -Q32_ONE).is_err());
+
+        let shield_rate = pr::decimal_to_q32_trunc(0.4).unwrap();
+        assert_eq!(
+            scale_contraption_stat("shield", "shield", "energy", 40_000, shield_rate).unwrap(),
+            55_999
+        );
+        assert!(
+            scale_contraption_stat("shield", "shield", "energy", 1_500_000_000, 2 * Q32_ONE)
+                .is_err()
+        );
     }
 
     #[test]

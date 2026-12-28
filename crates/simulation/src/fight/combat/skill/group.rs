@@ -32,10 +32,19 @@ impl Simulation {
             self.wall_in_the_way(skill_ref, Some(slot), lock)
                 .map(|building| (building, lock))
         });
+        let shield = if wall.is_none() {
+            lock.and_then(|lock| {
+                self.blocking_shield_for_skill(skill_ref, Some(slot), lock)
+                    .map(|shield_id| (shield_id, lock))
+            })
+        } else {
+            None
+        };
         let replace_lock =
             self.skill(skill_ref).standalone() && self.skill_owner_mech_search_enabled(skill_ref);
         let sibling = self.skill_mut(skill_ref).sibling_mut(slot);
         sibling.in_the_way = wall;
+        sibling.shield_target = shield;
         if replace_lock && let Some((wall, _)) = wall {
             sibling.lock_target = Some(FightActorRef::Building(wall));
             sibling.attack_target_left = None;
@@ -267,9 +276,13 @@ impl Simulation {
     ) {
         let sibling = self.skill(skill_ref).group_skill(slot);
         let held_lock = sibling.lock_target.is_some();
-        let candidate = sibling
-            .checked_attack_target()
-            .or(sibling.attack_target_left);
+        let candidate = if sibling.active_shield_target().is_some() {
+            None
+        } else {
+            sibling
+                .checked_attack_target()
+                .or(sibling.attack_target_left)
+        };
         self.idle_group_slot(skill_ref, slot);
         if held_lock {
             self.skill_mut(skill_ref).set_mech_lock(None);

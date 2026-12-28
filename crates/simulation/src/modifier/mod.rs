@@ -29,13 +29,14 @@ use crate::{
 };
 
 pub(crate) use effects::{
-    BoundBehavior, BoundDamageAction, BoundDamageRule, BoundSquadLink, BoundUnitInterceptor,
-    CompiledInterceptConfig, CompiledSquadLinkMode, CompiledSweepOverride as SweepOverrideSpec,
-    RuleSourceKind, SquadLinkKey, UnitRuntimeTraits, evaluate_behavior_stat_overlay,
+    BoundBehavior, BoundCarriedShield, BoundDamageAction, BoundDamageRule, BoundPersonalShield,
+    BoundSquadLink, BoundUnitInterceptor, CompiledInterceptConfig, CompiledSquadLinkMode,
+    CompiledSweepOverride as SweepOverrideSpec, RuleSourceKind, SquadLinkKey, UnitRuntimeTraits,
+    evaluate_behavior_stat_overlay,
 };
 use effects::{
-    CompiledDamageRule, CompiledInterceptMissile, CompiledSquadLink, CompiledStatModifier,
-    CompiledSweepOverride, CompiledTargetingRule,
+    CompiledDamageRule, CompiledInterceptMissile, CompiledShieldEffect, CompiledSquadLink,
+    CompiledStatModifier, CompiledSweepOverride, CompiledTargetingRule,
 };
 
 /// Overlay source tag written by unit technologies, equipments, specialists,
@@ -59,6 +60,7 @@ struct CompiledTechnologyBody {
     squad_links: Vec<CompiledSquadLink>,
     intercept_missiles: Vec<CompiledInterceptMissile>,
     behaviors: Vec<CompiledBehavior>,
+    shields: Vec<CompiledShieldEffect>,
     free_redeploy: bool,
 }
 
@@ -88,6 +90,7 @@ struct CompiledEquipmentBody {
     damage_rules: Vec<CompiledDamageRule>,
     squad_links: Vec<CompiledSquadLink>,
     behaviors: Vec<CompiledBehavior>,
+    shields: Vec<CompiledShieldEffect>,
     free_redeploy: bool,
 }
 
@@ -104,6 +107,7 @@ struct CompiledSpecialistBody {
     unit_modifiers: Vec<CompiledStatModifier>,
     flank_travel_time_rate: i64,
     mine_damage_rate: i64,
+    shield_energy_rate: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -296,6 +300,27 @@ impl ModifierTable {
         Ok(total)
     }
 
+    /// Returns the combined side-wide shield contraption energy rate (Q32.32)
+    /// for `specialist_ids`.
+    pub(crate) fn shield_energy_rate(&self, specialist_ids: &[i32]) -> Result<i64> {
+        let mut total = 0_i64;
+        for &specialist_id in specialist_ids {
+            let Some(entry) = self.specialists.get(&specialist_id) else {
+                return Err(Error::new(format!(
+                    "specialist {specialist_id} is not defined in the loaded catalog"
+                )));
+            };
+            let body = entry.outcome.as_ref().map_err(Error::new)?;
+            total = total.saturating_add(body.shield_energy_rate);
+        }
+        if Q32_ONE.saturating_add(total) <= 0 {
+            return Err(Error::new(
+                "combined shield energy rate reduces shield energy to zero or below",
+            ));
+        }
+        Ok(total)
+    }
+
     /// Evaluates active specialists and expanded chain facility upgrades for a
     /// unit matching `rules` at `level`, appending overlay entries and updating
     /// formation-level `exp_rate`.
@@ -359,6 +384,8 @@ impl ModifierTable {
         squad_links: &mut Vec<BoundSquadLink>,
         unit_interceptors: &mut Vec<BoundUnitInterceptor>,
         behaviors: &mut Vec<BoundBehavior>,
+        personal_shields: &mut Vec<BoundPersonalShield>,
+        carried_shields: &mut Vec<BoundCarriedShield>,
     ) -> Result<()> {
         for &tech_id in tech_ids {
             let Some(entry) = self.technologies.get(&tech_id) else {
@@ -424,8 +451,19 @@ impl ModifierTable {
                     source_kind: RuleSourceKind::Technology,
                     source_id: tech_id,
                     emp_immune: entry.emp_immune,
+                    level,
                     machine: machine.clone(),
                 });
+            }
+            for shield in &body.shields {
+                shield.bind(
+                    RuleSourceKind::Technology,
+                    tech_id,
+                    entry.emp_immune,
+                    level,
+                    personal_shields,
+                    carried_shields,
+                );
             }
         }
         Ok(())
@@ -448,6 +486,8 @@ impl ModifierTable {
         damage_rules: &mut Vec<BoundDamageRule>,
         squad_links: &mut Vec<BoundSquadLink>,
         behaviors: &mut Vec<BoundBehavior>,
+        personal_shields: &mut Vec<BoundPersonalShield>,
+        carried_shields: &mut Vec<BoundCarriedShield>,
     ) -> Result<()> {
         let category = rules.category();
         for &equip_id in equip_ids {
@@ -502,8 +542,19 @@ impl ModifierTable {
                     source_kind: RuleSourceKind::Equipment,
                     source_id: equip_id,
                     emp_immune: true,
+                    level,
                     machine: machine.clone(),
                 });
+            }
+            for shield in &body.shields {
+                shield.bind(
+                    RuleSourceKind::Equipment,
+                    equip_id,
+                    true,
+                    level,
+                    personal_shields,
+                    carried_shields,
+                );
             }
         }
         Ok(())
@@ -724,6 +775,9 @@ fn compile_specialist_effects(
                 body.mine_damage_rate = body
                     .mine_damage_rate
                     .saturating_add(compiled.mine_damage_rate);
+                body.shield_energy_rate = body
+                    .shield_energy_rate
+                    .saturating_add(compiled.shield_energy_rate);
                 if !compiled.modifier.is_empty() {
                     body.unit_modifiers.push(compiled.modifier);
                 }
@@ -763,6 +817,11 @@ fn compile_specialist_effects(
                     "{who} uses intercept_missile effect, which is only supported on unit technologies"
                 ));
             }
+            Effect::Shield(_) => {
+                return Err(format!(
+                    "{who} uses shield effect, which is not enabled on specialists in this simulator stage"
+                ));
+            }
         }
     }
     if Q32_ONE.saturating_add(body.flank_travel_time_rate) <= 0 {
@@ -773,6 +832,11 @@ fn compile_specialist_effects(
     if Q32_ONE.saturating_add(body.mine_damage_rate) <= 0 {
         return Err(format!(
             "{who}: combined mine damage rate reduces mine damage to zero or below"
+        ));
+    }
+    if Q32_ONE.saturating_add(body.shield_energy_rate) <= 0 {
+        return Err(format!(
+            "{who}: combined shield energy rate reduces shield energy to zero or below"
         ));
     }
     Ok(body)
@@ -858,6 +922,11 @@ fn compile_equipment_effects(
                     })?;
                 body.behaviors.push(compiled.clone());
             }
+            Effect::Shield(shield) => {
+                let compiled = CompiledShieldEffect::compile(shield)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                body.shields.push(compiled);
+            }
         }
     }
     Ok(body)
@@ -925,6 +994,11 @@ fn compile_technology_effects(
                         format!("{who} effect[{idx}]: missing pre-compiled behavior IR")
                     })?;
                 body.behaviors.push(compiled.clone());
+            }
+            Effect::Shield(shield) => {
+                let compiled = CompiledShieldEffect::compile(shield)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                body.shields.push(compiled);
             }
         }
     }
@@ -1007,6 +1081,11 @@ fn compile_effect_list(
             Effect::InterceptMissile(_) => {
                 return Err(format!(
                     "{who} uses intercept_missile effect, which is only supported on unit technologies"
+                ));
+            }
+            Effect::Shield(_) => {
+                return Err(format!(
+                    "{who} uses shield effect, which is not enabled on facility actions in this simulator stage"
                 ));
             }
         }

@@ -17,8 +17,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mechcore_modpack::{
-    BehaviorEmpPolicy, BehaviorHook, CompareOp, CompiledBehavior, CompiledBehaviorOverlay,
-    CompiledGuard,
+    BehaviorEmpPolicy, BehaviorHook, CompareOp, CompiledBehavior, CompiledBehaviorAction,
+    CompiledBehaviorOverlay, CompiledGuard, pack_rules::ScalarOrByLevel,
 };
 
 use crate::{
@@ -57,9 +57,11 @@ pub(in crate::fight) struct BehaviorInstance {
     )]
     source_id: i32,
     emp_immune: bool,
+    level: i64,
     machine: CompiledBehavior,
     current_state: usize,
     counter: i32,
+    cycles: i32,
     timer_q32: i64,
     emp_disabled: bool,
     lifecycle: InstanceLifecycle,
@@ -71,9 +73,11 @@ impl BehaviorInstance {
             source_kind: bound.source_kind,
             source_id: bound.source_id,
             emp_immune: bound.emp_immune,
+            level: bound.level,
             current_state: bound.machine.initial_state,
             machine: bound.machine.clone(),
             counter: 0,
+            cycles: 0,
             timer_q32: 0,
             emp_disabled: false,
             lifecycle: InstanceLifecycle::Inactive,
@@ -174,6 +178,27 @@ fn compare_q32(op: CompareOp, lhs: i64, rhs: i64) -> bool {
     }
 }
 
+const fn compare_i32(op: CompareOp, lhs: i32, rhs: i32) -> bool {
+    match op {
+        CompareOp::Lt => lhs < rhs,
+        CompareOp::Le => lhs <= rhs,
+        CompareOp::Eq => lhs == rhs,
+        CompareOp::Ne => lhs != rhs,
+        CompareOp::Ge => lhs >= rhs,
+        CompareOp::Gt => lhs > rhs,
+    }
+}
+
+fn eval_int_curve(curve: &ScalarOrByLevel<i64>, level: i64) -> i64 {
+    match curve {
+        ScalarOrByLevel::Scalar(v) => *v,
+        ScalarOrByLevel::ByLevel(rows) => {
+            let idx = usize::try_from(level.saturating_sub(1)).unwrap_or(0);
+            rows.get(idx).or_else(|| rows.last()).copied().unwrap_or(0)
+        }
+    }
+}
+
 impl Simulation {
     /// Activates initial behavior states and applies `initial` overlays for all
     /// non-travelling living units at battle entry (before `S(0)` snapshot).
@@ -204,7 +229,7 @@ impl Simulation {
         let count = self.behaviors.instances[&unit_id].len();
         let tech_disabled = self.behaviors.tech_disabled_units.contains(&unit_id);
         for idx in 0..count {
-            let (should_apply, fire_emp_disabled) = {
+            let (should_apply, fire_emp_disabled, initial_on_enter) = {
                 let inst = &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
                 inst.lifecycle = InstanceLifecycle::Active {
                     overlays_applied: false,
@@ -213,9 +238,15 @@ impl Simulation {
                 let paused = inst.is_paused();
                 let fire_emp =
                     inst.emp_disabled && inst.machine.emp_policy == BehaviorEmpPolicy::Explicit;
-                (!paused, fire_emp)
+                let on_enter = if paused {
+                    Vec::new()
+                } else {
+                    inst.machine.states[inst.current_state].on_enter.clone()
+                };
+                (!paused, fire_emp, on_enter)
             };
             if should_apply {
+                self.execute_behavior_actions(unit_id, idx, &initial_on_enter)?;
                 self.apply_behavior_overlays(unit_id, idx)?;
             }
             if fire_emp_disabled {
@@ -261,6 +292,27 @@ impl Simulation {
             return Ok(());
         }
         let _ = self.dispatch_behavior_hook(actor_id, BehaviorHook::OnPostMove)?;
+        Ok(())
+    }
+
+    /// Damage-pipeline hook: evaluates `OnDamaged` transitions immediately
+    /// after `unit_id` loses `> 0` actual HP so subsequent hits on the same
+    /// tick observe updated damage-taken overlays.
+    pub(in crate::fight) fn on_behaviors_unit_damaged(&mut self, unit_id: u64) -> Result<()> {
+        if !self.behaviors.has_unit(unit_id) || !self.actors[&unit_id].alive() {
+            return Ok(());
+        }
+        let _ = self.dispatch_behavior_hook(unit_id, BehaviorHook::OnDamaged)?;
+        Ok(())
+    }
+
+    /// Damage-pipeline hook: evaluates `OnPrimaryHit` transitions once per
+    /// primary main-skill hit resolution by `unit_id`.
+    pub(in crate::fight) fn on_behaviors_primary_hit(&mut self, unit_id: u64) -> Result<()> {
+        if !self.behaviors.has_unit(unit_id) || !self.actors[&unit_id].alive() {
+            return Ok(());
+        }
+        let _ = self.dispatch_behavior_hook(unit_id, BehaviorHook::OnPrimaryHit)?;
         Ok(())
     }
 
@@ -322,6 +374,7 @@ impl Simulation {
         } else {
             self.behaviors.tech_disabled_units.remove(&unit_id);
         }
+        self.set_shield_tech_disabled(unit_id, disabled);
         if !self.behaviors.has_unit(unit_id) {
             return Ok(());
         }
@@ -358,8 +411,14 @@ impl Simulation {
                         let inst = &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
                         inst.current_state = initial_state;
                         inst.counter = 0;
+                        inst.cycles = 0;
                         inst.timer_q32 = 0;
                     } else {
+                        let on_enter = self.behaviors.instances[&unit_id][idx].machine.states
+                            [initial_state]
+                            .on_enter
+                            .clone();
+                        self.execute_behavior_actions(unit_id, idx, &on_enter)?;
                         self.apply_behavior_overlays(unit_id, idx)?;
                     }
                 }
@@ -394,41 +453,95 @@ impl Simulation {
         idx: usize,
         hook: BehaviorHook,
     ) -> Result<bool> {
-        let (paused, current_state, emp_disabled) = {
+        let (paused, current_state, emp_disabled, counter, cycles) = {
             let inst = &self.behaviors.instances[&unit_id][idx];
-            (inst.is_paused(), inst.current_state, inst.emp_disabled)
+            (
+                inst.is_paused(),
+                inst.current_state,
+                inst.emp_disabled,
+                inst.counter,
+                inst.cycles,
+            )
         };
         if paused {
             return Ok(false);
         }
-        let target_state = {
+        let matched = {
             let inst = &self.behaviors.instances[&unit_id][idx];
             inst.machine.transitions.iter().find_map(|tr| {
                 (tr.on == hook
                     && tr.from.matches(current_state)
-                    && self.eval_behavior_guard(unit_id, emp_disabled, &tr.guard))
-                .then_some(tr.to)
+                    && self.eval_behavior_guard(unit_id, emp_disabled, counter, cycles, &tr.guard))
+                .then(|| (tr.to, tr.actions.clone()))
             })
         };
-        let Some(next_state) = target_state else {
+        let Some((next_state, actions)) = matched else {
             return Ok(false);
         };
+        self.execute_behavior_actions(unit_id, idx, &actions)?;
         if next_state == current_state {
             return Ok(false);
         }
-        self.transition_behavior_overlays(unit_id, idx, next_state)
+        let stats_changed = self.transition_behavior_overlays(unit_id, idx, next_state)?;
+        let on_enter = self.behaviors.instances[&unit_id][idx].machine.states[next_state]
+            .on_enter
+            .clone();
+        self.execute_behavior_actions(unit_id, idx, &on_enter)?;
+        Ok(stats_changed)
     }
 
-    fn eval_behavior_guard(&self, unit_id: u64, emp_disabled: bool, guard: &CompiledGuard) -> bool {
+    fn execute_behavior_actions(
+        &mut self,
+        unit_id: u64,
+        idx: usize,
+        actions: &[CompiledBehaviorAction],
+    ) -> Result<()> {
+        for action in actions {
+            match action {
+                CompiledBehaviorAction::SetCounter { value } => {
+                    self.behaviors.instances.get_mut(&unit_id).unwrap()[idx].counter = *value;
+                }
+                CompiledBehaviorAction::AddCounter { by } => {
+                    let inst = &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
+                    inst.counter = inst.counter.saturating_add(*by);
+                }
+                CompiledBehaviorAction::SetCounterLinear { base, step } => {
+                    let inst = &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
+                    inst.counter = base.saturating_add(inst.cycles.saturating_mul(*step));
+                }
+                CompiledBehaviorAction::AddCycles { by } => {
+                    let inst = &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
+                    inst.cycles = inst.cycles.saturating_add(*by);
+                }
+                CompiledBehaviorAction::SpawnTemporaryShield { radius_q32, energy } => {
+                    let level = self.behaviors.instances[&unit_id][idx].level;
+                    let resolved_energy = eval_int_curve(energy, level);
+                    let _ = self.spawn_temporary_shield(unit_id, *radius_q32, resolved_energy)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn eval_behavior_guard(
+        &self,
+        unit_id: u64,
+        emp_disabled: bool,
+        counter: i32,
+        cycles: i32,
+        guard: &CompiledGuard,
+    ) -> bool {
         match guard {
             CompiledGuard::Always => true,
             CompiledGuard::All(guards) => guards
                 .iter()
-                .all(|g| self.eval_behavior_guard(unit_id, emp_disabled, g)),
+                .all(|g| self.eval_behavior_guard(unit_id, emp_disabled, counter, cycles, g)),
             CompiledGuard::Any(guards) => guards
                 .iter()
-                .any(|g| self.eval_behavior_guard(unit_id, emp_disabled, g)),
-            CompiledGuard::Not(inner) => !self.eval_behavior_guard(unit_id, emp_disabled, inner),
+                .any(|g| self.eval_behavior_guard(unit_id, emp_disabled, counter, cycles, g)),
+            CompiledGuard::Not(inner) => {
+                !self.eval_behavior_guard(unit_id, emp_disabled, counter, cycles, inner)
+            }
             // Note: `HasLockTarget` and `LockTargetEdgeDistance` intentionally inspect
             // the currently held `mech_lock()` reference via `fight_actor(lock)` without
             // filtering `target.alive`: a unit still holding a same-tick dead lock target
@@ -455,6 +568,8 @@ impl Simulation {
                         compare_q32(*op, dist_q32, *value_q32)
                     })
             }
+            CompiledGuard::Counter { op, value } => compare_i32(*op, counter, *value),
+            CompiledGuard::Cycles { op, value } => compare_i32(*op, cycles, *value),
             CompiledGuard::EmpDisabled => emp_disabled,
         }
     }
@@ -515,7 +630,7 @@ impl Simulation {
                     new_rvo_radius = Some(radius_q32);
                 }
                 CompiledBehaviorOverlay::StatModifiers(stats) => {
-                    evaluate_behavior_stat_overlay(*stats, source, &mut new_entries);
+                    evaluate_behavior_stat_overlay(&stats, source, &mut new_entries);
                 }
             }
         }
@@ -596,7 +711,7 @@ impl Simulation {
                     new_rvo_radius = Some(radius_q32);
                 }
                 CompiledBehaviorOverlay::StatModifiers(stats) => {
-                    evaluate_behavior_stat_overlay(*stats, source, &mut entries);
+                    evaluate_behavior_stat_overlay(&stats, source, &mut entries);
                 }
             }
         }
@@ -687,7 +802,7 @@ mod tests {
     use mechcore_modpack::{
         ModPack,
         behaviors::{
-            BehaviorEffect, BehaviorEmpPolicy, BehaviorGuardSpec, BehaviorHook,
+            BehaviorActionSpec, BehaviorEffect, BehaviorEmpPolicy, BehaviorGuardSpec, BehaviorHook,
             BehaviorMachineSpec, BehaviorOverlaySpec, BehaviorStatOverlaySpec, BehaviorStateSpec,
             BehaviorTransitionSpec, CompareOp, TransitionFrom,
         },
@@ -846,6 +961,7 @@ red:
                             ..BehaviorStatOverlaySpec::default()
                         },
                     ))],
+                    on_enter: Vec::new(),
                 },
             );
         }
@@ -853,6 +969,7 @@ red:
             from: TransitionFrom::Single("idle".to_owned()),
             on: BehaviorHook::OnPreStep,
             guard: Some(BehaviorGuardSpec::HasLockTarget {}),
+            actions: Vec::new(),
             to: "active".to_owned(),
         }];
         if policy == BehaviorEmpPolicy::Explicit {
@@ -860,12 +977,14 @@ red:
                 from: TransitionFrom::Single("*".to_owned()),
                 on: BehaviorHook::OnEmpDisabled,
                 guard: Some(BehaviorGuardSpec::EmpDisabled {}),
+                actions: Vec::new(),
                 to: "emp_fallback".to_owned(),
             });
             transitions.push(BehaviorTransitionSpec {
                 from: TransitionFrom::Single("emp_fallback".to_owned()),
                 on: BehaviorHook::OnEmpEnabled,
                 guard: None,
+                actions: Vec::new(),
                 to: "active".to_owned(),
             });
         }
@@ -997,6 +1116,7 @@ red:
                         "spread".to_owned(),
                         BehaviorStateSpec {
                             overlays: vec![BehaviorOverlaySpec::RvoTeamRadius { radius }],
+                            on_enter: Vec::new(),
                         },
                     )]),
                     transitions: vec![BehaviorTransitionSpec {
@@ -1006,6 +1126,7 @@ red:
                             op: CompareOp::Lt,
                             value: 0.0,
                         }),
+                        actions: Vec::new(),
                         to: "spread".to_owned(),
                     }],
                 },
@@ -1074,6 +1195,7 @@ red:
                                                 ..BehaviorStatOverlaySpec::default()
                                             }),
                                         )],
+                                        on_enter: Vec::new(),
                                     },
                                 ),
                             ]),
@@ -1081,6 +1203,7 @@ red:
                                 from: TransitionFrom::Single("idle".to_owned()),
                                 on: BehaviorHook::OnPreStep,
                                 guard: Some(BehaviorGuardSpec::Always {}),
+                                actions: Vec::new(),
                                 to: "giant".to_owned(),
                             }],
                         },
@@ -1120,6 +1243,7 @@ red:
                     ..BehaviorStatOverlaySpec::default()
                 },
             ))],
+            on_enter: Vec::new(),
         };
         std::sync::Arc::make_mut(&mut pack.rules)
             .units
@@ -1145,6 +1269,7 @@ red:
                                 from: TransitionFrom::Single("stance_a".to_owned()),
                                 on: BehaviorHook::OnPreStep,
                                 guard: Some(BehaviorGuardSpec::Always {}),
+                                actions: Vec::new(),
                                 to: "stance_b".to_owned(),
                             }],
                         },
@@ -1195,9 +1320,11 @@ red:
         assert!(sim.eval_behavior_guard(
             blue_id,
             false,
+            0,
+            0,
             &mechcore_modpack::CompiledGuard::HasLockTarget
         ));
-        assert!(sim.eval_behavior_guard(blue_id, false, &dist_guard));
+        assert!(sim.eval_behavior_guard(blue_id, false, 0, 0, &dist_guard));
 
         sim.actors
             .get_mut(&blue_id)
@@ -1208,8 +1335,411 @@ red:
         assert!(!sim.eval_behavior_guard(
             blue_id,
             false,
+            0,
+            0,
             &mechcore_modpack::CompiledGuard::HasLockTarget
         ));
-        assert!(!sim.eval_behavior_guard(blue_id, false, &dist_guard));
+        assert!(!sim.eval_behavior_guard(blue_id, false, 0, 0, &dist_guard));
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn charged_damage_reduction_fsm_depletes_same_tick_and_emp_preserves_charges() {
+        let mut pack = reference_pack().clone();
+        std::sync::Arc::make_mut(&mut pack.rules)
+            .units
+            .get_mut("guardian")
+            .unwrap()
+            .technologies
+            .insert(
+                "reactive_plates".to_owned(),
+                pack_rules::TechSpec {
+                    supply: 150,
+                    emp_immune: false,
+                    deferred: false,
+                    init_order: None,
+                    effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
+                        BehaviorMachineSpec {
+                            initial: "charged".to_owned(),
+                            emp_policy: BehaviorEmpPolicy::Suspend,
+                            states: std::collections::BTreeMap::from([
+                                (
+                                    "charged".to_owned(),
+                                    BehaviorStateSpec {
+                                        overlays: vec![BehaviorOverlaySpec::StatModifiers(
+                                            Box::new(BehaviorStatOverlaySpec {
+                                                amplify_damage_rate: Some(-0.8),
+                                                ..BehaviorStatOverlaySpec::default()
+                                            }),
+                                        )],
+                                        on_enter: vec![BehaviorActionSpec::SetCounter { value: 2 }],
+                                    },
+                                ),
+                                ("depleted".to_owned(), BehaviorStateSpec::default()),
+                            ]),
+                            transitions: vec![
+                                BehaviorTransitionSpec {
+                                    from: TransitionFrom::Single("charged".to_owned()),
+                                    on: BehaviorHook::OnDamaged,
+                                    guard: Some(BehaviorGuardSpec::Counter {
+                                        op: CompareOp::Le,
+                                        value: 1,
+                                    }),
+                                    actions: vec![BehaviorActionSpec::SetCounter { value: 0 }],
+                                    to: "depleted".to_owned(),
+                                },
+                                BehaviorTransitionSpec {
+                                    from: TransitionFrom::Single("charged".to_owned()),
+                                    on: BehaviorHook::OnDamaged,
+                                    guard: Some(BehaviorGuardSpec::Counter {
+                                        op: CompareOp::Gt,
+                                        value: 1,
+                                    }),
+                                    actions: vec![BehaviorActionSpec::AddCounter { by: -1 }],
+                                    to: "charged".to_owned(),
+                                },
+                            ],
+                        },
+                    ))],
+                },
+            );
+        let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
+        let yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs: {guardian: [reactive_plates]}
+  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]
+red:
+  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]
+";
+        let mut sim = build_sim(&catalog, yaml);
+        let blue_id = sim
+            .actors
+            .values()
+            .find(|a| a.placement.team == 0)
+            .unwrap()
+            .placement
+            .unit_id;
+        // Active -0.8 damage-taken rate gives 0.2x damage (1000 -> ~200 under Q32 truncation).
+        let reduced = sim.actors[&blue_id]
+            .stats
+            .apply_damage_taken_rate(1_000, false)
+            .unwrap()
+            .1;
+        assert!((199..=200).contains(&reduced), "got {reduced}");
+
+        // First hit consumes 1 charge (2 -> 1), remains in `charged`.
+        sim.on_behaviors_unit_damaged(blue_id).unwrap();
+        assert_eq!(sim.behaviors.instances[&blue_id][0].counter, 1);
+        assert_eq!(
+            sim.actors[&blue_id]
+                .stats
+                .apply_damage_taken_rate(1_000, false)
+                .unwrap()
+                .1,
+            reduced
+        );
+
+        // EMP suspends overlay while preserving counter == 1, then restores overlay.
+        sim.set_tech_disabled(blue_id, true).unwrap();
+        assert_eq!(
+            sim.actors[&blue_id]
+                .stats
+                .apply_damage_taken_rate(1_000, false)
+                .unwrap()
+                .1,
+            1_000
+        );
+        assert_eq!(sim.behaviors.instances[&blue_id][0].counter, 1);
+        sim.set_tech_disabled(blue_id, false).unwrap();
+        assert_eq!(
+            sim.actors[&blue_id]
+                .stats
+                .apply_damage_taken_rate(1_000, false)
+                .unwrap()
+                .1,
+            reduced
+        );
+
+        // Second hit consumes last charge (1 -> 0) and IMMEDIATELY drops -0.8 overlay.
+        sim.on_behaviors_unit_damaged(blue_id).unwrap();
+        assert_eq!(sim.behaviors.instances[&blue_id][0].counter, 0);
+        assert_eq!(
+            sim.actors[&blue_id]
+                .stats
+                .apply_damage_taken_rate(1_000, false)
+                .unwrap()
+                .1,
+            1_000
+        );
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn hit_counter_spawn_shield_fsm_spawns_temporary_shield_on_linear_schedule() {
+        let mut pack = reference_pack().clone();
+        std::sync::Arc::make_mut(&mut pack.rules)
+            .units
+            .get_mut("guardian")
+            .unwrap()
+            .technologies
+            .insert(
+                "accum_dome".to_owned(),
+                pack_rules::TechSpec {
+                    supply: 250,
+                    emp_immune: false,
+                    deferred: false,
+                    init_order: None,
+                    effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
+                        BehaviorMachineSpec {
+                            initial: "charging".to_owned(),
+                            emp_policy: BehaviorEmpPolicy::Suspend,
+                            states: std::collections::BTreeMap::from([
+                                (
+                                    "charging".to_owned(),
+                                    BehaviorStateSpec {
+                                        overlays: Vec::new(),
+                                        on_enter: vec![BehaviorActionSpec::SetCounter { value: 2 }],
+                                    },
+                                ),
+                                ("exhausted".to_owned(), BehaviorStateSpec::default()),
+                            ]),
+                            transitions: vec![
+                                BehaviorTransitionSpec {
+                                    from: TransitionFrom::Single("charging".to_owned()),
+                                    on: BehaviorHook::OnPrimaryHit,
+                                    guard: Some(BehaviorGuardSpec::All {
+                                        guards: vec![
+                                            BehaviorGuardSpec::Counter {
+                                                op: CompareOp::Le,
+                                                value: 1,
+                                            },
+                                            BehaviorGuardSpec::Cycles {
+                                                op: CompareOp::Lt,
+                                                value: 2,
+                                            },
+                                        ],
+                                    }),
+                                    actions: vec![
+                                        BehaviorActionSpec::SpawnTemporaryShield {
+                                            radius: 40.0,
+                                            energy: pack_rules::ScalarOrByLevel::ByLevel(vec![
+                                                1_000, 2_000, 3_000, 4_000, 5_000, 6_000, 7_000,
+                                                8_000, 9_000,
+                                            ]),
+                                        },
+                                        BehaviorActionSpec::AddCycles { by: 1 },
+                                        BehaviorActionSpec::SetCounterLinear { base: 2, step: 3 },
+                                    ],
+                                    to: "charging".to_owned(),
+                                },
+                                BehaviorTransitionSpec {
+                                    from: TransitionFrom::Single("charging".to_owned()),
+                                    on: BehaviorHook::OnPrimaryHit,
+                                    guard: Some(BehaviorGuardSpec::All {
+                                        guards: vec![
+                                            BehaviorGuardSpec::Counter {
+                                                op: CompareOp::Gt,
+                                                value: 1,
+                                            },
+                                            BehaviorGuardSpec::Cycles {
+                                                op: CompareOp::Lt,
+                                                value: 2,
+                                            },
+                                        ],
+                                    }),
+                                    actions: vec![BehaviorActionSpec::AddCounter { by: -1 }],
+                                    to: "charging".to_owned(),
+                                },
+                                BehaviorTransitionSpec {
+                                    from: TransitionFrom::Single("charging".to_owned()),
+                                    on: BehaviorHook::OnPrimaryHit,
+                                    guard: Some(BehaviorGuardSpec::Cycles {
+                                        op: CompareOp::Ge,
+                                        value: 2,
+                                    }),
+                                    actions: Vec::new(),
+                                    to: "exhausted".to_owned(),
+                                },
+                            ],
+                        },
+                    ))],
+                },
+            );
+        let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
+        let yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs: {guardian: [accum_dome]}
+  units: [{name: guardian, index: 0, level: 2, position: {x: 0, y: -50}}]
+red:
+  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]
+";
+        let mut sim = build_sim(&catalog, yaml);
+        let blue_id = sim
+            .actors
+            .values()
+            .find(|a| a.placement.team == 0)
+            .unwrap()
+            .placement
+            .unit_id;
+        assert_eq!(sim.shields.snapshots().as_slice(), []);
+
+        // Hit 1: counter 2 -> 1, no spawn.
+        sim.on_behaviors_primary_hit(blue_id).unwrap();
+        assert_eq!(sim.shields.snapshots().as_slice(), []);
+
+        // Hit 2: spawns shield #1 (level 2 -> energy 2000), reloads counter = 2 + 1*3 = 5.
+        sim.on_behaviors_primary_hit(blue_id).unwrap();
+        let snaps = sim.shields.snapshots();
+        assert_eq!(snaps.len(), 1);
+        assert_eq!(
+            snaps[0].source_kind,
+            mechcore_mcfr::ShieldSourceKind::SpawnedTemporary
+        );
+        assert_eq!(
+            snaps[0].round_policy,
+            mechcore_mcfr::ShieldRoundPolicy::DestroyAtRoundEnd
+        );
+        assert_eq!(snaps[0].energy.maximum, 2_000);
+        assert_eq!(snaps[0].radius, 40_i64 << 32);
+        assert_eq!(snaps[0].owner, None);
+        assert_eq!(sim.behaviors.instances[&blue_id][0].counter, 5);
+
+        // Hits 3..6 decrement 5->4->3->2->1 (no spawn); hit 7 spawns shield #2 and exhausts.
+        for _ in 0..4 {
+            sim.on_behaviors_primary_hit(blue_id).unwrap();
+        }
+        assert_eq!(sim.shields.snapshots().len(), 1);
+        sim.on_behaviors_primary_hit(blue_id).unwrap();
+        assert_eq!(sim.shields.snapshots().len(), 2);
+
+        // Further hits after exhaustion do not spawn past max_spawns = 2.
+        for _ in 0..10 {
+            sim.on_behaviors_primary_hit(blue_id).unwrap();
+        }
+        assert_eq!(sim.shields.snapshots().len(), 2);
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn behavior_spawn_shield_on_initial_enter_and_on_fight_ending_flushes_cleanly() {
+        let mut pack = reference_pack().clone();
+        std::sync::Arc::make_mut(&mut pack.rules)
+            .units
+            .get_mut("guardian")
+            .unwrap()
+            .technologies
+            .insert(
+                "lifecycle_shields".to_owned(),
+                pack_rules::TechSpec {
+                    supply: 100,
+                    emp_immune: false,
+                    deferred: false,
+                    init_order: None,
+                    effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
+                        BehaviorMachineSpec {
+                            initial: "opening".to_owned(),
+                            emp_policy: BehaviorEmpPolicy::Suspend,
+                            states: std::collections::BTreeMap::from([
+                                (
+                                    "opening".to_owned(),
+                                    BehaviorStateSpec {
+                                        overlays: Vec::new(),
+                                        on_enter: vec![BehaviorActionSpec::SpawnTemporaryShield {
+                                            radius: 30.0,
+                                            energy: pack_rules::ScalarOrByLevel::Scalar(1_000),
+                                        }],
+                                    },
+                                ),
+                                (
+                                    "closing".to_owned(),
+                                    BehaviorStateSpec {
+                                        overlays: Vec::new(),
+                                        on_enter: vec![BehaviorActionSpec::SpawnTemporaryShield {
+                                            radius: 25.0,
+                                            energy: pack_rules::ScalarOrByLevel::Scalar(500),
+                                        }],
+                                    },
+                                ),
+                            ]),
+                            transitions: vec![BehaviorTransitionSpec {
+                                from: TransitionFrom::Single("opening".to_owned()),
+                                on: BehaviorHook::OnFightEnding,
+                                guard: None,
+                                actions: Vec::new(),
+                                to: "closing".to_owned(),
+                            }],
+                        },
+                    ))],
+                },
+            );
+        let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
+        let yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs: {guardian: [lifecycle_shields]}
+  contraptions: [{name: shield, index: 0, position: {x: 0, y: -80}}]
+  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]
+red:
+  units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]
+";
+        // Deployment contraption shield (id=1) finalizes before initial behavior on_enter
+        // spawns temporary shield (id=2); no panic and both manifest entries are distinct.
+        let mut sim = build_sim(&catalog, yaml);
+        let snaps = sim.shields.snapshots();
+        assert_eq!(snaps.len(), 2);
+        assert_eq!(snaps[0].shield_id, 1);
+        assert_eq!(
+            snaps[0].source_kind,
+            mechcore_mcfr::ShieldSourceKind::Contraption
+        );
+        assert_eq!(snaps[1].shield_id, 2);
+        assert_eq!(
+            snaps[1].source_kind,
+            mechcore_mcfr::ShieldSourceKind::SpawnedTemporary
+        );
+        assert_eq!(sim.manifest.shields.len(), 2);
+
+        // Kill the red sniper so the next step hits `ready_to_finish()` and fires
+        // `on_fight_ending`, flushing the closing `ShieldCreated` event on that tick.
+        let red_id = sim
+            .actors
+            .values()
+            .find(|a| a.placement.team == 1)
+            .unwrap()
+            .placement
+            .unit_id;
+        sim.actors.get_mut(&red_id).unwrap().life = 0;
+        sim.on_actor_dead(red_id);
+
+        let mut closing_event_emitted = false;
+        for step in 0..40_u64 {
+            let events = sim.step(step).unwrap();
+            if events.events.iter().any(|ev| {
+                ev.subject
+                    == Some(mechcore_mcfr::ObjectRef::new(
+                        mechcore_mcfr::ObjectKind::Shield,
+                        3,
+                    ))
+                    && matches!(
+                        ev.payload,
+                        mechcore_mcfr::EventPayload::ShieldCreated {
+                            source_kind: mechcore_mcfr::ShieldSourceKind::SpawnedTemporary,
+                            ..
+                        }
+                    )
+            }) {
+                closing_event_emitted = true;
+                break;
+            }
+        }
+        assert!(
+            closing_event_emitted,
+            "expected on_fight_ending ShieldCreated event to be flushed on terminal tick"
+        );
     }
 }

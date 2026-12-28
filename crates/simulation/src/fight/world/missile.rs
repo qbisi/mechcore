@@ -249,6 +249,10 @@ impl Simulation {
                 )
             }
         };
+        let spawn_y_q32 = space_to_q32(MISSILE_LAUNCH_HEIGHT);
+        let spawn_containing_shields =
+            self.shields
+                .enemy_shields_containing(team, missile.x_q32, spawn_y_q32, missile.z_q32);
         let mut projectile = Projectile {
             hit_buildings: Vec::new(),
             id: projectile_id,
@@ -266,7 +270,7 @@ impl Simulation {
             y: MISSILE_LAUNCH_HEIGHT,
             z: missile.z,
             x_q32: missile.x_q32,
-            y_q32: space_to_q32(MISSILE_LAUNCH_HEIGHT),
+            y_q32: spawn_y_q32,
             z_q32: missile.z_q32,
             cached_target_x: q32_to_space_rounded(target_x_q32),
             cached_target_y: target_y,
@@ -286,6 +290,8 @@ impl Simulation {
             move_range_q32: missile
                 .trigger_range_q32
                 .saturating_add(space_to_q32(target_radius)),
+            spawn_containing_shields,
+            last_step_q32: (0, 0, 0),
         };
         self.generate_projectile_buildings(&mut projectile);
         let projectile_ref = projectile.object_ref();

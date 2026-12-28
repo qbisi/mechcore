@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    pack_rules::{Effect, PackRules, decimal_to_q32_trunc},
+    pack_rules::{Effect, PackRules, ScalarOrByLevel, decimal_to_q32_trunc},
     skills::is_valid_skill_slug,
 };
 
@@ -34,6 +34,7 @@ pub enum BehaviorParamType {
     Seconds,
     Rate,
     Integer,
+    IntegerCurve,
     Boolean,
 }
 
@@ -45,6 +46,7 @@ impl BehaviorParamType {
             Self::Seconds => "seconds",
             Self::Rate => "rate",
             Self::Integer => "integer",
+            Self::IntegerCurve => "integer_curve",
             Self::Boolean => "boolean",
         }
     }
@@ -57,6 +59,7 @@ pub enum BehaviorParamValue {
     Bool(bool),
     Int(i64),
     Float(f64),
+    IntList(Vec<i64>),
 }
 
 impl BehaviorParamValue {
@@ -68,7 +71,17 @@ impl BehaviorParamValue {
     ) -> Result<(), String> {
         match (expected, self) {
             (BehaviorParamType::Boolean, Self::Bool(_))
-            | (BehaviorParamType::Integer, Self::Int(_)) => Ok(()),
+            | (BehaviorParamType::Integer | BehaviorParamType::IntegerCurve, Self::Int(_)) => {
+                Ok(())
+            }
+            (BehaviorParamType::IntegerCurve, Self::IntList(list)) => {
+                if list.is_empty() {
+                    return Err(format!(
+                        "{who}.params.{name}: integer_curve parameter must not be empty"
+                    ));
+                }
+                Ok(())
+            }
             (
                 BehaviorParamType::Meters | BehaviorParamType::Seconds | BehaviorParamType::Rate,
                 Self::Int(v),
@@ -105,7 +118,7 @@ impl BehaviorParamValue {
                 reason = "validated within Q32.32 range by validate_for_type"
             )]
             Self::Int(v) => Ok(v as f64),
-            Self::Bool(_) => unreachable!("validated above"),
+            Self::Bool(_) | Self::IntList(_) => unreachable!("validated above"),
         }
     }
 
@@ -113,6 +126,15 @@ impl BehaviorParamValue {
         self.validate_for_type(who, name, BehaviorParamType::Integer)?;
         match *self {
             Self::Int(v) => Ok(v),
+            Self::Float(_) | Self::Bool(_) | Self::IntList(_) => unreachable!("validated above"),
+        }
+    }
+
+    fn as_int_curve(&self, who: &str, name: &str) -> Result<ScalarOrByLevel<i64>, String> {
+        self.validate_for_type(who, name, BehaviorParamType::IntegerCurve)?;
+        match self {
+            Self::Int(v) => Ok(ScalarOrByLevel::Scalar(*v)),
+            Self::IntList(vs) => Ok(ScalarOrByLevel::ByLevel(vs.clone())),
             Self::Float(_) | Self::Bool(_) => unreachable!("validated above"),
         }
     }
@@ -122,6 +144,7 @@ impl BehaviorParamValue {
             Self::Bool(_) => "boolean",
             Self::Int(_) => "integer",
             Self::Float(_) => "number",
+            Self::IntList(_) => "integer_curve",
         }
     }
 }
@@ -177,6 +200,10 @@ pub enum BehaviorHook {
     OnPreStep,
     /// Stage 4: immediately after unit motion update and before RVO integration.
     OnPostMove,
+    /// Fired immediately on the victim unit when a hit removes actual HP (> 0).
+    OnDamaged,
+    /// Fired on the attacking unit when a primary main-skill hit completes.
+    OnPrimaryHit,
     /// Stage 6: per-unit death cleanup (retraction follows transition).
     OnDeath,
     /// Stage 10: fight-end teardown (retraction follows transition).
@@ -233,7 +260,38 @@ pub enum BehaviorGuardTemplateSpec {
         op: CompareOp,
         value: ParamSlot<f64>,
     },
+    Counter {
+        op: CompareOp,
+        value: ParamSlot<i64>,
+    },
+    Cycles {
+        op: CompareOp,
+        value: ParamSlot<i64>,
+    },
     EmpDisabled {},
+}
+
+/// Deterministic side-effect action executed on state entry or transition inside a template.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum BehaviorActionTemplateSpec {
+    SetCounter {
+        value: ParamSlot<i64>,
+    },
+    AddCounter {
+        by: ParamSlot<i64>,
+    },
+    SetCounterLinear {
+        base: ParamSlot<i64>,
+        step: ParamSlot<i64>,
+    },
+    AddCycles {
+        by: ParamSlot<i64>,
+    },
+    SpawnTemporaryShield {
+        radius: ParamSlot<f64>,
+        energy: ParamSlot<ScalarOrByLevel<i64>>,
+    },
 }
 
 /// Reversible stat overlay inside a behavior template.
@@ -244,6 +302,8 @@ pub struct BehaviorStatOverlayTemplateSpec {
     pub max_life_rate: Option<ParamSlot<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub armor_add: Option<ParamSlot<i64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amplify_damage_rate: Option<ParamSlot<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub move_speed_add: Option<ParamSlot<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -288,6 +348,8 @@ pub enum BehaviorOverlayTemplateSpec {
 pub struct BehaviorStateTemplateSpec {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overlays: Vec<BehaviorOverlayTemplateSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_enter: Vec<BehaviorActionTemplateSpec>,
 }
 
 /// Transition declaration inside a behavior template.
@@ -298,6 +360,8 @@ pub struct BehaviorTransitionTemplateSpec {
     pub on: BehaviorHook,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guard: Option<BehaviorGuardTemplateSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<BehaviorActionTemplateSpec>,
     pub to: String,
 }
 
@@ -332,7 +396,32 @@ pub enum BehaviorGuardSpec {
     Not { guard: Box<Self> },
     HasLockTarget {},
     LockTargetEdgeDistance { op: CompareOp, value: f64 },
+    Counter { op: CompareOp, value: i64 },
+    Cycles { op: CompareOp, value: i64 },
     EmpDisabled {},
+}
+
+/// Concrete deterministic action executed on state entry or transition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum BehaviorActionSpec {
+    SetCounter {
+        value: i64,
+    },
+    AddCounter {
+        by: i64,
+    },
+    SetCounterLinear {
+        base: i64,
+        step: i64,
+    },
+    AddCycles {
+        by: i64,
+    },
+    SpawnTemporaryShield {
+        radius: f64,
+        energy: ScalarOrByLevel<i64>,
+    },
 }
 
 /// Concrete reversible stat overlay inside an inline or expanded state.
@@ -343,6 +432,8 @@ pub struct BehaviorStatOverlaySpec {
     pub max_life_rate: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub armor_add: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amplify_damage_rate: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub move_speed_add: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -387,6 +478,8 @@ pub enum BehaviorOverlaySpec {
 pub struct BehaviorStateSpec {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overlays: Vec<BehaviorOverlaySpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_enter: Vec<BehaviorActionSpec>,
 }
 
 /// Concrete transition definition inside an inline or expanded machine.
@@ -397,6 +490,8 @@ pub struct BehaviorTransitionSpec {
     pub on: BehaviorHook,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guard: Option<BehaviorGuardSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<BehaviorActionSpec>,
     pub to: String,
 }
 
@@ -443,7 +538,31 @@ pub enum CompiledGuard {
     Not(Box<Self>),
     HasLockTarget,
     LockTargetEdgeDistance { op: CompareOp, value_q32: i64 },
+    Counter { op: CompareOp, value: i32 },
+    Cycles { op: CompareOp, value: i32 },
     EmpDisabled,
+}
+
+/// Compiled deterministic action executed on state entry or transition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CompiledBehaviorAction {
+    SetCounter {
+        value: i32,
+    },
+    AddCounter {
+        by: i32,
+    },
+    SetCounterLinear {
+        base: i32,
+        step: i32,
+    },
+    AddCycles {
+        by: i32,
+    },
+    SpawnTemporaryShield {
+        radius_q32: i64,
+        energy: ScalarOrByLevel<i64>,
+    },
 }
 
 /// Compiled reversible stat overlay with all decimal fields quantized to Q32.32.
@@ -451,6 +570,7 @@ pub enum CompiledGuard {
 pub struct CompiledBehaviorStatOverlay {
     pub max_life_rate_q32: Option<i64>,
     pub armor_add: Option<i64>,
+    pub amplify_damage_rate_q32: Option<i64>,
     pub move_speed_add_q32: Option<i64>,
     pub move_speed_rate_q32: Option<i64>,
     pub damage_rate_q32: Option<i64>,
@@ -473,6 +593,7 @@ impl CompiledBehaviorStatOverlay {
     pub const fn is_noop(self) -> bool {
         matches!(self.max_life_rate_q32, None | Some(0))
             && matches!(self.armor_add, None | Some(0))
+            && matches!(self.amplify_damage_rate_q32, None | Some(0))
             && matches!(self.move_speed_add_q32, None | Some(0))
             && matches!(self.move_speed_rate_q32, None | Some(0))
             && matches!(self.damage_rate_q32, None | Some(0))
@@ -502,6 +623,7 @@ pub enum CompiledBehaviorOverlay {
 pub struct CompiledBehaviorState {
     pub name: String,
     pub overlays: Vec<CompiledBehaviorOverlay>,
+    pub on_enter: Vec<CompiledBehaviorAction>,
 }
 
 /// Compiled source-state matcher for a behavior transition.
@@ -527,6 +649,7 @@ pub struct CompiledBehaviorTransition {
     pub from: CompiledTransitionFrom,
     pub on: BehaviorHook,
     pub guard: CompiledGuard,
+    pub actions: Vec<CompiledBehaviorAction>,
     pub to: usize,
 }
 
@@ -621,6 +744,73 @@ fn resolve_slot_f64(
     }
 }
 
+fn validate_param_slot_int_curve(
+    who: &str,
+    field: &str,
+    slot: &ParamSlot<ScalarOrByLevel<i64>>,
+    params: &BTreeMap<String, BehaviorParamType>,
+) -> Result<(), String> {
+    match slot {
+        ParamSlot::Param(ParamRef { param }) => {
+            let Some(&declared) = params.get(param) else {
+                return Err(format!(
+                    "{who}.{field}: references undeclared parameter {param:?}"
+                ));
+            };
+            if declared != BehaviorParamType::IntegerCurve {
+                return Err(format!(
+                    "{who}.{field}: parameter {param:?} has type {}, expected integer_curve",
+                    declared.as_str()
+                ));
+            }
+            Ok(())
+        }
+        ParamSlot::Literal(curve) => validate_positive_shield_energy(who, field, curve),
+    }
+}
+
+fn validate_positive_shield_energy(
+    who: &str,
+    field: &str,
+    curve: &ScalarOrByLevel<i64>,
+) -> Result<(), String> {
+    match curve {
+        ScalarOrByLevel::Scalar(v) => {
+            if *v <= 0 || i32::try_from(*v).is_err() {
+                return Err(format!("{who}.{field}: must be in 1..=i32::MAX"));
+            }
+            Ok(())
+        }
+        ScalarOrByLevel::ByLevel(vs) => {
+            if vs.is_empty() {
+                return Err(format!("{who}.{field}: level array must not be empty"));
+            }
+            if vs.iter().any(|&v| v <= 0 || i32::try_from(v).is_err()) {
+                return Err(format!(
+                    "{who}.{field}: all level entries must be in 1..=i32::MAX"
+                ));
+            }
+            Ok(())
+        }
+    }
+}
+
+fn resolve_slot_int_curve(
+    who: &str,
+    slot: &ParamSlot<ScalarOrByLevel<i64>>,
+    args: &BTreeMap<String, BehaviorParamValue>,
+) -> Result<ScalarOrByLevel<i64>, String> {
+    match slot {
+        ParamSlot::Param(ParamRef { param }) => {
+            let val = args
+                .get(param)
+                .ok_or_else(|| format!("{who}: missing parameter {param:?}"))?;
+            val.as_int_curve(who, param)
+        }
+        ParamSlot::Literal(v) => Ok(v.clone()),
+    }
+}
+
 fn resolve_slot_i64(
     who: &str,
     slot: &ParamSlot<i64>,
@@ -708,6 +898,15 @@ impl BehaviorGuardTemplateSpec {
                 }
                 Ok(())
             }
+            Self::Counter { value, .. } | Self::Cycles { value, .. } => {
+                validate_param_slot_i64(who, "guard.value", value, params, false)?;
+                if let ParamSlot::Literal(v) = value
+                    && i32::try_from(*v).is_err()
+                {
+                    return Err(format!("{who}.guard.value: out of i32 range"));
+                }
+                Ok(())
+            }
         }
     }
 
@@ -741,16 +940,110 @@ impl BehaviorGuardTemplateSpec {
                     value: resolve_slot_f64(who, value, BehaviorParamType::Meters, args)?,
                 })
             }
+            Self::Counter { op, value } => Ok(BehaviorGuardSpec::Counter {
+                op: *op,
+                value: resolve_slot_i64(who, value, args)?,
+            }),
+            Self::Cycles { op, value } => Ok(BehaviorGuardSpec::Cycles {
+                op: *op,
+                value: resolve_slot_i64(who, value, args)?,
+            }),
+        }
+    }
+}
+
+impl BehaviorActionTemplateSpec {
+    fn validate(
+        &self,
+        who: &str,
+        params: &BTreeMap<String, BehaviorParamType>,
+    ) -> Result<(), String> {
+        match self {
+            Self::SetCounter { value } => {
+                validate_param_slot_i64(who, "value", value, params, false)?;
+                if let ParamSlot::Literal(v) = value
+                    && i32::try_from(*v).is_err()
+                {
+                    return Err(format!("{who}.value: out of i32 range"));
+                }
+                Ok(())
+            }
+            Self::AddCounter { by } | Self::AddCycles { by } => {
+                validate_param_slot_i64(who, "by", by, params, false)?;
+                if let ParamSlot::Literal(v) = by
+                    && i32::try_from(*v).is_err()
+                {
+                    return Err(format!("{who}.by: out of i32 range"));
+                }
+                Ok(())
+            }
+            Self::SetCounterLinear { base, step } => {
+                validate_param_slot_i64(who, "base", base, params, false)?;
+                validate_param_slot_i64(who, "step", step, params, false)?;
+                if let ParamSlot::Literal(v) = base
+                    && i32::try_from(*v).is_err()
+                {
+                    return Err(format!("{who}.base: out of i32 range"));
+                }
+                if let ParamSlot::Literal(v) = step
+                    && i32::try_from(*v).is_err()
+                {
+                    return Err(format!("{who}.step: out of i32 range"));
+                }
+                Ok(())
+            }
+            Self::SpawnTemporaryShield { radius, energy } => {
+                validate_param_slot_f64(who, "radius", radius, BehaviorParamType::Meters, params)?;
+                if let ParamSlot::Literal(v) = radius
+                    && decimal_to_q32_trunc(*v)? <= 0
+                {
+                    return Err(format!("{who}.radius: must quantize to > 0"));
+                }
+                validate_param_slot_int_curve(who, "energy", energy, params)
+            }
+        }
+    }
+
+    fn instantiate(
+        &self,
+        who: &str,
+        args: &BTreeMap<String, BehaviorParamValue>,
+    ) -> Result<BehaviorActionSpec, String> {
+        match self {
+            Self::SetCounter { value } => Ok(BehaviorActionSpec::SetCounter {
+                value: resolve_slot_i64(who, value, args)?,
+            }),
+            Self::AddCounter { by } => Ok(BehaviorActionSpec::AddCounter {
+                by: resolve_slot_i64(who, by, args)?,
+            }),
+            Self::SetCounterLinear { base, step } => Ok(BehaviorActionSpec::SetCounterLinear {
+                base: resolve_slot_i64(who, base, args)?,
+                step: resolve_slot_i64(who, step, args)?,
+            }),
+            Self::AddCycles { by } => Ok(BehaviorActionSpec::AddCycles {
+                by: resolve_slot_i64(who, by, args)?,
+            }),
+            Self::SpawnTemporaryShield { radius, energy } => {
+                Ok(BehaviorActionSpec::SpawnTemporaryShield {
+                    radius: resolve_slot_f64(who, radius, BehaviorParamType::Meters, args)?,
+                    energy: resolve_slot_int_curve(who, energy, args)?,
+                })
+            }
         }
     }
 }
 
 impl BehaviorStatOverlayTemplateSpec {
-    fn decimal_slots(&self) -> [(&'static str, &Option<ParamSlot<f64>>, BehaviorParamType); 14] {
+    fn decimal_slots(&self) -> [(&'static str, &Option<ParamSlot<f64>>, BehaviorParamType); 15] {
         [
             (
                 "max_life_rate",
                 &self.max_life_rate,
+                BehaviorParamType::Rate,
+            ),
+            (
+                "amplify_damage_rate",
+                &self.amplify_damage_rate,
                 BehaviorParamType::Rate,
             ),
             (
@@ -890,6 +1183,10 @@ impl BehaviorStatOverlayTemplateSpec {
         Ok(BehaviorStatOverlaySpec {
             max_life_rate: resolve_decimal(&self.max_life_rate, BehaviorParamType::Rate)?,
             armor_add: resolve_integer(&self.armor_add)?,
+            amplify_damage_rate: resolve_decimal(
+                &self.amplify_damage_rate,
+                BehaviorParamType::Rate,
+            )?,
             move_speed_add: resolve_decimal(&self.move_speed_add, BehaviorParamType::Meters)?,
             move_speed_rate: resolve_decimal(&self.move_speed_rate, BehaviorParamType::Rate)?,
             damage_rate: resolve_decimal(&self.damage_rate, BehaviorParamType::Rate)?,
@@ -1012,6 +1309,12 @@ impl BehaviorTemplateSpec {
                     &self.params,
                 )?;
             }
+            for (idx, action) in state.on_enter.iter().enumerate() {
+                action.validate(
+                    &format!("{who} state {state_slug:?} on_enter[{idx}]"),
+                    &self.params,
+                )?;
+            }
         }
         let state_names: BTreeSet<&str> = self.states.keys().map(String::as_str).collect();
         for (idx, tr) in self.transitions.iter().enumerate() {
@@ -1022,6 +1325,9 @@ impl BehaviorTemplateSpec {
             }
             if let Some(guard) = &tr.guard {
                 guard.validate(&tr_who, &self.params, 0)?;
+            }
+            for (act_idx, action) in tr.actions.iter().enumerate() {
+                action.validate(&format!("{tr_who} action[{act_idx}]"), &self.params)?;
             }
         }
         Ok(())
@@ -1062,7 +1368,15 @@ impl BehaviorTemplateSpec {
                     ov.instantiate(&format!("{who} state {state_slug:?}[{idx}]"), args)
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            states.insert(state_slug.clone(), BehaviorStateSpec { overlays });
+            let on_enter = state
+                .on_enter
+                .iter()
+                .enumerate()
+                .map(|(idx, act)| {
+                    act.instantiate(&format!("{who} state {state_slug:?} on_enter[{idx}]"), args)
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            states.insert(state_slug.clone(), BehaviorStateSpec { overlays, on_enter });
         }
         let transitions = self
             .transitions
@@ -1074,10 +1388,19 @@ impl BehaviorTemplateSpec {
                     .as_ref()
                     .map(|g| g.instantiate(&format!("{who} transition[{idx}]"), args))
                     .transpose()?;
+                let actions = tr
+                    .actions
+                    .iter()
+                    .enumerate()
+                    .map(|(act_idx, act)| {
+                        act.instantiate(&format!("{who} transition[{idx}] action[{act_idx}]"), args)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
                 Ok(BehaviorTransitionSpec {
                     from: tr.from.clone(),
                     on: tr.on,
                     guard,
+                    actions,
                     to: tr.to.clone(),
                 })
             })
@@ -1135,6 +1458,49 @@ impl BehaviorGuardSpec {
                 }
                 Ok(CompiledGuard::LockTargetEdgeDistance { op: *op, value_q32 })
             }
+            Self::Counter { op, value } => {
+                let v = i32::try_from(*value)
+                    .map_err(|_| format!("{who}.guard.value: out of i32 range"))?;
+                Ok(CompiledGuard::Counter { op: *op, value: v })
+            }
+            Self::Cycles { op, value } => {
+                let v = i32::try_from(*value)
+                    .map_err(|_| format!("{who}.guard.value: out of i32 range"))?;
+                Ok(CompiledGuard::Cycles { op: *op, value: v })
+            }
+        }
+    }
+}
+
+impl BehaviorActionSpec {
+    fn compile(&self, who: &str) -> Result<CompiledBehaviorAction, String> {
+        match self {
+            Self::SetCounter { value } => Ok(CompiledBehaviorAction::SetCounter {
+                value: i32::try_from(*value)
+                    .map_err(|_| format!("{who}.value: out of i32 range"))?,
+            }),
+            Self::AddCounter { by } => Ok(CompiledBehaviorAction::AddCounter {
+                by: i32::try_from(*by).map_err(|_| format!("{who}.by: out of i32 range"))?,
+            }),
+            Self::SetCounterLinear { base, step } => Ok(CompiledBehaviorAction::SetCounterLinear {
+                base: i32::try_from(*base).map_err(|_| format!("{who}.base: out of i32 range"))?,
+                step: i32::try_from(*step).map_err(|_| format!("{who}.step: out of i32 range"))?,
+            }),
+            Self::AddCycles { by } => Ok(CompiledBehaviorAction::AddCycles {
+                by: i32::try_from(*by).map_err(|_| format!("{who}.by: out of i32 range"))?,
+            }),
+            Self::SpawnTemporaryShield { radius, energy } => {
+                let radius_q32 =
+                    decimal_to_q32_trunc(*radius).map_err(|e| format!("{who}.radius: {e}"))?;
+                if radius_q32 <= 0 {
+                    return Err(format!("{who}.radius: must quantize to > 0"));
+                }
+                validate_positive_shield_energy(who, "energy", energy)?;
+                Ok(CompiledBehaviorAction::SpawnTemporaryShield {
+                    radius_q32,
+                    energy: energy.clone(),
+                })
+            }
         }
     }
 }
@@ -1158,6 +1524,7 @@ impl BehaviorStatOverlaySpec {
         let compiled = CompiledBehaviorStatOverlay {
             max_life_rate_q32: q32("max_life_rate", self.max_life_rate)?,
             armor_add: self.armor_add,
+            amplify_damage_rate_q32: q32("amplify_damage_rate", self.amplify_damage_rate)?,
             move_speed_add_q32: q32("move_speed_add", self.move_speed_add)?,
             move_speed_rate_q32: q32("move_speed_rate", self.move_speed_rate)?,
             damage_rate_q32: q32("damage_rate", self.damage_rate)?,
@@ -1240,9 +1607,18 @@ impl BehaviorMachineSpec {
                 }
                 overlays.push(compiled);
             }
+            let on_enter = state
+                .on_enter
+                .iter()
+                .enumerate()
+                .map(|(act_idx, act)| {
+                    act.compile(&format!("{who} state {state_slug:?} on_enter[{act_idx}]"))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
             states.push(CompiledBehaviorState {
                 name: state_slug.clone(),
                 overlays,
+                on_enter,
             });
         }
         let Some(&initial_state) = state_indices.get(self.initial.as_str()) else {
@@ -1279,10 +1655,17 @@ impl BehaviorMachineSpec {
                 Some(g) => g.compile(&tr_who, 0)?,
                 None => CompiledGuard::Always,
             };
+            let actions = tr
+                .actions
+                .iter()
+                .enumerate()
+                .map(|(act_idx, act)| act.compile(&format!("{tr_who} action[{act_idx}]")))
+                .collect::<Result<Vec<_>, _>>()?;
             transitions.push(CompiledBehaviorTransition {
                 from,
                 on: tr.on,
                 guard,
+                actions,
                 to,
             });
         }
@@ -1769,6 +2152,134 @@ mod tests {
             assert!(
                 serde_json::from_str::<BehaviorGuardTemplateSpec>(bad_guard).is_err(),
                 "expected BehaviorGuardTemplateSpec to reject unknown fields: {bad_guard}"
+            );
+        }
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn charged_damage_reduction_and_hit_counter_shield_templates_compile_and_reject_bad_args() {
+        let charged_tpl: BehaviorTemplateSpec = serde_json::from_str(
+            r#"{
+                "params": {"charges": "integer", "damage_taken_rate": "rate"},
+                "initial": "charged",
+                "emp_policy": "suspend",
+                "states": {
+                    "charged": {
+                        "on_enter": [{"kind": "set_counter", "value": {"param": "charges"}}],
+                        "overlays": [
+                            {"type": "stat_modifiers", "amplify_damage_rate": {"param": "damage_taken_rate"}}
+                        ]
+                    },
+                    "depleted": {}
+                },
+                "transitions": [
+                    {
+                        "from": "charged",
+                        "on": "on_damaged",
+                        "guard": {"kind": "counter", "op": "le", "value": 1},
+                        "actions": [{"kind": "set_counter", "value": 0}],
+                        "to": "depleted"
+                    },
+                    {
+                        "from": "charged",
+                        "on": "on_damaged",
+                        "guard": {"kind": "counter", "op": "gt", "value": 1},
+                        "actions": [{"kind": "add_counter", "by": -1}],
+                        "to": "charged"
+                    }
+                ]
+            }"#,
+        )
+        .expect("parse charged template");
+        charged_tpl
+            .validate("charged_damage_reduction")
+            .expect("validate charged template");
+
+        let hit_counter_tpl: BehaviorTemplateSpec = serde_json::from_str(
+            r#"{
+                "params": {
+                    "first_hits": "integer",
+                    "hits_step": "integer",
+                    "max_spawns": "integer",
+                    "radius": "meters",
+                    "energy": "integer_curve"
+                },
+                "initial": "counting",
+                "emp_policy": "suspend",
+                "states": {
+                    "counting": {
+                        "on_enter": [{"kind": "set_counter", "value": {"param": "first_hits"}}]
+                    },
+                    "exhausted": {}
+                },
+                "transitions": [
+                    {
+                        "from": "counting",
+                        "on": "on_primary_hit",
+                        "guard": {
+                            "kind": "all",
+                            "guards": [
+                                {"kind": "counter", "op": "le", "value": 1},
+                                {"kind": "cycles", "op": "lt", "value": {"param": "max_spawns"}}
+                            ]
+                        },
+                        "actions": [
+                            {"kind": "spawn_temporary_shield", "radius": {"param": "radius"}, "energy": {"param": "energy"}},
+                            {"kind": "add_cycles", "by": 1},
+                            {"kind": "set_counter_linear", "base": {"param": "first_hits"}, "step": {"param": "hits_step"}}
+                        ],
+                        "to": "counting"
+                    },
+                    {
+                        "from": "counting",
+                        "on": "on_primary_hit",
+                        "guard": {"kind": "counter", "op": "gt", "value": 1},
+                        "actions": [{"kind": "add_counter", "by": -1}],
+                        "to": "counting"
+                    }
+                ]
+            }"#,
+        )
+        .expect("parse hit_counter template");
+        hit_counter_tpl
+            .validate("hit_counter_spawn_shield")
+            .expect("validate hit_counter template");
+
+        let mut templates = BTreeMap::new();
+        templates.insert("charged_damage_reduction".to_owned(), charged_tpl);
+        templates.insert("hit_counter_spawn_shield".to_owned(), hit_counter_tpl);
+
+        let reactive: BehaviorEffect = serde_json::from_str(
+            r#"{"template":"charged_damage_reduction","params":{"charges":7,"damage_taken_rate":-0.8}}"#,
+        )
+        .expect("parse reactive call");
+        let compiled_reactive = reactive
+            .compile("reactive", &templates)
+            .expect("compile reactive");
+        assert_eq!(compiled_reactive.states.len(), 2);
+        assert_eq!(compiled_reactive.transitions.len(), 2);
+
+        let accumulator: BehaviorEffect = serde_json::from_str(
+            r#"{"template":"hit_counter_spawn_shield","params":{"first_hits":3,"hits_step":5,"max_spawns":100,"radius":40,"energy":[2500,5000,7500]}}"#,
+        )
+        .expect("parse accumulator call");
+        let compiled_acc = accumulator
+            .compile("accumulator", &templates)
+            .expect("compile accumulator");
+        assert_eq!(compiled_acc.transitions[0].on, BehaviorHook::OnPrimaryHit);
+
+        // Fail-closed checks: empty energy list, non-positive energy, non-positive radius, float energy.
+        for bad in [
+            r#"{"template":"hit_counter_spawn_shield","params":{"first_hits":3,"hits_step":5,"max_spawns":100,"radius":40,"energy":[]}}"#,
+            r#"{"template":"hit_counter_spawn_shield","params":{"first_hits":3,"hits_step":5,"max_spawns":100,"radius":40,"energy":[2500,0]}}"#,
+            r#"{"template":"hit_counter_spawn_shield","params":{"first_hits":3,"hits_step":5,"max_spawns":100,"radius":0,"energy":2500}}"#,
+            r#"{"template":"hit_counter_spawn_shield","params":{"first_hits":3,"hits_step":5,"max_spawns":100,"radius":40,"energy":2500.5}}"#,
+        ] {
+            let eff: BehaviorEffect = serde_json::from_str(bad).expect("parse bad call");
+            assert!(
+                eff.compile("bad", &templates).is_err(),
+                "expected failure for {bad}"
             );
         }
     }

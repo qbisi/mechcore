@@ -622,6 +622,9 @@ impl Simulation {
         skill_ref: SkillRef,
         target: FightActorRef,
     ) -> bool {
+        if let Some((shield_id, _)) = self.skill(skill_ref).active_shield_target() {
+            return self.skill_shield_in_attack_range(skill_ref, None, shield_id, Some(target));
+        }
         let Some(view) = self.fight_actor(target) else {
             return false;
         };
@@ -674,6 +677,9 @@ impl Simulation {
         skill_ref: SkillRef,
         target: FightActorRef,
     ) -> bool {
+        if let Some((shield_id, _)) = self.skill(skill_ref).active_shield_target() {
+            return self.skill_shield_in_attack_angle(skill_ref, None, shield_id, Some(target));
+        }
         let (Some(attacker), Some(view)) =
             (self.skill_attacker(skill_ref), self.fight_actor(target))
         else {

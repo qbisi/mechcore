@@ -210,6 +210,7 @@ impl Simulation {
         };
         let tech_disabled = self.is_tech_disabled(attacker_id);
         let is_main_skill = true;
+        let has_personal_shield = self.shields.personal_shield_energy(target_id) > 0;
         let execute_match = {
             let rules = &self.damage_rules.rules_by_unit[&attacker_id];
             rules.iter().enumerate().find_map(|(idx, rule)| {
@@ -230,8 +231,10 @@ impl Simulation {
                 match rule.action {
                     BoundDamageAction::Execute {
                         threshold,
-                        ignores_shield: _,
-                    } if remaining <= threshold => Some(threshold),
+                        ignores_shield,
+                    } if remaining <= threshold && (ignores_shield || !has_personal_shield) => {
+                        Some(threshold)
+                    }
                     _ => None,
                 }
             })
@@ -246,6 +249,7 @@ impl Simulation {
             target_id,
             Some((hit.recorded_source(), hit.source_team)),
             (remaining, threshold),
+            true,
         )?;
         self.count_hit(hit.source, hit.source_team, target, &stroke)?;
         self.turned_unit_fell(target, &stroke);
@@ -410,6 +414,10 @@ impl Simulation {
             return Ok(());
         }
 
+        let crosses_shields = self
+            .actors
+            .get(&attacker_id)
+            .is_some_and(|actor| actor.rules.attack.crosses_shields);
         // Secondary splash queries the primary target's current domain (even if
         // the projectile launched while the target was in another domain).
         let reach = hit
@@ -429,13 +437,27 @@ impl Simulation {
                 reach,
                 skill_damage: None,
                 kind: HitKind::SecondarySplash,
+                shield: None,
                 ..*hit
             };
             let mut targets = self.damage_targets(&secondary_hit)?;
-            if !hits_main_target {
-                targets.retain(|target| !struck.targets.contains(target));
+            let excluded = (!hits_main_target).then_some(struck.targets.as_slice());
+            let (shield_absorbed, secondary_absorbed_by, _) = self.resolve_splash_shields(
+                &secondary_hit,
+                crosses_shields,
+                &mut targets,
+                excluded,
+                events,
+            )?;
+            let secondary_struck = self.strike_targets_with_shield_absorbed(
+                &secondary_hit,
+                targets,
+                shield_absorbed,
+                events,
+            )?;
+            if let Some(absorbed_by) = secondary_absorbed_by {
+                struck.absorbed_by = Some(absorbed_by);
             }
-            let secondary_struck = self.strike_targets(&secondary_hit, targets, events)?;
             struck.ends.extend(secondary_struck.ends);
         }
         Ok(())
@@ -546,12 +568,13 @@ impl Simulation {
                 continue;
             }
             // Sourceless drain: bypasses incoming damage multipliers & flat armor,
-            // emits no Damage event and records no damage statistics, while still
-            // tracking killer attribution if it finishes the unit.
+            // drains active personal shields before HP, emits no Damage event and
+            // records no damage statistics, while still tracking killer attribution.
             let stroke = self.land(
                 target_id,
                 Some((hit.recorded_source(), hit.source_team)),
                 (bonus, bonus),
+                false,
             )?;
             self.turned_unit_fell(target, &stroke);
             if let Some(position) = stroke.death {
@@ -750,11 +773,13 @@ impl Simulation {
             skill_slot: Some(skill_slot),
             aimed: Some(target),
             center_q32: target_pos_q32,
+            center_y_q32: None,
             strikes_buildings: true,
             splash_radius: 0,
             reach: Reach::Domain(target_domain),
             skill_damage: None,
             kind: HitKind::ChainHop,
+            shield: None,
         };
         let struck = self.perform_damage(hit, events)?;
         self.record_ends(struck.ends, events);
@@ -940,11 +965,13 @@ mod tests {
             skill_slot: Some(0),
             aimed: Some(target),
             center_q32,
+            center_y_q32: None,
             strikes_buildings: true,
             splash_radius: 0,
             reach: Reach::Domain(UnitDomain::Ground),
             skill_damage: None,
             kind: HitKind::Primary,
+            shield: None,
         }
     }
 

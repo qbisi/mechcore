@@ -160,7 +160,7 @@ impl Simulation {
         // Future hooks: periodic buff sources, commander powers.
         self.step_missiles(&mut events)?;
         self.update_translations(step, &mut events)?;
-        // Future hook: carried shield recovery.
+        self.update_shield_recovery(step);
         self.update_squad_links()?;
         // Future hook: ground terrains.
         #[cfg(feature = "parallel")]
@@ -288,6 +288,7 @@ impl Simulation {
                     self.on_squad_link_unit_dead(unit_id)?;
                     self.on_behaviors_unit_dead(unit_id)?;
                     self.on_interceptor_unit_dead(unit_id);
+                    self.on_shield_unit_dead(unit_id);
                     self.super_deployment_on_dead(unit_id);
                     // Stop control beams owned by the dead unit so targets
                     // release their translation entries on this tick.
@@ -447,9 +448,11 @@ impl Simulation {
             events.extend(follows);
         }
         self.buffs.dropped.clear();
+        self.flush_shield_events(&mut events);
         // Run battle-end teardown after all tick death callbacks have emitted.
         if self.ready_to_finish() {
             self.on_behaviors_fight_ending()?;
+            self.flush_shield_events(&mut events);
             self.clear_buffs_as_the_fight_ends(&mut events)?;
             self.score_the_fight()?;
         }
@@ -602,10 +605,12 @@ impl Simulation {
     }
 
     /// Surviving contraption deployment indices retained at battle end
-    /// (untriggered sentry missiles and standing interceptor contraptions).
+    /// (untriggered sentry missiles, standing interceptor contraptions, and
+    /// active battlefield shield contraptions).
     fn retained_contraptions(&self, team: u32) -> Vec<i32> {
         let mut retained = self.missiles.retained_indices(team);
         retained.extend(self.interceptors.retained_indices(team, &self.buildings));
+        retained.extend(self.shields.retained_contraptions(team));
         retained.sort_unstable();
         retained
     }

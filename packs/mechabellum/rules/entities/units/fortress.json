@@ -64,7 +64,14 @@
     },
     "barrier": {
       "supply": 500,
-      "deferred": true
+      "effects": [
+        {
+          "type": "shield",
+          "kind": "carried_dome",
+          "radius": 60,
+          "energy": [40000, 80000, 120000, 160000, 200000, 240000, 280000, 320000, 360000]
+        }
+      ]
     },
     "doubleshot": {
       "supply": 100,

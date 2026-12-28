@@ -231,6 +231,8 @@ fn projectile_splash_emits_one_damage_event_per_actual_target() {
         offset_z_q32: 0,
         climb_to_q32: None,
         move_range_q32: 0,
+        spawn_containing_shields: Vec::new(),
+        last_step_q32: (0, 0, 0),
     };
     let previous_life = [simulation.actors[&2].life, simulation.actors[&3].life];
     let mut events = Vec::new();
@@ -324,6 +326,8 @@ fn dual_domain_projectile_splash_uses_the_main_targets_domain() {
         offset_z_q32: 0,
         climb_to_q32: None,
         move_range_q32: 0,
+        spawn_containing_shields: Vec::new(),
+        last_step_q32: (0, 0, 0),
     };
     let ground_life = simulation.actors[&2].life;
     let air_life = simulation.actors[&3].life;
@@ -380,6 +384,8 @@ fn projectile_drain_does_not_late_teardown_the_defeated_teams_buildings() {
         offset_z_q32: 0,
         climb_to_q32: None,
         move_range_q32: 0,
+        spawn_containing_shields: Vec::new(),
+        last_step_q32: (0, 0, 0),
     });
 
     simulation.step(1).unwrap();
@@ -447,6 +453,8 @@ fn projectile_splash_takes_a_building_beside_its_target() {
         offset_z_q32: 0,
         climb_to_q32: None,
         move_range_q32: 0,
+        spawn_containing_shields: Vec::new(),
+        last_step_q32: (0, 0, 0),
     };
     let previous_life = simulation.actors[&2].life;
     simulation.impact(&projectile, &mut Vec::new()).unwrap();
@@ -569,6 +577,8 @@ fn forced_exit_clears_the_projectile_container() {
         offset_z_q32: 0,
         climb_to_q32: None,
         move_range_q32: 0,
+        spawn_containing_shields: Vec::new(),
+        last_step_q32: (0, 0, 0),
     });
     // Observable timeout behavior is pinned by
     // tests/settlement/timeout-on-final-kill.yaml.

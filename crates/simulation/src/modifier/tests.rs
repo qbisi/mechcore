@@ -54,6 +54,8 @@ fn reference_specialists_upgrades_and_free_redeploy_equipment_apply_cleanly() {
             &mut Vec::new(),
             &mut Vec::new(),
             &mut Vec::new(),
+            &mut Vec::new(),
+            &mut Vec::new(),
         )
         .unwrap();
     let buffed_sniper = Stats::corrected(sniper, 1, &sniper_entries).unwrap();
@@ -146,6 +148,8 @@ fn reference_conditional_and_allied_aura_equipments_gate_and_compound() {
                 dst,
                 &mut exp,
                 &mut traits,
+                &mut Vec::new(),
+                &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
@@ -395,6 +399,8 @@ fn deferred_flag_fails_closed_for_technologies_equipments_and_specialists() {
                 &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
+                &mut Vec::new(),
+                &mut Vec::new(),
             )
             .unwrap_err()
             .to_string()
@@ -501,6 +507,8 @@ fn reference_targeting_rule_air_toggle_and_keep_work() {
                 &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
+                &mut Vec::new(),
+                &mut Vec::new(),
             )
             .unwrap();
         sim.modifiers
@@ -512,6 +520,8 @@ fn reference_targeting_rule_air_toggle_and_keep_work() {
                 &mut entries,
                 &mut exp,
                 &mut traits,
+                &mut Vec::new(),
+                &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
@@ -566,6 +576,8 @@ fn reference_targeting_rule_domain_bias_favors_air_target() {
             &mut entries,
             &mut exp,
             &mut traits,
+            &mut Vec::new(),
+            &mut Vec::new(),
             &mut Vec::new(),
             &mut Vec::new(),
             &mut Vec::new(),
@@ -873,6 +885,8 @@ red:
             &mut Vec::new(),
             &mut Vec::new(),
             &mut Vec::new(),
+            &mut Vec::new(),
+            &mut Vec::new(),
         )
         .unwrap();
     assert_eq!(
@@ -1159,7 +1173,7 @@ fn reference_contraption_missile_scaling_buff_retention_and_shield_refusal() {
 }
 
 #[test]
-fn reference_shield_contraption_and_unit_mine_damage_rate_fail_closed() {
+fn reference_unit_tactical_contraption_rates_fail_closed() {
     let mut bad_pack = load_reference_pack();
     insert_tech(
         &mut bad_pack,
@@ -1168,6 +1182,17 @@ fn reference_shield_contraption_and_unit_mine_damage_rate_fail_closed() {
         vec![pack_rules::Effect::StatModifiers(
             pack_rules::StatModifiersEffect {
                 mine_damage_rate: Some(pack_rules::ScalarOrByLevel::Scalar(1.0)),
+                ..pack_rules::StatModifiersEffect::default()
+            },
+        )],
+    );
+    insert_tech(
+        &mut bad_pack,
+        "sniper",
+        "bad_shield_rate",
+        vec![pack_rules::Effect::StatModifiers(
+            pack_rules::StatModifiersEffect {
+                shield_energy_rate: Some(pack_rules::ScalarOrByLevel::Scalar(0.4)),
                 ..pack_rules::StatModifiersEffect::default()
             },
         )],
@@ -1182,33 +1207,31 @@ blue:
 red:
   units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]
 ";
-    let err = crate::simulate(
-        &sim,
-        &sim.document.parse_layout_yaml(shield_yaml).unwrap(),
-        crate::Record::Hash,
-        &crate::SimulationOptions::default(),
-    )
-    .unwrap_err();
-    assert!(err.to_string().contains("shield"));
-
-    let yaml = br"kind: layout
-round: 1
-seed: 42
-blue:
-  techs: {sniper: [bad_mine_rate]}
-  units: [{name: sniper, index: 0, position: {x: 0, y: -60}}]
-red:
-  units: [{name: guardian, index: 0, position: {x: 0, y: -60}}]
-";
     assert!(
         crate::simulate(
             &sim,
-            &sim.document.parse_layout_yaml(yaml).unwrap(),
+            &sim.document.parse_layout_yaml(shield_yaml).unwrap(),
             crate::Record::Hash,
             &crate::SimulationOptions::default(),
         )
-        .is_err()
+        .is_ok()
     );
+
+    for bad_tech in ["bad_mine_rate", "bad_shield_rate"] {
+        let yaml = format!(
+            "kind: layout\nround: 1\nseed: 42\nblue:\n  techs: {{sniper: [{bad_tech}]}}\n  units: [{{name: sniper, index: 0, position: {{x: 0, y: -60}}}}]\nred:\n  units: [{{name: guardian, index: 0, position: {{x: 0, y: -60}}}}]\n"
+        );
+        assert!(
+            crate::simulate(
+                &sim,
+                &sim.document.parse_layout_yaml(yaml.as_bytes()).unwrap(),
+                crate::Record::Hash,
+                &crate::SimulationOptions::default(),
+            )
+            .is_err(),
+            "expected unit tech {bad_tech} to fail closed"
+        );
+    }
 }
 
 fn reference_intercept_pack() -> (ModPack, pack_rules::InterceptSpec) {

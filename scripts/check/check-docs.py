@@ -432,7 +432,14 @@ def _check_modpack_v2(
             fail(f"{pack_rel}/{rules_rel}/behaviors: expected directory")
         else:
             allowed_keys = {"params", "initial", "emp_policy", "states", "transitions"}
-            allowed_param_types = {"meters", "seconds", "rate", "integer", "boolean"}
+            allowed_param_types = {
+                "meters",
+                "seconds",
+                "rate",
+                "integer",
+                "integer_curve",
+                "boolean",
+            }
             allowed_emp_policies = {"suspend", "reset", "explicit"}
             for bf in sorted(beh_dir.glob("*.json")):
                 label = f"{pack_rel}/{rules_rel}/behaviors/{bf.name}"

@@ -30,7 +30,9 @@
     "barrier": {
       "card": {"supply": 100},
       "filter": {"size": "huge", "domain": "ground"},
-      "deferred": true
+      "effects": [
+        {"type": "shield", "kind": "carried_dome", "radius": 65, "energy": 60000, "priority": 1}
+      ]
     },
     "basic_amplifying_core": {
       "effects": [{"type": "stat_modifiers", "max_life_rate": 0.15, "damage_rate": 0.15}]
@@ -111,12 +113,16 @@
     },
     "portable_shield": {
       "card": {"supply": 150},
-      "deferred": true
+      "effects": [
+        {"type": "shield", "kind": "personal", "life_rate": 1, "priority": 1}
+      ]
     },
     "regeneration_barrier": {
       "card": {"supply": 350},
       "filter": {"size": "huge", "domain": "ground"},
-      "deferred": true
+      "effects": [
+        {"type": "shield", "kind": "carried_dome", "radius": 65, "energy": 80000, "recover_time": 20, "priority": 1}
+      ]
     },
     "steel_ball_production_line": {
       "card": {"supply": 200},

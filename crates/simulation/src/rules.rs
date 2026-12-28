@@ -209,6 +209,7 @@ pub(crate) struct AttackConfig {
     pub(crate) base_damage: i64,
     pub(crate) min_range: f64,
     pub(crate) range: f64,
+    pub(crate) extra_shield_range: f64,
     pub(crate) attack_half_angle: f64,
     pub(crate) targets: AttackTargets,
     pub(crate) lock_target: bool,
@@ -239,6 +240,7 @@ pub(crate) struct SkillImpact {
     pub(crate) origin: sk::ImpactOrigin,
     pub(crate) windup_interrupt: sk::WindupInterrupt,
     pub(crate) retained_reaches_stealth: bool,
+    pub(crate) shield_blocks_center: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1026,6 +1028,12 @@ impl AttackConfig {
         }
         validate_scaled(self.min_range, SPACE_UNITS_PER_METER, "min_range", true)?;
         validate_scaled(self.range, SPACE_UNITS_PER_METER, "range", true)?;
+        validate_scaled(
+            self.extra_shield_range,
+            SPACE_UNITS_PER_METER,
+            "extra_shield_range",
+            true,
+        )?;
         if self.min_range > self.range {
             return Err(Error::new("attack min_range must not exceed range"));
         }
@@ -1173,6 +1181,10 @@ impl AttackConfig {
 
     pub(crate) fn range(&self) -> i64 {
         quantize_i64(self.range, SPACE_UNITS_PER_METER)
+    }
+
+    pub(crate) fn extra_shield_range(&self) -> i64 {
+        quantize_i64(self.extra_shield_range, SPACE_UNITS_PER_METER)
     }
 
     pub(crate) fn attack_half_angle_mdeg(&self) -> i64 {
@@ -1592,6 +1604,7 @@ pub(crate) fn attack_config_from_slot_and_skill(
         base_damage: skill.static_base_damage(),
         min_range: t.min_range,
         range: t.range,
+        extra_shield_range: t.extra_shield_range,
         attack_half_angle: t.attack_half_angle,
         targets: AttackTargets {
             ground: t.targets.ground,
@@ -1635,6 +1648,7 @@ pub(crate) fn attack_config_from_slot_and_skill(
             origin: skill.impact.origin,
             windup_interrupt: skill.impact.windup_interrupt,
             retained_reaches_stealth: skill.impact.retained_reaches_stealth,
+            shield_blocks_center: skill.impact.shield_blocks_center,
         },
         path,
     })

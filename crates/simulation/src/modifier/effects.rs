@@ -13,8 +13,8 @@ use mechcore_modpack::{
     pack_rules::{
         DamageRuleAction, DamageRuleEffect, DamageRuleGuard, DamageRuleTrigger, EffectCondition,
         EffectSkillScope, InterceptMissileEffect, InterceptSpec, ModifierScope, ScalarOrByLevel,
-        SquadLinkEffect, SquadLinkMode, StatModifiersEffect, SweepOverrideEffect, TargetPriority,
-        TargetingRuleEffect, decimal_to_q32_trunc,
+        ShieldEffect, SquadLinkEffect, SquadLinkMode, StatModifiersEffect, SweepOverrideEffect,
+        TargetPriority, TargetingRuleEffect, decimal_to_q32_trunc,
     },
 };
 
@@ -438,18 +438,24 @@ pub(crate) struct BoundBehavior {
     pub(crate) source_kind: RuleSourceKind,
     pub(crate) source_id: i32,
     pub(crate) emp_immune: bool,
+    pub(crate) level: i64,
     pub(crate) machine: CompiledBehavior,
 }
 
 /// Converts a compiled reversible behavior state stat overlay into tagged
 /// `Channel::Unit` / `Channel::Skill` entries owned by `source`.
 pub(crate) fn evaluate_behavior_stat_overlay(
-    stats: CompiledBehaviorStatOverlay,
+    stats: &CompiledBehaviorStatOverlay,
     source: OverlaySource,
     out: &mut Vec<(Channel, Entry)>,
 ) {
     for (raw, channel, index) in [
         (stats.max_life_rate_q32, Channel::Unit, Index::MaxLife),
+        (
+            stats.amplify_damage_rate_q32,
+            Channel::Unit,
+            Index::AmplifyDamage,
+        ),
         (stats.move_speed_rate_q32, Channel::Unit, Index::MoveSpeed),
         (stats.damage_rate_q32, Channel::Skill, Index::AttackDamage),
         (
@@ -992,13 +998,116 @@ pub(crate) struct CompiledEquipmentStat {
     pub(crate) modifier: CompiledStatModifier,
 }
 
+/// Compiled physical shield primitive prior to per-formation level binding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CompiledShieldEffect {
+    Personal {
+        life_rate_q32: i64,
+        priority: u32,
+    },
+    CarriedDome {
+        radius_q32: i64,
+        energy: IntCurve,
+        recover_seconds_q32: Option<i64>,
+        priority: u32,
+    },
+}
+
+/// Source-bound personal energy shield attached to a unit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BoundPersonalShield {
+    pub(crate) source_kind: RuleSourceKind,
+    pub(crate) source_id: i32,
+    pub(crate) emp_immune: bool,
+    pub(crate) life_rate_q32: i64,
+    pub(crate) priority: u32,
+}
+
+/// Source-bound carried dome barrier attached to a unit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BoundCarriedShield {
+    pub(crate) source_kind: RuleSourceKind,
+    pub(crate) source_id: i32,
+    pub(crate) emp_immune: bool,
+    pub(crate) radius_q32: i64,
+    pub(crate) energy: i64,
+    pub(crate) recover_seconds_q32: Option<i64>,
+    pub(crate) priority: u32,
+}
+
+impl CompiledShieldEffect {
+    /// Validates and quantizes one [`ShieldEffect`].
+    pub(crate) fn compile(effect: &ShieldEffect) -> std::result::Result<Self, String> {
+        effect.validate("shield")?;
+        match effect {
+            ShieldEffect::Personal {
+                life_rate,
+                priority,
+            } => Ok(Self::Personal {
+                life_rate_q32: decimal_to_q32_trunc(*life_rate)?,
+                priority: *priority,
+            }),
+            ShieldEffect::CarriedDome {
+                radius,
+                energy,
+                recover_time,
+                priority,
+            } => Ok(Self::CarriedDome {
+                radius_q32: decimal_to_q32_trunc(*radius)?,
+                energy: IntCurve::from_positive(energy, "shield.energy")?,
+                recover_seconds_q32: recover_time.map(decimal_to_q32_trunc).transpose()?,
+                priority: *priority,
+            }),
+        }
+    }
+
+    /// Evaluates per-level energy at `level` and pushes onto the matching bound list.
+    pub(crate) fn bind(
+        &self,
+        source_kind: RuleSourceKind,
+        source_id: i32,
+        emp_immune: bool,
+        level: i64,
+        personal_out: &mut Vec<BoundPersonalShield>,
+        carried_out: &mut Vec<BoundCarriedShield>,
+    ) {
+        match self {
+            Self::Personal {
+                life_rate_q32,
+                priority,
+            } => personal_out.push(BoundPersonalShield {
+                source_kind,
+                source_id,
+                emp_immune,
+                life_rate_q32: *life_rate_q32,
+                priority: *priority,
+            }),
+            Self::CarriedDome {
+                radius_q32,
+                energy,
+                recover_seconds_q32,
+                priority,
+            } => carried_out.push(BoundCarriedShield {
+                source_kind,
+                source_id,
+                emp_immune,
+                radius_q32: *radius_q32,
+                energy: energy.at(level),
+                recover_seconds_q32: *recover_seconds_q32,
+                priority: *priority,
+            }),
+        }
+    }
+}
+
 /// Compiled specialist stat-modifier entry separating unit overlays from
-/// side-wide flank travel-time and mine-damage scaling.
+/// side-wide flank travel-time, mine-damage, and shield contraption energy scaling.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct CompiledSpecialistStat {
     pub(crate) modifier: CompiledStatModifier,
     pub(crate) flank_travel_time_rate: i64,
     pub(crate) mine_damage_rate: i64,
+    pub(crate) shield_energy_rate: i64,
 }
 
 impl CompiledStatModifier {
@@ -1019,12 +1128,18 @@ impl CompiledStatModifier {
                     .to_owned(),
             );
         }
+        if effect.shield_energy_rate.is_some() {
+            return Err(
+                "shield energy rate modification is only supported on side-wide specialists"
+                    .to_owned(),
+            );
+        }
         compile_unit_fields(effect)
     }
 
     /// Compiles one [`StatModifiersEffect`] for a side-wide specialist or chain
-    /// facility upgrade, permitting scalar `flank_travel_time_rate` and
-    /// `mine_damage_rate` alongside unit stat modifiers.
+    /// facility upgrade, permitting scalar `flank_travel_time_rate`,
+    /// `mine_damage_rate`, and `shield_energy_rate` alongside unit stat modifiers.
     pub(crate) fn compile_for_specialist(
         effect: &StatModifiersEffect,
     ) -> std::result::Result<CompiledSpecialistStat, String> {
@@ -1065,11 +1180,30 @@ impl CompiledStatModifier {
                 );
             }
         };
+        let shield_energy_rate = match &effect.shield_energy_rate {
+            None => 0,
+            Some(ScalarOrByLevel::Scalar(value)) => {
+                let raw = decimal_to_q32_trunc(*value)?;
+                if Q32_ONE.saturating_add(raw) <= 0 {
+                    return Err(format!(
+                        "shield_energy_rate {value} reduces shield energy to zero or below"
+                    ));
+                }
+                raw
+            }
+            Some(ScalarOrByLevel::ByLevel(_)) => {
+                return Err(
+                    "per-level shield_energy_rate is not supported on side-wide specialists"
+                        .to_owned(),
+                );
+            }
+        };
         let modifier = compile_unit_fields(effect)?;
         Ok(CompiledSpecialistStat {
             modifier,
             flank_travel_time_rate,
             mine_damage_rate,
+            shield_energy_rate,
         })
     }
 
@@ -1083,6 +1217,11 @@ impl CompiledStatModifier {
         }
         if effect.mine_damage_rate.is_some() {
             return Err("mine damage rate modification is not supported on equipments".to_owned());
+        }
+        if effect.shield_energy_rate.is_some() {
+            return Err(
+                "shield energy rate modification is not supported on equipments".to_owned(),
+            );
         }
         if effect.exclude_equipment.is_some() && effect.scope.is_self() {
             return Err(

@@ -56,6 +56,10 @@ pub(in crate::fight) struct Projectile {
     pub(in crate::fight) climb_to_q32: Option<i64>,
     /// Maximum travel reach (source attack range plus target radius), fixed at launch.
     pub(in crate::fight) move_range_q32: i64,
+    /// Active enemy shields containing the projectile's spawn point (sorted ascending).
+    pub(in crate::fight) spawn_containing_shields: Vec<ObjectRef>,
+    /// Last non-zero 3D displacement step in Q32.32 metres (for arrival surface backtrack).
+    pub(in crate::fight) last_step_q32: (i64, i64, i64),
 }
 
 impl Projectile {
@@ -109,7 +113,7 @@ impl Projectile {
                 current: i32::try_from(self.life).expect("projectile life fits i32"),
                 maximum: i32::try_from(self.max_life).expect("projectile life fits i32"),
             },
-            spawn_containing_shields: Vec::new(),
+            spawn_containing_shields: self.spawn_containing_shields.clone(),
         }
     }
 }
@@ -217,9 +221,12 @@ impl Simulation {
             if distance_q32 < space_to_q32(projectile.cached_target_radius) {
                 let last_position = (projectile.x_q32, projectile.y_q32, projectile.z_q32);
                 self.on_projectile_removed(projectile.id);
-                // Future hook: arrival shield absorption.
-                self.impact(&projectile, events)?;
-                self.projectile_hit_building(&mut projectile, last_position)?;
+                if self.try_absorb_projectile_on_arrival(&projectile, distance_q32, events)? {
+                    self.projectile_hit_building(&mut projectile, last_position)?;
+                } else {
+                    self.impact(&projectile, events)?;
+                    self.projectile_hit_building(&mut projectile, last_position)?;
+                }
             } else {
                 let (last_x_q32, last_y_q32, last_z_q32) =
                     (projectile.x_q32, projectile.y_q32, projectile.z_q32);
@@ -227,20 +234,31 @@ impl Simulation {
                 if distance_q32 > 0 {
                     let move_q32 = step_q32.min(distance_q32);
                     let reciprocal = q32_div(Q32_ONE, distance_q32);
-                    projectile.x_q32 = projectile
-                        .x_q32
-                        .saturating_add(q32_mul(q32_mul(dx_q32, reciprocal), move_q32));
-                    projectile.y_q32 = projectile
-                        .y_q32
-                        .saturating_add(q32_mul(q32_mul(dy_q32, reciprocal), move_q32));
-                    projectile.z_q32 = projectile
-                        .z_q32
-                        .saturating_add(q32_mul(q32_mul(dz_q32, reciprocal), move_q32));
+                    let sx = q32_mul(q32_mul(dx_q32, reciprocal), move_q32);
+                    let sy = q32_mul(q32_mul(dy_q32, reciprocal), move_q32);
+                    let sz = q32_mul(q32_mul(dz_q32, reciprocal), move_q32);
+                    if sx != 0 || sy != 0 || sz != 0 {
+                        projectile.last_step_q32 = (sx, sy, sz);
+                    }
+                    projectile.x_q32 = projectile.x_q32.saturating_add(sx);
+                    projectile.y_q32 = projectile.y_q32.saturating_add(sy);
+                    projectile.z_q32 = projectile.z_q32.saturating_add(sz);
                 }
                 projectile.x = q32_to_space_rounded(projectile.x_q32);
                 projectile.y = q32_to_space_rounded(projectile.y_q32);
                 projectile.z = q32_to_space_rounded(projectile.z_q32);
-                // Future hook: mid-flight shield absorption.
+                if self.try_absorb_projectile_in_flight(
+                    &projectile,
+                    (last_x_q32, last_y_q32, last_z_q32),
+                    events,
+                )? {
+                    self.on_projectile_removed(projectile.id);
+                    self.projectile_hit_building(
+                        &mut projectile,
+                        (last_x_q32, last_y_q32, last_z_q32),
+                    )?;
+                    continue;
+                }
                 if projectile.interceptible {
                     self.on_projectile_moved(
                         projectile.id,
@@ -259,6 +277,207 @@ impl Simulation {
         }
         retained.reverse();
         self.projectiles = retained;
+        Ok(())
+    }
+
+    /// Absorbs `projectile` mid-flight if its new 3D position entered an active
+    /// enemy shield that did not contain its spawn point.
+    pub(in crate::fight) fn try_absorb_projectile_in_flight(
+        &mut self,
+        projectile: &Projectile,
+        outside_pos: math::Vector,
+        events: &mut Vec<Event>,
+    ) -> Result<bool> {
+        if !self.shields.has_battle_shields() {
+            return Ok(false);
+        }
+        if let ProjectileOwner::Actor { owner, skill_slot } = projectile.owner {
+            let skill_ref = self.skill_at_slot(owner, usize::from(skill_slot));
+            if self
+                .skill_attacker(skill_ref)
+                .is_some_and(|source| source.attack.crosses_shields)
+            {
+                return Ok(false);
+            }
+        }
+        let Some(shield_id) = self.shields.first_enemy_shield_containing(
+            projectile.team,
+            projectile.x_q32,
+            projectile.y_q32,
+            projectile.z_q32,
+            &projectile.spawn_containing_shields,
+        ) else {
+            return Ok(false);
+        };
+        self.absorb_projectile_by_shield(projectile, shield_id, outside_pos, events)?;
+        Ok(true)
+    }
+
+    /// Absorbs `projectile` on its arrival tick if the impact would resolve and
+    /// its position lies inside a non-spawn active enemy shield.
+    fn try_absorb_projectile_on_arrival(
+        &mut self,
+        projectile: &Projectile,
+        distance_q32: i64,
+        events: &mut Vec<Event>,
+    ) -> Result<bool> {
+        if !self.shields.has_battle_shields() {
+            return Ok(false);
+        }
+        let (splash_radius, simulated) = match &projectile.owner {
+            ProjectileOwner::Actor { owner, skill_slot } => {
+                let skill_ref = self.skill_at_slot(*owner, usize::from(*skill_slot));
+                let Some(attacker) = self.skill_attacker(skill_ref) else {
+                    return Ok(false);
+                };
+                if attacker.attack.crosses_shields {
+                    return Ok(false);
+                }
+                let simulated = matches!(
+                    attacker.attack.path,
+                    crate::rules::AttackPath::Projectile {
+                        simulated_motion: true,
+                        ..
+                    }
+                );
+                (attacker.splash_radius, simulated)
+            }
+            ProjectileOwner::Missile(payload) => (payload.splash_radius, false),
+        };
+        let target = match projectile.target_kind {
+            ObjectKind::Building => FightActorRef::Building(projectile.target),
+            _ => FightActorRef::Unit(projectile.target),
+        };
+        let lands_on_nothing = (simulated || splash_radius == 0)
+            && !self
+                .fight_actor(target)
+                .is_some_and(|view| view.alive && view.visibility != Visibility::Hide);
+        let lands_on_friendly = splash_radius == 0
+            && self
+                .fight_actor(target)
+                .is_some_and(|view| view.team == projectile.team);
+        if lands_on_nothing || lands_on_friendly {
+            return Ok(false);
+        }
+        let Some(shield_id) = self.shields.first_enemy_shield_containing(
+            projectile.team,
+            projectile.x_q32,
+            projectile.y_q32,
+            projectile.z_q32,
+            &projectile.spawn_containing_shields,
+        ) else {
+            return Ok(false);
+        };
+        let outside_pos = if projectile.last_step_q32 != (0, 0, 0) {
+            let step_q32 = projectile_step_q32(projectile);
+            let back_dist = if distance_q32 == 0 {
+                step_q32
+            } else {
+                step_q32.min(distance_q32)
+            };
+            let negated = (
+                projectile.last_step_q32.0.wrapping_neg(),
+                projectile.last_step_q32.1.wrapping_neg(),
+                projectile.last_step_q32.2.wrapping_neg(),
+            );
+            let back = math::scale(math::normalized(negated), back_dist);
+            (
+                projectile.x_q32.saturating_add(back.0),
+                projectile.y_q32.saturating_add(back.1),
+                projectile.z_q32.saturating_add(back.2),
+            )
+        } else if let Some(owner) = projectile
+            .actor_owner()
+            .and_then(|owner| self.fight_actor(owner))
+        {
+            (owner.x_q32, projectile.y_q32, owner.z_q32)
+        } else {
+            (projectile.x_q32, projectile.y_q32, projectile.z_q32)
+        };
+        self.absorb_projectile_by_shield(projectile, shield_id, outside_pos, events)?;
+        Ok(true)
+    }
+
+    /// Executes shield detonation for an intercepted projectile: computes the
+    /// `radius + 0.5m` surface point, routes through `perform_damage` (draining
+    /// the shield and resolving area splash against exposed targets outside the
+    /// domes when `splash_radius > 0`), and emits `ProjectileRemoved`.
+    fn absorb_projectile_by_shield(
+        &mut self,
+        projectile: &Projectile,
+        shield_id: u64,
+        outside_pos: math::Vector,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
+        let aimed = if projectile.target_kind == ObjectKind::Building {
+            FightActorRef::Building(projectile.target)
+        } else {
+            FightActorRef::Unit(projectile.target)
+        };
+        let inside_pos = (projectile.x_q32, projectile.y_q32, projectile.z_q32);
+        let surface = self
+            .shields
+            .get(shield_id)
+            .expect("matched active shield exists")
+            .surface_point(inside_pos, outside_pos);
+        let (struck, removed_source, removed_source_team) = match &projectile.owner {
+            ProjectileOwner::Actor { owner, skill_slot } => {
+                let skill_ref = self.skill_at_slot(*owner, usize::from(*skill_slot));
+                let splash_radius = self
+                    .skill_attacker(skill_ref)
+                    .map_or(0, |attacker| attacker.splash_radius);
+                let amount = self.skill_damage_against(skill_ref, self.domain_of(aimed))?;
+                let source_team = self
+                    .fight_actor(*owner)
+                    .filter(|view| view.alive)
+                    .map_or(projectile.team, |view| view.team);
+                let hit = DamageHit {
+                    source: Some(skill_ref.owner.object_ref()),
+                    skill_slot: Some(*skill_slot),
+                    center_q32: (surface.0, surface.2),
+                    center_y_q32: Some(surface.1),
+                    splash_radius,
+                    skill_damage: Some(super::damage::SkillDamage::Skill { skill_ref }),
+                    shield: Some(shield_id),
+                    ..DamageHit::of_projectile(projectile, aimed, amount, projectile.target_reach)
+                };
+                let struck = self.perform_damage(hit, events)?;
+                (struck, Some(owner.object_ref()), Some(source_team))
+            }
+            ProjectileOwner::Missile(payload) => {
+                let struck = self.missile_hit_at(
+                    projectile,
+                    payload,
+                    aimed,
+                    (surface.0, surface.2),
+                    Some(surface.1),
+                    Some(shield_id),
+                    events,
+                )?;
+                (struck, None, None)
+            }
+        };
+        let absorbed_by = struck
+            .absorbed_by
+            .or_else(|| Some(ObjectRef::new(ObjectKind::Shield, shield_id)));
+        events.push(event(
+            Some(projectile.object_ref()),
+            removed_source,
+            removed_source_team,
+            Some(aimed.object_ref()),
+            EventPayload::ProjectileRemoved {
+                position: QVec3 {
+                    x: surface.0,
+                    y: surface.1,
+                    z: surface.2,
+                },
+                intercepted: false,
+                absorbed_by,
+            },
+        ));
+        let mut ends = Vec::new();
+        self.record_ends(struck.ends, &mut ends);
+        self.fallen_buildings.extend(ends);
         Ok(())
     }
 
@@ -344,7 +563,7 @@ impl Simulation {
                     z: projectile.z_q32,
                 },
                 intercepted: false,
-                absorbed_by: None,
+                absorbed_by: struck.absorbed_by,
             },
         ));
         let mut ends = Vec::new();
@@ -362,8 +581,33 @@ impl Simulation {
         aimed: FightActorRef,
         events: &mut Vec<Event>,
     ) -> Result<super::damage::Struck> {
+        self.missile_hit_at(
+            projectile,
+            payload,
+            aimed,
+            (projectile.x_q32, projectile.z_q32),
+            None,
+            None,
+            events,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn missile_hit_at(
+        &mut self,
+        projectile: &Projectile,
+        payload: &MissilePayload,
+        aimed: FightActorRef,
+        center_q32: (i64, i64),
+        center_y_q32: Option<i64>,
+        shield: Option<u64>,
+        events: &mut Vec<Event>,
+    ) -> Result<super::damage::Struck> {
         let hit = DamageHit {
+            center_q32,
+            center_y_q32,
             splash_radius: payload.splash_radius,
+            shield,
             ..DamageHit::of_projectile(projectile, aimed, payload.damage, projectile.target_reach)
         };
         let struck = self.perform_damage(hit, events)?;

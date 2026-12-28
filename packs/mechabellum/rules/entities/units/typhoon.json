@@ -74,7 +74,13 @@
     },
     "reactive_armor": {
       "supply": 100,
-      "deferred": true
+      "effects": [
+        {
+          "type": "behavior",
+          "template": "charged_damage_reduction",
+          "params": {"charges": 5, "damage_taken_rate": -0.8}
+        }
+      ]
     },
     "wreckage_detonation": {
       "supply": 200,

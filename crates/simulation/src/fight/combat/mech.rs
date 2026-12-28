@@ -472,9 +472,18 @@ impl Actor {
     }
 
     /// Returns the named attack target of the skill at `slot` (hiding targets
-    /// before a unit's first active attack search).
+    /// before a unit's first active attack search or while targeting a shield).
     pub(in crate::fight) fn slot_attack_target(&self, slot: usize) -> Option<FightActorRef> {
         let (_, offset) = self.skills.at_slot(slot);
+        if self
+            .skills
+            .main
+            .group_skill(offset)
+            .active_shield_target()
+            .is_some()
+        {
+            return None;
+        }
         let target = if self.rules.attack.weapons.layout == WeaponLayout::Single {
             self.skills.main.named_attack_target()
         } else {

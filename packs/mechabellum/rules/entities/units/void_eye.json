@@ -73,7 +73,7 @@
     },
     "energy_shield": {
       "supply": 200,
-      "deferred": true
+      "effects": [{"type": "shield", "kind": "personal", "life_rate": 1}]
     },
     "range_enhancement": {
       "supply": 300,

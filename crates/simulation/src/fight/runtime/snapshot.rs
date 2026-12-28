@@ -7,6 +7,7 @@ impl Simulation {
     /// Projects one unit's runtime state into its MCFR snapshot.
     pub(in crate::fight) fn unit_snapshot(&self, id: u64) -> LiveUnitState {
         let mut state = self.actors[&id].snapshot(self.skill_states(id));
+        state.personal_shield = self.shields.personal_shield_state(id);
         state.control = self
             .translations
             .iter()
@@ -141,7 +142,7 @@ impl Simulation {
                     ..building.clone()
                 })
                 .collect(),
-            shields: Vec::new(),
+            shields: self.shields.snapshots(),
             terrains: Vec::new(),
             statistics: self.statistics.recorders.values().copied().collect(),
             formations: self.formation_states(),
