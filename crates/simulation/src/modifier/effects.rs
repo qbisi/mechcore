@@ -1,20 +1,26 @@
-//! Compilation of `ModPack` v2 [`StatModifiersEffect`] records into overlay
-//! corrections and experience-rate multipliers.
+//! Compilation of `ModPack` v2 effect primitives (`stat_modifiers`,
+//! `targeting_rule`, `sweep_override`, and `formation_rvo`) into overlay
+//! corrections, experience-rate multipliers, and side-table runtime traits.
 //!
 //! Decimal rule values are quantized to Q32.32 via [`decimal_to_q32_trunc`],
-//! preserving exact bit parity with the fixed-point stat pipeline. Deferred
-//! stat-modifier fields fail closed with descriptive diagnostics.
+//! preserving exact bit parity with the fixed-point stat pipeline. Unsupported
+//! or out-of-range fields fail closed with descriptive diagnostics.
 
 use mechcore_document::{
     fixed::Q32_ONE,
     pack_rules::{
-        EffectCondition, EffectSkillScope, ModifierScope, ScalarOrByLevel, StatModifiersEffect,
+        EffectCondition, EffectSkillScope, FormationRvoEffect, ModifierScope, ScalarOrByLevel,
+        StatModifiersEffect, SweepOverrideEffect, TargetPriority, TargetingRuleEffect,
         decimal_to_q32_trunc,
     },
 };
 
-use crate::data::{Channel, Correction, ExperienceRate, Index};
 pub(crate) use crate::rules::SPACE_UNITS_PER_METER_SCALE as METERS;
+use crate::{
+    Error, Result,
+    data::{Channel, Correction, ExperienceRate, Index},
+    rules::{AttackPath, UnitConfig, UnitDomain},
+};
 
 const FIXED_ONE: i128 = 1 << 32;
 
@@ -62,6 +68,38 @@ impl Q32Curve {
     }
 }
 
+/// Scalar or per-level integer curve (e.g. projectile burst count additions).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum IntCurve {
+    Scalar(i64),
+    ByLevel(Vec<i64>),
+}
+
+impl IntCurve {
+    fn from_i32(src: &ScalarOrByLevel<i32>) -> std::result::Result<Self, String> {
+        match src {
+            ScalarOrByLevel::Scalar(v) => Ok(Self::Scalar(i64::from(*v))),
+            ScalarOrByLevel::ByLevel(vs) => {
+                if vs.is_empty() {
+                    return Err("per-level stat modifier list must not be empty".to_owned());
+                }
+                Ok(Self::ByLevel(vs.iter().map(|&v| i64::from(v)).collect()))
+            }
+        }
+    }
+
+    /// Evaluates this curve at formation `level` (1-indexed, clamping to bounds).
+    pub(crate) fn at(&self, level: i64) -> i64 {
+        match self {
+            Self::Scalar(value) => *value,
+            Self::ByLevel(rows) => {
+                let idx = usize::try_from(level.saturating_sub(1)).unwrap_or(0);
+                rows.get(idx).or_else(|| rows.last()).copied().unwrap_or(0)
+            }
+        }
+    }
+}
+
 /// Compiled pure-numeric stat modifier ready for per-unit evaluation at level.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct CompiledStatModifier {
@@ -74,7 +112,318 @@ pub(crate) struct CompiledStatModifier {
     attack_interval_add: Option<Q32Curve>,
     attack_interval_rate: Option<Q32Curve>,
     splash_range_add: Option<Q32Curve>,
+    min_attack_range_add: Option<Q32Curve>,
+    projectile_speed_add: Option<Q32Curve>,
+    projectile_count_add: Option<IntCurve>,
+    projectile_release_interval_add: Option<Q32Curve>,
+    projectile_scatter_radius_add: Option<Q32Curve>,
     projectile_life_rate: Option<Q32Curve>,
+}
+
+/// Compiled targeting, air-attack, domain-bias, lock-inversion, and priority rule.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct CompiledTargetingRule {
+    toggle_air_attack: bool,
+    keep_air_attack: bool,
+    inverse_lock_target: bool,
+    air_range_add_mm: i64,
+    ground_range_add_mm: i64,
+    /// Amount subtracted from airborne candidate distance scores, in millimetres.
+    air_score_subtract_mm: i64,
+    /// Amount subtracted from ground candidate distance scores, in millimetres.
+    ground_score_subtract_mm: i64,
+    air_damage_rate_q32: i64,
+    ground_damage_rate_q32: i64,
+    priority: Option<TargetPriority>,
+}
+
+impl CompiledTargetingRule {
+    /// Compiles one [`TargetingRuleEffect`], failing closed on invalid flag
+    /// combinations, unsupported skill scopes, or out-of-range decimals.
+    pub(crate) fn compile(effect: &TargetingRuleEffect) -> std::result::Result<Self, String> {
+        if effect.skill_scope == Some(EffectSkillScope::Extra) {
+            return Err(
+                "extra-skill-only targeting rules are not enabled in this simulator stage"
+                    .to_owned(),
+            );
+        }
+        if effect.keep_air_attack && !effect.toggle_air_attack {
+            return Err(
+                "targeting_rule keep_air_attack requires toggle_air_attack: true".to_owned(),
+            );
+        }
+        let air_range_add_mm = match effect.air_range_add {
+            Some(v) => fixed_to(decimal_to_q32_trunc(v)?, METERS),
+            None => 0,
+        };
+        let ground_range_add_mm = match effect.ground_range_add {
+            Some(v) => fixed_to(decimal_to_q32_trunc(v)?, METERS),
+            None => 0,
+        };
+        // Negative JSON offset lowers candidate distance score; `ScoreOffsetFor`
+        // stores the value subtracted from distance.
+        let air_score_subtract_mm = match effect.air_score_offset {
+            Some(v) => fixed_to(decimal_to_q32_trunc(v)?, METERS).saturating_neg(),
+            None => 0,
+        };
+        let ground_score_subtract_mm = match effect.ground_score_offset {
+            Some(v) => fixed_to(decimal_to_q32_trunc(v)?, METERS).saturating_neg(),
+            None => 0,
+        };
+        let air_damage_rate_q32 = match effect.air_damage_rate {
+            Some(v) => decimal_to_q32_trunc(v)?,
+            None => 0,
+        };
+        let ground_damage_rate_q32 = match effect.ground_damage_rate {
+            Some(v) => decimal_to_q32_trunc(v)?,
+            None => 0,
+        };
+        if !effect.toggle_air_attack
+            && !effect.inverse_lock_target
+            && air_range_add_mm == 0
+            && ground_range_add_mm == 0
+            && air_score_subtract_mm == 0
+            && ground_score_subtract_mm == 0
+            && air_damage_rate_q32 == 0
+            && ground_damage_rate_q32 == 0
+            && effect.priority.is_none()
+        {
+            return Err(
+                "targeting_rule must specify at least one non-zero targeting modification"
+                    .to_owned(),
+            );
+        }
+        Ok(Self {
+            toggle_air_attack: effect.toggle_air_attack,
+            keep_air_attack: effect.keep_air_attack,
+            inverse_lock_target: effect.inverse_lock_target,
+            air_range_add_mm,
+            ground_range_add_mm,
+            air_score_subtract_mm,
+            ground_score_subtract_mm,
+            air_damage_rate_q32,
+            ground_damage_rate_q32,
+            priority: effect.priority,
+        })
+    }
+
+    /// Evaluates overlay entries and side-table target priority for `rules`.
+    pub(crate) fn evaluate(
+        &self,
+        rules: &UnitConfig,
+        out: &mut Vec<(Channel, Index, Correction)>,
+        traits: &mut UnitRuntimeTraits,
+    ) -> Result<()> {
+        if self.keep_air_attack {
+            out.push((
+                Channel::Skill,
+                Index::AttackValueFor(UnitDomain::Air),
+                Correction::Value(1),
+            ));
+        } else if self.toggle_air_attack {
+            let delta = if rules.attack.targets.air { -1 } else { 1 };
+            out.push((
+                Channel::Skill,
+                Index::AttackValueFor(UnitDomain::Air),
+                Correction::Value(delta),
+            ));
+        }
+        if self.inverse_lock_target {
+            out.push((
+                Channel::Skill,
+                Index::InverseLockTarget,
+                Correction::Value(1),
+            ));
+        }
+        if self.air_range_add_mm != 0 {
+            out.push((
+                Channel::Skill,
+                Index::RangeAgainst(UnitDomain::Air),
+                Correction::Value(self.air_range_add_mm),
+            ));
+        }
+        if self.ground_range_add_mm != 0 {
+            out.push((
+                Channel::Skill,
+                Index::RangeAgainst(UnitDomain::Ground),
+                Correction::Value(self.ground_range_add_mm),
+            ));
+        }
+        if self.air_score_subtract_mm != 0 {
+            out.push((
+                Channel::Skill,
+                Index::ScoreOffsetFor(UnitDomain::Air),
+                Correction::Value(self.air_score_subtract_mm),
+            ));
+        }
+        if self.ground_score_subtract_mm != 0 {
+            out.push((
+                Channel::Skill,
+                Index::ScoreOffsetFor(UnitDomain::Ground),
+                Correction::Value(self.ground_score_subtract_mm),
+            ));
+        }
+        if self.air_damage_rate_q32 != 0 {
+            out.push((
+                Channel::Skill,
+                Index::DamageRateAgainst(UnitDomain::Air),
+                Correction::Value(self.air_damage_rate_q32),
+            ));
+        }
+        if self.ground_damage_rate_q32 != 0 {
+            out.push((
+                Channel::Skill,
+                Index::DamageRateAgainst(UnitDomain::Ground),
+                Correction::Value(self.ground_damage_rate_q32),
+            ));
+        }
+        if let Some(priority) = self.priority {
+            traits.set_target_priority(priority)?;
+        }
+        Ok(())
+    }
+}
+
+/// Compiled sweep-corridor geometry and direction override.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct CompiledSweepOverride {
+    pub(crate) perpendicular: Option<bool>,
+    pub(crate) reverse: bool,
+    pub(crate) disable_direction_change: bool,
+    pub(crate) length_add_q32: i64,
+    pub(crate) width_add_q32: i64,
+}
+
+impl CompiledSweepOverride {
+    /// Compiles one [`SweepOverrideEffect`], validating finite dimensions.
+    pub(crate) fn compile(effect: &SweepOverrideEffect) -> std::result::Result<Self, String> {
+        let length_add_q32 = decimal_to_q32_trunc(effect.length_add)?;
+        let width_add_q32 = decimal_to_q32_trunc(effect.width_add)?;
+        if effect.perpendicular.is_none()
+            && !effect.reverse
+            && !effect.disable_direction_change
+            && length_add_q32 == 0
+            && width_add_q32 == 0
+        {
+            return Err("sweep_override must specify at least one modification".to_owned());
+        }
+        Ok(Self {
+            perpendicular: effect.perpendicular,
+            reverse: effect.reverse,
+            disable_direction_change: effect.disable_direction_change,
+            length_add_q32,
+            width_add_q32,
+        })
+    }
+
+    /// Composes another sweep override onto `self` in deterministic declaration order.
+    pub(crate) fn combine(&mut self, other: Self) {
+        if let Some(perpendicular) = other.perpendicular {
+            self.perpendicular = Some(perpendicular);
+        }
+        self.reverse ^= other.reverse;
+        self.disable_direction_change |= other.disable_direction_change;
+        self.length_add_q32 = self.length_add_q32.saturating_add(other.length_add_q32);
+        self.width_add_q32 = self.width_add_q32.saturating_add(other.width_add_q32);
+    }
+}
+
+/// Compiled dynamic RVO formation spacing and team-radius grouping descriptor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CompiledFormationRvo {
+    pub(crate) move_radius_q32: i64,
+    pub(crate) near_target_threshold_q32: i64,
+}
+
+impl CompiledFormationRvo {
+    /// Compiles one [`FormationRvoEffect`], enforcing positive `move_radius`
+    /// and non-negative `near_target_threshold`.
+    pub(crate) fn compile(effect: &FormationRvoEffect) -> std::result::Result<Self, String> {
+        let move_radius_q32 = decimal_to_q32_trunc(effect.move_radius)?;
+        if move_radius_q32 <= 0 {
+            return Err(format!(
+                "formation_rvo move_radius {} must be > 0",
+                effect.move_radius
+            ));
+        }
+        let near_target_threshold_q32 = decimal_to_q32_trunc(effect.near_target_threshold)?;
+        if near_target_threshold_q32 < 0 {
+            return Err(format!(
+                "formation_rvo near_target_threshold {} must be >= 0",
+                effect.near_target_threshold
+            ));
+        }
+        Ok(Self {
+            move_radius_q32,
+            near_target_threshold_q32,
+        })
+    }
+}
+
+/// Per-placement non-overlay combat traits wired into simulation side tables
+/// (zero fields added to `Actor`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct UnitRuntimeTraits {
+    pub(crate) target_priority: Option<TargetPriority>,
+    pub(crate) sweep_override: Option<CompiledSweepOverride>,
+    pub(crate) formation_rvo: Option<CompiledFormationRvo>,
+}
+
+impl UnitRuntimeTraits {
+    pub(crate) const fn is_empty(&self) -> bool {
+        self.target_priority.is_none()
+            && self.sweep_override.is_none()
+            && self.formation_rvo.is_none()
+    }
+
+    pub(crate) fn set_target_priority(&mut self, priority: TargetPriority) -> Result<()> {
+        if let Some(existing) = self.target_priority
+            && existing != priority
+        {
+            return Err(Error::new(
+                "conflicting target priority modifiers on the same unit",
+            ));
+        }
+        self.target_priority = Some(priority);
+        Ok(())
+    }
+
+    pub(crate) fn apply_sweep_override(&mut self, override_spec: CompiledSweepOverride) {
+        match &mut self.sweep_override {
+            Some(existing) => existing.combine(override_spec),
+            None => self.sweep_override = Some(override_spec),
+        }
+    }
+
+    pub(crate) fn set_formation_rvo(&mut self, rvo: CompiledFormationRvo) -> Result<()> {
+        if self.formation_rvo.is_some() {
+            return Err(Error::new(
+                "multiple formation_rvo modifiers on the same unit are not supported",
+            ));
+        }
+        self.formation_rvo = Some(rvo);
+        Ok(())
+    }
+
+    /// Validates that runtime traits are compatible with `rules` (fail-closed).
+    pub(crate) fn validate(&self, rules: &UnitConfig) -> Result<()> {
+        if let Some(sweep) = self.sweep_override {
+            let AttackPath::Sweep { length, width, .. } = rules.attack.path else {
+                return Err(Error::new(
+                    "sweep_override cannot apply to a unit whose main skill is not a sweep",
+                ));
+            };
+            let eff_length = (i64::from(length) << 32).saturating_add(sweep.length_add_q32);
+            let eff_width = (i64::from(width) << 32).saturating_add(sweep.width_add_q32);
+            if eff_length <= 0 {
+                return Err(Error::new("sweep_override reduces sweep length to <= 0"));
+            }
+            if eff_width <= 0 {
+                return Err(Error::new("sweep_override reduces sweep width to <= 0"));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Compiled equipment stat-modifier entry preserving scope, exclusion, and condition.
@@ -97,7 +446,7 @@ pub(crate) struct CompiledSpecialistStat {
 impl CompiledStatModifier {
     /// Compiles one [`StatModifiersEffect`] for unit technologies or facility
     /// actions, failing closed on non-self scopes, conditions, exclusions,
-    /// side-wide travel-time scaling, or deferred stat fields.
+    /// side-wide travel-time scaling, or unsupported stat fields.
     pub(crate) fn compile(effect: &StatModifiersEffect) -> std::result::Result<Self, String> {
         reject_non_self_scope_and_condition(effect)?;
         if effect.flank_travel_time_rate.is_some() {
@@ -174,6 +523,11 @@ impl CompiledStatModifier {
             && self.attack_interval_add.is_none()
             && self.attack_interval_rate.is_none()
             && self.splash_range_add.is_none()
+            && self.min_attack_range_add.is_none()
+            && self.projectile_speed_add.is_none()
+            && self.projectile_count_add.is_none()
+            && self.projectile_release_interval_add.is_none()
+            && self.projectile_scatter_radius_add.is_none()
             && self.projectile_life_rate.is_none()
     }
 
@@ -184,92 +538,92 @@ impl CompiledStatModifier {
         out: &mut Vec<(Channel, Index, Correction)>,
         exp_rate: &mut ExperienceRate,
     ) {
-        let mut push_rate = |curve: Option<&Q32Curve>, channel: Channel, index: Index| {
-            let Some(raw) = curve.map(|c| c.at(level)).filter(|&v| v != 0) else {
-                return;
-            };
-            let correction = if raw > 0 {
-                Correction::Rate {
-                    add: raw,
-                    reduce: 0,
-                }
-            } else {
-                Correction::Rate {
-                    add: 0,
-                    reduce: -raw,
-                }
-            };
-            out.push((channel, index, correction));
-        };
+        for (curve, channel, index) in [
+            (
+                self.damage_rate.as_ref(),
+                Channel::Skill,
+                Index::AttackDamage,
+            ),
+            (
+                self.attack_interval_rate.as_ref(),
+                Channel::Skill,
+                Index::AttackInterval,
+            ),
+            (
+                self.attack_range_rate.as_ref(),
+                Channel::Skill,
+                Index::AttackRange,
+            ),
+            (self.max_life_rate.as_ref(), Channel::Unit, Index::MaxLife),
+            (
+                self.projectile_life_rate.as_ref(),
+                Channel::Skill,
+                Index::ProjectileLife,
+            ),
+        ] {
+            push_rate_curve(out, curve, level, channel, index);
+        }
 
-        push_rate(
-            self.damage_rate.as_ref(),
+        for (curve, channel, index) in [
+            (
+                self.attack_range_add.as_ref(),
+                Channel::Skill,
+                Index::AttackRange,
+            ),
+            (
+                self.splash_range_add.as_ref(),
+                Channel::Skill,
+                Index::SplashRange,
+            ),
+            (
+                self.min_attack_range_add.as_ref(),
+                Channel::Skill,
+                Index::MinAttackRange,
+            ),
+            (
+                self.projectile_speed_add.as_ref(),
+                Channel::Skill,
+                Index::ProjectileSpeed,
+            ),
+            (
+                self.projectile_scatter_radius_add.as_ref(),
+                Channel::Skill,
+                Index::ProjectileRandomRange,
+            ),
+            (
+                self.move_speed_add.as_ref(),
+                Channel::Unit,
+                Index::MoveSpeed,
+            ),
+        ] {
+            push_meters_curve(out, curve, level, channel, index);
+        }
+
+        push_raw_curve(
+            out,
+            self.projectile_release_interval_add.as_ref(),
+            level,
             Channel::Skill,
-            Index::AttackDamage,
+            Index::ProjectileDuration,
         );
-        push_rate(
-            self.attack_interval_rate.as_ref(),
+        push_raw_curve(
+            out,
+            self.attack_interval_add.as_ref(),
+            level,
             Channel::Skill,
             Index::AttackInterval,
         );
-        push_rate(
-            self.attack_range_rate.as_ref(),
-            Channel::Skill,
-            Index::AttackRange,
-        );
-        push_rate(self.max_life_rate.as_ref(), Channel::Unit, Index::MaxLife);
-        push_rate(
-            self.projectile_life_rate.as_ref(),
-            Channel::Skill,
-            Index::ProjectileLife,
-        );
 
-        if let Some(raw) = self
-            .attack_range_add
+        if let Some(delta) = self
+            .projectile_count_add
             .as_ref()
             .map(|c| c.at(level))
             .filter(|&v| v != 0)
         {
             out.push((
                 Channel::Skill,
-                Index::AttackRange,
-                Correction::Value(fixed_to(raw, METERS)),
-            ));
-        }
-        if let Some(raw) = self
-            .splash_range_add
-            .as_ref()
-            .map(|c| c.at(level))
-            .filter(|&v| v != 0)
-        {
-            out.push((
-                Channel::Skill,
-                Index::SplashRange,
-                Correction::Value(fixed_to(raw, METERS)),
-            ));
-        }
-        if let Some(raw) = self
-            .attack_interval_add
-            .as_ref()
-            .map(|c| c.at(level))
-            .filter(|&v| v != 0)
-        {
-            out.push((
-                Channel::Skill,
-                Index::AttackInterval,
-                Correction::Value(raw),
-            ));
-        }
-        if let Some(raw) = self
-            .move_speed_add
-            .as_ref()
-            .map(|c| c.at(level))
-            .filter(|&v| v != 0)
-        {
-            out.push((
-                Channel::Unit,
-                Index::MoveSpeed,
-                Correction::Value(fixed_to(raw, METERS)),
+                Index::ProjectileCount,
+                Correction::Value(delta),
             ));
         }
         if let Some(raw) = self
@@ -280,6 +634,54 @@ impl CompiledStatModifier {
         {
             *exp_rate = exp_rate.with(raw);
         }
+    }
+}
+
+fn push_rate_curve(
+    out: &mut Vec<(Channel, Index, Correction)>,
+    curve: Option<&Q32Curve>,
+    level: i64,
+    channel: Channel,
+    index: Index,
+) {
+    let Some(raw) = curve.map(|c| c.at(level)).filter(|&v| v != 0) else {
+        return;
+    };
+    let correction = if raw > 0 {
+        Correction::Rate {
+            add: raw,
+            reduce: 0,
+        }
+    } else {
+        Correction::Rate {
+            add: 0,
+            reduce: -raw,
+        }
+    };
+    out.push((channel, index, correction));
+}
+
+fn push_meters_curve(
+    out: &mut Vec<(Channel, Index, Correction)>,
+    curve: Option<&Q32Curve>,
+    level: i64,
+    channel: Channel,
+    index: Index,
+) {
+    if let Some(raw) = curve.map(|c| c.at(level)).filter(|&v| v != 0) {
+        out.push((channel, index, Correction::Value(fixed_to(raw, METERS))));
+    }
+}
+
+fn push_raw_curve(
+    out: &mut Vec<(Channel, Index, Correction)>,
+    curve: Option<&Q32Curve>,
+    level: i64,
+    channel: Channel,
+    index: Index,
+) {
+    if let Some(raw) = curve.map(|c| c.at(level)).filter(|&v| v != 0) {
+        out.push((channel, index, Correction::Value(raw)));
     }
 }
 
@@ -330,6 +732,31 @@ fn compile_unit_fields(
             .transpose()?,
         splash_range_add: effect
             .splash_range_add
+            .as_ref()
+            .map(Q32Curve::from_decimal)
+            .transpose()?,
+        min_attack_range_add: effect
+            .min_attack_range_add
+            .as_ref()
+            .map(Q32Curve::from_decimal)
+            .transpose()?,
+        projectile_speed_add: effect
+            .projectile_speed_add
+            .as_ref()
+            .map(Q32Curve::from_decimal)
+            .transpose()?,
+        projectile_count_add: effect
+            .projectile_count_add
+            .as_ref()
+            .map(IntCurve::from_i32)
+            .transpose()?,
+        projectile_release_interval_add: effect
+            .projectile_release_interval_add
+            .as_ref()
+            .map(Q32Curve::from_decimal)
+            .transpose()?,
+        projectile_scatter_radius_add: effect
+            .projectile_scatter_radius_add
             .as_ref()
             .map(Q32Curve::from_decimal)
             .transpose()?,

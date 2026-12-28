@@ -13,6 +13,76 @@ pub(in crate::fight) struct RvoProfile {
     pub(in crate::fight) priority_q32: i64,
 }
 
+/// Per-unit dynamic RVO formation state held in [`FormationRvoSystem`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::fight) struct FormationRvoUnit {
+    pub(in crate::fight) move_radius_q32: i64,
+    pub(in crate::fight) near_target_threshold_q32: i64,
+    /// Unit-type avoidance group ID (`unit_type_id` when active at battle start;
+    /// `0` for delayed/travelling units whose RVO agents are created before effects activate).
+    pub(in crate::fight) team: i32,
+    /// Active RVO team radius updated each tick based on lock target proximity.
+    pub(in crate::fight) current_radius_q32: i64,
+}
+
+/// Sparse side-table managing dynamic RVO formation spacing and team-radius
+/// grouping without adding fields to `Actor`.
+#[derive(Debug, Clone, Default)]
+pub(in crate::fight) struct FormationRvoSystem {
+    units: BTreeMap<u64, FormationRvoUnit>,
+}
+
+impl FormationRvoSystem {
+    /// Initializes formation-RVO entries for all units carrying a
+    /// [`crate::modifier::FormationRvoSpec`] trait.
+    pub(in crate::fight) fn enter(
+        actors: &ActorMap,
+        unit_traits: &BTreeMap<u64, crate::modifier::UnitRuntimeTraits>,
+    ) -> Self {
+        let mut units = BTreeMap::new();
+        for (&unit_id, traits) in unit_traits {
+            let Some(spec) = traits.formation_rvo else {
+                continue;
+            };
+            let Some(actor) = actors.get(&unit_id) else {
+                continue;
+            };
+            let team = if actor.placement.travelling {
+                0
+            } else {
+                i32::try_from(actor.rules.unit_type_id).unwrap_or(0)
+            };
+            units.insert(
+                unit_id,
+                FormationRvoUnit {
+                    move_radius_q32: spec.move_radius_q32,
+                    near_target_threshold_q32: spec.near_target_threshold_q32,
+                    team,
+                    current_radius_q32: spec.move_radius_q32,
+                },
+            );
+        }
+        Self { units }
+    }
+
+    #[inline]
+    pub(in crate::fight) fn is_empty(&self) -> bool {
+        self.units.is_empty()
+    }
+
+    /// Returns `(team, team_radius_q32)` for `actor_id`'s RVO agent.
+    #[inline]
+    pub(in crate::fight) fn agent_team(&self, actor_id: u64) -> (i32, i64) {
+        if self.units.is_empty() {
+            return (0, 0);
+        }
+        match self.units.get(&actor_id) {
+            Some(entry) if entry.team > 0 => (entry.team, entry.current_radius_q32),
+            _ => (0, 0),
+        }
+    }
+}
+
 /// RVO simulator state and static obstacle registries.
 pub(in crate::fight) struct RvoState {
     /// Logic ticks elapsed since the last RVO quadtree rebuild (every 4 ticks).
@@ -253,6 +323,46 @@ pub(in crate::fight) fn native_auto_move_target_point(
 pub(in crate::fight) use mechcore_document::fixed::clamp_magnitude_q32_raw;
 
 impl Simulation {
+    /// Updates dynamic RVO team radius for `actor_id` before position integration:
+    /// reverts to the unit's base inner radius while its lock target lies at or
+    /// within `near_target_threshold`, otherwise uses `move_radius`.
+    pub(in crate::fight) fn update_formation_rvo(&mut self, actor_id: u64) {
+        if self.formation_rvo.is_empty() {
+            return;
+        }
+        let Some(entry) = self.formation_rvo.units.get(&actor_id).copied() else {
+            return;
+        };
+        let actor = &self.actors[&actor_id];
+        if !actor.alive() {
+            return;
+        }
+        let near = actor
+            .mech_lock()
+            .and_then(|lock| self.fight_actor(lock))
+            .is_some_and(|target| {
+                let distance_q32 = target_edge_distance_q32(
+                    actor.x_q32,
+                    actor.z_q32,
+                    actor.rules.collision_radius(),
+                    target.x_q32,
+                    target.z_q32,
+                    target.radius,
+                );
+                fpoint_less_or_equal(distance_q32, entry.near_target_threshold_q32)
+            });
+        let radius_q32 = if near {
+            space_to_q32(actor.rules.rvo.inner_radius())
+        } else {
+            entry.move_radius_q32
+        };
+        self.formation_rvo
+            .units
+            .get_mut(&actor_id)
+            .expect("formation_rvo entry exists")
+            .current_radius_q32 = radius_q32;
+    }
+
     pub(in crate::fight) fn step_actor_rvo_position(&mut self, actor_id: u64) {
         let rvo_boundary_due = self.rvo.counter == 3;
         let changed = {
@@ -509,6 +619,7 @@ impl Simulation {
                     actor.motion.next_speed_q32,
                 )
             };
+            let (rvo_team, rvo_team_radius) = self.formation_rvo.agent_team(actor_id);
             agents.push(RvoAgentInput {
                 key: RvoAgentKey::Unit(actor_id),
                 main_layer: agent_override.main_layer.unwrap_or(match actor.domain {
@@ -518,8 +629,8 @@ impl Simulation {
                 layer,
                 collides_with,
                 group: i32::try_from(actor.placement.team).unwrap_or(i32::MAX),
-                team: 0,
-                team_radius: 0,
+                team: rvo_team,
+                team_radius: rvo_team_radius,
                 passable_by_own_group: false,
                 locked: agent_override.locked.is_some(),
                 tree_position: if first_tree || self.rvo.new_agents.contains(&actor_id) {

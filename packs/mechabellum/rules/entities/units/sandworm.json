@@ -57,7 +57,10 @@
   "technologies": {
     "anti_aerial": {
       "supply": 100,
-      "deferred": true
+      "effects": [
+        {"type": "stat_modifiers", "damage_rate": 0.3},
+        {"type": "targeting_rule", "toggle_air_attack": true}
+      ]
     },
     "armor_enhancement": {
       "supply": 250,

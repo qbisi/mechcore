@@ -90,7 +90,10 @@
     },
     "vertical_sweep": {
       "supply": 350,
-      "deferred": true
+      "effects": [
+        {"type": "stat_modifiers", "damage_rate": 0.5},
+        {"type": "sweep_override", "perpendicular": false, "disable_direction_change": true}
+      ]
     },
     "wreckage_recycling": {
       "supply": 200,

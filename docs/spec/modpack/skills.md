@@ -110,7 +110,10 @@
 
 | `type` | 核心字段与语义 |
 | --- | --- |
-| `stat_modifiers` | 纯数值属性修正（支持单值或按 Lv1..Lv9 索引的数组）；可选 `scope: "self" \| "other_allies"`（搭配 `exclude_equipment` 实现友军光环排除）、`skill_scope: "main" \| "all_skills" \| "extra"` 与 `condition: { "kind": "unit_squad_count_le", "max_squads": u32 }`。允许字段：<br>- 单位通道：`max_life_rate`、`move_speed_add`（米/秒）、`exp_rate`；<br>- 技能通道：`damage_rate`、`attack_range_add`（米）、`attack_range_rate`、`attack_interval_add`（秒）、`attack_interval_rate`、`splash_range_add`（米）、`projectile_life_rate`；<br>- 全局战术通道（专精）：`flank_travel_time_rate`。 |
+| `stat_modifiers` | 纯数值属性修正（支持单值或按 Lv1..Lv9 索引的数组）；可选 `scope: "self" \| "other_allies"`（搭配 `exclude_equipment` 实现友军光环排除）、`skill_scope: "main" \| "all_skills" \| "extra"` 与 `condition: { "kind": "unit_squad_count_le", "max_squads": u32 }`。允许字段：<br>- 单位通道：`max_life_rate`、`move_speed_add`（米/秒）、`exp_rate`；<br>- 技能通道：`damage_rate`、`attack_range_add`（米）、`attack_range_rate`、`attack_interval_add`（秒）、`attack_interval_rate`、`splash_range_add`（米）、`min_attack_range_add`（米）、`projectile_speed_add`（米/秒）、`projectile_count_add`（整发数）、`projectile_release_interval_add`（秒）、`projectile_scatter_radius_add`（米）、`projectile_life_rate`；<br>- 全局战术通道（专精）：`flank_travel_time_rate`。 |
+| `targeting_rule` | 通用索敌与目标域规则修正；可选 `skill_scope: "main" \| "all_skills" \| "extra"`。支持字段：`toggle_air_attack`（翻转对空能力）、`keep_air_attack`（与 `toggle_air_attack: true` 联用时确保维持对空能力）、`inverse_lock_target`（翻转弹道锁定追踪）、`air_range_add` / `ground_range_add`（分域射程加值，米）、`air_score_offset` / `ground_score_offset`（分域距离评分偏移，米；负值降低评分以优先瞄准该域）、`air_damage_rate` / `ground_damage_rate`（分域伤害倍率增强）、`priority: "highest_life"`（射程内优先筛选当前生命最高目标，实时执行而不采用步首预计算索敌）。 |
+| `sweep_override` | 通用扫射几何与方向覆写（仅作用于 `delivery.type == "sweep"` 主槽技能）：可选 `perpendicular`（覆写是否垂直扫射）、`reverse`（反转扫射方向）、`disable_direction_change`（禁用奇偶次攻击往返换向）、`length_add`（扫射长度加值，米）与 `width_add`（扫射宽度加值，米）。 |
+| `formation_rvo` | 通用动态 RVO 编队间距与同型分组规则：`move_radius`（推进阶段避障半径，米，`> 0`）与 `near_target_threshold`（距锁定目标边到边距离阈值，米，`>= 0`；不大于该阈值时回退至单位基础 `rvo.inner_radius`）。开战建代理前已激活的单位自动加入同阵营同型分组，彼此保持双倍动态半径；延迟到达单位先建代理后激活，不加入同型分组。 |
 | `deployment_trait` | 部署特性：`trait: "free_redeploy"`。 |
 
 ---
@@ -143,7 +146,7 @@
 | 技能通用时间（秒） | `cadence.timing.*`、`cadence.magazine.reload`、`delivery.projectile.release_interval`、`impact.wave.interval`、`side_arm.fire_delay`、`gate_production.line.{interval, appear}`、技能内 `BuffSpec.{duration, step_time}`、`spawn_terrain.{life_time, fire_life_time}` | 量化至 `0.0005 s` 整数格 → Q32.32 秒 → 除以内核步长 `LOGIC_DELTA_RAW` 取整步。 |
 | 扫射参数 | `sweep.{damage_interval, damage_delay, hit_caps[].radius}` | 向零截断 `trunc(v * 2^32)`。 |
 | 角度（度） | `targeting.attack_half_angle`、`topology.{rotation_speed, arcs.*}`、`overrides.attack_half_angle` | 量化至 `0.001°` 毫度整数格。 |
-| 通用 `Effect[]` 与 `BuffSpec` 数值 | `stat_modifiers` 全部十进制数值字段、`BuffSpec` 各 `*_rate` | 向零截断 `trunc(v * 2^32)`。 |
+| 通用 `Effect[]` 与 `BuffSpec` 数值 | `stat_modifiers`、`targeting_rule`、`sweep_override`、`formation_rvo` 全部十进制数值字段、`BuffSpec` 各 `*_rate` | 向零截断 `trunc(v * 2^32)`。 |
 | 主槽比例与预热倍率 | `damage.amount.rate_of_main.rate`、`control_beam.warmup_damage_multiplier`、`self_destruct.explosion.amount.multiplier` | 最近取整 `round(v * 2^32)`（半值远离零）。 |
 | 激光递增倍率 | `delivery.laser.damage_multipliers[]`（含搭配 `rate_of_main` 时的原始浮点 `rate`） | 保留 IEEE-754 `f64`，按 `(base_lv as f64 * rate * multiplier).trunc() as i64` 截断后再进入属性修正管线。 |
 

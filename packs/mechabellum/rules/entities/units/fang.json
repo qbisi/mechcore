@@ -57,7 +57,15 @@
     },
     "grenade_launcher": {
       "supply": 100,
-      "deferred": true
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": 10,
+          "splash_range_add": 7,
+          "projectile_speed_add": -140
+        },
+        {"type": "targeting_rule", "skill_scope": "all_skills", "toggle_air_attack": true}
+      ]
     },
     "ignite": {
       "supply": 100,

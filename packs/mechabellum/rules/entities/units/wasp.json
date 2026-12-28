@@ -53,7 +53,14 @@
   "technologies": {
     "aerial_specialization": {
       "supply": 200,
-      "deferred": true
+      "effects": [
+        {
+          "type": "targeting_rule",
+          "air_range_add": 30,
+          "air_score_offset": -30,
+          "air_damage_rate": 0.9
+        }
+      ]
     },
     "armor_piercing_bullets": {
       "supply": 100,
@@ -79,7 +86,7 @@
     },
     "ground_specialization": {
       "supply": 200,
-      "deferred": true
+      "effects": [{"type": "targeting_rule", "ground_damage_rate": 2}]
     },
     "high_explosive_ammo": {
       "supply": 100,
@@ -94,8 +101,7 @@
       "effects": [
         {"type": "stat_modifiers", "move_speed_add": 5},
         {"type": "deployment_trait", "trait": "free_redeploy"}
-      ],
-      "deferred": true
+      ]
     },
     "range_enhancement": {
       "supply": 300,

@@ -63,7 +63,10 @@
     },
     "loose_formation": {
       "supply": 250,
-      "deferred": true
+      "effects": [
+        {"type": "stat_modifiers", "max_life_rate": -0.4},
+        {"type": "formation_rvo", "move_radius": 3.4, "near_target_threshold": 25}
+      ]
     },
     "mechanical_rage": {
       "supply": 100,

@@ -73,7 +73,9 @@
     },
     "doubleshot": {
       "supply": 100,
-      "deferred": true
+      "effects": [
+        {"type": "stat_modifiers", "attack_interval_rate": 0.12, "projectile_count_add": 1}
+      ]
     },
     "field_maintenance": {
       "supply": 150,
@@ -85,7 +87,17 @@
     },
     "siege_mode": {
       "supply": 300,
-      "deferred": true
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "damage_rate": -0.4,
+          "attack_range_add": 100,
+          "attack_interval_add": 1.5,
+          "min_attack_range_add": 75,
+          "projectile_speed_add": -200
+        },
+        {"type": "targeting_rule", "inverse_lock_target": true}
+      ]
     }
   }
 }

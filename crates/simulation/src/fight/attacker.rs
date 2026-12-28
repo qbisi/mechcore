@@ -75,6 +75,10 @@ pub(in crate::fight) struct Attacker<'a> {
     pub(in crate::fight) attack: &'a AttackConfig,
     /// Effective targetable domains after overlay modifiers.
     pub(in crate::fight) targets: AttackTargets,
+    /// Per-domain target-search distance score offsets `[ground, air]` in millimetres.
+    pub(in crate::fight) score_offset: [i64; 2],
+    /// Optional non-default target selection priority policy (side-table backed).
+    pub(in crate::fight) target_priority: Option<mechcore_document::pack_rules::TargetPriority>,
     /// Additive projectile speed bonus from overlays, in space units per second.
     pub(in crate::fight) projectile_speed_add: i64,
     /// Projectile lifetime multiplier from overlays.
@@ -324,6 +328,12 @@ impl Simulation {
                     y: unit_height(actor.domain),
                     attack: &actor.rules.attack,
                     targets: actor.stats.targets(actor.rules.attack.targets),
+                    score_offset: actor.stats.score_offset(),
+                    target_priority: if self.target_priorities.is_empty() {
+                        None
+                    } else {
+                        self.target_priorities.get(&id).copied()
+                    },
                     projectile_speed_add: actor.stats.projectile_speed_add(),
                     projectile_life_rate: actor.stats.projectile_life_rate(),
                     projectile_burst_add: actor.stats.projectile_burst_add(),
@@ -381,6 +391,8 @@ impl Simulation {
                     y: 0,
                     attack: &construction.attack,
                     targets: construction.attack.targets,
+                    score_offset: [0; 2],
+                    target_priority: None,
                     projectile_speed_add: 0,
                     projectile_life_rate: ProjectileLifeRate::default(),
                     projectile_burst_add: ProjectileBurstAdd::default(),

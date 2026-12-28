@@ -180,6 +180,7 @@ struct FightActorView {
     query_x_q32: i64,
     query_z_q32: i64,
     radius: i64,
+    life: i64,
     alive: bool,
     query_alive: bool,
     /// Whether the tick-start search snapshot saw this actor as visible.
@@ -533,6 +534,16 @@ struct Simulation {
     ending: Ending,
     /// Side-table tracking flank/ambush travelling units.
     super_deployment: super_deployment::SuperDeploymentSystem,
+    /// Sparse side-table of non-default per-unit target selection priority policies.
+    #[allow(
+        clippy::zero_sized_map_values,
+        reason = "TargetPriority is an extensible targeting-policy enum"
+    )]
+    target_priorities: BTreeMap<u64, mechcore_document::pack_rules::TargetPriority>,
+    /// Sparse side-table of active per-unit sweep corridor overrides.
+    sweep_overrides: BTreeMap<u64, crate::modifier::SweepOverrideSpec>,
+    /// Side-table of dynamic RVO formation spacing and team-radius grouping rules.
+    formation_rvo: FormationRvoSystem,
     /// Monotonic counter incremented whenever an actor changes side mid-fight,
     /// invalidating tick-start precomputed prepared searches.
     team_change_epoch: u64,
@@ -610,8 +621,23 @@ impl Simulation {
                 ))
             })?;
         }
-        let (mut actors, record_positions) =
+        let (mut actors, record_positions, unit_traits) =
             initialize_actors_with_record_positions(layout, configs, &document, seed)?;
+        #[allow(
+            clippy::zero_sized_map_values,
+            reason = "TargetPriority is an extensible targeting-policy enum"
+        )]
+        let mut target_priorities = BTreeMap::new();
+        let mut sweep_overrides = BTreeMap::new();
+        for (&unit_id, traits) in &unit_traits {
+            if let Some(priority) = traits.target_priority {
+                target_priorities.insert(unit_id, priority);
+            }
+            if let Some(sweep) = traits.sweep_override {
+                sweep_overrides.insert(unit_id, sweep);
+            }
+        }
+        let formation_rvo = FormationRvoSystem::enter(&actors, &unit_traits);
         let super_deployment = super_deployment::SuperDeploymentSystem::enter(
             &mut actors,
             &layout.travel_time_rates,
@@ -663,6 +689,9 @@ impl Simulation {
             },
             ending: Ending::default(),
             super_deployment,
+            target_priorities,
+            sweep_overrides,
+            formation_rvo,
             buildings,
             opponent_actors: BTreeMap::new(),
             opponent_ground_actors: BTreeMap::new(),
@@ -1069,6 +1098,7 @@ impl Simulation {
                     &target_search_order,
                     &mut events,
                 )?;
+                self.update_formation_rvo(actor_id);
                 self.step_actor_rvo_position(actor_id);
                 if buffs_due {
                     self.step_actor_buffs(actor_id, &mut events)?;
@@ -1390,6 +1420,7 @@ impl Simulation {
                     query_x_q32: actor.target_query_x_q32,
                     query_z_q32: actor.target_query_z_q32,
                     radius: actor.rules.collision_radius(),
+                    life: actor.life,
                     alive: actor.alive(),
                     query_alive: actor.target_query_alive,
                     query_visible: actor.target_query_visibility == Visibility::Normal,
@@ -1417,6 +1448,7 @@ impl Simulation {
                     query_x_q32: x_q32,
                     query_z_q32: z_q32,
                     radius: building_radius(building),
+                    life: i64::from(building.life.current),
                     alive: building_alive(building),
                     query_alive,
                     query_visible: true,

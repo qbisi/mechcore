@@ -155,7 +155,7 @@ pub(in crate::fight) fn initialize_actors(
     seed: i32,
 ) -> Result<ActorMap> {
     initialize_actors_with_record_positions(layout, configs, document, seed)
-        .map(|(actors, _)| actors)
+        .map(|(actors, _, _)| actors)
 }
 
 pub(in crate::fight) fn initialize_actors_with_record_positions(
@@ -163,16 +163,21 @@ pub(in crate::fight) fn initialize_actors_with_record_positions(
     configs: &UnitConfigs,
     document: &mechcore_document::CompiledCatalog,
     seed: i32,
-) -> Result<(ActorMap, RecordPositions)> {
+) -> Result<(
+    ActorMap,
+    RecordPositions,
+    BTreeMap<u64, crate::modifier::UnitRuntimeTraits>,
+)> {
     let flanked = flanked_sides(&layout.placements, document);
     let mut initial = Vec::new();
-    for placement in &layout.placements {
+    for (placement_index, placement) in layout.placements.iter().enumerate() {
         let rules = configs.get(placement.type_name.as_str()).ok_or_else(|| {
             Error::new(format!(
                 "unit type {:?} has no configuration",
                 placement.type_name
             ))
         })?;
+        let traits = layout.placement_traits.get(&placement_index).copied();
         let positions = generate_formation_positions(placement, rules, seed)?;
         let record_positions = if let Some((x, z, rotation, rotated)) = placement.record_origin {
             let mut recorded = placement.clone();
@@ -192,11 +197,11 @@ pub(in crate::fight) fn initialize_actors_with_record_positions(
                 actor.face(mdeg_to_degrees_q32(facing));
             }
             actor.preparation_order = initial.len();
-            initial.push((actor, record_position));
+            initial.push((actor, record_position, traits));
         }
     }
     // Assign initial identities strictly in ascending `(team, z_q32, x_q32)`.
-    initial.sort_by_key(|(actor, _)| (actor.placement.team, actor.z_q32, actor.x_q32));
+    initial.sort_by_key(|(actor, _, _)| (actor.placement.team, actor.z_q32, actor.x_q32));
     for pair in initial.windows(2) {
         if pair[0].0.placement.team == pair[1].0.placement.team
             && pair[0].0.x_q32 == pair[1].0.x_q32
@@ -212,7 +217,8 @@ pub(in crate::fight) fn initialize_actors_with_record_positions(
     let mut formation_ids = BTreeMap::new();
     let mut actors = ActorMap::new();
     let mut record_positions = BTreeMap::new();
-    for (mut actor, record_position) in initial {
+    let mut unit_traits = BTreeMap::new();
+    for (mut actor, record_position, traits) in initial {
         let unit_id = identities.allocate_object(ObjectKind::Unit)?.id;
         let formation_key = (actor.placement.team, actor.placement.formation_index);
         let formation_id = if let Some(id) = formation_ids.get(&formation_key) {
@@ -227,8 +233,11 @@ pub(in crate::fight) fn initialize_actors_with_record_positions(
         actor.original_formation = formation_id;
         actors.insert(unit_id, actor);
         record_positions.insert(unit_id, record_position);
+        if let Some(traits) = traits {
+            unit_traits.insert(unit_id, traits);
+        }
     }
-    Ok((actors, record_positions))
+    Ok((actors, record_positions, unit_traits))
 }
 
 /// Team-local main deployment rectangle `x in [-300, 300)`, `y in [-310, -10)`
