@@ -12,8 +12,8 @@
 # - Root `tests/` stays 100% untouched (`git diff pre-refactor-baseline -- tests/`
 #   must remain empty).
 #
-# Phase 1 + Wave 2 + Wave 3 + Phase 4 + Track 5B active scope (627 fights = 27 tests/corpus/* + 188 tests/mechanics/* + 412 tests/units/*;
-# 755 deferred fights; 2 non-fight layout probes excluded):
+# Phase 1 + Wave 2 + Wave 3 + Phase 4 + Phase 5 active scope (665 fights = 29 tests/corpus/* + 224 tests/mechanics/* + 412 tests/units/*;
+# 717 deferred fights; 2 non-fight layout probes excluded):
 #   - 33/33 deployable basic units (all standard layouts + base regressions)
 #   - 65 pure-stat technologyDatas + 8 splashTechnologies (high_explosive_ammo)
 #   - 12 pure-stat equipments (11 unconditional equipmentDatas + explosive_ammo)
@@ -35,6 +35,10 @@
 #               advanced_missile_device (mine_damage_rate), missile interceptor contraptions
 #               (interceptor building + RVO obstacle + unified intercept cycle), and unit
 #               intercept_missile technologies (multi-slot + preemptive SkillState::Lock)
+#   - Track 5A: L1 physical shield & barrier side-table (shield contraption, personal shields,
+#               carried & regenerating dome barriers, shield_energy_rate specialist), L3
+#               behavior FSM templates (charged_damage_reduction, hit_counter_spawn_shield),
+#               and 4 Phase 5 cross-track (shield + missile) combo fights
 tests/corpus/134258634-r4.yaml
 tests/corpus/134259672-r1.yaml
 tests/corpus/134260717-r1.yaml
@@ -43,6 +47,8 @@ tests/corpus/134266831-r1.yaml
 tests/corpus/134266831-r3.yaml
 tests/corpus/134520979-r2.yaml
 tests/corpus/201370830-r1.yaml
+tests/corpus/201370830-r3.yaml
+tests/corpus/201370830-r5.yaml
 tests/corpus/201371791-r1.yaml
 tests/corpus/201372157-r2.yaml
 tests/corpus/201373545-r1.yaml
@@ -64,6 +70,7 @@ tests/corpus/67160729-r1.yaml
 tests/corpus/67260372-r4.yaml
 tests/mechanics/buffs/absorption-module-over-technology.yaml
 tests/mechanics/buffs/absorption-module.yaml
+tests/mechanics/buffs/range-hit-on-battlefield-shield.yaml
 tests/mechanics/buffs/technology-lifesteal-beam.yaml
 tests/mechanics/buffs/technology-lifesteal.yaml
 tests/mechanics/constructions/anti-armor-advance-team-not-old.yaml
@@ -102,18 +109,26 @@ tests/mechanics/contraptions/crawlers.yaml
 tests/mechanics/contraptions/farseer-interception.yaml
 tests/mechanics/contraptions/fortress-fells-interceptor.yaml
 tests/mechanics/contraptions/interceptor-falls.yaml
+tests/mechanics/contraptions/into-shield.yaml
 tests/mechanics/contraptions/missiles.yaml
 tests/mechanics/contraptions/mustang-interception.yaml
 tests/mechanics/contraptions/rhino-slowed.yaml
 tests/mechanics/contraptions/sabertooth-interception.yaml
+tests/mechanics/contraptions/splash-beside-shield.yaml
 tests/mechanics/contraptions/stormcallers-heavy-missile.yaml
 tests/mechanics/contraptions/stormcallers.yaml
 tests/mechanics/contraptions/turret.yaml
 tests/mechanics/contraptions/two-at-once.yaml
 tests/mechanics/contraptions/war_factory-interception.yaml
 tests/mechanics/contraptions/wasps.yaml
+tests/mechanics/control/barrier-technology-turn.yaml
+tests/mechanics/control/barrier.yaml
+tests/mechanics/control/battlefield-shield.yaml
 tests/mechanics/control/controlled-ordinary-equipment.yaml
 tests/mechanics/control/explosive-ammo-crawlers.yaml
+tests/mechanics/control/portable-shield-crawlers-1787720817.yaml
+tests/mechanics/control/portable-shield-crawlers-4242.yaml
+tests/mechanics/control/portable-shield-rhino.yaml
 tests/mechanics/damage/apart.yaml
 tests/mechanics/damage/assault-mode.yaml
 tests/mechanics/damage/beams.yaml
@@ -132,6 +147,7 @@ tests/mechanics/damage/high-explosive-ammo-wasp.yaml
 tests/mechanics/damage/high-explosive-ammo-wraith.yaml
 tests/mechanics/damage/improved-overlord.yaml
 tests/mechanics/damage/improved-tarantula.yaml
+tests/mechanics/damage/ionization.yaml
 tests/mechanics/damage/mountain-plating.yaml
 tests/mechanics/damage/raiden-mustangs.yaml
 tests/mechanics/damage/rhino-armor-enhancement-3.yaml
@@ -181,6 +197,8 @@ tests/mechanics/modifiers/two-items.yaml
 tests/mechanics/modifiers/vanguard-module-active.yaml
 tests/mechanics/modifiers/vanguard-module-inactive.yaml
 tests/mechanics/movement/arrives.yaml
+tests/mechanics/movement/barrier-rises-on-arrival.yaml
+tests/mechanics/movement/carried-shield-numbered-after-its-side.yaml
 tests/mechanics/movement/energy-tower-skills.yaml
 tests/mechanics/movement/flank-facing.yaml
 tests/mechanics/movement/keeps-checking-distant-towers.yaml
@@ -191,6 +209,25 @@ tests/mechanics/movement/quick-teleport.yaml
 tests/mechanics/movement/struck-while-travelling.yaml
 tests/mechanics/movement/technologies.yaml
 tests/mechanics/settlement/towers-torn-down-stand-in-the-solve.yaml
+tests/mechanics/shields/accumulator-shield.yaml
+tests/mechanics/shields/advanced-shield-device.yaml
+tests/mechanics/shields/barrier-crawlers.yaml
+tests/mechanics/shields/barrier-fortress-vs-wasps.yaml
+tests/mechanics/shields/barrier-technology-fortress.yaml
+tests/mechanics/shields/barrier-technology-hacker.yaml
+tests/mechanics/shields/barrier-wasps.yaml
+tests/mechanics/shields/beam.yaml
+tests/mechanics/shields/blows-break-it.yaml
+tests/mechanics/shields/centurion-wasps.yaml
+tests/mechanics/shields/crawlers-cross.yaml
+tests/mechanics/shields/energy-shield-technology.yaml
+tests/mechanics/shields/portable-shield.yaml
+tests/mechanics/shields/projectiles-break-it.yaml
+tests/mechanics/shields/projectiles.yaml
+tests/mechanics/shields/regeneration-barrier.yaml
+tests/mechanics/shields/typhoon-travelling.yaml
+tests/mechanics/shields/typhoon-wasps.yaml
+tests/mechanics/shields/underground-sandworm-crosses.yaml
 tests/mechanics/targeting/aerial-specialization-out-of-range.yaml
 tests/mechanics/targeting/aerial-specialization-overlord.yaml
 tests/mechanics/targeting/aerial-specialization-pick.yaml
@@ -219,7 +256,10 @@ tests/mechanics/towers/turret-falls-under-the-loss.yaml
 tests/mechanics/towers/turret-outlasts-the-loss.yaml
 tests/mechanics/towers/turret-untouched.yaml
 tests/mechanics/towers/wraith-slots.yaml
+tests/mechanics/weapons/aerial-height-over-shield.yaml
 tests/mechanics/weapons/anti-air-missile-control.yaml
+tests/mechanics/weapons/barrier-1787720817.yaml
+tests/mechanics/weapons/barrier-4242.yaml
 tests/mechanics/weapons/domain-1787720817.yaml
 tests/mechanics/weapons/domain-4242.yaml
 tests/mechanics/weapons/farseer-burst_mode.yaml
@@ -237,6 +277,8 @@ tests/mechanics/weapons/scorching-charge-control.yaml
 tests/mechanics/weapons/scorpion-doubleshot.yaml
 tests/mechanics/weapons/secondary-armament-control.yaml
 tests/mechanics/weapons/secondary-armament-takes-motion-control.yaml
+tests/mechanics/weapons/shield-1787720817.yaml
+tests/mechanics/weapons/shield-4242.yaml
 tests/mechanics/weapons/sticky-oil-bomb-control.yaml
 tests/mechanics/weapons/tower-vertical-1787720817.yaml
 tests/mechanics/weapons/tower-vertical-4242.yaml

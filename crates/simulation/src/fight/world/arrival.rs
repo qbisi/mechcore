@@ -200,6 +200,7 @@ impl Simulation {
             self.rvo.added_units.push(unit_id);
             self.exit_travel(unit_id);
             self.on_interceptor_unit_arrived(unit_id);
+            self.on_shield_unit_arrived(unit_id);
             self.on_behaviors_unit_arrived(unit_id)?;
         }
         Ok(())

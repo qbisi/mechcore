@@ -225,7 +225,6 @@ pub(in crate::fight) fn native_auto_move_target_point(
     target_z_q32: i64,
     target_radius: i64,
     attack_range: i64,
-    attacking_shield: bool,
 ) -> (i64, i64) {
     let delta_x = target_x_q32.saturating_sub(source_x_q32);
     let delta_z = target_z_q32.saturating_sub(source_z_q32);
@@ -233,11 +232,7 @@ pub(in crate::fight) fn native_auto_move_target_point(
     let target_distance = center_distance
         .saturating_sub(space_to_q32(target_radius))
         .saturating_add(space_to_q32(attack_range))
-        .saturating_add(if attacking_shield {
-            0
-        } else {
-            space_to_q32(source_radius)
-        });
+        .saturating_add(space_to_q32(source_radius));
     let requested_distance = if target_distance > MIN_MOVE_DISTANCE_Q32 {
         // Compare exact squared distance against squared `target_distance`
         // (derived from fast-sqrt `center_distance`); when not strictly
@@ -326,6 +321,7 @@ impl Simulation {
                     changed.4,
                 );
             }
+            self.on_shield_unit_moved(actor_id, changed.2, changed.3);
         }
     }
 
@@ -803,29 +799,50 @@ impl Simulation {
             return Ok(());
         };
         let target_view = self.fight_actor(target).expect("target identity is stable");
-        let target_x_q32 = target_view.x_q32;
-        let target_z_q32 = target_view.z_q32;
-        let target_radius = target_view.radius;
-        let sees_target =
-            self.reaches_hidden(FightActorRef::Unit(actor_id), target_view.visibility);
+        let active_shield = self.motion_active_shield(actor_id);
+        let (range_x_q32, range_z_q32, range_radius, sees_target) =
+            if let Some((shield_id, lock)) = active_shield {
+                if self.actors[&actor_id].skills.main.kind == SkillKind::Sweep {
+                    (target_view.x_q32, target_view.z_q32, 0, true)
+                } else if let Some(surface) = self.shield_attack_surface_point(
+                    SkillRef::main(FightActorRef::Unit(actor_id)),
+                    shield_id,
+                    Some(lock),
+                ) {
+                    (surface.0, surface.2, 0, true)
+                } else {
+                    (
+                        target_view.x_q32,
+                        target_view.z_q32,
+                        target_view.radius,
+                        self.reaches_hidden(FightActorRef::Unit(actor_id), target_view.visibility),
+                    )
+                }
+            } else {
+                (
+                    target_view.x_q32,
+                    target_view.z_q32,
+                    target_view.radius,
+                    self.reaches_hidden(FightActorRef::Unit(actor_id), target_view.visibility),
+                )
+            };
         let walked_on = self.walked_on(actor_id, target).unwrap_or(target);
-        let (body_x_q32, body_z_q32, body_radius) = self
-            .fight_actor(walked_on)
-            .map_or((target_x_q32, target_z_q32, target_radius), |view| {
-                (view.x_q32, view.z_q32, view.radius)
-            });
+        let (body_x_q32, body_z_q32, body_radius) = self.fight_actor(walked_on).map_or(
+            (target_view.x_q32, target_view.z_q32, target_view.radius),
+            |view| (view.x_q32, view.z_q32, view.radius),
+        );
         let actor = &self.actors[&actor_id];
         let target_turn_q32 = turn_direction_q32(
-            target_x_q32.saturating_sub(actor.x_q32),
-            target_z_q32.saturating_sub(actor.z_q32),
+            target_view.x_q32.saturating_sub(actor.x_q32),
+            target_view.z_q32.saturating_sub(actor.z_q32),
         );
         let center_distance_q32 = native_q32_magnitude(
-            target_x_q32.saturating_sub(actor.x_q32),
-            target_z_q32.saturating_sub(actor.z_q32),
+            range_x_q32.saturating_sub(actor.x_q32),
+            range_z_q32.saturating_sub(actor.z_q32),
         );
         let edge_distance_q32 = center_distance_q32
             .saturating_sub(space_to_q32(actor.rules.collision_radius()))
-            .saturating_sub(space_to_q32(target_radius))
+            .saturating_sub(space_to_q32(range_radius))
             .max(0);
         let actor = self
             .actors
@@ -1064,14 +1081,40 @@ impl Simulation {
         else {
             return Ok(update);
         };
-        let sees_target = self.reaches_hidden(FightActorRef::Unit(actor_id), view.visibility);
+        let active_shield = self.motion_active_shield(actor_id);
+        let (range_x_q32, range_z_q32, range_radius, sees_target) =
+            if let Some((shield_id, lock)) = active_shield {
+                if actor.skills.main.kind == SkillKind::Sweep {
+                    (view.x_q32, view.z_q32, 0, true)
+                } else if let Some(surface) = self.shield_attack_surface_point(
+                    SkillRef::main(FightActorRef::Unit(actor_id)),
+                    shield_id,
+                    Some(lock),
+                ) {
+                    (surface.0, surface.2, 0, true)
+                } else {
+                    (
+                        view.x_q32,
+                        view.z_q32,
+                        view.radius,
+                        self.reaches_hidden(FightActorRef::Unit(actor_id), view.visibility),
+                    )
+                }
+            } else {
+                (
+                    view.x_q32,
+                    view.z_q32,
+                    view.radius,
+                    self.reaches_hidden(FightActorRef::Unit(actor_id), view.visibility),
+                )
+            };
         let (dx, dz) = (
-            view.x_q32.saturating_sub(actor.x_q32),
-            view.z_q32.saturating_sub(actor.z_q32),
+            range_x_q32.saturating_sub(actor.x_q32),
+            range_z_q32.saturating_sub(actor.z_q32),
         );
         let edge_distance_q32 = native_q32_magnitude(dx, dz)
             .saturating_sub(space_to_q32(actor.rules.collision_radius()))
-            .saturating_sub(space_to_q32(view.radius))
+            .saturating_sub(space_to_q32(range_radius))
             .max(0);
         if !self.motion_in_reach(actor_id, target, sees_target, edge_distance_q32) {
             return Ok(update);
@@ -1598,7 +1641,6 @@ impl Simulation {
             body_z_q32,
             body_radius,
             attack_range,
-            false,
         );
         actor.turn_to_move_direction();
         self.move_body_to(

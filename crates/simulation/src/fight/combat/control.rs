@@ -81,14 +81,20 @@ impl Simulation {
             slot: source.slot,
         };
         let alive = self.actors[&source.owner].alive();
+        let owner_team = self.actors[&source.owner].placement.team;
         let skill = self.skill(skill_ref).group_skill(source.offset);
-        // Select conversion for units (future hook: control immunity / shield check);
-        // buildings always take scaled direct damage.
+        // Select conversion for unshielded units; buildings and units protected
+        // by an active enemy battlefield shield take scaled direct damage.
         let wanted = (alive && matches!(skill.state, SkillState::Attack(_)))
             .then(|| skill.attack_target())
             .flatten()
             .map(|target| {
-                let control = matches!(target, FightActorRef::Unit(_));
+                let blocked_by_shield = skill.active_shield_target().is_some()
+                    || self
+                        .fight_actor_3d_pos(target)
+                        .and_then(|pos| self.blocking_shield_for_hit(source.owner, owner_team, pos))
+                        .is_some();
+                let control = matches!(target, FightActorRef::Unit(_)) && !blocked_by_shield;
                 Beam { target, control }
             });
         if skill.beam == wanted {
@@ -367,7 +373,11 @@ impl Simulation {
             core.set_mech_lock(None);
         }
         let skill = core.group_skill_mut(offset);
-        let fired_at = skill.attack_target();
+        let fired_at = if skill.active_shield_target().is_some() {
+            None
+        } else {
+            skill.attack_target()
+        };
         skill.drop_lock();
         skill.performer.stop();
         match skill.state {
@@ -468,6 +478,7 @@ impl Simulation {
         self.joins_side_last(unit_id);
         self.on_squad_link_team_changed(unit_id, old_team, team)?;
         self.on_interceptor_team_changed(unit_id, team);
+        self.on_shield_team_changed(unit_id, team);
         let main = &self.actors[&unit_id].skills.main;
         let mut locked: Vec<_> = (0..main.group_size().max(1))
             .map(|offset| (SkillRef::main(unit), offset))

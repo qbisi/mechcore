@@ -1,0 +1,71 @@
+{
+  "params": {
+    "first_hits": "integer",
+    "hits_step": "integer",
+    "max_spawns": "integer",
+    "radius": "meters",
+    "energy": "integer_curve"
+  },
+  "initial": "counting",
+  "emp_policy": "suspend",
+  "states": {
+    "counting": {
+      "on_enter": [
+        {"kind": "set_counter", "value": {"param": "first_hits"}}
+      ]
+    },
+    "exhausted": {}
+  },
+  "transitions": [
+    {
+      "from": "counting",
+      "on": "on_primary_hit",
+      "guard": {
+        "kind": "all",
+        "guards": [
+          {"kind": "counter", "op": "le", "value": 1},
+          {"kind": "cycles", "op": "lt", "value": {"param": "max_spawns"}}
+        ]
+      },
+      "actions": [
+        {
+          "kind": "spawn_temporary_shield",
+          "radius": {"param": "radius"},
+          "energy": {"param": "energy"}
+        },
+        {"kind": "add_cycles", "by": 1},
+        {
+          "kind": "set_counter_linear",
+          "base": {"param": "first_hits"},
+          "step": {"param": "hits_step"}
+        }
+      ],
+      "to": "counting"
+    },
+    {
+      "from": "counting",
+      "on": "on_primary_hit",
+      "guard": {
+        "kind": "all",
+        "guards": [
+          {"kind": "counter", "op": "gt", "value": 1},
+          {"kind": "cycles", "op": "lt", "value": {"param": "max_spawns"}}
+        ]
+      },
+      "actions": [
+        {"kind": "add_counter", "by": -1}
+      ],
+      "to": "counting"
+    },
+    {
+      "from": "counting",
+      "on": "on_primary_hit",
+      "guard": {
+        "kind": "cycles",
+        "op": "ge",
+        "value": {"param": "max_spawns"}
+      },
+      "to": "exhausted"
+    }
+  ]
+}

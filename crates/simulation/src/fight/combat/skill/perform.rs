@@ -651,6 +651,12 @@ impl Simulation {
         } else {
             self.actors[&target_id].domain
         };
+        let spawn_containing_shields = self.shields.enemy_shields_containing(
+            source.team,
+            source.x_q32,
+            space_to_q32(source.y),
+            source.z_q32,
+        );
         let mut projectile = Projectile {
             hit_buildings: Vec::new(),
             id: projectile_id,
@@ -685,6 +691,8 @@ impl Simulation {
             offset_z_q32: 0,
             climb_to_q32: None,
             move_range_q32: data_source_range_q32.saturating_add(space_to_q32(target_radius)),
+            spawn_containing_shields,
+            last_step_q32: (0, 0, 0),
         };
         self.generate_projectile_buildings(&mut projectile);
         let projectile_ref = projectile.object_ref();
@@ -794,21 +802,4 @@ fn split_between_two_weapons(
         weapon_index = usize::from(weapon_index == 0);
     }
     Ok(offsets)
-}
-
-/// Clamps a 3D Q32.32 vector to `length` along its direction when its squared
-/// magnitude exceeds `length^2`.
-fn clamp_magnitude_3d((x, y, z): (i64, i64, i64), length: i64) -> (i64, i64, i64) {
-    let squared = q32_mul(x, x)
-        .saturating_add(q32_mul(y, y))
-        .saturating_add(q32_mul(z, z));
-    if fpoint_less_or_equal(squared, q32_mul(length, length)) {
-        return (x, y, z);
-    }
-    let inverse = q32_div(Q32_ONE, q32_sqrt(squared));
-    (
-        q32_mul(q32_mul(x, inverse), length),
-        q32_mul(q32_mul(y, inverse), length),
-        q32_mul(q32_mul(z, inverse), length),
-    )
 }

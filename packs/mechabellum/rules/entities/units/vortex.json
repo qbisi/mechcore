@@ -56,7 +56,19 @@
   "technologies": {
     "accumulator_shield": {
       "supply": 250,
-      "deferred": true
+      "effects": [
+        {
+          "type": "behavior",
+          "template": "hit_counter_spawn_shield",
+          "params": {
+            "first_hits": 3,
+            "hits_step": 5,
+            "max_spawns": 100,
+            "radius": 40,
+            "energy": [2500, 5000, 7500, 10000, 12500, 15000, 17500, 20000, 22500]
+          }
+        }
+      ]
     },
     "electromagnetic_cloud": {
       "supply": 400,

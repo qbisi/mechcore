@@ -322,6 +322,9 @@ pub(in crate::fight) struct Skill {
     /// Enemy blocking wall obstructing line of fire, paired with the lock it
     /// was found for so it invalidates automatically once `lock_target` changes.
     pub(in crate::fight) in_the_way: Option<(u64, FightActorRef)>,
+    /// Active enemy battlefield shield blocking line of fire toward `lock_target`,
+    /// paired with the lock it was found for.
+    pub(in crate::fight) shield_target: Option<(u64, FightActorRef)>,
     /// First obstructing wall found during the current skill update, reused
     /// within the same update even if the lock changes.
     pub(in crate::fight) nearest_wall: Option<u64>,
@@ -391,6 +394,7 @@ impl Skill {
             attack_time_step: -1,
             lock_target: None,
             in_the_way: None,
+            shield_target: None,
             nearest_wall: None,
             search_target_time: SEARCH_TARGET_RESET_TICKS,
             searched_this_tick: false,
@@ -641,8 +645,20 @@ impl Skill {
         }
     }
 
+    /// Returns `(shield_id, lock)` when this skill currently targets an enemy
+    /// battlefield shield blocking its current `lock_target`.
+    pub(in crate::fight) fn active_shield_target(&self) -> Option<(u64, FightActorRef)> {
+        match self.shield_target {
+            Some((shield_id, found_for)) if self.lock_target == Some(found_for) => {
+                Some((shield_id, found_for))
+            }
+            _ => None,
+        }
+    }
+
     /// Drops the skill's lock target and propagates to unit-level group lock.
     pub(in crate::fight) fn drop_lock(&mut self) {
+        self.shield_target = None;
         self.write_lock(None);
         self.set_mech_lock(None);
     }

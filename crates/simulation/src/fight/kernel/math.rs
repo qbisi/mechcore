@@ -525,6 +525,26 @@ pub(in crate::fight) fn normalized(vector: Vector) -> Vector {
     scale(vector, q32_div(Q32_ONE, length))
 }
 
+/// Clamps a 3D Q32.32 vector to `length` along its direction when its squared
+/// magnitude exceeds `length^2`.
+pub(in crate::fight) fn clamp_magnitude_3d((x, y, z): Vector, length: i64) -> Vector {
+    let squared = q32_mul(x, x)
+        .saturating_add(q32_mul(y, y))
+        .saturating_add(q32_mul(z, z));
+    if squared < 0 {
+        return scale(normalized((x, y, z)), length);
+    }
+    if fpoint_less_or_equal(squared, q32_mul(length, length)) {
+        return (x, y, z);
+    }
+    let inverse = q32_div(Q32_ONE, q32_sqrt(squared));
+    (
+        q32_mul(q32_mul(x, inverse), length),
+        q32_mul(q32_mul(y, inverse), length),
+        q32_mul(q32_mul(z, inverse), length),
+    )
+}
+
 /// Angle between two 3D vectors in Q32.32 radians.
 pub(in crate::fight) fn angle_rad(from: Vector, to: Vector) -> i64 {
     let (first, second) = (square_magnitude(from), square_magnitude(to));

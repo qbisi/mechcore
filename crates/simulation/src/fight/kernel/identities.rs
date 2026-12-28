@@ -126,6 +126,18 @@ impl Simulation {
             unit.unit_id = numbering.unit(unit.unit_id);
         }
         manifest.units.sort_by_key(|unit| unit.unit_id);
+        for shield in &mut manifest.shields {
+            match &mut shield.source {
+                mechcore_mcfr::ShieldOrigin::OwnerAdvanced { owner }
+                | mechcore_mcfr::ShieldOrigin::SpawnedTemporary { owner }
+                    if owner.kind == ObjectKind::Unit =>
+                {
+                    owner.id = numbering.unit(owner.id);
+                }
+                _ => {}
+            }
+        }
+        manifest.shields.sort_by_key(|shield| shield.shield_id);
         manifest
     }
 }

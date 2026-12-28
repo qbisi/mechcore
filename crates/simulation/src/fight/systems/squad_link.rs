@@ -1079,11 +1079,13 @@ mod tests {
             skill_slot: Some(0),
             aimed: Some(FightActorRef::Unit(target)),
             center_q32: (victim.x_q32, victim.z_q32),
+            center_y_q32: None,
             strikes_buildings: true,
             splash_radius: 0,
             reach: Reach::Domain(UnitDomain::Ground),
             skill_damage: None,
             kind: HitKind::Primary,
+            shield: None,
         }
     }
 

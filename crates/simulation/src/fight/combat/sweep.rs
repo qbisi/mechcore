@@ -178,7 +178,7 @@ impl Simulation {
             .filter(|target| matches!(target, FightActorRef::Building(_)))
             .or(skill.lock_target)
             .or_else(|| skill.attack_target());
-        let Some(center) = center_of.and_then(|target| self.sweep_point(target)) else {
+        let Some(mut center) = center_of.and_then(|target| self.sweep_point(target)) else {
             return VecDeque::new();
         };
         let owner = FixedVec2 {
@@ -193,7 +193,24 @@ impl Simulation {
                 math::turn_about_vertical(actor.body_rotation_q32, 1_i64 << 32, 0, 1_i64 << 32);
             direction = FixedVec2 { x: -x, y: -z };
         }
-        // Future hook: shield re-centering when target lies inside a nearer enemy shield.
+        if !actor.rules.attack.crosses_shields
+            && self.shields.has_battle_shields()
+            && let Some(target_pos) = center_of.and_then(|t| self.fight_actor_3d_pos(t))
+        {
+            let attacker_pos = (
+                actor.x_q32,
+                space_to_q32(unit_height(actor.domain)),
+                actor.z_q32,
+            );
+            if let Some((sx, sz)) = self.shields.find_sweep_recenter_shield(
+                actor.placement.team,
+                attacker_pos,
+                target_pos,
+                (center.x, center.y),
+            ) {
+                center = FixedVec2 { x: sx, y: sz };
+            }
+        }
         if shape.perpendicular {
             direction = FixedVec2 {
                 x: direction.y,
@@ -285,6 +302,7 @@ impl Simulation {
 
     /// Strikes enemies in the aimed domain overlapped by the combined previous
     /// and current sweep segments, respecting per-radius hit caps.
+    #[allow(clippy::too_many_lines)]
     fn strike_stretch(
         &mut self,
         actor_id: u64,
@@ -330,7 +348,60 @@ impl Simulation {
         } else {
             UnitDomain::Ground
         };
-        // Future hook: shield interception along the sweep segment.
+        if !self.actors[&actor_id].rules.attack.crosses_shields && self.shields.has_battle_shields()
+        {
+            let attacker = &self.actors[&actor_id];
+            let attacker_pos = (
+                attacker.x_q32,
+                space_to_q32(unit_height(attacker.domain)),
+                attacker.z_q32,
+            );
+            let y_q32 = space_to_q32(unit_height(domain));
+            let mid_x = stretch.start.x.saturating_add(stretch.end.x) / 2;
+            let mid_z = stretch.start.y.saturating_add(stretch.end.y) / 2;
+            let blocked = [
+                (stretch.end.x, y_q32, stretch.end.y),
+                (mid_x, y_q32, mid_z),
+                (stretch.start.x, y_q32, stretch.start.y),
+            ]
+            .into_iter()
+            .find_map(|pt| {
+                self.shields
+                    .first_blocking_enemy_shield(team, attacker_pos, pt)
+            });
+            if let Some(shield_id) = blocked {
+                let skill_ref = SkillRef::main(FightActorRef::Unit(actor_id));
+                let amount = self.skill_damage_against(skill_ref, domain)?;
+                let attacker_ref = self.actors[&actor_id].object_ref();
+                let actual = self.damage_battle_shield(
+                    shield_id,
+                    None,
+                    Some(attacker_ref),
+                    team,
+                    Some(0),
+                    amount,
+                    events,
+                )?;
+                if actual > 0 {
+                    let hit = DamageHit {
+                        center_q32: (stretch.end.x, stretch.end.y),
+                        splash_radius: 0,
+                        ..DamageHit::of_skill(
+                            &self.actors[&actor_id],
+                            0,
+                            (FightActorRef::Unit(actor_id), domain),
+                            amount,
+                        )
+                    };
+                    let mut struck = Struck::default();
+                    self.dispatch_post_hit_rules(&hit, &mut struck, actual, events)?;
+                    self.on_behaviors_primary_hit(actor_id)?;
+                    self.record_ends(struck.ends, events);
+                }
+                sweep.previous = Some(stretch);
+                return Ok(());
+            }
+        }
         let range = line_range::LineRange::new(area.start, area.end, shape.width_q32);
         let hits = self
             .target_quadtrees

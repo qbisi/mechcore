@@ -58,6 +58,9 @@ pub(in crate::fight) struct DamageHit {
     pub(in crate::fight) aimed: Option<FightActorRef>,
     /// 2D splash centre in raw Q32.32 metres.
     pub(in crate::fight) center_q32: (i64, i64),
+    /// Optional 3D altitude of the detonation centre (Q32.32 metres), used for
+    /// exact 3D shield containment checks on shield-surface detonations.
+    pub(in crate::fight) center_y_q32: Option<i64>,
     /// Whether splash damage can hit buildings in addition to units.
     pub(in crate::fight) strikes_buildings: bool,
     pub(in crate::fight) splash_radius: i64,
@@ -66,6 +69,9 @@ pub(in crate::fight) struct DamageHit {
     pub(in crate::fight) skill_damage: Option<SkillDamage>,
     /// Pipeline classification gating reactive follow-up rules.
     pub(in crate::fight) kind: HitKind,
+    /// Pre-selected enemy battlefield shield intercepted by this hit (e.g.
+    /// projectile surface collision or skill shield targeting).
+    pub(in crate::fight) shield: Option<u64>,
 }
 
 impl DamageHit {
@@ -95,11 +101,13 @@ impl DamageHit {
             skill_slot: Some(skill_slot),
             aimed: Some(aimed),
             center_q32: (attacker.x_q32, attacker.z_q32),
+            center_y_q32: None,
             strikes_buildings: true,
             splash_radius: attacker.stats.splash_radius(),
             reach: Reach::Domain(aimed_domain),
             skill_damage: None,
             kind: HitKind::Primary,
+            shield: None,
         }
     }
 
@@ -123,11 +131,13 @@ impl DamageHit {
             skill_slot: None,
             aimed: Some(aimed),
             center_q32: (projectile.x_q32, projectile.z_q32),
+            center_y_q32: None,
             strikes_buildings: true,
             splash_radius: 0,
             reach,
             skill_damage: None,
             kind: HitKind::Primary,
+            shield: None,
         }
     }
 
@@ -242,6 +252,9 @@ pub(in crate::fight) struct Struck {
     pub(in crate::fight) lost: i64,
     /// Life removed from non-building unit targets across the hit.
     pub(in crate::fight) unit_lost: i64,
+    /// Battlefield shield that intercepted or absorbed part of this hit (e.g.
+    /// splash overlap beside a shield), recorded on `ProjectileRemoved`.
+    pub(in crate::fight) absorbed_by: Option<ObjectRef>,
 }
 
 impl Simulation {
@@ -432,21 +445,42 @@ impl Simulation {
         Ok((taken, amount))
     }
 
-    /// Deducts resolved damage from a unit's life, recording attribution and
+    /// Deducts resolved damage from a unit's life (or absorbs it in an active
+    /// personal energy shield when `!bypass_personal_shield`), recording
+    /// attribution, firing `OnDamaged` behavior transitions on HP loss, and
     /// queueing death cleanup when life reaches zero.
-    /// Future hook: personal energy shield absorption and `on_life_change` listeners.
     pub(in crate::fight) fn land(
         &mut self,
         unit_id: u64,
         recorded_source: Option<(Option<ObjectRef>, u32)>,
         (amount, taken): (i64, i64),
+        bypass_personal_shield: bool,
     ) -> Result<Stroke> {
+        let (previous_life, visibility) = {
+            let unit = self
+                .actors
+                .get(&unit_id)
+                .ok_or_else(|| Error::new("damage target unit is absent"))?;
+            (unit.life, unit.visibility)
+        };
+        if !bypass_personal_shield
+            && visibility != Visibility::Stealth
+            && let Some(actual) = self.absorb_personal_shield(unit_id, amount)
+        {
+            return Ok(Stroke {
+                actual,
+                dealt: amount,
+                taken,
+                killed: false,
+                reached_alive: previous_life > 0,
+                death: None,
+                fallen: None,
+            });
+        }
         let unit = self
             .actors
             .get_mut(&unit_id)
             .ok_or_else(|| Error::new("damage target unit is absent"))?;
-        let previous_life = unit.life;
-        // Future hook: personal energy shield absorption.
         if unit.visibility != Visibility::Stealth {
             unit.life = unit.life.saturating_sub(amount).max(0);
         }
@@ -455,8 +489,6 @@ impl Simulation {
             unit.last_damage_source = recorded_source.or(unit.last_damage_source);
         }
         let killed = unit.life == 0 && previous_life > 0;
-        // Future hook: on_life_change callbacks (damaged buff triggers, life-threshold FSMs).
-        let unit = &self.actors[&unit_id];
         let death = (unit.life == 0).then(|| QVec3 {
             x: unit.x_q32,
             y: space_to_q32(unit_height(unit.domain)),
@@ -464,6 +496,8 @@ impl Simulation {
         });
         if killed {
             self.on_actor_dead(unit_id);
+        } else if actual > 0 {
+            self.on_behaviors_unit_damaged(unit_id)?;
         }
         Ok(Stroke {
             actual,
@@ -487,7 +521,7 @@ impl Simulation {
         match target {
             FightActorRef::Unit(unit_id) => {
                 let (taken, amount) = self.first_hit(unit_id, (amount, amplified), provider)?;
-                self.land(unit_id, Some((source, source_team)), (amount, taken))
+                self.land(unit_id, Some((source, source_team)), (amount, taken), false)
             }
             FightActorRef::Building(building_id) => {
                 let (amount, taken) = if amplified {
@@ -527,22 +561,171 @@ impl Simulation {
 
     /// Resolves `hit` against all reached targets, emitting `Damage` events in
     /// strike order and returning deaths/falls for phase-ordered emission.
+    #[allow(clippy::too_many_lines)]
     pub(in crate::fight) fn perform_damage(
         &mut self,
         hit: DamageHit,
         events: &mut Vec<Event>,
     ) -> Result<Struck> {
-        // Future hook: single-target and splash battlefield shield interception.
-        let targets = self.damage_targets(&hit)?;
-        let mut struck = self.strike_targets(&hit, targets, events)?;
-        self.dispatch_secondary_splashes(&hit, &mut struck, events)?;
+        let attacker_unit_id = hit
+            .source
+            .filter(|source| source.kind == ObjectKind::Unit)
+            .map(|source| source.id);
+        let crosses_shields = attacker_unit_id
+            .and_then(|id| self.actors.get(&id))
+            .is_some_and(|actor| actor.rules.attack.crosses_shields);
+        if self.shields.has_battle_shields() && !crosses_shields && hit.splash_radius == 0 {
+            let blocking_shield = hit
+                .shield
+                .filter(|&sid| self.shields.is_active(sid))
+                .or_else(|| {
+                    if hit.projectile.is_some() {
+                        return None;
+                    }
+                    let attacker_id = attacker_unit_id?;
+                    let target = hit.aimed.filter(|&t| self.fight_actor_is_alive(t))?;
+                    let pos = self.fight_actor_3d_pos(target)?;
+                    self.blocking_shield_for_hit(attacker_id, hit.team, pos)
+                });
+            if let Some(shield_id) = blocking_shield {
+                let amount = match hit.aimed {
+                    Some(aimed) => self.target_hit_damage(&hit, aimed)?,
+                    None => hit.amount,
+                };
+                let mut struck = Struck::default();
+                let actual = self.damage_battle_shield(
+                    shield_id,
+                    hit.projectile,
+                    hit.recorded_source(),
+                    hit.source_team,
+                    hit.skill_slot,
+                    amount,
+                    events,
+                )?;
+                if actual > 0 {
+                    struck.absorbed_by = Some(ObjectRef::new(ObjectKind::Shield, shield_id));
+                }
+                self.dispatch_post_hit_rules(&hit, &mut struck, actual, events)?;
+                if hit.kind == HitKind::Primary
+                    && hit.skill_slot.is_some()
+                    && let Some(attacker_id) = attacker_unit_id
+                {
+                    self.on_behaviors_primary_hit(attacker_id)?;
+                }
+                return Ok(struck);
+            }
+        }
+        let mut targets = self.damage_targets(&hit)?;
+        let (shield_absorbed, splash_absorbed_by, hit_any_shield) =
+            self.resolve_splash_shields(&hit, crosses_shields, &mut targets, None, events)?;
+        let had_targets = !targets.is_empty();
+        let mut struck =
+            self.strike_targets_with_shield_absorbed(&hit, targets, shield_absorbed, events)?;
+        struck.absorbed_by = splash_absorbed_by;
+        if had_targets || !hit_any_shield {
+            self.dispatch_secondary_splashes(&hit, &mut struck, events)?;
+        }
+        if (had_targets || hit_any_shield)
+            && hit.kind == HitKind::Primary
+            && hit.skill_slot.is_some()
+            && let Some(attacker_id) = attacker_unit_id
+        {
+            self.on_behaviors_primary_hit(attacker_id)?;
+        }
         Ok(struck)
     }
 
-    pub(in crate::fight) fn strike_targets(
+    /// Filters `targets` against active enemy battlefield shields not containing
+    /// `hit`'s center, optionally drops `excluded_targets` (for secondary splash
+    /// main-target exclusion), and drains every intersecting enemy shield in
+    /// standing/active-list order BEFORE exposed targets are struck.
+    pub(in crate::fight) fn resolve_splash_shields(
+        &mut self,
+        hit: &DamageHit,
+        crosses_shields: bool,
+        targets: &mut Vec<FightActorRef>,
+        excluded_targets: Option<&[FightActorRef]>,
+        events: &mut Vec<Event>,
+    ) -> Result<(i64, Option<ObjectRef>, bool)> {
+        if !self.shields.has_battle_shields() || crosses_shields || hit.splash_radius <= 0 {
+            if let Some(excluded) = excluded_targets {
+                targets.retain(|target| !excluded.contains(target));
+            }
+            return Ok((0, None, false));
+        }
+        let center_y_q32 = hit.center_y_q32.unwrap_or_else(|| {
+            hit.aimed.map_or(0, |target| {
+                space_to_q32(unit_height(self.domain_of(target)))
+            })
+        });
+        let center_pos = (hit.center_q32.0, center_y_q32, hit.center_q32.1);
+        let mut extra_blocked = Vec::new();
+        let primary_shield = hit.shield.filter(|&sid| self.shields.is_active(sid));
+        targets.retain(|&target| {
+            let Some(tpos) = self.fight_actor_3d_pos(target) else {
+                return false;
+            };
+            if let Some(sid) = primary_shield
+                && self
+                    .shields
+                    .get(sid)
+                    .is_some_and(|s| s.contains_3d(tpos.0, tpos.1, tpos.2))
+            {
+                return false;
+            }
+            if let Some(sid) = self
+                .shields
+                .first_blocking_enemy_shield(hit.team, center_pos, tpos)
+            {
+                if !extra_blocked.contains(&sid) {
+                    extra_blocked.push(sid);
+                }
+                false
+            } else {
+                true
+            }
+        });
+        if let Some(excluded) = excluded_targets {
+            targets.retain(|target| !excluded.contains(target));
+        }
+        let shields_to_hit = self.shields.enemy_shields_for_splash(
+            hit.team,
+            center_pos,
+            space_to_q32(hit.splash_radius),
+            primary_shield,
+            &extra_blocked,
+        );
+        let mut shield_absorbed = 0_i64;
+        let mut last_absorbed_by = None;
+        let mut hit_any_shield = false;
+        for shield_id in shields_to_hit {
+            let amount = match hit.aimed {
+                Some(aimed) => self.target_hit_damage(hit, aimed)?,
+                None => hit.amount,
+            };
+            let actual = self.damage_battle_shield(
+                shield_id,
+                hit.projectile,
+                hit.recorded_source(),
+                hit.source_team,
+                hit.skill_slot,
+                amount,
+                events,
+            )?;
+            hit_any_shield = true;
+            shield_absorbed = shield_absorbed.saturating_add(actual);
+            if actual > 0 {
+                last_absorbed_by = Some(ObjectRef::new(ObjectKind::Shield, shield_id));
+            }
+        }
+        Ok((shield_absorbed, last_absorbed_by, hit_any_shield))
+    }
+
+    pub(in crate::fight) fn strike_targets_with_shield_absorbed(
         &mut self,
         hit: &DamageHit,
         targets: Vec<FightActorRef>,
+        shield_absorbed: i64,
         events: &mut Vec<Event>,
     ) -> Result<Struck> {
         let mut struck = Struck::default();
@@ -592,7 +775,7 @@ impl Simulation {
                 }
             }
         }
-        self.dispatch_post_hit_rules(hit, &mut struck, 0, events)?;
+        self.dispatch_post_hit_rules(hit, &mut struck, shield_absorbed, events)?;
         Ok(struck)
     }
 
@@ -686,6 +869,7 @@ impl Simulation {
         let amount = self.skill_damage_against(skill_ref, self.domain_of(target))?;
         self.blow(
             skill_ref,
+            0,
             skill_slot,
             target,
             amount,
@@ -704,13 +888,15 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<()> {
         let skill_slot = self.skill_slot(skill_ref) + offset;
-        self.blow(skill_ref, skill_slot, target, amount, None, events)
+        self.blow(skill_ref, offset, skill_slot, target, amount, None, events)
     }
 
     /// Resolves a direct skill blow through the single damage pipeline.
+    #[allow(clippy::too_many_arguments)]
     fn blow(
         &mut self,
         skill_ref: SkillRef,
+        slot_offset: usize,
         skill_slot: usize,
         target: FightActorRef,
         amount: i64,
@@ -725,13 +911,38 @@ impl Simulation {
             .skill_attacker(skill_ref)
             .ok_or_else(|| Error::new("a striking skill's owner is absent"))?;
         let (splash_radius, impact) = (skill.splash_radius, skill.attack.impact);
-        let attacker = &self.actors[&actor_id];
-        let center_q32 = if impact.origin == mechcore_modpack::skills::ImpactOrigin::SelfOrigin
+        let (attacker_team, attacker_pos) = {
+            let attacker = &self.actors[&actor_id];
+            (
+                attacker.placement.team,
+                (
+                    attacker.x_q32,
+                    space_to_q32(unit_height(attacker.domain)),
+                    attacker.z_q32,
+                ),
+            )
+        };
+        let target_pos = self.fight_actor_3d_pos(target);
+        let selected_shield = target_pos.and_then(|pos| {
+            self.blocking_shield_for_skill_hit(skill_ref, slot_offset, actor_id, attacker_team, pos)
+        });
+        let (center_q32, center_y_q32, hit_shield) = if splash_radius > 0
+            && impact.shield_blocks_center
+            && let Some(shield_id) = selected_shield
+            && let Some(tpos) = target_pos
+        {
+            let surface = self
+                .shields
+                .get(shield_id)
+                .expect("selected active shield exists")
+                .surface_point(tpos, attacker_pos);
+            ((surface.0, surface.2), Some(surface.1), Some(shield_id))
+        } else if impact.origin == mechcore_modpack::skills::ImpactOrigin::SelfOrigin
             && splash_radius > 0
         {
-            (attacker.x_q32, attacker.z_q32)
+            ((attacker_pos.0, attacker_pos.2), None, None)
         } else {
-            match target {
+            let center = match target {
                 FightActorRef::Unit(target_id) => {
                     let aimed = &self.actors[&target_id];
                     (aimed.x_q32, aimed.z_q32)
@@ -742,12 +953,20 @@ impl Simulation {
                     .find(|building| building.building_id == building_id)
                     .map(|building| (building.position.x, building.position.z))
                     .ok_or_else(|| Error::new("direct attack target is absent"))?,
-            }
+            };
+            (
+                center,
+                None,
+                (splash_radius == 0).then_some(selected_shield).flatten(),
+            )
         };
+        let attacker = &self.actors[&actor_id];
         let hit = DamageHit {
             center_q32,
+            center_y_q32,
             splash_radius,
             skill_damage,
+            shield: hit_shield,
             ..DamageHit::of_skill(
                 attacker,
                 u16::try_from(skill_slot).expect("skill slot fits u16"),
@@ -822,33 +1041,58 @@ impl Simulation {
         let damage = self.laser_damage_against(skill_ref, blow, self.domain_of(target))?;
         let skill_slot = u16::try_from(self.skill_slot(skill_ref) + member)
             .map_err(|_| Error::new("a skill slot is outside u16"))?;
-        let (attacker_ref, attacker_team) = {
+        let (attacker_ref, attacker_team, attacker_pos) = {
             let attacker = &self.actors[&actor_id];
-            (attacker.object_ref(), attacker.placement.team)
+            (
+                attacker.object_ref(),
+                attacker.placement.team,
+                (
+                    attacker.x_q32,
+                    space_to_q32(unit_height(attacker.domain)),
+                    attacker.z_q32,
+                ),
+            )
         };
         let splash_radius = self
             .skill_attacker(skill_ref)
             .ok_or_else(|| Error::new("laser owner is absent"))?
             .splash_radius;
-        // Future hook: shield redirection for lasers.
+        let target_pos = self.fight_actor_3d_pos(target);
+        let selected_shield = target_pos.and_then(|pos| {
+            self.blocking_shield_for_skill_hit(skill_ref, member, actor_id, attacker_team, pos)
+        });
         if splash_radius > 0 {
-            let attacker = &self.actors[&actor_id];
-            let center_q32 = match target {
-                FightActorRef::Unit(target_id) => {
-                    let aimed = &self.actors[&target_id];
-                    (aimed.x_q32, aimed.z_q32)
-                }
-                FightActorRef::Building(building_id) => self
-                    .buildings
-                    .iter()
-                    .find(|building| building.building_id == building_id)
-                    .map(|building| (building.position.x, building.position.z))
-                    .ok_or_else(|| Error::new("laser target is absent"))?,
+            let (center_q32, center_y_q32, hit_shield) = if let Some(shield_id) = selected_shield
+                && let Some(tpos) = target_pos
+            {
+                let surface = self
+                    .shields
+                    .get(shield_id)
+                    .expect("selected active shield exists")
+                    .surface_point(tpos, attacker_pos);
+                ((surface.0, surface.2), Some(surface.1), Some(shield_id))
+            } else {
+                let center = match target {
+                    FightActorRef::Unit(target_id) => {
+                        let aimed = &self.actors[&target_id];
+                        (aimed.x_q32, aimed.z_q32)
+                    }
+                    FightActorRef::Building(building_id) => self
+                        .buildings
+                        .iter()
+                        .find(|building| building.building_id == building_id)
+                        .map(|building| (building.position.x, building.position.z))
+                        .ok_or_else(|| Error::new("laser target is absent"))?,
+                };
+                (center, None, None)
             };
+            let attacker = &self.actors[&actor_id];
             let hit = DamageHit {
                 center_q32,
+                center_y_q32,
                 splash_radius,
                 skill_damage: Some(SkillDamage::Laser { skill_ref, blow }),
+                shield: hit_shield,
                 ..DamageHit::of_skill(
                     attacker,
                     skill_slot,
@@ -857,6 +1101,38 @@ impl Simulation {
                 )
             };
             let struck = self.perform_damage(hit, events)?;
+            self.record_ends(struck.ends, events);
+            return Ok(());
+        }
+        if let Some(shield_id) = selected_shield
+            && let Some(tpos) = target_pos
+        {
+            if damage < 1 {
+                return Ok(());
+            }
+            let actual = self.damage_battle_shield(
+                shield_id,
+                None,
+                Some(attacker_ref),
+                attacker_team,
+                Some(skill_slot),
+                damage,
+                events,
+            )?;
+            let hit = DamageHit {
+                center_q32: (tpos.0, tpos.2),
+                splash_radius: 0,
+                shield: Some(shield_id),
+                ..DamageHit::of_skill(
+                    &self.actors[&actor_id],
+                    skill_slot,
+                    (target, self.domain_of(target)),
+                    damage,
+                )
+            };
+            let mut struck = Struck::default();
+            self.dispatch_post_hit_rules(&hit, &mut struck, actual, events)?;
+            self.on_behaviors_primary_hit(actor_id)?;
             self.record_ends(struck.ends, events);
             return Ok(());
         }
@@ -943,6 +1219,7 @@ impl Simulation {
         }
         self.dispatch_post_hit_rules(&hit, &mut struck, 0, events)?;
         self.dispatch_secondary_splashes(&hit, &mut struck, events)?;
+        self.on_behaviors_primary_hit(actor_id)?;
         self.record_ends(struck.ends, events);
         for (reached, position) in fallen {
             events.push(event(

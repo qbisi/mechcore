@@ -58,7 +58,14 @@
   "technologies": {
     "barrier": {
       "supply": 400,
-      "deferred": true
+      "effects": [
+        {
+          "type": "shield",
+          "kind": "carried_dome",
+          "radius": 50,
+          "energy": [16000, 32000, 48000, 64000, 80000, 96000, 112000, 128000, 144000]
+        }
+      ]
     },
     "electromagnetic_interference": {
       "supply": 100,

@@ -53,7 +53,7 @@ use kernel::{
 pub(crate) use runtime::observe;
 use runtime::{experience, statistics};
 use systems::{behavior, buff, squad_link};
-use world::{arrival, construction, interceptor, missile, tower};
+use world::{arrival, construction, interceptor, missile, shield, tower};
 
 #[cfg(all(test, feature = "mechabellum-tests"))]
 use attacker::Facing;
@@ -541,6 +541,8 @@ struct Simulation {
     damage_rules: damage_rules::DamageRuleSystem,
     /// Side-table managing proximity squad-link groups and overlays.
     squad_links: squad_link::SquadLinkSystem,
+    /// Side-table managing battlefield contraption, carried, temporary, and personal shields.
+    shields: shield::ShieldSystem,
     /// Monotonic counter incremented whenever an actor changes side mid-fight,
     /// invalidating tick-start precomputed prepared searches.
     team_change_epoch: u64,
@@ -651,6 +653,12 @@ impl Simulation {
         );
         let damage_rules = damage_rules::DamageRuleSystem::enter(&actors, &layout.damage_rules);
         let squad_links = squad_link::SquadLinkSystem::enter(&actors, &layout.squad_links);
+        let shields = shield::ShieldSystem::enter(
+            &actors,
+            &layout.shield_contraptions,
+            &layout.personal_shields,
+            &layout.carried_shields,
+        )?;
         let InitialBuildings {
             states: buildings,
             unsearchable,
@@ -715,6 +723,7 @@ impl Simulation {
             behaviors,
             damage_rules,
             squad_links,
+            shields,
             buildings,
             opponent_actors: BTreeMap::new(),
             opponent_ground_actors: BTreeMap::new(),
@@ -775,9 +784,9 @@ impl Simulation {
     pub(in crate::fight) fn prepare_and_enter_fight(&mut self) -> Result<()> {
         self.initialize_presearch_targets()?;
         self.start_squad_links()?;
+        self.finalize_initial_shields()?;
         self.start_behaviors()?;
         self.sort_interceptors_at_battle_start();
-        // Future hook: shield IDs.
         self.snapshot_search_ranges(false);
         Ok(())
     }

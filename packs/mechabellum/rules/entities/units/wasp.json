@@ -82,7 +82,7 @@
     },
     "energy_shield": {
       "supply": 300,
-      "deferred": true
+      "effects": [{"type": "shield", "kind": "personal", "life_rate": 1}]
     },
     "ground_specialization": {
       "supply": 200,

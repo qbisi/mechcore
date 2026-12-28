@@ -37,8 +37,10 @@ deterministic core kernel, and extensible combat subsystems:
 - **L1 battlefield structures & physical entities** (`fight/world/`): base
   tower rules (`tower`), deployed fortification structures (`construction`),
   sentry missile contraptions (`missile`), unified anti-missile interception
-  contraptions and unit interception groups (`interceptor`), and delayed
-  flank/ambush arrival state (`arrival`).
+  contraptions and unit interception groups (`interceptor`), battlefield shield
+  contraptions, carried/regenerating dome barriers, temporary spawned shields,
+  and personal energy shields (`shield`), and delayed flank/ambush arrival state
+  (`arrival`).
 - **L1/L3 pluggable side-tables & declarative rules** (`fight/systems/`):
   timed buff channel (`buff`), proximity squad links (`squad_link`), and
   minimal L3 state-machine side-table (`behavior`).

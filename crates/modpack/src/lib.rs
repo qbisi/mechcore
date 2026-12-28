@@ -21,9 +21,10 @@ pub use assets::{
     MAX_ASSET_FILE_BYTES,
 };
 pub use behaviors::{
-    BehaviorEffect, BehaviorEmpPolicy, BehaviorHook, BehaviorMachineSpec, BehaviorOwnerKey,
-    BehaviorParamType, BehaviorParamValue, BehaviorSet, BehaviorTemplateRef, BehaviorTemplateSpec,
-    CompareOp, CompiledBehavior, CompiledBehaviorOverlay, CompiledBehaviorSet,
+    BehaviorActionSpec, BehaviorActionTemplateSpec, BehaviorEffect, BehaviorEmpPolicy,
+    BehaviorHook, BehaviorMachineSpec, BehaviorOwnerKey, BehaviorParamType, BehaviorParamValue,
+    BehaviorSet, BehaviorTemplateRef, BehaviorTemplateSpec, CompareOp, CompiledBehavior,
+    CompiledBehaviorAction, CompiledBehaviorOverlay, CompiledBehaviorSet,
     CompiledBehaviorStatOverlay, CompiledBehaviorState, CompiledBehaviorTransition, CompiledGuard,
     CompiledTransitionFrom,
 };

@@ -153,6 +153,7 @@ pub(crate) fn preview(
     }
     let mut objects = BTreeMap::<String, PreviewObject>::new();
     let mut identities = BTreeMap::<FightActorRef, String>::new();
+    let mut shield_identities = BTreeMap::<u64, String>::new();
     let mut edges = Vec::<(String, FightActorRef, bool)>::new();
     let mut attack_owners = Vec::new();
     for (&id, actor) in &simulation.actors {
@@ -338,8 +339,49 @@ pub(crate) fn preview(
             edges.push((key, target, true));
         }
     }
+    for shield in simulation.shields.snapshots() {
+        let contraption_index = simulation
+            .shields
+            .get(shield.shield_id)
+            .and_then(|entry| entry.contraption_index);
+        let (key, index, name) = if let Some(idx) = contraption_index {
+            let input = if shield.team_id == 0 {
+                &original.blue
+            } else {
+                &original.red
+            };
+            let name = input
+                .contraptions
+                .iter()
+                .find(|c| c.index == idx)
+                .map_or_else(|| "shield".to_owned(), |c| c.type_name.clone());
+            (
+                format!("{}/contraption/{idx}", side(shield.team_id)),
+                Some(idx),
+                name,
+            )
+        } else {
+            (
+                format!("shield/{}", shield.shield_id),
+                None,
+                "shield".to_owned(),
+            )
+        };
+        shield_identities.insert(shield.shield_id, key.clone());
+        let node = objects
+            .entry(key.clone())
+            .or_insert_with(|| object(key, "shield", shield.team_id, index, name));
+        node.members.push(json!({
+            "shield_id": shield.shield_id,
+            "position": position(shield.position, shield.team_id),
+            "energy": shield.energy,
+            "radius": q(shield.radius),
+            "active": shield.active,
+            "source_kind": shield.source_kind,
+        }));
+    }
     for (source, skill, lock) in attack_owners {
-        // Forecast obstructing wall redirection without altering combat state.
+        // Forecast obstructing wall and shield redirection without altering combat state.
         let wall = simulation.wall_in_the_way(skill, None, lock);
         let (destination, redirected_by, in_range) = if let Some(wall) = wall {
             let target = FightActorRef::Building(wall);
@@ -347,6 +389,14 @@ pub(crate) fn preview(
                 &identities[&target],
                 Some("wall"),
                 simulation.target_in_attack_range(skill, target),
+            )
+        } else if let Some(shield_id) = simulation.blocking_shield_for_skill(skill, None, lock) {
+            (
+                shield_identities
+                    .get(&shield_id)
+                    .ok_or_else(|| Error::new("preview blocking shield has no object identity"))?,
+                Some("shield"),
+                simulation.skill_shield_in_attack_range(skill, None, shield_id, Some(lock)),
             )
         } else {
             (
@@ -624,6 +674,80 @@ red:
         assert_eq!(turret.attacks.len(), 1);
         assert_eq!(turret.attacks[0].object, "blue/unit/1");
         assert_eq!(turret.attacks[0].redirected_by, None);
+    }
+
+    #[test]
+    fn deployment_preview_reports_shields_and_shield_redirection() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
+        let doc = br"kind: layout
+round: 1
+seed: 42
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -30}}
+  - {name: fortress, index: 1, position: {x: -140, y: -50}, equipments: [barrier]}
+red:
+  officers: [advanced_shield_device]
+  contraptions:
+  - {name: shield, index: 2, position: {x: 0, y: -100}}
+  units:
+  - {name: arclight, index: 0, position: {x: 0, y: -100}}
+";
+        let result = preview_document(doc).unwrap();
+        let contraption = result
+            .objects
+            .iter()
+            .find(|o| o.id == "red/contraption/2")
+            .expect("contraption shield projected");
+        assert_eq!(contraption.kind, "shield");
+        assert_eq!(contraption.side, "red");
+        assert_eq!(contraption.index, Some(2));
+        assert_eq!(contraption.name, "shield");
+        assert_eq!(contraption.lock_basis, "none");
+        assert!(contraption.locks.is_empty());
+        assert!(contraption.attacks.is_empty());
+        assert_eq!(contraption.members.len(), 1);
+        assert_eq!(contraption.members[0]["energy"]["maximum"], 55_999);
+        assert_eq!(contraption.members[0]["radius"], 70.0);
+        assert_eq!(contraption.members[0]["active"], true);
+        assert_eq!(contraption.members[0]["source_kind"], "contraption");
+
+        let carried = result
+            .objects
+            .iter()
+            .find(|o| o.kind == "shield" && o.index.is_none())
+            .expect("carried barrier projected");
+        assert!(carried.id.starts_with("shield/"));
+        assert_eq!(carried.side, "blue");
+        assert_eq!(carried.lock_basis, "none");
+        assert_eq!(carried.members.len(), 1);
+        assert_eq!(carried.members[0]["energy"]["maximum"], 60_000);
+        assert_eq!(carried.members[0]["radius"], 65.0);
+        assert_eq!(carried.members[0]["source_kind"], "owner_advanced");
+
+        let marksman = result
+            .objects
+            .iter()
+            .find(|o| o.id == "blue/unit/0")
+            .unwrap();
+        assert!(
+            marksman.attacks.iter().any(|edge| {
+                edge.object == "red/contraption/2"
+                    && edge.via_lock == "red/unit/0"
+                    && edge.redirected_by == Some("shield")
+                    && edge.in_range == 1
+            }),
+            "expected shield redirection in {:?}",
+            marksman.attacks
+        );
+        assert!(contraption.attacked_by.iter().any(|edge| {
+            edge.object == "blue/unit/0"
+                && edge.via_lock == "red/unit/0"
+                && edge.redirected_by == Some("shield")
+                && edge.in_range == 1
+        }));
     }
 }
 

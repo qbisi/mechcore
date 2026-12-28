@@ -1622,6 +1622,8 @@ pub struct StatModifiersEffect {
     pub flank_travel_time_rate: Option<ScalarOrByLevel<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mine_damage_rate: Option<ScalarOrByLevel<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shield_energy_rate: Option<ScalarOrByLevel<f64>>,
 }
 
 /// Target selection priority policy applied by [`TargetingRuleEffect`].
@@ -2051,6 +2053,94 @@ impl InterceptMissileEffect {
     }
 }
 
+/// Unit-attached physical shield effect (`type: "shield"`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ShieldEffect {
+    /// Unit-local energy buffer absorbing entire positive hits before HP.
+    Personal {
+        /// Fraction of unit `max_life` granted as initial shield energy (`> 0`).
+        life_rate: f64,
+        /// Override priority when multiple personal shields attach (higher wins).
+        #[serde(default, skip_serializing_if = "is_zero_u32")]
+        priority: u32,
+    },
+    /// Moving spherical battlefield dome shield carried by the host unit.
+    CarriedDome {
+        /// Sphere radius in metres (`> 0`).
+        radius: f64,
+        /// Initial/maximum shield energy (scalar or 1-based level curve, all `> 0`).
+        energy: ScalarOrByLevel<i64>,
+        /// Optional regeneration delay in seconds after breaking (`> 0` when present).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recover_time: Option<f64>,
+        /// Override priority when multiple carried domes attach (higher wins).
+        #[serde(default, skip_serializing_if = "is_zero_u32")]
+        priority: u32,
+    },
+}
+
+impl ShieldEffect {
+    /// Validates finite numeric bounds and positive dimensions/energies.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the violated invariant.
+    pub fn validate(&self, who: &str) -> Result<(), String> {
+        match self {
+            Self::Personal { life_rate, .. } => {
+                validate_finite_f64("shield.life_rate", *life_rate)
+                    .map_err(|e| format!("{who}: {e}"))?;
+                if *life_rate <= 0.0
+                    || decimal_to_q32_trunc(*life_rate).map_err(|e| format!("{who}: {e}"))? <= 0
+                {
+                    return Err(format!("{who}: shield life_rate must quantize to > 0"));
+                }
+            }
+            Self::CarriedDome {
+                radius,
+                energy,
+                recover_time,
+                ..
+            } => {
+                validate_finite_f64("shield.radius", *radius).map_err(|e| format!("{who}: {e}"))?;
+                if *radius <= 0.0
+                    || decimal_to_q32_trunc(*radius).map_err(|e| format!("{who}: {e}"))? <= 0
+                {
+                    return Err(format!("{who}: shield radius must quantize to > 0"));
+                }
+                if !energy.is_non_empty() {
+                    return Err(format!("{who}: shield energy list must not be empty"));
+                }
+                match energy {
+                    ScalarOrByLevel::Scalar(v) => {
+                        if *v <= 0 || i32::try_from(*v).is_err() {
+                            return Err(format!("{who}: shield energy must be in 1..=i32::MAX"));
+                        }
+                    }
+                    ScalarOrByLevel::ByLevel(vs) => {
+                        if vs.iter().any(|&v| v <= 0 || i32::try_from(v).is_err()) {
+                            return Err(format!(
+                                "{who}: shield energy entries must all be in 1..=i32::MAX"
+                            ));
+                        }
+                    }
+                }
+                if let Some(secs) = recover_time {
+                    validate_finite_f64("shield.recover_time", *secs)
+                        .map_err(|e| format!("{who}: {e}"))?;
+                    if *secs <= 0.0
+                        || decimal_to_q32_trunc(*secs).map_err(|e| format!("{who}: {e}"))? <= 0
+                    {
+                        return Err(format!("{who}: shield recover_time must quantize to > 0"));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Unified orthogonal combat & deployment effect primitive (`skills.md`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -2066,6 +2156,7 @@ pub enum Effect {
         #[serde(rename = "trait")]
         trait_kind: DeploymentTraitKind,
     },
+    Shield(ShieldEffect),
     DamageRule(DamageRuleEffect),
     SquadLink(SquadLinkEffect),
     InterceptMissile(InterceptMissileEffect),
@@ -2118,6 +2209,7 @@ impl StatModifiersEffect {
             ("projectile_life_rate", &self.projectile_life_rate),
             ("flank_travel_time_rate", &self.flank_travel_time_rate),
             ("mine_damage_rate", &self.mine_damage_rate),
+            ("shield_energy_rate", &self.shield_energy_rate),
         ] {
             if let Some(src) = value {
                 validate_scalar_or_by_level_f64(who, field, src)?;
@@ -2233,6 +2325,7 @@ impl Effect {
             Self::TargetingRule(rule) => rule.validate(who),
             Self::SweepOverride(sweep) => sweep.validate(who),
             Self::DeploymentTrait { .. } => Ok(()),
+            Self::Shield(shield) => shield.validate(who),
             Self::DamageRule(rule) => rule.validate(who),
             Self::SquadLink(link) => link.validate(who),
             Self::InterceptMissile(intercept) => intercept.validate(who),
@@ -3592,6 +3685,40 @@ mod tests {
             r#"{"type":"intercept_missile","attack":55000,"range_min":25,"range_max":150,"prepare_time":0.1,"interval":0.1,"cooling_time":0,"rise_interval":0.1,"decline":0.05,"lower_limit":0.3,"rise":0.001,"probability":1,"weapon_count":0}"#,
         ];
         for json in invalid_cases {
+            let effect = parse_effect(json);
+            assert!(effect.validate("test").is_err(), "should reject {json}");
+        }
+    }
+
+    #[test]
+    fn shield_and_shield_energy_rate_effects_validate_fail_closed() {
+        let valid = [
+            r#"{"type":"stat_modifiers","shield_energy_rate":0.4}"#,
+            r#"{"type":"shield","kind":"personal","life_rate":1.0,"priority":1}"#,
+            r#"{"type":"shield","kind":"personal","life_rate":1.0}"#,
+            r#"{"type":"shield","kind":"carried_dome","radius":65,"energy":60000,"priority":1}"#,
+            r#"{"type":"shield","kind":"carried_dome","radius":65,"energy":80000,"recover_time":20,"priority":1}"#,
+            r#"{"type":"shield","kind":"carried_dome","radius":60,"energy":[40000,80000,120000]}"#,
+        ];
+        for json in valid {
+            let effect = parse_effect(json);
+            effect
+                .validate("test")
+                .unwrap_or_else(|e| panic!("should accept {json}: {e}"));
+        }
+
+        let invalid = [
+            r#"{"type":"stat_modifiers","shield_energy_rate":[]}"#,
+            r#"{"type":"shield","kind":"personal","life_rate":0.0}"#,
+            r#"{"type":"shield","kind":"personal","life_rate":-0.5}"#,
+            r#"{"type":"shield","kind":"carried_dome","radius":0,"energy":60000}"#,
+            r#"{"type":"shield","kind":"carried_dome","radius":60,"energy":0}"#,
+            r#"{"type":"shield","kind":"carried_dome","radius":60,"energy":[]}"#,
+            r#"{"type":"shield","kind":"carried_dome","radius":60,"energy":[40000,-1]}"#,
+            r#"{"type":"shield","kind":"carried_dome","radius":60,"energy":60000,"recover_time":0}"#,
+            r#"{"type":"shield","kind":"carried_dome","radius":60,"energy":60000,"recover_time":-5}"#,
+        ];
+        for json in invalid {
             let effect = parse_effect(json);
             assert!(effect.validate("test").is_err(), "should reject {json}");
         }

@@ -27,6 +27,15 @@ impl Simulation {
             wall.map(|building| (building, target))
         });
         self.skill_mut(skill_ref).in_the_way = found;
+        let shield = if found.is_none() {
+            lock.and_then(|target| {
+                self.blocking_shield_for_skill(skill_ref, None, target)
+                    .map(|shield_id| (shield_id, target))
+            })
+        } else {
+            None
+        };
+        self.skill_mut(skill_ref).shield_target = shield;
         if let Some((wall, _)) = found
             && self.skill_owner_mech_search_enabled(skill_ref)
             && (!self.skill(skill_ref).is_grouped() || self.skill(skill_ref).standalone())
@@ -225,6 +234,10 @@ impl Simulation {
         if slot.is_none_or(|slot| slot == 0) {
             return self.target_in_attack_range(skill_ref, target);
         }
+        let s = slot.unwrap_or(0);
+        if let Some((shield_id, _)) = self.skill(skill_ref).sibling(s).active_shield_target() {
+            return self.skill_shield_in_attack_range(skill_ref, Some(s), shield_id, Some(target));
+        }
         self.slot_actor_in_attack_range(skill_ref, slot, target)
     }
 
@@ -252,6 +265,26 @@ impl Simulation {
 
     /// Returns whether `target` stands strictly closer than `skill_ref`'s minimum range.
     fn target_inside_min_range(&self, skill_ref: SkillRef, target: FightActorRef) -> bool {
+        if let Some((shield_id, _)) = self.skill(skill_ref).active_shield_target()
+            && self.shields.is_active(shield_id)
+            && let Some(source) = self.skill_attacker(skill_ref)
+        {
+            let target_xz = if self.skill(skill_ref).kind == SkillKind::Sweep {
+                self.fight_actor(target).map(|v| (v.x_q32, v.z_q32))
+            } else {
+                self.shield_attack_surface_point(skill_ref, shield_id, Some(target))
+                    .map(|p| (p.0, p.2))
+            };
+            if let Some((tx, tz)) = target_xz {
+                let distance = native_q32_magnitude(
+                    tx.saturating_sub(source.x_q32),
+                    tz.saturating_sub(source.z_q32),
+                )
+                .saturating_sub(space_to_q32(source.radius))
+                .max(0);
+                return distance < space_to_q32(source.min_range);
+            }
+        }
         let (Some(source), Some(target)) =
             (self.skill_attacker(skill_ref), self.fight_actor(target))
         else {
@@ -273,6 +306,11 @@ impl Simulation {
     ) -> bool {
         if slot.is_none_or(|slot| slot == 0) {
             return self.target_in_attack_area(skill_ref, target);
+        }
+        let s = slot.unwrap_or(0);
+        if let Some((shield_id, _)) = self.skill(skill_ref).sibling(s).active_shield_target() {
+            return self.skill_shield_in_attack_range(skill_ref, Some(s), shield_id, Some(target))
+                && self.skill_shield_in_attack_angle(skill_ref, Some(s), shield_id, Some(target));
         }
         let actor_id = skill_ref
             .owner
@@ -494,7 +532,11 @@ impl Simulation {
             return;
         }
         let skill = self.skill_mut(skill_ref);
-        let fired_at = skill.checked_attack_target();
+        let fired_at = if skill.active_shield_target().is_some() {
+            None
+        } else {
+            skill.checked_attack_target()
+        };
         skill.drop_lock();
         skill.set_phase(FightSkillPhase::Idle);
         skill.set_backswing_finish_step(None);

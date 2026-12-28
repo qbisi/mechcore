@@ -1,0 +1,50 @@
+{
+  "params": {
+    "charges": "integer",
+    "damage_taken_rate": "rate"
+  },
+  "initial": "charged",
+  "emp_policy": "suspend",
+  "states": {
+    "charged": {
+      "on_enter": [
+        {"kind": "set_counter", "value": {"param": "charges"}}
+      ],
+      "overlays": [
+        {
+          "type": "stat_modifiers",
+          "amplify_damage_rate": {"param": "damage_taken_rate"}
+        }
+      ]
+    },
+    "depleted": {}
+  },
+  "transitions": [
+    {
+      "from": "charged",
+      "on": "on_damaged",
+      "guard": {
+        "kind": "counter",
+        "op": "le",
+        "value": 1
+      },
+      "actions": [
+        {"kind": "set_counter", "value": 0}
+      ],
+      "to": "depleted"
+    },
+    {
+      "from": "charged",
+      "on": "on_damaged",
+      "guard": {
+        "kind": "counter",
+        "op": "gt",
+        "value": 1
+      },
+      "actions": [
+        {"kind": "add_counter", "by": -1}
+      ],
+      "to": "charged"
+    }
+  ]
+}
