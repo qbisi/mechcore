@@ -97,7 +97,14 @@
     },
     "wreckage_recycling": {
       "supply": 200,
-      "deferred": true
+      "effects": [
+        {"type": "stat_modifiers", "damage_rate": 0.35},
+        {
+          "type": "behavior",
+          "template": "wreckage_recycling",
+          "params": {"window": 2, "distance": 250, "main_skill": true, "extra_skill": true}
+        }
+      ]
     }
   }
 }

@@ -593,11 +593,12 @@ fn push_behavior_raw(
     }
 }
 
-/// Ownership category of a compiled reactive rule or squad-link effect.
+/// Ownership category of a compiled reactive rule, behavior, or squad-link effect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum RuleSourceKind {
     Technology,
     Equipment,
+    Specialist,
 }
 
 /// Pre-quantized action of a compiled [`CompiledDamageRule`].

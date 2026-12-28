@@ -1,0 +1,125 @@
+{
+  "params": {
+    "trigger_life_rate": "rate",
+    "duration": "seconds"
+  },
+  "initial": "pending",
+  "emp_policy": "explicit",
+  "states": {
+    "pending": {},
+    "suppressed": {},
+    "active": {
+      "overlays": [
+        {"type": "visibility", "visibility": "stealth"}
+      ],
+      "on_enter": [
+        {"kind": "set_timer", "slot": "primary", "value": 0.0}
+      ]
+    },
+    "spent": {}
+  },
+  "transitions": [
+    {
+      "from": "pending",
+      "on": "on_damaged",
+      "guard": {
+        "kind": "life_ratio",
+        "op": "le",
+        "value": {"param": "trigger_life_rate"}
+      },
+      "to": "active"
+    },
+    {
+      "from": "pending",
+      "on": "on_before_repair",
+      "guard": {
+        "kind": "life_ratio",
+        "op": "le",
+        "value": {"param": "trigger_life_rate"}
+      },
+      "to": "active"
+    },
+    {
+      "from": "pending",
+      "on": "on_emp_disabled",
+      "actions": [
+        {"kind": "set_counter", "value": 1}
+      ],
+      "to": "suppressed"
+    },
+    {
+      "from": "suppressed",
+      "on": "on_emp_disabled",
+      "actions": [
+        {"kind": "add_counter", "by": 1}
+      ],
+      "to": "suppressed"
+    },
+    {
+      "from": "suppressed",
+      "on": "on_emp_enabled",
+      "guard": {
+        "kind": "counter",
+        "op": "gt",
+        "value": 1
+      },
+      "actions": [
+        {"kind": "add_counter", "by": -1}
+      ],
+      "to": "suppressed"
+    },
+    {
+      "from": "suppressed",
+      "on": "on_emp_enabled",
+      "guard": {
+        "kind": "all",
+        "guards": [
+          {"kind": "counter", "op": "le", "value": 1},
+          {"kind": "life_ratio", "op": "le", "value": {"param": "trigger_life_rate"}}
+        ]
+      },
+      "actions": [
+        {"kind": "set_counter", "value": 0}
+      ],
+      "to": "active"
+    },
+    {
+      "from": "suppressed",
+      "on": "on_emp_enabled",
+      "guard": {
+        "kind": "counter",
+        "op": "le",
+        "value": 1
+      },
+      "actions": [
+        {"kind": "set_counter", "value": 0}
+      ],
+      "to": "pending"
+    },
+    {
+      "from": "active",
+      "on": "on_emp_disabled",
+      "to": "spent"
+    },
+    {
+      "from": "active",
+      "on": "on_before_repair",
+      "guard": {
+        "kind": "timer",
+        "slot": "primary",
+        "op": "gt",
+        "value": {"param": "duration"},
+        "exact": true
+      },
+      "to": "spent"
+    },
+    {
+      "from": "active",
+      "on": "on_before_repair",
+      "actions": [
+        {"kind": "advance_timer", "slot": "primary"}
+      ],
+      "to": "active"
+    }
+  ]
+}

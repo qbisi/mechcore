@@ -70,7 +70,14 @@
     },
     "burrow_maintenance": {
       "supply": 150,
-      "deferred": true
+      "effects": [
+        {"type": "stat_modifiers", "max_life_rate": 0.2},
+        {
+          "type": "behavior",
+          "template": "auto_recovery",
+          "params": {"start_time": 0, "interval": 0.1, "life_rate": 0.02, "underground_only": true}
+        }
+      ]
     },
     "mechanical_division": {
       "supply": 200,

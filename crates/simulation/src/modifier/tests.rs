@@ -40,6 +40,7 @@ fn reference_specialists_upgrades_and_free_redeploy_equipment_apply_cleanly() {
             1,
             &mut sniper_entries,
             &mut exp,
+            &mut Vec::new(),
         )
         .unwrap();
     sim.modifiers
@@ -72,7 +73,14 @@ fn reference_specialists_upgrades_and_free_redeploy_equipment_apply_cleanly() {
     // Unit-filtered specialist (`elite_sniper_officer`) leaves brawler untouched.
     let mut brawler_entries = Vec::new();
     sim.modifiers
-        .apply_specialists(&[elite_sniper], brawler, 1, &mut brawler_entries, &mut exp)
+        .apply_specialists(
+            &[elite_sniper],
+            brawler,
+            1,
+            &mut brawler_entries,
+            &mut exp,
+            &mut Vec::new(),
+        )
         .unwrap();
     assert_eq!(brawler_entries.as_slice(), []);
     assert_eq!(

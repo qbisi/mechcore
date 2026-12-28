@@ -496,6 +496,11 @@ impl Simulation {
         });
         if killed {
             self.on_actor_dead(unit_id);
+            let lethal_attacker = recorded_source
+                .and_then(|(src, _)| src)
+                .filter(|src| src.kind == ObjectKind::Unit)
+                .map(|src| src.id);
+            self.on_behaviors_target_killed(unit_id, lethal_attacker)?;
         } else if actual > 0 {
             self.on_behaviors_unit_damaged(unit_id)?;
         }
@@ -731,6 +736,9 @@ impl Simulation {
         let mut struck = Struck::default();
         for target in targets {
             if self.try_pre_damage(hit, target, &mut struck, events)? {
+                if let FightActorRef::Unit(target_id) = target {
+                    self.record_behavior_hit(hit, target_id);
+                }
                 continue;
             }
             let amount = self.target_hit_damage(hit, target)?;
@@ -750,8 +758,11 @@ impl Simulation {
                 self.count_hit(hit.source, hit.source_team, reached, &stroke)?;
                 self.turned_unit_fell(reached, &stroke);
                 struck.lost += stroke.actual;
-                if matches!(reached, FightActorRef::Unit(_)) {
+                if let FightActorRef::Unit(reached_id) = reached {
                     struck.unit_lost += stroke.actual;
+                    if stroke.reached_alive {
+                        self.record_behavior_hit(hit, reached_id);
+                    }
                 }
                 if stroke.actual > 0 {
                     self.trace_cause(reached, hit.recorded_source(), hit.source_team, &stroke);
@@ -776,6 +787,7 @@ impl Simulation {
             }
         }
         self.dispatch_post_hit_rules(hit, &mut struck, shield_absorbed, events)?;
+        self.on_behaviors_lethal_hit(hit, &mut struck, events)?;
         Ok(struck)
     }
 
@@ -1167,7 +1179,11 @@ impl Simulation {
         };
         let mut struck = Struck::default();
         if self.try_pre_damage(&hit, target, &mut struck, events)? {
+            if let FightActorRef::Unit(target_id) = target {
+                self.record_behavior_hit(&hit, target_id);
+            }
             self.dispatch_post_hit_rules(&hit, &mut struck, 0, events)?;
+            self.on_behaviors_lethal_hit(&hit, &mut struck, events)?;
             self.dispatch_secondary_splashes(&hit, &mut struck, events)?;
             self.record_ends(struck.ends, events);
             return Ok(());
@@ -1187,8 +1203,11 @@ impl Simulation {
             self.count_hit(Some(attacker_ref), attacker_team, reached, &stroke)?;
             self.turned_unit_fell(reached, &stroke);
             struck.lost += stroke.actual;
-            if matches!(reached, FightActorRef::Unit(_)) {
+            if let FightActorRef::Unit(reached_id) = reached {
                 struck.unit_lost += stroke.actual;
+                if stroke.reached_alive {
+                    self.record_behavior_hit(&hit, reached_id);
+                }
             }
             if let Some(position) = stroke.death {
                 events.push(event(
@@ -1218,6 +1237,7 @@ impl Simulation {
             fallen.extend(stroke.fallen.map(|position| (reached, position)));
         }
         self.dispatch_post_hit_rules(&hit, &mut struck, 0, events)?;
+        self.on_behaviors_lethal_hit(&hit, &mut struck, events)?;
         self.dispatch_secondary_splashes(&hit, &mut struck, events)?;
         self.on_behaviors_primary_hit(actor_id)?;
         self.record_ends(struck.ends, events);

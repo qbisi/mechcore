@@ -195,7 +195,13 @@
       "filter": {
         "units": ["rhino"]
       },
-      "deferred": true
+      "effects": [
+        {
+          "type": "behavior",
+          "template": "kill_count_damage_scaling",
+          "params": {"damage_rate_per_kill": 0.1}
+        }
+      ]
     },
     "cost_control_specialist": {
       "opening_core_hp": 100,
