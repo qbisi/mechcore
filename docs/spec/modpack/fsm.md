@@ -151,7 +151,7 @@
 | `heal_self` | `life_rate`（倍率，`>= 0`）、可选 `flat`（整数，`>= 0`），二者至少一项 `> 0`；仅允许在具备事件输出的迁移钩子（`on_post_deployment_tick` / `on_late_healing_tick` / `on_lethal_hit` / `on_hit_target_died`）中声明 | 在未受回复禁用时按 `trunc(max_life * life_rate) + flat` 回复宿主自身生命（上限至 `max_life`），仅在实际回复量 `> 0` 时写入 `healing` 事件。 |
 | `heal_area` | `range`（米，`> 0`）、`flat_heal`（非负整数或 `integer_curve`）、`max_life_rate`（倍率，`>= 0`）、`units_only`（当前阶段须为 `true`，`false` 编译期 fail-closed 拒绝）、`include_air`、`include_enemies`；仅允许在具备事件输出的迁移钩子中声明 | 按确定性目标搜索顺序遍历范围内合资格单位（边距离 `<= range`），跳过回复禁用目标，按 `trunc(max_life * max_life_rate) + flat_heal(level)` 治疗并写入 `healing` 事件。 |
 | `recycle_wreckage_heal` | 无；仅允许在 `on_hit_target_died` 迁移中声明 | 将死亡目标最大生命按所有同时满足触发条件的回收实例数均分（下限 `1`），回复宿主生命并将 `healing` 事件紧接该目标 `unit_died` 之后输出。 |
-| `detonate_target` | `damage_base`（正整数）、`range`（米，`> 0`）、`include_allies`、`scale_with_modifiers`；仅允许在 `on_lethal_hit` 迁移中声明 | 以被击杀目标坐标与所属空间域（`Domain(killed.domain)`）为中心，按 `level * damage_base`（`scale_with_modifiers: true` 时叠加塔防减益修正）经统一伤害管线触发 `SecondarySplash` 范围爆炸。 |
+| `detonate_target` | `damage_base`（正整数）、`range`（米，`> 0`）、`include_allies`、`scale_with_modifiers`；仅允许在 `on_lethal_hit` 迁移中声明 | 以被击杀目标坐标与所属空间域（`Domain(killed.domain)`）为中心，按 `damage_base`（`scale_with_modifiers: true` 时叠加攻击倍率/塔防减益修正）经统一伤害管线触发 `SecondarySplash` 范围爆炸。 |
 | `spawn_terrain` | `terrain: TerrainKind`（不含 `oil`，行为动作无点火时长配置，声明 `oil` 在编译期 fail-closed 拒绝）、`radius`（米，`> 0`）、`life_time`（秒，`> 0`）与 `rounds`（正整数）二选一、可选 `remote_damage_reduction`（负倍率）、可选 `buff: BuffSpec`；仅允许在 `on_emerge_finish` / `on_death` 迁移中声明 | 在宿主当前 `(x, z)` 位置生成一块圆形战场地形（登记于对应类型控制器并排队输出 `terrain_created` 事件）。 |
 | `clear_terrain` | `radius`（米，量化后 `> 0`）、`add_collision_radius`（布尔，是否累加宿主碰撞半径）、`kinds: TerrainKind[]`（非空）；仅允许在 `on_post_collision_tick` 迁移中声明 | 以宿主当前 `(x, z)` 为中心，按 5 米网格裁剪有效半径内属于 `kinds` 的地形。保留未清除的格子，全部清空时移除地形并排队输出 `terrain_removed`（`grid_depleted`）。 |
 | `collapse_team_if_last_anchor` | `reason: "dominion_core"`；仅允许在 `on_death` / `on_team_changed` 迁移中声明 | 反注册当前实例的 `team_anchor`；若该阵营已无任何剩余存活锚点，则按更新序令该阵营全部存活单位（含行进单位、无视个人护盾且不产生伤害事件）立即死亡并写入指定 `reason` 的 `unit_died` 事件。 |
@@ -167,7 +167,11 @@
 - 模板文件名、参数名、状态标识均使用规范蛇形标识（`snake_case`）；
 - 所有十进制米、秒与倍率字段采用可读 JSON 十进制，编译期按 `trunc(v * 2^32)` 向零截断量化为 Q32.32，禁止写入原始 Q32 整数；
 - `emp_policy` 等于默认 `"suspend"`、`params` / `overlays` / `transitions` 为空、`guard` 等于 `always` 时省略；
-- 跨单位复用的状态机应抽离至 `rules/behaviors/<template>.json`，静态 RVO 分组能力通过 `{"type": "deployment_trait", "trait": "rvo_team_group"}` 与动态半径切换状态机正交组合。
+- 跨单位复用的状态机应抽离至 `rules/behaviors/<template>.json`，静态 RVO 分组能力通过 `{"type": "deployment_trait", "trait": "rvo_team_group"}` 与动态半径切换状态机正交组合；
+- **原语扩展护栏**：
+  - 禁止新增零参数单机制隐式动作——动作的数值、范围、目标或结算模式必须在 JSON 声明中显式参数化，不得将单一机制的私有公式隐匿于运行时上下文；
+  - 产兵、召唤、复制与死亡分裂须统一复用正交的单位生成动作（按来源类别、落点模式与抵达时序参数化），禁止按单一科技拆分专属召唤动作；
+  - 优先复用现有生命周期钩子，除非存在独立且不可合并的帧内确定性相位，否则禁止新增 `BehaviorHook`。
 
 ---
 

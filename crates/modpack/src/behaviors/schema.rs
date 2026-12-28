@@ -1,0 +1,616 @@
+//! Unified declarative behavior AST shared by both compile-time templates
+//! (`rules/behaviors/<slug>.json`) and inline `Effect::Behavior` machines.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::pack_rules::{BuffSpec, ScalarOrByLevel, TerrainKind, decimal_to_q32_trunc};
+
+/// Maximum nesting depth allowed for compound guards (`all` / `any` / `not`).
+pub const MAX_GUARD_DEPTH: usize = 16;
+
+// ============================================================================
+// Typed Parameters & Template Slots
+// ============================================================================
+
+/// Strongly typed parameter dimension declared in a behavior template.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BehaviorParamType {
+    Meters,
+    Seconds,
+    Rate,
+    Integer,
+    IntegerCurve,
+    Boolean,
+}
+
+impl BehaviorParamType {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Meters => "meters",
+            Self::Seconds => "seconds",
+            Self::Rate => "rate",
+            Self::Integer => "integer",
+            Self::IntegerCurve => "integer_curve",
+            Self::Boolean => "boolean",
+        }
+    }
+}
+
+/// Typed concrete argument value passed to a behavior template at a call site.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum BehaviorParamValue {
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    IntList(Vec<i64>),
+}
+
+impl BehaviorParamValue {
+    pub(super) fn validate_for_type(
+        &self,
+        who: &str,
+        name: &str,
+        expected: BehaviorParamType,
+    ) -> Result<(), String> {
+        match (expected, self) {
+            (BehaviorParamType::Boolean, Self::Bool(_))
+            | (BehaviorParamType::Integer | BehaviorParamType::IntegerCurve, Self::Int(_)) => {
+                Ok(())
+            }
+            (BehaviorParamType::IntegerCurve, Self::IntList(list)) => {
+                if list.is_empty() {
+                    return Err(format!(
+                        "{who}.params.{name}: integer_curve parameter must not be empty"
+                    ));
+                }
+                Ok(())
+            }
+            (
+                BehaviorParamType::Meters | BehaviorParamType::Seconds | BehaviorParamType::Rate,
+                Self::Int(v),
+            ) => {
+                #[allow(
+                    clippy::cast_precision_loss,
+                    reason = "decimal_to_q32_trunc rejects out-of-Q32-range magnitudes"
+                )]
+                let as_f64 = *v as f64;
+                decimal_to_q32_trunc(as_f64)
+                    .map(|_| ())
+                    .map_err(|e| format!("{who}.params.{name}: {e}"))
+            }
+            (
+                BehaviorParamType::Meters | BehaviorParamType::Seconds | BehaviorParamType::Rate,
+                Self::Float(v),
+            ) => decimal_to_q32_trunc(*v)
+                .map(|_| ())
+                .map_err(|e| format!("{who}.params.{name}: {e}")),
+            (expected, actual) => Err(format!(
+                "{who}.params.{name}: expected {} parameter, got {}",
+                expected.as_str(),
+                actual.kind_name()
+            )),
+        }
+    }
+
+    pub(super) fn as_f64(
+        &self,
+        who: &str,
+        name: &str,
+        expected: BehaviorParamType,
+    ) -> Result<f64, String> {
+        self.validate_for_type(who, name, expected)?;
+        match *self {
+            Self::Float(v) => Ok(v),
+            #[allow(
+                clippy::cast_precision_loss,
+                reason = "validated within Q32.32 range by validate_for_type"
+            )]
+            Self::Int(v) => Ok(v as f64),
+            Self::Bool(_) | Self::IntList(_) => unreachable!("validated above"),
+        }
+    }
+
+    pub(super) fn as_i64(&self, who: &str, name: &str) -> Result<i64, String> {
+        self.validate_for_type(who, name, BehaviorParamType::Integer)?;
+        match *self {
+            Self::Int(v) => Ok(v),
+            Self::Float(_) | Self::Bool(_) | Self::IntList(_) => unreachable!("validated above"),
+        }
+    }
+
+    pub(super) fn as_int_curve(
+        &self,
+        who: &str,
+        name: &str,
+    ) -> Result<ScalarOrByLevel<i64>, String> {
+        self.validate_for_type(who, name, BehaviorParamType::IntegerCurve)?;
+        match self {
+            Self::Int(v) => Ok(ScalarOrByLevel::Scalar(*v)),
+            Self::IntList(vs) => Ok(ScalarOrByLevel::ByLevel(vs.clone())),
+            Self::Float(_) | Self::Bool(_) => unreachable!("validated above"),
+        }
+    }
+
+    pub(super) fn as_bool(&self, who: &str, name: &str) -> Result<bool, String> {
+        self.validate_for_type(who, name, BehaviorParamType::Boolean)?;
+        match *self {
+            Self::Bool(v) => Ok(v),
+            Self::Int(_) | Self::Float(_) | Self::IntList(_) => unreachable!("validated above"),
+        }
+    }
+
+    const fn kind_name(&self) -> &'static str {
+        match self {
+            Self::Bool(_) => "boolean",
+            Self::Int(_) => "integer",
+            Self::Float(_) => "number",
+            Self::IntList(_) => "integer_curve",
+        }
+    }
+}
+
+/// Named parameter reference (`{"param": "<name>"}`) inside a template slot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParamRef {
+    pub param: String,
+}
+
+/// Typed scalar slot: either a parameter reference (templates only) or a
+/// concrete literal (valid in both templates and inline machines).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ParamSlot<T> {
+    Param(ParamRef),
+    Literal(T),
+}
+
+impl<T> ParamSlot<T> {
+    /// Wraps a concrete literal value in a [`ParamSlot`].
+    #[must_use]
+    pub const fn lit(value: T) -> Self {
+        Self::Literal(value)
+    }
+}
+
+impl ParamSlot<bool> {
+    const fn default_true() -> Self {
+        Self::Literal(true)
+    }
+
+    const fn default_false() -> Self {
+        Self::Literal(false)
+    }
+
+    const fn is_true(&self) -> bool {
+        matches!(self, Self::Literal(true))
+    }
+
+    const fn is_false(&self) -> bool {
+        matches!(self, Self::Literal(false))
+    }
+}
+
+impl<T> From<T> for ParamSlot<T> {
+    fn from(value: T) -> Self {
+        Self::Literal(value)
+    }
+}
+
+// ============================================================================
+// Core Enums (EMP Policy, Hooks, Comparisons, Transition Sources)
+// ============================================================================
+
+/// First-class EMP technology-disable policy for a combat behavior machine.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BehaviorEmpPolicy {
+    /// Pause evaluation and temporarily retract active state overlays while
+    /// EMP-disabled; restore the current state's overlays when EMP ends.
+    #[default]
+    Suspend,
+    /// Retract overlays and reset to `initial` (`counter = 0`, `timer_q32 = 0`),
+    /// pause while EMP-disabled, and re-apply `initial` overlays when EMP ends.
+    Reset,
+    /// Stay active while EMP-disabled so guards/transitions can inspect
+    /// `emp_disabled` or react to `on_emp_disabled` / `on_emp_enabled`.
+    Explicit,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+fn is_default_emp_policy(v: &BehaviorEmpPolicy) -> bool {
+    *v == BehaviorEmpPolicy::Suspend
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+/// Fixed timer slot owned by each runtime behavior instance.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BehaviorTimerSlot {
+    #[default]
+    Primary,
+    Delay,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+fn is_default_timer_slot(v: &BehaviorTimerSlot) -> bool {
+    *v == BehaviorTimerSlot::Primary
+}
+
+/// Reversible unit visibility override applied by a behavior state overlay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BehaviorVisibility {
+    Normal,
+    Stealth,
+}
+
+/// Unit death reason recorded when a `collapse_team_if_last_anchor` action fires.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BehaviorCollapseReason {
+    DominionCore,
+}
+
+/// Deterministic lifecycle hook points where behavior transitions evaluate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BehaviorHook {
+    /// Stage 3: start of tick before unit updates and parallel prepared search.
+    OnPreStep,
+    /// Stage 4: immediately after unit motion update and before RVO integration.
+    OnPostMove,
+    /// Fired immediately when an underground unit finishes surfacing alive.
+    OnEmergeFinish,
+    /// Fired immediately on the victim unit when a hit removes actual HP (> 0).
+    OnDamaged,
+    /// Fired on the attacking unit when a primary main-skill hit completes.
+    OnPrimaryHit,
+    /// Fired during damage resolution for killed targets in strike order.
+    OnLethalHit,
+    /// Stage 8a: post-projectile / post-interception phase before self-repair.
+    OnBeforeRepair,
+    /// Stage 8b: post-arrival unit recovery phase ordered by `(team, position)`.
+    OnPostDeploymentTick,
+    /// Fired immediately inside fatal damage resolution for every living attacker
+    /// that hit the killed unit (before subsequent targets in the same splash).
+    OnHitTargetKilled,
+    /// Stage 6: per-unit death cleanup (retraction follows transition).
+    OnDeath,
+    /// Stage 6: fired after a unit dies for every living attacker with matching hit history.
+    OnHitTargetDied,
+    /// Fired immediately when a unit changes teams via conversion.
+    OnTeamChanged,
+    /// Stage 10a: post-death / post-collision tick hook (e.g. terrain clearing).
+    OnPostCollisionTick,
+    /// Stage 10b: post-death / post-collision late healing phase ordered by position.
+    OnLateHealingTick,
+    /// Stage 10: fight-end teardown (retraction follows transition).
+    OnFightEnding,
+    /// Fired immediately when EMP disables a unit's technologies (`Explicit` policy).
+    OnEmpDisabled,
+    /// Fired immediately when EMP stops disabling a unit's technologies (`Explicit` policy).
+    OnEmpEnabled,
+}
+
+/// Exact Q32.32 fixed-point comparison operator (`fpoint_*`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompareOp {
+    Lt,
+    Le,
+    Eq,
+    Ne,
+    Ge,
+    Gt,
+}
+
+/// Transition source-state selector: `"*"` wildcard, single state slug, or list of slugs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum TransitionFrom {
+    Single(String),
+    Many(Vec<String>),
+}
+
+// ============================================================================
+// Unified Behavior Machine & Template Schema
+// ============================================================================
+
+/// Guard predicate shared by behavior templates and inline machines.
+///
+/// Unit-like variants use empty struct syntax (`{}`) so `#[serde(deny_unknown_fields)]`
+/// strictly rejects unexpected fields under internal tagging (`#[serde(tag = "kind")]`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum BehaviorGuardSpec {
+    Always {},
+    All {
+        guards: Vec<Self>,
+    },
+    Any {
+        guards: Vec<Self>,
+    },
+    Not {
+        guard: Box<Self>,
+    },
+    HasLockTarget {},
+    LockTargetEdgeDistance {
+        op: CompareOp,
+        value: ParamSlot<f64>,
+    },
+    Counter {
+        op: CompareOp,
+        value: ParamSlot<i64>,
+    },
+    Cycles {
+        op: CompareOp,
+        value: ParamSlot<i64>,
+    },
+    EmpDisabled {},
+    BoolParam {
+        value: ParamSlot<bool>,
+    },
+    BoolLiteral {
+        value: bool,
+    },
+    LifeBelowMax {},
+    LifeRatio {
+        op: CompareOp,
+        value: ParamSlot<f64>,
+    },
+    Underground {},
+    OddTick {},
+    Timer {
+        #[serde(default, skip_serializing_if = "is_default_timer_slot")]
+        slot: BehaviorTimerSlot,
+        op: CompareOp,
+        value: ParamSlot<f64>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        exact: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        after_step: bool,
+    },
+    HitContext {
+        #[serde(
+            default = "ParamSlot::default_true",
+            skip_serializing_if = "ParamSlot::is_true"
+        )]
+        main_skill: ParamSlot<bool>,
+        #[serde(
+            default = "ParamSlot::default_true",
+            skip_serializing_if = "ParamSlot::is_true"
+        )]
+        extra_skill: ParamSlot<bool>,
+        #[serde(
+            default = "ParamSlot::default_true",
+            skip_serializing_if = "ParamSlot::is_true"
+        )]
+        allow_secondary: ParamSlot<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_window: Option<ParamSlot<f64>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_distance: Option<ParamSlot<f64>>,
+    },
+}
+
+/// Deterministic side-effect action executed on state entry or transition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum BehaviorActionSpec {
+    SetCounter {
+        value: ParamSlot<i64>,
+    },
+    AddCounter {
+        by: ParamSlot<i64>,
+    },
+    SetCounterLinear {
+        base: ParamSlot<i64>,
+        step: ParamSlot<i64>,
+    },
+    AddCycles {
+        by: ParamSlot<i64>,
+    },
+    SpawnTemporaryShield {
+        radius: ParamSlot<f64>,
+        energy: ParamSlot<ScalarOrByLevel<i64>>,
+    },
+    SetTimer {
+        #[serde(default, skip_serializing_if = "is_default_timer_slot")]
+        slot: BehaviorTimerSlot,
+        value: ParamSlot<f64>,
+    },
+    AdvanceTimer {
+        #[serde(default, skip_serializing_if = "is_default_timer_slot")]
+        slot: BehaviorTimerSlot,
+    },
+    HealSelf {
+        life_rate: ParamSlot<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flat: Option<ParamSlot<i64>>,
+    },
+    HealArea {
+        range: ParamSlot<f64>,
+        flat_heal: ParamSlot<ScalarOrByLevel<i64>>,
+        max_life_rate: ParamSlot<f64>,
+        units_only: ParamSlot<bool>,
+        include_air: ParamSlot<bool>,
+        include_enemies: ParamSlot<bool>,
+    },
+    RecycleWreckageHeal {},
+    DetonateTarget {
+        damage_base: ParamSlot<i64>,
+        range: ParamSlot<f64>,
+        include_allies: ParamSlot<bool>,
+        scale_with_modifiers: ParamSlot<bool>,
+    },
+    CollapseTeamIfLastAnchor {
+        reason: BehaviorCollapseReason,
+    },
+    SpawnTerrain {
+        terrain: TerrainKind,
+        radius: ParamSlot<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        life_time: Option<ParamSlot<f64>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rounds: Option<ParamSlot<i64>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        remote_damage_reduction: Option<ParamSlot<f64>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        buff: Option<Box<BuffSpec>>,
+    },
+    ClearTerrain {
+        radius: ParamSlot<f64>,
+        #[serde(
+            default = "ParamSlot::default_false",
+            skip_serializing_if = "ParamSlot::is_false"
+        )]
+        add_collision_radius: ParamSlot<bool>,
+        kinds: Vec<TerrainKind>,
+    },
+}
+
+/// Reversible stat overlay shared by templates and inline machines.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BehaviorStatOverlaySpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_life_rate: Option<ParamSlot<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub armor_add: Option<ParamSlot<i64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amplify_damage_rate: Option<ParamSlot<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub move_speed_add: Option<ParamSlot<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub move_speed_rate: Option<ParamSlot<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damage_rate: Option<ParamSlot<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attack_range_add: Option<ParamSlot<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attack_range_rate: Option<ParamSlot<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attack_interval_add: Option<ParamSlot<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attack_interval_rate: Option<ParamSlot<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub splash_range_add: Option<ParamSlot<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_attack_range_add: Option<ParamSlot<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projectile_speed_add: Option<ParamSlot<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projectile_count_add: Option<ParamSlot<i64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projectile_release_interval_add: Option<ParamSlot<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projectile_scatter_radius_add: Option<ParamSlot<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projectile_life_rate: Option<ParamSlot<f64>>,
+}
+
+/// Reversible state overlay shared by templates and inline machines.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum BehaviorOverlaySpec {
+    RvoTeamRadius {
+        radius: ParamSlot<f64>,
+    },
+    StatModifiers(Box<BehaviorStatOverlaySpec>),
+    Visibility {
+        visibility: BehaviorVisibility,
+    },
+    ScaledStatModifiers {
+        damage_rate_per_counter: ParamSlot<f64>,
+    },
+    TeamAnchor {},
+}
+
+/// Single state inside a behavior template or inline machine.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BehaviorStateSpec {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overlays: Vec<BehaviorOverlaySpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_enter: Vec<BehaviorActionSpec>,
+}
+
+/// Transition declaration inside a behavior template or inline machine.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BehaviorTransitionSpec {
+    pub from: TransitionFrom,
+    pub on: BehaviorHook,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guard: Option<BehaviorGuardSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<BehaviorActionSpec>,
+    pub to: String,
+}
+
+/// Compile-time typed behavior template loaded from `rules/behaviors/<slug>.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BehaviorTemplateSpec {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub params: BTreeMap<String, BehaviorParamType>,
+    pub initial: String,
+    #[serde(default, skip_serializing_if = "is_default_emp_policy")]
+    pub emp_policy: BehaviorEmpPolicy,
+    pub states: BTreeMap<String, BehaviorStateSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub transitions: Vec<BehaviorTransitionSpec>,
+}
+
+/// Template invocation (`{"type": "behavior", "template": "<slug>", "params": {...}}`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BehaviorTemplateRef {
+    pub template: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub params: BTreeMap<String, BehaviorParamValue>,
+}
+
+/// Inline state machine (`{"type": "behavior", "initial": ..., "states": ..., ...}`).
+///
+/// Shares the exact same state/transition AST as [`BehaviorTemplateSpec`],
+/// rejecting any [`ParamSlot::Param`] reference fail-closed during compilation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BehaviorMachineSpec {
+    pub initial: String,
+    #[serde(default, skip_serializing_if = "is_default_emp_policy")]
+    pub emp_policy: BehaviorEmpPolicy,
+    pub states: BTreeMap<String, BehaviorStateSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub transitions: Vec<BehaviorTransitionSpec>,
+}
+
+/// Declarative combat behavior effect (`type: "behavior"`), supporting either
+/// a compile-time template invocation or an inline machine definition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum BehaviorEffect {
+    Template(BehaviorTemplateRef),
+    Inline(BehaviorMachineSpec),
+}

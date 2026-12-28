@@ -1,0 +1,674 @@
+//! Compatibility numeric ID/alias tables and deterministic ID/binding synthesis.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+
+use super::{
+    DeploymentActionKind, DeploymentTraitKind, Effect, PackRules, PowerEffectSpec, StructureSpec,
+    TerrainKind,
+};
+
+// ============================================================================
+// Compat Tables (compat/native_ids.json & compat/aliases.json)
+// ============================================================================
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StructureNativeIds {
+    #[serde(default)]
+    pub towers: BTreeMap<String, u32>,
+    #[serde(default)]
+    pub fortifications: BTreeMap<String, i32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpeningGroupNativeIds {
+    #[serde(default)]
+    pub specialist_groups: BTreeMap<String, i32>,
+    #[serde(default)]
+    pub structure_groups: BTreeMap<String, i32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LegacyCompatIds {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub level_four_powers_extra: Vec<i32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recovery_powers_extra: Vec<i32>,
+}
+
+/// Optional `compat/native_ids.json` mapping rules slugs to pinned numeric IDs
+/// for byte-identical MCFR content hashes, external replay codes, and PRNG draw order.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NativeIds {
+    #[serde(default)]
+    pub units: BTreeMap<String, u32>,
+    #[serde(default)]
+    pub technologies: BTreeMap<String, BTreeMap<String, i32>>,
+    #[serde(default)]
+    pub structures: StructureNativeIds,
+    #[serde(default)]
+    pub contraptions: BTreeMap<String, i32>,
+    #[serde(default)]
+    pub equipments: BTreeMap<String, i32>,
+    #[serde(default)]
+    pub specialists: BTreeMap<String, i32>,
+    #[serde(default)]
+    pub powers: BTreeMap<String, i32>,
+    #[serde(default)]
+    pub facility_actions: BTreeMap<String, i32>,
+    #[serde(default)]
+    pub facility_upgrades: BTreeMap<String, i32>,
+    #[serde(default)]
+    pub facility_upgrade_officers: BTreeMap<String, i32>,
+    #[serde(default)]
+    pub starters: BTreeMap<String, i32>,
+    #[serde(default)]
+    pub maps: BTreeMap<String, i32>,
+    #[serde(default)]
+    pub opening_groups: OpeningGroupNativeIds,
+    #[serde(default)]
+    pub unit_round_pools: BTreeMap<String, i32>,
+    #[serde(default)]
+    pub unit_cards: BTreeMap<String, i32>,
+    #[serde(default)]
+    pub buffs: BTreeMap<String, u32>,
+    #[serde(default)]
+    pub legacy: LegacyCompatIds,
+}
+
+/// Optional `compat/aliases.json` mapping historical entity slugs to current slugs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AliasesCatalog {
+    #[serde(default)]
+    pub units: BTreeMap<String, String>,
+    #[serde(default)]
+    pub technologies: BTreeMap<String, BTreeMap<String, String>>,
+    #[serde(default)]
+    pub equipments: BTreeMap<String, String>,
+    #[serde(default)]
+    pub specialists: BTreeMap<String, String>,
+    #[serde(default)]
+    pub powers: BTreeMap<String, String>,
+    #[serde(default)]
+    pub structures: BTreeMap<String, String>,
+    #[serde(default)]
+    pub contraptions: BTreeMap<String, String>,
+    #[serde(default)]
+    pub facility_upgrades: BTreeMap<String, String>,
+    #[serde(default)]
+    pub facility_actions: BTreeMap<String, String>,
+    #[serde(default)]
+    pub starters: BTreeMap<String, String>,
+}
+
+impl AliasesCatalog {
+    #[must_use]
+    pub fn unit<'a>(&'a self, name: &'a str) -> &'a str {
+        self.units.get(name).map_or(name, String::as_str)
+    }
+
+    #[must_use]
+    pub fn technology<'a>(&'a self, unit: &str, tech: &'a str) -> &'a str {
+        self.technologies
+            .get(unit)
+            .and_then(|map| map.get(tech))
+            .map_or(tech, String::as_str)
+    }
+
+    #[must_use]
+    pub fn equipment<'a>(&'a self, name: &'a str) -> &'a str {
+        self.equipments.get(name).map_or(name, String::as_str)
+    }
+
+    #[must_use]
+    pub fn specialist<'a>(&'a self, name: &'a str) -> &'a str {
+        self.specialists.get(name).map_or(name, String::as_str)
+    }
+
+    /// Alias for [`Self::specialist`] used by document migration code.
+    #[must_use]
+    pub fn officer<'a>(&'a self, name: &'a str) -> &'a str {
+        self.specialist(name)
+    }
+
+    #[must_use]
+    pub fn power<'a>(&'a self, name: &'a str) -> &'a str {
+        self.powers.get(name).map_or(name, String::as_str)
+    }
+
+    /// Alias for [`Self::power`] used by document migration code.
+    #[must_use]
+    pub fn commander_skill<'a>(&'a self, name: &'a str) -> &'a str {
+        self.power(name)
+    }
+
+    #[must_use]
+    pub fn structure<'a>(&'a self, name: &'a str) -> &'a str {
+        self.structures.get(name).map_or(name, String::as_str)
+    }
+
+    /// Alias for [`Self::structure`] used by document migration code.
+    #[must_use]
+    pub fn construction<'a>(&'a self, name: &'a str) -> &'a str {
+        self.structure(name)
+    }
+
+    #[must_use]
+    pub fn contraption<'a>(&'a self, name: &'a str) -> &'a str {
+        self.contraptions.get(name).map_or(name, String::as_str)
+    }
+
+    #[must_use]
+    pub fn facility_upgrade<'a>(&'a self, name: &'a str) -> &'a str {
+        self.facility_upgrades
+            .get(name)
+            .map_or(name, String::as_str)
+    }
+
+    /// Alias for [`Self::facility_upgrade`] used by document migration code.
+    #[must_use]
+    pub fn blueprint<'a>(&'a self, name: &'a str) -> &'a str {
+        self.facility_upgrade(name)
+    }
+
+    #[must_use]
+    pub fn facility_action<'a>(&'a self, name: &'a str) -> &'a str {
+        self.facility_actions.get(name).map_or(name, String::as_str)
+    }
+
+    /// Alias for [`Self::facility_action`] used by document migration code.
+    #[must_use]
+    pub fn energy_tower_skill<'a>(&'a self, name: &'a str) -> &'a str {
+        self.facility_action(name)
+    }
+
+    #[must_use]
+    pub fn starter<'a>(&'a self, name: &'a str) -> &'a str {
+        self.starters.get(name).map_or(name, String::as_str)
+    }
+
+    /// Alias for [`Self::starter`] used by document migration code.
+    #[must_use]
+    pub fn advance_team<'a>(&'a self, name: &'a str) -> &'a str {
+        self.starter(name)
+    }
+}
+
+// ============================================================================
+// Derived Semantic Bindings & Deterministic ID Resolution
+// ============================================================================
+
+/// Semantic rule bindings derived directly from `ModPack` v2 inline properties.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SemanticBindings {
+    pub chain_blueprints: Vec<(i32, i32)>,
+    pub mobility_equipments: Vec<i32>,
+    pub mobility_techs: Vec<(i32, String)>,
+    pub redeploy_skills: Vec<i32>,
+    pub recovery_skills: Vec<i32>,
+    pub training_skills: Vec<i32>,
+    pub mass_recruit_skills: Vec<i32>,
+    pub fight_visible_energy_tower_skills: Vec<i32>,
+    pub standing_shield_skill: i32,
+    pub standing_oil_skill: i32,
+    pub default_research_limit: usize,
+}
+
+/// Complete resolved numeric IDs for every entity namespace of a compiled pack.
+///
+/// Uses explicit IDs from `compat/native_ids.json` when provided, or synthesizes
+/// deterministic, collision-free positive integer IDs in sorted slug order when
+/// omitted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ResolvedIds {
+    pub units: BTreeMap<String, u32>,
+    pub units_by_id: BTreeMap<u32, String>,
+    pub towers: BTreeMap<String, u32>,
+    pub fortifications: BTreeMap<String, i32>,
+    pub contraptions: BTreeMap<String, i32>,
+    pub buffs: BTreeMap<String, u32>,
+    pub buffs_by_id: BTreeMap<u32, String>,
+    pub technologies: BTreeMap<(String, String), i32>,
+    pub technologies_by_id: BTreeMap<i32, (String, String)>,
+    pub equipments: BTreeMap<String, i32>,
+    pub specialists: BTreeMap<String, i32>,
+    pub facility_upgrade_officers: BTreeMap<String, i32>,
+    pub powers: BTreeMap<String, i32>,
+    pub facility_actions: BTreeMap<String, i32>,
+    pub facility_upgrades: BTreeMap<String, i32>,
+    pub starters: BTreeMap<String, i32>,
+    pub scenarios: BTreeMap<String, i32>,
+    pub scenarios_by_id: BTreeMap<i32, String>,
+    pub specialist_groups: BTreeMap<String, i32>,
+    pub structure_groups: BTreeMap<String, i32>,
+    pub unit_round_pools: BTreeMap<String, i32>,
+    pub unit_cards: BTreeMap<String, i32>,
+    pub legacy: LegacyCompatIds,
+}
+
+impl ResolvedIds {
+    /// Resolves all entity IDs for `rules`, honoring `native_ids` when present
+    /// and synthesizing collision-free deterministic IDs otherwise.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error on duplicate IDs within a shared namespace or invalid
+    /// numeric ranges.
+    #[allow(clippy::too_many_lines)]
+    pub fn resolve(rules: &PackRules, native: Option<&NativeIds>) -> Result<Self, String> {
+        let mut out = Self {
+            legacy: native.map(|n| n.legacy.clone()).unwrap_or_default(),
+            ..Self::default()
+        };
+
+        // Independent dense namespaces
+        out.units = resolve_u32_namespace("units", rules.units.keys(), native.map(|n| &n.units))?;
+        for (slug, &id) in &out.units {
+            out.units_by_id.insert(id, slug.clone());
+        }
+
+        let tower_slugs: Vec<&String> = rules
+            .structures
+            .iter()
+            .filter_map(|(k, v)| matches!(v, StructureSpec::Tower { .. }).then_some(k))
+            .collect();
+        out.towers = resolve_u32_namespace(
+            "structures.towers",
+            tower_slugs.into_iter(),
+            native.map(|n| &n.structures.towers),
+        )?;
+
+        let fort_slugs: Vec<&String> = rules
+            .structures
+            .iter()
+            .filter_map(|(k, v)| matches!(v, StructureSpec::Fortification { .. }).then_some(k))
+            .collect();
+        out.fortifications = resolve_i32_namespace(
+            "structures.fortifications",
+            fort_slugs.into_iter(),
+            native.map(|n| &n.structures.fortifications),
+            1,
+        )?;
+
+        out.contraptions = resolve_i32_namespace(
+            "contraptions",
+            rules.contraptions.keys(),
+            native.map(|n| &n.contraptions),
+            1,
+        )?;
+
+        let all_buff_slugs = rules.collect_all_buff_slugs();
+        out.buffs =
+            resolve_u32_namespace("buffs", all_buff_slugs.iter(), native.map(|n| &n.buffs))?;
+        for (slug, &id) in &out.buffs {
+            out.buffs_by_id.insert(id, slug.clone());
+        }
+
+        // Technologies (globally unique across all units)
+        {
+            let mut used = BTreeSet::new();
+            let mut next_id: i32 = 1;
+            for (unit_slug, unit) in &rules.units {
+                let native_unit_techs = native.and_then(|n| n.technologies.get(unit_slug));
+                for tech_slug in unit.technologies.keys() {
+                    let id = if let Some(&pinned) = native_unit_techs.and_then(|m| m.get(tech_slug))
+                    {
+                        pinned
+                    } else {
+                        while used.contains(&next_id) {
+                            next_id += 1;
+                        }
+                        let assigned = next_id;
+                        next_id += 1;
+                        assigned
+                    };
+                    if !used.insert(id) {
+                        return Err(format!(
+                            "duplicate technology id {id} on {unit_slug}.{tech_slug}"
+                        ));
+                    }
+                    out.technologies
+                        .insert((unit_slug.clone(), tech_slug.clone()), id);
+                    out.technologies_by_id
+                        .insert(id, (unit_slug.clone(), tech_slug.clone()));
+                }
+            }
+        }
+
+        out.facility_actions = resolve_i32_namespace(
+            "facility_actions",
+            rules.facility_actions.keys(),
+            native.map(|n| &n.facility_actions),
+            1,
+        )?;
+        out.facility_upgrades = resolve_i32_namespace(
+            "facility_upgrades",
+            rules.facility_upgrades.keys(),
+            native.map(|n| &n.facility_upgrades),
+            1,
+        )?;
+
+        // Shared card/officer/opening ID space: keep synthesized IDs mutually
+        // disjoint across specialists, facility_upgrade_officers,
+        // starters, equipments, and powers so Economy.cards, Economy.officers,
+        // Economy.advance_teams, and ReinforcementConfig.cards never collide.
+        let mut shared_used = BTreeSet::new();
+        let mut shared_next: i32 = 1;
+
+        out.specialists = resolve_i32_shared(
+            "specialists",
+            rules.specialists.keys(),
+            native.map(|n| &n.specialists),
+            &mut shared_used,
+            &mut shared_next,
+        )?;
+        let chain_upgrade_slugs: Vec<&String> = rules
+            .facility_upgrades
+            .iter()
+            .filter_map(|(k, v)| v.grants_chain_officer().then_some(k))
+            .collect();
+        out.facility_upgrade_officers = resolve_i32_shared(
+            "facility_upgrade_officers",
+            chain_upgrade_slugs.into_iter(),
+            native.map(|n| &n.facility_upgrade_officers),
+            &mut shared_used,
+            &mut shared_next,
+        )?;
+        out.equipments = resolve_i32_shared(
+            "equipments",
+            rules.equipments.keys(),
+            native.map(|n| &n.equipments),
+            &mut shared_used,
+            &mut shared_next,
+        )?;
+        out.powers = resolve_i32_shared(
+            "powers",
+            rules.powers.keys(),
+            native.map(|n| &n.powers),
+            &mut shared_used,
+            &mut shared_next,
+        )?;
+
+        if let Some(mode) = rules.primary_mode() {
+            out.starters = resolve_i32_shared(
+                "starters",
+                mode.opening.starters.keys(),
+                native.map(|n| &n.starters),
+                &mut shared_used,
+                &mut shared_next,
+            )?;
+            out.scenarios = resolve_i32_namespace(
+                "maps",
+                mode.opening.scenarios.keys(),
+                native.map(|n| &n.maps),
+                1,
+            )?;
+            for (slug, &id) in &out.scenarios {
+                out.scenarios_by_id.insert(id, slug.clone());
+            }
+            out.specialist_groups = resolve_i32_namespace(
+                "opening_groups.specialist_groups",
+                mode.opening.specialist_groups.keys(),
+                native.map(|n| &n.opening_groups.specialist_groups),
+                1,
+            )?;
+            out.structure_groups = resolve_i32_namespace(
+                "opening_groups.structure_groups",
+                mode.opening.opening_structures.keys(),
+                native.map(|n| &n.opening_groups.structure_groups),
+                1,
+            )?;
+            out.unit_round_pools = resolve_i32_namespace(
+                "unit_round_pools",
+                mode.reinforcements.pools.keys(),
+                native.map(|n| &n.unit_round_pools),
+                1,
+            )?;
+            let unit_card_slugs: BTreeSet<&String> = mode
+                .reinforcements
+                .unit_cards
+                .iter()
+                .map(|c| &c.slug)
+                .collect();
+            out.unit_cards = resolve_i32_shared(
+                "unit_cards",
+                unit_card_slugs.into_iter(),
+                native.map(|n| &n.unit_cards),
+                &mut shared_used,
+                &mut shared_next,
+            )?;
+        } else {
+            out.scenarios =
+                resolve_i32_namespace("maps", rules.maps.keys(), native.map(|n| &n.maps), 1)?;
+            for (slug, &id) in &out.scenarios {
+                out.scenarios_by_id.insert(id, slug.clone());
+            }
+        }
+
+        Ok(out)
+    }
+
+    /// Resolves a buff slug to its numeric runtime buff ID.
+    #[must_use]
+    pub fn buff_id(&self, slug: &str) -> Option<u32> {
+        self.buffs.get(slug).copied()
+    }
+
+    /// Resolves a numeric runtime buff ID to its canonical buff slug.
+    #[must_use]
+    pub fn buff_slug(&self, id: u32) -> Option<&str> {
+        self.buffs_by_id.get(&id).map(String::as_str)
+    }
+
+    /// Resolves a `(unit_slug, tech_slug)` pair to its numeric technology ID.
+    #[must_use]
+    pub fn technology_id(&self, unit_slug: &str, tech_slug: &str) -> Option<i32> {
+        self.technologies
+            .get(&(unit_slug.to_owned(), tech_slug.to_owned()))
+            .copied()
+    }
+
+    /// Resolves a unit slug to its `u32` unit type ID.
+    #[must_use]
+    pub fn unit_id(&self, unit_slug: &str) -> Option<u32> {
+        self.units.get(unit_slug).copied()
+    }
+}
+
+fn resolve_u32_namespace<'a>(
+    namespace: &str,
+    slugs: impl Iterator<Item = &'a String>,
+    native: Option<&BTreeMap<String, u32>>,
+) -> Result<BTreeMap<String, u32>, String> {
+    let sorted: BTreeSet<&String> = slugs.collect();
+    let mut out = BTreeMap::new();
+    let mut used = BTreeSet::new();
+    let mut next_id: u32 = 1;
+    // First register all pinned IDs so synthesized fallbacks skip them.
+    if let Some(map) = native {
+        for slug in &sorted {
+            if let Some(&id) = map.get(*slug) {
+                if !used.insert(id) {
+                    return Err(format!("duplicate id {id} in native_ids.{namespace}"));
+                }
+                out.insert((*slug).clone(), id);
+            }
+        }
+    }
+    for slug in sorted {
+        if out.contains_key(slug) {
+            continue;
+        }
+        while used.contains(&next_id) {
+            next_id += 1;
+        }
+        used.insert(next_id);
+        out.insert(slug.clone(), next_id);
+        next_id += 1;
+    }
+    Ok(out)
+}
+
+fn resolve_i32_namespace<'a>(
+    namespace: &str,
+    slugs: impl Iterator<Item = &'a String>,
+    native: Option<&BTreeMap<String, i32>>,
+    start: i32,
+) -> Result<BTreeMap<String, i32>, String> {
+    let mut used = BTreeSet::new();
+    let mut next_id = start;
+    resolve_i32_shared(namespace, slugs, native, &mut used, &mut next_id)
+}
+
+fn resolve_i32_shared<'a>(
+    namespace: &str,
+    slugs: impl Iterator<Item = &'a String>,
+    native: Option<&BTreeMap<String, i32>>,
+    used: &mut BTreeSet<i32>,
+    next_id: &mut i32,
+) -> Result<BTreeMap<String, i32>, String> {
+    let sorted: BTreeSet<&String> = slugs.collect();
+    let mut out = BTreeMap::new();
+    if let Some(map) = native {
+        for slug in &sorted {
+            if let Some(&id) = map.get(*slug) {
+                if !used.insert(id) {
+                    return Err(format!("duplicate id {id} in native_ids.{namespace}"));
+                }
+                out.insert((*slug).clone(), id);
+            }
+        }
+    }
+    for slug in sorted {
+        if out.contains_key(slug) {
+            continue;
+        }
+        while used.contains(next_id) {
+            *next_id += 1;
+        }
+        used.insert(*next_id);
+        out.insert(slug.clone(), *next_id);
+        *next_id += 1;
+    }
+    Ok(out)
+}
+
+/// Derives all [`SemanticBindings`] directly from `ModPack` v2 inline properties.
+#[must_use]
+#[allow(clippy::too_many_lines)]
+pub fn derive_semantic_bindings(rules: &PackRules, ids: &ResolvedIds) -> SemanticBindings {
+    let mut chain_blueprints: Vec<(i32, i32)> = rules
+        .facility_upgrades
+        .iter()
+        .filter_map(|(slug, upg)| {
+            if !upg.grants_chain_officer() {
+                return None;
+            }
+            let upg_id = *ids.facility_upgrades.get(slug)?;
+            let off_id = *ids.facility_upgrade_officers.get(slug)?;
+            Some((upg_id, off_id))
+        })
+        .collect();
+    chain_blueprints.sort_by_key(|(bp, _)| *bp);
+
+    let mut mobility_equipments: Vec<i32> = rules
+        .equipments
+        .iter()
+        .filter_map(|(slug, eq)| {
+            let has_mobility = eq.effects.iter().any(|e| {
+                matches!(
+                    e,
+                    Effect::DeploymentTrait {
+                        trait_kind: DeploymentTraitKind::FreeRedeploy
+                    }
+                )
+            });
+            has_mobility
+                .then(|| ids.equipments.get(slug).copied())
+                .flatten()
+        })
+        .collect();
+    mobility_equipments.sort_unstable();
+
+    let mut mobility_techs: Vec<(i32, String)> = Vec::new();
+    for (unit_slug, unit) in &rules.units {
+        for (tech_slug, tech) in &unit.technologies {
+            let has_mobility = tech.effects.iter().any(|e| {
+                matches!(
+                    e,
+                    Effect::DeploymentTrait {
+                        trait_kind: DeploymentTraitKind::FreeRedeploy
+                    }
+                )
+            });
+            if has_mobility && let Some(tid) = ids.technology_id(unit_slug, tech_slug) {
+                mobility_techs.push((tid, unit_slug.clone()));
+            }
+        }
+    }
+    mobility_techs.sort();
+
+    let mut redeploy_skills = Vec::new();
+    let mut recovery_skills = ids.legacy.recovery_powers_extra.clone();
+    let mut training_skills = Vec::new();
+    let mut standing_shield_skill = 0;
+    let mut standing_oil_skill = 0;
+    for (slug, power) in &rules.powers {
+        let Some(&pid) = ids.powers.get(slug) else {
+            continue;
+        };
+        match power.effect {
+            PowerEffectSpec::DeploymentAction { action } => match action {
+                DeploymentActionKind::Redeploy => redeploy_skills.push(pid),
+                DeploymentActionKind::Recovery => recovery_skills.push(pid),
+                DeploymentActionKind::Training => training_skills.push(pid),
+            },
+            PowerEffectSpec::Shield { .. } => standing_shield_skill = pid,
+            PowerEffectSpec::Terrain {
+                kind: TerrainKind::Oil,
+                ..
+            } => standing_oil_skill = pid,
+            _ => {}
+        }
+    }
+    redeploy_skills.sort_unstable();
+    recovery_skills.sort_unstable();
+    recovery_skills.dedup();
+    training_skills.sort_unstable();
+
+    let mut mass_recruit_skills = Vec::new();
+    let mut fight_visible_energy_tower_skills = Vec::new();
+    for (slug, action) in &rules.facility_actions {
+        let Some(&aid) = ids.facility_actions.get(slug) else {
+            continue;
+        };
+        if action.mass_recruit {
+            mass_recruit_skills.push(aid);
+        }
+        if action.fight_visible {
+            fight_visible_energy_tower_skills.push(aid);
+        }
+    }
+    mass_recruit_skills.sort_unstable();
+    fight_visible_energy_tower_skills.sort_unstable();
+
+    SemanticBindings {
+        chain_blueprints,
+        mobility_equipments,
+        mobility_techs,
+        redeploy_skills,
+        recovery_skills,
+        training_skills,
+        mass_recruit_skills,
+        fight_visible_energy_tower_skills,
+        standing_shield_skill,
+        standing_oil_skill,
+        default_research_limit: rules.world.default_research_limit,
+    }
+}
