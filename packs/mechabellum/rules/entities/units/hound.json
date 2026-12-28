@@ -62,7 +62,8 @@
     },
     "fire_extinguisher": {
       "supply": 200,
-      "deferred": true
+      "deferred": true,
+      "init_order": "terrain_clear"
     },
     "incendiary_bomb": {
       "supply": 300,

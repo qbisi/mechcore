@@ -1765,6 +1765,88 @@ fn slug_to_display_label(slug: &str) -> String {
 
 pub(crate) fn build_init_order_metadata(rules: &PackRules, ids: &ResolvedIds) -> InitOrderMetadata {
     let mut meta = InitOrderMetadata::default();
+    for (unit_slug, unit) in &rules.units {
+        let unit_label = slug_to_display_label(unit_slug);
+        let mut air_to_ground: Vec<(i32, String)> = Vec::new();
+        let mut extra_weapons: Vec<(i32, String)> = Vec::new();
+
+        for (tech_slug, tech) in &unit.technologies {
+            let Some(tech_id) = ids.technology_id(unit_slug, tech_slug) else {
+                continue;
+            };
+            let tech_label = slug_to_display_label(tech_slug);
+            match tech.init_order {
+                Some(crate::pack_rules::TechInitOrder::Cloak) => {
+                    meta.cloak_techs.push(InitOrderTech {
+                        tech_id,
+                        tech_name: tech_label,
+                        unit_slug: unit_slug.clone(),
+                        unit_label: unit_label.clone(),
+                    });
+                }
+                Some(crate::pack_rules::TechInitOrder::DomainTransition) => match unit.domain {
+                    UnitDomain::Ground => {
+                        meta.ground_to_air_techs.push(InitOrderTech {
+                            tech_id,
+                            tech_name: tech_label,
+                            unit_slug: unit_slug.clone(),
+                            unit_label: unit_label.clone(),
+                        });
+                    }
+                    UnitDomain::Air => {
+                        air_to_ground.push((tech_id, tech_label));
+                    }
+                },
+                Some(crate::pack_rules::TechInitOrder::TerrainClear) => {
+                    meta.terrain_clear_techs.push(InitOrderTech {
+                        tech_id,
+                        tech_name: tech_label,
+                        unit_slug: unit_slug.clone(),
+                        unit_label: unit_label.clone(),
+                    });
+                }
+                Some(crate::pack_rules::TechInitOrder::ExtraWeapon)
+                    if unit.domain == UnitDomain::Air =>
+                {
+                    extra_weapons.push((tech_id, tech_label));
+                }
+                Some(crate::pack_rules::TechInitOrder::ExtraWeapon) | None => {}
+            }
+        }
+
+        if unit.domain == UnitDomain::Air {
+            for slot in unit.skill_slots.values() {
+                if slot.role() == crate::skills::SkillSlotRole::Extra
+                    && let crate::skills::SlotUnlock::Tech { tech } = &slot.unlock
+                    && let Some(tech_id) = ids.technology_id(unit_slug, tech)
+                {
+                    extra_weapons.push((tech_id, slug_to_display_label(tech)));
+                }
+            }
+        }
+
+        air_to_ground.sort_by_key(|(id, _)| *id);
+        extra_weapons.sort_by_key(|(id, _)| *id);
+        extra_weapons.dedup_by_key(|(id, _)| *id);
+        for (land_tech_id, land_tech_name) in &air_to_ground {
+            for (extra_weapon_tech_id, extra_weapon_tech_name) in &extra_weapons {
+                meta.landed_extra_weapon_pairs.push(LandedExtraWeaponPair {
+                    land_tech_id: *land_tech_id,
+                    land_tech_name: land_tech_name.clone(),
+                    extra_weapon_tech_id: *extra_weapon_tech_id,
+                    extra_weapon_tech_name: extra_weapon_tech_name.clone(),
+                    unit_slug: unit_slug.clone(),
+                    unit_label: unit_label.clone(),
+                });
+            }
+        }
+    }
+    meta.cloak_techs.sort_by_key(|entry| entry.tech_id);
+    meta.ground_to_air_techs.sort_by_key(|entry| entry.tech_id);
+    meta.terrain_clear_techs.sort_by_key(|entry| entry.tech_id);
+    meta.landed_extra_weapon_pairs
+        .sort_by_key(|entry| (entry.land_tech_id, entry.extra_weapon_tech_id));
+
     for (slug, specialist) in &rules.specialists {
         if specialist
             .filter
@@ -1980,6 +2062,10 @@ mod tests {
         assert_eq!(catalog.research_limit(2002), 6);
         assert_eq!(catalog.research_limit(2), 4);
         assert_eq!(catalog.default_map_id(), 1021);
+        assert_eq!(catalog.init_order().cloak_techs.len(), 1);
+        assert_eq!(catalog.init_order().ground_to_air_techs.len(), 1);
+        assert_eq!(catalog.init_order().terrain_clear_techs.len(), 1);
+        assert_eq!(catalog.init_order().landed_extra_weapon_pairs.len(), 1);
         assert_eq!(catalog.init_order().air_officers.len(), 1);
         assert!(!catalog.emp_buff_ids().is_empty());
         assert!(catalog.missile_contraption_slug().is_some());

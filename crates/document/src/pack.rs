@@ -960,6 +960,16 @@ fn load_rules_tree_from_source(
         );
     }
 
+    // Reject obsolete legacy rules/behaviors/ directory fail-closed.
+    let behaviors_dir = rules_dir.join("behaviors");
+    if source.has_dir(&behaviors_dir) || source.has_file(&behaviors_dir) {
+        return Err(format!(
+            "{}: obsolete legacy rules path {} is not supported in ModPack v2",
+            source.path().display(),
+            behaviors_dir.display()
+        ));
+    }
+
     // 1. world.json
     let world_rel = rules_dir.join("world.json");
     if source.has_file(&world_rel) {
@@ -1309,6 +1319,70 @@ mod tests {
         assert!(
             old_schema.contains("unsupported pack schema_version"),
             "{old_schema}"
+        );
+    }
+
+    #[test]
+    fn rejects_legacy_behaviors_dir_capability_and_unit_field() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+
+        let legacy_cap = PackManifest::from_json(
+            r#"{"schema_version":2,"id":"legacy_beh","version":"1.0.0","capabilities":["builtin_v2","behaviors_v2"]}"#,
+        )
+        .unwrap_err();
+        assert!(
+            legacy_cap.contains("unsupported pack capability"),
+            "{legacy_cap}"
+        );
+
+        // Overlay containing legacy rules/behaviors/ fails closed.
+        let legacy_beh_overlay = tmp.path().join("legacy_beh_overlay");
+        fs::create_dir_all(legacy_beh_overlay.join("rules/behaviors")).expect("mkdir");
+        fs::write(
+            legacy_beh_overlay.join("pack.json"),
+            r#"{"schema_version":2,"kind":"overlay","id":"legacy-beh","version":"1.0.0","extends":"reference","rules_dir":"rules"}"#,
+        )
+        .expect("write");
+        fs::write(
+            legacy_beh_overlay.join("rules/behaviors/cloak.json"),
+            r#"{"machine":{}}"#,
+        )
+        .expect("write");
+        let beh_err =
+            ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&legacy_beh_overlay])
+                .unwrap_err();
+        assert!(beh_err.contains("rules/behaviors"), "{beh_err}");
+
+        // Base pack containing legacy rules/behaviors/ also fails closed.
+        let legacy_base = tmp.path().join("legacy_beh_base");
+        fs::create_dir_all(legacy_base.join("rules/behaviors")).expect("mkdir");
+        fs::write(
+            legacy_base.join("pack.json"),
+            r#"{"schema_version":2,"kind":"pack","id":"legacy-base","version":"1.0.0"}"#,
+        )
+        .expect("write");
+        let base_beh_err = ModPack::load(&legacy_base).unwrap_err();
+        assert!(base_beh_err.contains("rules/behaviors"), "{base_beh_err}");
+
+        // Overlay injecting legacy unit behaviors[] fails closed via deny_unknown_fields.
+        let legacy_unit_beh = tmp.path().join("legacy_unit_beh");
+        fs::create_dir_all(legacy_unit_beh.join("rules/entities/units")).expect("mkdir");
+        fs::write(
+            legacy_unit_beh.join("pack.json"),
+            r#"{"schema_version":2,"kind":"overlay","id":"legacy-unit-beh","version":"1.0.0","extends":"reference","rules_dir":"rules"}"#,
+        )
+        .expect("write");
+        fs::write(
+            legacy_unit_beh.join("rules/entities/units/sniper.json"),
+            r#"{"behaviors":[]}"#,
+        )
+        .expect("write");
+        let unit_beh_err =
+            ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&legacy_unit_beh])
+                .unwrap_err();
+        assert!(
+            unit_beh_err.contains("unknown field `behaviors`"),
+            "{unit_beh_err}"
         );
     }
 
