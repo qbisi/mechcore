@@ -5,8 +5,8 @@
 # branch is held to the same pins before it is pushed. The pins are the fight
 # documents under `tests/`, each fought again by the simulator and
 # compared with what the game recorded. `xargs -0 -P "$jobs" -n 1` hands each
-# fixture path to its own `mechcore verify` process across up to 16 workers by
-# default (`min(nproc, 16)`), or `JOBS` / `MECHCORE_JOBS` workers when set.
+# fixture path to its own `mechcore verify` process across up to 48 workers by
+# default (`min(nproc, 48)`), or `JOBS` / `MECHCORE_JOBS` workers when set.
 # The checker fails after every fixture finishes if any failed. Each process
 # writes to its own files, so long reports cannot interleave. After every
 # process finishes, reports are emitted in fixture-path order and kept with
@@ -38,14 +38,14 @@ Modes:
 Environment:
   MECHCORE              Path to mechcore binary (default: target/release/mechcore)
   MECHCORE_PROFILE      Pack profile path (default: packs/mechabellum)
-  JOBS / MECHCORE_JOBS  Worker count (default: min(nproc, 16))
-  CARGO_BUILD_JOBS      Defaulted to 8 and exported if unset
+  JOBS / MECHCORE_JOBS  Worker count (default: min(nproc, 48))
+  CARGO_BUILD_JOBS      Defaulted to 24 and exported if unset
   RUSTFLAGS             Defaulted to '-C linker-features=-lld' and exported if unset
   FIXTURE_REPORT_DIR    Output directory for run reports (default: work/check/fixtures)
 EOF
 }
 
-export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-8}"
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-24}"
 export RUSTFLAGS="${RUSTFLAGS:--C linker-features=-lld}"
 bin=${MECHCORE:-target/release/mechcore}
 pack=${MECHCORE_PROFILE:-packs/mechabellum}
@@ -139,8 +139,8 @@ else
     case "$jobs" in
         ''|*[!0-9]*) jobs=1 ;;
     esac
-    if [ "$jobs" -gt 16 ]; then
-        jobs=16
+    if [ "$jobs" -gt 48 ]; then
+        jobs=48
     fi
 fi
 case "$jobs" in
