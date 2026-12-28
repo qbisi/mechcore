@@ -1110,7 +1110,16 @@ pub struct InterceptSpec {
 }
 
 impl InterceptSpec {
-    fn validate(&self, who: &str) -> Result<(), String> {
+    /// Validates finite Q32.32 quantization and semantic bounds for an
+    /// interception profile.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first violated invariant.
+    pub fn validate(&self, who: &str) -> Result<(), String> {
+        if self.attack <= 0 {
+            return Err(format!("{who}.attack must be > 0"));
+        }
         for (name, v) in [
             ("range_min", self.range_min),
             ("range_max", self.range_max),
@@ -1124,6 +1133,39 @@ impl InterceptSpec {
             ("probability", self.probability),
         ] {
             decimal_to_q32_trunc(v).map_err(|e| format!("{who}.{name}: {e}"))?;
+        }
+        if self.range_min < 0.0 {
+            return Err(format!("{who}.range_min must be >= 0"));
+        }
+        if self.range_max <= self.range_min {
+            return Err(format!("{who}.range_max must be > range_min"));
+        }
+        if self.prepare_time < 0.0 {
+            return Err(format!("{who}.prepare_time must be >= 0"));
+        }
+        if self.interval <= 0.0 {
+            return Err(format!("{who}.interval must be > 0"));
+        }
+        if self.interval < self.prepare_time {
+            return Err(format!("{who}.interval must be >= prepare_time"));
+        }
+        if self.cooling_time < 0.0 {
+            return Err(format!("{who}.cooling_time must be >= 0"));
+        }
+        if self.rise_interval <= 0.0 {
+            return Err(format!("{who}.rise_interval must be > 0"));
+        }
+        if !(0.0..=1.0).contains(&self.decline) {
+            return Err(format!("{who}.decline must be in [0, 1]"));
+        }
+        if !(0.0..=1.0).contains(&self.lower_limit) || self.lower_limit <= 0.0 {
+            return Err(format!("{who}.lower_limit must be in (0, 1]"));
+        }
+        if !(0.0..=1.0).contains(&self.rise) {
+            return Err(format!("{who}.rise must be in [0, 1]"));
+        }
+        if !(0.0..=1.0).contains(&self.probability) {
+            return Err(format!("{who}.probability must be in [0, 1]"));
         }
         Ok(())
     }
@@ -1578,6 +1620,8 @@ pub struct StatModifiersEffect {
     pub projectile_life_rate: Option<ScalarOrByLevel<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flank_travel_time_rate: Option<ScalarOrByLevel<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mine_damage_rate: Option<ScalarOrByLevel<f64>>,
 }
 
 /// Target selection priority policy applied by [`TargetingRuleEffect`].
@@ -1974,6 +2018,39 @@ impl SquadLinkEffect {
     }
 }
 
+/// Unit anti-missile interception capability (`type: "intercept_missile"`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InterceptMissileEffect {
+    #[serde(flatten)]
+    pub intercept: InterceptSpec,
+    /// Number of independent interception weapon slots on the unit (default 1).
+    #[serde(default = "default_one_u32", skip_serializing_if = "is_one_u32")]
+    pub weapon_count: u32,
+    /// When `true`, acquiring an interception lock preempts and locks the unit's
+    /// main attack skill until the interception slot returns to idle.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub preemptive: bool,
+}
+
+impl InterceptMissileEffect {
+    /// Validates the embedded interception profile and weapon slot count.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first violated invariant.
+    pub fn validate(&self, who: &str) -> Result<(), String> {
+        self.intercept
+            .validate(&format!("{who}.intercept_missile"))?;
+        if self.weapon_count == 0 || self.weapon_count > 64 {
+            return Err(format!(
+                "{who}: intercept_missile weapon_count must be in 1..=64"
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Unified orthogonal combat & deployment effect primitive (`skills.md`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -1991,6 +2068,7 @@ pub enum Effect {
     },
     DamageRule(DamageRuleEffect),
     SquadLink(SquadLinkEffect),
+    InterceptMissile(InterceptMissileEffect),
     Behavior(BehaviorEffect),
 }
 
@@ -2039,6 +2117,7 @@ impl StatModifiersEffect {
             ),
             ("projectile_life_rate", &self.projectile_life_rate),
             ("flank_travel_time_rate", &self.flank_travel_time_rate),
+            ("mine_damage_rate", &self.mine_damage_rate),
         ] {
             if let Some(src) = value {
                 validate_scalar_or_by_level_f64(who, field, src)?;
@@ -2156,6 +2235,7 @@ impl Effect {
             Self::DeploymentTrait { .. } => Ok(()),
             Self::DamageRule(rule) => rule.validate(who),
             Self::SquadLink(link) => link.validate(who),
+            Self::InterceptMissile(intercept) => intercept.validate(who),
             Self::Behavior(behavior) => behavior.compile(who, templates).map(|_| ()),
         }
     }
@@ -3361,6 +3441,9 @@ mod tests {
             r#"{"type":"targeting_rule","air_range_add":30,"air_score_offset":-30,"air_damage_rate":0.9,"inverse_lock_target":true,"priority":"highest_life"}"#,
             r#"{"type":"sweep_override","perpendicular":false,"reverse":true,"disable_direction_change":true,"length_add":10,"width_add":2}"#,
             r#"{"type":"deployment_trait","trait":"rvo_team_group"}"#,
+            r#"{"type":"intercept_missile","attack":55000,"range_min":25,"range_max":150,"prepare_time":0.1,"interval":0.1,"cooling_time":0,"rise_interval":0.1,"decline":0.05,"lower_limit":0.3,"rise":0.001,"probability":1,"weapon_count":4}"#,
+            r#"{"type":"intercept_missile","attack":21067,"range_min":25,"range_max":150,"prepare_time":0.2,"interval":0.4,"cooling_time":0,"rise_interval":0.1,"decline":0.08,"lower_limit":0.4,"rise":0.001,"probability":1,"preemptive":true}"#,
+            r#"{"type":"stat_modifiers","mine_damage_rate":2}"#,
             r#"{"type":"behavior","initial":"spread","states":{"spread":{"overlays":[{"type":"rvo_team_radius","radius":3.4}]},"engaged":{}},"transitions":[{"from":"spread","on":"on_post_move","guard":{"kind":"lock_target_edge_distance","op":"le","value":25},"to":"engaged"}]}"#,
         ];
         for raw in cases {
@@ -3479,6 +3562,34 @@ mod tests {
             r#"{"type":"squad_link","link_distance":25,"max_group_size":1,"mode":{"kind":"share_damage"}}"#,
             r#"{"type":"squad_link","link_distance":35,"max_group_size":2,"mode":{"kind":"scale_damage","damage_rate_per_link":0.0}}"#,
             r#"{"type":"squad_link","link_distance":35,"max_group_size":2,"mode":{"kind":"scale_damage","damage_rate_per_link":1e-12}}"#,
+        ];
+        for json in invalid_cases {
+            let effect = parse_effect(json);
+            assert!(effect.validate("test").is_err(), "should reject {json}");
+        }
+    }
+
+    #[test]
+    fn intercept_missile_validates_bounds_and_rejects_invalid_configs() {
+        let valid = parse_effect(
+            r#"{"type":"intercept_missile","attack":55000,"range_min":25,"range_max":150,"prepare_time":0.1,"interval":0.1,"cooling_time":0,"rise_interval":0.1,"decline":0.05,"lower_limit":0.3,"rise":0.001,"probability":1}"#,
+        );
+        assert!(valid.validate("test").is_ok());
+
+        let invalid_cases = [
+            // Non-positive attack.
+            r#"{"type":"intercept_missile","attack":0,"range_min":25,"range_max":150,"prepare_time":0.1,"interval":0.1,"cooling_time":0,"rise_interval":0.1,"decline":0.05,"lower_limit":0.3,"rise":0.001,"probability":1}"#,
+            // Inverted range.
+            r#"{"type":"intercept_missile","attack":55000,"range_min":150,"range_max":150,"prepare_time":0.1,"interval":0.1,"cooling_time":0,"rise_interval":0.1,"decline":0.05,"lower_limit":0.3,"rise":0.001,"probability":1}"#,
+            // Interval shorter than prepare_time.
+            r#"{"type":"intercept_missile","attack":55000,"range_min":25,"range_max":150,"prepare_time":0.2,"interval":0.1,"cooling_time":0,"rise_interval":0.1,"decline":0.05,"lower_limit":0.3,"rise":0.001,"probability":1}"#,
+            // Zero rise_interval.
+            r#"{"type":"intercept_missile","attack":55000,"range_min":25,"range_max":150,"prepare_time":0.1,"interval":0.1,"cooling_time":0,"rise_interval":0,"decline":0.05,"lower_limit":0.3,"rise":0.001,"probability":1}"#,
+            // Out-of-range lower_limit / probability.
+            r#"{"type":"intercept_missile","attack":55000,"range_min":25,"range_max":150,"prepare_time":0.1,"interval":0.1,"cooling_time":0,"rise_interval":0.1,"decline":0.05,"lower_limit":0,"rise":0.001,"probability":1}"#,
+            r#"{"type":"intercept_missile","attack":55000,"range_min":25,"range_max":150,"prepare_time":0.1,"interval":0.1,"cooling_time":0,"rise_interval":0.1,"decline":0.05,"lower_limit":0.3,"rise":0.001,"probability":1.5}"#,
+            // Zero weapon_count.
+            r#"{"type":"intercept_missile","attack":55000,"range_min":25,"range_max":150,"prepare_time":0.1,"interval":0.1,"cooling_time":0,"rise_interval":0.1,"decline":0.05,"lower_limit":0.3,"rise":0.001,"probability":1,"weapon_count":0}"#,
         ];
         for json in invalid_cases {
             let effect = parse_effect(json);

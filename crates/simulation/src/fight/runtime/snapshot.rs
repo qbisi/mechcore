@@ -167,6 +167,7 @@ pub(in crate::fight) fn recorded_machine_state(
         skill::SkillState::Attack(_) => SkillMachineState::Attack,
         skill::SkillState::Cooling { .. } => SkillMachineState::Cooling,
         skill::SkillState::Reloading { .. } => SkillMachineState::Reloading,
+        skill::SkillState::Lock => SkillMachineState::Lock,
     }
 }
 

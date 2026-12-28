@@ -26,8 +26,10 @@ pub(in crate::fight) struct RvoState {
     /// Static per-unit RVO avoidance group (`unit_id -> unit_type_id`) for
     /// non-travelling units carrying `DeploymentTraitKind::RvoTeamGroup`.
     pub(in crate::fight) team_groups: BTreeMap<u64, i32>,
-    /// RVO collider priority of every deployed structure, keyed by building ID.
+    /// RVO collider priority of every deployed fortification structure, keyed by building ID.
     pub(in crate::fight) construction_colliders: BTreeMap<u64, i32>,
+    /// RVO collider priority of every deployed interceptor contraption, keyed by building ID.
+    pub(in crate::fight) interceptor_colliders: BTreeMap<u64, i32>,
     /// Blocking fortification structures passable by friendly units in RVO.
     pub(in crate::fight) passable_constructions: BTreeSet<u64>,
     /// Neutral map crystals in creation order. Priority-1 crystals stay
@@ -49,6 +51,7 @@ impl RvoState {
         initial_units: Vec<u64>,
         team_groups: BTreeMap<u64, i32>,
         construction_colliders: BTreeMap<u64, i32>,
+        interceptor_colliders: BTreeMap<u64, i32>,
         passable_constructions: BTreeSet<u64>,
         map_crystals: Vec<MapCrystal>,
     ) -> Self {
@@ -60,6 +63,7 @@ impl RvoState {
             teams: Vec::new(),
             team_groups,
             construction_colliders,
+            interceptor_colliders,
             passable_constructions,
             map_crystals,
             initial_units,
@@ -399,10 +403,11 @@ impl Simulation {
                 priority: Q32_ONE,
             };
         let building_agent = |building: &BuildingState| {
-            let construction = self
+            let deployed_priority = self
                 .rvo
                 .construction_colliders
                 .get(&building.building_id)
+                .or_else(|| self.rvo.interceptor_colliders.get(&building.building_id))
                 .copied();
             // Buildings torn down on defeat stay in the RVO solve for the
             // current tick until deferred death cleanup deactivates them next tick.
@@ -411,10 +416,10 @@ impl Simulation {
                     .ending
                     .torn_down_buildings
                     .contains(&building.building_id);
-            if !standing || !(rvo_collides(building) || construction.is_some()) {
+            if !standing || !(rvo_collides(building) || deployed_priority.is_some()) {
                 return None;
             }
-            let (layer, collides_with) = construction.map_or(
+            let (layer, collides_with) = deployed_priority.map_or(
                 (tower_layer, tower_collides_with),
                 immovable_rvo_collision_masks,
             );
@@ -431,26 +436,49 @@ impl Simulation {
                     .contains(&building.building_id),
             ))
         };
-        // Populate immovable agents in activation order: per team (towers, then
-        // deployed structures sorted spatially), then neutral map crystals.
+        // Populate immovable agents in activation order: per team (towers,
+        // deployed fortification structures sorted spatially, then interceptor
+        // contraptions in a separate non-passable pass), then neutral crystals.
         let mut teams = std::mem::take(&mut self.rvo.teams);
         teams.clear();
         teams.extend(self.buildings.iter().map(|building| building.team_id));
         teams.sort_unstable();
         teams.dedup();
         for &team in &teams {
-            let (constructions, towers): (Vec<_>, Vec<_>) = self
+            let mut towers = Vec::new();
+            let mut constructions = Vec::new();
+            let mut interceptors = Vec::new();
+            for building in self
                 .buildings
                 .iter()
                 .filter(|building| building.team_id == team)
-                .partition(|building| {
-                    self.rvo
-                        .construction_colliders
-                        .contains_key(&building.building_id)
-                });
+            {
+                if self
+                    .rvo
+                    .construction_colliders
+                    .contains_key(&building.building_id)
+                {
+                    constructions.push(building);
+                } else if self
+                    .rvo
+                    .interceptor_colliders
+                    .contains_key(&building.building_id)
+                {
+                    interceptors.push(building);
+                } else {
+                    towers.push(building);
+                }
+            }
             agents.extend(towers.into_iter().filter_map(building_agent));
             agents.extend(
                 deploy::sort_by_actor_comparer(constructions.iter().copied(), |building| {
+                    ((), building.position.z, building.position.x)
+                })
+                .into_iter()
+                .filter_map(building_agent),
+            );
+            agents.extend(
+                deploy::sort_by_actor_comparer(interceptors.iter().copied(), |building| {
                     ((), building.position.z, building.position.x)
                 })
                 .into_iter()

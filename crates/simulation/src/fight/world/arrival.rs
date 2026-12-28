@@ -199,6 +199,7 @@ impl Simulation {
             self.rvo.new_agents.insert(unit_id);
             self.rvo.added_units.push(unit_id);
             self.exit_travel(unit_id);
+            self.on_interceptor_unit_arrived(unit_id);
             self.on_behaviors_unit_arrived(unit_id)?;
         }
         Ok(())

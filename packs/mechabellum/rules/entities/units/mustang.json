@@ -79,7 +79,23 @@
     },
     "missile_interceptor": {
       "supply": 200,
-      "deferred": true
+      "effects": [
+        {
+          "type": "intercept_missile",
+          "attack": 21067,
+          "range_min": 25,
+          "range_max": 150,
+          "prepare_time": 0.2,
+          "interval": 0.4,
+          "cooling_time": 0,
+          "rise_interval": 0.1,
+          "decline": 0.08,
+          "lower_limit": 0.4,
+          "rise": 0.001,
+          "probability": 1,
+          "preemptive": true
+        }
+      ]
     },
     "range_enhancement": {
       "supply": 300,

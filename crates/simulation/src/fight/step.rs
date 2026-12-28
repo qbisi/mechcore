@@ -157,7 +157,8 @@ impl Simulation {
         }
         // Pre-core subsystems in deterministic tick order:
         self.step_pre_step_behaviors()?;
-        // Future hooks: periodic buff sources, commander powers, mines.
+        // Future hooks: periodic buff sources, commander powers.
+        self.step_missiles(&mut events)?;
         self.update_translations(step, &mut events)?;
         // Future hook: carried shield recovery.
         self.update_squad_links()?;
@@ -243,9 +244,10 @@ impl Simulation {
         }
         let naturally_finished_before_projectiles = self.naturally_finished();
         self.step_projectiles(&mut events)?;
-        // Post-projectile arrivals and deferred lifecycle hooks:
-        // Future hook: interceptors before arrival, then post-deployment
-        // behaviors, support-unit production, death explosions/summons, rebirths.
+        // Post-projectile interceptions, arrivals, and deferred lifecycle hooks:
+        self.step_interceptors(&mut events)?;
+        // Future hooks: post-deployment behaviors, support-unit production,
+        // death explosions/summons, rebirths.
         self.step_super_deployment()?;
         self.finish_crystal_deaths();
         // Run per-actor death cleanup in shared death order (including towers).
@@ -263,6 +265,7 @@ impl Simulation {
             match dead_actor {
                 FightActorRef::Building(building_id) => {
                     self.lose_tower(building_id)?;
+                    self.on_interceptor_building_dead(building_id);
                 }
                 FightActorRef::Unit(unit_id) => {
                     let actor = &self.actors[&unit_id];
@@ -284,6 +287,7 @@ impl Simulation {
                     self.on_damage_rules_unit_dead(unit_id);
                     self.on_squad_link_unit_dead(unit_id)?;
                     self.on_behaviors_unit_dead(unit_id)?;
+                    self.on_interceptor_unit_dead(unit_id);
                     self.super_deployment_on_dead(unit_id);
                     // Stop control beams owned by the dead unit so targets
                     // release their translation entries on this tick.
@@ -321,6 +325,9 @@ impl Simulation {
         for building in self.buildings.iter_mut().filter(|building| {
             towers_fall
                 && building_alive(building)
+                && !self
+                    .interceptors
+                    .is_interceptor_building(building.building_id)
                 && team_alive_counts
                     .get(&building.team_id)
                     .is_some_and(|alive_count| *alive_count == 0)
@@ -594,10 +601,13 @@ impl Simulation {
         self.score_the_fight()
     }
 
-    /// Surviving contraption deployment indices retained at battle end.
-    /// Future hook: mines, shields, and interceptors return surviving indices here.
-    fn retained_contraptions(_team: u32) -> Vec<i32> {
-        Vec::new()
+    /// Surviving contraption deployment indices retained at battle end
+    /// (untriggered sentry missiles and standing interceptor contraptions).
+    fn retained_contraptions(&self, team: u32) -> Vec<i32> {
+        let mut retained = self.missiles.retained_indices(team);
+        retained.extend(self.interceptors.retained_indices(team, &self.buildings));
+        retained.sort_unstable();
+        retained
     }
 
     pub(in crate::fight) fn settlement(&self) -> Result<mechcore_mcfr::Settlement> {
@@ -612,9 +622,8 @@ impl Simulation {
                 .iter()
                 .enumerate()
                 .map(|(team, score)| mechcore_mcfr::TeamSettlement {
-                    retained_contraptions: Self::retained_contraptions(
-                        u32::try_from(team).expect("a fight has two teams"),
-                    ),
+                    retained_contraptions: self
+                        .retained_contraptions(u32::try_from(team).expect("a fight has two teams")),
                     score: *score,
                     team_id: u32::try_from(team).expect("a fight has two teams"),
                 })

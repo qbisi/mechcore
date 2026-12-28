@@ -13,12 +13,18 @@ use crate::{
     Error, Result,
     data::{Channel, Entry, ExperienceRate, Stats},
     modifier::{
-        BoundBehavior, BoundDamageRule, BoundSquadLink, CompiledSquadLinkMode, UnitRuntimeTraits,
+        BoundBehavior, BoundDamageRule, BoundSquadLink, BoundUnitInterceptor,
+        CompiledSquadLinkMode, UnitRuntimeTraits,
     },
     rules::{UnitConfig, UnitConfigs},
 };
 
+mod contraptions;
 mod structures;
+pub(crate) use contraptions::{
+    CompiledContraption, CompiledContraptionBuff, CompiledInterceptorContraption,
+    CompiledMissileContraption, ContraptionConfigs,
+};
 pub(crate) use structures::{StructureBlock, StructureConfigs};
 
 #[derive(Debug, Clone)]
@@ -62,6 +68,10 @@ pub(crate) struct CompiledLayout {
     pub(crate) placement_traits: BTreeMap<usize, UnitRuntimeTraits>,
     /// Deployed fortification structure blocks across both sides.
     pub(crate) structures: Vec<StructureBlock>,
+    /// Deployed sentry missile contraptions across both sides, in layout order.
+    pub(crate) missiles: Vec<CompiledMissileContraption>,
+    /// Deployed missile interceptor contraptions across both sides, in layout order.
+    pub(crate) interceptors: Vec<CompiledInterceptorContraption>,
     /// `(team, formation_index)` pairs of formations persisting from earlier rounds.
     pub(crate) legacy: BTreeSet<(u32, i32)>,
     /// `(team, formation_index)` pairs of officer-delivered formations.
@@ -80,6 +90,9 @@ pub(crate) struct CompiledLayout {
     /// Per-formation bound proximity squad-link rules keyed by
     /// `(team, formation_index)` (populated only for formations with links).
     pub(crate) squad_links: BTreeMap<(u32, i32), Vec<BoundSquadLink>>,
+    /// Per-formation bound unit anti-missile interception capabilities keyed by
+    /// `(team, formation_index)` (populated only for formations with interceptors).
+    pub(crate) unit_interceptors: BTreeMap<(u32, i32), Vec<BoundUnitInterceptor>>,
     /// Per-formation bound L3 combat behavior machines keyed by
     /// `(team, formation_index)` (populated only for formations with behaviors).
     pub(crate) behaviors: BTreeMap<(u32, i32), Vec<BoundBehavior>>,
@@ -94,6 +107,8 @@ impl CompiledLayout {
             placements,
             placement_traits: BTreeMap::new(),
             structures: Vec::new(),
+            missiles: Vec::new(),
+            interceptors: Vec::new(),
             legacy: BTreeSet::new(),
             delivered: BTreeSet::new(),
             travel_time_rates: BTreeMap::new(),
@@ -103,6 +118,7 @@ impl CompiledLayout {
                 .default_map_id(),
             damage_rules: BTreeMap::new(),
             squad_links: BTreeMap::new(),
+            unit_interceptors: BTreeMap::new(),
             behaviors: BTreeMap::new(),
         }
     }
@@ -210,6 +226,50 @@ impl Refusals {
     }
 }
 
+fn compile_side_structures_and_contraptions(
+    (side_name, team): (&str, u32),
+    side: &SidePlan,
+    catalog: &crate::SimulationCatalog,
+    structures: &mut Vec<StructureBlock>,
+    missiles: &mut Vec<CompiledMissileContraption>,
+    interceptors: &mut Vec<CompiledInterceptorContraption>,
+    refused: &mut Refusals,
+) {
+    for (group, construction) in side.constructions.iter().enumerate() {
+        if let Some(blocks) = refused.hold(
+            catalog
+                .config
+                .structures
+                .blocks(team, group, construction)
+                .map_err(|error| error.context(format!("side {side_name}"))),
+        ) {
+            structures.extend(blocks);
+        }
+    }
+    let mine_damage_rate = refused
+        .hold(
+            catalog
+                .modifiers
+                .mine_damage_rate(&side.techs.officers)
+                .map_err(|error| error.context(format!("side {side_name}"))),
+        )
+        .unwrap_or(0);
+    for contraption in &side.contraptions {
+        if let Some(compiled) = refused.hold(
+            catalog
+                .config
+                .contraptions
+                .compile_contraption(team, contraption, mine_damage_rate)
+                .map_err(|error| error.context(format!("side {side_name}"))),
+        ) {
+            match compiled {
+                CompiledContraption::Missile(missile) => missiles.push(missile),
+                CompiledContraption::Interceptor(interceptor) => interceptors.push(interceptor),
+            }
+        }
+    }
+}
+
 fn compile_plan_with_units(
     plan: &mechcore_document::Plan,
     units: &UnitConfigs,
@@ -220,10 +280,13 @@ fn compile_plan_with_units(
     let mut placements = Vec::new();
     let mut placement_traits = BTreeMap::new();
     let mut structures = Vec::new();
+    let mut missiles = Vec::new();
+    let mut interceptors = Vec::new();
     let mut travel_time_rates = BTreeMap::new();
     let mut tower_levels = BTreeMap::new();
     let mut damage_rules = BTreeMap::new();
     let mut squad_links = BTreeMap::new();
+    let mut unit_interceptors = BTreeMap::new();
     let mut behaviors = BTreeMap::new();
 
     for (name, team, side) in sides {
@@ -263,6 +326,9 @@ fn compile_plan_with_units(
                 if !compiled.squad_links.is_empty() {
                     squad_links.insert(key, compiled.squad_links);
                 }
+                if !compiled.unit_interceptors.is_empty() {
+                    unit_interceptors.insert(key, compiled.unit_interceptors);
+                }
                 if !compiled.behaviors.is_empty() {
                     behaviors.insert(key, compiled.behaviors);
                 }
@@ -273,17 +339,15 @@ fn compile_plan_with_units(
             }
         }
 
-        for (group, construction) in side.constructions.iter().enumerate() {
-            if let Some(blocks) = refused.hold(
-                catalog
-                    .config
-                    .structures
-                    .blocks(team, group, construction)
-                    .map_err(|error| error.context(format!("side {name}"))),
-            ) {
-                structures.extend(blocks);
-            }
-        }
+        compile_side_structures_and_contraptions(
+            (name, team),
+            side,
+            catalog,
+            &mut structures,
+            &mut missiles,
+            &mut interceptors,
+            &mut refused,
+        );
 
         if let Some(levels) = refused.hold(tower_strengthen_levels(side)) {
             tower_levels.insert(team, levels);
@@ -300,6 +364,8 @@ fn compile_plan_with_units(
             placements,
             placement_traits,
             structures,
+            missiles,
+            interceptors,
             legacy: formations_of(&side_plans, mechcore_document::UnitSource::Legacy),
             delivered: formations_of(&side_plans, mechcore_document::UnitSource::Delivered),
             travel_time_rates,
@@ -309,6 +375,7 @@ fn compile_plan_with_units(
                 .unwrap_or_else(|| catalog.document.default_map_id()),
             damage_rules,
             squad_links,
+            unit_interceptors,
             behaviors,
         },
     ))
@@ -355,12 +422,6 @@ fn refuse_deferred_side_features(
     if !side.battle_skills.is_empty() {
         refused.push(format!(
             "side {side_name} uses battle skills (powers), which are not enabled \
-             in this simulator stage"
-        ));
-    }
-    if !side.contraptions.is_empty() {
-        refused.push(format!(
-            "side {side_name} uses contraptions, which are not enabled \
              in this simulator stage"
         ));
     }
@@ -417,6 +478,7 @@ struct CompiledFormation {
     traits: UnitRuntimeTraits,
     damage_rules: Vec<BoundDamageRule>,
     squad_links: Vec<BoundSquadLink>,
+    unit_interceptors: Vec<BoundUnitInterceptor>,
     behaviors: Vec<BoundBehavior>,
 }
 
@@ -460,6 +522,7 @@ fn compile_formation(
     let mut traits = UnitRuntimeTraits::default();
     let mut damage_rules = Vec::new();
     let mut squad_links = Vec::new();
+    let mut unit_interceptors = Vec::new();
     let mut behaviors = Vec::new();
 
     // Preserve exact overlay insertion order: specialists (incl. expanded
@@ -490,6 +553,7 @@ fn compile_formation(
                 &mut traits,
                 &mut damage_rules,
                 &mut squad_links,
+                &mut unit_interceptors,
                 &mut behaviors,
             )
             .map_err(|error| error.context(format!("side {side_name}"))),
@@ -625,6 +689,7 @@ fn compile_formation(
         traits,
         damage_rules,
         squad_links,
+        unit_interceptors,
         behaviors,
     })
 }
@@ -754,14 +819,14 @@ red:
     }
 
     /// Economy-only specialists write no overlays, combat specialists and chain
-    /// blueprints apply stat modifiers, and contraption-stat specialists still
-    /// fail closed.
+    /// blueprints apply stat modifiers, `advanced_missile_device` scales
+    /// missile contraption damage, and still-deferred specialists fail closed.
     #[test]
     fn specialists_and_chain_blueprints_compile_while_contraption_specialists_refuse() {
         let catalog = crate::SimulationCatalog::test_mechabellum();
         let _scope = mechcore_document::CompiledCatalog::enter_scope(&catalog.document);
-        // 102 supported specialists (42 economy + 60 combat) + 4 chain facility upgrades.
-        assert_eq!(catalog.modifiers.supported_specialists().len(), 106);
+        // 103 supported specialists (42 economy + 61 combat/tactical) + 4 chain facility upgrades.
+        assert_eq!(catalog.modifiers.supported_specialists().len(), 107);
 
         for noop in ["supply_specialist", "equipment_expansion"] {
             let value = LAYOUT.replace(
@@ -779,11 +844,15 @@ red:
         let layout = compile_default(&combat).unwrap();
         assert_eq!(layout.placements[0].corrections.len(), 2);
 
-        for deferred in [
-            "advanced_shield_device",
-            "advanced_missile_device",
-            "berserk_rhino",
-        ] {
+        let missile_boost = LAYOUT.replace(
+            "blue:\n  units:",
+            "blue:\n  officers: [advanced_missile_device]\n  contraptions: [{name: missile, index: 0, position: {x: 0, y: -100}}]\n  units:",
+        );
+        let boosted = compile_default(&missile_boost).unwrap();
+        assert_eq!(boosted.missiles.len(), 1);
+        assert_eq!(boosted.missiles[0].damage, 15_000);
+
+        for deferred in ["advanced_shield_device", "berserk_rhino"] {
             let value = LAYOUT.replace(
                 "blue:\n  units:",
                 &format!("blue:\n  officers: [{deferred}]\n  units:"),
@@ -869,10 +938,11 @@ red:
                 != base.lock_target(rules.attack.lock_target, rules.attack.lock_target)
     }
 
-    /// Every one of the 124 supported unit technologies (73 Phase 3 + 25 Track
-    /// 4B + 26 Track 4A) compiles cleanly, modifies derived stats, exp rate,
-    /// runtime traits, reactive damage rules, or squad links, and runs a
-    /// deterministic combat simulation without error.
+    /// Every one of the 128 supported unit technologies (73 Phase 3 + 25 Track
+    /// 4B + 26 Track 4A + 4 Track 5B) compiles cleanly, modifies derived stats,
+    /// exp rate, runtime traits, reactive damage rules, squad links, unit
+    /// interceptors, or behaviors, and runs a deterministic combat simulation
+    /// without error.
     #[test]
     fn all_supported_unit_technologies_compile_and_modify_stats() {
         let catalog = crate::SimulationCatalog::test_mechabellum();
@@ -881,8 +951,8 @@ red:
         let supported = catalog.modifiers.supported_technologies();
         assert_eq!(
             supported.len(),
-            124,
-            "expected 73 Phase 3 + 25 Track 4B + 26 Track 4A technologies"
+            128,
+            "expected 73 Phase 3 + 25 Track 4B + 26 Track 4A + 4 Track 5B technologies"
         );
         let high_explosive_count = supported
             .iter()
@@ -903,11 +973,13 @@ red:
                 mut traits,
                 mut damage_rules,
                 mut squad_links,
+                mut unit_interceptors,
                 mut behaviors,
             ) = (
                 Vec::new(),
                 ExperienceRate::default(),
                 UnitRuntimeTraits::default(),
+                Vec::new(),
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
@@ -924,6 +996,7 @@ red:
                     &mut traits,
                     &mut damage_rules,
                     &mut squad_links,
+                    &mut unit_interceptors,
                     &mut behaviors,
                 )
                 .unwrap_or_else(|err| panic!("{unit_slug}.{tech_slug} failed to apply: {err}"));
@@ -938,10 +1011,11 @@ red:
                 || !traits.is_empty()
                 || !damage_rules.is_empty()
                 || !squad_links.is_empty()
+                || !unit_interceptors.is_empty()
                 || !behaviors.is_empty();
             assert!(
                 changed,
-                "{unit_slug}.{tech_slug} did not change any derived stat, exp rate, trait, rule, link, or behavior"
+                "{unit_slug}.{tech_slug} did not change any derived stat, exp rate, trait, rule, link, interceptor, or behavior"
             );
 
             // Also verify level-2 per-level curves stay valid.
@@ -956,6 +1030,7 @@ red:
                     &mut lv2_corrections,
                     &mut ExperienceRate::default(),
                     &mut UnitRuntimeTraits::default(),
+                    &mut Vec::new(),
                     &mut Vec::new(),
                     &mut Vec::new(),
                     &mut Vec::new(),
@@ -1087,10 +1162,10 @@ red:
                 ),
             ),
             (
-                "contraptions",
+                "shield_contraption",
                 LAYOUT.replace(
                     "blue:\n  units:",
-                    "blue:\n  contraptions: [{name: missile, index: 0, position: {x: 0, y: -100}}]\n  units:",
+                    "blue:\n  contraptions: [{name: shield, index: 0, position: {x: 0, y: -100}}]\n  units:",
                 ),
             ),
             (
@@ -1098,13 +1173,6 @@ red:
                 LAYOUT.replace(
                     "blue:\n  units:",
                     "blue:\n  officers: [advanced_shield_device]\n  units:",
-                ),
-            ),
-            (
-                "mine_damage_rate_specialist",
-                LAYOUT.replace(
-                    "blue:\n  units:",
-                    "blue:\n  officers: [advanced_missile_device]\n  units:",
                 ),
             ),
             (

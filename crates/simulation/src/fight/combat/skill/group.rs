@@ -185,7 +185,7 @@ impl Simulation {
                             .enter(SkillState::Idle { ready_step: None });
                     }
                 }
-                SkillState::Reloading { .. } => {}
+                SkillState::Reloading { .. } | SkillState::Lock => {}
             }
             self.settle_group_slot(main, slot, before, step, body_rotation_q32);
         }

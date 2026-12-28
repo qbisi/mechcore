@@ -403,6 +403,7 @@ pub(crate) struct SimulationConfig {
     pub(crate) game_build: String,
     pub(crate) units: UnitConfigs,
     pub(crate) structures: crate::layout::StructureConfigs,
+    pub(crate) contraptions: crate::layout::ContraptionConfigs,
     pub(crate) towers: TowersConfig,
     pub(crate) maps: MapsConfig,
     pub(crate) super_deployment: SuperDeploymentConfig,
@@ -499,11 +500,13 @@ impl SimulationConfig {
         let maps = MapsConfig::from_document(doc, &towers)?;
         let units = UnitConfigs::from_document(doc)?;
         let structures = crate::layout::StructureConfigs::from_document(doc)?;
+        let contraptions = crate::layout::ContraptionConfigs::from_document(doc)?;
         let super_deployment = SuperDeploymentConfig::from_document(doc)?;
         Ok(Self {
             game_build: doc.build.clone(),
             units,
             structures,
+            contraptions,
             towers,
             maps,
             super_deployment,
@@ -1228,6 +1231,16 @@ impl AttackConfig {
             unreachable!("projectile life requires the projectile attack path")
         };
         max_life.max(1)
+    }
+
+    pub(crate) fn projectile_interceptible(&self) -> bool {
+        matches!(
+            self.path,
+            AttackPath::Projectile {
+                interceptible: true,
+                ..
+            }
+        )
     }
 
     pub(crate) fn projectile_count(&self) -> u32 {

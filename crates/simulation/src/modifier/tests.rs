@@ -500,6 +500,7 @@ fn reference_targeting_rule_air_toggle_and_keep_work() {
                 &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
+                &mut Vec::new(),
             )
             .unwrap();
         sim.modifiers
@@ -565,6 +566,7 @@ fn reference_targeting_rule_domain_bias_favors_air_target() {
             &mut entries,
             &mut exp,
             &mut traits,
+            &mut Vec::new(),
             &mut Vec::new(),
             &mut Vec::new(),
             &mut Vec::new(),
@@ -870,6 +872,7 @@ red:
             &mut Vec::new(),
             &mut Vec::new(),
             &mut Vec::new(),
+            &mut Vec::new(),
         )
         .unwrap();
     assert_eq!(
@@ -1065,5 +1068,406 @@ red:
     assert_eq!(
         hits_in_first_sweep("  techs: {guardian: [line_sweep]}\n"),
         2
+    );
+}
+
+#[test]
+fn reference_contraption_missile_scaling_buff_retention_and_shield_refusal() {
+    use mechcore_mcfr::{EventPayload, Recording};
+
+    let mut pack = load_reference_pack();
+    std::sync::Arc::make_mut(&mut pack.rules)
+        .specialists
+        .insert(
+            "boosted_mines".to_owned(),
+            pack_rules::SpecialistSpec {
+                opening_core_hp: None,
+                card: None,
+                economy: None,
+                filter: None,
+                deferred: false,
+                effects: vec![pack_rules::Effect::StatModifiers(
+                    pack_rules::StatModifiersEffect {
+                        mine_damage_rate: Some(pack_rules::ScalarOrByLevel::Scalar(2.0)),
+                        ..pack_rules::StatModifiersEffect::default()
+                    },
+                )],
+            },
+        );
+    let sim = SimulationCatalog::from_pack(&pack).expect("reference pack compiles");
+
+    let run_case = |specialist_line: &str| {
+        let yaml = format!(
+            "kind: layout\nround: 1\nseed: 42\nblue:\n{specialist_line}  units: [{{name: sniper, index: 0, position: {{x: 0, y: -150}}}}]\n  contraptions:\n  - {{name: missile, index: 0, position: {{x: -5, y: -10}}}}\n  - {{name: missile, index: 1, position: {{x: 5, y: -10}}}}\n  - {{name: missile, index: 2, position: {{x: -150, y: -180}}}}\nred:\n  units: [{{name: guardian, index: 0, position: {{x: 0, y: -30}}}}]\n"
+        );
+        crate::simulate(
+            &sim,
+            &sim.document.parse_layout_yaml(yaml.as_bytes()).unwrap(),
+            crate::Record::Memory,
+            &crate::SimulationOptions::default(),
+        )
+        .unwrap()
+        .recording
+        .unwrap()
+    };
+
+    let missile_damages = |rec: &mechcore_mcfr::MemoryRecording| -> (Vec<i32>, bool) {
+        let missile_ids: std::collections::BTreeSet<u64> = rec
+            .identities()
+            .missiles
+            .iter()
+            .map(|m| m.projectile_id)
+            .collect();
+        let mut damages = Vec::new();
+        let mut slowed = false;
+        for tick in 1..=40.min(rec.terminal_tick()) {
+            for ev in &rec.events(tick).unwrap().events {
+                if ev.subject.is_some_and(|s| missile_ids.contains(&s.id))
+                    && ev.source_team_id == Some(0)
+                    && let EventPayload::Damage { amount, .. } = ev.payload
+                {
+                    damages.push(amount);
+                }
+                if matches!(ev.payload, EventPayload::BuffApplied { .. }) {
+                    slowed = true;
+                }
+            }
+        }
+        (damages, slowed)
+    };
+
+    let base_rec = run_case("");
+    assert_eq!(
+        base_rec
+            .identities()
+            .missiles
+            .iter()
+            .map(|m| m.contraption_index)
+            .collect::<Vec<_>>(),
+        vec![1, 0],
+    );
+    let (base_damages, slowed) = missile_damages(&base_rec);
+    assert_eq!(base_damages, vec![5000, 5000]);
+    assert!(slowed);
+    assert_eq!(
+        base_rec.settlement().teams[0].retained_contraptions,
+        vec![2]
+    );
+
+    let boosted_rec = run_case("  officers: [boosted_mines]\n");
+    assert_eq!(missile_damages(&boosted_rec).0, vec![15_000, 10_000]);
+}
+
+#[test]
+fn reference_shield_contraption_and_unit_mine_damage_rate_fail_closed() {
+    let mut bad_pack = load_reference_pack();
+    insert_tech(
+        &mut bad_pack,
+        "sniper",
+        "bad_mine_rate",
+        vec![pack_rules::Effect::StatModifiers(
+            pack_rules::StatModifiersEffect {
+                mine_damage_rate: Some(pack_rules::ScalarOrByLevel::Scalar(1.0)),
+                ..pack_rules::StatModifiersEffect::default()
+            },
+        )],
+    );
+    let sim = SimulationCatalog::from_pack(&bad_pack).expect("pack loads lazily");
+    let shield_yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+  contraptions: [{name: shield, index: 0, position: {x: 0, y: -100}}]
+red:
+  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]
+";
+    let err = crate::simulate(
+        &sim,
+        &sim.document.parse_layout_yaml(shield_yaml).unwrap(),
+        crate::Record::Hash,
+        &crate::SimulationOptions::default(),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("shield"));
+
+    let yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs: {sniper: [bad_mine_rate]}
+  units: [{name: sniper, index: 0, position: {x: 0, y: -60}}]
+red:
+  units: [{name: guardian, index: 0, position: {x: 0, y: -60}}]
+";
+    assert!(
+        crate::simulate(
+            &sim,
+            &sim.document.parse_layout_yaml(yaml).unwrap(),
+            crate::Record::Hash,
+            &crate::SimulationOptions::default(),
+        )
+        .is_err()
+    );
+}
+
+fn reference_intercept_pack() -> (ModPack, pack_rules::InterceptSpec) {
+    let mut pack = load_reference_pack();
+    let sample_intercept = pack_rules::InterceptSpec {
+        attack: 120_000,
+        range_min: 25.0,
+        range_max: 150.0,
+        prepare_time: 0.2,
+        interval: 0.4,
+        cooling_time: 0.0,
+        rise_interval: 0.1,
+        decline: 0.05,
+        lower_limit: 0.3,
+        rise: 0.001,
+        probability: 1.0,
+    };
+    insert_tech(
+        &mut pack,
+        "sniper",
+        "preemptive_am",
+        vec![pack_rules::Effect::InterceptMissile(
+            pack_rules::InterceptMissileEffect {
+                intercept: sample_intercept,
+                weapon_count: 1,
+                preemptive: true,
+            },
+        )],
+    );
+    insert_tech(
+        &mut pack,
+        "guardian",
+        "multi_am",
+        vec![pack_rules::Effect::InterceptMissile(
+            pack_rules::InterceptMissileEffect {
+                intercept: pack_rules::InterceptSpec {
+                    attack: 60_000,
+                    prepare_time: 0.1,
+                    interval: 0.1,
+                    ..sample_intercept
+                },
+                weapon_count: 2,
+                preemptive: false,
+            },
+        )],
+    );
+    let sniper_skill = std::sync::Arc::make_mut(&mut pack.rules)
+        .units
+        .get_mut("sniper")
+        .unwrap()
+        .skill_slots
+        .get_mut("main")
+        .unwrap()
+        .skill
+        .as_mut()
+        .unwrap();
+    sniper_skill.delivery = mechcore_modpack::skills::SkillDelivery::Projectile {
+        release_interval: 0.2,
+        speed: 80.0,
+        count: 1,
+        target_offset_radius: 0.0,
+        evenly_allocate_targets: false,
+        extra_search_range: 0.0,
+        pre_flight_height: 0.0,
+        simulated_motion: false,
+        interceptible: true,
+        max_life: 100_000,
+        projectile_strength: 3,
+    };
+    insert_tech(
+        &mut pack,
+        "sniper",
+        "heavy_shell",
+        vec![pack_rules::Effect::StatModifiers(
+            pack_rules::StatModifiersEffect {
+                projectile_life_rate: Some(pack_rules::ScalarOrByLevel::Scalar(1.0)),
+                ..pack_rules::StatModifiersEffect::default()
+            },
+        )],
+    );
+    (pack, sample_intercept)
+}
+
+#[test]
+fn reference_contraption_interceptor_and_preemptive_unit_lock() {
+    use mechcore_mcfr::{BuildingKind, EventPayload, Recording, SkillMachineState};
+
+    let (pack, _) = reference_intercept_pack();
+    let sim = SimulationCatalog::from_pack(&pack).expect("reference pack compiles");
+
+    let building_yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  units: [{name: guardian, index: 0, position: {x: 0, y: -30}}]
+  contraptions: [{name: interceptor, index: 0, position: {x: 5, y: -75}}]
+red:
+  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+  contraptions: [{name: missile, index: 0, position: {x: 0, y: -20}}]
+";
+    let building_rec = crate::simulate(
+        &sim,
+        &sim.document.parse_layout_yaml(building_yaml).unwrap(),
+        crate::Record::Memory,
+        &crate::SimulationOptions::default(),
+    )
+    .unwrap()
+    .recording
+    .unwrap();
+    assert!(
+        building_rec
+            .identities()
+            .buildings
+            .iter()
+            .any(|b| matches!(b.kind, BuildingKind::Interceptor { .. }))
+    );
+    let intercepted = (1..=60.min(building_rec.terminal_tick())).any(|tick| {
+        building_rec.events(tick).unwrap().events.iter().any(|ev| {
+            matches!(
+                ev.payload,
+                EventPayload::ProjectileRemoved {
+                    intercepted: true,
+                    ..
+                }
+            )
+        })
+    });
+    assert!(intercepted);
+    assert_eq!(
+        building_rec.settlement().teams[0].retained_contraptions,
+        vec![0]
+    );
+
+    let preemptive_yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs: {sniper: [preemptive_am]}
+  units: [{name: sniper, index: 0, position: {x: 0, y: -80}}]
+red:
+  units: [{name: guardian, index: 0, position: {x: 0, y: -150}}]
+  contraptions: [{name: missile, index: 0, position: {x: 0, y: -10}}]
+";
+    let preemptive_rec = crate::simulate(
+        &sim,
+        &sim.document.parse_layout_yaml(preemptive_yaml).unwrap(),
+        crate::Record::Memory,
+        &crate::SimulationOptions::default(),
+    )
+    .unwrap()
+    .recording
+    .unwrap();
+    let mut saw_lock = false;
+    let mut saw_unlock = false;
+    let mut unit_intercepted = false;
+    for tick in 1..=60.min(preemptive_rec.terminal_tick()) {
+        for unit in &preemptive_rec.state(tick).unwrap().live_units {
+            if unit.team_id == 0
+                && let Some(enabled) = unit.skills.first().and_then(|s| s.enabled.as_ref())
+            {
+                if enabled.state == SkillMachineState::Lock {
+                    saw_lock = true;
+                } else if saw_lock && enabled.state == SkillMachineState::Idle {
+                    saw_unlock = true;
+                }
+            }
+        }
+        unit_intercepted |= preemptive_rec
+            .events(tick)
+            .unwrap()
+            .events
+            .iter()
+            .any(|ev| {
+                matches!(
+                    ev.payload,
+                    EventPayload::ProjectileRemoved {
+                        intercepted: true,
+                        ..
+                    }
+                )
+            });
+    }
+    assert!(saw_lock && saw_unlock && unit_intercepted);
+}
+
+#[test]
+fn reference_multi_slot_interceptor_projectile_life_rate_and_specialist_refusal() {
+    use mechcore_mcfr::{EventPayload, Recording};
+
+    let (pack, sample_intercept) = reference_intercept_pack();
+    let sim = SimulationCatalog::from_pack(&pack).expect("reference pack compiles");
+
+    let first_intercept_tick = |red_tech_line: &str| {
+        let yaml = format!(
+            "kind: layout\nround: 1\nseed: 42\nblue:\n  techs: {{guardian: [multi_am]}}\n  units: [{{name: guardian, index: 0, position: {{x: 0, y: -60}}}}]\nred:\n{red_tech_line}  units: [{{name: sniper, index: 0, position: {{x: 0, y: -60}}}}]\n"
+        );
+        let rec = crate::simulate(
+            &sim,
+            &sim.document.parse_layout_yaml(yaml.as_bytes()).unwrap(),
+            crate::Record::Memory,
+            &crate::SimulationOptions::default(),
+        )
+        .unwrap()
+        .recording
+        .unwrap();
+        (1..=100.min(rec.terminal_tick())).find(|&tick| {
+            rec.events(tick).unwrap().events.iter().any(|ev| {
+                matches!(
+                    ev.payload,
+                    EventPayload::ProjectileRemoved {
+                        intercepted: true,
+                        ..
+                    }
+                )
+            })
+        })
+    };
+    let light_tick = first_intercept_tick("").expect("light shell intercepted");
+    let heavy_tick = first_intercept_tick("  techs: {sniper: [heavy_shell]}\n")
+        .expect("heavy shell intercepted");
+    assert!(heavy_tick > light_tick);
+
+    let mut bad_pack = load_reference_pack();
+    std::sync::Arc::make_mut(&mut bad_pack.rules)
+        .specialists
+        .insert(
+            "bad_spec_am".to_owned(),
+            pack_rules::SpecialistSpec {
+                opening_core_hp: None,
+                card: None,
+                economy: None,
+                filter: None,
+                deferred: false,
+                effects: vec![pack_rules::Effect::InterceptMissile(
+                    pack_rules::InterceptMissileEffect {
+                        intercept: sample_intercept,
+                        weapon_count: 1,
+                        preemptive: false,
+                    },
+                )],
+            },
+        );
+    let bad_sim = SimulationCatalog::from_pack(&bad_pack).expect("pack loads lazily");
+    let bad_yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  officers: [bad_spec_am]
+  units: [{name: sniper, index: 0, position: {x: 0, y: -60}}]
+red:
+  units: [{name: guardian, index: 0, position: {x: 0, y: -60}}]
+";
+    assert!(
+        crate::simulate(
+            &bad_sim,
+            &bad_sim.document.parse_layout_yaml(bad_yaml).unwrap(),
+            crate::Record::Hash,
+            &crate::SimulationOptions::default(),
+        )
+        .is_err()
     );
 }

@@ -465,7 +465,6 @@ fn stream_and_read(layout: &str) -> mechcore_simulation::Observation {
     observation
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn simultaneous_missiles_use_projectile_ids_even_when_deployment_order_is_reversed() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
@@ -629,7 +628,6 @@ red:
     );
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn a_slot_permutation_fails_comparison_even_if_the_timeline_hash_matches() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(

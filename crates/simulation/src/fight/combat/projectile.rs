@@ -1,17 +1,27 @@
 //! Flying projectile kinematics, reach tracking, impact resolution, and
 //! neutral map crystal collisions.
 
+use super::world::missile::MissilePayload;
 use super::*;
+
+/// Source ownership of an in-flight projectile: either a unit/construction
+/// skill slot or an ownerless sentry missile contraption.
+#[derive(Debug, Clone)]
+pub(in crate::fight) enum ProjectileOwner {
+    Actor {
+        owner: FightActorRef,
+        skill_slot: u16,
+    },
+    Missile(MissilePayload),
+}
 
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct Projectile {
     pub(in crate::fight) id: u64,
     pub(in crate::fight) hit_buildings: Vec<crystal_damage::HitBuilding>,
     pub(in crate::fight) team: u32,
-    /// Owning attacker that launched this projectile.
-    pub(in crate::fight) owner: FightActorRef,
-    /// Flat skill slot index on the owner that launched this projectile.
-    pub(in crate::fight) skill_slot: u16,
+    /// Owning attacker skill or ownerless sentry missile payload.
+    pub(in crate::fight) owner: ProjectileOwner,
     pub(in crate::fight) target_kind: ObjectKind,
     pub(in crate::fight) target: u64,
     /// Target domain reach captured at launch for splash damage resolution.
@@ -34,7 +44,10 @@ pub(in crate::fight) struct Projectile {
     pub(in crate::fight) speed: i64,
     pub(in crate::fight) life: i64,
     pub(in crate::fight) max_life: i64,
-    /// Refreshed before each flight step from the owning skill.
+    /// Whether anti-missile interceptors may target and destroy this projectile.
+    pub(in crate::fight) interceptible: bool,
+    /// Refreshed before each flight step from the owning skill (always true for
+    /// sentry missiles).
     pub(in crate::fight) lock_target: bool,
     /// Landing offset relative to a tracked target, in Q32.32 metres.
     pub(in crate::fight) offset_x_q32: i64,
@@ -54,11 +67,31 @@ impl Projectile {
         ObjectRef::new(ObjectKind::Projectile, self.id)
     }
 
+    pub(in crate::fight) const fn actor_owner(&self) -> Option<FightActorRef> {
+        match self.owner {
+            ProjectileOwner::Actor { owner, .. } => Some(owner),
+            ProjectileOwner::Missile(_) => None,
+        }
+    }
+
+    pub(in crate::fight) fn event_source(&self) -> Option<ObjectRef> {
+        self.actor_owner().map(FightActorRef::object_ref)
+    }
+
+    pub(in crate::fight) fn event_source_team(&self, simulation: &Simulation) -> Option<u32> {
+        self.actor_owner().map(|owner| {
+            simulation
+                .fight_actor(owner)
+                .filter(|view| view.alive)
+                .map_or(self.team, |view| view.team)
+        })
+    }
+
     pub(in crate::fight) fn snapshot(&self) -> ProjectileState {
         ProjectileState {
             projectile_id: self.id,
             team_id: self.team,
-            owner: Some(self.owner.object_ref()),
+            owner: self.event_source(),
             position: QVec3 {
                 x: self.x_q32,
                 y: self.y_q32,
@@ -113,12 +146,17 @@ impl Simulation {
                 retained.push(projectile);
                 continue;
             }
-            let source = self
-                .skill_attacker(
-                    self.skill_at_slot(projectile.owner, usize::from(projectile.skill_slot)),
-                )
-                .ok_or_else(|| Error::new("projectile data source is absent"))?;
-            projectile.lock_target = !projectile.targetless && source.lock_target;
+            match &projectile.owner {
+                ProjectileOwner::Actor { owner, skill_slot } => {
+                    let source = self
+                        .skill_attacker(self.skill_at_slot(*owner, usize::from(*skill_slot)))
+                        .ok_or_else(|| Error::new("projectile data source is absent"))?;
+                    projectile.lock_target = !projectile.targetless && source.lock_target;
+                }
+                ProjectileOwner::Missile(_) => {
+                    projectile.lock_target = !projectile.targetless;
+                }
+            }
             let followed = if projectile.lock_target {
                 match projectile.target_kind {
                     ObjectKind::Unit => self
@@ -162,6 +200,7 @@ impl Simulation {
                 projectile.cached_target_radius = radius;
             }
             if !self.within_owner_reach(&projectile) {
+                self.on_projectile_removed(projectile.id);
                 events.push(spent_on_nothing(&projectile));
                 continue;
             }
@@ -177,7 +216,8 @@ impl Simulation {
             let distance_q32 = native_q32_magnitude_3d(dx_q32, dy_q32, dz_q32);
             if distance_q32 < space_to_q32(projectile.cached_target_radius) {
                 let last_position = (projectile.x_q32, projectile.y_q32, projectile.z_q32);
-                // Future hook: arrival shield absorption and interceptor release.
+                self.on_projectile_removed(projectile.id);
+                // Future hook: arrival shield absorption.
                 self.impact(&projectile, events)?;
                 self.projectile_hit_building(&mut projectile, last_position)?;
             } else {
@@ -200,7 +240,16 @@ impl Simulation {
                 projectile.x = q32_to_space_rounded(projectile.x_q32);
                 projectile.y = q32_to_space_rounded(projectile.y_q32);
                 projectile.z = q32_to_space_rounded(projectile.z_q32);
-                // Future hook: mid-flight shield absorption and interceptor tracking.
+                // Future hook: mid-flight shield absorption.
+                if projectile.interceptible {
+                    self.on_projectile_moved(
+                        projectile.id,
+                        projectile.team,
+                        projectile.x_q32,
+                        projectile.y_q32,
+                        projectile.z_q32,
+                    );
+                }
                 self.projectile_hit_building(
                     &mut projectile,
                     (last_x_q32, last_y_q32, last_z_q32),
@@ -214,15 +263,19 @@ impl Simulation {
     }
 
     /// Checks 3D edge-to-edge reach from the projectile's owner (using its last
-    /// position even if dead) for target-locking projectiles.
+    /// position even if dead) for target-locking projectiles. Ownerless sentry
+    /// missiles skip this check and fly until impact or interception.
     fn within_owner_reach(&self, projectile: &Projectile) -> bool {
         if !projectile.lock_target {
             return true;
         }
-        let Some(view) = self.fight_actor(projectile.owner) else {
+        let ProjectileOwner::Actor { owner, .. } = projectile.owner else {
             return true;
         };
-        let owner_height = match projectile.owner {
+        let Some(view) = self.fight_actor(owner) else {
+            return true;
+        };
+        let owner_height = match owner {
             FightActorRef::Unit(id) => unit_height(self.actors[&id].domain),
             FightActorRef::Building(_) => 0,
         };
@@ -257,22 +310,32 @@ impl Simulation {
         } else {
             FightActorRef::Unit(projectile.target)
         };
-        let skill_ref = self.skill_at_slot(projectile.owner, usize::from(projectile.skill_slot));
-        let struck = self.actor_hit(
-            projectile,
-            skill_ref,
-            aimed,
-            projectile.target_reach,
-            events,
-        )?;
-        let source_team = self
-            .fight_actor(projectile.owner)
-            .filter(|owner| owner.alive)
-            .map_or(projectile.team, |owner| owner.team);
+        let (struck, source, source_team) = match &projectile.owner {
+            ProjectileOwner::Actor { owner, skill_slot } => {
+                let skill_ref = self.skill_at_slot(*owner, usize::from(*skill_slot));
+                let struck = self.actor_hit(
+                    projectile,
+                    skill_ref,
+                    *skill_slot,
+                    aimed,
+                    projectile.target_reach,
+                    events,
+                )?;
+                let source_team = self
+                    .fight_actor(*owner)
+                    .filter(|view| view.alive)
+                    .map_or(projectile.team, |view| view.team);
+                (struck, Some(owner.object_ref()), Some(source_team))
+            }
+            ProjectileOwner::Missile(payload) => {
+                let struck = self.missile_hit(projectile, payload, aimed, events)?;
+                (struck, None, None)
+            }
+        };
         events.push(event(
             Some(projectile.object_ref()),
-            Some(projectile.owner.object_ref()),
-            Some(source_team),
+            source,
+            source_team,
             Some(aimed.object_ref()),
             EventPayload::ProjectileRemoved {
                 position: QVec3 {
@@ -290,11 +353,47 @@ impl Simulation {
         Ok(())
     }
 
+    /// Resolves a sentry missile contraption impact through the single damage
+    /// pipeline and applies any configured impact buff to surviving hit units.
+    fn missile_hit(
+        &mut self,
+        projectile: &Projectile,
+        payload: &MissilePayload,
+        aimed: FightActorRef,
+        events: &mut Vec<Event>,
+    ) -> Result<super::damage::Struck> {
+        let hit = DamageHit {
+            splash_radius: payload.splash_radius,
+            ..DamageHit::of_projectile(projectile, aimed, payload.damage, projectile.target_reach)
+        };
+        let struck = self.perform_damage(hit, events)?;
+        if let Some(buff) = &payload.buff {
+            let row = super::buff::BuffRow::from_spec(
+                crate::rules::BuffSpec {
+                    id: buff.buff_id,
+                    divide: 0,
+                    additive: false,
+                },
+                buff.ticks,
+                buff.entries.clone(),
+            );
+            for &target in &struck.targets {
+                if let FightActorRef::Unit(unit_id) = target
+                    && self.actors.get(&unit_id).is_some_and(Actor::alive)
+                {
+                    self.write_buff(unit_id, None, projectile.team, &row, events)?;
+                }
+            }
+        }
+        Ok(struck)
+    }
+
     /// Resolves a unit projectile impact through the single damage pipeline.
     fn actor_hit(
         &mut self,
         projectile: &Projectile,
         skill_ref: SkillRef,
+        skill_slot: u16,
         aimed: FightActorRef,
         reach: Reach,
         events: &mut Vec<Event>,
@@ -306,7 +405,7 @@ impl Simulation {
         let amount = self.skill_damage_against(skill_ref, self.domain_of(aimed))?;
         let hit = DamageHit {
             source: Some(skill_ref.owner.object_ref()),
-            skill_slot: Some(projectile.skill_slot),
+            skill_slot: Some(skill_slot),
             splash_radius,
             skill_damage: Some(super::damage::SkillDamage::Skill { skill_ref }),
             ..DamageHit::of_projectile(projectile, aimed, amount, reach)
@@ -346,8 +445,8 @@ impl Simulation {
 fn spent_on_nothing(projectile: &Projectile) -> Event {
     event(
         Some(projectile.object_ref()),
-        Some(projectile.owner.object_ref()),
-        Some(projectile.team),
+        projectile.event_source(),
+        projectile.actor_owner().map(|_| projectile.team),
         projectile.target_ref(),
         EventPayload::ProjectileRemoved {
             position: QVec3 {

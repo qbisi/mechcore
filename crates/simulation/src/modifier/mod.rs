@@ -29,13 +29,13 @@ use crate::{
 };
 
 pub(crate) use effects::{
-    BoundBehavior, BoundDamageAction, BoundDamageRule, BoundSquadLink, CompiledSquadLinkMode,
-    CompiledSweepOverride as SweepOverrideSpec, RuleSourceKind, SquadLinkKey, UnitRuntimeTraits,
-    evaluate_behavior_stat_overlay,
+    BoundBehavior, BoundDamageAction, BoundDamageRule, BoundSquadLink, BoundUnitInterceptor,
+    CompiledInterceptConfig, CompiledSquadLinkMode, CompiledSweepOverride as SweepOverrideSpec,
+    RuleSourceKind, SquadLinkKey, UnitRuntimeTraits, evaluate_behavior_stat_overlay,
 };
 use effects::{
-    CompiledDamageRule, CompiledSquadLink, CompiledStatModifier, CompiledSweepOverride,
-    CompiledTargetingRule,
+    CompiledDamageRule, CompiledInterceptMissile, CompiledSquadLink, CompiledStatModifier,
+    CompiledSweepOverride, CompiledTargetingRule,
 };
 
 /// Overlay source tag written by unit technologies, equipments, specialists,
@@ -57,6 +57,7 @@ struct CompiledTechnologyBody {
     rvo_team_group: bool,
     damage_rules: Vec<CompiledDamageRule>,
     squad_links: Vec<CompiledSquadLink>,
+    intercept_missiles: Vec<CompiledInterceptMissile>,
     behaviors: Vec<CompiledBehavior>,
     free_redeploy: bool,
 }
@@ -102,6 +103,7 @@ struct CompiledEquipment {
 struct CompiledSpecialistBody {
     unit_modifiers: Vec<CompiledStatModifier>,
     flank_travel_time_rate: i64,
+    mine_damage_rate: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -273,6 +275,27 @@ impl ModifierTable {
         Ok(total)
     }
 
+    /// Returns the combined side-wide sentry-missile damage rate (Q32.32) for
+    /// `specialist_ids`.
+    pub(crate) fn mine_damage_rate(&self, specialist_ids: &[i32]) -> Result<i64> {
+        let mut total = 0_i64;
+        for &specialist_id in specialist_ids {
+            let Some(entry) = self.specialists.get(&specialist_id) else {
+                return Err(Error::new(format!(
+                    "specialist {specialist_id} is not defined in the loaded catalog"
+                )));
+            };
+            let body = entry.outcome.as_ref().map_err(Error::new)?;
+            total = total.saturating_add(body.mine_damage_rate);
+        }
+        if Q32_ONE.saturating_add(total) <= 0 {
+            return Err(Error::new(
+                "combined mine damage rate reduces mine damage to zero or below",
+            ));
+        }
+        Ok(total)
+    }
+
     /// Evaluates active specialists and expanded chain facility upgrades for a
     /// unit matching `rules` at `level`, appending overlay entries and updating
     /// formation-level `exp_rate`.
@@ -319,8 +342,9 @@ impl ModifierTable {
     }
 
     /// Evaluates researched technologies belonging to `unit_slug` at `level`,
-    /// appending overlay entries, reactive damage rules, squad links, combat
-    /// behaviors, updating `unit_exp_rate`, and populating side-table `traits`.
+    /// appending overlay entries, reactive damage rules, squad links, unit
+    /// interceptors, combat behaviors, updating `unit_exp_rate`, and populating
+    /// side-table `traits`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn apply_technologies(
         &self,
@@ -333,6 +357,7 @@ impl ModifierTable {
         traits: &mut UnitRuntimeTraits,
         damage_rules: &mut Vec<BoundDamageRule>,
         squad_links: &mut Vec<BoundSquadLink>,
+        unit_interceptors: &mut Vec<BoundUnitInterceptor>,
         behaviors: &mut Vec<BoundBehavior>,
     ) -> Result<()> {
         for &tech_id in tech_ids {
@@ -390,6 +415,9 @@ impl ModifierTable {
                     decl_index,
                     entry.emp_immune,
                 ));
+            }
+            for &intercept in &body.intercept_missiles {
+                unit_interceptors.push(intercept.bind(tech_id, entry.emp_immune));
             }
             for machine in &body.behaviors {
                 behaviors.push(BoundBehavior {
@@ -693,6 +721,9 @@ fn compile_specialist_effects(
                 body.flank_travel_time_rate = body
                     .flank_travel_time_rate
                     .saturating_add(compiled.flank_travel_time_rate);
+                body.mine_damage_rate = body
+                    .mine_damage_rate
+                    .saturating_add(compiled.mine_damage_rate);
                 if !compiled.modifier.is_empty() {
                     body.unit_modifiers.push(compiled.modifier);
                 }
@@ -727,11 +758,21 @@ fn compile_specialist_effects(
                     "{who} uses squad_link effect, which is not enabled on specialists in this simulator stage"
                 ));
             }
+            Effect::InterceptMissile(_) => {
+                return Err(format!(
+                    "{who} uses intercept_missile effect, which is only supported on unit technologies"
+                ));
+            }
         }
     }
     if Q32_ONE.saturating_add(body.flank_travel_time_rate) <= 0 {
         return Err(format!(
             "{who}: combined flank travel time rate reduces travel duration to zero or below"
+        ));
+    }
+    if Q32_ONE.saturating_add(body.mine_damage_rate) <= 0 {
+        return Err(format!(
+            "{who}: combined mine damage rate reduces mine damage to zero or below"
         ));
     }
     Ok(body)
@@ -804,6 +845,11 @@ fn compile_equipment_effects(
                     .map_err(|reason| format!("{who}: {reason}"))?;
                 body.squad_links.push(compiled);
             }
+            Effect::InterceptMissile(_) => {
+                return Err(format!(
+                    "{who} uses intercept_missile effect, which is only supported on unit technologies"
+                ));
+            }
             Effect::Behavior(_) => {
                 let compiled = compiled_behaviors
                     .equipment_behavior(slug, idx)
@@ -866,6 +912,11 @@ fn compile_technology_effects(
                 let compiled = CompiledSquadLink::compile(link)
                     .map_err(|reason| format!("{who}: {reason}"))?;
                 body.squad_links.push(compiled);
+            }
+            Effect::InterceptMissile(intercept) => {
+                let compiled = CompiledInterceptMissile::compile(intercept)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                body.intercept_missiles.push(compiled);
             }
             Effect::Behavior(_) => {
                 let compiled = compiled_behaviors
@@ -951,6 +1002,11 @@ fn compile_effect_list(
             Effect::SquadLink(_) => {
                 return Err(format!(
                     "{who} uses squad_link effect, which is not enabled on facility actions in this simulator stage"
+                ));
+            }
+            Effect::InterceptMissile(_) => {
+                return Err(format!(
+                    "{who} uses intercept_missile effect, which is only supported on unit technologies"
                 ));
             }
         }

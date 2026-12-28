@@ -1242,7 +1242,8 @@ impl Simulation {
                         SkillState::Attack(_) => lock_gone(),
                         SkillState::Prepare { .. }
                         | SkillState::Cooling { .. }
-                        | SkillState::Reloading { .. } => false,
+                        | SkillState::Reloading { .. }
+                        | SkillState::Lock => false,
                     };
                 queued.push(prepared);
             }
@@ -1726,7 +1727,7 @@ impl Simulation {
                 && !matches!(candidate, FightActorRef::Building(id)
                     if self.constructions.unsearchable.contains(&id))
                 && !(matches!(candidate, FightActorRef::Building(_))
-                    && !self.is_construction(candidate)
+                    && !self.is_deployed_building(candidate)
                     && !self.tower_attackable(source.skill, candidate))
                 && targets.accepts(target.domain)
         };

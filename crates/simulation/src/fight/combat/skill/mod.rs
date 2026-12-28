@@ -157,6 +157,8 @@ pub(in crate::fight) enum SkillState {
     },
     /// Magazine reload pause after emptying the magazine until `finish_step`.
     Reloading { finish_step: u64 },
+    /// Preemptively locked by an active interception or higher-priority action.
+    Lock,
 }
 
 /// Sub-phase within [`SkillState::Attack`].
@@ -461,12 +463,13 @@ impl Skill {
         }
     }
 
-    /// Coarse skill phase (`Cooling` and `Reloading` map to `Idle`).
+    /// Coarse skill phase (`Cooling`, `Reloading`, and `Lock` map to `Idle`).
     pub(in crate::fight) const fn phase(&self) -> FightSkillPhase {
         match self.state {
-            SkillState::Idle { .. } | SkillState::Cooling { .. } | SkillState::Reloading { .. } => {
-                FightSkillPhase::Idle
-            }
+            SkillState::Idle { .. }
+            | SkillState::Cooling { .. }
+            | SkillState::Reloading { .. }
+            | SkillState::Lock => FightSkillPhase::Idle,
             SkillState::Prepare { finish_step } => FightSkillPhase::Prepare { finish_step },
             SkillState::Attack(_) => FightSkillPhase::Attack,
         }
@@ -1225,6 +1228,9 @@ impl Simulation {
         }
         if let Flow::Done = self.exit_fight_when_over(skill_ref) {
             return Ok(None);
+        }
+        if matches!(self.skill(skill_ref).state, SkillState::Lock) {
+            return Ok(Some(SkillUpdate::default()));
         }
         if let Flow::Done = self.update_reload(skill_ref, step) {
             return Ok(None);

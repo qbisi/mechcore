@@ -53,7 +53,7 @@ use kernel::{
 pub(crate) use runtime::observe;
 use runtime::{experience, statistics};
 use systems::{behavior, buff, squad_link};
-use world::{arrival, construction, tower};
+use world::{arrival, construction, interceptor, missile, tower};
 
 #[cfg(all(test, feature = "mechabellum-tests"))]
 use attacker::Facing;
@@ -517,6 +517,10 @@ struct Simulation {
     towers: tower::TowerSystem,
     /// Deployed fortification structures (walls and armed turrets).
     constructions: construction::ConstructionSystem,
+    /// Armed sentry missile contraptions across both sides.
+    missiles: missile::MissileSystem,
+    /// Anti-missile interception system (contraption buildings + unit techs).
+    interceptors: interceptor::InterceptorSystem,
     /// Runtime entity ID allocators.
     ids: Identities,
     /// Battle termination and settlement state.
@@ -651,15 +655,28 @@ impl Simulation {
             states: buildings,
             unsearchable,
             colliders,
+            interceptor_colliders,
             passable_constructions,
             tower_losses,
             tower_buffed_constructions,
             construction_blocks,
             construction_groups,
             building_exp,
-        } = initialize_buildings(towers, &layout.structures, &layout.tower_levels)?;
+        } = initialize_buildings(
+            towers,
+            &layout.structures,
+            &layout.interceptors,
+            &layout.tower_levels,
+        )?;
         let active_constructions =
             construction::initialize_constructions(&buildings, &layout.structures)?;
+        let missiles = missile::MissileSystem::enter(&layout.missiles);
+        let interceptors = interceptor::InterceptorSystem::enter(
+            &buildings,
+            &layout.interceptors,
+            &actors,
+            &layout.unit_interceptors,
+        )?;
         let active_actors = deploy::prepare_actors(&actors, &buildings);
         let initial_rvo_units = active_actors
             .iter()
@@ -711,6 +728,7 @@ impl Simulation {
                 initial_rvo_units,
                 rvo_team_groups,
                 colliders,
+                interceptor_colliders,
                 passable_constructions,
                 map_crystals,
             ),
@@ -727,6 +745,8 @@ impl Simulation {
                 unsearchable,
                 tower_buffed: tower_buffed_constructions,
             },
+            missiles,
+            interceptors,
             buffs: buff::BuffState::default(),
             statistics: statistics::StatisticsSystem::default(),
             exp: experience::ExpSystem::new(experience, building_exp),
@@ -756,9 +776,20 @@ impl Simulation {
         self.initialize_presearch_targets()?;
         self.start_squad_links()?;
         self.start_behaviors()?;
-        // Future hook: interception sorting, shield IDs.
+        self.sort_interceptors_at_battle_start();
+        // Future hook: shield IDs.
         self.snapshot_search_ranges(false);
         Ok(())
+    }
+
+    /// Returns whether `target` is a non-tower deployed battlefield building
+    /// (fortification structure or interceptor contraption).
+    pub(in crate::fight) fn is_deployed_building(&self, target: FightActorRef) -> bool {
+        self.is_construction(target)
+            || matches!(
+                target,
+                FightActorRef::Building(id) if self.interceptors.is_interceptor_building(id)
+            )
     }
 
     #[inline]

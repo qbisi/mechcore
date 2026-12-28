@@ -202,6 +202,7 @@ impl Attacker<'_> {
             life: self
                 .projectile_life_rate
                 .life(self.attack.projectile_life()),
+            interceptible: self.attack.projectile_interceptible(),
             lock_target: self.lock_target,
             climb: self.attack.projectile_pre_flight_height(),
             range: self.attack_range,
