@@ -472,35 +472,47 @@ fn push_scaled_damage_rate(
 }
 
 impl Simulation {
-    /// Activates initial behavior states and applies `initial` overlays for all
-    /// non-travelling living units at battle entry (before `S(0)` snapshot).
+    /// Activates initial behavior states and applies `initial` overlays at
+    /// battle entry (before `S(0)` snapshot).
+    ///
+    /// Non-travelling units activate all behaviors at `S(0)`; travelling units
+    /// activate only non-technology (e.g. equipment) behaviors at `S(0)` so
+    /// static equipment overlays apply immediately while unit-technology fight
+    /// effects defer until arrival (and all periodic hooks pause until arrival).
     pub(in crate::fight) fn start_behaviors(&mut self) -> Result<()> {
         if self.behaviors.is_empty() {
             return Ok(());
         }
         let unit_ids: Vec<u64> = self.behaviors.instances.keys().copied().collect();
         for unit_id in unit_ids {
-            if !self.actors[&unit_id].alive() || self.is_travelling(unit_id) {
+            if !self.actors[&unit_id].alive() {
                 continue;
             }
-            self.activate_unit_behaviors(unit_id)?;
+            let travelling = self.is_travelling(unit_id);
+            self.activate_unit_behaviors(unit_id, travelling)?;
         }
         Ok(())
     }
 
-    /// Activates behaviors for a travelling unit once it arrives alive on the
-    /// battlefield.
+    /// Activates remaining (deferred technology) behaviors for a travelling
+    /// unit once it arrives alive on the battlefield.
     pub(in crate::fight) fn on_behaviors_unit_arrived(&mut self, unit_id: u64) -> Result<()> {
         if !self.behaviors.has_unit(unit_id) || !self.actors[&unit_id].alive() {
             return Ok(());
         }
-        self.activate_unit_behaviors(unit_id)
+        self.activate_unit_behaviors(unit_id, false)
     }
 
-    fn activate_unit_behaviors(&mut self, unit_id: u64) -> Result<()> {
+    fn activate_unit_behaviors(&mut self, unit_id: u64, skip_tech: bool) -> Result<()> {
         let count = self.behaviors.instances[&unit_id].len();
         let tech_disabled = self.behaviors.tech_disabled_units.contains(&unit_id);
         for idx in 0..count {
+            let inst = &self.behaviors.instances[&unit_id][idx];
+            if inst.is_active()
+                || (skip_tech && matches!(inst.source_kind, RuleSourceKind::Technology))
+            {
+                continue;
+            }
             let (should_apply, fire_emp_disabled, initial_on_enter) = {
                 let inst = &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
                 inst.lifecycle = InstanceLifecycle::Active {
@@ -1326,12 +1338,10 @@ impl Simulation {
                     } = ctx
                         && let Some(out_events) = events.as_deref_mut()
                     {
-                        let level = self.behaviors.instances[&unit_id][idx].level;
-                        let base_damage = damage_base.saturating_mul(level);
                         let amount = if *scale_with_modifiers {
-                            self.apply_tower_debuff_damage_rate(unit_id, base_damage)?
+                            self.apply_tower_debuff_damage_rate(unit_id, *damage_base)?
                         } else {
-                            base_damage
+                            *damage_base
                         };
                         let (killed_x, killed_z, killed_domain) = {
                             let killed = &self.actors[&killed_unit_id];
@@ -3708,5 +3718,194 @@ red:
         assert!(rec.matches(true, false, true, Some(window_q32)));
         assert!(!rec.matches(true, false, false, Some(window_q32)));
         assert!(!rec.matches(false, true, true, Some(window_q32)));
+    }
+
+    #[test]
+    fn l3_detonate_target_uses_flat_damage_base_regardless_of_attacker_level() {
+        let mut pack = reference_pack().clone();
+        std::sync::Arc::make_mut(&mut pack.rules)
+            .units
+            .get_mut("sniper")
+            .unwrap()
+            .technologies
+            .insert(
+                "flat_blast".to_owned(),
+                pack_rules::TechSpec {
+                    supply: 200,
+                    emp_immune: false,
+                    deferred: false,
+                    init_order: None,
+                    effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
+                        serde_json::from_str(
+                            r#"{
+                                "initial": "armed",
+                                "states": {"armed": {}},
+                                "transitions": [{
+                                    "from": "armed",
+                                    "on": "on_lethal_hit",
+                                    "actions": [{
+                                        "kind": "detonate_target",
+                                        "damage_base": 115,
+                                        "range": 60.0,
+                                        "include_allies": true,
+                                        "scale_with_modifiers": false
+                                    }],
+                                    "to": "armed"
+                                }]
+                            }"#,
+                        )
+                        .unwrap(),
+                    ))],
+                },
+            );
+        let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
+        let yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs: {sniper: [flat_blast]}
+  units: [{name: sniper, index: 0, position: {x: 0, y: -150}, level: 6}]
+red:
+  units: [{name: trooper, index: 0, position: {x: 5, y: -50}}]
+";
+        let mut sim = build_sim(&catalog, yaml);
+        let sniper_id = sim
+            .actors
+            .values()
+            .find(|a| a.placement.team == 0)
+            .unwrap()
+            .placement
+            .unit_id;
+        let troopers: Vec<u64> = sim
+            .actors
+            .values()
+            .filter(|a| a.placement.team == 1)
+            .map(|a| a.placement.unit_id)
+            .collect();
+        let dead_t = troopers[0];
+        let neighbor_t = troopers[1];
+        sim.actors.get_mut(&dead_t).unwrap().life = 0;
+        sim.actors.get_mut(&neighbor_t).unwrap().life = 500;
+        let hit = super::DamageHit::of_skill(
+            &sim.actors[&sniper_id],
+            0,
+            (super::FightActorRef::Unit(dead_t), UnitDomain::Ground),
+            10,
+        );
+        let mut struck = super::Struck {
+            targets: vec![super::FightActorRef::Unit(dead_t)],
+            ..super::Struck::default()
+        };
+        let mut events = Vec::new();
+        sim.on_behaviors_lethal_hit(&hit, &mut struck, &mut events)
+            .unwrap();
+        assert_eq!(
+            sim.actors[&neighbor_t].life,
+            500 - 115,
+            "level-6 attacker must deal flat damage_base (115), not 6 * 115"
+        );
+    }
+
+    #[test]
+    fn travelling_unit_activates_equipment_overlays_at_s0_while_deferring_tech_behaviors() {
+        let mut pack = reference_pack().clone();
+        let rules = std::sync::Arc::make_mut(&mut pack.rules);
+        rules.equipments.insert(
+            "core_anchor".to_owned(),
+            pack_rules::EquipmentSpec {
+                card: None,
+                filter: None,
+                deferred: false,
+                effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
+                    serde_json::from_str(
+                        r#"{
+                            "initial": "anchored",
+                            "emp_policy": "explicit",
+                            "states": {
+                                "anchored": {
+                                    "overlays": [
+                                        {"type": "stat_modifiers", "max_life_rate": 1.0},
+                                        {"type": "team_anchor"}
+                                    ]
+                                },
+                                "detached": {}
+                            },
+                            "transitions": []
+                        }"#,
+                    )
+                    .unwrap(),
+                ))],
+            },
+        );
+        rules
+            .units
+            .get_mut("guardian")
+            .unwrap()
+            .technologies
+            .insert(
+                "tech_armor".to_owned(),
+                pack_rules::TechSpec {
+                    supply: 100,
+                    emp_immune: false,
+                    deferred: false,
+                    init_order: None,
+                    effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
+                        serde_json::from_str(
+                            r#"{
+                                "initial": "charged",
+                                "states": {
+                                    "charged": {
+                                        "overlays": [{"type": "stat_modifiers", "amplify_damage_rate": -0.8}]
+                                    }
+                                },
+                                "transitions": []
+                            }"#,
+                        )
+                        .unwrap(),
+                    ))],
+                },
+            );
+        let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
+        let yaml = br"kind: layout
+round: 2
+seed: 42
+blue:
+  techs: {guardian: [tech_armor]}
+  units: [{name: guardian, index: 0, position: {x: -330, y: 40}, equipments: [core_anchor], travelling: true}]
+red:
+  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]
+";
+        let mut sim = build_sim(&catalog, yaml);
+        let blue_id = sim
+            .actors
+            .values()
+            .find(|a| a.placement.team == 0)
+            .unwrap()
+            .placement
+            .unit_id;
+        let base_life = sim.actors[&blue_id].rules.max_life;
+        // Equipment overlay applies at S(0) while travelling; technology behavior stays inactive.
+        assert_eq!(sim.actors[&blue_id].stats.max_life(), base_life * 2);
+        assert_eq!(
+            sim.actors[&blue_id]
+                .stats
+                .apply_damage_taken_rate(1000, false)
+                .unwrap()
+                .1,
+            1000,
+            "technology damage-reduction behavior must stay inactive while travelling"
+        );
+        // Arrival activates the deferred technology behavior without double-applying equipment overlays.
+        sim.on_behaviors_unit_arrived(blue_id).unwrap();
+        assert_eq!(sim.actors[&blue_id].stats.max_life(), base_life * 2);
+        assert_eq!(
+            sim.actors[&blue_id]
+                .stats
+                .apply_damage_taken_rate(1000, false)
+                .unwrap()
+                .1,
+            200,
+            "technology behavior must activate on arrival"
+        );
     }
 }

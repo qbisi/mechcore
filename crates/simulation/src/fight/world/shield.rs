@@ -22,7 +22,7 @@ use mechcore_mcfr::{
 
 use crate::{
     Error, Result,
-    layout::CompiledShieldContraption,
+    layout::{CompiledShieldContraption, CompiledStandingShield},
     modifier::{BoundCarriedShield, BoundPersonalShield, RuleSourceKind},
 };
 
@@ -112,6 +112,10 @@ pub(in crate::fight) struct BattleShield {
     pub(in crate::fight) source_kind: ShieldSourceKind,
     pub(in crate::fight) round_policy: ShieldRoundPolicy,
     pub(in crate::fight) contraption_index: Option<i32>,
+    /// Battlefield skill ID for airdropped `CommanderSkill` shields.
+    pub(in crate::fight) skill_id: Option<u64>,
+    /// Side-local standing-shield ordinal for prior-round `CommanderSkill` shields.
+    pub(in crate::fight) layout_ordinal: Option<u32>,
     /// Live host unit for `OwnerAdvanced`; `None` for contraptions and `SpawnedTemporary`.
     pub(in crate::fight) owner: Option<ObjectRef>,
     /// Unit ordering tie-breaker for initial carried shields before IDs are assigned.
@@ -124,6 +128,10 @@ pub(in crate::fight) struct BattleShield {
     pub(in crate::fight) active: bool,
     /// Non-carried shields destroyed in combat are omitted from snapshots.
     pub(in crate::fight) destroyed: bool,
+    /// Step on which a dynamically spawned shield was created (`None` for
+    /// initial `S(0)` shields), used to record `initial_max_energy` if a
+    /// `CommanderSkill` shield breaks before its first tick snapshot.
+    created_step: Option<u64>,
     controller: Option<CarriedController>,
 }
 
@@ -266,13 +274,14 @@ pub(in crate::fight) struct ShieldSystem {
 }
 
 impl ShieldSystem {
-    /// Initializes pre-battle personal shields, fixed shield contraptions, and
-    /// carried unit dome barriers (prior to final dense ID assignment in
-    /// `finalize_initial_shields`).
+    /// Initializes pre-battle personal shields, fixed shield contraptions,
+    /// standing battlefield power shields, and carried unit dome barriers
+    /// (prior to final dense ID assignment in `finalize_initial_shields`).
     #[allow(clippy::too_many_lines)]
     pub(in crate::fight) fn enter(
         actors: &ActorMap,
         contraptions: &[CompiledShieldContraption],
+        standing_shields: &[CompiledStandingShield],
         personal_by_formation: &BTreeMap<(u32, i32), Vec<BoundPersonalShield>>,
         carried_by_formation: &BTreeMap<(u32, i32), Vec<BoundCarriedShield>>,
     ) -> Result<Self> {
@@ -317,7 +326,7 @@ impl ShieldSystem {
             }
         }
 
-        // 2. Battlefield shield contraptions.
+        // 2. Battlefield shield contraptions and standing battlefield power shields.
         for c in contraptions {
             system.shields.push(BattleShield {
                 id: 0,
@@ -326,6 +335,8 @@ impl ShieldSystem {
                 source_kind: ShieldSourceKind::Contraption,
                 round_policy: ShieldRoundPolicy::ResetToMax,
                 contraption_index: Some(c.contraption_index),
+                skill_id: None,
+                layout_ordinal: None,
                 owner: None,
                 initial_owner_unit_id: None,
                 x_q32: c.x_q32,
@@ -335,6 +346,30 @@ impl ShieldSystem {
                 max_energy: c.energy,
                 active: true,
                 destroyed: false,
+                created_step: None,
+                controller: None,
+            });
+        }
+        for s in standing_shields {
+            system.shields.push(BattleShield {
+                id: 0,
+                team_id: s.team,
+                group: s.team,
+                source_kind: ShieldSourceKind::CommanderSkill,
+                round_policy: ShieldRoundPolicy::ResetToMax,
+                contraption_index: None,
+                skill_id: None,
+                layout_ordinal: Some(s.layout_ordinal),
+                owner: None,
+                initial_owner_unit_id: None,
+                x_q32: s.x_q32,
+                z_q32: s.z_q32,
+                radius_q32: s.radius_q32,
+                energy: s.energy,
+                max_energy: s.energy,
+                active: true,
+                destroyed: false,
+                created_step: None,
                 controller: None,
             });
         }
@@ -366,6 +401,8 @@ impl ShieldSystem {
                     source_kind: ShieldSourceKind::OwnerAdvanced,
                     round_policy: ShieldRoundPolicy::ResetToMax,
                     contraption_index: None,
+                    skill_id: None,
+                    layout_ordinal: None,
                     owner: Some(ObjectRef::new(ObjectKind::Unit, unit_id)),
                     initial_owner_unit_id: Some(unit_id),
                     x_q32: actor.x_q32,
@@ -375,6 +412,7 @@ impl ShieldSystem {
                     max_energy: winner.energy,
                     active: !travelling,
                     destroyed: false,
+                    created_step: None,
                     controller: Some(CarriedController {
                         source_kind: winner.source_kind,
                         emp_immune: winner.emp_immune,
@@ -763,28 +801,36 @@ impl Simulation {
         if self.shields.shields.is_empty() {
             return Ok(());
         }
-        // Build per-team active order: contraptions sorted by `(x, z, energy, radius)`,
+        // Build per-team active order: deployed fixed shields (contraptions and
+        // standing commander-skill shields) sorted by `(x, z, energy, radius)`,
         // then active carried barriers in unit deployment (`preparation_order`) order.
         let mut active_order_by_idx = BTreeMap::<usize, u32>::new();
         for team in [0_u32, 1] {
-            let mut contraptions: Vec<usize> = self
+            let mut fixed: Vec<usize> = self
                 .shields
                 .shields
                 .iter()
                 .enumerate()
                 .filter(|(_, s)| {
-                    s.group == team && s.active && s.source_kind == ShieldSourceKind::Contraption
+                    s.group == team
+                        && s.active
+                        && matches!(
+                            s.source_kind,
+                            ShieldSourceKind::Contraption | ShieldSourceKind::CommanderSkill
+                        )
                 })
                 .map(|(i, _)| i)
                 .collect();
-            contraptions.sort_by_key(|&i| {
+            fixed.sort_by_key(|&i| {
                 let s = &self.shields.shields[i];
                 (
                     s.x_q32,
                     s.z_q32,
                     s.energy,
                     s.radius_q32,
+                    s.source_kind_rank(),
                     s.contraption_index,
+                    s.layout_ordinal,
                 )
             });
 
@@ -807,7 +853,7 @@ impl Simulation {
                 (order, uid)
             });
 
-            let mut combined = contraptions;
+            let mut combined = fixed;
             combined.extend(carried);
             for (pos, &idx) in combined.iter().enumerate() {
                 active_order_by_idx.insert(idx, u32::try_from(pos).expect("order fits u32"));
@@ -859,8 +905,8 @@ impl Simulation {
                         .unwrap_or_else(|| ObjectRef::new(ObjectKind::Unit, 0)),
                 },
                 ShieldSourceKind::CommanderSkill => ShieldOrigin::CommanderSkill {
-                    skill_id: None,
-                    layout_ordinal: None,
+                    skill_id: s.skill_id,
+                    layout_ordinal: s.layout_ordinal,
                 },
             };
             self.manifest.shields.push(ShieldIdentity {
@@ -1021,6 +1067,8 @@ impl Simulation {
             source_kind: ShieldSourceKind::SpawnedTemporary,
             round_policy: ShieldRoundPolicy::DestroyAtRoundEnd,
             contraption_index: None,
+            skill_id: None,
+            layout_ordinal: None,
             owner: None,
             initial_owner_unit_id: None,
             x_q32,
@@ -1030,6 +1078,7 @@ impl Simulation {
             max_energy: energy,
             active: true,
             destroyed: false,
+            created_step: Some(self.step_now),
             controller: None,
         });
         self.shields.by_id.insert(shield_id, idx);
@@ -1055,6 +1104,75 @@ impl Simulation {
                     z: z_q32,
                 },
                 source_kind: ShieldSourceKind::SpawnedTemporary,
+                team_id,
+            },
+        ));
+        Ok(shield_id)
+    }
+
+    /// Spawns a battlefield power dome shield (`CommanderSkill`) at `(x_q32, z_q32)`
+    /// attributed to `BattleSkill(skill_id)` and queues `ShieldCreated`.
+    pub(in crate::fight) fn spawn_commander_skill_shield(
+        &mut self,
+        team_id: u32,
+        skill_id: u64,
+        x_q32: i64,
+        z_q32: i64,
+        radius_q32: i64,
+        energy: i64,
+    ) -> Result<u64> {
+        if radius_q32 <= 0 || energy <= 0 || i32::try_from(energy).is_err() {
+            return Err(Error::new(
+                "commander skill shield parameters are out of range",
+            ));
+        }
+        let shield_id = self.ids.objects.allocate_object(ObjectKind::Shield)?.id;
+        let idx = self.shields.shields.len();
+        self.shields.shields.push(BattleShield {
+            id: shield_id,
+            team_id,
+            group: team_id,
+            source_kind: ShieldSourceKind::CommanderSkill,
+            round_policy: ShieldRoundPolicy::ResetToMax,
+            contraption_index: None,
+            skill_id: Some(skill_id),
+            layout_ordinal: None,
+            owner: None,
+            initial_owner_unit_id: None,
+            x_q32,
+            z_q32,
+            radius_q32,
+            energy,
+            max_energy: energy,
+            active: true,
+            destroyed: false,
+            created_step: Some(self.step_now),
+            controller: None,
+        });
+        self.shields.by_id.insert(shield_id, idx);
+        self.shields.append_to_active_list(idx);
+        self.manifest.shields.push(ShieldIdentity {
+            initial_max_energy: None,
+            shield_id,
+            team_id,
+            source: ShieldOrigin::CommanderSkill {
+                skill_id: Some(skill_id),
+                layout_ordinal: None,
+            },
+        });
+        self.manifest.shields.sort_by_key(|s| s.shield_id);
+        self.shields.created_events.push(event(
+            Some(ObjectRef::new(ObjectKind::Shield, shield_id)),
+            Some(ObjectRef::new(ObjectKind::BattleSkill, skill_id)),
+            Some(team_id),
+            None,
+            EventPayload::ShieldCreated {
+                position: QVec3 {
+                    x: x_q32,
+                    y: 0,
+                    z: z_q32,
+                },
+                source_kind: ShieldSourceKind::CommanderSkill,
                 team_id,
             },
         ));
@@ -1098,7 +1216,7 @@ impl Simulation {
         let Some(&idx) = self.shields.by_id.get(&shield_id) else {
             return Ok(0);
         };
-        let (actual, broke, source_kind, position) = {
+        let (actual, broke, source_kind, position, created_step, max_energy) = {
             let shield = &mut self.shields.shields[idx];
             if !shield.active || shield.destroyed || shield.energy <= 0 {
                 return Ok(0);
@@ -1112,10 +1230,30 @@ impl Simulation {
                     shield.destroyed = true;
                 }
             }
-            (actual, broke, shield.source_kind, shield.position_qvec3())
+            (
+                actual,
+                broke,
+                shield.source_kind,
+                shield.position_qvec3(),
+                shield.created_step,
+                shield.max_energy,
+            )
         };
         if broke {
             self.shields.remove_from_active_list(idx);
+            if source_kind == ShieldSourceKind::CommanderSkill
+                && created_step == Some(self.step_now)
+                && let Some(identity) = self
+                    .manifest
+                    .shields
+                    .iter_mut()
+                    .find(|s| s.shield_id == shield_id)
+            {
+                identity.initial_max_energy = Some(
+                    i32::try_from(max_energy)
+                        .map_err(|_| Error::new("shield initial_max_energy exceeds i32"))?,
+                );
+            }
         }
         if actual > 0 {
             events.push(event(

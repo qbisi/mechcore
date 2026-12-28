@@ -15,35 +15,48 @@ impl Simulation {
     /// or fusillade groups that share targets).
     pub(in crate::fight) fn search_attack_target(&mut self, skill_ref: SkillRef) {
         let lock = self.skill(skill_ref).lock_target;
+        let lock_shield = lock.and_then(|target| {
+            self.blocking_shield_for_skill(skill_ref, None, target)
+                .map(|shield_id| (shield_id, target))
+        });
         let found = lock.and_then(|target| {
             let wall = if let Some(wall) = self.skill(skill_ref).nearest_wall {
                 Some(wall)
             } else {
-                let aimed = self.fight_actor(target)?;
-                let wall = self.wall_in_the_way_at(skill_ref, None, (aimed.x_q32, aimed.z_q32));
+                let aimed_pos = if let Some((shield_id, _)) = lock_shield {
+                    let s = self.shields.get(shield_id)?;
+                    (s.x_q32, s.z_q32)
+                } else {
+                    let aimed = self.fight_actor(target)?;
+                    (aimed.x_q32, aimed.z_q32)
+                };
+                let wall = self.wall_in_the_way_at(skill_ref, None, aimed_pos);
                 self.skill_mut(skill_ref).nearest_wall = wall;
                 wall
             };
             wall.map(|building| (building, target))
         });
-        self.skill_mut(skill_ref).in_the_way = found;
-        let shield = if found.is_none() {
-            lock.and_then(|target| {
-                self.blocking_shield_for_skill(skill_ref, None, target)
-                    .map(|shield_id| (shield_id, target))
-            })
+        let (in_the_way, shield_target) = if let Some((wall, target)) = found {
+            if let Some(wall_shield) =
+                self.blocking_shield_for_skill(skill_ref, None, FightActorRef::Building(wall))
+            {
+                (None, Some((wall_shield, target)))
+            } else {
+                (Some((wall, target)), None)
+            }
         } else {
-            None
+            (None, lock_shield)
         };
-        self.skill_mut(skill_ref).shield_target = shield;
-        if let Some((wall, _)) = found
+        self.skill_mut(skill_ref).in_the_way = in_the_way;
+        self.skill_mut(skill_ref).shield_target = shield_target;
+        if let Some((wall, _)) = in_the_way
             && self.skill_owner_mech_search_enabled(skill_ref)
             && (!self.skill(skill_ref).is_grouped() || self.skill(skill_ref).standalone())
         {
             self.skill_mut(skill_ref)
                 .write_lock(Some(FightActorRef::Building(wall)));
         }
-        if let Some((wall, _)) = found
+        if let Some((wall, _)) = in_the_way
             && self.skill(skill_ref).fusillade()
         {
             self.hand_fusillade_wall(skill_ref, wall);

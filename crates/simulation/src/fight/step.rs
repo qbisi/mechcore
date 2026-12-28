@@ -158,7 +158,7 @@ impl Simulation {
         // Pre-core subsystems in deterministic tick order:
         self.step_pre_step_behaviors()?;
         self.step_periodic_buff_sources(&mut events)?;
-        // Future hook: commander powers.
+        self.step_powers(step, &mut events)?;
         self.step_missiles(&mut events)?;
         self.update_translations(step, &mut events)?;
         self.update_shield_recovery(step);
@@ -482,11 +482,12 @@ impl Simulation {
         // Run battle-end teardown after all tick death callbacks have emitted.
         if self.ready_to_finish() {
             self.on_behaviors_fight_ending()?;
-            self.on_siege_fight_ending()?;
             self.flush_shield_events(&mut events);
             self.flush_terrain_events(&mut events);
             self.clear_terrains_as_the_fight_ends(&mut events);
             self.clear_buffs_as_the_fight_ends(&mut events)?;
+            self.settle_intervals(true, step);
+            self.on_siege_fight_ending()?;
             self.score_the_fight()?;
         }
         if !self.buffs.tower_events.is_empty() {
@@ -605,7 +606,9 @@ impl Simulation {
         if self.ready_to_finish() {
             self.end_super_deployment();
         }
-        self.settle_intervals_if_finishing();
+        if !self.ending.scored {
+            self.settle_intervals_if_finishing();
+        }
         if self.ready_to_finish() {
             self.prune_experience();
             self.score_the_fight()?;

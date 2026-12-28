@@ -21,10 +21,15 @@ use crate::{
 };
 
 mod contraptions;
+mod powers;
 mod structures;
 pub(crate) use contraptions::{
     CompiledContraption, CompiledContraptionBuff, CompiledInterceptorContraption,
     CompiledMissileContraption, CompiledShieldContraption, ContraptionConfigs,
+};
+pub(crate) use powers::{
+    CompiledBattleSkill, CompiledPowerEffect, CompiledPowerShape, CompiledStandingShield,
+    PowerConfigs,
 };
 pub(crate) use structures::{StructureBlock, StructureConfigs};
 
@@ -75,6 +80,10 @@ pub(crate) struct CompiledLayout {
     pub(crate) interceptors: Vec<CompiledInterceptorContraption>,
     /// Deployed battlefield shield contraptions across both sides.
     pub(crate) shield_contraptions: Vec<CompiledShieldContraption>,
+    /// Prior-round standing battlefield power shields across both sides.
+    pub(crate) standing_shields: Vec<CompiledStandingShield>,
+    /// Released battlefield powers (`battle_skills`) across both sides, blue then red.
+    pub(crate) battle_skills: Vec<CompiledBattleSkill>,
     /// `(team, formation_index)` pairs of formations persisting from earlier rounds.
     pub(crate) legacy: BTreeSet<(u32, i32)>,
     /// `(team, formation_index)` pairs of officer-delivered formations.
@@ -123,6 +132,8 @@ impl CompiledLayout {
             missiles: Vec::new(),
             interceptors: Vec::new(),
             shield_contraptions: Vec::new(),
+            standing_shields: Vec::new(),
+            battle_skills: Vec::new(),
             legacy: BTreeSet::new(),
             delivered: BTreeSet::new(),
             travel_time_rates: BTreeMap::new(),
@@ -314,6 +325,8 @@ fn compile_plan_with_units(
     let mut missiles = Vec::new();
     let mut interceptors = Vec::new();
     let mut shield_contraptions = Vec::new();
+    let mut standing_shields = Vec::new();
+    let mut battle_skills = Vec::new();
     let mut travel_time_rates = BTreeMap::new();
     let mut tower_levels = BTreeMap::new();
     let mut damage_rules = BTreeMap::new();
@@ -402,6 +415,30 @@ fn compile_plan_with_units(
             &mut refused,
         );
 
+        for (ordinal, &position) in side.standing_shields.iter().enumerate() {
+            if let Some(compiled) = refused.hold(
+                catalog
+                    .config
+                    .powers
+                    .compile_standing_shield(team, ordinal, position)
+                    .map_err(|error| error.context(format!("side {name}"))),
+            ) {
+                standing_shields.push(compiled);
+            }
+        }
+        let release_ordinal_offset = side.standing_shields.len() + side.standing_oil.len();
+        for (ordinal, skill) in side.battle_skills.iter().enumerate() {
+            if let Some(compiled) = refused.hold(
+                catalog
+                    .config
+                    .powers
+                    .compile_battle_skill(team, release_ordinal_offset + ordinal, skill)
+                    .map_err(|error| error.context(format!("side {name}"))),
+            ) {
+                battle_skills.push(compiled);
+            }
+        }
+
         if let Some(levels) = refused.hold(tower_strengthen_levels(side)) {
             tower_levels.insert(team, levels);
         }
@@ -420,6 +457,8 @@ fn compile_plan_with_units(
             missiles,
             interceptors,
             shield_contraptions,
+            standing_shields,
+            battle_skills,
             legacy: formations_of(&side_plans, mechcore_document::UnitSource::Legacy),
             delivered: formations_of(&side_plans, mechcore_document::UnitSource::Delivered),
             travel_time_rates,
@@ -478,18 +517,6 @@ fn refuse_deferred_side_features(
     catalog: &crate::SimulationCatalog,
     refused: &mut Refusals,
 ) {
-    if !side.battle_skills.is_empty() {
-        refused.push(format!(
-            "side {side_name} uses battle skills (powers), which are not enabled \
-             in this simulator stage"
-        ));
-    }
-    if !side.standing_shields.is_empty() {
-        refused.push(format!(
-            "side {side_name} has standing shields, which are not enabled \
-             in this simulator stage"
-        ));
-    }
     if !side.standing_oil.is_empty() {
         refused.push(format!(
             "side {side_name} has standing oil, which are not enabled \
@@ -1304,17 +1331,24 @@ red:
         );
         let cases = [
             (
-                "battle_skills",
+                "terrain_power",
                 LAYOUT.replace(
                     "blue:\n  units:",
-                    "blue:\n  battle_skills: [{name: shield_airdrop, positions: [{x: 0, y: -100}]}]\n  units:",
+                    "blue:\n  battle_skills: [{name: acid_blast, positions: [{x: -70, y: 40}, {x: 70, y: 40}]}]\n  units:",
                 ),
             ),
             (
-                "standing_shields",
+                "support_power",
                 LAYOUT.replace(
                     "blue:\n  units:",
-                    "blue:\n  battle_skills: [{name: shield_airdrop, standing: {position: {x: 0, y: -100}}}]\n  units:",
+                    "blue:\n  battle_skills: [{name: rhino_assault, positions: [{x: 0, y: -100}]}]\n  units:",
+                ),
+            ),
+            (
+                "waypoint_power",
+                LAYOUT.replace(
+                    "blue:\n  units:",
+                    "blue:\n  battle_skills: [{name: mobile_beacon, positions: [{x: 0, y: -100}, {x: 0, y: 0}, {x: 0, y: 100}]}]\n  units:",
                 ),
             ),
             (

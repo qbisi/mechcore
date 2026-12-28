@@ -190,9 +190,7 @@ impl Simulation {
         else {
             return Ok(false);
         };
-        if !self.damage_rules.has_rules(attacker_id)
-            || self.damage_rules.dead_units.contains(&attacker_id)
-        {
+        if !self.damage_rules.has_rules(attacker_id) {
             return Ok(false);
         }
         let FightActorRef::Unit(target_id) = target else {

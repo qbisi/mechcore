@@ -2040,7 +2040,11 @@ impl Simulation {
         let group = skill.group.as_mut().expect("a fusillade is a group");
         for sibling in &mut group.siblings {
             if sibling.lock_target == Some(found) {
-                sibling.attack_target_left = sibling.attack_target();
+                sibling.attack_target_left = if sibling.active_shield_target().is_some() {
+                    None
+                } else {
+                    sibling.attack_target()
+                };
                 sibling.lock_target = None;
                 group.mech_lock = None;
             }

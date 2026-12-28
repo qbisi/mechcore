@@ -642,18 +642,11 @@ impl Simulation {
         reach: Reach,
         events: &mut Vec<Event>,
     ) -> Result<super::damage::Struck> {
-        let splash_radius = self
+        let (splash_radius, crosses_shields) = self
             .skill_attacker(skill_ref)
-            .map(|attacker| attacker.splash_radius)
+            .map(|attacker| (attacker.splash_radius, attacker.attack.crosses_shields))
             .ok_or_else(|| Error::new("projectile owner is absent"))?;
         let amount = self.skill_damage_against(skill_ref, self.domain_of(aimed))?;
-        let hit = DamageHit {
-            source: Some(skill_ref.owner.object_ref()),
-            skill_slot: Some(skill_slot),
-            splash_radius,
-            skill_damage: Some(super::damage::SkillDamage::Skill { skill_ref }),
-            ..DamageHit::of_projectile(projectile, aimed, amount, reach)
-        };
         let simulated = self.skill_attacker(skill_ref).is_some_and(|attacker| {
             matches!(
                 attacker.attack.path,
@@ -678,6 +671,28 @@ impl Simulation {
         let struck = if lands_on_nothing || lands_on_friendly {
             super::damage::Struck::default()
         } else {
+            let shield =
+                if splash_radius == 0 && !crosses_shields && self.shields.has_battle_shields() {
+                    self.fight_actor_3d_pos(target).and_then(|pos| {
+                        self.shields.first_enemy_shield_containing(
+                            projectile.team,
+                            pos.0,
+                            pos.1,
+                            pos.2,
+                            &projectile.spawn_containing_shields,
+                        )
+                    })
+                } else {
+                    None
+                };
+            let hit = DamageHit {
+                source: Some(skill_ref.owner.object_ref()),
+                skill_slot: Some(skill_slot),
+                splash_radius,
+                skill_damage: Some(super::damage::SkillDamage::Skill { skill_ref }),
+                shield,
+                ..DamageHit::of_projectile(projectile, aimed, amount, reach)
+            };
             // Future hook: on-hit direct skill buff and ground terrain.
             self.perform_damage(hit, events)?
         };

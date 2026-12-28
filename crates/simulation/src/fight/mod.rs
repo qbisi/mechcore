@@ -53,7 +53,7 @@ use kernel::{
 pub(crate) use runtime::observe;
 use runtime::{experience, statistics};
 use systems::{behavior, buff, siege, squad_link};
-use world::{arrival, construction, interceptor, missile, shield, terrain, tower};
+use world::{arrival, construction, interceptor, missile, power, shield, terrain, tower};
 
 #[cfg(all(test, feature = "mechabellum-tests"))]
 use attacker::Facing;
@@ -547,6 +547,8 @@ struct Simulation {
     squad_links: squad_link::SquadLinkSystem,
     /// Side-table managing battlefield contraption, carried, temporary, and personal shields.
     shields: shield::ShieldSystem,
+    /// Side-table managing released battlefield powers (`battle_skills`).
+    powers: power::PowerSystem,
     /// Side-table managing circular buff-zone battlefield terrains.
     terrains: terrain::TerrainSystem,
     /// Side-table managing stationary siege-stance units.
@@ -664,6 +666,7 @@ impl Simulation {
         let shields = shield::ShieldSystem::enter(
             &actors,
             &layout.shield_contraptions,
+            &layout.standing_shields,
             &layout.personal_shields,
             &layout.carried_shields,
         )?;
@@ -739,6 +742,7 @@ impl Simulation {
             damage_rules,
             squad_links,
             shields,
+            powers: power::PowerSystem::default(),
             terrains: terrain::TerrainSystem::default(),
             siege,
             buildings,
@@ -785,6 +789,7 @@ impl Simulation {
         simulation.seed_statistics(&construction_groups);
         simulation.seed_experience()?;
         simulation.start_side_streams(layout.round);
+        simulation.start_powers(layout)?;
         simulation.deploy_attack_intervals()?;
         simulation.enter_initial_siege_modes()?;
         simulation.refresh_opponent_actor_lists();
