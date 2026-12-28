@@ -244,11 +244,12 @@ impl Simulation {
         }
         let naturally_finished_before_projectiles = self.naturally_finished();
         self.step_projectiles(&mut events)?;
-        // Post-projectile interceptions, arrivals, and deferred lifecycle hooks:
+        // Post-projectile interceptions, pre-repair behaviors, arrivals, and
+        // post-deployment behaviors:
         self.step_interceptors(&mut events)?;
-        // Future hooks: post-deployment behaviors, support-unit production,
-        // death explosions/summons, rebirths.
+        self.step_before_repair_behaviors()?;
         self.step_super_deployment()?;
+        self.step_post_deployment_behaviors(&mut events)?;
         self.finish_crystal_deaths();
         // Run per-actor death cleanup in shared death order (including towers).
         let mut dead_index = 0;
@@ -300,9 +301,12 @@ impl Simulation {
         for unit_id in std::mem::take(&mut self.turned_fallen) {
             self.turned_unit_died(unit_id);
         }
-        // Post-death subsystems: neutral crystal collisions.
-        // Future hooks: hit history expiry, reactive defenses, terrain clear, late healing.
+        // Post-death subsystems: neutral crystal collisions, hit-history expiry,
+        // and late-healing behaviors.
         self.step_building_collisions();
+        self.step_behavior_hit_history();
+        let mut late_events = Vec::new();
+        self.step_late_healing_behaviors(&mut late_events)?;
         // Tear down the defeated team's towers when its last standing unit dies
         // or converts this tick (skipped during pure projectile drain).
         let unit_died_this_tick = events
@@ -437,16 +441,36 @@ impl Simulation {
         }
         for end in ends {
             let (precedes, follows) = self.around_an_end(&end);
+            let death_follow = match (end.subject, &end.payload) {
+                (Some(subject), EventPayload::UnitDied { .. })
+                    if subject.kind == ObjectKind::Unit =>
+                {
+                    self.behaviors.take_death_follow_events(subject.id)
+                }
+                _ => Vec::new(),
+            };
             events.extend(precedes);
             events.push(end);
             events.extend(follows);
+            events.extend(death_follow);
         }
         for fallen in std::mem::take(&mut self.fallen_buildings) {
             let (precedes, follows) = self.around_an_end(&fallen);
+            let death_follow = match (fallen.subject, &fallen.payload) {
+                (Some(subject), EventPayload::UnitDied { .. })
+                    if subject.kind == ObjectKind::Unit =>
+                {
+                    self.behaviors.take_death_follow_events(subject.id)
+                }
+                _ => Vec::new(),
+            };
             events.extend(precedes);
             events.push(fallen);
             events.extend(follows);
+            events.extend(death_follow);
         }
+        events.extend(late_events);
+        self.behaviors.clear_death_follow_events();
         self.buffs.dropped.clear();
         self.flush_shield_events(&mut events);
         // Run battle-end teardown after all tick death callbacks have emitted.

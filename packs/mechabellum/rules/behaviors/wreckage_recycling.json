@@ -1,0 +1,36 @@
+{
+  "params": {
+    "window": "seconds",
+    "distance": "meters",
+    "main_skill": "boolean",
+    "extra_skill": "boolean"
+  },
+  "initial": "tracking",
+  "emp_policy": "suspend",
+  "states": {
+    "tracking": {}
+  },
+  "transitions": [
+    {
+      "from": "tracking",
+      "on": "on_hit_target_died",
+      "guard": {
+        "kind": "all",
+        "guards": [
+          {"kind": "life_below_max"},
+          {
+            "kind": "hit_context",
+            "main_skill": {"param": "main_skill"},
+            "extra_skill": {"param": "extra_skill"},
+            "max_window": {"param": "window"},
+            "max_distance": {"param": "distance"}
+          }
+        ]
+      },
+      "actions": [
+        {"kind": "recycle_wreckage_heal"}
+      ],
+      "to": "tracking"
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "params": {
+    "range": "meters",
+    "interval": "seconds",
+    "flat_heal": "integer_curve",
+    "max_life_rate": "rate",
+    "units_only": "boolean",
+    "include_air": "boolean",
+    "include_enemies": "boolean"
+  },
+  "initial": "active",
+  "emp_policy": "reset",
+  "states": {
+    "active": {
+      "on_enter": [
+        {"kind": "set_timer", "slot": "primary", "value": 0.0}
+      ]
+    }
+  },
+  "transitions": [
+    {
+      "from": "active",
+      "on": "on_late_healing_tick",
+      "guard": {
+        "kind": "timer",
+        "slot": "primary",
+        "op": "ge",
+        "value": {"param": "interval"},
+        "exact": true,
+        "after_step": true
+      },
+      "actions": [
+        {"kind": "set_timer", "slot": "primary", "value": 0.0},
+        {
+          "kind": "heal_area",
+          "range": {"param": "range"},
+          "flat_heal": {"param": "flat_heal"},
+          "max_life_rate": {"param": "max_life_rate"},
+          "units_only": {"param": "units_only"},
+          "include_air": {"param": "include_air"},
+          "include_enemies": {"param": "include_enemies"}
+        }
+      ],
+      "to": "active"
+    },
+    {
+      "from": "active",
+      "on": "on_late_healing_tick",
+      "actions": [
+        {"kind": "advance_timer", "slot": "primary"}
+      ],
+      "to": "active"
+    },
+    {
+      "from": "active",
+      "on": "on_death",
+      "actions": [
+        {"kind": "set_timer", "slot": "primary", "value": 0.0}
+      ],
+      "to": "active"
+    }
+  ]
+}

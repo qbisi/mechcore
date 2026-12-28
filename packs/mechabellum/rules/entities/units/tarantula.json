@@ -70,7 +70,14 @@
     },
     "field_maintenance": {
       "supply": 200,
-      "deferred": true
+      "effects": [
+        {"type": "stat_modifiers", "max_life_rate": 0.3},
+        {
+          "type": "behavior",
+          "template": "auto_recovery",
+          "params": {"start_time": 0, "interval": 0.1, "life_rate": 0.0045, "underground_only": false}
+        }
+      ]
     },
     "high_explosive_ammo": {
       "supply": 350,

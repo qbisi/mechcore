@@ -1,0 +1,145 @@
+{
+  "params": {
+    "start_time": "seconds",
+    "interval": "seconds",
+    "life_rate": "rate",
+    "underground_only": "boolean"
+  },
+  "initial": "warmup",
+  "emp_policy": "suspend",
+  "states": {
+    "warmup": {
+      "on_enter": [
+        {"kind": "set_timer", "slot": "delay", "value": -1.0},
+        {"kind": "set_timer", "slot": "primary", "value": 0.0}
+      ]
+    },
+    "ready": {}
+  },
+  "transitions": [
+    {
+      "from": "warmup",
+      "on": "on_post_deployment_tick",
+      "guard": {
+        "kind": "all",
+        "guards": [
+          {"kind": "life_below_max"},
+          {
+            "kind": "any",
+            "guards": [
+              {"kind": "not", "guard": {"kind": "bool_param", "value": {"param": "underground_only"}}},
+              {"kind": "underground"}
+            ]
+          },
+          {"kind": "timer", "slot": "delay", "op": "ge", "value": {"param": "start_time"}, "after_step": true},
+          {"kind": "timer", "slot": "primary", "op": "ge", "value": {"param": "interval"}, "after_step": true}
+        ]
+      },
+      "actions": [
+        {"kind": "advance_timer", "slot": "delay"},
+        {"kind": "set_timer", "slot": "primary", "value": 0.0},
+        {"kind": "heal_self", "life_rate": {"param": "life_rate"}}
+      ],
+      "to": "ready"
+    },
+    {
+      "from": "warmup",
+      "on": "on_post_deployment_tick",
+      "guard": {
+        "kind": "all",
+        "guards": [
+          {"kind": "life_below_max"},
+          {
+            "kind": "any",
+            "guards": [
+              {"kind": "not", "guard": {"kind": "bool_param", "value": {"param": "underground_only"}}},
+              {"kind": "underground"}
+            ]
+          },
+          {"kind": "timer", "slot": "delay", "op": "ge", "value": {"param": "start_time"}, "after_step": true}
+        ]
+      },
+      "actions": [
+        {"kind": "advance_timer", "slot": "delay"},
+        {"kind": "advance_timer", "slot": "primary"}
+      ],
+      "to": "ready"
+    },
+    {
+      "from": "warmup",
+      "on": "on_post_deployment_tick",
+      "guard": {
+        "kind": "all",
+        "guards": [
+          {"kind": "life_below_max"},
+          {
+            "kind": "any",
+            "guards": [
+              {"kind": "not", "guard": {"kind": "bool_param", "value": {"param": "underground_only"}}},
+              {"kind": "underground"}
+            ]
+          }
+        ]
+      },
+      "actions": [
+        {"kind": "advance_timer", "slot": "delay"}
+      ],
+      "to": "warmup"
+    },
+    {
+      "from": "ready",
+      "on": "on_post_deployment_tick",
+      "guard": {
+        "kind": "all",
+        "guards": [
+          {"kind": "life_below_max"},
+          {
+            "kind": "any",
+            "guards": [
+              {"kind": "not", "guard": {"kind": "bool_param", "value": {"param": "underground_only"}}},
+              {"kind": "underground"}
+            ]
+          },
+          {"kind": "timer", "slot": "primary", "op": "ge", "value": {"param": "interval"}, "after_step": true}
+        ]
+      },
+      "actions": [
+        {"kind": "advance_timer", "slot": "delay"},
+        {"kind": "set_timer", "slot": "primary", "value": 0.0},
+        {"kind": "heal_self", "life_rate": {"param": "life_rate"}}
+      ],
+      "to": "ready"
+    },
+    {
+      "from": "ready",
+      "on": "on_post_deployment_tick",
+      "guard": {
+        "kind": "all",
+        "guards": [
+          {"kind": "life_below_max"},
+          {
+            "kind": "any",
+            "guards": [
+              {"kind": "not", "guard": {"kind": "bool_param", "value": {"param": "underground_only"}}},
+              {"kind": "underground"}
+            ]
+          }
+        ]
+      },
+      "actions": [
+        {"kind": "advance_timer", "slot": "delay"},
+        {"kind": "advance_timer", "slot": "primary"}
+      ],
+      "to": "ready"
+    },
+    {
+      "from": "*",
+      "on": "on_death",
+      "actions": [
+        {"kind": "set_timer", "slot": "delay", "value": -1.0},
+        {"kind": "set_timer", "slot": "primary", "value": 0.0}
+      ],
+      "to": "warmup"
+    }
+  ]
+}

@@ -575,6 +575,7 @@ fn compile_formation(
                 level,
                 &mut corrections,
                 &mut experience_rate,
+                &mut behaviors,
             )
             .map_err(|error| error.context(format!("side {side_name}"))),
     );
@@ -863,15 +864,16 @@ red:
     }
 
     /// Economy-only specialists write no overlays, combat specialists and chain
-    /// blueprints apply stat modifiers, `advanced_missile_device` scales
-    /// missile contraption damage, and still-deferred specialists fail closed.
+    /// blueprints apply stat modifiers, `advanced_missile_device` /
+    /// `advanced_shield_device` scale contraptions, and `berserk_rhino` binds
+    /// an L3 kill-scaling behavior onto Rhinos only.
     #[test]
     fn specialists_and_chain_blueprints_compile_while_contraption_specialists_refuse() {
         let catalog = crate::SimulationCatalog::test_mechabellum();
         let _scope = mechcore_document::CompiledCatalog::enter_scope(&catalog.document);
-        // 104 supported specialists (42 economy + 60 combat + advanced_missile_device
-        // + advanced_shield_device) + 4 chain facility upgrades.
-        assert_eq!(catalog.modifiers.supported_specialists().len(), 108);
+        // All 105 specialists (42 economy + 60 combat + advanced_missile_device
+        // + advanced_shield_device + berserk_rhino) + 4 chain facility upgrades.
+        assert_eq!(catalog.modifiers.supported_specialists().len(), 109);
 
         for noop in ["supply_specialist", "equipment_expansion"] {
             let value = LAYOUT.replace(
@@ -905,14 +907,17 @@ red:
         assert_eq!(layout.shield_contraptions.len(), 1);
         assert_eq!(layout.shield_contraptions[0].energy, 55_999);
 
-        let deferred_specialist = LAYOUT.replace(
-            "blue:\n  units:",
-            "blue:\n  officers: [berserk_rhino]\n  units:",
-        );
-        assert!(
-            compile_default(&deferred_specialist).is_err(),
-            "expected deferred specialist berserk_rhino to fail closed"
-        );
+        let berserk_rhino = LAYOUT
+            .replace(
+                "blue:\n  units:",
+                "blue:\n  officers: [berserk_rhino]\n  units:",
+            )
+            .replace(
+                "{name: marksman, index: 0, position: {x: 0, y: -50}}",
+                "{name: rhino, index: 0, position: {x: 5, y: -55}}",
+            );
+        let berserk_layout = compile_default(&berserk_rhino).unwrap();
+        assert_eq!(berserk_layout.behaviors[&(0, 0)].len(), 1);
     }
 
     /// A pure-stat technology writes corrections onto the unit that researched
@@ -989,11 +994,11 @@ red:
                 != base.lock_target(rules.attack.lock_target, rules.attack.lock_target)
     }
 
-    /// Every one of the 139 supported unit technologies (73 Phase 3 + 25 Track
-    /// 4B + 26 Track 4A + 11 Track 5A + 4 Track 5B) compiles cleanly, modifies
-    /// derived stats, exp rate, runtime traits, reactive damage rules, squad
-    /// links, unit interceptors, shields, or behaviors, and runs a
-    /// deterministic combat simulation without error.
+    /// Every one of the 154 supported unit technologies (73 Phase 3 + 25 Track
+    /// 4B + 26 Track 4A + 11 Track 5A + 4 Track 5B + 15 Track 6B) compiles
+    /// cleanly, modifies derived stats, exp rate, runtime traits, reactive
+    /// damage rules, squad links, unit interceptors, shields, or behaviors,
+    /// and runs a deterministic combat simulation without error.
     #[test]
     #[allow(clippy::too_many_lines)]
     fn all_supported_unit_technologies_compile_and_modify_stats() {
@@ -1003,8 +1008,8 @@ red:
         let supported = catalog.modifiers.supported_technologies();
         assert_eq!(
             supported.len(),
-            139,
-            "expected 73 Phase 3 + 25 Track 4B + 26 Track 4A + 11 Track 5A + 4 Track 5B technologies"
+            154,
+            "expected 73 Phase 3 + 25 Track 4B + 26 Track 4A + 11 Track 5A + 4 Track 5B + 15 Track 6B technologies"
         );
         let high_explosive_count = supported
             .iter()
@@ -1140,9 +1145,9 @@ red:
         assert!(result.steps > 0, "{unit}.{tech} produced zero steps");
     }
 
-    /// Every one of the 20 supported equipments (15 Phase 3, `anti_air_radar`,
-    /// `absorption_module`, and 3 Track 5A shields/barriers) compiles cleanly
-    /// and simulates deterministically.
+    /// Every one of the 22 supported equipments (15 Phase 3, `anti_air_radar`,
+    /// `absorption_module`, 3 Track 5A shields/barriers, and 2 Track 6B
+    /// behavior equipments) compiles cleanly and simulates deterministically.
     #[test]
     fn all_supported_equipments_compile_modify_stats_and_simulate() {
         let catalog = crate::SimulationCatalog::test_mechabellum();
@@ -1151,8 +1156,8 @@ red:
         let supported = catalog.modifiers.supported_equipments();
         assert_eq!(
             supported.len(),
-            20,
-            "expected 15 Phase 3 + 1 Track 4B + 1 Track 4A + 3 Track 5A equipments"
+            22,
+            "expected 15 Phase 3 + 1 Track 4B + 1 Track 4A + 3 Track 5A + 2 Track 6B equipments"
         );
 
         let arclight = catalog.config.units.get("arclight").unwrap();
@@ -1168,6 +1173,7 @@ red:
             let mut corrections = Vec::new();
             let mut exp_rate = ExperienceRate::default();
             let mut traits = UnitRuntimeTraits::default();
+            let mut behaviors = Vec::new();
             let mut personal_shields = Vec::new();
             let mut carried_shields = Vec::new();
             catalog
@@ -1182,7 +1188,7 @@ red:
                     &mut traits,
                     &mut Vec::new(),
                     &mut Vec::new(),
-                    &mut Vec::new(),
+                    &mut behaviors,
                     &mut personal_shields,
                     &mut carried_shields,
                 )
@@ -1197,6 +1203,7 @@ red:
                     != base.attack_range_against(UnitDomain::Ground)
                 || modified.splash_radius() != base.splash_radius()
                 || modified.targets(unit.attack.targets) != base.targets(unit.attack.targets)
+                || !behaviors.is_empty()
                 || !personal_shields.is_empty()
                 || !carried_shields.is_empty();
             assert_eq!(
@@ -1265,24 +1272,17 @@ red:
                 ),
             ),
             (
-                "behavior_equipment",
+                "deferred_equipment_anti_interference",
                 LAYOUT.replace(
                     "{name: marksman, index: 0, position: {x: 0, y: -50}}",
-                    "{name: marksman, index: 0, position: {x: 0, y: -50}, equipments: [nano_repair_kit]}",
+                    "{name: marksman, index: 0, position: {x: 0, y: -50}, equipments: [anti_interference_module]}",
                 ),
             ),
             (
-                "dominion_core_equipment",
+                "deferred_equipment_production_line",
                 LAYOUT.replace(
                     "{name: marksman, index: 0, position: {x: 0, y: -50}}",
-                    "{name: marksman, index: 0, position: {x: 0, y: -50}, equipments: [dominion_core]}",
-                ),
-            ),
-            (
-                "berserk_rhino_specialist",
-                LAYOUT.replace(
-                    "blue:\n  units:",
-                    "blue:\n  officers: [berserk_rhino]\n  units:",
+                    "{name: fortress, index: 0, position: {x: 0, y: -70}, equipments: [mustang_production_line]}",
                 ),
             ),
         ];

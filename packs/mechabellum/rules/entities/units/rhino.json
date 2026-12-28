@@ -66,7 +66,13 @@
     },
     "field_maintenance": {
       "supply": 200,
-      "deferred": true
+      "effects": [
+        {
+          "type": "behavior",
+          "template": "auto_recovery",
+          "params": {"start_time": 0, "interval": 0.1, "life_rate": 0.0045, "underground_only": false}
+        }
+      ]
     },
     "final_blitz": {
       "supply": 250,
@@ -90,7 +96,14 @@
     },
     "wreckage_recycling": {
       "supply": 100,
-      "deferred": true
+      "effects": [
+        {"type": "stat_modifiers", "damage_rate": 0.6},
+        {
+          "type": "behavior",
+          "template": "wreckage_recycling",
+          "params": {"window": 2, "distance": 15, "main_skill": true, "extra_skill": true}
+        }
+      ]
     }
   }
 }

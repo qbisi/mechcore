@@ -7,8 +7,8 @@
 核心边界：
 
 - **编译期类型化展开、零运行时模板查找**：模板文件仅存在于静态规则编译阶段，在 `mechcore-modpack` 加载与编译 `ModPack` 时按强类型参数校验并展开为与内联状态机完全等价的规范中间表示（`CompiledBehavior`）；`mechcore-simulation` 仅消费预编译 IR，不读取模板也不解析任意脚本或字符串反射路径（禁止 `var:*` / `tech:*` / `source:*`）。
-- **零能力标记膨胀与零 `Actor` 膨胀**：本规范属于 `capabilities: ["builtin_v2"]` 能力集，不引入独立能力名；运行时通过稀疏旁路状态表（`BehaviorSystem`，按稳定实体编号索引）挂载，每个行为实例仅持有固定最小状态（当前状态下标、整型计数器 `counter`、循环计数器 `cycles`、Q32.32 计时器、EMP 禁用标志），不向核心战斗实体添加字段，也不维护自由键值变量表。
-- **可逆叠加与一等 EMP 策略**：状态附着的叠加层在入态时自动施加、在离态 / EMP 压制 / 死亡 / 战斗结束时自动撤除并精确还原原值；EMP 禁用语义由一等字段 `emp_policy` 显式声明，不再由零散标志拼凑。
+- **零能力标记膨胀与零 `Actor` 膨胀**：本规范属于 `capabilities: ["builtin_v2"]` 能力集，不引入独立能力名；运行时通过稀疏旁路状态表（`BehaviorSystem`，按稳定实体编号索引）挂载，每个行为实例仅持有固定最小状态（当前状态下标、整型计数器 `counter`、循环计数器 `cycles`、双槽 Q32.32 计时器 `primary` / `delay`、EMP 禁用标志），不向核心战斗实体添加字段，也不维护自由键值变量表。
+- **可逆叠加与一等 EMP 策略**：状态附着的叠加层（`rvo_team_radius`、`stat_modifiers`、`visibility`、`scaled_stat_modifiers`、`team_anchor`）在入态时自动施加、在离态 / EMP 压制 / 死亡 / 战斗结束时自动撤除并精确还原原值；EMP 禁用语义由一等字段 `emp_policy` 显式声明，不再由零散标志拼凑。
 
 与相邻契约的职责边界：
 
@@ -86,6 +86,13 @@
 | `on_post_move` | 单步阶段 4（移动控制之后、RVO 位置步进之前），逐单位派发。 |
 | `on_damaged` | 宿主单位承受实际生命损耗（`> 0`）后即时派发，使同帧后续受击立即观察到状态迁移结果。 |
 | `on_primary_hit` | 宿主单位主技能产生主命中（含敌方能量护盾吸收）后即时派发。 |
+| `on_lethal_hit` | 宿主单位命中结算后按本次受击目标序列逐一派发，遇首个仍存活目标即中止遍历（按实时存活态判定：同次命中列表内被前序爆炸击杀的后续目标会顺次触发，而未列入本次主命中列表的二次爆炸击杀受 `allow_secondary: false` 阻断，不链式扩散）。 |
+| `on_hit_target_killed` | 曾受宿主命中的目标单位在致命伤害落点（生命跌至 `0` 时）即时向仍存活的订阅宿主派发，使同一范围攻击中的后续目标立即观察到更新后的倍率叠加。 |
+| `on_before_repair` | 弹道与拦截结算之后、行进抵达与自回复之前，按确定性更新序派发（用于定时隐身/掩护窗口倒计时）。 |
+| `on_post_deployment_tick` | 行进抵达结算之后、死亡清理之前，按 `(team_id, position)` 确定性顺序派发（用于周期性自回复）。 |
+| `on_hit_target_died` | 曾受宿主命中的目标单位在阶段 6 死亡清理时，按 `(position, unit_id)` 序向仍存活的订阅宿主派发（可附带滚动时间窗与边缘距离守卫，并支持同目标死亡的回血份额均分）。 |
+| `on_team_changed` | 宿主单位因控制光束转换阵营时即时派发（位于旧阵营迁移完成、写入 `unit_team_changed` 之前）。 |
+| `on_late_healing_tick` | 死亡清理与地图水晶碰撞之后的晚回复阶段，按位置序派发（用于周期性范围治疗）。 |
 | `on_death` | 单步阶段 6 死亡清理时派发，随后强制撤除该单位全部活跃行为叠加层并停用实例。 |
 | `on_fight_ending` | 单步阶段 10 正常收盘或超时强停时派发，随后强制撤除全部残留活跃叠加层并停用实例。 |
 | `on_emp_disabled` | 单位科技进入 EMP 禁用态时向 `emp_policy: "explicit"` 实例即时派发。 |
@@ -106,6 +113,12 @@
 | `counter` | `op: "lt" \| "le" \| "eq" \| "ne" \| "ge" \| "gt"`、`value`（整数） | 将实例整型计数器 `counter` 与 `value` 按 `op` 比较。 |
 | `cycles` | `op: "lt" \| "le" \| "eq" \| "ne" \| "ge" \| "gt"`、`value`（整数） | 将实例循环计数器 `cycles` 与 `value` 按 `op` 比较。 |
 | `emp_disabled` | 无 | 该行为实例当前处于 EMP 压制状态。 |
+| `bool_param` | `value`（布尔或 `boolean` 参数引用） | 编译期直接折叠为常量真/假，便于模板按布尔开关复用同一状态机结构。 |
+| `life_below_max` | 无 | 宿主单位存活且 `life < max_life`。 |
+| `life_ratio` | `op`、`value`（倍率 `[0, 1]`） | 将宿主当前生命比例 `trunc((life << 32) / max_life)` 与 `value` 按容差定点比较（`fpoint_*`）求值。 |
+| `underground` | 无 | 宿主单位当前处于地下移动态（入地完成至破土开始之间）。 |
+| `timer` | `slot: "primary" \| "delay"`（默认 `"primary"`）、`op`、`value`（秒）、`exact`（默认 `false`）、`after_step`（默认 `false`） | 读取指定计时器槽（`after_step: true` 时先预加一个逻辑步长 `LOGIC_DELTA_RAW`），按精确整数（`exact: true`）或容差定点（`exact: false`）与 `value` 比较。 |
+| `hit_context` | `main_skill`（默认 `true`）、`extra_skill`（默认 `true`）、`allow_secondary`（默认 `true`）、可选 `max_window`（秒，`> 0`）、可选 `max_distance`（米，`>= 0`） | 校验 `on_lethal_hit` / `on_hit_target_died` 命中上下文的技能槽位来源、是否允许二次溅射链式触发、滚动时间窗与边到边距离。 |
 
 ### 6. 可逆状态叠加层（`states.<state>.overlays[]`）
 
@@ -115,6 +128,9 @@
 | --- | --- | --- |
 | `rvo_team_radius` | `radius`（米，量化后 `> 0`）；单状态内至多声明 1 条 | 覆写该单位在同型 RVO 分组中的避障半径；撤除时自动回退至单位基础 `rvo.inner_radius`。若同一单位上两个行为实例同时持有活跃 `rvo_team_radius`，运行时显式 fail-closed 拒绝。 |
 | `stat_modifiers` | 至少 1 项非零字段：`max_life_rate`、`armor_add`（`>= 0`）、`amplify_damage_rate`、`move_speed_add`、`move_speed_rate`、`damage_rate`、`attack_range_add`、`attack_range_rate`、`attack_interval_add`、`attack_interval_rate`、`splash_range_add`、`min_attack_range_add`、`projectile_speed_add`、`projectile_count_add`、`projectile_release_interval_add`、`projectile_scatter_radius_add`、`projectile_life_rate` | 以唯一实例来源标记（`OverlaySource::Behavior { unit_id, instance_index }`）写入单位/技能叠加层并重算衍生属性（含生命比例缩放与 RVO 最大移速同步）；离态/撤除时按同一来源全量移除并逐比特还原原属性。 |
+| `visibility` | `visibility: "normal" \| "stealth"`；单状态内至多声明 1 条 | 覆写宿主单位可见性（`"stealth"` 下自动不可被索敌且免受直接伤害）；撤除时若仍等于所写可见性则精确恢复为 `"normal"`。同一单位上两个行为实例同时持有活跃 `visibility` 叠加层时运行时 fail-closed 拒绝。 |
+| `scaled_stat_modifiers` | `damage_rate_per_counter`（非零倍率） | 按实例 `counter * damage_rate_per_counter` 向技能通道 `AttackDamage` 动态写入倍率加成，在 `counter` 变化时自动刷新并在离态或战终时全量撤除。 |
+| `team_anchor` | 无；单状态内至多声明 1 条 | 将宿主实例登记为当前所属阵营的存活锚点；离态、死亡或战终时自动反注册，供 `collapse_team_if_last_anchor` 判定最后一个锚点失守。 |
 
 ### 7. 确定性状态动作（`states.<state>.on_enter[]` 与 `transitions[].actions[]`）
 
@@ -127,6 +143,13 @@
 | `set_counter_linear` | `base`（整数）、`step`（整数） | 按当前 `cycles` 计算 `counter = base + cycles * step`。 |
 | `add_cycles` | `by`（整数） | 按饱和加法执行 `cycles += by`。 |
 | `spawn_temporary_shield` | `radius`（米，`> 0`）、`energy`（正整数或 9 级 `integer_curve`） | 在宿主当前 `(x, z)` 位置生成一个与宿主解耦的单回合临时友方能量护盾（`source_kind = spawned_temporary`、`round_policy = destroy_at_round_end`，按单位等级取 `energy`）并排队写入 `shield_created` 事件。 |
+| `set_timer` | `slot: "primary" \| "delay"`（默认 `"primary"`）、`value`（秒） | 将指定计时器槽设为 `value`（Q32.32）。 |
+| `advance_timer` | `slot: "primary" \| "delay"`（默认 `"primary"`） | 将指定计时器槽递增一个逻辑步长 `LOGIC_DELTA_RAW`。 |
+| `heal_self` | `life_rate`（倍率，`>= 0`）、可选 `flat`（整数，`>= 0`），二者至少一项 `> 0`；仅允许在具备事件输出的迁移钩子（`on_post_deployment_tick` / `on_late_healing_tick` / `on_lethal_hit` / `on_hit_target_died`）中声明 | 在未受回复禁用时按 `trunc(max_life * life_rate) + flat` 回复宿主自身生命（上限至 `max_life`），仅在实际回复量 `> 0` 时写入 `healing` 事件。 |
+| `heal_area` | `range`（米，`> 0`）、`flat_heal`（非负整数或 `integer_curve`）、`max_life_rate`（倍率，`>= 0`）、`units_only`（当前阶段须为 `true`，`false` 编译期 fail-closed 拒绝）、`include_air`、`include_enemies`；仅允许在具备事件输出的迁移钩子中声明 | 按确定性目标搜索顺序遍历范围内合资格单位（边距离 `<= range`），跳过回复禁用目标，按 `trunc(max_life * max_life_rate) + flat_heal(level)` 治疗并写入 `healing` 事件。 |
+| `recycle_wreckage_heal` | 无；仅允许在 `on_hit_target_died` 迁移中声明 | 将死亡目标最大生命按所有同时满足触发条件的回收实例数均分（下限 `1`），回复宿主生命并将 `healing` 事件紧接该目标 `unit_died` 之后输出。 |
+| `detonate_target` | `damage_base`（正整数）、`range`（米，`> 0`）、`include_allies`、`scale_with_modifiers`；仅允许在 `on_lethal_hit` 迁移中声明 | 以被击杀目标坐标与所属空间域（`Domain(killed.domain)`）为中心，按 `level * damage_base`（`scale_with_modifiers: true` 时叠加塔防减益修正）经统一伤害管线触发 `SecondarySplash` 范围爆炸。 |
+| `collapse_team_if_last_anchor` | `reason: "dominion_core"`；仅允许在 `on_death` / `on_team_changed` 迁移中声明 | 反注册当前实例的 `team_anchor`；若该阵营已无任何剩余存活锚点，则按更新序令该阵营全部存活单位（含行进单位、无视个人护盾且不产生伤害事件）立即死亡并写入指定 `reason` 的 `unit_died` 事件。 |
 
 ### 8. 迁移规则（`transitions[]`）
 

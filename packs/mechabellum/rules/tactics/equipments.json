@@ -67,7 +67,13 @@
     },
     "dominion_core": {
       "card": {"supply": 50, "round_supply": 50},
-      "deferred": true
+      "effects": [
+        {
+          "type": "behavior",
+          "template": "team_collapse_on_loss",
+          "params": {"max_life_rate": 1, "damage_rate": 0.5}
+        }
+      ]
     },
     "enhancement_module": {
       "card": {"supply": 200, "upgrade_supply": -100},
@@ -101,7 +107,13 @@
     },
     "nano_repair_kit": {
       "card": {"supply": 100},
-      "deferred": true
+      "effects": [
+        {
+          "type": "behavior",
+          "template": "auto_recovery",
+          "params": {"start_time": 0, "interval": 0.1, "life_rate": 0.0045, "underground_only": false}
+        }
+      ]
     },
     "nullifier_armor": {
       "card": {"supply": 300},

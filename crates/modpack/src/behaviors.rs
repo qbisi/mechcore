@@ -139,6 +139,14 @@ impl BehaviorParamValue {
         }
     }
 
+    fn as_bool(&self, who: &str, name: &str) -> Result<bool, String> {
+        self.validate_for_type(who, name, BehaviorParamType::Boolean)?;
+        match *self {
+            Self::Bool(v) => Ok(v),
+            Self::Int(_) | Self::Float(_) | Self::IntList(_) => unreachable!("validated above"),
+        }
+    }
+
     const fn kind_name(&self) -> &'static str {
         match self {
             Self::Bool(_) => "boolean",
@@ -192,6 +200,58 @@ fn is_default_emp_policy(v: &BehaviorEmpPolicy) -> bool {
     *v == BehaviorEmpPolicy::Suspend
 }
 
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+fn is_true(v: &bool) -> bool {
+    *v
+}
+
+/// Fixed timer slot owned by each runtime behavior instance.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BehaviorTimerSlot {
+    #[default]
+    Primary,
+    Delay,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+fn is_default_timer_slot(v: &BehaviorTimerSlot) -> bool {
+    *v == BehaviorTimerSlot::Primary
+}
+
+/// Reversible unit visibility override applied by a behavior state overlay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BehaviorVisibility {
+    Normal,
+    Stealth,
+}
+
+/// Unit death reason recorded when a `collapse_team_if_last_anchor` action fires.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BehaviorCollapseReason {
+    DominionCore,
+}
+
 /// Deterministic lifecycle hook points where behavior transitions evaluate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -204,8 +264,23 @@ pub enum BehaviorHook {
     OnDamaged,
     /// Fired on the attacking unit when a primary main-skill hit completes.
     OnPrimaryHit,
+    /// Fired during damage resolution for killed targets in strike order.
+    OnLethalHit,
+    /// Stage 8a: post-projectile / post-interception phase before self-repair.
+    OnBeforeRepair,
+    /// Stage 8b: post-arrival unit recovery phase ordered by `(team, position)`.
+    OnPostDeploymentTick,
+    /// Fired immediately inside fatal damage resolution for every living attacker
+    /// that hit the killed unit (before subsequent targets in the same splash).
+    OnHitTargetKilled,
     /// Stage 6: per-unit death cleanup (retraction follows transition).
     OnDeath,
+    /// Stage 6: fired after a unit dies for every living attacker with matching hit history.
+    OnHitTargetDied,
+    /// Fired immediately when a unit changes teams via conversion.
+    OnTeamChanged,
+    /// Stage 10b: post-death / post-collision late healing phase ordered by position.
+    OnLateHealingTick,
     /// Stage 10: fight-end teardown (retraction follows transition).
     OnFightEnding,
     /// Fired immediately when EMP disables a unit's technologies (`Explicit` policy).
@@ -269,6 +344,37 @@ pub enum BehaviorGuardTemplateSpec {
         value: ParamSlot<i64>,
     },
     EmpDisabled {},
+    BoolParam {
+        value: ParamSlot<bool>,
+    },
+    LifeBelowMax {},
+    LifeRatio {
+        op: CompareOp,
+        value: ParamSlot<f64>,
+    },
+    Underground {},
+    Timer {
+        #[serde(default, skip_serializing_if = "is_default_timer_slot")]
+        slot: BehaviorTimerSlot,
+        op: CompareOp,
+        value: ParamSlot<f64>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        exact: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        after_step: bool,
+    },
+    HitContext {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        main_skill: Option<ParamSlot<bool>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        extra_skill: Option<ParamSlot<bool>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        allow_secondary: Option<ParamSlot<bool>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_window: Option<ParamSlot<f64>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_distance: Option<ParamSlot<f64>>,
+    },
 }
 
 /// Deterministic side-effect action executed on state entry or transition inside a template.
@@ -291,6 +397,38 @@ pub enum BehaviorActionTemplateSpec {
     SpawnTemporaryShield {
         radius: ParamSlot<f64>,
         energy: ParamSlot<ScalarOrByLevel<i64>>,
+    },
+    SetTimer {
+        #[serde(default, skip_serializing_if = "is_default_timer_slot")]
+        slot: BehaviorTimerSlot,
+        value: ParamSlot<f64>,
+    },
+    AdvanceTimer {
+        #[serde(default, skip_serializing_if = "is_default_timer_slot")]
+        slot: BehaviorTimerSlot,
+    },
+    HealSelf {
+        life_rate: ParamSlot<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flat: Option<ParamSlot<i64>>,
+    },
+    HealArea {
+        range: ParamSlot<f64>,
+        flat_heal: ParamSlot<ScalarOrByLevel<i64>>,
+        max_life_rate: ParamSlot<f64>,
+        units_only: ParamSlot<bool>,
+        include_air: ParamSlot<bool>,
+        include_enemies: ParamSlot<bool>,
+    },
+    RecycleWreckageHeal {},
+    DetonateTarget {
+        damage_base: ParamSlot<i64>,
+        range: ParamSlot<f64>,
+        include_allies: ParamSlot<bool>,
+        scale_with_modifiers: ParamSlot<bool>,
+    },
+    CollapseTeamIfLastAnchor {
+        reason: BehaviorCollapseReason,
     },
 }
 
@@ -338,8 +476,17 @@ pub struct BehaviorStatOverlayTemplateSpec {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum BehaviorOverlayTemplateSpec {
-    RvoTeamRadius { radius: ParamSlot<f64> },
+    RvoTeamRadius {
+        radius: ParamSlot<f64>,
+    },
     StatModifiers(Box<BehaviorStatOverlayTemplateSpec>),
+    Visibility {
+        visibility: BehaviorVisibility,
+    },
+    ScaledStatModifiers {
+        damage_rate_per_counter: ParamSlot<f64>,
+    },
+    TeamAnchor {},
 }
 
 /// Single state inside a behavior template.
@@ -391,14 +538,60 @@ pub struct BehaviorTemplateSpec {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum BehaviorGuardSpec {
     Always {},
-    All { guards: Vec<Self> },
-    Any { guards: Vec<Self> },
-    Not { guard: Box<Self> },
+    All {
+        guards: Vec<Self>,
+    },
+    Any {
+        guards: Vec<Self>,
+    },
+    Not {
+        guard: Box<Self>,
+    },
     HasLockTarget {},
-    LockTargetEdgeDistance { op: CompareOp, value: f64 },
-    Counter { op: CompareOp, value: i64 },
-    Cycles { op: CompareOp, value: i64 },
+    LockTargetEdgeDistance {
+        op: CompareOp,
+        value: f64,
+    },
+    Counter {
+        op: CompareOp,
+        value: i64,
+    },
+    Cycles {
+        op: CompareOp,
+        value: i64,
+    },
     EmpDisabled {},
+    BoolLiteral {
+        value: bool,
+    },
+    LifeBelowMax {},
+    LifeRatio {
+        op: CompareOp,
+        value: f64,
+    },
+    Underground {},
+    Timer {
+        #[serde(default, skip_serializing_if = "is_default_timer_slot")]
+        slot: BehaviorTimerSlot,
+        op: CompareOp,
+        value: f64,
+        #[serde(default, skip_serializing_if = "is_false")]
+        exact: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        after_step: bool,
+    },
+    HitContext {
+        #[serde(default = "default_true", skip_serializing_if = "is_true")]
+        main_skill: bool,
+        #[serde(default = "default_true", skip_serializing_if = "is_true")]
+        extra_skill: bool,
+        #[serde(default = "default_true", skip_serializing_if = "is_true")]
+        allow_secondary: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_window: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_distance: Option<f64>,
+    },
 }
 
 /// Concrete deterministic action executed on state entry or transition.
@@ -421,6 +614,38 @@ pub enum BehaviorActionSpec {
     SpawnTemporaryShield {
         radius: f64,
         energy: ScalarOrByLevel<i64>,
+    },
+    SetTimer {
+        #[serde(default, skip_serializing_if = "is_default_timer_slot")]
+        slot: BehaviorTimerSlot,
+        value: f64,
+    },
+    AdvanceTimer {
+        #[serde(default, skip_serializing_if = "is_default_timer_slot")]
+        slot: BehaviorTimerSlot,
+    },
+    HealSelf {
+        life_rate: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flat: Option<i64>,
+    },
+    HealArea {
+        range: f64,
+        flat_heal: ScalarOrByLevel<i64>,
+        max_life_rate: f64,
+        units_only: bool,
+        include_air: bool,
+        include_enemies: bool,
+    },
+    RecycleWreckageHeal {},
+    DetonateTarget {
+        damage_base: i64,
+        range: f64,
+        include_allies: bool,
+        scale_with_modifiers: bool,
+    },
+    CollapseTeamIfLastAnchor {
+        reason: BehaviorCollapseReason,
     },
 }
 
@@ -470,6 +695,9 @@ pub struct BehaviorStatOverlaySpec {
 pub enum BehaviorOverlaySpec {
     RvoTeamRadius { radius: f64 },
     StatModifiers(Box<BehaviorStatOverlaySpec>),
+    Visibility { visibility: BehaviorVisibility },
+    ScaledStatModifiers { damage_rate_per_counter: f64 },
+    TeamAnchor {},
 }
 
 /// Concrete state definition inside an inline or expanded machine.
@@ -537,10 +765,39 @@ pub enum CompiledGuard {
     Any(Vec<Self>),
     Not(Box<Self>),
     HasLockTarget,
-    LockTargetEdgeDistance { op: CompareOp, value_q32: i64 },
-    Counter { op: CompareOp, value: i32 },
-    Cycles { op: CompareOp, value: i32 },
+    LockTargetEdgeDistance {
+        op: CompareOp,
+        value_q32: i64,
+    },
+    Counter {
+        op: CompareOp,
+        value: i32,
+    },
+    Cycles {
+        op: CompareOp,
+        value: i32,
+    },
     EmpDisabled,
+    LifeBelowMax,
+    LifeRatio {
+        op: CompareOp,
+        value_q32: i64,
+    },
+    Underground,
+    Timer {
+        slot: BehaviorTimerSlot,
+        op: CompareOp,
+        value_q32: i64,
+        exact: bool,
+        after_step: bool,
+    },
+    HitContext {
+        main_skill: bool,
+        extra_skill: bool,
+        allow_secondary: bool,
+        max_window_q32: Option<i64>,
+        max_distance_q32: Option<i64>,
+    },
 }
 
 /// Compiled deterministic action executed on state entry or transition.
@@ -562,6 +819,35 @@ pub enum CompiledBehaviorAction {
     SpawnTemporaryShield {
         radius_q32: i64,
         energy: ScalarOrByLevel<i64>,
+    },
+    SetTimer {
+        slot: BehaviorTimerSlot,
+        value_q32: i64,
+    },
+    AdvanceTimer {
+        slot: BehaviorTimerSlot,
+    },
+    HealSelf {
+        life_rate_q32: i64,
+        flat: i64,
+    },
+    HealArea {
+        range_q32: i64,
+        flat_heal: ScalarOrByLevel<i64>,
+        max_life_rate_q32: i64,
+        units_only: bool,
+        include_air: bool,
+        include_enemies: bool,
+    },
+    RecycleWreckageHeal,
+    DetonateTarget {
+        damage_base: i64,
+        range_q32: i64,
+        include_allies: bool,
+        scale_with_modifiers: bool,
+    },
+    CollapseTeamIfLastAnchor {
+        reason: BehaviorCollapseReason,
     },
 }
 
@@ -616,6 +902,9 @@ impl CompiledBehaviorStatOverlay {
 pub enum CompiledBehaviorOverlay {
     RvoTeamRadius { radius_q32: i64 },
     StatModifiers(Box<CompiledBehaviorStatOverlay>),
+    Visibility { visibility: BehaviorVisibility },
+    ScaledStatModifiers { damage_rate_per_counter_q32: i64 },
+    TeamAnchor,
 }
 
 /// Compiled state within a [`CompiledBehavior`].
@@ -661,6 +950,69 @@ pub struct CompiledBehavior {
     pub initial_state: usize,
     pub states: Vec<CompiledBehaviorState>,
     pub transitions: Vec<CompiledBehaviorTransition>,
+}
+
+impl CompiledBehavior {
+    /// Returns whether any transition in this machine subscribes to `hook`.
+    #[must_use]
+    pub fn subscribes_hook(&self, hook: BehaviorHook) -> bool {
+        self.transitions.iter().any(|tr| tr.on == hook)
+    }
+
+    /// Returns the required hit-history retention window for `OnHitTargetKilled`
+    /// or `OnHitTargetDied`:
+    /// - `None`: machine does not subscribe to target-death hit history.
+    /// - `Some(None)`: unbounded hit-history retention across the fight.
+    /// - `Some(Some(window_q32))`: rolling retention window in Q32.32 seconds.
+    #[must_use]
+    pub fn hit_history_window_q32(&self) -> Option<Option<i64>> {
+        let mut subscribed = false;
+        let mut max_window: Option<i64> = Some(0);
+        for tr in &self.transitions {
+            if !matches!(
+                tr.on,
+                BehaviorHook::OnHitTargetKilled | BehaviorHook::OnHitTargetDied
+            ) {
+                continue;
+            }
+            subscribed = true;
+            match guard_hit_window_q32(&tr.guard) {
+                None => max_window = None,
+                Some(w) => {
+                    if let Some(cur) = max_window {
+                        max_window = Some(cur.max(w));
+                    }
+                }
+            }
+        }
+        subscribed.then_some(max_window)
+    }
+}
+
+fn guard_hit_window_q32(guard: &CompiledGuard) -> Option<i64> {
+    match guard {
+        CompiledGuard::HitContext { max_window_q32, .. } => *max_window_q32,
+        CompiledGuard::All(guards) => {
+            let mut bounded: Option<i64> = None;
+            for g in guards {
+                if let Some(w) = guard_hit_window_q32(g) {
+                    bounded = Some(bounded.map_or(w, |cur| cur.min(w)));
+                }
+            }
+            bounded
+        }
+        CompiledGuard::Any(guards) => {
+            let mut max_w: Option<i64> = Some(0);
+            for g in guards {
+                let w = guard_hit_window_q32(g)?;
+                if let Some(cur) = max_w {
+                    max_w = Some(cur.max(w));
+                }
+            }
+            max_w
+        }
+        _ => None,
+    }
 }
 
 // ============================================================================
@@ -741,6 +1093,98 @@ fn resolve_slot_f64(
             val.as_f64(who, param, expected)
         }
         ParamSlot::Literal(v) => Ok(*v),
+    }
+}
+
+fn validate_param_slot_bool(
+    who: &str,
+    field: &str,
+    slot: &ParamSlot<bool>,
+    params: &BTreeMap<String, BehaviorParamType>,
+) -> Result<(), String> {
+    match slot {
+        ParamSlot::Param(ParamRef { param }) => {
+            let Some(&declared) = params.get(param) else {
+                return Err(format!(
+                    "{who}.{field}: references undeclared parameter {param:?}"
+                ));
+            };
+            if declared != BehaviorParamType::Boolean {
+                return Err(format!(
+                    "{who}.{field}: parameter {param:?} has type {}, expected boolean",
+                    declared.as_str()
+                ));
+            }
+            Ok(())
+        }
+        ParamSlot::Literal(_) => Ok(()),
+    }
+}
+
+fn resolve_slot_bool(
+    who: &str,
+    slot: &ParamSlot<bool>,
+    args: &BTreeMap<String, BehaviorParamValue>,
+) -> Result<bool, String> {
+    match slot {
+        ParamSlot::Param(ParamRef { param }) => {
+            let val = args
+                .get(param)
+                .ok_or_else(|| format!("{who}: missing parameter {param:?}"))?;
+            val.as_bool(who, param)
+        }
+        ParamSlot::Literal(v) => Ok(*v),
+    }
+}
+
+fn validate_non_negative_int_curve(
+    who: &str,
+    field: &str,
+    curve: &ScalarOrByLevel<i64>,
+) -> Result<(), String> {
+    match curve {
+        ScalarOrByLevel::Scalar(v) => {
+            if *v < 0 || i32::try_from(*v).is_err() {
+                return Err(format!("{who}.{field}: must be in 0..=i32::MAX"));
+            }
+            Ok(())
+        }
+        ScalarOrByLevel::ByLevel(vs) => {
+            if vs.is_empty() {
+                return Err(format!("{who}.{field}: level array must not be empty"));
+            }
+            if vs.iter().any(|&v| v < 0 || i32::try_from(v).is_err()) {
+                return Err(format!(
+                    "{who}.{field}: all level entries must be in 0..=i32::MAX"
+                ));
+            }
+            Ok(())
+        }
+    }
+}
+
+fn validate_param_slot_non_neg_int_curve(
+    who: &str,
+    field: &str,
+    slot: &ParamSlot<ScalarOrByLevel<i64>>,
+    params: &BTreeMap<String, BehaviorParamType>,
+) -> Result<(), String> {
+    match slot {
+        ParamSlot::Param(ParamRef { param }) => {
+            let Some(&declared) = params.get(param) else {
+                return Err(format!(
+                    "{who}.{field}: references undeclared parameter {param:?}"
+                ));
+            };
+            if declared != BehaviorParamType::IntegerCurve {
+                return Err(format!(
+                    "{who}.{field}: parameter {param:?} has type {}, expected integer_curve",
+                    declared.as_str()
+                ));
+            }
+            Ok(())
+        }
+        ParamSlot::Literal(curve) => validate_non_negative_int_curve(who, field, curve),
     }
 }
 
@@ -858,6 +1302,7 @@ fn validate_transition_from_names(
 }
 
 impl BehaviorGuardTemplateSpec {
+    #[allow(clippy::too_many_lines)]
     fn validate(
         &self,
         who: &str,
@@ -870,7 +1315,11 @@ impl BehaviorGuardTemplateSpec {
             ));
         }
         match self {
-            Self::Always {} | Self::HasLockTarget {} | Self::EmpDisabled {} => Ok(()),
+            Self::Always {}
+            | Self::HasLockTarget {}
+            | Self::EmpDisabled {}
+            | Self::LifeBelowMax {}
+            | Self::Underground {} => Ok(()),
             Self::All { guards } | Self::Any { guards } => {
                 if guards.is_empty() {
                     return Err(format!("{who}: compound guard list must not be empty"));
@@ -907,6 +1356,77 @@ impl BehaviorGuardTemplateSpec {
                 }
                 Ok(())
             }
+            Self::BoolParam { value } => {
+                validate_param_slot_bool(who, "guard.value", value, params)
+            }
+            Self::LifeRatio { value, .. } => {
+                validate_param_slot_f64(
+                    who,
+                    "guard.value",
+                    value,
+                    BehaviorParamType::Rate,
+                    params,
+                )?;
+                if let ParamSlot::Literal(v) = value
+                    && !(0.0..=1.0).contains(v)
+                {
+                    return Err(format!("{who}: life_ratio value must be in [0, 1]"));
+                }
+                Ok(())
+            }
+            Self::Timer { value, .. } => validate_param_slot_f64(
+                who,
+                "guard.value",
+                value,
+                BehaviorParamType::Seconds,
+                params,
+            ),
+            Self::HitContext {
+                main_skill,
+                extra_skill,
+                allow_secondary,
+                max_window,
+                max_distance,
+            } => {
+                if let Some(s) = main_skill {
+                    validate_param_slot_bool(who, "guard.main_skill", s, params)?;
+                }
+                if let Some(s) = extra_skill {
+                    validate_param_slot_bool(who, "guard.extra_skill", s, params)?;
+                }
+                if let Some(s) = allow_secondary {
+                    validate_param_slot_bool(who, "guard.allow_secondary", s, params)?;
+                }
+                if let Some(s) = max_window {
+                    validate_param_slot_f64(
+                        who,
+                        "guard.max_window",
+                        s,
+                        BehaviorParamType::Seconds,
+                        params,
+                    )?;
+                    if let ParamSlot::Literal(v) = s
+                        && decimal_to_q32_trunc(*v)? <= 0
+                    {
+                        return Err(format!("{who}: hit_context.max_window must be > 0"));
+                    }
+                }
+                if let Some(s) = max_distance {
+                    validate_param_slot_f64(
+                        who,
+                        "guard.max_distance",
+                        s,
+                        BehaviorParamType::Meters,
+                        params,
+                    )?;
+                    if let ParamSlot::Literal(v) = s
+                        && decimal_to_q32_trunc(*v)? < 0
+                    {
+                        return Err(format!("{who}: hit_context.max_distance must be >= 0"));
+                    }
+                }
+                Ok(())
+            }
         }
     }
 
@@ -919,6 +1439,8 @@ impl BehaviorGuardTemplateSpec {
             Self::Always {} => Ok(BehaviorGuardSpec::Always {}),
             Self::HasLockTarget {} => Ok(BehaviorGuardSpec::HasLockTarget {}),
             Self::EmpDisabled {} => Ok(BehaviorGuardSpec::EmpDisabled {}),
+            Self::LifeBelowMax {} => Ok(BehaviorGuardSpec::LifeBelowMax {}),
+            Self::Underground {} => Ok(BehaviorGuardSpec::Underground {}),
             Self::All { guards } => Ok(BehaviorGuardSpec::All {
                 guards: guards
                     .iter()
@@ -948,11 +1470,57 @@ impl BehaviorGuardTemplateSpec {
                 op: *op,
                 value: resolve_slot_i64(who, value, args)?,
             }),
+            Self::BoolParam { value } => Ok(BehaviorGuardSpec::BoolLiteral {
+                value: resolve_slot_bool(who, value, args)?,
+            }),
+            Self::LifeRatio { op, value } => Ok(BehaviorGuardSpec::LifeRatio {
+                op: *op,
+                value: resolve_slot_f64(who, value, BehaviorParamType::Rate, args)?,
+            }),
+            Self::Timer {
+                slot,
+                op,
+                value,
+                exact,
+                after_step,
+            } => Ok(BehaviorGuardSpec::Timer {
+                slot: *slot,
+                op: *op,
+                value: resolve_slot_f64(who, value, BehaviorParamType::Seconds, args)?,
+                exact: *exact,
+                after_step: *after_step,
+            }),
+            Self::HitContext {
+                main_skill,
+                extra_skill,
+                allow_secondary,
+                max_window,
+                max_distance,
+            } => Ok(BehaviorGuardSpec::HitContext {
+                main_skill: main_skill
+                    .as_ref()
+                    .map_or(Ok(true), |s| resolve_slot_bool(who, s, args))?,
+                extra_skill: extra_skill
+                    .as_ref()
+                    .map_or(Ok(true), |s| resolve_slot_bool(who, s, args))?,
+                allow_secondary: allow_secondary
+                    .as_ref()
+                    .map_or(Ok(true), |s| resolve_slot_bool(who, s, args))?,
+                max_window: max_window
+                    .as_ref()
+                    .map(|s| resolve_slot_f64(who, s, BehaviorParamType::Seconds, args))
+                    .transpose()?,
+                max_distance: max_distance
+                    .as_ref()
+                    .map(|s| resolve_slot_f64(who, s, BehaviorParamType::Meters, args))
+                    .transpose()?,
+            }),
         }
     }
 }
 
 impl BehaviorActionTemplateSpec {
+    #[allow(clippy::too_many_lines)]
     fn validate(
         &self,
         who: &str,
@@ -1001,6 +1569,92 @@ impl BehaviorActionTemplateSpec {
                 }
                 validate_param_slot_int_curve(who, "energy", energy, params)
             }
+            Self::SetTimer { value, .. } => {
+                validate_param_slot_f64(who, "value", value, BehaviorParamType::Seconds, params)
+            }
+            Self::AdvanceTimer { .. }
+            | Self::RecycleWreckageHeal {}
+            | Self::CollapseTeamIfLastAnchor { .. } => Ok(()),
+            Self::HealSelf { life_rate, flat } => {
+                validate_param_slot_f64(
+                    who,
+                    "life_rate",
+                    life_rate,
+                    BehaviorParamType::Rate,
+                    params,
+                )?;
+                if let ParamSlot::Literal(v) = life_rate
+                    && decimal_to_q32_trunc(*v)? < 0
+                {
+                    return Err(format!("{who}.life_rate: must be >= 0"));
+                }
+                if let Some(f) = flat {
+                    validate_param_slot_i64(who, "flat", f, params, true)?;
+                    if let ParamSlot::Literal(v) = f
+                        && i32::try_from(*v).is_err()
+                    {
+                        return Err(format!("{who}.flat: out of i32 range"));
+                    }
+                }
+                Ok(())
+            }
+            Self::HealArea {
+                range,
+                flat_heal,
+                max_life_rate,
+                units_only,
+                include_air,
+                include_enemies,
+            } => {
+                validate_param_slot_f64(who, "range", range, BehaviorParamType::Meters, params)?;
+                if let ParamSlot::Literal(v) = range
+                    && decimal_to_q32_trunc(*v)? <= 0
+                {
+                    return Err(format!("{who}.range: must quantize to > 0"));
+                }
+                validate_param_slot_non_neg_int_curve(who, "flat_heal", flat_heal, params)?;
+                validate_param_slot_f64(
+                    who,
+                    "max_life_rate",
+                    max_life_rate,
+                    BehaviorParamType::Rate,
+                    params,
+                )?;
+                if let ParamSlot::Literal(v) = max_life_rate
+                    && decimal_to_q32_trunc(*v)? < 0
+                {
+                    return Err(format!("{who}.max_life_rate: must be >= 0"));
+                }
+                if let ParamSlot::Literal(false) = units_only {
+                    return Err(format!(
+                        "{who}.units_only: heal_area with units_only: false (building healing) is not supported in this simulator stage"
+                    ));
+                }
+                validate_param_slot_bool(who, "units_only", units_only, params)?;
+                validate_param_slot_bool(who, "include_air", include_air, params)?;
+                validate_param_slot_bool(who, "include_enemies", include_enemies, params)
+            }
+            Self::DetonateTarget {
+                damage_base,
+                range,
+                include_allies,
+                scale_with_modifiers,
+            } => {
+                validate_param_slot_i64(who, "damage_base", damage_base, params, true)?;
+                if let ParamSlot::Literal(v) = damage_base
+                    && (*v <= 0 || i32::try_from(*v).is_err())
+                {
+                    return Err(format!("{who}.damage_base: must be in 1..=i32::MAX"));
+                }
+                validate_param_slot_f64(who, "range", range, BehaviorParamType::Meters, params)?;
+                if let ParamSlot::Literal(v) = range
+                    && decimal_to_q32_trunc(*v)? <= 0
+                {
+                    return Err(format!("{who}.range: must quantize to > 0"));
+                }
+                validate_param_slot_bool(who, "include_allies", include_allies, params)?;
+                validate_param_slot_bool(who, "scale_with_modifiers", scale_with_modifiers, params)
+            }
         }
     }
 
@@ -1028,6 +1682,48 @@ impl BehaviorActionTemplateSpec {
                     radius: resolve_slot_f64(who, radius, BehaviorParamType::Meters, args)?,
                     energy: resolve_slot_int_curve(who, energy, args)?,
                 })
+            }
+            Self::SetTimer { slot, value } => Ok(BehaviorActionSpec::SetTimer {
+                slot: *slot,
+                value: resolve_slot_f64(who, value, BehaviorParamType::Seconds, args)?,
+            }),
+            Self::AdvanceTimer { slot } => Ok(BehaviorActionSpec::AdvanceTimer { slot: *slot }),
+            Self::HealSelf { life_rate, flat } => Ok(BehaviorActionSpec::HealSelf {
+                life_rate: resolve_slot_f64(who, life_rate, BehaviorParamType::Rate, args)?,
+                flat: flat
+                    .as_ref()
+                    .map(|f| resolve_slot_i64(who, f, args))
+                    .transpose()?,
+            }),
+            Self::HealArea {
+                range,
+                flat_heal,
+                max_life_rate,
+                units_only,
+                include_air,
+                include_enemies,
+            } => Ok(BehaviorActionSpec::HealArea {
+                range: resolve_slot_f64(who, range, BehaviorParamType::Meters, args)?,
+                flat_heal: resolve_slot_int_curve(who, flat_heal, args)?,
+                max_life_rate: resolve_slot_f64(who, max_life_rate, BehaviorParamType::Rate, args)?,
+                units_only: resolve_slot_bool(who, units_only, args)?,
+                include_air: resolve_slot_bool(who, include_air, args)?,
+                include_enemies: resolve_slot_bool(who, include_enemies, args)?,
+            }),
+            Self::RecycleWreckageHeal {} => Ok(BehaviorActionSpec::RecycleWreckageHeal {}),
+            Self::DetonateTarget {
+                damage_base,
+                range,
+                include_allies,
+                scale_with_modifiers,
+            } => Ok(BehaviorActionSpec::DetonateTarget {
+                damage_base: resolve_slot_i64(who, damage_base, args)?,
+                range: resolve_slot_f64(who, range, BehaviorParamType::Meters, args)?,
+                include_allies: resolve_slot_bool(who, include_allies, args)?,
+                scale_with_modifiers: resolve_slot_bool(who, scale_with_modifiers, args)?,
+            }),
+            Self::CollapseTeamIfLastAnchor { reason } => {
+                Ok(BehaviorActionSpec::CollapseTeamIfLastAnchor { reason: *reason })
             }
         }
     }
@@ -1243,6 +1939,26 @@ impl BehaviorOverlayTemplateSpec {
                 Ok(())
             }
             Self::StatModifiers(stats) => stats.validate(who, params),
+            Self::Visibility { .. } | Self::TeamAnchor {} => Ok(()),
+            Self::ScaledStatModifiers {
+                damage_rate_per_counter,
+            } => {
+                validate_param_slot_f64(
+                    who,
+                    "damage_rate_per_counter",
+                    damage_rate_per_counter,
+                    BehaviorParamType::Rate,
+                    params,
+                )?;
+                if let ParamSlot::Literal(v) = damage_rate_per_counter
+                    && decimal_to_q32_trunc(*v)? == 0
+                {
+                    return Err(format!(
+                        "{who}: scaled_stat_modifiers.damage_rate_per_counter must be non-zero"
+                    ));
+                }
+                Ok(())
+            }
         }
     }
 
@@ -1258,6 +1974,20 @@ impl BehaviorOverlayTemplateSpec {
             Self::StatModifiers(stats) => Ok(BehaviorOverlaySpec::StatModifiers(Box::new(
                 stats.instantiate(who, args)?,
             ))),
+            Self::Visibility { visibility } => Ok(BehaviorOverlaySpec::Visibility {
+                visibility: *visibility,
+            }),
+            Self::ScaledStatModifiers {
+                damage_rate_per_counter,
+            } => Ok(BehaviorOverlaySpec::ScaledStatModifiers {
+                damage_rate_per_counter: resolve_slot_f64(
+                    who,
+                    damage_rate_per_counter,
+                    BehaviorParamType::Rate,
+                    args,
+                )?,
+            }),
+            Self::TeamAnchor {} => Ok(BehaviorOverlaySpec::TeamAnchor {}),
         }
     }
 }
@@ -1294,15 +2024,34 @@ impl BehaviorTemplateSpec {
             ));
         }
         for (state_slug, state) in &self.states {
-            let mut rvo_count = 0usize;
+            let (mut rvo_count, mut vis_count, mut anchor_count) = (0usize, 0usize, 0usize);
             for (idx, overlay) in state.overlays.iter().enumerate() {
-                if matches!(overlay, BehaviorOverlayTemplateSpec::RvoTeamRadius { .. }) {
-                    rvo_count += 1;
-                    if rvo_count > 1 {
-                        return Err(format!(
-                            "{who} state {state_slug:?}: cannot declare multiple rvo_team_radius overlays"
-                        ));
+                match overlay {
+                    BehaviorOverlayTemplateSpec::RvoTeamRadius { .. } => {
+                        rvo_count += 1;
+                        if rvo_count > 1 {
+                            return Err(format!(
+                                "{who} state {state_slug:?}: cannot declare multiple rvo_team_radius overlays"
+                            ));
+                        }
                     }
+                    BehaviorOverlayTemplateSpec::Visibility { .. } => {
+                        vis_count += 1;
+                        if vis_count > 1 {
+                            return Err(format!(
+                                "{who} state {state_slug:?}: cannot declare multiple visibility overlays"
+                            ));
+                        }
+                    }
+                    BehaviorOverlayTemplateSpec::TeamAnchor {} => {
+                        anchor_count += 1;
+                        if anchor_count > 1 {
+                            return Err(format!(
+                                "{who} state {state_slug:?}: cannot declare multiple team_anchor overlays"
+                            ));
+                        }
+                    }
+                    _ => {}
                 }
                 overlay.validate(
                     &format!("{who} state {state_slug:?} overlay[{idx}]"),
@@ -1415,6 +2164,7 @@ impl BehaviorTemplateSpec {
 }
 
 impl BehaviorGuardSpec {
+    #[allow(clippy::too_many_lines)]
     fn compile(&self, who: &str, depth: usize) -> Result<CompiledGuard, String> {
         if depth > MAX_GUARD_DEPTH {
             return Err(format!(
@@ -1425,6 +2175,15 @@ impl BehaviorGuardSpec {
             Self::Always {} => Ok(CompiledGuard::Always),
             Self::HasLockTarget {} => Ok(CompiledGuard::HasLockTarget),
             Self::EmpDisabled {} => Ok(CompiledGuard::EmpDisabled),
+            Self::LifeBelowMax {} => Ok(CompiledGuard::LifeBelowMax),
+            Self::Underground {} => Ok(CompiledGuard::Underground),
+            Self::BoolLiteral { value } => {
+                if *value {
+                    Ok(CompiledGuard::Always)
+                } else {
+                    Ok(CompiledGuard::Not(Box::new(CompiledGuard::Always)))
+                }
+            }
             Self::All { guards } => {
                 if guards.is_empty() {
                     return Err(format!("{who}: `all` guard list must not be empty"));
@@ -1468,11 +2227,77 @@ impl BehaviorGuardSpec {
                     .map_err(|_| format!("{who}.guard.value: out of i32 range"))?;
                 Ok(CompiledGuard::Cycles { op: *op, value: v })
             }
+            Self::LifeRatio { op, value } => {
+                let value_q32 =
+                    decimal_to_q32_trunc(*value).map_err(|e| format!("{who}.guard.value: {e}"))?;
+                if !(0.0..=1.0).contains(value) {
+                    return Err(format!("{who}: life_ratio value must be in [0, 1]"));
+                }
+                Ok(CompiledGuard::LifeRatio { op: *op, value_q32 })
+            }
+            Self::Timer {
+                slot,
+                op,
+                value,
+                exact,
+                after_step,
+            } => {
+                let value_q32 =
+                    decimal_to_q32_trunc(*value).map_err(|e| format!("{who}.guard.value: {e}"))?;
+                Ok(CompiledGuard::Timer {
+                    slot: *slot,
+                    op: *op,
+                    value_q32,
+                    exact: *exact,
+                    after_step: *after_step,
+                })
+            }
+            Self::HitContext {
+                main_skill,
+                extra_skill,
+                allow_secondary,
+                max_window,
+                max_distance,
+            } => {
+                if !main_skill && !extra_skill {
+                    return Err(format!(
+                        "{who}: hit_context must allow at least one of main_skill or extra_skill"
+                    ));
+                }
+                let max_window_q32 = max_window
+                    .map(|v| {
+                        let q = decimal_to_q32_trunc(v)
+                            .map_err(|e| format!("{who}.guard.max_window: {e}"))?;
+                        if q <= 0 {
+                            return Err(format!("{who}: hit_context.max_window must be > 0"));
+                        }
+                        Ok(q)
+                    })
+                    .transpose()?;
+                let max_distance_q32 = max_distance
+                    .map(|v| {
+                        let q = decimal_to_q32_trunc(v)
+                            .map_err(|e| format!("{who}.guard.max_distance: {e}"))?;
+                        if q < 0 {
+                            return Err(format!("{who}: hit_context.max_distance must be >= 0"));
+                        }
+                        Ok(q)
+                    })
+                    .transpose()?;
+                Ok(CompiledGuard::HitContext {
+                    main_skill: *main_skill,
+                    extra_skill: *extra_skill,
+                    allow_secondary: *allow_secondary,
+                    max_window_q32,
+                    max_distance_q32,
+                })
+            }
         }
     }
 }
 
 impl BehaviorActionSpec {
+    #[allow(clippy::too_many_lines)]
     fn compile(&self, who: &str) -> Result<CompiledBehaviorAction, String> {
         match self {
             Self::SetCounter { value } => Ok(CompiledBehaviorAction::SetCounter {
@@ -1500,6 +2325,102 @@ impl BehaviorActionSpec {
                     radius_q32,
                     energy: energy.clone(),
                 })
+            }
+            Self::SetTimer { slot, value } => {
+                let value_q32 =
+                    decimal_to_q32_trunc(*value).map_err(|e| format!("{who}.value: {e}"))?;
+                Ok(CompiledBehaviorAction::SetTimer {
+                    slot: *slot,
+                    value_q32,
+                })
+            }
+            Self::AdvanceTimer { slot } => Ok(CompiledBehaviorAction::AdvanceTimer { slot: *slot }),
+            Self::HealSelf { life_rate, flat } => {
+                let life_rate_q32 = decimal_to_q32_trunc(*life_rate)
+                    .map_err(|e| format!("{who}.life_rate: {e}"))?;
+                if life_rate_q32 < 0 {
+                    return Err(format!("{who}.life_rate: must be >= 0"));
+                }
+                let flat_val = flat.unwrap_or(0);
+                if flat_val < 0 || i32::try_from(flat_val).is_err() {
+                    return Err(format!("{who}.flat: must be in 0..=i32::MAX"));
+                }
+                if life_rate_q32 == 0 && flat_val == 0 {
+                    return Err(format!(
+                        "{who}: heal_self requires positive life_rate or flat"
+                    ));
+                }
+                Ok(CompiledBehaviorAction::HealSelf {
+                    life_rate_q32,
+                    flat: flat_val,
+                })
+            }
+            Self::HealArea {
+                range,
+                flat_heal,
+                max_life_rate,
+                units_only,
+                include_air,
+                include_enemies,
+            } => {
+                let range_q32 =
+                    decimal_to_q32_trunc(*range).map_err(|e| format!("{who}.range: {e}"))?;
+                if range_q32 <= 0 {
+                    return Err(format!("{who}.range: must quantize to > 0"));
+                }
+                validate_non_negative_int_curve(who, "flat_heal", flat_heal)?;
+                let max_life_rate_q32 = decimal_to_q32_trunc(*max_life_rate)
+                    .map_err(|e| format!("{who}.max_life_rate: {e}"))?;
+                if max_life_rate_q32 < 0 {
+                    return Err(format!("{who}.max_life_rate: must be >= 0"));
+                }
+                if !units_only {
+                    return Err(format!(
+                        "{who}.units_only: heal_area with units_only: false (building healing) is not supported in this simulator stage"
+                    ));
+                }
+                let flat_has_pos = match flat_heal {
+                    ScalarOrByLevel::Scalar(v) => *v > 0,
+                    ScalarOrByLevel::ByLevel(vs) => vs.iter().any(|&v| v > 0),
+                };
+                if max_life_rate_q32 == 0 && !flat_has_pos {
+                    return Err(format!(
+                        "{who}: heal_area requires positive flat_heal or max_life_rate"
+                    ));
+                }
+                Ok(CompiledBehaviorAction::HealArea {
+                    range_q32,
+                    flat_heal: flat_heal.clone(),
+                    max_life_rate_q32,
+                    units_only: *units_only,
+                    include_air: *include_air,
+                    include_enemies: *include_enemies,
+                })
+            }
+            Self::RecycleWreckageHeal {} => Ok(CompiledBehaviorAction::RecycleWreckageHeal),
+            Self::DetonateTarget {
+                damage_base,
+                range,
+                include_allies,
+                scale_with_modifiers,
+            } => {
+                if *damage_base <= 0 || i32::try_from(*damage_base).is_err() {
+                    return Err(format!("{who}.damage_base: must be in 1..=i32::MAX"));
+                }
+                let range_q32 =
+                    decimal_to_q32_trunc(*range).map_err(|e| format!("{who}.range: {e}"))?;
+                if range_q32 <= 0 {
+                    return Err(format!("{who}.range: must quantize to > 0"));
+                }
+                Ok(CompiledBehaviorAction::DetonateTarget {
+                    damage_base: *damage_base,
+                    range_q32,
+                    include_allies: *include_allies,
+                    scale_with_modifiers: *scale_with_modifiers,
+                })
+            }
+            Self::CollapseTeamIfLastAnchor { reason } => {
+                Ok(CompiledBehaviorAction::CollapseTeamIfLastAnchor { reason: *reason })
             }
         }
     }
@@ -1569,6 +2490,24 @@ impl BehaviorOverlaySpec {
             Self::StatModifiers(stats) => Ok(CompiledBehaviorOverlay::StatModifiers(Box::new(
                 stats.compile(who)?,
             ))),
+            Self::Visibility { visibility } => Ok(CompiledBehaviorOverlay::Visibility {
+                visibility: *visibility,
+            }),
+            Self::ScaledStatModifiers {
+                damage_rate_per_counter,
+            } => {
+                let damage_rate_per_counter_q32 = decimal_to_q32_trunc(*damage_rate_per_counter)
+                    .map_err(|e| format!("{who}.damage_rate_per_counter: {e}"))?;
+                if damage_rate_per_counter_q32 == 0 {
+                    return Err(format!(
+                        "{who}: scaled_stat_modifiers.damage_rate_per_counter must be non-zero"
+                    ));
+                }
+                Ok(CompiledBehaviorOverlay::ScaledStatModifiers {
+                    damage_rate_per_counter_q32,
+                })
+            }
+            Self::TeamAnchor {} => Ok(CompiledBehaviorOverlay::TeamAnchor),
         }
     }
 }
@@ -1580,6 +2519,7 @@ impl BehaviorMachineSpec {
     ///
     /// Returns an error on invalid state slugs/references, empty states, bad
     /// guard/overlay bounds, or duplicate `rvo_team_radius` overlays in one state.
+    #[allow(clippy::too_many_lines)]
     pub fn compile(&self, who: &str) -> Result<CompiledBehavior, String> {
         if self.states.is_empty() {
             return Err(format!("{who}: behavior states must not be empty"));
@@ -1592,18 +2532,37 @@ impl BehaviorMachineSpec {
             }
             let idx = states.len();
             state_indices.insert(state_slug.as_str(), idx);
-            let mut rvo_count = 0usize;
+            let (mut rvo_count, mut vis_count, mut anchor_count) = (0usize, 0usize, 0usize);
             let mut overlays = Vec::with_capacity(state.overlays.len());
             for (ov_idx, ov) in state.overlays.iter().enumerate() {
                 let compiled =
                     ov.compile(&format!("{who} state {state_slug:?} overlay[{ov_idx}]"))?;
-                if matches!(compiled, CompiledBehaviorOverlay::RvoTeamRadius { .. }) {
-                    rvo_count += 1;
-                    if rvo_count > 1 {
-                        return Err(format!(
-                            "{who} state {state_slug:?}: cannot declare multiple rvo_team_radius overlays"
-                        ));
+                match compiled {
+                    CompiledBehaviorOverlay::RvoTeamRadius { .. } => {
+                        rvo_count += 1;
+                        if rvo_count > 1 {
+                            return Err(format!(
+                                "{who} state {state_slug:?}: cannot declare multiple rvo_team_radius overlays"
+                            ));
+                        }
                     }
+                    CompiledBehaviorOverlay::Visibility { .. } => {
+                        vis_count += 1;
+                        if vis_count > 1 {
+                            return Err(format!(
+                                "{who} state {state_slug:?}: cannot declare multiple visibility overlays"
+                            ));
+                        }
+                    }
+                    CompiledBehaviorOverlay::TeamAnchor => {
+                        anchor_count += 1;
+                        if anchor_count > 1 {
+                            return Err(format!(
+                                "{who} state {state_slug:?}: cannot declare multiple team_anchor overlays"
+                            ));
+                        }
+                    }
+                    _ => {}
                 }
                 overlays.push(compiled);
             }
@@ -1612,9 +2571,12 @@ impl BehaviorMachineSpec {
                 .iter()
                 .enumerate()
                 .map(|(act_idx, act)| {
-                    act.compile(&format!("{who} state {state_slug:?} on_enter[{act_idx}]"))
+                    let act_who = format!("{who} state {state_slug:?} on_enter[{act_idx}]");
+                    let compiled = act.compile(&act_who)?;
+                    validate_action_hook_placement(&act_who, None, &compiled)?;
+                    Ok(compiled)
                 })
-                .collect::<Result<Vec<_>, _>>()?;
+                .collect::<Result<Vec<_>, String>>()?;
             states.push(CompiledBehaviorState {
                 name: state_slug.clone(),
                 overlays,
@@ -1659,8 +2621,13 @@ impl BehaviorMachineSpec {
                 .actions
                 .iter()
                 .enumerate()
-                .map(|(act_idx, act)| act.compile(&format!("{tr_who} action[{act_idx}]")))
-                .collect::<Result<Vec<_>, _>>()?;
+                .map(|(act_idx, act)| {
+                    let act_who = format!("{tr_who} action[{act_idx}]");
+                    let compiled = act.compile(&act_who)?;
+                    validate_action_hook_placement(&act_who, Some(tr.on), &compiled)?;
+                    Ok(compiled)
+                })
+                .collect::<Result<Vec<_>, String>>()?;
             transitions.push(CompiledBehaviorTransition {
                 from,
                 on: tr.on,
@@ -1676,6 +2643,66 @@ impl BehaviorMachineSpec {
             transitions,
         })
     }
+}
+
+/// Validates fail-closed that context- or event-requiring behavior actions are
+/// only declared on lifecycle hooks that supply their required runtime context
+/// and event sink (`hook == None` denotes state `on_enter`).
+fn validate_action_hook_placement(
+    who: &str,
+    hook: Option<BehaviorHook>,
+    action: &CompiledBehaviorAction,
+) -> Result<(), String> {
+    match action {
+        CompiledBehaviorAction::HealSelf { .. } | CompiledBehaviorAction::HealArea { .. } => {
+            if !matches!(
+                hook,
+                Some(
+                    BehaviorHook::OnPostDeploymentTick
+                        | BehaviorHook::OnLateHealingTick
+                        | BehaviorHook::OnLethalHit
+                        | BehaviorHook::OnHitTargetDied
+                )
+            ) {
+                return Err(format!(
+                    "{who}: healing actions require an event-emitting hook \
+                     (on_post_deployment_tick, on_late_healing_tick, on_lethal_hit, or on_hit_target_died)"
+                ));
+            }
+        }
+        CompiledBehaviorAction::RecycleWreckageHeal => {
+            if hook != Some(BehaviorHook::OnHitTargetDied) {
+                return Err(format!(
+                    "{who}: recycle_wreckage_heal is only valid on on_hit_target_died transitions"
+                ));
+            }
+        }
+        CompiledBehaviorAction::DetonateTarget { .. } => {
+            if hook != Some(BehaviorHook::OnLethalHit) {
+                return Err(format!(
+                    "{who}: detonate_target is only valid on on_lethal_hit transitions"
+                ));
+            }
+        }
+        CompiledBehaviorAction::CollapseTeamIfLastAnchor { .. } => {
+            if !matches!(
+                hook,
+                Some(BehaviorHook::OnDeath | BehaviorHook::OnTeamChanged)
+            ) {
+                return Err(format!(
+                    "{who}: collapse_team_if_last_anchor is only valid on on_death or on_team_changed transitions"
+                ));
+            }
+        }
+        CompiledBehaviorAction::SetCounter { .. }
+        | CompiledBehaviorAction::AddCounter { .. }
+        | CompiledBehaviorAction::SetCounterLinear { .. }
+        | CompiledBehaviorAction::AddCycles { .. }
+        | CompiledBehaviorAction::SpawnTemporaryShield { .. }
+        | CompiledBehaviorAction::SetTimer { .. }
+        | CompiledBehaviorAction::AdvanceTimer { .. } => {}
+    }
+    Ok(())
 }
 
 impl BehaviorEffect {
@@ -1939,6 +2966,19 @@ impl CompiledBehaviorSet {
     #[must_use]
     pub fn equipment_behavior(&self, slug: &str, effect_index: usize) -> Option<&CompiledBehavior> {
         self.machines.get(&BehaviorOwnerKey::Equipment {
+            slug: slug.to_owned(),
+            effect_index,
+        })
+    }
+
+    /// Looks up the pre-compiled behavior machine for `(specialist_slug, effect_index)`.
+    #[must_use]
+    pub fn specialist_behavior(
+        &self,
+        slug: &str,
+        effect_index: usize,
+    ) -> Option<&CompiledBehavior> {
+        self.machines.get(&BehaviorOwnerKey::Specialist {
             slug: slug.to_owned(),
             effect_index,
         })
@@ -2280,6 +3320,158 @@ mod tests {
             assert!(
                 eff.compile("bad", &templates).is_err(),
                 "expected failure for {bad}"
+            );
+        }
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn phase6_behavior_primitives_compile_compute_hit_windows_and_fail_closed() {
+        // 1. Timer, bool_param folding, life_below_max, underground, heal_self.
+        let recovery_tpl: BehaviorTemplateSpec = serde_json::from_str(
+            r#"{
+                "params": {
+                    "start_time": "seconds",
+                    "interval": "seconds",
+                    "life_rate": "rate",
+                    "underground_only": "boolean"
+                },
+                "initial": "warmup",
+                "states": {
+                    "warmup": {
+                        "on_enter": [
+                            {"kind": "set_timer", "slot": "delay", "value": -1.0},
+                            {"kind": "set_timer", "slot": "primary", "value": 0.0}
+                        ]
+                    }
+                },
+                "transitions": [
+                    {
+                        "from": "warmup",
+                        "on": "on_post_deployment_tick",
+                        "guard": {
+                            "kind": "all",
+                            "guards": [
+                                {"kind": "life_below_max"},
+                                {
+                                    "kind": "any",
+                                    "guards": [
+                                        {"kind": "not", "guard": {"kind": "bool_param", "value": {"param": "underground_only"}}},
+                                        {"kind": "underground"}
+                                    ]
+                                },
+                                {"kind": "timer", "slot": "delay", "op": "ge", "value": {"param": "start_time"}, "after_step": true},
+                                {"kind": "timer", "slot": "primary", "op": "ge", "value": {"param": "interval"}, "after_step": true}
+                            ]
+                        },
+                        "actions": [
+                            {"kind": "set_timer", "slot": "primary", "value": 0.0},
+                            {"kind": "heal_self", "life_rate": {"param": "life_rate"}}
+                        ],
+                        "to": "warmup"
+                    }
+                ]
+            }"#,
+        )
+        .expect("parse recovery template");
+        recovery_tpl.validate("auto_recovery").expect("validates");
+        let mut templates = BTreeMap::new();
+        templates.insert("auto_recovery".to_owned(), recovery_tpl);
+
+        let rec_call: BehaviorEffect = serde_json::from_str(
+            r#"{"template":"auto_recovery","params":{"start_time":0,"interval":0.1,"life_rate":0.0045,"underground_only":false}}"#,
+        )
+        .unwrap();
+        let rec_ir = rec_call.compile("rec", &templates).expect("compile rec");
+        assert!(rec_ir.subscribes_hook(BehaviorHook::OnPostDeploymentTick));
+        assert_eq!(rec_ir.hit_history_window_q32(), None);
+
+        // 2. Bounded vs unbounded hit_history_window_q32.
+        let bounded: BehaviorEffect = serde_json::from_str(
+            r#"{
+                "initial": "tracking",
+                "states": {"tracking": {}},
+                "transitions": [{
+                    "from": "tracking",
+                    "on": "on_hit_target_died",
+                    "guard": {
+                        "kind": "all",
+                        "guards": [
+                            {"kind": "life_below_max"},
+                            {"kind": "hit_context", "max_window": 2.0, "max_distance": 15.0}
+                        ]
+                    },
+                    "actions": [{"kind": "recycle_wreckage_heal"}],
+                    "to": "tracking"
+                }]
+            }"#,
+        )
+        .unwrap();
+        let bounded_ir = bounded.compile("bounded", &templates).unwrap();
+        assert_eq!(bounded_ir.hit_history_window_q32(), Some(Some(2_i64 << 32)));
+
+        let unbounded: BehaviorEffect = serde_json::from_str(
+            r#"{
+                "initial": "active",
+                "emp_policy": "explicit",
+                "states": {
+                    "active": {
+                        "overlays": [{"type": "scaled_stat_modifiers", "damage_rate_per_counter": 0.1}]
+                    }
+                },
+                "transitions": [{
+                    "from": "active",
+                    "on": "on_hit_target_killed",
+                    "actions": [{"kind": "add_counter", "by": 1}],
+                    "to": "active"
+                }]
+            }"#,
+        )
+        .unwrap();
+        let unbounded_ir = unbounded.compile("unbounded", &templates).unwrap();
+        assert_eq!(unbounded_ir.hit_history_window_q32(), Some(None));
+
+        // 3. Fail-closed bounds on new guards, overlays, and actions.
+        for bad_inline in [
+            // life_ratio outside [0, 1]
+            r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_damaged","guard":{"kind":"life_ratio","op":"le","value":1.5},"to":"a"}]}"#,
+            // hit_context with both main_skill and extra_skill false
+            r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","guard":{"kind":"hit_context","main_skill":false,"extra_skill":false},"to":"a"}]}"#,
+            // non-positive max_window
+            r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_hit_target_died","guard":{"kind":"hit_context","max_window":0},"to":"a"}]}"#,
+            // negative max_distance
+            r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_hit_target_died","guard":{"kind":"hit_context","max_distance":-1},"to":"a"}]}"#,
+            // duplicate visibility overlay
+            r#"{"initial":"a","states":{"a":{"overlays":[{"type":"visibility","visibility":"stealth"},{"type":"visibility","visibility":"normal"}]}},"transitions":[]}"#,
+            // duplicate team_anchor overlay
+            r#"{"initial":"a","states":{"a":{"overlays":[{"type":"team_anchor"},{"type":"team_anchor"}]}},"transitions":[]}"#,
+            // zero damage_rate_per_counter
+            r#"{"initial":"a","states":{"a":{"overlays":[{"type":"scaled_stat_modifiers","damage_rate_per_counter":0}]}},"transitions":[]}"#,
+            // zero heal_self
+            r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_post_deployment_tick","actions":[{"kind":"heal_self","life_rate":0,"flat":0}],"to":"a"}]}"#,
+            // zero heal_area
+            r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_late_healing_tick","actions":[{"kind":"heal_area","range":10,"flat_heal":0,"max_life_rate":0,"units_only":true,"include_air":true,"include_enemies":false}],"to":"a"}]}"#,
+            // non-positive detonate_target damage_base or range
+            r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","actions":[{"kind":"detonate_target","damage_base":0,"range":12,"include_allies":true,"scale_with_modifiers":true}],"to":"a"}]}"#,
+            r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","actions":[{"kind":"detonate_target","damage_base":100,"range":0,"include_allies":true,"scale_with_modifiers":true}],"to":"a"}]}"#,
+            // heal_area with units_only: false fails closed
+            r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_late_healing_tick","actions":[{"kind":"heal_area","range":10,"flat_heal":100,"max_life_rate":0,"units_only":false,"include_air":true,"include_enemies":false}],"to":"a"}]}"#,
+            // heal_self on non-event hook or state on_enter fails closed
+            r#"{"initial":"a","states":{"a":{"on_enter":[{"kind":"heal_self","life_rate":0.1}]}},"transitions":[]}"#,
+            r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_pre_step","actions":[{"kind":"heal_self","life_rate":0.1}],"to":"a"}]}"#,
+            r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_damaged","actions":[{"kind":"heal_area","range":10,"flat_heal":100,"max_life_rate":0,"units_only":true,"include_air":true,"include_enemies":false}],"to":"a"}]}"#,
+            // recycle_wreckage_heal outside on_hit_target_died (e.g. on_hit_target_killed) fails closed
+            r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_hit_target_killed","actions":[{"kind":"recycle_wreckage_heal"}],"to":"a"}]}"#,
+            // detonate_target outside on_lethal_hit fails closed
+            r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_primary_hit","actions":[{"kind":"detonate_target","damage_base":100,"range":12,"include_allies":true,"scale_with_modifiers":true}],"to":"a"}]}"#,
+            // collapse_team_if_last_anchor outside on_death / on_team_changed fails closed
+            r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_pre_step","actions":[{"kind":"collapse_team_if_last_anchor","reason":"dominion_core"}],"to":"a"}]}"#,
+        ] {
+            let eff: BehaviorEffect =
+                serde_json::from_str(bad_inline).expect("parse bad inline machine");
+            assert!(
+                eff.compile("bad_inline", &templates).is_err(),
+                "expected fail-closed rejection for {bad_inline}"
             );
         }
     }

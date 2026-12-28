@@ -80,11 +80,24 @@
     },
     "emergency_armor": {
       "supply": 150,
-      "deferred": true
+      "effects": [
+        {
+          "type": "behavior",
+          "template": "emergency_armor",
+          "params": {"trigger_life_rate": 0.5, "duration": 4}
+        }
+      ]
     },
     "field_maintenance": {
       "supply": 150,
-      "deferred": true
+      "effects": [
+        {"type": "stat_modifiers", "max_life_rate": 0.3},
+        {
+          "type": "behavior",
+          "template": "auto_recovery",
+          "params": {"start_time": 0, "interval": 0.1, "life_rate": 0.0045, "underground_only": false}
+        }
+      ]
     },
     "grid_integration": {
       "supply": 250,

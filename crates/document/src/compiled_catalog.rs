@@ -2227,10 +2227,28 @@ mod tests {
         assert_eq!(
             catalog.behaviors.machine_ids(),
             &[
+                "tech:abyss.wreckage_recycling#1",
                 "tech:centurion.reactive_armor#0",
                 "tech:crawler.loose_formation#2",
+                "tech:fire_badger.field_maintenance#1",
+                "tech:overlord.field_maintenance#1",
+                "tech:rhino.field_maintenance#0",
+                "tech:rhino.wreckage_recycling#1",
+                "tech:sabertooth.field_maintenance#1",
+                "tech:sandworm.burrow_maintenance#1",
+                "tech:scorpion.field_maintenance#1",
+                "tech:sledgehammer.field_maintenance#1",
+                "tech:tarantula.field_maintenance#1",
+                "tech:typhoon.maintenance_array#0",
                 "tech:typhoon.reactive_armor#0",
+                "tech:typhoon.wreckage_detonation#0",
                 "tech:vortex.accumulator_shield#0",
+                "tech:vortex.emergency_armor#0",
+                "tech:vortex.field_maintenance#1",
+                "tech:wraith.field_maintenance#1",
+                "equipment:dominion_core#0",
+                "equipment:nano_repair_kit#0",
+                "specialist:berserk_rhino#0",
             ]
         );
     }

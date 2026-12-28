@@ -110,7 +110,7 @@ impl DamageRuleSystem {
 /// Returns whether a unit's reactive rule is currently enabled under EMP status.
 fn rule_enabled(rule: &BoundDamageRule, tech_disabled: bool) -> bool {
     match rule.source_kind {
-        RuleSourceKind::Equipment => true,
+        RuleSourceKind::Equipment | RuleSourceKind::Specialist => true,
         RuleSourceKind::Technology => rule.emp_immune || !tech_disabled,
     }
 }
@@ -465,7 +465,11 @@ impl Simulation {
 
     /// Multiplies `base_damage` solely by any active tower-destruction debuff
     /// attack-damage rate on `attacker_id` (ignoring all other damage modifiers).
-    fn apply_tower_debuff_damage_rate(&self, attacker_id: u64, base_damage: i64) -> Result<i64> {
+    pub(in crate::fight) fn apply_tower_debuff_damage_rate(
+        &self,
+        attacker_id: u64,
+        base_damage: i64,
+    ) -> Result<i64> {
         let Some(actor) = self.actors.get(&attacker_id) else {
             return Ok(base_damage);
         };

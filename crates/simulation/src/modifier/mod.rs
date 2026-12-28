@@ -105,6 +105,7 @@ struct CompiledEquipment {
 #[derive(Debug, Clone, Default)]
 struct CompiledSpecialistBody {
     unit_modifiers: Vec<CompiledStatModifier>,
+    behaviors: Vec<CompiledBehavior>,
     flank_travel_time_rate: i64,
     mine_damage_rate: i64,
     shield_energy_rate: i64,
@@ -322,8 +323,8 @@ impl ModifierTable {
     }
 
     /// Evaluates active specialists and expanded chain facility upgrades for a
-    /// unit matching `rules` at `level`, appending overlay entries and updating
-    /// formation-level `exp_rate`.
+    /// unit matching `rules` at `level`, appending overlay entries, bound
+    /// behaviors, and updating formation-level `exp_rate`.
     pub(crate) fn apply_specialists(
         &self,
         specialist_ids: &[i32],
@@ -331,6 +332,7 @@ impl ModifierTable {
         level: i64,
         out: &mut Vec<(Channel, Entry)>,
         exp_rate: &mut ExperienceRate,
+        behaviors: &mut Vec<BoundBehavior>,
     ) -> Result<()> {
         let category = rules.category();
         for &specialist_id in specialist_ids {
@@ -340,7 +342,7 @@ impl ModifierTable {
                 )));
             };
             let body = entry.outcome.as_ref().map_err(Error::new)?;
-            if body.unit_modifiers.is_empty()
+            if (body.unit_modifiers.is_empty() && body.behaviors.is_empty())
                 || entry
                     .filter
                     .as_ref()
@@ -362,6 +364,15 @@ impl ModifierTable {
                     },
                 )
             }));
+            for machine in &body.behaviors {
+                behaviors.push(BoundBehavior {
+                    source_kind: RuleSourceKind::Specialist,
+                    source_id: specialist_id,
+                    emp_immune: true,
+                    level,
+                    machine: machine.clone(),
+                });
+            }
         }
         Ok(())
     }
@@ -722,7 +733,12 @@ fn compile_specialists(doc: &CompiledCatalog) -> BTreeMap<i32, CompiledSpecialis
                 "specialist {slug:?} is deferred and not enabled in this simulator stage"
             ))
         } else {
-            compile_specialist_effects(&format!("specialist {slug:?}"), &spec.effects)
+            compile_specialist_effects(
+                &format!("specialist {slug:?}"),
+                Some(slug.as_str()),
+                &spec.effects,
+                &doc.behaviors,
+            )
         };
         specialists.insert(
             spec_id,
@@ -736,9 +752,12 @@ fn compile_specialists(doc: &CompiledCatalog) -> BTreeMap<i32, CompiledSpecialis
     }
     for (slug, &officer_id) in &doc.ids.facility_upgrade_officers {
         let outcome = match doc.rules.facility_upgrades.get(slug) {
-            Some(upgrade) if upgrade.grants_chain_officer() => {
-                compile_specialist_effects(&format!("facility upgrade {slug:?}"), &upgrade.effects)
-            }
+            Some(upgrade) if upgrade.grants_chain_officer() => compile_specialist_effects(
+                &format!("facility upgrade {slug:?}"),
+                None,
+                &upgrade.effects,
+                &doc.behaviors,
+            ),
             _ => Err(format!(
                 "facility upgrade {slug:?} is not a supported chain enhancement"
             )),
@@ -758,13 +777,15 @@ fn compile_specialists(doc: &CompiledCatalog) -> BTreeMap<i32, CompiledSpecialis
 
 fn compile_specialist_effects(
     who: &str,
+    specialist_slug: Option<&str>,
     effects: &[Effect],
+    compiled_behaviors: &CompiledBehaviorSet,
 ) -> std::result::Result<CompiledSpecialistBody, String> {
     if effects.is_empty() {
         return Ok(CompiledSpecialistBody::default());
     }
     let mut body = CompiledSpecialistBody::default();
-    for effect in effects {
+    for (idx, effect) in effects.iter().enumerate() {
         match effect {
             Effect::StatModifiers(stats) => {
                 let compiled = CompiledStatModifier::compile_for_specialist(stats)
@@ -793,9 +814,17 @@ fn compile_specialist_effects(
                 ));
             }
             Effect::Behavior(_) => {
-                return Err(format!(
-                    "{who} uses behavior effect, which is not enabled on specialists in this simulator stage"
-                ));
+                let Some(slug) = specialist_slug else {
+                    return Err(format!(
+                        "{who} uses behavior effect, which is not enabled on facility upgrades in this simulator stage"
+                    ));
+                };
+                let compiled = compiled_behaviors
+                    .specialist_behavior(slug, idx)
+                    .ok_or_else(|| {
+                        format!("{who} effect[{idx}]: missing pre-compiled behavior IR")
+                    })?;
+                body.behaviors.push(compiled.clone());
             }
             Effect::DeploymentTrait { .. } => {
                 return Err(format!(

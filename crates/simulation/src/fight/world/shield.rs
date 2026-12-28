@@ -301,6 +301,7 @@ impl ShieldSystem {
                         "unit {unit_id}: personal shield energy resolved outside 0..=i32::MAX"
                     ))
                 })?;
+                let travelling = actor.placement.travelling;
                 system.personal.insert(
                     unit_id,
                     PersonalShield {
@@ -308,7 +309,7 @@ impl ShieldSystem {
                         emp_immune: winner.emp_immune,
                         active: max_energy > 0,
                         enabled: true,
-                        energy: max_energy,
+                        energy: if travelling { 0 } else { max_energy },
                         max_energy,
                         saved_fraction_q32: Q32_ONE,
                     },
@@ -930,20 +931,28 @@ impl Simulation {
         }
     }
 
-    /// Raises an arriving flank-travelling unit's carried barrier at full energy
-    /// and appends it to the end of its team's active shield list.
+    /// Raises an arriving flank-travelling unit's personal shield and carried
+    /// barrier at full energy, appending any carried barrier to the end of its
+    /// team's active shield list.
     pub(in crate::fight) fn on_shield_unit_arrived(&mut self, unit_id: u64) {
-        let Some(&idx) = self.shields.owner_shield.get(&unit_id) else {
-            return;
-        };
         if !self.actors.get(&unit_id).is_some_and(Actor::alive) {
             return;
         }
+        let tech_disabled = self.is_tech_disabled(unit_id);
+        if let Some(ps) = self.shields.personal.get_mut(&unit_id)
+            && ps.active
+            && ps.enabled
+            && (!ps.affected_by_emp() || !tech_disabled)
+        {
+            ps.energy = ps.max_energy;
+        }
+        let Some(&idx) = self.shields.owner_shield.get(&unit_id) else {
+            return;
+        };
         let (x_q32, z_q32, team) = {
             let actor = &self.actors[&unit_id];
             (actor.x_q32, actor.z_q32, actor.placement.team)
         };
-        let tech_disabled = self.is_tech_disabled(unit_id);
         let shield = &mut self.shields.shields[idx];
         shield.x_q32 = x_q32;
         shield.z_q32 = z_q32;

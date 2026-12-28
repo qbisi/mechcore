@@ -21,12 +21,12 @@ pub use assets::{
     MAX_ASSET_FILE_BYTES,
 };
 pub use behaviors::{
-    BehaviorActionSpec, BehaviorActionTemplateSpec, BehaviorEffect, BehaviorEmpPolicy,
-    BehaviorHook, BehaviorMachineSpec, BehaviorOwnerKey, BehaviorParamType, BehaviorParamValue,
-    BehaviorSet, BehaviorTemplateRef, BehaviorTemplateSpec, CompareOp, CompiledBehavior,
-    CompiledBehaviorAction, CompiledBehaviorOverlay, CompiledBehaviorSet,
-    CompiledBehaviorStatOverlay, CompiledBehaviorState, CompiledBehaviorTransition, CompiledGuard,
-    CompiledTransitionFrom,
+    BehaviorActionSpec, BehaviorActionTemplateSpec, BehaviorCollapseReason, BehaviorEffect,
+    BehaviorEmpPolicy, BehaviorHook, BehaviorMachineSpec, BehaviorOwnerKey, BehaviorParamType,
+    BehaviorParamValue, BehaviorSet, BehaviorTemplateRef, BehaviorTemplateSpec, BehaviorTimerSlot,
+    BehaviorVisibility, CompareOp, CompiledBehavior, CompiledBehaviorAction,
+    CompiledBehaviorOverlay, CompiledBehaviorSet, CompiledBehaviorStatOverlay,
+    CompiledBehaviorState, CompiledBehaviorTransition, CompiledGuard, CompiledTransitionFrom,
 };
 pub use pack::{ModPack, PackKind, PackManifest, compute_fingerprint};
 #[cfg(feature = "archive")]
