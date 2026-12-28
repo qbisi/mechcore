@@ -54,6 +54,14 @@ fn is_zero_i32(v: &i32) -> bool {
     clippy::trivially_copy_pass_by_ref,
     reason = "serde skip_serializing_if requires &T"
 )]
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
 fn is_zero_f64(v: &f64) -> bool {
     *v == 0.0
 }
@@ -1526,6 +1534,8 @@ pub struct StatModifiersEffect {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_life_rate: Option<ScalarOrByLevel<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub armor_add: Option<ScalarOrByLevel<i64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub move_speed_add: Option<ScalarOrByLevel<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exp_rate: Option<ScalarOrByLevel<f64>>,
@@ -1647,6 +1657,318 @@ pub enum DeploymentTraitKind {
     FreeRedeploy,
 }
 
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+fn is_default_skill_scope(v: &EffectSkillScope) -> bool {
+    *v == EffectSkillScope::Main
+}
+
+/// Pipeline hook point where a [`DamageRuleEffect`] fires.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DamageRuleTrigger {
+    /// Runs per target before normal damage resolution; may override and
+    /// short-circuit normal damage calculation.
+    OnPreDamage,
+    /// Runs once after primary targets resolve with aggregate dealt/absorbed totals.
+    OnDamageDealt,
+    /// Runs after primary hit resolution and hit callbacks (per-hit or per-target follow-up).
+    OnHit,
+}
+
+/// Target class filter for a [`DamageRuleEffect`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DamageTargetFilter {
+    /// Applies to any target (units and structures).
+    #[default]
+    Any,
+    /// Applies only to non-structure units (excluding towers, walls, and turrets).
+    Unit,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+fn is_default_damage_target_filter(v: &DamageTargetFilter) -> bool {
+    *v == DamageTargetFilter::Any
+}
+
+/// Optional guard predicate controlling when a [`DamageRuleEffect`] fires.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DamageRuleGuard {
+    #[serde(default, skip_serializing_if = "is_default_damage_target_filter")]
+    pub target_kind: DamageTargetFilter,
+    /// When true, fires only on primary hits (not on secondary splash or chain hops).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub primary_only: bool,
+    /// Optional exclusivity group: among active rules sharing the same group on
+    /// one unit, only the highest-`priority` rule runs (never stacks).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exclusivity_group: Option<String>,
+    /// Priority within `exclusivity_group` (higher wins).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub priority: u32,
+}
+
+impl DamageRuleGuard {
+    fn is_default(&self) -> bool {
+        self.target_kind == DamageTargetFilter::Any
+            && !self.primary_only
+            && self.exclusivity_group.is_none()
+            && self.priority == 0
+    }
+}
+
+/// Orthogonal action executed when a [`DamageRuleEffect`] fires.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DamageRuleAction {
+    /// Heals the attacking unit for `trunc(total_dealt_and_absorbed * ratio)`,
+    /// clamped to `max_life`.
+    HealAttacker { ratio: f64 },
+    /// Immediately kills a living target whose `current_life <= threshold(attacker_level)`,
+    /// skipping normal hit damage calculation.
+    Execute {
+        threshold: ScalarOrByLevel<i64>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        ignores_shield: bool,
+    },
+    /// Deals `trunc(remaining_life * rate)` sourceless damage to each living hit
+    /// target, bypassing incoming damage multipliers and flat armor without
+    /// emitting hit events or damage statistics.
+    PercentRemainingLife { rate: f64 },
+    /// Emits a secondary splash hit around the primary impact center after
+    /// primary hit callbacks complete.
+    SecondarySplash {
+        damage: i64,
+        splash_radius: f64,
+        #[serde(default, skip_serializing_if = "is_false")]
+        hits_main_target: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        affected_by_buff: bool,
+    },
+    /// Schedules delayed chain bounces from the impact position to nearby
+    /// unignored enemy targets.
+    ChainBounce {
+        select_range: f64,
+        preferred_range: f64,
+        delay: f64,
+        max_hops: u32,
+        damage_rate_per_hop: f64,
+    },
+}
+
+/// Declarative reactive damage-pipeline rule (`type: "damage_rule"`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DamageRuleEffect {
+    pub trigger: DamageRuleTrigger,
+    #[serde(default, skip_serializing_if = "is_default_skill_scope")]
+    pub skill_scope: EffectSkillScope,
+    #[serde(default, skip_serializing_if = "DamageRuleGuard::is_default")]
+    pub guard: DamageRuleGuard,
+    pub action: DamageRuleAction,
+}
+
+impl DamageRuleEffect {
+    /// Validates trigger/action compatibility and finite numeric bounds.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the violated invariant.
+    pub fn validate(&self, who: &str) -> Result<(), String> {
+        if let Some(group) = &self.guard.exclusivity_group
+            && !is_valid_skill_slug(group)
+        {
+            return Err(format!(
+                "{who}: damage_rule invalid exclusivity_group slug {group:?}"
+            ));
+        }
+        match (&self.trigger, &self.action) {
+            (DamageRuleTrigger::OnDamageDealt, DamageRuleAction::HealAttacker { ratio }) => {
+                Self::validate_positive_q32(who, "damage_rule.action.ratio", *ratio)?;
+            }
+            (DamageRuleTrigger::OnPreDamage, DamageRuleAction::Execute { threshold, .. }) => {
+                if !threshold.is_non_empty() {
+                    return Err(format!(
+                        "{who}: damage_rule execute threshold list must not be empty"
+                    ));
+                }
+                match threshold {
+                    ScalarOrByLevel::Scalar(v) if *v <= 0 => {
+                        return Err(format!("{who}: damage_rule execute threshold must be > 0"));
+                    }
+                    ScalarOrByLevel::ByLevel(vs) if vs.iter().any(|&v| v <= 0) => {
+                        return Err(format!(
+                            "{who}: damage_rule execute threshold entries must all be > 0"
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+            (DamageRuleTrigger::OnHit, DamageRuleAction::PercentRemainingLife { rate }) => {
+                Self::validate_positive_q32(who, "damage_rule.action.rate", *rate)?;
+                if *rate > 1.0 {
+                    return Err(format!(
+                        "{who}: damage_rule percent_remaining_life rate must be in (0, 1]"
+                    ));
+                }
+            }
+            (
+                DamageRuleTrigger::OnHit,
+                DamageRuleAction::SecondarySplash {
+                    damage,
+                    splash_radius,
+                    ..
+                },
+            ) => {
+                if *damage < 0 {
+                    return Err(format!(
+                        "{who}: damage_rule secondary_splash damage must be >= 0"
+                    ));
+                }
+                Self::validate_positive_q32(
+                    who,
+                    "damage_rule.action.splash_radius",
+                    *splash_radius,
+                )?;
+            }
+            (
+                DamageRuleTrigger::OnHit,
+                DamageRuleAction::ChainBounce {
+                    select_range,
+                    preferred_range,
+                    delay,
+                    max_hops,
+                    damage_rate_per_hop,
+                },
+            ) => {
+                Self::validate_chain_bounce(
+                    who,
+                    *select_range,
+                    *preferred_range,
+                    *delay,
+                    *max_hops,
+                    *damage_rate_per_hop,
+                )?;
+            }
+            _ => {
+                return Err(format!(
+                    "{who}: damage_rule trigger {:?} is incompatible with action {:?}",
+                    self.trigger, self.action
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_positive_q32(who: &str, field: &str, value: f64) -> Result<(), String> {
+        validate_finite_f64(field, value).map_err(|e| format!("{who}: {e}"))?;
+        if value <= 0.0 || decimal_to_q32_trunc(value).map_err(|e| format!("{who}: {e}"))? <= 0 {
+            return Err(format!("{who}: {field} must quantize to > 0"));
+        }
+        Ok(())
+    }
+
+    fn validate_chain_bounce(
+        who: &str,
+        select_range: f64,
+        preferred_range: f64,
+        delay: f64,
+        max_hops: u32,
+        damage_rate_per_hop: f64,
+    ) -> Result<(), String> {
+        Self::validate_positive_q32(who, "damage_rule.action.select_range", select_range)?;
+        validate_finite_f64("damage_rule.action.preferred_range", preferred_range)
+            .map_err(|e| format!("{who}: {e}"))?;
+        let _ = decimal_to_q32_trunc(preferred_range).map_err(|e| format!("{who}: {e}"))?;
+        if preferred_range < 0.0 || preferred_range > select_range {
+            return Err(format!(
+                "{who}: damage_rule chain_bounce preferred_range must be in [0, select_range]"
+            ));
+        }
+        Self::validate_positive_q32(who, "damage_rule.action.delay", delay)?;
+        if max_hops == 0 || max_hops > 64 {
+            return Err(format!(
+                "{who}: damage_rule chain_bounce max_hops must be in 1..=64"
+            ));
+        }
+        Self::validate_positive_q32(
+            who,
+            "damage_rule.action.damage_rate_per_hop",
+            damage_rate_per_hop,
+        )?;
+        Ok(())
+    }
+}
+
+/// Mode of operation for a [`SquadLinkEffect`] proximity group.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SquadLinkMode {
+    /// Incoming damage on any member divides evenly across linked members.
+    ShareDamage,
+    /// Grants an additive attack-damage rate per linked partner (up to `max_group_size - 1`).
+    ScaleDamage { damage_rate_per_link: f64 },
+}
+
+/// Proximity-linked squad coordination effect (`type: "squad_link"`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SquadLinkEffect {
+    /// Maximum edge-to-edge proximity distance in metres for linking peers.
+    pub link_distance: f64,
+    /// Optional cap on effective linked group size (`None` = unlimited).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_group_size: Option<u32>,
+    pub mode: SquadLinkMode,
+}
+
+impl SquadLinkEffect {
+    /// Validates finite numeric bounds for a squad-link declaration.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the violated invariant.
+    pub fn validate(&self, who: &str) -> Result<(), String> {
+        validate_finite_f64("squad_link.link_distance", self.link_distance)
+            .map_err(|e| format!("{who}: {e}"))?;
+        if self.link_distance <= 0.0
+            || decimal_to_q32_trunc(self.link_distance).map_err(|e| format!("{who}: {e}"))? <= 0
+        {
+            return Err(format!("{who}: squad_link link_distance must be > 0"));
+        }
+        if let Some(max) = self.max_group_size
+            && max < 2
+        {
+            return Err(format!(
+                "{who}: squad_link max_group_size must be >= 2 when specified"
+            ));
+        }
+        if let SquadLinkMode::ScaleDamage {
+            damage_rate_per_link,
+        } = self.mode
+        {
+            validate_finite_f64("squad_link.mode.damage_rate_per_link", damage_rate_per_link)
+                .map_err(|e| format!("{who}: {e}"))?;
+            if damage_rate_per_link == 0.0
+                || decimal_to_q32_trunc(damage_rate_per_link).map_err(|e| format!("{who}: {e}"))?
+                    == 0
+            {
+                return Err(format!(
+                    "{who}: squad_link scale_damage damage_rate_per_link must be non-zero"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Unified orthogonal combat & deployment effect primitive (`skills.md`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -1663,6 +1985,8 @@ pub enum Effect {
         #[serde(rename = "trait")]
         trait_kind: DeploymentTraitKind,
     },
+    DamageRule(DamageRuleEffect),
+    SquadLink(SquadLinkEffect),
 }
 
 fn validate_scalar_or_by_level_f64(
@@ -1713,6 +2037,22 @@ impl StatModifiersEffect {
         ] {
             if let Some(src) = value {
                 validate_scalar_or_by_level_f64(who, field, src)?;
+            }
+        }
+        if let Some(armor) = &self.armor_add {
+            if !armor.is_non_empty() {
+                return Err(format!("{who}: stat_modifiers armor_add must not be empty"));
+            }
+            match armor {
+                ScalarOrByLevel::Scalar(v) if *v < 0 => {
+                    return Err(format!("{who}: stat_modifiers armor_add must be >= 0"));
+                }
+                ScalarOrByLevel::ByLevel(vs) if vs.iter().any(|&v| v < 0) => {
+                    return Err(format!(
+                        "{who}: stat_modifiers armor_add entries must all be >= 0"
+                    ));
+                }
+                _ => {}
             }
         }
         if let Some(ScalarOrByLevel::ByLevel(vs)) = &self.projectile_count_add
@@ -1810,6 +2150,8 @@ impl Effect {
             Self::SweepOverride(sweep) => sweep.validate(who),
             Self::FormationRvo(rvo) => rvo.validate(who),
             Self::DeploymentTrait { .. } => Ok(()),
+            Self::DamageRule(rule) => rule.validate(who),
+            Self::SquadLink(link) => link.validate(who),
         }
     }
 }
@@ -3002,6 +3344,10 @@ pub fn derive_semantic_bindings(rules: &PackRules, ids: &ResolvedIds) -> Semanti
 mod tests {
     use super::*;
 
+    fn parse_effect(json: &str) -> Effect {
+        serde_json::from_str(json).expect("valid effect JSON")
+    }
+
     #[test]
     fn effect_primitives_roundtrip_and_validate() {
         let cases = [
@@ -3051,6 +3397,94 @@ mod tests {
                 effect.validate("invalid").is_err(),
                 "expected invalid effect to fail closed: {effect:?}"
             );
+        }
+    }
+
+    #[test]
+    fn stat_modifiers_armor_add_validates_scalar_and_by_level_fail_closed() {
+        let scalar = parse_effect(r#"{"type":"stat_modifiers","armor_add":60}"#);
+        assert!(scalar.validate("test").is_ok());
+
+        let by_level =
+            parse_effect(r#"{"type":"stat_modifiers","armor_add":[60,120,180,240,300]}"#);
+        assert!(by_level.validate("test").is_ok());
+
+        let negative = parse_effect(r#"{"type":"stat_modifiers","armor_add":-10}"#);
+        assert!(negative.validate("test").is_err());
+
+        let empty = parse_effect(r#"{"type":"stat_modifiers","armor_add":[]}"#);
+        assert!(empty.validate("test").is_err());
+
+        let negative_entry = parse_effect(r#"{"type":"stat_modifiers","armor_add":[60,-1,180]}"#);
+        assert!(negative_entry.validate("test").is_err());
+    }
+
+    #[test]
+    fn damage_rule_validates_all_actions_and_rejects_invalid_bounds() {
+        let valid_cases = [
+            r#"{"type":"damage_rule","trigger":"on_damage_dealt","guard":{"exclusivity_group":"life_leech","priority":100},"action":{"kind":"heal_attacker","ratio":0.9}}"#,
+            r#"{"type":"damage_rule","trigger":"on_pre_damage","guard":{"target_kind":"unit"},"action":{"kind":"execute","threshold":[320,520,720],"ignores_shield":true}}"#,
+            r#"{"type":"damage_rule","trigger":"on_hit","skill_scope":"all_skills","guard":{"target_kind":"unit"},"action":{"kind":"percent_remaining_life","rate":0.5}}"#,
+            r#"{"type":"damage_rule","trigger":"on_hit","action":{"kind":"secondary_splash","damage":75,"splash_radius":30,"hits_main_target":false,"affected_by_buff":true}}"#,
+            r#"{"type":"damage_rule","trigger":"on_hit","action":{"kind":"chain_bounce","select_range":60,"preferred_range":25,"delay":0.2,"max_hops":1,"damage_rate_per_hop":0.35}}"#,
+        ];
+        for json in valid_cases {
+            let effect = parse_effect(json);
+            assert!(effect.validate("test").is_ok(), "should accept {json}");
+        }
+
+        let invalid_cases = [
+            // Incompatible trigger/action combinations.
+            r#"{"type":"damage_rule","trigger":"on_hit","action":{"kind":"heal_attacker","ratio":0.8}}"#,
+            r#"{"type":"damage_rule","trigger":"on_damage_dealt","action":{"kind":"execute","threshold":320}}"#,
+            r#"{"type":"damage_rule","trigger":"on_pre_damage","action":{"kind":"percent_remaining_life","rate":0.5}}"#,
+            r#"{"type":"damage_rule","trigger":"on_damage_dealt","action":{"kind":"secondary_splash","damage":75,"splash_radius":30}}"#,
+            r#"{"type":"damage_rule","trigger":"on_pre_damage","action":{"kind":"chain_bounce","select_range":60,"preferred_range":25,"delay":0.2,"max_hops":1,"damage_rate_per_hop":0.35}}"#,
+            // Invalid exclusivity group slug.
+            r#"{"type":"damage_rule","trigger":"on_damage_dealt","guard":{"exclusivity_group":"Bad Group!"},"action":{"kind":"heal_attacker","ratio":0.8}}"#,
+            // Non-positive or sub-quantum bounds.
+            r#"{"type":"damage_rule","trigger":"on_damage_dealt","action":{"kind":"heal_attacker","ratio":0.0}}"#,
+            r#"{"type":"damage_rule","trigger":"on_damage_dealt","action":{"kind":"heal_attacker","ratio":1e-12}}"#,
+            r#"{"type":"damage_rule","trigger":"on_pre_damage","action":{"kind":"execute","threshold":0}}"#,
+            r#"{"type":"damage_rule","trigger":"on_pre_damage","action":{"kind":"execute","threshold":[]}}"#,
+            r#"{"type":"damage_rule","trigger":"on_hit","action":{"kind":"percent_remaining_life","rate":1.5}}"#,
+            r#"{"type":"damage_rule","trigger":"on_hit","action":{"kind":"percent_remaining_life","rate":1e-12}}"#,
+            r#"{"type":"damage_rule","trigger":"on_hit","action":{"kind":"secondary_splash","damage":-1,"splash_radius":30}}"#,
+            r#"{"type":"damage_rule","trigger":"on_hit","action":{"kind":"secondary_splash","damage":75,"splash_radius":0.0}}"#,
+            r#"{"type":"damage_rule","trigger":"on_hit","action":{"kind":"chain_bounce","select_range":25,"preferred_range":30,"delay":0.2,"max_hops":1,"damage_rate_per_hop":0.35}}"#,
+            r#"{"type":"damage_rule","trigger":"on_hit","action":{"kind":"chain_bounce","select_range":60,"preferred_range":25,"delay":0.0,"max_hops":1,"damage_rate_per_hop":0.35}}"#,
+            r#"{"type":"damage_rule","trigger":"on_hit","action":{"kind":"chain_bounce","select_range":60,"preferred_range":25,"delay":0.2,"max_hops":0,"damage_rate_per_hop":0.35}}"#,
+            r#"{"type":"damage_rule","trigger":"on_hit","action":{"kind":"chain_bounce","select_range":60,"preferred_range":25,"delay":0.2,"max_hops":65,"damage_rate_per_hop":0.35}}"#,
+            r#"{"type":"damage_rule","trigger":"on_hit","action":{"kind":"chain_bounce","select_range":60,"preferred_range":25,"delay":0.2,"max_hops":1,"damage_rate_per_hop":0.0}}"#,
+        ];
+        for json in invalid_cases {
+            let effect = parse_effect(json);
+            assert!(effect.validate("test").is_err(), "should reject {json}");
+        }
+    }
+
+    #[test]
+    fn squad_link_validates_modes_and_rejects_invalid_bounds() {
+        let share = parse_effect(
+            r#"{"type":"squad_link","link_distance":25,"mode":{"kind":"share_damage"}}"#,
+        );
+        assert!(share.validate("test").is_ok());
+
+        let scale = parse_effect(
+            r#"{"type":"squad_link","link_distance":35,"max_group_size":2,"mode":{"kind":"scale_damage","damage_rate_per_link":0.8}}"#,
+        );
+        assert!(scale.validate("test").is_ok());
+
+        let invalid_cases = [
+            r#"{"type":"squad_link","link_distance":0,"mode":{"kind":"share_damage"}}"#,
+            r#"{"type":"squad_link","link_distance":1e-12,"mode":{"kind":"share_damage"}}"#,
+            r#"{"type":"squad_link","link_distance":25,"max_group_size":1,"mode":{"kind":"share_damage"}}"#,
+            r#"{"type":"squad_link","link_distance":35,"max_group_size":2,"mode":{"kind":"scale_damage","damage_rate_per_link":0.0}}"#,
+            r#"{"type":"squad_link","link_distance":35,"max_group_size":2,"mode":{"kind":"scale_damage","damage_rate_per_link":1e-12}}"#,
+        ];
+        for json in invalid_cases {
+            let effect = parse_effect(json);
+            assert!(effect.validate("test").is_err(), "should reject {json}");
         }
     }
 }

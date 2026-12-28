@@ -43,6 +43,7 @@ mod building_damage;
 mod construction;
 mod control;
 mod damage;
+mod damage_rules;
 mod deploy;
 mod experience;
 mod identities;
@@ -58,6 +59,7 @@ mod run;
 mod rvo;
 mod search;
 mod skill;
+mod squad_link;
 mod statistics;
 mod super_deployment;
 mod sweep;
@@ -544,6 +546,10 @@ struct Simulation {
     sweep_overrides: BTreeMap<u64, crate::modifier::SweepOverrideSpec>,
     /// Side-table of dynamic RVO formation spacing and team-radius grouping rules.
     formation_rvo: FormationRvoSystem,
+    /// Side-table running declarative reactive damage-pipeline rules.
+    damage_rules: damage_rules::DamageRuleSystem,
+    /// Side-table managing proximity squad-link groups and overlays.
+    squad_links: squad_link::SquadLinkSystem,
     /// Monotonic counter incremented whenever an actor changes side mid-fight,
     /// invalidating tick-start precomputed prepared searches.
     team_change_epoch: u64,
@@ -643,6 +649,8 @@ impl Simulation {
             &layout.travel_time_rates,
             catalog.config.super_deployment,
         );
+        let damage_rules = damage_rules::DamageRuleSystem::enter(&actors, &layout.damage_rules);
+        let squad_links = squad_link::SquadLinkSystem::enter(&actors, &layout.squad_links);
         let InitialBuildings {
             states: buildings,
             unsearchable,
@@ -692,6 +700,8 @@ impl Simulation {
             target_priorities,
             sweep_overrides,
             formation_rvo,
+            damage_rules,
+            squad_links,
             buildings,
             opponent_actors: BTreeMap::new(),
             opponent_ground_actors: BTreeMap::new(),
@@ -747,6 +757,7 @@ impl Simulation {
     /// initial search-range snapshot for `S(0)`.
     pub(in crate::fight) fn prepare_and_enter_fight(&mut self) -> Result<()> {
         self.initialize_presearch_targets()?;
+        self.start_squad_links()?;
         // Future hook: post-presearch behavior activation, interception sorting, shield IDs.
         self.snapshot_search_ranges(false);
         Ok(())
@@ -1030,7 +1041,7 @@ impl Simulation {
             }
         }
         // Step registered timers before any combat module in registration order.
-        self.update_timers(step, &mut events);
+        self.update_timers(step, &mut events)?;
         self.refresh_opponent_actor_lists();
         // Capture tick-start target-quadtree snapshots for prepared searches.
         let target_search_order = self.target_search_order();
@@ -1050,7 +1061,9 @@ impl Simulation {
         // Pre-core subsystems in deterministic tick order:
         // Future hooks: tick-start behaviors, periodic buff sources, commander powers, mines.
         self.update_translations(step, &mut events)?;
-        // Future hooks: carried shield recovery, proximity unit groups, ground terrains.
+        // Future hook: carried shield recovery.
+        self.update_squad_links()?;
+        // Future hook: ground terrains.
         #[cfg(feature = "parallel")]
         self.precompute_prepared_searches(&target_search_order);
         // Count every side that deployed units even if every unit was converted,
@@ -1170,6 +1183,8 @@ impl Simulation {
                         .get_mut(&unit_id)
                         .expect("actor identity is stable")
                         .exit_fight_on_death();
+                    self.on_damage_rules_unit_dead(unit_id);
+                    self.on_squad_link_unit_dead(unit_id)?;
                     self.super_deployment_on_dead(unit_id);
                     // Stop control beams owned by the dead unit so targets
                     // release their translation entries on this tick.

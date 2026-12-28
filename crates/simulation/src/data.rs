@@ -53,6 +53,8 @@ pub(crate) const fn attack_interval_property(composed_q32: i64) -> i64 {
 pub(crate) enum Index {
     MoveSpeed,
     MaxLife,
+    /// Flat per-hit incoming damage reduction (positive damage floored at 1).
+    FlatArmor,
     AttackDamage,
     AttackInterval,
     AttackRange,
@@ -127,6 +129,7 @@ impl Index {
         match self {
             Self::MoveSpeed => "move speed",
             Self::MaxLife => "max life",
+            Self::FlatArmor => "flat armor",
             Self::AttackDamage => "attack damage",
             Self::AttackInterval => "attack interval",
             Self::AttackRange => "attack range",
@@ -270,7 +273,6 @@ impl Overlay {
     }
 
     /// Takes away everything one module wrote.
-    #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(crate) fn withdraw(&mut self, source: impl Into<OverlaySource>) {
         let source = source.into();
         self.entries.retain(|entry| entry.source != source);
@@ -436,6 +438,7 @@ fn refuse_fieldless_skill_corrections(skill: &Overlay) -> Result<()> {
     for index in [
         Index::MoveSpeed,
         Index::MaxLife,
+        Index::FlatArmor,
         Index::AmplifyDamage,
         Index::RemoteDamage,
     ] {
@@ -950,6 +953,22 @@ impl Stats {
         self.max_life
     }
 
+    /// Active flat armor damage reduction summed from the unit overlay,
+    /// optionally excluding technology-sourced entries while technologies are
+    /// disabled.
+    pub(crate) fn flat_armor(&self, tech_disabled: bool) -> i64 {
+        let mut total = 0_i128;
+        for entry in self.overlays.unit.corrections(Index::FlatArmor) {
+            if tech_disabled && entry.source == crate::modifier::TECH_MODIFIER_SOURCE {
+                continue;
+            }
+            if let Correction::Value(add) = entry.correction {
+                total += i128::from(add);
+            }
+        }
+        i64::try_from(total).unwrap_or(i64::MAX).max(0)
+    }
+
     /// Main skill's resolved attack damage against a target of `against`'s domain.
     pub(crate) const fn attack_damage_against(&self, against: UnitDomain) -> i64 {
         match against {
@@ -1045,6 +1064,14 @@ impl Stats {
             .is_some_and(|life| life.value != 0)
         {
             return Err(Error::new("the unit overlay has no field for a life value"));
+        }
+        if unit
+            .aggregate(Index::FlatArmor)
+            .is_some_and(Aggregate::rated)
+        {
+            return Err(Error::new(
+                "the unit overlay has no field for a flat armor rate",
+            ));
         }
         // Unit move-speed additive deltas must be whole metres.
         if unit.aggregate(Index::MoveSpeed).is_some_and(|speed| {

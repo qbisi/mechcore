@@ -18,6 +18,18 @@ pub(in crate::fight) enum SkillDamage {
     Laser { skill_ref: SkillRef, blow: usize },
 }
 
+/// Distinguishes primary hits from follow-up hits (chain hops and secondary
+/// splashes) so reactive damage rules do not recurse unintentionally.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::fight) enum HitKind {
+    /// Standard primary skill, projectile, laser, or sweep hit.
+    Primary,
+    /// Delayed chain-bounce hit (runs hit callbacks, never starts nested chains).
+    ChainHop,
+    /// Secondary splash hit (skips hit callbacks and nested secondary splashes).
+    SecondarySplash,
+}
+
 /// Unified descriptor for a single combat hit entering the damage pipeline.
 #[derive(Debug, Clone, Copy)]
 #[allow(
@@ -52,6 +64,8 @@ pub(in crate::fight) struct DamageHit {
     pub(in crate::fight) reach: Reach,
     /// Optional per-target damage evaluator re-run for each struck actor.
     pub(in crate::fight) skill_damage: Option<SkillDamage>,
+    /// Pipeline classification gating reactive follow-up rules.
+    pub(in crate::fight) kind: HitKind,
 }
 
 impl DamageHit {
@@ -85,6 +99,7 @@ impl DamageHit {
             splash_radius: attacker.stats.splash_radius(),
             reach: Reach::Domain(aimed_domain),
             skill_damage: None,
+            kind: HitKind::Primary,
         }
     }
 
@@ -112,6 +127,7 @@ impl DamageHit {
             splash_radius: 0,
             reach,
             skill_damage: None,
+            kind: HitKind::Primary,
         }
     }
 
@@ -222,8 +238,10 @@ pub(in crate::fight) struct Struck {
     pub(in crate::fight) targets: Vec<FightActorRef>,
     /// Combined deaths and building destructions in strike order.
     pub(in crate::fight) ends: Vec<(FightActorRef, QVec3)>,
-    /// Total life removed across the hit.
+    /// Total life removed across the hit (units and buildings).
     pub(in crate::fight) lost: i64,
+    /// Life removed from non-building unit targets across the hit.
+    pub(in crate::fight) unit_lost: i64,
 }
 
 impl Simulation {
@@ -337,8 +355,8 @@ impl Simulation {
         Ok(struck)
     }
 
-    /// Applies one hit to `target` (unit or building).
-    /// Future hook: linked damage-sharing group splits and reactive `BeHit` callbacks.
+    /// Applies one hit to `target` (unit or building), splitting damage across
+    /// any active `ShareDamage` squad link group before applying mitigation.
     pub(in crate::fight) fn strike(
         &mut self,
         target: FightActorRef,
@@ -350,14 +368,40 @@ impl Simulation {
         if self.fight_actor(target).is_some_and(|actor| !actor.alive) {
             return Ok(Vec::new());
         }
-        // Future hook: damage-sharing linked group split.
+        if let FightActorRef::Unit(unit_id) = target
+            && let Some(members) = self.squad_links.shared_damage_members(unit_id)
+        {
+            // Divide by the full active group size until end-of-tick death
+            // cleanup removes fallen members: a same-tick follow-up hit still
+            // uses the pre-cleanup denominator and skips already-dead members.
+            let count = i64::try_from(members.len())
+                .map_err(|_| Error::new("squad link group size exceeds i64"))?;
+            let (amount, amplified) = hit;
+            let share = amount / count;
+            if share < 1 {
+                return Ok(Vec::new());
+            }
+            let mut strokes = Vec::with_capacity(members.len());
+            for member_id in members {
+                if !self.actors.get(&member_id).is_some_and(Actor::alive) {
+                    continue;
+                }
+                let member = FightActorRef::Unit(member_id);
+                let stroke =
+                    self.strike_target(member, source, source_team, (share, amplified), provider)?;
+                strokes.push((member, stroke));
+            }
+            return Ok(strokes);
+        }
         let stroke = self.strike_target(target, source, source_team, hit, provider)?;
         // Future hook: reactive on-be-hit callbacks.
         Ok(vec![(target, stroke)])
     }
 
-    /// Computes `(damage_taken_stat, mitigated_damage)` for a unit hit.
-    /// Future hook: flat armor reduction and stealth zeroing.
+    /// Computes `(damage_taken_stat, mitigated_damage)` for a unit hit,
+    /// applying multiplicative damage-taken modifiers, flat armor (withheld
+    /// while travelling in from a flank, floored at 1 for positive hits), and
+    /// stealth zeroing.
     fn first_hit(
         &self,
         unit_id: u64,
@@ -368,12 +412,18 @@ impl Simulation {
             .actors
             .get(&unit_id)
             .ok_or_else(|| Error::new("damage target unit is absent"))?;
-        let (taken, amount) = if amplified {
+        let (taken, mut amount) = if amplified {
             unit.stats
                 .apply_damage_taken_rate(amount, provider.remote())?
         } else {
             (amount, amount)
         };
+        if amount >= 1 && !self.is_travelling(unit_id) {
+            let armor = unit.stats.flat_armor(self.is_tech_disabled(unit_id));
+            if armor > 0 {
+                amount = amount.saturating_sub(armor).max(1);
+            }
+        }
         let amount = if unit.visibility == Visibility::Stealth {
             0
         } else {
@@ -484,8 +534,8 @@ impl Simulation {
     ) -> Result<Struck> {
         // Future hook: single-target and splash battlefield shield interception.
         let targets = self.damage_targets(&hit)?;
-        let struck = self.strike_targets(&hit, targets, events)?;
-        // Future hook: secondary splash damage wave.
+        let mut struck = self.strike_targets(&hit, targets, events)?;
+        self.dispatch_secondary_splashes(&hit, &mut struck, events)?;
         Ok(struck)
     }
 
@@ -497,7 +547,9 @@ impl Simulation {
     ) -> Result<Struck> {
         let mut struck = Struck::default();
         for target in targets {
-            // Future hook: pre-hit execute/cull threshold.
+            if self.try_pre_damage(hit, target, &mut struck, events)? {
+                continue;
+            }
             let amount = self.target_hit_damage(hit, target)?;
             if amount < 1 {
                 struck.targets.push(target);
@@ -515,6 +567,9 @@ impl Simulation {
                 self.count_hit(hit.source, hit.source_team, reached, &stroke)?;
                 self.turned_unit_fell(reached, &stroke);
                 struck.lost += stroke.actual;
+                if matches!(reached, FightActorRef::Unit(_)) {
+                    struck.unit_lost += stroke.actual;
+                }
                 if stroke.actual > 0 {
                     self.trace_cause(reached, hit.recorded_source(), hit.source_team, &stroke);
                     events.push(event(
@@ -537,14 +592,12 @@ impl Simulation {
                 }
             }
         }
-        // Future hooks: oil ignition (`hit.fire`), ordered hit-effect dispatch
-        // (lifesteal, hit buffs, additional damage, chain jumps, main-skill fire,
-        // hit history, lethal/main-hit behavior events).
+        self.dispatch_post_hit_rules(hit, &mut struck, 0, events)?;
         Ok(struck)
     }
 
     /// Preserves MCFR damage-cause attribution through deferred death callbacks.
-    fn trace_cause(
+    pub(in crate::fight) fn trace_cause(
         &mut self,
         target: FightActorRef,
         source: Option<ObjectRef>,
@@ -812,6 +865,37 @@ impl Simulation {
         if damage < 1 {
             return Ok(());
         }
+        let target_domain = self.domain_of(target);
+        let center_q32 = match target {
+            FightActorRef::Unit(target_id) => {
+                let aimed = &self.actors[&target_id];
+                (aimed.x_q32, aimed.z_q32)
+            }
+            FightActorRef::Building(building_id) => self
+                .buildings
+                .iter()
+                .find(|building| building.building_id == building_id)
+                .map_or((0, 0), |building| {
+                    (building.position.x, building.position.z)
+                }),
+        };
+        let hit = DamageHit {
+            center_q32,
+            splash_radius: 0,
+            ..DamageHit::of_skill(
+                &self.actors[&actor_id],
+                skill_slot,
+                (target, target_domain),
+                damage,
+            )
+        };
+        let mut struck = Struck::default();
+        if self.try_pre_damage(&hit, target, &mut struck, events)? {
+            self.dispatch_post_hit_rules(&hit, &mut struck, 0, events)?;
+            self.dispatch_secondary_splashes(&hit, &mut struck, events)?;
+            self.record_ends(struck.ends, events);
+            return Ok(());
+        }
         let strokes = self.strike(
             target,
             Some(attacker_ref),
@@ -821,10 +905,15 @@ impl Simulation {
                 melee: self.actors[&actor_id].rules.attack.melee,
             },
         )?;
+        struck.targets.push(target);
         let mut fallen = Vec::new();
         for (reached, stroke) in strokes {
             self.count_hit(Some(attacker_ref), attacker_team, reached, &stroke)?;
             self.turned_unit_fell(reached, &stroke);
+            struck.lost += stroke.actual;
+            if matches!(reached, FightActorRef::Unit(_)) {
+                struck.unit_lost += stroke.actual;
+            }
             if let Some(position) = stroke.death {
                 events.push(event(
                     Some(reached.object_ref()),
@@ -852,7 +941,9 @@ impl Simulation {
             }
             fallen.extend(stroke.fallen.map(|position| (reached, position)));
         }
-        // Future hook: laser lifesteal.
+        self.dispatch_post_hit_rules(&hit, &mut struck, 0, events)?;
+        self.dispatch_secondary_splashes(&hit, &mut struck, events)?;
+        self.record_ends(struck.ends, events);
         for (reached, position) in fallen {
             events.push(event(
                 Some(reached.object_ref()),

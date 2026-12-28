@@ -12,7 +12,7 @@ use mechcore_document::{NativeFormation, SidePlan};
 use crate::{
     Error, Result,
     data::{Channel, Entry, ExperienceRate, Stats},
-    modifier::UnitRuntimeTraits,
+    modifier::{BoundDamageRule, BoundSquadLink, CompiledSquadLinkMode, UnitRuntimeTraits},
     rules::{UnitConfig, UnitConfigs},
 };
 
@@ -72,6 +72,12 @@ pub(crate) struct CompiledLayout {
     pub(crate) tower_levels: BTreeMap<u32, Vec<u8>>,
     /// Map ID for this round, defaulting to the catalog's default map when omitted.
     pub(crate) map_id: i32,
+    /// Per-formation bound reactive damage-pipeline rules keyed by
+    /// `(team, formation_index)` (populated only for formations with rules).
+    pub(crate) damage_rules: BTreeMap<(u32, i32), Vec<BoundDamageRule>>,
+    /// Per-formation bound proximity squad-link rules keyed by
+    /// `(team, formation_index)` (populated only for formations with links).
+    pub(crate) squad_links: BTreeMap<(u32, i32), Vec<BoundSquadLink>>,
 }
 
 impl CompiledLayout {
@@ -90,6 +96,8 @@ impl CompiledLayout {
             map_id: crate::SimulationCatalog::test_mechabellum()
                 .document
                 .default_map_id(),
+            damage_rules: BTreeMap::new(),
+            squad_links: BTreeMap::new(),
         }
     }
 }
@@ -208,6 +216,8 @@ fn compile_plan_with_units(
     let mut structures = Vec::new();
     let mut travel_time_rates = BTreeMap::new();
     let mut tower_levels = BTreeMap::new();
+    let mut damage_rules = BTreeMap::new();
+    let mut squad_links = BTreeMap::new();
 
     for (name, team, side) in sides {
         refuse_deferred_side_features(name, side, catalog, &mut refused);
@@ -240,7 +250,7 @@ fn compile_plan_with_units(
 
         for (index, formation) in side.units.iter().enumerate() {
             let same_type_count = side_equipments[index].0;
-            if let Some((placement, traits)) = compile_formation(
+            if let Some((placement, traits, formation_rules, formation_links)) = compile_formation(
                 name,
                 team,
                 index,
@@ -253,6 +263,13 @@ fn compile_plan_with_units(
                 &mut refused,
             ) {
                 let placement_index = placements.len();
+                let key = (placement.team, placement.formation_index);
+                if !formation_rules.is_empty() {
+                    damage_rules.insert(key, formation_rules);
+                }
+                if !formation_links.is_empty() {
+                    squad_links.insert(key, formation_links);
+                }
                 placements.push(placement);
                 if !traits.is_empty() {
                     placement_traits.insert(placement_index, traits);
@@ -294,6 +311,8 @@ fn compile_plan_with_units(
             map_id: plan
                 .map_id
                 .unwrap_or_else(|| catalog.document.default_map_id()),
+            damage_rules,
+            squad_links,
         },
     ))
 }
@@ -391,7 +410,12 @@ fn compile_formation(
     side: &SidePlan,
     catalog: &crate::SimulationCatalog,
     refused: &mut Refusals,
-) -> Option<(Placement, UnitRuntimeTraits)> {
+) -> Option<(
+    Placement,
+    UnitRuntimeTraits,
+    Vec<BoundDamageRule>,
+    Vec<BoundSquadLink>,
+)> {
     if !matches!(formation.native, NativeFormation::Unit(_)) {
         refused.push(format!(
             "side {side_name} holds a placement that is not a unit"
@@ -417,6 +441,8 @@ fn compile_formation(
     let mut experience_rate = ExperienceRate::default();
     let mut unit_experience_rate = ExperienceRate::default();
     let mut traits = UnitRuntimeTraits::default();
+    let mut damage_rules = Vec::new();
+    let mut squad_links = Vec::new();
 
     // Preserve exact overlay insertion order: specialists (incl. expanded
     // chain blueprints) -> unit technologies -> active worn equipments ->
@@ -444,6 +470,8 @@ fn compile_formation(
                 &mut corrections,
                 &mut unit_experience_rate,
                 &mut traits,
+                &mut damage_rules,
+                &mut squad_links,
             )
             .map_err(|error| error.context(format!("side {side_name}"))),
     );
@@ -458,9 +486,24 @@ fn compile_formation(
                 &mut corrections,
                 &mut experience_rate,
                 &mut traits,
+                &mut damage_rules,
+                &mut squad_links,
             )
             .map_err(|error| error.context(format!("side {side_name}"))),
     );
+    // Run registered hit callbacks in ascending order of their first source ID.
+    damage_rules.sort_by_key(|rule| rule.source_id);
+    if squad_links
+        .iter()
+        .filter(|link| matches!(link.mode, CompiledSquadLinkMode::ShareDamage))
+        .count()
+        > 1
+    {
+        refused.push(format!(
+            "side {side_name} unit type {:?} binds multiple share_damage squad_link effects, which is not supported",
+            formation.type_name
+        ));
+    }
     let actions_ok = refused.hold(
         catalog
             .modifiers
@@ -560,6 +603,8 @@ fn compile_formation(
             corrections,
         },
         traits,
+        damage_rules,
+        squad_links,
     ))
 }
 
@@ -781,6 +826,7 @@ red:
 
     fn stats_differ(base: &Stats, modified: &Stats, rules: &crate::rules::UnitConfig) -> bool {
         modified.max_life() != base.max_life()
+            || modified.flat_armor(false) != base.flat_armor(false)
             || modified.move_speed_q32() != base.move_speed_q32()
             || modified.attack_damage_against(UnitDomain::Ground)
                 != base.attack_damage_against(UnitDomain::Ground)
@@ -802,10 +848,10 @@ red:
                 != base.lock_target(rules.attack.lock_target, rules.attack.lock_target)
     }
 
-    /// Every one of the 98 supported unit technologies (73 pure-stat/splash +
-    /// 25 Track 4B targeting, multi-attack, sweep, formation-RVO, and jump-drive
-    /// technologies) compiles cleanly, modifies derived stats, exp rate, or
-    /// runtime traits, and runs a deterministic combat simulation without error.
+    /// Every one of the 124 supported unit technologies (73 Phase 3 + 25 Track
+    /// 4B + 26 Track 4A) compiles cleanly, modifies derived stats, exp rate,
+    /// runtime traits, reactive damage rules, or squad links, and runs a
+    /// deterministic combat simulation without error.
     #[test]
     fn all_supported_unit_technologies_compile_and_modify_stats() {
         let catalog = crate::SimulationCatalog::test_mechabellum();
@@ -814,8 +860,8 @@ red:
         let supported = catalog.modifiers.supported_technologies();
         assert_eq!(
             supported.len(),
-            98,
-            "expected 73 pure-stat/splash + 25 Track 4B technologies"
+            124,
+            "expected 73 Phase 3 + 25 Track 4B + 26 Track 4A technologies"
         );
         let high_explosive_count = supported
             .iter()
@@ -830,10 +876,13 @@ red:
                 .get(unit_slug)
                 .unwrap_or_else(|| panic!("missing unit config for {unit_slug}"));
             let base = Stats::of(rules).unwrap();
-
-            let mut corrections = Vec::new();
-            let mut unit_exp = ExperienceRate::default();
-            let mut traits = UnitRuntimeTraits::default();
+            let (mut corrections, mut unit_exp, mut traits, mut damage_rules, mut squad_links) = (
+                Vec::new(),
+                ExperienceRate::default(),
+                UnitRuntimeTraits::default(),
+                Vec::new(),
+                Vec::new(),
+            );
             catalog
                 .modifiers
                 .apply_technologies(
@@ -844,6 +893,8 @@ red:
                     &mut corrections,
                     &mut unit_exp,
                     &mut traits,
+                    &mut damage_rules,
+                    &mut squad_links,
                 )
                 .unwrap_or_else(|err| panic!("{unit_slug}.{tech_slug} failed to apply: {err}"));
             traits
@@ -854,16 +905,16 @@ red:
                 .unwrap_or_else(|err| panic!("{unit_slug}.{tech_slug} invalid stats: {err}"));
             let changed = stats_differ(&base, &modified, rules)
                 || unit_exp != ExperienceRate::default()
-                || !traits.is_empty();
+                || !traits.is_empty()
+                || !damage_rules.is_empty()
+                || !squad_links.is_empty();
             assert!(
                 changed,
-                "{unit_slug}.{tech_slug} did not change any derived stat, exp rate, or runtime trait"
+                "{unit_slug}.{tech_slug} did not change any derived stat, exp rate, trait, rule, or link"
             );
 
-            // Also verify level-2 per-level curves (e.g. elite_marksman) stay valid.
+            // Also verify level-2 per-level curves stay valid.
             let mut lv2_corrections = Vec::new();
-            let mut lv2_exp = ExperienceRate::default();
-            let mut lv2_traits = UnitRuntimeTraits::default();
             catalog
                 .modifiers
                 .apply_technologies(
@@ -872,8 +923,10 @@ red:
                     rules,
                     2,
                     &mut lv2_corrections,
-                    &mut lv2_exp,
-                    &mut lv2_traits,
+                    &mut ExperienceRate::default(),
+                    &mut UnitRuntimeTraits::default(),
+                    &mut Vec::new(),
+                    &mut Vec::new(),
                 )
                 .unwrap();
             let _ = Stats::corrected(rules, 2, &lv2_corrections).unwrap();
@@ -890,39 +943,47 @@ red:
             ("stormcaller", "heavy_missile"),
             ("vortex", "machine_learning"),
         ] {
-            let (width, depth) = catalog
-                .config
-                .units
-                .get(unit)
-                .unwrap()
-                .formation_footprint_meters()
-                .unwrap();
-            let pos_x = if (width / 10) % 2 != 0 { 5 } else { 0 };
-            let pos_y = if (depth / 10) % 2 != 0 { -65 } else { -60 };
-            let yaml = format!(
-                "kind: layout\nround: 1\nseed: 4242\nblue:\n  techs: {{{unit}: [{tech}]}}\n  units: [{{name: {unit}, index: 0, position: {{x: {pos_x}, y: {pos_y}}}}}]\nred:\n  units: [{{name: arclight, index: 0, position: {{x: 0, y: -50}}}}]\n"
-            );
-            let parsed = mechcore_document::parse_yaml(yaml.as_bytes()).unwrap();
-            let result = crate::simulate(
-                catalog,
-                &parsed,
-                crate::Record::Hash,
-                &crate::SimulationOptions::default(),
-            )
-            .unwrap_or_else(|err| panic!("{unit}.{tech} failed to simulate: {err}"));
-            assert!(result.steps > 0, "{unit}.{tech} produced zero steps");
+            spot_check_unit_tech_simulation(catalog, unit, tech);
         }
     }
 
-    /// Every one of the 16 supported equipments (15 Phase 3 equipments +
-    /// `anti_air_radar`) compiles cleanly and simulates deterministically.
+    fn spot_check_unit_tech_simulation(catalog: &crate::SimulationCatalog, unit: &str, tech: &str) {
+        let (width, depth) = catalog
+            .config
+            .units
+            .get(unit)
+            .unwrap()
+            .formation_footprint_meters()
+            .unwrap();
+        let pos_x = if (width / 10) % 2 != 0 { 5 } else { 0 };
+        let pos_y = if (depth / 10) % 2 != 0 { -65 } else { -60 };
+        let yaml = format!(
+            "kind: layout\nround: 1\nseed: 4242\nblue:\n  techs: {{{unit}: [{tech}]}}\n  units: [{{name: {unit}, index: 0, position: {{x: {pos_x}, y: {pos_y}}}}}]\nred:\n  units: [{{name: arclight, index: 0, position: {{x: 0, y: -50}}}}]\n"
+        );
+        let parsed = mechcore_document::parse_yaml(yaml.as_bytes()).unwrap();
+        let result = crate::simulate(
+            catalog,
+            &parsed,
+            crate::Record::Hash,
+            &crate::SimulationOptions::default(),
+        )
+        .unwrap_or_else(|err| panic!("{unit}.{tech} failed to simulate: {err}"));
+        assert!(result.steps > 0, "{unit}.{tech} produced zero steps");
+    }
+
+    /// Every one of the 17 supported equipments (15 Phase 3 + `anti_air_radar`
+    /// + `absorption_module`) compiles cleanly and simulates deterministically.
     #[test]
     fn all_supported_equipments_compile_modify_stats_and_simulate() {
         let catalog = crate::SimulationCatalog::test_mechabellum();
         let _scope = mechcore_document::CompiledCatalog::enter_scope(&catalog.document);
 
         let supported = catalog.modifiers.supported_equipments();
-        assert_eq!(supported.len(), 16, "expected 16 supported equipments");
+        assert_eq!(
+            supported.len(),
+            17,
+            "expected 15 Phase 3 + 1 Track 4B + 1 Track 4A equipments"
+        );
 
         let arclight = catalog.config.units.get("arclight").unwrap();
         let base = Stats::of(arclight).unwrap();
@@ -941,6 +1002,8 @@ red:
                     &mut corrections,
                     &mut exp_rate,
                     &mut traits,
+                    &mut Vec::new(),
+                    &mut Vec::new(),
                 )
                 .unwrap_or_else(|err| panic!("equipment {slug} failed to apply: {err}"));
             let modified = Stats::corrected(arclight, 1, &corrections)
@@ -1026,10 +1089,10 @@ red:
                 ),
             ),
             (
-                "armor_add_tech",
+                "emp_shot_tech",
                 LAYOUT.replace(
                     "units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]",
-                    "techs: {arclight: [armor_enhancement]}\n  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]",
+                    "techs: {arclight: [electromagnetic_shot]}\n  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]",
                 ),
             ),
             (

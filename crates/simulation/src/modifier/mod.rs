@@ -23,18 +23,26 @@ use mechcore_document::{
 
 use crate::{
     Error, Result,
-    data::{Channel, Entry, ExperienceRate},
+    data::{Channel, Entry, ExperienceRate, Index},
     rules::UnitConfig,
 };
 
-use effects::{
-    CompiledFormationRvo, CompiledStatModifier, CompiledSweepOverride, CompiledTargetingRule,
+pub(crate) use effects::{
+    BoundDamageAction, BoundDamageRule, BoundSquadLink, CompiledSquadLinkMode,
+    CompiledSweepOverride as SweepOverrideSpec, RuleSourceKind, SquadLinkKey, UnitRuntimeTraits,
 };
-pub(crate) use effects::{CompiledSweepOverride as SweepOverrideSpec, UnitRuntimeTraits};
+use effects::{
+    CompiledDamageRule, CompiledFormationRvo, CompiledSquadLink, CompiledStatModifier,
+    CompiledSweepOverride, CompiledTargetingRule,
+};
 
 /// Overlay source tag written by unit technologies, equipments, specialists,
 /// chain facility upgrades, and facility actions.
 pub(crate) const MODIFIER_SOURCE: &str = "Modifier";
+
+/// Overlay source tag distinguishing technology-owned unit modifiers (such as
+/// flat armor) that are suppressed while technologies are EMP-disabled.
+pub(crate) const TECH_MODIFIER_SOURCE: &str = "TechModifier";
 
 /// Overlay source tag written by side-wide allied-aura equipment modifiers.
 pub(crate) const RELATED_SOURCE: &str = "RelatedEquipment";
@@ -45,6 +53,8 @@ struct CompiledTechnologyBody {
     targeting_rules: Vec<CompiledTargetingRule>,
     sweep_overrides: Vec<CompiledSweepOverride>,
     formation_rvo: Option<CompiledFormationRvo>,
+    damage_rules: Vec<CompiledDamageRule>,
+    squad_links: Vec<CompiledSquadLink>,
     free_redeploy: bool,
 }
 
@@ -53,6 +63,7 @@ struct CompiledTechnology {
     unit_slug: String,
     #[cfg(all(test, feature = "mechabellum-tests"))]
     tech_slug: String,
+    emp_immune: bool,
     outcome: std::result::Result<CompiledTechnologyBody, String>,
 }
 
@@ -70,6 +81,8 @@ struct CompiledEquipmentBody {
     targeting_rules: Vec<CompiledTargetingRule>,
     sweep_overrides: Vec<CompiledSweepOverride>,
     formation_rvo: Option<CompiledFormationRvo>,
+    damage_rules: Vec<CompiledDamageRule>,
+    squad_links: Vec<CompiledSquadLink>,
     free_redeploy: bool,
 }
 
@@ -154,6 +167,7 @@ impl ModifierTable {
                         unit_slug: unit_slug.clone(),
                         #[cfg(all(test, feature = "mechabellum-tests"))]
                         tech_slug: tech_slug.clone(),
+                        emp_immune: tech.emp_immune,
                         outcome,
                     },
                 );
@@ -296,8 +310,8 @@ impl ModifierTable {
     }
 
     /// Evaluates researched technologies belonging to `unit_slug` at `level`,
-    /// appending overlay entries, updating `unit_exp_rate`, and populating
-    /// side-table runtime `traits`.
+    /// appending overlay entries, reactive damage rules, squad links, updating
+    /// `unit_exp_rate`, and populating side-table runtime `traits`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn apply_technologies(
         &self,
@@ -308,6 +322,8 @@ impl ModifierTable {
         out: &mut Vec<(Channel, Entry)>,
         unit_exp_rate: &mut ExperienceRate,
         traits: &mut UnitRuntimeTraits,
+        damage_rules: &mut Vec<BoundDamageRule>,
+        squad_links: &mut Vec<BoundSquadLink>,
     ) -> Result<()> {
         for &tech_id in tech_ids {
             let Some(entry) = self.technologies.get(&tech_id) else {
@@ -333,22 +349,46 @@ impl ModifierTable {
                 traits.set_formation_rvo(rvo)?;
             }
             out.extend(raw.into_iter().map(|(channel, index, correction)| {
+                let source = if index == Index::FlatArmor && !entry.emp_immune {
+                    TECH_MODIFIER_SOURCE
+                } else {
+                    MODIFIER_SOURCE
+                };
                 (
                     channel,
                     Entry {
                         index,
-                        source: MODIFIER_SOURCE.into(),
+                        source: source.into(),
                         correction,
                     },
                 )
             }));
+            for rule in &body.damage_rules {
+                damage_rules.push(rule.bind(
+                    RuleSourceKind::Technology,
+                    tech_id,
+                    entry.emp_immune,
+                    level,
+                ));
+            }
+            for (decl_idx, link) in body.squad_links.iter().enumerate() {
+                let decl_index = u16::try_from(decl_idx)
+                    .map_err(|_| Error::new("squad_link declaration index exceeds u16"))?;
+                squad_links.push(link.bind(
+                    RuleSourceKind::Technology,
+                    tech_id,
+                    decl_index,
+                    entry.emp_immune,
+                ));
+            }
         }
         Ok(())
     }
 
     /// Evaluates worn equipments for a unit matching `rules` at `level`,
     /// gating conditional modifiers on `same_type_count`, appending overlay
-    /// entries, updating `exp_rate`, and populating side-table runtime `traits`.
+    /// entries, reactive damage rules, squad links, updating `exp_rate`, and
+    /// populating side-table runtime `traits`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn apply_equipments(
         &self,
@@ -359,6 +399,8 @@ impl ModifierTable {
         out: &mut Vec<(Channel, Entry)>,
         exp_rate: &mut ExperienceRate,
         traits: &mut UnitRuntimeTraits,
+        damage_rules: &mut Vec<BoundDamageRule>,
+        squad_links: &mut Vec<BoundSquadLink>,
     ) -> Result<()> {
         let category = rules.category();
         for &equip_id in equip_ids {
@@ -400,6 +442,14 @@ impl ModifierTable {
                     },
                 )
             }));
+            for rule in &body.damage_rules {
+                damage_rules.push(rule.bind(RuleSourceKind::Equipment, equip_id, true, level));
+            }
+            for (decl_idx, link) in body.squad_links.iter().enumerate() {
+                let decl_index = u16::try_from(decl_idx)
+                    .map_err(|_| Error::new("squad_link declaration index exceeds u16"))?;
+                squad_links.push(link.bind(RuleSourceKind::Equipment, equip_id, decl_index, true));
+            }
         }
         Ok(())
     }
@@ -640,6 +690,16 @@ fn compile_specialist_effects(
                     "{who} uses deployment_trait effect, which is not enabled in this simulator stage"
                 ));
             }
+            Effect::DamageRule(_) => {
+                return Err(format!(
+                    "{who} uses damage_rule effect, which is not enabled on specialists in this simulator stage"
+                ));
+            }
+            Effect::SquadLink(_) => {
+                return Err(format!(
+                    "{who} uses squad_link effect, which is not enabled on specialists in this simulator stage"
+                ));
+            }
         }
     }
     if Q32_ONE.saturating_add(body.flank_travel_time_rate) <= 0 {
@@ -710,6 +770,16 @@ fn compile_equipment_effects(
             } => {
                 body.free_redeploy = true;
             }
+            Effect::DamageRule(rule) => {
+                let compiled = CompiledDamageRule::compile(rule)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                body.damage_rules.push(compiled);
+            }
+            Effect::SquadLink(link) => {
+                let compiled = CompiledSquadLink::compile(link)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                body.squad_links.push(compiled);
+            }
         }
     }
     Ok(body)
@@ -756,6 +826,16 @@ fn compile_technology_effects(
                 trait_kind: DeploymentTraitKind::FreeRedeploy,
             } => {
                 body.free_redeploy = true;
+            }
+            Effect::DamageRule(rule) => {
+                let compiled = CompiledDamageRule::compile(rule)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                body.damage_rules.push(compiled);
+            }
+            Effect::SquadLink(link) => {
+                let compiled = CompiledSquadLink::compile(link)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                body.squad_links.push(compiled);
             }
         }
     }
@@ -825,6 +905,16 @@ fn compile_effect_list(
                     "{who} uses deployment_trait effect, which is not enabled in this simulator stage"
                 ));
             }
+            Effect::DamageRule(_) => {
+                return Err(format!(
+                    "{who} uses damage_rule effect, which is not enabled on facility actions in this simulator stage"
+                ));
+            }
+            Effect::SquadLink(_) => {
+                return Err(format!(
+                    "{who} uses squad_link effect, which is not enabled on facility actions in this simulator stage"
+                ));
+            }
         }
     }
     Ok(compiled)
@@ -885,6 +975,8 @@ mod tests {
                 &mut sniper_entries,
                 &mut exp,
                 &mut traits,
+                &mut Vec::new(),
+                &mut Vec::new(),
             )
             .unwrap();
         let buffed_sniper = Stats::corrected(sniper, 1, &sniper_entries).unwrap();
@@ -961,24 +1053,27 @@ mod tests {
         let base_life = Stats::at_level(sniper, 1).unwrap().max_life();
 
         // Active when squad count <= 1, inactive when squad count == 2.
-        let mut active = Vec::new();
-        let mut inactive = Vec::new();
-        let mut exp = ExperienceRate::default();
-        let mut traits = super::UnitRuntimeTraits::default();
-        sim.modifiers
-            .apply_equipments(&[solo_id], 1, sniper, 1, &mut active, &mut exp, &mut traits)
-            .unwrap();
-        sim.modifiers
-            .apply_equipments(
-                &[solo_id],
-                2,
-                sniper,
-                1,
-                &mut inactive,
-                &mut exp,
-                &mut traits,
-            )
-            .unwrap();
+        let (mut active, mut inactive, mut exp, mut traits) = (
+            Vec::new(),
+            Vec::new(),
+            ExperienceRate::default(),
+            super::UnitRuntimeTraits::default(),
+        );
+        for (count, dst) in [(1, &mut active), (2, &mut inactive)] {
+            sim.modifiers
+                .apply_equipments(
+                    &[solo_id],
+                    count,
+                    sniper,
+                    1,
+                    dst,
+                    &mut exp,
+                    &mut traits,
+                    &mut Vec::new(),
+                    &mut Vec::new(),
+                )
+                .unwrap();
+        }
         assert!(Stats::corrected(sniper, 1, &active).unwrap().max_life() > base_life);
         assert_eq!(
             Stats::corrected(sniper, 1, &inactive).unwrap().max_life(),
@@ -1220,6 +1315,8 @@ mod tests {
                     &mut entries,
                     &mut exp,
                     &mut traits,
+                    &mut Vec::new(),
+                    &mut Vec::new(),
                 )
                 .unwrap_err()
                 .to_string()
@@ -1322,10 +1419,22 @@ mod tests {
                     &mut entries,
                     &mut exp,
                     &mut traits,
+                    &mut Vec::new(),
+                    &mut Vec::new(),
                 )
                 .unwrap();
             sim.modifiers
-                .apply_equipments(equips, 1, unit, 1, &mut entries, &mut exp, &mut traits)
+                .apply_equipments(
+                    equips,
+                    1,
+                    unit,
+                    1,
+                    &mut entries,
+                    &mut exp,
+                    &mut traits,
+                    &mut Vec::new(),
+                    &mut Vec::new(),
+                )
                 .unwrap();
             Stats::corrected(unit, 1, &entries)
                 .unwrap()
@@ -1376,6 +1485,8 @@ mod tests {
                 &mut entries,
                 &mut exp,
                 &mut traits,
+                &mut Vec::new(),
+                &mut Vec::new(),
             )
             .unwrap();
         let focused = Stats::corrected(sniper, 1, &entries).unwrap();
@@ -1677,6 +1788,8 @@ red:
                 &mut entries,
                 &mut exp,
                 &mut traits,
+                &mut Vec::new(),
+                &mut Vec::new(),
             )
             .unwrap();
         assert_eq!(

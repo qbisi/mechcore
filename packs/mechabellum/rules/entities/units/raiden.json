@@ -57,7 +57,10 @@
   "technologies": {
     "chain": {
       "supply": 200,
-      "deferred": true
+      "effects": [
+        {"type": "stat_modifiers", "attack_range_add": -20},
+        {"type": "damage_rule", "trigger": "on_hit", "guard": {"primary_only": true}, "action": {"kind": "chain_bounce", "select_range": 60, "preferred_range": 25, "delay": 0.2, "max_hops": 1, "damage_rate_per_hop": 0.35}}
+      ]
     },
     "electromagnetic_shot": {
       "supply": 300,
@@ -73,7 +76,10 @@
     },
     "ionization": {
       "supply": 100,
-      "deferred": true
+      "effects": [
+        {"type": "stat_modifiers", "damage_rate": -0.7},
+        {"type": "damage_rule", "trigger": "on_hit", "skill_scope": "all_skills", "guard": {"target_kind": "unit"}, "action": {"kind": "percent_remaining_life", "rate": 0.5}}
+      ]
     },
     "range_enhancement": {
       "supply": 300,

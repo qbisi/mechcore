@@ -1,0 +1,1739 @@
+//! Unified reactive damage-pipeline rule runner and side-table (`DamageRuleSystem`).
+//!
+//! Executes declarative [`BoundDamageRule`] entries registered per unit without
+//! adding fields to [`Actor`]:
+//! - `OnPreDamage`: pre-hit overrides (e.g. threshold execute skipping normal damage).
+//! - `OnDamageDealt`: aggregate dealt/absorbed callbacks (e.g. attacker healing with
+//!   declarative exclusivity-group priority).
+//! - `OnHit`: post-hit callbacks (percent remaining-life drain, delayed chain bounces,
+//!   and post-callback secondary splash hits).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use mechcore_document::pack_rules::{DamageRuleTrigger, DamageTargetFilter, EffectSkillScope};
+use mechcore_mcfr::{Event, EventPayload, ObjectKind, Visibility};
+
+use crate::{
+    Error, Result,
+    data::{Channel, Index, Overlays},
+    modifier::{BoundDamageAction, BoundDamageRule, RuleSourceKind},
+};
+
+use super::{
+    ActorMap, DamageHit, FightActorRef, HitKind, NATIVE_LOGIC_DELTA_Q32, Provider, Reach,
+    Simulation, SkillRef, Struck, building_alive, event,
+    math::{
+        fpoint_greater_or_equal, fpoint_less_or_equal, native_q32_magnitude, q32_mul, space_to_q32,
+    },
+    timers::Callback,
+};
+
+/// Active delayed chain-bounce state for one `(unit_id, rule_index, skill_slot)`.
+#[derive(Debug, Clone)]
+struct ActiveChainBounce {
+    origin_q32: (i64, i64),
+    elapsed_q32: i64,
+    hop_index: u32,
+    source_team: u32,
+    target_team: u32,
+}
+
+/// Per-unit chain-bounce tracking (allocated only for units with chain activity).
+#[derive(Debug, Default, Clone)]
+struct UnitChainState {
+    ignored: BTreeSet<FightActorRef>,
+    /// Active chain bounces keyed by `(rule_index, skill_slot)`.
+    active: BTreeMap<(usize, u16), ActiveChainBounce>,
+}
+
+/// Side-table holding per-unit reactive damage rules and transient chain state.
+#[derive(Debug, Default)]
+pub(in crate::fight) struct DamageRuleSystem {
+    /// Registered rules per unit in ascending source-ID order.
+    rules_by_unit: BTreeMap<u64, Vec<BoundDamageRule>>,
+    /// Per-unit delayed chain bounce state.
+    chain_states: BTreeMap<u64, UnitChainState>,
+    /// Units whose technologies are currently EMP-disabled (ready for Phase 6).
+    tech_disabled_units: BTreeSet<u64>,
+    /// Units currently prevented from recovering life (ready for Phase 6).
+    recover_disabled_units: BTreeSet<u64>,
+    /// Units whose end-of-tick death cleanup has already run (disabling
+    /// post-death rule providers while keeping already-queued chain timers).
+    dead_units: BTreeSet<u64>,
+}
+
+impl DamageRuleSystem {
+    /// Populates the damage-rule side-table from compiled per-formation rules.
+    pub(in crate::fight) fn enter(
+        actors: &ActorMap,
+        formation_rules: &BTreeMap<(u32, i32), Vec<BoundDamageRule>>,
+    ) -> Self {
+        let mut system = Self::default();
+        if formation_rules.is_empty() {
+            return system;
+        }
+        for (&unit_id, actor) in actors {
+            let key = (actor.placement.team, actor.placement.formation_index);
+            if let Some(rules) = formation_rules.get(&key)
+                && !rules.is_empty()
+            {
+                system.rules_by_unit.insert(unit_id, rules.clone());
+            }
+        }
+        system
+    }
+
+    #[inline]
+    pub(in crate::fight) fn has_rules(&self, unit_id: u64) -> bool {
+        !self.rules_by_unit.is_empty() && self.rules_by_unit.contains_key(&unit_id)
+    }
+
+    #[cfg(test)]
+    pub(in crate::fight) fn set_tech_disabled(&mut self, unit_id: u64, disabled: bool) {
+        if disabled {
+            self.tech_disabled_units.insert(unit_id);
+        } else {
+            self.tech_disabled_units.remove(&unit_id);
+        }
+    }
+
+    #[cfg(test)]
+    pub(in crate::fight) fn set_recover_disabled(&mut self, unit_id: u64, disabled: bool) {
+        if disabled {
+            self.recover_disabled_units.insert(unit_id);
+        } else {
+            self.recover_disabled_units.remove(&unit_id);
+        }
+    }
+}
+
+/// Returns whether a unit's reactive rule is currently enabled under EMP status.
+fn rule_enabled(rule: &BoundDamageRule, tech_disabled: bool) -> bool {
+    match rule.source_kind {
+        RuleSourceKind::Equipment => true,
+        RuleSourceKind::Technology => rule.emp_immune || !tech_disabled,
+    }
+}
+
+/// Returns whether a rule's skill scope matches a hit (main vs extra skill).
+const fn scope_matches(scope: EffectSkillScope, is_main_skill: bool) -> bool {
+    match scope {
+        EffectSkillScope::Main => is_main_skill,
+        EffectSkillScope::Extra => !is_main_skill,
+        EffectSkillScope::AllSkills => true,
+    }
+}
+
+/// Returns whether `rule_index` is shadowed by a higher-priority active rule in
+/// the same `exclusivity_group` on the same unit.
+fn shadowed_by_exclusivity_group(
+    rules: &[BoundDamageRule],
+    rule_index: usize,
+    tech_disabled: bool,
+    is_main_skill: bool,
+    hit_kind: HitKind,
+) -> bool {
+    let Some(group) = rules[rule_index].guard.exclusivity_group.as_deref() else {
+        return false;
+    };
+    let own_priority = rules[rule_index].guard.priority;
+    rules.iter().enumerate().any(|(other_idx, other)| {
+        other_idx != rule_index
+            && other.guard.exclusivity_group.as_deref() == Some(group)
+            && rule_enabled(other, tech_disabled)
+            && scope_matches(other.skill_scope, is_main_skill)
+            && (!other.guard.primary_only || hit_kind == HitKind::Primary)
+            && (other.guard.priority > own_priority
+                || (other.guard.priority == own_priority && other_idx < rule_index))
+    })
+}
+
+/// Computes `rate_q32^exponent` in Q32.32 fixed-point (`exponent >= 1`).
+fn pow_q32(rate_q32: i64, exponent: u32) -> i64 {
+    let mut acc = rate_q32;
+    for _ in 1..exponent {
+        acc = q32_mul(acc, rate_q32);
+    }
+    acc
+}
+
+impl Simulation {
+    /// Returns whether technologies on `unit_id` are currently disabled.
+    #[inline]
+    pub(in crate::fight) fn is_tech_disabled(&self, unit_id: u64) -> bool {
+        !self.damage_rules.tech_disabled_units.is_empty()
+            && self.damage_rules.tech_disabled_units.contains(&unit_id)
+    }
+
+    /// Returns whether life recovery on `unit_id` is currently disabled.
+    #[inline]
+    pub(in crate::fight) fn is_recover_disabled(&self, unit_id: u64) -> bool {
+        !self.damage_rules.recover_disabled_units.is_empty()
+            && self.damage_rules.recover_disabled_units.contains(&unit_id)
+    }
+
+    /// Evaluates active `OnPreDamage` rules for `(hit, target)` before normal
+    /// hit damage calculation. Returns `Ok(true)` when a rule handled the
+    /// target and normal damage must be skipped.
+    pub(in crate::fight) fn try_pre_damage(
+        &mut self,
+        hit: &DamageHit,
+        target: FightActorRef,
+        struck: &mut Struck,
+        events: &mut Vec<Event>,
+    ) -> Result<bool> {
+        if hit.kind == HitKind::SecondarySplash {
+            return Ok(false);
+        }
+        let Some(attacker_id) = hit
+            .source
+            .filter(|source| source.kind == ObjectKind::Unit)
+            .map(|source| source.id)
+        else {
+            return Ok(false);
+        };
+        if !self.damage_rules.has_rules(attacker_id)
+            || self.damage_rules.dead_units.contains(&attacker_id)
+        {
+            return Ok(false);
+        }
+        let FightActorRef::Unit(target_id) = target else {
+            return Ok(false);
+        };
+        let Some(remaining) = self
+            .actors
+            .get(&target_id)
+            .filter(|actor| actor.alive())
+            .map(|actor| actor.life)
+        else {
+            return Ok(false);
+        };
+        let tech_disabled = self.is_tech_disabled(attacker_id);
+        let is_main_skill = true;
+        let execute_match = {
+            let rules = &self.damage_rules.rules_by_unit[&attacker_id];
+            rules.iter().enumerate().find_map(|(idx, rule)| {
+                if rule.trigger != DamageRuleTrigger::OnPreDamage
+                    || !rule_enabled(rule, tech_disabled)
+                    || !scope_matches(rule.skill_scope, is_main_skill)
+                    || (rule.guard.primary_only && hit.kind != HitKind::Primary)
+                    || shadowed_by_exclusivity_group(
+                        rules,
+                        idx,
+                        tech_disabled,
+                        is_main_skill,
+                        hit.kind,
+                    )
+                {
+                    return None;
+                }
+                match rule.action {
+                    BoundDamageAction::Execute {
+                        threshold,
+                        ignores_shield: _,
+                    } if remaining <= threshold => Some(threshold),
+                    _ => None,
+                }
+            })
+        };
+        let Some(threshold) = execute_match else {
+            return Ok(false);
+        };
+        // Execute skips normal damage calculation and personal shields, removes
+        // all remaining HP, credits attacker with actual HP lost, charges victim
+        // with `threshold`, and omits projectile & skill-slot attribution.
+        let stroke = self.land(
+            target_id,
+            Some((hit.recorded_source(), hit.source_team)),
+            (remaining, threshold),
+        )?;
+        self.count_hit(hit.source, hit.source_team, target, &stroke)?;
+        self.turned_unit_fell(target, &stroke);
+        struck.targets.push(target);
+        struck.lost += stroke.actual;
+        struck.unit_lost += stroke.actual;
+        if stroke.actual > 0 {
+            self.trace_cause(target, hit.recorded_source(), hit.source_team, &stroke);
+            events.push(event(
+                None,
+                hit.recorded_source(),
+                Some(hit.source_team),
+                Some(target.object_ref()),
+                EventPayload::Damage {
+                    amount: i32::try_from(stroke.actual)
+                        .map_err(|_| Error::new("execute damage exceeds i32"))?,
+                    skill_slot: None,
+                },
+            ));
+        }
+        if let Some(position) = stroke.death {
+            struck.ends.push((target, position));
+        }
+        Ok(true)
+    }
+
+    /// Dispatches ordered post-hit callbacks (`OnDamageDealt` and primary
+    /// `OnHit` actions other than `SecondarySplash`) in ascending source-ID
+    /// registration order.
+    pub(in crate::fight) fn dispatch_post_hit_rules(
+        &mut self,
+        hit: &DamageHit,
+        struck: &mut Struck,
+        shield_absorbed: i64,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
+        if hit.kind == HitKind::SecondarySplash {
+            return Ok(());
+        }
+        let Some(attacker_id) = hit
+            .source
+            .filter(|source| source.kind == ObjectKind::Unit)
+            .map(|source| source.id)
+        else {
+            return Ok(());
+        };
+        if !self.damage_rules.has_rules(attacker_id)
+            || self.damage_rules.dead_units.contains(&attacker_id)
+        {
+            return Ok(());
+        }
+        let tech_disabled = self.is_tech_disabled(attacker_id);
+        let is_main_skill = true;
+        let active_rules: Vec<(usize, BoundDamageRule)> = {
+            let rules = &self.damage_rules.rules_by_unit[&attacker_id];
+            rules
+                .iter()
+                .enumerate()
+                .filter(|&(idx, rule)| {
+                    matches!(
+                        rule.trigger,
+                        DamageRuleTrigger::OnDamageDealt | DamageRuleTrigger::OnHit
+                    ) && !matches!(rule.action, BoundDamageAction::SecondarySplash { .. })
+                        && rule_enabled(rule, tech_disabled)
+                        && scope_matches(rule.skill_scope, is_main_skill)
+                        && (!rule.guard.primary_only || hit.kind == HitKind::Primary)
+                        && !shadowed_by_exclusivity_group(
+                            rules,
+                            idx,
+                            tech_disabled,
+                            is_main_skill,
+                            hit.kind,
+                        )
+                })
+                .map(|(idx, rule)| (idx, rule.clone()))
+                .collect()
+        };
+
+        for (rule_index, rule) in active_rules {
+            match rule.action {
+                BoundDamageAction::HealAttacker { ratio_q32 } => {
+                    let eligible_lost = match rule.guard.target_kind {
+                        DamageTargetFilter::Any => struck.lost.saturating_add(shield_absorbed),
+                        DamageTargetFilter::Unit => struck.unit_lost,
+                    };
+                    self.run_heal_attacker(attacker_id, eligible_lost, ratio_q32, events)?;
+                }
+                BoundDamageAction::PercentRemainingLife { rate_q32 } => {
+                    self.run_percent_remaining_life(hit, rule.guard.target_kind, rate_q32, struck)?;
+                }
+                BoundDamageAction::ChainBounce { .. } => {
+                    // Chain bounces never recursively schedule nested chains
+                    // from a chain hop, regardless of `guard.primary_only`.
+                    if hit.kind == HitKind::Primary {
+                        self.schedule_chain_bounce(attacker_id, rule_index, hit, &struck.targets);
+                    }
+                }
+                BoundDamageAction::Execute { .. } | BoundDamageAction::SecondarySplash { .. } => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Runs post-callback `SecondarySplash` rules for `hit` after primary hit
+    /// resolution and all primary hit callbacks complete.
+    pub(in crate::fight) fn dispatch_secondary_splashes(
+        &mut self,
+        hit: &DamageHit,
+        struck: &mut Struck,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
+        if hit.kind == HitKind::SecondarySplash {
+            return Ok(());
+        }
+        let Some(attacker_id) = hit
+            .source
+            .filter(|source| source.kind == ObjectKind::Unit)
+            .map(|source| source.id)
+        else {
+            return Ok(());
+        };
+        if !self.damage_rules.has_rules(attacker_id)
+            || self.damage_rules.dead_units.contains(&attacker_id)
+        {
+            return Ok(());
+        }
+        let tech_disabled = self.is_tech_disabled(attacker_id);
+        let is_main_skill = true;
+        let splashes: Vec<(i64, i64, bool, bool)> = {
+            let rules = &self.damage_rules.rules_by_unit[&attacker_id];
+            rules
+                .iter()
+                .enumerate()
+                .filter_map(|(idx, rule)| {
+                    if rule.trigger != DamageRuleTrigger::OnHit
+                        || !rule_enabled(rule, tech_disabled)
+                        || !scope_matches(rule.skill_scope, is_main_skill)
+                        || (rule.guard.primary_only && hit.kind != HitKind::Primary)
+                        || shadowed_by_exclusivity_group(
+                            rules,
+                            idx,
+                            tech_disabled,
+                            is_main_skill,
+                            hit.kind,
+                        )
+                    {
+                        return None;
+                    }
+                    match rule.action {
+                        BoundDamageAction::SecondarySplash {
+                            damage,
+                            splash_radius,
+                            hits_main_target,
+                            affected_by_buff,
+                        } => Some((damage, splash_radius, hits_main_target, affected_by_buff)),
+                        _ => None,
+                    }
+                })
+                .collect()
+        };
+        if splashes.is_empty() {
+            return Ok(());
+        }
+
+        // Secondary splash queries the primary target's current domain (even if
+        // the projectile launched while the target was in another domain).
+        let reach = hit
+            .aimed
+            .map_or(hit.reach, |aimed| Reach::Domain(self.domain_of(aimed)));
+
+        for (base_damage, splash_radius, hits_main_target, affected_by_buff) in splashes {
+            let amount = if affected_by_buff {
+                self.apply_tower_debuff_damage_rate(attacker_id, base_damage)?
+            } else {
+                base_damage
+            };
+            let secondary_hit = DamageHit {
+                amount,
+                aimed: None,
+                splash_radius,
+                reach,
+                skill_damage: None,
+                kind: HitKind::SecondarySplash,
+                ..*hit
+            };
+            let mut targets = self.damage_targets(&secondary_hit)?;
+            if !hits_main_target {
+                targets.retain(|target| !struck.targets.contains(target));
+            }
+            let secondary_struck = self.strike_targets(&secondary_hit, targets, events)?;
+            struck.ends.extend(secondary_struck.ends);
+        }
+        Ok(())
+    }
+
+    /// Multiplies `base_damage` solely by any active tower-destruction debuff
+    /// attack-damage rate on `attacker_id` (ignoring all other damage modifiers).
+    fn apply_tower_debuff_damage_rate(&self, attacker_id: u64, base_damage: i64) -> Result<i64> {
+        let Some(actor) = self.actors.get(&attacker_id) else {
+            return Ok(base_damage);
+        };
+        let tower_divide = self.towers.config.destroyed_buff.buff_divide;
+        let mut overlays = Overlays::default();
+        let mut has_tower_debuff = false;
+        for buff in &actor.buffs {
+            let is_tower_buff = (tower_divide != 0 && buff.divide == tower_divide)
+                || self
+                    .towers
+                    .config
+                    .levels
+                    .iter()
+                    .any(|lvl| lvl.buff == buff.buff_id);
+            if !is_tower_buff {
+                continue;
+            }
+            for &entry in &buff.entries {
+                if entry.index == Index::AttackDamage {
+                    overlays.channel(Channel::Buff).write(entry);
+                    has_tower_debuff = true;
+                }
+            }
+        }
+        if !has_tower_debuff {
+            return Ok(base_damage);
+        }
+        overlays.resolve(Index::AttackDamage, base_damage)
+    }
+
+    fn run_heal_attacker(
+        &mut self,
+        attacker_id: u64,
+        total_dealt_and_absorbed: i64,
+        ratio_q32: i64,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
+        if total_dealt_and_absorbed <= 0 || self.is_recover_disabled(attacker_id) {
+            return Ok(());
+        }
+        let Some(actor) = self.actors.get_mut(&attacker_id) else {
+            return Ok(());
+        };
+        if !actor.alive() {
+            return Ok(());
+        }
+        let heal_raw =
+            i64::try_from((i128::from(total_dealt_and_absorbed) * i128::from(ratio_q32)) >> 32)
+                .unwrap_or(i64::MAX);
+        if heal_raw <= 0 {
+            return Ok(());
+        }
+        let missing = actor.stats.max_life().saturating_sub(actor.life).max(0);
+        let actual = heal_raw.min(missing);
+        if actual <= 0 {
+            return Ok(());
+        }
+        actor.life = actor.life.saturating_add(actual);
+        let target_ref = actor.object_ref();
+        events.push(event(
+            None,
+            None,
+            None,
+            Some(target_ref),
+            EventPayload::Healing {
+                amount: i32::try_from(actual).map_err(|_| Error::new("heal amount exceeds i32"))?,
+            },
+        ));
+        Ok(())
+    }
+
+    fn run_percent_remaining_life(
+        &mut self,
+        hit: &DamageHit,
+        target_filter: DamageTargetFilter,
+        rate_q32: i64,
+        struck: &mut Struck,
+    ) -> Result<()> {
+        let targets = struck.targets.clone();
+        for target in targets {
+            if target_filter == DamageTargetFilter::Unit
+                && !matches!(target, FightActorRef::Unit(_))
+            {
+                continue;
+            }
+            let FightActorRef::Unit(target_id) = target else {
+                continue;
+            };
+            let Some(remaining) = self
+                .actors
+                .get(&target_id)
+                .filter(|actor| actor.alive())
+                .map(|actor| actor.life)
+            else {
+                continue;
+            };
+            let bonus = i64::try_from((i128::from(remaining) * i128::from(rate_q32)) >> 32)
+                .unwrap_or(i64::MAX);
+            if bonus <= 0 {
+                continue;
+            }
+            // Sourceless drain: bypasses incoming damage multipliers & flat armor,
+            // emits no Damage event and records no damage statistics, while still
+            // tracking killer attribution if it finishes the unit.
+            let stroke = self.land(
+                target_id,
+                Some((hit.recorded_source(), hit.source_team)),
+                (bonus, bonus),
+            )?;
+            self.turned_unit_fell(target, &stroke);
+            if let Some(position) = stroke.death {
+                struck.ends.push((target, position));
+            }
+        }
+        Ok(())
+    }
+
+    fn schedule_chain_bounce(
+        &mut self,
+        attacker_id: u64,
+        rule_index: usize,
+        hit: &DamageHit,
+        targets: &[FightActorRef],
+    ) {
+        let skill_slot = hit.skill_slot.unwrap_or(0);
+        let state = self
+            .damage_rules
+            .chain_states
+            .entry(attacker_id)
+            .or_default();
+        for &target in targets {
+            state.ignored.insert(target);
+        }
+        let key = (rule_index, skill_slot);
+        if targets.is_empty() || state.active.contains_key(&key) {
+            return;
+        }
+        state.active.insert(
+            key,
+            ActiveChainBounce {
+                origin_q32: hit.center_q32,
+                elapsed_q32: 0,
+                hop_index: 1,
+                source_team: hit.source_team,
+                target_team: hit.team,
+            },
+        );
+        self.timers.start(Callback::DamageRuleTimer {
+            unit_id: attacker_id,
+            rule_index,
+            skill_slot,
+        });
+    }
+
+    /// Advances one delayed chain-bounce timer; returns `true` when the timer
+    /// has finished and should be removed from the active timer queue.
+    pub(in crate::fight) fn step_damage_rule_timer(
+        &mut self,
+        unit_id: u64,
+        rule_index: usize,
+        skill_slot: u16,
+        events: &mut Vec<Event>,
+    ) -> Result<bool> {
+        let Some(rule) = self
+            .damage_rules
+            .rules_by_unit
+            .get(&unit_id)
+            .and_then(|rules| rules.get(rule_index))
+            .cloned()
+        else {
+            return Ok(true);
+        };
+        let BoundDamageAction::ChainBounce {
+            select_range_q32,
+            preferred_range_q32,
+            delay_q32,
+            max_hops,
+            damage_rate_per_hop_q32,
+        } = rule.action
+        else {
+            return Ok(true);
+        };
+        let key = (rule_index, skill_slot);
+        let due = {
+            let Some(active) = self
+                .damage_rules
+                .chain_states
+                .get_mut(&unit_id)
+                .and_then(|state| state.active.get_mut(&key))
+            else {
+                return Ok(true);
+            };
+            active.elapsed_q32 = active.elapsed_q32.saturating_add(NATIVE_LOGIC_DELTA_Q32);
+            fpoint_greater_or_equal(active.elapsed_q32, delay_q32)
+        };
+        if !due {
+            return Ok(false);
+        }
+        let active = self
+            .damage_rules
+            .chain_states
+            .get_mut(&unit_id)
+            .and_then(|state| state.active.remove(&key))
+            .expect("checked active chain entry exists");
+
+        // Resolve enemy team from the caster's live team when alive, else the
+        // team captured at launch.
+        let (source_team, target_team) = self
+            .actors
+            .get(&unit_id)
+            .filter(|actor| actor.alive())
+            .map_or((active.source_team, active.target_team), |actor| {
+                (actor.placement.team, actor.placement.team)
+            });
+
+        let chosen = self.select_chain_target(
+            unit_id,
+            target_team,
+            source_team,
+            active.origin_q32,
+            preferred_range_q32,
+            select_range_q32,
+        )?;
+
+        if let Some((target, target_pos_q32)) = chosen {
+            self.deliver_chain_hop(
+                unit_id,
+                skill_slot,
+                source_team,
+                target_team,
+                target,
+                target_pos_q32,
+                active.hop_index,
+                damage_rate_per_hop_q32,
+                events,
+            )?;
+
+            if active.hop_index < max_hops {
+                self.damage_rules
+                    .chain_states
+                    .entry(unit_id)
+                    .or_default()
+                    .active
+                    .insert(
+                        key,
+                        ActiveChainBounce {
+                            origin_q32: target_pos_q32,
+                            elapsed_q32: 0,
+                            hop_index: active.hop_index + 1,
+                            source_team,
+                            target_team,
+                        },
+                    );
+                return Ok(false);
+            }
+        }
+
+        // Clear the unit's chain ignore set once all active chains finish.
+        if let Some(state) = self.damage_rules.chain_states.get_mut(&unit_id)
+            && state.active.is_empty()
+        {
+            state.ignored.clear();
+        }
+        Ok(true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn deliver_chain_hop(
+        &mut self,
+        unit_id: u64,
+        skill_slot: u16,
+        source_team: u32,
+        target_team: u32,
+        target: FightActorRef,
+        target_pos_q32: (i64, i64),
+        hop_index: u32,
+        damage_rate_per_hop_q32: i64,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
+        self.damage_rules
+            .chain_states
+            .entry(unit_id)
+            .or_default()
+            .ignored
+            .insert(target);
+        let target_domain = self.domain_of(target);
+        let base =
+            self.skill_damage_against(SkillRef::main(FightActorRef::Unit(unit_id)), target_domain)?;
+        let hop_rate = pow_q32(damage_rate_per_hop_q32, hop_index);
+        let damage =
+            i64::try_from((i128::from(base) * i128::from(hop_rate)) >> 32).unwrap_or(i64::MAX);
+        let attacker = &self.actors[&unit_id];
+        let hit = DamageHit {
+            cause: None,
+            source: Some(attacker.object_ref()),
+            source_team,
+            team: target_team,
+            effect: super::EffectTarget::Opponent,
+            amount: damage,
+            provider: Provider::Skill {
+                melee: attacker.rules.attack.melee,
+            },
+            projectile: None,
+            skill_slot: Some(skill_slot),
+            aimed: Some(target),
+            center_q32: target_pos_q32,
+            strikes_buildings: true,
+            splash_radius: 0,
+            reach: Reach::Domain(target_domain),
+            skill_damage: None,
+            kind: HitKind::ChainHop,
+        };
+        let struck = self.perform_damage(hit, events)?;
+        self.record_ends(struck.ends, events);
+        Ok(())
+    }
+
+    fn select_chain_target(
+        &mut self,
+        unit_id: u64,
+        target_team: u32,
+        rng_team: u32,
+        (origin_x_q32, origin_z_q32): (i64, i64),
+        preferred_range_q32: i64,
+        select_range_q32: i64,
+    ) -> Result<Option<(FightActorRef, (i64, i64))>> {
+        let mut preferred = Vec::new();
+        let mut fallback = Vec::new();
+        let ignored = self
+            .damage_rules
+            .chain_states
+            .get(&unit_id)
+            .map(|state| &state.ignored);
+        for (team, candidates) in self.target_search_order() {
+            if team == target_team {
+                continue;
+            }
+            for candidate in candidates {
+                if ignored.is_some_and(|set| set.contains(&candidate)) {
+                    continue;
+                }
+                let (x_q32, z_q32, radius) = match candidate {
+                    FightActorRef::Unit(id) => {
+                        let Some(actor) = self.actors.get(&id) else {
+                            continue;
+                        };
+                        if !actor.alive() || actor.visibility != Visibility::Normal {
+                            continue;
+                        }
+                        (actor.x_q32, actor.z_q32, actor.rules.collision_radius())
+                    }
+                    FightActorRef::Building(id) => {
+                        if !self.is_construction(candidate) {
+                            continue;
+                        }
+                        let Some(building) = self.buildings.iter().find(|b| {
+                            b.building_id == id && building_alive(b) && b.available && b.targetable
+                        }) else {
+                            continue;
+                        };
+                        (
+                            building.position.x,
+                            building.position.z,
+                            super::building_radius(building),
+                        )
+                    }
+                };
+                let edge_dist = native_q32_magnitude(
+                    x_q32.saturating_sub(origin_x_q32),
+                    z_q32.saturating_sub(origin_z_q32),
+                )
+                .saturating_sub(space_to_q32(radius));
+                let preferred_limit = preferred_range_q32.min(select_range_q32);
+                if fpoint_less_or_equal(edge_dist, select_range_q32) {
+                    if fpoint_less_or_equal(edge_dist, preferred_limit) {
+                        preferred.push((candidate, (x_q32, z_q32)));
+                    }
+                    fallback.push((candidate, (x_q32, z_q32)));
+                }
+            }
+        }
+        let pool = if preferred.is_empty() {
+            fallback
+        } else {
+            preferred
+        };
+        if pool.is_empty() {
+            return Ok(None);
+        }
+        let random = self
+            .team_random
+            .get_mut(&rng_team)
+            .ok_or_else(|| Error::new("chain caster team random stream is absent"))?;
+        let max = i32::try_from(pool.len() - 1)
+            .map_err(|_| Error::new("chain target candidate count exceeds i32"))?;
+        // Draw unconditionally even when `pool.len() == 1` (`max == 0`) so the
+        // caster's team RNG stream stays synchronized across hops and volleys.
+        let index = usize::try_from(random.next_between_inclusive(0, max)).unwrap_or(0);
+        Ok(Some(pool[index]))
+    }
+
+    /// Host death cleanup: clears the unit's chain ignore set immediately
+    /// without cancelling already-queued bounce timers, and disables
+    /// post-death non-chain rule providers (e.g. secondary splash no longer
+    /// fires on ticks after the shooter's death cleanup).
+    pub(in crate::fight) fn on_damage_rules_unit_dead(&mut self, unit_id: u64) {
+        if let Some(state) = self.damage_rules.chain_states.get_mut(&unit_id) {
+            state.ignored.clear();
+        }
+        if self.damage_rules.has_rules(unit_id) {
+            self.damage_rules.dead_units.insert(unit_id);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{path::Path, sync::OnceLock};
+
+    use mechcore_document::{
+        ModPack,
+        pack_rules::{
+            DamageRuleAction, DamageRuleEffect, DamageRuleGuard, DamageRuleTrigger,
+            DamageTargetFilter, Effect, EffectSkillScope, EquipmentSpec, ScalarOrByLevel,
+            StatModifiersEffect, TechSpec,
+        },
+        random::GrRandom,
+    };
+    use mechcore_mcfr::EventPayload;
+
+    use crate::{
+        SimulationCatalog,
+        data::{Channel, Correction, Entry, Index},
+        fight::{DamageHit, EffectTarget, FightActorRef, HitKind, Provider, Reach, Simulation},
+        layout,
+        rules::UnitDomain,
+    };
+
+    fn base_reference_pack() -> &'static ModPack {
+        static PACK: OnceLock<ModPack> = OnceLock::new();
+        PACK.get_or_init(|| {
+            let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+            ModPack::load(pack_dir).expect("reference pack loads")
+        })
+    }
+
+    fn build_sim(pack: &ModPack, yaml: &[u8]) -> Simulation {
+        let catalog = SimulationCatalog::from_pack(pack).expect("pack compiles");
+        let parsed = catalog
+            .document
+            .parse_layout_yaml(yaml)
+            .expect("parse yaml");
+        let (_, compiled, _) = layout::prepare(parsed, &catalog).expect("compile layout");
+        let mut sim = Simulation::new_unprepared_with_catalog(&compiled, &catalog, 42)
+            .expect("construct simulation");
+        sim.prepare_and_enter_fight().expect("enter fight");
+        sim.team_random.insert(0, GrRandom::team_stream(1, 0));
+        sim.team_random.insert(1, GrRandom::team_stream(1, 1));
+        sim
+    }
+
+    fn find_unit(sim: &Simulation, team: u32, formation_index: i32) -> u64 {
+        sim.actors
+            .values()
+            .find(|a| a.placement.team == team && a.placement.formation_index == formation_index)
+            .unwrap()
+            .placement
+            .unit_id
+    }
+
+    fn direct_hit(
+        sim: &Simulation,
+        attacker: u64,
+        target: FightActorRef,
+        amount: i64,
+    ) -> DamageHit {
+        let source = &sim.actors[&attacker];
+        let center_q32 = match target {
+            FightActorRef::Unit(id) => (sim.actors[&id].x_q32, sim.actors[&id].z_q32),
+            FightActorRef::Building(id) => {
+                let b = sim.buildings.iter().find(|b| b.building_id == id).unwrap();
+                (b.position.x, b.position.z)
+            }
+        };
+        DamageHit {
+            cause: None,
+            source: Some(source.object_ref()),
+            source_team: source.placement.team,
+            team: source.placement.team,
+            effect: EffectTarget::Opponent,
+            amount,
+            provider: Provider::Skill { melee: false },
+            projectile: None,
+            skill_slot: Some(0),
+            aimed: Some(target),
+            center_q32,
+            strikes_buildings: true,
+            splash_radius: 0,
+            reach: Reach::Domain(UnitDomain::Ground),
+            skill_damage: None,
+            kind: HitKind::Primary,
+        }
+    }
+
+    #[test]
+    fn flat_armor_scales_by_level_floors_at_one_withholds_on_flank_and_disables_on_emp() {
+        let pack = base_reference_pack().clone();
+        // `brawler.armor_plates` in packs/reference grants [50, 100, 150, ...].
+        let yaml = br"kind: layout
+round: 2
+seed: 42
+blue:
+  techs:
+    brawler: [armor_plates]
+  units:
+  - {name: brawler, index: 0, level: 3, position: {x: 5, y: -105}}
+  - {name: brawler, index: 1, level: 1, position: {x: -325, y: 255}, travelling: true}
+red:
+  units:
+  - {name: sniper, index: 0, position: {x: 0, y: -100}}
+";
+        let mut sim = build_sim(&pack, yaml);
+        let lv3_id = sim
+            .actors
+            .values()
+            .find(|a| a.placement.team == 0 && a.placement.formation_index == 0)
+            .unwrap()
+            .placement
+            .unit_id;
+        let travelling_id = sim
+            .actors
+            .values()
+            .find(|a| a.placement.team == 0 && a.placement.formation_index == 1)
+            .unwrap()
+            .placement
+            .unit_id;
+        let sniper_id = sim
+            .actors
+            .values()
+            .find(|a| a.placement.team == 1)
+            .unwrap()
+            .placement
+            .unit_id;
+
+        // Apply +50% damage-taken multiplier to verify armor subtracts AFTER multipliers.
+        {
+            let actor = sim.actors.get_mut(&lv3_id).unwrap();
+            actor.stats.overlays.channel(Channel::Buff).write(Entry {
+                index: Index::AmplifyDamage,
+                source: "TestAmp".into(),
+                correction: Correction::Rate {
+                    add: 1_i64 << 31, // +0.5
+                    reduce: 0,
+                },
+            });
+            actor.stats.refresh(&actor.rules).unwrap();
+        }
+        let life_before = sim.actors[&lv3_id].life;
+        // 200 * 1.5 = 300, minus 150 level-3 flat armor = 150.
+        let hit = direct_hit(&sim, sniper_id, FightActorRef::Unit(lv3_id), 200);
+        sim.perform_damage(hit, &mut Vec::new()).unwrap();
+        assert_eq!(life_before - sim.actors[&lv3_id].life, 150);
+
+        // Positive damage below flat armor floors at 1.
+        let life_before = sim.actors[&lv3_id].life;
+        let small = direct_hit(&sim, sniper_id, FightActorRef::Unit(lv3_id), 10);
+        sim.perform_damage(small, &mut Vec::new()).unwrap();
+        assert_eq!(life_before - sim.actors[&lv3_id].life, 1);
+
+        // Travelling flank unit does NOT receive flat armor until arrival.
+        let travel_life = sim.actors[&travelling_id].life;
+        let flank_hit = direct_hit(&sim, sniper_id, FightActorRef::Unit(travelling_id), 100);
+        sim.perform_damage(flank_hit, &mut Vec::new()).unwrap();
+        assert_eq!(travel_life - sim.actors[&travelling_id].life, 100);
+
+        // After ending travel, level-1 flat armor (50) activates.
+        sim.end_super_deployment();
+        let arrived_life = sim.actors[&travelling_id].life;
+        let post_hit = direct_hit(&sim, sniper_id, FightActorRef::Unit(travelling_id), 100);
+        sim.perform_damage(post_hit, &mut Vec::new()).unwrap();
+        assert_eq!(arrived_life - sim.actors[&travelling_id].life, 50);
+
+        // EMP disables technology flat armor.
+        sim.damage_rules.set_tech_disabled(travelling_id, true);
+        let emp_life = sim.actors[&travelling_id].life;
+        let emp_hit = direct_hit(&sim, sniper_id, FightActorRef::Unit(travelling_id), 100);
+        sim.perform_damage(emp_hit, &mut Vec::new()).unwrap();
+        assert_eq!(emp_life - sim.actors[&travelling_id].life, 100);
+    }
+
+    #[test]
+    fn lifesteal_truncates_q32_enforces_exclusivity_priority_emp_and_recover_disable() {
+        let mut pack = base_reference_pack().clone();
+        let rules = std::sync::Arc::make_mut(&mut pack.rules);
+        rules.units.get_mut("brawler").unwrap().technologies.insert(
+            "tech_leech".to_owned(),
+            TechSpec {
+                supply: 100,
+                emp_immune: false,
+                deferred: false,
+                init_order: None,
+                effects: vec![Effect::DamageRule(DamageRuleEffect {
+                    trigger: DamageRuleTrigger::OnDamageDealt,
+                    skill_scope: EffectSkillScope::Main,
+                    guard: DamageRuleGuard {
+                        exclusivity_group: Some("lifesteal".to_owned()),
+                        priority: 0,
+                        ..DamageRuleGuard::default()
+                    },
+                    action: DamageRuleAction::HealAttacker { ratio: 0.8 },
+                })],
+            },
+        );
+        rules.equipments.insert(
+            "equip_leech".to_owned(),
+            EquipmentSpec {
+                card: None,
+                filter: None,
+                deferred: false,
+                effects: vec![Effect::DamageRule(DamageRuleEffect {
+                    trigger: DamageRuleTrigger::OnDamageDealt,
+                    skill_scope: EffectSkillScope::AllSkills,
+                    guard: DamageRuleGuard {
+                        exclusivity_group: Some("lifesteal".to_owned()),
+                        priority: 100,
+                        ..DamageRuleGuard::default()
+                    },
+                    action: DamageRuleAction::HealAttacker { ratio: 0.9 },
+                })],
+            },
+        );
+        let yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs:
+    brawler: [tech_leech]
+  units:
+  - {name: brawler, index: 0, equipments: [equip_leech], position: {x: 5, y: -105}}
+  - {name: brawler, index: 1, position: {x: 45, y: -105}}
+red:
+  units:
+  - {name: brawler, index: 0, position: {x: 5, y: -105}}
+";
+        let mut sim = build_sim(&pack, yaml);
+        let both_id = find_unit(&sim, 0, 0);
+        let tech_only_id = find_unit(&sim, 0, 1);
+        let enemy_id = find_unit(&sim, 1, 0);
+
+        // Equipment (0.9, priority 100) overrides tech (0.8, priority 0) without stacking.
+        // Q32 truncation of 0.9: raw = 3_865_470_566 -> (100 * raw) >> 32 = 89.
+        sim.actors.get_mut(&both_id).unwrap().life = 1000;
+        let mut events = Vec::new();
+        let hit = direct_hit(&sim, both_id, FightActorRef::Unit(enemy_id), 100);
+        sim.perform_damage(hit, &mut events).unwrap();
+        assert_eq!(sim.actors[&both_id].life, 1089);
+        assert!(
+            events
+                .iter()
+                .any(|e| e.payload == EventPayload::Healing { amount: 89 })
+        );
+
+        // Tech-only unit uses 0.8 (Q32 raw = 3_435_973_836 -> (20 * raw) >> 32 = 15, NOT 16).
+        sim.actors.get_mut(&tech_only_id).unwrap().life = 1000;
+        let hit = direct_hit(&sim, tech_only_id, FightActorRef::Unit(enemy_id), 20);
+        sim.perform_damage(hit, &mut Vec::new()).unwrap();
+        assert_eq!(sim.actors[&tech_only_id].life, 1015);
+
+        // Clamp to max_life.
+        let max_life = sim.actors[&tech_only_id].stats.max_life();
+        sim.actors.get_mut(&tech_only_id).unwrap().life = max_life - 5;
+        let hit = direct_hit(&sim, tech_only_id, FightActorRef::Unit(enemy_id), 100);
+        sim.perform_damage(hit, &mut Vec::new()).unwrap();
+        assert_eq!(sim.actors[&tech_only_id].life, max_life);
+
+        // EMP disables tech lifesteal only; equipment lifesteal persists.
+        sim.damage_rules.set_tech_disabled(tech_only_id, true);
+        sim.damage_rules.set_tech_disabled(both_id, true);
+        sim.actors.get_mut(&tech_only_id).unwrap().life = 1000;
+        sim.actors.get_mut(&both_id).unwrap().life = 1000;
+        let hit = direct_hit(&sim, tech_only_id, FightActorRef::Unit(enemy_id), 100);
+        sim.perform_damage(hit, &mut Vec::new()).unwrap();
+        assert_eq!(sim.actors[&tech_only_id].life, 1000);
+        let hit = direct_hit(&sim, both_id, FightActorRef::Unit(enemy_id), 100);
+        sim.perform_damage(hit, &mut Vec::new()).unwrap();
+        assert_eq!(sim.actors[&both_id].life, 1089);
+
+        // Recovery disable suppresses even equipment lifesteal.
+        sim.damage_rules.set_recover_disabled(both_id, true);
+        sim.actors.get_mut(&both_id).unwrap().life = 1000;
+        let hit = direct_hit(&sim, both_id, FightActorRef::Unit(enemy_id), 100);
+        sim.perform_damage(hit, &mut Vec::new()).unwrap();
+        assert_eq!(sim.actors[&both_id].life, 1000);
+    }
+
+    #[test]
+    fn execute_rule_uses_level_threshold_skips_normal_damage_and_excludes_towers() {
+        let mut pack = base_reference_pack().clone();
+        std::sync::Arc::make_mut(&mut pack.rules)
+            .units
+            .get_mut("sniper")
+            .unwrap()
+            .technologies
+            .insert(
+                "exec_rounds".to_owned(),
+                TechSpec {
+                    supply: 200,
+                    emp_immune: false,
+                    deferred: false,
+                    init_order: None,
+                    effects: vec![Effect::DamageRule(DamageRuleEffect {
+                        trigger: DamageRuleTrigger::OnPreDamage,
+                        skill_scope: EffectSkillScope::Main,
+                        guard: DamageRuleGuard {
+                            target_kind: DamageTargetFilter::Unit,
+                            ..DamageRuleGuard::default()
+                        },
+                        action: DamageRuleAction::Execute {
+                            threshold: ScalarOrByLevel::ByLevel(vec![300, 600, 900]),
+                            ignores_shield: true,
+                        },
+                    })],
+                },
+            );
+        let yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs:
+    sniper: [exec_rounds]
+  units:
+  - {name: sniper, index: 0, level: 2, position: {x: 0, y: -100}}
+red:
+  units:
+  - {name: brawler, index: 0, position: {x: 5, y: -105}}
+  - {name: brawler, index: 1, position: {x: 45, y: -105}}
+";
+        let mut sim = build_sim(&pack, yaml);
+        let sniper_id = find_unit(&sim, 0, 0);
+        let low_id = find_unit(&sim, 1, 0);
+        let high_id = find_unit(&sim, 1, 1);
+
+        // Level 2 threshold is 600: unit at 450 HP is executed even on a 50-damage hit,
+        // omitting skill_slot and projectile attribution.
+        sim.actors.get_mut(&low_id).unwrap().life = 450;
+        let mut events = Vec::new();
+        let hit = direct_hit(&sim, sniper_id, FightActorRef::Unit(low_id), 50);
+        sim.perform_damage(hit, &mut events).unwrap();
+        assert!(!sim.actors[&low_id].alive());
+        let dmg_ev = events
+            .iter()
+            .find(|e| matches!(e.payload, EventPayload::Damage { .. }))
+            .expect("execute emits damage event");
+        assert_eq!(dmg_ev.subject, None);
+        assert_eq!(
+            dmg_ev.payload,
+            EventPayload::Damage {
+                amount: 450,
+                skill_slot: None,
+            }
+        );
+
+        // Unit above threshold (601 HP) takes normal damage (50) with skill_slot Some(0).
+        sim.actors.get_mut(&high_id).unwrap().life = 601;
+        let mut events = Vec::new();
+        let hit = direct_hit(&sim, sniper_id, FightActorRef::Unit(high_id), 50);
+        sim.perform_damage(hit, &mut events).unwrap();
+        assert_eq!(sim.actors[&high_id].life, 551);
+        assert!(events.iter().any(|e| {
+            e.payload
+                == EventPayload::Damage {
+                    amount: 50,
+                    skill_slot: Some(0),
+                }
+        }));
+
+        // Tower below threshold is NOT executed (target_kind: Unit).
+        let tower = sim.buildings.iter_mut().find(|b| b.team_id == 1).unwrap();
+        tower.life.current = 400;
+        let tower_id = tower.building_id;
+        let hit = direct_hit(&sim, sniper_id, FightActorRef::Building(tower_id), 50);
+        sim.perform_damage(hit, &mut Vec::new()).unwrap();
+        let tower = sim
+            .buildings
+            .iter()
+            .find(|b| b.building_id == tower_id)
+            .unwrap();
+        assert_eq!(tower.life.current, 350);
+    }
+
+    #[test]
+    fn percent_remaining_life_drains_sourceless_bypassing_armor_without_events_or_stats() {
+        let mut pack = base_reference_pack().clone();
+        std::sync::Arc::make_mut(&mut pack.rules)
+            .units
+            .get_mut("sniper")
+            .unwrap()
+            .technologies
+            .insert(
+                "ion_burn".to_owned(),
+                TechSpec {
+                    supply: 100,
+                    emp_immune: false,
+                    deferred: false,
+                    init_order: None,
+                    effects: vec![
+                        Effect::StatModifiers(StatModifiersEffect {
+                            damage_rate: Some(ScalarOrByLevel::Scalar(-0.7)),
+                            ..StatModifiersEffect::default()
+                        }),
+                        Effect::DamageRule(DamageRuleEffect {
+                            trigger: DamageRuleTrigger::OnHit,
+                            skill_scope: EffectSkillScope::AllSkills,
+                            guard: DamageRuleGuard {
+                                target_kind: DamageTargetFilter::Unit,
+                                ..DamageRuleGuard::default()
+                            },
+                            action: DamageRuleAction::PercentRemainingLife { rate: 0.5 },
+                        }),
+                    ],
+                },
+            );
+        let yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs:
+    sniper: [ion_burn]
+  units:
+  - {name: sniper, index: 0, position: {x: 0, y: -100}}
+red:
+  techs:
+    brawler: [armor_plates]
+  units:
+  - {name: brawler, index: 0, level: 3, position: {x: 5, y: -105}}
+";
+        let mut sim = build_sim(&pack, yaml);
+        let sniper_id = sim
+            .actors
+            .values()
+            .find(|a| a.placement.team == 0)
+            .unwrap()
+            .placement
+            .unit_id;
+        let brawler_id = sim
+            .actors
+            .values()
+            .find(|a| a.placement.team == 1)
+            .unwrap()
+            .placement
+            .unit_id;
+
+        // Verify -0.7 attack damage rate applied (2000 * 0.3 = 600).
+        let sniper = &sim.actors[&sniper_id];
+        assert_eq!(sniper.stats.normal_damage(&sniper.rules), 600);
+
+        // Brawler has 150 flat armor (level 3) and 10_000 HP.
+        sim.actors.get_mut(&brawler_id).unwrap().life = 10_000;
+        let mut events = Vec::new();
+        // Primary 600 - 150 flat armor = 450 -> remaining 9550.
+        // Post-hit drain = trunc(9550 * 0.5) = 4775 (bypasses armor!) -> final HP 4775.
+        let hit = direct_hit(&sim, sniper_id, FightActorRef::Unit(brawler_id), 600);
+        sim.perform_damage(hit, &mut events).unwrap();
+        assert_eq!(sim.actors[&brawler_id].life, 4775);
+
+        // Only ONE Damage event (the primary 450) was emitted; sourceless drain emitted none.
+        let damage_events: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e.payload {
+                EventPayload::Damage { amount, .. } => Some(amount),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(damage_events, vec![450]);
+    }
+
+    #[test]
+    fn secondary_splash_excludes_primary_and_stops_after_shooter_death_cleanup() {
+        let mut pack = base_reference_pack().clone();
+        std::sync::Arc::make_mut(&mut pack.rules)
+            .units
+            .get_mut("sniper")
+            .unwrap()
+            .technologies
+            .insert(
+                "shock_ring".to_owned(),
+                TechSpec {
+                    supply: 200,
+                    emp_immune: false,
+                    deferred: false,
+                    init_order: None,
+                    effects: vec![Effect::DamageRule(DamageRuleEffect {
+                        trigger: DamageRuleTrigger::OnHit,
+                        skill_scope: EffectSkillScope::Main,
+                        guard: DamageRuleGuard::default(),
+                        action: DamageRuleAction::SecondarySplash {
+                            damage: 75,
+                            splash_radius: 30.0,
+                            hits_main_target: false,
+                            affected_by_buff: true,
+                        },
+                    })],
+                },
+            );
+        let yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs:
+    sniper: [shock_ring]
+  units:
+  - {name: sniper, index: 0, position: {x: 0, y: -100}}
+red:
+  units:
+  - {name: brawler, index: 0, position: {x: 5, y: -105}}
+  - {name: brawler, index: 1, position: {x: 35, y: -105}}
+";
+        let mut sim = build_sim(&pack, yaml);
+        let sniper_id = sim
+            .actors
+            .values()
+            .find(|a| a.placement.team == 0)
+            .unwrap()
+            .placement
+            .unit_id;
+        let primary_id = sim
+            .actors
+            .values()
+            .find(|a| a.placement.team == 1 && a.placement.formation_index == 0)
+            .unwrap()
+            .placement
+            .unit_id;
+        let neighbor_id = sim
+            .actors
+            .values()
+            .find(|a| a.placement.team == 1 && a.placement.formation_index == 1)
+            .unwrap()
+            .placement
+            .unit_id;
+
+        // Add an ordinary non-tower +100% attack-damage buff to sniper: secondary splash
+        // must IGNORE it and deal base 75 to neighbor only.
+        {
+            let sniper = sim.actors.get_mut(&sniper_id).unwrap();
+            sniper.stats.overlays.channel(Channel::Buff).write(Entry {
+                index: Index::AttackDamage,
+                source: "OrdinaryDamageBuff".into(),
+                correction: Correction::Rate {
+                    add: 1_i64 << 32,
+                    reduce: 0,
+                },
+            });
+            sniper.stats.refresh(&sniper.rules).unwrap();
+        }
+        let p_before = sim.actors[&primary_id].life;
+        let n_before = sim.actors[&neighbor_id].life;
+        let hit = direct_hit(&sim, sniper_id, FightActorRef::Unit(primary_id), 200);
+        sim.perform_damage(hit, &mut Vec::new()).unwrap();
+        assert_eq!(p_before - sim.actors[&primary_id].life, 200);
+        assert_eq!(n_before - sim.actors[&neighbor_id].life, 75);
+
+        // Same-tick shooter death (life == 0 before death cleanup) still fires secondary splash.
+        sim.actors.get_mut(&sniper_id).unwrap().life = 0;
+        let n_before = sim.actors[&neighbor_id].life;
+        let hit = direct_hit(&sim, sniper_id, FightActorRef::Unit(primary_id), 200);
+        sim.perform_damage(hit, &mut Vec::new()).unwrap();
+        assert_eq!(n_before - sim.actors[&neighbor_id].life, 75);
+
+        // After end-of-tick death cleanup runs, subsequent ticks suppress secondary splash.
+        sim.on_damage_rules_unit_dead(sniper_id);
+        let n_before = sim.actors[&neighbor_id].life;
+        let hit = direct_hit(&sim, sniper_id, FightActorRef::Unit(primary_id), 200);
+        sim.perform_damage(hit, &mut Vec::new()).unwrap();
+        assert_eq!(n_before - sim.actors[&neighbor_id].life, 0);
+    }
+
+    #[test]
+    fn chain_bounce_delays_four_ticks_scales_damage_draws_rng_and_clears_ignore_on_death() {
+        let mut pack = base_reference_pack().clone();
+        std::sync::Arc::make_mut(&mut pack.rules)
+            .units
+            .get_mut("sniper")
+            .unwrap()
+            .technologies
+            .insert(
+                "arc_chain".to_owned(),
+                TechSpec {
+                    supply: 200,
+                    emp_immune: false,
+                    deferred: false,
+                    init_order: None,
+                    effects: vec![Effect::DamageRule(DamageRuleEffect {
+                        trigger: DamageRuleTrigger::OnHit,
+                        skill_scope: EffectSkillScope::Main,
+                        guard: DamageRuleGuard::default(),
+                        action: DamageRuleAction::ChainBounce {
+                            select_range: 60.0,
+                            preferred_range: 25.0,
+                            delay: 0.2,
+                            max_hops: 1,
+                            damage_rate_per_hop: 0.35,
+                        },
+                    })],
+                },
+            );
+        let yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs:
+    sniper: [arc_chain]
+  units:
+  - {name: sniper, index: 0, position: {x: 0, y: -100}}
+red:
+  units:
+  - {name: brawler, index: 0, position: {x: 5, y: -105}}
+  - {name: brawler, index: 1, position: {x: 35, y: -105}}
+  - {name: brawler, index: 2, position: {x: 75, y: -105}}
+";
+        let mut sim = build_sim(&pack, yaml);
+        let sniper_id = find_unit(&sim, 0, 0);
+        let primary_id = find_unit(&sim, 1, 0);
+        let near_id = find_unit(&sim, 1, 1);
+        let far_id = find_unit(&sim, 1, 2);
+
+        // Snapshot expected team RNG state after 1 unconditional draw on `[0, 0]`.
+        let mut expected_rng = sim.team_random[&0];
+        let _ = expected_rng.next_between_inclusive(0, 0);
+
+        let hit = direct_hit(&sim, sniper_id, FightActorRef::Unit(primary_id), 200);
+        sim.perform_damage(hit, &mut Vec::new()).unwrap();
+
+        let near_before = sim.actors[&near_id].life;
+        let far_before = sim.actors[&far_id].life;
+        // First 3 ticks do not bounce yet (elapsed < 0.2s).
+        for step in 1..=3 {
+            sim.update_timers(step, &mut Vec::new()).unwrap();
+            assert_eq!(sim.actors[&near_id].life, near_before);
+        }
+        // Tick 4 bounces to preferred candidate `near_id` (within 25m) for
+        // trunc(2000 * 0.35_q32) = 699, consuming 1 RNG draw even though len == 1.
+        sim.update_timers(4, &mut Vec::new()).unwrap();
+        let expected_bounce = i64::try_from((2000_i128 * 1_503_238_553_i128) >> 32).unwrap();
+        assert_eq!(near_before - sim.actors[&near_id].life, expected_bounce);
+        assert_eq!(sim.actors[&far_id].life, far_before);
+        // Verify RNG advanced by exactly 1 draw.
+        assert_eq!(
+            sim.team_random
+                .get_mut(&0)
+                .unwrap()
+                .next_between_inclusive(0, 1000),
+            expected_rng.next_between_inclusive(0, 1000)
+        );
+
+        // Host death clears ignore set WITHOUT cancelling queued bounce timers,
+        // allowing an in-flight bounce to hit `primary_id` again when no other
+        // enemy is in preferred range.
+        sim.actors.get_mut(&near_id).unwrap().life = 0;
+        sim.actors.get_mut(&far_id).unwrap().life = 0;
+        let primary_before = sim.actors[&primary_id].life;
+        let hit = direct_hit(&sim, sniper_id, FightActorRef::Unit(primary_id), 200);
+        sim.perform_damage(hit, &mut Vec::new()).unwrap();
+        assert_eq!(primary_before - sim.actors[&primary_id].life, 200);
+        sim.on_damage_rules_unit_dead(sniper_id);
+        let after_primary = sim.actors[&primary_id].life;
+        for step in 5..=8 {
+            sim.update_timers(step, &mut Vec::new()).unwrap();
+        }
+        assert_eq!(
+            after_primary - sim.actors[&primary_id].life,
+            expected_bounce
+        );
+    }
+
+    #[test]
+    fn chain_bounce_never_reschedules_nested_chain_even_when_primary_only_is_false() {
+        let mut pack = base_reference_pack().clone();
+        std::sync::Arc::make_mut(&mut pack.rules)
+            .units
+            .get_mut("sniper")
+            .unwrap()
+            .technologies
+            .insert(
+                "arc_chain_default_guard".to_owned(),
+                TechSpec {
+                    supply: 200,
+                    emp_immune: false,
+                    deferred: false,
+                    init_order: None,
+                    effects: vec![Effect::DamageRule(DamageRuleEffect {
+                        trigger: DamageRuleTrigger::OnHit,
+                        skill_scope: EffectSkillScope::Main,
+                        guard: DamageRuleGuard {
+                            primary_only: false,
+                            ..DamageRuleGuard::default()
+                        },
+                        action: DamageRuleAction::ChainBounce {
+                            select_range: 60.0,
+                            preferred_range: 25.0,
+                            delay: 0.2,
+                            max_hops: 1,
+                            damage_rate_per_hop: 0.35,
+                        },
+                    })],
+                },
+            );
+        let yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs:
+    sniper: [arc_chain_default_guard]
+  units:
+  - {name: sniper, index: 0, position: {x: 0, y: -100}}
+red:
+  units:
+  - {name: brawler, index: 0, position: {x: 5, y: -105}}
+  - {name: brawler, index: 1, position: {x: 35, y: -105}}
+  - {name: brawler, index: 2, position: {x: 65, y: -105}}
+";
+        let mut sim = build_sim(&pack, yaml);
+        let sniper_id = find_unit(&sim, 0, 0);
+        let u0 = find_unit(&sim, 1, 0);
+        let u1 = find_unit(&sim, 1, 1);
+        let u2 = find_unit(&sim, 1, 2);
+
+        let hit = direct_hit(&sim, sniper_id, FightActorRef::Unit(u0), 200);
+        sim.perform_damage(hit, &mut Vec::new()).unwrap();
+
+        let mut events = Vec::new();
+        for step in 1..=16 {
+            sim.update_timers(step, &mut events).unwrap();
+        }
+        let bounce_events: Vec<_> = events
+            .iter()
+            .filter(|e| matches!(e.payload, EventPayload::Damage { .. }))
+            .collect();
+        assert_eq!(
+            bounce_events.len(),
+            1,
+            "max_hops=1 must bounce once without scheduling nested chains"
+        );
+        assert_eq!(sim.actors[&u2].life, sim.actors[&u2].stats.max_life());
+        assert!(sim.actors[&u1].life < sim.actors[&u1].stats.max_life());
+    }
+
+    #[test]
+    fn lifesteal_target_kind_unit_ignores_building_damage_in_tower_and_mixed_splash() {
+        let mut pack = base_reference_pack().clone();
+        std::sync::Arc::make_mut(&mut pack.rules)
+            .units
+            .get_mut("sniper")
+            .unwrap()
+            .technologies
+            .insert(
+                "unit_only_leech".to_owned(),
+                TechSpec {
+                    supply: 100,
+                    emp_immune: false,
+                    deferred: false,
+                    init_order: None,
+                    effects: vec![Effect::DamageRule(DamageRuleEffect {
+                        trigger: DamageRuleTrigger::OnDamageDealt,
+                        skill_scope: EffectSkillScope::Main,
+                        guard: DamageRuleGuard {
+                            target_kind: DamageTargetFilter::Unit,
+                            ..DamageRuleGuard::default()
+                        },
+                        action: DamageRuleAction::HealAttacker { ratio: 0.5 },
+                    })],
+                },
+            );
+        let yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs:
+    sniper: [unit_only_leech]
+  units:
+  - {name: sniper, index: 0, position: {x: 0, y: -100}}
+red:
+  units:
+  - {name: brawler, index: 0, position: {x: 5, y: -105}}
+";
+        let mut sim = build_sim(&pack, yaml);
+        let sniper_id = find_unit(&sim, 0, 0);
+        let brawler_id = find_unit(&sim, 1, 0);
+        let tower_id = sim
+            .buildings
+            .iter()
+            .find(|b| b.team_id == 1)
+            .unwrap()
+            .building_id;
+
+        // Tower-only hit grants zero healing under `target_kind: Unit`.
+        sim.actors.get_mut(&sniper_id).unwrap().life = 500;
+        let tower_hit = direct_hit(&sim, sniper_id, FightActorRef::Building(tower_id), 200);
+        sim.perform_damage(tower_hit, &mut Vec::new()).unwrap();
+        assert_eq!(sim.actors[&sniper_id].life, 500);
+
+        // Mixed splash hitting both brawler (200) and tower (200) heals ONLY from
+        // the brawler's 200 damage (trunc(200 * 0.5) = 100, NOT 200).
+        let (bx, bz) = (sim.actors[&brawler_id].x_q32, sim.actors[&brawler_id].z_q32);
+        sim.buildings
+            .iter_mut()
+            .find(|b| b.building_id == tower_id)
+            .unwrap()
+            .position = mechcore_mcfr::QVec3 { x: bx, y: 0, z: bz };
+        let mut splash = direct_hit(&sim, sniper_id, FightActorRef::Unit(brawler_id), 200);
+        splash.splash_radius = 20_000;
+        sim.perform_damage(splash, &mut Vec::new()).unwrap();
+        assert_eq!(sim.actors[&sniper_id].life, 600);
+    }
+
+    #[test]
+    fn execute_evaluates_threshold_inside_rule_search_so_higher_threshold_matches() {
+        let mut pack = base_reference_pack().clone();
+        let techs = &mut std::sync::Arc::make_mut(&mut pack.rules)
+            .units
+            .get_mut("sniper")
+            .unwrap()
+            .technologies;
+        techs.insert(
+            "a_low_exec".to_owned(),
+            TechSpec {
+                supply: 100,
+                emp_immune: false,
+                deferred: false,
+                init_order: None,
+                effects: vec![Effect::DamageRule(DamageRuleEffect {
+                    trigger: DamageRuleTrigger::OnPreDamage,
+                    skill_scope: EffectSkillScope::Main,
+                    guard: DamageRuleGuard {
+                        target_kind: DamageTargetFilter::Unit,
+                        ..DamageRuleGuard::default()
+                    },
+                    action: DamageRuleAction::Execute {
+                        threshold: ScalarOrByLevel::Scalar(100),
+                        ignores_shield: true,
+                    },
+                })],
+            },
+        );
+        techs.insert(
+            "z_high_exec".to_owned(),
+            TechSpec {
+                supply: 200,
+                emp_immune: false,
+                deferred: false,
+                init_order: None,
+                effects: vec![Effect::DamageRule(DamageRuleEffect {
+                    trigger: DamageRuleTrigger::OnPreDamage,
+                    skill_scope: EffectSkillScope::Main,
+                    guard: DamageRuleGuard {
+                        target_kind: DamageTargetFilter::Unit,
+                        ..DamageRuleGuard::default()
+                    },
+                    action: DamageRuleAction::Execute {
+                        threshold: ScalarOrByLevel::Scalar(500),
+                        ignores_shield: true,
+                    },
+                })],
+            },
+        );
+        let yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs:
+    sniper: [a_low_exec, z_high_exec]
+  units:
+  - {name: sniper, index: 0, position: {x: 0, y: -100}}
+red:
+  units:
+  - {name: brawler, index: 0, position: {x: 5, y: -105}}
+";
+        let mut sim = build_sim(&pack, yaml);
+        let sniper_id = find_unit(&sim, 0, 0);
+        let brawler_id = find_unit(&sim, 1, 0);
+        sim.actors.get_mut(&brawler_id).unwrap().life = 300;
+        let mut events = Vec::new();
+        let hit = direct_hit(&sim, sniper_id, FightActorRef::Unit(brawler_id), 50);
+        sim.perform_damage(hit, &mut events).unwrap();
+        assert!(!sim.actors[&brawler_id].alive());
+        assert!(events.iter().any(|e| {
+            e.payload
+                == EventPayload::Damage {
+                    amount: 300,
+                    skill_slot: None,
+                }
+        }));
+    }
+}

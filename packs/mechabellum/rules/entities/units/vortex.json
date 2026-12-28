@@ -76,7 +76,9 @@
     },
     "grid_integration": {
       "supply": 250,
-      "deferred": true
+      "effects": [
+        {"type": "squad_link", "link_distance": 35, "max_group_size": 2, "mode": {"kind": "scale_damage", "damage_rate_per_link": 0.8}}
+      ]
     },
     "machine_learning": {
       "supply": 50,

@@ -79,7 +79,7 @@
     },
     "mountain_plating": {
       "supply": 400,
-      "deferred": true
+      "effects": [{"type": "stat_modifiers", "armor_add": [700, 1400, 2100, 2800, 3500, 4200, 4900, 5600, 6300]}]
     },
     "photon_loop": {
       "supply": 400,

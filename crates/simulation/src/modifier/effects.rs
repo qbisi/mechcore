@@ -1,6 +1,7 @@
 //! Compilation of `ModPack` v2 effect primitives (`stat_modifiers`,
-//! `targeting_rule`, `sweep_override`, and `formation_rvo`) into overlay
-//! corrections, experience-rate multipliers, and side-table runtime traits.
+//! `targeting_rule`, `sweep_override`, `formation_rvo`, `damage_rule`, and
+//! `squad_link`) into overlay corrections, experience-rate multipliers, and
+//! side-table runtime rules/traits.
 //!
 //! Decimal rule values are quantized to Q32.32 via [`decimal_to_q32_trunc`],
 //! preserving exact bit parity with the fixed-point stat pipeline. Unsupported
@@ -9,9 +10,10 @@
 use mechcore_document::{
     fixed::Q32_ONE,
     pack_rules::{
-        EffectCondition, EffectSkillScope, FormationRvoEffect, ModifierScope, ScalarOrByLevel,
-        StatModifiersEffect, SweepOverrideEffect, TargetPriority, TargetingRuleEffect,
-        decimal_to_q32_trunc,
+        DamageRuleAction, DamageRuleEffect, DamageRuleGuard, DamageRuleTrigger, EffectCondition,
+        EffectSkillScope, FormationRvoEffect, ModifierScope, ScalarOrByLevel, SquadLinkEffect,
+        SquadLinkMode, StatModifiersEffect, SweepOverrideEffect, TargetPriority,
+        TargetingRuleEffect, decimal_to_q32_trunc,
     },
 };
 
@@ -30,6 +32,82 @@ const FIXED_ONE: i128 = 1 << 32;
 pub(crate) fn fixed_to(raw: i64, quantum: i64) -> i64 {
     let scaled = i128::from(raw) * i128::from(quantum) / FIXED_ONE;
     i64::try_from(scaled).unwrap_or(i64::MAX)
+}
+
+/// Scalar or per-level integer curve (flat armor, execute thresholds, or
+/// projectile burst count additions).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum IntCurve {
+    Scalar(i64),
+    ByLevel(Vec<i64>),
+}
+
+impl IntCurve {
+    fn from_i32(src: &ScalarOrByLevel<i32>) -> std::result::Result<Self, String> {
+        match src {
+            ScalarOrByLevel::Scalar(v) => Ok(Self::Scalar(i64::from(*v))),
+            ScalarOrByLevel::ByLevel(vs) => {
+                if vs.is_empty() {
+                    return Err("per-level stat modifier list must not be empty".to_owned());
+                }
+                Ok(Self::ByLevel(vs.iter().map(|&v| i64::from(v)).collect()))
+            }
+        }
+    }
+
+    fn from_non_negative(
+        src: &ScalarOrByLevel<i64>,
+        field: &str,
+    ) -> std::result::Result<Self, String> {
+        match src {
+            ScalarOrByLevel::Scalar(v) => {
+                if *v < 0 {
+                    return Err(format!("{field} must be >= 0"));
+                }
+                Ok(Self::Scalar(*v))
+            }
+            ScalarOrByLevel::ByLevel(vs) => {
+                if vs.is_empty() {
+                    return Err(format!("per-level {field} list must not be empty"));
+                }
+                if vs.iter().any(|&v| v < 0) {
+                    return Err(format!("per-level {field} entries must all be >= 0"));
+                }
+                Ok(Self::ByLevel(vs.clone()))
+            }
+        }
+    }
+
+    fn from_positive(src: &ScalarOrByLevel<i64>, field: &str) -> std::result::Result<Self, String> {
+        match src {
+            ScalarOrByLevel::Scalar(v) => {
+                if *v <= 0 {
+                    return Err(format!("{field} must be > 0"));
+                }
+                Ok(Self::Scalar(*v))
+            }
+            ScalarOrByLevel::ByLevel(vs) => {
+                if vs.is_empty() {
+                    return Err(format!("per-level {field} list must not be empty"));
+                }
+                if vs.iter().any(|&v| v <= 0) {
+                    return Err(format!("per-level {field} entries must all be > 0"));
+                }
+                Ok(Self::ByLevel(vs.clone()))
+            }
+        }
+    }
+
+    /// Evaluates this curve at formation `level` (1-indexed, clamping to bounds).
+    pub(crate) fn at(&self, level: i64) -> i64 {
+        match self {
+            Self::Scalar(value) => *value,
+            Self::ByLevel(rows) => {
+                let idx = usize::try_from(level.saturating_sub(1)).unwrap_or(0);
+                rows.get(idx).or_else(|| rows.last()).copied().unwrap_or(0)
+            }
+        }
+    }
 }
 
 /// Scalar or per-level quantized Q32.32 curve.
@@ -68,42 +146,11 @@ impl Q32Curve {
     }
 }
 
-/// Scalar or per-level integer curve (e.g. projectile burst count additions).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum IntCurve {
-    Scalar(i64),
-    ByLevel(Vec<i64>),
-}
-
-impl IntCurve {
-    fn from_i32(src: &ScalarOrByLevel<i32>) -> std::result::Result<Self, String> {
-        match src {
-            ScalarOrByLevel::Scalar(v) => Ok(Self::Scalar(i64::from(*v))),
-            ScalarOrByLevel::ByLevel(vs) => {
-                if vs.is_empty() {
-                    return Err("per-level stat modifier list must not be empty".to_owned());
-                }
-                Ok(Self::ByLevel(vs.iter().map(|&v| i64::from(v)).collect()))
-            }
-        }
-    }
-
-    /// Evaluates this curve at formation `level` (1-indexed, clamping to bounds).
-    pub(crate) fn at(&self, level: i64) -> i64 {
-        match self {
-            Self::Scalar(value) => *value,
-            Self::ByLevel(rows) => {
-                let idx = usize::try_from(level.saturating_sub(1)).unwrap_or(0);
-                rows.get(idx).or_else(|| rows.last()).copied().unwrap_or(0)
-            }
-        }
-    }
-}
-
 /// Compiled pure-numeric stat modifier ready for per-unit evaluation at level.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct CompiledStatModifier {
     max_life_rate: Option<Q32Curve>,
+    armor_add: Option<IntCurve>,
     move_speed_add: Option<Q32Curve>,
     exp_rate: Option<Q32Curve>,
     damage_rate: Option<Q32Curve>,
@@ -426,6 +473,301 @@ impl UnitRuntimeTraits {
     }
 }
 
+/// Ownership category of a compiled reactive rule or squad-link effect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum RuleSourceKind {
+    Technology,
+    Equipment,
+}
+
+/// Pre-quantized action of a compiled [`CompiledDamageRule`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CompiledDamageAction {
+    HealAttacker {
+        ratio_q32: i64,
+    },
+    Execute {
+        threshold: IntCurve,
+        ignores_shield: bool,
+    },
+    PercentRemainingLife {
+        rate_q32: i64,
+    },
+    SecondarySplash {
+        damage: i64,
+        splash_radius: i64,
+        hits_main_target: bool,
+        affected_by_buff: bool,
+    },
+    ChainBounce {
+        select_range_q32: i64,
+        preferred_range_q32: i64,
+        delay_q32: i64,
+        max_hops: u32,
+        damage_rate_per_hop_q32: i64,
+    },
+}
+
+/// Compiled reactive damage-pipeline rule prior to per-formation level binding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CompiledDamageRule {
+    pub(crate) trigger: DamageRuleTrigger,
+    pub(crate) skill_scope: EffectSkillScope,
+    pub(crate) guard: DamageRuleGuard,
+    pub(crate) action: CompiledDamageAction,
+}
+
+/// Per-formation level-bound reactive damage-pipeline action.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum BoundDamageAction {
+    HealAttacker {
+        ratio_q32: i64,
+    },
+    Execute {
+        threshold: i64,
+        ignores_shield: bool,
+    },
+    PercentRemainingLife {
+        rate_q32: i64,
+    },
+    SecondarySplash {
+        damage: i64,
+        splash_radius: i64,
+        hits_main_target: bool,
+        affected_by_buff: bool,
+    },
+    ChainBounce {
+        select_range_q32: i64,
+        preferred_range_q32: i64,
+        delay_q32: i64,
+        max_hops: u32,
+        damage_rate_per_hop_q32: i64,
+    },
+}
+
+/// Level-bound, source-tagged reactive damage-pipeline rule ready for runtime
+/// side-table registration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BoundDamageRule {
+    pub(crate) source_kind: RuleSourceKind,
+    pub(crate) source_id: i32,
+    pub(crate) emp_immune: bool,
+    pub(crate) trigger: DamageRuleTrigger,
+    pub(crate) skill_scope: EffectSkillScope,
+    pub(crate) guard: DamageRuleGuard,
+    pub(crate) action: BoundDamageAction,
+}
+
+impl CompiledDamageRule {
+    /// Validates and quantizes one [`DamageRuleEffect`].
+    pub(crate) fn compile(effect: &DamageRuleEffect) -> std::result::Result<Self, String> {
+        effect.validate("damage_rule")?;
+        let action = match &effect.action {
+            DamageRuleAction::HealAttacker { ratio } => CompiledDamageAction::HealAttacker {
+                ratio_q32: decimal_to_q32_trunc(*ratio)?,
+            },
+            DamageRuleAction::Execute {
+                threshold,
+                ignores_shield,
+            } => CompiledDamageAction::Execute {
+                threshold: IntCurve::from_positive(threshold, "execute.threshold")?,
+                ignores_shield: *ignores_shield,
+            },
+            DamageRuleAction::PercentRemainingLife { rate } => {
+                CompiledDamageAction::PercentRemainingLife {
+                    rate_q32: decimal_to_q32_trunc(*rate)?,
+                }
+            }
+            DamageRuleAction::SecondarySplash {
+                damage,
+                splash_radius,
+                hits_main_target,
+                affected_by_buff,
+            } => {
+                if *damage == 0 {
+                    return Err(
+                        "zero-damage secondary_splash (buff-only) is not enabled in this simulator stage"
+                            .to_owned(),
+                    );
+                }
+                let splash_radius_space = fixed_to(decimal_to_q32_trunc(*splash_radius)?, METERS);
+                if splash_radius_space <= 0 {
+                    return Err(
+                        "secondary_splash splash_radius must quantize to at least 1 space unit"
+                            .to_owned(),
+                    );
+                }
+                CompiledDamageAction::SecondarySplash {
+                    damage: *damage,
+                    splash_radius: splash_radius_space,
+                    hits_main_target: *hits_main_target,
+                    affected_by_buff: *affected_by_buff,
+                }
+            }
+            DamageRuleAction::ChainBounce {
+                select_range,
+                preferred_range,
+                delay,
+                max_hops,
+                damage_rate_per_hop,
+            } => CompiledDamageAction::ChainBounce {
+                select_range_q32: decimal_to_q32_trunc(*select_range)?,
+                preferred_range_q32: decimal_to_q32_trunc(*preferred_range)?,
+                delay_q32: decimal_to_q32_trunc(*delay)?,
+                max_hops: *max_hops,
+                damage_rate_per_hop_q32: decimal_to_q32_trunc(*damage_rate_per_hop)?,
+            },
+        };
+        Ok(Self {
+            trigger: effect.trigger,
+            skill_scope: effect.skill_scope,
+            guard: effect.guard.clone(),
+            action,
+        })
+    }
+
+    /// Evaluates any per-level curves at `level` and binds source ownership.
+    pub(crate) fn bind(
+        &self,
+        source_kind: RuleSourceKind,
+        source_id: i32,
+        emp_immune: bool,
+        level: i64,
+    ) -> BoundDamageRule {
+        let action = match &self.action {
+            CompiledDamageAction::HealAttacker { ratio_q32 } => BoundDamageAction::HealAttacker {
+                ratio_q32: *ratio_q32,
+            },
+            CompiledDamageAction::Execute {
+                threshold,
+                ignores_shield,
+            } => BoundDamageAction::Execute {
+                threshold: threshold.at(level),
+                ignores_shield: *ignores_shield,
+            },
+            CompiledDamageAction::PercentRemainingLife { rate_q32 } => {
+                BoundDamageAction::PercentRemainingLife {
+                    rate_q32: *rate_q32,
+                }
+            }
+            CompiledDamageAction::SecondarySplash {
+                damage,
+                splash_radius,
+                hits_main_target,
+                affected_by_buff,
+            } => BoundDamageAction::SecondarySplash {
+                damage: *damage,
+                splash_radius: *splash_radius,
+                hits_main_target: *hits_main_target,
+                affected_by_buff: *affected_by_buff,
+            },
+            CompiledDamageAction::ChainBounce {
+                select_range_q32,
+                preferred_range_q32,
+                delay_q32,
+                max_hops,
+                damage_rate_per_hop_q32,
+            } => BoundDamageAction::ChainBounce {
+                select_range_q32: *select_range_q32,
+                preferred_range_q32: *preferred_range_q32,
+                delay_q32: *delay_q32,
+                max_hops: *max_hops,
+                damage_rate_per_hop_q32: *damage_rate_per_hop_q32,
+            },
+        };
+        BoundDamageRule {
+            source_kind,
+            source_id,
+            emp_immune,
+            trigger: self.trigger,
+            skill_scope: self.skill_scope,
+            guard: self.guard.clone(),
+            action,
+        }
+    }
+}
+
+/// Compiled mode of a proximity [`CompiledSquadLink`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CompiledSquadLinkMode {
+    ShareDamage,
+    ScaleDamage { damage_rate_per_link_q32: i64 },
+}
+
+/// Compiled proximity squad-link declaration prior to source binding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CompiledSquadLink {
+    pub(crate) link_distance_q32: i64,
+    pub(crate) max_group_size: Option<usize>,
+    pub(crate) mode: CompiledSquadLinkMode,
+}
+
+/// Unique declaration key distinguishing each squad-link effect across
+/// technologies, equipments, and multiple effects on one source.
+pub(crate) type SquadLinkKey = (RuleSourceKind, i32, u16);
+
+/// Source-bound squad-link descriptor registered per unit into `SquadLinkSystem`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BoundSquadLink {
+    pub(crate) source_kind: RuleSourceKind,
+    pub(crate) source_id: i32,
+    pub(crate) declaration_index: u16,
+    pub(crate) emp_immune: bool,
+    pub(crate) link_distance_q32: i64,
+    pub(crate) max_group_size: Option<usize>,
+    pub(crate) mode: CompiledSquadLinkMode,
+}
+
+impl BoundSquadLink {
+    #[inline]
+    pub(crate) const fn key(&self) -> SquadLinkKey {
+        (self.source_kind, self.source_id, self.declaration_index)
+    }
+}
+
+impl CompiledSquadLink {
+    /// Validates and quantizes one [`SquadLinkEffect`].
+    pub(crate) fn compile(effect: &SquadLinkEffect) -> std::result::Result<Self, String> {
+        effect.validate("squad_link")?;
+        let link_distance_q32 = decimal_to_q32_trunc(effect.link_distance)?;
+        let max_group_size = effect
+            .max_group_size
+            .map(|n| usize::try_from(n).map_err(|_| "max_group_size exceeds usize".to_owned()))
+            .transpose()?;
+        let mode = match effect.mode {
+            SquadLinkMode::ShareDamage => CompiledSquadLinkMode::ShareDamage,
+            SquadLinkMode::ScaleDamage {
+                damage_rate_per_link,
+            } => CompiledSquadLinkMode::ScaleDamage {
+                damage_rate_per_link_q32: decimal_to_q32_trunc(damage_rate_per_link)?,
+            },
+        };
+        Ok(Self {
+            link_distance_q32,
+            max_group_size,
+            mode,
+        })
+    }
+
+    pub(crate) const fn bind(
+        self,
+        source_kind: RuleSourceKind,
+        source_id: i32,
+        declaration_index: u16,
+        emp_immune: bool,
+    ) -> BoundSquadLink {
+        BoundSquadLink {
+            source_kind,
+            source_id,
+            declaration_index,
+            emp_immune,
+            link_distance_q32: self.link_distance_q32,
+            max_group_size: self.max_group_size,
+            mode: self.mode,
+        }
+    }
+}
+
 /// Compiled equipment stat-modifier entry preserving scope, exclusion, and condition.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CompiledEquipmentStat {
@@ -515,6 +857,7 @@ impl CompiledStatModifier {
     /// Returns whether this modifier writes no unit stats or experience rate.
     pub(crate) const fn is_empty(&self) -> bool {
         self.max_life_rate.is_none()
+            && self.armor_add.is_none()
             && self.move_speed_add.is_none()
             && self.exp_rate.is_none()
             && self.damage_rate.is_none()
@@ -599,21 +942,24 @@ impl CompiledStatModifier {
             push_meters_curve(out, curve, level, channel, index);
         }
 
-        push_raw_curve(
-            out,
-            self.projectile_release_interval_add.as_ref(),
-            level,
-            Channel::Skill,
-            Index::ProjectileDuration,
-        );
-        push_raw_curve(
-            out,
-            self.attack_interval_add.as_ref(),
-            level,
-            Channel::Skill,
-            Index::AttackInterval,
-        );
+        for (curve, index) in [
+            (
+                self.projectile_release_interval_add.as_ref(),
+                Index::ProjectileDuration,
+            ),
+            (self.attack_interval_add.as_ref(), Index::AttackInterval),
+        ] {
+            push_raw_curve(out, curve, level, Channel::Skill, index);
+        }
 
+        if let Some(armor) = self
+            .armor_add
+            .as_ref()
+            .map(|c| c.at(level))
+            .filter(|&v| v > 0)
+        {
+            out.push((Channel::Unit, Index::FlatArmor, Correction::Value(armor)));
+        }
         if let Some(delta) = self
             .projectile_count_add
             .as_ref()
@@ -694,6 +1040,11 @@ fn compile_unit_fields(
             .max_life_rate
             .as_ref()
             .map(Q32Curve::from_decimal)
+            .transpose()?,
+        armor_add: effect
+            .armor_add
+            .as_ref()
+            .map(|v| IntCurve::from_non_negative(v, "armor_add"))
             .transpose()?,
         move_speed_add: effect
             .move_speed_add
