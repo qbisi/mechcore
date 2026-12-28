@@ -98,7 +98,7 @@
     },
     "fortified_target_lock": {
       "supply": 200,
-      "deferred": true
+      "effects": [{"type": "targeting_rule", "priority": "highest_life"}]
     },
     "kinetic_charge": {
       "supply": 150,

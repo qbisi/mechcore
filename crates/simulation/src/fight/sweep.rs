@@ -35,10 +35,13 @@ pub(in crate::fight) struct Sweep {
     updated_step: Option<u64>,
 }
 
-/// Resolved sweep geometry derived from the unit's attack rules.
+/// Resolved sweep geometry derived from the unit's attack rules and optional
+/// side-table [`crate::modifier::SweepOverrideSpec`].
 struct SweepShape {
     perpendicular: bool,
-    length: i64,
+    reverse: bool,
+    disable_direction_change: bool,
+    length_q32: i64,
     width_q32: i64,
     damage_times: u32,
     damage_interval_q32: i64,
@@ -55,9 +58,12 @@ fn truncated_q32(value: f64) -> i64 {
     (value * 4_294_967_296.0) as i64
 }
 
-/// Resolves effective sweep geometry from base attack parameters.
-/// Future hook: sweep-override combat modifier adjusts dimensions/direction.
-fn shape_of(attack: &AttackConfig) -> Option<SweepShape> {
+/// Resolves effective sweep geometry from base attack parameters and optional
+/// active sweep override.
+fn shape_of(
+    attack: &AttackConfig,
+    override_spec: Option<&crate::modifier::SweepOverrideSpec>,
+) -> Option<SweepShape> {
     let AttackPath::Sweep {
         perpendicular,
         length,
@@ -71,10 +77,23 @@ fn shape_of(attack: &AttackConfig) -> Option<SweepShape> {
     else {
         return None;
     };
+    let (perpendicular, reverse, disable_direction_change, length_add_q32, width_add_q32) =
+        match override_spec {
+            Some(spec) => (
+                spec.perpendicular.unwrap_or(*perpendicular),
+                spec.reverse,
+                spec.disable_direction_change,
+                spec.length_add_q32,
+                spec.width_add_q32,
+            ),
+            None => (*perpendicular, false, false, 0, 0),
+        };
     Some(SweepShape {
-        perpendicular: *perpendicular,
-        length: i64::from(*length),
-        width_q32: i64::from(*width) << 32,
+        perpendicular,
+        reverse,
+        disable_direction_change,
+        length_q32: (i64::from(*length) << 32).saturating_add(length_add_q32),
+        width_q32: (i64::from(*width) << 32).saturating_add(width_add_q32),
         damage_times: (*damage_times).max(1),
         damage_interval_q32: truncated_q32(*damage_interval),
         damage_delay_q32: truncated_q32(*damage_delay),
@@ -113,10 +132,11 @@ impl Sweep {
     /// Starts a new sweep performer for `attack`.
     pub(in crate::fight) fn starting(
         attack: &AttackConfig,
+        override_spec: Option<&crate::modifier::SweepOverrideSpec>,
         aimed: Option<FightActorRef>,
         attack_count: i32,
     ) -> Option<Self> {
-        let shape = shape_of(attack)?;
+        let shape = shape_of(attack, override_spec)?;
         let damage_frame = q32_div(shape.damage_interval_q32, NATIVE_LOGIC_DELTA_Q32) >> 32;
         Some(Self {
             stretches: VecDeque::new(),
@@ -180,10 +200,13 @@ impl Simulation {
                 y: direction.x.saturating_neg(),
             };
         }
-        if attack_count.rem_euclid(2) == 0 {
+        if shape.reverse {
             direction = FixedVec2::ZERO.sub(direction);
         }
-        let span = direction.normalized().mul(shape.length << 32);
+        if !shape.disable_direction_change && attack_count.rem_euclid(2) == 0 {
+            direction = FixedVec2::ZERO.sub(direction);
+        }
+        let span = direction.normalized().mul(shape.length_q32);
         let half = span.div(2_i64 << 32);
         let start = center.add(half);
         let end = center.sub(half);
@@ -213,7 +236,12 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<bool> {
         let actor = &self.actors[&actor_id];
-        let Some(shape) = shape_of(&actor.rules.attack) else {
+        let override_spec = if self.sweep_overrides.is_empty() {
+            None
+        } else {
+            self.sweep_overrides.get(&actor_id)
+        };
+        let Some(shape) = shape_of(&actor.rules.attack, override_spec) else {
             return Ok(true);
         };
         let Performer::Sweep(sweep) = &self.actors[&actor_id].skills.main.performer else {

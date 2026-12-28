@@ -53,7 +53,14 @@
   "technologies": {
     "aerial_specialization": {
       "supply": 300,
-      "deferred": true
+      "effects": [
+        {
+          "type": "targeting_rule",
+          "air_range_add": 30,
+          "air_score_offset": -30,
+          "air_damage_rate": 0.9
+        }
+      ]
     },
     "armor_piercing_bullets": {
       "supply": 250,

@@ -64,7 +64,10 @@
   "technologies": {
     "anti_aircraft_ammunition": {
       "supply": 300,
-      "deferred": true
+      "effects": [
+        {"type": "stat_modifiers", "damage_rate": -0.4},
+        {"type": "targeting_rule", "toggle_air_attack": true}
+      ]
     },
     "extended_range_ammo": {
       "supply": 400,
@@ -88,7 +91,18 @@
     },
     "saturation_bombardment": {
       "supply": 500,
-      "deferred": true
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_interval_rate": 1.2,
+          "splash_range_add": 3,
+          "projectile_speed_add": -100,
+          "projectile_count_add": 3,
+          "projectile_release_interval_add": 0.5,
+          "projectile_scatter_radius_add": 29
+        },
+        {"type": "targeting_rule", "inverse_lock_target": true}
+      ]
     },
     "smoke_bomb": {
       "supply": 350,

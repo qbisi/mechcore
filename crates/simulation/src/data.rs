@@ -30,6 +30,11 @@ use crate::{
 /// One, in the Q32.32 fixed point a rate is stored in.
 const ONE: i128 = 1 << 32;
 
+/// Upper bound on resolved per-attack projectile burst count so malformed
+/// modifiers fail closed during compilation instead of causing pathological
+/// target-offset allocations.
+const MAX_PROJECTILE_COUNT: usize = 1024;
+
 /// Clamps a composed attack interval so it is never below one logic tick
 /// (`LOGIC_DELTA_RAW`), using a fixed-point comparison tolerance of 43 raw
 /// Q32.32 units. Skills with a zero base interval therefore resolve to one tick.
@@ -847,6 +852,35 @@ impl Stats {
         self.min_range_add = self.skill_value(Index::MinAttackRange);
         self.inverse_lock_target = self.skill_value(Index::InverseLockTarget);
         self.projectile_life_rate = self.overlays.skill.projectile_life_rate();
+        if rules.attack.min_range().saturating_add(self.min_range_add) < 0 {
+            return Err(Error::new("minimum attack range resolved below zero"));
+        }
+        if matches!(rules.attack.path, AttackPath::Projectile { .. }) {
+            if rules
+                .attack
+                .projectile_speed()
+                .saturating_add(self.projectile_speed_add)
+                <= 0
+            {
+                return Err(Error::new("projectile speed resolved to zero or below"));
+            }
+            let count = self
+                .projectile_burst_add
+                .count(rules.attack.projectile_count());
+            if count == 0 || count > MAX_PROJECTILE_COUNT {
+                return Err(Error::new(format!(
+                    "projectile count {count} out of valid range 1..={MAX_PROJECTILE_COUNT}"
+                )));
+            }
+            let scatter_radius = self
+                .projectile_burst_add
+                .random_range(rules.attack.projectile_target_offset_radius());
+            if scatter_radius < 0 || (scatter_radius > 0 && scatter_radius < 10) {
+                return Err(Error::new(
+                    "projectile scatter radius resolved below zero or below 1 cm",
+                ));
+            }
+        }
         Ok(())
     }
 
@@ -1092,6 +1126,18 @@ impl Stats {
     /// Skill overlay's additive range offset for `against`, in millimetres.
     fn range_add(&self, against: UnitDomain) -> i64 {
         self.skill_value(Index::RangeAgainst(against))
+    }
+
+    /// Target-search distance score offsets `[ground, air]` in millimetres
+    /// subtracted from each candidate's distance score during target selection.
+    pub(crate) const fn score_offset(&self) -> [i64; 2] {
+        self.score_offset
+    }
+
+    /// Target-search distance score offset for `against`, in millimetres.
+    #[cfg(test)]
+    pub(crate) fn score_offset_for(&self, against: UnitDomain) -> i64 {
+        self.score_offset[usize::from(against == UnitDomain::Air)]
     }
 
     /// Domains the main skill can attack, combining base `row` flags with the

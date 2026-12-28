@@ -89,6 +89,7 @@ impl Simulation {
                     .or(actor.skills.main.lock_target);
                 let sweep = super::super::sweep::Sweep::starting(
                     &actor.rules.attack,
+                    self.sweep_overrides.get(&actor_id),
                     aimed,
                     actor.skills.main.total_attack_count,
                 );

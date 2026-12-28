@@ -59,7 +59,9 @@
     },
     "doubleshot": {
       "supply": 150,
-      "deferred": true
+      "effects": [
+        {"type": "stat_modifiers", "attack_interval_rate": 0.12, "projectile_count_add": 1}
+      ]
     },
     "field_entrenchment": {
       "supply": 200,

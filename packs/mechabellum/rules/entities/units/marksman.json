@@ -59,7 +59,14 @@
   "technologies": {
     "aerial_specialization": {
       "supply": 250,
-      "deferred": true
+      "effects": [
+        {
+          "type": "targeting_rule",
+          "air_range_add": 30,
+          "air_score_offset": -30,
+          "air_damage_rate": 0.9
+        }
+      ]
     },
     "assault_mode": {
       "supply": 200,
@@ -76,7 +83,9 @@
     },
     "doubleshot": {
       "supply": 250,
-      "deferred": true
+      "effects": [
+        {"type": "stat_modifiers", "attack_interval_rate": 0.15, "projectile_count_add": 1}
+      ]
     },
     "electromagnetic_shot": {
       "supply": 250,

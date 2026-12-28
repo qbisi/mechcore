@@ -11,7 +11,14 @@
     "anti_air_radar": {
       "card": {"supply": 200},
       "filter": {"attack_kind": "ranged"},
-      "deferred": true
+      "effects": [
+        {
+          "type": "targeting_rule",
+          "skill_scope": "main",
+          "toggle_air_attack": true,
+          "keep_air_attack": true
+        }
+      ]
     },
     "anti_interference_module": {
       "card": {"supply": 0},

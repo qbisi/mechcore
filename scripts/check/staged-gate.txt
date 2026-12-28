@@ -12,8 +12,8 @@
 # - Root `tests/` stays 100% untouched (`git diff pre-refactor-baseline -- tests/`
 #   must remain empty).
 #
-# Phase 1 + Wave 2 + Wave 3 active scope (549 fights = 21 tests/corpus/* + 116 tests/mechanics/* + 412 tests/units/*;
-# 833 deferred fights; 2 non-fight layout probes excluded):
+# Phase 1 + Wave 2 + Wave 3 + Track 4B active scope (585 fights = 21 tests/corpus/* + 152 tests/mechanics/* + 412 tests/units/*;
+# 797 deferred fights; 2 non-fight layout probes excluded):
 #   - 33/33 deployable basic units (all standard layouts + base regressions)
 #   - 65 pure-stat technologyDatas + 8 splashTechnologies (high_explosive_ammo)
 #   - 12 pure-stat equipments (11 unconditional equipmentDatas + explosive_ammo)
@@ -25,6 +25,9 @@
 #   - Wave 2B: deployed structures / fortifications (defensive_wall, anti_armor_turret, rapid_fire_turret)
 #   - Wave 3: specialists (102/105), chain facility upgrades (blueprints), quick_teleport,
 #             vanguard_module (unit_squad_count_le), dominator_module (other_allies aura), deployment_module (free_redeploy)
+#   - Track 4B: generic targeting_rule (air-attack toggle/keep, domain range/score/damage bias, highest_life),
+#               weapon delivery stat overrides & inverse_lock_target (multi-attack/burst, siege_mode),
+#               sweep_override (vertical_sweep), formation_rvo (loose_formation), and jump_drive (free_redeploy)
 tests/corpus/134259672-r1.yaml
 tests/corpus/134260717-r1.yaml
 tests/corpus/134265566-r1.yaml
@@ -122,18 +125,37 @@ tests/mechanics/modifiers/technology-elite-marksman.yaml
 tests/mechanics/modifiers/technology-exp-rate.yaml
 tests/mechanics/modifiers/technology-interval-clean.yaml
 tests/mechanics/modifiers/technology-interval-value.yaml
+tests/mechanics/modifiers/technology-jump-drive-overlord.yaml
+tests/mechanics/modifiers/technology-jump-drive-phoenix.yaml
+tests/mechanics/modifiers/technology-jump-drive-wasp.yaml
 tests/mechanics/modifiers/technology-range.yaml
+tests/mechanics/modifiers/technology-siege-mode.yaml
 tests/mechanics/modifiers/two-items.yaml
 tests/mechanics/modifiers/vanguard-module-active.yaml
 tests/mechanics/modifiers/vanguard-module-inactive.yaml
 tests/mechanics/movement/arrives.yaml
 tests/mechanics/movement/energy-tower-skills.yaml
 tests/mechanics/movement/flank-facing.yaml
+tests/mechanics/movement/loose-crawler-rhino.yaml
+tests/mechanics/movement/loose-crawler-travelling.yaml
 tests/mechanics/movement/officers-and-equipment.yaml
 tests/mechanics/movement/quick-teleport.yaml
 tests/mechanics/movement/struck-while-travelling.yaml
 tests/mechanics/movement/technologies.yaml
 tests/mechanics/settlement/towers-torn-down-stand-in-the-solve.yaml
+tests/mechanics/targeting/aerial-specialization-out-of-range.yaml
+tests/mechanics/targeting/aerial-specialization-overlord.yaml
+tests/mechanics/targeting/aerial-specialization-pick.yaml
+tests/mechanics/targeting/aerial-specialization-squads.yaml
+tests/mechanics/targeting/anti-aerial-sandworm.yaml
+tests/mechanics/targeting/anti-air-radar-keep.yaml
+tests/mechanics/targeting/anti-aircraft-ammunition-arclight.yaml
+tests/mechanics/targeting/anti-aircraft-ammunition-tarantula.yaml
+tests/mechanics/targeting/fortified-target-lock.yaml
+tests/mechanics/targeting/grenade-launcher-overlord.yaml
+tests/mechanics/targeting/grenade-launcher.yaml
+tests/mechanics/targeting/ground-specialization-wasp.yaml
+tests/mechanics/targeting/ground-targeting-phantom-ray.yaml
 tests/mechanics/towers/both-skills.yaml
 tests/mechanics/towers/both-towers-0-0.yaml
 tests/mechanics/towers/both-towers-0-4.yaml
@@ -151,17 +173,34 @@ tests/mechanics/towers/wraith-slots.yaml
 tests/mechanics/weapons/anti-air-missile-control.yaml
 tests/mechanics/weapons/domain-1787720817.yaml
 tests/mechanics/weapons/domain-4242.yaml
+tests/mechanics/weapons/farseer-burst_mode.yaml
 tests/mechanics/weapons/farseer-rhino-closing.yaml
+tests/mechanics/weapons/fortress-doubleshot.yaml
 tests/mechanics/weapons/homing-missile-control.yaml
 tests/mechanics/weapons/incendiary-bomb-control.yaml
+tests/mechanics/weapons/marksman-doubleshot.yaml
+tests/mechanics/weapons/mountain-saturation_bombardment.yaml
 tests/mechanics/weapons/overlord-rhino-closing.yaml
 tests/mechanics/weapons/phantom-ray-rhino-walks-off.yaml
+tests/mechanics/weapons/phantom_ray-burst_mode.yaml
+tests/mechanics/weapons/sabertooth-doubleshot.yaml
 tests/mechanics/weapons/scorching-charge-control.yaml
+tests/mechanics/weapons/scorpion-doubleshot.yaml
 tests/mechanics/weapons/secondary-armament-control.yaml
 tests/mechanics/weapons/secondary-armament-takes-motion-control.yaml
 tests/mechanics/weapons/sticky-oil-bomb-control.yaml
+tests/mechanics/weapons/tower-vertical-1787720817.yaml
+tests/mechanics/weapons/tower-vertical-4242.yaml
 tests/mechanics/weapons/turret-1787720817.yaml
 tests/mechanics/weapons/turret-4242.yaml
+tests/mechanics/weapons/vertical-1787720817.yaml
+tests/mechanics/weapons/vertical-4242.yaml
+tests/mechanics/weapons/vertical-marksmen-1787720817.yaml
+tests/mechanics/weapons/vertical-marksmen-4242.yaml
+tests/mechanics/weapons/vertical-rhino-1787720817.yaml
+tests/mechanics/weapons/vertical-rhino-4242.yaml
+tests/mechanics/weapons/wall-vertical-1787720817.yaml
+tests/mechanics/weapons/wall-vertical-4242.yaml
 tests/units/abyss/m1-mirror-1787720817.yaml
 tests/units/abyss/m1-mirror-4242.yaml
 tests/units/abyss/m2-rhino-1787720817.yaml

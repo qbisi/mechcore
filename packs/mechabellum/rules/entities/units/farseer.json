@@ -63,11 +63,26 @@
   "technologies": {
     "aerial_specialization": {
       "supply": 200,
-      "deferred": true
+      "effects": [
+        {
+          "type": "targeting_rule",
+          "air_range_add": 30,
+          "air_score_offset": -30,
+          "air_damage_rate": 0.9
+        }
+      ]
     },
     "burst_mode": {
       "supply": 150,
-      "deferred": true
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_interval_rate": 2,
+          "projectile_count_add": 12,
+          "projectile_release_interval_add": -0.1,
+          "projectile_scatter_radius_add": 13
+        }
+      ]
     },
     "electromagnetic_explosion": {
       "supply": 100,

@@ -638,6 +638,7 @@ pub(in crate::fight) struct TargetScorer {
     min_range: i64,
     max_range: i64,
     window: Option<(i64, i64)>,
+    score_offset: [i64; 2],
 }
 
 impl TargetScorer {
@@ -658,6 +659,20 @@ impl TargetScorer {
             min_range: space_to_q32(min_range),
             max_range: space_to_q32(max_range),
             window: window.and_then(|(left, right)| rotation_window(rotation, left, right)),
+            score_offset: [0; 2],
+        }
+    }
+
+    pub(in crate::fight) const fn with_score_offset(mut self, score_offset: [i64; 2]) -> Self {
+        self.score_offset = score_offset;
+        self
+    }
+
+    #[inline]
+    pub(in crate::fight) const fn score_offset_for(&self, domain: UnitDomain) -> i64 {
+        match domain {
+            UnitDomain::Ground => self.score_offset[0],
+            UnitDomain::Air => self.score_offset[1],
         }
     }
 
@@ -831,11 +846,11 @@ impl Scoring {
         } else {
             (target.query_x_q32, target.query_z_q32, target.query_visible)
         };
-        // Future hook: domain-specific distance-intensify score offsets add here.
+        let domain_offset = scorer.score_offset_for(target.domain);
         let offset = if visible {
-            0
+            domain_offset
         } else {
-            -INVISIBLE_DISTANCE_SCORE_OFFSET
+            domain_offset.saturating_sub(INVISIBLE_DISTANCE_SCORE_OFFSET)
         };
         let (distance, score) = scorer.score(x, z, target.radius, offset, self.cutoff(visible));
         if let Some(score) = score {
@@ -980,6 +995,8 @@ pub(in crate::fight) struct SearchScratch {
     /// Indexed by unit ID during deployment presearch only. Buildings and
     /// sparse IDs beyond the initial units still use the regular lookup.
     pub(in crate::fight) presearch_units: Vec<Option<FightActorView>>,
+    /// Reusable buffer for two-pass priority selectors (e.g. `HighestLife`).
+    priority_candidates: Vec<(FightActorRef, FightActorView, bool)>,
 }
 
 /// Key describing the scoring frame of a cached prepared search result.
@@ -990,6 +1007,7 @@ struct PreparedSearchSource {
     child_range: i64,
     rotation: i64,
     window: Option<(i64, i64)>,
+    score_offset: [i64; 2],
 }
 
 #[derive(Clone, Copy, Default)]
@@ -1082,6 +1100,7 @@ impl Simulation {
             child_range,
             rotation: source.query_rotation_q32,
             window: source.rotation_window_q32,
+            score_offset: source.score_offset,
         }
     }
 
@@ -1192,11 +1211,15 @@ impl Simulation {
         });
         let mut ranges = Vec::with_capacity(self.actors.len());
         for (&id, actor) in &self.actors {
-            // Grouped non-standalone skills run live selection whenever they search.
+            // Grouped non-standalone skills and live-priority selectors
+            // (e.g. `HighestLife`) run live selection whenever they search.
             let main = &actor.skills.main;
+            let live_priority =
+                !self.target_priorities.is_empty() && self.target_priorities.contains_key(&id);
             let eligible = self.step_now > 0
                 && actor.alive()
                 && !self.is_travelling(id)
+                && !live_priority
                 && (main.group_size() <= 1 || main.standalone());
             let slots = if !prepare_searches {
                 0
@@ -1633,7 +1656,16 @@ impl Simulation {
             min_range,
             attack_range,
             source.rotation_window_q32,
-        );
+        )
+        .with_score_offset(source.score_offset);
+        let highest_life = source.target_priority
+            == Some(mechcore_document::pack_rules::TargetPriority::HighestLife);
+        let min_range_q32 = space_to_q32(min_range);
+        let max_range_q32 = space_to_q32(attack_range);
+        let mut max_in_range_life: Option<i64> = None;
+        if highest_life {
+            scratch.priority_candidates.clear();
+        }
         let score_one = |candidate: FightActorRef,
                          target: FightActorView,
                          nearest: &mut Option<(FightActorRef, i64)>,
@@ -1644,6 +1676,43 @@ impl Simulation {
                 *nearest = Some((candidate, distance));
             }
         };
+        let mut accept =
+            |candidate: FightActorRef,
+             target: FightActorView,
+             nearest: &mut Option<(FightActorRef, i64)>,
+             scoring: &mut Scoring,
+             priority_candidates: &mut Vec<(FightActorRef, FightActorView, bool)>| {
+                if highest_life {
+                    let (tx, tz, vis) = if use_live_candidate_positions {
+                        (target.x_q32, target.z_q32, target.visibility)
+                    } else {
+                        (
+                            target.query_x_q32,
+                            target.query_z_q32,
+                            target.query_visibility,
+                        )
+                    };
+                    let distance = target_edge_distance_q32(
+                        source.query_x_q32,
+                        source.query_z_q32,
+                        source.radius,
+                        tx,
+                        tz,
+                        target.radius,
+                    );
+                    let in_range = self.reaches_hidden(source.owner, vis)
+                        && distance >= min_range_q32
+                        && distance <= max_range_q32;
+                    if in_range {
+                        max_in_range_life = Some(
+                            max_in_range_life.map_or(target.life, |best| best.max(target.life)),
+                        );
+                    }
+                    priority_candidates.push((candidate, target, in_range));
+                } else {
+                    score_one(candidate, target, nearest, scoring);
+                }
+            };
 
         let admits = |candidate: FightActorRef, target: FightActorView| -> bool {
             let (candidate_alive, candidate_targetable) = if use_live_candidate_positions {
@@ -1722,7 +1791,13 @@ impl Simulation {
                     {
                         return;
                     }
-                    score_one(candidate, target, &mut nearest, &mut scoring);
+                    accept(
+                        candidate,
+                        target,
+                        &mut nearest,
+                        &mut scoring,
+                        &mut scratch.priority_candidates,
+                    );
                 });
             }
         } else {
@@ -1779,6 +1854,20 @@ impl Simulation {
                     if !admits(candidate, target) {
                         continue;
                     }
+                    accept(
+                        candidate,
+                        target,
+                        &mut nearest,
+                        &mut scoring,
+                        &mut scratch.priority_candidates,
+                    );
+                }
+            }
+        }
+
+        if highest_life {
+            for &(candidate, target, in_range) in &scratch.priority_candidates {
+                if max_in_range_life.is_none_or(|best| in_range && target.life == best) {
                     score_one(candidate, target, &mut nearest, &mut scoring);
                 }
             }
@@ -2044,10 +2133,15 @@ impl Simulation {
         let source = &self.actors[&actor_id];
         let skill = self.skill(skill_ref);
         let attack = self.skill_rules(skill_ref);
-        let targets = self
+        let attacker = self
             .skill_attacker(skill_ref)
-            .map(|attacker| attacker.targets)
             .ok_or_else(|| Error::new("a grouped skill's owner is absent"))?;
+        let targets = attacker.targets;
+        let score_offset = attacker.score_offset;
+        let highest_life = attacker.target_priority
+            == Some(mechcore_document::pack_rules::TargetPriority::HighestLife);
+        let min_range = attacker.min_range;
+        let slot_range = self.slot_attack_range(skill_ref, Some(slot));
         let mut shared_candidates = BTreeMap::<u32, Vec<FightActorRef>>::new();
         for &target in &held {
             if let Some(view) = self.fight_actor(target) {
@@ -2062,10 +2156,13 @@ impl Simulation {
             source.target_query_z_q32,
             source.rules.collision_radius(),
             rotation,
-            attack.min_range(),
-            self.slot_attack_range(skill_ref, Some(slot)),
+            min_range,
+            slot_range,
             window,
-        );
+        )
+        .with_score_offset(score_offset);
+        let min_range_q32 = space_to_q32(min_range);
+        let max_range_q32 = space_to_q32(slot_range);
         let select = |shared: bool| {
             let candidates = if shared {
                 &shared_candidates
@@ -2073,6 +2170,8 @@ impl Simulation {
                 self.opponent_actor_order(targets)
             };
             let mut scoring = Scoring::default();
+            let mut collected = Vec::new();
+            let mut max_in_range_life: Option<i64> = None;
             for (&team, candidates) in candidates {
                 if team == source.placement.team {
                     continue;
@@ -2092,7 +2191,34 @@ impl Simulation {
                     {
                         continue;
                     }
-                    scoring.consider_target(&scorer, candidate, target, true);
+                    if highest_life {
+                        let distance = target_edge_distance_q32(
+                            source.target_query_x_q32,
+                            source.target_query_z_q32,
+                            source.rules.collision_radius(),
+                            target.x_q32,
+                            target.z_q32,
+                            target.radius,
+                        );
+                        let in_range = self.reaches_hidden(skill_ref.owner, target.visibility)
+                            && distance >= min_range_q32
+                            && distance <= max_range_q32;
+                        if in_range {
+                            max_in_range_life = Some(
+                                max_in_range_life.map_or(target.life, |best| best.max(target.life)),
+                            );
+                        }
+                        collected.push((candidate, target, in_range));
+                    } else {
+                        scoring.consider_target(&scorer, candidate, target, true);
+                    }
+                }
+            }
+            if highest_life {
+                for (candidate, target, in_range) in collected {
+                    if max_in_range_life.is_none_or(|best| in_range && target.life == best) {
+                        scoring.consider_target(&scorer, candidate, target, true);
+                    }
                 }
             }
             scoring.chosen(|next| self.slot_actor_in_attack_range(skill_ref, Some(slot), next))

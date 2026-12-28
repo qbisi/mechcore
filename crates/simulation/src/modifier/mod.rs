@@ -27,7 +27,10 @@ use crate::{
     rules::UnitConfig,
 };
 
-use effects::CompiledStatModifier;
+use effects::{
+    CompiledFormationRvo, CompiledStatModifier, CompiledSweepOverride, CompiledTargetingRule,
+};
+pub(crate) use effects::{CompiledSweepOverride as SweepOverrideSpec, UnitRuntimeTraits};
 
 /// Overlay source tag written by unit technologies, equipments, specialists,
 /// chain facility upgrades, and facility actions.
@@ -36,12 +39,21 @@ pub(crate) const MODIFIER_SOURCE: &str = "Modifier";
 /// Overlay source tag written by side-wide allied-aura equipment modifiers.
 pub(crate) const RELATED_SOURCE: &str = "RelatedEquipment";
 
+#[derive(Debug, Clone, Default)]
+struct CompiledTechnologyBody {
+    stat_modifiers: Vec<CompiledStatModifier>,
+    targeting_rules: Vec<CompiledTargetingRule>,
+    sweep_overrides: Vec<CompiledSweepOverride>,
+    formation_rvo: Option<CompiledFormationRvo>,
+    free_redeploy: bool,
+}
+
 #[derive(Debug, Clone)]
 struct CompiledTechnology {
     unit_slug: String,
     #[cfg(all(test, feature = "mechabellum-tests"))]
     tech_slug: String,
-    outcome: std::result::Result<Vec<CompiledStatModifier>, String>,
+    outcome: std::result::Result<CompiledTechnologyBody, String>,
 }
 
 #[derive(Debug, Clone)]
@@ -55,6 +67,9 @@ struct AlliedAura {
 struct CompiledEquipmentBody {
     self_modifiers: Vec<(Option<EffectCondition>, CompiledStatModifier)>,
     allied_auras: Vec<AlliedAura>,
+    targeting_rules: Vec<CompiledTargetingRule>,
+    sweep_overrides: Vec<CompiledSweepOverride>,
+    formation_rvo: Option<CompiledFormationRvo>,
     free_redeploy: bool,
 }
 
@@ -128,7 +143,7 @@ impl ModifierTable {
                          which is not enabled in this simulator stage"
                     ))
                 } else {
-                    compile_effect_list(
+                    compile_technology_effects(
                         &format!("technology {unit_slug}.{tech_slug}"),
                         &tech.effects,
                     )
@@ -281,14 +296,18 @@ impl ModifierTable {
     }
 
     /// Evaluates researched technologies belonging to `unit_slug` at `level`,
-    /// appending overlay entries and updating `unit_exp_rate`.
+    /// appending overlay entries, updating `unit_exp_rate`, and populating
+    /// side-table runtime `traits`.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn apply_technologies(
         &self,
         tech_ids: &[i32],
         unit_slug: &str,
+        rules: &UnitConfig,
         level: i64,
         out: &mut Vec<(Channel, Entry)>,
         unit_exp_rate: &mut ExperienceRate,
+        traits: &mut UnitRuntimeTraits,
     ) -> Result<()> {
         for &tech_id in tech_ids {
             let Some(entry) = self.technologies.get(&tech_id) else {
@@ -299,10 +318,19 @@ impl ModifierTable {
             if entry.unit_slug != unit_slug {
                 continue;
             }
-            let modifiers = entry.outcome.as_ref().map_err(Error::new)?;
+            let body = entry.outcome.as_ref().map_err(Error::new)?;
             let mut raw = Vec::new();
-            for modifier in modifiers {
+            for modifier in &body.stat_modifiers {
                 modifier.evaluate(level, &mut raw, unit_exp_rate);
+            }
+            for rule in &body.targeting_rules {
+                rule.evaluate(rules, &mut raw, traits)?;
+            }
+            for &sweep in &body.sweep_overrides {
+                traits.apply_sweep_override(sweep);
+            }
+            if let Some(rvo) = body.formation_rvo {
+                traits.set_formation_rvo(rvo)?;
             }
             out.extend(raw.into_iter().map(|(channel, index, correction)| {
                 (
@@ -320,7 +348,8 @@ impl ModifierTable {
 
     /// Evaluates worn equipments for a unit matching `rules` at `level`,
     /// gating conditional modifiers on `same_type_count`, appending overlay
-    /// entries, and updating `exp_rate`.
+    /// entries, updating `exp_rate`, and populating side-table runtime `traits`.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn apply_equipments(
         &self,
         equip_ids: &[i32],
@@ -329,6 +358,7 @@ impl ModifierTable {
         level: i64,
         out: &mut Vec<(Channel, Entry)>,
         exp_rate: &mut ExperienceRate,
+        traits: &mut UnitRuntimeTraits,
     ) -> Result<()> {
         let category = rules.category();
         for &equip_id in equip_ids {
@@ -350,6 +380,15 @@ impl ModifierTable {
                 if condition_holds(condition.as_ref(), same_type_count) {
                     modifier.evaluate(level, &mut raw, exp_rate);
                 }
+            }
+            for rule in &body.targeting_rules {
+                rule.evaluate(rules, &mut raw, traits)?;
+            }
+            for &sweep in &body.sweep_overrides {
+                traits.apply_sweep_override(sweep);
+            }
+            if let Some(rvo) = body.formation_rvo {
+                traits.set_formation_rvo(rvo)?;
             }
             out.extend(raw.into_iter().map(|(channel, index, correction)| {
                 (
@@ -581,6 +620,21 @@ fn compile_specialist_effects(
                     body.unit_modifiers.push(compiled.modifier);
                 }
             }
+            Effect::TargetingRule(_) => {
+                return Err(format!(
+                    "{who} uses targeting_rule effect, which is not enabled on specialists"
+                ));
+            }
+            Effect::SweepOverride(_) => {
+                return Err(format!(
+                    "{who} uses sweep_override effect, which is not enabled on specialists"
+                ));
+            }
+            Effect::FormationRvo(_) => {
+                return Err(format!(
+                    "{who} uses formation_rvo effect, which is not enabled on specialists"
+                ));
+            }
             Effect::DeploymentTrait { .. } => {
                 return Err(format!(
                     "{who} uses deployment_trait effect, which is not enabled in this simulator stage"
@@ -630,6 +684,73 @@ fn compile_equipment_effects(
                         modifier: compiled.modifier,
                     });
                 }
+            }
+            Effect::TargetingRule(rule) => {
+                let compiled = CompiledTargetingRule::compile(rule)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                body.targeting_rules.push(compiled);
+            }
+            Effect::SweepOverride(sweep) => {
+                let compiled = CompiledSweepOverride::compile(sweep)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                body.sweep_overrides.push(compiled);
+            }
+            Effect::FormationRvo(rvo) => {
+                if body.formation_rvo.is_some() {
+                    return Err(format!(
+                        "{who}: duplicate formation_rvo effect on the same equipment"
+                    ));
+                }
+                let compiled = CompiledFormationRvo::compile(rvo)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                body.formation_rvo = Some(compiled);
+            }
+            Effect::DeploymentTrait {
+                trait_kind: DeploymentTraitKind::FreeRedeploy,
+            } => {
+                body.free_redeploy = true;
+            }
+        }
+    }
+    Ok(body)
+}
+
+fn compile_technology_effects(
+    who: &str,
+    effects: &[Effect],
+) -> std::result::Result<CompiledTechnologyBody, String> {
+    if effects.is_empty() {
+        return Err(format!(
+            "{who} has no supported effects in this simulator stage"
+        ));
+    }
+    let mut body = CompiledTechnologyBody::default();
+    for effect in effects {
+        match effect {
+            Effect::StatModifiers(stats) => {
+                let modifier = CompiledStatModifier::compile(stats)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                body.stat_modifiers.push(modifier);
+            }
+            Effect::TargetingRule(rule) => {
+                let compiled = CompiledTargetingRule::compile(rule)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                body.targeting_rules.push(compiled);
+            }
+            Effect::SweepOverride(sweep) => {
+                let compiled = CompiledSweepOverride::compile(sweep)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                body.sweep_overrides.push(compiled);
+            }
+            Effect::FormationRvo(rvo) => {
+                if body.formation_rvo.is_some() {
+                    return Err(format!(
+                        "{who}: duplicate formation_rvo effect on the same technology"
+                    ));
+                }
+                let compiled = CompiledFormationRvo::compile(rvo)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                body.formation_rvo = Some(compiled);
             }
             Effect::DeploymentTrait {
                 trait_kind: DeploymentTraitKind::FreeRedeploy,
@@ -684,6 +805,21 @@ fn compile_effect_list(
                     .map_err(|reason| format!("{who}: {reason}"))?;
                 compiled.push(modifier);
             }
+            Effect::TargetingRule(_) => {
+                return Err(format!(
+                    "{who} uses targeting_rule effect, which is not enabled on facility actions"
+                ));
+            }
+            Effect::SweepOverride(_) => {
+                return Err(format!(
+                    "{who} uses sweep_override effect, which is not enabled on facility actions"
+                ));
+            }
+            Effect::FormationRvo(_) => {
+                return Err(format!(
+                    "{who} uses formation_rvo effect, which is not enabled on facility actions"
+                ));
+            }
             Effect::DeploymentTrait { .. } => {
                 return Err(format!(
                     "{who} uses deployment_trait effect, which is not enabled in this simulator stage"
@@ -730,6 +866,7 @@ mod tests {
         // + defense_boost (+12% life) + jump_thruster (+4m/s speed + free_redeploy no-op).
         let mut sniper_entries = Vec::new();
         let mut exp = ExperienceRate::default();
+        let mut traits = super::UnitRuntimeTraits::default();
         sim.modifiers
             .apply_specialists(
                 &[elite_sniper, tactical, supply, attack_boost, defense_boost],
@@ -747,6 +884,7 @@ mod tests {
                 1,
                 &mut sniper_entries,
                 &mut exp,
+                &mut traits,
             )
             .unwrap();
         let buffed_sniper = Stats::corrected(sniper, 1, &sniper_entries).unwrap();
@@ -826,11 +964,20 @@ mod tests {
         let mut active = Vec::new();
         let mut inactive = Vec::new();
         let mut exp = ExperienceRate::default();
+        let mut traits = super::UnitRuntimeTraits::default();
         sim.modifiers
-            .apply_equipments(&[solo_id], 1, sniper, 1, &mut active, &mut exp)
+            .apply_equipments(&[solo_id], 1, sniper, 1, &mut active, &mut exp, &mut traits)
             .unwrap();
         sim.modifiers
-            .apply_equipments(&[solo_id], 2, sniper, 1, &mut inactive, &mut exp)
+            .apply_equipments(
+                &[solo_id],
+                2,
+                sniper,
+                1,
+                &mut inactive,
+                &mut exp,
+                &mut traits,
+            )
             .unwrap();
         assert!(Stats::corrected(sniper, 1, &active).unwrap().max_life() > base_life);
         assert_eq!(
@@ -1062,9 +1209,18 @@ mod tests {
         );
         let mut entries = Vec::new();
         let mut exp = ExperienceRate::default();
+        let mut traits = super::UnitRuntimeTraits::default();
         assert!(
             sim.modifiers
-                .apply_equipments(&[equip_id], 1, sniper, 1, &mut entries, &mut exp)
+                .apply_equipments(
+                    &[equip_id],
+                    1,
+                    sniper,
+                    1,
+                    &mut entries,
+                    &mut exp,
+                    &mut traits,
+                )
                 .unwrap_err()
                 .to_string()
                 .contains("deferred")
@@ -1076,5 +1232,706 @@ mod tests {
                 .to_string()
                 .contains("deferred")
         );
+    }
+
+    fn load_reference_pack() -> ModPack {
+        static REFERENCE_PACK: std::sync::OnceLock<ModPack> = std::sync::OnceLock::new();
+        REFERENCE_PACK
+            .get_or_init(|| {
+                let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+                ModPack::load(pack_dir).expect("load reference pack")
+            })
+            .clone()
+    }
+
+    fn insert_tech(pack: &mut ModPack, unit: &str, slug: &str, effects: Vec<pack_rules::Effect>) {
+        std::sync::Arc::make_mut(&mut pack.rules)
+            .units
+            .get_mut(unit)
+            .unwrap()
+            .technologies
+            .insert(
+                slug.to_owned(),
+                pack_rules::TechSpec {
+                    supply: 200,
+                    emp_immune: false,
+                    deferred: false,
+                    init_order: None,
+                    effects,
+                },
+            );
+    }
+
+    #[test]
+    fn reference_targeting_rule_air_toggle_and_keep_work() {
+        let mut pack = load_reference_pack();
+        let toggle = vec![pack_rules::Effect::TargetingRule(
+            pack_rules::TargetingRuleEffect {
+                toggle_air_attack: true,
+                ..pack_rules::TargetingRuleEffect::default()
+            },
+        )];
+        insert_tech(&mut pack, "guardian", "aa_toggle", toggle.clone());
+        insert_tech(&mut pack, "sniper", "ground_only_toggle", toggle);
+        std::sync::Arc::make_mut(&mut pack.rules).equipments.insert(
+            "ranged_aa_keep".to_owned(),
+            pack_rules::EquipmentSpec {
+                card: None,
+                filter: Some(pack_rules::UnitFilter {
+                    attack_kind: Some(pack_rules::AttackKind::Ranged),
+                    ..pack_rules::UnitFilter::default()
+                }),
+                deferred: false,
+                effects: vec![pack_rules::Effect::TargetingRule(
+                    pack_rules::TargetingRuleEffect {
+                        skill_scope: Some(pack_rules::EffectSkillScope::Main),
+                        toggle_air_attack: true,
+                        keep_air_attack: true,
+                        ..pack_rules::TargetingRuleEffect::default()
+                    },
+                )],
+            },
+        );
+
+        let sim = SimulationCatalog::from_pack(&pack).expect("pack compiles");
+        let aa_tech = sim
+            .document
+            .ids
+            .technology_id("guardian", "aa_toggle")
+            .unwrap();
+        let no_air_tech = sim
+            .document
+            .ids
+            .technology_id("sniper", "ground_only_toggle")
+            .unwrap();
+        let aa_equip = sim.document.ids.equipments["ranged_aa_keep"];
+
+        let hits_air = |unit_slug: &str, techs: &[i32], equips: &[i32]| {
+            let unit = sim.config.units.get(unit_slug).unwrap();
+            let (mut entries, mut exp, mut traits) = (
+                Vec::new(),
+                ExperienceRate::default(),
+                super::UnitRuntimeTraits::default(),
+            );
+            sim.modifiers
+                .apply_technologies(
+                    techs,
+                    unit_slug,
+                    unit,
+                    1,
+                    &mut entries,
+                    &mut exp,
+                    &mut traits,
+                )
+                .unwrap();
+            sim.modifiers
+                .apply_equipments(equips, 1, unit, 1, &mut entries, &mut exp, &mut traits)
+                .unwrap();
+            Stats::corrected(unit, 1, &entries)
+                .unwrap()
+                .targets(unit.attack.targets)
+                .air
+        };
+
+        assert!(hits_air("guardian", &[aa_tech], &[]));
+        assert!(!hits_air("sniper", &[no_air_tech], &[]));
+        assert!(hits_air("sniper", &[no_air_tech], &[aa_equip]));
+        assert!(!hits_air("brawler", &[], &[aa_equip]));
+    }
+
+    #[test]
+    fn reference_targeting_rule_domain_bias_favors_air_target() {
+        use mechcore_mcfr::Recording;
+
+        let mut pack = load_reference_pack();
+        insert_tech(
+            &mut pack,
+            "sniper",
+            "air_focus",
+            vec![pack_rules::Effect::TargetingRule(
+                pack_rules::TargetingRuleEffect {
+                    air_range_add: Some(30.0),
+                    air_score_offset: Some(-30.0),
+                    air_damage_rate: Some(0.9),
+                    ..pack_rules::TargetingRuleEffect::default()
+                },
+            )],
+        );
+        let sim = SimulationCatalog::from_pack(&pack).expect("pack compiles");
+        let sniper = sim.config.units.get("sniper").unwrap();
+        let air_focus = sim
+            .document
+            .ids
+            .technology_id("sniper", "air_focus")
+            .unwrap();
+        let mut entries = Vec::new();
+        let mut exp = ExperienceRate::default();
+        let mut traits = super::UnitRuntimeTraits::default();
+        sim.modifiers
+            .apply_technologies(
+                &[air_focus],
+                "sniper",
+                sniper,
+                1,
+                &mut entries,
+                &mut exp,
+                &mut traits,
+            )
+            .unwrap();
+        let focused = Stats::corrected(sniper, 1, &entries).unwrap();
+        let base_sniper = Stats::at_level(sniper, 1).unwrap();
+        assert_eq!(
+            focused.attack_range_against(UnitDomain::Air),
+            base_sniper.attack_range_against(UnitDomain::Air) + 30_000
+        );
+        assert_eq!(focused.score_offset_for(UnitDomain::Air), 30_000);
+        assert_eq!(focused.score_offset_for(UnitDomain::Ground), 0);
+        let air_rate_q32 = pack_rules::decimal_to_q32_trunc(0.9).unwrap();
+        let expected_air_damage = super::effects::fixed_to(
+            (1_i64 << 32) + air_rate_q32,
+            base_sniper.attack_damage_against(UnitDomain::Air),
+        );
+        assert_eq!(
+            focused.attack_damage_against(UnitDomain::Air),
+            expected_air_damage
+        );
+
+        let locked_domain = |tech_line: &str| {
+            let yaml = format!(
+                "kind: layout\nround: 1\nseed: 42\nblue:\n{tech_line}  units: [{{name: sniper, index: 0, position: {{x: 0, y: -70}}}}]\nred:\n  units:\n  - {{name: brawler, index: 0, position: {{x: 35, y: -45}}}}\n  - {{name: gunship, index: 1, position: {{x: -30, y: -65}}}}\n"
+            );
+            let rec = crate::simulate(
+                &sim,
+                &sim.document.parse_layout_yaml(yaml.as_bytes()).unwrap(),
+                crate::Record::Memory,
+                &crate::SimulationOptions::default(),
+            )
+            .unwrap()
+            .recording
+            .unwrap();
+            let s1 = rec.state(1).unwrap();
+            let unit = s1.live_units.iter().find(|u| u.team_id == 0).unwrap();
+            let lock_id = unit.skills[0]
+                .enabled
+                .as_ref()
+                .unwrap()
+                .lock_target
+                .unwrap()
+                .id;
+            s1.live_units
+                .iter()
+                .find(|u| u.unit_id == lock_id)
+                .unwrap()
+                .domain
+        };
+        assert_eq!(locked_domain(""), mechcore_mcfr::Domain::Ground);
+        assert_eq!(
+            locked_domain("  techs: {sniper: [air_focus]}\n"),
+            mechcore_mcfr::Domain::Air
+        );
+    }
+
+    #[test]
+    fn reference_highest_life_priority_selects_highest_hp() {
+        use mechcore_mcfr::Recording;
+
+        let mut pack = load_reference_pack();
+        insert_tech(
+            &mut pack,
+            "sniper",
+            "heavy_lock",
+            vec![pack_rules::Effect::TargetingRule(
+                pack_rules::TargetingRuleEffect {
+                    priority: Some(pack_rules::TargetPriority::HighestLife),
+                    ..pack_rules::TargetingRuleEffect::default()
+                },
+            )],
+        );
+        let sim = SimulationCatalog::from_pack(&pack).expect("pack compiles");
+        let base_yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]
+red:
+  units:
+  - {name: trooper, index: 0, position: {x: 5, y: -20}}
+  - {name: guardian, index: 1, position: {x: 0, y: -60}}
+";
+        let prio_yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs: {sniper: [heavy_lock]}
+  units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]
+red:
+  units:
+  - {name: trooper, index: 0, position: {x: 5, y: -20}}
+  - {name: guardian, index: 1, position: {x: 0, y: -60}}
+";
+        let base_rec = crate::simulate(
+            &sim,
+            &sim.document.parse_layout_yaml(base_yaml).unwrap(),
+            crate::Record::Memory,
+            &crate::SimulationOptions::default(),
+        )
+        .unwrap()
+        .recording
+        .unwrap();
+        let prio_rec = crate::simulate(
+            &sim,
+            &sim.document.parse_layout_yaml(prio_yaml).unwrap(),
+            crate::Record::Memory,
+            &crate::SimulationOptions::default(),
+        )
+        .unwrap()
+        .recording
+        .unwrap();
+
+        let locked_max_life = |rec: &mechcore_mcfr::MemoryRecording| {
+            let s1 = rec.state(1).unwrap();
+            let sniper_unit = s1.live_units.iter().find(|u| u.team_id == 0).unwrap();
+            let lock_id = sniper_unit.skills[0]
+                .enabled
+                .as_ref()
+                .unwrap()
+                .lock_target
+                .unwrap()
+                .id;
+            s1.live_units
+                .iter()
+                .find(|u| u.unit_id == lock_id)
+                .unwrap()
+                .life
+                .maximum
+        };
+        assert_eq!(locked_max_life(&base_rec), 200);
+        assert_eq!(locked_max_life(&prio_rec), 25_000);
+    }
+
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn reference_highest_life_priority_matches_parallel_prepared_search() {
+        use mechcore_mcfr::Recording;
+
+        let mut pack = load_reference_pack();
+        insert_tech(
+            &mut pack,
+            "sniper",
+            "heavy_lock",
+            vec![pack_rules::Effect::TargetingRule(
+                pack_rules::TargetingRuleEffect {
+                    priority: Some(pack_rules::TargetPriority::HighestLife),
+                    ..pack_rules::TargetingRuleEffect::default()
+                },
+            )],
+        );
+        let sim = SimulationCatalog::from_pack(&pack).expect("pack compiles");
+        // 5 blue trooper squads (60) + 5 red trooper squads (60) + 1 red guardian = 121
+        // ordinary searchers (>= PREPARED_SEARCH_MIN_TASKS = 48) alongside the live-path
+        // HighestLife sniper, exercising parallel prepared search vs Serial parity.
+        let yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs: {sniper: [heavy_lock]}
+  units:
+  - {name: sniper, index: 0, position: {x: 0, y: -60}}
+  - {name: trooper, index: 1, position: {x: -105, y: -20}}
+  - {name: trooper, index: 2, position: {x: -55, y: -20}}
+  - {name: trooper, index: 3, position: {x: -5, y: -20}}
+  - {name: trooper, index: 4, position: {x: 45, y: -20}}
+  - {name: trooper, index: 5, position: {x: 95, y: -20}}
+red:
+  units:
+  - {name: guardian, index: 0, position: {x: 0, y: -60}}
+  - {name: trooper, index: 1, position: {x: -105, y: -20}}
+  - {name: trooper, index: 2, position: {x: -55, y: -20}}
+  - {name: trooper, index: 3, position: {x: -5, y: -20}}
+  - {name: trooper, index: 4, position: {x: 45, y: -20}}
+  - {name: trooper, index: 5, position: {x: 95, y: -20}}
+";
+        let layout = sim.document.parse_layout_yaml(yaml).unwrap();
+        let serial = crate::simulate(
+            &sim,
+            &layout,
+            crate::Record::Memory,
+            &crate::SimulationOptions {
+                parallelism: crate::Parallelism::Serial,
+                ..crate::SimulationOptions::default()
+            },
+        )
+        .unwrap();
+        let parallel = crate::simulate(
+            &sim,
+            &layout,
+            crate::Record::Hash,
+            &crate::SimulationOptions {
+                parallelism: crate::Parallelism::Adaptive {
+                    active_jobs: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+                    max_threads: 4,
+                },
+                ..crate::SimulationOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(serial.hashes, parallel.hashes);
+
+        let rec = serial.recording.as_ref().unwrap();
+        let s1 = rec.state(1).unwrap();
+        let sniper_type_id = sim.document.ids.units["sniper"];
+        let sniper_unit = s1
+            .live_units
+            .iter()
+            .find(|u| u.team_id == 0 && u.unit_type_id == sniper_type_id)
+            .unwrap();
+        let lock_id = sniper_unit.skills[0]
+            .enabled
+            .as_ref()
+            .unwrap()
+            .lock_target
+            .unwrap()
+            .id;
+        let locked = s1.live_units.iter().find(|u| u.unit_id == lock_id).unwrap();
+        assert_eq!(locked.life.maximum, 25_000);
+    }
+
+    #[test]
+    fn reference_burst_siege_overrides_and_free_redeploy_tech_work() {
+        use mechcore_mcfr::{EventPayload, Recording};
+
+        let mut pack = load_reference_pack();
+        insert_tech(
+            &mut pack,
+            "sniper",
+            "volley_siege",
+            vec![
+                pack_rules::Effect::StatModifiers(pack_rules::StatModifiersEffect {
+                    min_attack_range_add: Some(pack_rules::ScalarOrByLevel::Scalar(40.0)),
+                    projectile_count_add: Some(pack_rules::ScalarOrByLevel::Scalar(2)),
+                    projectile_release_interval_add: Some(pack_rules::ScalarOrByLevel::Scalar(
+                        -0.1,
+                    )),
+                    projectile_scatter_radius_add: Some(pack_rules::ScalarOrByLevel::Scalar(4.0)),
+                    projectile_speed_add: Some(pack_rules::ScalarOrByLevel::Scalar(-100.0)),
+                    ..pack_rules::StatModifiersEffect::default()
+                }),
+                pack_rules::Effect::TargetingRule(pack_rules::TargetingRuleEffect {
+                    inverse_lock_target: true,
+                    ..pack_rules::TargetingRuleEffect::default()
+                }),
+            ],
+        );
+        let sim = SimulationCatalog::from_pack(&pack).expect("pack compiles");
+
+        let volley_yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs: {sniper: [volley_siege]}
+  units: [{name: sniper, index: 0, position: {x: 0, y: -60}}]
+red:
+  units: [{name: guardian, index: 0, position: {x: 0, y: -60}}]
+";
+        let rec = crate::simulate(
+            &sim,
+            &sim.document.parse_layout_yaml(volley_yaml).unwrap(),
+            crate::Record::Memory,
+            &crate::SimulationOptions::default(),
+        )
+        .unwrap()
+        .recording
+        .unwrap();
+        let mut release_ticks = Vec::new();
+        for tick in 1..=rec.terminal_tick() {
+            for ev in &rec.events(tick).unwrap().events {
+                if matches!(ev.payload, EventPayload::ProjectileReleased { .. })
+                    && ev.source_team_id == Some(0)
+                {
+                    release_ticks.push(tick);
+                }
+            }
+        }
+        assert!(
+            release_ticks.len() >= 3,
+            "expected at least one 3-shot burst"
+        );
+        assert_eq!(release_ticks[1] - release_ticks[0], 2);
+        assert_eq!(release_ticks[2] - release_ticks[1], 2);
+
+        let gunship = sim.config.units.get("gunship").unwrap();
+        let afterburner = sim
+            .document
+            .ids
+            .technology_id("gunship", "afterburner")
+            .unwrap();
+        let mut entries = Vec::new();
+        let mut exp = ExperienceRate::default();
+        let mut traits = super::UnitRuntimeTraits::default();
+        sim.modifiers
+            .apply_technologies(
+                &[afterburner],
+                "gunship",
+                gunship,
+                1,
+                &mut entries,
+                &mut exp,
+                &mut traits,
+            )
+            .unwrap();
+        assert_eq!(
+            Stats::corrected(gunship, 1, &entries)
+                .unwrap()
+                .move_speed_q32(),
+            Stats::at_level(gunship, 1).unwrap().move_speed_q32() + (5_i64 << 32)
+        );
+    }
+
+    #[test]
+    fn reference_weapon_override_bounds_fail_closed() {
+        let mut pack = load_reference_pack();
+        insert_tech(
+            &mut pack,
+            "sniper",
+            "bad_speed",
+            vec![pack_rules::Effect::StatModifiers(
+                pack_rules::StatModifiersEffect {
+                    projectile_speed_add: Some(pack_rules::ScalarOrByLevel::Scalar(-500.0)),
+                    ..pack_rules::StatModifiersEffect::default()
+                },
+            )],
+        );
+        insert_tech(
+            &mut pack,
+            "sniper",
+            "bad_count",
+            vec![pack_rules::Effect::StatModifiers(
+                pack_rules::StatModifiersEffect {
+                    projectile_count_add: Some(pack_rules::ScalarOrByLevel::Scalar(-1)),
+                    ..pack_rules::StatModifiersEffect::default()
+                },
+            )],
+        );
+        insert_tech(
+            &mut pack,
+            "sniper",
+            "bad_sub_cm_scatter",
+            vec![pack_rules::Effect::StatModifiers(
+                pack_rules::StatModifiersEffect {
+                    projectile_scatter_radius_add: Some(pack_rules::ScalarOrByLevel::Scalar(0.005)),
+                    ..pack_rules::StatModifiersEffect::default()
+                },
+            )],
+        );
+        insert_tech(
+            &mut pack,
+            "sniper",
+            "bad_min_range",
+            vec![pack_rules::Effect::StatModifiers(
+                pack_rules::StatModifiersEffect {
+                    min_attack_range_add: Some(pack_rules::ScalarOrByLevel::Scalar(-1.0)),
+                    ..pack_rules::StatModifiersEffect::default()
+                },
+            )],
+        );
+        insert_tech(
+            &mut pack,
+            "sniper",
+            "bad_huge_count",
+            vec![pack_rules::Effect::StatModifiers(
+                pack_rules::StatModifiersEffect {
+                    projectile_count_add: Some(pack_rules::ScalarOrByLevel::Scalar(i32::MAX)),
+                    ..pack_rules::StatModifiersEffect::default()
+                },
+            )],
+        );
+        let sim = SimulationCatalog::from_pack(&pack).expect("pack compiles");
+        for bad in [
+            "bad_speed",
+            "bad_count",
+            "bad_huge_count",
+            "bad_sub_cm_scatter",
+            "bad_min_range",
+        ] {
+            let yaml = format!(
+                "kind: layout\nround: 1\nseed: 42\nblue:\n  techs: {{sniper: [{bad}]}}\n  units: [{{name: sniper, index: 0, position: {{x: 0, y: -60}}}}]\nred:\n  units: [{{name: guardian, index: 0, position: {{x: 0, y: -60}}}}]\n"
+            );
+            let parsed = sim.document.parse_layout_yaml(yaml.as_bytes()).unwrap();
+            assert!(
+                crate::simulate(
+                    &sim,
+                    &parsed,
+                    crate::Record::Hash,
+                    &crate::SimulationOptions::default()
+                )
+                .is_err(),
+                "expected {bad} to fail closed"
+            );
+        }
+    }
+
+    #[test]
+    fn reference_sweep_override_switches_corridor_and_fails_closed() {
+        use mechcore_mcfr::{EventPayload, Recording};
+
+        let mut pack = load_reference_pack();
+        let guardian_skill = std::sync::Arc::make_mut(&mut pack.rules)
+            .units
+            .get_mut("guardian")
+            .unwrap()
+            .skill_slots
+            .get_mut("main")
+            .unwrap()
+            .skill
+            .as_mut()
+            .unwrap();
+        guardian_skill.delivery = mechcore_document::skills::SkillDelivery::Sweep {
+            perpendicular: true,
+            length: 120,
+            width: 10,
+            sweeps: 1,
+            damage_times: 12,
+            damage_interval: 0.1,
+            damage_delay: 0.0,
+            hit_caps: vec![pack_rules::SweepHitCap {
+                radius: 4.0,
+                hits: 1,
+            }],
+        };
+        insert_tech(
+            &mut pack,
+            "guardian",
+            "line_sweep",
+            vec![pack_rules::Effect::SweepOverride(
+                pack_rules::SweepOverrideEffect {
+                    perpendicular: Some(false),
+                    disable_direction_change: true,
+                    ..pack_rules::SweepOverrideEffect::default()
+                },
+            )],
+        );
+        insert_tech(
+            &mut pack,
+            "sniper",
+            "invalid_sweep",
+            vec![pack_rules::Effect::SweepOverride(
+                pack_rules::SweepOverrideEffect {
+                    perpendicular: Some(false),
+                    ..pack_rules::SweepOverrideEffect::default()
+                },
+            )],
+        );
+        let sim = SimulationCatalog::from_pack(&pack).expect("pack compiles");
+
+        let bad_yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs: {sniper: [invalid_sweep]}
+  units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]
+red:
+  units: [{name: brawler, index: 0, position: {x: 5, y: -55}}]
+";
+        assert!(
+            crate::simulate(
+                &sim,
+                &sim.document.parse_layout_yaml(bad_yaml).unwrap(),
+                crate::Record::Hash,
+                &crate::SimulationOptions::default()
+            )
+            .is_err()
+        );
+
+        let hits_in_first_sweep = |tech_line: &str| {
+            let yaml = format!(
+                "kind: layout\nround: 1\nseed: 42\nblue:\n{tech_line}  units: [{{name: guardian, index: 0, position: {{x: 0, y: -50}}}}]\nred:\n  units:\n  - {{name: sniper, index: 0, position: {{x: 0, y: -20}}}}\n  - {{name: sniper, index: 1, position: {{x: 0, y: -60}}}}\n"
+            );
+            let rec = crate::simulate(
+                &sim,
+                &sim.document.parse_layout_yaml(yaml.as_bytes()).unwrap(),
+                crate::Record::Memory,
+                &crate::SimulationOptions::default(),
+            )
+            .unwrap()
+            .recording
+            .unwrap();
+            let mut hit_targets = std::collections::BTreeSet::new();
+            for tick in 1..=50.min(rec.terminal_tick()) {
+                for ev in &rec.events(tick).unwrap().events {
+                    if matches!(ev.payload, EventPayload::Damage { .. })
+                        && ev.source_team_id == Some(0)
+                        && let Some(target) = ev.target
+                    {
+                        hit_targets.insert(target.id);
+                    }
+                }
+            }
+            hit_targets.len()
+        };
+        assert_eq!(hits_in_first_sweep(""), 1);
+        assert_eq!(
+            hits_in_first_sweep("  techs: {guardian: [line_sweep]}\n"),
+            2
+        );
+    }
+
+    #[test]
+    fn reference_formation_rvo_widens_advancing_squad_and_skips_travelling() {
+        use mechcore_mcfr::Recording;
+
+        let mut pack = load_reference_pack();
+        insert_tech(
+            &mut pack,
+            "trooper",
+            "wide_spacing",
+            vec![pack_rules::Effect::FormationRvo(
+                pack_rules::FormationRvoEffect {
+                    move_radius: 6.0,
+                    near_target_threshold: 25.0,
+                },
+            )],
+        );
+        let sim = SimulationCatalog::from_pack(&pack).expect("pack compiles");
+
+        let x_spread = |with_tech: bool, travelling: bool, sample_tick: u32| {
+            let tech_line = if with_tech {
+                "  techs: {trooper: [wide_spacing]}\n"
+            } else {
+                ""
+            };
+            let pos = if travelling {
+                "position: {x: -330, y: 45}, travelling: true"
+            } else {
+                "position: {x: 5, y: -110}"
+            };
+            let yaml = format!(
+                "kind: layout\nround: 2\nseed: 42\nblue:\n{tech_line}  units: [{{name: trooper, index: 0, {pos}}}]\nred:\n  units: [{{name: brawler, index: 0, position: {{x: 5, y: -115}}}}]\n"
+            );
+            let rec = crate::simulate(
+                &sim,
+                &sim.document.parse_layout_yaml(yaml.as_bytes()).unwrap(),
+                crate::Record::Memory,
+                &crate::SimulationOptions::default(),
+            )
+            .unwrap()
+            .recording
+            .unwrap();
+            let state = rec.state(sample_tick.min(rec.terminal_tick())).unwrap();
+            let xs: Vec<i64> = state
+                .live_units
+                .iter()
+                .filter(|u| u.team_id == 0)
+                .map(|u| u.position.x)
+                .collect();
+            *xs.iter().max().unwrap() - *xs.iter().min().unwrap()
+        };
+
+        let base_spread = x_spread(false, false, 60);
+        let wide_spread = x_spread(true, false, 60);
+        assert!(
+            wide_spread > base_spread,
+            "expected FormationRvo to widen advancing squad spread ({wide_spread} vs {base_spread})"
+        );
+        assert_eq!(x_spread(true, true, 200), x_spread(false, true, 200));
     }
 }

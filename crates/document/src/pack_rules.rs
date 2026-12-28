@@ -349,11 +349,14 @@ impl PackRules {
             validate_finite_f64("unit.collision_radius", unit.collision_radius)?;
             validate_finite_f64("unit.move_speed", unit.move_speed)?;
             validate_finite_f64("unit.rotate_speed", unit.rotate_speed)?;
-            for tech_slug in unit.technologies.keys() {
+            for (tech_slug, tech) in &unit.technologies {
                 if !is_valid_skill_slug(tech_slug) {
                     return Err(format!(
                         "unit {slug:?} declares invalid technology slug {tech_slug:?}"
                     ));
+                }
+                for effect in &tech.effects {
+                    effect.validate(&format!("unit {slug} technology {tech_slug}"))?;
                 }
             }
         }
@@ -423,6 +426,9 @@ impl PackRules {
             if let Some(filter) = &equip.filter {
                 filter.validate(self, &format!("equipment {slug}"))?;
             }
+            for effect in &equip.effects {
+                effect.validate(&format!("equipment {slug}"))?;
+            }
         }
 
         for (slug, spec) in &self.specialists {
@@ -431,6 +437,9 @@ impl PackRules {
             }
             if let Some(filter) = &spec.filter {
                 filter.validate(self, &format!("specialist {slug}"))?;
+            }
+            for effect in &spec.effects {
+                effect.validate(&format!("specialist {slug}"))?;
             }
         }
 
@@ -455,6 +464,9 @@ impl PackRules {
             if let Some(filter) = &action.filter {
                 filter.validate(self, &format!("facility_action {slug}"))?;
             }
+            for effect in &action.effects {
+                effect.validate(&format!("facility_action {slug}"))?;
+            }
         }
 
         for (slug, upgrade) in &self.facility_upgrades {
@@ -474,6 +486,9 @@ impl PackRules {
                 return Err(format!(
                     "facility upgrade {slug:?} grants_power {power:?} does not exist"
                 ));
+            }
+            for effect in &upgrade.effects {
+                effect.validate(&format!("facility_upgrade {slug}"))?;
             }
         }
 
@@ -1527,9 +1542,102 @@ pub struct StatModifiersEffect {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub splash_range_add: Option<ScalarOrByLevel<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_attack_range_add: Option<ScalarOrByLevel<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projectile_speed_add: Option<ScalarOrByLevel<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projectile_count_add: Option<ScalarOrByLevel<i32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projectile_release_interval_add: Option<ScalarOrByLevel<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projectile_scatter_radius_add: Option<ScalarOrByLevel<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub projectile_life_rate: Option<ScalarOrByLevel<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flank_travel_time_rate: Option<ScalarOrByLevel<f64>>,
+}
+
+/// Target selection priority policy applied by [`TargetingRuleEffect`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TargetPriority {
+    /// Keep only in-range candidates tied for the highest current HP before scoring.
+    HighestLife,
+}
+
+/// Generic targeting, air-attack toggle, domain bias, lock-target inversion,
+/// and target priority modifier (`type: "targeting_rule"`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TargetingRuleEffect {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill_scope: Option<EffectSkillScope>,
+    /// Toggle/invert ability to attack airborne targets.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub toggle_air_attack: bool,
+    /// Alongside `toggle_air_attack`, ensures air-attack capability is kept
+    /// (`+1` contribution) even if another source removes or inverts it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub keep_air_attack: bool,
+    /// Toggle/invert the skill's target-lock behavior.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub inverse_lock_target: bool,
+    /// Flat attack range addition (metres) when targeting airborne units.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub air_range_add: Option<f64>,
+    /// Flat attack range addition (metres) when targeting ground units.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground_range_add: Option<f64>,
+    /// Distance score offset added to airborne candidates (metres; negative
+    /// values reduce score and favor airborne targets, e.g. `-30`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub air_score_offset: Option<f64>,
+    /// Distance score offset added to ground candidates (metres; negative
+    /// values reduce score and favor ground targets, e.g. `-60`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground_score_offset: Option<f64>,
+    /// Additional damage rate applied only against airborne targets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub air_damage_rate: Option<f64>,
+    /// Additional damage rate applied only against ground targets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground_damage_rate: Option<f64>,
+    /// Optional target selection priority mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<TargetPriority>,
+}
+
+/// Generic sweep-corridor geometry and direction override (`type: "sweep_override"`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SweepOverrideEffect {
+    /// Overrides whether the sweep runs perpendicular to the target line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub perpendicular: Option<bool>,
+    /// Reverses sweep direction when `true`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub reverse: bool,
+    /// Disables alternating sweep direction on even/odd attack counts when `true`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub disable_direction_change: bool,
+    /// Flat sweep length addition in metres.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub length_add: f64,
+    /// Flat sweep width addition in metres.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub width_add: f64,
+}
+
+/// Generic dynamic RVO formation spacing and unit-type grouping modifier
+/// (`type: "formation_rvo"`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FormationRvoEffect {
+    /// Avoidance radius (metres) used while advancing beyond `near_target_threshold`.
+    pub move_radius: f64,
+    /// Edge-to-edge target distance threshold (metres) below or equal to which
+    /// the unit reverts to its base inner avoidance radius.
+    pub near_target_threshold: f64,
 }
 
 /// Deployment & global identity trait (`type: "deployment_trait"`).
@@ -1548,10 +1656,162 @@ pub enum DeploymentTraitKind {
 )]
 pub enum Effect {
     StatModifiers(StatModifiersEffect),
+    TargetingRule(TargetingRuleEffect),
+    SweepOverride(SweepOverrideEffect),
+    FormationRvo(FormationRvoEffect),
     DeploymentTrait {
         #[serde(rename = "trait")]
         trait_kind: DeploymentTraitKind,
     },
+}
+
+fn validate_scalar_or_by_level_f64(
+    who: &str,
+    field: &str,
+    src: &ScalarOrByLevel<f64>,
+) -> Result<(), String> {
+    match src {
+        ScalarOrByLevel::Scalar(v) => {
+            decimal_to_q32_trunc(*v).map_err(|e| format!("{who}.{field}: {e}"))?;
+        }
+        ScalarOrByLevel::ByLevel(vs) => {
+            if vs.is_empty() {
+                return Err(format!("{who}.{field}: per-level array must not be empty"));
+            }
+            for v in vs {
+                decimal_to_q32_trunc(*v).map_err(|e| format!("{who}.{field}: {e}"))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+impl StatModifiersEffect {
+    fn validate(&self, who: &str) -> Result<(), String> {
+        for (field, value) in [
+            ("max_life_rate", &self.max_life_rate),
+            ("move_speed_add", &self.move_speed_add),
+            ("exp_rate", &self.exp_rate),
+            ("damage_rate", &self.damage_rate),
+            ("attack_range_add", &self.attack_range_add),
+            ("attack_range_rate", &self.attack_range_rate),
+            ("attack_interval_add", &self.attack_interval_add),
+            ("attack_interval_rate", &self.attack_interval_rate),
+            ("splash_range_add", &self.splash_range_add),
+            ("min_attack_range_add", &self.min_attack_range_add),
+            ("projectile_speed_add", &self.projectile_speed_add),
+            (
+                "projectile_release_interval_add",
+                &self.projectile_release_interval_add,
+            ),
+            (
+                "projectile_scatter_radius_add",
+                &self.projectile_scatter_radius_add,
+            ),
+            ("projectile_life_rate", &self.projectile_life_rate),
+            ("flank_travel_time_rate", &self.flank_travel_time_rate),
+        ] {
+            if let Some(src) = value {
+                validate_scalar_or_by_level_f64(who, field, src)?;
+            }
+        }
+        if let Some(ScalarOrByLevel::ByLevel(vs)) = &self.projectile_count_add
+            && vs.is_empty()
+        {
+            return Err(format!(
+                "{who}.projectile_count_add: per-level array must not be empty"
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl TargetingRuleEffect {
+    fn validate(&self, who: &str) -> Result<(), String> {
+        if self.keep_air_attack && !self.toggle_air_attack {
+            return Err(format!(
+                "{who}: targeting_rule keep_air_attack requires toggle_air_attack: true"
+            ));
+        }
+        if !self.toggle_air_attack
+            && !self.inverse_lock_target
+            && self.air_range_add.is_none()
+            && self.ground_range_add.is_none()
+            && self.air_score_offset.is_none()
+            && self.ground_score_offset.is_none()
+            && self.air_damage_rate.is_none()
+            && self.ground_damage_rate.is_none()
+            && self.priority.is_none()
+        {
+            return Err(format!(
+                "{who}: targeting_rule must specify at least one targeting modification"
+            ));
+        }
+        for (field, value) in [
+            ("air_range_add", self.air_range_add),
+            ("ground_range_add", self.ground_range_add),
+            ("air_score_offset", self.air_score_offset),
+            ("ground_score_offset", self.ground_score_offset),
+            ("air_damage_rate", self.air_damage_rate),
+            ("ground_damage_rate", self.ground_damage_rate),
+        ] {
+            if let Some(v) = value {
+                decimal_to_q32_trunc(v).map_err(|e| format!("{who}.{field}: {e}"))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl SweepOverrideEffect {
+    fn validate(&self, who: &str) -> Result<(), String> {
+        if self.perpendicular.is_none()
+            && !self.reverse
+            && !self.disable_direction_change
+            && self.length_add == 0.0
+            && self.width_add == 0.0
+        {
+            return Err(format!(
+                "{who}: sweep_override must specify at least one sweep modification"
+            ));
+        }
+        decimal_to_q32_trunc(self.length_add).map_err(|e| format!("{who}.length_add: {e}"))?;
+        decimal_to_q32_trunc(self.width_add).map_err(|e| format!("{who}.width_add: {e}"))?;
+        Ok(())
+    }
+}
+
+impl FormationRvoEffect {
+    fn validate(&self, who: &str) -> Result<(), String> {
+        let move_radius_q32 = decimal_to_q32_trunc(self.move_radius)
+            .map_err(|e| format!("{who}.move_radius: {e}"))?;
+        if move_radius_q32 <= 0 {
+            return Err(format!("{who}.move_radius must be > 0"));
+        }
+        let threshold_q32 = decimal_to_q32_trunc(self.near_target_threshold)
+            .map_err(|e| format!("{who}.near_target_threshold: {e}"))?;
+        if threshold_q32 < 0 {
+            return Err(format!("{who}.near_target_threshold must be >= 0"));
+        }
+        Ok(())
+    }
+}
+
+impl Effect {
+    /// Validates finite numeric ranges and structural invariants of an effect.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first violated invariant.
+    pub fn validate(&self, who: &str) -> Result<(), String> {
+        match self {
+            Self::StatModifiers(stats) => stats.validate(who),
+            Self::TargetingRule(rule) => rule.validate(who),
+            Self::SweepOverride(sweep) => sweep.validate(who),
+            Self::FormationRvo(rvo) => rvo.validate(who),
+            Self::DeploymentTrait { .. } => Ok(()),
+        }
+    }
 }
 
 // ============================================================================
@@ -2735,5 +2995,62 @@ pub fn derive_semantic_bindings(rules: &PackRules, ids: &ResolvedIds) -> Semanti
         standing_shield_skill,
         standing_oil_skill,
         default_research_limit: rules.world.default_research_limit,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn effect_primitives_roundtrip_and_validate() {
+        let cases = [
+            r#"{"type":"stat_modifiers","min_attack_range_add":75,"projectile_speed_add":-200,"projectile_count_add":3,"projectile_release_interval_add":0.5,"projectile_scatter_radius_add":29}"#,
+            r#"{"type":"targeting_rule","skill_scope":"main","toggle_air_attack":true,"keep_air_attack":true}"#,
+            r#"{"type":"targeting_rule","air_range_add":30,"air_score_offset":-30,"air_damage_rate":0.9,"inverse_lock_target":true,"priority":"highest_life"}"#,
+            r#"{"type":"sweep_override","perpendicular":false,"reverse":true,"disable_direction_change":true,"length_add":10,"width_add":2}"#,
+            r#"{"type":"formation_rvo","move_radius":3.4,"near_target_threshold":25}"#,
+        ];
+        for raw in cases {
+            let effect: Effect = serde_json::from_str(raw).expect("valid effect JSON");
+            effect.validate("test").expect("effect validates");
+            let encoded = serde_json::to_string(&effect).expect("serialize effect");
+            let decoded: Effect = serde_json::from_str(&encoded).expect("roundtrip effect");
+            assert_eq!(decoded, effect);
+        }
+    }
+
+    #[test]
+    fn effect_validation_rejects_empty_and_out_of_bounds_configs() {
+        let invalid_effects = [
+            Effect::TargetingRule(TargetingRuleEffect::default()),
+            Effect::TargetingRule(TargetingRuleEffect {
+                keep_air_attack: true,
+                ..TargetingRuleEffect::default()
+            }),
+            Effect::SweepOverride(SweepOverrideEffect::default()),
+            Effect::FormationRvo(FormationRvoEffect {
+                move_radius: 0.0,
+                near_target_threshold: 25.0,
+            }),
+            Effect::FormationRvo(FormationRvoEffect {
+                move_radius: 3.4,
+                near_target_threshold: -1.0,
+            }),
+            Effect::StatModifiers(StatModifiersEffect {
+                projectile_count_add: Some(ScalarOrByLevel::ByLevel(Vec::new())),
+                ..StatModifiersEffect::default()
+            }),
+            Effect::StatModifiers(StatModifiersEffect {
+                projectile_speed_add: Some(ScalarOrByLevel::Scalar(f64::NAN)),
+                ..StatModifiersEffect::default()
+            }),
+        ];
+        for effect in invalid_effects {
+            assert!(
+                effect.validate("invalid").is_err(),
+                "expected invalid effect to fail closed: {effect:?}"
+            );
+        }
     }
 }

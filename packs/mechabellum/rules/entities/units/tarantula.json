@@ -54,7 +54,9 @@
   "technologies": {
     "anti_aircraft_ammunition": {
       "supply": 150,
-      "deferred": true
+      "effects": [
+        {"type": "targeting_rule", "skill_scope": "all_skills", "toggle_air_attack": true}
+      ]
     },
     "armor_enhancement": {
       "supply": 100,
