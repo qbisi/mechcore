@@ -191,6 +191,7 @@ mod tests {
                 pack_rules::EquipmentSpec {
                     card: None,
                     filter: None,
+                    deferred: false,
                     effects: vec![
                         pack_rules::Effect::StatModifiers(pack_rules::StatModifiersEffect {
                             max_life_rate: Some(pack_rules::ScalarOrByLevel::Scalar(1.0)),

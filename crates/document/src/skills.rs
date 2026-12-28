@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 use crate::pack_rules::{
-    AttackTargets, AttackTiming, BuffSpec, CombatModifierEffect, DeadFire, Effect, ExplosionDamage,
-    Magazine, PackRules, ResolvedIds, StructureSpec, SweepHitCap, UnitSpec, WeaponArc, WeaponMount,
+    AttackTargets, AttackTiming, BuffSpec, DeadFire, ExplosionDamage, Magazine, PackRules,
+    ResolvedIds, StructureSpec, SweepHitCap, UnitSpec, WeaponArc, WeaponMount,
 };
 
 #[allow(
@@ -1748,8 +1748,8 @@ fn validate_topology(topo: &SlotTopology, ctx: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Validates every unit's inline `skill_slots`, every fortification's inline
-/// `skill_slots`, and technology `sweep_override` slot references.
+/// Validates every unit's inline `skill_slots` and every fortification's
+/// inline `skill_slots`.
 ///
 /// # Errors
 ///
@@ -1759,18 +1759,6 @@ fn validate_topology(topo: &SlotTopology, ctx: &str) -> Result<(), String> {
 pub fn validate_pack_skills(rules: &PackRules) -> Result<(), String> {
     for (unit_slug, unit) in &rules.units {
         validate_unit_slots(unit_slug, unit, rules)?;
-        for (tech_slug, tech) in &unit.technologies {
-            for effect in &tech.effects {
-                if let Effect::CombatModifier(CombatModifierEffect::SweepOverride { slot, .. }) =
-                    effect
-                    && !unit.skill_slots.contains_key(slot)
-                {
-                    return Err(format!(
-                        "technology {unit_slug}.{tech_slug}: unknown `sweep_override.slot` {slot:?}"
-                    ));
-                }
-            }
-        }
     }
 
     for (slug, structure) in &rules.structures {
@@ -2093,7 +2081,6 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::behaviors::{BehaviorSet, FsmMachineSpec};
     use crate::pack::ModPack;
 
     fn reference_rules() -> PackRules {
@@ -2566,93 +2553,6 @@ mod tests {
         );
         let err = validate_pack_skills(&rules).unwrap_err();
         assert!(err.contains("`fog` terrain requires"), "{err}");
-    }
-
-    #[test]
-    fn validates_fsm_slot_bindings_for_gated_and_locked_slots() {
-        let mut rules = reference_rules();
-        let mut gated_slot = sample_slot(
-            10,
-            Some(base_instant_skill(500)),
-            SlotScheduling::FsmControlled,
-            vec![1],
-        );
-        gated_slot.initial_state = SlotInitialState::Gated;
-        rules
-            .units
-            .get_mut("sniper")
-            .unwrap()
-            .skill_slots
-            .insert("punch".to_owned(), gated_slot);
-        validate_pack_skills(&rules).expect("static skill catalog is valid");
-
-        // 0 bound authorizers -> fail-closed.
-        let empty = BehaviorSet::default();
-        let err = empty.compile_for_rules(&rules).unwrap_err();
-        assert!(
-            err.contains("must bind exactly 1 `slot_start_check`"),
-            "{err}"
-        );
-
-        let make_auth = |id: &str| -> FsmMachineSpec {
-            serde_json::from_value(serde_json::json!({
-                "id": id,
-                "bind": { "kind": "slot", "slot": "punch" },
-                "initial": "ready",
-                "states": [{ "name": "ready" }],
-                "transitions": [{
-                    "on": "slot_start_check",
-                    "from": ["ready"],
-                    "actions": [{ "op": "authorize_slot_start" }]
-                }]
-            }))
-            .expect("valid fsm spec")
-        };
-
-        // Exactly 1 authorizer -> succeeds.
-        rules
-            .units
-            .get_mut("sniper")
-            .unwrap()
-            .behaviors
-            .push(make_auth("auth_one"));
-        BehaviorSet::from_rules(&rules)
-            .expect("build")
-            .compile_for_rules(&rules)
-            .expect("single slot_start_check authorizer passes");
-
-        // 2 authorizers -> fail-closed.
-        rules
-            .units
-            .get_mut("sniper")
-            .unwrap()
-            .behaviors
-            .push(make_auth("auth_two"));
-        let err = BehaviorSet::from_rules(&rules)
-            .expect("build")
-            .compile_for_rules(&rules)
-            .unwrap_err();
-        assert!(err.contains("found 2"), "{err}");
-
-        // `locked` slot without any bound FSM -> fail-closed.
-        let mut rules_locked = reference_rules();
-        let mut locked_slot = sample_slot(
-            10,
-            Some(base_instant_skill(300)),
-            SlotScheduling::Independent,
-            vec![1],
-        );
-        locked_slot.initial_state = SlotInitialState::Locked;
-        rules_locked
-            .units
-            .get_mut("sniper")
-            .unwrap()
-            .skill_slots
-            .insert("blade_slot".to_owned(), locked_slot);
-        let err = BehaviorSet::default()
-            .compile_for_rules(&rules_locked)
-            .unwrap_err();
-        assert!(err.contains("requires a bound FSM machine"), "{err}");
     }
 
     #[test]

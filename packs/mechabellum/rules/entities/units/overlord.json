@@ -58,61 +58,16 @@
           ]
         }
       }
-    },
-    "overlord_artillery": {
-      "order": 10,
-      "unlock": {"tech": "overlord_artillery"},
-      "scheduling": {"kind": "independent"},
-      "topology": {
-        "layout": "standalone",
-        "indices": [0, 1],
-        "per_skill": 2,
-        "rotation_speed": 50
-      },
-      "skill": {
-        "targeting": {
-          "targets": {"ground": true, "air": false},
-          "range": 140,
-          "attack_half_angle": 20,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {"interval": 3, "interval_offset": 0.3, "cooling": 0.5}
-        },
-        "delivery": {"type": "projectile", "release_interval": 0.05, "speed": 400},
-        "impact": {"splash_radius": 4.5},
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "by_level",
-                "values": [7000, 14000, 21000, 28000, 35000, 42000, 49000, 56000, 63000]
-              }
-            }
-          ]
-        }
-      }
     }
   },
   "technologies": {
     "armor_enhancement": {
       "supply": 150,
-      "effects": [
-        {
-          "type": "stat_modifiers",
-          "max_life_rate": 0.35,
-          "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]
-        }
-      ]
+      "deferred": true
     },
     "field_maintenance": {
       "supply": 150,
-      "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.3},
-        {"type": "behavior", "template": "auto_recovery", "priority": "tech"}
-      ]
+      "deferred": true
     },
     "high_explosive_ammo": {
       "supply": 200,
@@ -123,7 +78,8 @@
       "effects": [
         {"type": "stat_modifiers", "move_speed_add": 5},
         {"type": "deployment_trait", "trait": "free_redeploy"}
-      ]
+      ],
+      "deferred": true
     },
     "launcher_overload": {
       "supply": 300,
@@ -131,43 +87,15 @@
     },
     "mothership": {
       "supply": 250,
-      "effects": [
-        {
-          "type": "production",
-          "trigger": "periodic",
-          "spec": {
-            "unit": "wasp",
-            "level": 1,
-            "max_batch": 3,
-            "max_alive": 100,
-            "per_time": 5,
-            "appear": "immediate_fx",
-            "start_time": 1,
-            "interval": 32,
-            "frame": "parent",
-            "inherit_technology": true
-          }
-        }
-      ]
+      "deferred": true
     },
-    "overlord_artillery": {"supply": 300},
+    "overlord_artillery": {
+      "supply": 300,
+      "deferred": true
+    },
     "photon_emission": {
       "supply": 300,
-      "effects": [
-        {
-          "type": "buff_trigger",
-          "trigger": "cycle",
-          "targets": ["ally_squads", "other_allies"],
-          "cycle": {"range": 100, "delay": 0.6, "include_target_radius": true},
-          "buff": {
-            "slug": "photon_emission",
-            "duration": 20,
-            "invincible": true,
-            "clear_on_emp": true,
-            "amplify_damage_rate": -0.3
-          }
-        }
-      ]
+      "deferred": true
     },
     "range_enhancement": {
       "supply": 300,

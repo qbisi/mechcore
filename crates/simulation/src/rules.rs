@@ -1882,21 +1882,28 @@ mod tests {
         assert_eq!(mountain_arcs[1].left, Some(10));
         assert_eq!(mountain_arcs[1].right, Some(10));
 
-        let abyss = catalog.rules.units.get("abyss").unwrap();
-        let disintegration = abyss.skill_slots.get("disintegration").unwrap();
-        let disint_arcs = disintegration.topology.arcs.as_ref().unwrap();
-        assert_eq!(disint_arcs.len(), 1);
-        assert_eq!(disint_arcs[0].left, Some(0.0));
-        assert_eq!(disint_arcs[0].right, Some(0.0));
-
-        let disint_attack = attack_config_from_slot_and_skill(
+        let mut locked_slot = catalog
+            .rules
+            .units
+            .get("abyss")
+            .unwrap()
+            .skill_slots
+            .get("main")
+            .unwrap()
+            .clone();
+        locked_slot.topology.arcs = Some(vec![mechcore_document::pack_rules::WeaponArc {
+            default: 0.0,
+            left: Some(0.0),
+            right: Some(0.0),
+        }]);
+        let locked_attack = attack_config_from_slot_and_skill(
             &catalog,
             "abyss",
-            disintegration,
-            disintegration.skill.as_ref().unwrap(),
+            &locked_slot,
+            locked_slot.skill.as_ref().unwrap(),
         )
         .unwrap();
-        let compiled_arcs = disint_attack.weapons.arcs.as_ref().unwrap();
+        let compiled_arcs = locked_attack.weapons.arcs.as_ref().unwrap();
         assert_eq!(compiled_arcs.len(), 1);
         assert_eq!(compiled_arcs[0].default, 0);
         assert_eq!(compiled_arcs[0].left, Some(0));

@@ -59,7 +59,7 @@
   "technologies": {
     "double_burst": {
       "supply": 300,
-      "effects": [{"type": "stat_modifiers", "projectile_count_add": 1}]
+      "deferred": true
     },
     "long_barrel": {
       "supply": 200,

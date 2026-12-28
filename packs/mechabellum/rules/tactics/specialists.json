@@ -11,7 +11,7 @@
     "advanced_missile_device": {
       "card": {"supply": 0},
       "filter": {"non_unit": true},
-      "effects": [{"type": "stat_modifiers", "mine_damage_rate": 2}]
+      "deferred": true
     },
     "advanced_offensive_tactics": {
       "card": {"supply": 350},
@@ -24,7 +24,7 @@
     "advanced_shield_device": {
       "card": {"supply": 0},
       "filter": {"non_unit": true},
-      "effects": [{"type": "stat_modifiers", "shield_energy_rate": 0.4}]
+      "deferred": true
     },
     "advanced_targeting_system": {
       "card": {"supply": 400},

@@ -59,153 +59,28 @@
           ]
         }
       }
-    },
-    "gun_launched_missile": {
-      "order": 10,
-      "unlock": {"tech": "gun_launched_missile"},
-      "scheduling": {"kind": "independent"},
-      "topology": {
-        "layout": "group",
-        "indices": [0, 1],
-        "per_skill": 2,
-        "fusillade": false,
-        "allow_same_target": true,
-        "mount": "mech_body"
-      },
-      "skill": {
-        "targeting": {
-          "targets": {"ground": true, "air": false},
-          "range": 180,
-          "attack_half_angle": 360,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {"interval": 14, "interval_offset": 0.4, "attack_point": 0.12, "backswing": 0.2}
-        },
-        "delivery": {
-          "type": "projectile",
-          "release_interval": 0.12,
-          "speed": 160,
-          "interceptible": true,
-          "max_life": 583200
-        },
-        "impact": {"splash_radius": 15},
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "by_level",
-                "values": [22500, 45000, 67500, 90000, 112500, 135000, 157500, 180000, 202500]
-              }
-            }
-          ]
-        }
-      }
-    },
-    "smoke_bomb": {
-      "order": 20,
-      "unlock": {"tech": "smoke_bomb"},
-      "scheduling": {"kind": "independent"},
-      "topology": {
-        "layout": "group",
-        "indices": [2],
-        "per_skill": 1,
-        "fusillade": false,
-        "allow_same_target": true,
-        "mount": "mech_body"
-      },
-      "skill": {
-        "targeting": {
-          "targets": {"ground": true, "air": false},
-          "min_range": 80,
-          "range": 180,
-          "attack_half_angle": 360,
-          "lock_target": false,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {"interval": 25}
-        },
-        "delivery": {
-          "type": "projectile",
-          "count": 8,
-          "release_interval": 0.2,
-          "speed": 60,
-          "target_offset_radius": 40,
-          "pre_flight_height": 60,
-          "interceptible": true,
-          "max_life": 182250
-        },
-        "impact": {"splash_radius": 18},
-        "effects": {
-          "on_hit": [
-            {
-              "type": "apply_buff",
-              "buff": {
-                "slug": "smoke_range_debuff",
-                "duration": 1,
-                "step_time": 0.5,
-                "attack_range_rate": -0.35,
-                "extra_attack_range_rate": -0.35
-              }
-            },
-            {
-              "type": "spawn_terrain",
-              "kind": "fog",
-              "buff": {
-                "slug": "smoke_range_debuff",
-                "duration": 1,
-                "step_time": 0.5,
-                "attack_range_rate": -0.35,
-                "extra_attack_range_rate": -0.35
-              }
-            }
-          ]
-        }
-      }
     }
   },
   "technologies": {
     "anti_aircraft_ammunition": {
       "supply": 300,
-      "effects": [
-        {"type": "stat_modifiers", "damage_rate": -0.4},
-        {"type": "targeting_rule", "invert_air_attack": true, "skill_scope": "main"}
-      ]
+      "deferred": true
     },
     "extended_range_ammo": {
       "supply": 400,
       "effects": [{"type": "stat_modifiers", "damage_rate": -0.75, "attack_range_add": 160}]
     },
-    "gun_launched_missile": {"supply": 400},
+    "gun_launched_missile": {
+      "supply": 400,
+      "deferred": true
+    },
     "mountain_plating": {
       "supply": 400,
-      "effects": [
-        {
-          "type": "stat_modifiers",
-          "armor_add": [700, 1400, 2100, 2800, 3500, 4200, 4900, 5600, 6300]
-        }
-      ]
+      "deferred": true
     },
     "photon_loop": {
       "supply": 400,
-      "effects": [
-        {
-          "type": "buff_trigger",
-          "trigger": "cycle",
-          "targets": ["self"],
-          "cycle": {"interval": 30},
-          "buff": {
-            "slug": "photon_loop",
-            "duration": 25,
-            "invincible": true,
-            "clear_on_emp": true,
-            "amplify_damage_rate": -0.3
-          }
-        }
-      ]
+      "deferred": true
     },
     "range_enhancement": {
       "supply": 500,
@@ -213,19 +88,11 @@
     },
     "saturation_bombardment": {
       "supply": 500,
-      "effects": [
-        {
-          "type": "stat_modifiers",
-          "attack_interval_rate": 1.2,
-          "splash_range_add": 3,
-          "projectile_count_add": 3,
-          "projectile_release_interval_add": 0.5,
-          "projectile_scatter_radius_add": 29,
-          "projectile_speed_add": -100,
-          "inverse_lock_target": true
-        }
-      ]
+      "deferred": true
     },
-    "smoke_bomb": {"supply": 350}
+    "smoke_bomb": {
+      "supply": 350,
+      "deferred": true
+    }
   }
 }

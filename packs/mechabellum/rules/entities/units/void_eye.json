@@ -53,10 +53,7 @@
   "technologies": {
     "aerial_mode": {
       "supply": 150,
-      "effects": [
-        {"type": "stat_modifiers", "move_speed_add": 3, "attack_range_add": -15},
-        {"type": "behavior", "template": "domain_transition", "skill_scope": "main"}
-      ]
+      "deferred": true
     },
     "charged_shot": {
       "supply": 100,
@@ -64,32 +61,15 @@
     },
     "electromagnetic_armor": {
       "supply": 300,
-      "effects": [
-        {
-          "type": "buff_trigger",
-          "trigger": "on_be_hit",
-          "targets": ["enemies"],
-          "buff": {
-            "slug": "electromagnetic_armor",
-            "duration": 3,
-            "debuff": true,
-            "disable_technology": true,
-            "clear_on_emp": true,
-            "move_speed_rate": -0.4
-          }
-        }
-      ]
+      "deferred": true
     },
     "energy_absorption": {
       "supply": 50,
-      "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.6},
-        {"type": "combat_modifier", "kind": "lifesteal", "multiplier": 0.8, "skill_scope": "main"}
-      ]
+      "deferred": true
     },
     "energy_shield": {
       "supply": 200,
-      "effects": [{"type": "personal_shield", "life_rate": 1}]
+      "deferred": true
     },
     "range_enhancement": {
       "supply": 300,
@@ -97,20 +77,7 @@
     },
     "suppression_shots": {
       "supply": 150,
-      "effects": [
-        {"type": "stat_modifiers", "attack_range_add": 10},
-        {
-          "type": "buff_trigger",
-          "trigger": "on_hit",
-          "cycle": {"attack_kind": "ranged"},
-          "buff": {
-            "slug": "suppression_shots",
-            "duration": 3.5,
-            "clear_on_emp": true,
-            "attack_range_rate": -0.3
-          }
-        }
-      ]
+      "deferred": true
     }
   }
 }

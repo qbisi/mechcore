@@ -51,92 +51,24 @@
           ]
         }
       }
-    },
-    "whirlwind": {
-      "order": 10,
-      "unlock": {"tech": "whirlwind"},
-      "scheduling": {"kind": "transient_preemptive", "preempts": "main"},
-      "topology": {
-        "layout": "single",
-        "indices": []
-      },
-      "policy": {"modifiers": "main_corrected_shared"},
-      "skill": {
-        "targeting": {
-          "targets": {"ground": true, "air": false},
-          "range": 25,
-          "attack_half_angle": 360,
-          "lock_target": true,
-          "quick_switch_target": false,
-          "melee": true,
-          "crosses_shields": true
-        },
-        "cadence": {
-          "timing": {"interval": 1.5, "attack_point": 0.6, "backswing": 0.5},
-          "gate": {"type": "around_enemy_count", "select_radius": 25, "target_count": 2}
-        },
-        "delivery": {"type": "instant"},
-        "impact": {
-          "origin": "self",
-          "splash_radius": 35,
-          "windup_interrupt": "uninterruptible",
-          "retained_reaches_stealth": true,
-          "shield_blocks_center": false
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {"kind": "rate_of_main", "rate": 1.4}
-            }
-          ]
-        }
-      }
     }
   },
   "technologies": {
     "armor_enhancement": {
       "supply": 200,
-      "effects": [
-        {
-          "type": "stat_modifiers",
-          "max_life_rate": 0.5,
-          "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]
-        }
-      ]
+      "deferred": true
     },
     "combat_evolvement": {
       "supply": 150,
-      "effects": [
-        {
-          "type": "buff_trigger",
-          "trigger": "cycle",
-          "targets": ["self"],
-          "buff": {
-            "slug": "combat_evolvement",
-            "duration": "permanent",
-            "step_time": 1,
-            "clear_on_emp": true,
-            "damage_rate": 0.045,
-            "max_life_rate": 0.025,
-            "stacking": {"condition": "periodic_step"}
-          }
-        }
-      ]
+      "deferred": true
     },
     "field_maintenance": {
       "supply": 200,
-      "effects": [{"type": "behavior", "template": "auto_recovery", "priority": "tech"}]
+      "deferred": true
     },
     "final_blitz": {
       "supply": 250,
-      "effects": [
-        {
-          "type": "behavior",
-          "template": "death_explosion",
-          "params": {"damage_basis": "max_life", "multiplier": 1, "radius": 48, "friendly_fire": true}
-        }
-      ]
+      "deferred": true
     },
     "mechanical_rage": {
       "supply": 100,
@@ -144,43 +76,19 @@
     },
     "photon_coating": {
       "supply": 300,
-      "effects": [
-        {
-          "type": "buff_trigger",
-          "trigger": "cycle",
-          "targets": ["self"],
-          "buff": {
-            "slug": "photon_coating",
-            "duration": 30,
-            "invincible": true,
-            "clear_on_emp": true,
-            "amplify_damage_rate": -0.3
-          }
-        }
-      ]
+      "deferred": true
     },
     "power_armor": {
       "supply": 300,
-      "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.25},
-        {
-          "type": "buff_immunity",
-          "ignored_effect_kinds": ["move_speed_rate"]
-        }
-      ]
+      "deferred": true
     },
-    "whirlwind": {"supply": 150},
+    "whirlwind": {
+      "supply": 150,
+      "deferred": true
+    },
     "wreckage_recycling": {
       "supply": 100,
-      "effects": [
-        {"type": "stat_modifiers", "damage_rate": 0.6},
-        {
-          "type": "behavior",
-          "template": "wreckage_recycling",
-          "params": {"radius": 15},
-          "skill_scope": "all_skills"
-        }
-      ]
+      "deferred": true
     }
   }
 }

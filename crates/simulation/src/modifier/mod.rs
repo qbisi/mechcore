@@ -124,7 +124,11 @@ impl ModifierTable {
                 let Some(tech_id) = doc.ids.technology_id(unit_slug, tech_slug) else {
                     continue;
                 };
-                let outcome = if slot_unlock_techs.contains(tech_slug.as_str()) {
+                let outcome = if tech.deferred {
+                    Err(format!(
+                        "technology {unit_slug}.{tech_slug} is deferred and not enabled in this simulator stage"
+                    ))
+                } else if slot_unlock_techs.contains(tech_slug.as_str()) {
                     Err(format!(
                         "technology {unit_slug}.{tech_slug} unlocks an extra skill slot, \
                          which is not enabled in this simulator stage"
@@ -152,11 +156,17 @@ impl ModifierTable {
             let Some(&equip_id) = doc.ids.equipments.get(slug) else {
                 continue;
             };
-            let outcome = compile_equipment_effects(
-                &format!("equipment {slug:?}"),
-                &equip.effects,
-                &doc.ids.equipments,
-            );
+            let outcome = if equip.deferred {
+                Err(format!(
+                    "equipment {slug:?} is deferred and not enabled in this simulator stage"
+                ))
+            } else {
+                compile_equipment_effects(
+                    &format!("equipment {slug:?}"),
+                    &equip.effects,
+                    &doc.ids.equipments,
+                )
+            };
             equipments.insert(
                 equip_id,
                 CompiledEquipment {
@@ -529,7 +539,13 @@ fn compile_specialists(doc: &CompiledCatalog) -> BTreeMap<i32, CompiledSpecialis
         let Some(&spec_id) = doc.ids.specialists.get(slug) else {
             continue;
         };
-        let outcome = compile_specialist_effects(&format!("specialist {slug:?}"), &spec.effects);
+        let outcome = if spec.deferred {
+            Err(format!(
+                "specialist {slug:?} is deferred and not enabled in this simulator stage"
+            ))
+        } else {
+            compile_specialist_effects(&format!("specialist {slug:?}"), &spec.effects)
+        };
         specialists.insert(
             spec_id,
             CompiledSpecialist {
@@ -582,10 +598,9 @@ fn compile_specialist_effects(
                     body.unit_modifiers.push(compiled.modifier);
                 }
             }
-            other => {
+            Effect::DeploymentTrait { .. } => {
                 return Err(format!(
-                    "{who} uses {} effect, which is not enabled in this simulator stage",
-                    effect_kind_label(other)
+                    "{who} uses deployment_trait effect, which is not enabled in this simulator stage"
                 ));
             }
         }
@@ -643,12 +658,6 @@ fn compile_equipment_effects(
             } => {
                 body.important = true;
             }
-            other => {
-                return Err(format!(
-                    "{who} uses {} effect, which is not enabled in this simulator stage",
-                    effect_kind_label(other)
-                ));
-            }
         }
     }
     Ok(body)
@@ -697,33 +706,14 @@ fn compile_effect_list(
                     .map_err(|reason| format!("{who}: {reason}"))?;
                 compiled.push(modifier);
             }
-            other => {
+            Effect::DeploymentTrait { .. } => {
                 return Err(format!(
-                    "{who} uses {} effect, which is not enabled in this simulator stage",
-                    effect_kind_label(other)
+                    "{who} uses deployment_trait effect, which is not enabled in this simulator stage"
                 ));
             }
         }
     }
     Ok(compiled)
-}
-
-const fn effect_kind_label(effect: &Effect) -> &'static str {
-    match effect {
-        Effect::StatModifiers(_) => "stat_modifiers",
-        Effect::TargetingRule(_) => "targeting_rule",
-        Effect::BuffTrigger(_) => "buff_trigger",
-        Effect::BuffImmunity(_) => "buff_immunity",
-        Effect::PersonalShield { .. } => "personal_shield",
-        Effect::CarriedShield { .. } => "carried_shield",
-        Effect::Production(_) => "production",
-        Effect::InterceptMissile(_) => "intercept_missile",
-        Effect::CombatModifier(_) => "combat_modifier",
-        Effect::LinkedGroup(_) => "linked_group",
-        Effect::Rebirth(_) => "rebirth",
-        Effect::DeploymentTrait { .. } => "deployment_trait",
-        Effect::Behavior(_) => "behavior",
-    }
 }
 
 #[cfg(test)]
@@ -819,6 +809,7 @@ mod tests {
             pack_rules::EquipmentSpec {
                 card: None,
                 filter: None,
+                deferred: false,
                 effects: vec![pack_rules::Effect::StatModifiers(
                     pack_rules::StatModifiersEffect {
                         condition: Some(pack_rules::EffectCondition::UnitSquadCountLe {
@@ -835,6 +826,7 @@ mod tests {
             pack_rules::EquipmentSpec {
                 card: None,
                 filter: None,
+                deferred: false,
                 effects: vec![
                     pack_rules::Effect::StatModifiers(pack_rules::StatModifiersEffect {
                         max_life_rate: Some(pack_rules::ScalarOrByLevel::Scalar(1.0)),
@@ -921,6 +913,7 @@ mod tests {
             pack_rules::EquipmentSpec {
                 card: None,
                 filter: None,
+                deferred: false,
                 effects: vec![pack_rules::Effect::StatModifiers(
                     pack_rules::StatModifiersEffect {
                         scope: pack_rules::ModifierScope::OtherAllies,
@@ -959,6 +952,7 @@ mod tests {
                 card: None,
                 economy: None,
                 filter: None,
+                deferred: false,
                 effects: vec![pack_rules::Effect::StatModifiers(
                     pack_rules::StatModifiersEffect {
                         damage_per_kill_rate: Some(pack_rules::ScalarOrByLevel::Scalar(-0.1)),
@@ -974,6 +968,7 @@ mod tests {
                 card: None,
                 economy: None,
                 filter: None,
+                deferred: false,
                 effects: vec![pack_rules::Effect::StatModifiers(
                     pack_rules::StatModifiersEffect {
                         damage_per_kill_rate: Some(pack_rules::ScalarOrByLevel::ByLevel(vec![
@@ -1096,6 +1091,90 @@ mod tests {
             err.to_string().contains("deferred_action")
                 && err.to_string().contains("deployment_trait"),
             "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn deferred_flag_fails_closed_for_technologies_equipments_and_specialists() {
+        let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+        let mut pack = ModPack::load(pack_dir).expect("load reference pack");
+        let rules = std::sync::Arc::make_mut(&mut pack.rules);
+        rules.units.get_mut("sniper").unwrap().technologies.insert(
+            "future_tech".to_owned(),
+            pack_rules::TechSpec {
+                supply: 200,
+                emp_immune: false,
+                deferred: true,
+                effects: vec![pack_rules::Effect::StatModifiers(
+                    pack_rules::StatModifiersEffect {
+                        damage_rate: Some(pack_rules::ScalarOrByLevel::Scalar(0.5)),
+                        ..pack_rules::StatModifiersEffect::default()
+                    },
+                )],
+            },
+        );
+        rules.equipments.insert(
+            "future_equip".to_owned(),
+            pack_rules::EquipmentSpec {
+                card: None,
+                filter: None,
+                deferred: true,
+                effects: Vec::new(),
+            },
+        );
+        rules.specialists.insert(
+            "future_spec".to_owned(),
+            pack_rules::SpecialistSpec {
+                opening_core_hp: None,
+                card: None,
+                economy: None,
+                filter: None,
+                deferred: true,
+                effects: Vec::new(),
+            },
+        );
+
+        let sim = SimulationCatalog::from_pack(&pack).expect("pack compiles");
+        let sniper = sim.config.units.get("sniper").unwrap();
+        let tech_id = sim
+            .document
+            .ids
+            .technology_id("sniper", "future_tech")
+            .unwrap();
+        let equip_id = sim.document.ids.equipments["future_equip"];
+        let spec_id = sim.document.ids.specialists["future_spec"];
+
+        assert!(
+            sim.modifiers
+                .check_technology(tech_id)
+                .unwrap_err()
+                .to_string()
+                .contains("deferred")
+        );
+        let mut entries = Vec::new();
+        let mut exp = ExperienceRate::default();
+        let mut important = false;
+        assert!(
+            sim.modifiers
+                .apply_equipments(
+                    &[equip_id],
+                    1,
+                    sniper,
+                    1,
+                    &mut entries,
+                    &mut exp,
+                    &mut important,
+                )
+                .unwrap_err()
+                .to_string()
+                .contains("deferred")
+        );
+        assert!(
+            sim.modifiers
+                .check_specialist(spec_id)
+                .unwrap_err()
+                .to_string()
+                .contains("deferred")
         );
     }
 }

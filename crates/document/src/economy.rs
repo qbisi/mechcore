@@ -39,7 +39,7 @@ pub fn require_current_build(stated: Option<&str>) -> Result<String, String> {
 }
 
 /// The prices and payouts of one build.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Economy {
     units: BTreeMap<i32, UnitPrice>,
     technologies: BTreeMap<i32, i32>,

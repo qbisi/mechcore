@@ -57,44 +57,19 @@
   "technologies": {
     "anti_aerial": {
       "supply": 100,
-      "effects": [
-        {"type": "stat_modifiers", "damage_rate": 0.3},
-        {"type": "targeting_rule", "invert_air_attack": true, "skill_scope": "main"}
-      ]
+      "deferred": true
     },
     "armor_enhancement": {
       "supply": 250,
-      "effects": [
-        {
-          "type": "stat_modifiers",
-          "max_life_rate": 0.5,
-          "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]
-        }
-      ]
+      "deferred": true
     },
     "burrow_maintenance": {
       "supply": 150,
-      "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.2},
-        {
-          "type": "behavior",
-          "template": "auto_recovery",
-          "priority": "tech",
-          "params": {"state_condition": "underground", "recovery_life_rate": 0.02}
-        }
-      ]
+      "deferred": true
     },
     "mechanical_division": {
       "supply": 200,
-      "effects": [
-        {
-          "type": "production",
-          "trigger": "on_death",
-          "unit": "larva",
-          "count": 4,
-          "level": "parent"
-        }
-      ]
+      "deferred": true
     },
     "mechanical_rage": {
       "supply": 150,
@@ -102,58 +77,15 @@
     },
     "replicate": {
       "supply": 250,
-      "effects": [
-        {
-          "type": "production",
-          "trigger": "on_emerge",
-          "spec": {
-            "unit": "larva",
-            "level": "parent",
-            "max_batch": 1,
-            "max_alive": 99,
-            "per_time": 1,
-            "appear": "underground_emerge",
-            "produce_time": 1,
-            "offsets": [{"x": 0, "z": 35}],
-            "summon_time": 2
-          }
-        }
-      ]
+      "deferred": true
     },
     "sandstorm": {
       "supply": 200,
-      "effects": [
-        {
-          "type": "behavior",
-          "template": "sandstorm",
-          "params": {
-            "terrain": {
-              "kind": "sandstorm",
-              "radius": 120,
-              "life_time": 7,
-              "reduce_damage_from_remote": -0.3,
-              "buff": {
-                "slug": "sandstorm_range_debuff",
-                "duration": 1,
-                "step_time": 0.5,
-                "clear_on_emp": true,
-                "attack_range_rate": -0.5,
-                "extra_attack_range_rate": -0.5
-              }
-            }
-          }
-        }
-      ]
+      "deferred": true
     },
     "strike": {
       "supply": 100,
-      "effects": [
-        {
-          "type": "behavior",
-          "template": "strike",
-          "params": {"exit_time_rate": -0.5, "trigger_count": 1, "damage_rate": 0.3, "splash_range_add": 10}
-        }
-      ]
+      "deferred": true
     }
   }
 }

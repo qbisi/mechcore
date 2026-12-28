@@ -54,17 +54,11 @@
   "technologies": {
     "anti_aircraft_ammunition": {
       "supply": 300,
-      "effects": [{"type": "targeting_rule", "invert_air_attack": true, "skill_scope": "main"}]
+      "deferred": true
     },
     "armor_enhancement": {
       "supply": 100,
-      "effects": [
-        {
-          "type": "stat_modifiers",
-          "max_life_rate": 0.5,
-          "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]
-        }
-      ]
+      "deferred": true
     },
     "charged_shot": {
       "supply": 100,
@@ -72,20 +66,7 @@
     },
     "electromagnetic_shot": {
       "supply": 400,
-      "effects": [
-        {
-          "type": "buff_trigger",
-          "trigger": "on_hit",
-          "buff": {
-            "slug": "emp_arclight",
-            "duration": 1.7,
-            "debuff": true,
-            "disable_technology": true,
-            "clear_on_emp": true,
-            "move_speed_rate": -0.4
-          }
-        }
-      ]
+      "deferred": true
     },
     "elite_marksman": {
       "supply": 400,
@@ -103,18 +84,7 @@
     },
     "shockwave": {
       "supply": 250,
-      "effects": [
-        {"type": "stat_modifiers", "attack_range_add": -5},
-        {
-          "type": "combat_modifier",
-          "kind": "secondary_splash",
-          "damage": 75,
-          "radius": 30,
-          "hits_main_target": false,
-          "buffed": true,
-          "disables_technology": false
-        }
-      ]
+      "deferred": true
     }
   }
 }

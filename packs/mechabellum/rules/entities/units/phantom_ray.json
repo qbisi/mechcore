@@ -57,82 +57,24 @@
           ]
         }
       }
-    },
-    "sticky_oil_bomb": {
-      "order": 10,
-      "unlock": {"tech": "sticky_oil_bomb"},
-      "scheduling": {"kind": "independent"},
-      "topology": {
-        "layout": "single",
-        "indices": [1]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {"ground": true, "air": false},
-          "range": 180,
-          "attack_half_angle": 360,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {"interval": 12, "attack_point": 0.2, "cooling": 0.8}
-        },
-        "delivery": {
-          "type": "projectile",
-          "release_interval": 0.12,
-          "speed": 60,
-          "target_offset_radius": 30,
-          "interceptible": true,
-          "max_life": 226800
-        },
-        "impact": {"splash_radius": 40},
-        "effects": {
-          "on_hit": [
-            {
-              "type": "apply_buff",
-              "buff": {"slug": "sticky_oil_slow", "duration": 1, "move_speed_rate": -0.55}
-            },
-            {
-              "type": "spawn_terrain",
-              "kind": "oil",
-              "fire_life_time": 7,
-              "buff": {"slug": "sticky_oil_slow", "duration": 1, "move_speed_rate": -0.55}
-            }
-          ]
-        }
-      }
     }
   },
   "technologies": {
     "armor_enhancement": {
       "supply": 250,
-      "effects": [
-        {
-          "type": "stat_modifiers",
-          "max_life_rate": 0.35,
-          "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]
-        }
-      ]
+      "deferred": true
     },
     "burst_mode": {
       "supply": 200,
-      "effects": [
-        {
-          "type": "stat_modifiers",
-          "attack_interval_rate": 1.5,
-          "projectile_count_add": 8,
-          "projectile_release_interval_add": -0.2,
-          "projectile_scatter_radius_add": 13
-        }
-      ]
+      "deferred": true
     },
     "energy_shield": {
       "supply": 400,
-      "effects": [{"type": "personal_shield", "life_rate": 1}]
+      "deferred": true
     },
     "ground_targeting": {
       "supply": 200,
-      "effects": [{"type": "targeting_rule", "ground_score_offset": 60}]
+      "deferred": true
     },
     "high_explosive_ammo": {
       "supply": 150,
@@ -144,15 +86,11 @@
     },
     "stealth_cloak": {
       "supply": 150,
-      "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.2, "damage_rate": 0.2},
-        {
-          "type": "behavior",
-          "template": "cloak",
-          "params": {"enter_delay": 2.5, "exit_delay": 1}
-        }
-      ]
+      "deferred": true
     },
-    "sticky_oil_bomb": {"supply": 100}
+    "sticky_oil_bomb": {
+      "supply": 100,
+      "deferred": true
+    }
   }
 }

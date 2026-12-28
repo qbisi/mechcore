@@ -1136,67 +1136,23 @@ fn classify_underground_transitions(
     out
 }
 
-/// Projects declarative custom state machines (`behaviors_v2`) from catalog
-/// metadata and recorded tracks (currently `siege_mode_fsm`: `entrenched`,
-/// `unpacking`, `mobile`).
-pub(crate) fn custom_states_for_unit(
-    catalog: &CompiledCatalog,
-    unit_kind: &str,
-    original_team: u32,
-    spans: &[UnitSpan],
-    layout: &Layout,
+/// Projects declarative custom state machines from catalog metadata and
+/// recorded tracks.
+///
+/// Legacy v1-derived `behaviors_v2` templates were stripped ahead of Phase 4,
+/// so no custom state machine spans are emitted until the clean-room reactive
+/// engine lands.
+pub(crate) const fn custom_states_for_unit(
+    _catalog: &CompiledCatalog,
+    _unit_kind: &str,
+    _original_team: u32,
+    _spans: &[UnitSpan],
+    _layout: &Layout,
 ) -> Vec<CustomStateSpan> {
-    let side_techs = layout_side_techs(layout, original_team);
-    if side_techs.is_empty() {
-        return Vec::new();
-    }
-    let Some(unit_spec) = catalog.rules.units.get(unit_kind) else {
-        return Vec::new();
-    };
-    let Some(delay_s) = unit_spec.technologies.iter().find_map(|(tech_slug, tech)| {
-        let tid = catalog.ids.technology_id(unit_kind, tech_slug)?;
-        if !side_techs.contains(&tid) {
-            return None;
-        }
-        tech.effects.iter().find_map(|eff| match eff {
-            mechcore_document::pack_rules::Effect::Behavior(beh)
-                if beh.template == "siege_mode" =>
-            {
-                Some(
-                    beh.params
-                        .get("animation_delay")
-                        .and_then(serde_json::Value::as_f64)
-                        .unwrap_or(0.0),
-                )
-            }
-            _ => None,
-        })
-    }) else {
-        return Vec::new();
-    };
-    let unpack_ticks = if delay_s <= 0.0 {
-        0
-    } else {
-        ticks_from_seconds(delay_s)
-    };
-    let mut out = Vec::new();
-    for span in spans {
-        out.extend(classify_siege_mode_states(
-            span.siege_elapsed.as_ref().map(Track::values),
-            span.motion.values(),
-            span.from,
-            unpack_ticks,
-        ));
-    }
-    out.sort_by(|a, b| {
-        a.machine
-            .cmp(&b.machine)
-            .then_with(|| a.from.cmp(&b.from))
-            .then_with(|| a.state.cmp(&b.state))
-    });
-    out
+    Vec::new()
 }
 
+#[cfg(test)]
 fn classify_siege_mode_states(
     siege_elapsed: Option<&[i64]>,
     motion: &[i64],
@@ -1252,63 +1208,23 @@ fn classify_siege_mode_states(
 }
 
 /// Projects vertical domain transitions (`fly_transitions`) for units with an
-/// active domain-toggling technology (`domain_transition`), reconciling EMP-on
-/// delayed domain flips and EMP-off immediate domain snaps.
-pub(crate) fn fly_transitions_for_unit(
-    catalog: &CompiledCatalog,
-    unit_kind: &str,
-    original_team: u32,
-    unit_air: bool,
-    spans: &[UnitSpan],
-    tech_disabled: &[TickSpan],
-    layout: &Layout,
+/// active domain-toggling technology.
+///
+/// Legacy `domain_transition` templates were stripped ahead of Phase 4, so no
+/// transitions are emitted until the clean-room reactive engine lands.
+pub(crate) const fn fly_transitions_for_unit(
+    _catalog: &CompiledCatalog,
+    _unit_kind: &str,
+    _original_team: u32,
+    _unit_air: bool,
+    _spans: &[UnitSpan],
+    _tech_disabled: &[TickSpan],
+    _layout: &Layout,
 ) -> Vec<FlyTransition> {
-    let side_techs = layout_side_techs(layout, original_team);
-    if side_techs.is_empty() {
-        return Vec::new();
-    }
-    let Some(profile) = catalog.unit_timeline_profile(unit_kind) else {
-        return Vec::new();
-    };
-    let Some(unit_spec) = catalog.rules.units.get(unit_kind) else {
-        return Vec::new();
-    };
-    let Some(duration) = unit_spec.technologies.iter().find_map(|(tech_slug, tech)| {
-        let tid = catalog.ids.technology_id(unit_kind, tech_slug)?;
-        if !side_techs.contains(&tid) {
-            return None;
-        }
-        tech.effects.iter().find_map(|eff| match eff {
-            mechcore_document::pack_rules::Effect::Behavior(beh)
-                if beh.template == "domain_transition" =>
-            {
-                let dur_s = beh
-                    .params
-                    .get("landing_duration")
-                    .and_then(serde_json::Value::as_f64)?;
-                (dur_s > 0.0).then(|| ticks_from_seconds(dur_s))
-            }
-            _ => None,
-        })
-    }) else {
-        return Vec::new();
-    };
-    let base_air = profile.domain == mechcore_document::pack_rules::UnitDomain::Air;
-    let mut out = Vec::new();
-    for span in spans {
-        out.extend(classify_fly_transitions(
-            span.domain.as_ref().map(Track::values),
-            unit_air,
-            base_air,
-            span.from,
-            span.to,
-            tech_disabled,
-            duration,
-        ));
-    }
-    out
+    Vec::new()
 }
 
+#[cfg(test)]
 fn classify_fly_transitions(
     domain: Option<&[i64]>,
     unit_air: bool,
@@ -1438,36 +1354,6 @@ pub(crate) fn unit_death_explosion_radius(
         return None;
     }
 
-    // 3. On-death explosion technology (`death_explosion` behavior template).
-    if let Some(unit_spec) = catalog.rules.units.get(&unit.kind)
-        && let Some(radius_m) = unit_spec.technologies.iter().find_map(|(tech_slug, tech)| {
-            let tid = catalog.ids.technology_id(&unit.kind, tech_slug)?;
-            if !side_techs.contains(&tid) || (emp_disabled && !tech.emp_immune) {
-                return None;
-            }
-            tech.effects.iter().find_map(|eff| match eff {
-                mechcore_document::pack_rules::Effect::Behavior(beh)
-                    if beh.template == "death_explosion" =>
-                {
-                    let radius = match beh.params.get("radius")? {
-                        serde_json::Value::Number(n) => n.as_f64(),
-                        serde_json::Value::Array(arr) => {
-                            let idx = usize::try_from(unit.level.saturating_sub(1)).unwrap_or(0);
-                            arr.get(idx)
-                                .or_else(|| arr.last())
-                                .and_then(serde_json::Value::as_f64)
-                        }
-                        _ => None,
-                    }?;
-                    (radius > 0.0).then_some(radius)
-                }
-                _ => None,
-            })
-        })
-    {
-        let splash_cm = (radius_m * 100.0).round() as i64;
-        return Some(splash_cm.saturating_add(collision_cm));
-    }
     None
 }
 

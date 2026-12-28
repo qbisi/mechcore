@@ -1480,7 +1480,7 @@ fn actions(
         conceded |= matches!(action, Action::Concede);
         decided |= !matches!(action, Action::Concede);
         let next = step(&position, &action, at, &mut equipment)?;
-        history.record(&position, &next, &action);
+        history.record(economy, &position, &next, &action);
         position = next;
     }
     if !decided {

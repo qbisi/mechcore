@@ -56,95 +56,27 @@
   "technologies": {
     "accumulator_shield": {
       "supply": 250,
-      "effects": [
-        {
-          "type": "behavior",
-          "template": "accumulator_shield",
-          "params": {
-            "attacks": 3,
-            "attacks_increment": 5,
-            "max_shields": 100,
-            "radius": 40,
-            "energy": [2500, 5000, 7500, 10000, 12500, 15000, 17500, 20000, 22500]
-          },
-          "skill_scope": "main"
-        }
-      ]
+      "deferred": true
     },
     "electromagnetic_cloud": {
       "supply": 400,
-      "effects": [
-        {
-          "type": "combat_modifier",
-          "kind": "secondary_splash",
-          "damage": 0,
-          "radius": 10,
-          "hits_main_target": false,
-          "buffed": true,
-          "disables_technology": true,
-          "buff": {
-            "slug": "emp_vortex_cloud",
-            "duration": 2,
-            "debuff": true,
-            "disable_technology": true,
-            "clear_on_emp": true,
-            "move_speed_rate": -0.4
-          }
-        }
-      ]
+      "deferred": true
     },
     "electromagnetic_twin": {
       "supply": 300,
-      "effects": [
-        {
-          "type": "production",
-          "trigger": "periodic",
-          "spec": {
-            "unit": "vortex",
-            "level": 1,
-            "max_batch": 1,
-            "max_alive": 100,
-            "per_time": 1,
-            "appear": "transition",
-            "start_time": 1,
-            "frame": "none",
-            "offsets": [{"x": 0, "z": -25}],
-            "inherit_technology": true,
-            "unit_life_rate": -1,
-            "unit_damage_rate": -0.7
-          }
-        }
-      ]
+      "deferred": true
     },
     "emergency_armor": {
       "supply": 150,
-      "effects": [
-        {
-          "type": "behavior",
-          "template": "emergency_armor",
-          "params": {"trigger_life_rate": 0.5, "duration": 4}
-        }
-      ]
+      "deferred": true
     },
     "field_maintenance": {
       "supply": 150,
-      "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.3},
-        {"type": "behavior", "template": "auto_recovery", "priority": "tech"}
-      ]
+      "deferred": true
     },
     "grid_integration": {
       "supply": 250,
-      "effects": [
-        {
-          "type": "linked_group",
-          "purpose": "damage_scaling",
-          "share_distance": 35,
-          "damage_rate": 0.8,
-          "max_count": 2,
-          "skill_scope": "main"
-        }
-      ]
+      "deferred": true
     },
     "machine_learning": {
       "supply": 50,
@@ -152,23 +84,7 @@
     },
     "mobile_power_station": {
       "supply": 200,
-      "effects": [
-        {"type": "stat_modifiers", "attack_range_add": 10},
-        {
-          "type": "buff_trigger",
-          "trigger": "around",
-          "targets": ["ally_squads", "other_allies"],
-          "cycle": {"range": 100, "interval": 2, "include_target_radius": true},
-          "buff": {
-            "slug": "mobile_power_station",
-            "duration": 2,
-            "step_time": 0.5,
-            "clear_on_emp": true,
-            "exclude_units": ["vortex"],
-            "damage_rate": 0.25
-          }
-        }
-      ]
+      "deferred": true
     },
     "range_enhancement": {
       "supply": 300,

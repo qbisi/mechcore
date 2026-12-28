@@ -10,8 +10,8 @@ This crate owns
   `PackProfile` resolution (`pack_profile`), RFC 7396 overlay
   merging (including the thin `assets/` file/i18n/visuals container with
   source-pack path rebasing and uniform directory/archive byte reading),
-  declarative `behaviors_v2` FSM schema/compiler
-  (`behaviors`), `blake3` catalog fingerprinting, and compiled catalog schemas
+  clean-room behavior registry placeholder (`behaviors`), `blake3` catalog
+  fingerprinting, and compiled catalog schemas
   (`pack`, `pack_archive`, `pack_profile`, `assets`, `behaviors`, `skills`,
   `pack_rules`, `compiled_catalog`, `catalog`),
 - the five document formats—`layout`, `fight`, `state`, `action`, and

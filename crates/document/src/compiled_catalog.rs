@@ -31,14 +31,14 @@ use crate::names::Names;
 use crate::opening::Setup as OpeningSetup;
 pub use crate::pack_rules::{AliasesCatalog, ContraptionKind, SemanticBindings};
 use crate::pack_rules::{
-    BattleSkillMapRuleSpec, BattleSkillShapeSpec, BehaviorEffect, CombatModifierEffect, Effect,
-    NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules, PowerEffectSpec, ResolvedIds, StructureSpec,
-    TerrainKind, UnitDomain, decimal_to_q32_trunc, derive_semantic_bindings, int_to_q32,
+    BattleSkillMapRuleSpec, BattleSkillShapeSpec, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules,
+    PowerEffectSpec, ResolvedIds, StructureSpec, TerrainKind, UnitDomain, decimal_to_q32_trunc,
+    derive_semantic_bindings, int_to_q32,
 };
 use crate::reactor_damage::Table as ReactorDamageTable;
 use crate::reinforcement::Config as ReinforcementConfig;
 use crate::skill_effects::EffectsTable as SkillEffectsTable;
-use crate::skills::{ResolvedSkillSlot, SkillSlotRole, SlotUnlock};
+use crate::skills::ResolvedSkillSlot;
 use crate::targets::{Category, UnitRow};
 use crate::territory::{MapDefaults, Territory};
 
@@ -707,53 +707,15 @@ impl CompiledCatalog {
                 },
             );
 
-            let mut siege_unpack_delay_s = None;
-            let mut fly_landing_duration_s = None;
-            let mut death_explosion_radius_m = None;
-            let mut death_explosion_emp_immune = false;
-            for tech in spec.technologies.values() {
-                for effect in &tech.effects {
-                    let Effect::Behavior(beh) = effect else {
-                        continue;
-                    };
-                    match beh.template.as_str() {
-                        "siege_mode" => {
-                            if let Some(delay) =
-                                effective_behavior_param(&rules, beh, "animation_delay")
-                                    .and_then(serde_json::Value::as_f64)
-                            {
-                                siege_unpack_delay_s = Some(delay);
-                            }
-                        }
-                        "domain_transition" => {
-                            if let Some(dur) =
-                                effective_behavior_param(&rules, beh, "landing_duration")
-                                    .and_then(serde_json::Value::as_f64)
-                            {
-                                fly_landing_duration_s = Some(dur);
-                            }
-                        }
-                        "death_explosion" => {
-                            if let Some(radius) = effective_behavior_param(&rules, beh, "radius")
-                                .and_then(serde_json::Value::as_f64)
-                            {
-                                death_explosion_radius_m = Some(radius);
-                                death_explosion_emp_immune = tech.emp_immune;
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
             unit_timeline_profiles.insert(
                 name.clone(),
                 UnitTimelineProfile {
                     domain: spec.domain,
                     collision_radius: spec.collision_radius,
-                    siege_unpack_delay_s,
-                    fly_landing_duration_s,
-                    death_explosion_radius_m,
-                    death_explosion_emp_immune,
+                    siege_unpack_delay_s: None,
+                    fly_landing_duration_s: None,
+                    death_explosion_radius_m: None,
+                    death_explosion_emp_immune: false,
                     underground,
                 },
             );
@@ -1010,23 +972,7 @@ impl CompiledCatalog {
             blueprints: blueprint_cards,
         };
 
-        let mut exit_time_rates = BTreeMap::new();
-        for (unit_name, unit) in &rules.units {
-            for (tech_slug, tech) in &unit.technologies {
-                let Some(tech_id) = ids.technology_id(unit_name, tech_slug) else {
-                    continue;
-                };
-                for effect in &tech.effects {
-                    if let Effect::Behavior(beh) = effect
-                        && let Some(rate) = effective_behavior_param(&rules, beh, "exit_time_rate")
-                            .and_then(serde_json::Value::as_f64)
-                        && rate != 0.0
-                    {
-                        exit_time_rates.insert(tech_id, (unit_name.clone(), rate));
-                    }
-                }
-            }
-        }
+        let exit_time_rates = BTreeMap::new();
 
         Ok(Self {
             rules,
@@ -1496,40 +1442,8 @@ impl CompiledCatalog {
 
     /// Returns all sweep-override technologies configured on `unit_slug`.
     #[must_use]
-    pub fn sweep_override_techs(&self, unit_slug: &str) -> Vec<SweepOverrideTechSummary> {
-        let Some(unit) = self.rules.units.get(unit_slug) else {
-            return Vec::new();
-        };
-        let mut out = Vec::new();
-        for (tech_slug, tech) in &unit.technologies {
-            let Some(tech_id) = self.ids.technology_id(unit_slug, tech_slug) else {
-                continue;
-            };
-            for effect in &tech.effects {
-                if let Effect::CombatModifier(CombatModifierEffect::SweepOverride {
-                    slot,
-                    width_delta,
-                    length_delta,
-                    perpendicular,
-                    reverse,
-                    fixed_direction,
-                }) = effect
-                {
-                    out.push(SweepOverrideTechSummary {
-                        tech_id,
-                        tech_slug: tech_slug.clone(),
-                        slot: slot.clone(),
-                        width_delta: *width_delta,
-                        length_delta: *length_delta,
-                        perpendicular: *perpendicular,
-                        reverse: *reverse,
-                        fixed_direction: *fixed_direction,
-                    });
-                }
-            }
-        }
-        out.sort_by_key(|s| s.tech_id);
-        out
+    pub const fn sweep_override_techs(&self, _unit_slug: &str) -> Vec<SweepOverrideTechSummary> {
+        Vec::new()
     }
 
     /// Returns whether technology `tech_slug` on `unit_slug` is EMP-immune.
@@ -1835,19 +1749,6 @@ pub fn catalog_json(build: Option<&str>) -> Result<serde_json::Value, String> {
     catalog.export_json()
 }
 
-fn effective_behavior_param<'a>(
-    rules: &'a PackRules,
-    beh: &'a BehaviorEffect,
-    key: &str,
-) -> Option<&'a serde_json::Value> {
-    beh.params.get(key).or_else(|| {
-        rules
-            .behaviors
-            .get(&beh.template)
-            .and_then(|machine| machine.params.get(key))
-    })
-}
-
 fn slug_to_display_label(slug: &str) -> String {
     slug.split('_')
         .filter(|part| !part.is_empty())
@@ -1864,92 +1765,6 @@ fn slug_to_display_label(slug: &str) -> String {
 
 pub(crate) fn build_init_order_metadata(rules: &PackRules, ids: &ResolvedIds) -> InitOrderMetadata {
     let mut meta = InitOrderMetadata::default();
-    for (unit_slug, unit) in &rules.units {
-        let unit_label = slug_to_display_label(unit_slug);
-        let mut air_to_ground: Vec<(i32, String)> = Vec::new();
-        let mut extra_weapons: Vec<(i32, String)> = Vec::new();
-
-        for (tech_slug, tech) in &unit.technologies {
-            let Some(tech_id) = ids.technology_id(unit_slug, tech_slug) else {
-                continue;
-            };
-            let tech_label = slug_to_display_label(tech_slug);
-            for effect in &tech.effects {
-                let Effect::Behavior(beh) = effect else {
-                    continue;
-                };
-                match beh.template.as_str() {
-                    "cloak"
-                        if effective_behavior_param(rules, beh, "enter_delay")
-                            .and_then(serde_json::Value::as_f64)
-                            .is_some_and(|v| v > 0.0) =>
-                    {
-                        meta.cloak_techs.push(InitOrderTech {
-                            tech_id,
-                            tech_name: tech_label.clone(),
-                            unit_slug: unit_slug.clone(),
-                            unit_label: unit_label.clone(),
-                        });
-                    }
-                    "domain_transition" => match unit.domain {
-                        UnitDomain::Ground => {
-                            meta.ground_to_air_techs.push(InitOrderTech {
-                                tech_id,
-                                tech_name: tech_label.clone(),
-                                unit_slug: unit_slug.clone(),
-                                unit_label: unit_label.clone(),
-                            });
-                        }
-                        UnitDomain::Air => {
-                            air_to_ground.push((tech_id, tech_label.clone()));
-                        }
-                    },
-                    "terrain_clear" => {
-                        meta.terrain_clear_techs.push(InitOrderTech {
-                            tech_id,
-                            tech_name: tech_label.clone(),
-                            unit_slug: unit_slug.clone(),
-                            unit_label: unit_label.clone(),
-                        });
-                    }
-                    _ => {}
-                }
-            }
-        }
-
-        if unit.domain == UnitDomain::Air {
-            for slot in unit.skill_slots.values() {
-                if slot.role() == SkillSlotRole::Extra
-                    && let SlotUnlock::Tech { tech } = &slot.unlock
-                    && let Some(tech_id) = ids.technology_id(unit_slug, tech)
-                {
-                    extra_weapons.push((tech_id, slug_to_display_label(tech)));
-                }
-            }
-        }
-
-        air_to_ground.sort_by_key(|(id, _)| *id);
-        extra_weapons.sort_by_key(|(id, _)| *id);
-        extra_weapons.dedup_by_key(|(id, _)| *id);
-        for (land_tech_id, land_tech_name) in &air_to_ground {
-            for (extra_weapon_tech_id, extra_weapon_tech_name) in &extra_weapons {
-                meta.landed_extra_weapon_pairs.push(LandedExtraWeaponPair {
-                    land_tech_id: *land_tech_id,
-                    land_tech_name: land_tech_name.clone(),
-                    extra_weapon_tech_id: *extra_weapon_tech_id,
-                    extra_weapon_tech_name: extra_weapon_tech_name.clone(),
-                    unit_slug: unit_slug.clone(),
-                    unit_label: unit_label.clone(),
-                });
-            }
-        }
-    }
-    meta.cloak_techs.sort_by_key(|entry| entry.tech_id);
-    meta.ground_to_air_techs.sort_by_key(|entry| entry.tech_id);
-    meta.terrain_clear_techs.sort_by_key(|entry| entry.tech_id);
-    meta.landed_extra_weapon_pairs
-        .sort_by_key(|entry| (entry.land_tech_id, entry.extra_weapon_tech_id));
-
     for (slug, specialist) in &rules.specialists {
         if specialist
             .filter
@@ -2160,41 +1975,15 @@ mod tests {
         assert_ne!(catalog.tower_cards.blueprints.as_slice(), []);
         assert!(catalog.unit_underground("sandworm").is_some());
         assert!(catalog.unit_underground("larva").is_some());
-        assert!(!catalog.exit_time_rates.is_empty());
         assert_eq!(catalog.research_limit(17), 6);
         assert_eq!(catalog.research_limit(29), 6);
         assert_eq!(catalog.research_limit(2002), 6);
         assert_eq!(catalog.research_limit(2), 4);
         assert_eq!(catalog.default_map_id(), 1021);
-        assert_eq!(catalog.init_order().cloak_techs.len(), 1);
-        assert_eq!(catalog.init_order().ground_to_air_techs.len(), 1);
-        assert_eq!(catalog.init_order().terrain_clear_techs.len(), 1);
-        assert_eq!(catalog.init_order().landed_extra_weapon_pairs.len(), 1);
         assert_eq!(catalog.init_order().air_officers.len(), 1);
         assert!(!catalog.emp_buff_ids().is_empty());
         assert!(catalog.missile_contraption_slug().is_some());
-        assert_eq!(
-            catalog
-                .unit_timeline_profile("rhino")
-                .unwrap()
-                .death_explosion_radius_m,
-            Some(48.0)
-        );
-        assert_eq!(
-            catalog
-                .unit_timeline_profile("sabertooth")
-                .unwrap()
-                .siege_unpack_delay_s,
-            Some(0.3)
-        );
-        assert_eq!(
-            catalog
-                .unit_timeline_profile("wraith")
-                .unwrap()
-                .fly_landing_duration_s,
-            Some(1.0)
-        );
-        assert_eq!(catalog.sweep_override_techs("abyss").len(), 1);
+        assert_eq!(catalog.behaviors.machine_ids().len(), 0);
     }
 
     #[test]

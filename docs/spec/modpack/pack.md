@@ -2,7 +2,7 @@
 
 ## 范围
 
-规则包（`ModPack`）是 `mechcore` 引擎在运行时加载的完整数据单元，封装一场对局与战斗仿真所需的全部静态规则配置（世界常量、单位、建筑、装置、战术项、地图、对局模式与声明式行为模板）、可选跨版本兼容映射（`compat/`），以及可选前端视觉与本地化资产清单（`assets/`）。
+规则包（`ModPack`）是 `mechcore` 引擎在运行时加载的完整数据单元，封装一场对局与战斗仿真所需的全部静态规则配置（世界常量、单位、建筑、装置、战术项、地图与对局模式）、可选跨版本兼容映射（`compat/`），以及可选前端视觉与本地化资产清单（`assets/`）。
 
 引入 `ModPack` v2 的核心边界：
 
@@ -13,13 +13,12 @@
   - `mechcore-document` 负责 `rules/`、`compat/` 与 `assets/`（清单结构校验、源包路径重定基与 RFC 7396 叠层合并）的静态解析；
   - `mechcore-simulation` 与 `mechcore-mcfr` 只读取编译后的规则目录，完全忽略 `assets/`；`assets/` 的任何变更均**不影响** `fingerprint`；
   - 既支持自创完整包将 `rules/` 与 `assets/` 一体化打包，也支持在纯规则基础包之上叠加**纯资产叠层包（Asset-only Overlay）**。
-- **声明式行为扩展（`behaviors_v2`）**：共享参数化状态机模板存放于 `rules/behaviors/<template>.json`，单位私有状态机内联于单位文件的 `behaviors[]`。声明任意行为文件或单位私有行为的包须在 `capabilities` 中列出 `"behaviors_v2"`，完整执行语义见[声明式战斗状态机规范](fsm.md)。
 
 与本格式族其余文档的分工：
 
-- [`unit.md`](unit.md)：定义 `rules/entities/{units,structures,contraptions}/` 中单位、建筑与装置的静态战斗与经济配置，以及内联 `skill_slots`、`technologies` 与私有 `behaviors[]`；
-- [`skills.md`](skills.md)：定义内联技能管线（`SkillSpec`）、槽位挂载契约（`SkillSlotSpec`）、统一效果原语（`effects: Effect[]`）与共享结构（`UnitFilter`、`BuffSpec`、`TerrainSpec`、`ProductionSpec`）；
-- [`fsm.md`](fsm.md)：定义 `behaviors_v2` 参数化状态机模板与单位私有状态机的格式与执行语义；
+- [`unit.md`](unit.md)：定义 `rules/entities/{units,structures,contraptions}/` 中单位、建筑与装置的静态战斗与经济配置，以及内联 `skill_slots` 与 `technologies`；
+- [`skills.md`](skills.md)：定义内联技能管线（`SkillSpec`）、槽位挂载契约（`SkillSlotSpec`）、统一效果原语（`effects: Effect[]`）与共享结构（`UnitFilter`、`BuffSpec`、`TerrainKind`）；
+- [`fsm.md`](fsm.md)：定义声明式行为扩展的契约定位与准入边界；
 - [`architecture.md`](../simulation/architecture.md)：定义仿真单帧推进序、三通道属性求值、确定性不变量与保真边界；
 - [`layout.md`](../document/layout.md)、[`state.md`](../document/state.md)、[`match.md`](../document/match.md)、[`fight.md`](../document/fight.md)、[`action.md`](../document/action.md)：定义消费 `ModPack` 实体名称与规则的文档格式；
 - [`timeline.md`](../engine/timeline.md)：定义前端回放时间轴如何以语义键关联本规范中的 `assets/` 视觉与本地化清单；
@@ -42,10 +41,8 @@
 ├── pack.json                         # 必填：规则包清单（Manifest，schema_version: 2）
 ├── rules/                            # 完整包必填；纯资产叠层包可省略
 │   ├── world.json                    # 必填：全局仿真常量、能量塔等级表与毁塔减益模板
-│   ├── behaviors/                    # 可选（需 behaviors_v2 能力）：共享参数化状态机模板
-│   │   └── <template>.json
 │   ├── entities/
-│   │   ├── units/                    # 必填：每单位单文件（含内联 skill_slots、technologies、私有 behaviors[]）
+│   │   ├── units/                    # 必填：每单位单文件（含内联 skill_slots 与 technologies）
 │   │   │   └── <unit>.json
 │   │   ├── structures/               # 必填：基础能量塔（tower）与可部署防御建筑（fortification）
 │   │   │   └── <structure>.json
@@ -162,7 +159,7 @@
 | `rules_file` | 字符串 | 可选 | 相对包根目录的单文件合并规则 JSON 路径；不得包含 `..` 或绝对路径。与 `rules_dir` 互斥。 |
 | `compat_dir` | 字符串 | 可选 | 相对包根目录的兼容映射目录路径（若存在则读取可选的 `native_ids.json` 与 `aliases.json`）。 |
 | `assets_manifest` | 字符串 | 可选 | 相对包根目录的前端视觉与本地化清单路径（惯例为 `"assets/manifest.json"`）。仿真内核与规则指纹忽略该路径内容。 |
-| `capabilities` | 字符串数组 | 可选 | 声明本包依赖的引擎能力集（默认 `["builtin_v2"]`；支持 `"behaviors_v2"`）。出现引擎不支持的能力名时 fail-closed 拒绝；存在任何 `rules/behaviors/*.json` 或单位内联 `behaviors[]` 时须包含 `"behaviors_v2"`。 |
+| `capabilities` | 字符串数组 | 可选 | 声明本包依赖的引擎能力集（默认且仅支持 `["builtin_v2"]`）。出现引擎不支持的能力名时 fail-closed 拒绝。 |
 
 完整基础包 `pack.json` 示例（零 `compat/` 原创参考包，省略等于默认值的 `kind`、`compat_build`、`rules_dir`、`capabilities`）：
 
@@ -208,8 +205,8 @@
 
 ### 战术与模式目录（`rules/tactics/` 与 `rules/modes/<mode>/`）
 
-- **`rules/tactics/equipments.json`**：`equipments` 映射（`<slug> -> { card?, filter?, effects }`），`card` 含 `supply` 及可选 `upgrade_supply` / `round_supply`，`filter` 为可选 [`UnitFilter`](skills.md#共享结构定义)，`effects` 为 [`Effect[]`](skills.md#统一效果原语effects)。
-- **`rules/tactics/specialists.json`**：`specialists` 映射（`<slug> -> { opening_core_hp?, card?, economy?, filter?, effects? }`）；`economy` 内全部单位、装备、技能引用均使用规范 `slug`。
+- **`rules/tactics/equipments.json`**：`equipments` 映射（`<slug> -> { card?, filter?, deferred?, effects? }`），`card` 含 `supply` 及可选 `upgrade_supply` / `round_supply`，`filter` 为可选 [`UnitFilter`](skills.md#共享结构定义)，`deferred: bool`（默认 `false`）标记须由仿真器 fail-closed 拒绝但保留对局经济元数据的条目，`effects` 为 [`Effect[]`](skills.md#统一效果原语effects)。
+- **`rules/tactics/specialists.json`**：`specialists` 映射（`<slug> -> { opening_core_hp?, card?, economy?, filter?, deferred?, effects? }`）；`economy` 内全部单位、装备、技能引用均使用规范 `slug`；`deferred: bool`（默认 `false`）将须 fail-closed 拒绝的非经济战斗专精与空 `effects[]` 的纯经济专精区分开。
 - **`rules/tactics/powers.json`**：`powers` 映射（`<slug> -> { cooldown: { initial, spent }, card?, deployment?, effect }`）；部署阶段指令技能通过 `effect: { category: "deployment_action", action: "recovery"|"redeploy"|"training" }` 自描述；场留护盾/油污标识由 `effect` 变体（`shield` / `terrain { kind: "oil" }`）推导；作用范围形状与半径统一由 `deployment.shape` 推导，不在 `effect` 中重复声明。
 - **`rules/tactics/facilities.json`**：包含 `actions`（设施行动：`supply`、`fight_visible?`、`mass_recruit?`、`shop_unit_level?`、`granted?`、`owed?`、`filter?`、`effects?`）与 `upgrades`（设施升级链：`supply`、`successor?`、`grants_power?`、`effects?`）。
 - **`rules/modes/<mode>/economy.json`**：对局经济常量（`technology_repeat_step`、`reinforce_decline`、`round_supply`）。
@@ -220,7 +217,7 @@
 
 `rules/` 中所有非整数数值一律以可读 JSON 十进制数声明，编译期按以下确定性规则量化：
 
-1. **通用 Q32.32 规则字段**（`world.json`、`effects[]`、战术/装置/防御建筑数值、`behaviors_v2` 的 Q32 参数与 `q32:<dec>` 表达式）：一律按 **IEEE-754 `f64` 乘以 `2^32` 后向零截断**（`trunc(v * 2^32) as i64`）转为原生 Q32.32 定点整数。拒绝 `NaN`、无穷大与越界值。
+1. **通用 Q32.32 规则字段**（`world.json`、`effects[]`、战术/装置/防御建筑数值）：一律按 **IEEE-754 `f64` 乘以 `2^32` 后向零截断**（`trunc(v * 2^32) as i64`）转为原生 Q32.32 定点整数。拒绝 `NaN`、无穷大与越界值。
 2. **内联技能字段（`skill_slots.<slot>.skill`）**：沿用 [`skills.md`](skills.md#十进制字段量化矩阵) 规定的类型化量化矩阵（`1 mm` 空间格、`0.0005 s` 时间格、`0.001°` 角度格、`trunc` 增益与扫射参数、`round` 主槽比例伤害倍率，以及精确 `f64` 激光递增倍率）。
 3. **地图晶体坐标（`rules/maps/<map>.json`）**：直接存储向下取整后的整米整数，编译为 `x << 32` / `z << 32`。
 
@@ -265,15 +262,14 @@
    - 同为 JSON 对象时按键递归合并，补丁值为 `null` 表示删除目标键（支持单单位、单技能槽、单科技或可选字段移除）；
    - 补丁为数组或标量时整体替换目标值；
    - 若叠层包提供 `compat/native_ids.json` 或 `compat/aliases.json`，同样按 RFC 7396 合并后再执行编译。
-3. **声明式行为合并**：`rules/behaviors/<template>.json` 按模板 `id` 整体替换或追加；单位私有 `behaviors[]` 随所属单位的 RFC 7396 补丁更新。状态机内部字段不执行逐字段 Merge Patch。
-4. **资产与本地化清单合并**：按基础包 → 叠层包顺序对 `assets/manifest.json` 与同 `locale` 的 `i18n` 执行 RFC 7396 合并，所有相对资源路径重定基至其声明源包 `(pack_id, normalized_rel_path)` 并校验存在性（目录形态）与防逃逸安全。
-5. **最终校验与编译**：全部叠层合并完毕后执行严格 Schema 反序列化、跨表 slug 引用完整性检查与量化编译；任一非法字段、悬空引用、无效数值或不支持的能力均立即 fail-closed 拒绝。
+3. **资产与本地化清单合并**：按基础包 → 叠层包顺序对 `assets/manifest.json` 与同 `locale` 的 `i18n` 执行 RFC 7396 合并，所有相对资源路径重定基至其声明源包 `(pack_id, normalized_rel_path)` 并校验存在性（目录形态）与防逃逸安全。
+4. **最终校验与编译**：全部叠层合并完毕后执行严格 Schema 反序列化、跨表 slug 引用完整性检查与量化编译；任一非法字段、悬空引用、无效数值或不支持的能力均立即 fail-closed 拒绝。
 
 ---
 
 ## 内容指纹与版本匹配
 
-- **内容指纹（`fingerprint`）**：将完成叠层合并后的规范规则树与 `compat/native_ids.json`（若存在）按字典键序确定性序列化为 JSON 字节；若包含 `behaviors_v2` 状态机，追加分隔字节串 `\0behaviors_v2\0` 及确定性序列化的行为集字节；计算 32 字节 `blake3` 摘要并编码为 64 位小写十六进制字符串。纯资产叠层与 `compat/aliases.json` 不影响指纹。
+- **内容指纹（`fingerprint`）**：将完成叠层合并后的规范规则树与 `compat/native_ids.json`（若存在）按字典键序确定性序列化为 JSON 字节，计算 32 字节 `blake3` 摘要并编码为 64 位小写十六进制字符串。纯资产叠层与 `compat/aliases.json` 不影响指纹。
 - **文档构建匹配**：`layout`、`fight`、`state`、`match` 与 MCFR 中的 `game_build` / `build` 字段与当前加载包的 `compat_build`（缺省为 `version`）匹配；未声明构建标识的文档默认归属当前已加载包的 `compat_build`。
 
 ---
@@ -291,9 +287,9 @@
 
 - **运行时状态与用户偏好**：不含随机种子、对局存档、玩家偏好、UI 布局或本地缓存路径；
 - **反编译产物与机器路径**：不得引用外部构建源码路径、资产内部编号路径或宿主绝对路径；
-- **`rules/` 中的数字实体 ID 与本地化文案**：`rules/` 禁止声明实体数字 ID、`localization` 或展示用 `name` 字段（FSM 状态名 `states[].name` 除外）；
+- **`rules/` 中的数字实体 ID 与本地化文案**：`rules/` 禁止声明实体数字 ID、`localization` 或展示用 `name` 字段；
 - **`rules/` 中的原始 Q32.32 整数**：禁止在 `rules/` 中直接写入 `2^32` 缩放后的原始定点大整数；
-- **非确定性脚本代码**：`rules/` 仅承载静态声明数据与受限 `behaviors_v2` 封闭状态机原语，`assets/` 仅承载静态引用与声明式配置，均不包含可执行代码；
+- **非确定性脚本代码**：`rules/` 仅承载静态声明数据，`assets/` 仅承载静态引用与声明式配置，均不包含可执行代码；
 - **`assets/` 中的战斗数值**：`assets/manifest.json` 不得重复声明生命值、伤害、射程、费用或碰撞半径等规则真值。
 
 ---

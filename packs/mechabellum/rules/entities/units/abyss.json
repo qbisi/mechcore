@@ -65,172 +65,36 @@
           ]
         }
       }
-    },
-    "disintegration": {
-      "order": 10,
-      "unlock": {"tech": "disintegration"},
-      "scheduling": {"kind": "independent"},
-      "topology": {
-        "layout": "standalone",
-        "indices": [2],
-        "per_skill": 1,
-        "arcs": [{"default": 0, "left": 0, "right": 0}]
-      },
-      "policy": {"modifiers": "isolated"},
-      "skill": {
-        "targeting": {
-          "targets": {"ground": true, "air": false},
-          "range": 190,
-          "attack_half_angle": 360,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {"interval": 15, "attack_point": 3}
-        },
-        "delivery": {"type": "instant"},
-        "impact": {
-          "origin": "self",
-          "splash_radius": 280,
-          "windup_interrupt": "uninterruptible",
-          "retained_reaches_stealth": true,
-          "wave": {"interval": 0.5, "step_radius": 30}
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "apply_buff",
-              "buff": {
-                "slug": "abyss_disintegration",
-                "duration": 5,
-                "move_speed_rate": -0.4,
-                "current_life_rate": -0.2
-              }
-            }
-          ]
-        }
-      }
-    },
-    "swarm_missiles": {
-      "order": 20,
-      "unlock": {"tech": "swarm_missiles"},
-      "scheduling": {"kind": "independent"},
-      "topology": {
-        "layout": "standalone",
-        "indices": [0, 1],
-        "per_skill": 2,
-        "arcs": [{"default": 0, "left": 0, "right": 0}, {"default": 0, "left": 0, "right": 0}]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {"ground": true, "air": false},
-          "range": 180,
-          "attack_half_angle": 360,
-          "lock_target": false,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {"interval": 15}
-        },
-        "delivery": {
-          "type": "projectile",
-          "count": 46,
-          "release_interval": 0.05,
-          "speed": 75,
-          "target_offset_radius": 3,
-          "evenly_allocate_targets": true,
-          "extra_search_range": 20,
-          "pre_flight_height": 40,
-          "interceptible": true,
-          "max_life": 44373
-        },
-        "impact": {"splash_radius": 4.5},
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "by_level",
-                "values": [400, 800, 1200, 1600, 2000, 2400, 2800, 3200, 3600]
-              }
-            }
-          ]
-        }
-      }
     }
   },
   "technologies": {
     "dark_companion": {
       "supply": 300,
-      "effects": [
-        {
-          "type": "production",
-          "trigger": "periodic",
-          "spec": {
-            "unit": "wraith",
-            "level": "parent",
-            "max_batch": 1,
-            "max_alive": 100,
-            "per_time": 1,
-            "appear": "immediate",
-            "produce_time": 0.3,
-            "frame": "parent",
-            "offsets": [{"x": 0, "z": 40}],
-            "inherit_technology": true
-          }
-        }
-      ]
+      "deferred": true
     },
-    "disintegration": {"supply": 350},
+    "disintegration": {
+      "supply": 350,
+      "deferred": true
+    },
     "photon_coating": {
       "supply": 250,
-      "effects": [
-        {
-          "type": "buff_trigger",
-          "trigger": "cycle",
-          "targets": ["self"],
-          "buff": {
-            "slug": "photon_coating",
-            "duration": 30,
-            "invincible": true,
-            "clear_on_emp": true,
-            "amplify_damage_rate": -0.3
-          }
-        }
-      ]
+      "deferred": true
     },
     "range_enhancement": {
       "supply": 500,
       "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
     },
-    "swarm_missiles": {"supply": 500},
+    "swarm_missiles": {
+      "supply": 500,
+      "deferred": true
+    },
     "vertical_sweep": {
       "supply": 350,
-      "effects": [
-        {"type": "stat_modifiers", "damage_rate": 0.5},
-        {
-          "type": "combat_modifier",
-          "kind": "sweep_override",
-          "slot": "main",
-          "width_delta": 0,
-          "length_delta": 0,
-          "perpendicular": false,
-          "reverse": false,
-          "fixed_direction": true
-        }
-      ]
+      "deferred": true
     },
     "wreckage_recycling": {
       "supply": 200,
-      "effects": [
-        {"type": "stat_modifiers", "damage_rate": 0.35},
-        {
-          "type": "behavior",
-          "template": "wreckage_recycling",
-          "params": {"radius": 250},
-          "skill_scope": "all_skills"
-        }
-      ]
+      "deferred": true
     }
   }
 }

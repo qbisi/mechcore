@@ -63,20 +63,7 @@
   "technologies": {
     "electromagnetic_explosion": {
       "supply": 300,
-      "effects": [
-        {
-          "type": "buff_trigger",
-          "trigger": "on_hit",
-          "buff": {
-            "slug": "emp_stormcaller",
-            "duration": 7,
-            "debuff": true,
-            "disable_technology": true,
-            "clear_on_emp": true,
-            "move_speed_rate": -0.4
-          }
-        }
-      ]
+      "deferred": true
     },
     "heavy_missile": {
       "supply": 200,
@@ -95,14 +82,7 @@
     },
     "incendiary_bomb": {
       "supply": 250,
-      "effects": [
-        {"type": "stat_modifiers", "attack_range_add": -15},
-        {
-          "type": "combat_modifier",
-          "kind": "hit_terrain",
-          "terrain": {"kind": "fire", "radius": 5.5, "life_time": 15}
-        }
-      ]
+      "deferred": true
     },
     "launcher_overload": {
       "supply": 250,

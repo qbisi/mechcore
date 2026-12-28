@@ -63,75 +63,23 @@
   "technologies": {
     "aerial_specialization": {
       "supply": 200,
-      "effects": [{"type": "targeting_rule", "air_score_offset": 30, "air_damage_rate": 0.9}]
+      "deferred": true
     },
     "burst_mode": {
       "supply": 150,
-      "effects": [
-        {
-          "type": "stat_modifiers",
-          "attack_interval_rate": 2,
-          "projectile_count_add": 12,
-          "projectile_release_interval_add": -0.1,
-          "projectile_scatter_radius_add": 13
-        }
-      ]
+      "deferred": true
     },
     "electromagnetic_explosion": {
       "supply": 100,
-      "effects": [
-        {
-          "type": "buff_trigger",
-          "trigger": "on_hit",
-          "buff": {
-            "slug": "emp_farseer",
-            "duration": 3,
-            "debuff": true,
-            "disable_technology": true,
-            "clear_on_emp": true,
-            "move_speed_rate": -0.4
-          }
-        }
-      ]
+      "deferred": true
     },
     "missile_interceptor": {
       "supply": 200,
-      "effects": [
-        {
-          "type": "intercept_missile",
-          "attack": 84700,
-          "range_min": 25,
-          "range_max": 150,
-          "prepare_time": 0.1,
-          "interval": 0.1,
-          "cooling_time": 0,
-          "rise_interval": 0.1,
-          "decline": 0.05,
-          "lower_limit": 0.3,
-          "rise": 0.001,
-          "probability": 1,
-          "weapon_count": 1,
-          "preemptive": false
-        }
-      ]
+      "deferred": true
     },
     "photon_emission": {
       "supply": 400,
-      "effects": [
-        {
-          "type": "buff_trigger",
-          "trigger": "cycle",
-          "targets": ["ally_squads", "other_allies"],
-          "cycle": {"range": 100, "delay": 0.6, "include_target_radius": true},
-          "buff": {
-            "slug": "photon_emission",
-            "duration": 20,
-            "invincible": true,
-            "clear_on_emp": true,
-            "amplify_damage_rate": -0.3
-          }
-        }
-      ]
+      "deferred": true
     },
     "range_enhancement": {
       "supply": 300,
@@ -139,21 +87,7 @@
     },
     "scanning_radar": {
       "supply": 200,
-      "effects": [
-        {
-          "type": "buff_trigger",
-          "trigger": "around",
-          "targets": ["ally_squads", "other_allies", "self"],
-          "cycle": {"range": 100, "interval": 2, "attack_kind": "ranged", "include_target_radius": true},
-          "buff": {
-            "slug": "scanning_radar_range",
-            "duration": 2,
-            "step_time": 0.5,
-            "clear_on_emp": true,
-            "attack_range_value": 10
-          }
-        }
-      ]
+      "deferred": true
     }
   }
 }
