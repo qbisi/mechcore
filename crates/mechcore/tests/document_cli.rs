@@ -1,5 +1,4 @@
 #![cfg(feature = "mechabellum-tests")]
-#[cfg(feature = "staged-combat-tests")]
 mod support;
 
 use std::{fs, path::PathBuf, process::Command};
@@ -647,7 +646,6 @@ with [values](n, [order]) as (values (1, 'FROM WHERE'), (2, 'a''b')) select n, [
     assert_eq!(fs::read_to_string(&path).unwrap(), invalid);
 }
 
-#[cfg(feature = "staged-combat-tests")]
 fn simple_arena_match(
     directory: &std::path::Path,
     seed: i32,
@@ -663,7 +661,6 @@ fn simple_arena_match(
     path
 }
 
-#[cfg(feature = "staged-combat-tests")]
 fn verify_doc(path: &std::path::Path) -> (bool, serde_json::Value) {
     let out = Command::new(env!("CARGO_BIN_EXE_mechcore"))
         .env(
@@ -773,7 +770,6 @@ fn format_expanded_writes_mapping_loadout_and_round_trips_compact() {
     assert_eq!(report["valid"], true);
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn partial_and_opening_match_documents_verify() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
@@ -834,7 +830,6 @@ fn partial_and_opening_match_documents_verify() {
     assert_eq!(r_suffix["reinforcement_rounds"], 1, "{r_suffix}");
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn final_result_verifies_the_last_fight_without_a_next_state() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(

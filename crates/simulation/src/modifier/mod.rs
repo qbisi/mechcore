@@ -37,6 +37,10 @@ pub(crate) const MODIFIER_SOURCE: &str = "Modifier";
 /// Overlay source tag written by side-wide allied-aura equipment modifiers.
 pub(crate) const RELATED_SOURCE: &str = "RelatedEquipment";
 
+/// Overlay source tag written by important-unit equipment modifiers so they
+/// can be stripped on live team conversion and restored on death return.
+pub(crate) const IMPORTANT_SOURCE: &str = "ImportantUnitData";
+
 #[derive(Debug, Clone)]
 struct CompiledTechnology {
     unit_slug: String,
@@ -56,6 +60,7 @@ struct AlliedAura {
 struct CompiledEquipmentBody {
     self_modifiers: Vec<(Option<EffectCondition>, CompiledStatModifier)>,
     allied_auras: Vec<AlliedAura>,
+    important: bool,
     free_redeploy: bool,
 }
 
@@ -310,8 +315,10 @@ impl ModifierTable {
     }
 
     /// Evaluates worn equipments for a unit matching `rules` at `level`,
-    /// gating conditional modifiers on `same_type_count` and appending overlay
-    /// entries and updating `exp_rate`.
+    /// gating conditional modifiers on `same_type_count`, appending overlay
+    /// entries, updating `exp_rate`, and marking `important` when any matching
+    /// equipment grants the `important_unit` trait.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn apply_equipments(
         &self,
         equip_ids: &[i32],
@@ -320,6 +327,7 @@ impl ModifierTable {
         level: i64,
         out: &mut Vec<(Channel, Entry)>,
         exp_rate: &mut ExperienceRate,
+        important: &mut bool,
     ) -> Result<()> {
         let category = rules.category();
         for &equip_id in equip_ids {
@@ -336,6 +344,14 @@ impl ModifierTable {
             {
                 continue;
             }
+            if body.important {
+                *important = true;
+            }
+            let source = if body.important {
+                IMPORTANT_SOURCE
+            } else {
+                MODIFIER_SOURCE
+            };
             let mut raw = Vec::new();
             for (condition, modifier) in &body.self_modifiers {
                 if condition_holds(condition.as_ref(), same_type_count) {
@@ -347,7 +363,7 @@ impl ModifierTable {
                     channel,
                     Entry {
                         index,
-                        source: MODIFIER_SOURCE.into(),
+                        source: source.into(),
                         correction,
                     },
                 )
@@ -356,17 +372,23 @@ impl ModifierTable {
         Ok(())
     }
 
-    /// Evaluates side-wide allied-aura equipment modifiers emitted by all
-    /// deployed formations on a side onto one formation wearing `own_equipment`.
+    /// Evaluates side-wide allied-aura equipment modifiers emitted by other
+    /// deployed formations on a side onto formation `self_index` wearing
+    /// `own_equipment`.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn apply_related_equipments(
         &self,
+        self_index: usize,
         side_equipments: &[(usize, &[i32])],
         own_equipment: &[i32],
         level: i64,
         out: &mut Vec<(Channel, Entry)>,
         exp_rate: &mut ExperienceRate,
     ) -> Result<()> {
-        for &(wearer_count, worn) in side_equipments {
+        for (wearer_index, &(wearer_count, worn)) in side_equipments.iter().enumerate() {
+            if wearer_index == self_index {
+                continue;
+            }
             for &equip_id in worn {
                 let Some(entry) = self.equipments.get(&equip_id) else {
                     return Err(Error::new(format!(
@@ -619,10 +641,7 @@ fn compile_equipment_effects(
             Effect::DeploymentTrait {
                 trait_kind: DeploymentTraitKind::ImportantUnit,
             } => {
-                return Err(format!(
-                    "{who} uses important_unit deployment trait, which is not enabled \
-                     in this simulator stage"
-                ));
+                body.important = true;
             }
             other => {
                 return Err(format!(
@@ -752,6 +771,7 @@ mod tests {
                 &mut exp,
             )
             .unwrap();
+        let mut important = false;
         sim.modifiers
             .apply_equipments(
                 &[jump_thruster],
@@ -760,8 +780,10 @@ mod tests {
                 1,
                 &mut sniper_entries,
                 &mut exp,
+                &mut important,
             )
             .unwrap();
+        assert!(!important);
         let buffed_sniper = Stats::corrected(sniper, 1, &sniper_entries).unwrap();
         assert!(
             buffed_sniper.attack_damage_against(UnitDomain::Ground)
@@ -837,11 +859,28 @@ mod tests {
         let mut active = Vec::new();
         let mut inactive = Vec::new();
         let mut exp = ExperienceRate::default();
+        let mut important = false;
         sim.modifiers
-            .apply_equipments(&[solo_id], 1, sniper, 1, &mut active, &mut exp)
+            .apply_equipments(
+                &[solo_id],
+                1,
+                sniper,
+                1,
+                &mut active,
+                &mut exp,
+                &mut important,
+            )
             .unwrap();
         sim.modifiers
-            .apply_equipments(&[solo_id], 2, sniper, 1, &mut inactive, &mut exp)
+            .apply_equipments(
+                &[solo_id],
+                2,
+                sniper,
+                1,
+                &mut inactive,
+                &mut exp,
+                &mut important,
+            )
             .unwrap();
         assert!(Stats::corrected(sniper, 1, &active).unwrap().max_life() > base_life);
         assert_eq!(
@@ -858,10 +897,10 @@ mod tests {
         let mut wearer_aura = Vec::new();
         let mut ally_aura = Vec::new();
         sim.modifiers
-            .apply_related_equipments(&side, &[drain_id], 1, &mut wearer_aura, &mut exp)
+            .apply_related_equipments(0, &side, &[drain_id], 1, &mut wearer_aura, &mut exp)
             .unwrap();
         sim.modifiers
-            .apply_related_equipments(&side, &[], 1, &mut ally_aura, &mut exp)
+            .apply_related_equipments(1, &side, &[], 1, &mut ally_aura, &mut exp)
             .unwrap();
         assert_eq!(wearer_aura.as_slice(), []);
         assert_eq!(ally_aura.len(), 2);
@@ -871,6 +910,89 @@ mod tests {
                 .all(|(_, entry)| entry.source == super::RELATED_SOURCE)
         );
         assert!(Stats::corrected(sniper, 1, &ally_aura).unwrap().max_life() < base_life);
+    }
+
+    #[test]
+    fn other_allies_aura_skips_wearer_even_without_exclude_equipment() {
+        let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+        let mut pack = ModPack::load(pack_dir).expect("load reference pack");
+        std::sync::Arc::make_mut(&mut pack.rules).equipments.insert(
+            "allied_banner".to_owned(),
+            pack_rules::EquipmentSpec {
+                card: None,
+                filter: None,
+                effects: vec![pack_rules::Effect::StatModifiers(
+                    pack_rules::StatModifiersEffect {
+                        scope: pack_rules::ModifierScope::OtherAllies,
+                        damage_rate: Some(pack_rules::ScalarOrByLevel::Scalar(0.2)),
+                        ..pack_rules::StatModifiersEffect::default()
+                    },
+                )],
+            },
+        );
+        let sim = SimulationCatalog::from_pack(&pack).expect("pack compiles");
+        let banner_id = sim.document.ids.equipments["allied_banner"];
+        let side = [(1_usize, &[banner_id][..]), (1, &[][..])];
+        let mut exp = ExperienceRate::default();
+        let mut banner_self = Vec::new();
+        let mut banner_ally = Vec::new();
+        sim.modifiers
+            .apply_related_equipments(0, &side, &[banner_id], 1, &mut banner_self, &mut exp)
+            .unwrap();
+        sim.modifiers
+            .apply_related_equipments(1, &side, &[], 1, &mut banner_ally, &mut exp)
+            .unwrap();
+        assert_eq!(banner_self.as_slice(), []);
+        assert_eq!(banner_ally.len(), 1);
+        assert_eq!(banner_ally[0].1.source, super::RELATED_SOURCE);
+    }
+
+    #[test]
+    fn negative_damage_per_kill_rate_fails_closed() {
+        let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+        let mut pack = ModPack::load(pack_dir).expect("load reference pack");
+        let rules = std::sync::Arc::make_mut(&mut pack.rules);
+        rules.specialists.insert(
+            "neg_kill_scalar".to_owned(),
+            pack_rules::SpecialistSpec {
+                opening_core_hp: None,
+                card: None,
+                economy: None,
+                filter: None,
+                effects: vec![pack_rules::Effect::StatModifiers(
+                    pack_rules::StatModifiersEffect {
+                        damage_per_kill_rate: Some(pack_rules::ScalarOrByLevel::Scalar(-0.1)),
+                        ..pack_rules::StatModifiersEffect::default()
+                    },
+                )],
+            },
+        );
+        rules.specialists.insert(
+            "neg_kill_by_level".to_owned(),
+            pack_rules::SpecialistSpec {
+                opening_core_hp: None,
+                card: None,
+                economy: None,
+                filter: None,
+                effects: vec![pack_rules::Effect::StatModifiers(
+                    pack_rules::StatModifiersEffect {
+                        damage_per_kill_rate: Some(pack_rules::ScalarOrByLevel::ByLevel(vec![
+                            0.1, -0.05,
+                        ])),
+                        ..pack_rules::StatModifiersEffect::default()
+                    },
+                )],
+            },
+        );
+        let sim = SimulationCatalog::from_pack(&pack).expect("pack compiles");
+        for slug in ["neg_kill_scalar", "neg_kill_by_level"] {
+            let id = sim.document.ids.specialists[slug];
+            let err = sim.modifiers.check_specialist(id).unwrap_err().to_string();
+            assert!(
+                err.contains("negative damage_per_kill_rate"),
+                "{slug}: unexpected error {err}"
+            );
+        }
     }
 
     #[test]

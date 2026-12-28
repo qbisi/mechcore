@@ -1,7 +1,6 @@
 #![cfg(feature = "mechabellum-tests")]
 //! Integration tests for `mechcore rpc` stateless JSON-RPC 2.0 server.
 
-#[cfg(feature = "staged-combat-tests")]
 mod support;
 
 use mechcore_document::CompiledCatalog;
@@ -69,7 +68,6 @@ fn roundtrip(lines: &[&str], args: &[&str]) -> (Vec<Value>, String, std::process
     (replies, stderr, output.status)
 }
 
-#[cfg(feature = "staged-combat-tests")]
 fn sample_match_yaml(_dir: &Path) -> String {
     support::sample_rpc_match_yaml().to_owned()
 }
@@ -280,7 +278,6 @@ fn rpc_pipelining_cancel_and_id_reuse() {
     assert!(child.wait().unwrap().success());
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn rpc_convert_variants() {
     let dir = TempDir::new().unwrap();
@@ -568,7 +565,6 @@ fn rpc_convert_to_fight_target() {
     );
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn rpc_act_and_chained_simulate() {
     let dir = TempDir::new().unwrap();
@@ -710,7 +706,6 @@ fn rpc_simulate_emits_projection_warnings() {
     );
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn rpc_rejects_second_opening_choice_terminal_state_and_null_action_list() {
     let dir = TempDir::new().unwrap();
