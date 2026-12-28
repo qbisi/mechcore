@@ -60,6 +60,9 @@ pub(crate) struct CompiledLayout {
     pub(crate) legacy: BTreeSet<(u32, i32)>,
     /// `(team, formation_index)` pairs of officer-delivered formations.
     pub(crate) delivered: BTreeSet<(u32, i32)>,
+    /// Per-side flank travel-time rate modifiers (Q32.32) contributed by
+    /// specialists, omitting sides with zero adjustment.
+    pub(crate) travel_time_rates: BTreeMap<u32, i64>,
     /// Each side's tower strengthen levels, in the order the side's towers
     /// stand in the map; a side that strengthened none has none.
     pub(crate) tower_levels: BTreeMap<u32, Vec<u8>>,
@@ -77,6 +80,7 @@ impl CompiledLayout {
             structures: Vec::new(),
             legacy: BTreeSet::new(),
             delivered: BTreeSet::new(),
+            travel_time_rates: BTreeMap::new(),
             tower_levels: BTreeMap::new(),
             map_id: crate::SimulationCatalog::test_mechabellum()
                 .document
@@ -99,10 +103,6 @@ pub(crate) fn prepare(
             catalog.build()
         )));
     }
-    let has_blueprints = (
-        !parsed.blue.blueprints.is_empty(),
-        !parsed.red.blueprints.is_empty(),
-    );
     let mut plan = catalog
         .document
         .compile_layout(parsed.clone())
@@ -111,8 +111,7 @@ pub(crate) fn prepare(
         side.techs.units.sort_unstable();
         side.energy_tower_skills.sort_unstable();
     }
-    let (seed, layout) =
-        compile_plan_with_units(&plan, has_blueprints, &catalog.config.units, catalog)?;
+    let (seed, layout) = compile_plan_with_units(&plan, &catalog.config.units, catalog)?;
     Ok((seed, layout, parsed.normalized()))
 }
 
@@ -149,17 +148,13 @@ fn compile_deployment_with_units(
             catalog.build()
         )));
     }
-    let has_blueprints = (
-        !layout.blue.blueprints.is_empty(),
-        !layout.red.blueprints.is_empty(),
-    );
     let plan = if preview {
         catalog.document.compile_placement_layout(layout)
     } else {
         catalog.document.compile_layout(layout)
     }
     .map_err(Error::new)?;
-    compile_plan_with_units(&plan, has_blueprints, units, catalog)
+    compile_plan_with_units(&plan, units, catalog)
 }
 
 /// Gathers every refusal across both sides before returning one combined error,
@@ -198,28 +193,54 @@ impl Refusals {
 
 fn compile_plan_with_units(
     plan: &mechcore_document::Plan,
-    (blue_blueprints, red_blueprints): (bool, bool),
     units: &UnitConfigs,
     catalog: &crate::SimulationCatalog,
 ) -> Result<(Option<i32>, CompiledLayout)> {
-    let sides = [
-        ("blue", 0_u32, &plan.blue, blue_blueprints),
-        ("red", 1_u32, &plan.red, red_blueprints),
-    ];
+    let sides = [("blue", 0_u32, &plan.blue), ("red", 1_u32, &plan.red)];
     let mut refused = Refusals::default();
     let mut placements = Vec::new();
     let mut structures = Vec::new();
+    let mut travel_time_rates = BTreeMap::new();
     let mut tower_levels = BTreeMap::new();
 
-    for (name, team, side, has_blueprints) in sides {
-        refuse_deferred_side_features(name, side, has_blueprints, catalog, &mut refused);
+    for (name, team, side) in sides {
+        refuse_deferred_side_features(name, side, catalog, &mut refused);
+
+        if let Some(rate) = refused.hold(
+            catalog
+                .modifiers
+                .flank_travel_time_rate(&side.techs.officers)
+                .map_err(|error| error.context(format!("side {name}"))),
+        ) && rate != 0
+        {
+            travel_time_rates.insert(team, rate);
+        }
+
+        let mut type_counts: BTreeMap<&str, usize> = BTreeMap::new();
+        for formation in &side.units {
+            *type_counts.entry(formation.type_name.as_str()).or_default() += 1;
+        }
+        let side_equipments: Vec<(usize, &[i32])> = side
+            .units
+            .iter()
+            .map(|formation| {
+                let count = type_counts
+                    .get(formation.type_name.as_str())
+                    .copied()
+                    .unwrap_or(0);
+                (count, formation.equipment.as_slice())
+            })
+            .collect();
 
         for (index, formation) in side.units.iter().enumerate() {
+            let same_type_count = side_equipments[index].0;
             placements.extend(compile_formation(
                 name,
                 team,
                 index,
                 formation,
+                same_type_count,
+                &side_equipments,
                 units,
                 side,
                 catalog,
@@ -255,6 +276,7 @@ fn compile_plan_with_units(
             structures,
             legacy: formations_of(&side_plans, mechcore_document::UnitSource::Legacy),
             delivered: formations_of(&side_plans, mechcore_document::UnitSource::Delivered),
+            travel_time_rates,
             tower_levels,
             map_id: plan
                 .map_id
@@ -281,16 +303,9 @@ fn formations_of(
 fn refuse_deferred_side_features(
     side_name: &str,
     side: &SidePlan,
-    has_blueprints: bool,
     catalog: &crate::SimulationCatalog,
     refused: &mut Refusals,
 ) {
-    if has_blueprints {
-        refused.push(format!(
-            "side {side_name} uses facility upgrades (blueprints), which are not enabled \
-             in this simulator stage"
-        ));
-    }
     if !side.battle_skills.is_empty() {
         refused.push(format!(
             "side {side_name} uses battle skills (powers), which are not enabled \
@@ -357,6 +372,8 @@ fn compile_formation(
     team: u32,
     index: usize,
     formation: &mechcore_document::Placement,
+    same_type_count: usize,
+    side_equipments: &[(usize, &[i32])],
     units: &UnitConfigs,
     side: &SidePlan,
     catalog: &crate::SimulationCatalog,
@@ -387,6 +404,21 @@ fn compile_formation(
     let mut experience_rate = ExperienceRate::default();
     let mut unit_experience_rate = ExperienceRate::default();
 
+    // Preserve exact overlay insertion order: specialists (incl. expanded
+    // chain blueprints) -> unit technologies -> active worn equipments ->
+    // facility actions -> allied-aura equipment corrections.
+    let specialists_ok = refused.hold(
+        catalog
+            .modifiers
+            .apply_specialists(
+                &side.techs.officers,
+                rules,
+                level,
+                &mut corrections,
+                &mut experience_rate,
+            )
+            .map_err(|error| error.context(format!("side {side_name}"))),
+    );
     let techs_ok = refused.hold(
         catalog
             .modifiers
@@ -404,6 +436,7 @@ fn compile_formation(
             .modifiers
             .apply_equipments(
                 &formation.equipment,
+                same_type_count,
                 rules,
                 level,
                 &mut corrections,
@@ -423,7 +456,24 @@ fn compile_formation(
             )
             .map_err(|error| error.context(format!("side {side_name}"))),
     );
-    let stats_ok = if techs_ok.is_some() && equips_ok.is_some() && actions_ok.is_some() {
+    let related_ok = refused.hold(
+        catalog
+            .modifiers
+            .apply_related_equipments(
+                side_equipments,
+                &formation.equipment,
+                level,
+                &mut corrections,
+                &mut experience_rate,
+            )
+            .map_err(|error| error.context(format!("side {side_name}"))),
+    );
+    let stats_ok = if specialists_ok.is_some()
+        && techs_ok.is_some()
+        && equips_ok.is_some()
+        && actions_ok.is_some()
+        && related_ok.is_some()
+    {
         refused.hold(
             Stats::corrected(rules, level, &corrections)
                 .and_then(|stats| {
@@ -613,13 +663,16 @@ red:
         );
     }
 
-    /// An economy-only specialist with empty `effects[]` compiles as a combat
-    /// no-op, while a combat specialist fails closed.
+    /// Economy-only specialists write no overlays, combat specialists and chain
+    /// blueprints apply stat modifiers, and contraption-stat specialists still
+    /// fail closed.
     #[test]
-    fn economy_only_specialist_is_noop_and_combat_specialist_refuses() {
-        let _scope = mechcore_document::CompiledCatalog::enter_scope(
-            mechcore_document::CompiledCatalog::test_mechabellum(),
-        );
+    fn specialists_and_chain_blueprints_compile_while_contraption_specialists_refuse() {
+        let catalog = crate::SimulationCatalog::test_mechabellum();
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(&catalog.document);
+        // 103 supported specialists (42 economy + 61 combat) + 4 chain facility upgrades.
+        assert_eq!(catalog.modifiers.supported_specialists().len(), 107);
+
         for noop in ["supply_specialist", "equipment_expansion"] {
             let value = LAYOUT.replace(
                 "blue:\n  units:",
@@ -631,9 +684,21 @@ red:
 
         let combat = LAYOUT.replace(
             "blue:\n  units:",
-            "blue:\n  officers: [advanced_offensive_tactics]\n  units:",
+            "blue:\n  officers: [advanced_offensive_tactics]\n  blueprints: [attack_enhancement]\n  units:",
         );
-        assert!(compile_default(&combat).is_err());
+        let layout = compile_default(&combat).unwrap();
+        assert_eq!(layout.placements[0].corrections.len(), 2);
+
+        for deferred in ["advanced_shield_device", "advanced_missile_device"] {
+            let value = LAYOUT.replace(
+                "blue:\n  units:",
+                &format!("blue:\n  officers: [{deferred}]\n  units:"),
+            );
+            assert!(
+                compile_default(&value).is_err(),
+                "expected contraption specialist {deferred} to fail closed"
+            );
+        }
     }
 
     /// A pure-stat technology writes corrections onto the unit that researched
@@ -784,16 +849,16 @@ red:
         }
     }
 
-    /// Every one of the 12 pure-stat equipments (11 unconditional + `explosive_ammo`)
-    /// compiles cleanly, modifies expected stats on a matching ranged unit, and
-    /// simulates deterministically.
+    /// Every one of the 15 supported Phase 3A equipments (12 pure-stat +
+    /// `deployment_module`, `vanguard_module`, `dominator_module`) compiles
+    /// cleanly and simulates deterministically.
     #[test]
-    fn all_12_pure_stat_equipments_compile_modify_stats_and_simulate() {
+    fn all_supported_phase3a_equipments_compile_modify_stats_and_simulate() {
         let catalog = crate::SimulationCatalog::test_mechabellum();
         let _scope = mechcore_document::CompiledCatalog::enter_scope(&catalog.document);
 
         let supported = catalog.modifiers.supported_equipments();
-        assert_eq!(supported.len(), 12, "expected 12 pure-stat equipments");
+        assert_eq!(supported.len(), 15, "expected 15 Phase 3A equipments");
 
         let marksman = catalog.config.units.get("marksman").unwrap();
         let base = Stats::of(marksman).unwrap();
@@ -803,7 +868,7 @@ red:
             let mut exp_rate = ExperienceRate::default();
             catalog
                 .modifiers
-                .apply_equipments(&[equip_id], marksman, 1, &mut corrections, &mut exp_rate)
+                .apply_equipments(&[equip_id], 1, marksman, 1, &mut corrections, &mut exp_rate)
                 .unwrap_or_else(|err| panic!("equipment {slug} failed to apply: {err}"));
             let modified = Stats::corrected(marksman, 1, &corrections)
                 .unwrap_or_else(|err| panic!("equipment {slug} invalid stats: {err}"));
@@ -814,7 +879,11 @@ red:
                 || modified.attack_range_against(UnitDomain::Ground)
                     != base.attack_range_against(UnitDomain::Ground)
                 || modified.splash_radius() != base.splash_radius();
-            assert!(changed, "equipment {slug} did not change any derived stat");
+            assert_eq!(
+                changed,
+                slug != "deployment_module",
+                "unexpected stat change for equipment {slug}"
+            );
 
             let yaml = format!(
                 "kind: layout\nround: 1\nseed: 4242\nblue:\n  units: [{{name: marksman, index: 0, position: {{x: 0, y: -50}}, equipments: [{slug}]}}]\nred:\n  units: [{{name: arclight, index: 0, position: {{x: 0, y: -50}}}}]\n"
@@ -854,10 +923,17 @@ red:
                 ),
             ),
             (
-                "blueprints",
+                "shield_energy_rate_specialist",
                 LAYOUT.replace(
                     "blue:\n  units:",
-                    "blue:\n  blueprints: [attack_upgrade_1]\n  units:",
+                    "blue:\n  officers: [advanced_shield_device]\n  units:",
+                ),
+            ),
+            (
+                "mine_damage_rate_specialist",
+                LAYOUT.replace(
+                    "blue:\n  units:",
+                    "blue:\n  officers: [advanced_missile_device]\n  units:",
                 ),
             ),
             (
@@ -903,24 +979,10 @@ red:
                 ),
             ),
             (
-                "deployment_trait_equipment",
+                "important_unit_equipment",
                 LAYOUT.replace(
                     "{name: marksman, index: 0, position: {x: 0, y: -50}}",
-                    "{name: marksman, index: 0, position: {x: 0, y: -50}, equipments: [deployment_module]}",
-                ),
-            ),
-            (
-                "conditional_equipment",
-                LAYOUT.replace(
-                    "{name: marksman, index: 0, position: {x: 0, y: -50}}",
-                    "{name: marksman, index: 0, position: {x: 0, y: -50}, equipments: [vanguard_module]}",
-                ),
-            ),
-            (
-                "aura_equipment",
-                LAYOUT.replace(
-                    "{name: marksman, index: 0, position: {x: 0, y: -50}}",
-                    "{name: marksman, index: 0, position: {x: 0, y: -50}, equipments: [dominator_module]}",
+                    "{name: marksman, index: 0, position: {x: 0, y: -50}, equipments: [dominion_core]}",
                 ),
             ),
             (

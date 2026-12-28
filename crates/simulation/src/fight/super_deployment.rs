@@ -41,8 +41,13 @@ pub(in crate::fight) struct SuperDeploymentSystem {
 
 impl SuperDeploymentSystem {
     /// Initializes delayed deployment state for all travelling units, setting
-    /// their opening life share from `config`.
-    pub(in crate::fight) fn enter(actors: &mut ActorMap, config: SuperDeploymentConfig) -> Self {
+    /// their opening life share from `config` and scaling each side's transit
+    /// duration by `(1 + travel_time_rates[team])`.
+    pub(in crate::fight) fn enter(
+        actors: &mut ActorMap,
+        travel_time_rates: &BTreeMap<u32, i64>,
+        config: SuperDeploymentConfig,
+    ) -> Self {
         let mut system = Self::default();
         for actor in actors.values_mut() {
             if !actor.placement.travelling {
@@ -53,6 +58,10 @@ impl SuperDeploymentSystem {
             let max_life_q32 = actor.stats.max_life() << 32;
             actor.life = q32_mul(max_life_q32, config.life_rate_q32) >> 32;
             let team = actor.placement.team;
+            let duration_q32 = q32_mul(
+                config.travel_time_q32,
+                Q32_ONE.saturating_add(travel_time_rates.get(&team).copied().unwrap_or(0)),
+            );
             system
                 .teams
                 .entry(team)
@@ -60,7 +69,7 @@ impl SuperDeploymentSystem {
                     units: Vec::new(),
                     travelled_q32: 0,
                     recovery_q32: 0,
-                    duration_q32: config.travel_time_q32,
+                    duration_q32,
                     life_rate_q32: config.life_rate_q32,
                 })
                 .units
@@ -238,6 +247,82 @@ mod tests {
     fn reference_catalog() -> SimulationCatalog {
         let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
         SimulationCatalog::load_pack(pack_dir).expect("reference pack compiles")
+    }
+
+    #[test]
+    fn flank_travel_time_rate_halves_transit_duration_and_doubles_each_heal() {
+        let pack_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+        let mut pack = mechcore_document::ModPack::load(pack_dir).expect("load reference pack");
+        std::sync::Arc::make_mut(&mut pack.rules)
+            .specialists
+            .insert(
+                "fast_flank".to_owned(),
+                mechcore_document::pack_rules::SpecialistSpec {
+                    opening_core_hp: None,
+                    card: None,
+                    economy: None,
+                    filter: Some(mechcore_document::pack_rules::UnitFilter {
+                        non_unit: true,
+                        ..mechcore_document::pack_rules::UnitFilter::default()
+                    }),
+                    effects: vec![mechcore_document::pack_rules::Effect::StatModifiers(
+                        mechcore_document::pack_rules::StatModifiersEffect {
+                            flank_travel_time_rate: Some(
+                                mechcore_document::pack_rules::ScalarOrByLevel::Scalar(-0.5),
+                            ),
+                            ..mechcore_document::pack_rules::StatModifiersEffect::default()
+                        },
+                    )],
+                },
+            );
+        let sim = SimulationCatalog::from_pack(&pack).expect("reference pack with fast_flank");
+        let yaml = br"kind: layout
+round: 2
+seed: 42
+blue:
+  officers: [fast_flank]
+  units:
+  - {name: sniper, index: 0, position: {x: -330, y: 260}, travelling: true}
+red:
+  units:
+  - {name: brawler, index: 0, position: {x: -265, y: -285}}
+";
+        let layout = sim.document.parse_layout_yaml(yaml).expect("parse layout");
+        let result = simulate(&sim, &layout, Record::Memory, &SimulationOptions::default())
+            .expect("fast_flank fight succeeds");
+        let recording = result.recording.expect("memory recording");
+
+        let s0 = recording.state(0).expect("S(0)");
+        let blue_s0 = s0.live_units.iter().find(|u| u.team_id == 0).unwrap();
+        let max_life = blue_s0.life.maximum;
+        let life_rate = 1_717_986_918_i64;
+        let expected_start = i32::try_from((i64::from(max_life) * life_rate) >> 32).unwrap();
+        let expected_heal = i32::try_from(
+            super::q32_div(
+                super::q32_mul(i64::from(max_life) << 32, super::Q32_ONE - life_rate),
+                4_i64 << 32,
+            ) >> 32,
+        )
+        .unwrap();
+
+        let blue_at = |tick: u32| {
+            recording
+                .state(tick)
+                .unwrap()
+                .live_units
+                .iter()
+                .find(|u| u.unit_id == blue_s0.unit_id)
+                .cloned()
+                .unwrap()
+        };
+        assert_eq!(blue_at(20).life.current, expected_start + expected_heal);
+        assert!(blue_at(80).skills.iter().all(|s| s.enabled.is_none()));
+        let arrived = blue_at(81);
+        assert!(arrived.skills.iter().all(|s| s.enabled.is_some()));
+        assert_eq!(
+            arrived.life.current,
+            (expected_start + 4 * expected_heal).min(max_life)
+        );
     }
 
     #[test]

@@ -3,11 +3,14 @@
 //!
 //! Decimal rule values are quantized to Q32.32 via [`decimal_to_q32_trunc`],
 //! preserving exact bit parity with the fixed-point stat pipeline. Deferred
-//! stat-modifier fields, non-self scopes, and conditional/aura modifiers fail
-//! closed with descriptive diagnostics.
+//! stat-modifier fields fail closed with descriptive diagnostics.
 
-use mechcore_document::pack_rules::{
-    EffectSkillScope, ScalarOrByLevel, StatModifiersEffect, decimal_to_q32_trunc,
+use mechcore_document::{
+    fixed::Q32_ONE,
+    pack_rules::{
+        EffectCondition, EffectSkillScope, ModifierScope, ScalarOrByLevel, StatModifiersEffect,
+        decimal_to_q32_trunc,
+    },
 };
 
 use crate::data::{Channel, Correction, ExperienceRate, Index};
@@ -66,6 +69,7 @@ pub(crate) struct CompiledStatModifier {
     move_speed_add: Option<Q32Curve>,
     exp_rate: Option<Q32Curve>,
     damage_rate: Option<Q32Curve>,
+    damage_per_kill_rate: Option<Q32Curve>,
     attack_range_add: Option<Q32Curve>,
     attack_range_rate: Option<Q32Curve>,
     attack_interval_add: Option<Q32Curve>,
@@ -74,64 +78,105 @@ pub(crate) struct CompiledStatModifier {
     projectile_life_rate: Option<Q32Curve>,
 }
 
+/// Compiled equipment stat-modifier entry preserving scope, exclusion, and condition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CompiledEquipmentStat {
+    pub(crate) scope: ModifierScope,
+    pub(crate) exclude_equipment: Option<String>,
+    pub(crate) condition: Option<EffectCondition>,
+    pub(crate) modifier: CompiledStatModifier,
+}
+
+/// Compiled specialist stat-modifier entry separating unit overlays from
+/// side-wide flank travel-time scaling.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct CompiledSpecialistStat {
+    pub(crate) modifier: CompiledStatModifier,
+    pub(crate) flank_travel_time_rate: i64,
+}
+
 impl CompiledStatModifier {
-    /// Compiles one [`StatModifiersEffect`] against the active simulator stage's
-    /// supported pure-stat surface, failing closed on any deferred scope,
-    /// condition, exclusion, or stat field.
+    /// Compiles one [`StatModifiersEffect`] for unit technologies or facility
+    /// actions, failing closed on non-self scopes, conditions, exclusions,
+    /// side-wide travel-time scaling, or deferred stat fields.
     pub(crate) fn compile(effect: &StatModifiersEffect) -> std::result::Result<Self, String> {
-        reject_deferred_fields(effect)?;
-        Ok(Self {
-            max_life_rate: effect
-                .max_life_rate
-                .as_ref()
-                .map(Q32Curve::from_decimal)
-                .transpose()?,
-            move_speed_add: effect
-                .move_speed_add
-                .as_ref()
-                .map(Q32Curve::from_decimal)
-                .transpose()?,
-            exp_rate: effect
-                .exp_rate
-                .as_ref()
-                .map(Q32Curve::from_decimal)
-                .transpose()?,
-            damage_rate: effect
-                .damage_rate
-                .as_ref()
-                .map(Q32Curve::from_decimal)
-                .transpose()?,
-            attack_range_add: effect
-                .attack_range_add
-                .as_ref()
-                .map(Q32Curve::from_decimal)
-                .transpose()?,
-            attack_range_rate: effect
-                .attack_range_rate
-                .as_ref()
-                .map(Q32Curve::from_decimal)
-                .transpose()?,
-            attack_interval_add: effect
-                .attack_interval_add
-                .as_ref()
-                .map(Q32Curve::from_decimal)
-                .transpose()?,
-            attack_interval_rate: effect
-                .attack_interval_rate
-                .as_ref()
-                .map(Q32Curve::from_decimal)
-                .transpose()?,
-            splash_range_add: effect
-                .splash_range_add
-                .as_ref()
-                .map(Q32Curve::from_decimal)
-                .transpose()?,
-            projectile_life_rate: effect
-                .projectile_life_rate
-                .as_ref()
-                .map(Q32Curve::from_decimal)
-                .transpose()?,
+        reject_non_self_scope_and_condition(effect)?;
+        if effect.flank_travel_time_rate.is_some() {
+            return Err(
+                "flank travel time modification is only supported on side-wide specialists"
+                    .to_owned(),
+            );
+        }
+        compile_unit_fields(effect)
+    }
+
+    /// Compiles one [`StatModifiersEffect`] for a side-wide specialist or chain
+    /// facility upgrade, permitting scalar `flank_travel_time_rate` alongside
+    /// unit stat modifiers.
+    pub(crate) fn compile_for_specialist(
+        effect: &StatModifiersEffect,
+    ) -> std::result::Result<CompiledSpecialistStat, String> {
+        reject_non_self_scope_and_condition(effect)?;
+        let flank_travel_time_rate = match &effect.flank_travel_time_rate {
+            None => 0,
+            Some(ScalarOrByLevel::Scalar(value)) => {
+                let raw = decimal_to_q32_trunc(*value)?;
+                if Q32_ONE.saturating_add(raw) <= 0 {
+                    return Err(format!(
+                        "flank_travel_time_rate {value} reduces travel duration to zero or below"
+                    ));
+                }
+                raw
+            }
+            Some(ScalarOrByLevel::ByLevel(_)) => {
+                return Err(
+                    "per-level flank_travel_time_rate is not supported on side-wide specialists"
+                        .to_owned(),
+                );
+            }
+        };
+        let modifier = compile_unit_fields(effect)?;
+        Ok(CompiledSpecialistStat {
+            modifier,
+            flank_travel_time_rate,
         })
+    }
+
+    /// Compiles one [`StatModifiersEffect`] for an equipment item, permitting
+    /// `scope: other_allies`, `exclude_equipment`, and `condition`.
+    pub(crate) fn compile_for_equipment(
+        effect: &StatModifiersEffect,
+    ) -> std::result::Result<CompiledEquipmentStat, String> {
+        if effect.flank_travel_time_rate.is_some() {
+            return Err("flank travel time modification is not supported on equipments".to_owned());
+        }
+        if effect.exclude_equipment.is_some() && effect.scope.is_self() {
+            return Err(
+                "exclude_equipment is only supported on allied-aura stat modifiers".to_owned(),
+            );
+        }
+        let modifier = compile_unit_fields(effect)?;
+        Ok(CompiledEquipmentStat {
+            scope: effect.scope,
+            exclude_equipment: effect.exclude_equipment.clone(),
+            condition: effect.condition.clone(),
+            modifier,
+        })
+    }
+
+    /// Returns whether this modifier writes no unit stats or experience rate.
+    pub(crate) const fn is_empty(&self) -> bool {
+        self.max_life_rate.is_none()
+            && self.move_speed_add.is_none()
+            && self.exp_rate.is_none()
+            && self.damage_rate.is_none()
+            && self.damage_per_kill_rate.is_none()
+            && self.attack_range_add.is_none()
+            && self.attack_range_rate.is_none()
+            && self.attack_interval_add.is_none()
+            && self.attack_interval_rate.is_none()
+            && self.splash_range_add.is_none()
+            && self.projectile_life_rate.is_none()
     }
 
     /// Evaluates overlay corrections and experience-rate adjustment at `level`.
@@ -163,6 +208,11 @@ impl CompiledStatModifier {
             self.damage_rate.as_ref(),
             Channel::Skill,
             Index::AttackDamage,
+        );
+        push_rate(
+            self.damage_per_kill_rate.as_ref(),
+            Channel::Skill,
+            Index::DamagePerKill,
         );
         push_rate(
             self.attack_interval_rate.as_ref(),
@@ -240,20 +290,88 @@ impl CompiledStatModifier {
     }
 }
 
-fn reject_deferred_fields(effect: &StatModifiersEffect) -> std::result::Result<(), String> {
+fn compile_unit_fields(
+    effect: &StatModifiersEffect,
+) -> std::result::Result<CompiledStatModifier, String> {
+    reject_deferred_stat_fields(effect)?;
+    Ok(CompiledStatModifier {
+        max_life_rate: effect
+            .max_life_rate
+            .as_ref()
+            .map(Q32Curve::from_decimal)
+            .transpose()?,
+        move_speed_add: effect
+            .move_speed_add
+            .as_ref()
+            .map(Q32Curve::from_decimal)
+            .transpose()?,
+        exp_rate: effect
+            .exp_rate
+            .as_ref()
+            .map(Q32Curve::from_decimal)
+            .transpose()?,
+        damage_rate: effect
+            .damage_rate
+            .as_ref()
+            .map(Q32Curve::from_decimal)
+            .transpose()?,
+        damage_per_kill_rate: effect
+            .damage_per_kill_rate
+            .as_ref()
+            .map(Q32Curve::from_decimal)
+            .transpose()?,
+        attack_range_add: effect
+            .attack_range_add
+            .as_ref()
+            .map(Q32Curve::from_decimal)
+            .transpose()?,
+        attack_range_rate: effect
+            .attack_range_rate
+            .as_ref()
+            .map(Q32Curve::from_decimal)
+            .transpose()?,
+        attack_interval_add: effect
+            .attack_interval_add
+            .as_ref()
+            .map(Q32Curve::from_decimal)
+            .transpose()?,
+        attack_interval_rate: effect
+            .attack_interval_rate
+            .as_ref()
+            .map(Q32Curve::from_decimal)
+            .transpose()?,
+        splash_range_add: effect
+            .splash_range_add
+            .as_ref()
+            .map(Q32Curve::from_decimal)
+            .transpose()?,
+        projectile_life_rate: effect
+            .projectile_life_rate
+            .as_ref()
+            .map(Q32Curve::from_decimal)
+            .transpose()?,
+    })
+}
+
+fn reject_non_self_scope_and_condition(
+    effect: &StatModifiersEffect,
+) -> std::result::Result<(), String> {
+    if !effect.scope.is_self() {
+        return Err("allied-aura stat modifiers are only supported on equipments".to_owned());
+    }
+    if effect.exclude_equipment.is_some() {
+        return Err(
+            "equipment-excluded aura modifiers are only supported on equipments".to_owned(),
+        );
+    }
+    if effect.condition.is_some() {
+        return Err("conditional stat modifiers are only supported on equipments".to_owned());
+    }
+    Ok(())
+}
+
+fn reject_deferred_stat_fields(effect: &StatModifiersEffect) -> std::result::Result<(), String> {
     let rejected = [
-        (
-            !effect.scope.is_self(),
-            "allied-aura stat modifiers are not enabled in this simulator stage",
-        ),
-        (
-            effect.exclude_equipment.is_some(),
-            "equipment-excluded aura modifiers are not enabled in this simulator stage",
-        ),
-        (
-            effect.condition.is_some(),
-            "conditional stat modifiers are not enabled in this simulator stage",
-        ),
         (
             effect
                 .skill_scope
@@ -271,10 +389,6 @@ fn reject_deferred_fields(effect: &StatModifiersEffect) -> std::result::Result<(
         (
             effect.damage_reduce_rate_base.is_some(),
             "base damage reduction rate is not enabled in this simulator stage",
-        ),
-        (
-            effect.damage_per_kill_rate.is_some(),
-            "per-kill damage scaling is not enabled in this simulator stage",
         ),
         (
             effect.min_attack_range_add.is_some(),
@@ -297,10 +411,6 @@ fn reject_deferred_fields(effect: &StatModifiersEffect) -> std::result::Result<(
         (
             effect.mine_damage_rate.is_some(),
             "mine damage rate modification is not enabled in this simulator stage",
-        ),
-        (
-            effect.flank_travel_time_rate.is_some(),
-            "flank travel time modification is not enabled in this simulator stage",
         ),
     ];
     for (present, reason) in rejected {
