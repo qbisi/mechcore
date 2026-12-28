@@ -635,6 +635,9 @@ impl Simulation {
         events: &mut Vec<Event>,
         update: SkillUpdate,
     ) -> Result<()> {
+        if self.siege.is_immobilized(actor_id) {
+            return self.update_motion_states_siege(actor_id, step, events, update);
+        }
         let before = self.actors[&actor_id].motion.state;
         let request = self.actors[&actor_id].motion.agent_request();
         self.update_motion_states(actor_id, step, events, update)?;
@@ -650,6 +653,116 @@ impl Simulation {
                 .set_agent_request(request);
             self.begin_transition(actor_id, before, after);
         }
+        Ok(())
+    }
+
+    /// Stationary siege-stance motion update: holds `MotionState::Stopped`
+    /// without approaching or rotating toward out-of-range targets, while still
+    /// aiming and firing at targets within effective attack range.
+    fn update_motion_states_siege(
+        &mut self,
+        actor_id: u64,
+        step: u64,
+        events: &mut Vec<Event>,
+        update: SkillUpdate,
+    ) -> Result<()> {
+        let actor = self
+            .actors
+            .get_mut(&actor_id)
+            .expect("actor identity is stable");
+        actor.motion.state = MotionState::Stopped;
+        actor.motion.next_target_x_q32 = actor.x_q32;
+        actor.motion.next_target_z_q32 = actor.z_q32;
+        actor.motion.next_speed_q32 = 0;
+        actor.motion.next_max_speed_q32 = actor.rvo_max_speed_q32;
+        let Some(target) = self.motion_target(actor_id) else {
+            return Ok(());
+        };
+        let Some(target_view) = self
+            .fight_actor(target)
+            .filter(|_| self.fight_actor_is_alive(target))
+        else {
+            return Ok(());
+        };
+        let active_shield = self.motion_active_shield(actor_id);
+        let (range_x_q32, range_z_q32, range_radius, sees_target) =
+            if let Some((shield_id, lock)) = active_shield {
+                if self.actors[&actor_id].skills.main.kind == SkillKind::Sweep {
+                    (target_view.x_q32, target_view.z_q32, 0, true)
+                } else if let Some(surface) = self.shield_attack_surface_point(
+                    SkillRef::main(FightActorRef::Unit(actor_id)),
+                    shield_id,
+                    Some(lock),
+                ) {
+                    (surface.0, surface.2, 0, true)
+                } else {
+                    (
+                        target_view.x_q32,
+                        target_view.z_q32,
+                        target_view.radius,
+                        self.reaches_hidden(FightActorRef::Unit(actor_id), target_view.visibility),
+                    )
+                }
+            } else {
+                (
+                    target_view.x_q32,
+                    target_view.z_q32,
+                    target_view.radius,
+                    self.reaches_hidden(FightActorRef::Unit(actor_id), target_view.visibility),
+                )
+            };
+        let actor = &self.actors[&actor_id];
+        let center_distance_q32 = native_q32_magnitude(
+            range_x_q32.saturating_sub(actor.x_q32),
+            range_z_q32.saturating_sub(actor.z_q32),
+        );
+        let edge_distance_q32 = center_distance_q32
+            .saturating_sub(space_to_q32(actor.rules.collision_radius()))
+            .saturating_sub(space_to_q32(range_radius))
+            .max(0);
+        if !self.motion_in_reach(actor_id, target, sees_target, edge_distance_q32) {
+            return Ok(());
+        }
+        let in_attack_angle =
+            self.actor_faces_point(actor_id, target_view.x_q32, target_view.z_q32);
+        let target_rotation_q32 = turn_direction_q32(
+            target_view
+                .x_q32
+                .saturating_sub(self.actors[&actor_id].x_q32),
+            target_view
+                .z_q32
+                .saturating_sub(self.actors[&actor_id].z_q32),
+        );
+        let entered_attack = self.actors[&actor_id].skills.main.phase() == FightSkillPhase::Idle;
+        if !(self.actors[&actor_id].skills.main.standalone()
+            || self.actors[&actor_id].skills.main.mech_searches())
+        {
+            self.try_start_attack(
+                SkillRef::main(FightActorRef::Unit(actor_id)),
+                step,
+                target,
+                entered_attack,
+                in_attack_angle,
+                update.prepare_finished,
+            );
+        }
+        self.start_standalone_slots(actor_id, step);
+        let release_now = self.actors[&actor_id]
+            .skills
+            .main
+            .pending()
+            .is_some_and(|pending| pending.step == step);
+        if release_now {
+            let _attack_point_rejected =
+                self.release(SkillRef::main(FightActorRef::Unit(actor_id)), events)?;
+        }
+        let rotation = if self.fight_actor_is_alive(target) {
+            target_rotation_q32
+        } else {
+            let (dx, dz) = self.calculate_target_direction(actor_id);
+            turn_direction_q32(dx, dz)
+        };
+        self.track_target_in_range(actor_id, rotation, false);
         Ok(())
     }
 
@@ -1061,6 +1174,7 @@ impl Simulation {
         let actor = &self.actors[&actor_id];
         let skill = &actor.skills.main;
         let attacking = actor.motion.state == MotionState::Attacking
+            || (actor.motion.state == MotionState::Stopped && self.siege.is_immobilized(actor_id))
             || (actor.motion.state == MotionState::Transitioning
                 && actor.motion.transition_to == Some(MotionState::Attacking));
         if !attacking
@@ -1542,6 +1656,9 @@ impl Simulation {
         } else {
             point
         };
+        if solve_due {
+            self.record_unit_moved_distance(actor_id);
+        }
         self.actors
             .get_mut(&actor_id)
             .expect("actor identity is stable")

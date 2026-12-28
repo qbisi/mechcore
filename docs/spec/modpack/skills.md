@@ -119,6 +119,9 @@
 | `squad_link` | 邻近编组协同链接：`link_distance`（米，边缘距离）、可选 `max_group_size`（生效上限人数，省略为不限）与 `mode`：<br>- `share_damage`：同阵营同源链接成员分摊单次承伤；<br>- `scale_damage { damage_rate_per_link }`：按链接伙伴数（不超过 `max_group_size - 1`）向技能伤害通道叠加正向伤害倍率。 |
 | `intercept_missile` | 单位主动反导拦截能力（复用 `InterceptSpec` 全部字段：`attack`、`range_min`、`range_max`、`prepare_time`、`interval`、`cooling_time`、`rise_interval`、`decline`、`lower_limit`、`rise`、`probability`），附加 `weapon_count`（独立拦截槽位数，默认 `1`）与 `preemptive`（默认 `false`；为 `true` 时拦截锁定期间抢占并锁定主攻击槽位，回空闲后释放并重置主槽索敌）。 |
 | `shield` | 声明式物理能量护盾原语（按最高 `priority` 胜出，装备优先级高于科技、不叠加）：<br>- `kind: "personal"`：`life_rate`（`> 0`，按 `trunc(max_life * life_rate)` 初始化个人护盾能量）与可选 `priority`（默认 `0`）；吸收任意 `>= 1` 的单次伤害且无溢伤穿透，科技源受 EMP 压制时保存剩余比例并在解除后恢复；<br>- `kind: "carried_dome"`：`radius`（米，`> 0`）、`energy`（正整数或 9 级数组）、可选 `recover_time`（秒，破盾后满额再生等待时长）与可选 `priority`（默认 `0`）；跟随宿主单位实时 `(x, z)` 坐标并在行进抵达时升起，宿主死亡或能量耗尽时失活且不发 `shield_destroyed`。 |
+| `buff_trigger` | 声明式增益/减益触发器：`trigger`（`"on_hit"` \| `"on_be_hit"` \| `"on_battle_start"` \| `"periodic"`）、`target`（`"self"` \| `"other_allies"` \| `"allies_and_self"` \| `"enemies"`）、可选 `filter: UnitFilter`、`probability`（默认 `1.0`）、可选 `range`（米）与 `include_target_radius`（减去目标碰撞半径）、可选 `delay` / `interval`（秒）、`continuous`（持续追踪光环，开战启动窗口后每步刷新）、`queued`（受击方延迟至攻击者步末增益刷新队列结算）、内嵌 `buff: BuffSpec` 及可选 `spawn_terrain: { kind, radius, life_time, buff }`（命中中心生成圆形增益地形）。 |
+| `buff_immunity` | 声明式状态与控制免疫原语（零数字 ID）：可选 `ignore_control_beam`（免疫控制光束转化、改为承受缩放直伤）、`ignore_buff_slow`（忽略增益写入的移速削弱）、`ignore_tower_loss_buffs`（忽略失塔减益）、`ignore_emp_buffs`（忽略 `disable_technology` 增益）、`ignore_debuffs`（忽略 `debuff: true` 增益）及 `ignore_buff_slugs: string[]`（额外忽略的语义增益 `slug` 列表）。 |
+| `siege_mode` | 声明式固定架设姿态原语：`max_life_rate`、`attack_interval_rate`、`attack_range_add`（米）、`duration`（射程内无敌方单位且未攻击时的自动撤收等待秒数）与 `animation_delay`（撤收后恢复移动前的静止过渡秒数）；开战/抵达立即进入架设状态，受 EMP 压制时强制推进至撤收。 |
 
 ---
 

@@ -763,16 +763,8 @@ impl Simulation {
         if self.shields.shields.is_empty() {
             return Ok(());
         }
-        // Build unit update order rank so active carried shields order deterministically.
-        let unit_rank: BTreeMap<u64, usize> = self
-            .units_in_update_order()
-            .into_iter()
-            .enumerate()
-            .map(|(rank, id)| (id, rank))
-            .collect();
-
         // Build per-team active order: contraptions sorted by `(x, z, energy, radius)`,
-        // then active carried barriers in unit update order.
+        // then active carried barriers in unit deployment (`preparation_order`) order.
         let mut active_order_by_idx = BTreeMap::<usize, u32>::new();
         for team in [0_u32, 1] {
             let mut contraptions: Vec<usize> = self
@@ -808,7 +800,11 @@ impl Simulation {
                 .collect();
             carried.sort_by_key(|&i| {
                 let uid = self.shields.shields[i].initial_owner_unit_id.unwrap_or(0);
-                (unit_rank.get(&uid).copied().unwrap_or(usize::MAX), uid)
+                let order = self
+                    .actors
+                    .get(&uid)
+                    .map_or(usize::MAX, |actor| actor.preparation_order);
+                (order, uid)
             });
 
             let mut combined = contraptions;
@@ -909,9 +905,7 @@ impl Simulation {
                 if let Some(c) = &mut shield.controller {
                     c.recover_due_step = Some(step.saturating_add(recover_ticks));
                 }
-            } else if step >= ctrl.recover_due_step.unwrap_or(0)
-                && (!ctrl.affected_by_emp() || !tech_disabled)
-            {
+            } else if step >= ctrl.recover_due_step.unwrap_or(0) && !tech_disabled {
                 shield.energy = shield.max_energy;
                 shield.active = true;
                 if let Some(c) = &mut shield.controller {
@@ -1214,7 +1208,6 @@ impl Simulation {
                 let restored = shield.controller.map_or(0, |c| c.energy_record);
                 if let Some(c) = &mut shield.controller {
                     c.enabled = true;
-                    c.energy_record = 0;
                 }
                 if alive && !travelling && restored > 0 {
                     shield.energy = restored;

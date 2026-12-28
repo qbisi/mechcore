@@ -612,6 +612,18 @@ impl Simulation {
                 }
                 self.dispatch_post_hit_rules(&hit, &mut struck, actual, events)?;
                 if hit.kind == HitKind::Primary
+                    && let Some(attacker_id) = attacker_unit_id
+                {
+                    self.dispatch_on_hit_buff_triggers(
+                        attacker_id,
+                        hit.source_team,
+                        &[],
+                        hit.center_q32,
+                        true,
+                        events,
+                    )?;
+                }
+                if hit.kind == HitKind::Primary
                     && hit.skill_slot.is_some()
                     && let Some(attacker_id) = attacker_unit_id
                 {
@@ -788,6 +800,27 @@ impl Simulation {
         }
         self.dispatch_post_hit_rules(hit, &mut struck, shield_absorbed, events)?;
         self.on_behaviors_lethal_hit(hit, &mut struck, events)?;
+        if hit.kind != HitKind::SecondarySplash
+            && let Some(attacker_id) = hit
+                .source
+                .filter(|source| source.kind == ObjectKind::Unit)
+                .map(|source| source.id)
+        {
+            let struck_targets = struck.targets.clone();
+            for &target in &struck_targets {
+                if let FightActorRef::Unit(target_id) = target {
+                    self.dispatch_on_be_hit_buff_triggers(target_id, attacker_id, events)?;
+                }
+            }
+            self.dispatch_on_hit_buff_triggers(
+                attacker_id,
+                hit.source_team,
+                &struck_targets,
+                hit.center_q32,
+                hit.kind == HitKind::Primary,
+                events,
+            )?;
+        }
         Ok(struck)
     }
 

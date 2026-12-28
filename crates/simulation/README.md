@@ -39,11 +39,12 @@ deterministic core kernel, and extensible combat subsystems:
   sentry missile contraptions (`missile`), unified anti-missile interception
   contraptions and unit interception groups (`interceptor`), battlefield shield
   contraptions, carried/regenerating dome barriers, temporary spawned shields,
-  and personal energy shields (`shield`), and delayed flank/ambush arrival state
-  (`arrival`).
+  and personal energy shields (`shield`), circular buff-zone terrains
+  (`terrain`), and delayed flank/ambush arrival state (`arrival`).
 - **L1/L3 pluggable side-tables & declarative rules** (`fight/systems/`):
-  timed buff channel (`buff`), proximity squad links (`squad_link`), and
-  minimal L3 state-machine side-table (`behavior`).
+  timed/stacking buff, immunity, periodic aura, and global EMP sweep subsystem
+  (`buff`), stationary siege stances (`siege`), proximity squad links
+  (`squad_link`), and minimal L3 state-machine side-table (`behavior`).
 - **Execution loop, snapshots & observation** (`fight/runtime/`): fight runner
   and recording comparison (`run`), MCFR world/entity snapshot builders
   (`snapshot`), zero-tick deployment preview (`preview`), streaming observation

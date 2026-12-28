@@ -3,7 +3,10 @@
   "formation": {
     "members": 1,
     "slot_size": 30,
-    "footprint": {"width": 30, "depth": 30}
+    "footprint": {
+      "width": 30,
+      "depth": 30
+    }
   },
   "domain": "air",
   "size": "medium",
@@ -13,20 +16,55 @@
   "rotate_speed": 120,
   "has_body": false,
   "free_move": true,
-  "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 8, "priority": 0.0008},
-  "price": {"supply": 300, "unlock_supply": 50},
+  "rvo": {
+    "outer_radius": 10,
+    "inner_radius": 6,
+    "size": "l",
+    "collider_priority": 8,
+    "priority": 0.0008
+  },
+  "price": {
+    "supply": 300,
+    "unlock_supply": 50
+  },
   "experience": {
-    "upgrade_exp": [2250, 5070, 8014, 10103, 11724, 13047, 14167, 15137],
-    "loot_exp": [300, 900, 1500, 2100, 2700, 3300, 3900, 4500, 5100]
+    "upgrade_exp": [
+      2250,
+      5070,
+      8014,
+      10103,
+      11724,
+      13047,
+      14167,
+      15137
+    ],
+    "loot_exp": [
+      300,
+      900,
+      1500,
+      2100,
+      2700,
+      3300,
+      3900,
+      4500,
+      5100
+    ]
   },
   "core_score": 250,
   "skill_slots": {
     "main": {
       "order": 0,
-      "scheduling": {"kind": "primary"},
+      "scheduling": {
+        "kind": "primary"
+      },
       "topology": {
         "layout": "group",
-        "indices": [0, 1, 2, 3],
+        "indices": [
+          0,
+          1,
+          2,
+          3
+        ],
         "per_skill": 1,
         "fusillade": false,
         "allow_same_target": true,
@@ -34,22 +72,37 @@
       },
       "skill": {
         "targeting": {
-          "targets": {"ground": true, "air": true},
+          "targets": {
+            "ground": true,
+            "air": true
+          },
           "range": 60,
           "attack_half_angle": 360,
           "lock_target": true,
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {"interval": 1.6, "interval_offset": 0.2, "prepare": 0.4}
+          "timing": {
+            "interval": 1.6,
+            "interval_offset": 0.2,
+            "prepare": 0.4
+          }
         },
-        "delivery": {"type": "projectile", "speed": 200},
-        "impact": {"splash_radius": 8},
+        "delivery": {
+          "type": "projectile",
+          "speed": 200
+        },
+        "impact": {
+          "splash_radius": 8
+        },
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 381}
+              "amount": {
+                "kind": "flat",
+                "value": 381
+              }
             }
           ]
         }
@@ -60,12 +113,45 @@
     "armor_enhancement": {
       "supply": 200,
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.35, "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.35,
+          "armor_add": [
+            60,
+            120,
+            180,
+            240,
+            300,
+            360,
+            420,
+            480,
+            540
+          ]
+        }
       ]
     },
     "degeneration_beam": {
       "supply": 200,
-      "deferred": true
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "periodic",
+          "target": "enemies",
+          "range": 120,
+          "include_target_radius": true,
+          "interval": 2,
+          "continuous": true,
+          "buff": {
+            "slug": "degeneration_beam",
+            "duration": 2,
+            "debuff": true,
+            "clear_on_emp": true,
+            "damage_rate": -0.2,
+            "amplify_damage_rate": 0.3,
+            "move_speed_rate": -0.4
+          }
+        }
+      ]
     },
     "field_maintenance": {
       "supply": 200,
@@ -85,7 +171,13 @@
     },
     "high_explosive_ammo": {
       "supply": 150,
-      "effects": [{"type": "stat_modifiers", "damage_rate": -0.3, "splash_range_add": 7}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "damage_rate": -0.3,
+          "splash_range_add": 7
+        }
+      ]
     },
     "land_cruiser": {
       "supply": 300,
@@ -94,7 +186,12 @@
     },
     "range_enhancement": {
       "supply": 300,
-      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": 40
+        }
+      ]
     }
   }
 }

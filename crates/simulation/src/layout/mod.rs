@@ -13,8 +13,9 @@ use crate::{
     Error, Result,
     data::{Channel, Entry, ExperienceRate, Stats},
     modifier::{
-        BoundBehavior, BoundCarriedShield, BoundDamageRule, BoundPersonalShield, BoundSquadLink,
-        BoundUnitInterceptor, CompiledSquadLinkMode, UnitRuntimeTraits,
+        BoundBehavior, BoundBuffImmunity, BoundBuffTrigger, BoundCarriedShield, BoundDamageRule,
+        BoundPersonalShield, BoundSiegeMode, BoundSquadLink, BoundUnitInterceptor,
+        CompiledSquadLinkMode, UnitRuntimeTraits,
     },
     rules::{UnitConfig, UnitConfigs},
 };
@@ -102,6 +103,12 @@ pub(crate) struct CompiledLayout {
     pub(crate) personal_shields: BTreeMap<(u32, i32), Vec<BoundPersonalShield>>,
     /// Per-formation bound carried dome barriers keyed by `(team, formation_index)`.
     pub(crate) carried_shields: BTreeMap<(u32, i32), Vec<BoundCarriedShield>>,
+    /// Per-formation bound declarative buff triggers keyed by `(team, formation_index)`.
+    pub(crate) buff_triggers: BTreeMap<(u32, i32), Vec<BoundBuffTrigger>>,
+    /// Per-formation bound buff/control immunities keyed by `(team, formation_index)`.
+    pub(crate) buff_immunities: BTreeMap<(u32, i32), Vec<BoundBuffImmunity>>,
+    /// Per-formation bound stationary siege-stance rules keyed by `(team, formation_index)`.
+    pub(crate) siege_modes: BTreeMap<(u32, i32), Vec<BoundSiegeMode>>,
 }
 
 impl CompiledLayout {
@@ -129,6 +136,9 @@ impl CompiledLayout {
             behaviors: BTreeMap::new(),
             personal_shields: BTreeMap::new(),
             carried_shields: BTreeMap::new(),
+            buff_triggers: BTreeMap::new(),
+            buff_immunities: BTreeMap::new(),
+            siege_modes: BTreeMap::new(),
         }
     }
 }
@@ -312,6 +322,9 @@ fn compile_plan_with_units(
     let mut behaviors = BTreeMap::new();
     let mut personal_shields = BTreeMap::new();
     let mut carried_shields = BTreeMap::new();
+    let mut buff_triggers = BTreeMap::new();
+    let mut buff_immunities = BTreeMap::new();
+    let mut siege_modes = BTreeMap::new();
 
     for (name, team, side) in sides {
         refuse_deferred_side_features(name, side, catalog, &mut refused);
@@ -362,6 +375,15 @@ fn compile_plan_with_units(
                 if !compiled.carried_shields.is_empty() {
                     carried_shields.insert(key, compiled.carried_shields);
                 }
+                if !compiled.buff_triggers.is_empty() {
+                    buff_triggers.insert(key, compiled.buff_triggers);
+                }
+                if !compiled.buff_immunities.is_empty() {
+                    buff_immunities.insert(key, compiled.buff_immunities);
+                }
+                if !compiled.siege_modes.is_empty() {
+                    siege_modes.insert(key, compiled.siege_modes);
+                }
                 placements.push(compiled.placement);
                 if !compiled.traits.is_empty() {
                     placement_traits.insert(placement_index, compiled.traits);
@@ -411,6 +433,9 @@ fn compile_plan_with_units(
             behaviors,
             personal_shields,
             carried_shields,
+            buff_triggers,
+            buff_immunities,
+            siege_modes,
         },
     ))
 }
@@ -516,6 +541,9 @@ struct CompiledFormation {
     behaviors: Vec<BoundBehavior>,
     personal_shields: Vec<BoundPersonalShield>,
     carried_shields: Vec<BoundCarriedShield>,
+    buff_triggers: Vec<BoundBuffTrigger>,
+    buff_immunities: Vec<BoundBuffImmunity>,
+    siege_modes: Vec<BoundSiegeMode>,
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -562,6 +590,9 @@ fn compile_formation(
     let mut behaviors = Vec::new();
     let mut personal_shields = Vec::new();
     let mut carried_shields = Vec::new();
+    let mut buff_triggers = Vec::new();
+    let mut buff_immunities = Vec::new();
+    let mut siege_modes = Vec::new();
 
     // Preserve exact overlay insertion order: specialists (incl. expanded
     // chain blueprints) -> unit technologies -> active worn equipments ->
@@ -596,6 +627,9 @@ fn compile_formation(
                 &mut behaviors,
                 &mut personal_shields,
                 &mut carried_shields,
+                &mut buff_triggers,
+                &mut buff_immunities,
+                &mut siege_modes,
             )
             .map_err(|error| error.context(format!("side {side_name}"))),
     );
@@ -615,11 +649,15 @@ fn compile_formation(
                 &mut behaviors,
                 &mut personal_shields,
                 &mut carried_shields,
+                &mut buff_triggers,
+                &mut buff_immunities,
+                &mut siege_modes,
             )
             .map_err(|error| error.context(format!("side {side_name}"))),
     );
     // Run registered hit callbacks in ascending order of their first source ID.
     damage_rules.sort_by_key(|rule| rule.source_id);
+    buff_triggers.sort_by_key(|trigger| (trigger.source_id, trigger.declaration_index));
     if squad_links
         .iter()
         .filter(|link| matches!(link.mode, CompiledSquadLinkMode::ShareDamage))
@@ -736,6 +774,9 @@ fn compile_formation(
         behaviors,
         personal_shields,
         carried_shields,
+        buff_triggers,
+        buff_immunities,
+        siege_modes,
     })
 }
 
@@ -994,11 +1035,12 @@ red:
                 != base.lock_target(rules.attack.lock_target, rules.attack.lock_target)
     }
 
-    /// Every one of the 154 supported unit technologies (73 Phase 3 + 25 Track
-    /// 4B + 26 Track 4A + 11 Track 5A + 4 Track 5B + 15 Track 6B) compiles
-    /// cleanly, modifies derived stats, exp rate, runtime traits, reactive
-    /// damage rules, squad links, unit interceptors, shields, or behaviors,
-    /// and runs a deterministic combat simulation without error.
+    /// Every one of the 181 supported unit technologies (73 Phase 3, 25 Track 4B,
+    /// 26 Track 4A, 11 Track 5A, 4 Track 5B, 15 Track 6B, 25 Track 6A, and 2
+    /// Track 6A+6B) compiles cleanly, modifies derived stats, exp rate, runtime
+    /// traits, reactive damage rules, squad links, unit interceptors, shields,
+    /// buffs, siege stances, or behaviors, and runs a deterministic combat
+    /// simulation without error.
     #[test]
     #[allow(clippy::too_many_lines)]
     fn all_supported_unit_technologies_compile_and_modify_stats() {
@@ -1008,8 +1050,8 @@ red:
         let supported = catalog.modifiers.supported_technologies();
         assert_eq!(
             supported.len(),
-            154,
-            "expected 73 Phase 3 + 25 Track 4B + 26 Track 4A + 11 Track 5A + 4 Track 5B + 15 Track 6B technologies"
+            181,
+            "expected 73 Phase 3 + 25 Track 4B + 26 Track 4A + 11 Track 5A + 4 Track 5B + 15 Track 6B + 25 Track 6A + 2 Track 6A+6B technologies"
         );
         let high_explosive_count = supported
             .iter()
@@ -1034,10 +1076,16 @@ red:
                 mut behaviors,
                 mut personal_shields,
                 mut carried_shields,
+                mut buff_triggers,
+                mut buff_immunities,
+                mut siege_modes,
             ) = (
                 Vec::new(),
                 ExperienceRate::default(),
                 UnitRuntimeTraits::default(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
@@ -1061,6 +1109,9 @@ red:
                     &mut behaviors,
                     &mut personal_shields,
                     &mut carried_shields,
+                    &mut buff_triggers,
+                    &mut buff_immunities,
+                    &mut siege_modes,
                 )
                 .unwrap_or_else(|err| panic!("{unit_slug}.{tech_slug} failed to apply: {err}"));
             traits
@@ -1077,10 +1128,13 @@ red:
                 || !unit_interceptors.is_empty()
                 || !behaviors.is_empty()
                 || !personal_shields.is_empty()
-                || !carried_shields.is_empty();
+                || !carried_shields.is_empty()
+                || !buff_triggers.is_empty()
+                || !buff_immunities.is_empty()
+                || !siege_modes.is_empty();
             assert!(
                 changed,
-                "{unit_slug}.{tech_slug} did not change any derived stat, exp rate, trait, rule, link, interceptor, shield, or behavior"
+                "{unit_slug}.{tech_slug} did not change any derived stat, exp rate, trait, rule, link, interceptor, shield, buff, siege, or behavior"
             );
 
             // Also verify level-2 per-level curves stay valid.
@@ -1095,6 +1149,9 @@ red:
                     &mut lv2_corrections,
                     &mut ExperienceRate::default(),
                     &mut UnitRuntimeTraits::default(),
+                    &mut Vec::new(),
+                    &mut Vec::new(),
+                    &mut Vec::new(),
                     &mut Vec::new(),
                     &mut Vec::new(),
                     &mut Vec::new(),
@@ -1145,9 +1202,10 @@ red:
         assert!(result.steps > 0, "{unit}.{tech} produced zero steps");
     }
 
-    /// Every one of the 22 supported equipments (15 Phase 3, `anti_air_radar`,
-    /// `absorption_module`, 3 Track 5A shields/barriers, and 2 Track 6B
-    /// behavior equipments) compiles cleanly and simulates deterministically.
+    /// Every one of the 25 supported equipments (15 Phase 3, `anti_air_radar`,
+    /// `absorption_module`, 3 Track 5A shields/barriers, 2 Track 6B behavior
+    /// equipments, and 3 Track 6A anti-buff/photon equipments) compiles cleanly
+    /// and simulates deterministically.
     #[test]
     fn all_supported_equipments_compile_modify_stats_and_simulate() {
         let catalog = crate::SimulationCatalog::test_mechabellum();
@@ -1156,8 +1214,8 @@ red:
         let supported = catalog.modifiers.supported_equipments();
         assert_eq!(
             supported.len(),
-            22,
-            "expected 15 Phase 3 + 1 Track 4B + 1 Track 4A + 3 Track 5A + 2 Track 6B equipments"
+            25,
+            "expected 15 Phase 3 + 1 Track 4B + 1 Track 4A + 3 Track 5A + 2 Track 6B + 3 Track 6A equipments"
         );
 
         let arclight = catalog.config.units.get("arclight").unwrap();
@@ -1176,6 +1234,9 @@ red:
             let mut behaviors = Vec::new();
             let mut personal_shields = Vec::new();
             let mut carried_shields = Vec::new();
+            let mut buff_triggers = Vec::new();
+            let mut buff_immunities = Vec::new();
+            let mut siege_modes = Vec::new();
             catalog
                 .modifiers
                 .apply_equipments(
@@ -1191,6 +1252,9 @@ red:
                     &mut behaviors,
                     &mut personal_shields,
                     &mut carried_shields,
+                    &mut buff_triggers,
+                    &mut buff_immunities,
+                    &mut siege_modes,
                 )
                 .unwrap_or_else(|err| panic!("equipment {slug} failed to apply: {err}"));
             let modified = Stats::corrected(unit, 1, &corrections)
@@ -1205,7 +1269,10 @@ red:
                 || modified.targets(unit.attack.targets) != base.targets(unit.attack.targets)
                 || !behaviors.is_empty()
                 || !personal_shields.is_empty()
-                || !carried_shields.is_empty();
+                || !carried_shields.is_empty()
+                || !buff_triggers.is_empty()
+                || !buff_immunities.is_empty()
+                || !siege_modes.is_empty();
             assert_eq!(
                 changed,
                 slug != "deployment_module",
@@ -1258,10 +1325,10 @@ red:
                 ),
             ),
             (
-                "emp_shot_tech",
+                "deferred_terrain_tech",
                 LAYOUT.replace(
                     "units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]",
-                    "techs: {arclight: [electromagnetic_shot]}\n  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]",
+                    "techs: {crawler: [acidic_explosion]}\n  units: [{name: crawler, index: 0, position: {x: 0, y: -50}}]",
                 ),
             ),
             (
@@ -1272,10 +1339,10 @@ red:
                 ),
             ),
             (
-                "deferred_equipment_anti_interference",
+                "deferred_equipment_tank_production_line",
                 LAYOUT.replace(
                     "{name: marksman, index: 0, position: {x: 0, y: -50}}",
-                    "{name: marksman, index: 0, position: {x: 0, y: -50}, equipments: [anti_interference_module]}",
+                    "{name: fortress, index: 0, position: {x: 0, y: -70}, equipments: [tank_production_line]}",
                 ),
             ),
             (

@@ -3,7 +3,10 @@
   "formation": {
     "members": 1,
     "slot_size": 30,
-    "footprint": {"width": 30, "depth": 30}
+    "footprint": {
+      "width": 30,
+      "depth": 30
+    }
   },
   "domain": "ground",
   "size": "medium",
@@ -12,24 +15,60 @@
   "move_speed": 16,
   "rotate_speed": 100,
   "has_body": false,
-  "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 8, "priority": 1},
-  "price": {"supply": 200, "unlock_supply": 50},
+  "rvo": {
+    "outer_radius": 10,
+    "inner_radius": 6,
+    "size": "l",
+    "collider_priority": 8,
+    "priority": 1
+  },
+  "price": {
+    "supply": 200,
+    "unlock_supply": 50
+  },
   "experience": {
-    "upgrade_exp": [1150, 2591, 4096, 5164, 5992, 6669, 7241, 7736],
-    "loot_exp": [200, 600, 1000, 1400, 1800, 2200, 2600, 3000, 3400]
+    "upgrade_exp": [
+      1150,
+      2591,
+      4096,
+      5164,
+      5992,
+      6669,
+      7241,
+      7736
+    ],
+    "loot_exp": [
+      200,
+      600,
+      1000,
+      1400,
+      1800,
+      2200,
+      2600,
+      3000,
+      3400
+    ]
   },
   "core_score": 200,
   "skill_slots": {
     "main": {
       "order": 0,
-      "scheduling": {"kind": "primary"},
+      "scheduling": {
+        "kind": "primary"
+      },
       "topology": {
         "layout": "single",
-        "indices": [0, 1]
+        "indices": [
+          0,
+          1
+        ]
       },
       "skill": {
         "targeting": {
-          "targets": {"ground": true, "air": false},
+          "targets": {
+            "ground": true,
+            "air": false
+          },
           "range": 6,
           "attack_half_angle": 40,
           "lock_target": true,
@@ -38,15 +77,26 @@
           "crosses_shields": true
         },
         "cadence": {
-          "timing": {"interval": 0.9, "attack_point": 0.4, "backswing": 0.45}
+          "timing": {
+            "interval": 0.9,
+            "attack_point": 0.4,
+            "backswing": 0.45
+          }
         },
-        "delivery": {"type": "instant"},
-        "impact": {"splash_radius": 6},
+        "delivery": {
+          "type": "instant"
+        },
+        "impact": {
+          "splash_radius": 6
+        },
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 3560}
+              "amount": {
+                "kind": "flat",
+                "value": 3560
+              }
             }
           ]
         }
@@ -57,7 +107,21 @@
     "armor_enhancement": {
       "supply": 200,
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.5, "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.5,
+          "armor_add": [
+            60,
+            120,
+            180,
+            240,
+            300,
+            360,
+            420,
+            480,
+            540
+          ]
+        }
       ]
     },
     "combat_evolvement": {
@@ -80,15 +144,43 @@
     },
     "mechanical_rage": {
       "supply": 100,
-      "effects": [{"type": "stat_modifiers", "move_speed_add": 5, "attack_interval_add": -0.3}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "move_speed_add": 5,
+          "attack_interval_add": -0.3
+        }
+      ]
     },
     "photon_coating": {
       "supply": 300,
-      "deferred": true
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "on_battle_start",
+          "target": "self",
+          "buff": {
+            "slug": "photon_coating",
+            "duration": 30,
+            "invincible": true,
+            "clear_on_emp": true,
+            "amplify_damage_rate": -0.3
+          }
+        }
+      ]
     },
     "power_armor": {
       "supply": 300,
-      "deferred": true
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.25
+        },
+        {
+          "type": "buff_immunity",
+          "ignore_buff_slow": true
+        }
+      ]
     },
     "whirlwind": {
       "supply": 150,

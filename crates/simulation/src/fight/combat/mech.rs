@@ -205,9 +205,10 @@ impl Actor {
     }
 
     /// Stops automatic motion when the main skill loses its target.
-    /// Self-searching units ignore skill target loss.
+    /// Self-searching units and siege-immobilized (`Stopped`) units ignore
+    /// skill target loss.
     pub(in crate::fight) fn lose_target_motion(&mut self, publish_point: bool) {
-        if self.skills.main.mech_searches() {
+        if self.skills.main.mech_searches() || self.motion.state == MotionState::Stopped {
             return;
         }
         self.stop_in_place(publish_point);

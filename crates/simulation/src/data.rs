@@ -279,6 +279,32 @@ impl Overlay {
         self.entries.retain(|entry| entry.source != source);
     }
 
+    /// Extracts every entry owned by `source` along with its original index so
+    /// it can later be restored in identical relative order.
+    pub(crate) fn take_source(&mut self, source: impl Into<OverlaySource>) -> Vec<(usize, Entry)> {
+        let source = source.into();
+        let mut taken = Vec::new();
+        let mut kept = Vec::with_capacity(self.entries.len());
+        for (idx, entry) in self.entries.drain(..).enumerate() {
+            if entry.source == source {
+                taken.push((idx, entry));
+            } else {
+                kept.push(entry);
+            }
+        }
+        self.entries = kept;
+        taken
+    }
+
+    /// Reinserts entries previously extracted by [`Self::take_source`] in
+    /// ascending index order, clamping past the current length.
+    pub(crate) fn restore_entries(&mut self, entries: Vec<(usize, Entry)>) {
+        for (idx, entry) in entries {
+            let pos = idx.min(self.entries.len());
+            self.entries.insert(pos, entry);
+        }
+    }
+
     /// Takes away one entry equal to `entry`, if one is there: what one
     /// writer wrote, whatever else its module wrote beside it.
     pub(crate) fn remove(&mut self, entry: Entry) {

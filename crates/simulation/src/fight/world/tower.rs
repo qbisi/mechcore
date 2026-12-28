@@ -105,7 +105,8 @@ impl Simulation {
             BuffSpec::from_destroyed_buff(loss.buff_id, &self.towers.config.destroyed_buff),
             loss.ticks,
             self.towers.config.entries(),
-        );
+        )
+        .into_tower_loss();
         let mut applied = Vec::new();
         let reaches_constructions = self.towers.config.reaches_constructions();
         let reached = self

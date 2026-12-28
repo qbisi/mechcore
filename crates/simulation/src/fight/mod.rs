@@ -52,8 +52,8 @@ use kernel::{
 };
 pub(crate) use runtime::observe;
 use runtime::{experience, statistics};
-use systems::{behavior, buff, squad_link};
-use world::{arrival, construction, interceptor, missile, shield, tower};
+use systems::{behavior, buff, siege, squad_link};
+use world::{arrival, construction, interceptor, missile, shield, terrain, tower};
 
 #[cfg(all(test, feature = "mechabellum-tests"))]
 use attacker::Facing;
@@ -527,14 +527,18 @@ struct Simulation {
     ending: Ending,
     /// Side-table tracking flank/ambush travelling units.
     super_deployment: arrival::SuperDeploymentSystem,
-    /// Sparse side-table of non-default per-unit target selection priority policies.
-    #[allow(
-        clippy::zero_sized_map_values,
-        reason = "TargetPriority is an extensible targeting-policy enum"
-    )]
-    target_priorities: BTreeMap<u64, mechcore_modpack::pack_rules::TargetPriority>,
-    /// Sparse side-table of active per-unit sweep corridor overrides.
-    sweep_overrides: BTreeMap<u64, crate::modifier::SweepOverrideSpec>,
+    /// Sparse side-table of non-default per-unit target selection priority
+    /// policies `(priority, emp_affected)`.
+    target_priorities: BTreeMap<u64, (mechcore_modpack::pack_rules::TargetPriority, bool)>,
+    /// Sparse side-table of active per-unit sweep corridor overrides
+    /// `(all_active, non_emp_fallback)`.
+    sweep_overrides: BTreeMap<
+        u64,
+        (
+            crate::modifier::SweepOverrideSpec,
+            Option<crate::modifier::SweepOverrideSpec>,
+        ),
+    >,
     /// Sparse side-table running declarative L3 combat behavior state machines.
     behaviors: behavior::BehaviorSystem,
     /// Side-table running declarative reactive damage-pipeline rules.
@@ -543,6 +547,10 @@ struct Simulation {
     squad_links: squad_link::SquadLinkSystem,
     /// Side-table managing battlefield contraption, carried, temporary, and personal shields.
     shields: shield::ShieldSystem,
+    /// Side-table managing circular buff-zone battlefield terrains.
+    terrains: terrain::TerrainSystem,
+    /// Side-table managing stationary siege-stance units.
+    siege: siege::SiegeSystem,
     /// Monotonic counter incremented whenever an actor changes side mid-fight,
     /// invalidating tick-start precomputed prepared searches.
     team_change_epoch: u64,
@@ -622,19 +630,19 @@ impl Simulation {
         }
         let (mut actors, record_positions, unit_traits) =
             initialize_actors_with_record_positions(layout, configs, &document, seed)?;
-        #[allow(
-            clippy::zero_sized_map_values,
-            reason = "TargetPriority is an extensible targeting-policy enum"
-        )]
         let mut target_priorities = BTreeMap::new();
         let mut sweep_overrides = BTreeMap::new();
         let mut rvo_team_groups = BTreeMap::new();
+        let mut emp_tech_units = BTreeSet::new();
         for (&unit_id, traits) in &unit_traits {
             if let Some(priority) = traits.target_priority {
-                target_priorities.insert(unit_id, priority);
+                target_priorities.insert(unit_id, (priority, traits.target_priority_emp_affected));
             }
             if let Some(sweep) = traits.sweep_override {
-                sweep_overrides.insert(unit_id, sweep);
+                sweep_overrides.insert(unit_id, (sweep, traits.non_emp_sweep_override));
+            }
+            if traits.has_emp_affected_tech {
+                emp_tech_units.insert(unit_id);
             }
             if traits.rvo_team_group
                 && let Some(actor) = actors.get(&unit_id)
@@ -659,6 +667,13 @@ impl Simulation {
             &layout.personal_shields,
             &layout.carried_shields,
         )?;
+        let buffs = buff::BuffState::enter(
+            &actors,
+            &layout.buff_triggers,
+            &layout.buff_immunities,
+            emp_tech_units,
+        );
+        let siege = siege::SiegeSystem::enter(&actors, &layout.siege_modes)?;
         let InitialBuildings {
             states: buildings,
             unsearchable,
@@ -724,6 +739,8 @@ impl Simulation {
             damage_rules,
             squad_links,
             shields,
+            terrains: terrain::TerrainSystem::default(),
+            siege,
             buildings,
             opponent_actors: BTreeMap::new(),
             opponent_ground_actors: BTreeMap::new(),
@@ -756,7 +773,7 @@ impl Simulation {
             },
             missiles,
             interceptors,
-            buffs: buff::BuffState::default(),
+            buffs,
             statistics: statistics::StatisticsSystem::default(),
             exp: experience::ExpSystem::new(experience, building_exp),
             document,
@@ -769,6 +786,7 @@ impl Simulation {
         simulation.seed_experience()?;
         simulation.start_side_streams(layout.round);
         simulation.deploy_attack_intervals()?;
+        simulation.enter_initial_siege_modes()?;
         simulation.refresh_opponent_actor_lists();
         simulation.face_constructions_at_fight_start(
             &layout.legacy,
@@ -787,8 +805,43 @@ impl Simulation {
         self.finalize_initial_shields()?;
         self.start_behaviors()?;
         self.sort_interceptors_at_battle_start();
+        self.sort_periodic_buff_sources();
         self.snapshot_search_ranges(false);
         Ok(())
+    }
+
+    /// Returns the currently active target-priority policy for `unit_id`,
+    /// suppressing EMP-affected technology priorities while tech-disabled.
+    pub(in crate::fight) fn effective_target_priority(
+        &self,
+        unit_id: u64,
+    ) -> Option<mechcore_modpack::pack_rules::TargetPriority> {
+        if self.target_priorities.is_empty() {
+            return None;
+        }
+        let &(priority, emp_affected) = self.target_priorities.get(&unit_id)?;
+        if emp_affected && self.is_tech_disabled(unit_id) {
+            None
+        } else {
+            Some(priority)
+        }
+    }
+
+    /// Returns the currently active sweep override for `unit_id`, falling back
+    /// to non-EMP overrides while tech-disabled.
+    pub(in crate::fight) fn effective_sweep_override(
+        &self,
+        unit_id: u64,
+    ) -> Option<&crate::modifier::SweepOverrideSpec> {
+        if self.sweep_overrides.is_empty() {
+            return None;
+        }
+        let (all, non_emp) = self.sweep_overrides.get(&unit_id)?;
+        if self.is_tech_disabled(unit_id) {
+            non_emp.as_ref()
+        } else {
+            Some(all)
+        }
     }
 
     /// Returns whether `target` is a non-tower deployed battlefield building

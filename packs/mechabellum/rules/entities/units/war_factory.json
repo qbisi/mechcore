@@ -4,7 +4,10 @@
   "formation": {
     "members": 1,
     "slot_size": 70,
-    "footprint": {"width": 70, "depth": 70}
+    "footprint": {
+      "width": 70,
+      "depth": 70
+    }
   },
   "domain": "ground",
   "size": "huge",
@@ -21,47 +24,109 @@
     "collider_priority": 10,
     "priority": 0.1
   },
-  "price": {"supply": 800, "unlock_supply": 350, "wears_equipment": false},
+  "price": {
+    "supply": 800,
+    "unlock_supply": 350,
+    "wears_equipment": false
+  },
   "experience": {
-    "upgrade_exp": [3200, 7210, 11398, 14369, 16673, 18556, 20148, 21528],
-    "loot_exp": [800, 2400, 4000, 5600, 7200, 8800, 10400, 12000, 13600]
+    "upgrade_exp": [
+      3200,
+      7210,
+      11398,
+      14369,
+      16673,
+      18556,
+      20148,
+      21528
+    ],
+    "loot_exp": [
+      800,
+      2400,
+      4000,
+      5600,
+      7200,
+      8800,
+      10400,
+      12000,
+      13600
+    ]
   },
   "core_score": 500,
   "skill_slots": {
     "main": {
       "order": 0,
-      "scheduling": {"kind": "primary"},
+      "scheduling": {
+        "kind": "primary"
+      },
       "topology": {
         "layout": "standalone",
-        "indices": [0, 1, 2, 3],
+        "indices": [
+          0,
+          1,
+          2,
+          3
+        ],
         "per_skill": 1,
         "rotation_speed": 90,
         "arcs": [
-          {"default": 340, "left": 105, "right": 35},
-          {"default": 240, "left": 95, "right": 85},
-          {"default": 20, "left": 35, "right": 105},
-          {"default": 120, "left": 85, "right": 95}
+          {
+            "default": 340,
+            "left": 105,
+            "right": 35
+          },
+          {
+            "default": 240,
+            "left": 95,
+            "right": 85
+          },
+          {
+            "default": 20,
+            "left": 35,
+            "right": 105
+          },
+          {
+            "default": 120,
+            "left": 85,
+            "right": 95
+          }
         ],
         "default_rotation_search": true
       },
       "skill": {
         "targeting": {
-          "targets": {"ground": true, "air": false},
+          "targets": {
+            "ground": true,
+            "air": false
+          },
           "range": 100,
           "attack_half_angle": 10,
           "lock_target": true,
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {"interval": 1.8, "interval_offset": 0.3, "cooling": 0.5}
+          "timing": {
+            "interval": 1.8,
+            "interval_offset": 0.3,
+            "cooling": 0.5
+          }
         },
-        "delivery": {"type": "projectile", "release_interval": 0.05, "speed": 300},
-        "impact": {"splash_radius": 4.5},
+        "delivery": {
+          "type": "projectile",
+          "release_interval": 0.05,
+          "speed": 300
+        },
+        "impact": {
+          "splash_radius": 4.5
+        },
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 7520}
+              "amount": {
+                "kind": "flat",
+                "value": 7520
+              }
             }
           ]
         }
@@ -72,16 +137,42 @@
     "armor_enhancement": {
       "supply": 350,
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.5, "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.5,
+          "armor_add": [
+            60,
+            120,
+            180,
+            240,
+            300,
+            360,
+            420,
+            480,
+            540
+          ]
+        }
       ]
     },
     "high_explosive_ammo": {
       "supply": 350,
-      "effects": [{"type": "stat_modifiers", "damage_rate": -0.4, "splash_range_add": 7}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "damage_rate": -0.4,
+          "splash_range_add": 7
+        }
+      ]
     },
     "launcher_overload": {
       "supply": 300,
-      "effects": [{"type": "stat_modifiers", "attack_range_add": -20, "attack_interval_rate": -0.5}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": -20,
+          "attack_interval_rate": -0.5
+        }
+      ]
     },
     "missile_interceptor": {
       "supply": 350,
@@ -109,11 +200,29 @@
     },
     "photon_coating": {
       "supply": 200,
-      "deferred": true
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "on_battle_start",
+          "target": "self",
+          "buff": {
+            "slug": "photon_coating",
+            "duration": 30,
+            "invincible": true,
+            "clear_on_emp": true,
+            "amplify_damage_rate": -0.3
+          }
+        }
+      ]
     },
     "range_enhancement": {
       "supply": 500,
-      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": 40
+        }
+      ]
     },
     "sledgehammer_production": {
       "supply": 400,

@@ -3,7 +3,10 @@
   "formation": {
     "members": 2,
     "slot_size": 20,
-    "footprint": {"width": 40, "depth": 20}
+    "footprint": {
+      "width": 40,
+      "depth": 20
+    }
   },
   "domain": "ground",
   "size": "medium",
@@ -12,39 +15,86 @@
   "move_speed": 9,
   "rotate_speed": 120,
   "has_body": true,
-  "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 7, "priority": 0.1},
-  "price": {"supply": 300, "unlock_supply": 50},
+  "rvo": {
+    "outer_radius": 10,
+    "inner_radius": 6,
+    "size": "l",
+    "collider_priority": 7,
+    "priority": 0.1
+  },
+  "price": {
+    "supply": 300,
+    "unlock_supply": 50
+  },
   "experience": {
-    "upgrade_exp": [1950, 4394, 6946, 8756, 10160, 11308, 12278, 13118],
-    "loot_exp": [150, 450, 750, 1050, 1350, 1650, 1950, 2250, 2550]
+    "upgrade_exp": [
+      1950,
+      4394,
+      6946,
+      8756,
+      10160,
+      11308,
+      12278,
+      13118
+    ],
+    "loot_exp": [
+      150,
+      450,
+      750,
+      1050,
+      1350,
+      1650,
+      1950,
+      2250,
+      2550
+    ]
   },
   "core_score": 125,
   "skill_slots": {
     "main": {
       "order": 0,
-      "scheduling": {"kind": "primary"},
+      "scheduling": {
+        "kind": "primary"
+      },
       "topology": {
         "layout": "single",
-        "indices": [0, 2]
+        "indices": [
+          0,
+          2
+        ]
       },
       "skill": {
         "targeting": {
-          "targets": {"ground": true, "air": true},
+          "targets": {
+            "ground": true,
+            "air": true
+          },
           "range": 100,
           "attack_half_angle": 20,
           "lock_target": true,
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {"interval": 0.2}
+          "timing": {
+            "interval": 0.2
+          }
         },
-        "delivery": {"type": "projectile", "speed": 400, "simulated_motion": true},
-        "impact": {"splash_radius": 5},
+        "delivery": {
+          "type": "projectile",
+          "speed": 400,
+          "simulated_motion": true
+        },
+        "impact": {
+          "splash_radius": 5
+        },
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 93}
+              "amount": {
+                "kind": "flat",
+                "value": 93
+              }
             }
           ]
         }
@@ -58,7 +108,15 @@
     },
     "field_entrenchment": {
       "supply": 200,
-      "deferred": true
+      "effects": [
+        {
+          "type": "siege_mode",
+          "max_life_rate": 0.7,
+          "attack_range_add": 30,
+          "duration": 7,
+          "animation_delay": 0.3
+        }
+      ]
     },
     "field_reassembly": {
       "supply": 300,
@@ -84,7 +142,12 @@
     },
     "range_enhancement": {
       "supply": 300,
-      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": 40
+        }
+      ]
     },
     "reactive_armor": {
       "supply": 100,
@@ -92,7 +155,10 @@
         {
           "type": "behavior",
           "template": "charged_damage_reduction",
-          "params": {"charges": 5, "damage_taken_rate": -0.8}
+          "params": {
+            "charges": 5,
+            "damage_taken_rate": -0.8
+          }
         }
       ]
     },

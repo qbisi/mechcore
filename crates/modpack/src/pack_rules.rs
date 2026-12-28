@@ -69,6 +69,14 @@ fn is_zero_f64(v: &f64) -> bool {
     clippy::trivially_copy_pass_by_ref,
     reason = "serde skip_serializing_if requires &T"
 )]
+fn is_one_f64(v: &f64) -> bool {
+    (*v - 1.0).abs() == 0.0
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
 fn is_one_u32(v: &u32) -> bool {
     *v == 1
 }
@@ -79,6 +87,10 @@ const fn default_true() -> bool {
 
 const fn default_one_u32() -> u32 {
     1
+}
+
+const fn default_one_f64() -> f64 {
+    1.0
 }
 
 const fn default_schema_version() -> u32 {
@@ -374,6 +386,10 @@ impl PackRules {
                         &format!("unit {slug} technology {tech_slug}"),
                         &self.behaviors,
                     )?;
+                    self.validate_effect_refs(
+                        effect,
+                        &format!("unit {slug} technology {tech_slug}"),
+                    )?;
                 }
             }
         }
@@ -445,6 +461,7 @@ impl PackRules {
             }
             for effect in &equip.effects {
                 effect.validate_with_templates(&format!("equipment {slug}"), &self.behaviors)?;
+                self.validate_effect_refs(effect, &format!("equipment {slug}"))?;
             }
         }
 
@@ -457,6 +474,7 @@ impl PackRules {
             }
             for effect in &spec.effects {
                 effect.validate_with_templates(&format!("specialist {slug}"), &self.behaviors)?;
+                self.validate_effect_refs(effect, &format!("specialist {slug}"))?;
             }
         }
 
@@ -484,6 +502,7 @@ impl PackRules {
             for effect in &action.effects {
                 effect
                     .validate_with_templates(&format!("facility_action {slug}"), &self.behaviors)?;
+                self.validate_effect_refs(effect, &format!("facility_action {slug}"))?;
             }
         }
 
@@ -510,6 +529,7 @@ impl PackRules {
                     &format!("facility_upgrade {slug}"),
                     &self.behaviors,
                 )?;
+                self.validate_effect_refs(effect, &format!("facility_upgrade {slug}"))?;
             }
         }
 
@@ -598,9 +618,36 @@ impl PackRules {
         Ok(())
     }
 
+    fn validate_effect_refs(&self, effect: &Effect, who: &str) -> Result<(), String> {
+        if let Effect::BuffTrigger(trigger) = effect {
+            if let Some(filter) = &trigger.filter {
+                filter.validate(self, who)?;
+            }
+            for excluded in &trigger.buff.exclude_units {
+                if !self.units.contains_key(excluded) {
+                    return Err(format!(
+                        "{who}: buff {:?} exclude_units references unknown unit {excluded:?}",
+                        trigger.buff.slug
+                    ));
+                }
+            }
+            if let Some(terrain) = &trigger.spawn_terrain {
+                for excluded in &terrain.buff.exclude_units {
+                    if !self.units.contains_key(excluded) {
+                        return Err(format!(
+                            "{who}: terrain buff {:?} exclude_units references unknown unit {excluded:?}",
+                            terrain.buff.slug
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Collects every distinct buff slug declared anywhere in these rules
     /// (world tower levels, inline unit/fortification skills, contraption
-    /// missiles, and powers).
+    /// missiles, powers, and unified `effects[]` buff triggers / immunities).
     #[must_use]
     pub fn collect_all_buff_slugs(&self) -> BTreeSet<String> {
         let mut slugs = BTreeSet::new();
@@ -623,6 +670,21 @@ impl PackRules {
                     }
                 }
             }
+            for tech in unit.technologies.values() {
+                collect_effect_buff_slugs(&tech.effects, &mut slugs);
+            }
+        }
+        for equip in self.equipments.values() {
+            collect_effect_buff_slugs(&equip.effects, &mut slugs);
+        }
+        for spec in self.specialists.values() {
+            collect_effect_buff_slugs(&spec.effects, &mut slugs);
+        }
+        for action in self.facility_actions.values() {
+            collect_effect_buff_slugs(&action.effects, &mut slugs);
+        }
+        for upgrade in self.facility_upgrades.values() {
+            collect_effect_buff_slugs(&upgrade.effects, &mut slugs);
         }
         for structure in self.structures.values() {
             if let StructureSpec::Fortification { skill_slots, .. } = structure {
@@ -667,6 +729,21 @@ impl PackRules {
                     }
                 }
             }
+            for tech in unit.technologies.values() {
+                collect_effect_emp_buff_slugs(&tech.effects, &mut slugs);
+            }
+        }
+        for equip in self.equipments.values() {
+            collect_effect_emp_buff_slugs(&equip.effects, &mut slugs);
+        }
+        for spec in self.specialists.values() {
+            collect_effect_emp_buff_slugs(&spec.effects, &mut slugs);
+        }
+        for action in self.facility_actions.values() {
+            collect_effect_emp_buff_slugs(&action.effects, &mut slugs);
+        }
+        for upgrade in self.facility_upgrades.values() {
+            collect_effect_emp_buff_slugs(&upgrade.effects, &mut slugs);
         }
         for structure in self.structures.values() {
             if let StructureSpec::Fortification { skill_slots, .. } = structure {
@@ -693,6 +770,36 @@ impl PackRules {
             }
         }
         slugs
+    }
+}
+
+fn collect_effect_buff_slugs(effects: &[Effect], slugs: &mut BTreeSet<String>) {
+    for effect in effects {
+        match effect {
+            Effect::BuffTrigger(trigger) => {
+                slugs.insert(trigger.buff.slug.clone());
+                if let Some(terrain) = &trigger.spawn_terrain {
+                    slugs.insert(terrain.buff.slug.clone());
+                }
+            }
+            Effect::BuffImmunity(immunity) => {
+                for slug in &immunity.ignore_buff_slugs {
+                    slugs.insert(slug.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn collect_effect_emp_buff_slugs(effects: &[Effect], slugs: &mut BTreeSet<String>) {
+    for effect in effects {
+        if let Effect::BuffTrigger(trigger) = effect {
+            record_emp_buff(&trigger.buff, slugs);
+            if let Some(terrain) = &trigger.spawn_terrain {
+                record_emp_buff(&terrain.buff, slugs);
+            }
+        }
     }
 }
 
@@ -1512,6 +1619,60 @@ impl BuffSpec {
             decimal_to_q32_trunc(val)
                 .map_err(|e| format!("{who} buff {:?}.{name}: {e}", self.slug))?;
         }
+        for slug in &self.exclude_units {
+            if !is_valid_skill_slug(slug) {
+                return Err(format!(
+                    "{who}: buff {:?} invalid exclude_units slug {slug:?}",
+                    self.slug
+                ));
+            }
+        }
+        if let Some(stacking) = &self.stacking {
+            if let Some(cond) = stacking.condition.as_deref() {
+                if !matches!(cond, "periodic_step" | "distance_moved") {
+                    return Err(format!(
+                        "{who}: buff {:?} unsupported stacking.condition {cond:?}",
+                        self.slug
+                    ));
+                }
+                if cond == "distance_moved" && stacking.condition_param.is_none() {
+                    return Err(format!(
+                        "{who}: buff {:?} distance_moved stacking requires condition_param",
+                        self.slug
+                    ));
+                }
+            }
+            if let Some(param) = stacking.condition_param {
+                validate_finite_f64("buff.stacking.condition_param", param)
+                    .map_err(|e| format!("{who}: buff {:?} {e}", self.slug))?;
+                if param <= 0.0
+                    || decimal_to_q32_trunc(param)
+                        .map_err(|e| format!("{who}: buff {:?} {e}", self.slug))?
+                        <= 0
+                {
+                    return Err(format!(
+                        "{who}: buff {:?} stacking.condition_param must quantize to > 0",
+                        self.slug
+                    ));
+                }
+            }
+            if let Some(max) = stacking.max_stacks
+                && max == 0
+            {
+                return Err(format!(
+                    "{who}: buff {:?} stacking.max_stacks must be > 0",
+                    self.slug
+                ));
+            }
+            if let Some(reset) = stacking.reset_condition.as_deref()
+                && reset != "on_projectile_hit"
+            {
+                return Err(format!(
+                    "{who}: buff {:?} unsupported stacking.reset_condition {reset:?}",
+                    self.slug
+                ));
+            }
+        }
         Ok(())
     }
 }
@@ -2141,6 +2302,346 @@ impl ShieldEffect {
     }
 }
 
+/// Trigger lifecycle point for a [`BuffTriggerEffect`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BuffTriggerKind {
+    /// Fires when the host unit's attack strikes a target (direct, projectile,
+    /// laser, sweep, or control beam).
+    OnHit,
+    /// Fires when the host unit is struck by an enemy unit's attack or control beam.
+    OnBeHit,
+    /// Fires once at battle start (or on arrival for travelling units), optionally
+    /// after `delay` seconds.
+    OnBattleStart,
+    /// Fires repeatedly while the host is alive (either every tick after startup
+    /// when `continuous == true`, or every `interval` seconds).
+    Periodic,
+}
+
+/// Target ownership selection for a [`BuffTriggerEffect`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BuffTargetScope {
+    /// Host unit itself.
+    #[serde(rename = "self")]
+    SelfUnit,
+    /// Allied units in range, excluding the host unit.
+    OtherAllies,
+    /// Allied units in range, including the host unit.
+    AlliesAndSelf,
+    /// Opposing units (struck targets on `on_hit`, attacker on `on_be_hit`, or
+    /// enemy units in range on `on_battle_start` / `periodic`).
+    Enemies,
+}
+
+/// Circular buff-zone terrain spawned at a hit center by a [`BuffTriggerEffect`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BuffTerrainSpec {
+    pub kind: TerrainKind,
+    pub radius: f64,
+    pub life_time: f64,
+    pub buff: BuffSpec,
+}
+
+impl BuffTerrainSpec {
+    /// Validates finite positive radius, lifetime, and embedded buff spec.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the violated invariant.
+    pub fn validate(&self, who: &str) -> Result<(), String> {
+        validate_finite_f64("buff_trigger.spawn_terrain.radius", self.radius)
+            .map_err(|e| format!("{who}: {e}"))?;
+        if self.radius <= 0.0
+            || decimal_to_q32_trunc(self.radius).map_err(|e| format!("{who}: {e}"))? <= 0
+        {
+            return Err(format!(
+                "{who}: buff_trigger.spawn_terrain.radius must quantize to > 0"
+            ));
+        }
+        validate_finite_f64("buff_trigger.spawn_terrain.life_time", self.life_time)
+            .map_err(|e| format!("{who}: {e}"))?;
+        if self.life_time <= 0.0
+            || decimal_to_q32_trunc(self.life_time).map_err(|e| format!("{who}: {e}"))? <= 0
+        {
+            return Err(format!(
+                "{who}: buff_trigger.spawn_terrain.life_time must quantize to > 0"
+            ));
+        }
+        self.buff.validate(&format!("{who}.spawn_terrain"))
+    }
+}
+
+/// Declarative buff application trigger (`type: "buff_trigger"`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BuffTriggerEffect {
+    pub trigger: BuffTriggerKind,
+    pub target: BuffTargetScope,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<UnitFilter>,
+    #[serde(default = "default_one_f64", skip_serializing_if = "is_one_f64")]
+    pub probability: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<f64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub include_target_radius: bool,
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub delay: f64,
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub interval: f64,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub continuous: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub queued: bool,
+    pub buff: BuffSpec,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spawn_terrain: Option<BuffTerrainSpec>,
+}
+
+impl BuffTriggerEffect {
+    /// Validates trigger/target/timing compatibility and finite numeric bounds.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first violated invariant.
+    pub fn validate(&self, who: &str) -> Result<(), String> {
+        validate_finite_f64("buff_trigger.probability", self.probability)
+            .map_err(|e| format!("{who}: {e}"))?;
+        if !(0.0..=1.0).contains(&self.probability)
+            || self.probability <= 0.0
+            || decimal_to_q32_trunc(self.probability)
+                .map_err(|e| format!("{who}.probability: {e}"))?
+                <= 0
+        {
+            return Err(format!(
+                "{who}: buff_trigger.probability must quantize to (0, 1]"
+            ));
+        }
+        validate_finite_f64("buff_trigger.delay", self.delay).map_err(|e| format!("{who}: {e}"))?;
+        if self.delay < 0.0 {
+            return Err(format!("{who}: buff_trigger.delay must be >= 0"));
+        }
+        decimal_to_q32_trunc(self.delay).map_err(|e| format!("{who}.delay: {e}"))?;
+        validate_finite_f64("buff_trigger.interval", self.interval)
+            .map_err(|e| format!("{who}: {e}"))?;
+        if self.interval < 0.0 {
+            return Err(format!("{who}: buff_trigger.interval must be >= 0"));
+        }
+        let interval_q32 =
+            decimal_to_q32_trunc(self.interval).map_err(|e| format!("{who}.interval: {e}"))?;
+        if let Some(range) = self.range {
+            validate_finite_f64("buff_trigger.range", range).map_err(|e| format!("{who}: {e}"))?;
+            if range <= 0.0
+                || decimal_to_q32_trunc(range).map_err(|e| format!("{who}.range: {e}"))? <= 0
+            {
+                return Err(format!("{who}: buff_trigger.range must quantize to > 0"));
+            }
+        }
+        self.validate_trigger_scope(who, interval_q32)?;
+        if let Some(terrain) = &self.spawn_terrain {
+            if self.trigger != BuffTriggerKind::OnHit {
+                return Err(format!(
+                    "{who}: buff_trigger spawn_terrain is only supported on trigger \"on_hit\""
+                ));
+            }
+            terrain.validate(who)?;
+        }
+        self.buff.validate(who)
+    }
+
+    fn validate_trigger_scope(&self, who: &str, interval_q32: i64) -> Result<(), String> {
+        match self.trigger {
+            BuffTriggerKind::OnHit | BuffTriggerKind::OnBeHit => {
+                if self.target != BuffTargetScope::Enemies {
+                    return Err(format!(
+                        "{who}: buff_trigger {:?} requires target \"enemies\"",
+                        self.trigger
+                    ));
+                }
+                if self.range.is_some()
+                    || self.include_target_radius
+                    || self.continuous
+                    || self.delay > 0.0
+                    || self.interval > 0.0
+                {
+                    return Err(format!(
+                        "{who}: buff_trigger {:?} does not accept range, include_target_radius, delay, interval, or continuous",
+                        self.trigger
+                    ));
+                }
+                if self.trigger == BuffTriggerKind::OnHit && self.queued {
+                    return Err(format!(
+                        "{who}: buff_trigger on_hit does not support queued delivery"
+                    ));
+                }
+            }
+            BuffTriggerKind::OnBattleStart => {
+                if self.continuous || self.interval > 0.0 || self.queued {
+                    return Err(format!(
+                        "{who}: buff_trigger on_battle_start does not accept continuous, interval, or queued"
+                    ));
+                }
+                if self.target == BuffTargetScope::SelfUnit
+                    && (self.range.is_some() || self.include_target_radius)
+                {
+                    return Err(format!(
+                        "{who}: buff_trigger on_battle_start with target \"self\" does not accept range or include_target_radius"
+                    ));
+                }
+                if self.target != BuffTargetScope::SelfUnit && self.range.is_none() {
+                    return Err(format!(
+                        "{who}: buff_trigger on_battle_start with non-self target requires range"
+                    ));
+                }
+            }
+            BuffTriggerKind::Periodic => {
+                if self.queued || self.delay > 0.0 {
+                    return Err(format!(
+                        "{who}: buff_trigger periodic does not accept delay or queued delivery"
+                    ));
+                }
+                if !self.continuous && (self.interval <= 0.0 || interval_q32 <= 0) {
+                    return Err(format!(
+                        "{who}: buff_trigger periodic requires continuous: true or interval quantizing to > 0"
+                    ));
+                }
+                if self.target == BuffTargetScope::SelfUnit
+                    && (self.range.is_some() || self.include_target_radius)
+                {
+                    return Err(format!(
+                        "{who}: buff_trigger periodic with target \"self\" does not accept range or include_target_radius"
+                    ));
+                }
+                if self.target != BuffTargetScope::SelfUnit && self.range.is_none() {
+                    return Err(format!(
+                        "{who}: buff_trigger periodic with non-self target requires range"
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Declarative buff, slow, and control-beam immunity rules (`type: "buff_immunity"`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "immunity categories are independent orthogonal flags"
+)]
+pub struct BuffImmunityEffect {
+    /// Target cannot be converted by control beams; beams deal scaled direct damage.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ignore_control_beam: bool,
+    /// Ignores move-speed impairments written by active buffs.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ignore_buff_slow: bool,
+    /// Ignores tower-destruction loss buffs (`world.tower_levels[].loss_buff`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ignore_tower_loss_buffs: bool,
+    /// Ignores buffs that disable technologies (`disable_technology == true`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ignore_emp_buffs: bool,
+    /// Ignores buffs flagged as debuffs (`debuff == true`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ignore_debuffs: bool,
+    /// Additional explicit buff slugs ignored by this unit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ignore_buff_slugs: Vec<String>,
+}
+
+impl BuffImmunityEffect {
+    /// Validates that at least one immunity rule is specified and all slugs are valid.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first violated invariant.
+    pub fn validate(&self, who: &str) -> Result<(), String> {
+        if !self.ignore_control_beam
+            && !self.ignore_buff_slow
+            && !self.ignore_tower_loss_buffs
+            && !self.ignore_emp_buffs
+            && !self.ignore_debuffs
+            && self.ignore_buff_slugs.is_empty()
+        {
+            return Err(format!(
+                "{who}: buff_immunity must specify at least one immunity flag or slug"
+            ));
+        }
+        for slug in &self.ignore_buff_slugs {
+            if !is_valid_skill_slug(slug) {
+                return Err(format!(
+                    "{who}: buff_immunity invalid ignore_buff_slugs entry {slug:?}"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Declarative stationary siege-stance effect (`type: "siege_mode"`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SiegeModeEffect {
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub max_life_rate: f64,
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub attack_interval_rate: f64,
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub attack_range_add: f64,
+    /// Idle seconds with no enemy unit in range before exiting siege stance.
+    pub duration: f64,
+    /// Stationary unpack delay in seconds after exiting siege stance before moving.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub animation_delay: f64,
+}
+
+impl SiegeModeEffect {
+    /// Validates finite Q32 bounds and positive duration.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first violated invariant.
+    pub fn validate(&self, who: &str) -> Result<(), String> {
+        let life_q32 = decimal_to_q32_trunc(self.max_life_rate)
+            .map_err(|e| format!("{who}.siege_mode.max_life_rate: {e}"))?;
+        let interval_q32 = decimal_to_q32_trunc(self.attack_interval_rate)
+            .map_err(|e| format!("{who}.siege_mode.attack_interval_rate: {e}"))?;
+        let range_q32 = decimal_to_q32_trunc(self.attack_range_add)
+            .map_err(|e| format!("{who}.siege_mode.attack_range_add: {e}"))?;
+        let duration_q32 = decimal_to_q32_trunc(self.duration)
+            .map_err(|e| format!("{who}.siege_mode.duration: {e}"))?;
+        decimal_to_q32_trunc(self.animation_delay)
+            .map_err(|e| format!("{who}.siege_mode.animation_delay: {e}"))?;
+        if self.duration <= 0.0 || duration_q32 <= 0 {
+            return Err(format!("{who}: siege_mode.duration must quantize to > 0"));
+        }
+        if self.animation_delay < 0.0 {
+            return Err(format!("{who}: siege_mode.animation_delay must be >= 0"));
+        }
+        if crate::fixed::Q32_ONE.saturating_add(life_q32) <= 0 {
+            return Err(format!(
+                "{who}: siege_mode.max_life_rate reduces max life to zero or below"
+            ));
+        }
+        if crate::fixed::Q32_ONE.saturating_add(interval_q32) <= 0 {
+            return Err(format!(
+                "{who}: siege_mode.attack_interval_rate reduces attack interval to zero or below"
+            ));
+        }
+        if life_q32 == 0 && interval_q32 == 0 && range_q32 == 0 {
+            return Err(format!(
+                "{who}: siege_mode must specify at least one non-zero stat bonus"
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Unified orthogonal combat & deployment effect primitive (`skills.md`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -2161,6 +2662,9 @@ pub enum Effect {
     SquadLink(SquadLinkEffect),
     InterceptMissile(InterceptMissileEffect),
     Behavior(BehaviorEffect),
+    BuffTrigger(BuffTriggerEffect),
+    BuffImmunity(BuffImmunityEffect),
+    SiegeMode(SiegeModeEffect),
 }
 
 fn validate_scalar_or_by_level_f64(
@@ -2330,6 +2834,9 @@ impl Effect {
             Self::SquadLink(link) => link.validate(who),
             Self::InterceptMissile(intercept) => intercept.validate(who),
             Self::Behavior(behavior) => behavior.compile(who, templates).map(|_| ()),
+            Self::BuffTrigger(trigger) => trigger.validate(who),
+            Self::BuffImmunity(immunity) => immunity.validate(who),
+            Self::SiegeMode(siege) => siege.validate(who),
         }
     }
 }
@@ -3722,5 +4229,95 @@ mod tests {
             let effect = parse_effect(json);
             assert!(effect.validate("test").is_err(), "should reject {json}");
         }
+    }
+
+    #[test]
+    fn buff_trigger_immunity_and_siege_mode_validate_fail_closed() {
+        let valid = [
+            r#"{"type":"buff_trigger","trigger":"on_hit","target":"enemies","probability":0.5,"buff":{"slug":"emp_slow","duration":4,"debuff":true,"disable_technology":true,"move_speed_rate":-0.4}}"#,
+            r#"{"type":"buff_trigger","trigger":"on_hit","target":"enemies","buff":{"slug":"acid_hit","duration":1,"debuff":true,"amplify_damage_rate":2.5},"spawn_terrain":{"kind":"acid","radius":15,"life_time":20,"buff":{"slug":"acid_hit","duration":1,"debuff":true,"amplify_damage_rate":2.5}}}"#,
+            r#"{"type":"buff_trigger","trigger":"on_be_hit","target":"enemies","queued":true,"buff":{"slug":"emp_retaliate","duration":3,"debuff":true,"disable_technology":true}}"#,
+            r#"{"type":"buff_trigger","trigger":"on_battle_start","target":"self","buff":{"slug":"distance_boost","duration":9999,"step_time":0.5,"attack_range_value":1,"stacking":{"condition":"distance_moved","condition_param":7,"max_stacks":100}}}"#,
+            r#"{"type":"buff_trigger","trigger":"on_battle_start","target":"other_allies","range":100,"include_target_radius":true,"delay":0.6,"buff":{"slug":"photon_aura","duration":20,"invincible":true,"amplify_damage_rate":-0.3}}"#,
+            r#"{"type":"buff_trigger","trigger":"periodic","target":"allies_and_self","range":100,"include_target_radius":true,"interval":2,"continuous":true,"buff":{"slug":"radar_aura","duration":2,"attack_range_value":10}}"#,
+            r#"{"type":"buff_immunity","ignore_control_beam":true,"ignore_emp_buffs":true,"ignore_tower_loss_buffs":true,"ignore_buff_slugs":["emp_slow"]}"#,
+            r#"{"type":"siege_mode","max_life_rate":0.5,"attack_interval_rate":-0.2,"attack_range_add":30,"duration":7,"animation_delay":0.3}"#,
+        ];
+        for json in valid {
+            let effect = parse_effect(json);
+            effect
+                .validate("test")
+                .unwrap_or_else(|e| panic!("should accept {json}: {e}"));
+            let encoded = serde_json::to_string(&effect).expect("serialize");
+            let decoded: Effect = serde_json::from_str(&encoded).expect("deserialize");
+            assert_eq!(decoded, effect);
+        }
+
+        let invalid = [
+            // Sub-quantum or out-of-range probability.
+            r#"{"type":"buff_trigger","trigger":"on_hit","target":"enemies","probability":0.0,"buff":{"slug":"a","duration":1}}"#,
+            r#"{"type":"buff_trigger","trigger":"on_hit","target":"enemies","probability":1e-12,"buff":{"slug":"a","duration":1}}"#,
+            r#"{"type":"buff_trigger","trigger":"on_hit","target":"enemies","probability":1.1,"buff":{"slug":"a","duration":1}}"#,
+            // Trigger/target/option mismatches.
+            r#"{"type":"buff_trigger","trigger":"on_hit","target":"self","buff":{"slug":"a","duration":1}}"#,
+            r#"{"type":"buff_trigger","trigger":"on_hit","target":"enemies","queued":true,"buff":{"slug":"a","duration":1}}"#,
+            r#"{"type":"buff_trigger","trigger":"on_hit","target":"enemies","range":10,"buff":{"slug":"a","duration":1}}"#,
+            r#"{"type":"buff_trigger","trigger":"on_hit","target":"enemies","include_target_radius":true,"buff":{"slug":"a","duration":1}}"#,
+            r#"{"type":"buff_trigger","trigger":"on_battle_start","target":"self","range":10,"buff":{"slug":"a","duration":1}}"#,
+            r#"{"type":"buff_trigger","trigger":"on_battle_start","target":"other_allies","buff":{"slug":"a","duration":1}}"#,
+            r#"{"type":"buff_trigger","trigger":"periodic","target":"self","buff":{"slug":"a","duration":1}}"#,
+            r#"{"type":"buff_trigger","trigger":"periodic","target":"self","interval":1e-12,"buff":{"slug":"a","duration":1}}"#,
+            r#"{"type":"buff_trigger","trigger":"periodic","target":"self","interval":1,"delay":0.5,"buff":{"slug":"a","duration":1}}"#,
+            r#"{"type":"buff_trigger","trigger":"periodic","target":"enemies","continuous":true,"buff":{"slug":"a","duration":1}}"#,
+            r#"{"type":"buff_trigger","trigger":"on_battle_start","target":"self","buff":{"slug":"a","duration":1},"spawn_terrain":{"kind":"acid","radius":10,"life_time":5,"buff":{"slug":"a","duration":1}}}"#,
+            // Invalid stacking config.
+            r#"{"type":"buff_trigger","trigger":"on_battle_start","target":"self","buff":{"slug":"a","duration":10,"stacking":{"condition":"distance_moved","max_stacks":10}}}"#,
+            r#"{"type":"buff_trigger","trigger":"on_battle_start","target":"self","buff":{"slug":"a","duration":10,"stacking":{"condition":"distance_moved","condition_param":0,"max_stacks":10}}}"#,
+            r#"{"type":"buff_trigger","trigger":"on_battle_start","target":"self","buff":{"slug":"a","duration":10,"stacking":{"condition":"periodic_step","max_stacks":0}}}"#,
+            // Empty or invalid buff_immunity.
+            r#"{"type":"buff_immunity"}"#,
+            r#"{"type":"buff_immunity","ignore_buff_slugs":["Bad Slug!"]}"#,
+            // Out-of-bounds siege_mode.
+            r#"{"type":"siege_mode","duration":7}"#,
+            r#"{"type":"siege_mode","max_life_rate":0.5,"duration":0}"#,
+            r#"{"type":"siege_mode","max_life_rate":0.5,"duration":1e-12}"#,
+            r#"{"type":"siege_mode","max_life_rate":-1.0,"duration":7}"#,
+            r#"{"type":"siege_mode","attack_interval_rate":-1.0,"duration":7}"#,
+            r#"{"type":"siege_mode","max_life_rate":0.5,"duration":7,"animation_delay":-0.1}"#,
+        ];
+        for json in invalid {
+            let effect = parse_effect(json);
+            assert!(effect.validate("test").is_err(), "should reject {json}");
+        }
+    }
+
+    #[test]
+    fn pack_rules_buff_slug_collectors_cover_triggers_terrains_and_immunities() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+        let pack = crate::ModPack::load(dir).expect("load reference pack");
+        let mut rules = (*pack.rules).clone();
+        rules.equipments.insert(
+            "test_eq".to_owned(),
+            EquipmentSpec {
+                card: None,
+                filter: None,
+                deferred: false,
+                effects: vec![
+                    parse_effect(
+                        r#"{"type":"buff_trigger","trigger":"on_hit","target":"enemies","buff":{"slug":"emp_hit","duration":4,"debuff":true,"disable_technology":true},"spawn_terrain":{"kind":"acid","radius":10,"life_time":15,"buff":{"slug":"acid_pool","duration":1,"debuff":true}}}"#,
+                    ),
+                    parse_effect(
+                        r#"{"type":"buff_immunity","ignore_buff_slugs":["ignored_extra"]}"#,
+                    ),
+                ],
+            },
+        );
+        let all = rules.collect_all_buff_slugs();
+        assert!(all.contains("emp_hit"));
+        assert!(all.contains("acid_pool"));
+        assert!(all.contains("ignored_extra"));
+        let emp = rules.collect_emp_buff_slugs();
+        assert!(emp.contains("emp_hit"));
+        assert!(!emp.contains("acid_pool"));
     }
 }

@@ -1214,8 +1214,7 @@ impl Simulation {
             // Grouped non-standalone skills and live-priority selectors
             // (e.g. `HighestLife`) run live selection whenever they search.
             let main = &actor.skills.main;
-            let live_priority =
-                !self.target_priorities.is_empty() && self.target_priorities.contains_key(&id);
+            let live_priority = self.effective_target_priority(id).is_some();
             let eligible = self.step_now > 0
                 && actor.alive()
                 && !self.is_travelling(id)

@@ -3,7 +3,10 @@
   "formation": {
     "members": 4,
     "slot_size": 12,
-    "footprint": {"width": 50, "depth": 20}
+    "footprint": {
+      "width": 50,
+      "depth": 20
+    }
   },
   "domain": "ground",
   "size": "medium",
@@ -12,31 +15,69 @@
   "move_speed": 16,
   "rotate_speed": 120,
   "has_body": false,
-  "rvo": {"outer_radius": 6, "inner_radius": 3, "size": "m", "collider_priority": 5, "priority": 0.005},
-  "price": {"supply": 200},
+  "rvo": {
+    "outer_radius": 6,
+    "inner_radius": 3,
+    "size": "m",
+    "collider_priority": 5,
+    "priority": 0.005
+  },
+  "price": {
+    "supply": 200
+  },
   "experience": {
-    "upgrade_exp": [1000, 2253, 3562, 4490, 5210, 5799, 6296, 6727],
-    "loot_exp": [50, 150, 250, 350, 450, 550, 650, 750, 850]
+    "upgrade_exp": [
+      1000,
+      2253,
+      3562,
+      4490,
+      5210,
+      5799,
+      6296,
+      6727
+    ],
+    "loot_exp": [
+      50,
+      150,
+      250,
+      350,
+      450,
+      550,
+      650,
+      750,
+      850
+    ]
   },
   "core_score": 50,
   "skill_slots": {
     "main": {
       "order": 0,
-      "scheduling": {"kind": "primary"},
+      "scheduling": {
+        "kind": "primary"
+      },
       "topology": {
         "layout": "single",
-        "indices": [0, 1]
+        "indices": [
+          0,
+          1
+        ]
       },
       "skill": {
         "targeting": {
-          "targets": {"ground": true, "air": false},
+          "targets": {
+            "ground": true,
+            "air": false
+          },
           "range": 45,
           "attack_half_angle": 20,
           "lock_target": true,
           "quick_switch_target": false
         },
         "cadence": {
-          "timing": {"interval": 0.2, "prepare": 0.4}
+          "timing": {
+            "interval": 0.2,
+            "prepare": 0.4
+          }
         },
         "delivery": {
           "type": "laser",
@@ -76,7 +117,10 @@
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 55}
+              "amount": {
+                "kind": "flat",
+                "value": 55
+              }
             }
           ]
         }
@@ -87,30 +131,90 @@
     "armor_enhancement": {
       "supply": 300,
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.35, "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.35,
+          "armor_add": [
+            60,
+            120,
+            180,
+            240,
+            300,
+            360,
+            420,
+            480,
+            540
+          ]
+        }
       ]
     },
     "damage_sharing": {
       "supply": 250,
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 1.2},
-        {"type": "squad_link", "link_distance": 25, "mode": {"kind": "share_damage"}}
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 1.2
+        },
+        {
+          "type": "squad_link",
+          "link_distance": 25,
+          "mode": {
+            "kind": "share_damage"
+          }
+        }
       ]
     },
     "energy_absorption": {
       "supply": 200,
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.4},
-        {"type": "damage_rule", "trigger": "on_damage_dealt", "guard": {"exclusivity_group": "lifesteal", "priority": 1}, "action": {"kind": "heal_attacker", "ratio": 0.8}}
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.4
+        },
+        {
+          "type": "damage_rule",
+          "trigger": "on_damage_dealt",
+          "guard": {
+            "exclusivity_group": "lifesteal",
+            "priority": 1
+          },
+          "action": {
+            "kind": "heal_attacker",
+            "ratio": 0.8
+          }
+        }
       ]
     },
     "fortified_target_lock": {
       "supply": 200,
-      "effects": [{"type": "targeting_rule", "priority": "highest_life"}]
+      "effects": [
+        {
+          "type": "targeting_rule",
+          "priority": "highest_life"
+        }
+      ]
     },
     "kinetic_charge": {
       "supply": 150,
-      "deferred": true
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "on_battle_start",
+          "target": "self",
+          "buff": {
+            "slug": "kinetic_charge",
+            "duration": 9999,
+            "step_time": 0.5,
+            "clear_on_emp": true,
+            "attack_range_value": 1,
+            "stacking": {
+              "condition": "distance_moved",
+              "condition_param": 7,
+              "max_stacks": 100
+            }
+          }
+        }
+      ]
     },
     "mechanical_division": {
       "supply": 300,
@@ -118,7 +222,12 @@
     },
     "range_enhancement": {
       "supply": 300,
-      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": 40
+        }
+      ]
     }
   }
 }

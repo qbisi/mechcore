@@ -63,7 +63,21 @@
   "technologies": {
     "electromagnetic_explosion": {
       "supply": 300,
-      "deferred": true
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "on_hit",
+          "target": "enemies",
+          "buff": {
+            "slug": "emp_stormcaller",
+            "duration": 7,
+            "debuff": true,
+            "disable_technology": true,
+            "move_speed_rate": -0.4,
+            "clear_on_emp": true
+          }
+        }
+      ]
     },
     "heavy_missile": {
       "supply": 200,

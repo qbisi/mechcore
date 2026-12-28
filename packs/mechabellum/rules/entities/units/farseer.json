@@ -3,7 +3,10 @@
   "formation": {
     "members": 1,
     "slot_size": 30,
-    "footprint": {"width": 30, "depth": 30}
+    "footprint": {
+      "width": 30,
+      "depth": 30
+    }
   },
   "domain": "ground",
   "size": "medium",
@@ -12,31 +15,68 @@
   "move_speed": 16,
   "rotate_speed": 60,
   "has_body": true,
-  "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 7, "priority": 0.2},
-  "price": {"supply": 300, "unlock_supply": 50},
+  "rvo": {
+    "outer_radius": 10,
+    "inner_radius": 6,
+    "size": "l",
+    "collider_priority": 7,
+    "priority": 0.2
+  },
+  "price": {
+    "supply": 300,
+    "unlock_supply": 50
+  },
   "experience": {
-    "upgrade_exp": [1800, 4056, 6411, 8083, 9379, 10438, 11334, 12109],
-    "loot_exp": [300, 900, 1500, 2100, 2700, 3300, 3900, 4500, 5100]
+    "upgrade_exp": [
+      1800,
+      4056,
+      6411,
+      8083,
+      9379,
+      10438,
+      11334,
+      12109
+    ],
+    "loot_exp": [
+      300,
+      900,
+      1500,
+      2100,
+      2700,
+      3300,
+      3900,
+      4500,
+      5100
+    ]
   },
   "core_score": 250,
   "skill_slots": {
     "main": {
       "order": 0,
-      "scheduling": {"kind": "primary"},
+      "scheduling": {
+        "kind": "primary"
+      },
       "topology": {
         "layout": "single",
-        "indices": [0]
+        "indices": [
+          0
+        ]
       },
       "skill": {
         "targeting": {
-          "targets": {"ground": true, "air": true},
+          "targets": {
+            "ground": true,
+            "air": true
+          },
           "range": 125,
           "attack_half_angle": 60,
           "lock_target": true,
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {"interval": 2}
+          "timing": {
+            "interval": 2
+          }
         },
         "delivery": {
           "type": "projectile",
@@ -48,12 +88,17 @@
           "interceptible": true,
           "max_life": 126360
         },
-        "impact": {"splash_radius": 8},
+        "impact": {
+          "splash_radius": 8
+        },
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 1348}
+              "amount": {
+                "kind": "flat",
+                "value": 1348
+              }
             }
           ]
         }
@@ -86,7 +131,21 @@
     },
     "electromagnetic_explosion": {
       "supply": 100,
-      "deferred": true
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "on_hit",
+          "target": "enemies",
+          "buff": {
+            "slug": "emp_farseer",
+            "duration": 3,
+            "debuff": true,
+            "disable_technology": true,
+            "move_speed_rate": -0.4,
+            "clear_on_emp": true
+          }
+        }
+      ]
     },
     "missile_interceptor": {
       "supply": 200,
@@ -109,15 +168,60 @@
     },
     "photon_emission": {
       "supply": 400,
-      "deferred": true
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "on_battle_start",
+          "target": "other_allies",
+          "filter": {
+            "domain": "ground"
+          },
+          "range": 100,
+          "include_target_radius": true,
+          "delay": 0.6,
+          "buff": {
+            "slug": "photon_emission",
+            "duration": 20,
+            "invincible": true,
+            "clear_on_emp": true,
+            "amplify_damage_rate": -0.3
+          }
+        }
+      ]
     },
     "range_enhancement": {
       "supply": 300,
-      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": 40
+        }
+      ]
     },
     "scanning_radar": {
       "supply": 200,
-      "deferred": true
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "periodic",
+          "target": "allies_and_self",
+          "filter": {
+            "domain": "ground",
+            "attack_kind": "ranged"
+          },
+          "range": 100,
+          "include_target_radius": true,
+          "interval": 2,
+          "continuous": true,
+          "buff": {
+            "slug": "scanning_radar_range",
+            "duration": 2,
+            "step_time": 0.5,
+            "clear_on_emp": true,
+            "attack_range_value": 10
+          }
+        }
+      ]
     }
   }
 }

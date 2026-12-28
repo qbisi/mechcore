@@ -76,6 +76,11 @@ impl Simulation {
             self.finish_attacking(skill_ref);
             return Ok(false);
         }
+        if skill_ref.slot == SkillSlot::Main
+            && let FightActorRef::Unit(actor_id) = skill_ref.owner
+        {
+            self.on_siege_unit_attacked(actor_id);
+        }
         match kind {
             SkillKind::Sweep => {
                 let actor_id = skill_ref
@@ -90,7 +95,7 @@ impl Simulation {
                     .or(actor.skills.main.lock_target);
                 let sweep = super::super::sweep::Sweep::starting(
                     &actor.rules.attack,
-                    self.sweep_overrides.get(&actor_id),
+                    self.effective_sweep_override(actor_id),
                     aimed,
                     actor.skills.main.total_attack_count,
                 );

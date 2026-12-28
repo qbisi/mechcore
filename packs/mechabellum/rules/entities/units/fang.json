@@ -3,7 +3,10 @@
   "formation": {
     "members": 18,
     "slot_size": 8,
-    "footprint": {"width": 50, "depth": 20}
+    "footprint": {
+      "width": 50,
+      "depth": 20
+    }
   },
   "domain": "ground",
   "size": "small",
@@ -12,38 +15,82 @@
   "move_speed": 6,
   "rotate_speed": 120,
   "has_body": false,
-  "rvo": {"outer_radius": 2, "inner_radius": 1.5, "size": "xs", "collider_priority": 2, "priority": 0.001},
-  "price": {"supply": 100},
+  "rvo": {
+    "outer_radius": 2,
+    "inner_radius": 1.5,
+    "size": "xs",
+    "collider_priority": 2,
+    "priority": 0.001
+  },
+  "price": {
+    "supply": 100
+  },
   "experience": {
-    "upgrade_exp": [600, 1352, 2137, 2694, 3126, 3479, 3778, 4036],
-    "loot_exp": [6, 18, 30, 42, 54, 66, 78, 90, 102]
+    "upgrade_exp": [
+      600,
+      1352,
+      2137,
+      2694,
+      3126,
+      3479,
+      3778,
+      4036
+    ],
+    "loot_exp": [
+      6,
+      18,
+      30,
+      42,
+      54,
+      66,
+      78,
+      90,
+      102
+    ]
   },
   "core_score": 6,
   "skill_slots": {
     "main": {
       "order": 0,
-      "scheduling": {"kind": "primary"},
+      "scheduling": {
+        "kind": "primary"
+      },
       "topology": {
         "layout": "single",
-        "indices": [0]
+        "indices": [
+          0
+        ]
       },
       "skill": {
         "targeting": {
-          "targets": {"ground": true, "air": true},
+          "targets": {
+            "ground": true,
+            "air": true
+          },
           "range": 75,
           "attack_half_angle": 20,
           "lock_target": true,
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {"interval": 1.5, "interval_offset": 0.4, "prepare": 0.1}
+          "timing": {
+            "interval": 1.5,
+            "interval_offset": 0.4,
+            "prepare": 0.1
+          }
         },
-        "delivery": {"type": "projectile", "speed": 280},
+        "delivery": {
+          "type": "projectile",
+          "speed": 280
+        },
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 63}
+              "amount": {
+                "kind": "flat",
+                "value": 63
+              }
             }
           ]
         }
@@ -53,7 +100,12 @@
   "technologies": {
     "armor_piercing_bullets": {
       "supply": 100,
-      "effects": [{"type": "stat_modifiers", "damage_rate": 0.5}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "damage_rate": 0.5
+        }
+      ]
     },
     "grenade_launcher": {
       "supply": 100,
@@ -64,24 +116,61 @@
           "splash_range_add": 7,
           "projectile_speed_add": -140
         },
-        {"type": "targeting_rule", "skill_scope": "all_skills", "toggle_air_attack": true}
+        {
+          "type": "targeting_rule",
+          "skill_scope": "all_skills",
+          "toggle_air_attack": true
+        }
       ]
     },
     "ignite": {
       "supply": 100,
-      "deferred": true
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "on_hit",
+          "target": "enemies",
+          "buff": {
+            "slug": "ignite_burn",
+            "duration": 2,
+            "step_time": 0.5,
+            "debuff": true,
+            "disable_recover": true,
+            "clear_on_emp": true,
+            "life_change_rate": -0.03
+          },
+          "probability": 0.14
+        }
+      ]
     },
     "mechanical_rage": {
       "supply": 250,
-      "effects": [{"type": "stat_modifiers", "move_speed_add": 5, "attack_interval_add": -0.5}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "move_speed_add": 5,
+          "attack_interval_add": -0.5
+        }
+      ]
     },
     "portable_shield": {
       "supply": 450,
-      "effects": [{"type": "shield", "kind": "personal", "life_rate": 1}]
+      "effects": [
+        {
+          "type": "shield",
+          "kind": "personal",
+          "life_rate": 1
+        }
+      ]
     },
     "range_enhancement": {
       "supply": 300,
-      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": 40
+        }
+      ]
     }
   }
 }
