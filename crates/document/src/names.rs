@@ -20,7 +20,7 @@
 use std::collections::BTreeMap;
 
 use crate::CompiledCatalog;
-use crate::pack_rules::{PackRules, ResolvedIds};
+use mechcore_modpack::{PackRules, ResolvedIds};
 
 /// One kind of row, named both ways.
 #[derive(Default)]

@@ -10,8 +10,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mechcore_document::pack_rules::{DamageRuleTrigger, DamageTargetFilter, EffectSkillScope};
 use mechcore_mcfr::{Event, EventPayload, ObjectKind, Visibility};
+use mechcore_modpack::pack_rules::{DamageRuleTrigger, DamageTargetFilter, EffectSkillScope};
 
 use crate::{
     Error, Result,
@@ -863,16 +863,16 @@ impl Simulation {
 mod tests {
     use std::{path::Path, sync::OnceLock};
 
-    use mechcore_document::{
+    use mechcore_document::random::GrRandom;
+    use mechcore_mcfr::EventPayload;
+    use mechcore_modpack::{
         ModPack,
         pack_rules::{
             DamageRuleAction, DamageRuleEffect, DamageRuleGuard, DamageRuleTrigger,
             DamageTargetFilter, Effect, EffectSkillScope, EquipmentSpec, ScalarOrByLevel,
             StatModifiersEffect, TechSpec,
         },
-        random::GrRandom,
     };
-    use mechcore_mcfr::EventPayload;
 
     use crate::{
         SimulationCatalog,

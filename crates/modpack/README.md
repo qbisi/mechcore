@@ -1,0 +1,41 @@
+# mechcore-modpack
+
+Runtime `ModPack` v2 loader, declarative rule/skill/behavior schemas, RFC 7396
+overlay merging, thin `assets/` container, and deterministic Q32.32 fixed-point
+math for `mechcore`.
+
+This crate owns
+
+- runtime `ModPack` loading from directories, in-memory JSON, and optional
+  `.mpack` ZIP archives behind the `archive-memory` (wasm32-compatible, pure
+  in-memory ZIP) and `archive` (disk inspection, bundling, extraction, and
+  SHA-256) Cargo features (`pack`, `pack_archive`),
+- declarative `PackProfile` storage and resolution (`pack_profile`),
+- thin `assets/` manifest validation, source-pack path rebasing, RFC 7396
+  overlay merging, and uniform directory/`.mpack` file byte reading (`assets`),
+- zero-ID `ModPack` v2 rule schemas, inline skill pipelines, shared value
+  types, deterministic ID resolution, semantic bindings, and `blake3` catalog
+  fingerprinting (`pack_rules`, `skills`, `types`),
+- compile-time typed combat behavior templates (`rules/behaviors/*.json`) and
+  canonical `CompiledBehavior` IR expansion (`behaviors`), and
+- deterministic Q32.32 fixed-point arithmetic shared by pack compilation and
+  combat simulation (`fixed`).
+
+[pack.md](../../docs/spec/modpack/pack.md),
+[unit.md](../../docs/spec/modpack/unit.md),
+[skills.md](../../docs/spec/modpack/skills.md), and
+[fsm.md](../../docs/spec/modpack/fsm.md) hold the format and schema contracts.
+
+## Boundaries
+
+- **Pure pack layer with minimal dependencies**: depends only on `blake3`,
+  `serde`, `serde_json`, and optional archive crates (`zip`, `sha2`, `tempfile`)
+  — no YAML, XML, document formats, combat simulation, CLI, or database
+  dependencies.
+- **No embedded game packs or hardcoded version pins**: static rules data is
+  always injected at runtime via `ModPack` (`packs/<id>/rules/` and optional
+  `compat/`), never baked in with `include_str!` or pinned to a specific
+  commercial game build.
+- **Fail-closed validation**: unknown fields, invalid slugs, escaping paths,
+  unresolved template parameters, and mismatched pack versions or capabilities
+  are rejected explicitly rather than approximated.

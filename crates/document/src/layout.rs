@@ -304,10 +304,10 @@ pub struct BattleSkillRelease {
 ///
 /// Under standard 1v1 only two skill categories leave an object that outlives
 /// its round: a standing shield (configured in
-/// [`crate::pack_rules::SemanticBindings::standing_shield_skill`]), which is
+/// [`mechcore_modpack::SemanticBindings::standing_shield_skill`]), which is
 /// not time-limited and stands until destroyed, and a standing oil area
 /// (configured in
-/// [`crate::pack_rules::SemanticBindings::standing_oil_skill`]), whose
+/// [`mechcore_modpack::SemanticBindings::standing_oil_skill`]), whose
 /// terrain lasts into the next round.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(try_from = "StandingFields", into = "StandingFields")]
@@ -653,12 +653,7 @@ impl From<Standing> for StandingFields {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct Position {
-    pub x: i32,
-    pub y: i32,
-}
+pub use mechcore_modpack::Position;
 
 /// The two flank rectangles, in the side's own local frame.
 ///

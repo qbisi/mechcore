@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use mechcore_document::{ModPack, pack_rules};
+use mechcore_modpack::{ModPack, pack_rules};
 
 use crate::{
     SimulationCatalog,
@@ -978,7 +978,7 @@ fn reference_sweep_override_switches_corridor_and_fails_closed() {
         .skill
         .as_mut()
         .unwrap();
-    guardian_skill.delivery = mechcore_document::skills::SkillDelivery::Sweep {
+    guardian_skill.delivery = mechcore_modpack::skills::SkillDelivery::Sweep {
         perpendicular: true,
         length: 120,
         width: 10,

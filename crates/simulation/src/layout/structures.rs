@@ -1,6 +1,6 @@
 //! Compilation and fail-closed validation of deployed fortification structures.
 //!
-//! Reads [`mechcore_document::pack_rules::StructureSpec::Fortification`] rows
+//! Reads [`mechcore_modpack::pack_rules::StructureSpec::Fortification`] rows
 //! directly from `ModPack` v2 `CompiledCatalog` by canonical slug: multi-segment
 //! geometry comes from `segment_offsets`, and armed turret skills compile
 //! through the shared [`crate::rules::attack_config_from_slot_and_skill`]
@@ -8,7 +8,8 @@
 
 use std::collections::BTreeMap;
 
-use mechcore_document::{CompiledCatalog, NativeFormation, Placement, pack_rules as pr};
+use mechcore_document::{CompiledCatalog, NativeFormation, Placement};
+use mechcore_modpack::pack_rules as pr;
 
 use crate::{
     Error, Result,

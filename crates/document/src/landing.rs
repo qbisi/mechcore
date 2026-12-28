@@ -173,7 +173,7 @@ pub(crate) fn occupants(state: &SideState) -> Vec<Occupant> {
     for contraption in &state.contraptions {
         // Non-colliding contraptions (shields and missiles) skip deployment collision.
         if !contraption_kind(&contraption.type_name)
-            .is_some_and(crate::ContraptionKind::participates_in_deployment_collision)
+            .is_some_and(mechcore_modpack::ContraptionKind::participates_in_deployment_collision)
         {
             continue;
         }
@@ -219,7 +219,7 @@ pub(crate) fn unit_fits(
 #[must_use]
 pub(crate) fn contraption_fits(state: &SideState, type_name: &str, position: Position) -> bool {
     if !contraption_kind(type_name)
-        .is_some_and(crate::ContraptionKind::participates_in_deployment_collision)
+        .is_some_and(mechcore_modpack::ContraptionKind::participates_in_deployment_collision)
     {
         return true;
     }

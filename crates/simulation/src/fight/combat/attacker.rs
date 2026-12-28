@@ -78,7 +78,7 @@ pub(in crate::fight) struct Attacker<'a> {
     /// Per-domain target-search distance score offsets `[ground, air]` in millimetres.
     pub(in crate::fight) score_offset: [i64; 2],
     /// Optional non-default target selection priority policy (side-table backed).
-    pub(in crate::fight) target_priority: Option<mechcore_document::pack_rules::TargetPriority>,
+    pub(in crate::fight) target_priority: Option<mechcore_modpack::pack_rules::TargetPriority>,
     /// Additive projectile speed bonus from overlays, in space units per second.
     pub(in crate::fight) projectile_speed_add: i64,
     /// Projectile lifetime multiplier from overlays.

@@ -14,7 +14,6 @@ use serde_json::Value;
 
 use crate::assets::LoadedAssets;
 use crate::behaviors::BehaviorSet;
-use crate::compiled_catalog::CompiledCatalog;
 #[cfg(feature = "archive-memory")]
 use crate::pack_archive::PackArchive;
 #[cfg(feature = "archive")]
@@ -636,15 +635,6 @@ impl ModPack {
                 .to_owned(),
         )
     }
-
-    /// Compiles this loaded pack into a [`CompiledCatalog`].
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if cross-table catalog compilation fails.
-    pub fn compile(&self) -> Result<CompiledCatalog, String> {
-        CompiledCatalog::from_pack(self)
-    }
 }
 
 /// Applies an RFC 7396 JSON Merge Patch in place.
@@ -1148,29 +1138,32 @@ mod tests {
     }
 
     #[test]
-    fn loads_and_compiles_reference_pack() {
+    fn loads_reference_pack() {
         let pack = ModPack::load(repo_packs_dir().join("reference"))
             .expect("reference pack loads cleanly");
         assert_eq!(pack.manifest.id, "reference");
         assert_eq!(pack.manifest.version, "1.0.0");
         assert_eq!(pack.fingerprint.len(), 64);
         assert!(pack.native_ids.is_none());
-        let compiled = pack.compile().expect("reference pack compiles cleanly");
-        assert_eq!(compiled.pack_id, "reference");
-        assert_eq!(compiled.build, "1.0.0");
-        assert_eq!(compiled.fingerprint, pack.fingerprint);
-        assert!(compiled.is_known_unit_name("trooper"));
-        assert!(compiled.is_known_unit_name("sniper"));
-        assert!(!compiled.is_known_unit_name("marksman"));
+        let ids = crate::pack_rules::ResolvedIds::resolve(&pack.rules, pack.native_ids.as_deref())
+            .expect("reference pack resolves ids");
+        let _ = crate::pack_rules::derive_semantic_bindings(&pack.rules, &ids);
+        assert!(pack.rules.units.contains_key("trooper"));
+        assert!(pack.rules.units.contains_key("sniper"));
+        assert!(!pack.rules.units.contains_key("marksman"));
     }
 
     #[cfg(feature = "mechabellum-tests")]
     #[test]
-    fn loads_and_compiles_mechabellum_pack() {
-        let compiled = CompiledCatalog::test_mechabellum();
-        assert_eq!(compiled.pack_id, "mechabellum");
-        assert_ne!(compiled.build, "");
-        assert_eq!(compiled.units.len(), 35);
+    fn loads_mechabellum_pack() {
+        let pack = ModPack::load(repo_packs_dir().join("mechabellum"))
+            .expect("mechabellum pack loads cleanly");
+        assert_eq!(pack.manifest.id, "mechabellum");
+        assert_ne!(pack.manifest.effective_compat_build(), "");
+        assert_eq!(pack.rules.units.len(), 35);
+        let ids = crate::pack_rules::ResolvedIds::resolve(&pack.rules, pack.native_ids.as_deref())
+            .expect("mechabellum pack resolves ids");
+        let _ = crate::pack_rules::derive_semantic_bindings(&pack.rules, &ids);
     }
 
     #[test]
@@ -1242,7 +1235,8 @@ mod tests {
             overlaid.rules.units["trooper"].max_life,
             base.rules.units["trooper"].max_life
         );
-        overlaid.compile().expect("overlaid pack compiles");
+        crate::pack_rules::ResolvedIds::resolve(&overlaid.rules, overlaid.native_ids.as_deref())
+            .expect("overlaid pack resolves ids");
     }
 
     #[test]
@@ -1512,57 +1506,5 @@ mod tests {
             Some("sniper")
         );
         assert!(!compat_loaded.aliases.units.contains_key("obsolete_alias"));
-    }
-
-    #[test]
-    fn reference_pack_parses_compiles_and_roundtrips_layout_in_scope() {
-        let catalog = Arc::new(
-            CompiledCatalog::load_pack(repo_packs_dir().join("reference"))
-                .expect("reference catalog compiles"),
-        );
-        let yaml = br"kind: layout
-round: 1
-seed: 42
-blue:
-  officers: [supply_officer]
-  techs:
-    sniper: [long_barrel]
-  units:
-  - {name: sniper, index: 0, position: {x: 0, y: -50}, equipments: [range_optic]}
-red:
-  units:
-  - {name: trooper, index: 0, position: {x: 5, y: -50}}
-";
-        let layout = catalog
-            .parse_layout_yaml(yaml)
-            .expect("reference layout parses and compiles");
-        assert_eq!(layout.game_build, "1.0.0");
-        assert_eq!(layout.blue.units[0].type_name, "sniper");
-        assert_eq!(layout.red.units[0].type_name, "trooper");
-
-        let plan = catalog
-            .compile_layout(layout.clone())
-            .expect("reference layout compiles to plan");
-        assert_eq!(plan.blue.units.len(), 1);
-        assert_eq!(plan.red.units.len(), 1);
-
-        let canonical = catalog
-            .canonical_layout_yaml(&layout)
-            .expect("reference layout serializes canonically");
-        let reparsed = catalog
-            .parse_layout_yaml(canonical.as_bytes())
-            .expect("canonical reference layout round-trips");
-        assert_eq!(reparsed, layout);
-
-        // Unknown unit names are strictly rejected under the reference pack.
-        let alien = br"kind: layout
-round: 1
-seed: 42
-blue:
-  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
-red:
-  units: [{name: trooper, index: 0, position: {x: 0, y: -50}}]
-";
-        assert!(catalog.parse_layout_yaml(alien).is_err());
     }
 }

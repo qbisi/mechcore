@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock, atomic::AtomicBool};
 
 use mechcore_document::{
-    AssetsManifest, CompiledCatalog, Fight, Layout, LoadedAssets, ModPack,
+    CompiledCatalog, Fight, Layout,
     r#match::{Match, MatchFormat, State, TurnActions},
     project::Deployment,
     standalone::StandaloneState,
@@ -18,6 +18,7 @@ use mechcore_document::{
 #[cfg(feature = "archive")]
 use mechcore_mcfr::McfrReader;
 use mechcore_mcfr::{MemoryRecording, Recording, SettlementEvidence};
+use mechcore_modpack::{AssetsManifest, LoadedAssets, ModPack, ResolvedProfile};
 use mechcore_simulation::SimulationCatalog;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -108,13 +109,13 @@ impl MechEngine {
         Self::from_pack(&pack)
     }
 
-    /// Loads a [`mechcore_document::ResolvedProfile`] (base pack + ordered overlays).
+    /// Loads a [`ResolvedProfile`] (base pack + ordered overlays).
     ///
     /// # Errors
     ///
     /// Returns [`crate::error::ErrorKind::Refused`] if loading, merging, or
     /// validation fails.
-    pub fn load_resolved_profile(profile: &mechcore_document::ResolvedProfile) -> Result<Self> {
+    pub fn load_resolved_profile(profile: &ResolvedProfile) -> Result<Self> {
         Self::load_pack_with_overlays(&profile.base, &profile.overlays)
     }
 

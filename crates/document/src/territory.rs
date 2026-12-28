@@ -10,7 +10,7 @@
 
 use crate::CompiledCatalog;
 use crate::layout::{MAX_TOWER_STRENGTHEN_LEVEL, TOWER_COUNT};
-use crate::pack_rules::{
+use mechcore_modpack::pack_rules::{
     MapRegionSpec, MapTowerPlacement, PackRules, PlayerTerritorySpec, ResolvedIds,
 };
 

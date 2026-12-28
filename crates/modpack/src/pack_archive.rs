@@ -31,6 +31,8 @@ use crate::pack::{
     ModPack, PackKind, PackManifest, PackSource, ensure_overlay_non_empty,
     load_optional_compat_value, load_overlay_rules_value,
 };
+#[cfg(feature = "archive")]
+use crate::pack_rules::{ResolvedIds, derive_semantic_bindings};
 
 /// Maximum number of entries admitted inside a `.mpack` archive.
 pub const MAX_ARCHIVE_ENTRIES: usize = 4096;
@@ -340,9 +342,25 @@ impl PackArchive {
 /// # Errors
 ///
 /// Returns an error if the manifest, shards, compatibility files, rule
-/// compilation (base packs), or declared asset manifest fail validation.
+/// validation (base packs), or declared asset manifest fail validation.
 #[cfg(feature = "archive")]
 pub fn inspect_pack(path: impl AsRef<Path>) -> Result<PackInspection, String> {
+    inspect_pack_with(path, |_| Ok(()))
+}
+
+/// Validates a base pack or overlay (directory or `.mpack` archive), running
+/// `validate_base` on the loaded base [`ModPack`] before returning its
+/// structured metadata and compiled rule fingerprint.
+///
+/// # Errors
+///
+/// Returns an error if the manifest, shards, compatibility files, rule
+/// validation, `validate_base`, or declared asset manifest fail validation.
+#[cfg(feature = "archive")]
+pub fn inspect_pack_with(
+    path: impl AsRef<Path>,
+    validate_base: impl FnOnce(&ModPack) -> Result<(), String>,
+) -> Result<PackInspection, String> {
     let mut source = PackSource::open(path.as_ref())?;
     let manifest = PackManifest::from_source(&mut source)?;
     let file_count = source.file_count()?;
@@ -350,7 +368,9 @@ pub fn inspect_pack(path: impl AsRef<Path>) -> Result<PackInspection, String> {
     match manifest.kind {
         PackKind::Pack => {
             let loaded = ModPack::load(source.path())?;
-            loaded.compile()?;
+            let ids = ResolvedIds::resolve(&loaded.rules, loaded.native_ids.as_deref())?;
+            let _ = derive_semantic_bindings(&loaded.rules, &ids);
+            validate_base(&loaded)?;
             let has_assets = loaded.load_assets()?.is_some();
             let has_compat = load_optional_compat_value(&mut source, &manifest, "aliases.json")?
                 .is_some()
@@ -409,6 +429,24 @@ pub fn bundle_pack_dir(
     out_path: impl AsRef<Path>,
     force: bool,
 ) -> Result<BundleReport, String> {
+    bundle_pack_dir_with(dir, out_path, force, |_| Ok(()))
+}
+
+/// Validates a `ModPack` directory (running `validate_base` on base packs) and
+/// deterministically bundles it into a `.mpack` ZIP archive at `out_path`.
+///
+/// # Errors
+///
+/// Returns an error if `dir` is not a valid pack directory, `out_path` already
+/// exists without `force`, any pack/asset/`validate_base` check fails, a
+/// symlink is encountered, archive limits are exceeded, or writing fails.
+#[cfg(feature = "archive")]
+pub fn bundle_pack_dir_with(
+    dir: impl AsRef<Path>,
+    out_path: impl AsRef<Path>,
+    force: bool,
+    validate_base: impl FnOnce(&ModPack) -> Result<(), String>,
+) -> Result<BundleReport, String> {
     let dir = fs::canonicalize(dir.as_ref()).map_err(|error| {
         format!(
             "cannot resolve pack directory {}: {error}",
@@ -430,7 +468,7 @@ pub fn bundle_pack_dir(
         ));
     }
 
-    let inspection = inspect_pack(&dir)?;
+    let inspection = inspect_pack_with(&dir, validate_base)?;
 
     let mut files = Vec::new();
     collect_bundle_files(&dir, &dir, &mut files)?;
@@ -801,9 +839,11 @@ mod tests {
             Some(dir_pack.fingerprint.as_str())
         );
 
-        let compiled = archive_pack.compile().expect("compile .mpack");
-        assert!(compiled.is_known_unit_name("trooper"));
-        assert!(compiled.is_known_unit_name("sniper"));
+        let ids = ResolvedIds::resolve(&archive_pack.rules, archive_pack.native_ids.as_deref())
+            .expect("resolve .mpack ids");
+        let _ = derive_semantic_bindings(&archive_pack.rules, &ids);
+        assert!(archive_pack.rules.units.contains_key("trooper"));
+        assert!(archive_pack.rules.units.contains_key("sniper"));
 
         let dir_assets = dir_pack.load_assets().expect("dir assets").expect("some");
         let archive_assets = archive_pack

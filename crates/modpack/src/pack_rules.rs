@@ -9,10 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 use crate::behaviors::{BehaviorEffect, BehaviorTemplateSpec};
-use crate::economy::RoundSupply;
-use crate::layout::Position;
 use crate::skills::{SkillSlotRole, SkillSlotSpec, is_valid_skill_slug};
-use crate::targets::{Category, UnitSize};
+use crate::types::{Category, Position, RoundSupply, UnitSize};
 
 /// Current supported `ModPack` rules schema version.
 pub const PACK_RULES_SCHEMA_VERSION: u32 = 2;

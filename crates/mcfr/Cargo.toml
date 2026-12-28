@@ -23,6 +23,7 @@ arrow-schema = { workspace = true, optional = true }
 blake3.workspace = true
 bytes = { version = "1", optional = true }
 mechcore-document.workspace = true
+mechcore-modpack.workspace = true
 parquet = { workspace = true, features = ["arrow", "zstd"], optional = true }
 serde.workspace = true
 serde_json.workspace = true

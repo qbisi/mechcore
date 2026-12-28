@@ -117,6 +117,9 @@ jobs:
 
       - name: Feature matrix
         run: |
+          cargo check -p mechcore-modpack --no-default-features
+          cargo check -p mechcore-modpack --no-default-features --features archive-memory
+          cargo check -p mechcore-modpack --no-default-features --features archive
           cargo check -p mechcore-document --no-default-features
           cargo check -p mechcore-document --no-default-features --features archive-memory
           cargo check -p mechcore-document --no-default-features --features archive
@@ -140,14 +143,14 @@ jobs:
       - name: Tests (external Mechabellum pack)
         if: hashFiles('packs/mechabellum/pack.json') != ''
         run: |
-          cargo clippy --workspace --all-targets --features mechcore-document/mechabellum-tests,mechcore-simulation/mechabellum-tests,mechcore-engine/mechabellum-tests,mechcore/mechabellum-tests -- -D warnings
-          cargo test --workspace --features mechcore-document/mechabellum-tests,mechcore-simulation/mechabellum-tests,mechcore-engine/mechabellum-tests,mechcore/mechabellum-tests
+          cargo clippy --workspace --all-targets --features mechcore-modpack/mechabellum-tests,mechcore-document/mechabellum-tests,mechcore-simulation/mechabellum-tests,mechcore-engine/mechabellum-tests,mechcore/mechabellum-tests -- -D warnings
+          cargo test --workspace --features mechcore-modpack/mechabellum-tests,mechcore-document/mechabellum-tests,mechcore-simulation/mechabellum-tests,mechcore-engine/mechabellum-tests,mechcore/mechabellum-tests
 
       # What the next run builds again anyway is not worth storing: the cache
       # keeps the dependencies alone.
       - name: Leave the workspace's own crates out of the cache
         if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
-        run: cargo clean -p mechcore -p mechcore-document -p mechcore-engine -p mechcore-mcfr -p mechcore-simulation
+        run: cargo clean -p mechcore -p mechcore-document -p mechcore-engine -p mechcore-mcfr -p mechcore-modpack -p mechcore-simulation
 
       # Saved only on master, and only when the exact key missed: a key
       # already stored cannot be written again.
@@ -212,7 +215,7 @@ jobs:
       # keeps the dependencies alone.
       - name: Leave the workspace's own crates out of the cache
         if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
-        run: cargo clean --profile release-fast -p mechcore -p mechcore-document -p mechcore-engine -p mechcore-mcfr -p mechcore-simulation
+        run: cargo clean --profile release-fast -p mechcore -p mechcore-document -p mechcore-engine -p mechcore-mcfr -p mechcore-modpack -p mechcore-simulation
 
       - uses: actions/cache/save@v4
         if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'

@@ -23,22 +23,25 @@ impl Drop for ActiveCatalogGuard {
     }
 }
 
-use crate::behaviors::{BehaviorSet, CompiledBehaviorSet};
+use mechcore_modpack::{
+    AliasesCatalog, BehaviorSet, CompiledBehaviorSet, ContraptionKind, ModPack, NativeIds,
+    PACK_RULES_SCHEMA_VERSION, PackRules, ResolvedIds, SemanticBindings, compute_fingerprint,
+    pack_rules::{
+        BattleSkillMapRuleSpec, BattleSkillShapeSpec, PowerEffectSpec, StructureSpec,
+        TechInitOrder, TerrainKind, UnitDomain, decimal_to_q32_trunc, derive_semantic_bindings,
+        int_to_q32,
+    },
+    skills::{ResolvedSkillSlot, SkillSlotRole, SlotUnlock, resolve_unit_skill_slots},
+};
+
 use crate::catalog::{BattleSkillMapRule, BattleSkillShape, BattleSkillSpec, NativeFormation};
 use crate::compile::EquipmentRow;
 use crate::economy::Economy;
 use crate::names::Names;
 use crate::opening::Setup as OpeningSetup;
-pub use crate::pack_rules::{AliasesCatalog, ContraptionKind, SemanticBindings};
-use crate::pack_rules::{
-    BattleSkillMapRuleSpec, BattleSkillShapeSpec, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules,
-    PowerEffectSpec, ResolvedIds, StructureSpec, TerrainKind, UnitDomain, decimal_to_q32_trunc,
-    derive_semantic_bindings, int_to_q32,
-};
 use crate::reactor_damage::Table as ReactorDamageTable;
 use crate::reinforcement::Config as ReinforcementConfig;
 use crate::skill_effects::EffectsTable as SkillEffectsTable;
-use crate::skills::ResolvedSkillSlot;
 use crate::targets::{Category, UnitRow};
 use crate::territory::{MapDefaults, Territory};
 
@@ -185,7 +188,7 @@ pub struct SkillPresentation {
     pub count: u32,
 }
 
-/// Complete compiled static catalog for one loaded [`crate::ModPack`].
+/// Complete compiled static catalog for one loaded [`ModPack`].
 pub struct CompiledCatalog {
     pub rules: Arc<PackRules>,
     pub ids: Arc<ResolvedIds>,
@@ -583,17 +586,17 @@ impl CompiledCatalog {
         Self::scope(self, || crate::project::match_layout_bytes(bytes, round))
     }
 
-    /// Loads and compiles a [`ModPack`](crate::ModPack) directory at runtime.
+    /// Loads and compiles a [`ModPack`] directory at runtime.
     ///
     /// # Errors
     ///
     /// Returns an error if the pack cannot be read or fails validation.
     pub fn load_pack(base_dir: impl AsRef<std::path::Path>) -> Result<Self, String> {
-        let pack = crate::pack::ModPack::load(base_dir)?;
+        let pack = ModPack::load(base_dir)?;
         Self::from_pack(&pack)
     }
 
-    /// Loads and compiles a [`ModPack`](crate::ModPack) directory with overlays at runtime.
+    /// Loads and compiles a [`ModPack`] directory with overlays at runtime.
     ///
     /// # Errors
     ///
@@ -602,16 +605,50 @@ impl CompiledCatalog {
         base_dir: impl AsRef<std::path::Path>,
         overlays: &[impl AsRef<std::path::Path>],
     ) -> Result<Self, String> {
-        let pack = crate::pack::ModPack::load_with_overlays(base_dir, overlays)?;
+        let pack = ModPack::load_with_overlays(base_dir, overlays)?;
         Self::from_pack(&pack)
     }
 
-    /// Compiles a [`CompiledCatalog`] from a loaded [`ModPack`](crate::ModPack).
+    /// Validates a base pack or overlay (directory or `.mpack` archive),
+    /// including full [`CompiledCatalog`] cross-table compilation for base packs.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the manifest, shards, compatibility files,
+    /// [`CompiledCatalog`] compilation, or declared asset manifest fail validation.
+    #[cfg(feature = "archive")]
+    pub fn inspect_pack(
+        path: impl AsRef<std::path::Path>,
+    ) -> Result<mechcore_modpack::PackInspection, String> {
+        mechcore_modpack::inspect_pack_with(path, |pack| Self::from_pack(pack).map(|_| ()))
+    }
+
+    /// Validates a `ModPack` directory (including full [`CompiledCatalog`]
+    /// cross-table compilation for base packs) and deterministically bundles it
+    /// into a `.mpack` ZIP archive at `out_path`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `dir` is not a valid pack directory, `out_path`
+    /// already exists without `force`, pack/asset/[`CompiledCatalog`] validation
+    /// fails, or writing the archive fails.
+    #[cfg(feature = "archive")]
+    pub fn bundle_pack_dir(
+        dir: impl AsRef<std::path::Path>,
+        out_path: impl AsRef<std::path::Path>,
+        force: bool,
+    ) -> Result<mechcore_modpack::BundleReport, String> {
+        mechcore_modpack::bundle_pack_dir_with(dir, out_path, force, |pack| {
+            Self::from_pack(pack).map(|_| ())
+        })
+    }
+
+    /// Compiles a [`CompiledCatalog`] from a loaded [`ModPack`].
     ///
     /// # Errors
     ///
     /// Returns an error if cross-table validation fails.
-    pub fn from_pack(pack: &crate::pack::ModPack) -> Result<Self, String> {
+    pub fn from_pack(pack: &ModPack) -> Result<Self, String> {
         let behavior_set = BehaviorSet::from_rules(&pack.rules)?;
         let behaviors = Arc::new(behavior_set.compile_for_rules(&pack.rules)?);
         let build = pack.manifest.effective_compat_build().to_owned();
@@ -640,7 +677,7 @@ impl CompiledCatalog {
         rules.validate()?;
         let behavior_set = BehaviorSet::from_rules(&rules)?;
         let behaviors = Arc::new(behavior_set.compile_for_rules(&rules)?);
-        let fingerprint = crate::pack::compute_fingerprint(&rules, native_ids, &behavior_set)?;
+        let fingerprint = compute_fingerprint(&rules, native_ids, &behavior_set)?;
         let build = rules.build.clone().unwrap_or_else(|| "inline".to_owned());
         Self::from_parts(
             rules,
@@ -1397,7 +1434,7 @@ impl CompiledCatalog {
         unit_slug: &str,
         researched_techs: &HashSet<i32, S>,
     ) -> Vec<ResolvedSkillSlot<'_>> {
-        crate::skills::resolve_unit_skill_slots(&self.rules, &self.ids, unit_slug, researched_techs)
+        resolve_unit_skill_slots(&self.rules, &self.ids, unit_slug, researched_techs)
     }
 
     /// Resolves a buff slug to its numeric runtime buff ID.
@@ -1777,7 +1814,7 @@ pub(crate) fn build_init_order_metadata(rules: &PackRules, ids: &ResolvedIds) ->
             };
             let tech_label = slug_to_display_label(tech_slug);
             match tech.init_order {
-                Some(crate::pack_rules::TechInitOrder::Cloak) => {
+                Some(TechInitOrder::Cloak) => {
                     meta.cloak_techs.push(InitOrderTech {
                         tech_id,
                         tech_name: tech_label,
@@ -1785,7 +1822,7 @@ pub(crate) fn build_init_order_metadata(rules: &PackRules, ids: &ResolvedIds) ->
                         unit_label: unit_label.clone(),
                     });
                 }
-                Some(crate::pack_rules::TechInitOrder::DomainTransition) => match unit.domain {
+                Some(TechInitOrder::DomainTransition) => match unit.domain {
                     UnitDomain::Ground => {
                         meta.ground_to_air_techs.push(InitOrderTech {
                             tech_id,
@@ -1798,7 +1835,7 @@ pub(crate) fn build_init_order_metadata(rules: &PackRules, ids: &ResolvedIds) ->
                         air_to_ground.push((tech_id, tech_label));
                     }
                 },
-                Some(crate::pack_rules::TechInitOrder::TerrainClear) => {
+                Some(TechInitOrder::TerrainClear) => {
                     meta.terrain_clear_techs.push(InitOrderTech {
                         tech_id,
                         tech_name: tech_label,
@@ -1806,19 +1843,17 @@ pub(crate) fn build_init_order_metadata(rules: &PackRules, ids: &ResolvedIds) ->
                         unit_label: unit_label.clone(),
                     });
                 }
-                Some(crate::pack_rules::TechInitOrder::ExtraWeapon)
-                    if unit.domain == UnitDomain::Air =>
-                {
+                Some(TechInitOrder::ExtraWeapon) if unit.domain == UnitDomain::Air => {
                     extra_weapons.push((tech_id, tech_label));
                 }
-                Some(crate::pack_rules::TechInitOrder::ExtraWeapon) | None => {}
+                Some(TechInitOrder::ExtraWeapon) | None => {}
             }
         }
 
         if unit.domain == UnitDomain::Air {
             for slot in unit.skill_slots.values() {
-                if slot.role() == crate::skills::SkillSlotRole::Extra
-                    && let crate::skills::SlotUnlock::Tech { tech } = &slot.unlock
+                if slot.role() == SkillSlotRole::Extra
+                    && let SlotUnlock::Tech { tech } = &slot.unlock
                     && let Some(tech_id) = ids.technology_id(unit_slug, tech)
                 {
                     extra_weapons.push((tech_id, slug_to_display_label(tech)));
@@ -1865,8 +1900,119 @@ pub(crate) fn build_init_order_metadata(rules: &PackRules, ids: &ResolvedIds) ->
 #[cfg(test)]
 mod reference_pack_tests {
     use super::*;
-    use crate::pack_rules::PACK_RULES_SCHEMA_VERSION;
     use crate::reactor_damage::Survivor;
+    use mechcore_modpack::PACK_RULES_SCHEMA_VERSION;
+    use std::path::{Path, PathBuf};
+
+    fn repo_packs_dir() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs")
+    }
+
+    #[test]
+    fn loads_and_compiles_reference_pack_and_roundtrips_layout_in_scope() {
+        let pack = ModPack::load(repo_packs_dir().join("reference"))
+            .expect("reference pack loads cleanly");
+        let compiled =
+            Arc::new(CompiledCatalog::from_pack(&pack).expect("reference pack compiles cleanly"));
+        assert_eq!(compiled.pack_id, "reference");
+        assert_eq!(compiled.build, "1.0.0");
+        assert_eq!(compiled.fingerprint, pack.fingerprint);
+        assert!(compiled.is_known_unit_name("trooper"));
+        assert!(compiled.is_known_unit_name("sniper"));
+        assert!(!compiled.is_known_unit_name("marksman"));
+
+        let yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  officers: [supply_officer]
+  techs:
+    sniper: [long_barrel]
+  units:
+  - {name: sniper, index: 0, position: {x: 0, y: -50}, equipments: [range_optic]}
+red:
+  units:
+  - {name: trooper, index: 0, position: {x: 5, y: -50}}
+";
+        let layout = compiled
+            .parse_layout_yaml(yaml)
+            .expect("reference layout parses and compiles");
+        assert_eq!(layout.game_build, "1.0.0");
+        assert_eq!(layout.blue.units[0].type_name, "sniper");
+        assert_eq!(layout.red.units[0].type_name, "trooper");
+
+        let plan = compiled
+            .compile_layout(layout.clone())
+            .expect("reference layout compiles to plan");
+        assert_eq!(plan.blue.units.len(), 1);
+        assert_eq!(plan.red.units.len(), 1);
+
+        let canonical = compiled
+            .canonical_layout_yaml(&layout)
+            .expect("reference layout serializes canonically");
+        let reparsed = compiled
+            .parse_layout_yaml(canonical.as_bytes())
+            .expect("canonical reference layout round-trips");
+        assert_eq!(reparsed, layout);
+
+        let alien = br"kind: layout
+round: 1
+seed: 42
+blue:
+  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
+red:
+  units: [{name: trooper, index: 0, position: {x: 0, y: -50}}]
+";
+        assert!(compiled.parse_layout_yaml(alien).is_err());
+    }
+
+    #[cfg(feature = "archive")]
+    #[test]
+    fn compiles_reference_pack_from_mpack_archive() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mpack = tmp.path().join("reference.mpack");
+        CompiledCatalog::bundle_pack_dir(repo_packs_dir().join("reference"), &mpack, false)
+            .expect("bundle reference pack");
+        let compiled = CompiledCatalog::load_pack(&mpack).expect("compile .mpack");
+        assert!(compiled.is_known_unit_name("trooper"));
+        assert!(compiled.is_known_unit_name("sniper"));
+    }
+
+    #[cfg(feature = "archive")]
+    #[test]
+    fn inspect_and_bundle_reject_base_pack_with_uncompilable_native_unit_id() {
+        fn copy_dir_all(src: &Path, dst: &Path) {
+            std::fs::create_dir_all(dst).expect("mkdir");
+            for entry in std::fs::read_dir(src).expect("read_dir") {
+                let entry = entry.expect("entry");
+                let target = dst.join(entry.file_name());
+                if entry.file_type().expect("file_type").is_dir() {
+                    copy_dir_all(&entry.path(), &target);
+                } else {
+                    std::fs::copy(entry.path(), &target).expect("copy");
+                }
+            }
+        }
+
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bad_pack = tmp.path().join("bad_reference");
+        copy_dir_all(&repo_packs_dir().join("reference"), &bad_pack);
+        std::fs::create_dir_all(bad_pack.join("compat")).expect("mkdir compat");
+        std::fs::write(
+            bad_pack.join("compat/native_ids.json"),
+            r#"{"units":{"trooper":2147483648}}"#,
+        )
+        .expect("write native_ids");
+
+        let inspect_err = CompiledCatalog::inspect_pack(&bad_pack).unwrap_err();
+        assert!(inspect_err.contains("overflows i32"), "{inspect_err}");
+
+        let out_mpack = tmp.path().join("bad.mpack");
+        let bundle_err =
+            CompiledCatalog::bundle_pack_dir(&bad_pack, &out_mpack, false).unwrap_err();
+        assert!(bundle_err.contains("overflows i32"), "{bundle_err}");
+        assert!(!out_mpack.exists());
+    }
 
     #[test]
     fn active_fails_closed_without_a_scope() {
@@ -2045,7 +2191,15 @@ red:
 #[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
-    use crate::pack_rules::PACK_RULES_SCHEMA_VERSION;
+    use mechcore_modpack::PACK_RULES_SCHEMA_VERSION;
+
+    #[test]
+    fn loads_and_compiles_mechabellum_pack() {
+        let compiled = CompiledCatalog::test_mechabellum();
+        assert_eq!(compiled.pack_id, "mechabellum");
+        assert_ne!(compiled.build, "");
+        assert_eq!(compiled.units.len(), 35);
+    }
 
     #[test]
     fn compiled_catalog_covers_all_player_presentation_and_semantic_bindings() {

@@ -367,12 +367,12 @@ fn validate_sources(side_name: &str, units: &[Placement], recovered: &[i32]) -> 
 pub(crate) struct EquipmentRow {
     id: i32,
     name: String,
-    filter: Option<crate::pack_rules::UnitFilter>,
+    filter: Option<mechcore_modpack::pack_rules::UnitFilter>,
 }
 
 pub(crate) fn equipment_rows_from_rules(
-    rules: &crate::pack_rules::PackRules,
-    ids: &crate::pack_rules::ResolvedIds,
+    rules: &mechcore_modpack::PackRules,
+    ids: &mechcore_modpack::ResolvedIds,
 ) -> Vec<EquipmentRow> {
     rules
         .equipments
@@ -1044,7 +1044,8 @@ fn validate_battle_skill_positions(
                 // Fixed-point distance uses the fast Q32.32 square-root
                 // approximation, which decides which side of the protection
                 // boundary wins.
-                let distance_q32 = crate::fixed::fpcs_sqrt_fastest((dx * dx + dy * dy) << 32);
+                let distance_q32 =
+                    mechcore_modpack::fixed::fpcs_sqrt_fastest((dx * dx + dy * dy) << 32);
                 if distance_q32 <= minimum_distance_q32 {
                     return Err(format!(
                         "side {side_name} battle skill type {type_name:?} at ({}, {}) must be more than {minimum_distance} m from enemy tower center ({tower_x}, {tower_y})",
@@ -1219,15 +1220,15 @@ pub(crate) fn validate_placement_footprints(
     for placement in placements {
         if let NativeFormation::Contraption(id) = placement.native {
             match crate::catalog::contraption_kind_from_id(id) {
-                Some(crate::ContraptionKind::Shield) => {
+                Some(mechcore_modpack::ContraptionKind::Shield) => {
                     validate_shield_position(side_name, placement, id)?;
                     continue;
                 }
-                Some(crate::ContraptionKind::Missile) => {
+                Some(mechcore_modpack::ContraptionKind::Missile) => {
                     validate_missile_position(side_name, placement)?;
                     continue;
                 }
-                Some(crate::ContraptionKind::Interceptor) | None => {}
+                Some(mechcore_modpack::ContraptionKind::Interceptor) | None => {}
             }
         }
         let (width, height) = placement_footprint(placement)
@@ -1471,7 +1472,7 @@ pub(crate) fn validate_placement_collisions(blue: &SidePlan, red: &SidePlan) -> 
 fn participates_in_collision(placement: &Placement) -> bool {
     match placement.native {
         NativeFormation::Contraption(id) => crate::catalog::contraption_kind_from_id(id)
-            .is_none_or(crate::ContraptionKind::participates_in_deployment_collision),
+            .is_none_or(mechcore_modpack::ContraptionKind::participates_in_deployment_collision),
         NativeFormation::Unit(_) | NativeFormation::Construction(_) => true,
     }
 }

@@ -5,7 +5,7 @@
 #[cfg(test)]
 use std::collections::BTreeMap;
 
-use mechcore_document::fixed::q32_raw_mul as q32_mul;
+use mechcore_modpack::fixed::q32_raw_mul as q32_mul;
 
 use super::{
     Q32_ONE, fpoint_greater_or_equal, fpoint_greater_than, fpoint_less_or_equal, fpoint_less_than,

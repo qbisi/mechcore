@@ -644,6 +644,7 @@ dependencies = [
  "mechcore-document",
  "mechcore-engine",
  "mechcore-mcfr",
+ "mechcore-modpack",
  "mimalloc",
  "rayon",
  "rusqlite",
@@ -661,14 +662,12 @@ dependencies = [
 name = "mechcore-document"
 version = "0.1.0"
 dependencies = [
- "blake3",
+ "mechcore-modpack",
  "quick-xml",
  "serde",
  "serde_json",
- "sha2",
  "tempfile",
  "yaml_serde",
- "zip",
 ]
 
 [[package]]
@@ -678,6 +677,7 @@ dependencies = [
  "blake3",
  "mechcore-document",
  "mechcore-mcfr",
+ "mechcore-modpack",
  "mechcore-simulation",
  "serde",
  "serde_json",
@@ -694,10 +694,23 @@ dependencies = [
  "blake3",
  "bytes",
  "mechcore-document",
+ "mechcore-modpack",
  "parquet",
  "schemars",
  "serde",
  "serde_json",
+ "tempfile",
+ "zip",
+]
+
+[[package]]
+name = "mechcore-modpack"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "serde",
+ "serde_json",
+ "sha2",
  "tempfile",
  "zip",
 ]
@@ -709,6 +722,7 @@ dependencies = [
  "blake3",
  "mechcore-document",
  "mechcore-mcfr",
+ "mechcore-modpack",
  "rayon",
  "serde",
  "serde_json",

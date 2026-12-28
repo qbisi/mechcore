@@ -4,27 +4,7 @@
 //! this single target-filter classification so a category means the same thing
 //! across simulation and layout validation alike.
 
-use serde::{Deserialize, Serialize};
-
-/// Unit size class matched by small, medium, or huge target filters.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum UnitSize {
-    Small,
-    Medium,
-    Huge,
-}
-
-/// Unit attributes read by target-filter evaluation.
-#[derive(Debug, Clone, Copy)]
-pub struct Category<'a> {
-    pub type_name: &'a str,
-    /// Whether the unit's main attack is melee.
-    pub melee: bool,
-    /// Whether the unit is currently in the ground domain.
-    pub ground: bool,
-    pub size: UnitSize,
-}
+pub use mechcore_modpack::{Category, UnitSize};
 
 /// Target filter category resolved from a catalog row's `mech_type`.
 #[derive(Debug, Clone)]
@@ -154,7 +134,7 @@ impl UnitRow {
     }
 }
 
-pub(crate) fn unit_rows_from_rules(rules: &crate::pack_rules::PackRules) -> Vec<UnitRow> {
+pub(crate) fn unit_rows_from_rules(rules: &mechcore_modpack::PackRules) -> Vec<UnitRow> {
     rules
         .units
         .iter()
@@ -164,7 +144,7 @@ pub(crate) fn unit_rows_from_rules(rules: &crate::pack_rules::PackRules) -> Vec<
                 .is_some_and(|(_, _, skill)| skill.targeting.melee);
             UnitRow {
                 type_name: name.clone(),
-                ground: spec.domain == crate::pack_rules::UnitDomain::Ground,
+                ground: spec.domain == mechcore_modpack::pack_rules::UnitDomain::Ground,
                 size: spec.size,
                 melee,
             }

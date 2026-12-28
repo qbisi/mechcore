@@ -1,0 +1,46 @@
+//! Runtime `ModPack` v2 loader, typed rule & behavior schemas, overlay merge,
+//! thin `assets/` container, and deterministic Q32.32 fixed-point math.
+//!
+//! `docs/spec/modpack/pack.md`, `docs/spec/modpack/unit.md`,
+//! `docs/spec/modpack/skills.md`, and `docs/spec/modpack/fsm.md` define the
+//! schemas and invariants owned by this crate.
+
+pub mod assets;
+pub mod behaviors;
+pub mod fixed;
+pub(crate) mod pack;
+#[cfg(feature = "archive-memory")]
+pub(crate) mod pack_archive;
+pub mod pack_profile;
+pub mod pack_rules;
+pub mod skills;
+pub mod types;
+
+pub use assets::{
+    ASSETS_SCHEMA_VERSION, AssetLayerInput, AssetRef, AssetsManifest, LoadedAssets,
+    MAX_ASSET_FILE_BYTES,
+};
+pub use behaviors::{
+    BehaviorEffect, BehaviorEmpPolicy, BehaviorHook, BehaviorMachineSpec, BehaviorOwnerKey,
+    BehaviorParamType, BehaviorParamValue, BehaviorSet, BehaviorTemplateRef, BehaviorTemplateSpec,
+    CompareOp, CompiledBehavior, CompiledBehaviorOverlay, CompiledBehaviorSet,
+    CompiledBehaviorStatOverlay, CompiledBehaviorState, CompiledBehaviorTransition, CompiledGuard,
+    CompiledTransitionFrom,
+};
+pub use pack::{ModPack, PackKind, PackManifest, compute_fingerprint};
+#[cfg(feature = "archive")]
+pub use pack_archive::{
+    BundleReport, PackInspection, bundle_pack_dir, bundle_pack_dir_with, extract_archive_to_dir,
+    inspect_pack, inspect_pack_with, sha256_bytes, sha256_file,
+};
+#[cfg(feature = "archive-memory")]
+pub use pack_archive::{MAX_ARCHIVE_ENTRIES, MAX_ARCHIVE_UNCOMPRESSED_BYTES, MAX_JSON_ENTRY_BYTES};
+pub use pack_profile::{
+    PROFILE_SCHEMA_VERSION, PackProfile, ProfileError, ProfileErrorKind, ProfileOrigin,
+    RemovedProfile, ResolvedProfile, StoredProfile,
+};
+pub use pack_rules::{
+    AliasesCatalog, BuffDuration, ContraptionKind, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules,
+    ResolvedIds, SemanticBindings,
+};
+pub use types::{Category, Position, RoundSupply, UnitSize};

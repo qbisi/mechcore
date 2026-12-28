@@ -8,7 +8,8 @@ use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
-use mechcore_document::{CompiledCatalog, ModPack};
+use mechcore_document::CompiledCatalog;
+use mechcore_modpack::ModPack;
 
 use crate::fight::ExperienceTable;
 use crate::modifier::ModifierTable;

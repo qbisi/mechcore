@@ -369,7 +369,7 @@ impl Simulation {
                 .is_none_or(|finish| finish < step);
         let winding_up = skill.pending().is_some_and(|pending| step <= pending.step)
             && self.skill_rules(skill_ref).impact.windup_interrupt
-                != mechcore_document::skills::WindupInterrupt::Uninterruptible;
+                != mechcore_modpack::skills::WindupInterrupt::Uninterruptible;
         skill.phase() == FightSkillPhase::Attack && (waiting || winding_up)
     }
 
@@ -377,7 +377,7 @@ impl Simulation {
     pub(in crate::fight) fn self_splash_winding_up(&self, skill_ref: SkillRef, step: u64) -> bool {
         self.skill_attack_rules(skill_ref).is_some_and(|attack| {
             attack.impact.windup_interrupt
-                == mechcore_document::skills::WindupInterrupt::Uninterruptible
+                == mechcore_modpack::skills::WindupInterrupt::Uninterruptible
         }) && self
             .skill(skill_ref)
             .pending()
@@ -396,7 +396,7 @@ impl Simulation {
         skill.kind != SkillKind::Sweep
             && (skill.kind == SkillKind::Projectile
                 || self.skill_rules(skill_ref).impact.windup_interrupt
-                    != mechcore_document::skills::WindupInterrupt::Uninterruptible)
+                    != mechcore_modpack::skills::WindupInterrupt::Uninterruptible)
             && if skill.kind == SkillKind::Projectile {
                 skill.lock_target.is_none_or(|lock| {
                     self.fight_actor(lock).is_none_or(|target| {

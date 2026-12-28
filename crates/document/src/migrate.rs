@@ -30,7 +30,7 @@ use crate::r#match::{
     Turn, TurnActions,
 };
 use crate::opening::{Stated, StatedOpening, StatedSide};
-use crate::pack_rules::AliasesCatalog;
+use mechcore_modpack::AliasesCatalog;
 
 /// One entity rename applied from `catalogs/aliases.json` during migration.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]

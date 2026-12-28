@@ -6,10 +6,11 @@ other crate is reached through.
 
 | Crate | What it is |
 | --- | --- |
-| [`document/`](document/) | document formats (layout, fight, state, action, match), content identification, static build catalog, and non-combat deterministic rules (shop pricing, board geometry, deployment transitions, deals, and settlement projection) |
+| [`document/`](document/) | document formats (layout, fight, state, action, match), content identification, compiled build catalog (`CompiledCatalog`), and non-combat deterministic rules (shop pricing, board geometry, deployment transitions, deals, and settlement projection) |
 | [`engine/`](engine/README.md) | stateless Rust facade for external hosts and the CLI: catalog, document helpers, non-combat rules re-exports, cancellable battle simulation, cross-round match orchestration (`advance`, `MatchGame`), and optional HTML-free playback `Timeline` (`timeline` feature) |
 | [`mcfr/`](mcfr/) | the MCFR recording data model, canonicalization, hashing, Parquet archive I/O (`archive` feature), streaming settlement evidence, and recording-to-`Fight` outcome extraction |
 | [`mechcore/`](mechcore/) | the simulator and offline CLI (routes combat execution through `mechcore-engine`) |
+| [`modpack/`](modpack/) | runtime `ModPack` v2 loader (directory, JSON, and `.mpack` archives), `PackProfile` resolution, RFC 7396 overlay merge, thin `assets/` container, rule/skill/behavior schemas, compile-time typed behavior template expansion, and Q32.32 fixed-point math |
 | [`simulation/`](simulation/) | pure single-round combat kernel: simulates a `&Layout` into a recording, streaming observation, or recording comparison with uniform cooperative cancellation |
 
 Crate code, comments, diagnostics and tests describe the contracts they own.

@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use crate::CompiledCatalog;
-use crate::pack_rules::{PackRules, ResolvedIds, StructureSpec};
+pub use mechcore_modpack::RoundSupply;
+use mechcore_modpack::pack_rules::{PackRules, ResolvedIds, StructureSpec};
 
 /// Binary build version formatted as `<pkg_version>-<rev>`.
 #[must_use]
@@ -252,14 +253,6 @@ pub struct EnergyTowerSkill {
     pub granted: i32,
     /// What it takes from the next round's income.
     pub owed: i32,
-}
-
-/// The income a round hands out, which every versus map shares.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct RoundSupply {
-    pub first: i32,
-    pub increase: i32,
-    pub max: i32,
 }
 
 /// What a blueprint costs and what activating it grants.
