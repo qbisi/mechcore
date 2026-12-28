@@ -8,7 +8,7 @@ use mechcore_mcfr::{
 };
 
 impl Simulation {
-    pub(super) fn seed_identities(&mut self, layout: &CompiledLayout) {
+    pub(in crate::fight) fn seed_identities(&mut self, layout: &CompiledLayout) {
         let mut formations = BTreeMap::new();
         // Preserve formation grid slot order from deployment initialization.
         let mut actors = self.actors.values().collect::<Vec<_>>();
@@ -104,7 +104,10 @@ impl Simulation {
         ids.sort_by_key(|entry| entry.members.iter().min().copied());
     }
 
-    pub(super) fn identities(&self, numbering: &UnitNumbering) -> mechcore_mcfr::Identities {
+    pub(in crate::fight) fn identities(
+        &self,
+        numbering: &UnitNumbering,
+    ) -> mechcore_mcfr::Identities {
         let mut manifest = self.manifest.clone();
         for unit in &mut manifest.units {
             unit.unit_id = numbering.unit(unit.unit_id);

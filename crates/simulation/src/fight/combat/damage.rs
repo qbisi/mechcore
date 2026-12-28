@@ -69,7 +69,7 @@ pub(in crate::fight) struct DamageHit {
 }
 
 impl DamageHit {
-    pub(super) fn recorded_source(&self) -> Option<ObjectRef> {
+    pub(in crate::fight) fn recorded_source(&self) -> Option<ObjectRef> {
         self.cause.or(self.source)
     }
 
