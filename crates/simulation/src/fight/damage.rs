@@ -440,6 +440,11 @@ impl Simulation {
                 self.land(unit_id, Some((source, source_team)), (amount, taken))
             }
             FightActorRef::Building(building_id) => {
+                let (amount, taken) = if amplified {
+                    self.construction_damage_taken(building_id, amount)?
+                } else {
+                    (amount, amount)
+                };
                 let building = self
                     .buildings
                     .iter_mut()
@@ -456,7 +461,7 @@ impl Simulation {
                 let stroke = Stroke {
                     actual: i64::from(previous_life - building.life.current),
                     dealt: amount,
-                    taken: amount,
+                    taken,
                     killed: building.life.current == 0,
                     reached_alive: previous_life > 0,
                     death: None,
@@ -588,14 +593,20 @@ impl Simulation {
         skill_ref: SkillRef,
         domain: UnitDomain,
     ) -> Result<i64> {
-        let FightActorRef::Unit(actor_id) = skill_ref.owner else {
-            return Ok(0);
-        };
-        let actor = self
-            .actors
-            .get(&actor_id)
-            .ok_or_else(|| Error::new("skill owner is absent"))?;
-        Ok(actor.stats.attack_damage_against(domain))
+        match skill_ref.owner {
+            FightActorRef::Building(id) => Ok(self
+                .constructions
+                .active
+                .get(&id)
+                .map_or(0, |construction| construction.attack_damage)),
+            FightActorRef::Unit(actor_id) => {
+                let actor = self
+                    .actors
+                    .get(&actor_id)
+                    .ok_or_else(|| Error::new("skill owner is absent"))?;
+                Ok(actor.stats.attack_damage_against(domain))
+            }
+        }
     }
 
     fn target_hit_damage(&self, hit: &DamageHit, target: FightActorRef) -> Result<i64> {

@@ -10,6 +10,10 @@ use mechcore_document::{CompiledCatalog, pack_rules as pr, skills as sk};
 
 use crate::{Error, Result};
 
+/// Building type ID assigned to deployed fortification structures (distinct
+/// from map towers, which occupy pack-defined tower IDs 1 and 2).
+pub(crate) const CONSTRUCTION_BUILDING_TYPE: u32 = 3;
+
 /// The integer form of [`SPACE_UNITS_PER_METER`], for whole-meter checks on
 /// values that have already been quantized.
 pub(crate) const SPACE_UNITS_PER_METER_SCALE: i64 = 1_000;
@@ -209,6 +213,8 @@ pub(crate) struct AttackConfig {
     pub(crate) lock_target: bool,
     pub(crate) quick_switch_target: bool,
     pub(crate) timing: AttackTiming,
+    /// Optional magazine capacity and reload duration for magazine-fed skills.
+    pub(crate) magazine: Option<Magazine>,
     pub(crate) splash_radius: f64,
     /// Whether hits carry the fire-damage flag.
     pub(crate) fire_damage: bool,
@@ -249,6 +255,20 @@ pub(crate) struct AttackTiming {
     pub(crate) attack_point: f64,
     pub(crate) backswing: f64,
     pub(crate) cooling: f64,
+}
+
+/// Magazine parameters: rounds fired before reloading and reload duration in
+/// seconds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Magazine {
+    pub(crate) capacity: u32,
+    pub(crate) reload: f64,
+}
+
+impl Magazine {
+    pub(crate) fn reload_time_units(self) -> u64 {
+        quantize_u64(self.reload, TIME_UNITS_PER_SECOND)
+    }
 }
 
 pub(crate) use mechcore_document::skills::WeaponLayout;
@@ -383,6 +403,7 @@ impl SuperDeploymentConfig {
 pub(crate) struct SimulationConfig {
     pub(crate) game_build: String,
     pub(crate) units: UnitConfigs,
+    pub(crate) structures: crate::layout::StructureConfigs,
     pub(crate) towers: TowersConfig,
     pub(crate) maps: MapsConfig,
     pub(crate) super_deployment: SuperDeploymentConfig,
@@ -436,6 +457,7 @@ pub(crate) struct TowerLevel {
 pub(crate) struct DestroyedBuff {
     pub(crate) buff_divide: i32,
     pub(crate) additive: bool,
+    pub(crate) affects_structures: bool,
     pub(crate) move_speed_rate: i64,
     pub(crate) damage_rate: i64,
     pub(crate) amplify_damage_rate: i64,
@@ -477,10 +499,12 @@ impl SimulationConfig {
         let towers = TowersConfig::from_document(doc)?;
         let maps = MapsConfig::from_document(doc, &towers)?;
         let units = UnitConfigs::from_document(doc)?;
+        let structures = crate::layout::StructureConfigs::from_document(doc)?;
         let super_deployment = SuperDeploymentConfig::from_document(doc)?;
         Ok(Self {
             game_build: doc.build.clone(),
             units,
+            structures,
             towers,
             maps,
             super_deployment,
@@ -494,6 +518,10 @@ impl SimulationConfig {
 }
 
 impl TowersConfig {
+    #[allow(
+        clippy::too_many_lines,
+        reason = "compiles tower slots, destruction debuffs, and levels from world rules"
+    )]
     fn from_document(doc: &CompiledCatalog) -> Result<Self> {
         let rules = &doc.rules;
         let ids = &doc.ids;
@@ -561,6 +589,7 @@ impl TowersConfig {
         let destroyed_buff = DestroyedBuff {
             buff_divide: tb.divide,
             additive: tb.additive,
+            affects_structures: tb.affects_structures,
             move_speed_rate: pr::decimal_to_q32_trunc(tb.move_speed_rate).map_err(Error::new)?,
             damage_rate: pr::decimal_to_q32_trunc(tb.damage_rate).map_err(Error::new)?,
             amplify_damage_rate: pr::decimal_to_q32_trunc(tb.amplify_damage_rate)
@@ -984,7 +1013,7 @@ impl WeaponTopology {
 
 impl AttackConfig {
     #[allow(clippy::too_many_lines)]
-    fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         if !self.targets.ground
             && !self.targets.air
             && !matches!(self.path, AttackPath::Unsupported { .. })
@@ -1025,6 +1054,17 @@ impl AttackConfig {
             (self.timing.cooling, "timing.cooling"),
         ] {
             validate_scaled(value, TIME_UNITS_PER_SECOND, field, true)?;
+        }
+        if let Some(magazine) = self.magazine {
+            if magazine.capacity == 0 {
+                return Err(Error::new("magazine capacity must be positive"));
+            }
+            validate_scaled(
+                magazine.reload,
+                TIME_UNITS_PER_SECOND,
+                "magazine.reload",
+                false,
+            )?;
         }
         validate_scaled(
             self.splash_radius,
@@ -1311,6 +1351,27 @@ fn quantize_i64(value: f64, scale: f64) -> i64 {
     (value * scale).round() as i64
 }
 
+/// Validates and quantizes a non-negative SI length (metres) to kernel space
+/// units (millimetres).
+pub(crate) fn quantize_space(metres: f64, field: &str, allow_zero: bool) -> Result<i64> {
+    validate_scaled(metres, SPACE_UNITS_PER_METER, field, allow_zero)?;
+    Ok(quantize_i64(metres, SPACE_UNITS_PER_METER))
+}
+
+/// Validates and quantizes a signed SI length (metres) to kernel space units
+/// (millimetres).
+pub(crate) fn quantize_signed_space(metres: f64, field: &str) -> Result<i64> {
+    validate_signed_scaled(metres, SPACE_UNITS_PER_METER, field)?;
+    Ok(quantize_i64(metres, SPACE_UNITS_PER_METER))
+}
+
+/// Validates and quantizes a non-negative angular speed (degrees/s) to
+/// millidegrees per second.
+pub(crate) fn quantize_millidegrees(degrees: f64, field: &str, allow_zero: bool) -> Result<i64> {
+    validate_scaled(degrees, MILLIDEGREES_PER_DEGREE, field, allow_zero)?;
+    Ok(quantize_i64(degrees, MILLIDEGREES_PER_DEGREE))
+}
+
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn quantize_u64(value: f64, scale: f64) -> u64 {
     (value * scale).round() as u64
@@ -1337,8 +1398,6 @@ fn unit_config_from_document(
         .any(|slot| slot.role == sk::SkillSlotRole::Extra && slot.unlock == sk::SlotUnlock::Always)
     {
         unsupported_reason = Some("has an always-active extra skill slot".to_owned());
-    } else if main_skill.cadence.magazine.is_some() {
-        unsupported_reason = Some("uses a magazine-fed main skill".to_owned());
     } else if main_skill.direct_buff_effect().is_some() {
         unsupported_reason = Some("applies a direct on-hit buff on its main skill".to_owned());
     } else if main_skill.terrain_effect().is_some() {
@@ -1398,7 +1457,7 @@ fn unit_config_from_document(
 }
 
 #[allow(clippy::too_many_lines, clippy::cast_possible_truncation)]
-fn attack_config_from_slot_and_skill(
+pub(crate) fn attack_config_from_slot_and_skill(
     doc: &CompiledCatalog,
     unit_slug: &str,
     slot: &sk::SkillSlotSpec,
@@ -1550,6 +1609,10 @@ fn attack_config_from_slot_and_skill(
             backswing: tm.backswing,
             cooling: tm.cooling,
         },
+        magazine: skill.cadence.magazine.map(|magazine| Magazine {
+            capacity: magazine.capacity,
+            reload: magazine.reload,
+        }),
         splash_radius: skill.impact.splash_radius,
         fire_damage: skill.ignites_oil(),
         weapons: WeaponTopology {

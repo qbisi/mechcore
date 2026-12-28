@@ -31,6 +31,7 @@ pub(super) fn placement(
         type_name: type_name.to_owned(),
         world_x,
         world_z,
+        record_origin: None,
         rotation: if team == 0 { 0 } else { 180_000 },
         rotated: false,
         travelling: false,

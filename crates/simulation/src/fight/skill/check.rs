@@ -2,15 +2,84 @@
 //! attack exit / cooling transitions.
 
 use super::*;
+use crate::rules::CONSTRUCTION_BUILDING_TYPE;
+
+/// Half-width plus block radius for the line/circle blocking-wall check, in
+/// space units (millimetres).
+pub(in crate::fight) const WALL_IN_THE_WAY_WIDTH: i64 = 11_500;
 
 impl Simulation {
+    /// Refreshes which enemy blocking construction, if any, obstructs
+    /// `skill_ref`'s line of fire toward its lock without altering the lock
+    /// (except on non-grouped/standalone skills whose owner uses `mech_search`,
+    /// or fusillade groups that share targets).
+    pub(in crate::fight) fn search_attack_target(&mut self, skill_ref: SkillRef) {
+        let lock = self.skill(skill_ref).lock_target;
+        let found = lock.and_then(|target| {
+            let wall = if let Some(wall) = self.skill(skill_ref).nearest_wall {
+                Some(wall)
+            } else {
+                let aimed = self.fight_actor(target)?;
+                let wall = self.wall_in_the_way_at(skill_ref, None, (aimed.x_q32, aimed.z_q32));
+                self.skill_mut(skill_ref).nearest_wall = wall;
+                wall
+            };
+            wall.map(|building| (building, target))
+        });
+        self.skill_mut(skill_ref).in_the_way = found;
+        if let Some((wall, _)) = found
+            && self.skill_owner_mech_search_enabled(skill_ref)
+            && (!self.skill(skill_ref).is_grouped() || self.skill(skill_ref).standalone())
+        {
+            self.skill_mut(skill_ref)
+                .write_lock(Some(FightActorRef::Building(wall)));
+        }
+        if let Some((wall, _)) = found
+            && self.skill(skill_ref).fusillade()
+        {
+            self.hand_fusillade_wall(skill_ref, wall);
+        }
+    }
+
+    pub(in crate::fight) fn skill_owner_mech_search_enabled(&self, skill_ref: SkillRef) -> bool {
+        skill_ref
+            .owner
+            .unit_id()
+            .is_some_and(|id| self.actors[&id].rules.mech_search)
+    }
+
+    /// Propagates the core slot's obstructing wall to sibling slots in a
+    /// fusillade group that permits sharing targets.
+    fn hand_fusillade_wall(&mut self, skill_ref: SkillRef, wall: u64) {
+        let shares = self
+            .skill_attack_rules(skill_ref)
+            .is_some_and(|attack| attack.weapons.allow_same_target.unwrap_or(false));
+        if !shares {
+            return;
+        }
+        for sibling in self.skill_mut(skill_ref).siblings_mut() {
+            sibling.lock_target = Some(FightActorRef::Building(wall));
+            sibling.in_the_way = None;
+            sibling.attack_target_left = None;
+        }
+    }
+
+    fn search_slot_attack_target(&mut self, skill_ref: SkillRef, slot: Option<usize>) {
+        if let Some(slot) = slot.filter(|&slot| slot > 0) {
+            self.refresh_group_walls(skill_ref, slot);
+        } else {
+            self.search_attack_target(skill_ref);
+        }
+    }
+
     /// Checks whether a skill can continue attacking, re-evaluating its lock
-    /// as needed.
+    /// and obstructing walls as needed.
     ///
-    /// A live lock is retained; a dead lock triggers a replacement search
-    /// (failing if the skill cannot quick-switch and its target changes).
-    /// Targets closer than minimum range trigger a re-search; targets beyond
-    /// maximum range fail the check even for quick-switching skills.
+    /// A live lock is retained while attack targets refresh; a dead lock
+    /// triggers a replacement search (failing if the skill cannot quick-switch
+    /// and its target changes). Targets closer than minimum range trigger a
+    /// re-search; targets beyond maximum range fail the check even for
+    /// quick-switching skills.
     pub(in crate::fight) fn check_attackable(
         &mut self,
         skill_ref: SkillRef,
@@ -28,7 +97,13 @@ impl Simulation {
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
     ) -> Result<bool> {
         let lock = self.slot_lock_target(skill_ref, slot);
-        let before = lock;
+        let actor_target = |simulation: &Self| {
+            simulation
+                .skill(skill_ref)
+                .group_skill(slot.unwrap_or(0))
+                .checked_attack_target()
+        };
+        let before = actor_target(self);
         if lock.is_some_and(|lock| {
             self.fight_actor(lock).is_some_and(|target| {
                 target.alive
@@ -44,13 +119,12 @@ impl Simulation {
             {
                 return Ok(false);
             }
+            self.search_slot_attack_target(skill_ref, slot);
         } else {
             if !self.search_lock_target(skill_ref, slot, target_search_order)? {
                 return Ok(false);
             }
-            if !self.quick_switch_target(skill_ref)
-                && self.slot_lock_target(skill_ref, slot) != before
-            {
+            if !self.quick_switch_target(skill_ref) && actor_target(self) != before {
                 return Ok(false);
             }
         }
@@ -264,12 +338,14 @@ impl Simulation {
             if idle {
                 skill.attack_target_left = None;
             }
+            self.search_attack_target(skill_ref);
             self.hand_motion_after_lock_search(skill_ref);
         } else {
             let sibling = self.skill_mut(skill_ref).sibling_mut(slot);
             sibling.idle = idle;
             sibling.lock_target = selected;
             sibling.attack_target_left = None;
+            self.refresh_group_walls(skill_ref, slot);
             self.hand_standalone_motion(skill_ref, slot);
         }
         Ok(selected.is_some())
@@ -335,13 +411,33 @@ impl Simulation {
             }
     }
 
-    /// Attack-state attackability check delegating to [`Self::check_attackable_slot`].
+    /// Returns whether `skill_ref` (or grouped `slot`) is currently targeting
+    /// a fortification construction that has already been destroyed.
+    pub(in crate::fight) fn attacks_fallen_construction(
+        &self,
+        skill_ref: SkillRef,
+        slot: Option<usize>,
+    ) -> bool {
+        let target = match slot {
+            Some(slot) => self.slot_attack_target(skill_ref, Some(slot)),
+            None => self.skill(skill_ref).attack_target(),
+        };
+        target.is_some_and(|target| {
+            self.is_construction(target) && !self.fight_actor_is_alive(target)
+        })
+    }
+
+    /// Attack-state attackability check: fails immediately when attacking a
+    /// fallen construction before delegating to [`Self::check_attackable_slot`].
     pub(in crate::fight) fn attack_state_check_attackable(
         &mut self,
         skill_ref: SkillRef,
         slot: Option<usize>,
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
     ) -> Result<bool> {
+        if self.attacks_fallen_construction(skill_ref, slot) {
+            return Ok(false);
+        }
         match slot {
             Some(slot) => {
                 self.check_attackable_slot(skill_ref, Some(slot), true, target_search_order)
@@ -398,7 +494,7 @@ impl Simulation {
             return;
         }
         let skill = self.skill_mut(skill_ref);
-        let fired_at = skill.lock_target;
+        let fired_at = skill.checked_attack_target();
         skill.drop_lock();
         skill.set_phase(FightSkillPhase::Idle);
         skill.set_backswing_finish_step(None);
@@ -432,8 +528,8 @@ impl Simulation {
         self.select_normal_target_with_order(skill_ref, target_search_order, !prepared)
     }
 
-    /// Updates a skill's lock target and forwards it to unit motion.
-    pub(in crate::fight) fn search_normal_lock_target(
+    /// Updates a skill's lock target without refreshing line-of-fire walls.
+    pub(in crate::fight) fn search_skill_lock_target(
         &mut self,
         skill_ref: SkillRef,
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
@@ -455,6 +551,102 @@ impl Simulation {
         skill.write_lock(Some(selected));
         self.hand_motion_after_lock_search(skill_ref);
         Ok(true)
+    }
+
+    /// Updates a skill's lock target, refreshes blocking walls, and forwards
+    /// the lock to unit motion.
+    pub(in crate::fight) fn search_normal_lock_target(
+        &mut self,
+        skill_ref: SkillRef,
+        target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
+    ) -> Result<bool> {
+        if !self.search_skill_lock_target(skill_ref, target_search_order)? {
+            return Ok(false);
+        }
+        self.search_attack_target(skill_ref);
+        Ok(true)
+    }
+
+    /// Finds the nearest enemy blocking wall obstructing `skill_ref`'s line of
+    /// fire toward `target`.
+    pub(in crate::fight) fn wall_in_the_way(
+        &self,
+        skill_ref: SkillRef,
+        slot: Option<usize>,
+        target: FightActorRef,
+    ) -> Option<u64> {
+        let aimed = self.fight_actor(target)?;
+        self.wall_in_the_way_at(skill_ref, slot, (aimed.x_q32, aimed.z_q32))
+    }
+
+    /// Finds the nearest enemy blocking wall within reach whose centre lies
+    /// within [`WALL_IN_THE_WAY_WIDTH`] of the segment from the attacker to
+    /// `(aimed_x_q32, aimed_z_q32)`.
+    pub(in crate::fight) fn wall_in_the_way_at(
+        &self,
+        skill_ref: SkillRef,
+        slot: Option<usize>,
+        (aimed_x_q32, aimed_z_q32): (i64, i64),
+    ) -> Option<u64> {
+        let actor = self.skill_attacker(skill_ref)?;
+        // Only ground-targeting skills are obstructed by wall constructions.
+        if !actor.targets.ground {
+            return None;
+        }
+        let range = self.slot_attack_range(skill_ref, slot);
+        let reach = space_to_q32(range.saturating_add(actor.radius));
+        let width = space_to_q32(WALL_IN_THE_WAY_WIDTH);
+        let min_range = space_to_q32(actor.min_range);
+        let mut nearest: Option<(i64, u64)> = None;
+        for building in &self.buildings {
+            // Only blocking fortifications (walls, not turrets) obstruct line of fire.
+            if building.building_type_id != CONSTRUCTION_BUILDING_TYPE
+                || !self
+                    .rvo
+                    .passable_constructions
+                    .contains(&building.building_id)
+                || building.team_id == actor.team
+                || !building_alive(building)
+                || !building.targetable
+            {
+                continue;
+            }
+            let distance = native_q32_magnitude(
+                building.position.x.saturating_sub(actor.x_q32),
+                building.position.z.saturating_sub(actor.z_q32),
+            );
+            if distance > reach.saturating_add(building.bounds_width / 2) {
+                continue;
+            }
+            if min_range > 0 && distance < min_range {
+                continue;
+            }
+            if !line_overlaps_circle_q32(
+                super::super::rvo::FixedVec2 {
+                    x: actor.x_q32,
+                    y: actor.z_q32,
+                },
+                super::super::rvo::FixedVec2 {
+                    x: aimed_x_q32,
+                    y: aimed_z_q32,
+                },
+                width.saturating_mul(2),
+                super::super::rvo::FixedVec2 {
+                    x: building.position.x,
+                    y: building.position.z,
+                },
+                0,
+            ) {
+                continue;
+            }
+            // Ties under tolerant Q32.32 comparison replace the previous candidate.
+            if nearest.is_none_or(|(best, _)| !fpoint_less_than(best, distance)) {
+                nearest = Some((distance, building.building_id));
+            }
+        }
+        nearest
+            .map(|(_, building_id)| building_id)
+            .filter(|&id| self.tower_attackable(skill_ref, FightActorRef::Building(id)))
     }
 
     /// Enters idle state clearing targets and cooling motion.

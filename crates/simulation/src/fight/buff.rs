@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use crate::{
     Result,
-    data::{Channel, Correction, Entry, Overlays},
+    data::{Channel, Correction, Entry, Index, Overlays},
     rules::BuffSpec,
 };
 
@@ -83,9 +83,19 @@ impl BuffRow {
     }
 }
 
-/// Fight-level deferred buff event queues.
+/// Active timed buffs and buff-channel overlays held on one fortification
+/// construction building.
+#[derive(Debug, Default, Clone)]
+pub(in crate::fight) struct BuildingBuffs {
+    pub(in crate::fight) buffs: Vec<RunningBuff>,
+    pub(in crate::fight) overlays: Overlays,
+}
+
+/// Fight-level deferred buff event queues and construction buff side-table.
 #[derive(Default)]
 pub(in crate::fight) struct BuffState {
+    /// Active buffs on deployed structures, keyed by normalized building ID.
+    pub(in crate::fight) building_buffs: BTreeMap<u64, BuildingBuffs>,
     /// Buffs dropped during a dead unit's cleanup, emitted in the `cleared`
     /// event following `unit_died`.
     pub(in crate::fight) dropped: BTreeMap<u64, Vec<u32>>,
@@ -230,8 +240,114 @@ impl Simulation {
             .collect()
     }
 
-    /// Clears all remaining buffs on surviving units at fight end (in team
-    /// order, each unit's buffs in reverse order).
+    /// Applies or refreshes a buff on a fortification structure, updating its
+    /// attack damage overlay if newly added, and emits `buff_applied`.
+    pub(in crate::fight) fn write_building_buff(
+        &mut self,
+        building_id: u64,
+        team: u32,
+        row: &BuffRow,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
+        let buffed = self.buffs.building_buffs.entry(building_id).or_default();
+        let (running, added, written) = add_buff(&mut buffed.buffs, row, None, team);
+        events.push(buff_applied(
+            ObjectRef::new(ObjectKind::Building, building_id),
+            &running,
+        ));
+        if added {
+            for entry in &written {
+                buffed.overlays.channel(Channel::Buff).write(*entry);
+            }
+            self.refresh_construction(building_id)?;
+        }
+        Ok(())
+    }
+
+    /// Recomputes a firing construction's effective attack damage from its base
+    /// damage and any active building buff overlays.
+    fn refresh_construction(&mut self, building_id: u64) -> Result<()> {
+        let Some(construction) = self.constructions.active.get_mut(&building_id) else {
+            return Ok(());
+        };
+        let base = construction.attack.base_damage;
+        construction.attack_damage = match self.buffs.building_buffs.get(&building_id) {
+            Some(buffed) => buffed.overlays.resolve(Index::AttackDamage, base)?,
+            None => base,
+        };
+        Ok(())
+    }
+
+    /// Resolves `(dealt_after_amplification, taken_stat_raised)` for incoming
+    /// damage against building `building_id`.
+    pub(in crate::fight) fn construction_damage_taken(
+        &self,
+        building_id: u64,
+        amount: i64,
+    ) -> Result<(i64, i64)> {
+        match self.buffs.building_buffs.get(&building_id) {
+            Some(buffed) => Ok((
+                buffed.overlays.resolve(Index::AmplifyDamage, amount)?,
+                buffed
+                    .overlays
+                    .resolve_raised(Index::AmplifyDamage, amount)?,
+            )),
+            None => Ok((amount, amount)),
+        }
+    }
+
+    /// Advances every running buff on a construction by one tick and withdraws
+    /// expired buffs.
+    pub(in crate::fight) fn update_construction_buffs(
+        &mut self,
+        building_id: u64,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
+        let Some(buffed) = self.buffs.building_buffs.get_mut(&building_id) else {
+            return Ok(());
+        };
+        let subject = ObjectRef::new(ObjectKind::Building, building_id);
+        let mut changed = false;
+        for index in (0..buffed.buffs.len()).rev() {
+            buffed.buffs[index].elapsed = buffed.buffs[index].elapsed.saturating_add(1);
+            if let Some(buff) = take_expired_buff(&mut buffed.buffs, index, subject, events) {
+                buff.withdraw_from(&mut buffed.overlays);
+                changed = true;
+            }
+        }
+        if changed {
+            if buffed.buffs.is_empty() {
+                self.buffs.building_buffs.remove(&building_id);
+            }
+            self.refresh_construction(building_id)?;
+        }
+        Ok(())
+    }
+
+    /// Clears buffs on a destroyed construction before `BuildingDestroyed`
+    /// emits, restoring unbuffed `attack_damage` for in-flight projectiles.
+    pub(in crate::fight) fn construction_buffs_cleared(&mut self, building_id: u64) -> Vec<Event> {
+        if let Some(construction) = self.constructions.active.get_mut(&building_id) {
+            construction.attack_damage = construction.attack.base_damage;
+        }
+        let subject = ObjectRef::new(ObjectKind::Building, building_id);
+        self.buffs
+            .building_buffs
+            .remove(&building_id)
+            .map(|buffed| {
+                buffed
+                    .buffs
+                    .iter()
+                    .rev()
+                    .map(|buff| buff_removed(subject, buff.buff_id, BuffRemovedReason::Cleared))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Clears all remaining buffs on surviving units and constructions at fight
+    /// end (per team: units first, then constructions in ascending building ID
+    /// order, each entity's buffs in reverse order).
     pub(in crate::fight) fn clear_buffs_as_the_fight_ends(
         &mut self,
         events: &mut Vec<Event>,
@@ -256,6 +372,31 @@ impl Simulation {
                     actor.withdraw_buff(&buff);
                 }
                 actor.refresh_life_data()?;
+            }
+            let buildings = self
+                .buffs
+                .building_buffs
+                .keys()
+                .copied()
+                .filter(|id| {
+                    self.buildings
+                        .iter()
+                        .any(|building| building.building_id == *id && building.team_id == team)
+                })
+                .collect::<Vec<_>>();
+            for building_id in buildings {
+                let buffed = self
+                    .buffs
+                    .building_buffs
+                    .remove(&building_id)
+                    .expect("selected buffed building exists");
+                let subject = ObjectRef::new(ObjectKind::Building, building_id);
+                events.extend(
+                    buffed.buffs.iter().rev().map(|buff| {
+                        buff_removed(subject, buff.buff_id, BuffRemovedReason::Cleared)
+                    }),
+                );
+                self.refresh_construction(building_id)?;
             }
         }
         Ok(())

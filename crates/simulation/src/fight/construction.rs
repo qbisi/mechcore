@@ -1,0 +1,236 @@
+//! Deployed fortification structure combat side-table (`ConstructionSystem`).
+//!
+//! Structure health, bounding box, and liveness live in [`BuildingState`],
+//! while armed turret weapons run through the shared [`SkillManager`] and
+//! [`Attacker`] view without adding locomotion or extra fields to unit
+//! [`Actor`]s.
+
+use super::*;
+use crate::layout::StructureBlock;
+
+/// One armed fortification structure capable of running a weapon skill.
+#[derive(Debug, Clone)]
+pub(in crate::fight) struct Construction {
+    pub(in crate::fight) team: u32,
+    pub(in crate::fight) x: i64,
+    pub(in crate::fight) z: i64,
+    pub(in crate::fight) x_q32: i64,
+    pub(in crate::fight) z_q32: i64,
+    /// Collision radius used for edge-to-edge reach calculations, in space units.
+    pub(in crate::fight) radius: i64,
+    /// Static weapon configuration compiled from the structure spec.
+    pub(in crate::fight) attack: AttackConfig,
+    /// Effective attack damage after active building buff overlays.
+    pub(in crate::fight) attack_damage: i64,
+    /// Per-tick weapon turn increment in Q32.32 degrees.
+    pub(in crate::fight) turn_q32: i64,
+    /// Whether target searching is enabled for this structure.
+    pub(in crate::fight) searches: bool,
+    pub(in crate::fight) skills: SkillManager,
+}
+
+impl Construction {
+    pub(in crate::fight) fn new(
+        building: &BuildingState,
+        attack: AttackConfig,
+        rotate_speed_mdeg: i64,
+        searches: bool,
+    ) -> Self {
+        let magazine = attack.magazine;
+        let kind = SkillKind::of(&attack.path);
+        Self {
+            team: building.team_id,
+            x: building_x(building),
+            z: building_z(building),
+            x_q32: building.position.x,
+            z_q32: building.position.z,
+            radius: building_radius(building),
+            attack_damage: attack.base_damage,
+            attack,
+            turn_q32: q32_mul(
+                mdeg_to_degrees_q32(rotate_speed_mdeg),
+                NATIVE_LOGIC_DELTA_Q32,
+            ),
+            searches,
+            // Blue faces +Z (0 degrees) and Red faces -Z (180 degrees).
+            skills: SkillManager::new(Skill::new(
+                vec![if building.team_id == 0 {
+                    0
+                } else {
+                    180_i64 << 32
+                }],
+                None,
+                magazine,
+                kind,
+            )),
+        }
+    }
+}
+
+/// Side-table owning all deployed fortification structure state outside unit
+/// [`Actor`]s and map towers.
+#[derive(Debug, Default)]
+pub(in crate::fight) struct ConstructionSystem {
+    /// Armed firing constructions keyed by normalized building ID.
+    pub(in crate::fight) active: BTreeMap<u64, Construction>,
+    /// All deployed fortification structure building IDs (walls and turrets).
+    pub(in crate::fight) blocks: BTreeSet<u64>,
+    /// Buildings excluded from normal target selection (passive walls).
+    pub(in crate::fight) unsearchable: BTreeSet<u64>,
+    /// Structures eligible to receive tower-destruction debuffs.
+    pub(in crate::fight) tower_buffed: BTreeSet<u64>,
+}
+
+/// Initializes the firing constructions map from compiled [`StructureBlock`]s
+/// and normalized [`BuildingState`]s.
+pub(in crate::fight) fn initialize_constructions(
+    buildings: &[BuildingState],
+    placed: &[StructureBlock],
+) -> Result<BTreeMap<u64, Construction>> {
+    let mut active = BTreeMap::new();
+    for block in placed {
+        let Some(attack) = &block.skill else {
+            continue;
+        };
+        let building = buildings
+            .iter()
+            .find(|building| {
+                building.team_id == block.team
+                    && building.building_type_id == block.building_type_id
+                    && building.position.x == space_to_q32(block.x)
+                    && building.position.z == space_to_q32(block.z)
+            })
+            .ok_or_else(|| Error::new("an armed structure block is absent from the board"))?;
+        active.insert(
+            building.building_id,
+            Construction::new(
+                building,
+                attack.clone(),
+                block.rotate_speed_mdeg,
+                block.searchable,
+            ),
+        );
+    }
+    Ok(active)
+}
+
+impl Simulation {
+    /// Returns whether `target` is a deployed fortification structure block
+    /// (as opposed to a map tower).
+    pub(in crate::fight) fn is_construction(&self, target: FightActorRef) -> bool {
+        matches!(target, FightActorRef::Building(id) if self.constructions.blocks.contains(&id))
+    }
+
+    /// Projects a searchable firing construction's weapon and lock state for
+    /// MCFR snapshots; returns `None` for towers and passive walls.
+    pub(in crate::fight) fn building_skill(
+        &self,
+        building_id: u64,
+    ) -> Option<mechcore_mcfr::BuildingSkill> {
+        let construction = self
+            .constructions
+            .active
+            .get(&building_id)
+            .filter(|construction| construction.searches)?;
+        let skill = &construction.skills.main;
+        Some(mechcore_mcfr::BuildingSkill {
+            lock_target: skill.lock_target.map(FightActorRef::object_ref),
+            weapons: skill
+                .weapon_rotations_q32
+                .iter()
+                .enumerate()
+                .map(|(weapon, &rotation)| mechcore_mcfr::BuildingWeapon {
+                    rotation,
+                    weapon_index: construction.attack.weapons.index(weapon),
+                })
+                .collect(),
+        })
+    }
+
+    /// Steps one armed construction for the current tick: updates its skill
+    /// state machine, starts/releases attacks in reach, and turns its weapon
+    /// toward its lock target.
+    pub(in crate::fight) fn step_construction(
+        &mut self,
+        building_id: u64,
+        step: u64,
+        target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
+        let owner = FightActorRef::Building(building_id);
+        if !self.fight_actor_is_alive(owner) {
+            let skill = self.skill_mut(SkillRef::main(owner));
+            skill.drop_lock();
+            skill.set_phase(FightSkillPhase::Idle);
+            return Ok(());
+        }
+        let attack_state_before = matches!(
+            self.skill(SkillRef::main(owner)).state,
+            super::skill::SkillState::Attack(_)
+        );
+        if let Some(update) =
+            self.update_skill(SkillRef::main(owner), step, target_search_order, events)?
+        {
+            self.attack_in_reach(SkillRef::main(owner), step, update, events)?;
+        }
+        let skill = self.skill_mut(SkillRef::main(owner));
+        if attack_state_before && matches!(skill.state, super::skill::SkillState::Attack(_)) {
+            skill.refresh_search_target_time();
+        }
+        self.turn_construction_weapon(building_id);
+        Ok(())
+    }
+
+    /// Starts or continues an attack for a stationary construction skill whose
+    /// target is in reach, releasing immediately if its attack point is due.
+    fn attack_in_reach(
+        &mut self,
+        skill_ref: SkillRef,
+        step: u64,
+        update: SkillUpdate,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
+        let Some(target) = self.skill(skill_ref).attack_target() else {
+            return Ok(());
+        };
+        if !self.target_in_attack_range(skill_ref, target) {
+            return Ok(());
+        }
+        let entered_attack = self.skill(skill_ref).phase() == FightSkillPhase::Idle;
+        let in_attack_angle = self.target_in_attack_angle(skill_ref, target);
+        self.try_start_attack(
+            skill_ref,
+            step,
+            target,
+            entered_attack,
+            in_attack_angle,
+            update.prepare_finished,
+        );
+        if self
+            .skill(skill_ref)
+            .pending()
+            .is_some_and(|pending| pending.step == step)
+        {
+            let _ = self.release(skill_ref, events)?;
+        }
+        Ok(())
+    }
+
+    /// Rotates the construction's weapon toward its locked target at its
+    /// configured turn speed.
+    fn turn_construction_weapon(&mut self, building_id: u64) {
+        let owner = FightActorRef::Building(building_id);
+        let Some(target) = self
+            .skill(SkillRef::main(owner))
+            .lock_target
+            .and_then(|target| self.fight_actor(target))
+        else {
+            return;
+        };
+        let bearing_q32 = self
+            .attacker(owner)
+            .expect("construction identity is stable")
+            .bearing_q32(target.x_q32, target.z_q32);
+        self.turn_weapons_towards(SkillRef::main(owner), bearing_q32);
+    }
+}

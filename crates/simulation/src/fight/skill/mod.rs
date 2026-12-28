@@ -155,6 +155,8 @@ pub(in crate::fight) enum SkillState {
         started: u64,
         candidate: Option<FightActorRef>,
     },
+    /// Magazine reload pause after emptying the magazine until `finish_step`.
+    Reloading { finish_step: u64 },
 }
 
 /// Sub-phase within [`SkillState::Attack`].
@@ -315,6 +317,12 @@ pub(in crate::fight) struct Skill {
     pub(in crate::fight) attack_time_step: i64,
     /// Current target lock driving movement and weapon aim.
     pub(in crate::fight) lock_target: Option<FightActorRef>,
+    /// Enemy blocking wall obstructing line of fire, paired with the lock it
+    /// was found for so it invalidates automatically once `lock_target` changes.
+    pub(in crate::fight) in_the_way: Option<(u64, FightActorRef)>,
+    /// First obstructing wall found during the current skill update, reused
+    /// within the same update even if the lock changes.
+    pub(in crate::fight) nearest_wall: Option<u64>,
     pub(in crate::fight) search_target_time: i32,
     pub(in crate::fight) searched_this_tick: bool,
     /// Nearest candidate recorded by the most recent target selector query.
@@ -340,6 +348,8 @@ pub(in crate::fight) struct Skill {
     pub(in crate::fight) attacking_unfinished: bool,
     /// Whether a multi-projectile burst was still releasing when this tick's update began.
     pub(in crate::fight) burst_releasing: bool,
+    /// Remaining rounds in a magazine-fed skill, or `None` when not magazine-fed.
+    pub(in crate::fight) rounds: Option<u32>,
     /// Weapon attack target retained after `lock_target` clears until next search.
     pub(in crate::fight) attack_target_left: Option<FightActorRef>,
     /// True when lock search fell back to a non-attackable live enemy (movement only).
@@ -358,6 +368,7 @@ impl Skill {
     pub(in crate::fight) fn new(
         weapon_rotations_q32: Vec<i64>,
         group: Option<(usize, GroupBehaviour)>,
+        magazine: Option<crate::rules::Magazine>,
         kind: SkillKind,
     ) -> Self {
         let performer = Performer::of(kind);
@@ -377,6 +388,8 @@ impl Skill {
             attack_time_anchor: 0,
             attack_time_step: -1,
             lock_target: None,
+            in_the_way: None,
+            nearest_wall: None,
             search_target_time: SEARCH_TARGET_RESET_TICKS,
             searched_this_tick: false,
             nearest_actor: None,
@@ -392,6 +405,7 @@ impl Skill {
             perform_count: 0,
             attacking_unfinished: false,
             burst_releasing: false,
+            rounds: magazine.map(|magazine| magazine.capacity),
             attack_target_left: None,
             idle: false,
             beam: None,
@@ -402,7 +416,14 @@ impl Skill {
     pub(in crate::fight) fn sibling_entering(kind: SkillKind) -> Self {
         Self {
             search_target_time: 0,
-            ..Self::new(Vec::new(), None, kind)
+            ..Self::new(Vec::new(), None, None, kind)
+        }
+    }
+
+    /// Consumes one round from a magazine-fed skill on blow commit.
+    pub(in crate::fight) fn fire_round(&mut self) {
+        if let Some(rounds) = &mut self.rounds {
+            *rounds = rounds.saturating_sub(1);
         }
     }
 
@@ -440,10 +461,12 @@ impl Skill {
         }
     }
 
-    /// Coarse skill phase (`Cooling` maps to `Idle`).
+    /// Coarse skill phase (`Cooling` and `Reloading` map to `Idle`).
     pub(in crate::fight) const fn phase(&self) -> FightSkillPhase {
         match self.state {
-            SkillState::Idle { .. } | SkillState::Cooling { .. } => FightSkillPhase::Idle,
+            SkillState::Idle { .. } | SkillState::Cooling { .. } | SkillState::Reloading { .. } => {
+                FightSkillPhase::Idle
+            }
             SkillState::Prepare { finish_step } => FightSkillPhase::Prepare { finish_step },
             SkillState::Attack(_) => FightSkillPhase::Attack,
         }
@@ -597,12 +620,22 @@ impl Skill {
 
     /// Current attack target for this skill (`None` while [`Self::idle`] is true).
     pub(in crate::fight) fn attack_target(&self) -> Option<FightActorRef> {
-        if self.idle { None } else { self.lock_target }
+        if self.idle {
+            return None;
+        }
+        self.checked_attack_target()
     }
 
-    /// Underlying locked actor target even when [`Self::idle`] is set.
+    /// Underlying actor target: the obstructing wall construction if one is
+    /// recorded for the current lock, or `lock_target` itself, even when an
+    /// alive-only fallback left the skill idle.
     pub(in crate::fight) fn checked_attack_target(&self) -> Option<FightActorRef> {
-        self.lock_target
+        match self.in_the_way {
+            Some((building, found_for)) if self.lock_target == Some(found_for) => {
+                Some(FightActorRef::Building(building))
+            }
+            _ => self.lock_target,
+        }
     }
 
     /// Drops the skill's lock target and propagates to unit-level group lock.
@@ -955,12 +988,18 @@ impl Simulation {
             skill.write_lock(Some(FightActorRef::Building(building_id)));
             skill.search_target_time = SEARCH_TARGET_RESET_TICKS;
             skill.set_phase(FightSkillPhase::Idle);
+            if !idle {
+                self.search_attack_target(skill_ref);
+            }
             self.hand_motion_after_lock_search(skill_ref);
             return Ok(());
         }
         let skill = self.skill_mut(skill_ref);
         skill.write_lock(selected_candidate);
         skill.search_target_time = SEARCH_TARGET_RESET_TICKS;
+        if !idle {
+            self.search_attack_target(skill_ref);
+        }
         self.hand_motion_after_lock_search(skill_ref);
         Ok(())
     }
@@ -1171,6 +1210,7 @@ impl Simulation {
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
         events: &mut Vec<Event>,
     ) -> Result<Option<SkillUpdate>> {
+        self.skill_mut(skill_ref).nearest_wall = None;
         self.skill_mut(skill_ref).attack_time_step = i64::try_from(step).unwrap_or(i64::MAX);
         let backswing_just_finished = self
             .skill(skill_ref)
@@ -1184,6 +1224,9 @@ impl Simulation {
             self.skill_mut(skill_ref).performer = Performer::Normal;
         }
         if let Flow::Done = self.exit_fight_when_over(skill_ref) {
+            return Ok(None);
+        }
+        if let Flow::Done = self.update_reload(skill_ref, step) {
             return Ok(None);
         }
         if let Flow::Done = self.update_skill_checks(skill_ref, step, target_search_order)? {
@@ -1201,6 +1244,9 @@ impl Simulation {
             return Ok(lock_lives.then(SkillUpdate::default));
         }
         self.update_fight_skill_target_search(skill_ref, step, target_search_order)?;
+        if self.skill(skill_ref).phase() == FightSkillPhase::Idle && !self.skill(skill_ref).idle {
+            self.search_attack_target(skill_ref);
+        }
         self.try_perform_main(skill_ref, step);
         let prepare_finished = self.advance_skill_state(skill_ref, step, backswing_just_finished);
         if let Flow::Done = self.retarget_pending_blow(skill_ref) {
@@ -1217,6 +1263,38 @@ impl Simulation {
             attack_point_rejected,
             blow_released: false,
         }))
+    }
+
+    /// Handles magazine reloading: an empty magazine enters reloading on the
+    /// next tick regardless of state, preserves the lock for its reload
+    /// duration, then refills and returns to idle with a reset search timer.
+    fn update_reload(&mut self, skill_ref: SkillRef, step: u64) -> Flow {
+        let Some(magazine) = self
+            .skill_attack_rules(skill_ref)
+            .expect("skill owner identity is stable")
+            .magazine
+        else {
+            return Flow::Next;
+        };
+        let skill = self.skill_mut(skill_ref);
+        match skill.state {
+            SkillState::Reloading { finish_step } => {
+                if step >= finish_step {
+                    skill.rounds = Some(magazine.capacity);
+                    skill.enter(SkillState::Idle { ready_step: None });
+                    skill.search_target_time = SEARCH_TARGET_RESET_TICKS;
+                }
+                Flow::Done
+            }
+            _ if skill.rounds == Some(0) => {
+                skill.enter(SkillState::Reloading {
+                    finish_step: step
+                        .saturating_add(native_time_units_to_steps(magazine.reload_time_units())),
+                });
+                Flow::Done
+            }
+            _ => Flow::Next,
+        }
     }
 
     /// Starts or continues an attack for a skill whose target is in reach.

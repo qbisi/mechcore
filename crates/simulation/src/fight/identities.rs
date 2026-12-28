@@ -8,7 +8,7 @@ use mechcore_mcfr::{
 };
 
 impl Simulation {
-    pub(super) fn seed_identities(&mut self) {
+    pub(super) fn seed_identities(&mut self, layout: &CompiledLayout) {
         let mut formations = BTreeMap::new();
         // Preserve formation grid slot order from deployment initialization.
         let mut actors = self.actors.values().collect::<Vec<_>>();
@@ -42,12 +42,15 @@ impl Simulation {
         }
         self.manifest.formations = formations.into_values().collect();
         self.manifest.units.sort_by_key(|unit| unit.unit_id);
-        self.seed_building_identities();
+        self.seed_building_identities(layout);
     }
 
-    fn seed_building_identities(&mut self) {
+    fn seed_building_identities(&mut self, layout: &CompiledLayout) {
+        let (towers, blocks) = self
+            .buildings
+            .split_at(self.buildings.len() - layout.structures.len());
         let ids = &mut self.manifest.buildings;
-        for tower in &self.buildings {
+        for tower in towers {
             ids.push(BuildingIdentity {
                 building_type_id: tower.building_type_id,
                 kind: BuildingKind::Tower,
@@ -62,6 +65,41 @@ impl Simulation {
                     ),
                 team_id: tower.team_id,
             });
+        }
+        let mut groups = BTreeMap::new();
+        for (state, block) in blocks.iter().zip(&layout.structures) {
+            let group = groups
+                .entry((state.team_id, block.group))
+                .or_insert_with(|| BuildingIdentity {
+                    building_type_id: state.building_type_id,
+                    kind: BuildingKind::Construction {
+                        construction_index: block.placement_index,
+                        recorder_id: state.building_id,
+                    },
+                    members: Vec::new(),
+                    name: block.name.clone(),
+                    team_id: state.team_id,
+                });
+            group.members.push(state.building_id);
+            if let BuildingKind::Construction { recorder_id, .. } = &mut group.kind {
+                *recorder_id = (*recorder_id).min(state.building_id);
+            }
+        }
+        for mut group in groups.into_values() {
+            // Segment offsets emit blocks in increasing world X; MCFR slot
+            // order radiates outward from centre: [mid, mid+1, mid-1, ...].
+            let len = group.members.len();
+            let middle = len / 2;
+            let mut slots = Vec::with_capacity(len);
+            slots.push(group.members[middle]);
+            for delta in 1..=middle {
+                if middle + delta < len {
+                    slots.push(group.members[middle + delta]);
+                }
+                slots.push(group.members[middle - delta]);
+            }
+            group.members = slots;
+            ids.push(group);
         }
         ids.sort_by_key(|entry| entry.members.iter().min().copied());
     }

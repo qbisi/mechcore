@@ -2,6 +2,7 @@
 
 use super::skill::SkillState;
 use super::*;
+use crate::rules::CONSTRUCTION_BUILDING_TYPE;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::fight) struct TargetActorRect {
@@ -550,15 +551,18 @@ pub(in crate::fight) fn initialize_mech_quadtrees(
     trees
 }
 
-/// Initializes per-side target quadtrees (map towers in loader order, then units
-/// in prepared spatial order).
+/// Initializes per-side target quadtrees (map towers in loader order, then
+/// units and fortification structures in prepared spatial order).
 pub(in crate::fight) fn initialize_target_quadtrees(
     actors: &ActorMap,
     buildings: &[BuildingState],
     prepared: &[FightActorRef],
 ) -> BTreeMap<u32, TargetActorQuadtree> {
     let mut trees = BTreeMap::<u32, TargetActorQuadtree>::new();
-    for building in buildings {
+    for building in buildings
+        .iter()
+        .filter(|building| building.building_type_id != CONSTRUCTION_BUILDING_TYPE)
+    {
         trees
             .entry(building.team_id)
             .or_insert_with(TargetActorQuadtree::new)
@@ -1213,7 +1217,9 @@ impl Simulation {
                     && match skill.state {
                         SkillState::Idle { .. } => skill.search_target_time < 1 || lock_gone(),
                         SkillState::Attack(_) => lock_gone(),
-                        SkillState::Prepare { .. } | SkillState::Cooling { .. } => false,
+                        SkillState::Prepare { .. }
+                        | SkillState::Cooling { .. }
+                        | SkillState::Reloading { .. } => false,
                     };
                 queued.push(prepared);
             }
@@ -1263,10 +1269,15 @@ impl Simulation {
     }
 
     /// Refreshes per-team active opponent lists in list order, with map towers
-    /// first. Domain-specific lists retain that order.
+    /// first, followed by active units and structures. Domain-specific lists
+    /// retain that order.
     pub(in crate::fight) fn refresh_opponent_actor_lists(&mut self) {
         let mut order = BTreeMap::<u32, Vec<FightActorRef>>::new();
-        for building in &self.buildings {
+        for building in self
+            .buildings
+            .iter()
+            .filter(|building| building.building_type_id != CONSTRUCTION_BUILDING_TYPE)
+        {
             order
                 .entry(building.team_id)
                 .or_default()
@@ -1634,7 +1645,7 @@ impl Simulation {
             }
         };
 
-        let admits = |target: FightActorView| -> bool {
+        let admits = |candidate: FightActorRef, target: FightActorView| -> bool {
             let (candidate_alive, candidate_targetable) = if use_live_candidate_positions {
                 (target.alive, target.targetable)
             } else {
@@ -1643,6 +1654,11 @@ impl Simulation {
             candidate_alive
                 && candidate_targetable
                 && target.searchable(!use_live_candidate_positions)
+                && !matches!(candidate, FightActorRef::Building(id)
+                    if self.constructions.unsearchable.contains(&id))
+                && !(matches!(candidate, FightActorRef::Building(_))
+                    && !self.is_construction(candidate)
+                    && !self.tower_attackable(source.skill, candidate))
                 && targets.accepts(target.domain)
         };
 
@@ -1702,7 +1718,7 @@ impl Simulation {
                         target.domain = target.query_domain;
                     }
                     if (use_live_candidate_positions && target.team == source.team)
-                        || !admits(target)
+                        || !admits(candidate, target)
                     {
                         return;
                     }
@@ -1760,7 +1776,7 @@ impl Simulation {
                     if use_live_candidate_positions && target.team == source.team {
                         continue;
                     }
-                    if !admits(target) {
+                    if !admits(candidate, target) {
                         continue;
                     }
                     score_one(candidate, target, &mut nearest, &mut scoring);
@@ -1808,6 +1824,7 @@ impl Simulation {
                         &source,
                         SkillRef::main(FightActorRef::Unit(actor_id)),
                         None,
+                        false,
                     ),
                 };
                 (selected, updated_nearest)
@@ -1850,7 +1867,7 @@ impl Simulation {
         let source = self
             .skill_attacker(skill_ref)
             .ok_or_else(|| Error::new("target selector source is absent"))?;
-        Ok(self.select_alive_target_from(&source, skill_ref, slot))
+        Ok(self.select_alive_target_from(&source, skill_ref, slot, true))
     }
 
     fn select_alive_target_from(
@@ -1858,6 +1875,7 @@ impl Simulation {
         source: &super::attacker::Attacker<'_>,
         skill_ref: SkillRef,
         slot: Option<usize>,
+        separate_blocks: bool,
     ) -> Option<FightActorRef> {
         let (rotation_q32, attack_range, rotation_window_q32) = match (skill_ref.owner, slot) {
             (FightActorRef::Unit(actor_id), Some(slot)) if slot > 0 => {
@@ -1888,22 +1906,30 @@ impl Simulation {
             attack_range,
             rotation_window_q32,
         );
-        let mut scoring = Scoring::default();
-        for (&team, candidates) in &self.opponent_actors {
-            if team == source.team {
-                continue;
-            }
-            for &candidate in candidates {
-                let Some(target) = self.fight_actor(candidate) else {
-                    continue;
-                };
-                if target.team != team || !target.alive {
+        let select = |blocking: bool| {
+            let mut scoring = Scoring::default();
+            for (&team, candidates) in &self.opponent_actors {
+                if team == source.team {
                     continue;
                 }
-                scoring.consider_target(&scorer, candidate, target, true);
+                for &candidate in candidates {
+                    let Some(target) = self.fight_actor(candidate) else {
+                        continue;
+                    };
+                    let blocks = matches!(candidate, FightActorRef::Building(id)
+                        if self.rvo.passable_constructions.contains(&id));
+                    if target.team != team
+                        || !target.alive
+                        || (separate_blocks && blocks != blocking)
+                    {
+                        continue;
+                    }
+                    scoring.consider_target(&scorer, candidate, target, true);
+                }
             }
-        }
-        scoring.chosen(|next| self.slot_target_in_attack_range(skill_ref, slot, next))
+            scoring.chosen(|next| self.slot_target_in_attack_range(skill_ref, slot, next))
+        };
+        select(false).or_else(|| separate_blocks.then(|| select(true)).flatten())
     }
 }
 
@@ -2060,6 +2086,8 @@ impl Simulation {
                         || !target.alive
                         || !target.targetable
                         || !target.searchable(false)
+                        || matches!(candidate, FightActorRef::Building(id)
+                            if self.constructions.unsearchable.contains(&id))
                         || !targets.accepts(target.domain)
                     {
                         continue;

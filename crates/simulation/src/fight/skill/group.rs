@@ -25,6 +25,23 @@ fn may_start_group_slot(fusillade: bool, skill: &Skill) -> bool {
 }
 
 impl Simulation {
+    /// Refreshes a sibling slot's obstructing-wall target.
+    pub(in crate::fight) fn refresh_group_walls(&mut self, skill_ref: SkillRef, slot: usize) {
+        let lock = self.skill(skill_ref).sibling(slot).lock_target;
+        let wall = lock.and_then(|lock| {
+            self.wall_in_the_way(skill_ref, Some(slot), lock)
+                .map(|building| (building, lock))
+        });
+        let replace_lock =
+            self.skill(skill_ref).standalone() && self.skill_owner_mech_search_enabled(skill_ref);
+        let sibling = self.skill_mut(skill_ref).sibling_mut(slot);
+        sibling.in_the_way = wall;
+        if replace_lock && let Some((wall, _)) = wall {
+            sibling.lock_target = Some(FightActorRef::Building(wall));
+            sibling.attack_target_left = None;
+        }
+    }
+
     /// Checks whether an attacking sibling slot should yield a target shared
     /// with another slot in its group so it returns to idle and acquires a
     /// distinct target on the next tick.
@@ -168,6 +185,7 @@ impl Simulation {
                             .enter(SkillState::Idle { ready_step: None });
                     }
                 }
+                SkillState::Reloading { .. } => {}
             }
             self.settle_group_slot(main, slot, before, step, body_rotation_q32);
         }
@@ -249,7 +267,9 @@ impl Simulation {
     ) {
         let sibling = self.skill(skill_ref).group_skill(slot);
         let held_lock = sibling.lock_target.is_some();
-        let candidate = sibling.lock_target.or(sibling.attack_target_left);
+        let candidate = sibling
+            .checked_attack_target()
+            .or(sibling.attack_target_left);
         self.idle_group_slot(skill_ref, slot);
         if held_lock {
             self.skill_mut(skill_ref).set_mech_lock(None);
@@ -300,6 +320,7 @@ impl Simulation {
         if self.skill(skill_ref).sibling(slot).idle {
             return Ok(());
         }
+        self.refresh_group_walls(skill_ref, slot);
         self.try_start_group_slot(skill_ref, slot, step, prepare_steps);
         Ok(())
     }

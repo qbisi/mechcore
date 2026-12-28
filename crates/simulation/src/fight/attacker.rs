@@ -98,6 +98,8 @@ pub(in crate::fight) struct Attacker<'a> {
     /// Whether weapons rotate on their own transform; non-bodied units measure
     /// attack angles from root facing.
     pub(in crate::fight) has_body: bool,
+    /// Per-tick weapon turn speed in Q32.32 degrees.
+    pub(in crate::fight) turn_q32: i64,
     /// Optional `(left, right)` angular search window around `query_rotation_q32`:
     /// candidates in range outside this window receive the out-of-range score
     /// penalty. `None` represents a full 360-degree window; arc-limited weapons
@@ -141,6 +143,14 @@ impl Attacker<'_> {
             x_q32.saturating_sub(self.x_q32),
             z_q32.saturating_sub(self.z_q32),
             self.attack.attack_half_angle_mdeg(),
+        )
+    }
+
+    /// Bearing from this attacker's position to `(x_q32, z_q32)` in Q32.32 degrees.
+    pub(in crate::fight) fn bearing_q32(&self, x_q32: i64, z_q32: i64) -> i64 {
+        direction_degrees_q32_raw(
+            x_q32.saturating_sub(self.x_q32),
+            z_q32.saturating_sub(self.z_q32),
         )
     }
 
@@ -279,69 +289,118 @@ impl Simulation {
         target.map_or(UnitDomain::Ground, |target| self.domain_of(target))
     }
 
-    /// Builds the primary [`Attacker`] view for `owner`.
-    /// Future hook: armed constructions return a building attacker view here.
+    /// Builds the primary [`Attacker`] view for `owner` (unit or armed structure).
+    #[allow(
+        clippy::too_many_lines,
+        reason = "populates attacker view fields for both units and armed structures"
+    )]
     pub(in crate::fight) fn attacker(&self, owner: FightActorRef) -> Option<Attacker<'_>> {
-        let FightActorRef::Unit(id) = owner else {
-            return None;
-        };
-        let actor = self.actors.get(&id)?;
-        let default_frame = actor.default_search_frame(&actor.rules.attack, 0);
-        let lock_domain = self.main_lock_domain(actor);
-        let attack_domain =
-            if actor.skills.main.named_attack_target() == actor.skills.main.lock_target {
-                lock_domain
-            } else {
-                self.attack_domain(actor.skills.main.named_attack_target())
-            };
-        Some(Attacker {
-            owner,
-            skill: SkillRef::main(owner),
-            team: actor.placement.team,
-            x: actor.x,
-            z: actor.z,
-            x_q32: actor.x_q32,
-            z_q32: actor.z_q32,
-            query_x_q32: actor.target_query_x_q32,
-            query_z_q32: actor.target_query_z_q32,
-            query_rotation_q32: default_frame
-                .map_or(actor.target_query_source_rotation_q32, |(rotation, _)| {
-                    rotation
-                }),
-            radius: actor.rules.collision_radius(),
-            y: unit_height(actor.domain),
-            attack: &actor.rules.attack,
-            targets: actor.stats.targets(actor.rules.attack.targets),
-            projectile_speed_add: actor.stats.projectile_speed_add(),
-            projectile_life_rate: actor.stats.projectile_life_rate(),
-            projectile_burst_add: actor.stats.projectile_burst_add(),
-            lock_target: actor.stats.lock_target(
-                actor.rules.attack.lock_target,
-                actor.rules.attack.lock_target,
-            ),
-            min_range: actor
-                .rules
-                .attack
-                .min_range()
-                .saturating_add(actor.stats.min_range_add()),
-            attack_range: actor.stats.attack_range_against(lock_domain),
-            range_check: RangeCheck::Skill,
-            attack_damage: actor.stats.attack_damage_against(attack_domain),
-            splash_radius: actor.stats.splash_radius(),
-            attack_interval_q32: actor.stats.attack_interval_q32(),
-            // A standalone weapon's skill faces with its own weapon:
-            // the unit's main skill is the first gun's.
-            facing: if actor.has_body() && actor.skills.main.standalone() {
-                Facing::Weapons(&actor.skills.main.weapon_rotations_q32[..1])
-            } else if actor.has_body() {
-                Facing::Weapons(&actor.skills.main.weapon_rotations_q32)
-            } else {
-                Facing::Root(actor.body_rotation_q32)
-            },
-            has_body: actor.has_body(),
-            rotation_window_q32: default_frame.and_then(|(_, window)| window),
-            searches: true,
-        })
+        match owner {
+            FightActorRef::Unit(id) => {
+                let actor = self.actors.get(&id)?;
+                let default_frame = actor.default_search_frame(&actor.rules.attack, 0);
+                let lock_domain = self.main_lock_domain(actor);
+                let attack_domain =
+                    if actor.skills.main.named_attack_target() == actor.skills.main.lock_target {
+                        lock_domain
+                    } else {
+                        self.attack_domain(actor.skills.main.named_attack_target())
+                    };
+                Some(Attacker {
+                    owner,
+                    skill: SkillRef::main(owner),
+                    team: actor.placement.team,
+                    x: actor.x,
+                    z: actor.z,
+                    x_q32: actor.x_q32,
+                    z_q32: actor.z_q32,
+                    query_x_q32: actor.target_query_x_q32,
+                    query_z_q32: actor.target_query_z_q32,
+                    query_rotation_q32: default_frame
+                        .map_or(actor.target_query_source_rotation_q32, |(rotation, _)| {
+                            rotation
+                        }),
+                    radius: actor.rules.collision_radius(),
+                    y: unit_height(actor.domain),
+                    attack: &actor.rules.attack,
+                    targets: actor.stats.targets(actor.rules.attack.targets),
+                    projectile_speed_add: actor.stats.projectile_speed_add(),
+                    projectile_life_rate: actor.stats.projectile_life_rate(),
+                    projectile_burst_add: actor.stats.projectile_burst_add(),
+                    lock_target: actor.stats.lock_target(
+                        actor.rules.attack.lock_target,
+                        actor.rules.attack.lock_target,
+                    ),
+                    min_range: actor
+                        .rules
+                        .attack
+                        .min_range()
+                        .saturating_add(actor.stats.min_range_add()),
+                    attack_range: actor.stats.attack_range_against(lock_domain),
+                    range_check: RangeCheck::Skill,
+                    attack_damage: actor.stats.attack_damage_against(attack_domain),
+                    splash_radius: actor.stats.splash_radius(),
+                    attack_interval_q32: actor.stats.attack_interval_q32(),
+                    // A standalone weapon's skill faces with its own weapon:
+                    // the unit's main skill is the first gun's.
+                    facing: if actor.has_body() && actor.skills.main.standalone() {
+                        Facing::Weapons(&actor.skills.main.weapon_rotations_q32[..1])
+                    } else if actor.has_body() {
+                        Facing::Weapons(&actor.skills.main.weapon_rotations_q32)
+                    } else {
+                        Facing::Root(actor.body_rotation_q32)
+                    },
+                    has_body: actor.has_body(),
+                    turn_q32: actor.turn_q32(),
+                    rotation_window_q32: default_frame.and_then(|(_, window)| window),
+                    searches: true,
+                })
+            }
+            FightActorRef::Building(id) => {
+                let construction = self.constructions.active.get(&id)?;
+                let rotation = construction
+                    .skills
+                    .main
+                    .weapon_rotations_q32
+                    .first()
+                    .copied()
+                    .unwrap_or(0);
+                let half = mdeg_to_degrees_q32(construction.attack.attack_half_angle_mdeg());
+                Some(Attacker {
+                    owner,
+                    skill: SkillRef::main(owner),
+                    team: construction.team,
+                    x: construction.x,
+                    z: construction.z,
+                    x_q32: construction.x_q32,
+                    z_q32: construction.z_q32,
+                    query_x_q32: construction.x_q32,
+                    query_z_q32: construction.z_q32,
+                    query_rotation_q32: rotation,
+                    radius: construction.radius,
+                    y: 0,
+                    attack: &construction.attack,
+                    targets: construction.attack.targets,
+                    projectile_speed_add: 0,
+                    projectile_life_rate: ProjectileLifeRate::default(),
+                    projectile_burst_add: ProjectileBurstAdd::default(),
+                    lock_target: construction.attack.lock_target,
+                    min_range: construction.attack.min_range(),
+                    attack_range: construction.attack.range(),
+                    range_check: RangeCheck::Skill,
+                    attack_damage: construction.attack_damage,
+                    splash_radius: construction.attack.splash_radius(),
+                    attack_interval_q32: crate::data::attack_interval_property(
+                        time_units_to_seconds_q32(construction.attack.interval_time_units()),
+                    ),
+                    facing: Facing::Weapons(&construction.skills.main.weapon_rotations_q32),
+                    has_body: true,
+                    turn_q32: construction.turn_q32,
+                    rotation_window_q32: Some((half, half)),
+                    searches: construction.searches,
+                })
+            }
+        }
     }
 
     /// Looks up a skill's static [`AttackConfig`] without constructing a full
@@ -353,7 +412,9 @@ impl Simulation {
     ) -> Option<&AttackConfig> {
         match (skill_ref.owner, skill_ref.slot) {
             (FightActorRef::Unit(id), SkillSlot::Main) => Some(&self.actors.get(&id)?.rules.attack),
-            (FightActorRef::Building(_), SkillSlot::Main) => None,
+            (FightActorRef::Building(id), SkillSlot::Main) => {
+                Some(&self.constructions.active.get(&id)?.attack)
+            }
         }
     }
 
@@ -361,7 +422,7 @@ impl Simulation {
     pub(in crate::fight) fn skill_owner_team(&self, skill_ref: SkillRef) -> Option<u32> {
         match skill_ref.owner {
             FightActorRef::Unit(id) => Some(self.actors.get(&id)?.placement.team),
-            FightActorRef::Building(_) => None,
+            FightActorRef::Building(id) => Some(self.constructions.active.get(&id)?.team),
         }
     }
 
@@ -369,7 +430,9 @@ impl Simulation {
     pub(in crate::fight) fn skill_has_body(&self, skill_ref: SkillRef) -> Option<bool> {
         match (skill_ref.owner, skill_ref.slot) {
             (FightActorRef::Unit(id), SkillSlot::Main) => Some(self.actors.get(&id)?.has_body()),
-            (FightActorRef::Building(_), SkillSlot::Main) => None,
+            (FightActorRef::Building(id), SkillSlot::Main) => {
+                self.constructions.active.contains_key(&id).then_some(true)
+            }
         }
     }
 
@@ -384,7 +447,9 @@ impl Simulation {
                         .attack_range_against(self.main_lock_domain(actor)),
                 )
             }
-            (FightActorRef::Building(_), SkillSlot::Main) => None,
+            (FightActorRef::Building(id), SkillSlot::Main) => {
+                Some(self.constructions.active.get(&id)?.attack.range())
+            }
         }
     }
 
@@ -395,8 +460,24 @@ impl Simulation {
                 let actor = self.actors.get(&id)?;
                 Some(actor.stats.targets(actor.rules.attack.targets))
             }
-            (FightActorRef::Building(_), SkillSlot::Main) => None,
+            (FightActorRef::Building(id), SkillSlot::Main) => {
+                Some(self.constructions.active.get(&id)?.attack.targets)
+            }
         }
+    }
+
+    /// Returns whether `skill_ref` may attack a tower or wall `target`.
+    /// Main skills always may; staged extra skills filter on explosion/damage rules here.
+    #[allow(
+        clippy::unused_self,
+        reason = "staged extra skill slots inspect extra skill descriptors on self"
+    )]
+    pub(in crate::fight) fn tower_attackable(
+        &self,
+        _skill_ref: SkillRef,
+        _target: FightActorRef,
+    ) -> bool {
+        true
     }
 
     #[inline]
@@ -453,9 +534,7 @@ impl Simulation {
     pub(in crate::fight) fn skills(&self, owner: FightActorRef) -> &SkillManager {
         match owner {
             FightActorRef::Unit(id) => &self.actors[&id].skills,
-            FightActorRef::Building(_) => {
-                unreachable!("only units run skills in the base combat kernel")
-            }
+            FightActorRef::Building(id) => &self.constructions.active[&id].skills,
         }
     }
 
@@ -472,10 +551,24 @@ impl Simulation {
                 .expect("actor identity is stable")
                 .skills
                 .get_mut(skill_ref.slot),
-            FightActorRef::Building(_) => {
-                unreachable!("only units run skills in the base combat kernel")
-            }
+            FightActorRef::Building(id) => self
+                .constructions
+                .active
+                .get_mut(&id)
+                .expect("construction identity is stable")
+                .skills
+                .get_mut(skill_ref.slot),
         }
+    }
+
+    /// Rotates every weapon of `skill_ref` toward `bearing_q32` by its per-tick turn speed.
+    pub(in crate::fight) fn turn_weapons_towards(&mut self, skill_ref: SkillRef, bearing_q32: i64) {
+        let turn_q32 = self
+            .skill_attacker(skill_ref)
+            .expect("skill owner identity is stable")
+            .turn_q32;
+        self.skill_mut(skill_ref)
+            .turn_weapons_towards(bearing_q32, turn_q32);
     }
 
     /// Static attack rules for `skill_ref`.
@@ -614,12 +707,20 @@ impl Simulation {
         }
     }
 
-    /// Draws the initial staggered attack interval for every unit in update order.
+    /// Draws the initial staggered attack interval for every unit in update
+    /// order, followed by armed constructions in ascending building ID order.
     pub(in crate::fight) fn deploy_attack_intervals(&mut self) -> Result<()> {
         let owners = self
             .units_in_update_order()
             .into_iter()
             .map(FightActorRef::Unit)
+            .chain(
+                self.constructions
+                    .active
+                    .keys()
+                    .copied()
+                    .map(FightActorRef::Building),
+            )
             .collect::<Vec<_>>();
         for owner in owners {
             self.draw_first_intervals(SkillRef::main(owner))?;

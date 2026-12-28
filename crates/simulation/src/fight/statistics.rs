@@ -9,16 +9,19 @@ use super::*;
 /// Statistics entry key: `(team, recorder_kind, recorder_id)`.
 pub(in crate::fight) type RecorderKey = (u32, RecorderKind, u64);
 
-/// Current-round statistics counters.
+/// Current-round statistics counters and construction-block-to-recorder index.
 #[derive(Default)]
 pub(in crate::fight) struct StatisticsSystem {
     /// Damage and kill counters keyed by recorder.
     pub(in crate::fight) recorders: BTreeMap<RecorderKey, DamageStatistics>,
+    /// Mapping from fortification block building ID to its combined recorder key.
+    pub(in crate::fight) construction_recorders: BTreeMap<u64, RecorderKey>,
 }
 
 impl Simulation {
-    /// Seeds every deployed formation's statistics entry at zero.
-    pub(in crate::fight) fn seed_statistics(&mut self) {
+    /// Seeds every deployed formation's and fortification construction's
+    /// statistics entry at zero, and builds the block-to-recorder index.
+    pub(in crate::fight) fn seed_statistics(&mut self, groups: &BTreeMap<u64, (u32, usize)>) {
         let formations = self
             .actors
             .values()
@@ -30,7 +33,27 @@ impl Simulation {
                 )
             })
             .collect::<Vec<_>>();
-        for key in formations {
+        let mut lowest = BTreeMap::<(u32, usize), u64>::new();
+        for (building, group) in groups {
+            let entry = lowest.entry(*group).or_insert(*building);
+            *entry = (*entry).min(*building);
+        }
+        self.statistics.construction_recorders = groups
+            .iter()
+            .map(|(building, group)| {
+                (
+                    *building,
+                    (group.0, RecorderKind::Construction, lowest[group]),
+                )
+            })
+            .collect();
+        let constructions = self
+            .statistics
+            .construction_recorders
+            .values()
+            .copied()
+            .collect::<Vec<_>>();
+        for key in formations.into_iter().chain(constructions) {
             self.statistics
                 .recorders
                 .entry(key)
@@ -47,7 +70,8 @@ impl Simulation {
     }
 
     /// Team-converted units record individually rather than under a deployed
-    /// formation; map towers are excluded from statistics tracking.
+    /// formation; constructions aggregate across their blocks; map towers are
+    /// excluded from statistics tracking.
     fn recorder(&self, object: ObjectRef) -> Option<RecorderKey> {
         match object.kind {
             ObjectKind::Unit => self.actors.get(&object.id).map(|actor| {
@@ -61,6 +85,11 @@ impl Simulation {
                     (actor.placement.team, RecorderKind::Unit, object.id)
                 }
             }),
+            ObjectKind::Building => self
+                .statistics
+                .construction_recorders
+                .get(&object.id)
+                .copied(),
             _ => None,
         }
     }

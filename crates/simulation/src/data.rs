@@ -518,6 +518,24 @@ impl Overlays {
         self.resolve_scaled(index, base, |value| value, 0, ONE)
     }
 
+    /// Resolves `base` scaled solely by positive enhancements `(1 + Σ enhance)`
+    /// across all channels, omitting impairments (used for damage-taken stats
+    /// on buffed constructions).
+    pub(crate) fn resolve_raised(&self, index: Index, base: i64) -> Result<i64> {
+        let enhance = [&self.unit, &self.skill, &self.buff]
+            .into_iter()
+            .filter_map(|overlay| overlay.aggregate(index))
+            .map(|aggregate| aggregate.enhance)
+            .sum::<i128>();
+        let scaled = i128::from(base) * (ONE + enhance) / ONE;
+        i64::try_from(scaled).map_err(|_| {
+            Error::new(format!(
+                "{} raised is outside the signed range",
+                index.name()
+            ))
+        })
+    }
+
     /// Resolves attack damage including per-kill scaling and the base damage
     /// reduction multiplier.
     ///

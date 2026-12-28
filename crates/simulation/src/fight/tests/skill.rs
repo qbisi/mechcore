@@ -1055,3 +1055,98 @@ fn rhino_backswing_remains_active_through_its_ninth_wait_update() {
         }
     }
 }
+
+#[test]
+fn magazine_reload_preserves_lock_refills_and_records_reloading_state() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
+    let catalog = crate::SimulationCatalog::test_mechabellum();
+    let original = mechcore_document::parse_yaml(
+        br"kind: layout
+round: 1
+seed: 7
+blue:
+  units:
+  - {name: fortress, index: 0, position: {x: 140, y: -30}}
+red:
+  units:
+  - {name: marksman, index: 0, position: {x: -140, y: -250}}
+  constructions:
+  - {name: rapid_fire_turret, index: 0, position: {x: -140, y: -60}}
+",
+    )
+    .unwrap();
+    let (_, layout) = crate::layout::compile_deployment(original, catalog, false).unwrap();
+    let mut simulation = Simulation::new_unprepared_with_catalog(&layout, catalog, 7).unwrap();
+    let turret_id = *simulation
+        .constructions
+        .active
+        .keys()
+        .next()
+        .expect("rapid_fire_turret registers an active construction");
+    let owner = FightActorRef::Building(turret_id);
+    let skill_ref = SkillRef::main(owner);
+    let fortress = unit_target(1);
+
+    // Exhaust the magazine while locked onto the fortress.
+    assert_eq!(simulation.skill(skill_ref).rounds, Some(10));
+    {
+        let skill = simulation.skill_mut(skill_ref);
+        skill.write_lock(Some(fortress));
+        skill.set_phase(FightSkillPhase::Attack);
+        for _ in 0..10 {
+            skill.fire_round();
+        }
+        assert_eq!(skill.rounds, Some(0));
+    }
+
+    // Next update enters `SkillState::Reloading` for 2.5s (50 logic ticks),
+    // preserving the lock and projecting `SkillMachineState::Reloading`.
+    let target_search_order = simulation.target_search_order();
+    assert!(
+        simulation
+            .update_skill(skill_ref, 10, &target_search_order, &mut Vec::new())
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        simulation.skill(skill_ref).state,
+        crate::fight::skill::SkillState::Reloading { finish_step: 60 }
+    );
+    assert_eq!(simulation.skill(skill_ref).lock_target, Some(fortress));
+    assert_eq!(
+        recorded_machine_state(&simulation.skill(skill_ref).state, 10, 0),
+        mechcore_mcfr::SkillMachineState::Reloading
+    );
+
+    // Mid-reload tick remains reloading and preserves the lock.
+    assert!(
+        simulation
+            .update_skill(skill_ref, 59, &target_search_order, &mut Vec::new())
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        simulation.skill(skill_ref).state,
+        crate::fight::skill::SkillState::Reloading { finish_step: 60 }
+    );
+    assert_eq!(simulation.skill(skill_ref).lock_target, Some(fortress));
+
+    // At `finish_step`, the magazine refills, state returns to `Idle`, lock is
+    // retained, and `search_target_time` resets.
+    assert!(
+        simulation
+            .update_skill(skill_ref, 60, &target_search_order, &mut Vec::new())
+            .unwrap()
+            .is_none()
+    );
+    let skill = simulation.skill(skill_ref);
+    assert_eq!(skill.rounds, Some(10));
+    assert_eq!(
+        skill.state,
+        crate::fight::skill::SkillState::Idle { ready_step: None }
+    );
+    assert_eq!(skill.lock_target, Some(fortress));
+    assert_eq!(skill.search_target_time, SEARCH_TARGET_RESET_TICKS);
+}

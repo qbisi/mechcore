@@ -40,6 +40,7 @@ mod attacker;
 mod buff;
 mod building_collide;
 mod building_damage;
+mod construction;
 mod control;
 mod damage;
 mod deploy;
@@ -524,6 +525,8 @@ struct Simulation {
     buffs: buff::BuffState,
     /// Map towers and tower-destruction debuff configuration.
     towers: tower::TowerSystem,
+    /// Deployed fortification structures (walls and armed turrets).
+    constructions: construction::ConstructionSystem,
     /// Runtime entity ID allocators.
     ids: Identities,
     /// Battle termination and settlement state.
@@ -585,6 +588,10 @@ impl Simulation {
         Self::new_unprepared_parts(layout, configs, towers, maps, catalog, seed)
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "wires all initial combat registries and subsystem state tables"
+    )]
     fn new_unprepared_parts(
         layout: &CompiledLayout,
         configs: &UnitConfigs,
@@ -603,17 +610,26 @@ impl Simulation {
                 ))
             })?;
         }
-        let mut actors = initialize_actors(layout, configs, &document, seed)?;
+        let (mut actors, record_positions) =
+            initialize_actors_with_record_positions(layout, configs, &document, seed)?;
         let super_deployment = super_deployment::SuperDeploymentSystem::enter(
             &mut actors,
             catalog.config.super_deployment,
         );
         let InitialBuildings {
             states: buildings,
+            unsearchable,
+            colliders,
+            passable_constructions,
             tower_losses,
+            tower_buffed_constructions,
+            construction_blocks,
+            construction_groups,
             building_exp,
-        } = initialize_buildings(towers, &layout.tower_levels)?;
-        let active_actors = deploy::prepare_actors(&actors);
+        } = initialize_buildings(towers, &layout.structures, &layout.tower_levels)?;
+        let active_constructions =
+            construction::initialize_constructions(&buildings, &layout.structures)?;
+        let active_actors = deploy::prepare_actors(&actors, &buildings);
         let initial_rvo_units = active_actors
             .iter()
             .filter_map(|actor| match *actor {
@@ -655,13 +671,24 @@ impl Simulation {
             target_quadtrees,
             mech_quadtrees,
             parallelism: crate::Parallelism::Serial,
-            rvo: RvoState::new(initial_rvo_units, map_crystals),
+            rvo: RvoState::new(
+                initial_rvo_units,
+                colliders,
+                passable_constructions,
+                map_crystals,
+            ),
             building_collisions,
             fallen_buildings: Vec::new(),
             buildings_query_alive,
             towers: tower::TowerSystem {
                 config: towers.clone(),
                 losses: tower_losses,
+            },
+            constructions: construction::ConstructionSystem {
+                active: active_constructions,
+                blocks: construction_blocks,
+                unsearchable,
+                tower_buffed: tower_buffed_constructions,
             },
             buffs: buff::BuffState::default(),
             statistics: statistics::StatisticsSystem::default(),
@@ -671,12 +698,17 @@ impl Simulation {
             search_scratch: SearchScratch::default(),
             prepared_search_cache: PreparedSearchCache::default(),
         };
-        simulation.seed_identities();
-        simulation.seed_statistics();
+        simulation.seed_identities(layout);
+        simulation.seed_statistics(&construction_groups);
         simulation.seed_experience()?;
         simulation.start_side_streams(layout.round);
         simulation.deploy_attack_intervals()?;
         simulation.refresh_opponent_actor_lists();
+        simulation.face_constructions_at_fight_start(
+            &layout.legacy,
+            &layout.delivered,
+            &record_positions,
+        );
         simulation.snapshot_search_ranges(false);
         Ok(simulation)
     }
@@ -823,7 +855,7 @@ impl Simulation {
                 .iter()
                 .filter(|building| building_alive(building))
                 .map(|building| BuildingState {
-                    skill: None,
+                    skill: self.building_skill(building.building_id),
                     ..building.clone()
                 })
                 .collect(),
@@ -847,7 +879,7 @@ impl Simulation {
             .filter(|actor| actor.alive())
             .map(|actor| actor.placement.team)
             .collect::<BTreeSet<_>>();
-        let settled = self
+        let mut settled = self
             .actors
             .values()
             .filter(|actor| {
@@ -870,6 +902,15 @@ impl Simulation {
                 )
             })
             .collect::<Vec<_>>();
+        if alive_teams.len() < 2 {
+            settled.extend(self.constructions.active.keys().filter_map(|&id| {
+                let owner = FightActorRef::Building(id);
+                self.fight_actor_is_alive(owner).then(|| {
+                    let interval = self.attacker(owner).unwrap().attack_interval_q32;
+                    (owner, seconds_q32_to_steps(interval))
+                })
+            }));
+        }
         let refresh = |skill: &mut Skill, interval: u64| {
             let anchor = i64::try_from(step).unwrap_or(i64::MAX)
                 - i64::try_from(interval).unwrap_or(i64::MAX);
@@ -1032,7 +1073,31 @@ impl Simulation {
                     self.step_actor_buffs(actor_id, &mut events)?;
                 }
             }
-            // Future hook: armed construction updates and construction buffs.
+            // Step armed structures and structure buffs in ascending building ID order.
+            let building_ids = self
+                .buildings
+                .iter()
+                .filter(|building| {
+                    building.team_id == team_id
+                        && (self
+                            .constructions
+                            .active
+                            .contains_key(&building.building_id)
+                            || self
+                                .buffs
+                                .building_buffs
+                                .contains_key(&building.building_id))
+                })
+                .map(|building| building.building_id)
+                .collect::<BTreeSet<_>>();
+            for building_id in building_ids {
+                if self.constructions.active.contains_key(&building_id) {
+                    self.step_construction(building_id, step, &target_search_order, &mut events)?;
+                }
+                if self.ending.stop_step.is_none() {
+                    self.update_construction_buffs(building_id, &mut events)?;
+                }
+            }
         }
         let naturally_finished_before_projectiles = self.naturally_finished();
         self.step_projectiles(&mut events)?;
@@ -1120,13 +1185,21 @@ impl Simulation {
             queued_late_building_events = true;
             self.ending.torn_down_buildings.push(building.building_id);
         }
-        // Order torn-down buildings per team.
+        // Order torn-down buildings per team: towers first (`None`), then
+        // deployed structures in `active_actors` spatial order.
+        let order = |building_id: u64| {
+            self.active_actors
+                .iter()
+                .position(|&actor| actor == FightActorRef::Building(building_id))
+        };
         let mut falling = std::mem::take(&mut self.ending.torn_down_buildings);
         falling.sort_by_key(|&building_id| {
-            self.buildings
+            let team = self
+                .buildings
                 .iter()
                 .find(|building| building.building_id == building_id)
-                .map_or(0, |building| building.team_id)
+                .map_or(0, |building| building.team_id);
+            (team, order(building_id))
         });
         self.ending.torn_down_buildings = falling;
         if queued_late_building_events {
@@ -1180,6 +1253,10 @@ impl Simulation {
                         skill.set_phase(FightSkillPhase::Idle);
                     }
                 }
+            }
+            for construction in self.constructions.active.values_mut() {
+                construction.skills.main.drop_lock();
+                construction.skills.main.set_phase(FightSkillPhase::Idle);
             }
         }
         if !ready_to_finish {
@@ -1289,7 +1366,7 @@ impl Simulation {
                 if subject.kind == ObjectKind::Building =>
             {
                 (
-                    Vec::new(),
+                    self.construction_buffs_cleared(subject.id),
                     self.buffs
                         .tower_events
                         .remove(&subject.id)
@@ -1524,6 +1601,14 @@ fn building_radius(building: &BuildingState) -> i64 {
     q32_to_space_rounded(building.bounds_width / 2)
 }
 
+fn building_x(building: &BuildingState) -> i64 {
+    q32_to_space_rounded(building.position.x)
+}
+
+fn building_z(building: &BuildingState) -> i64 {
+    q32_to_space_rounded(building.position.z)
+}
+
 const fn unit_height(domain: UnitDomain) -> i64 {
     match domain {
         UnitDomain::Ground => 0,
@@ -1557,6 +1642,7 @@ fn recorded_machine_state(
         skill::SkillState::Prepare { .. } => SkillMachineState::Prepare,
         skill::SkillState::Attack(_) => SkillMachineState::Attack,
         skill::SkillState::Cooling { .. } => SkillMachineState::Cooling,
+        skill::SkillState::Reloading { .. } => SkillMachineState::Reloading,
     }
 }
 

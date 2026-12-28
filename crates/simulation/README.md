@@ -31,8 +31,9 @@ deterministic core kernel, and extensible combat subsystems:
   and unified `Attacker` owner view (`mech`, `attacker`), skill state machines
   and delivery pipelines (`skill/`, `projectile`, `sweep`, `control`,
   `underground`), single-pipeline damage resolution (`damage`), timed buff
-  channel and base tower rules (`buff`, `tower`), plus ordered tick-phase and
-  damage/lifecycle hook points where staged capabilities attach via side tables.
+  channel, base tower rules, and deployed fortification structures (`buff`,
+  `tower`, `construction`), plus ordered tick-phase and damage/lifecycle hook
+  points where staged capabilities attach via side tables.
 - **Optional Cargo features** (all opt-in, `default = []`): `archive` (enables
   on-disk MCFR archive output via `mechcore-mcfr/archive`) and `parallel`
   (enables deterministic Rayon worker parallelism without altering combat
