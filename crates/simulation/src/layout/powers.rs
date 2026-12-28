@@ -1,0 +1,461 @@
+//! Compilation and fail-closed validation of L1 battlefield powers
+//! (`battle_skills`) and standing airdrop shields.
+//!
+//! Reads [`mechcore_modpack::pack_rules::PowerSpec`] declarations from
+//! `ModPack` v2 `CompiledCatalog` by canonical slug without hardcoding any
+//! commercial power names or IDs. Unsupported power categories (`terrain`,
+//! `support`, `waypoint`, `deployment_action`) fail closed when referenced in
+//! a layout.
+
+use std::collections::BTreeMap;
+
+use mechcore_document::{BattleSkill, CompiledCatalog, Position};
+use mechcore_mcfr::QVec3;
+use mechcore_modpack::{
+    fixed::Q32_ONE,
+    pack_rules::{self as pr, BattleSkillShapeSpec, PowerEffectSpec, decimal_to_q32_trunc},
+};
+
+use crate::{Error, Result, modifier::CompiledBuff, rules::SPACE_UNITS_PER_METER_SCALE};
+
+/// Compiled spatial shape of a battlefield power's sub-effects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CompiledPowerShape {
+    /// Single-point or repeated circular area (`radius` in Q32.32 and space units).
+    Circle { radius_q32: i64, radius_space: i64 },
+    /// Randomly scattered circular sub-effects inside `outer_radius - radius`.
+    RandomCircle {
+        outer_radius_q32: i64,
+        sub_radius_q32: i64,
+        sub_radius_space: i64,
+    },
+    /// Evenly spaced circular sub-effects along a two-point line segment.
+    Line {
+        sub_radius_q32: i64,
+        sub_radius_space: i64,
+    },
+}
+
+impl CompiledPowerShape {
+    #[inline]
+    pub(crate) const fn sub_radius_q32(self) -> i64 {
+        match self {
+            Self::Circle { radius_q32, .. }
+            | Self::RandomCircle {
+                sub_radius_q32: radius_q32,
+                ..
+            }
+            | Self::Line {
+                sub_radius_q32: radius_q32,
+                ..
+            } => radius_q32,
+        }
+    }
+
+    #[inline]
+    pub(crate) const fn sub_radius_space(self) -> i64 {
+        match self {
+            Self::Circle { radius_space, .. }
+            | Self::RandomCircle {
+                sub_radius_space: radius_space,
+                ..
+            }
+            | Self::Line {
+                sub_radius_space: radius_space,
+                ..
+            } => radius_space,
+        }
+    }
+}
+
+/// Compiled runtime effect payload for one supported battlefield power.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CompiledPowerEffect {
+    Damage {
+        damage: i64,
+        count: u32,
+        start_time_q32: i64,
+        move_speed_q32: i64,
+        move_time_q32: i64,
+        interval_q32: i64,
+        crosses_shields: bool,
+        direct_hit: bool,
+        buff: Option<CompiledBuff>,
+    },
+    Buff {
+        shield_damage: i64,
+        start_time_q32: i64,
+        move_speed_q32: i64,
+        move_time_q32: i64,
+        buff: CompiledBuff,
+    },
+    Shield {
+        energy: i64,
+        start_time_q32: i64,
+        move_speed_q32: i64,
+        move_time_q32: i64,
+    },
+}
+
+#[derive(Debug, Clone)]
+enum CatalogPowerEntry {
+    Supported {
+        shape: CompiledPowerShape,
+        effect: Box<CompiledPowerEffect>,
+    },
+    Unsupported {
+        category: &'static str,
+    },
+}
+
+/// One released battlefield power compiled into world-space Q32.32 coordinates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CompiledBattleSkill {
+    pub(crate) team: u32,
+    pub(crate) layout_ordinal: u32,
+    pub(crate) name: String,
+    pub(crate) skill_type_id: u32,
+    pub(crate) positions: Vec<QVec3>,
+    pub(crate) shape: CompiledPowerShape,
+    pub(crate) effect: CompiledPowerEffect,
+}
+
+/// One prior-round standing battlefield power shield compiled into world space.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CompiledStandingShield {
+    pub(crate) team: u32,
+    pub(crate) layout_ordinal: u32,
+    pub(crate) x_q32: i64,
+    pub(crate) z_q32: i64,
+    pub(crate) energy: i64,
+    pub(crate) radius_q32: i64,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct StandingShieldTemplate {
+    energy: i64,
+    radius_q32: i64,
+}
+
+/// Compiled catalog of battlefield powers keyed by canonical slug.
+#[derive(Debug, Clone)]
+pub(crate) struct PowerConfigs {
+    specs: BTreeMap<String, CatalogPowerEntry>,
+    standing_shield: Option<StandingShieldTemplate>,
+}
+
+impl PowerConfigs {
+    /// Compiles every [`pr::PowerSpec`] declared in `doc.rules.powers`.
+    ///
+    /// Supported categories (`damage`, `buff`, `shield`) are quantized and
+    /// validated eagerly; unsupported categories (`terrain`, `support`,
+    /// `waypoint`, `deployment_action`) are recorded so layouts referencing
+    /// them fail closed by name and category.
+    ///
+    /// # Errors
+    ///
+    /// Fails closed if any supported power violates numeric, shape, or buff
+    /// compilation invariants.
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn from_document(doc: &CompiledCatalog) -> Result<Self> {
+        let mut specs = BTreeMap::new();
+        let mut standing_shield = None;
+        let standing_shield_slug = doc.standing_shield_skill_name();
+
+        for (slug, spec) in &doc.rules.powers {
+            let entry = match &spec.effect {
+                PowerEffectSpec::Damage {
+                    damage,
+                    count,
+                    start_time,
+                    move_speed,
+                    move_time,
+                    interval,
+                    crosses_shields,
+                    direct_hit,
+                    buff,
+                } => {
+                    let shape = compile_shape(slug, spec.deployment)?;
+                    if *damage <= 0 || i32::try_from(*damage).is_err() {
+                        return Err(Error::new(format!(
+                            "power {slug:?} damage {damage} must be in 1..=i32::MAX"
+                        )));
+                    }
+                    if *count == 0 || *count > pr::MAX_POWER_SUB_EFFECT_COUNT {
+                        return Err(Error::new(format!(
+                            "power {slug:?} count {count} must be in 1..={}",
+                            pr::MAX_POWER_SUB_EFFECT_COUNT
+                        )));
+                    }
+                    let start_time_q32 = quantize_nonneg(slug, "start_time", *start_time)?;
+                    let move_speed_q32 = quantize_nonneg(slug, "move_speed", *move_speed)?;
+                    let move_time_q32 = quantize_nonneg(slug, "move_time", *move_time)?;
+                    let interval_q32 = quantize_nonneg(slug, "interval", *interval)?;
+                    let compiled_buff = buff
+                        .as_ref()
+                        .map(|b| {
+                            CompiledBuff::compile(b, doc)
+                                .map_err(|e| Error::new(format!("power {slug:?}: {e}")))
+                        })
+                        .transpose()?;
+                    CatalogPowerEntry::Supported {
+                        shape,
+                        effect: Box::new(CompiledPowerEffect::Damage {
+                            damage: *damage,
+                            count: *count,
+                            start_time_q32,
+                            move_speed_q32,
+                            move_time_q32,
+                            interval_q32,
+                            crosses_shields: *crosses_shields,
+                            direct_hit: *direct_hit,
+                            buff: compiled_buff,
+                        }),
+                    }
+                }
+                PowerEffectSpec::Buff {
+                    shield_damage,
+                    start_time,
+                    move_speed,
+                    move_time,
+                    buff,
+                } => {
+                    let shape = compile_shape(slug, spec.deployment)?;
+                    if *shield_damage < 0 || i32::try_from(*shield_damage).is_err() {
+                        return Err(Error::new(format!(
+                            "power {slug:?} shield_damage {shield_damage} must be in 0..=i32::MAX"
+                        )));
+                    }
+                    let start_time_q32 = quantize_nonneg(slug, "start_time", *start_time)?;
+                    let move_speed_q32 = quantize_nonneg(slug, "move_speed", *move_speed)?;
+                    let move_time_q32 = quantize_nonneg(slug, "move_time", *move_time)?;
+                    let compiled_buff = CompiledBuff::compile(buff, doc)
+                        .map_err(|e| Error::new(format!("power {slug:?}: {e}")))?;
+                    CatalogPowerEntry::Supported {
+                        shape,
+                        effect: Box::new(CompiledPowerEffect::Buff {
+                            shield_damage: *shield_damage,
+                            start_time_q32,
+                            move_speed_q32,
+                            move_time_q32,
+                            buff: compiled_buff,
+                        }),
+                    }
+                }
+                PowerEffectSpec::Shield {
+                    energy,
+                    start_time,
+                    move_speed,
+                    move_time,
+                } => {
+                    let shape = compile_shape(slug, spec.deployment)?;
+                    if *energy <= 0 || i32::try_from(*energy).is_err() {
+                        return Err(Error::new(format!(
+                            "power {slug:?} shield energy {energy} must be in 1..=i32::MAX"
+                        )));
+                    }
+                    let start_time_q32 = quantize_nonneg(slug, "start_time", *start_time)?;
+                    let move_speed_q32 = quantize_nonneg(slug, "move_speed", *move_speed)?;
+                    let move_time_q32 = quantize_nonneg(slug, "move_time", *move_time)?;
+                    if *slug == standing_shield_slug || standing_shield.is_none() {
+                        standing_shield = Some(StandingShieldTemplate {
+                            energy: *energy,
+                            radius_q32: shape.sub_radius_q32(),
+                        });
+                    }
+                    CatalogPowerEntry::Supported {
+                        shape,
+                        effect: Box::new(CompiledPowerEffect::Shield {
+                            energy: *energy,
+                            start_time_q32,
+                            move_speed_q32,
+                            move_time_q32,
+                        }),
+                    }
+                }
+                PowerEffectSpec::Terrain { .. } => CatalogPowerEntry::Unsupported {
+                    category: "terrain",
+                },
+                PowerEffectSpec::Support { .. } => CatalogPowerEntry::Unsupported {
+                    category: "support",
+                },
+                PowerEffectSpec::Waypoint => CatalogPowerEntry::Unsupported {
+                    category: "waypoint",
+                },
+                PowerEffectSpec::DeploymentAction { .. } => CatalogPowerEntry::Unsupported {
+                    category: "deployment_action",
+                },
+            };
+            specs.insert(slug.clone(), entry);
+        }
+
+        Ok(Self {
+            specs,
+            standing_shield,
+        })
+    }
+
+    /// Compiles one validated [`BattleSkill`] release into world coordinates.
+    ///
+    /// # Errors
+    ///
+    /// Fails closed if the power slug is unknown, belongs to an unsupported
+    /// category, has an invalid position count for its shape, or carries a
+    /// non-positive `commander_skill_id`.
+    pub(crate) fn compile_battle_skill(
+        &self,
+        team: u32,
+        layout_ordinal: usize,
+        skill: &BattleSkill,
+    ) -> Result<CompiledBattleSkill> {
+        let entry = self.specs.get(&skill.type_name).ok_or_else(|| {
+            Error::new(format!(
+                "battle skill {:?} is not in rules.powers",
+                skill.type_name
+            ))
+        })?;
+        let (shape, effect) = match entry {
+            CatalogPowerEntry::Supported { shape, effect } => (*shape, (**effect).clone()),
+            CatalogPowerEntry::Unsupported { category } => {
+                return Err(Error::new(format!(
+                    "battle skill {:?} ({category} power) is not enabled in this simulator stage",
+                    skill.type_name
+                )));
+            }
+        };
+        let expected_positions = match shape {
+            CompiledPowerShape::Circle { .. } | CompiledPowerShape::RandomCircle { .. } => 1,
+            CompiledPowerShape::Line { .. } => 2,
+        };
+        if skill.positions.len() != expected_positions {
+            return Err(Error::new(format!(
+                "battle skill {:?} expects {expected_positions} position(s), got {}",
+                skill.type_name,
+                skill.positions.len()
+            )));
+        }
+        let skill_type_id = u32::try_from(skill.commander_skill_id).map_err(|_| {
+            Error::new(format!(
+                "battle skill {:?} has invalid skill_type_id {}",
+                skill.type_name, skill.commander_skill_id
+            ))
+        })?;
+        let layout_ordinal = u32::try_from(layout_ordinal)
+            .map_err(|_| Error::new("battle skill layout ordinal exceeds u32"))?;
+        let positions = skill
+            .positions
+            .iter()
+            .map(|&pos| world_position_qvec3(pos, team))
+            .collect();
+        Ok(CompiledBattleSkill {
+            team,
+            layout_ordinal,
+            name: skill.type_name.clone(),
+            skill_type_id,
+            positions,
+            shape,
+            effect,
+        })
+    }
+
+    /// Compiles one standing battlefield shield (`SidePlan.standing_shields`)
+    /// into world coordinates using the catalog's shield power specification.
+    ///
+    /// # Errors
+    ///
+    /// Fails closed if the active pack declares no shield power.
+    pub(crate) fn compile_standing_shield(
+        &self,
+        team: u32,
+        layout_ordinal: usize,
+        position: Position,
+    ) -> Result<CompiledStandingShield> {
+        let template = self.standing_shield.ok_or_else(|| {
+            Error::new("standing shield cannot compile: pack declares no shield power")
+        })?;
+        let layout_ordinal = u32::try_from(layout_ordinal)
+            .map_err(|_| Error::new("standing shield layout ordinal exceeds u32"))?;
+        let pos = world_position_qvec3(position, team);
+        Ok(CompiledStandingShield {
+            team,
+            layout_ordinal,
+            x_q32: pos.x,
+            z_q32: pos.z,
+            energy: template.energy,
+            radius_q32: template.radius_q32,
+        })
+    }
+}
+
+fn world_position_qvec3(position: Position, team: u32) -> QVec3 {
+    let (local_x, local_z) = (i64::from(position.x), i64::from(position.y));
+    let (world_x, world_z) = if team == 0 {
+        (local_x, local_z)
+    } else {
+        (-local_x, -local_z)
+    };
+    QVec3 {
+        x: world_x.saturating_mul(Q32_ONE),
+        y: 0,
+        z: world_z.saturating_mul(Q32_ONE),
+    }
+}
+
+fn quantize_nonneg(slug: &str, field: &str, value: f64) -> Result<i64> {
+    if !value.is_finite() || value < 0.0 {
+        return Err(Error::new(format!(
+            "power {slug:?}.{field} must be finite and >= 0"
+        )));
+    }
+    decimal_to_q32_trunc(value).map_err(|e| Error::new(format!("power {slug:?}.{field}: {e}")))
+}
+
+fn compile_shape(
+    slug: &str,
+    deployment: Option<pr::BattleSkillDeploymentSpec>,
+) -> Result<CompiledPowerShape> {
+    let dep = deployment
+        .ok_or_else(|| Error::new(format!("power {slug:?} is missing deployment shape")))?;
+    match dep.shape {
+        BattleSkillShapeSpec::Circle { radius } => {
+            if radius <= 0 {
+                return Err(Error::new(format!(
+                    "power {slug:?} circle radius must be positive"
+                )));
+            }
+            Ok(CompiledPowerShape::Circle {
+                radius_q32: radius.saturating_mul(Q32_ONE),
+                radius_space: radius.saturating_mul(SPACE_UNITS_PER_METER_SCALE),
+            })
+        }
+        BattleSkillShapeSpec::RandomCircle {
+            outer_radius,
+            radius,
+        } => {
+            if radius <= 0 || outer_radius <= radius {
+                return Err(Error::new(format!(
+                    "power {slug:?} random_circle requires 0 < radius < outer_radius"
+                )));
+            }
+            Ok(CompiledPowerShape::RandomCircle {
+                outer_radius_q32: outer_radius.saturating_mul(Q32_ONE),
+                sub_radius_q32: radius.saturating_mul(Q32_ONE),
+                sub_radius_space: radius.saturating_mul(SPACE_UNITS_PER_METER_SCALE),
+            })
+        }
+        BattleSkillShapeSpec::Line { width, length } => {
+            if width <= 0 || length <= 0 {
+                return Err(Error::new(format!(
+                    "power {slug:?} line width and length must be positive"
+                )));
+            }
+            Ok(CompiledPowerShape::Line {
+                sub_radius_q32: width.saturating_mul(Q32_ONE),
+                sub_radius_space: width.saturating_mul(SPACE_UNITS_PER_METER_SCALE),
+            })
+        }
+        BattleSkillShapeSpec::Path { .. } => Err(Error::new(format!(
+            "power {slug:?} path shape is not enabled in this simulator stage"
+        ))),
+    }
+}

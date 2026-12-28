@@ -40,7 +40,8 @@ deterministic core kernel, and extensible combat subsystems:
   contraptions and unit interception groups (`interceptor`), battlefield shield
   contraptions, carried/regenerating dome barriers, temporary spawned shields,
   and personal energy shields (`shield`), circular buff-zone terrains
-  (`terrain`), and delayed flank/ambush arrival state (`arrival`).
+  (`terrain`), battlefield powers (`power`), and delayed flank/ambush arrival
+  state (`arrival`).
 - **L1/L3 pluggable side-tables & declarative rules** (`fight/systems/`):
   timed/stacking buff, immunity, periodic aura, and global EMP sweep subsystem
   (`buff`), stationary siege stances (`siege`), proximity squad links

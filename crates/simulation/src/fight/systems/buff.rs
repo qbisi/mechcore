@@ -681,7 +681,7 @@ impl Simulation {
         ) {
             return Ok(());
         }
-        if row.debuff && self.unit_is_invincible(actor_id) {
+        if row.debuff && !row.is_tower_loss && self.unit_is_invincible(actor_id) {
             return Ok(());
         }
         let (running, added, regular_written) = {
@@ -691,6 +691,7 @@ impl Simulation {
                 .expect("actor identity is stable");
             add_buff(&mut actor.buffs, row, source, team)
         };
+        let mut post_emp_events = Vec::new();
         if added {
             if let Some(st) = row.stacking
                 && matches!(
@@ -720,7 +721,7 @@ impl Simulation {
                 }
             }
             if row.disable_technology {
-                self.sync_unit_emp_state(actor_id, events)?;
+                self.sync_unit_emp_state(actor_id, events, &mut post_emp_events)?;
             }
             if row.disable_recover {
                 self.sync_unit_recover_disabled(actor_id);
@@ -758,6 +759,7 @@ impl Simulation {
         let mut application = buff_applied(ObjectRef::new(ObjectKind::Unit, actor_id), &running);
         application.source = source;
         events.push(application);
+        events.extend(post_emp_events);
         Ok(())
     }
 
@@ -778,6 +780,7 @@ impl Simulation {
         &mut self,
         actor_id: u64,
         events: &mut Vec<Event>,
+        post_events: &mut Vec<Event>,
     ) -> Result<()> {
         let was_disabled = self.is_tech_disabled(actor_id);
         let now_disabled = self
@@ -787,6 +790,16 @@ impl Simulation {
         if now_disabled == was_disabled {
             return Ok(());
         }
+        let is_projectile_attacker = self
+            .actors
+            .get(&actor_id)
+            .is_some_and(|actor| actor.skills.main.kind == super::SkillKind::Projectile);
+        let prev_projectile_count = is_projectile_attacker
+            .then(|| {
+                self.attacker(FightActorRef::Unit(actor_id))
+                    .map(|attacker| attacker.projectile_count())
+            })
+            .flatten();
         self.damage_rules.set_tech_disabled(actor_id, now_disabled);
 
         // 1. Clear self-applied buffs flagged `clear_on_emp` when disabling.
@@ -883,6 +896,8 @@ impl Simulation {
             self.on_squad_link_tech_disabled(actor_id)?;
             self.on_interceptor_tech_disabled(actor_id);
             self.on_siege_tech_disabled(actor_id);
+        } else {
+            self.on_squad_link_tech_enabled(actor_id)?;
         }
         self.on_periodic_buff_sources_tech_disabled(actor_id, now_disabled);
         self.prune_move_tracker_if_unused(actor_id);
@@ -899,6 +914,97 @@ impl Simulation {
         }
         if self.buffs.emp_tech_units.contains(&actor_id) {
             self.refresh_skill_attack_intervals_for_emp(actor_id);
+        }
+        let next_projectile_count = is_projectile_attacker
+            .then(|| {
+                self.attacker(FightActorRef::Unit(actor_id))
+                    .map(|attacker| attacker.projectile_count())
+            })
+            .flatten();
+        if prev_projectile_count != next_projectile_count {
+            self.rebuild_projectile_bursts_for_count_change(actor_id, post_events)?;
+        }
+        Ok(())
+    }
+
+    /// Replaces every active projectile burst performer on `actor_id` (slot 0
+    /// and any grouped siblings) when EMP changes `projectile_count` mid-burst,
+    /// firing the rebuilt burst's initial shot without starting a new blow.
+    fn rebuild_projectile_bursts_for_count_change(
+        &mut self,
+        actor_id: u64,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
+        if !self.actors.get(&actor_id).is_some_and(Actor::alive) {
+            return Ok(());
+        }
+        let owner = FightActorRef::Unit(actor_id);
+        let skill_ref = super::SkillRef::main(owner);
+        if self.skill(skill_ref).kind != super::SkillKind::Projectile {
+            return Ok(());
+        }
+        let step = self.step_now;
+        let slot_count = self.skill(skill_ref).group_size().max(1);
+        let standalone = self.skill(skill_ref).standalone();
+        for slot in 0..slot_count {
+            let slot_target = {
+                let slot_skill = self.skill(skill_ref).group_skill(slot);
+                if slot_skill.performer.done() {
+                    continue;
+                }
+                slot_skill.attack_target().or_else(|| {
+                    slot_skill.performer.pending().first().map(|pending| {
+                        if pending.target_kind == ObjectKind::Building {
+                            FightActorRef::Building(pending.target)
+                        } else {
+                            FightActorRef::Unit(pending.target)
+                        }
+                    })
+                })
+            };
+            let Some(target) = slot_target else {
+                continue;
+            };
+            if self.fight_actor(target).is_none() {
+                continue;
+            }
+            if slot == 0 {
+                self.skill_mut(skill_ref).performer.stop();
+                self.start_projectile_burst(skill_ref, target, step, events)?;
+                self.finish_attacking(skill_ref);
+            } else {
+                self.skill_mut(skill_ref).sibling_mut(slot).performer.stop();
+                if standalone {
+                    self.release_standalone_projectile(actor_id, slot, target, step, events)?;
+                } else {
+                    match target {
+                        FightActorRef::Unit(target_id) => {
+                            self.release_projectile(skill_ref, target_id, slot, slot, events)?;
+                        }
+                        FightActorRef::Building(building_id) => {
+                            if let Some(radius) = self
+                                .buildings
+                                .iter()
+                                .find(|b| b.building_id == building_id)
+                                .map(super::building_radius)
+                            {
+                                let aimed = self.attack_position(owner, slot, target, 0, true)?;
+                                self.release_projectile_to(
+                                    skill_ref,
+                                    ObjectKind::Building,
+                                    building_id,
+                                    aimed,
+                                    radius,
+                                    slot,
+                                    slot,
+                                    events,
+                                )?;
+                            }
+                        }
+                    }
+                }
+                self.finish_group_slot_attacking(skill_ref, slot);
+            }
         }
         Ok(())
     }
@@ -1419,7 +1525,9 @@ impl Simulation {
             self.sync_unit_recover_disabled(actor_id);
         }
         if removed_emp {
-            self.sync_unit_emp_state(actor_id, events)?;
+            let mut post_emp_events = Vec::new();
+            self.sync_unit_emp_state(actor_id, events, &mut post_emp_events)?;
+            events.extend(post_emp_events);
         }
         if removed {
             self.prune_move_tracker_if_unused(actor_id);
@@ -1602,7 +1710,9 @@ impl Simulation {
                     self.sync_unit_recover_disabled(actor_id);
                 }
                 if had_emp {
-                    self.sync_unit_emp_state(actor_id, events)?;
+                    let mut post_emp_events = Vec::new();
+                    self.sync_unit_emp_state(actor_id, events, &mut post_emp_events)?;
+                    events.extend(post_emp_events);
                 }
                 if has_buffs {
                     self.actors
@@ -1668,7 +1778,8 @@ impl Simulation {
         }
         if had_emp {
             let mut ignored = Vec::new();
-            self.sync_unit_emp_state(actor_id, &mut ignored)?;
+            let mut post_ignored = Vec::new();
+            self.sync_unit_emp_state(actor_id, &mut ignored, &mut post_ignored)?;
         }
         self.actors
             .get_mut(&actor_id)
@@ -1763,7 +1874,9 @@ impl Simulation {
                     self.sync_unit_recover_disabled(actor_id);
                 }
                 if buff.disable_technology {
-                    self.sync_unit_emp_state(actor_id, events)?;
+                    let mut post_emp_events = Vec::new();
+                    self.sync_unit_emp_state(actor_id, events, &mut post_emp_events)?;
+                    events.extend(post_emp_events);
                 }
                 self.prune_move_tracker_if_unused(actor_id);
                 self.actors
@@ -2040,7 +2153,8 @@ mod tests {
         pack_rules::{
             BuffDuration, BuffImmunityEffect, BuffSpec, BuffStackingSpec, BuffTargetScope,
             BuffTerrainSpec, BuffTriggerEffect, BuffTriggerKind, Effect, EquipmentSpec,
-            ScalarOrByLevel, SiegeModeEffect, StatModifiersEffect, TechSpec, TerrainKind,
+            ScalarOrByLevel, SiegeModeEffect, SquadLinkEffect, SquadLinkMode, StatModifiersEffect,
+            TechSpec, TerrainKind,
         },
     };
 
@@ -3187,5 +3301,175 @@ red:
         }
         assert_eq!(sim.actors[&blue_id].buffs.len(), 0);
         assert!(!sim.buffs.move_trackers.contains_key(&blue_id));
+    }
+
+    #[test]
+    fn tower_loss_debuff_bypasses_invincible_while_normal_debuffs_do_not() {
+        let pack = reference_pack().clone();
+        let catalog = SimulationCatalog::from_pack(&pack).expect("compile pack");
+        let yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]
+red:
+  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]
+";
+        let mut sim = build_sim(&catalog, yaml);
+        let blue_id = sim
+            .actors
+            .values()
+            .find(|a| a.placement.team == 0)
+            .unwrap()
+            .placement
+            .unit_id;
+        let mut events = Vec::new();
+        // Apply an invincible buff.
+        let mut inv = BuffRow::from_spec(
+            crate::rules::BuffSpec {
+                id: 9001,
+                divide: 0,
+                additive: false,
+            },
+            100,
+            Vec::new(),
+        );
+        inv.invincible = true;
+        sim.write_buff(blue_id, None, 0, &inv, &mut events).unwrap();
+        assert!(sim.unit_is_invincible(blue_id));
+
+        // Normal debuff is blocked by invincible.
+        let mut normal_debuff = BuffRow::from_spec(
+            crate::rules::BuffSpec {
+                id: 9002,
+                divide: 0,
+                additive: false,
+            },
+            40,
+            Vec::new(),
+        );
+        normal_debuff.debuff = true;
+        sim.write_buff(blue_id, None, 1, &normal_debuff, &mut events)
+            .unwrap();
+        assert!(
+            sim.actors[&blue_id].buffs.iter().all(|b| b.buff_id != 9002),
+            "normal debuff must be blocked while invincible"
+        );
+
+        // Tower-loss debuff bypasses invincible.
+        let mut tower_debuff = BuffRow::from_spec(
+            crate::rules::BuffSpec {
+                id: 2,
+                divide: 0,
+                additive: false,
+            },
+            100,
+            Vec::new(),
+        );
+        tower_debuff.debuff = true;
+        tower_debuff.is_tower_loss = true;
+        sim.write_buff(blue_id, None, 0, &tower_debuff, &mut events)
+            .unwrap();
+        assert!(
+            sim.actors[&blue_id].buffs.iter().any(|b| b.buff_id == 2),
+            "tower-loss debuff must bypass invincible"
+        );
+    }
+
+    #[test]
+    fn emp_expiry_immediately_relinks_squad_links_on_same_tick() {
+        let mut pack = reference_pack().clone();
+        let rules = std::sync::Arc::make_mut(&mut pack.rules);
+        let guardian = rules.units.get_mut("guardian").unwrap();
+        guardian.technologies.insert(
+            "tech_scale_link".to_owned(),
+            TechSpec {
+                supply: 100,
+                emp_immune: false,
+                deferred: false,
+                init_order: None,
+                effects: vec![Effect::SquadLink(SquadLinkEffect {
+                    link_distance: 80.0,
+                    max_group_size: Some(4),
+                    mode: SquadLinkMode::ScaleDamage {
+                        damage_rate_per_link: 0.8,
+                    },
+                })],
+            },
+        );
+        guardian.technologies.insert(
+            "tech_emp".to_owned(),
+            TechSpec {
+                supply: 100,
+                emp_immune: false,
+                deferred: false,
+                init_order: None,
+                effects: vec![Effect::BuffTrigger(BuffTriggerEffect {
+                    trigger: BuffTriggerKind::OnHit,
+                    target: BuffTargetScope::Enemies,
+                    filter: None,
+                    probability: 1.0,
+                    range: None,
+                    include_target_radius: false,
+                    delay: 0.0,
+                    interval: 0.0,
+                    continuous: false,
+                    queued: false,
+                    buff: emp_buff_spec("emp_relink_test", 0.1, 0.0),
+                    spawn_terrain: None,
+                })],
+            },
+        );
+        let catalog = SimulationCatalog::from_pack(&pack).expect("compile pack");
+        let yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs: {guardian: [tech_scale_link]}
+  units:
+  - {name: guardian, index: 0, position: {x: 0, y: -50}}
+  - {name: guardian, index: 1, position: {x: 40, y: -50}}
+red:
+  techs: {guardian: [tech_emp]}
+  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]
+";
+        let mut sim = build_sim(&catalog, yaml);
+        let blues: Vec<u64> = sim
+            .actors
+            .values()
+            .filter(|a| a.placement.team == 0)
+            .map(|a| a.placement.unit_id)
+            .collect();
+        let linked_dmg = sim.actors[&blues[0]]
+            .stats
+            .attack_damage_against(crate::rules::UnitDomain::Ground);
+        let emp = CompiledBuff::compile(
+            &emp_buff_spec("emp_relink_test", 0.1, 0.0),
+            &catalog.document,
+        )
+        .unwrap();
+        let mut events = Vec::new();
+        for &id in &blues {
+            sim.try_apply_compiled_buff(id, None, 1, &emp, Q32_ONE, &mut events)
+                .unwrap();
+        }
+        let unlinked_dmg = sim.actors[&blues[0]]
+            .stats
+            .attack_damage_against(crate::rules::UnitDomain::Ground);
+        assert!(unlinked_dmg < linked_dmg);
+
+        // Expire EMP on both guardians in the same tick (`0.1s` = 2 ticks).
+        for _ in 0..2 {
+            for &id in &blues {
+                sim.update_buffs(id, &mut events).unwrap();
+            }
+        }
+        assert_eq!(
+            sim.actors[&blues[0]]
+                .stats
+                .attack_damage_against(crate::rules::UnitDomain::Ground),
+            linked_dmg,
+            "squad link must relink immediately on the tick EMP expires"
+        );
     }
 }

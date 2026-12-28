@@ -489,6 +489,9 @@ impl PackRules {
                     "power {slug:?} requires `deployment` for non-deployment_action effect"
                 ));
             }
+            if let Some(deployment) = &power.deployment {
+                deployment.validate(&format!("power {slug}"))?;
+            }
             power.effect.validate(self, &format!("power {slug}"))?;
         }
 
@@ -3082,12 +3085,122 @@ fn is_zero_i64(v: &i64) -> bool {
     *v == 0
 }
 
+/// Maximum number of sub-effects allowed for a single battlefield power.
+pub const MAX_POWER_SUB_EFFECT_COUNT: u32 = 1024;
+
+impl BattleSkillDeploymentSpec {
+    fn validate(&self, who: &str) -> Result<(), String> {
+        if self.positions == 0 {
+            return Err(format!("{who}: deployment.positions must be > 0"));
+        }
+        match self.shape {
+            BattleSkillShapeSpec::Circle { radius } => {
+                if radius <= 0 {
+                    return Err(format!("{who}: deployment circle radius must be > 0"));
+                }
+            }
+            BattleSkillShapeSpec::RandomCircle {
+                outer_radius,
+                radius,
+            } => {
+                if radius <= 0 || outer_radius <= radius {
+                    return Err(format!(
+                        "{who}: deployment random_circle requires 0 < radius < outer_radius"
+                    ));
+                }
+            }
+            BattleSkillShapeSpec::Line { width, length } => {
+                if width <= 0 || length <= 0 {
+                    return Err(format!(
+                        "{who}: deployment line width and length must be > 0"
+                    ));
+                }
+            }
+            BattleSkillShapeSpec::Path { width, max_segment } => {
+                if width <= 0 || max_segment <= 0 {
+                    return Err(format!(
+                        "{who}: deployment path width and max_segment must be > 0"
+                    ));
+                }
+            }
+        }
+        if let Some(radius) = self.tower_exclusion_radius
+            && radius < 0
+        {
+            return Err(format!(
+                "{who}: deployment.tower_exclusion_radius must be >= 0"
+            ));
+        }
+        Ok(())
+    }
+}
+
 impl PowerEffectSpec {
     fn validate(&self, rules: &PackRules, who: &str) -> Result<(), String> {
+        let validate_nonneg_q32 = |field: &str, v: f64| -> Result<(), String> {
+            validate_finite_f64(field, v).map_err(|e| format!("{who}: {e}"))?;
+            if v < 0.0 {
+                return Err(format!("{who}: {field} must be >= 0"));
+            }
+            decimal_to_q32_trunc(v).map_err(|e| format!("{who}.{field}: {e}"))?;
+            Ok(())
+        };
         match self {
-            Self::Damage { buff: Some(b), .. }
-            | Self::Terrain { buff: Some(b), .. }
-            | Self::Buff { buff: b, .. } => b.validate(who)?,
+            Self::Damage {
+                damage,
+                count,
+                start_time,
+                move_speed,
+                move_time,
+                interval,
+                buff,
+                ..
+            } => {
+                if *damage <= 0 || i32::try_from(*damage).is_err() {
+                    return Err(format!("{who}: damage must be in 1..=i32::MAX"));
+                }
+                if *count == 0 || *count > MAX_POWER_SUB_EFFECT_COUNT {
+                    return Err(format!(
+                        "{who}: count must be in 1..={MAX_POWER_SUB_EFFECT_COUNT}"
+                    ));
+                }
+                validate_nonneg_q32("start_time", *start_time)?;
+                validate_nonneg_q32("move_speed", *move_speed)?;
+                validate_nonneg_q32("move_time", *move_time)?;
+                validate_nonneg_q32("interval", *interval)?;
+                if let Some(b) = buff {
+                    b.validate(who)?;
+                }
+            }
+            Self::Buff {
+                shield_damage,
+                start_time,
+                move_speed,
+                move_time,
+                buff,
+            } => {
+                if *shield_damage < 0 || i32::try_from(*shield_damage).is_err() {
+                    return Err(format!("{who}: shield_damage must be in 0..=i32::MAX"));
+                }
+                validate_nonneg_q32("start_time", *start_time)?;
+                validate_nonneg_q32("move_speed", *move_speed)?;
+                validate_nonneg_q32("move_time", *move_time)?;
+                buff.validate(who)?;
+            }
+            Self::Shield {
+                energy,
+                start_time,
+                move_speed,
+                move_time,
+            } => {
+                if *energy <= 0 || i32::try_from(*energy).is_err() {
+                    return Err(format!("{who}: shield energy must be in 1..=i32::MAX"));
+                }
+                validate_nonneg_q32("start_time", *start_time)?;
+                validate_nonneg_q32("move_speed", *move_speed)?;
+                validate_nonneg_q32("move_time", *move_time)?;
+            }
+            Self::Terrain { buff: Some(b), .. } => b.validate(who)?,
             Self::Support { unit, .. } if !rules.units.contains_key(unit) => {
                 return Err(format!(
                     "{who}: support power references unknown unit {unit:?}"
@@ -4319,5 +4432,58 @@ mod tests {
         let emp = rules.collect_emp_buff_slugs();
         assert!(emp.contains("emp_hit"));
         assert!(!emp.contains("acid_pool"));
+    }
+
+    #[test]
+    fn power_spec_validation_enforces_bounds_fail_closed() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+        let pack = crate::ModPack::load(dir).expect("load reference pack");
+        let parse_power = |json: &str| -> PowerSpec {
+            serde_json::from_str(json).unwrap_or_else(|e| panic!("failed to parse {json}: {e}"))
+        };
+        let validate_power = |spec: &PowerSpec| -> std::result::Result<(), String> {
+            if let Some(dep) = &spec.deployment {
+                dep.validate("test_power")?;
+            }
+            spec.effect.validate(&pack.rules, "test_power")
+        };
+        let valid = [
+            r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":30},"map_rule":"overlap"},"effect":{"category":"damage","damage":1000,"count":1,"start_time":2,"move_speed":200,"move_time":1}}"#,
+            r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":2,"shape":{"type":"line","width":25,"length":100},"map_rule":"overlap"},"effect":{"category":"damage","damage":500,"count":3,"start_time":1,"interval":0.5,"crosses_shields":true,"direct_hit":true}}"#,
+            r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"random_circle","outer_radius":60,"radius":20},"map_rule":"overlap"},"effect":{"category":"damage","damage":400,"count":5,"start_time":1,"interval":0.2}}"#,
+            r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":40},"map_rule":"overlap"},"effect":{"category":"buff","shield_damage":5000,"start_time":1.5,"buff":{"slug":"emp_zone","duration":5,"debuff":true,"disable_technology":true}}}"#,
+            r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":70},"map_rule":"overlap"},"effect":{"category":"shield","energy":40000,"start_time":1,"move_speed":300,"move_time":1}}"#,
+        ];
+        for json in valid {
+            let spec = parse_power(json);
+            validate_power(&spec).unwrap_or_else(|e| panic!("should accept {json}: {e}"));
+        }
+
+        let invalid = [
+            // Non-positive or excessive damage / count / energy.
+            r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":30},"map_rule":"overlap"},"effect":{"category":"damage","damage":0,"count":1,"start_time":1}}"#,
+            r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":30},"map_rule":"overlap"},"effect":{"category":"damage","damage":100,"count":0,"start_time":1}}"#,
+            r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":30},"map_rule":"overlap"},"effect":{"category":"damage","damage":100,"count":1025,"start_time":1}}"#,
+            r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":70},"map_rule":"overlap"},"effect":{"category":"shield","energy":0,"start_time":1}}"#,
+            // Negative timing or shield_damage.
+            r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":30},"map_rule":"overlap"},"effect":{"category":"damage","damage":100,"count":1,"start_time":-0.5}}"#,
+            r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":30},"map_rule":"overlap"},"effect":{"category":"damage","damage":100,"count":1,"start_time":1,"move_speed":-1}}"#,
+            r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":30},"map_rule":"overlap"},"effect":{"category":"damage","damage":100,"count":1,"start_time":1,"interval":-0.1}}"#,
+            r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":30},"map_rule":"overlap"},"effect":{"category":"buff","shield_damage":-1,"start_time":1,"buff":{"slug":"emp_zone","duration":5,"debuff":true}}}"#,
+            // Invalid deployment shape dimensions & position counts.
+            r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":0,"shape":{"type":"circle","radius":30},"map_rule":"overlap"},"effect":{"category":"damage","damage":100,"count":1,"start_time":1}}"#,
+            r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":0},"map_rule":"overlap"},"effect":{"category":"damage","damage":100,"count":1,"start_time":1}}"#,
+            r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"random_circle","outer_radius":20,"radius":30},"map_rule":"overlap"},"effect":{"category":"damage","damage":100,"count":1,"start_time":1}}"#,
+            r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"random_circle","outer_radius":30,"radius":30},"map_rule":"overlap"},"effect":{"category":"damage","damage":100,"count":1,"start_time":1}}"#,
+            r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":2,"shape":{"type":"line","width":0,"length":100},"map_rule":"overlap"},"effect":{"category":"damage","damage":100,"count":1,"start_time":1}}"#,
+            r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":2,"shape":{"type":"line","width":20,"length":0},"map_rule":"overlap"},"effect":{"category":"damage","damage":100,"count":1,"start_time":1}}"#,
+        ];
+        for json in invalid {
+            let spec = parse_power(json);
+            assert!(
+                validate_power(&spec).is_err(),
+                "should reject invalid power {json}"
+            );
+        }
     }
 }

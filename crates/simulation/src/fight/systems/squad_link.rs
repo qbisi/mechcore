@@ -925,6 +925,21 @@ impl Simulation {
         self.sync_scale_damage_overlays()
     }
 
+    /// Re-evaluates squad-link groups on `unit_id`'s team immediately when EMP
+    /// expires so newly re-enabled links and `ScaleDamage` overlays apply on
+    /// the same tick.
+    pub(in crate::fight) fn on_squad_link_tech_enabled(&mut self, unit_id: u64) -> Result<()> {
+        if self.squad_links.is_empty()
+            || !self.squad_links.links_by_unit.contains_key(&unit_id)
+            || !self.actors.get(&unit_id).is_some_and(super::Actor::alive)
+        {
+            return Ok(());
+        }
+        let team = self.actors[&unit_id].placement.team;
+        self.update_team_squad_links(team);
+        self.sync_scale_damage_overlays()
+    }
+
     fn sync_scale_damage_overlays(&mut self) -> Result<()> {
         let mut desired: BTreeMap<u64, i64> = BTreeMap::new();
         for group in self.squad_links.groups.values() {

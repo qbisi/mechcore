@@ -172,10 +172,17 @@ pub(in crate::fight) enum Provider {
     Projectile,
     /// Direct skill hit, distinguishing melee vs. ranged skills.
     Skill { melee: bool },
+    /// Battlefield power (`battle_skill`) area hit.
+    BattleSkill {
+        /// Bypasses personal energy shields (`direct_hit` in `ModPack`).
+        direct_hit: bool,
+        /// Ignores battlefield dome shields (`crosses_shields` in `ModPack`).
+        crosses_shields: bool,
+    },
 }
 
 impl Provider {
-    /// Returns whether this hit counts as ranged/remote for future remote
+    /// Returns whether this hit counts as ranged/remote for remote
     /// damage-reduction modifiers.
     const fn remote(self) -> bool {
         matches!(self, Self::Projectile | Self::Skill { melee: false })
@@ -334,6 +341,7 @@ impl Simulation {
         }
         let splash_reaches_buildings =
             hit.strikes_buildings && hit.splash_radius > 0 && hit.reach.touches(UnitDomain::Ground);
+        let strikes_towers = !matches!(hit.provider, Provider::BattleSkill { .. });
         let struck = self
             .target_search_order()
             .into_iter()
@@ -348,6 +356,7 @@ impl Simulation {
                 }
                 FightActorRef::Building(building_id) => {
                     splash_reaches_buildings
+                        && (strikes_towers || !self.is_tower(FightActorRef::Building(building_id)))
                         && self
                             .buildings
                             .iter()
@@ -526,7 +535,19 @@ impl Simulation {
         match target {
             FightActorRef::Unit(unit_id) => {
                 let (taken, amount) = self.first_hit(unit_id, (amount, amplified), provider)?;
-                self.land(unit_id, Some((source, source_team)), (amount, taken), false)
+                let bypass_personal_shield = matches!(
+                    provider,
+                    Provider::BattleSkill {
+                        direct_hit: true,
+                        ..
+                    }
+                );
+                self.land(
+                    unit_id,
+                    Some((source, source_team)),
+                    (amount, taken),
+                    bypass_personal_shield,
+                )
             }
             FightActorRef::Building(building_id) => {
                 let (amount, taken) = if amplified {
@@ -576,7 +597,13 @@ impl Simulation {
             .source
             .filter(|source| source.kind == ObjectKind::Unit)
             .map(|source| source.id);
-        let crosses_shields = attacker_unit_id
+        let crosses_shields = matches!(
+            hit.provider,
+            Provider::BattleSkill {
+                crosses_shields: true,
+                ..
+            }
+        ) || attacker_unit_id
             .and_then(|id| self.actors.get(&id))
             .is_some_and(|actor| actor.rules.attack.crosses_shields);
         if self.shields.has_battle_shields() && !crosses_shields && hit.splash_radius == 0 {

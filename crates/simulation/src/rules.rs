@@ -406,6 +406,7 @@ pub(crate) struct SimulationConfig {
     pub(crate) units: UnitConfigs,
     pub(crate) structures: crate::layout::StructureConfigs,
     pub(crate) contraptions: crate::layout::ContraptionConfigs,
+    pub(crate) powers: crate::layout::PowerConfigs,
     pub(crate) towers: TowersConfig,
     pub(crate) maps: MapsConfig,
     pub(crate) super_deployment: SuperDeploymentConfig,
@@ -503,12 +504,14 @@ impl SimulationConfig {
         let units = UnitConfigs::from_document(doc)?;
         let structures = crate::layout::StructureConfigs::from_document(doc)?;
         let contraptions = crate::layout::ContraptionConfigs::from_document(doc)?;
+        let powers = crate::layout::PowerConfigs::from_document(doc)?;
         let super_deployment = SuperDeploymentConfig::from_document(doc)?;
         Ok(Self {
             game_build: doc.build.clone(),
             units,
             structures,
             contraptions,
+            powers,
             towers,
             maps,
             super_deployment,

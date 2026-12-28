@@ -28,17 +28,33 @@ impl Simulation {
     /// Refreshes a sibling slot's obstructing-wall target.
     pub(in crate::fight) fn refresh_group_walls(&mut self, skill_ref: SkillRef, slot: usize) {
         let lock = self.skill(skill_ref).sibling(slot).lock_target;
-        let wall = lock.and_then(|lock| {
-            self.wall_in_the_way(skill_ref, Some(slot), lock)
+        let lock_shield = lock.and_then(|lock| {
+            self.blocking_shield_for_skill(skill_ref, Some(slot), lock)
+                .map(|shield_id| (shield_id, lock))
+        });
+        let found = lock.and_then(|lock| {
+            let aimed_pos = if let Some((shield_id, _)) = lock_shield {
+                let s = self.shields.get(shield_id)?;
+                (s.x_q32, s.z_q32)
+            } else {
+                let aimed = self.fight_actor(lock)?;
+                (aimed.x_q32, aimed.z_q32)
+            };
+            self.wall_in_the_way_at(skill_ref, Some(slot), aimed_pos)
                 .map(|building| (building, lock))
         });
-        let shield = if wall.is_none() {
-            lock.and_then(|lock| {
-                self.blocking_shield_for_skill(skill_ref, Some(slot), lock)
-                    .map(|shield_id| (shield_id, lock))
-            })
+        let (wall, shield) = if let Some((wall_id, lock)) = found {
+            if let Some(wall_shield) = self.blocking_shield_for_skill(
+                skill_ref,
+                Some(slot),
+                FightActorRef::Building(wall_id),
+            ) {
+                (None, Some((wall_shield, lock)))
+            } else {
+                (Some((wall_id, lock)), None)
+            }
         } else {
-            None
+            (None, lock_shield)
         };
         let replace_lock =
             self.skill(skill_ref).standalone() && self.skill_owner_mech_search_enabled(skill_ref);
@@ -233,7 +249,7 @@ impl Simulation {
         Ok(true)
     }
 
-    fn finish_group_slot_attacking(&mut self, main: SkillRef, slot: usize) {
+    pub(in crate::fight) fn finish_group_slot_attacking(&mut self, main: SkillRef, slot: usize) {
         let sibling = self.skill_mut(main).sibling_mut(slot);
         if sibling.attacking_unfinished && sibling.performer.done() {
             sibling.attacking_unfinished = false;
