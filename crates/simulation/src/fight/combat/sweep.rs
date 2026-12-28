@@ -253,11 +253,7 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<bool> {
         let actor = &self.actors[&actor_id];
-        let override_spec = if self.sweep_overrides.is_empty() {
-            None
-        } else {
-            self.sweep_overrides.get(&actor_id)
-        };
+        let override_spec = self.effective_sweep_override(actor_id);
         let Some(shape) = shape_of(&actor.rules.attack, override_spec) else {
             return Ok(true);
         };

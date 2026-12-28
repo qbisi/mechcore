@@ -4,7 +4,10 @@
   "formation": {
     "members": 1,
     "slot_size": 70,
-    "footprint": {"width": 70, "depth": 70}
+    "footprint": {
+      "width": 70,
+      "depth": 70
+    }
   },
   "domain": "air",
   "size": "huge",
@@ -20,30 +23,63 @@
     "collider_priority": 10,
     "priority": 0.005
   },
-  "price": {"supply": 800, "unlock_supply": 350, "wears_equipment": false},
+  "price": {
+    "supply": 800,
+    "unlock_supply": 350,
+    "wears_equipment": false
+  },
   "experience": {
-    "upgrade_exp": [4800, 10815, 17097, 21553, 25010, 27835, 30223, 32291],
-    "loot_exp": [800, 2400, 4000, 5600, 7200, 8800, 10400, 12000, 13600]
+    "upgrade_exp": [
+      4800,
+      10815,
+      17097,
+      21553,
+      25010,
+      27835,
+      30223,
+      32291
+    ],
+    "loot_exp": [
+      800,
+      2400,
+      4000,
+      5600,
+      7200,
+      8800,
+      10400,
+      12000,
+      13600
+    ]
   },
   "core_score": 500,
   "skill_slots": {
     "main": {
       "order": 0,
-      "scheduling": {"kind": "primary"},
+      "scheduling": {
+        "kind": "primary"
+      },
       "topology": {
         "layout": "single",
-        "indices": [3]
+        "indices": [
+          3
+        ]
       },
       "skill": {
         "targeting": {
-          "targets": {"ground": true, "air": true},
+          "targets": {
+            "ground": true,
+            "air": true
+          },
           "range": 100,
           "attack_half_angle": 120,
           "lock_target": false,
           "quick_switch_target": false
         },
         "cadence": {
-          "timing": {"interval": 4, "interval_offset": 0.4}
+          "timing": {
+            "interval": 4,
+            "interval_offset": 0.4
+          }
         },
         "delivery": {
           "type": "sweep",
@@ -54,13 +90,25 @@
           "damage_times": 20,
           "damage_interval": 0.1,
           "damage_delay": 0,
-          "hit_caps": [{"radius": 3.9, "hits": 1}, {"radius": 4.1, "hits": 2}]
+          "hit_caps": [
+            {
+              "radius": 3.9,
+              "hits": 1
+            },
+            {
+              "radius": 4.1,
+              "hits": 2
+            }
+          ]
         },
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 3859}
+              "amount": {
+                "kind": "flat",
+                "value": 3859
+              }
             }
           ]
         }
@@ -78,11 +126,29 @@
     },
     "photon_coating": {
       "supply": 250,
-      "deferred": true
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "on_battle_start",
+          "target": "self",
+          "buff": {
+            "slug": "photon_coating",
+            "duration": 30,
+            "invincible": true,
+            "clear_on_emp": true,
+            "amplify_damage_rate": -0.3
+          }
+        }
+      ]
     },
     "range_enhancement": {
       "supply": 500,
-      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": 40
+        }
+      ]
     },
     "swarm_missiles": {
       "supply": 500,
@@ -91,8 +157,15 @@
     "vertical_sweep": {
       "supply": 350,
       "effects": [
-        {"type": "stat_modifiers", "damage_rate": 0.5},
-        {"type": "sweep_override", "perpendicular": false, "disable_direction_change": true}
+        {
+          "type": "stat_modifiers",
+          "damage_rate": 0.5
+        },
+        {
+          "type": "sweep_override",
+          "perpendicular": false,
+          "disable_direction_change": true
+        }
       ]
     },
     "wreckage_recycling": {

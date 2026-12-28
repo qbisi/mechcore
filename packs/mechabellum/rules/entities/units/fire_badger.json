@@ -3,7 +3,10 @@
   "formation": {
     "members": 3,
     "slot_size": 15,
-    "footprint": {"width": 50, "depth": 20}
+    "footprint": {
+      "width": 50,
+      "depth": 20
+    }
   },
   "domain": "ground",
   "size": "medium",
@@ -12,39 +15,84 @@
   "move_speed": 9,
   "rotate_speed": 80,
   "has_body": false,
-  "rvo": {"outer_radius": 8, "inner_radius": 3, "size": "m", "collider_priority": 4, "priority": 0.4},
-  "price": {"supply": 200},
+  "rvo": {
+    "outer_radius": 8,
+    "inner_radius": 3,
+    "size": "m",
+    "collider_priority": 4,
+    "priority": 0.4
+  },
+  "price": {
+    "supply": 200
+  },
   "experience": {
-    "upgrade_exp": [1400, 3154, 4987, 6286, 7295, 8118, 8815, 9418],
-    "loot_exp": [67, 201, 335, 469, 603, 737, 871, 1005, 1139]
+    "upgrade_exp": [
+      1400,
+      3154,
+      4987,
+      6286,
+      7295,
+      8118,
+      8815,
+      9418
+    ],
+    "loot_exp": [
+      67,
+      201,
+      335,
+      469,
+      603,
+      737,
+      871,
+      1005,
+      1139
+    ]
   },
   "core_score": 67,
   "skill_slots": {
     "main": {
       "order": 0,
-      "scheduling": {"kind": "primary"},
+      "scheduling": {
+        "kind": "primary"
+      },
       "topology": {
         "layout": "single",
-        "indices": [0]
+        "indices": [
+          0
+        ]
       },
       "skill": {
         "targeting": {
-          "targets": {"ground": true, "air": false},
+          "targets": {
+            "ground": true,
+            "air": false
+          },
           "range": 75,
           "attack_half_angle": 15,
           "lock_target": true,
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {"interval": 0.1}
+          "timing": {
+            "interval": 0.1
+          }
         },
-        "delivery": {"type": "projectile", "speed": 400, "simulated_motion": true},
-        "impact": {"splash_radius": 7},
+        "delivery": {
+          "type": "projectile",
+          "speed": 400,
+          "simulated_motion": true
+        },
+        "impact": {
+          "splash_radius": 7
+        },
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 27},
+              "amount": {
+                "kind": "flat",
+                "value": 27
+              },
               "ignites_oil": true
             }
           ]
@@ -70,7 +118,23 @@
     },
     "ignite": {
       "supply": 100,
-      "deferred": true
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "on_hit",
+          "target": "enemies",
+          "buff": {
+            "slug": "ignite_burn",
+            "duration": 2,
+            "step_time": 0.5,
+            "debuff": true,
+            "disable_recover": true,
+            "clear_on_emp": true,
+            "life_change_rate": -0.03
+          },
+          "probability": 0.7
+        }
+      ]
     },
     "napalm": {
       "supply": 250,
@@ -78,7 +142,12 @@
     },
     "range_enhancement": {
       "supply": 300,
-      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": 40
+        }
+      ]
     },
     "scorching_charge": {
       "supply": 200,
@@ -86,7 +155,12 @@
     },
     "scorching_fire": {
       "supply": 300,
-      "effects": [{"type": "stat_modifiers", "damage_rate": 0.85}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "damage_rate": 0.85
+        }
+      ]
     }
   }
 }

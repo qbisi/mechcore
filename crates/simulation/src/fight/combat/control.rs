@@ -94,7 +94,10 @@ impl Simulation {
                         .fight_actor_3d_pos(target)
                         .and_then(|pos| self.blocking_shield_for_hit(source.owner, owner_team, pos))
                         .is_some();
-                let control = matches!(target, FightActorRef::Unit(_)) && !blocked_by_shield;
+                let immune =
+                    matches!(target, FightActorRef::Unit(id) if self.unit_ignores_control_beam(id));
+                let control =
+                    matches!(target, FightActorRef::Unit(_)) && !blocked_by_shield && !immune;
                 Beam { target, control }
             });
         if skill.beam == wanted {
@@ -243,7 +246,19 @@ impl Simulation {
         let owner = self.actors[&actor_id].object_ref();
         let team = self.actors[&actor_id].placement.team;
         self.count_experience(Some(owner), team, FightActorRef::Unit(lock), false)?;
-        // Future hook: reactive on-be-hit and hit-effect callbacks on control ticks.
+        let target_pos = self
+            .actors
+            .get(&lock)
+            .map_or((0, 0), |actor| (actor.x_q32, actor.z_q32));
+        self.dispatch_on_be_hit_buff_triggers(lock, actor_id, events)?;
+        self.dispatch_on_hit_buff_triggers(
+            actor_id,
+            team,
+            &[FightActorRef::Unit(lock)],
+            target_pos,
+            true,
+            events,
+        )?;
         Ok(())
     }
 

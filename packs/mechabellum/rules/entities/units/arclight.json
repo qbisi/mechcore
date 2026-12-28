@@ -3,7 +3,10 @@
   "formation": {
     "members": 1,
     "slot_size": 20,
-    "footprint": {"width": 20, "depth": 20}
+    "footprint": {
+      "width": 20,
+      "depth": 20
+    }
   },
   "domain": "ground",
   "size": "medium",
@@ -12,39 +15,84 @@
   "move_speed": 7,
   "rotate_speed": 80,
   "has_body": true,
-  "rvo": {"outer_radius": 8, "inner_radius": 4, "size": "l", "collider_priority": 6, "priority": 0.5},
-  "price": {"supply": 100},
+  "rvo": {
+    "outer_radius": 8,
+    "inner_radius": 4,
+    "size": "l",
+    "collider_priority": 6,
+    "priority": 0.5
+  },
+  "price": {
+    "supply": 100
+  },
   "experience": {
-    "upgrade_exp": [750, 1690, 2671, 3368, 3908, 4349, 4722, 5046],
-    "loot_exp": [100, 300, 500, 700, 900, 1100, 1300, 1500, 1700]
+    "upgrade_exp": [
+      750,
+      1690,
+      2671,
+      3368,
+      3908,
+      4349,
+      4722,
+      5046
+    ],
+    "loot_exp": [
+      100,
+      300,
+      500,
+      700,
+      900,
+      1100,
+      1300,
+      1500,
+      1700
+    ]
   },
   "core_score": 100,
   "skill_slots": {
     "main": {
       "order": 0,
-      "scheduling": {"kind": "primary"},
+      "scheduling": {
+        "kind": "primary"
+      },
       "topology": {
         "layout": "single",
-        "indices": [0]
+        "indices": [
+          0
+        ]
       },
       "skill": {
         "targeting": {
-          "targets": {"ground": true, "air": false},
+          "targets": {
+            "ground": true,
+            "air": false
+          },
           "range": 95,
           "attack_half_angle": 20,
           "lock_target": true,
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {"interval": 0.9, "interval_offset": 0.3}
+          "timing": {
+            "interval": 0.9,
+            "interval_offset": 0.3
+          }
         },
-        "delivery": {"type": "projectile", "speed": 300},
-        "impact": {"splash_radius": 7},
+        "delivery": {
+          "type": "projectile",
+          "speed": 300
+        },
+        "impact": {
+          "splash_radius": 7
+        },
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 365}
+              "amount": {
+                "kind": "flat",
+                "value": 365
+              }
             }
           ]
         }
@@ -54,41 +102,120 @@
   "technologies": {
     "anti_aircraft_ammunition": {
       "supply": 300,
-      "effects": [{"type": "targeting_rule", "toggle_air_attack": true}]
+      "effects": [
+        {
+          "type": "targeting_rule",
+          "toggle_air_attack": true
+        }
+      ]
     },
     "armor_enhancement": {
       "supply": 100,
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.5, "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.5,
+          "armor_add": [
+            60,
+            120,
+            180,
+            240,
+            300,
+            360,
+            420,
+            480,
+            540
+          ]
+        }
       ]
     },
     "charged_shot": {
       "supply": 100,
-      "effects": [{"type": "stat_modifiers", "damage_rate": 3, "attack_interval_rate": 0.35}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "damage_rate": 3,
+          "attack_interval_rate": 0.35
+        }
+      ]
     },
     "electromagnetic_shot": {
       "supply": 400,
-      "deferred": true
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "on_hit",
+          "target": "enemies",
+          "buff": {
+            "slug": "emp_arclight",
+            "duration": 1.7,
+            "debuff": true,
+            "disable_technology": true,
+            "clear_on_emp": true,
+            "move_speed_rate": -0.4
+          }
+        }
+      ]
     },
     "elite_marksman": {
       "supply": 400,
       "effects": [
         {
           "type": "stat_modifiers",
-          "damage_rate": [0.17, 0.34, 0.51, 0.68, 0.85, 1.02, 1.19, 1.36, 1.53],
-          "attack_range_add": [5, 10, 15, 20, 25, 30, 35, 40, 45]
+          "damage_rate": [
+            0.17,
+            0.34,
+            0.51,
+            0.68,
+            0.85,
+            1.02,
+            1.19,
+            1.36,
+            1.53
+          ],
+          "attack_range_add": [
+            5,
+            10,
+            15,
+            20,
+            25,
+            30,
+            35,
+            40,
+            45
+          ]
         }
       ]
     },
     "range_enhancement": {
       "supply": 300,
-      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": 40
+        }
+      ]
     },
     "shockwave": {
       "supply": 250,
       "effects": [
-        {"type": "stat_modifiers", "attack_range_add": -5},
-        {"type": "damage_rule", "trigger": "on_hit", "guard": {"primary_only": true}, "action": {"kind": "secondary_splash", "damage": 75, "splash_radius": 30, "affected_by_buff": true}}
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": -5
+        },
+        {
+          "type": "damage_rule",
+          "trigger": "on_hit",
+          "guard": {
+            "primary_only": true
+          },
+          "action": {
+            "kind": "secondary_splash",
+            "damage": 75,
+            "splash_radius": 30,
+            "affected_by_buff": true
+          }
+        }
       ]
     }
   }

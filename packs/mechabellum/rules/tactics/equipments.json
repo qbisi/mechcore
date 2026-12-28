@@ -1,19 +1,48 @@
 {
   "equipments": {
     "absorption_module": {
-      "card": {"supply": 100},
+      "card": {
+        "supply": 100
+      },
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.3},
-        {"type": "damage_rule", "trigger": "on_damage_dealt", "skill_scope": "all_skills", "guard": {"exclusivity_group": "lifesteal", "priority": 2}, "action": {"kind": "heal_attacker", "ratio": 0.9}}
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.3
+        },
+        {
+          "type": "damage_rule",
+          "trigger": "on_damage_dealt",
+          "skill_scope": "all_skills",
+          "guard": {
+            "exclusivity_group": "lifesteal",
+            "priority": 2
+          },
+          "action": {
+            "kind": "heal_attacker",
+            "ratio": 0.9
+          }
+        }
       ]
     },
     "amplifying_core": {
-      "card": {"supply": 150},
-      "effects": [{"type": "stat_modifiers", "max_life_rate": 0.5, "damage_rate": 0.5}]
+      "card": {
+        "supply": 150
+      },
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.5,
+          "damage_rate": 0.5
+        }
+      ]
     },
     "anti_air_radar": {
-      "card": {"supply": 200},
-      "filter": {"attack_kind": "ranged"},
+      "card": {
+        "supply": 200
+      },
+      "filter": {
+        "attack_kind": "ranged"
+      },
       "effects": [
         {
           "type": "targeting_rule",
@@ -24,37 +53,94 @@
       ]
     },
     "anti_interference_module": {
-      "card": {"supply": 0},
-      "deferred": true
+      "card": {
+        "supply": 0
+      },
+      "effects": [
+        {
+          "type": "buff_immunity",
+          "ignore_control_beam": true,
+          "ignore_tower_loss_buffs": true,
+          "ignore_emp_buffs": true
+        }
+      ]
     },
     "barrier": {
-      "card": {"supply": 100},
-      "filter": {"size": "huge", "domain": "ground"},
+      "card": {
+        "supply": 100
+      },
+      "filter": {
+        "size": "huge",
+        "domain": "ground"
+      },
       "effects": [
-        {"type": "shield", "kind": "carried_dome", "radius": 65, "energy": 60000, "priority": 1}
+        {
+          "type": "shield",
+          "kind": "carried_dome",
+          "radius": 65,
+          "energy": 60000,
+          "priority": 1
+        }
       ]
     },
     "basic_amplifying_core": {
-      "effects": [{"type": "stat_modifiers", "max_life_rate": 0.15, "damage_rate": 0.15}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.15,
+          "damage_rate": 0.15
+        }
+      ]
     },
     "basic_fire_control_system": {
-      "effects": [{"type": "stat_modifiers", "damage_rate": 0.25}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "damage_rate": 0.25
+        }
+      ]
     },
     "basic_heavy_armor": {
-      "effects": [{"type": "stat_modifiers", "max_life_rate": 0.3}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.3
+        }
+      ]
     },
     "basic_laser_sight": {
-      "filter": {"attack_kind": "ranged"},
-      "effects": [{"type": "stat_modifiers", "skill_scope": "main", "attack_range_add": 8}]
+      "filter": {
+        "attack_kind": "ranged"
+      },
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "skill_scope": "main",
+          "attack_range_add": 8
+        }
+      ]
     },
     "deployment_module": {
-      "card": {"supply": 0},
-      "effects": [{"type": "deployment_trait", "trait": "free_redeploy"}]
+      "card": {
+        "supply": 0
+      },
+      "effects": [
+        {
+          "type": "deployment_trait",
+          "trait": "free_redeploy"
+        }
+      ]
     },
     "dominator_module": {
-      "card": {"supply": 100},
+      "card": {
+        "supply": 100
+      },
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 1, "damage_rate": 1},
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 1,
+          "damage_rate": 1
+        },
         {
           "type": "stat_modifiers",
           "scope": "other_allies",
@@ -66,96 +152,238 @@
       ]
     },
     "dominion_core": {
-      "card": {"supply": 50, "round_supply": 50},
+      "card": {
+        "supply": 50,
+        "round_supply": 50
+      },
       "effects": [
         {
           "type": "behavior",
           "template": "team_collapse_on_loss",
-          "params": {"max_life_rate": 1, "damage_rate": 0.5}
+          "params": {
+            "max_life_rate": 1,
+            "damage_rate": 0.5
+          }
         }
       ]
     },
     "enhancement_module": {
-      "card": {"supply": 200, "upgrade_supply": -100},
-      "effects": [{"type": "stat_modifiers", "max_life_rate": 0.25, "damage_rate": 0.25}]
+      "card": {
+        "supply": 200,
+        "upgrade_supply": -100
+      },
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.25,
+          "damage_rate": 0.25
+        }
+      ]
     },
     "explosive_ammo": {
-      "card": {"supply": 100},
-      "effects": [{"type": "stat_modifiers", "skill_scope": "main", "splash_range_add": 5}]
+      "card": {
+        "supply": 100
+      },
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "skill_scope": "main",
+          "splash_range_add": 5
+        }
+      ]
     },
     "haste_module": {
-      "card": {"supply": 0},
-      "effects": [{"type": "stat_modifiers", "damage_rate": 0.35, "move_speed_add": 5}]
+      "card": {
+        "supply": 0
+      },
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "damage_rate": 0.35,
+          "move_speed_add": 5
+        }
+      ]
     },
     "heavy_armor": {
-      "card": {"supply": 50},
-      "effects": [{"type": "stat_modifiers", "max_life_rate": 0.75}]
+      "card": {
+        "supply": 50
+      },
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.75
+        }
+      ]
     },
     "improved_firepower_control_system": {
-      "card": {"supply": 50},
-      "effects": [{"type": "stat_modifiers", "damage_rate": 0.65}]
+      "card": {
+        "supply": 50
+      },
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "damage_rate": 0.65
+        }
+      ]
     },
     "laser_sights": {
-      "card": {"supply": 50},
-      "filter": {"attack_kind": "ranged"},
-      "effects": [{"type": "stat_modifiers", "skill_scope": "main", "attack_range_add": 20}]
+      "card": {
+        "supply": 50
+      },
+      "filter": {
+        "attack_kind": "ranged"
+      },
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "skill_scope": "main",
+          "attack_range_add": 20
+        }
+      ]
     },
     "mustang_production_line": {
-      "card": {"supply": 200},
-      "filter": {"size": "huge"},
+      "card": {
+        "supply": 200
+      },
+      "filter": {
+        "size": "huge"
+      },
       "deferred": true
     },
     "nano_repair_kit": {
-      "card": {"supply": 100},
+      "card": {
+        "supply": 100
+      },
       "effects": [
         {
           "type": "behavior",
           "template": "auto_recovery",
-          "params": {"start_time": 0, "interval": 0.1, "life_rate": 0.0045, "underground_only": false}
+          "params": {
+            "start_time": 0,
+            "interval": 0.1,
+            "life_rate": 0.0045,
+            "underground_only": false
+          }
         }
       ]
     },
     "nullifier_armor": {
-      "card": {"supply": 300},
-      "deferred": true
-    },
-    "photon_coating": {
-      "card": {"supply": 0},
-      "deferred": true
-    },
-    "portable_shield": {
-      "card": {"supply": 150},
-      "effects": [
-        {"type": "shield", "kind": "personal", "life_rate": 1, "priority": 1}
-      ]
-    },
-    "regeneration_barrier": {
-      "card": {"supply": 350},
-      "filter": {"size": "huge", "domain": "ground"},
-      "effects": [
-        {"type": "shield", "kind": "carried_dome", "radius": 65, "energy": 80000, "recover_time": 20, "priority": 1}
-      ]
-    },
-    "steel_ball_production_line": {
-      "card": {"supply": 200},
-      "filter": {"size": "huge"},
-      "deferred": true
-    },
-    "super_heavy_armor": {
-      "card": {"supply": 200},
-      "effects": [{"type": "stat_modifiers", "max_life_rate": 1.5}]
-    },
-    "tank_production_line": {
-      "card": {"supply": 200},
-      "filter": {"size": "huge"},
-      "deferred": true
-    },
-    "vanguard_module": {
-      "card": {"supply": 0},
+      "card": {
+        "supply": 300
+      },
       "effects": [
         {
           "type": "stat_modifiers",
-          "condition": {"kind": "unit_squad_count_le", "max_squads": 1},
+          "max_life_rate": 0.5,
+          "damage_rate": 0.5
+        },
+        {
+          "type": "buff_immunity",
+          "ignore_control_beam": true,
+          "ignore_buff_slow": true,
+          "ignore_tower_loss_buffs": true,
+          "ignore_emp_buffs": true,
+          "ignore_debuffs": true,
+          "ignore_buff_slugs": [
+            "suppression_shots",
+            "smoke_range_debuff",
+            "sandstorm_range_debuff",
+            "air_defense_mark"
+          ]
+        }
+      ]
+    },
+    "photon_coating": {
+      "card": {
+        "supply": 0
+      },
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "on_battle_start",
+          "target": "self",
+          "buff": {
+            "slug": "photon_coating",
+            "duration": 30,
+            "invincible": true,
+            "clear_on_emp": true,
+            "amplify_damage_rate": -0.3
+          }
+        }
+      ]
+    },
+    "portable_shield": {
+      "card": {
+        "supply": 150
+      },
+      "effects": [
+        {
+          "type": "shield",
+          "kind": "personal",
+          "life_rate": 1,
+          "priority": 1
+        }
+      ]
+    },
+    "regeneration_barrier": {
+      "card": {
+        "supply": 350
+      },
+      "filter": {
+        "size": "huge",
+        "domain": "ground"
+      },
+      "effects": [
+        {
+          "type": "shield",
+          "kind": "carried_dome",
+          "radius": 65,
+          "energy": 80000,
+          "recover_time": 20,
+          "priority": 1
+        }
+      ]
+    },
+    "steel_ball_production_line": {
+      "card": {
+        "supply": 200
+      },
+      "filter": {
+        "size": "huge"
+      },
+      "deferred": true
+    },
+    "super_heavy_armor": {
+      "card": {
+        "supply": 200
+      },
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 1.5
+        }
+      ]
+    },
+    "tank_production_line": {
+      "card": {
+        "supply": 200
+      },
+      "filter": {
+        "size": "huge"
+      },
+      "deferred": true
+    },
+    "vanguard_module": {
+      "card": {
+        "supply": 0
+      },
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "condition": {
+            "kind": "unit_squad_count_le",
+            "max_squads": 1
+          },
           "max_life_rate": 0.35,
           "damage_rate": 0.35
         }

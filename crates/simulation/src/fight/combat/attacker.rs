@@ -330,11 +330,7 @@ impl Simulation {
                     attack: &actor.rules.attack,
                     targets: actor.stats.targets(actor.rules.attack.targets),
                     score_offset: actor.stats.score_offset(),
-                    target_priority: if self.target_priorities.is_empty() {
-                        None
-                    } else {
-                        self.target_priorities.get(&id).copied()
-                    },
+                    target_priority: self.effective_target_priority(id),
                     projectile_speed_add: actor.stats.projectile_speed_add(),
                     projectile_life_rate: actor.stats.projectile_life_rate(),
                     projectile_burst_add: actor.stats.projectile_burst_add(),

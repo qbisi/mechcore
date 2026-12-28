@@ -3,7 +3,10 @@
   "formation": {
     "members": 1,
     "slot_size": 20,
-    "footprint": {"width": 30, "depth": 30}
+    "footprint": {
+      "width": 30,
+      "depth": 30
+    }
   },
   "domain": "ground",
   "size": "medium",
@@ -12,43 +15,91 @@
   "move_speed": 8,
   "rotate_speed": 50,
   "has_body": true,
-  "rvo": {"outer_radius": 10, "inner_radius": 5, "size": "l", "collider_priority": 7, "priority": 0.007},
-  "price": {"supply": 200, "unlock_supply": 100},
+  "rvo": {
+    "outer_radius": 10,
+    "inner_radius": 5,
+    "size": "l",
+    "collider_priority": 7,
+    "priority": 0.007
+  },
+  "price": {
+    "supply": 200,
+    "unlock_supply": 100
+  },
   "experience": {
-    "upgrade_exp": [560, 1262, 1995, 2515, 2918, 3247, 3526, 3767],
-    "loot_exp": [200, 600, 1000, 1400, 1800, 2200, 2600, 3000, 3400]
+    "upgrade_exp": [
+      560,
+      1262,
+      1995,
+      2515,
+      2918,
+      3247,
+      3526,
+      3767
+    ],
+    "loot_exp": [
+      200,
+      600,
+      1000,
+      1400,
+      1800,
+      2200,
+      2600,
+      3000,
+      3400
+    ]
   },
   "core_score": 200,
   "skill_slots": {
     "main": {
       "order": 0,
-      "scheduling": {"kind": "primary"},
+      "scheduling": {
+        "kind": "primary"
+      },
       "topology": {
         "layout": "single",
-        "indices": [4]
+        "indices": [
+          4
+        ]
       },
       "skill": {
         "targeting": {
-          "targets": {"ground": true, "air": false},
+          "targets": {
+            "ground": true,
+            "air": false
+          },
           "range": 110,
           "attack_half_angle": 30,
           "lock_target": true,
           "quick_switch_target": false
         },
         "cadence": {
-          "timing": {"interval": 0.3, "prepare": 0.3, "attack_point": 0.2, "cooling": 0.1}
+          "timing": {
+            "interval": 0.3,
+            "prepare": 0.3,
+            "attack_point": 0.2,
+            "cooling": 0.1
+          }
         },
         "delivery": {
           "type": "control_beam",
           "warmup_attack_count": 2,
           "warmup_damage_multiplier": 0.001,
-          "keeps_buffs": ["scorching_charge_rush", "combat_evolvement", "kinetic_charge", "chamber_compression"]
+          "keeps_buffs": [
+            "scorching_charge_rush",
+            "combat_evolvement",
+            "kinetic_charge",
+            "chamber_compression"
+          ]
         },
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 600}
+              "amount": {
+                "kind": "flat",
+                "value": 600
+              }
             }
           ]
         }
@@ -63,13 +114,37 @@
           "type": "shield",
           "kind": "carried_dome",
           "radius": 50,
-          "energy": [16000, 32000, 48000, 64000, 80000, 96000, 112000, 128000, 144000]
+          "energy": [
+            16000,
+            32000,
+            48000,
+            64000,
+            80000,
+            96000,
+            112000,
+            128000,
+            144000
+          ]
         }
       ]
     },
     "electromagnetic_interference": {
       "supply": 100,
-      "deferred": true
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "on_hit",
+          "target": "enemies",
+          "buff": {
+            "slug": "emp_hacker",
+            "duration": 1,
+            "debuff": true,
+            "disable_technology": true,
+            "clear_on_emp": true,
+            "move_speed_rate": -0.4
+          }
+        }
+      ]
     },
     "enhanced_control": {
       "supply": 300,
@@ -81,7 +156,12 @@
     },
     "range_enhancement": {
       "supply": 300,
-      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": 40
+        }
+      ]
     }
   }
 }

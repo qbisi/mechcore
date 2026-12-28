@@ -10,4 +10,5 @@ pub(in crate::fight) mod construction;
 pub(in crate::fight) mod interceptor;
 pub(in crate::fight) mod missile;
 pub(in crate::fight) mod shield;
+pub(in crate::fight) mod terrain;
 pub(in crate::fight) mod tower;

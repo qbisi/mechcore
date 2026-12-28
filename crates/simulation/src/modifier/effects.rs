@@ -7,14 +7,17 @@
 //! preserving exact bit parity with the fixed-point stat pipeline. Unsupported
 //! or out-of-range fields fail closed with descriptive diagnostics.
 
+use mechcore_document::CompiledCatalog;
 use mechcore_modpack::{
     CompiledBehavior, CompiledBehaviorStatOverlay,
     fixed::Q32_ONE,
     pack_rules::{
-        DamageRuleAction, DamageRuleEffect, DamageRuleGuard, DamageRuleTrigger, EffectCondition,
-        EffectSkillScope, InterceptMissileEffect, InterceptSpec, ModifierScope, ScalarOrByLevel,
-        ShieldEffect, SquadLinkEffect, SquadLinkMode, StatModifiersEffect, SweepOverrideEffect,
-        TargetPriority, TargetingRuleEffect, decimal_to_q32_trunc,
+        BuffDuration, BuffImmunityEffect, BuffSpec, BuffTargetScope, BuffTerrainSpec,
+        BuffTriggerEffect, BuffTriggerKind, DamageRuleAction, DamageRuleEffect, DamageRuleGuard,
+        DamageRuleTrigger, EffectCondition, EffectSkillScope, InterceptMissileEffect,
+        InterceptSpec, ModifierScope, ScalarOrByLevel, ShieldEffect, SiegeModeEffect,
+        SquadLinkEffect, SquadLinkMode, StatModifiersEffect, SweepOverrideEffect, TargetPriority,
+        TargetingRuleEffect, TerrainKind, UnitFilter, decimal_to_q32_trunc,
     },
 };
 
@@ -259,6 +262,7 @@ impl CompiledTargetingRule {
     pub(crate) fn evaluate(
         &self,
         rules: &UnitConfig,
+        emp_affected: bool,
         out: &mut Vec<(Channel, Index, Correction)>,
         traits: &mut UnitRuntimeTraits,
     ) -> Result<()> {
@@ -326,7 +330,7 @@ impl CompiledTargetingRule {
             ));
         }
         if let Some(priority) = self.priority {
-            traits.set_target_priority(priority)?;
+            traits.set_target_priority(priority, emp_affected)?;
         }
         Ok(())
     }
@@ -381,33 +385,62 @@ impl CompiledSweepOverride {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct UnitRuntimeTraits {
     pub(crate) target_priority: Option<TargetPriority>,
+    /// True when `target_priority` came solely from EMP-affected technologies.
+    pub(crate) target_priority_emp_affected: bool,
     pub(crate) sweep_override: Option<CompiledSweepOverride>,
+    /// Sweep override that remains active while technologies are EMP-disabled
+    /// (equipment or `emp_immune` technologies only).
+    pub(crate) non_emp_sweep_override: Option<CompiledSweepOverride>,
     /// Static capability: non-travelling units join their unit-type RVO group
     /// (`team = unit_type_id`) at battle start with default `rvo.inner_radius`.
     pub(crate) rvo_team_group: bool,
+    /// True when this placement carries at least one non-`emp_immune` unit
+    /// technology (so EMP transitions switch technologies and refresh skill
+    /// attack intervals).
+    pub(crate) has_emp_affected_tech: bool,
 }
 
 impl UnitRuntimeTraits {
     pub(crate) const fn is_empty(&self) -> bool {
-        self.target_priority.is_none() && self.sweep_override.is_none() && !self.rvo_team_group
+        self.target_priority.is_none()
+            && self.sweep_override.is_none()
+            && !self.rvo_team_group
+            && !self.has_emp_affected_tech
     }
 
-    pub(crate) fn set_target_priority(&mut self, priority: TargetPriority) -> Result<()> {
-        if let Some(existing) = self.target_priority
-            && existing != priority
-        {
-            return Err(Error::new(
-                "conflicting target priority modifiers on the same unit",
-            ));
+    pub(crate) fn set_target_priority(
+        &mut self,
+        priority: TargetPriority,
+        emp_affected: bool,
+    ) -> Result<()> {
+        if let Some(existing) = self.target_priority {
+            if existing != priority {
+                return Err(Error::new(
+                    "conflicting target priority modifiers on the same unit",
+                ));
+            }
+            self.target_priority_emp_affected &= emp_affected;
+        } else {
+            self.target_priority = Some(priority);
+            self.target_priority_emp_affected = emp_affected;
         }
-        self.target_priority = Some(priority);
         Ok(())
     }
 
-    pub(crate) fn apply_sweep_override(&mut self, override_spec: CompiledSweepOverride) {
+    pub(crate) fn apply_sweep_override(
+        &mut self,
+        override_spec: CompiledSweepOverride,
+        emp_affected: bool,
+    ) {
         match &mut self.sweep_override {
             Some(existing) => existing.combine(override_spec),
             None => self.sweep_override = Some(override_spec),
+        }
+        if !emp_affected {
+            match &mut self.non_emp_sweep_override {
+                Some(existing) => existing.combine(override_spec),
+                None => self.non_emp_sweep_override = Some(override_spec),
+            }
         }
     }
 
@@ -1097,6 +1130,472 @@ impl CompiledShieldEffect {
                 recover_seconds_q32: *recover_seconds_q32,
                 priority: *priority,
             }),
+        }
+    }
+}
+
+/// Stacking trigger condition for a compiled runtime buff.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CompiledBuffStackCondition {
+    PeriodicStep,
+    DistanceMoved { param_q32: i64 },
+}
+
+/// Compiled stacking policy on a [`CompiledBuff`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CompiledBuffStacking {
+    pub(crate) condition: CompiledBuffStackCondition,
+    pub(crate) max_stacks: u32,
+}
+
+/// Quantized, ID-resolved runtime buff definition compiled from [`BuffSpec`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "orthogonal catalog buff flags compiled once at catalog load"
+)]
+pub(crate) struct CompiledBuff {
+    pub(crate) id: u32,
+    pub(crate) divide: i32,
+    pub(crate) additive: bool,
+    pub(crate) permanent: bool,
+    pub(crate) duration_q32: i64,
+    pub(crate) step_time_q32: i64,
+    pub(crate) debuff: bool,
+    pub(crate) invincible: bool,
+    pub(crate) disable_technology: bool,
+    pub(crate) disable_recover: bool,
+    pub(crate) clear_on_emp: bool,
+    pub(crate) exclude_unit_types: Vec<u32>,
+    pub(crate) damage_rate_q32: i64,
+    pub(crate) amplify_damage_rate_q32: i64,
+    pub(crate) max_life_rate_q32: i64,
+    pub(crate) life_change_rate_q32: i64,
+    pub(crate) move_speed_rate_q32: i64,
+    pub(crate) move_speed_value_mm: i64,
+    pub(crate) attack_range_value_mm: i64,
+    pub(crate) attack_range_rate_q32: i64,
+    pub(crate) stacking: Option<CompiledBuffStacking>,
+}
+
+impl CompiledBuff {
+    /// Compiles and resolves one [`BuffSpec`] against `doc`, failing closed on
+    /// unknown slugs or unsupported features.
+    pub(crate) fn compile(
+        spec: &BuffSpec,
+        doc: &CompiledCatalog,
+    ) -> std::result::Result<Self, String> {
+        let id = doc
+            .buff_id(&spec.slug)
+            .ok_or_else(|| format!("unknown buff slug {:?}", spec.slug))?;
+        if spec.on_death_summon.is_some() {
+            return Err(format!(
+                "buff {:?} uses on_death_summon, which is not enabled in this simulator stage",
+                spec.slug
+            ));
+        }
+        if spec.current_life_rate != 0.0 {
+            return Err(format!(
+                "buff {:?} current_life_rate is not enabled in this simulator stage",
+                spec.slug
+            ));
+        }
+        if spec.extra_attack_range_rate != 0.0 {
+            return Err(format!(
+                "buff {:?} extra_attack_range_rate is not enabled in this simulator stage",
+                spec.slug
+            ));
+        }
+        let (permanent, duration_q32) = match spec.duration {
+            BuffDuration::Permanent => (true, 0),
+            BuffDuration::Seconds(secs) => (false, decimal_to_q32_trunc(secs)?),
+        };
+        let step_time_q32 = decimal_to_q32_trunc(spec.step_time)?;
+        if (spec.stacking.is_some() || spec.life_change_rate != 0.0) && step_time_q32 <= 0 {
+            return Err(format!(
+                "buff {:?} periodic life_change_rate or stacking requires step_time > 0",
+                spec.slug
+            ));
+        }
+        let mut exclude_unit_types = Vec::with_capacity(spec.exclude_units.len());
+        for unit_slug in &spec.exclude_units {
+            let unit_id = doc.ids.units.get(unit_slug).copied().ok_or_else(|| {
+                format!(
+                    "buff {:?} exclude_units references unknown unit {unit_slug:?}",
+                    spec.slug
+                )
+            })?;
+            exclude_unit_types.push(unit_id);
+        }
+        let stacking = compile_buff_stacking(spec)?;
+        let quantize_mm = |v: f64| -> std::result::Result<i64, String> {
+            let raw = decimal_to_q32_trunc(v)?;
+            if raw == 0 {
+                Ok(0)
+            } else {
+                Ok(fixed_to(raw, METERS))
+            }
+        };
+        Ok(Self {
+            id,
+            divide: 0,
+            additive: false,
+            permanent,
+            duration_q32,
+            step_time_q32,
+            debuff: spec.debuff,
+            invincible: spec.invincible,
+            disable_technology: spec.disable_technology,
+            disable_recover: spec.disable_recover,
+            clear_on_emp: spec.clear_on_emp,
+            exclude_unit_types,
+            damage_rate_q32: decimal_to_q32_trunc(spec.damage_rate)?,
+            amplify_damage_rate_q32: decimal_to_q32_trunc(spec.amplify_damage_rate)?,
+            max_life_rate_q32: decimal_to_q32_trunc(spec.max_life_rate)?,
+            life_change_rate_q32: decimal_to_q32_trunc(spec.life_change_rate)?,
+            move_speed_rate_q32: decimal_to_q32_trunc(spec.move_speed_rate)?,
+            move_speed_value_mm: quantize_mm(spec.move_speed_value)?,
+            attack_range_value_mm: quantize_mm(spec.attack_range_value)?,
+            attack_range_rate_q32: decimal_to_q32_trunc(spec.attack_range_rate)?,
+            stacking,
+        })
+    }
+}
+
+fn compile_buff_stacking(
+    spec: &BuffSpec,
+) -> std::result::Result<Option<CompiledBuffStacking>, String> {
+    let Some(st) = &spec.stacking else {
+        return Ok(None);
+    };
+    let condition = match st.condition.as_deref() {
+        None | Some("periodic_step") => CompiledBuffStackCondition::PeriodicStep,
+        Some("distance_moved") => {
+            let param = st.condition_param.ok_or_else(|| {
+                format!(
+                    "buff {:?} distance_moved stacking requires condition_param",
+                    spec.slug
+                )
+            })?;
+            let param_q32 = decimal_to_q32_trunc(param)?;
+            if param_q32 <= 0 {
+                return Err(format!(
+                    "buff {:?} stacking.condition_param must quantize to > 0",
+                    spec.slug
+                ));
+            }
+            CompiledBuffStackCondition::DistanceMoved { param_q32 }
+        }
+        Some(other) => {
+            return Err(format!(
+                "buff {:?} unsupported stacking.condition {other:?}",
+                spec.slug
+            ));
+        }
+    };
+    let max_stacks = st.max_stacks.unwrap_or(1);
+    if max_stacks == 0 {
+        return Err(format!(
+            "buff {:?} stacking.max_stacks must be > 0",
+            spec.slug
+        ));
+    }
+    if let Some(other) = st.reset_condition.as_deref() {
+        return Err(format!(
+            "buff {:?} stacking.reset_condition {other:?} is not enabled in this simulator stage",
+            spec.slug
+        ));
+    }
+    Ok(Some(CompiledBuffStacking {
+        condition,
+        max_stacks,
+    }))
+}
+
+/// Compiled circular buff-zone terrain spawned on hit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CompiledBuffTerrain {
+    pub(crate) kind: TerrainKind,
+    pub(crate) radius_q32: i64,
+    pub(crate) life_time_q32: i64,
+    pub(crate) buff: CompiledBuff,
+}
+
+impl CompiledBuffTerrain {
+    fn compile(spec: &BuffTerrainSpec, doc: &CompiledCatalog) -> std::result::Result<Self, String> {
+        if spec.kind != TerrainKind::Acid {
+            return Err(format!(
+                "buff_trigger spawn_terrain kind {:?} is not enabled in this simulator stage",
+                spec.kind
+            ));
+        }
+        Ok(Self {
+            kind: spec.kind,
+            radius_q32: decimal_to_q32_trunc(spec.radius)?,
+            life_time_q32: decimal_to_q32_trunc(spec.life_time)?,
+            buff: CompiledBuff::compile(&spec.buff, doc)?,
+        })
+    }
+}
+
+/// Compiled declarative buff trigger prior to source binding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CompiledBuffTrigger {
+    pub(crate) trigger: BuffTriggerKind,
+    pub(crate) target: BuffTargetScope,
+    pub(crate) filter: Option<UnitFilter>,
+    pub(crate) probability_q32: i64,
+    pub(crate) range_q32: Option<i64>,
+    pub(crate) include_target_radius: bool,
+    pub(crate) delay_q32: i64,
+    pub(crate) interval_q32: i64,
+    pub(crate) continuous: bool,
+    pub(crate) queued: bool,
+    pub(crate) buff: CompiledBuff,
+    pub(crate) spawn_terrain: Option<CompiledBuffTerrain>,
+}
+
+/// Source-bound declarative buff trigger registered per unit into `BuffState`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "orthogonal trigger scheduling flags compiled once at catalog load"
+)]
+pub(crate) struct BoundBuffTrigger {
+    pub(crate) source_kind: RuleSourceKind,
+    pub(crate) source_id: i32,
+    pub(crate) declaration_index: u16,
+    pub(crate) emp_immune: bool,
+    pub(crate) trigger: BuffTriggerKind,
+    pub(crate) target: BuffTargetScope,
+    pub(crate) filter: Option<UnitFilter>,
+    pub(crate) probability_q32: i64,
+    pub(crate) range_q32: Option<i64>,
+    pub(crate) include_target_radius: bool,
+    pub(crate) delay_q32: i64,
+    pub(crate) interval_q32: i64,
+    pub(crate) continuous: bool,
+    pub(crate) queued: bool,
+    pub(crate) buff: CompiledBuff,
+    pub(crate) spawn_terrain: Option<CompiledBuffTerrain>,
+}
+
+impl BoundBuffTrigger {
+    #[inline]
+    pub(crate) const fn affected_by_emp(&self) -> bool {
+        matches!(self.source_kind, RuleSourceKind::Technology) && !self.emp_immune
+    }
+}
+
+impl CompiledBuffTrigger {
+    /// Validates and quantizes one [`BuffTriggerEffect`].
+    pub(crate) fn compile(
+        effect: &BuffTriggerEffect,
+        doc: &CompiledCatalog,
+    ) -> std::result::Result<Self, String> {
+        effect.validate("buff_trigger")?;
+        let probability_q32 = decimal_to_q32_trunc(effect.probability)?;
+        let range_q32 = effect.range.map(decimal_to_q32_trunc).transpose()?;
+        let delay_q32 = decimal_to_q32_trunc(effect.delay)?;
+        let interval_q32 = decimal_to_q32_trunc(effect.interval)?;
+        let buff = CompiledBuff::compile(&effect.buff, doc)?;
+        let spawn_terrain = effect
+            .spawn_terrain
+            .as_ref()
+            .map(|t| CompiledBuffTerrain::compile(t, doc))
+            .transpose()?;
+        Ok(Self {
+            trigger: effect.trigger,
+            target: effect.target,
+            filter: effect.filter.clone(),
+            probability_q32,
+            range_q32,
+            include_target_radius: effect.include_target_radius,
+            delay_q32,
+            interval_q32,
+            continuous: effect.continuous,
+            queued: effect.queued,
+            buff,
+            spawn_terrain,
+        })
+    }
+
+    pub(crate) fn bind(
+        &self,
+        source_kind: RuleSourceKind,
+        source_id: i32,
+        declaration_index: u16,
+        emp_immune: bool,
+    ) -> BoundBuffTrigger {
+        BoundBuffTrigger {
+            source_kind,
+            source_id,
+            declaration_index,
+            emp_immune,
+            trigger: self.trigger,
+            target: self.target,
+            filter: self.filter.clone(),
+            probability_q32: self.probability_q32,
+            range_q32: self.range_q32,
+            include_target_radius: self.include_target_radius,
+            delay_q32: self.delay_q32,
+            interval_q32: self.interval_q32,
+            continuous: self.continuous,
+            queued: self.queued,
+            buff: self.buff.clone(),
+            spawn_terrain: self.spawn_terrain.clone(),
+        }
+    }
+}
+
+/// Compiled buff, slow, and control-beam immunity rules prior to source binding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    clippy::struct_field_names,
+    reason = "orthogonal immunity flags mirroring ModPack v2 schema names"
+)]
+pub(crate) struct CompiledBuffImmunity {
+    pub(crate) ignore_control_beam: bool,
+    pub(crate) ignore_buff_slow: bool,
+    pub(crate) ignore_tower_loss_buffs: bool,
+    pub(crate) ignore_emp_buffs: bool,
+    pub(crate) ignore_debuffs: bool,
+    pub(crate) ignore_buff_ids: Vec<u32>,
+}
+
+/// Source-bound buff immunity descriptor registered per unit into `BuffState`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "orthogonal immunity flags bound per unit source"
+)]
+pub(crate) struct BoundBuffImmunity {
+    pub(crate) source_kind: RuleSourceKind,
+    pub(crate) source_id: i32,
+    pub(crate) emp_immune: bool,
+    pub(crate) ignore_control_beam: bool,
+    pub(crate) ignore_buff_slow: bool,
+    pub(crate) ignore_tower_loss_buffs: bool,
+    pub(crate) ignore_emp_buffs: bool,
+    pub(crate) ignore_debuffs: bool,
+    pub(crate) ignore_buff_ids: Vec<u32>,
+}
+
+impl BoundBuffImmunity {
+    #[inline]
+    pub(crate) const fn affected_by_emp(&self) -> bool {
+        matches!(self.source_kind, RuleSourceKind::Technology) && !self.emp_immune
+    }
+}
+
+impl CompiledBuffImmunity {
+    /// Validates and resolves buff slugs in one [`BuffImmunityEffect`].
+    pub(crate) fn compile(
+        effect: &BuffImmunityEffect,
+        doc: &CompiledCatalog,
+    ) -> std::result::Result<Self, String> {
+        effect.validate("buff_immunity")?;
+        let mut ignore_buff_ids = Vec::with_capacity(effect.ignore_buff_slugs.len());
+        for slug in &effect.ignore_buff_slugs {
+            let id = doc
+                .buff_id(slug)
+                .ok_or_else(|| format!("buff_immunity references unknown buff slug {slug:?}"))?;
+            ignore_buff_ids.push(id);
+        }
+        Ok(Self {
+            ignore_control_beam: effect.ignore_control_beam,
+            ignore_buff_slow: effect.ignore_buff_slow,
+            ignore_tower_loss_buffs: effect.ignore_tower_loss_buffs,
+            ignore_emp_buffs: effect.ignore_emp_buffs,
+            ignore_debuffs: effect.ignore_debuffs,
+            ignore_buff_ids,
+        })
+    }
+
+    pub(crate) fn bind(
+        &self,
+        source_kind: RuleSourceKind,
+        source_id: i32,
+        emp_immune: bool,
+    ) -> BoundBuffImmunity {
+        BoundBuffImmunity {
+            source_kind,
+            source_id,
+            emp_immune,
+            ignore_control_beam: self.ignore_control_beam,
+            ignore_buff_slow: self.ignore_buff_slow,
+            ignore_tower_loss_buffs: self.ignore_tower_loss_buffs,
+            ignore_emp_buffs: self.ignore_emp_buffs,
+            ignore_debuffs: self.ignore_debuffs,
+            ignore_buff_ids: self.ignore_buff_ids.clone(),
+        }
+    }
+}
+
+/// Compiled stationary siege-stance parameters prior to source binding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CompiledSiegeMode {
+    pub(crate) max_life_rate_q32: i64,
+    pub(crate) attack_interval_rate_q32: i64,
+    pub(crate) attack_range_add_mm: i64,
+    pub(crate) duration_q32: i64,
+    pub(crate) animation_delay_q32: i64,
+}
+
+/// Source-bound stationary siege-stance descriptor registered into `SiegeSystem`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BoundSiegeMode {
+    pub(crate) source_kind: RuleSourceKind,
+    pub(crate) source_id: i32,
+    pub(crate) emp_immune: bool,
+    pub(crate) max_life_rate_q32: i64,
+    pub(crate) attack_interval_rate_q32: i64,
+    pub(crate) attack_range_add_mm: i64,
+    pub(crate) duration_q32: i64,
+    pub(crate) animation_delay_q32: i64,
+}
+
+impl BoundSiegeMode {
+    #[inline]
+    pub(crate) const fn affected_by_emp(&self) -> bool {
+        matches!(self.source_kind, RuleSourceKind::Technology) && !self.emp_immune
+    }
+}
+
+impl CompiledSiegeMode {
+    /// Validates and quantizes one [`SiegeModeEffect`].
+    pub(crate) fn compile(effect: &SiegeModeEffect) -> std::result::Result<Self, String> {
+        effect.validate("siege_mode")?;
+        let range_raw = decimal_to_q32_trunc(effect.attack_range_add)?;
+        Ok(Self {
+            max_life_rate_q32: decimal_to_q32_trunc(effect.max_life_rate)?,
+            attack_interval_rate_q32: decimal_to_q32_trunc(effect.attack_interval_rate)?,
+            attack_range_add_mm: if range_raw == 0 {
+                0
+            } else {
+                fixed_to(range_raw, METERS)
+            },
+            duration_q32: decimal_to_q32_trunc(effect.duration)?,
+            animation_delay_q32: decimal_to_q32_trunc(effect.animation_delay)?,
+        })
+    }
+
+    pub(crate) const fn bind(
+        self,
+        source_kind: RuleSourceKind,
+        source_id: i32,
+        emp_immune: bool,
+    ) -> BoundSiegeMode {
+        BoundSiegeMode {
+            source_kind,
+            source_id,
+            emp_immune,
+            max_life_rate_q32: self.max_life_rate_q32,
+            attack_interval_rate_q32: self.attack_interval_rate_q32,
+            attack_range_add_mm: self.attack_range_add_mm,
+            duration_q32: self.duration_q32,
+            animation_delay_q32: self.animation_delay_q32,
         }
     }
 }

@@ -24,27 +24,29 @@ use mechcore_modpack::{
 
 use crate::{
     Error, Result,
-    data::{Channel, Entry, ExperienceRate, Index},
+    data::{Channel, Entry, ExperienceRate},
     rules::UnitConfig,
 };
 
 pub(crate) use effects::{
-    BoundBehavior, BoundCarriedShield, BoundDamageAction, BoundDamageRule, BoundPersonalShield,
-    BoundSquadLink, BoundUnitInterceptor, CompiledInterceptConfig, CompiledSquadLinkMode,
-    CompiledSweepOverride as SweepOverrideSpec, RuleSourceKind, SquadLinkKey, UnitRuntimeTraits,
-    evaluate_behavior_stat_overlay,
+    BoundBehavior, BoundBuffImmunity, BoundBuffTrigger, BoundCarriedShield, BoundDamageAction,
+    BoundDamageRule, BoundPersonalShield, BoundSiegeMode, BoundSquadLink, BoundUnitInterceptor,
+    CompiledBuff, CompiledBuffStackCondition, CompiledBuffStacking, CompiledInterceptConfig,
+    CompiledSquadLinkMode, CompiledSweepOverride as SweepOverrideSpec, RuleSourceKind,
+    SquadLinkKey, UnitRuntimeTraits, evaluate_behavior_stat_overlay,
 };
 use effects::{
-    CompiledDamageRule, CompiledInterceptMissile, CompiledShieldEffect, CompiledSquadLink,
-    CompiledStatModifier, CompiledSweepOverride, CompiledTargetingRule,
+    CompiledBuffImmunity, CompiledBuffTrigger, CompiledDamageRule, CompiledInterceptMissile,
+    CompiledShieldEffect, CompiledSiegeMode, CompiledSquadLink, CompiledStatModifier,
+    CompiledSweepOverride, CompiledTargetingRule,
 };
 
-/// Overlay source tag written by unit technologies, equipments, specialists,
-/// chain facility upgrades, and facility actions.
+/// Overlay source tag written by equipments, `emp_immune` unit technologies,
+/// specialists, chain facility upgrades, and facility actions.
 pub(crate) const MODIFIER_SOURCE: &str = "Modifier";
 
-/// Overlay source tag distinguishing technology-owned unit modifiers (such as
-/// flat armor) that are suppressed while technologies are EMP-disabled.
+/// Overlay source tag distinguishing non-`emp_immune` unit technology modifiers
+/// that are suspended while technologies are EMP-disabled.
 pub(crate) const TECH_MODIFIER_SOURCE: &str = "TechModifier";
 
 /// Overlay source tag written by side-wide allied-aura equipment modifiers.
@@ -61,6 +63,9 @@ struct CompiledTechnologyBody {
     intercept_missiles: Vec<CompiledInterceptMissile>,
     behaviors: Vec<CompiledBehavior>,
     shields: Vec<CompiledShieldEffect>,
+    buff_triggers: Vec<CompiledBuffTrigger>,
+    buff_immunities: Vec<CompiledBuffImmunity>,
+    siege_modes: Vec<CompiledSiegeMode>,
     free_redeploy: bool,
 }
 
@@ -91,6 +96,9 @@ struct CompiledEquipmentBody {
     squad_links: Vec<CompiledSquadLink>,
     behaviors: Vec<CompiledBehavior>,
     shields: Vec<CompiledShieldEffect>,
+    buff_triggers: Vec<CompiledBuffTrigger>,
+    buff_immunities: Vec<CompiledBuffImmunity>,
+    siege_modes: Vec<CompiledSiegeMode>,
     free_redeploy: bool,
 }
 
@@ -172,6 +180,7 @@ impl ModifierTable {
                         unit_slug,
                         tech_slug,
                         &tech.effects,
+                        doc,
                         &doc.behaviors,
                     )
                 };
@@ -202,6 +211,7 @@ impl ModifierTable {
                     &format!("equipment {slug:?}"),
                     slug,
                     &equip.effects,
+                    doc,
                     &doc.ids.equipments,
                     &doc.behaviors,
                 )
@@ -381,7 +391,7 @@ impl ModifierTable {
     /// appending overlay entries, reactive damage rules, squad links, unit
     /// interceptors, combat behaviors, updating `unit_exp_rate`, and populating
     /// side-table `traits`.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     pub(crate) fn apply_technologies(
         &self,
         tech_ids: &[i32],
@@ -397,6 +407,9 @@ impl ModifierTable {
         behaviors: &mut Vec<BoundBehavior>,
         personal_shields: &mut Vec<BoundPersonalShield>,
         carried_shields: &mut Vec<BoundCarriedShield>,
+        buff_triggers: &mut Vec<BoundBuffTrigger>,
+        buff_immunities: &mut Vec<BoundBuffImmunity>,
+        siege_modes: &mut Vec<BoundSiegeMode>,
     ) -> Result<()> {
         for &tech_id in tech_ids {
             let Some(entry) = self.technologies.get(&tech_id) else {
@@ -408,25 +421,27 @@ impl ModifierTable {
                 continue;
             }
             let body = entry.outcome.as_ref().map_err(Error::new)?;
+            let emp_affected = !entry.emp_immune;
+            traits.has_emp_affected_tech |= emp_affected;
             let mut raw = Vec::new();
             for modifier in &body.stat_modifiers {
                 modifier.evaluate(level, &mut raw, unit_exp_rate);
             }
             for rule in &body.targeting_rules {
-                rule.evaluate(rules, &mut raw, traits)?;
+                rule.evaluate(rules, emp_affected, &mut raw, traits)?;
             }
             for &sweep in &body.sweep_overrides {
-                traits.apply_sweep_override(sweep);
+                traits.apply_sweep_override(sweep, emp_affected);
             }
             if body.rvo_team_group {
                 traits.rvo_team_group = true;
             }
+            let source = if emp_affected {
+                TECH_MODIFIER_SOURCE
+            } else {
+                MODIFIER_SOURCE
+            };
             out.extend(raw.into_iter().map(|(channel, index, correction)| {
-                let source = if index == Index::FlatArmor && !entry.emp_immune {
-                    TECH_MODIFIER_SOURCE
-                } else {
-                    MODIFIER_SOURCE
-                };
                 (
                     channel,
                     Entry {
@@ -476,6 +491,26 @@ impl ModifierTable {
                     carried_shields,
                 );
             }
+            for (decl_idx, trigger) in body.buff_triggers.iter().enumerate() {
+                let decl_index = u16::try_from(decl_idx)
+                    .map_err(|_| Error::new("buff_trigger declaration index exceeds u16"))?;
+                buff_triggers.push(trigger.bind(
+                    RuleSourceKind::Technology,
+                    tech_id,
+                    decl_index,
+                    entry.emp_immune,
+                ));
+            }
+            for immunity in &body.buff_immunities {
+                buff_immunities.push(immunity.bind(
+                    RuleSourceKind::Technology,
+                    tech_id,
+                    entry.emp_immune,
+                ));
+            }
+            for &siege in &body.siege_modes {
+                siege_modes.push(siege.bind(RuleSourceKind::Technology, tech_id, entry.emp_immune));
+            }
         }
         Ok(())
     }
@@ -499,6 +534,9 @@ impl ModifierTable {
         behaviors: &mut Vec<BoundBehavior>,
         personal_shields: &mut Vec<BoundPersonalShield>,
         carried_shields: &mut Vec<BoundCarriedShield>,
+        buff_triggers: &mut Vec<BoundBuffTrigger>,
+        buff_immunities: &mut Vec<BoundBuffImmunity>,
+        siege_modes: &mut Vec<BoundSiegeMode>,
     ) -> Result<()> {
         let category = rules.category();
         for &equip_id in equip_ids {
@@ -522,10 +560,10 @@ impl ModifierTable {
                 }
             }
             for rule in &body.targeting_rules {
-                rule.evaluate(rules, &mut raw, traits)?;
+                rule.evaluate(rules, false, &mut raw, traits)?;
             }
             for &sweep in &body.sweep_overrides {
-                traits.apply_sweep_override(sweep);
+                traits.apply_sweep_override(sweep, false);
             }
             if body.rvo_team_group {
                 traits.rvo_team_group = true;
@@ -566,6 +604,22 @@ impl ModifierTable {
                     personal_shields,
                     carried_shields,
                 );
+            }
+            for (decl_idx, trigger) in body.buff_triggers.iter().enumerate() {
+                let decl_index = u16::try_from(decl_idx)
+                    .map_err(|_| Error::new("buff_trigger declaration index exceeds u16"))?;
+                buff_triggers.push(trigger.bind(
+                    RuleSourceKind::Equipment,
+                    equip_id,
+                    decl_index,
+                    true,
+                ));
+            }
+            for immunity in &body.buff_immunities {
+                buff_immunities.push(immunity.bind(RuleSourceKind::Equipment, equip_id, true));
+            }
+            for &siege in &body.siege_modes {
+                siege_modes.push(siege.bind(RuleSourceKind::Equipment, equip_id, true));
             }
         }
         Ok(())
@@ -775,6 +829,7 @@ fn compile_specialists(doc: &CompiledCatalog) -> BTreeMap<i32, CompiledSpecialis
     specialists
 }
 
+#[allow(clippy::too_many_lines)]
 fn compile_specialist_effects(
     who: &str,
     specialist_slug: Option<&str>,
@@ -851,6 +906,21 @@ fn compile_specialist_effects(
                     "{who} uses shield effect, which is not enabled on specialists in this simulator stage"
                 ));
             }
+            Effect::BuffTrigger(_) => {
+                return Err(format!(
+                    "{who} uses buff_trigger effect, which is not enabled on specialists in this simulator stage"
+                ));
+            }
+            Effect::BuffImmunity(_) => {
+                return Err(format!(
+                    "{who} uses buff_immunity effect, which is not enabled on specialists in this simulator stage"
+                ));
+            }
+            Effect::SiegeMode(_) => {
+                return Err(format!(
+                    "{who} uses siege_mode effect, which is not enabled on specialists in this simulator stage"
+                ));
+            }
         }
     }
     if Q32_ONE.saturating_add(body.flank_travel_time_rate) <= 0 {
@@ -875,6 +945,7 @@ fn compile_equipment_effects(
     who: &str,
     slug: &str,
     effects: &[Effect],
+    doc: &CompiledCatalog,
     equip_ids: &BTreeMap<String, i32>,
     compiled_behaviors: &CompiledBehaviorSet,
 ) -> std::result::Result<CompiledEquipmentBody, String> {
@@ -956,6 +1027,21 @@ fn compile_equipment_effects(
                     .map_err(|reason| format!("{who}: {reason}"))?;
                 body.shields.push(compiled);
             }
+            Effect::BuffTrigger(trigger) => {
+                let compiled = CompiledBuffTrigger::compile(trigger, doc)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                body.buff_triggers.push(compiled);
+            }
+            Effect::BuffImmunity(immunity) => {
+                let compiled = CompiledBuffImmunity::compile(immunity, doc)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                body.buff_immunities.push(compiled);
+            }
+            Effect::SiegeMode(siege) => {
+                let compiled = CompiledSiegeMode::compile(siege)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                body.siege_modes.push(compiled);
+            }
         }
     }
     Ok(body)
@@ -966,6 +1052,7 @@ fn compile_technology_effects(
     unit_slug: &str,
     tech_slug: &str,
     effects: &[Effect],
+    doc: &CompiledCatalog,
     compiled_behaviors: &CompiledBehaviorSet,
 ) -> std::result::Result<CompiledTechnologyBody, String> {
     if effects.is_empty() {
@@ -1028,6 +1115,21 @@ fn compile_technology_effects(
                 let compiled = CompiledShieldEffect::compile(shield)
                     .map_err(|reason| format!("{who}: {reason}"))?;
                 body.shields.push(compiled);
+            }
+            Effect::BuffTrigger(trigger) => {
+                let compiled = CompiledBuffTrigger::compile(trigger, doc)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                body.buff_triggers.push(compiled);
+            }
+            Effect::BuffImmunity(immunity) => {
+                let compiled = CompiledBuffImmunity::compile(immunity, doc)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                body.buff_immunities.push(compiled);
+            }
+            Effect::SiegeMode(siege) => {
+                let compiled = CompiledSiegeMode::compile(siege)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                body.siege_modes.push(compiled);
             }
         }
     }
@@ -1115,6 +1217,21 @@ fn compile_effect_list(
             Effect::Shield(_) => {
                 return Err(format!(
                     "{who} uses shield effect, which is not enabled on facility actions in this simulator stage"
+                ));
+            }
+            Effect::BuffTrigger(_) => {
+                return Err(format!(
+                    "{who} uses buff_trigger effect, which is not enabled on facility actions in this simulator stage"
+                ));
+            }
+            Effect::BuffImmunity(_) => {
+                return Err(format!(
+                    "{who} uses buff_immunity effect, which is not enabled on facility actions in this simulator stage"
+                ));
+            }
+            Effect::SiegeMode(_) => {
+                return Err(format!(
+                    "{who} uses siege_mode effect, which is not enabled on facility actions in this simulator stage"
                 ));
             }
         }

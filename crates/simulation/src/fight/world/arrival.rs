@@ -202,6 +202,8 @@ impl Simulation {
             self.on_interceptor_unit_arrived(unit_id);
             self.on_shield_unit_arrived(unit_id);
             self.on_behaviors_unit_arrived(unit_id)?;
+            self.on_buff_sources_unit_arrived(unit_id);
+            self.on_siege_unit_arrived(unit_id)?;
         }
         Ok(())
     }

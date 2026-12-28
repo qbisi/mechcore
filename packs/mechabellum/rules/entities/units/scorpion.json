@@ -3,7 +3,10 @@
   "formation": {
     "members": 1,
     "slot_size": 30,
-    "footprint": {"width": 30, "depth": 30}
+    "footprint": {
+      "width": 30,
+      "depth": 30
+    }
   },
   "domain": "ground",
   "size": "medium",
@@ -12,39 +15,87 @@
   "move_speed": 7,
   "rotate_speed": 80,
   "has_body": true,
-  "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 8, "priority": 0.008},
-  "price": {"supply": 300, "unlock_supply": 50},
+  "rvo": {
+    "outer_radius": 10,
+    "inner_radius": 6,
+    "size": "l",
+    "collider_priority": 8,
+    "priority": 0.008
+  },
+  "price": {
+    "supply": 300,
+    "unlock_supply": 50
+  },
   "experience": {
-    "upgrade_exp": [1500, 3380, 5343, 6735, 7816, 8698, 9445, 10091],
-    "loot_exp": [300, 900, 1500, 2100, 2700, 3300, 3900, 4500, 5100]
+    "upgrade_exp": [
+      1500,
+      3380,
+      5343,
+      6735,
+      7816,
+      8698,
+      9445,
+      10091
+    ],
+    "loot_exp": [
+      300,
+      900,
+      1500,
+      2100,
+      2700,
+      3300,
+      3900,
+      4500,
+      5100
+    ]
   },
   "core_score": 250,
   "skill_slots": {
     "main": {
       "order": 0,
-      "scheduling": {"kind": "primary"},
+      "scheduling": {
+        "kind": "primary"
+      },
       "topology": {
         "layout": "single",
-        "indices": [0]
+        "indices": [
+          0
+        ]
       },
       "skill": {
         "targeting": {
-          "targets": {"ground": true, "air": false},
+          "targets": {
+            "ground": true,
+            "air": false
+          },
           "range": 100,
           "attack_half_angle": 20,
           "lock_target": true,
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {"interval": 4.5, "interval_offset": 0.6, "prepare": 0.5}
+          "timing": {
+            "interval": 4.5,
+            "interval_offset": 0.6,
+            "prepare": 0.5
+          }
         },
-        "delivery": {"type": "projectile", "release_interval": 0.2, "speed": 300},
-        "impact": {"splash_radius": 15},
+        "delivery": {
+          "type": "projectile",
+          "release_interval": 0.2,
+          "speed": 300
+        },
+        "impact": {
+          "splash_radius": 15
+        },
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 10650}
+              "amount": {
+                "kind": "flat",
+                "value": 10650
+              }
             }
           ]
         }
@@ -54,12 +105,52 @@
   "technologies": {
     "acid_attack": {
       "supply": 250,
-      "deferred": true
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "on_hit",
+          "target": "enemies",
+          "buff": {
+            "slug": "acid_attack_marker",
+            "duration": 1,
+            "step_time": 0.5,
+            "clear_on_emp": true
+          },
+          "spawn_terrain": {
+            "kind": "acid",
+            "radius": 15,
+            "life_time": 18,
+            "buff": {
+              "slug": "scorpion_acid_pool",
+              "duration": 1,
+              "step_time": 0.5,
+              "debuff": true,
+              "clear_on_emp": true,
+              "amplify_damage_rate": 1.5,
+              "life_change_rate": -0.015
+            }
+          }
+        }
+      ]
     },
     "armor_enhancement": {
       "supply": 100,
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.5, "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.5,
+          "armor_add": [
+            60,
+            120,
+            180,
+            240,
+            300,
+            360,
+            420,
+            480,
+            540
+          ]
+        }
       ]
     },
     "convergent_fire": {
@@ -76,7 +167,11 @@
     "doubleshot": {
       "supply": 100,
       "effects": [
-        {"type": "stat_modifiers", "attack_interval_rate": 0.12, "projectile_count_add": 1}
+        {
+          "type": "stat_modifiers",
+          "attack_interval_rate": 0.12,
+          "projectile_count_add": 1
+        }
       ]
     },
     "field_maintenance": {
@@ -92,7 +187,12 @@
     },
     "range_enhancement": {
       "supply": 300,
-      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": 40
+        }
+      ]
     },
     "siege_mode": {
       "supply": 300,
@@ -105,7 +205,10 @@
           "min_attack_range_add": 75,
           "projectile_speed_add": -200
         },
-        {"type": "targeting_rule", "inverse_lock_target": true}
+        {
+          "type": "targeting_rule",
+          "inverse_lock_target": true
+        }
       ]
     }
   }

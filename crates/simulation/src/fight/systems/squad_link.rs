@@ -912,7 +912,6 @@ impl Simulation {
 
     /// Removes a unit from non-EMP-immune technology squad-link groups while
     /// preserving its stored link distance so re-enabling can relink cleanly.
-    #[cfg(test)]
     pub(in crate::fight) fn on_squad_link_tech_disabled(&mut self, unit_id: u64) -> Result<()> {
         if self.squad_links.is_empty() || !self.squad_links.links_by_unit.contains_key(&unit_id) {
             return Ok(());

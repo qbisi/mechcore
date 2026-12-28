@@ -157,12 +157,14 @@ impl Simulation {
         }
         // Pre-core subsystems in deterministic tick order:
         self.step_pre_step_behaviors()?;
-        // Future hooks: periodic buff sources, commander powers.
+        self.step_periodic_buff_sources(&mut events)?;
+        // Future hook: commander powers.
         self.step_missiles(&mut events)?;
         self.update_translations(step, &mut events)?;
         self.update_shield_recovery(step);
         self.update_squad_links()?;
-        // Future hook: ground terrains.
+        self.step_terrains(&mut events)?;
+        self.step_siege_unpacking();
         #[cfg(feature = "parallel")]
         self.precompute_prepared_searches(&target_search_order);
         // Count every side that deployed units even if every unit was converted,
@@ -250,6 +252,7 @@ impl Simulation {
         self.step_before_repair_behaviors()?;
         self.step_super_deployment()?;
         self.step_post_deployment_behaviors(&mut events)?;
+        self.step_all_siege_entrenched()?;
         self.finish_crystal_deaths();
         // Run per-actor death cleanup in shared death order (including towers).
         let mut dead_index = 0;
@@ -278,6 +281,8 @@ impl Simulation {
                         }
                     }
                     self.drop_buffs_of_the_dead(unit_id)?;
+                    self.on_buff_unit_dead(unit_id);
+                    self.on_siege_unit_dead(unit_id)?;
                     if self.actors[&unit_id].motion.state == MotionState::Transitioning {
                         self.exit_transition(unit_id);
                     }
@@ -473,10 +478,14 @@ impl Simulation {
         self.behaviors.clear_death_follow_events();
         self.buffs.dropped.clear();
         self.flush_shield_events(&mut events);
+        self.flush_terrain_events(&mut events);
         // Run battle-end teardown after all tick death callbacks have emitted.
         if self.ready_to_finish() {
             self.on_behaviors_fight_ending()?;
+            self.on_siege_fight_ending()?;
             self.flush_shield_events(&mut events);
+            self.flush_terrain_events(&mut events);
+            self.clear_terrains_as_the_fight_ends(&mut events);
             self.clear_buffs_as_the_fight_ends(&mut events)?;
             self.score_the_fight()?;
         }
@@ -623,6 +632,8 @@ impl Simulation {
         self.projectiles.clear();
         let mut ignored = Vec::new();
         self.on_behaviors_fight_ending()?;
+        self.on_siege_fight_ending()?;
+        self.clear_terrains_as_the_fight_ends(&mut ignored);
         self.clear_buffs_as_the_fight_ends(&mut ignored)?;
         self.prune_experience();
         self.score_the_fight()

@@ -3,7 +3,10 @@
   "formation": {
     "members": 1,
     "slot_size": 40,
-    "footprint": {"width": 40, "depth": 40}
+    "footprint": {
+      "width": 40,
+      "depth": 40
+    }
   },
   "domain": "ground",
   "size": "huge",
@@ -12,39 +15,86 @@
   "move_speed": 6,
   "rotate_speed": 70,
   "has_body": true,
-  "rvo": {"outer_radius": 15, "inner_radius": 9, "size": "xl", "collider_priority": 9, "priority": 0.009},
-  "price": {"supply": 400, "unlock_supply": 200},
+  "rvo": {
+    "outer_radius": 15,
+    "inner_radius": 9,
+    "size": "xl",
+    "collider_priority": 9,
+    "priority": 0.009
+  },
+  "price": {
+    "supply": 400,
+    "unlock_supply": 200
+  },
   "experience": {
-    "upgrade_exp": [2200, 5453, 8620, 10866, 12609, 14033, 15237, 16280],
-    "loot_exp": [400, 1200, 2000, 2800, 3600, 4400, 5200, 6000, 6800]
+    "upgrade_exp": [
+      2200,
+      5453,
+      8620,
+      10866,
+      12609,
+      14033,
+      15237,
+      16280
+    ],
+    "loot_exp": [
+      400,
+      1200,
+      2000,
+      2800,
+      3600,
+      4400,
+      5200,
+      6000,
+      6800
+    ]
   },
   "core_score": 350,
   "skill_slots": {
     "main": {
       "order": 0,
-      "scheduling": {"kind": "primary"},
+      "scheduling": {
+        "kind": "primary"
+      },
       "topology": {
         "layout": "single",
-        "indices": [0, 1]
+        "indices": [
+          0,
+          1
+        ]
       },
       "skill": {
         "targeting": {
-          "targets": {"ground": true, "air": false},
+          "targets": {
+            "ground": true,
+            "air": false
+          },
           "range": 95,
           "attack_half_angle": 30,
           "lock_target": true,
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {"interval": 0.1}
+          "timing": {
+            "interval": 0.1
+          }
         },
-        "delivery": {"type": "projectile", "speed": 450, "simulated_motion": true},
-        "impact": {"splash_radius": 15},
+        "delivery": {
+          "type": "projectile",
+          "speed": 450,
+          "simulated_motion": true
+        },
+        "impact": {
+          "splash_radius": 15
+        },
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 75},
+              "amount": {
+                "kind": "flat",
+                "value": 75
+              },
               "ignites_oil": true
             }
           ]
@@ -56,7 +106,21 @@
     "armor_enhancement": {
       "supply": 150,
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.5, "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.5,
+          "armor_add": [
+            60,
+            120,
+            180,
+            240,
+            300,
+            360,
+            420,
+            480,
+            540
+          ]
+        }
       ]
     },
     "best_partner": {
@@ -65,7 +129,22 @@
     },
     "ignite": {
       "supply": 300,
-      "deferred": true
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "on_hit",
+          "target": "enemies",
+          "buff": {
+            "slug": "ignite_burn",
+            "duration": 2,
+            "step_time": 0.5,
+            "debuff": true,
+            "disable_recover": true,
+            "clear_on_emp": true,
+            "life_change_rate": -0.03
+          }
+        }
+      ]
     },
     "incendiary_bomb": {
       "supply": 250,
@@ -73,11 +152,21 @@
     },
     "range_enhancement": {
       "supply": 300,
-      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": 40
+        }
+      ]
     },
     "scorching_fire": {
       "supply": 300,
-      "effects": [{"type": "stat_modifiers", "damage_rate": 0.85}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "damage_rate": 0.85
+        }
+      ]
     },
     "sticky_oil_bomb": {
       "supply": 150,

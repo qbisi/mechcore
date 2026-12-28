@@ -88,7 +88,6 @@ impl DamageRuleSystem {
         !self.rules_by_unit.is_empty() && self.rules_by_unit.contains_key(&unit_id)
     }
 
-    #[cfg(test)]
     pub(in crate::fight) fn set_tech_disabled(&mut self, unit_id: u64, disabled: bool) {
         if disabled {
             self.tech_disabled_units.insert(unit_id);
@@ -97,7 +96,6 @@ impl DamageRuleSystem {
         }
     }
 
-    #[cfg(test)]
     pub(in crate::fight) fn set_recover_disabled(&mut self, unit_id: u64, disabled: bool) {
         if disabled {
             self.recover_disabled_units.insert(unit_id);
