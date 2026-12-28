@@ -753,26 +753,6 @@ impl Skill {
             .is_some_and(|group| group.mech_search_time.is_some())
     }
 
-    /// Refreshes this skill's attack interval and recomputes its next attack
-    /// deadline while preserving elapsed `attack_time`.
-    pub(in crate::fight) fn refresh_datas(&mut self, interval: u64, step: u64) {
-        let now = self.attack_time_step;
-        let ready = now - self.attack_time_anchor
-            == i64::try_from(self.current_attack_interval).unwrap_or(i64::MAX);
-        self.current_attack_interval = interval;
-        if ready {
-            self.attack_time_anchor = now - i64::try_from(interval).unwrap_or(i64::MAX);
-            self.next_attack_step = step;
-        } else {
-            self.next_attack_step = u64::try_from(
-                self.attack_time_anchor
-                    .saturating_add(i64::try_from(interval).unwrap_or(i64::MAX))
-                    .max(0),
-            )
-            .unwrap_or_default();
-        }
-    }
-
     /// Synchronizes sibling interval schedules to slot 0 for fusillade groups.
     pub(in crate::fight) fn align_slots_to_core(&mut self, siblings_to_update: bool) {
         let (due, interval, anchor) = (

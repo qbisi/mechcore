@@ -1517,8 +1517,6 @@ pub struct StatModifiersEffect {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damage_rate: Option<ScalarOrByLevel<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub damage_per_kill_rate: Option<ScalarOrByLevel<f64>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attack_range_add: Option<ScalarOrByLevel<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attack_range_rate: Option<ScalarOrByLevel<f64>>,
@@ -1539,7 +1537,6 @@ pub struct StatModifiersEffect {
 #[serde(rename_all = "snake_case")]
 pub enum DeploymentTraitKind {
     FreeRedeploy,
-    ImportantUnit,
 }
 
 /// Unified orthogonal combat & deployment effect primitive (`skills.md`).

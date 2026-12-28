@@ -195,7 +195,7 @@
       "filter": {
         "units": ["rhino"]
       },
-      "effects": [{"type": "stat_modifiers", "damage_per_kill_rate": 0.1}]
+      "deferred": true
     },
     "cost_control_specialist": {
       "opening_core_hp": 100,
