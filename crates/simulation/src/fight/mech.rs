@@ -153,6 +153,16 @@ impl Actor {
         self.skills.main.unit_lock()
     }
 
+    /// Refreshes attack intervals across the main skill and any grouped
+    /// siblings after an overlay change.
+    pub(in crate::fight) fn refresh_common_skill_data(&mut self, step: u64) {
+        let interval = math::seconds_q32_to_steps(self.stats.attack_interval_q32()).max(1);
+        self.skills.main.refresh_datas(interval, step);
+        for sibling in self.skills.main.siblings_mut() {
+            sibling.refresh_datas(interval, step);
+        }
+    }
+
     /// Returns whether this unit has an independent turret/body.
     pub(in crate::fight) const fn has_body(&self) -> bool {
         self.rules.has_body

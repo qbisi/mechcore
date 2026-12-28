@@ -225,7 +225,6 @@ fn convert_expanded_writes_sub_effects_for_layout_fight_and_match_and_refuses_ot
     }
 }
 
-#[cfg(feature = "staged-combat-tests")]
 fn generate_match(dir: &Path, seed: i32, map: i32, max_round: i32) -> std::path::PathBuf {
     let yaml = if (seed, map, max_round) == (12345, 1011, 2) {
         static MATCH_12345: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -240,7 +239,6 @@ fn generate_match(dir: &Path, seed: i32, map: i32, max_round: i32) -> std::path:
     path
 }
 
-#[cfg(feature = "staged-combat-tests")]
 fn assert_round_conversion(path: &Path, round: Option<&str>, directory: &Path) {
     let layout = directory.join("round.yaml");
     let direct = directory.join("direct.yaml");
@@ -266,7 +264,6 @@ fn assert_round_conversion(path: &Path, round: Option<&str>, directory: &Path) {
     );
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn converting_a_match_selects_a_round_then_fights_its_projected_layout() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(

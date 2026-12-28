@@ -48,6 +48,8 @@ pub(crate) struct Placement {
     pub(crate) unit_experience_rate: ExperienceRate,
     /// Pre-battle stat overlay corrections written at deployment.
     pub(crate) corrections: Vec<(Channel, Entry)>,
+    /// Whether this formation carries the `important_unit` collapse trait.
+    pub(crate) important: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -403,6 +405,7 @@ fn compile_formation(
     let mut corrections = Vec::new();
     let mut experience_rate = ExperienceRate::default();
     let mut unit_experience_rate = ExperienceRate::default();
+    let mut important = false;
 
     // Preserve exact overlay insertion order: specialists (incl. expanded
     // chain blueprints) -> unit technologies -> active worn equipments ->
@@ -441,6 +444,7 @@ fn compile_formation(
                 level,
                 &mut corrections,
                 &mut experience_rate,
+                &mut important,
             )
             .map_err(|error| error.context(format!("side {side_name}"))),
     );
@@ -460,6 +464,7 @@ fn compile_formation(
         catalog
             .modifiers
             .apply_related_equipments(
+                index,
                 side_equipments,
                 &formation.equipment,
                 level,
@@ -536,6 +541,7 @@ fn compile_formation(
         experience_rate,
         unit_experience_rate,
         corrections,
+        important,
     })
 }
 
@@ -849,16 +855,16 @@ red:
         }
     }
 
-    /// Every one of the 15 supported Phase 3A equipments (12 pure-stat +
-    /// `deployment_module`, `vanguard_module`, `dominator_module`) compiles
-    /// cleanly and simulates deterministically.
+    /// Every one of the 16 supported Phase 3 equipments (12 pure-stat +
+    /// `deployment_module`, `vanguard_module`, `dominator_module`, `dominion_core`)
+    /// compiles cleanly and simulates deterministically.
     #[test]
-    fn all_supported_phase3a_equipments_compile_modify_stats_and_simulate() {
+    fn all_supported_phase3_equipments_compile_modify_stats_and_simulate() {
         let catalog = crate::SimulationCatalog::test_mechabellum();
         let _scope = mechcore_document::CompiledCatalog::enter_scope(&catalog.document);
 
         let supported = catalog.modifiers.supported_equipments();
-        assert_eq!(supported.len(), 15, "expected 15 Phase 3A equipments");
+        assert_eq!(supported.len(), 16, "expected 16 Phase 3 equipments");
 
         let marksman = catalog.config.units.get("marksman").unwrap();
         let base = Stats::of(marksman).unwrap();
@@ -866,10 +872,24 @@ red:
         for (equip_id, slug) in supported {
             let mut corrections = Vec::new();
             let mut exp_rate = ExperienceRate::default();
+            let mut important = false;
             catalog
                 .modifiers
-                .apply_equipments(&[equip_id], 1, marksman, 1, &mut corrections, &mut exp_rate)
+                .apply_equipments(
+                    &[equip_id],
+                    1,
+                    marksman,
+                    1,
+                    &mut corrections,
+                    &mut exp_rate,
+                    &mut important,
+                )
                 .unwrap_or_else(|err| panic!("equipment {slug} failed to apply: {err}"));
+            assert_eq!(
+                important,
+                slug == "dominion_core",
+                "unexpected important_unit flag for equipment {slug}"
+            );
             let modified = Stats::corrected(marksman, 1, &corrections)
                 .unwrap_or_else(|err| panic!("equipment {slug} invalid stats: {err}"));
             let changed = modified.max_life() != base.max_life()
@@ -979,10 +999,10 @@ red:
                 ),
             ),
             (
-                "important_unit_equipment",
+                "personal_shield_equipment",
                 LAYOUT.replace(
                     "{name: marksman, index: 0, position: {x: 0, y: -50}}",
-                    "{name: marksman, index: 0, position: {x: 0, y: -50}, equipments: [dominion_core]}",
+                    "{name: marksman, index: 0, position: {x: 0, y: -50}, equipments: [portable_shield]}",
                 ),
             ),
             (

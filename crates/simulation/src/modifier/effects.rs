@@ -318,7 +318,7 @@ fn compile_unit_fields(
         damage_per_kill_rate: effect
             .damage_per_kill_rate
             .as_ref()
-            .map(Q32Curve::from_decimal)
+            .map(compile_non_negative_curve)
             .transpose()?,
         attack_range_add: effect
             .attack_range_add
@@ -351,6 +351,20 @@ fn compile_unit_fields(
             .map(Q32Curve::from_decimal)
             .transpose()?,
     })
+}
+
+fn compile_non_negative_curve(src: &ScalarOrByLevel<f64>) -> std::result::Result<Q32Curve, String> {
+    let curve = Q32Curve::from_decimal(src)?;
+    let has_negative = match &curve {
+        Q32Curve::Scalar(v) => *v < 0,
+        Q32Curve::ByLevel(vs) => vs.iter().any(|&v| v < 0),
+    };
+    if has_negative {
+        return Err(
+            "negative damage_per_kill_rate is not supported in this simulator stage".to_owned(),
+        );
+    }
+    Ok(curve)
 }
 
 fn reject_non_self_scope_and_condition(

@@ -46,6 +46,7 @@ mod damage;
 mod deploy;
 mod experience;
 mod identities;
+mod important_unit;
 mod kills;
 mod line_range;
 mod math;
@@ -536,6 +537,8 @@ struct Simulation {
     ending: Ending,
     /// Side-table tracking flank/ambush travelling units.
     super_deployment: super_deployment::SuperDeploymentSystem,
+    /// Side-table tracking `important_unit` collapse registration and overlays.
+    important_units: important_unit::ImportantUnitSystem,
     /// Monotonic counter incremented whenever an actor changes side mid-fight,
     /// invalidating tick-start precomputed prepared searches.
     team_change_epoch: u64,
@@ -620,6 +623,7 @@ impl Simulation {
             &layout.travel_time_rates,
             catalog.config.super_deployment,
         );
+        let important_units = important_unit::ImportantUnitSystem::from_actors(&actors);
         let InitialBuildings {
             states: buildings,
             unsearchable,
@@ -666,6 +670,7 @@ impl Simulation {
             },
             ending: Ending::default(),
             super_deployment,
+            important_units,
             buildings,
             opponent_actors: BTreeMap::new(),
             opponent_ground_actors: BTreeMap::new(),
@@ -1148,12 +1153,13 @@ impl Simulation {
                     // Stop control beams owned by the dead unit so targets
                     // release their translation entries on this tick.
                     self.sync_beam(unit_id);
+                    self.try_process_dead_important_unit(unit_id);
                 }
             }
         }
         self.dead_actors.clear();
         for unit_id in std::mem::take(&mut self.turned_fallen) {
-            self.turned_unit_died(unit_id);
+            self.turned_unit_died(unit_id, &mut events)?;
         }
         // Post-death subsystems: neutral crystal collisions.
         // Future hooks: hit history expiry, reactive defenses, terrain clear, late healing.

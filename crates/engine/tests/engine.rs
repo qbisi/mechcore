@@ -2,22 +2,21 @@
 //! Integration tests exercising `mechcore-engine`'s public facade API against
 //! the Mechabellum `ModPack`.
 
-#[cfg(feature = "staged-combat-tests")]
 use std::sync::atomic::AtomicBool;
 use std::{path::Path, sync::Arc};
 
-#[cfg(feature = "staged-combat-tests")]
 use mechcore_document::r#match::{Action, TurnActions, Winner};
 #[cfg(feature = "staged-combat-tests")]
-use mechcore_engine::{ActActions, AdvanceOptions, MatchOptions, identify};
-use mechcore_engine::{DocumentKind, MechEngine, timeline::compute_round};
+use mechcore_engine::identify;
+use mechcore_engine::{
+    ActActions, AdvanceOptions, DocumentKind, MatchOptions, MechEngine, timeline::compute_round,
+};
 use mechcore_simulation::SimulationCatalog;
 
 fn engine() -> MechEngine {
     MechEngine::from_simulation_catalog(Arc::clone(SimulationCatalog::test_mechabellum()))
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn match_game_advances_opening_and_combat_with_recording_and_timeline() {
     let engine = engine();
@@ -119,7 +118,6 @@ fn match_game_advances_opening_and_combat_with_recording_and_timeline() {
     );
 }
 
-#[cfg(feature = "staged-combat-tests")]
 fn assert_unscoped_match_session_round_ticks(
     engine: &MechEngine,
     match_yaml: &str,
@@ -193,7 +191,6 @@ red:
     );
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn stateless_advance_matches_match_game_across_opening_combat_and_reinforcements() {
     let engine = engine();
@@ -695,7 +692,6 @@ red:
     );
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn formations_experience_and_statistics_tracks_match_recording_and_settlement() {
     use mechcore_mcfr::Recording;

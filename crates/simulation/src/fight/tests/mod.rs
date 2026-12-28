@@ -40,6 +40,7 @@ pub(super) fn placement(
         experience_rate: crate::data::ExperienceRate::default(),
         unit_experience_rate: crate::data::ExperienceRate::default(),
         corrections: Vec::new(),
+        important: false,
     }
 }
 
