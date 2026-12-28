@@ -4,7 +4,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::CompiledCatalog;
-use crate::pack_rules::{PackRules, PowerEffectSpec, ResolvedIds, decimal_to_q32_trunc};
+use crate::pack_rules::{
+    PackRules, PowerEffectSpec, ResolvedIds, decimal_to_q32_trunc, int_to_q32,
+};
 
 use crate::fixed::{
     C0_1_RAW, LOGIC_DELTA_RAW, clamp_magnitude_q32_raw, fpcs_sqrt_fastest, fpoint_less_or_equal,
@@ -37,25 +39,25 @@ impl EffectsTable {
                 .ok_or_else(|| format!("missing resolved id for power {slug:?}"))?;
             match &power.effect {
                 PowerEffectSpec::Damage {
-                    range_shape,
                     start_time,
-                    effect_range,
                     move_speed,
                     move_time,
                     count,
-                    sub_effect_range,
                     interval,
                     ..
                 } => {
+                    let Some(deploy) = power.deployment else {
+                        continue;
+                    };
                     damage_skills.push(DamageRow {
                         id,
-                        effect_range_type: range_shape.code(),
+                        is_random_circle: deploy.shape.is_random_circle(),
                         start_time: decimal_to_q32_trunc(*start_time)?,
-                        effect_range: decimal_to_q32_trunc(*effect_range)?,
+                        effect_range: int_to_q32(deploy.shape.outer_span_metres()),
                         sub_effect_move_speed: decimal_to_q32_trunc(*move_speed)?,
                         sub_effect_move_time: decimal_to_q32_trunc(*move_time)?,
                         sub_effect_count: *count,
-                        sub_effect_range: decimal_to_q32_trunc(*sub_effect_range)?,
+                        sub_effect_range: int_to_q32(deploy.shape.sub_radius_metres()),
                         sub_effect_interval_time: decimal_to_q32_trunc(*interval)?,
                     });
                 }
@@ -64,12 +66,14 @@ impl EffectsTable {
                     max_count,
                     per_time,
                     start_time,
-                    effect_range,
                     move_speed,
                     move_time,
                     create_interval,
                     ..
                 } => {
+                    let Some(deploy) = power.deployment else {
+                        continue;
+                    };
                     let unit_type_id = ids
                         .unit_id(unit)
                         .ok_or_else(|| format!("power {slug} references unknown unit {unit:?}"))?;
@@ -79,7 +83,7 @@ impl EffectsTable {
                         max_count: *max_count,
                         create_count_per_time: *per_time,
                         start_time: decimal_to_q32_trunc(*start_time)?,
-                        effect_range: decimal_to_q32_trunc(*effect_range)?,
+                        effect_range: int_to_q32(deploy.shape.outer_span_metres()),
                         sub_effect_move_speed: decimal_to_q32_trunc(*move_speed)?,
                         sub_effect_move_time: decimal_to_q32_trunc(*move_time)?,
                         create_interval: decimal_to_q32_trunc(*create_interval)?,
@@ -123,7 +127,7 @@ pub struct SummonSkillInfo {
 #[derive(Debug)]
 struct DamageRow {
     id: i32,
-    effect_range_type: i32,
+    is_random_circle: bool,
     start_time: i64,
     effect_range: i64,
     sub_effect_move_speed: i64,
@@ -154,7 +158,7 @@ fn expandable_skill_spec(skill_id: i32) -> Result<Option<ExpandableSkillSpec>, S
         else {
             return Ok(None);
         };
-        if row.effect_range_type != 2 {
+        if !row.is_random_circle {
             return Ok(None);
         }
         Ok(Some(ExpandableSkillSpec {

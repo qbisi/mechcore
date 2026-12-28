@@ -1,15 +1,21 @@
 {
-  "schema_version": 2,
   "machine": {
-    "id": "reactive_armor",
     "bind": {"kind": "effect"},
     "vars": {"remaining": 0},
+    "params": {"damage_taken_rate": -0.8},
     "initial": "unlisted",
     "states": [
       {"name": "unlisted"},
       {
         "name": "active",
-        "overlays": [{"channel": "unit", "stat": "amplify_damage", "mode": "rate", "value": "param:damage_taken_rate"}]
+        "overlays": [
+          {
+            "channel": "unit",
+            "stat": "amplify_damage",
+            "mode": "rate",
+            "value": "param:damage_taken_rate"
+          }
+        ]
       },
       {"name": "suspended"},
       {"name": "depleted"}

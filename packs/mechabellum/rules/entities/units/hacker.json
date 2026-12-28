@@ -1,6 +1,5 @@
 {
   "deployable": true,
-  "footprint": {"width": 30, "depth": 30},
   "formation": {
     "members": 1,
     "slot_size": 20,
@@ -14,21 +13,19 @@
   "rotate_speed": 50,
   "has_body": true,
   "rvo": {"outer_radius": 10, "inner_radius": 5, "size": "l", "collider_priority": 7, "priority": 0.007},
-  "price": {"supply": 200, "upgrade_supply": 100, "unlock_supply": 100},
+  "price": {"supply": 200, "unlock_supply": 100},
   "experience": {
     "upgrade_exp": [560, 1262, 1995, 2515, 2918, 3247, 3526, 3767],
     "loot_exp": [200, 600, 1000, 1400, 1800, 2200, 2600, 3000, 3400]
   },
-  "core_score": [200, 200, 200, 200, 200, 200, 200, 200, 200],
+  "core_score": 200,
   "skill_slots": {
     "main": {
       "order": 0,
-      "role": "main",
       "scheduling": {"kind": "primary"},
       "topology": {
         "layout": "single",
-        "indices": [4],
-        "per_skill": 1
+        "indices": [4]
       },
       "skill": {
         "targeting": {
@@ -39,15 +36,7 @@
           "quick_switch_target": false
         },
         "cadence": {
-          "timing": {
-            "interval": 0.3,
-            "interval_offset": 0,
-            "initial_cooldown": 0,
-            "prepare": 0.3,
-            "attack_point": 0.2,
-            "backswing": 0,
-            "cooling": 0.1
-          }
+          "timing": {"interval": 0.3, "prepare": 0.3, "attack_point": 0.2, "cooling": 0.1}
         },
         "delivery": {
           "type": "control_beam",
@@ -67,7 +56,6 @@
     },
     "multi_control": {
       "order": 10,
-      "role": "extra",
       "unlock": {"tech": "multi_control"},
       "scheduling": {"kind": "independent"},
       "topology": {
@@ -78,13 +66,7 @@
         "allow_same_target": true
       },
       "policy": {
-        "modifiers": {
-          "attributes": "main",
-          "equipment": "main",
-          "skill_effects": "main",
-          "hit_callbacks": "corrected_main",
-          "range_channel": "main"
-        },
+        "modifiers": "main_corrected",
         "range_source": {"kind": "main_plus_offset", "offset": 10}
       },
       "skill": {
@@ -96,15 +78,7 @@
           "quick_switch_target": false
         },
         "cadence": {
-          "timing": {
-            "interval": 0.3,
-            "interval_offset": 0,
-            "initial_cooldown": 0,
-            "prepare": 0.3,
-            "attack_point": 0.2,
-            "backswing": 0,
-            "cooling": 0.1
-          }
+          "timing": {"interval": 0.3, "prepare": 0.3, "attack_point": 0.2, "cooling": 0.1}
         },
         "delivery": {
           "type": "control_beam",
@@ -140,7 +114,6 @@
         {
           "type": "buff_trigger",
           "trigger": "on_hit",
-          "cycle": {"domain": "all"},
           "buff": {
             "slug": "emp_hacker",
             "duration": 1,
@@ -155,7 +128,12 @@
     "enhanced_control": {
       "supply": 300,
       "effects": [
-        {"type": "combat_modifier", "kind": "control_heal", "recovery_rate": 1, "skill_scope": "all_skills"}
+        {
+          "type": "combat_modifier",
+          "kind": "control_heal",
+          "recovery_rate": 1,
+          "skill_scope": "all_skills"
+        }
       ]
     },
     "multi_control": {

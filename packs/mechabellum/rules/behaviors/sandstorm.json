@@ -1,7 +1,5 @@
 {
-  "schema_version": 2,
   "machine": {
-    "id": "sandstorm",
     "bind": {"kind": "effect"},
     "initial": "enabled",
     "states": [{"name": "enabled"}, {"name": "disabled"}],

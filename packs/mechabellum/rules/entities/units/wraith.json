@@ -1,6 +1,5 @@
 {
   "deployable": true,
-  "footprint": {"width": 30, "depth": 30},
   "formation": {
     "members": 1,
     "slot_size": 30,
@@ -15,16 +14,15 @@
   "has_body": false,
   "free_move": true,
   "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 8, "priority": 0.0008},
-  "price": {"supply": 300, "upgrade_supply": 150, "unlock_supply": 50},
+  "price": {"supply": 300, "unlock_supply": 50},
   "experience": {
     "upgrade_exp": [2250, 5070, 8014, 10103, 11724, 13047, 14167, 15137],
     "loot_exp": [300, 900, 1500, 2100, 2700, 3300, 3900, 4500, 5100]
   },
-  "core_score": [250, 250, 250, 250, 250, 250, 250, 250, 250],
+  "core_score": 250,
   "skill_slots": {
     "main": {
       "order": 0,
-      "role": "main",
       "scheduling": {"kind": "primary"},
       "topology": {
         "layout": "group",
@@ -43,36 +41,15 @@
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {
-            "interval": 1.6,
-            "interval_offset": 0.2,
-            "initial_cooldown": 0,
-            "prepare": 0.4,
-            "attack_point": 0,
-            "backswing": 0,
-            "cooling": 0
-          }
+          "timing": {"interval": 1.6, "interval_offset": 0.2, "prepare": 0.4}
         },
-        "delivery": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 200,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
-        },
+        "delivery": {"type": "projectile", "speed": 200},
         "impact": {"splash_radius": 8},
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 381},
-              "projectile_strength": 3
+              "amount": {"kind": "flat", "value": 381}
             }
           ]
         }
@@ -80,7 +57,6 @@
     },
     "floating_artillery_array": {
       "order": 10,
-      "role": "extra",
       "unlock": {"tech": "floating_artillery_array"},
       "scheduling": {"kind": "join_group", "target_slot": "main"},
       "topology": {
@@ -112,7 +88,7 @@
           "type": "buff_trigger",
           "trigger": "around",
           "targets": ["enemies"],
-          "cycle": {"range": 120, "interval": 2, "domain": "all", "include_target_radius": true},
+          "cycle": {"range": 120, "interval": 2, "include_target_radius": true},
           "buff": {
             "slug": "degeneration_beam",
             "duration": 2,
@@ -129,23 +105,10 @@
       "supply": 200,
       "effects": [
         {"type": "stat_modifiers", "max_life_rate": 0.3},
-        {
-          "type": "behavior",
-          "template": "auto_recovery",
-          "priority": "tech",
-          "params": {
-            "state_condition": "normal",
-            "start_time": 0,
-            "recovery_duration": 0.1,
-            "recovery_life_rate": 0.0045
-          }
-        }
+        {"type": "behavior", "template": "auto_recovery", "priority": "tech"}
       ]
     },
-    "floating_artillery_array": {
-      "supply": 400,
-      "effects": []
-    },
+    "floating_artillery_array": {"supply": 400},
     "high_explosive_ammo": {
       "supply": 150,
       "effects": [{"type": "stat_modifiers", "damage_rate": -0.3, "splash_range_add": 7}]
@@ -154,13 +117,7 @@
       "supply": 300,
       "effects": [
         {"type": "stat_modifiers", "attack_range_add": 50, "attack_interval_add": 0.6},
-        {
-          "type": "behavior",
-          "template": "domain_transition",
-          "invert_air_targeting": true,
-          "params": {"landing_duration": 1},
-          "skill_scope": "all_skills"
-        }
+        {"type": "behavior", "template": "domain_transition", "skill_scope": "all_skills"}
       ]
     },
     "range_enhancement": {

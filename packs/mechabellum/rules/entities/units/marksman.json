@@ -1,6 +1,5 @@
 {
   "deployable": true,
-  "footprint": {"width": 20, "depth": 20},
   "formation": {
     "members": 1,
     "slot_size": 20,
@@ -14,21 +13,19 @@
   "rotate_speed": 70,
   "has_body": true,
   "rvo": {"outer_radius": 8, "inner_radius": 4, "size": "l", "collider_priority": 6, "priority": 0.006},
-  "price": {"supply": 100, "upgrade_supply": 50},
+  "price": {"supply": 100},
   "experience": {
     "upgrade_exp": [650, 1465, 2315, 2919, 3387, 3769, 4093, 4373],
     "loot_exp": [100, 300, 500, 700, 900, 1100, 1300, 1500, 1700]
   },
-  "core_score": [100, 100, 100, 100, 100, 100, 100, 100, 100],
+  "core_score": 100,
   "skill_slots": {
     "main": {
       "order": 0,
-      "role": "main",
       "scheduling": {"kind": "primary"},
       "topology": {
         "layout": "single",
-        "indices": [0],
-        "per_skill": 1
+        "indices": [0]
       },
       "skill": {
         "targeting": {
@@ -42,32 +39,17 @@
           "timing": {
             "interval": 3.1,
             "interval_offset": 0.6,
-            "initial_cooldown": 0,
             "prepare": 0.5,
             "attack_point": 0.1,
-            "backswing": 0,
             "cooling": 0.2
           }
         },
-        "delivery": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0.2,
-          "speed": 500,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
-        },
+        "delivery": {"type": "projectile", "release_interval": 0.2, "speed": 500},
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 2329},
-              "projectile_strength": 3
+              "amount": {"kind": "flat", "value": 2329}
             }
           ]
         }
@@ -102,7 +84,6 @@
         {
           "type": "buff_trigger",
           "trigger": "on_hit",
-          "cycle": {"domain": "all"},
           "buff": {
             "slug": "emp_marksman",
             "duration": 4,
@@ -146,7 +127,6 @@
             "per_time": 4,
             "appear": "transition",
             "start_time": 1,
-            "interval": 1000000,
             "frame": "parent",
             "offsets": [
               {"x": 20, "z": 20},

@@ -1,39 +1,28 @@
 {
-  "schema_version": 2,
   "machine": {
-    "id": "siege_mode",
     "bind": {"kind": "effect"},
+    "vars": {"elapsed": 0},
+    "params": {"duration": 7, "animation_delay": 0.3, "attack_interval_rate": 0, "attack_range_add": 30},
     "phase": "post_terrain",
     "export_elapsed_var": "elapsed",
-    "vars": {"elapsed": 0},
     "initial": "unlisted",
     "states": [
       {"name": "unlisted"},
       {
         "name": "entrenched",
         "overlays": [
-          {"channel": "skill", "stat": "damage", "mode": "rate", "value": "param:damage_rate"},
           {
             "channel": "skill",
             "stat": "attack_interval",
             "mode": "rate",
             "value": "param:attack_interval_rate"
           },
-          {"channel": "skill", "stat": "attack_range", "mode": "rate", "value": "param:attack_range_rate"},
           {"channel": "unit", "stat": "max_life", "mode": "rate", "value": "param:max_life_rate"},
-          {"channel": "skill", "stat": "attack_range", "mode": "meters", "value": "param:attack_range_add"},
-          {"channel": "skill", "stat": "splash_range", "mode": "meters", "value": "param:splash_range_add"},
           {
             "channel": "skill",
-            "stat": "projectile_speed",
+            "stat": "attack_range",
             "mode": "meters",
-            "value": "param:projectile_speed_add"
-          },
-          {
-            "channel": "skill",
-            "stat": "attack_interval",
-            "mode": "value",
-            "value": "param:attack_interval_add"
+            "value": "param:attack_range_add"
           }
         ],
         "refresh_life_on_enter": true,

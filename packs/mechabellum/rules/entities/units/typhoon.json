@@ -1,6 +1,5 @@
 {
   "deployable": true,
-  "footprint": {"width": 40, "depth": 20},
   "formation": {
     "members": 2,
     "slot_size": 20,
@@ -14,21 +13,19 @@
   "rotate_speed": 120,
   "has_body": true,
   "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 7, "priority": 0.1},
-  "price": {"supply": 300, "upgrade_supply": 150, "unlock_supply": 50},
+  "price": {"supply": 300, "unlock_supply": 50},
   "experience": {
     "upgrade_exp": [1950, 4394, 6946, 8756, 10160, 11308, 12278, 13118],
     "loot_exp": [150, 450, 750, 1050, 1350, 1650, 1950, 2250, 2550]
   },
-  "core_score": [125, 125, 125, 125, 125, 125, 125, 125, 125],
+  "core_score": 125,
   "skill_slots": {
     "main": {
       "order": 0,
-      "role": "main",
       "scheduling": {"kind": "primary"},
       "topology": {
         "layout": "single",
-        "indices": [0, 2],
-        "per_skill": 2
+        "indices": [0, 2]
       },
       "skill": {
         "targeting": {
@@ -39,36 +36,15 @@
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {
-            "interval": 0.2,
-            "interval_offset": 0,
-            "initial_cooldown": 0,
-            "prepare": 0,
-            "attack_point": 0,
-            "backswing": 0,
-            "cooling": 0
-          }
+          "timing": {"interval": 0.2}
         },
-        "delivery": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 400,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": true,
-          "interceptible": false,
-          "max_life": 0
-        },
+        "delivery": {"type": "projectile", "speed": 400, "simulated_motion": true},
         "impact": {"splash_radius": 5},
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 93},
-              "projectile_strength": 3
+              "amount": {"kind": "flat", "value": 93}
             }
           ]
         }
@@ -76,7 +52,6 @@
     },
     "air_defense_mark": {
       "order": 10,
-      "role": "extra",
       "unlock": {"tech": "air_defense_mark"},
       "scheduling": {"kind": "independent"},
       "topology": {
@@ -93,37 +68,12 @@
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {
-            "interval": 10,
-            "interval_offset": 0,
-            "initial_cooldown": 0,
-            "prepare": 0,
-            "attack_point": 0,
-            "backswing": 0,
-            "cooling": 0
-          }
+          "timing": {"interval": 10}
         },
-        "delivery": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 140,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": true,
-          "max_life": 120000
-        },
+        "delivery": {"type": "projectile", "speed": 140, "interceptible": true, "max_life": 120000},
         "impact": {"splash_radius": 100},
         "effects": {
           "on_hit": [
-            {
-              "type": "damage",
-              "amount": {"kind": "flat", "value": 0},
-              "projectile_strength": 3
-            },
             {
               "type": "apply_buff",
               "buff": {
@@ -141,28 +91,14 @@
     }
   },
   "technologies": {
-    "air_defense_mark": {
-      "supply": 300,
-      "effects": []
-    },
+    "air_defense_mark": {"supply": 300},
     "field_entrenchment": {
       "supply": 200,
       "effects": [
         {
           "type": "behavior",
           "template": "siege_mode",
-          "params": {
-            "duration": 7,
-            "animation_delay": 0.3,
-            "max_life_rate": 0.7,
-            "damage_rate": 0,
-            "attack_interval_rate": 0,
-            "attack_interval_add": 0,
-            "attack_range_add": 30,
-            "attack_range_rate": 0,
-            "splash_range_add": 0,
-            "projectile_speed_add": 0
-          }
+          "params": {"max_life_rate": 0.7}
         }
       ]
     },
@@ -207,7 +143,7 @@
         {
           "type": "behavior",
           "template": "reactive_armor",
-          "params": {"charges": 5, "damage_taken_rate": -0.8}
+          "params": {"charges": 5}
         }
       ]
     },

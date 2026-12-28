@@ -1,6 +1,5 @@
 {
   "deployable": true,
-  "footprint": {"width": 40, "depth": 20},
   "formation": {
     "members": 5,
     "slot_size": 13,
@@ -14,21 +13,19 @@
   "rotate_speed": 120,
   "has_body": false,
   "rvo": {"outer_radius": 5, "inner_radius": 3, "size": "s", "collider_priority": 4, "priority": 0.005},
-  "price": {"supply": 100, "upgrade_supply": 50},
+  "price": {"supply": 100},
   "experience": {
     "upgrade_exp": [750, 1690, 2671, 3368, 3908, 4349, 4722, 5046],
     "loot_exp": [20, 60, 100, 140, 180, 220, 260, 300, 340]
   },
-  "core_score": [20, 20, 20, 20, 20, 20, 20, 20, 20],
+  "core_score": 20,
   "skill_slots": {
     "main": {
       "order": 0,
-      "role": "main",
       "scheduling": {"kind": "primary"},
       "topology": {
         "layout": "single",
-        "indices": [2],
-        "per_skill": 1
+        "indices": [2]
       },
       "skill": {
         "targeting": {
@@ -39,36 +36,15 @@
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {
-            "interval": 2.4,
-            "interval_offset": 0.3,
-            "initial_cooldown": 0,
-            "prepare": 0,
-            "attack_point": 0,
-            "backswing": 0.8,
-            "cooling": 0
-          }
+          "timing": {"interval": 2.4, "interval_offset": 0.3, "backswing": 0.8}
         },
-        "delivery": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 300,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
-        },
+        "delivery": {"type": "projectile", "speed": 300},
         "impact": {"splash_radius": 6},
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 246},
-              "projectile_strength": 3
+              "amount": {"kind": "flat", "value": 246}
             }
           ]
         }
@@ -76,13 +52,11 @@
     },
     "incendiary_bomb": {
       "order": 10,
-      "role": "extra",
       "unlock": {"tech": "incendiary_bomb"},
       "scheduling": {"kind": "independent"},
       "topology": {
         "layout": "single",
-        "indices": [0, 1],
-        "per_skill": 2
+        "indices": [0, 1]
       },
       "skill": {
         "targeting": {
@@ -94,39 +68,20 @@
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {
-            "interval": 16,
-            "interval_offset": 0,
-            "initial_cooldown": 0,
-            "prepare": 0,
-            "attack_point": 0,
-            "backswing": 0,
-            "cooling": 0
-          }
+          "timing": {"interval": 16}
         },
         "delivery": {
           "type": "projectile",
-          "count": 1,
           "release_interval": 0.25,
           "speed": 150,
           "target_offset_radius": 10,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
           "pre_flight_height": 100,
-          "simulated_motion": false,
           "interceptible": true,
           "max_life": 25920
         },
         "impact": {"splash_radius": 12},
         "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {"kind": "flat", "value": 0},
-              "projectile_strength": 3
-            },
-            {"type": "spawn_terrain", "kind": "fire", "life_time": 10}
-          ]
+          "on_hit": [{"type": "spawn_terrain", "kind": "fire", "life_time": 10}]
         }
       }
     }
@@ -152,11 +107,11 @@
           "targets": ["self"],
           "buff": {
             "slug": "chamber_compression",
-            "duration": 9999,
+            "duration": "permanent",
             "step_time": 0.1,
             "clear_on_emp": true,
             "damage_rate": 0.065,
-            "stacking": {"enabled": true, "condition": "periodic_step", "reset_condition": "on_projectile_hit"}
+            "stacking": {"condition": "periodic_step", "reset_condition": "on_projectile_hit"}
           }
         }
       ]
@@ -174,10 +129,7 @@
         }
       ]
     },
-    "incendiary_bomb": {
-      "supply": 300,
-      "effects": []
-    },
+    "incendiary_bomb": {"supply": 300},
     "mechanical_rage": {
       "supply": 300,
       "effects": [{"type": "stat_modifiers", "move_speed_add": 4, "attack_interval_add": -0.8}]

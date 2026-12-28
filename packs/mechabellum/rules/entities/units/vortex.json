@@ -1,6 +1,5 @@
 {
   "deployable": true,
-  "footprint": {"width": 20, "depth": 20},
   "formation": {
     "members": 1,
     "slot_size": 20,
@@ -14,16 +13,15 @@
   "rotate_speed": 80,
   "has_body": false,
   "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 7, "priority": 0.5},
-  "price": {"supply": 100, "upgrade_supply": 50},
+  "price": {"supply": 100},
   "experience": {
     "upgrade_exp": [750, 1690, 2671, 3368, 3908, 4349, 4722, 5046],
     "loot_exp": [100, 300, 500, 700, 900, 1100, 1300, 1500, 1700]
   },
-  "core_score": [100, 100, 100, 100, 100, 100, 100, 100, 100],
+  "core_score": 100,
   "skill_slots": {
     "main": {
       "order": 0,
-      "role": "main",
       "scheduling": {"kind": "primary"},
       "topology": {
         "layout": "group",
@@ -41,15 +39,7 @@
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {
-            "interval": 1.8,
-            "interval_offset": 0,
-            "initial_cooldown": 0,
-            "prepare": 0,
-            "attack_point": 0,
-            "backswing": 0,
-            "cooling": 0
-          }
+          "timing": {"interval": 1.8}
         },
         "delivery": {"type": "instant"},
         "effects": {
@@ -140,17 +130,7 @@
       "supply": 150,
       "effects": [
         {"type": "stat_modifiers", "max_life_rate": 0.3},
-        {
-          "type": "behavior",
-          "template": "auto_recovery",
-          "priority": "tech",
-          "params": {
-            "state_condition": "normal",
-            "start_time": 0,
-            "recovery_duration": 0.1,
-            "recovery_life_rate": 0.0045
-          }
-        }
+        {"type": "behavior", "template": "auto_recovery", "priority": "tech"}
       ]
     },
     "grid_integration": {

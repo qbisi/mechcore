@@ -1,6 +1,5 @@
 {
   "deployable": true,
-  "footprint": {"width": 40, "depth": 40},
   "formation": {
     "members": 1,
     "slot_size": 40,
@@ -14,16 +13,15 @@
   "rotate_speed": 60,
   "has_body": false,
   "rvo": {"outer_radius": 8, "inner_radius": 3, "size": "m", "collider_priority": 8, "priority": 0.006},
-  "price": {"supply": 400, "upgrade_supply": 200, "unlock_supply": 200},
+  "price": {"supply": 400, "unlock_supply": 200},
   "experience": {
     "upgrade_exp": [2400, 5408, 8548, 10777, 12505, 13917, 15111, 16146],
     "loot_exp": [400, 1200, 2000, 2800, 3600, 4400, 5200, 6000, 6800]
   },
-  "core_score": [350, 350, 350, 350, 350, 350, 350, 350, 350],
+  "core_score": 350,
   "skill_slots": {
     "main": {
       "order": 0,
-      "role": "main",
       "scheduling": {"kind": "primary"},
       "topology": {
         "layout": "group",
@@ -42,15 +40,7 @@
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {
-            "interval": 4.6,
-            "interval_offset": 0,
-            "initial_cooldown": 0,
-            "prepare": 0,
-            "attack_point": 0,
-            "backswing": 0,
-            "cooling": 0.5
-          }
+          "timing": {"interval": 4.6, "cooling": 0.5}
         },
         "delivery": {"type": "instant"},
         "effects": {
@@ -65,7 +55,6 @@
     },
     "fork": {
       "order": 10,
-      "role": "extra",
       "unlock": {"tech": "fork"},
       "scheduling": {"kind": "join_group", "target_slot": "main"},
       "topology": {
@@ -102,7 +91,6 @@
         {
           "type": "buff_trigger",
           "trigger": "on_hit",
-          "cycle": {"domain": "all"},
           "buff": {
             "slug": "emp_raiden",
             "duration": 5,
@@ -126,7 +114,12 @@
       "supply": 100,
       "effects": [
         {"type": "stat_modifiers", "damage_rate": -0.7},
-        {"type": "combat_modifier", "kind": "percent_target_life", "rate": 0.5, "skill_scope": "all_skills"}
+        {
+          "type": "combat_modifier",
+          "kind": "percent_target_life",
+          "rate": 0.5,
+          "skill_scope": "all_skills"
+        }
       ]
     },
     "range_enhancement": {

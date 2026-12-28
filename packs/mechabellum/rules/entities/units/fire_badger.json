@@ -1,6 +1,5 @@
 {
   "deployable": true,
-  "footprint": {"width": 50, "depth": 20},
   "formation": {
     "members": 3,
     "slot_size": 15,
@@ -14,21 +13,19 @@
   "rotate_speed": 80,
   "has_body": false,
   "rvo": {"outer_radius": 8, "inner_radius": 3, "size": "m", "collider_priority": 4, "priority": 0.4},
-  "price": {"supply": 200, "upgrade_supply": 100},
+  "price": {"supply": 200},
   "experience": {
     "upgrade_exp": [1400, 3154, 4987, 6286, 7295, 8118, 8815, 9418],
     "loot_exp": [67, 201, 335, 469, 603, 737, 871, 1005, 1139]
   },
-  "core_score": [67, 67, 67, 67, 67, 67, 67, 67, 67],
+  "core_score": 67,
   "skill_slots": {
     "main": {
       "order": 0,
-      "role": "main",
       "scheduling": {"kind": "primary"},
       "topology": {
         "layout": "single",
-        "indices": [0],
-        "per_skill": 1
+        "indices": [0]
       },
       "skill": {
         "targeting": {
@@ -39,37 +36,16 @@
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {
-            "interval": 0.1,
-            "interval_offset": 0,
-            "initial_cooldown": 0,
-            "prepare": 0,
-            "attack_point": 0,
-            "backswing": 0,
-            "cooling": 0
-          }
+          "timing": {"interval": 0.1}
         },
-        "delivery": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 400,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": true,
-          "interceptible": false,
-          "max_life": 0
-        },
+        "delivery": {"type": "projectile", "speed": 400, "simulated_motion": true},
         "impact": {"splash_radius": 7},
         "effects": {
           "on_hit": [
             {
               "type": "damage",
               "amount": {"kind": "flat", "value": 27},
-              "ignites_oil": true,
-              "projectile_strength": 3
+              "ignites_oil": true
             }
           ]
         }
@@ -77,24 +53,14 @@
     },
     "scorching_charge": {
       "order": 10,
-      "role": "extra",
       "unlock": {"tech": "scorching_charge"},
       "initial_state": "locked",
       "scheduling": {"kind": "fsm_controlled"},
       "topology": {
         "layout": "single",
-        "indices": [0],
-        "per_skill": 1
+        "indices": [0]
       },
-      "policy": {
-        "modifiers": {
-          "attributes": "main",
-          "equipment": "main",
-          "skill_effects": "main_and_extra",
-          "hit_callbacks": "corrected_main",
-          "range_channel": "main"
-        }
-      },
+      "policy": {"modifiers": "main_corrected_shared"},
       "skill": {
         "targeting": {
           "targets": {"ground": true, "air": false},
@@ -106,15 +72,7 @@
           "extra_shield_range": 5
         },
         "cadence": {
-          "timing": {
-            "interval": 0,
-            "interval_offset": 0,
-            "initial_cooldown": 0,
-            "prepare": 0,
-            "attack_point": 0,
-            "backswing": 0,
-            "cooling": 0
-          }
+          "timing": {}
         },
         "delivery": {"type": "instant"},
         "impact": {"splash_radius": 40},
@@ -143,8 +101,12 @@
           "type": "buff_trigger",
           "trigger": "on_damaged",
           "targets": ["self"],
-          "cycle": {"domain": "all"},
-          "buff": {"slug": "counter_fire_buff", "duration": 20, "clear_on_emp": true, "attack_range_value": 70}
+          "buff": {
+            "slug": "counter_fire_buff",
+            "duration": 20,
+            "clear_on_emp": true,
+            "attack_range_value": 70
+          }
         }
       ]
     },
@@ -152,17 +114,7 @@
       "supply": 150,
       "effects": [
         {"type": "stat_modifiers", "max_life_rate": 0.3},
-        {
-          "type": "behavior",
-          "template": "auto_recovery",
-          "priority": "tech",
-          "params": {
-            "state_condition": "normal",
-            "start_time": 0,
-            "recovery_duration": 0.1,
-            "recovery_life_rate": 0.0045
-          }
-        }
+        {"type": "behavior", "template": "auto_recovery", "priority": "tech"}
       ]
     },
     "ignite": {
@@ -172,7 +124,6 @@
           "type": "buff_trigger",
           "trigger": "on_hit",
           "probability": 0.7,
-          "cycle": {"domain": "all"},
           "buff": {
             "slug": "ignite_burn",
             "duration": 2,
@@ -242,7 +193,7 @@
               "op": "apply_self_buff",
               "buff": {
                 "slug": "scorching_charge_rush",
-                "duration": 9999,
+                "duration": "permanent",
                 "step_time": 0.5,
                 "invincible": true,
                 "move_speed_value": 60

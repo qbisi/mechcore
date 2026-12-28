@@ -1,6 +1,5 @@
 {
   "deployable": true,
-  "footprint": {"width": 30, "depth": 30},
   "formation": {
     "members": 1,
     "slot_size": 30,
@@ -14,21 +13,19 @@
   "rotate_speed": 80,
   "has_body": true,
   "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 8, "priority": 0.008},
-  "price": {"supply": 300, "upgrade_supply": 150, "unlock_supply": 50},
+  "price": {"supply": 300, "unlock_supply": 50},
   "experience": {
     "upgrade_exp": [1500, 3380, 5343, 6735, 7816, 8698, 9445, 10091],
     "loot_exp": [300, 900, 1500, 2100, 2700, 3300, 3900, 4500, 5100]
   },
-  "core_score": [250, 250, 250, 250, 250, 250, 250, 250, 250],
+  "core_score": 250,
   "skill_slots": {
     "main": {
       "order": 0,
-      "role": "main",
       "scheduling": {"kind": "primary"},
       "topology": {
         "layout": "single",
-        "indices": [0],
-        "per_skill": 1
+        "indices": [0]
       },
       "skill": {
         "targeting": {
@@ -39,36 +36,15 @@
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {
-            "interval": 4.5,
-            "interval_offset": 0.6,
-            "initial_cooldown": 0,
-            "prepare": 0.5,
-            "attack_point": 0,
-            "backswing": 0,
-            "cooling": 0
-          }
+          "timing": {"interval": 4.5, "interval_offset": 0.6, "prepare": 0.5}
         },
-        "delivery": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0.2,
-          "speed": 300,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
-        },
+        "delivery": {"type": "projectile", "release_interval": 0.2, "speed": 300},
         "impact": {"splash_radius": 15},
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 10650},
-              "projectile_strength": 3
+              "amount": {"kind": "flat", "value": 10650}
             }
           ]
         }
@@ -129,17 +105,7 @@
       "supply": 150,
       "effects": [
         {"type": "stat_modifiers", "max_life_rate": 0.3},
-        {
-          "type": "behavior",
-          "template": "auto_recovery",
-          "priority": "tech",
-          "params": {
-            "state_condition": "normal",
-            "start_time": 0,
-            "recovery_duration": 0.1,
-            "recovery_life_rate": 0.0045
-          }
-        }
+        {"type": "behavior", "template": "auto_recovery", "priority": "tech"}
       ]
     },
     "range_enhancement": {

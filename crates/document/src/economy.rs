@@ -58,16 +58,8 @@ pub struct Economy {
     constructions: BTreeMap<String, i32>,
     contraptions: BTreeMap<i32, i32>,
     reinforce_decline: i32,
-    reinforce_levels: Vec<ReinforceLevel>,
     cooldowns: BTreeMap<i32, Cooldown>,
     pub(crate) init_order: crate::compiled_catalog::InitOrderMetadata,
-}
-
-/// What an ordinary reinforcement card without a custom price costs at each level.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ReinforceLevel {
-    pub level: i32,
-    pub supply: i32,
 }
 
 /// A commander skill's two cooldowns, in rounds.
@@ -307,7 +299,7 @@ impl Economy {
                 UnitPrice {
                     unit_id,
                     supply: price.supply,
-                    upgrade_supply: price.upgrade_supply,
+                    upgrade_supply: price.effective_upgrade_supply(),
                     unlock_supply: price.unlock_supply,
                     wears_equipment: price.wears_equipment,
                 },
@@ -430,14 +422,11 @@ impl Economy {
                         })
                     })
                     .transpose()?;
-                let mut econ_units = econ
+                let econ_units = econ
                     .units
                     .iter()
                     .map(|u| unit_i32(u))
                     .collect::<Result<Vec<_>, _>>()?;
-                if let Some(extra) = ids.legacy.specialist_economy_units_extra.get(slug) {
-                    econ_units.extend_from_slice(extra);
-                }
                 officers.insert(
                     spec_id,
                     Officer {
@@ -460,19 +449,6 @@ impl Economy {
                     },
                 );
             }
-        }
-        for (slug, supply_spec) in &rules.supply_reinforcements {
-            let &sup_id = ids
-                .supply_reinforcements
-                .get(slug)
-                .ok_or_else(|| format!("missing resolved id for supply reinforcement {slug:?}"))?;
-            officers.insert(
-                sup_id,
-                Officer {
-                    granted_supply: supply_spec.granted_supply,
-                    ..Officer::default()
-                },
-            );
         }
         for (slug, starter) in &mode.opening.starters {
             let &team_id = ids
@@ -561,7 +537,8 @@ impl Economy {
             .world
             .tower_levels
             .iter()
-            .filter_map(|lvl| Some((i32::try_from(lvl.level).ok()?, lvl.supply?)))
+            .enumerate()
+            .filter_map(|(level, lvl)| Some((i32::try_from(level).ok()?, lvl.supply?)))
             .collect();
 
         let mut energy_tower_skills = BTreeMap::new();
@@ -617,7 +594,6 @@ impl Economy {
             constructions,
             contraptions,
             reinforce_decline: econ.reinforce_decline,
-            reinforce_levels: econ.reinforce_levels.clone(),
             cooldowns,
             init_order: crate::compiled_catalog::build_init_order_metadata(rules, ids),
         })
@@ -811,11 +787,6 @@ impl Economy {
     #[must_use]
     pub const fn round_supply(&self) -> RoundSupply {
         self.round_supply
-    }
-
-    #[must_use]
-    pub fn reinforce_levels(&self) -> &[ReinforceLevel] {
-        &self.reinforce_levels
     }
 }
 

@@ -1,6 +1,5 @@
 {
   "deployable": true,
-  "footprint": {"width": 40, "depth": 40},
   "formation": {
     "members": 1,
     "slot_size": 40,
@@ -13,22 +12,26 @@
   "move_speed": 7,
   "rotate_speed": 60,
   "has_body": true,
-  "rvo": {"outer_radius": 18, "inner_radius": 14, "size": "xxl", "collider_priority": 10, "priority": 0.005},
-  "price": {"supply": 400, "upgrade_supply": 200, "unlock_supply": 200},
+  "rvo": {
+    "outer_radius": 18,
+    "inner_radius": 14,
+    "size": "xxl",
+    "collider_priority": 10,
+    "priority": 0.005
+  },
+  "price": {"supply": 400, "unlock_supply": 200},
   "experience": {
     "upgrade_exp": [1200, 2400, 3600, 4800, 6000, 7200, 8400, 9600],
     "loot_exp": [400, 800, 1200, 1600, 2000, 2400, 2800, 3200, 3600]
   },
-  "core_score": [400, 400, 400, 400, 400, 400, 400, 400, 400],
+  "core_score": 400,
   "skill_slots": {
     "main": {
       "order": 0,
-      "role": "main",
       "scheduling": {"kind": "primary"},
       "topology": {
         "layout": "single",
-        "indices": [0],
-        "per_skill": 1
+        "indices": [0]
       },
       "skill": {
         "targeting": {
@@ -42,26 +45,12 @@
           "timing": {
             "interval": 2.4,
             "interval_offset": 0.3,
-            "initial_cooldown": 0,
             "prepare": 0.4,
             "attack_point": 0.1,
-            "backswing": 0,
             "cooling": 0.2
           }
         },
-        "delivery": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0.2,
-          "speed": 300,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
-        },
+        "delivery": {"type": "projectile", "release_interval": 0.2, "speed": 300},
         "impact": {"splash_radius": 8},
         "effects": {
           "on_hit": [

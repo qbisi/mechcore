@@ -1,7 +1,5 @@
 {
-  "schema_version": 2,
   "machine": {
-    "id": "strike",
     "bind": {"kind": "effect"},
     "vars": {"attacks": 0, "enabled": 1},
     "initial": "inactive",
@@ -12,7 +10,12 @@
         "name": "enhanced",
         "overlays": [
           {"channel": "skill", "stat": "damage", "mode": "rate", "value": "param:damage_rate"},
-          {"channel": "skill", "stat": "splash_range", "mode": "meters", "value": "param:splash_range_add"}
+          {
+            "channel": "skill",
+            "stat": "splash_range",
+            "mode": "meters",
+            "value": "param:splash_range_add"
+          }
         ]
       }
     ],

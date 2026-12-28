@@ -95,45 +95,6 @@ impl ReportCollector {
         self.retired_entities.insert(name.to_owned());
     }
 
-    fn check_retired_officer(&mut self, catalog: &CompiledCatalog, name: &str) {
-        if catalog
-            .rules
-            .specialists
-            .get(name)
-            .is_some_and(|row| row.retired)
-        {
-            self.record_retired(name);
-        }
-    }
-
-    fn check_retired_equipment(&mut self, catalog: &CompiledCatalog, name: &str) {
-        if catalog
-            .rules
-            .equipments
-            .get(name)
-            .is_some_and(|row| row.retired)
-        {
-            self.record_retired(name);
-        }
-    }
-
-    fn check_retired_commander_skill(&mut self, catalog: &CompiledCatalog, name: &str) {
-        if catalog
-            .rules
-            .powers
-            .get(name)
-            .is_some_and(|row| row.retired)
-        {
-            self.record_retired(name);
-        }
-    }
-
-    fn check_retired_ordinary_card(&mut self, catalog: &CompiledCatalog, name: &str) {
-        self.check_retired_officer(catalog, name);
-        self.check_retired_equipment(catalog, name);
-        self.check_retired_commander_skill(catalog, name);
-    }
-
     fn check_retired_unit_card(&mut self, catalog: &CompiledCatalog, card_name: &str, round: i32) {
         if let Some(&id) = catalog
             .names
@@ -238,7 +199,7 @@ pub fn migrate_layout_with_report(bytes: &[u8]) -> Result<(Layout, MigrationRepo
     let mut collector = ReportCollector::default();
     for side in ["blue", "red"] {
         if let Some(side_map) = root.get_mut(side).and_then(Value::as_mapping_mut) {
-            rewrite_layout_side(side_map, catalog, aliases, &mut collector);
+            rewrite_layout_side(side_map, aliases, &mut collector);
         }
     }
     let layout: Layout = yaml_serde::from_value(value)
@@ -294,10 +255,10 @@ pub fn migrate_fight_layout(bytes: &[u8]) -> Result<Layout, String> {
         .ok_or("fight document is missing `red`")?;
     let mut collector = ReportCollector::default();
     if let Some(map) = blue.as_mapping_mut() {
-        rewrite_layout_side(map, catalog, aliases, &mut collector);
+        rewrite_layout_side(map, aliases, &mut collector);
     }
     if let Some(map) = red.as_mapping_mut() {
-        rewrite_layout_side(map, catalog, aliases, &mut collector);
+        rewrite_layout_side(map, aliases, &mut collector);
     }
     let mut layout_map = Mapping::new();
     layout_map.insert(Value::String("kind".into()), Value::String("layout".into()));
@@ -997,7 +958,6 @@ fn parse_migrated_opening_side(
         let team_name = resolve_advance_team_alias(team_raw, aliases, catalog, collector);
         let specialist_name = aliases.officer(specialist_raw);
         collector.record_alias("officers", specialist_raw, specialist_name);
-        collector.check_retired_officer(catalog, specialist_name);
         let team = catalog.names.teams.id(&team_name).ok_or_else(|| {
             format!("round 0 `{side_name}.offers[{idx}]`: unknown opening team {team_name:?}")
         })?;
@@ -1309,7 +1269,6 @@ fn map_ordinary_card<'a>(aliases: &'a AliasesCatalog, name: &'a str) -> (&'stati
 
 fn rewrite_layout_side(
     side: &mut Mapping,
-    catalog: &CompiledCatalog,
     aliases: &AliasesCatalog,
     collector: &mut ReportCollector,
 ) {
@@ -1321,13 +1280,6 @@ fn rewrite_layout_side(
         AliasesCatalog::officer,
         collector,
     );
-    if let Some(officers) = side.get("officers").and_then(Value::as_sequence) {
-        for item in officers {
-            if let Some(name) = item.as_str() {
-                collector.check_retired_officer(catalog, name);
-            }
-        }
-    }
     rewrite_techs_map(side, aliases, collector);
     rewrite_string_seq(
         side,
@@ -1348,7 +1300,7 @@ fn rewrite_layout_side(
     if let Some(units) = side.get_mut("units").and_then(Value::as_sequence_mut) {
         for unit in units {
             if let Some(unit_map) = unit.as_mapping_mut() {
-                rewrite_unit_entry(unit_map, catalog, aliases, collector);
+                rewrite_unit_entry(unit_map, aliases, collector);
             }
         }
     }
@@ -1372,9 +1324,6 @@ fn rewrite_layout_side(
                     AliasesCatalog::commander_skill,
                     collector,
                 );
-                if let Some(name) = skill_map.get("name").and_then(Value::as_str) {
-                    collector.check_retired_commander_skill(catalog, name);
-                }
                 // Strip any expanded sub_effects from historical builds so current
                 // rules regenerate them cleanly when --expanded is requested.
                 skill_map.remove("sub_effects");
@@ -1428,7 +1377,7 @@ fn rewrite_round_state_segment(
 
     for side in ["blue", "red"] {
         if let Some(side_map) = root.get_mut(side).and_then(Value::as_mapping_mut) {
-            rewrite_state_side(side_map, catalog, aliases, collector);
+            rewrite_state_side(side_map, aliases, collector);
         }
     }
 
@@ -1452,7 +1401,6 @@ fn project_raw_reinforce_pool(
             if !namespace.is_empty() {
                 collector.record_alias(namespace, name, mapped);
             }
-            collector.check_retired_ordinary_card(catalog, mapped);
             if let Some(id) = ordinary_card_id(catalog, mapped) {
                 ids.push(id);
             }
@@ -1508,13 +1456,11 @@ fn rewrite_offer_entry(
                 AliasesCatalog::officer,
                 collector,
             );
-            if let Some(name) = offer.get("name").and_then(Value::as_str) {
-                collector.check_retired_officer(catalog, name);
-                if let Some(id) = catalog.names.officers.id(name)
-                    && let Some(cost) = catalog.economy.card(id)
-                {
-                    offer.insert(Value::String("cost".into()), Value::Number(cost.into()));
-                }
+            if let Some(name) = offer.get("name").and_then(Value::as_str)
+                && let Some(id) = catalog.names.officers.id(name)
+                && let Some(cost) = catalog.economy.card(id)
+            {
+                offer.insert(Value::String("cost".into()), Value::Number(cost.into()));
             }
         }
         Some("equipment") => {
@@ -1526,13 +1472,11 @@ fn rewrite_offer_entry(
                 AliasesCatalog::equipment,
                 collector,
             );
-            if let Some(name) = offer.get("name").and_then(Value::as_str) {
-                collector.check_retired_equipment(catalog, name);
-                if let Some(id) = catalog.names.equipment.id(name)
-                    && let Some(cost) = catalog.economy.card(id)
-                {
-                    offer.insert(Value::String("cost".into()), Value::Number(cost.into()));
-                }
+            if let Some(name) = offer.get("name").and_then(Value::as_str)
+                && let Some(id) = catalog.names.equipment.id(name)
+                && let Some(cost) = catalog.economy.card(id)
+            {
+                offer.insert(Value::String("cost".into()), Value::Number(cost.into()));
             }
         }
         Some("commander_skill") => {
@@ -1544,13 +1488,11 @@ fn rewrite_offer_entry(
                 AliasesCatalog::commander_skill,
                 collector,
             );
-            if let Some(name) = offer.get("name").and_then(Value::as_str) {
-                collector.check_retired_commander_skill(catalog, name);
-                if let Some(id) = catalog.names.commander_skills.id(name)
-                    && let Some(cost) = catalog.economy.card(id)
-                {
-                    offer.insert(Value::String("cost".into()), Value::Number(cost.into()));
-                }
+            if let Some(name) = offer.get("name").and_then(Value::as_str)
+                && let Some(id) = catalog.names.commander_skills.id(name)
+                && let Some(cost) = catalog.economy.card(id)
+            {
+                offer.insert(Value::String("cost".into()), Value::Number(cost.into()));
             }
         }
         Some("unit") => {
@@ -1589,7 +1531,6 @@ fn rewrite_offer_entry(
 )]
 fn rewrite_state_side(
     side: &mut Mapping,
-    catalog: &CompiledCatalog,
     aliases: &AliasesCatalog,
     collector: &mut ReportCollector,
 ) {
@@ -1625,13 +1566,6 @@ fn rewrite_state_side(
         AliasesCatalog::equipment,
         collector,
     );
-    if let Some(equipments) = side.get("equipments").and_then(Value::as_sequence) {
-        for item in equipments {
-            if let Some(name) = item.as_str() {
-                collector.check_retired_equipment(catalog, name);
-            }
-        }
-    }
     rewrite_string_seq(
         side,
         "officers",
@@ -1640,13 +1574,6 @@ fn rewrite_state_side(
         AliasesCatalog::officer,
         collector,
     );
-    if let Some(officers) = side.get("officers").and_then(Value::as_sequence) {
-        for item in officers {
-            if let Some(name) = item.as_str() {
-                collector.check_retired_officer(catalog, name);
-            }
-        }
-    }
     rewrite_techs_map(side, aliases, collector);
     if let Some(skills) = side
         .get_mut("battle_skills")
@@ -1662,9 +1589,6 @@ fn rewrite_state_side(
                     AliasesCatalog::commander_skill,
                     collector,
                 );
-                if let Some(name) = skill_map.get("name").and_then(Value::as_str) {
-                    collector.check_retired_commander_skill(catalog, name);
-                }
                 if let Some(release) = skill_map.get_mut("release").and_then(Value::as_mapping_mut)
                 {
                     release.remove("sub_effects");
@@ -1685,7 +1609,7 @@ fn rewrite_state_side(
     if let Some(units) = side.get_mut("units").and_then(Value::as_sequence_mut) {
         for unit in units {
             if let Some(unit_map) = unit.as_mapping_mut() {
-                rewrite_unit_entry(unit_map, catalog, aliases, collector);
+                rewrite_unit_entry(unit_map, aliases, collector);
             }
         }
     }
@@ -1747,9 +1671,6 @@ fn rewrite_action_entry(
                 AliasesCatalog::officer,
                 collector,
             );
-            if let Some(spec) = map.get("specialist").and_then(Value::as_str) {
-                collector.check_retired_officer(catalog, spec);
-            }
         }
         Some("buy_unit" | "unlock_unit") => {
             rewrite_string_field(
@@ -1809,9 +1730,6 @@ fn rewrite_action_entry(
                 AliasesCatalog::equipment,
                 collector,
             );
-            if let Some(name) = map.get("name").and_then(Value::as_str) {
-                collector.check_retired_equipment(catalog, name);
-            }
         }
         Some("release_commander_skill") => {
             rewrite_string_field(
@@ -1822,9 +1740,6 @@ fn rewrite_action_entry(
                 AliasesCatalog::commander_skill,
                 collector,
             );
-            if let Some(name) = map.get("name").and_then(Value::as_str) {
-                collector.check_retired_commander_skill(catalog, name);
-            }
         }
         Some("release_contraption") => {
             rewrite_string_field(
@@ -1862,13 +1777,11 @@ fn rewrite_reinforce_action(
             collector.record_alias(namespace, name, updated);
             *name = updated.to_owned();
         }
-        collector.check_retired_ordinary_card(catalog, name);
     }
 }
 
 fn rewrite_unit_entry(
     unit_map: &mut Mapping,
-    catalog: &CompiledCatalog,
     aliases: &AliasesCatalog,
     collector: &mut ReportCollector,
 ) {
@@ -1888,13 +1801,6 @@ fn rewrite_unit_entry(
         AliasesCatalog::equipment,
         collector,
     );
-    if let Some(equipments) = unit_map.get("equipments").and_then(Value::as_sequence) {
-        for item in equipments {
-            if let Some(name) = item.as_str() {
-                collector.check_retired_equipment(catalog, name);
-            }
-        }
-    }
     if let Some(mapped_unit) = unit_map
         .get("name")
         .and_then(Value::as_str)

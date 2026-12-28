@@ -1,10 +1,8 @@
 {
-  "schema_version": 2,
   "machine": {
-    "id": "emergency_armor",
     "bind": {"kind": "effect"},
-    "phase": "before_repair",
     "vars": {"elapsed": 0, "disables": 0},
+    "phase": "before_repair",
     "initial": "unlisted",
     "states": [
       {"name": "unlisted"},

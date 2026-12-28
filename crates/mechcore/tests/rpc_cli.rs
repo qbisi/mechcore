@@ -1247,11 +1247,11 @@ fn rpc_catalog_export_and_param_validation() {
     assert_eq!(cat1["units"].as_object().unwrap().len(), 35);
     assert_eq!(cat1["units"]["fortress"]["price"]["supply"], 400);
     assert_eq!(
-        cat1["units"]["crawler"]["footprint"],
-        json!({"width": 50, "depth": 20})
+        cat1["units"]["crawler"]["formation"]["footprint"],
+        json!({"width": 50.0, "depth": 20.0})
     );
     assert_eq!(cat1["units"]["crawler"]["formation"]["slot_size"], 6.0);
-    assert!(cat1["units"]["larva"].get("footprint").is_none());
+    assert!(cat1["units"]["crawler"].get("footprint").is_none());
     assert_eq!(cat1["units"]["larva"]["deployable"], false);
     assert_eq!(
         cat1["structures"]["energy_tower"]["footprint"],

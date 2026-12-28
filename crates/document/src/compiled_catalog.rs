@@ -31,9 +31,9 @@ use crate::names::Names;
 use crate::opening::Setup as OpeningSetup;
 pub use crate::pack_rules::{AliasesCatalog, ContraptionKind, SemanticBindings};
 use crate::pack_rules::{
-    BattleSkillMapRuleSpec, BattleSkillShapeSpec, CombatModifierEffect, Effect, NativeIds,
-    PACK_RULES_SCHEMA_VERSION, PackRules, PowerEffectSpec, ResolvedIds, StructureSpec, TerrainKind,
-    UnitDomain, decimal_to_q32_trunc, derive_semantic_bindings,
+    BattleSkillMapRuleSpec, BattleSkillShapeSpec, BehaviorEffect, CombatModifierEffect, Effect,
+    NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules, PowerEffectSpec, ResolvedIds, StructureSpec,
+    TerrainKind, UnitDomain, decimal_to_q32_trunc, derive_semantic_bindings, int_to_q32,
 };
 use crate::reactor_damage::Table as ReactorDamageTable;
 use crate::reinforcement::Config as ReinforcementConfig;
@@ -676,7 +676,14 @@ impl CompiledCatalog {
                 .ok_or_else(|| format!("missing resolved id for unit {name:?}"))?;
             let id = i32::try_from(raw_id)
                 .map_err(|_| format!("unit {name} id {raw_id} overflows i32"))?;
-            let footprint = spec.footprint.map(|fp| (fp.width, fp.depth));
+            #[allow(
+                clippy::cast_possible_truncation,
+                reason = "deployable formation footprints are validated positive whole metres"
+            )]
+            let footprint = spec.deployable.then_some((
+                spec.formation.footprint.width.round() as i64,
+                spec.formation.footprint.depth.round() as i64,
+            ));
             let underground = spec.underground.map(|u| UnitUndergroundTiming {
                 enter: u.enter,
                 exit: u.exit,
@@ -711,26 +718,24 @@ impl CompiledCatalog {
                     };
                     match beh.template.as_str() {
                         "siege_mode" => {
-                            if let Some(delay) = beh
-                                .params
-                                .get("animation_delay")
-                                .and_then(serde_json::Value::as_f64)
+                            if let Some(delay) =
+                                effective_behavior_param(&rules, beh, "animation_delay")
+                                    .and_then(serde_json::Value::as_f64)
                             {
                                 siege_unpack_delay_s = Some(delay);
                             }
                         }
                         "domain_transition" => {
-                            if let Some(dur) = beh
-                                .params
-                                .get("landing_duration")
-                                .and_then(serde_json::Value::as_f64)
+                            if let Some(dur) =
+                                effective_behavior_param(&rules, beh, "landing_duration")
+                                    .and_then(serde_json::Value::as_f64)
                             {
                                 fly_landing_duration_s = Some(dur);
                             }
                         }
                         "death_explosion" => {
-                            if let Some(radius) =
-                                beh.params.get("radius").and_then(serde_json::Value::as_f64)
+                            if let Some(radius) = effective_behavior_param(&rules, beh, "radius")
+                                .and_then(serde_json::Value::as_f64)
                             {
                                 death_explosion_radius_m = Some(radius);
                                 death_explosion_emp_immune = tech.emp_immune;
@@ -761,7 +766,6 @@ impl CompiledCatalog {
             let StructureSpec::Fortification {
                 footprint,
                 segment_offsets,
-                count,
                 ..
             } = spec
             else {
@@ -771,6 +775,9 @@ impl CompiledCatalog {
                 .fortifications
                 .get(name)
                 .ok_or_else(|| format!("missing resolved id for fortification {name:?}"))?;
+            let count = u32::try_from(segment_offsets.len()).map_err(|_| {
+                format!("fortification {name:?} segment_offsets count overflows u32")
+            })?;
             constructions_by_id.insert(id, name.clone());
             constructions.insert(
                 name.clone(),
@@ -778,7 +785,7 @@ impl CompiledCatalog {
                     id,
                     name: name.clone(),
                     footprint: Some((footprint.width, footprint.depth)),
-                    count: *count,
+                    count,
                     segment_offsets: segment_offsets.clone(),
                 },
             );
@@ -858,35 +865,34 @@ impl CompiledCatalog {
                 }
                 BattleSkillShape::Path { .. } => SkillPresentationGeometry::Path,
             };
+            let outer_radius_q32 = int_to_q32(deploy.shape.outer_span_metres());
+            let sub_radius_q32 = int_to_q32(deploy.shape.sub_radius_metres());
             let presentation = match &power.effect {
                 PowerEffectSpec::Terrain {
                     start_time,
                     interval,
                     count,
-                    sub_effect_range,
                     ..
                 } => Some(SkillPresentation {
                     id: power_id,
                     geometry,
-                    radius_q32: decimal_to_q32_trunc(*sub_effect_range)?,
+                    radius_q32: sub_radius_q32,
                     start_time_q32: decimal_to_q32_trunc(*start_time)?,
                     interval_time_q32: decimal_to_q32_trunc(*interval)?,
                     count: *count,
                 }),
                 PowerEffectSpec::Damage {
-                    effect_range,
                     start_time,
                     interval,
                     count,
-                    sub_effect_range,
                     ..
                 } => {
                     let radius = match shape {
                         BattleSkillShape::Line { .. } | BattleSkillShape::Path { .. } => {
-                            decimal_to_q32_trunc(*sub_effect_range)?
+                            sub_radius_q32
                         }
                         BattleSkillShape::Circle { .. } | BattleSkillShape::RandomCircle { .. } => {
-                            decimal_to_q32_trunc(*effect_range)?
+                            outer_radius_q32
                         }
                     };
                     Some(SkillPresentation {
@@ -898,40 +904,28 @@ impl CompiledCatalog {
                         count: *count,
                     })
                 }
-                PowerEffectSpec::Support {
-                    start_time,
-                    effect_range,
-                    ..
-                } => Some(SkillPresentation {
+                PowerEffectSpec::Support { start_time, .. } => Some(SkillPresentation {
                     id: power_id,
                     geometry,
-                    radius_q32: decimal_to_q32_trunc(*effect_range)?,
+                    radius_q32: outer_radius_q32,
                     // Support-unit countdown adds the 1 s appear duration (1 << 32).
                     start_time_q32: decimal_to_q32_trunc(*start_time)? + (1_i64 << 32),
                     interval_time_q32: 0,
                     count: 1,
                 }),
-                PowerEffectSpec::Buff {
-                    start_time,
-                    effect_range,
-                    ..
-                }
-                | PowerEffectSpec::Shield {
-                    start_time,
-                    effect_range,
-                    ..
-                } => Some(SkillPresentation {
+                PowerEffectSpec::Buff { start_time, .. }
+                | PowerEffectSpec::Shield { start_time, .. } => Some(SkillPresentation {
                     id: power_id,
                     geometry,
-                    radius_q32: decimal_to_q32_trunc(*effect_range)?,
+                    radius_q32: outer_radius_q32,
                     start_time_q32: decimal_to_q32_trunc(*start_time)?,
                     interval_time_q32: 0,
                     count: 1,
                 }),
-                PowerEffectSpec::Waypoint { sub_effect_range } => Some(SkillPresentation {
+                PowerEffectSpec::Waypoint => Some(SkillPresentation {
                     id: power_id,
                     geometry,
-                    radius_q32: decimal_to_q32_trunc(*sub_effect_range)?,
+                    radius_q32: sub_radius_q32,
                     start_time_q32: 0,
                     interval_time_q32: 0,
                     count: 1,
@@ -1024,9 +1018,7 @@ impl CompiledCatalog {
                 };
                 for effect in &tech.effects {
                     if let Effect::Behavior(beh) = effect
-                        && let Some(rate) = beh
-                            .params
-                            .get("exit_time_rate")
+                        && let Some(rate) = effective_behavior_param(&rules, beh, "exit_time_rate")
                             .and_then(serde_json::Value::as_f64)
                         && rate != 0.0
                     {
@@ -1391,19 +1383,7 @@ impl CompiledCatalog {
     pub fn standing_oil_radius(&self) -> i64 {
         self.battle_skill_type_from_id(self.bindings.standing_oil_skill)
             .and_then(|slug| self.rules.powers.get(slug))
-            .and_then(|power| match &power.effect {
-                PowerEffectSpec::Terrain {
-                    sub_effect_range, ..
-                } if *sub_effect_range > 0.0 => decimal_to_q32_trunc(*sub_effect_range)
-                    .ok()
-                    .map(|v| v >> 32),
-                _ => power.deployment.map(|dep| match dep.shape {
-                    BattleSkillShapeSpec::Line { width, .. }
-                    | BattleSkillShapeSpec::Path { width, .. } => width,
-                    BattleSkillShapeSpec::Circle { radius }
-                    | BattleSkillShapeSpec::RandomCircle { radius, .. } => radius,
-                }),
-            })
+            .and_then(|power| power.deployment.map(|dep| dep.shape.sub_radius_metres()))
             .unwrap_or(30)
     }
 
@@ -1453,7 +1433,7 @@ impl CompiledCatalog {
     pub fn is_waypoint_skill_name(&self, type_name: &str) -> bool {
         matches!(
             self.rules.powers.get(type_name).map(|p| &p.effect),
-            Some(PowerEffectSpec::Waypoint { .. })
+            Some(PowerEffectSpec::Waypoint)
         )
     }
 
@@ -1855,6 +1835,19 @@ pub fn catalog_json(build: Option<&str>) -> Result<serde_json::Value, String> {
     catalog.export_json()
 }
 
+fn effective_behavior_param<'a>(
+    rules: &'a PackRules,
+    beh: &'a BehaviorEffect,
+    key: &str,
+) -> Option<&'a serde_json::Value> {
+    beh.params.get(key).or_else(|| {
+        rules
+            .behaviors
+            .get(&beh.template)
+            .and_then(|machine| machine.params.get(key))
+    })
+}
+
 fn slug_to_display_label(slug: &str) -> String {
     slug.split('_')
         .filter(|part| !part.is_empty())
@@ -1887,9 +1880,7 @@ pub(crate) fn build_init_order_metadata(rules: &PackRules, ids: &ResolvedIds) ->
                 };
                 match beh.template.as_str() {
                     "cloak"
-                        if beh
-                            .params
-                            .get("enter_delay")
+                        if effective_behavior_param(rules, beh, "enter_delay")
                             .and_then(serde_json::Value::as_f64)
                             .is_some_and(|v| v > 0.0) =>
                     {
@@ -1928,7 +1919,7 @@ pub(crate) fn build_init_order_metadata(rules: &PackRules, ids: &ResolvedIds) ->
 
         if unit.domain == UnitDomain::Air {
             for slot in unit.skill_slots.values() {
-                if slot.role == SkillSlotRole::Extra
+                if slot.role() == SkillSlotRole::Extra
                     && let SlotUnlock::Tech { tech } = &slot.unlock
                     && let Some(tech_id) = ids.technology_id(unit_slug, tech)
                 {

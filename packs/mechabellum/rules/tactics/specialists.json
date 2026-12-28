@@ -67,14 +67,28 @@
       "filter": {
         "units": ["melting_point"]
       },
-      "effects": [{"type": "stat_modifiers", "max_life_rate": 0.7, "move_speed_add": 5, "attack_range_add": -15}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.7,
+          "move_speed_add": 5,
+          "attack_range_add": -15
+        }
+      ]
     },
     "assault_raiden": {
       "card": {"supply": 0},
       "filter": {
         "units": ["raiden"]
       },
-      "effects": [{"type": "stat_modifiers", "max_life_rate": 0.8, "move_speed_add": 3, "attack_range_add": -20}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.8,
+          "move_speed_add": 3,
+          "attack_range_add": -20
+        }
+      ]
     },
     "assault_scorpion": {
       "card": {"supply": 50},
@@ -103,7 +117,14 @@
       "filter": {
         "units": ["vulcan"]
       },
-      "effects": [{"type": "stat_modifiers", "max_life_rate": 0.4, "move_speed_add": 3, "attack_range_add": -10}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.4,
+          "move_speed_add": 3,
+          "attack_range_add": -10
+        }
+      ]
     },
     "basic_equipment_specialist": {
       "opening_core_hp": 0,
@@ -161,7 +182,12 @@
           49,
           50
         ],
-        "equipments": ["basic_amplifying_core", "basic_laser_sight", "basic_fire_control_system", "basic_heavy_armor"]
+        "equipments": [
+          "basic_amplifying_core",
+          "basic_laser_sight",
+          "basic_fire_control_system",
+          "basic_heavy_armor"
+        ]
       }
     },
     "berserk_rhino": {
@@ -347,7 +373,14 @@
       "filter": {
         "units": ["marksman"]
       },
-      "effects": [{"type": "stat_modifiers", "max_life_rate": -0.2, "damage_rate": -0.2, "attack_range_add": 30}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": -0.2,
+          "damage_rate": -0.2,
+          "attack_range_add": 30
+        }
+      ]
     },
     "extended_range_phantom_ray": {
       "card": {"supply": 0},
@@ -368,14 +401,28 @@
       "filter": {
         "units": ["sabertooth"]
       },
-      "effects": [{"type": "stat_modifiers", "max_life_rate": -0.4, "damage_rate": -0.2, "attack_range_add": 30}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": -0.4,
+          "damage_rate": -0.2,
+          "attack_range_add": 30
+        }
+      ]
     },
     "extended_range_sledgehammer": {
       "card": {"supply": 0},
       "filter": {
         "units": ["sledgehammer"]
       },
-      "effects": [{"type": "stat_modifiers", "max_life_rate": -0.2, "damage_rate": -0.2, "attack_range_add": 30}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": -0.2,
+          "damage_rate": -0.2,
+          "attack_range_add": 30
+        }
+      ]
     },
     "extended_range_stormcaller": {
       "card": {"supply": 50},
@@ -396,7 +443,14 @@
       "filter": {
         "units": ["war_factory"]
       },
-      "effects": [{"type": "stat_modifiers", "max_life_rate": -0.4, "damage_rate": -0.2, "attack_range_add": 20}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": -0.4,
+          "damage_rate": -0.2,
+          "attack_range_add": 20
+        }
+      ]
     },
     "fire_badger_specialist": {
       "opening_core_hp": 0,
@@ -546,7 +600,14 @@
       "filter": {
         "units": ["scorpion"]
       },
-      "effects": [{"type": "stat_modifiers", "max_life_rate": 0.15, "damage_rate": 0.15, "attack_range_add": 10}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.15,
+          "damage_rate": 0.15,
+          "attack_range_add": 10
+        }
+      ]
     },
     "improved_sledgehammer": {
       "card": {"supply": 0},
@@ -697,7 +758,14 @@
       "filter": {
         "units": ["melting_point"]
       },
-      "effects": [{"type": "stat_modifiers", "max_life_rate": -0.2, "damage_rate": -0.2, "attack_range_add": -10}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": -0.2,
+          "damage_rate": -0.2,
+          "attack_range_add": -10
+        }
+      ]
     },
     "mass_produced_overlord": {
       "card": {"supply": 0},
@@ -708,7 +776,14 @@
       "filter": {
         "units": ["overlord"]
       },
-      "effects": [{"type": "stat_modifiers", "max_life_rate": -0.15, "damage_rate": -0.15, "attack_range_add": -10}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": -0.15,
+          "damage_rate": -0.15,
+          "attack_range_add": -10
+        }
+      ]
     },
     "mass_produced_phoenix": {
       "card": {"supply": 0},
@@ -763,7 +838,14 @@
       "filter": {
         "units": ["scorpion"]
       },
-      "effects": [{"type": "stat_modifiers", "max_life_rate": -0.2, "damage_rate": -0.2, "attack_range_add": -10}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": -0.2,
+          "damage_rate": -0.2,
+          "attack_range_add": -10
+        }
+      ]
     },
     "mass_produced_sledgehammer": {
       "card": {"supply": 0},
@@ -928,13 +1010,5 @@
         "opening_unit": {"unit": "typhoon", "level": 1, "unlock_round": 1}
       }
     }
-  },
-  "supply_reinforcements": {
-    "supply_reinforcement_400": {"granted_supply": 400},
-    "supply_reinforcement_500": {"granted_supply": 500},
-    "supply_reinforcement_600": {"granted_supply": 600},
-    "supply_reinforcement_700": {"granted_supply": 700},
-    "supply_reinforcement_800": {"granted_supply": 800},
-    "supply_reinforcement_900": {"granted_supply": 900}
   }
 }

@@ -422,18 +422,22 @@ fn read_maps(rules: &PackRules, ids: &ResolvedIds) -> Result<MapDefaults, String
         .maps
         .get(first_slug)
         .ok_or_else(|| format!("map {first_slug:?} is not in rules.maps"))?;
-    let towers = read_tower_layout(first_slug, &first_map.towers, &rules.world.tower_slots)?;
-    let territory = read_territory_for_map(first_slug, &first_map.territories)?;
+    let towers = read_tower_layout(
+        first_slug,
+        rules.map_towers(first_map),
+        &rules.world.tower_slots,
+    )?;
+    let territory = read_territory_for_map(first_slug, rules.map_territories(first_map))?;
 
     for slug in iter {
         let map = rules
             .maps
             .get(slug)
             .ok_or_else(|| format!("map {slug:?} is not in rules.maps"))?;
-        if read_tower_layout(slug, &map.towers, &rules.world.tower_slots)? != towers {
+        if read_tower_layout(slug, rules.map_towers(map), &rules.world.tower_slots)? != towers {
             return Err("the standard maps place fixed towers differently".to_owned());
         }
-        if read_territory_for_map(slug, &map.territories)? != territory {
+        if read_territory_for_map(slug, rules.map_territories(map))? != territory {
             return Err("the standard maps lay out different territories".to_owned());
         }
     }

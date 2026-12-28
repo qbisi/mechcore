@@ -1,6 +1,5 @@
 {
   "deployable": true,
-  "footprint": {"width": 50, "depth": 20},
   "formation": {
     "members": 4,
     "slot_size": 12,
@@ -14,21 +13,19 @@
   "rotate_speed": 120,
   "has_body": false,
   "rvo": {"outer_radius": 6, "inner_radius": 3, "size": "m", "collider_priority": 5, "priority": 0.005},
-  "price": {"supply": 200, "upgrade_supply": 100},
+  "price": {"supply": 200},
   "experience": {
     "upgrade_exp": [1000, 2253, 3562, 4490, 5210, 5799, 6296, 6727],
     "loot_exp": [50, 150, 250, 350, 450, 550, 650, 750, 850]
   },
-  "core_score": [50, 50, 50, 50, 50, 50, 50, 50, 50],
+  "core_score": 50,
   "skill_slots": {
     "main": {
       "order": 0,
-      "role": "main",
       "scheduling": {"kind": "primary"},
       "topology": {
         "layout": "single",
-        "indices": [0, 1],
-        "per_skill": 2
+        "indices": [0, 1]
       },
       "skill": {
         "targeting": {
@@ -39,15 +36,7 @@
           "quick_switch_target": false
         },
         "cadence": {
-          "timing": {
-            "interval": 0.2,
-            "interval_offset": 0,
-            "initial_cooldown": 0,
-            "prepare": 0.4,
-            "attack_point": 0,
-            "backswing": 0,
-            "cooling": 0
-          }
+          "timing": {"interval": 0.2, "prepare": 0.4}
         },
         "delivery": {
           "type": "laser",
@@ -109,7 +98,12 @@
       "supply": 250,
       "effects": [
         {"type": "stat_modifiers", "max_life_rate": 1.2},
-        {"type": "linked_group", "purpose": "damage_sharing", "share_distance": 25, "skill_scope": "main"}
+        {
+          "type": "linked_group",
+          "purpose": "damage_sharing",
+          "share_distance": 25,
+          "skill_scope": "main"
+        }
       ]
     },
     "energy_absorption": {
@@ -132,11 +126,11 @@
           "targets": ["self"],
           "buff": {
             "slug": "kinetic_charge",
-            "duration": 9999,
+            "duration": "permanent",
             "step_time": 0.5,
             "clear_on_emp": true,
             "attack_range_value": 1,
-            "stacking": {"enabled": true, "condition": "distance_moved", "condition_param": 7, "max_stacks": 100}
+            "stacking": {"condition": "distance_moved", "condition_param": 7, "max_stacks": 100}
           }
         }
       ]

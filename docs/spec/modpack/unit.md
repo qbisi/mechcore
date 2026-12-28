@@ -26,7 +26,6 @@
 ```json
 {
   "deployable": true,
-  "footprint": { "width": 20, "depth": 20 },
   "formation": {
     "members": 1,
     "slot_size": 20,
@@ -40,18 +39,17 @@
   "rotate_speed": 70,
   "has_body": true,
   "rvo": { "outer_radius": 8, "inner_radius": 4, "size": "l", "collider_priority": 6, "priority": 0.006 },
-  "price": { "supply": 100, "upgrade_supply": 50 },
+  "price": { "supply": 100 },
   "experience": {
     "upgrade_exp": [650, 1400, 2200, 3000, 3800, 4600, 5400, 6200],
     "loot_exp": [100, 200, 300, 400, 500, 600, 700, 800, 900]
   },
-  "core_score": [100, 100, 100, 100, 100, 100, 100, 100, 100],
+  "core_score": 100,
   "skill_slots": {
     "main": {
       "order": 0,
-      "role": "main",
       "scheduling": { "kind": "primary" },
-      "topology": { "layout": "single", "indices": [0], "per_skill": 1 },
+      "topology": { "layout": "single", "indices": [0] },
       "skill": { "...": "内联 SkillSpec，见 skills.md" }
     }
   },
@@ -69,9 +67,8 @@
 | 字段 | 类型 | 要求 | 说明 |
 | --- | --- | --- | --- |
 | `deployable` | `bool` | 必填 | 是否为商店/布局可直接部署的基础单位；`false` 表示仅能由产兵或召唤衍生的单位。 |
-| `footprint` | `{ width, depth }` | 可部署单位必填 | 单位部署格占地宽深（米）；衍生单位可省略。 |
 | `research_limit` | `u32` | 可选 | 本单位同时可研究的科技上限；省略时回退至 `rules/world.json` 的 `default_research_limit`。 |
-| `formation` | `{ members, slot_size, footprint }` | 必填 | 编队成员数 `members`、单成员网格槽位尺寸 `slot_size`（米）与编队生成占地 `footprint`。 |
+| `formation` | `{ members, slot_size, footprint }` | 必填 | 编队成员数 `members`、单成员网格槽位尺寸 `slot_size`（米）与编队占地 `footprint`（可部署单位须为正整米，同时作为部署格占地）。 |
 | `domain` | `"ground"` \| `"air"` | 必填 | 单位基础空间域。 |
 | `size` | `"small"` \| `"medium"` \| `"huge"` | 必填 | 单位体型分级，供 `UnitFilter` 匹配与巨型单位绕塔路径判定使用。 |
 | `max_life` | `i64` | 必填 | 未经修正的 1 级单成员最大生命值。 |
@@ -83,11 +80,11 @@
 | `mech_search` | `bool` | 可选（默认 `false`） | 单位自身是否运行独立索敌（移动跟随该索敌且不由技能槽改写）。 |
 | `underground` | `{ enter, exit, exit_keep, attack_range }` | 可选 | 仅当单位具备固有潜地移动能力时声明：潜入时长（秒）、破土时长（秒）、破土后维持隐匿时长（秒）及潜地态射程（米）。 |
 | `rvo` | `{ outer_radius, inner_radius, size, collider_priority, priority }` | 必填 | 局部避障（RVO）内外半径（米）、体型档（`xs`/`s`/`m`/`l`/`xl`/`xxl`）、碰撞优先级与避让权重。 |
-| `price` | `{ supply, upgrade_supply, unlock_supply?, wears_equipment? }` | 可部署单位必填 | 购买/升级/解锁费用（补给）及是否可穿戴装备（`wears_equipment` 默认 `true`）。 |
+| `price` | `{ supply, upgrade_supply?, unlock_supply?, wears_equipment? }` | 可部署单位必填 | 购买/升级/解锁费用（补给）及是否可穿戴装备（`upgrade_supply` 省略时默认 `supply / 2`，`wears_equipment` 默认 `true`）。 |
 | `experience` | `{ upgrade_exp: i64[], loot_exp: i64[] }` | 必填 | 按等级升序排列的升级经验表与击杀掉落经验表。 |
-| `core_score` | `i32[]` | 必填 | 战后单名存活成员按等级升序排列的核心伤害分值表。 |
-| `skill_slots` | `Map<slot_id, SkillSlotSpec>` | 必填 | 宿主内唯一键映射的技能槽，含恰好 1 个 `role: "main"` 主槽与 `0..N` 个 `role: "extra"` 副槽；每个非 `join_group` 槽位直接内联 `skill` 对象，`join_group` 槽位省略 `skill` 并继承 `target_slot` 技能。详见 [`skills.md`](skills.md)。 |
-| `technologies` | `Map<tech_slug, TechSpec>` | 可选 | 本单位可研发的科技表，每条声明 `supply: i32`、可选 `emp_immune: bool`（默认 `false`）与 `effects: Effect[]`（见 [`skills.md`](skills.md#统一效果原语effects)）。 |
+| `core_score` | `i32` \| `i32[]` | 必填 | 战后单名存活成员的核心伤害分值（单值表示全等级一致，或按等级升序排列的数组）。 |
+| `skill_slots` | `Map<slot_id, SkillSlotSpec>` | 必填 | 宿主内唯一键映射的技能槽，含恰好 1 个 `scheduling.kind == "primary"` 主槽与 `0..N` 个副槽；每个非 `join_group` 槽位直接内联 `skill` 对象，`join_group` 槽位省略 `skill` 并继承 `target_slot` 技能。详见 [`skills.md`](skills.md)。 |
+| `technologies` | `Map<tech_slug, TechSpec>` | 可选 | 本单位可研发的科技表，每条声明 `supply: i32`、可选 `emp_immune: bool`（默认 `false`）与可选 `effects: Effect[]`（默认 `[]`，见 [`skills.md`](skills.md#统一效果原语effects)）。 |
 | `behaviors` | `BehaviorMachine[]` | 可选 | 仅作用于本单位的私有 `behaviors_v2` 状态机列表（如绑定本单位特定槽位的阈值或血量抢占状态机）；声明非空 `behaviors` 时包清单须包含 `"behaviors_v2"` 能力。详见 [`fsm.md`](fsm.md)。 |
 
 #### 编队成员网格排布规则
@@ -102,13 +99,12 @@
 
 #### 1. 基地能量塔（`kind: "tower"`）
 
-由 `rules/world.json` 的 `tower_slots` 索引并在每张地图的 `rules/maps/<map>.json` 中声明具体落点与注册顺序：
+由 `rules/world.json` 的 `tower_slots` 索引，落点与注册顺序声明于 `rules/world.json`（或按图覆写于 `rules/maps/<map>.json`）的 `towers[]`：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `kind` | `"tower"` | 固定标记。 |
 | `footprint` | `{ width, depth }` | 占地尺寸（米）。 |
-| `local_position` | `{ x, y }` | 蓝方视角基准坐标（用于布局与 UI 定位）。 |
 | `max_life` | `i64` | 0 级基础生命值（升级加成读取 `world.json` 的 `tower_levels`）。 |
 | `exp` | `i64` | 被摧毁时提供的经验值。 |
 | `radius` | 小数（米） | 碰撞与受击半径。 |
@@ -116,23 +112,21 @@
 
 #### 2. 可部署防御建筑（`kind: "fortification"`）
 
-承载城墙与炮台类建筑：
+承载城墙与炮台类建筑（单次部署段数等于 `segment_offsets.len()`）：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `kind` | `"fortification"` | 固定标记。 |
 | `footprint` | `{ width, depth }` | 整体部署占地（米）。 |
-| `segment_offsets` | `f64[]` | 多段建筑沿横轴的相对偏移列表（米）。 |
-| `recovers`、`sell_supply` | `i32` | 回收与出售返还补给。 |
-| `count` | `u32` | 单次部署生成的建筑段数。 |
-| `max_life`、`durability`、`exp` | 整数 | 单段最大生命、耐久（`-1` 表示无限）与掉落经验。 |
-| `block_width`、`space`、`grid_column_count`、`grid_row_count`、`real_row_count` | 整数 | 网格与阻挡排布参数。 |
-| `rotate_speed` | 小数（度/秒） | 炮塔转向速度。 |
-| `collider_priority`、`default_visibility` | 整数 | 寻路碰撞优先级与初始可见性。 |
-| `radius`、`path_radius` | 小数（米） | 受击半径与寻路避障半径（十进制米，经向零截断量化为 Q32.32）。 |
-| `special_damage_reduce_rate` | 小数 | 特殊减伤倍率。 |
-| `has_durability`、`can_be_bought`、`can_be_sold`、`affected_by_tower_buff`、`enable_search_target`、`quick_search_target` | `bool` | 建筑行为标志。 |
-| `skill_slots` | `Map<slot_id, SkillSlotSpec>` | 可选（炮台类建筑声明至多 1 个 `role: "main"` 槽位，内联 `skill`，受 [`skills.md`](skills.md#防御建筑宿主约束) 白名单约束）。 |
+| `segment_offsets` | `f64[]` | 非空列表：多段建筑沿横轴的相对偏移列表（米），长度决定生成段数。 |
+| `recovers` | `i32` | 回收返还补给。 |
+| `max_life`、`exp` | 整数 | 单段最大生命与掉落经验。 |
+| `rotate_speed` | 小数（度/秒） | 可选（默认 `0`）：炮塔转向速度。 |
+| `collider_priority` | 整数 | 寻路碰撞优先级（`1..=16`）。 |
+| `radius` | 小数（米） | 受击与碰撞半径。 |
+| `enable_block` | `bool` | 可选（默认 `false`）：是否阻挡弹道且允许友方通行（城墙类为 `true`）。 |
+| `affected_by_tower_buff`、`enable_search_target` | `bool` | 可选（默认 `false`）：是否受毁塔减益影响、是否允许敌方索敌。 |
+| `skill_slots` | `Map<slot_id, SkillSlotSpec>` | 可选（炮台类建筑声明至多 1 个 `scheduling.kind == "primary"` 主槽，内联 `skill`，受 [`skills.md`](skills.md#防御建筑宿主约束) 白名单约束）。 |
 
 ---
 
@@ -140,9 +134,9 @@
 
 按 `category` 标记联合区分三类战场装置，全部空间与时间参数采用可读十进制（米、秒、倍率）：
 
-- **`category: "shield"`**：`supply`、`energy`（护盾总能量）、`radius`（米）、`area_shape`（`"circle"`）。
-- **`category: "missile"`**：`supply`、`count`、`damage`、`max_life`、`trigger_range`（米）、`splash_radius`（米）、`speed`（米/秒）、`interceptible`（bool）、`can_attack_structures`（bool）、`area_shape`、可选 `buff`（[`BuffSpec`](skills.md#共享结构定义)）。
-- **`category: "interceptor"`**：`supply`、`footprint`、`max_life`、`exp`、`slot_size`、`path_radius`、`collider_priority`、`area_shape`、`intercept`（`{ attack, range_min, range_max, prepare_time, interval, cooling_time, rise_interval, decline, lower_limit, rise, probability }`）。
+- **`category: "shield"`**：`supply`、`energy`（护盾总能量）、`radius`（米）、可选 `footprint`。
+- **`category: "missile"`**：`supply`、`damage`、`max_life`、`trigger_range`（米）、`splash_radius`（米）、`speed`（米/秒）、`interceptible`（bool）、可选 `footprint`、可选 `buff`（[`BuffSpec`](skills.md#共享结构定义)）。
+- **`category: "interceptor"`**：`supply`、`footprint`、`max_life`、`exp`、`slot_size`、`path_radius`、`collider_priority`、`intercept`（`{ attack, range_min, range_max, prepare_time, interval, cooling_time, rise_interval, decline, lower_limit, rise, probability }`）。
 
 ---
 

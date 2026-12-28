@@ -1,7 +1,5 @@
 {
-  "schema_version": 2,
   "machine": {
-    "id": "skill_death_area",
     "bind": {"kind": "skill_effect", "effect": "explosion"},
     "initial": "ready",
     "states": [{"name": "ready"}],

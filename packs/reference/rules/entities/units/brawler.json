@@ -1,6 +1,5 @@
 {
   "deployable": true,
-  "footprint": {"width": 30, "depth": 30},
   "formation": {
     "members": 1,
     "slot_size": 30,
@@ -14,21 +13,19 @@
   "rotate_speed": 120,
   "has_body": false,
   "rvo": {"outer_radius": 12, "inner_radius": 8, "size": "xl", "collider_priority": 8, "priority": 0.005},
-  "price": {"supply": 200, "upgrade_supply": 100},
+  "price": {"supply": 200},
   "experience": {
     "upgrade_exp": [800, 1600, 2400, 3200, 4000, 4800, 5600, 6400],
     "loot_exp": [200, 400, 600, 800, 1000, 1200, 1400, 1600, 1800]
   },
-  "core_score": [200, 200, 200, 200, 200, 200, 200, 200, 200],
+  "core_score": 200,
   "skill_slots": {
     "main": {
       "order": 0,
-      "role": "main",
       "scheduling": {"kind": "primary"},
       "topology": {
         "layout": "single",
-        "indices": [0],
-        "per_skill": 1
+        "indices": [0]
       },
       "skill": {
         "targeting": {
@@ -43,10 +40,8 @@
           "timing": {
             "interval": 1.0,
             "interval_offset": 0.1,
-            "initial_cooldown": 0,
             "prepare": 0.2,
             "attack_point": 0.1,
-            "backswing": 0,
             "cooling": 0.1
           }
         },

@@ -18,16 +18,14 @@
     "upgrade_exp": [1000, 2253, 3562, 4490, 5210, 5799, 6296, 6727],
     "loot_exp": [50, 150, 250, 350, 450, 550, 650, 750, 850]
   },
-  "core_score": [50, 50, 50, 50, 50, 50, 50, 50, 50],
+  "core_score": 50,
   "skill_slots": {
     "main": {
       "order": 0,
-      "role": "main",
       "scheduling": {"kind": "primary"},
       "topology": {
         "layout": "single",
-        "indices": [0],
-        "per_skill": 1
+        "indices": [0]
       },
       "skill": {
         "targeting": {
@@ -40,15 +38,7 @@
           "crosses_shields": true
         },
         "cadence": {
-          "timing": {
-            "interval": 2,
-            "interval_offset": 0,
-            "initial_cooldown": 0,
-            "prepare": 0,
-            "attack_point": 1,
-            "backswing": 1,
-            "cooling": 0
-          }
+          "timing": {"interval": 2, "attack_point": 1, "backswing": 1}
         },
         "delivery": {"type": "instant"},
         "impact": {"splash_radius": 6},

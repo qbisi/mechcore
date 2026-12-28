@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use mechcore_document::pack_rules::AttackTiming;
 use mechcore_document::skills::{
-    CadenceGate, EmpPolicy, SkillDelivery, SkillSlotRole, SkillSpec, SlotScheduling, WeaponLayout,
+    CadenceGate, SkillDelivery, SkillSlotRole, SkillSpec, SlotScheduling, WeaponLayout,
 };
 use mechcore_document::{CompiledCatalog, Layout};
 use mechcore_mcfr::{
@@ -353,11 +353,7 @@ pub(crate) fn resolve_unit_skills(
                     0
                 }
             });
-            let emp_immune = resolved.role == SkillSlotRole::Extra
-                && (resolved.slot_spec.effective_policy().emp == EmpPolicy::Immune
-                    || resolved
-                        .tech_slug
-                        .is_some_and(|ts| catalog.is_tech_emp_immune(unit_kind, ts)));
+            let emp_immune = resolved.role == SkillSlotRole::Extra && resolved.emp_immune;
             if sweep_config.is_none()
                 && let Some(cfg) = resolve_sweep_runtime_config(
                     catalog,

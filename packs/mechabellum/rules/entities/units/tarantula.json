@@ -1,6 +1,5 @@
 {
   "deployable": true,
-  "footprint": {"width": 30, "depth": 30},
   "formation": {
     "members": 1,
     "slot_size": 30,
@@ -14,21 +13,19 @@
   "rotate_speed": 80,
   "has_body": true,
   "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 7, "priority": 0.5},
-  "price": {"supply": 200, "upgrade_supply": 100},
+  "price": {"supply": 200},
   "experience": {
     "upgrade_exp": [1500, 3380, 5343, 6735, 7816, 8698, 9445, 10091],
     "loot_exp": [200, 600, 1000, 1400, 1800, 2200, 2600, 3000, 3400]
   },
-  "core_score": [200, 200, 200, 200, 200, 200, 200, 200, 200],
+  "core_score": 200,
   "skill_slots": {
     "main": {
       "order": 0,
-      "role": "main",
       "scheduling": {"kind": "primary"},
       "topology": {
         "layout": "single",
-        "indices": [0],
-        "per_skill": 1
+        "indices": [0]
       },
       "skill": {
         "targeting": {
@@ -39,36 +36,15 @@
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {
-            "interval": 0.6,
-            "interval_offset": 0.05,
-            "initial_cooldown": 0,
-            "prepare": 0,
-            "attack_point": 0,
-            "backswing": 0,
-            "cooling": 0
-          }
+          "timing": {"interval": 0.6, "interval_offset": 0.05}
         },
-        "delivery": {
-          "type": "projectile",
-          "count": 1,
-          "release_interval": 0,
-          "speed": 420,
-          "target_offset_radius": 0,
-          "evenly_allocate_targets": false,
-          "extra_search_range": 0,
-          "pre_flight_height": 0,
-          "simulated_motion": false,
-          "interceptible": false,
-          "max_life": 0
-        },
+        "delivery": {"type": "projectile", "speed": 420},
         "impact": {"splash_radius": 5},
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 496},
-              "projectile_strength": 3
+              "amount": {"kind": "flat", "value": 496}
             }
           ]
         }
@@ -76,13 +52,11 @@
     },
     "spider_mine": {
       "order": 10,
-      "role": "extra",
       "unlock": {"tech": "spider_mine"},
       "scheduling": {"kind": "transient_preemptive", "preempts": "main"},
       "topology": {
         "layout": "single",
-        "indices": [],
-        "per_skill": 0
+        "indices": []
       },
       "skill": {
         "targeting": {
@@ -93,15 +67,7 @@
           "quick_switch_target": false
         },
         "cadence": {
-          "timing": {
-            "interval": 0,
-            "interval_offset": 0,
-            "initial_cooldown": 0,
-            "prepare": 1.5,
-            "attack_point": 0,
-            "backswing": 0,
-            "cooling": 0
-          }
+          "timing": {"prepare": 1.5}
         },
         "delivery": {
           "type": "gate_production",
@@ -143,17 +109,7 @@
       "supply": 200,
       "effects": [
         {"type": "stat_modifiers", "max_life_rate": 0.3},
-        {
-          "type": "behavior",
-          "template": "auto_recovery",
-          "priority": "tech",
-          "params": {
-            "state_condition": "normal",
-            "start_time": 0,
-            "recovery_duration": 0.1,
-            "recovery_life_rate": 0.0045
-          }
-        }
+        {"type": "behavior", "template": "auto_recovery", "priority": "tech"}
       ]
     },
     "high_explosive_ammo": {
@@ -168,9 +124,6 @@
       "supply": 300,
       "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
     },
-    "spider_mine": {
-      "supply": 150,
-      "effects": []
-    }
+    "spider_mine": {"supply": 150}
   }
 }

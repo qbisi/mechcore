@@ -1,8 +1,7 @@
 {
-  "schema_version": 2,
   "machine": {
-    "id": "domain_transition",
     "bind": {"kind": "effect"},
+    "params": {"landing_duration": 1},
     "invert_air_targeting": true,
     "initial": "idle",
     "states": [{"name": "idle"}, {"name": "pending_base"}, {"name": "pending_opposite"}],
@@ -27,7 +26,10 @@
       {
         "on": "death",
         "from": ["*"],
-        "actions": [{"op": "set_modifier_domain", "domain": "base"}, {"op": "set_physical_domain", "domain": "base"}]
+        "actions": [
+          {"op": "set_modifier_domain", "domain": "base"},
+          {"op": "set_physical_domain", "domain": "base"}
+        ]
       },
       {
         "on": "before_tech_apply",

@@ -1,7 +1,5 @@
 {
-  "schema_version": 2,
   "machine": {
-    "id": "melee_mode",
     "bind": {"kind": "effect"},
     "vars": {"ammo": 0},
     "initial": "init",
@@ -14,7 +12,12 @@
         "name": "active",
         "overlays": [
           {"channel": "unit", "stat": "max_life", "mode": "rate", "value": "param:max_life_rate"},
-          {"channel": "unit", "stat": "move_speed", "mode": "meters", "value": "param:move_speed_add"},
+          {
+            "channel": "unit",
+            "stat": "move_speed",
+            "mode": "meters",
+            "value": "param:move_speed_add"
+          },
           {"channel": "skill", "stat": "damage", "mode": "rate", "value": "param:damage_rate"}
         ],
         "refresh_life_on_enter": true,
@@ -76,7 +79,10 @@
           "guards": [
             {
               "op": "any",
-              "guards": [{"op": "event_slot_is", "slot": "main"}, {"op": "event_slot_is", "slot": "dual_wield"}]
+              "guards": [
+                {"op": "event_slot_is", "slot": "main"},
+                {"op": "event_slot_is", "slot": "dual_wield"}
+              ]
             },
             {"op": "alive"},
             {
@@ -102,7 +108,13 @@
         "from": ["entering"],
         "guard": {"op": "flag_is_true", "flag": "param:recovers_life"},
         "to": "transitioning",
-        "actions": [{"op": "restore_life", "max_life_rate": 1, "ignore_disable": "param:recovery_ignores_disable"}]
+        "actions": [
+          {
+            "op": "restore_life",
+            "max_life_rate": 1,
+            "ignore_disable": "param:recovery_ignores_disable"
+          }
+        ]
       },
       {
         "on": "slot_cycle_completed",
@@ -139,7 +151,13 @@
         "from": ["entering"],
         "guard": {"op": "flag_is_true", "flag": "param:recovers_life"},
         "to": "transitioning",
-        "actions": [{"op": "restore_life", "max_life_rate": 1, "ignore_disable": "param:recovery_ignores_disable"}]
+        "actions": [
+          {
+            "op": "restore_life",
+            "max_life_rate": 1,
+            "ignore_disable": "param:recovery_ignores_disable"
+          }
+        ]
       },
       {
         "on": "preemptive_check",

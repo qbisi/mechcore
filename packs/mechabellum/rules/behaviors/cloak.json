@@ -1,10 +1,8 @@
 {
-  "schema_version": 2,
   "machine": {
-    "id": "cloak",
     "bind": {"kind": "effect"},
-    "phase": "tick_start",
     "vars": {"enter": 0, "exit": 0, "enabled": 0},
+    "phase": "tick_start",
     "initial": "uninit",
     "states": [
       {"name": "uninit"},
@@ -53,7 +51,10 @@
         "from": ["leaving"],
         "guard": {"op": "var_cmp", "var": "exit", "cmp": "ge", "rhs": "steps(param:exit_delay)"},
         "to": "none",
-        "actions": [{"op": "set_var", "var": "exit", "value": 0}, {"op": "set_visibility", "visibility": "normal"}]
+        "actions": [
+          {"op": "set_var", "var": "exit", "value": 0},
+          {"op": "set_visibility", "visibility": "normal"}
+        ]
       },
       {
         "on": "tick",
@@ -65,7 +66,13 @@
             {"op": "main_searcher_active"},
             {
               "op": "not",
-              "guard": {"op": "distance_cmp", "target": "nearest", "metric": "edge2d", "cmp": "le", "rhs": "main_range"}
+              "guard": {
+                "op": "distance_cmp",
+                "target": "nearest",
+                "metric": "edge2d",
+                "cmp": "le",
+                "rhs": "main_range"
+              }
             }
           ]
         },
@@ -81,7 +88,13 @@
             {"op": "main_searcher_active"},
             {
               "op": "not",
-              "guard": {"op": "distance_cmp", "target": "nearest", "metric": "edge2d", "cmp": "le", "rhs": "main_range"}
+              "guard": {
+                "op": "distance_cmp",
+                "target": "nearest",
+                "metric": "edge2d",
+                "cmp": "le",
+                "rhs": "main_range"
+              }
             }
           ]
         },
@@ -98,7 +111,13 @@
             {"op": "main_searcher_active"},
             {
               "op": "not",
-              "guard": {"op": "distance_cmp", "target": "nearest", "metric": "edge2d", "cmp": "le", "rhs": "main_range"}
+              "guard": {
+                "op": "distance_cmp",
+                "target": "nearest",
+                "metric": "edge2d",
+                "cmp": "le",
+                "rhs": "main_range"
+              }
             },
             {"op": "var_cmp", "var": "enter", "cmp": "ge", "rhs": "steps(param:enter_delay)"}
           ]
@@ -121,7 +140,13 @@
                   {"op": "main_searcher_active"},
                   {
                     "op": "not",
-                    "guard": {"op": "distance_cmp", "target": "nearest", "metric": "edge2d", "cmp": "le", "rhs": "main_range"}
+                    "guard": {
+                      "op": "distance_cmp",
+                      "target": "nearest",
+                      "metric": "edge2d",
+                      "cmp": "le",
+                      "rhs": "main_range"
+                    }
                   }
                 ]
               }
@@ -146,7 +171,13 @@
                   {"op": "main_searcher_active"},
                   {
                     "op": "not",
-                    "guard": {"op": "distance_cmp", "target": "nearest", "metric": "edge2d", "cmp": "le", "rhs": "main_range"}
+                    "guard": {
+                      "op": "distance_cmp",
+                      "target": "nearest",
+                      "metric": "edge2d",
+                      "cmp": "le",
+                      "rhs": "main_range"
+                    }
                   }
                 ]
               }
@@ -172,12 +203,18 @@
         "on": "tech_disable",
         "from": ["cloaked"],
         "to": "leaving",
-        "actions": [{"op": "set_var", "var": "exit", "value": 0}, {"op": "set_var", "var": "enabled", "value": 0}]
+        "actions": [
+          {"op": "set_var", "var": "exit", "value": 0},
+          {"op": "set_var", "var": "enabled", "value": 0}
+        ]
       },
       {
         "on": "tech_disable",
         "from": ["entering"],
-        "actions": [{"op": "set_var", "var": "enter", "value": 0}, {"op": "set_var", "var": "enabled", "value": 0}],
+        "actions": [
+          {"op": "set_var", "var": "enter", "value": 0},
+          {"op": "set_var", "var": "enabled", "value": 0}
+        ],
         "stop": true
       },
       {
@@ -196,12 +233,18 @@
         "on": "death",
         "from": ["cloaked"],
         "to": "none",
-        "actions": [{"op": "set_visibility", "visibility": "normal"}, {"op": "set_var", "var": "enabled", "value": 0}]
+        "actions": [
+          {"op": "set_visibility", "visibility": "normal"},
+          {"op": "set_var", "var": "enabled", "value": 0}
+        ]
       },
       {
         "on": "death",
         "from": ["entering"],
-        "actions": [{"op": "set_var", "var": "enter", "value": 0}, {"op": "set_var", "var": "enabled", "value": 0}],
+        "actions": [
+          {"op": "set_var", "var": "enter", "value": 0},
+          {"op": "set_var", "var": "enabled", "value": 0}
+        ],
         "stop": true
       },
       {
