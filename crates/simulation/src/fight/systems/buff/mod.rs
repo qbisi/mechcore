@@ -22,7 +22,7 @@ mod emp;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use mechcore_mcfr::{BuffRemovedReason, Event, EventPayload, ObjectKind, ObjectRef};
 use mechcore_modpack::{fixed::Q32_ONE, pack_rules::BuffTriggerKind};
@@ -39,7 +39,7 @@ use crate::{
 
 use self::auras::initial_periodic_phase;
 use super::{
-    Actor, ActorMap, FightActorRef, NATIVE_LOGIC_DELTA_Q32, Simulation, event,
+    Actor, ActorMap, FightActorRef, Simulation, event,
     math::{q32_div, seconds_q32_to_steps},
 };
 
@@ -97,7 +97,6 @@ impl BuffStatTemplate {
             Index::AmplifyDamage,
             self.amplify_damage_rate_q32,
         );
-        push_rate(&mut entries, Index::MaxLife, self.max_life_rate_q32);
         push_rate(&mut entries, Index::AttackRange, self.attack_range_rate_q32);
         push_rate(
             &mut entries,
@@ -160,6 +159,14 @@ pub(in crate::fight) struct RunningBuff {
     pub(in crate::fight) step_ticks: u32,
     pub(in crate::fight) step_elapsed: u32,
     pub(in crate::fight) stacks: u32,
+    /// Number of stacks currently written into `Channel::Buff` overlays (`0`
+    /// while EMP-suppressed or before a stacking buff's first step).
+    pub(in crate::fight) written_stacks: u32,
+    /// Number of stacks currently written into `Channel::Unit` `Index::MaxLife`
+    /// (`1` on entry for any buff with `max_life_rate != 0`, updated on step).
+    pub(in crate::fight) life_stacks: u32,
+    /// Whether `Channel::Unit` `Index::MaxLife` is currently suppressed by EMP.
+    pub(in crate::fight) life_held: bool,
     pub(in crate::fight) stacking: Option<CompiledBuffStacking>,
     pub(in crate::fight) debuff: bool,
     pub(in crate::fight) invincible: bool,
@@ -196,6 +203,30 @@ impl RunningBuff {
         }
     }
 
+    /// Computes the `Channel::Unit` `Index::MaxLife` entry at `stacks`, if any.
+    pub(super) fn life_entry_at(&self, stacks: u32) -> Option<Entry> {
+        (self.template.max_life_rate_q32 != 0 && stacks > 0).then(|| Entry {
+            index: Index::MaxLife,
+            source: SOURCE.into(),
+            correction: rate(
+                self.template
+                    .max_life_rate_q32
+                    .saturating_mul(i64::from(stacks)),
+            ),
+        })
+    }
+
+    /// Computes the `Channel::Unit` `Index::MaxLife` entry currently written by
+    /// this buff, if any.
+    pub(super) fn life_entry(&self) -> Option<Entry> {
+        let stacks = if self.stacking.is_some() {
+            if self.life_held { 0 } else { self.life_stacks }
+        } else {
+            1
+        };
+        self.life_entry_at(stacks)
+    }
+
     /// Removes every overlay entry currently written by this buff from `overlays`.
     fn withdraw_from(&self, overlays: &mut Overlays) {
         let channel = overlays.channel(Channel::Buff);
@@ -206,6 +237,9 @@ impl RunningBuff {
             for entry in &self.slow_entries {
                 channel.remove(*entry);
             }
+        }
+        if let Some(life_entry) = self.life_entry() {
+            overlays.channel(Channel::Unit).remove(life_entry);
         }
     }
 }
@@ -229,6 +263,7 @@ pub(in crate::fight) struct BuffRow {
     pub(in crate::fight) clear_on_emp: bool,
     pub(in crate::fight) is_tower_loss: bool,
     pub(in crate::fight) life_change_rate_q32: i64,
+    pub(in crate::fight) current_life_rate_q32: i64,
     pub(in crate::fight) stacking: Option<CompiledBuffStacking>,
     pub(in crate::fight) template: BuffStatTemplate,
     pub(in crate::fight) entries: Vec<Entry>,
@@ -265,6 +300,7 @@ impl BuffRow {
             clear_on_emp: false,
             is_tower_loss: false,
             life_change_rate_q32: 0,
+            current_life_rate_q32: 0,
             stacking: None,
             template: BuffStatTemplate::default(),
             entries: regular,
@@ -281,8 +317,12 @@ impl BuffRow {
 
     /// Materializes a [`BuffRow`] from a compiled `ModPack` v2 [`CompiledBuff`].
     pub(in crate::fight) fn from_compiled(buff: &CompiledBuff) -> Self {
+        // Permanent buffs encode their MCFR duration as 9,999 seconds (199,980 ticks)
+        // while `permanent: true` prevents expiry.
+        const PERMANENT_BUFF_DURATION_SECS: i64 = 9_999;
         let ticks = if buff.permanent {
-            0
+            u32::try_from(seconds_q32_to_steps(PERMANENT_BUFF_DURATION_SECS << 32))
+                .unwrap_or(u32::MAX)
         } else {
             u32::try_from(seconds_q32_to_steps(buff.duration_q32)).unwrap_or(u32::MAX)
         };
@@ -311,6 +351,7 @@ impl BuffRow {
             clear_on_emp: buff.clear_on_emp,
             is_tower_loss: false,
             life_change_rate_q32: buff.life_change_rate_q32,
+            current_life_rate_q32: buff.current_life_rate_q32,
             stacking: buff.stacking,
             template,
             entries,
@@ -330,11 +371,10 @@ pub(in crate::fight) struct BuildingBuffs {
 #[derive(Debug, Clone)]
 enum PeriodicSourcePhase {
     WaitingArrival,
-    Immediate,
-    Delay { elapsed_q32: i64 },
+    Delay { elapsed_steps: u32, repeats: bool },
+    Repeat { elapsed_steps: u32 },
     Starting,
     Tracking { frame: u32, members: Vec<u64> },
-    Interval { elapsed_q32: i64 },
     Done,
 }
 
@@ -361,11 +401,9 @@ struct MoveDistanceTracker {
     moved_q32: i64,
 }
 
-type SuspendedTechOverlays = (Vec<(usize, Entry)>, Vec<(usize, Entry)>);
-
 /// Fight-level buff triggers, immunities, periodic aura sources, pending buff
-/// queues, distance-stacking trackers, EMP suspended overlays, and construction
-/// buff side-tables.
+/// queues, distance-stacking trackers, per-source EMP tech overlays, and
+/// construction buff side-tables.
 #[derive(Default)]
 pub(in crate::fight) struct BuffState {
     /// Active buffs on deployed structures, keyed by normalized building ID.
@@ -376,9 +414,10 @@ pub(in crate::fight) struct BuffState {
     /// `buff_applied` events produced by a tower's destruction, emitted right
     /// after its `building_destroyed` event.
     pub(in crate::fight) tower_events: BTreeMap<u64, Vec<Event>>,
-    /// Bound `on_hit` and `on_be_hit` buff triggers per unit.
+    /// Bound `on_hit`, `on_be_hit`, and `on_damaged` buff triggers per unit.
     hit_triggers: BTreeMap<u64, Vec<BoundBuffTrigger>>,
     be_hit_triggers: BTreeMap<u64, Vec<BoundBuffTrigger>>,
+    damaged_triggers: BTreeMap<u64, Vec<BoundBuffTrigger>>,
     /// Bound buff/control immunities per unit.
     immunities: BTreeMap<u64, Vec<BoundBuffImmunity>>,
     /// Battle-start and periodic aura buff sources in deterministic unit order.
@@ -387,11 +426,9 @@ pub(in crate::fight) struct BuffState {
     pending_unit_buffs: BTreeMap<u64, Vec<PendingUnitBuff>>,
     /// Cumulative 2D displacement trackers for units with `distance_moved` stacking.
     move_trackers: BTreeMap<u64, MoveDistanceTracker>,
-    /// Saved `(unit_entries, skill_entries)` owned by `TECH_MODIFIER_SOURCE`
-    /// while a unit's technologies are EMP-disabled.
-    suspended_tech_overlays: BTreeMap<u64, SuspendedTechOverlays>,
-    /// Units carrying at least one non-`emp_immune` unit technology.
-    emp_tech_units: BTreeSet<u64>,
+    /// Per-technology non-`emp_immune` stat/targeting overlay groups toggled
+    /// and refreshed individually when EMP disables or re-enables a unit.
+    emp_tech_sources: BTreeMap<u64, Vec<crate::modifier::EmpTechSource>>,
 }
 
 impl BuffState {
@@ -401,12 +438,19 @@ impl BuffState {
         actors: &ActorMap,
         formation_triggers: &BTreeMap<(u32, i32), Vec<BoundBuffTrigger>>,
         formation_immunities: &BTreeMap<(u32, i32), Vec<BoundBuffImmunity>>,
-        emp_tech_units: BTreeSet<u64>,
+        formation_emp_sources: &BTreeMap<(u32, i32), Vec<crate::modifier::EmpTechSource>>,
     ) -> Self {
-        let mut state = Self {
-            emp_tech_units,
-            ..Self::default()
-        };
+        let mut state = Self::default();
+        if !formation_emp_sources.is_empty() {
+            for (&unit_id, actor) in actors {
+                let key = (actor.placement.team, actor.placement.formation_index);
+                if let Some(sources) = formation_emp_sources.get(&key)
+                    && !sources.is_empty()
+                {
+                    state.emp_tech_sources.insert(unit_id, sources.clone());
+                }
+            }
+        }
         if !formation_triggers.is_empty() {
             for (&unit_id, actor) in actors {
                 let key = (actor.placement.team, actor.placement.formation_index);
@@ -425,6 +469,13 @@ impl BuffState {
                         BuffTriggerKind::OnBeHit => {
                             state
                                 .be_hit_triggers
+                                .entry(unit_id)
+                                .or_default()
+                                .push(trigger.clone());
+                        }
+                        BuffTriggerKind::OnDamaged => {
+                            state
+                                .damaged_triggers
                                 .entry(unit_id)
                                 .or_default()
                                 .push(trigger.clone());
@@ -478,20 +529,13 @@ pub(in crate::fight) const fn rate(raw: i64) -> Correction {
 }
 
 impl super::Actor {
-    fn withdraw_buff(&mut self, buff: &RunningBuff) {
+    pub(super) fn withdraw_buff(&mut self, buff: &RunningBuff) {
         buff.withdraw_from(&mut self.stats.overlays);
     }
 
-    /// Recomputes derived unit stats and scales current life if max life
-    /// changed (full life stays full; otherwise preserves the rounded Q32.32
-    /// life ratio, floored at 1 while alive).
-    pub(in crate::fight) fn refresh_life_data(&mut self) -> Result<()> {
-        let before = self.stats.max_life();
-        self.stats.refresh(&self.rules)?;
-        let after = self.stats.max_life();
-        if after == before {
-            return Ok(());
-        }
+    /// Rescales current life from `before` max life to `after` max life via the
+    /// rounded Q32.32 ratio (note: can drop by 1 even when `before == after`).
+    pub(super) fn share_life(&mut self, before: i64, after: i64) -> Result<()> {
         self.life = if self.life >= before {
             after
         } else {
@@ -503,9 +547,46 @@ impl super::Actor {
         };
         Ok(())
     }
+
+    /// Recomputes derived unit stats and scales current life if max life
+    /// changed (full life stays full; otherwise preserves the rounded Q32.32
+    /// life ratio, floored at 1 while alive). Returns `Some(after)` when
+    /// `max_life` changed.
+    pub(in crate::fight) fn refresh_life_data(&mut self) -> Result<Option<i64>> {
+        let before = self.stats.max_life();
+        self.stats.refresh(&self.rules)?;
+        let after = self.stats.max_life();
+        if after == before {
+            return Ok(None);
+        }
+        self.share_life(before, after)?;
+        Ok(Some(after))
+    }
 }
 
 impl Simulation {
+    /// Recomputes derived stats, rescales life on max-life change, and
+    /// refreshes any active personal energy shield proportionally on living
+    /// non-travelling units.
+    pub(in crate::fight) fn refresh_unit_life_data(&mut self, actor_id: u64) -> Result<()> {
+        let travelling = self.is_travelling(actor_id);
+        let (alive, changed_max) = {
+            let actor = self
+                .actors
+                .get_mut(&actor_id)
+                .expect("actor identity is stable");
+            let changed = actor.refresh_life_data()?;
+            (actor.alive(), changed)
+        };
+        if alive
+            && !travelling
+            && let Some(max_life) = changed_max
+        {
+            self.shields
+                .refresh_personal_shield_on_max_life(actor_id, max_life);
+        }
+        Ok(())
+    }
     /// Attempts to apply a compiled `ModPack` v2 buff to `target_id`, enforcing
     /// exact rejection and RNG ordering:
     /// 1. Dead-target gate (`disable_technology` still applies to dying units).
@@ -547,13 +628,15 @@ impl Simulation {
             return Ok(false);
         }
         if probability_q32 < Q32_ONE {
+            let threshold =
+                i32::try_from(super::math::q32_mul(probability_q32, 1000_i64 << 32) >> 32)
+                    .unwrap_or(1000);
             let roll = self
                 .team_random
                 .get_mut(&target_team)
                 .ok_or_else(|| Error::new("buff target team random stream is absent"))?
                 .next_between_inclusive(0, 999);
-            let roll_rate = q32_div(i64::from(roll) << 32, 1000_i64 << 32);
-            if roll_rate >= probability_q32 {
+            if roll >= threshold {
                 return Ok(false);
             }
         }
@@ -567,6 +650,7 @@ impl Simulation {
 
     /// Applies or refreshes a buff on a unit and emits `buff_applied`,
     /// enforcing immunity checks and triggering global EMP transitions.
+    #[allow(clippy::too_many_lines)]
     pub(in crate::fight) fn write_buff(
         &mut self,
         actor_id: u64,
@@ -622,6 +706,17 @@ impl Simulation {
                     actor.stats.overlays.channel(Channel::Buff).write(*entry);
                 }
             }
+            if let Some(life_entry) = running.life_entry() {
+                let actor = self
+                    .actors
+                    .get_mut(&actor_id)
+                    .expect("actor identity is stable");
+                actor
+                    .stats
+                    .overlays
+                    .channel(Channel::Unit)
+                    .write(life_entry);
+            }
             if row.disable_technology {
                 self.sync_unit_emp_state(actor_id, events)?;
             }
@@ -647,7 +742,7 @@ impl Simulation {
                     actor.stats.overlays.channel(Channel::Buff).write(*entry);
                 }
             }
-            actor.refresh_life_data()?;
+            self.refresh_unit_life_data(actor_id)?;
         } else if !regular_written.is_empty() {
             let actor = self
                 .actors
@@ -657,6 +752,15 @@ impl Simulation {
                 actor.stats.overlays.channel(Channel::Buff).write(*entry);
             }
             actor.stats.refresh(&actor.rules)?;
+        }
+        if row.current_life_rate_q32 != 0 {
+            self.apply_buff_current_life_rate(
+                actor_id,
+                running.team,
+                running.source_ref,
+                row.current_life_rate_q32,
+                events,
+            )?;
         }
         let mut application = buff_applied(ObjectRef::new(ObjectKind::Unit, actor_id), &running);
         application.source = source;
@@ -707,10 +811,7 @@ impl Simulation {
         }
         if removed {
             self.prune_move_tracker_if_unused(actor_id);
-            self.actors
-                .get_mut(&actor_id)
-                .expect("actor identity is stable")
-                .refresh_life_data()?;
+            self.refresh_unit_life_data(actor_id)?;
         }
         Ok(())
     }
@@ -889,10 +990,7 @@ impl Simulation {
                     self.sync_unit_emp_state(actor_id, events)?;
                 }
                 if has_buffs {
-                    self.actors
-                        .get_mut(&actor_id)
-                        .expect("actor identity is stable")
-                        .refresh_life_data()?;
+                    self.refresh_unit_life_data(actor_id)?;
                 }
             }
             let buildings = self
@@ -956,10 +1054,7 @@ impl Simulation {
             self.damage_rules.set_tech_disabled(actor_id, false);
             self.restore_tech_overlays(actor_id);
         }
-        self.actors
-            .get_mut(&actor_id)
-            .expect("actor identity is stable")
-            .refresh_life_data()
+        self.refresh_unit_life_data(actor_id)
     }
 
     /// Advances every running buff on a unit by one tick (step DoT/HoT,
@@ -1052,10 +1147,7 @@ impl Simulation {
                     self.sync_unit_emp_state(actor_id, events)?;
                 }
                 self.prune_move_tracker_if_unused(actor_id);
-                self.actors
-                    .get_mut(&actor_id)
-                    .expect("actor identity is stable")
-                    .refresh_life_data()?;
+                self.refresh_unit_life_data(actor_id)?;
             }
         }
 
@@ -1076,45 +1168,21 @@ impl Simulation {
         Ok(())
     }
 
-    fn step_buff_stacking(
-        &mut self,
-        actor_id: u64,
-        index: usize,
-        stacking: CompiledBuffStacking,
-        clear_on_emp: bool,
-    ) -> Result<()> {
-        if clear_on_emp && self.is_tech_disabled(actor_id) {
+    /// Resets stacking buffs configured with `resets_on_projectile_hit` after
+    /// the unit's primary projectile deals damage, zeroing stack counts and
+    /// `Channel::Buff` entries while letting the periodic step timer continue.
+    pub(in crate::fight) fn reset_stacks_on_projectile_hit(&mut self, actor_id: u64) -> Result<()> {
+        let Some(actor) = self.actors.get_mut(&actor_id) else {
             return Ok(());
-        }
-        let current_stacks = self.actors[&actor_id].buffs[index].stacks;
-        let new_stacks = match stacking.condition {
-            CompiledBuffStackCondition::PeriodicStep => {
-                current_stacks.saturating_add(1).min(stacking.max_stacks)
-            }
-            CompiledBuffStackCondition::DistanceMoved { param_q32 } => {
-                let moved = self
-                    .buffs
-                    .move_trackers
-                    .get(&actor_id)
-                    .map_or(0, |t| t.moved_q32);
-                let count = (q32_div(moved, param_q32) >> 32).max(0);
-                u32::try_from(count)
-                    .unwrap_or(u32::MAX)
-                    .min(stacking.max_stacks)
-            }
         };
-        if new_stacks == current_stacks {
-            return Ok(());
-        }
-        let ignores_slow = self.unit_ignores_buff_slow(actor_id);
-        let actor = self
-            .actors
-            .get_mut(&actor_id)
-            .expect("actor identity is stable");
-        let old_entries = std::mem::take(&mut actor.buffs[index].entries);
-        let old_slow = std::mem::take(&mut actor.buffs[index].slow_entries);
-        let was_slow_applied = actor.buffs[index].slow_applied;
-        {
+        let mut reset = false;
+        for buff in &mut actor.buffs {
+            if !buff.stacking.is_some_and(|st| st.resets_on_projectile_hit) {
+                continue;
+            }
+            let old_entries = std::mem::take(&mut buff.entries);
+            let old_slow = std::mem::take(&mut buff.slow_entries);
+            let was_slow_applied = std::mem::replace(&mut buff.slow_applied, false);
             let channel = actor.stats.overlays.channel(Channel::Buff);
             for entry in &old_entries {
                 channel.remove(*entry);
@@ -1124,27 +1192,234 @@ impl Simulation {
                     channel.remove(*entry);
                 }
             }
+            buff.stacks = 0;
+            buff.written_stacks = 0;
+            reset = true;
         }
-        let (new_entries, new_slow) = actor.buffs[index]
-            .template
-            .build_entries(i64::from(new_stacks));
-        {
-            let channel = actor.stats.overlays.channel(Channel::Buff);
-            for entry in &new_entries {
-                channel.write(*entry);
+        if reset {
+            actor.stats.refresh(&actor.rules)?;
+        }
+        Ok(())
+    }
+
+    fn apply_buff_sourceless_damage(
+        &mut self,
+        actor_id: u64,
+        amount: i64,
+        source_ref: Option<ObjectRef>,
+        source_team: u32,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
+        if amount <= 0 {
+            return Ok(());
+        }
+        let target = FightActorRef::Unit(actor_id);
+        // Direct buff sourceless damage bypasses personal shields on solo targets,
+        // while damage-sharing links redistribute each member share as an
+        // ordinary hit that personal shields still absorb.
+        let strokes: Vec<(FightActorRef, super::damage::Stroke)> =
+            if let Some(members) = self.squad_links.shared_damage_members(actor_id) {
+                let count = i64::try_from(members.len())
+                    .map_err(|_| Error::new("squad link group size exceeds i64"))?;
+                let share = amount / count;
+                if share < 1 {
+                    return Ok(());
+                }
+                let mut out = Vec::with_capacity(members.len());
+                for member_id in members {
+                    if !self.actors.get(&member_id).is_some_and(Actor::alive) {
+                        continue;
+                    }
+                    let stroke = self.land(
+                        member_id,
+                        Some((source_ref, source_team)),
+                        (share, share),
+                        false,
+                        events,
+                    )?;
+                    out.push((FightActorRef::Unit(member_id), stroke));
+                }
+                out
+            } else {
+                let stroke = self.land(
+                    actor_id,
+                    Some((source_ref, source_team)),
+                    (amount, amount),
+                    true,
+                    events,
+                )?;
+                vec![(target, stroke)]
+            };
+        // Sourceless buff damage charges target `damage_taken` and triggers
+        // death experience payout without crediting attacker damage/kill counters.
+        let mut ends = Vec::new();
+        for (reached, stroke) in strokes {
+            self.count_hit(None, source_team, reached, &stroke)?;
+            self.turned_unit_fell(reached, &stroke);
+            if stroke.actual > 0 {
+                self.trace_cause(reached, source_ref, source_team, &stroke);
+                events.push(event(
+                    None,
+                    source_ref,
+                    Some(source_team),
+                    Some(reached.object_ref()),
+                    EventPayload::Damage {
+                        amount: i32::try_from(stroke.actual)
+                            .map_err(|_| Error::new("buff dot damage exceeds i32"))?,
+                        skill_slot: None,
+                    },
+                ));
             }
-            if !ignores_slow {
-                for entry in &new_slow {
-                    channel.write(*entry);
+            if let Some(position) = stroke.death {
+                ends.push((reached, position));
+            }
+        }
+        if !ends.is_empty() {
+            self.record_ends(ends, events);
+        }
+        Ok(())
+    }
+
+    fn apply_buff_current_life_rate(
+        &mut self,
+        actor_id: u64,
+        source_team: u32,
+        source_ref: Option<ObjectRef>,
+        rate_q32: i64,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
+        let change =
+            i64::try_from((i128::from(self.actors[&actor_id].life) * i128::from(rate_q32)) >> 32)
+                .unwrap_or(0);
+        match change.cmp(&0) {
+            std::cmp::Ordering::Less => self.apply_buff_sourceless_damage(
+                actor_id,
+                change.saturating_neg(),
+                source_ref,
+                source_team,
+                events,
+            ),
+            std::cmp::Ordering::Equal => Ok(()),
+            std::cmp::Ordering::Greater => Err(Error::new(format!(
+                "buff current_life_rate heals unit {actor_id}, which is not supported"
+            ))),
+        }
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn step_buff_stacking(
+        &mut self,
+        actor_id: u64,
+        index: usize,
+        stacking: CompiledBuffStacking,
+        clear_on_emp: bool,
+    ) -> Result<()> {
+        let self_ref = ObjectRef::new(ObjectKind::Unit, actor_id);
+        let held = clear_on_emp
+            && self.is_tech_disabled(actor_id)
+            && self.actors[&actor_id].buffs[index].source_actor == Some(self_ref);
+        let ignores_slow = self.unit_ignores_buff_slow(actor_id);
+        if !held {
+            let current_stacks = self.actors[&actor_id].buffs[index].stacks;
+            if stacking.max_stacks > 0 && current_stacks >= stacking.max_stacks {
+                return Ok(());
+            }
+            let new_stacks = match stacking.condition {
+                CompiledBuffStackCondition::PeriodicStep => current_stacks.saturating_add(1),
+                CompiledBuffStackCondition::DistanceMoved { param_q32 } => {
+                    let moved = self
+                        .buffs
+                        .move_trackers
+                        .get(&actor_id)
+                        .map_or(0, |t| t.moved_q32);
+                    let count = (q32_div(moved, param_q32) >> 32).max(0);
+                    u32::try_from(count).unwrap_or(u32::MAX)
+                }
+            };
+            let new_stacks = if stacking.max_stacks > 0 {
+                new_stacks.min(stacking.max_stacks)
+            } else {
+                new_stacks
+            };
+            if new_stacks == current_stacks {
+                return Ok(());
+            }
+            let actor = self
+                .actors
+                .get_mut(&actor_id)
+                .expect("actor identity is stable");
+            let old_entries = std::mem::take(&mut actor.buffs[index].entries);
+            let old_slow = std::mem::take(&mut actor.buffs[index].slow_entries);
+            let was_slow_applied = actor.buffs[index].slow_applied;
+            {
+                let channel = actor.stats.overlays.channel(Channel::Buff);
+                for entry in &old_entries {
+                    channel.remove(*entry);
+                }
+                if was_slow_applied {
+                    for entry in &old_slow {
+                        channel.remove(*entry);
+                    }
                 }
             }
+            let (new_entries, new_slow) = actor.buffs[index]
+                .template
+                .build_entries(i64::from(new_stacks));
+            {
+                let channel = actor.stats.overlays.channel(Channel::Buff);
+                for entry in &new_entries {
+                    channel.write(*entry);
+                }
+                if !ignores_slow {
+                    for entry in &new_slow {
+                        channel.write(*entry);
+                    }
+                }
+            }
+            let buff = &mut actor.buffs[index];
+            buff.stacks = new_stacks;
+            buff.written_stacks = new_stacks;
+            buff.entries = new_entries;
+            buff.slow_entries = new_slow;
+            buff.slow_applied = !ignores_slow && !buff.slow_entries.is_empty();
         }
-        let buff = &mut actor.buffs[index];
-        buff.stacks = new_stacks;
-        buff.entries = new_entries;
-        buff.slow_entries = new_slow;
-        buff.slow_applied = !ignores_slow && !buff.slow_entries.is_empty();
-        actor.refresh_life_data()
+        let actor = self
+            .actors
+            .get_mut(&actor_id)
+            .expect("actor identity is stable");
+        if actor.buffs[index].template.max_life_rate_q32 == 0 {
+            return actor.stats.refresh(&actor.rules);
+        }
+        // Step max-life rate in `Channel::Unit`: on the first step while EMP-
+        // held, withdraw the held rate and rescale; skip subsequent held steps;
+        // restore and advance when un-held.
+        let prev_life_held = actor.buffs[index].life_held;
+        if prev_life_held && held {
+            return actor.stats.refresh(&actor.rules);
+        }
+        let held_entry = actor.buffs[index].life_entry_at(actor.buffs[index].life_stacks);
+        actor.buffs[index].life_held = held;
+        if prev_life_held {
+            if let Some(entry) = held_entry {
+                actor.stats.overlays.channel(Channel::Unit).write(entry);
+            }
+            actor.refresh_life_data()?;
+        }
+        if let Some(entry) = held_entry {
+            actor.stats.overlays.channel(Channel::Unit).remove(entry);
+        }
+        actor.refresh_life_data()?;
+        if held {
+            let max = actor.stats.max_life();
+            return actor.share_life(max, max);
+        }
+        let written = actor.buffs[index].written_stacks;
+        actor.buffs[index].life_stacks = written;
+        if let Some(entry) = actor.buffs[index].life_entry_at(written) {
+            actor.stats.overlays.channel(Channel::Unit).write(entry);
+            actor.refresh_life_data()?;
+        }
+        Ok(())
     }
 
     fn step_buff_life_change(
@@ -1159,72 +1434,13 @@ impl Simulation {
         let delta = i64::try_from((i128::from(max_life) * i128::from(life_change_rate_q32)) >> 32)
             .unwrap_or(0);
         if delta < 0 {
-            let amount = delta.saturating_neg();
-            if amount <= 0 {
-                return Ok(());
-            }
-            let target = FightActorRef::Unit(actor_id);
-            // Direct periodic buff DoT bypasses personal shields on solo targets,
-            // while damage-sharing links redistribute each member share as an
-            // ordinary hit that personal shields still absorb.
-            let strokes: Vec<(FightActorRef, super::damage::Stroke)> =
-                if let Some(members) = self.squad_links.shared_damage_members(actor_id) {
-                    let count = i64::try_from(members.len())
-                        .map_err(|_| Error::new("squad link group size exceeds i64"))?;
-                    let share = amount / count;
-                    if share < 1 {
-                        return Ok(());
-                    }
-                    let mut out = Vec::with_capacity(members.len());
-                    for member_id in members {
-                        if !self.actors.get(&member_id).is_some_and(Actor::alive) {
-                            continue;
-                        }
-                        let stroke = self.land(
-                            member_id,
-                            Some((source_ref, source_team)),
-                            (share, share),
-                            false,
-                        )?;
-                        out.push((FightActorRef::Unit(member_id), stroke));
-                    }
-                    out
-                } else {
-                    let stroke = self.land(
-                        actor_id,
-                        Some((source_ref, source_team)),
-                        (amount, amount),
-                        true,
-                    )?;
-                    vec![(target, stroke)]
-                };
-            // Periodic buff DoT charges target `damage_taken` and triggers death
-            // experience payout without crediting attacker damage/kill counters.
-            let mut ends = Vec::new();
-            for (reached, stroke) in strokes {
-                self.count_hit(None, source_team, reached, &stroke)?;
-                self.turned_unit_fell(reached, &stroke);
-                if stroke.actual > 0 {
-                    self.trace_cause(reached, source_ref, source_team, &stroke);
-                    events.push(event(
-                        None,
-                        source_ref,
-                        Some(source_team),
-                        Some(reached.object_ref()),
-                        EventPayload::Damage {
-                            amount: i32::try_from(stroke.actual)
-                                .map_err(|_| Error::new("buff dot damage exceeds i32"))?,
-                            skill_slot: None,
-                        },
-                    ));
-                }
-                if let Some(position) = stroke.death {
-                    ends.push((reached, position));
-                }
-            }
-            if !ends.is_empty() {
-                self.record_ends(ends, events);
-            }
+            self.apply_buff_sourceless_damage(
+                actor_id,
+                delta.saturating_neg(),
+                source_ref,
+                source_team,
+                events,
+            )?;
         } else if delta > 0 && !self.is_recover_disabled(actor_id) {
             let actor = self
                 .actors
@@ -1281,6 +1497,9 @@ fn add_buff(
         step_ticks: row.step_ticks,
         step_elapsed: 0,
         stacks: 0,
+        written_stacks: u32::from(row.stacking.is_none()),
+        life_stacks: 1,
+        life_held: false,
         stacking: row.stacking,
         debuff: row.debuff,
         invincible: row.invincible,

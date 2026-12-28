@@ -627,3 +627,121 @@ fn inline_and_template_canonical_serialization_and_explicit_null_rejection() {
         );
     }
 }
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn slot_control_and_preemption_primitives_compile_and_reject_bad_hooks_and_slots() {
+    let templates = BTreeMap::new();
+    // 1. Valid transient slot-control + permanent preemption machine compiles cleanly.
+    let valid: BehaviorMachineSpec = serde_json::from_str(
+        r#"{
+            "initial": "ready",
+            "emp_policy": "explicit",
+            "states": {
+                "ready": {},
+                "active": {}
+            },
+            "transitions": [
+                {
+                    "from": "ready",
+                    "on": "on_slot_start_check",
+                    "guard": {
+                        "kind": "all",
+                        "guards": [
+                            {"kind": "slot_is", "slot": "special"},
+                            {"kind": "can_preempt"},
+                            {"kind": "main_at_rest"},
+                            {"kind": "slot_target_in_range", "slot": "special"}
+                        ]
+                    },
+                    "actions": [{"kind": "authorize_slot_start"}],
+                    "to": "ready"
+                },
+                {
+                    "from": "ready",
+                    "on": "on_slot_leave_idle",
+                    "guard": {"kind": "slot_is", "slot": "special"},
+                    "actions": [
+                        {"kind": "try_preempt", "slot": "special", "mode": "transient"},
+                        {"kind": "set_motion_driver", "slot": "special"}
+                    ],
+                    "to": "active"
+                },
+                {
+                    "from": "active",
+                    "on": "on_slot_blow_committed",
+                    "guard": {"kind": "slot_is", "slot": "special"},
+                    "actions": [{"kind": "add_counter", "by": 1}],
+                    "to": "active"
+                },
+                {
+                    "from": "active",
+                    "on": "on_slot_enter_idle",
+                    "guard": {"kind": "slot_is", "slot": "special"},
+                    "actions": [
+                        {"kind": "release_preemption", "slot": "special"},
+                        {"kind": "enter_motion_idle"}
+                    ],
+                    "to": "ready"
+                },
+                {
+                    "from": "ready",
+                    "on": "on_preemptive_check",
+                    "guard": {
+                        "kind": "all",
+                        "guards": [
+                            {"kind": "not", "guard": {"kind": "has_permanent_preemption"}},
+                            {"kind": "life_ratio", "op": "le", "value": 0.5}
+                        ]
+                    },
+                    "actions": [
+                        {"kind": "try_preempt", "slot": "charge", "mode": "permanent"},
+                        {"kind": "reset_slot", "slot": "charge"},
+                        {"kind": "apply_self_buff", "buff": {"slug": "charge_rush", "duration": "permanent", "move_speed_value": 20}}
+                    ],
+                    "to": "active"
+                }
+            ]
+        }"#,
+    )
+    .expect("parse valid slot-control machine");
+    let compiled = BehaviorEffect::Inline(valid)
+        .compile("valid_slot_control", &templates)
+        .expect("valid slot-control machine compiles");
+
+    // 2. Unit slot-reference validation accepts declared slots and rejects unknown slots.
+    let declared: BTreeMap<String, u8> = ["main", "special", "charge"]
+        .into_iter()
+        .map(|s| (s.to_owned(), 1))
+        .collect();
+    validate_unit_slot_refs("unit_ok", &compiled, &declared)
+        .expect("declared slot references pass");
+    let missing_charge: BTreeMap<String, u8> = ["main", "special"]
+        .into_iter()
+        .map(|s| (s.to_owned(), 1))
+        .collect();
+    let err = validate_unit_slot_refs("unit_missing", &compiled, &missing_charge)
+        .expect_err("undeclared slot reference must fail closed");
+    assert!(err.contains("charge"), "got: {err}");
+
+    // 3. Hook-placement guardrails reject `authorize_slot_start` and `slot_is` off slot hooks.
+    let bad_auth: BehaviorMachineSpec = serde_json::from_str(
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_pre_step","actions":[{"kind":"authorize_slot_start"}],"to":"a"}]}"#,
+    )
+    .expect("parse bad_auth");
+    assert!(
+        BehaviorEffect::Inline(bad_auth)
+            .compile("bad_auth", &templates)
+            .is_err()
+    );
+
+    let bad_slot_is: BehaviorMachineSpec = serde_json::from_str(
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_pre_step","guard":{"kind":"slot_is","slot":"special"},"to":"a"}]}"#,
+    )
+    .expect("parse bad_slot_is");
+    assert!(
+        BehaviorEffect::Inline(bad_slot_is)
+            .compile("bad_slot_is", &templates)
+            .is_err()
+    );
+}

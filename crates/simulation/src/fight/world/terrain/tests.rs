@@ -313,11 +313,21 @@ fn extra_skill_projectile_impact_preserves_multi_round_oil() {
     let base_attack = sim.actors[&1].rules.attack.clone();
     sim.extra_skills.insert(
         1,
-        vec![crate::rules::ExtraSkillConfig {
+        vec![crate::fight::combat::skill::ExtraSkillRuntime {
             slot_id: "oil_launcher".to_owned(),
             order: 1,
-            tech_id: None,
+            initial_state: mechcore_modpack::skills::SlotInitialState::Active,
+            transient_preemptive: false,
             emp_immune: false,
+            tech_damage_reduce_rate_base: Vec::new(),
+            policy: mechcore_modpack::skills::ResolvedSlotPolicy {
+                modifiers: mechcore_modpack::skills::ResolvedModifierPolicy::from_preset(
+                    mechcore_modpack::skills::ModifierPreset::Extra,
+                ),
+                range_source: mechcore_modpack::skills::RangeSource::Own,
+            },
+            damage_amount: None,
+            shield_override: None,
             attack: base_attack,
             direct_buff: None,
             spawn_terrain: Some(crate::rules::CompiledSkillTerrain {
@@ -328,55 +338,15 @@ fn extra_skill_projectile_impact_preserves_multi_round_oil() {
                 rounds: 2,
                 buff: None,
             }),
+            weapon: 0,
+            skill_corrections: Vec::new(),
         }],
     );
     let skills = &mut sim.actors.get_mut(&1).unwrap().skills;
     skills.extras.push(skills.main.clone());
-    let proj = crate::fight::combat::projectile::Projectile {
-        hit_buildings: Vec::new(),
-        id: 99,
-        team: 0,
-        owner: crate::fight::combat::projectile::ProjectileOwner::Actor {
-            owner,
-            skill_slot: 1,
-        },
-        target_kind: ObjectKind::Unit,
-        target: 2,
-        target_reach: crate::fight::Reach::Domain(UnitDomain::Ground),
-        targetless: false,
-        x: 0,
-        y: 0,
-        z: 0,
-        x_q32: 0,
-        y_q32: 0,
-        z_q32: 0,
-        cached_target_x: 0,
-        cached_target_y: 0,
-        cached_target_z: 0,
-        cached_target_x_q32: 0,
-        cached_target_y_q32: 0,
-        cached_target_z_q32: 0,
-        cached_target_radius: 0,
-        speed: 100,
-        life: 10,
-        max_life: 10,
-        interceptible: false,
-        lock_target: false,
-        offset_x_q32: 0,
-        offset_z_q32: 0,
-        climb_to_q32: None,
-        move_range_q32: 50 * M,
-        spawn_containing_shields: Vec::new(),
-        last_step_q32: (0, 0, 0),
-    };
     let mut events = Vec::new();
-    sim.apply_extra_projectile_effects(
-        &proj,
-        SkillRef::extra(owner, 0),
-        &crate::fight::combat::damage::Struck::default(),
-        &mut events,
-    )
-    .unwrap();
+    sim.extra_hit_effect(SkillRef::extra(owner, 0), &[], (0, 0, 0), 0, &mut events)
+        .unwrap();
     let spawned = sim
         .terrains
         .snapshots()
@@ -417,8 +387,8 @@ fn extra_skill_slot_refuses_unsupported_modifier_policies() {
     crate::rules::compile_extra_skill_slot(&sim.document, "probe", "aux", &slot, None, false)
         .unwrap();
 
-    // Unsupported presets and explicit patches fail closed.
-    for bad_policy in [
+    // Supported presets and explicit patches compile cleanly.
+    for ok_policy in [
         SlotPolicySpec {
             modifiers: Some(ModifierPolicySpec::Preset(ModifierPreset::Main)),
             range_source: None,
@@ -442,17 +412,15 @@ fn extra_skill_slot_refuses_unsupported_modifier_policies() {
             range_source: None,
         },
     ] {
-        slot.policy = Some(bad_policy);
-        assert!(
-            crate::rules::compile_extra_skill_slot(
-                &sim.document,
-                "probe",
-                "aux",
-                &slot,
-                None,
-                false
-            )
-            .is_err()
-        );
+        slot.policy = Some(ok_policy);
+        crate::rules::compile_extra_skill_slot(&sim.document, "probe", "aux", &slot, None, false)
+            .unwrap();
     }
+
+    // Unsupported extra-slot scheduling (`Primary`) still fails closed.
+    slot.scheduling = SlotScheduling::Primary;
+    assert!(
+        crate::rules::compile_extra_skill_slot(&sim.document, "probe", "aux", &slot, None, false)
+            .is_err()
+    );
 }

@@ -36,7 +36,7 @@ use crate::{
 use self::{hit_history::HitRecord, overlays::state_has_scaled_stats};
 use super::{
     Actor, ActorMap, DamageHit, EffectTarget, FightActorRef, HitKind, NATIVE_LOGIC_DELTA_Q32,
-    Provider, Reach, Simulation, Struck, event,
+    Provider, Reach, Simulation, SkillRef, SkillSlot, Struck, event,
     math::{
         fpoint_equal, fpoint_greater_or_equal, fpoint_greater_than, fpoint_less_or_equal,
         fpoint_less_than,
@@ -145,6 +145,12 @@ const HOOK_HIT_KILLED: u16 = 1 << 5;
 const HOOK_HIT_DEATH: u16 = 1 << 6;
 const HOOK_EMERGE_FINISH: u16 = 1 << 7;
 const HOOK_POST_COLLISION: u16 = 1 << 8;
+const HOOK_DEFERRED_DEATH: u16 = 1 << 9;
+const HOOK_SLOT_START_CHECK: u16 = 1 << 10;
+const HOOK_SLOT_BLOW_COMMITTED: u16 = 1 << 11;
+const HOOK_SLOT_LEAVE_IDLE: u16 = 1 << 12;
+const HOOK_SLOT_ENTER_IDLE: u16 = 1 << 13;
+const HOOK_PREEMPTIVE_CHECK: u16 = 1 << 14;
 
 /// Transient hook-specific payload threaded through guard evaluation and action
 /// execution without storing temporary fields on `BehaviorSystem`.
@@ -175,6 +181,12 @@ enum BehaviorHookContext {
         hit_record: HitRecord,
         recycle_share_count: usize,
     },
+    DeferredDeath {
+        remaining_life: Option<i64>,
+    },
+    Slot {
+        slot: SkillSlot,
+    },
 }
 
 /// Sparse side-table managing per-unit L3 combat behavior state machines.
@@ -189,13 +201,19 @@ pub(in crate::fight) struct BehaviorSystem {
     team_anchors: BTreeMap<u32, BTreeSet<(u64, usize)>>,
     /// Team each active `team_anchor` instance is currently anchored to.
     anchor_teams: BTreeMap<(u64, usize), u32>,
-    /// Per-target hit credit history: `target_unit_id -> (attacker_unit_id -> HitRecord)`.
-    hit_history: BTreeMap<u64, BTreeMap<u64, HitRecord>>,
+    /// Per-target hit credit history: `target -> (attacker_unit_id -> HitRecord)`.
+    hit_history: BTreeMap<FightActorRef, BTreeMap<u64, HitRecord>>,
     /// Death-follow events (e.g. wreckage-recycling healing) keyed by dead unit ID,
     /// drained immediately after the corresponding `UnitDied` event.
     death_follow_events: BTreeMap<u64, Vec<Event>>,
     /// Units whose technologies are currently EMP-disabled.
     tech_disabled_units: BTreeSet<u64>,
+    /// Pre-suicide remaining HP for units that self-destructed on this tick,
+    /// consumed during `step_deferred_death_behaviors` after final RVO motion.
+    suicided_remaining_life: BTreeMap<u64, i64>,
+    /// Synchronous authorization result populated by `AuthorizeSlotStart`
+    /// during `OnSlotStartCheck` evaluation.
+    slot_start_authorized: bool,
     /// Precomputed fast-path hook subscription bitmask (zero overhead when unused).
     hook_mask: u16,
     /// `None` when any `OnHitTargetKilled` / `OnHitTargetDied` subscriber needs
@@ -257,6 +275,33 @@ impl BehaviorSystem {
                         .subscribes_hook(BehaviorHook::OnPostCollisionTick)
                     {
                         system.hook_mask |= HOOK_POST_COLLISION;
+                    }
+                    if bound.machine.subscribes_hook(BehaviorHook::OnDeferredDeath) {
+                        system.hook_mask |= HOOK_DEFERRED_DEATH;
+                    }
+                    if bound
+                        .machine
+                        .subscribes_hook(BehaviorHook::OnSlotStartCheck)
+                    {
+                        system.hook_mask |= HOOK_SLOT_START_CHECK;
+                    }
+                    if bound
+                        .machine
+                        .subscribes_hook(BehaviorHook::OnSlotBlowCommitted)
+                    {
+                        system.hook_mask |= HOOK_SLOT_BLOW_COMMITTED;
+                    }
+                    if bound.machine.subscribes_hook(BehaviorHook::OnSlotLeaveIdle) {
+                        system.hook_mask |= HOOK_SLOT_LEAVE_IDLE;
+                    }
+                    if bound.machine.subscribes_hook(BehaviorHook::OnSlotEnterIdle) {
+                        system.hook_mask |= HOOK_SLOT_ENTER_IDLE;
+                    }
+                    if bound
+                        .machine
+                        .subscribes_hook(BehaviorHook::OnPreemptiveCheck)
+                    {
+                        system.hook_mask |= HOOK_PREEMPTIVE_CHECK;
                     }
                     if let Some(window) = bound.machine.hit_history_window_q32() {
                         system.hook_mask |= HOOK_HIT_DEATH;
@@ -425,6 +470,7 @@ impl Simulation {
                     BehaviorHookContext::None,
                     None,
                     None,
+                    None,
                 )?;
                 self.apply_behavior_overlays(unit_id, idx)?;
             }
@@ -434,6 +480,7 @@ impl Simulation {
                     idx,
                     BehaviorHook::OnEmpDisabled,
                     BehaviorHookContext::None,
+                    None,
                     None,
                     None,
                 )?;
@@ -465,6 +512,7 @@ impl Simulation {
                 BehaviorHookContext::None,
                 None,
                 None,
+                None,
             )?;
         }
         if stats_changed {
@@ -485,6 +533,7 @@ impl Simulation {
             BehaviorHookContext::None,
             None,
             None,
+            None,
         )?;
         Ok(())
     }
@@ -502,6 +551,7 @@ impl Simulation {
             BehaviorHookContext::None,
             None,
             None,
+            None,
         )?;
         Ok(())
     }
@@ -516,6 +566,7 @@ impl Simulation {
             unit_id,
             BehaviorHook::OnPrimaryHit,
             BehaviorHookContext::None,
+            None,
             None,
             None,
         )?;
@@ -580,6 +631,7 @@ impl Simulation {
                 ctx,
                 Some(events),
                 Some(struck),
+                None,
             )?;
         }
         Ok(())
@@ -603,6 +655,7 @@ impl Simulation {
                 unit_id,
                 BehaviorHook::OnBeforeRepair,
                 BehaviorHookContext::None,
+                None,
                 None,
                 None,
             )?;
@@ -642,6 +695,7 @@ impl Simulation {
                     BehaviorHookContext::None,
                     Some(events),
                     None,
+                    None,
                 )?;
             }
         }
@@ -662,6 +716,7 @@ impl Simulation {
             unit_id,
             BehaviorHook::OnEmergeFinish,
             BehaviorHookContext::None,
+            None,
             None,
             None,
         )?;
@@ -687,6 +742,7 @@ impl Simulation {
                 unit_id,
                 BehaviorHook::OnPostCollisionTick,
                 BehaviorHookContext::None,
+                None,
                 None,
                 None,
             )?;
@@ -717,6 +773,7 @@ impl Simulation {
                 BehaviorHookContext::None,
                 Some(events),
                 None,
+                None,
             )?;
         }
         Ok(())
@@ -735,33 +792,42 @@ impl Simulation {
             BehaviorHookContext::None,
             None,
             None,
+            None,
         )?;
         if stats_changed {
-            self.refresh_skill_attack_intervals_for_emp(unit_id);
+            self.refresh_skill_attack_intervals_for_emp(unit_id, false)?;
         }
         Ok(())
     }
 
     /// Immediate fatal-damage hook (`OnHitTargetKilled`): notifies every
-    /// living subscriber that previously hit `dead_unit_id` (plus the current
-    /// `lethal_attacker`) immediately when `dead_unit_id` falls to 0 HP, so
-    /// subsequent targets in the same splash observe updated scaled damage.
+    /// living subscriber that previously hit `target` (plus the current
+    /// `lethal_attacker`) immediately when `target` (unit or building) falls
+    /// to 0 HP, so subsequent targets in the same splash observe updated
+    /// scaled damage.
     pub(in crate::fight) fn on_behaviors_target_killed(
         &mut self,
-        dead_unit_id: u64,
+        target: FightActorRef,
         lethal_attacker: Option<u64>,
     ) -> Result<()> {
         if !self.behaviors.has_hook(HOOK_HIT_KILLED) {
             return Ok(());
         }
-        let mut hitters: BTreeMap<u64, HitRecord> = self
-            .behaviors
-            .hit_history
-            .get(&dead_unit_id)
-            .cloned()
-            .unwrap_or_default();
+        let mut hitters: BTreeMap<u64, HitRecord> = match target {
+            FightActorRef::Unit(_) => self
+                .behaviors
+                .hit_history
+                .get(&target)
+                .cloned()
+                .unwrap_or_default(),
+            FightActorRef::Building(_) => self
+                .behaviors
+                .hit_history
+                .remove(&target)
+                .unwrap_or_default(),
+        };
         if let Some(attacker_id) = lethal_attacker
-            && attacker_id != dead_unit_id
+            && target != FightActorRef::Unit(attacker_id)
             && self.behaviors.has_unit(attacker_id)
         {
             hitters.entry(attacker_id).or_default().record(true, false);
@@ -769,9 +835,22 @@ impl Simulation {
         if hitters.is_empty() {
             return Ok(());
         }
-        let (dead_x_q32, dead_z_q32, dead_radius) = {
-            let dead = &self.actors[&dead_unit_id];
-            (dead.x_q32, dead.z_q32, dead.rules.collision_radius())
+        let (dead_x_q32, dead_z_q32, dead_radius) = match target {
+            FightActorRef::Unit(dead_unit_id) => {
+                let dead = &self.actors[&dead_unit_id];
+                (dead.x_q32, dead.z_q32, dead.rules.collision_radius())
+            }
+            FightActorRef::Building(building_id) => self
+                .buildings
+                .iter()
+                .find(|building| building.building_id == building_id)
+                .map_or((0, 0, 0), |building| {
+                    (
+                        building.position.x,
+                        building.position.z,
+                        crate::fight::building_radius(building),
+                    )
+                }),
         };
         let ordered_hitters: Vec<(u64, HitRecord)> = self
             .units_in_update_order()
@@ -797,20 +876,289 @@ impl Simulation {
                 ctx,
                 None,
                 None,
+                None,
             )?;
         }
+        Ok(())
+    }
+
+    /// Records pre-suicide remaining HP for `unit_id` so final RVO movement
+    /// and deferred death detonation run cleanly on this tick.
+    pub(in crate::fight) fn record_suicide_remaining_life(&mut self, unit_id: u64, life: i64) {
+        self.behaviors.suicided_remaining_life.insert(unit_id, life);
+    }
+
+    /// Returns whether `unit_id` self-destructed on the current tick and still
+    /// finishes its final RVO step before death cleanup.
+    pub(in crate::fight) fn suicided_this_tick(&self, unit_id: u64) -> bool {
+        !self.behaviors.suicided_remaining_life.is_empty()
+            && self
+                .behaviors
+                .suicided_remaining_life
+                .contains_key(&unit_id)
+    }
+
+    /// Resolves a skill slot slug (`"main"` or extra slot ID) on `unit_id`.
+    pub(super) fn resolve_behavior_slot(&self, unit_id: u64, slot_id: &str) -> Option<SkillSlot> {
+        if slot_id == "main" {
+            return Some(SkillSlot::Main);
+        }
+        self.extra_skills
+            .get(&unit_id)?
+            .iter()
+            .position(|extra| extra.slot_id == slot_id)
+            .map(SkillSlot::Extra)
+    }
+
+    fn behavior_slot_matches(&self, unit_id: u64, actual: SkillSlot, expected: &str) -> bool {
+        match actual {
+            SkillSlot::Main => expected == "main",
+            SkillSlot::Extra(index) => self
+                .extra_skills
+                .get(&unit_id)
+                .and_then(|list| list.get(index))
+                .is_some_and(|extra| extra.slot_id == expected),
+        }
+    }
+
+    /// Returns whether `skill_ref` has any behavior instance subscribing to
+    /// `OnSlotStartCheck` for that slot.
+    pub(in crate::fight) fn behaviors_slot_has_start_check(&self, skill_ref: SkillRef) -> bool {
+        if !self.behaviors.has_hook(HOOK_SLOT_START_CHECK) {
+            return false;
+        }
+        let FightActorRef::Unit(unit_id) = skill_ref.owner else {
+            return false;
+        };
+        let Some(insts) = self.behaviors.instances.get(&unit_id) else {
+            return false;
+        };
+        insts.iter().any(|inst| {
+            inst.is_active()
+                && inst.machine.transitions.iter().any(|tr| {
+                    tr.on == BehaviorHook::OnSlotStartCheck
+                        && guard_may_match_slot(&tr.guard, |slot_id| {
+                            self.behavior_slot_matches(unit_id, skill_ref.slot, slot_id)
+                        })
+                })
+        })
+    }
+
+    /// Evaluates synchronous `OnSlotStartCheck` transitions for `skill_ref`,
+    /// returning `true` only when a matching transition runs `AuthorizeSlotStart`.
+    pub(in crate::fight) fn on_behaviors_slot_start_check(
+        &mut self,
+        skill_ref: SkillRef,
+    ) -> Result<bool> {
+        let FightActorRef::Unit(unit_id) = skill_ref.owner else {
+            return Ok(false);
+        };
+        if !self.behaviors.has_hook(HOOK_SLOT_START_CHECK) || !self.behaviors.has_unit(unit_id) {
+            return Ok(false);
+        }
+        self.behaviors.slot_start_authorized = false;
+        let _ = self.dispatch_behavior_hook(
+            unit_id,
+            BehaviorHook::OnSlotStartCheck,
+            BehaviorHookContext::Slot {
+                slot: skill_ref.slot,
+            },
+            None,
+            None,
+            None,
+        )?;
+        Ok(std::mem::take(&mut self.behaviors.slot_start_authorized))
+    }
+
+    /// Dispatches `OnSlotBlowCommitted` when `slot` on `unit_id` commits a blow.
+    pub(in crate::fight) fn on_behaviors_slot_blow_committed(
+        &mut self,
+        unit_id: u64,
+        slot: SkillSlot,
+    ) -> Result<()> {
+        if !self.behaviors.has_hook(HOOK_SLOT_BLOW_COMMITTED) || !self.behaviors.has_unit(unit_id) {
+            return Ok(());
+        }
+        let _ = self.dispatch_behavior_hook(
+            unit_id,
+            BehaviorHook::OnSlotBlowCommitted,
+            BehaviorHookContext::Slot { slot },
+            None,
+            None,
+            None,
+        )?;
+        Ok(())
+    }
+
+    /// Dispatches `OnSlotLeaveIdle` when an extra skill leaves idle.
+    pub(in crate::fight) fn on_behaviors_slot_leave_idle(
+        &mut self,
+        skill_ref: SkillRef,
+        target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
+    ) -> Result<()> {
+        let FightActorRef::Unit(unit_id) = skill_ref.owner else {
+            return Ok(());
+        };
+        if !self.behaviors.has_hook(HOOK_SLOT_LEAVE_IDLE) || !self.behaviors.has_unit(unit_id) {
+            return Ok(());
+        }
+        let _ = self.dispatch_behavior_hook(
+            unit_id,
+            BehaviorHook::OnSlotLeaveIdle,
+            BehaviorHookContext::Slot {
+                slot: skill_ref.slot,
+            },
+            None,
+            None,
+            Some(target_search_order),
+        )?;
+        Ok(())
+    }
+
+    /// Dispatches `OnSlotEnterIdle` when an extra skill returns to idle.
+    pub(in crate::fight) fn on_behaviors_slot_enter_idle(
+        &mut self,
+        unit_id: u64,
+        slot: SkillSlot,
+    ) -> Result<()> {
+        if self.behaviors.has_hook(HOOK_SLOT_ENTER_IDLE) && self.behaviors.has_unit(unit_id) {
+            let _ = self.dispatch_behavior_hook(
+                unit_id,
+                BehaviorHook::OnSlotEnterIdle,
+                BehaviorHookContext::Slot { slot },
+                None,
+                None,
+                None,
+            )?;
+        }
+        // If EMP suspended the owning FSM before it could run `release_preemption`,
+        // clean up any lingering transient lease held by this returning extra slot
+        // so `main` is never left permanently locked once EMP expires.
+        if let SkillSlot::Extra(index) = slot
+            && self.actors.get(&unit_id).is_some_and(|actor| {
+                matches!(
+                    actor.skills.preemption,
+                    Some(crate::fight::skill::MainPreemption {
+                        holder: crate::fight::skill::PreemptionHolder::Extra(holder),
+                        kind: crate::fight::skill::PreemptionKind::Transient,
+                    }) if holder == index
+                )
+            })
+        {
+            self.preemptive_enters_idle(unit_id, index);
+            if let Some(actor) = self.actors.get_mut(&unit_id)
+                && actor.skills.motion_attacker == slot
+            {
+                actor.skills.motion_attacker = SkillSlot::Main;
+                let entered_idle = actor.motion.state != mechcore_mcfr::MotionState::Idle;
+                actor.lose_target_motion(entered_idle);
+            }
+        }
+        Ok(())
+    }
+
+    /// Dispatches `OnPreemptiveCheck` at the end of `unit_id`'s skill updates,
+    /// immediately before motion runs.
+    pub(in crate::fight) fn on_behaviors_preemptive_check(
+        &mut self,
+        unit_id: u64,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
+        if !self.behaviors.has_hook(HOOK_PREEMPTIVE_CHECK)
+            || !self.behaviors.has_unit(unit_id)
+            || !self.actors[&unit_id].alive()
+            || self.is_travelling(unit_id)
+        {
+            return Ok(());
+        }
+        let _ = self.dispatch_behavior_hook(
+            unit_id,
+            BehaviorHook::OnPreemptiveCheck,
+            BehaviorHookContext::None,
+            Some(events),
+            None,
+            None,
+        )?;
+        Ok(())
+    }
+
+    /// Deferred death-effect queue (`OnDeferredDeath`): evaluates death
+    /// explosions and self-destruct blasts in FIFO `dead_actors` order before
+    /// dead-unit buff teardown so EMP state active at death still applies and
+    /// chained kills append to the same queue.
+    pub(in crate::fight) fn step_deferred_death_behaviors(
+        &mut self,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
+        if !self.behaviors.has_hook(HOOK_DEFERRED_DEATH) || self.dead_actors.is_empty() {
+            self.behaviors.suicided_remaining_life.clear();
+            return Ok(());
+        }
+        let mut idx = 0;
+        while idx < self.dead_actors.len() {
+            let dead_actor = self.dead_actors[idx];
+            idx += 1;
+            let FightActorRef::Unit(unit_id) = dead_actor else {
+                continue;
+            };
+            let remaining_life = self.behaviors.suicided_remaining_life.remove(&unit_id);
+            if remaining_life.is_some() {
+                // A self-destructing unit finished its final RVO step; exit fight
+                // and patch its recorded `UnitDied` position before detonating.
+                let (subject, x_q32, z_q32) = {
+                    let unit = self
+                        .actors
+                        .get_mut(&unit_id)
+                        .expect("actor identity is stable");
+                    unit.exit_fight_on_death();
+                    (unit.object_ref(), unit.x_q32, unit.z_q32)
+                };
+                for event in &mut *events {
+                    if event.subject == Some(subject)
+                        && let mechcore_mcfr::EventPayload::UnitDied { position, .. } =
+                            &mut event.payload
+                    {
+                        position.x = x_q32;
+                        position.z = z_q32;
+                    }
+                }
+            }
+            if !self.behaviors.has_unit(unit_id) {
+                continue;
+            }
+            let mut struck = Struck::default();
+            let _ = self.dispatch_behavior_hook(
+                unit_id,
+                BehaviorHook::OnDeferredDeath,
+                BehaviorHookContext::DeferredDeath { remaining_life },
+                Some(events),
+                Some(&mut struck),
+                None,
+            )?;
+            if !struck.ends.is_empty() {
+                let mut ends = Vec::new();
+                self.record_ends(struck.ends, &mut ends);
+                self.fallen_buildings.extend(ends);
+            }
+        }
+        self.behaviors.suicided_remaining_life.clear();
         Ok(())
     }
 
     /// Stage 6 hook: evaluates `OnDeath`, deactivates all instances on
     /// `unit_id`, retracts all active state overlays, and notifies any living
     /// `OnHitTargetDied` subscribers in `(position, unit_id)` order.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "death deactivation, overlay retraction, recycler share counting, and OnHitTargetDied dispatch"
+    )]
     pub(in crate::fight) fn on_behaviors_unit_dead(&mut self, unit_id: u64) -> Result<()> {
         if self.behaviors.has_unit(unit_id) {
             let _ = self.dispatch_behavior_hook(
                 unit_id,
                 BehaviorHook::OnDeath,
                 BehaviorHookContext::None,
+                None,
                 None,
                 None,
             )?;
@@ -824,7 +1172,11 @@ impl Simulation {
         if !self.behaviors.has_hook(HOOK_HIT_DEATH) {
             return Ok(());
         }
-        let Some(hitters) = self.behaviors.hit_history.remove(&unit_id) else {
+        let Some(hitters) = self
+            .behaviors
+            .hit_history
+            .remove(&FightActorRef::Unit(unit_id))
+        else {
             return Ok(());
         };
         let (dead_max_life, dead_x_q32, dead_z_q32, dead_radius) = {
@@ -898,6 +1250,7 @@ impl Simulation {
                 ctx,
                 Some(&mut follow_events),
                 None,
+                None,
             )?;
         }
         if !follow_events.is_empty() {
@@ -922,6 +1275,7 @@ impl Simulation {
                 unit_id,
                 BehaviorHook::OnFightEnding,
                 BehaviorHookContext::None,
+                None,
                 None,
                 None,
             )?;
@@ -1010,6 +1364,7 @@ impl Simulation {
                             BehaviorHookContext::None,
                             None,
                             None,
+                            None,
                         )?;
                         self.apply_behavior_overlays(unit_id, idx)?;
                     }
@@ -1027,6 +1382,7 @@ impl Simulation {
                         BehaviorHookContext::None,
                         None,
                         None,
+                        None,
                     )?;
                 }
             }
@@ -1041,6 +1397,7 @@ impl Simulation {
         ctx: BehaviorHookContext,
         mut events: Option<&mut Vec<Event>>,
         mut struck: Option<&mut Struck>,
+        target_search_order: Option<&BTreeMap<u32, Vec<FightActorRef>>>,
     ) -> Result<bool> {
         let count = self.behaviors.instances[&unit_id].len();
         let mut stats_changed = false;
@@ -1052,6 +1409,7 @@ impl Simulation {
                 ctx,
                 events.as_deref_mut(),
                 struck.as_deref_mut(),
+                target_search_order,
             )?;
         }
         Ok(stats_changed)
@@ -1060,6 +1418,7 @@ impl Simulation {
     /// Evaluates transitions in declaration order for `(unit_id, idx)` on `hook`,
     /// taking at most one matching transition per invocation. Returns `true` if
     /// any stat overlay was applied, updated, or retracted.
+    #[allow(clippy::too_many_arguments)]
     fn dispatch_behavior_hook_for_instance(
         &mut self,
         unit_id: u64,
@@ -1068,6 +1427,7 @@ impl Simulation {
         ctx: BehaviorHookContext,
         mut events: Option<&mut Vec<Event>>,
         mut struck: Option<&mut Struck>,
+        target_search_order: Option<&BTreeMap<u32, Vec<FightActorRef>>>,
     ) -> Result<bool> {
         let (paused, current_state, prev_counter) = {
             let inst = &self.behaviors.instances[&unit_id][idx];
@@ -1095,6 +1455,7 @@ impl Simulation {
             ctx,
             events.as_deref_mut(),
             struck.as_deref_mut(),
+            target_search_order,
         )?;
         if next_state == current_state {
             let (counter_changed, has_scaled, applied) = {
@@ -1116,7 +1477,15 @@ impl Simulation {
         let on_enter = self.behaviors.instances[&unit_id][idx].machine.states[next_state]
             .on_enter
             .clone();
-        self.execute_behavior_actions(unit_id, idx, &on_enter, ctx, events, struck)?;
+        self.execute_behavior_actions(
+            unit_id,
+            idx,
+            &on_enter,
+            ctx,
+            events,
+            struck,
+            target_search_order,
+        )?;
         let (counter_changed, has_scaled, applied) = {
             let inst = &self.behaviors.instances[&unit_id][idx];
             (
@@ -1268,8 +1637,99 @@ impl Simulation {
                     }
                     true
                 }
-                BehaviorHookContext::None => false,
+                BehaviorHookContext::None
+                | BehaviorHookContext::DeferredDeath { .. }
+                | BehaviorHookContext::Slot { .. } => false,
             },
+            CompiledGuard::SlotIs { slot } => matches!(
+                ctx,
+                BehaviorHookContext::Slot { slot: actual }
+                    if self.behavior_slot_matches(unit_id, actual, slot)
+            ),
+            CompiledGuard::CanPreempt => self.actors[&unit_id].skills.can_preempt(),
+            CompiledGuard::HasPermanentPreemption => {
+                self.actors[&unit_id].skills.has_permanent_preemption()
+            }
+            CompiledGuard::MainAtRest => self.main_skill_at_rest(unit_id),
+            CompiledGuard::SlotTargetInRange { slot } => self
+                .resolve_behavior_slot(unit_id, slot)
+                .is_some_and(|slot| {
+                    let skill_ref = SkillRef {
+                        owner: FightActorRef::Unit(unit_id),
+                        slot,
+                    };
+                    self.skill(skill_ref)
+                        .attack_target()
+                        .is_some_and(|target| self.target_in_attack_range(skill_ref, target))
+                }),
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SlotGuardMatch {
+    DefTrue,
+    DefFalse,
+    Maybe,
+}
+
+fn eval_slot_guard_match(
+    guard: &CompiledGuard,
+    matches: impl Fn(&str) -> bool + Copy,
+) -> SlotGuardMatch {
+    match guard {
+        CompiledGuard::SlotIs { slot } => {
+            if matches(slot) {
+                SlotGuardMatch::DefTrue
+            } else {
+                SlotGuardMatch::DefFalse
+            }
+        }
+        CompiledGuard::Not(inner) => match eval_slot_guard_match(inner, matches) {
+            SlotGuardMatch::DefTrue => SlotGuardMatch::DefFalse,
+            SlotGuardMatch::DefFalse => SlotGuardMatch::DefTrue,
+            SlotGuardMatch::Maybe => SlotGuardMatch::Maybe,
+        },
+        CompiledGuard::All(guards) => {
+            let mut all_true = true;
+            for g in guards {
+                match eval_slot_guard_match(g, matches) {
+                    SlotGuardMatch::DefFalse => return SlotGuardMatch::DefFalse,
+                    SlotGuardMatch::Maybe => all_true = false,
+                    SlotGuardMatch::DefTrue => {}
+                }
+            }
+            if all_true {
+                SlotGuardMatch::DefTrue
+            } else {
+                SlotGuardMatch::Maybe
+            }
+        }
+        CompiledGuard::Any(guards) => {
+            let mut all_false = true;
+            for g in guards {
+                match eval_slot_guard_match(g, matches) {
+                    SlotGuardMatch::DefTrue => return SlotGuardMatch::DefTrue,
+                    SlotGuardMatch::Maybe => all_false = false,
+                    SlotGuardMatch::DefFalse => {}
+                }
+            }
+            if all_false {
+                SlotGuardMatch::DefFalse
+            } else {
+                SlotGuardMatch::Maybe
+            }
+        }
+        _ => SlotGuardMatch::Maybe,
+    }
+}
+
+/// Returns whether `guard` is satisfiable for a slot satisfying `matches`.
+/// Uses conservative 3-valued evaluation over `SlotIs`/`Not`/`All`/`Any` so
+/// negated or guardless `OnSlotStartCheck` rules are never bypassed.
+pub(super) fn guard_may_match_slot(
+    guard: &CompiledGuard,
+    matches: impl Fn(&str) -> bool + Copy,
+) -> bool {
+    eval_slot_guard_match(guard, matches) != SlotGuardMatch::DefFalse
 }

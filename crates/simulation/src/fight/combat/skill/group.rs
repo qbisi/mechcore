@@ -98,7 +98,7 @@ impl Simulation {
             .iter()
             .filter(|(_, skills)| skills.len() >= 2)
             .flat_map(|(_, skills)| skills.iter().copied())
-            .filter(|&other| other != slot && other != 0)
+            .filter(|&other| other != slot && (other != 0 || skill_ref.slot != SkillSlot::Main))
             .collect::<Vec<_>>();
         let own = skill.group_skill(slot).started_attack_count();
         let blows = |other: usize| skill.group_skill(other).started_attack_count();
@@ -153,7 +153,9 @@ impl Simulation {
             let state = self.skill(main).sibling(slot).state;
             match state {
                 SkillState::Idle { .. } => {
-                    if may_start_group_slot(fusillade, self.skill(main)) {
+                    if !self.skill(main).sibling(slot).disabled
+                        && may_start_group_slot(fusillade, self.skill(main))
+                    {
                         self.start_group_slot(
                             main,
                             slot,
@@ -268,9 +270,11 @@ impl Simulation {
     ) {
         let fixed_to_body = self.skill_rules(skill_ref).weapons.fixed_to_body;
         let stopping = self.ending.stop_step == Some(step);
+        let is_main_group =
+            skill_ref.slot == SkillSlot::Main && self.skill(skill_ref).joined(slot).is_none();
         let skill = self.skill_mut(skill_ref);
         let after = skill.sibling(slot).lock_target;
-        if after != before {
+        if is_main_group && after != before {
             skill.set_mech_lock(after);
         }
         if fixed_to_body
@@ -290,6 +294,8 @@ impl Simulation {
         step: u64,
         cooling_steps: u64,
     ) {
+        let is_main_group =
+            skill_ref.slot == SkillSlot::Main && self.skill(skill_ref).joined(slot).is_none();
         let sibling = self.skill(skill_ref).group_skill(slot);
         let held_lock = sibling.lock_target.is_some();
         let candidate = if sibling.active_shield_target().is_some() {
@@ -300,7 +306,7 @@ impl Simulation {
                 .or(sibling.attack_target_left)
         };
         self.idle_group_slot(skill_ref, slot);
-        if held_lock {
+        if held_lock && is_main_group {
             self.skill_mut(skill_ref).set_mech_lock(None);
         }
         if cooling_steps > 0 {
@@ -400,10 +406,12 @@ impl Simulation {
         }
     }
 
-    /// Resets a sibling slot to idle while preserving its interval clock and beam binding.
+    /// Resets a sibling slot to idle while preserving its interval clock,
+    /// disabled state, and beam binding.
     fn idle_group_slot(&mut self, skill_ref: SkillRef, slot: usize) {
         let sibling = self.skill_mut(skill_ref).sibling_mut(slot);
         *sibling = Skill {
+            disabled: sibling.disabled,
             next_attack_step: sibling.next_attack_step,
             current_attack_interval: sibling.current_attack_interval,
             attack_time_anchor: sibling.attack_time_anchor,
@@ -476,6 +484,7 @@ impl Simulation {
     }
 
     /// Releases a sibling slot's blow against `target`.
+    #[allow(clippy::too_many_lines)]
     fn release_group_slot(
         &mut self,
         skill_ref: SkillRef,
@@ -533,6 +542,7 @@ impl Simulation {
                         skill_index,
                         events,
                     )?;
+                    self.climb_joined_slot_projectile(skill_ref, skill_index)?;
                 }
             }
             FightActorRef::Building(building_id) => {
@@ -575,6 +585,7 @@ impl Simulation {
                         skill_index,
                         events,
                     )?;
+                    self.climb_joined_slot_projectile(skill_ref, skill_index)?;
                 }
             }
             FightActorRef::Unit(_) => return Ok(()),
@@ -666,7 +677,7 @@ impl Simulation {
             let turned = bearing.map_or(current, |bearing| {
                 rotate_towards_q32(current, bearing, turn)
             });
-            skill.weapon_rotations_q32[slot] = held_within_arc(turned, turret, arc);
+            skill.weapon_rotations_q32[slot] = held_within_arc(turned, turret, arc, false);
         }
     }
 
@@ -687,15 +698,20 @@ impl Simulation {
 
 /// Clamps `turned` within the weapon's left/right arc limits relative to
 /// `parent + arc.default`; unconstrained mounts rotate freely.
-pub(in crate::fight) fn held_within_arc(turned: i64, parent: i64, arc: &WeaponArc) -> i64 {
+pub(in crate::fight) fn held_within_arc(
+    turned: i64,
+    parent: i64,
+    arc: &WeaponArc,
+    is_side_arm: bool,
+) -> i64 {
     match (arc.left, arc.right) {
         (Some(left), Some(right)) => {
             let full = 360_i64 << 32;
             let rest = clamp_rotation(parent.saturating_add(i64::from(arc.default) << 32));
-            if left + right == 0 {
+            if left + right == 0 && !is_side_arm {
                 return rest;
             }
-            if left + right >= 360 {
+            if left + right == 0 || left + right >= 360 {
                 return turned;
             }
             let min = clamp_rotation(rest.saturating_sub(i64::from(left) << 32));

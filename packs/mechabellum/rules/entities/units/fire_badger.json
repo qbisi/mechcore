@@ -98,12 +98,90 @@
           ]
         }
       }
+    },
+    "scorching_charge": {
+      "order": 10,
+      "unlock": {
+        "tech": "scorching_charge"
+      },
+      "initial_state": "locked",
+      "scheduling": {
+        "kind": "fsm_controlled"
+      },
+      "topology": {
+        "layout": "single",
+        "indices": [
+          0
+        ]
+      },
+      "policy": {
+        "modifiers": "main_corrected_shared"
+      },
+      "skill": {
+        "targeting": {
+          "targets": {
+            "ground": true,
+            "air": false
+          },
+          "range": 1,
+          "attack_half_angle": 360,
+          "lock_target": false,
+          "quick_switch_target": false,
+          "melee": true,
+          "extra_shield_range": 5
+        },
+        "cadence": {
+          "timing": {}
+        },
+        "delivery": {
+          "type": "instant"
+        },
+        "impact": {
+          "splash_radius": 40
+        },
+        "effects": {
+          "on_cast": [
+            {
+              "type": "self_destruct",
+              "explosion": {
+                "attack_base": 27,
+                "amount": {
+                  "kind": "owner_stat",
+                  "basis": "current_life",
+                  "multiplier": 1
+                },
+                "friendly_fire": true,
+                "dead_fire": {
+                  "life_time": 7,
+                  "radius": 40
+                }
+              }
+            }
+          ]
+        }
+      }
     }
   },
   "technologies": {
     "counter_fire": {
       "supply": 200,
-      "deferred": true
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.5
+        },
+        {
+          "type": "buff_trigger",
+          "trigger": "on_damaged",
+          "target": "self",
+          "buff": {
+            "slug": "counter_fire_buff",
+            "duration": 20,
+            "clear_on_emp": true,
+            "attack_range_value": 70
+          }
+        }
+      ]
     },
     "field_maintenance": {
       "supply": 150,
@@ -166,7 +244,87 @@
     },
     "scorching_charge": {
       "supply": 200,
-      "deferred": true
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.8
+        },
+        {
+          "type": "behavior",
+          "initial": "dormant",
+          "emp_policy": "explicit",
+          "states": {
+            "dormant": {},
+            "active": {}
+          },
+          "transitions": [
+            {
+              "from": "dormant",
+              "on": "on_preemptive_check",
+              "guard": {
+                "kind": "all",
+                "guards": [
+                  {
+                    "kind": "not",
+                    "guard": {"kind": "has_permanent_preemption"}
+                  },
+                  {
+                    "kind": "not",
+                    "guard": {"kind": "emp_disabled"}
+                  },
+                  {"kind": "life_ratio", "op": "le", "value": 0.5}
+                ]
+              },
+              "actions": [
+                {"kind": "try_preempt", "slot": "scorching_charge", "mode": "permanent"},
+                {"kind": "set_motion_driver", "slot": "scorching_charge"},
+                {"kind": "reset_slot", "slot": "scorching_charge"},
+                {"kind": "enter_motion_idle"},
+                {
+                  "kind": "apply_self_buff",
+                  "buff": {
+                    "slug": "scorching_charge_rush",
+                    "duration": "permanent",
+                    "step_time": 0.5,
+                    "invincible": true,
+                    "move_speed_value": 60
+                  }
+                }
+              ],
+              "to": "active"
+            }
+          ]
+        },
+        {
+          "type": "behavior",
+          "initial": "ready",
+          "states": {
+            "ready": {}
+          },
+          "transitions": [
+            {
+              "from": "ready",
+              "on": "on_deferred_death",
+              "actions": [
+                {
+                  "kind": "detonate_self",
+                  "damage_basis": "current_life",
+                  "multiplier": 1,
+                  "radius": 40,
+                  "include_allies": true
+                },
+                {
+                  "kind": "spawn_terrain",
+                  "terrain": "fire",
+                  "radius": 40,
+                  "life_time": 7
+                }
+              ],
+              "to": "ready"
+            }
+          ]
+        }
+      ]
     },
     "scorching_fire": {
       "supply": 300,

@@ -66,6 +66,8 @@ pub(crate) struct UnitConfig {
     /// Underground movement parameters for units that burrow to move and
     /// surface to attack.
     pub(crate) underground: Option<UndergroundConfig>,
+    /// Execution ordering index of the unit's primary (`main`) skill slot.
+    pub(crate) main_order: i32,
     pub(crate) attack: AttackConfig,
     /// Deferred main-skill or always-on unit feature reason, refused in [`Self::fired`].
     unsupported_reason: Option<String>,
@@ -231,16 +233,36 @@ pub(crate) struct AttackConfig {
     pub(crate) default_rotation_search: bool,
     /// Impact center, windup interruption, and stealth-retention flags.
     pub(crate) impact: SkillImpact,
+    /// Side-arm alternation parameters when `scheduling.kind == "side_arm"`.
+    pub(crate) side_arm: Option<SideArmConfig>,
     pub(crate) path: AttackPath,
 }
 
+/// Compiled expanding-wave parameters on an `instant` impact.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ImpactWave {
+    pub(crate) interval: f64,
+    pub(crate) step_radius: f64,
+}
+
+impl ImpactWave {
+    pub(crate) fn step_radius(self) -> i64 {
+        quantize_i64(self.step_radius, SPACE_UNITS_PER_METER)
+    }
+
+    pub(crate) fn interval_q32(self) -> i64 {
+        pr::decimal_to_q32_trunc(self.interval).expect("validated finite wave interval")
+    }
+}
+
 /// Compiled impact geometry and visibility flags from [`sk::SkillImpact`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SkillImpact {
     pub(crate) origin: sk::ImpactOrigin,
     pub(crate) windup_interrupt: sk::WindupInterrupt,
     pub(crate) retained_reaches_stealth: bool,
     pub(crate) shield_blocks_center: bool,
+    pub(crate) wave: Option<ImpactWave>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -352,10 +374,37 @@ pub(crate) enum AttackPath {
         damage_delay: f64,
         hit_caps: Vec<SweepHitCap>,
     },
+    /// Self-centered proximity-gated area strike (`cadence.gate = around_enemy_count`).
+    Around {
+        select_radius: f64,
+        target_count: u32,
+    },
+    /// Self-destructing melee cast (`on_cast: [{ type: "self_destruct", ... }]`).
+    Suicide {
+        /// Level-1 static attack base carried for MCFR `attack_damage` snapshots.
+        attack_base: i64,
+    },
     /// Delivery path deferred in the current simulator stage, refused in [`UnitConfig::fired`].
     Unsupported {
         reason: &'static str,
     },
+}
+
+/// Side-arm extra-skill alternation parameters (`scheduling.kind = "side_arm"`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SideArmConfig {
+    pub(crate) search_range: f64,
+    pub(crate) fire_delay: f64,
+}
+
+impl SideArmConfig {
+    pub(crate) fn search_range_units(self) -> i64 {
+        quantize_i64(self.search_range, SPACE_UNITS_PER_METER)
+    }
+
+    pub(crate) fn fire_delay_time_units(self) -> u64 {
+        quantize_u64(self.fire_delay, TIME_UNITS_PER_SECOND)
+    }
 }
 
 /// Maximum sweep hits allowed against a target of the given radius threshold.
@@ -439,20 +488,58 @@ pub(crate) struct CompiledSkillTerrain {
     pub(crate) buff: Option<crate::modifier::CompiledBuff>,
 }
 
-/// Compiled independent extra skill slot unlocked by a unit technology.
+/// Per-slot range and attack-angle overrides for a `join_group` slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct JoinOverrides {
+    /// Additional range beyond the main skill's effective range, in millimetres.
+    pub(crate) range_offset_mm: i64,
+    /// Optional attack half-angle override in millidegrees.
+    pub(crate) attack_half_angle_mdeg: Option<i64>,
+}
+
+/// Compiled autonomous extra-skill slot payload.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct CompiledExtraSlot {
+    pub(crate) initial_state: sk::SlotInitialState,
+    pub(crate) transient_preemptive: bool,
+    pub(crate) policy: sk::ResolvedSlotPolicy,
+    pub(crate) damage_amount: Option<sk::DamageAmount>,
+    pub(crate) shield_override: Option<i64>,
+    pub(crate) attack: AttackConfig,
+    pub(crate) direct_buff: Option<crate::modifier::CompiledBuff>,
+    pub(crate) spawn_terrain: Option<CompiledSkillTerrain>,
+    /// Independent skill-local attribute corrections for `AttributeChannelScope::Own`.
+    pub(crate) skill_corrections: Vec<crate::data::Entry>,
+}
+
+/// Compiled payload for one unlocked extra skill slot.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum CompiledSlotKind {
+    /// Appends additional weapon slots directly into the unit's `main` weapon group.
+    JoinMainGroup {
+        indices: Vec<i32>,
+        overrides: JoinOverrides,
+    },
+    /// Runs as an autonomous extra skill (single, standalone subslots, or grouped).
+    Extra(Box<CompiledExtraSlot>),
+}
+
+/// Compiled extra skill slot unlocked by a unit technology.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ExtraSkillConfig {
     pub(crate) slot_id: String,
     pub(crate) order: i32,
     pub(crate) tech_id: Option<i32>,
     pub(crate) emp_immune: bool,
-    pub(crate) attack: AttackConfig,
-    pub(crate) direct_buff: Option<crate::modifier::CompiledBuff>,
-    pub(crate) spawn_terrain: Option<CompiledSkillTerrain>,
+    /// `DamageReduceRateBase` entries contributed by the owning technology,
+    /// retained by an EMP-disabled skill while finishing an in-flight attack.
+    pub(crate) tech_damage_reduce_rate_base: Vec<crate::data::Entry>,
+    pub(crate) kind: CompiledSlotKind,
 }
 
 /// Compiles one technology-unlocked extra skill slot, failing closed on any
 /// scheduling, topology, policy, or delivery outside the active simulator stage.
+#[allow(clippy::too_many_lines)]
 pub(crate) fn compile_extra_skill_slot(
     doc: &CompiledCatalog,
     unit_slug: &str,
@@ -462,100 +549,137 @@ pub(crate) fn compile_extra_skill_slot(
     emp_immune: bool,
 ) -> std::result::Result<ExtraSkillConfig, String> {
     let ctx = format!("unit {unit_slug:?} extra skill slot {slot_id:?}");
-    if !matches!(slot.scheduling, sk::SlotScheduling::Independent) {
-        return Err(format!(
-            "{ctx}: scheduling {:?} is not enabled in this simulator stage",
-            slot.scheduling
-        ));
-    }
-    if slot.initial_state != sk::SlotInitialState::Active {
-        return Err(format!(
-            "{ctx}: initial_state {:?} is not enabled in this simulator stage",
-            slot.initial_state
-        ));
-    }
     if slot.deferred_on_travel {
         return Err(format!(
             "{ctx}: deferred_on_travel is not enabled in this simulator stage"
         ));
     }
-    if slot.topology.layout != sk::WeaponLayout::Single {
-        return Err(format!(
-            "{ctx}: weapon layout {:?} is not enabled for extra skill slots",
-            slot.topology.layout
-        ));
-    }
-    let policy = slot.effective_policy();
-    if policy.range_source != sk::RangeSource::Own {
-        return Err(format!(
-            "{ctx}: non-own range_source {:?} is not enabled for extra skill slots",
-            policy.range_source
-        ));
-    }
-    if policy.modifiers != sk::ResolvedModifierPolicy::from_preset(sk::ModifierPreset::Extra) {
-        return Err(format!(
-            "{ctx}: modifier policy {:?} is not enabled for extra skill slots",
-            policy.modifiers
-        ));
-    }
-    let skill = slot
-        .skill
-        .as_ref()
-        .ok_or_else(|| format!("{ctx}: missing inline skill specification"))?;
-    if !matches!(
-        skill.delivery,
-        sk::SkillDelivery::Projectile {
-            evenly_allocate_targets: false,
-            ..
+    match &slot.scheduling {
+        sk::SlotScheduling::JoinGroup { target_slot } => {
+            if slot.initial_state != sk::SlotInitialState::Active {
+                return Err(format!(
+                    "{ctx}: join_group slot requires initial_state \"active\""
+                ));
+            }
+            if target_slot != "main" {
+                return Err(format!(
+                    "{ctx}: join_group target_slot {target_slot:?} is not supported"
+                ));
+            }
+            if slot.skill.is_some() {
+                return Err(format!(
+                    "{ctx}: join_group slot must not carry an inline skill"
+                ));
+            }
+            if slot.topology.layout != sk::WeaponLayout::Group || slot.topology.indices.is_empty() {
+                return Err(format!(
+                    "{ctx}: join_group slot requires non-empty group topology"
+                ));
+            }
+            let overrides = slot.overrides.unwrap_or_default();
+            let range_offset_mm =
+                quantize_signed_space(overrides.range_offset, "overrides.range_offset")
+                    .map_err(|e| format!("{ctx}: {e}"))?;
+            let attack_half_angle_mdeg = overrides
+                .attack_half_angle
+                .map(|angle| quantize_millidegrees(angle, "overrides.attack_half_angle", true))
+                .transpose()
+                .map_err(|e| format!("{ctx}: {e}"))?;
+            Ok(ExtraSkillConfig {
+                slot_id: slot_id.to_owned(),
+                order: slot.order,
+                tech_id,
+                emp_immune,
+                tech_damage_reduce_rate_base: Vec::new(),
+                kind: CompiledSlotKind::JoinMainGroup {
+                    indices: slot.topology.indices.clone(),
+                    overrides: JoinOverrides {
+                        range_offset_mm,
+                        attack_half_angle_mdeg,
+                    },
+                },
+            })
         }
-    ) {
-        return Err(format!(
-            "{ctx}: only standard projectile delivery is enabled for extra skill slots"
-        ));
-    }
-    if skill.cadence.gate.is_some()
-        || skill.impact.wave.is_some()
-        || skill.is_self_destruct()
-        || !skill.effects.on_cast.is_empty()
-    {
-        return Err(format!(
-            "{ctx}: cadence gates, impact waves, and on_cast effects are not enabled for extra skill slots"
-        ));
-    }
-    if let Some(dmg) = skill.damage_effect() {
-        if !matches!(dmg.amount, sk::DamageAmount::Flat { value } if value >= 0) {
-            return Err(format!(
-                "{ctx}: only flat damage is enabled for extra skill slots"
-            ));
+        sk::SlotScheduling::Independent
+        | sk::SlotScheduling::SideArm { .. }
+        | sk::SlotScheduling::TransientPreemptive { .. }
+        | sk::SlotScheduling::FsmControlled => {
+            if let sk::SlotScheduling::SideArm { anchor_slot, .. } = &slot.scheduling
+                && anchor_slot != "main"
+            {
+                return Err(format!(
+                    "{ctx}: side_arm anchor_slot {anchor_slot:?} is not supported"
+                ));
+            }
+            let transient_preemptive = match &slot.scheduling {
+                sk::SlotScheduling::TransientPreemptive { preempts } => {
+                    if preempts != "main" {
+                        return Err(format!(
+                            "{ctx}: transient_preemptive target {preempts:?} is not supported"
+                        ));
+                    }
+                    true
+                }
+                _ => false,
+            };
+            let policy = slot.effective_policy();
+            let skill = slot
+                .skill
+                .as_ref()
+                .ok_or_else(|| format!("{ctx}: missing inline skill specification"))?;
+            if matches!(skill.delivery, sk::SkillDelivery::GateProduction { .. }) {
+                return Err(format!(
+                    "{ctx}: gate_production delivery is not enabled in this simulator stage"
+                ));
+            }
+            if skill
+                .effects
+                .on_cast
+                .iter()
+                .any(|e| !matches!(e, sk::SkillEffectEntry::SelfDestruct { .. }))
+            {
+                return Err(format!(
+                    "{ctx}: unsupported on_cast effect in extra skill slot"
+                ));
+            }
+            let damage_amount = skill.damage_effect().map(|d| d.amount.clone());
+            let shield_override = skill.shield_override();
+            let attack = attack_config_from_slot_and_skill(doc, unit_slug, slot, skill)
+                .map_err(|e| format!("{ctx}: {e}"))?;
+            attack.validate().map_err(|e| format!("{ctx}: {e}"))?;
+            let direct_buff = skill
+                .direct_buff_effect()
+                .map(|b| crate::modifier::CompiledBuff::compile(b, doc))
+                .transpose()
+                .map_err(|e| format!("{ctx}: {e}"))?;
+            let spawn_terrain = skill
+                .terrain_effect()
+                .map(|t| compile_skill_terrain(t, skill.impact.splash_radius, doc))
+                .transpose()
+                .map_err(|e| format!("{ctx}: {e}"))?;
+            Ok(ExtraSkillConfig {
+                slot_id: slot_id.to_owned(),
+                order: slot.order,
+                tech_id,
+                emp_immune,
+                tech_damage_reduce_rate_base: Vec::new(),
+                kind: CompiledSlotKind::Extra(Box::new(CompiledExtraSlot {
+                    initial_state: slot.initial_state,
+                    transient_preemptive,
+                    policy,
+                    damage_amount,
+                    shield_override,
+                    attack,
+                    direct_buff,
+                    spawn_terrain,
+                    skill_corrections: Vec::new(),
+                })),
+            })
         }
-        if dmg.shield_override.is_some() {
-            return Err(format!(
-                "{ctx}: shield_override is not enabled for extra skill slots"
-            ));
-        }
+        other @ sk::SlotScheduling::Primary => Err(format!(
+            "{ctx}: scheduling {other:?} is not enabled in this simulator stage"
+        )),
     }
-    let attack = attack_config_from_slot_and_skill(doc, unit_slug, slot, skill)
-        .map_err(|e| format!("{ctx}: {e}"))?;
-    attack.validate().map_err(|e| format!("{ctx}: {e}"))?;
-    let direct_buff = skill
-        .direct_buff_effect()
-        .map(|b| crate::modifier::CompiledBuff::compile(b, doc))
-        .transpose()
-        .map_err(|e| format!("{ctx}: {e}"))?;
-    let spawn_terrain = skill
-        .terrain_effect()
-        .map(|t| compile_skill_terrain(t, skill.impact.splash_radius, doc))
-        .transpose()
-        .map_err(|e| format!("{ctx}: {e}"))?;
-    Ok(ExtraSkillConfig {
-        slot_id: slot_id.to_owned(),
-        order: slot.order,
-        tech_id,
-        emp_immune,
-        attack,
-        direct_buff,
-        spawn_terrain,
-    })
 }
 
 fn compile_skill_terrain(
@@ -1249,7 +1373,10 @@ impl AttackConfig {
             self.timing.interval,
             TIME_UNITS_PER_SECOND,
             "timing.interval",
-            matches!(self.path, AttackPath::Unsupported { .. }),
+            matches!(
+                self.path,
+                AttackPath::Unsupported { .. } | AttackPath::Suicide { .. }
+            ),
         )?;
         validate_scaled(
             self.timing.interval_offset,
@@ -1282,6 +1409,20 @@ impl AttackConfig {
             "splash_radius",
             true,
         )?;
+        if let Some(side_arm) = self.side_arm {
+            validate_scaled(
+                side_arm.search_range,
+                SPACE_UNITS_PER_METER,
+                "side_arm.search_range",
+                true,
+            )?;
+            validate_scaled(
+                side_arm.fire_delay,
+                TIME_UNITS_PER_SECOND,
+                "side_arm.fire_delay",
+                true,
+            )?;
+        }
         self.weapons.validate()?;
         match &self.path {
             AttackPath::Projectile {
@@ -1333,7 +1474,9 @@ impl AttackConfig {
                     true,
                 )
             }
-            AttackPath::Direct | AttackPath::Unsupported { .. } => Ok(()),
+            AttackPath::Direct | AttackPath::Unsupported { .. } | AttackPath::Suicide { .. } => {
+                Ok(())
+            }
             AttackPath::Laser { damage_multipliers } => {
                 if damage_multipliers.is_empty()
                     || damage_multipliers
@@ -1368,6 +1511,21 @@ impl AttackConfig {
                     return Err(Error::new(
                         "control beam path requires a positive warmup definition",
                     ));
+                }
+                Ok(())
+            }
+            AttackPath::Around {
+                select_radius,
+                target_count,
+            } => {
+                validate_scaled(
+                    *select_radius,
+                    SPACE_UNITS_PER_METER,
+                    "path.select_radius",
+                    false,
+                )?;
+                if *target_count == 0 {
+                    return Err(Error::new("around path requires target_count >= 1"));
                 }
                 Ok(())
             }
@@ -1509,16 +1667,22 @@ impl WeaponTopology {
 
     fn validate(&self) -> Result<()> {
         let count = self.count();
-        if count == 0 || self.per_skill == 0 || self.per_skill > count {
-            return Err(Error::new("weapon topology contains invalid counts"));
-        }
-        let mut distinct = self.indices.clone();
-        distinct.sort_unstable();
-        distinct.dedup();
-        if distinct.len() != self.indices.len() || distinct[0] < 0 {
-            return Err(Error::new(
-                "weapon indices must be distinct and non-negative",
-            ));
+        if count == 0 {
+            if self.layout != WeaponLayout::Single || self.per_skill != 0 {
+                return Err(Error::new("weapon topology contains invalid counts"));
+            }
+        } else {
+            if self.per_skill == 0 || self.per_skill > count {
+                return Err(Error::new("weapon topology contains invalid counts"));
+            }
+            let mut distinct = self.indices.clone();
+            distinct.sort_unstable();
+            distinct.dedup();
+            if distinct.len() != self.indices.len() || distinct[0] < 0 {
+                return Err(Error::new(
+                    "weapon indices must be distinct and non-negative",
+                ));
+            }
         }
         let group_fields_are_complete =
             self.fusillade.is_some() && self.allow_same_target.is_some();
@@ -1673,6 +1837,7 @@ fn unit_config_from_document(
             exit_keep: u.exit_keep,
             attack_range: u.attack_range,
         }),
+        main_order: main_slot.order,
         attack,
         unsupported_reason,
     })
@@ -1688,7 +1853,20 @@ pub(crate) fn attack_config_from_slot_and_skill(
     let t = &skill.targeting;
     let tm = &skill.cadence.timing;
     let topo = &slot.topology;
-    let is_side_arm = matches!(slot.scheduling, sk::SlotScheduling::SideArm { .. });
+    let (is_side_arm, side_arm) = match slot.scheduling {
+        sk::SlotScheduling::SideArm {
+            search_range,
+            fire_delay,
+            ..
+        } => (
+            true,
+            Some(SideArmConfig {
+                search_range,
+                fire_delay,
+            }),
+        ),
+        _ => (false, None),
+    };
     let path = match &skill.delivery {
         sk::SkillDelivery::Projectile {
             count,
@@ -1702,34 +1880,31 @@ pub(crate) fn attack_config_from_slot_and_skill(
             interceptible,
             max_life,
             ..
-        } => {
-            if *evenly_allocate_targets {
-                AttackPath::Unsupported {
-                    reason: "uses evenly-allocated multi-target projectiles",
-                }
-            } else {
-                AttackPath::Projectile {
-                    count: *count,
-                    release_interval: *release_interval,
-                    speed: *speed,
-                    target_offset_radius: *target_offset_radius,
-                    evenly_allocate_targets: *evenly_allocate_targets,
-                    extra_search_range: *extra_search_range,
-                    pre_flight_height: *pre_flight_height,
-                    simulated_motion: *simulated_motion,
-                    interceptible: *interceptible,
-                    max_life: *max_life,
-                }
-            }
-        }
+        } => AttackPath::Projectile {
+            count: *count,
+            release_interval: *release_interval,
+            speed: *speed,
+            target_offset_radius: *target_offset_radius,
+            evenly_allocate_targets: *evenly_allocate_targets,
+            extra_search_range: *extra_search_range,
+            pre_flight_height: *pre_flight_height,
+            simulated_motion: *simulated_motion,
+            interceptible: *interceptible,
+            max_life: *max_life,
+        },
         sk::SkillDelivery::Instant => {
-            if skill.is_self_destruct() {
-                AttackPath::Unsupported {
-                    reason: "uses a self-destruct main skill",
+            if let Some(explosion) = skill.self_destruct_effect() {
+                AttackPath::Suicide {
+                    attack_base: explosion.attack_base,
                 }
-            } else if skill.cadence.gate.is_some() {
-                AttackPath::Unsupported {
-                    reason: "uses a gated area main skill",
+            } else if let Some(sk::CadenceGate::AroundEnemyCount {
+                select_radius,
+                target_count,
+            }) = skill.cadence.gate
+            {
+                AttackPath::Around {
+                    select_radius,
+                    target_count,
                 }
             } else {
                 AttackPath::Direct
@@ -1848,7 +2023,12 @@ pub(crate) fn attack_config_from_slot_and_skill(
             windup_interrupt: skill.impact.windup_interrupt,
             retained_reaches_stealth: skill.impact.retained_reaches_stealth,
             shield_blocks_center: skill.impact.shield_blocks_center,
+            wave: skill.impact.wave.map(|w| ImpactWave {
+                interval: w.interval,
+                step_radius: w.step_radius,
+            }),
         },
+        side_arm,
         path,
     })
 }
@@ -2055,10 +2235,17 @@ mod tests {
             "hacker",
             "mountain",
             "abyss",
+            "spider_mine",
         ] {
             assert!(config.units.get(fired).unwrap().fired().is_ok(), "{fired}");
         }
-        assert!(config.units.get("spider_mine").unwrap().fired().is_err());
+
+        let mut unsupported = config.units.get("marksman").unwrap().clone();
+        unsupported.attack.path = AttackPath::Unsupported {
+            reason: "synthetic unsupported path",
+        };
+        let err = unsupported.fired().unwrap_err().to_string();
+        assert!(err.contains("marksman"), "{err}");
 
         let mut side_arm = config.units.get("marksman").unwrap().clone();
         side_arm.attack.weapons.is_side_arm = true;

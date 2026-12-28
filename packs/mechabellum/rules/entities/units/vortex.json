@@ -131,7 +131,34 @@
     },
     "mobile_power_station": {
       "supply": 200,
-      "deferred": true
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": 10
+        },
+        {
+          "type": "buff_trigger",
+          "trigger": "periodic",
+          "target": "other_allies",
+          "filter": {
+            "domain": "ground"
+          },
+          "range": 100,
+          "include_target_radius": true,
+          "interval": 2,
+          "continuous": true,
+          "buff": {
+            "slug": "mobile_power_station",
+            "duration": 2,
+            "step_time": 0.5,
+            "clear_on_emp": true,
+            "exclude_units": [
+              "vortex"
+            ],
+            "damage_rate": 0.25
+          }
+        }
+      ]
     },
     "range_enhancement": {
       "supply": 300,

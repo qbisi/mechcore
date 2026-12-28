@@ -13,9 +13,16 @@ use super::*;
 #[derive(Debug, Clone, Copy)]
 pub(in crate::fight) enum SkillDamage {
     /// Standard skill or skill-backed projectile damage.
-    Skill { skill_ref: SkillRef },
-    /// Ramped laser skill damage at ramp step `blow`.
-    Laser { skill_ref: SkillRef, blow: usize },
+    Skill {
+        skill_ref: SkillRef,
+        slot_offset: usize,
+    },
+    /// Ramped laser skill damage at group `member` and ramp step `blow`.
+    Laser {
+        skill_ref: SkillRef,
+        member: usize,
+        blow: usize,
+    },
 }
 
 /// Distinguishes primary hits from follow-up hits (chain hops and secondary
@@ -72,6 +79,11 @@ pub(in crate::fight) struct DamageHit {
     /// Pre-selected enemy battlefield shield intercepted by this hit (e.g.
     /// projectile surface collision or skill shield targeting).
     pub(in crate::fight) shield: Option<u64>,
+    /// Whether this hit passes through battlefield shields.
+    pub(in crate::fight) crosses_shields: bool,
+    /// Optional explicit damage dealt to battlefield shields and active
+    /// personal shields in place of `amount`.
+    pub(in crate::fight) shield_damage: Option<i64>,
 }
 
 impl DamageHit {
@@ -108,6 +120,8 @@ impl DamageHit {
             skill_damage: None,
             kind: HitKind::Primary,
             shield: None,
+            crosses_shields: attacker.rules.attack.crosses_shields,
+            shield_damage: None,
         }
     }
 
@@ -138,6 +152,8 @@ impl DamageHit {
             skill_damage: None,
             kind: HitKind::Primary,
             shield: None,
+            crosses_shields: false,
+            shield_damage: None,
         }
     }
 
@@ -179,6 +195,8 @@ pub(in crate::fight) enum Provider {
         /// Ignores battlefield dome shields (`crosses_shields` in `ModPack`).
         crosses_shields: bool,
     },
+    /// Non-skill, non-remote area blast (e.g. death explosions and self-destruct).
+    Other,
 }
 
 impl Provider {
@@ -386,6 +404,7 @@ impl Simulation {
         source_team: u32,
         hit: (i64, bool),
         provider: Provider,
+        events: &mut Vec<Event>,
     ) -> Result<Vec<(FightActorRef, Stroke)>> {
         if self.fight_actor(target).is_some_and(|actor| !actor.alive) {
             return Ok(Vec::new());
@@ -409,14 +428,19 @@ impl Simulation {
                     continue;
                 }
                 let member = FightActorRef::Unit(member_id);
-                let stroke =
-                    self.strike_target(member, source, source_team, (share, amplified), provider)?;
+                let stroke = self.strike_target(
+                    member,
+                    source,
+                    source_team,
+                    (share, amplified),
+                    provider,
+                    events,
+                )?;
                 strokes.push((member, stroke));
             }
             return Ok(strokes);
         }
-        let stroke = self.strike_target(target, source, source_team, hit, provider)?;
-        // Future hook: reactive on-be-hit callbacks.
+        let stroke = self.strike_target(target, source, source_team, hit, provider, events)?;
         Ok(vec![(target, stroke)])
     }
 
@@ -468,6 +492,7 @@ impl Simulation {
         recorded_source: Option<(Option<ObjectRef>, u32)>,
         (amount, taken): (i64, i64),
         bypass_personal_shield: bool,
+        events: &mut Vec<Event>,
     ) -> Result<Stroke> {
         let (previous_life, visibility) = {
             let unit = self
@@ -513,8 +538,9 @@ impl Simulation {
                 .and_then(|(src, _)| src)
                 .filter(|src| src.kind == ObjectKind::Unit)
                 .map(|src| src.id);
-            self.on_behaviors_target_killed(unit_id, lethal_attacker)?;
+            self.on_behaviors_target_killed(FightActorRef::Unit(unit_id), lethal_attacker)?;
         } else if actual > 0 {
+            self.dispatch_on_damaged_buff_triggers(unit_id, events)?;
             self.on_behaviors_unit_damaged(unit_id)?;
         }
         Ok(Stroke {
@@ -535,6 +561,7 @@ impl Simulation {
         source_team: u32,
         (amount, amplified): (i64, bool),
         provider: Provider,
+        events: &mut Vec<Event>,
     ) -> Result<Stroke> {
         match target {
             FightActorRef::Unit(unit_id) => {
@@ -551,6 +578,7 @@ impl Simulation {
                     Some((source, source_team)),
                     (amount, taken),
                     bypass_personal_shield,
+                    events,
                 )
             }
             FightActorRef::Building(building_id) => {
@@ -583,6 +611,10 @@ impl Simulation {
                 };
                 if destroyed {
                     self.dead_actors.push(target);
+                    let lethal_attacker = source
+                        .filter(|src| src.kind == ObjectKind::Unit)
+                        .map(|src| src.id);
+                    self.on_behaviors_target_killed(target, lethal_attacker)?;
                 }
                 Ok(stroke)
             }
@@ -601,15 +633,14 @@ impl Simulation {
             .source
             .filter(|source| source.kind == ObjectKind::Unit)
             .map(|source| source.id);
-        let crosses_shields = matches!(
-            hit.provider,
-            Provider::BattleSkill {
-                crosses_shields: true,
-                ..
-            }
-        ) || attacker_unit_id
-            .and_then(|id| self.actors.get(&id))
-            .is_some_and(|actor| actor.rules.attack.crosses_shields);
+        let crosses_shields = hit.crosses_shields
+            || matches!(
+                hit.provider,
+                Provider::BattleSkill {
+                    crosses_shields: true,
+                    ..
+                }
+            );
         if self.shields.has_battle_shields() && !crosses_shields && hit.splash_radius == 0 {
             let blocking_shield = hit
                 .shield
@@ -624,9 +655,12 @@ impl Simulation {
                     self.blocking_shield_for_hit(attacker_id, hit.team, pos)
                 });
             if let Some(shield_id) = blocking_shield {
-                let amount = match hit.aimed {
-                    Some(aimed) => self.target_hit_damage(&hit, aimed)?,
-                    None => hit.amount,
+                let amount = match hit.shield_damage {
+                    Some(damage) => damage,
+                    None => match hit.aimed {
+                        Some(aimed) => self.target_hit_damage(&hit, aimed)?,
+                        None => hit.amount,
+                    },
                 };
                 let mut struck = Struck::default();
                 let actual = self.damage_battle_shield(
@@ -653,6 +687,13 @@ impl Simulation {
                         true,
                         events,
                     )?;
+                }
+                if actual > 0
+                    && hit.kind != HitKind::SecondarySplash
+                    && hit.provider == Provider::Projectile
+                    && let Some(attacker_id) = attacker_unit_id
+                {
+                    self.reset_stacks_on_projectile_hit(attacker_id)?;
                 }
                 if hit.kind == HitKind::Primary
                     && hit.skill_slot.is_some()
@@ -719,9 +760,13 @@ impl Simulation {
             })
         });
         let center_pos = (hit.center_q32.0, center_y_q32, hit.center_q32.1);
+        let hits_friendly = hit.effect == EffectTarget::Both;
         let mut aimed_blocker = None;
         let primary_shield = hit.shield.filter(|&sid| self.shields.is_active(sid));
         targets.retain(|&target| {
+            let Some(view) = self.fight_actor(target) else {
+                return false;
+            };
             let Some(tpos) = self.fight_actor_3d_pos(target) else {
                 return false;
             };
@@ -729,14 +774,17 @@ impl Simulation {
                 && self
                     .shields
                     .get(sid)
-                    .is_some_and(|s| s.contains_3d(tpos.0, tpos.1, tpos.2))
+                    .is_some_and(|s| s.group == view.team && s.contains_3d(tpos.0, tpos.1, tpos.2))
             {
                 return false;
             }
-            if let Some(sid) = self
-                .shields
-                .first_blocking_enemy_shield(hit.team, center_pos, tpos)
-            {
+            if let Some(sid) = self.shields.first_blocking_shield_for_target(
+                hit.team,
+                hits_friendly,
+                view.team,
+                center_pos,
+                tpos,
+            ) {
                 // A secondary target's body can overlap the splash even when
                 // its shield does not. Only a block on the aimed target can
                 // drain a shield beyond the blast radius.
@@ -751,8 +799,9 @@ impl Simulation {
         if let Some(excluded) = excluded_targets {
             targets.retain(|target| !excluded.contains(target));
         }
-        let shields_to_hit = self.shields.enemy_shields_for_splash(
+        let shields_to_hit = self.shields.shields_for_splash(
             hit.team,
+            hits_friendly,
             center_pos,
             space_to_q32(hit.splash_radius),
             primary_shield,
@@ -762,9 +811,12 @@ impl Simulation {
         let mut last_absorbed_by = None;
         let mut hit_any_shield = false;
         for shield_id in shields_to_hit {
-            let amount = match hit.aimed {
-                Some(aimed) => self.target_hit_damage(hit, aimed)?,
-                None => hit.amount,
+            let amount = match hit.shield_damage {
+                Some(damage) => damage,
+                None => match hit.aimed {
+                    Some(aimed) => self.target_hit_damage(hit, aimed)?,
+                    None => hit.amount,
+                },
             };
             let actual = self.damage_battle_shield(
                 shield_id,
@@ -794,12 +846,15 @@ impl Simulation {
         let mut struck = Struck::default();
         for target in targets {
             if self.try_pre_damage(hit, target, &mut struck, events)? {
-                if let FightActorRef::Unit(target_id) = target {
-                    self.record_behavior_hit(hit, target_id);
-                }
+                self.record_behavior_hit(hit, target);
                 continue;
             }
-            let amount = self.target_hit_damage(hit, target)?;
+            let amount = match (hit.shield_damage, target) {
+                (Some(damage), FightActorRef::Unit(id)) if self.personal_shield_available(id) => {
+                    damage
+                }
+                _ => self.target_hit_damage(hit, target)?,
+            };
             if amount < 1 {
                 struck.targets.push(target);
                 continue;
@@ -810,17 +865,18 @@ impl Simulation {
                 hit.source_team,
                 (amount, true),
                 hit.provider,
+                events,
             )?;
             struck.targets.push(target);
             for (reached, stroke) in strokes {
                 self.count_hit(hit.source, hit.source_team, reached, &stroke)?;
                 self.turned_unit_fell(reached, &stroke);
                 struck.lost += stroke.actual;
-                if let FightActorRef::Unit(reached_id) = reached {
+                if matches!(reached, FightActorRef::Unit(_)) {
                     struck.unit_lost += stroke.actual;
-                    if stroke.reached_alive {
-                        self.record_behavior_hit(hit, reached_id);
-                    }
+                }
+                if stroke.reached_alive {
+                    self.record_behavior_hit(hit, reached);
                 }
                 if stroke.actual > 0 {
                     self.trace_cause(reached, hit.recorded_source(), hit.source_team, &stroke);
@@ -866,6 +922,11 @@ impl Simulation {
                 hit.kind == HitKind::Primary,
                 events,
             )?;
+            if struck.lost.saturating_add(shield_absorbed) > 0
+                && hit.provider == Provider::Projectile
+            {
+                self.reset_stacks_on_projectile_hit(attacker_id)?;
+            }
         }
         Ok(struck)
     }
@@ -917,9 +978,10 @@ impl Simulation {
     /// Returns whether `hit` originates from a skill whose damage ignites oil.
     fn hit_ignites_oil(&self, hit: &DamageHit) -> bool {
         match hit.skill_damage {
-            Some(SkillDamage::Skill { skill_ref } | SkillDamage::Laser { skill_ref, .. }) => self
-                .skill_attack_rules(skill_ref)
-                .is_some_and(|attack| attack.fire_damage),
+            Some(SkillDamage::Skill { skill_ref, .. } | SkillDamage::Laser { skill_ref, .. }) => {
+                self.skill_attack_rules(skill_ref)
+                    .is_some_and(|attack| attack.fire_damage)
+            }
             None => hit.source.is_some_and(|src| {
                 let owner = match src.kind {
                     ObjectKind::Unit => FightActorRef::Unit(src.id),
@@ -934,10 +996,96 @@ impl Simulation {
         }
     }
 
+    /// Returns an extra skill's explicit shield-damage override, if configured.
+    pub(in crate::fight) fn skill_shield_damage(&self, skill_ref: SkillRef) -> Option<i64> {
+        match (skill_ref.owner, skill_ref.slot) {
+            (FightActorRef::Unit(id), SkillSlot::Extra(idx)) => self
+                .extra_skills
+                .get(&id)
+                .and_then(|list| list.get(idx))
+                .and_then(|extra| extra.shield_override),
+            _ => None,
+        }
+    }
+
+    /// Computes effective damage for an extra skill from its `damage_amount`
+    /// (`Flat`, `ByLevel`, or `RateOfMain`) routed through
+    /// `policy.modifiers.attributes` (`Main` vs `Own`).
+    /// Passing `target = Some(domain)` computes hit damage; `None` computes
+    /// normal snapshot damage.
+    pub(in crate::fight) fn extra_skill_damage(
+        &self,
+        actor: &Actor,
+        extra_idx: usize,
+        skill_ref: SkillRef,
+        slot_offset: usize,
+        target: Option<UnitDomain>,
+    ) -> Result<i64> {
+        use mechcore_modpack::skills::{AttributeChannelScope, DamageAmount};
+        let extra = self
+            .extra_skills
+            .get(&actor.placement.unit_id)
+            .and_then(|list| list.get(extra_idx))
+            .ok_or_else(|| Error::new("extra skill slot is absent"))?;
+        let base = match &extra.damage_amount {
+            Some(DamageAmount::RateOfMain { rate }) => {
+                let unit_base = actor
+                    .rules
+                    .attack
+                    .base_damage
+                    .saturating_mul(actor.placement.level);
+                let rate_q32 = mechcore_modpack::pack_rules::decimal_to_q32_trunc(*rate)
+                    .map_err(Error::new)?;
+                q32_mul(unit_base << 32, rate_q32) >> 32
+            }
+            Some(DamageAmount::Flat { value }) => value.saturating_mul(actor.placement.level),
+            Some(DamageAmount::ByLevel { values }) => {
+                usize::try_from(actor.placement.level.saturating_sub(1))
+                    .ok()
+                    .and_then(|level| values.get(level))
+                    .or_else(|| values.last())
+                    .copied()
+                    .unwrap_or(0)
+            }
+            None => match extra.attack.path {
+                crate::rules::AttackPath::Suicide { attack_base } => {
+                    attack_base.saturating_mul(actor.placement.level)
+                }
+                _ => 0,
+            },
+        };
+        if extra.policy.modifiers.attributes == AttributeChannelScope::Main {
+            let stats = self.skill_damage_stats(skill_ref, slot_offset)?;
+            match target {
+                Some(domain) => stats.damage_from(base, domain),
+                None => stats.normal_damage_from(base),
+            }
+        } else {
+            match target {
+                Some(domain) => actor
+                    .stats
+                    .damage_with(base, &extra.skill_corrections, domain),
+                None => actor
+                    .stats
+                    .normal_damage_with(base, &extra.skill_corrections),
+            }
+        }
+    }
+
     /// Computes `skill_ref`'s hit damage against a target in `domain`.
     pub(in crate::fight) fn skill_damage_against(
         &self,
         skill_ref: SkillRef,
+        domain: UnitDomain,
+    ) -> Result<i64> {
+        self.skill_damage_against_slot(skill_ref, 0, domain)
+    }
+
+    /// Computes `skill_ref`'s hit damage at group `slot_offset` against a target in `domain`.
+    pub(in crate::fight) fn skill_damage_against_slot(
+        &self,
+        skill_ref: SkillRef,
+        slot_offset: usize,
         domain: UnitDomain,
     ) -> Result<i64> {
         match (skill_ref.owner, skill_ref.slot) {
@@ -953,11 +1101,13 @@ impl Simulation {
                     .ok_or_else(|| Error::new("skill owner is absent"))?;
                 Ok(actor.stats.attack_damage_against(domain))
             }
-            (FightActorRef::Unit(actor_id), SkillSlot::Extra(idx)) => Ok(self
-                .extra_skills
-                .get(&actor_id)
-                .and_then(|list| list.get(idx))
-                .map_or(0, |cfg| cfg.attack.base_damage)),
+            (FightActorRef::Unit(actor_id), SkillSlot::Extra(idx)) => {
+                let actor = self
+                    .actors
+                    .get(&actor_id)
+                    .ok_or_else(|| Error::new("skill owner is absent"))?;
+                self.extra_skill_damage(actor, idx, skill_ref, slot_offset, Some(domain))
+            }
         }
     }
 
@@ -967,10 +1117,15 @@ impl Simulation {
         };
         let domain = self.domain_of(target);
         match skill_damage {
-            SkillDamage::Skill { skill_ref } => self.skill_damage_against(skill_ref, domain),
-            SkillDamage::Laser { skill_ref, blow } => {
-                self.laser_damage_against(skill_ref, blow, domain)
-            }
+            SkillDamage::Skill {
+                skill_ref,
+                slot_offset,
+            } => self.skill_damage_against_slot(skill_ref, slot_offset, domain),
+            SkillDamage::Laser {
+                skill_ref,
+                member,
+                blow,
+            } => self.laser_damage_against(skill_ref, member, blow, domain),
         }
     }
 
@@ -982,14 +1137,41 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<()> {
         let skill_ref = SkillRef::main(FightActorRef::Unit(actor_id));
+        let amount =
+            self.skill_damage_against_slot(skill_ref, skill_slot, self.domain_of(target))?;
+        self.blow(
+            skill_ref,
+            skill_slot,
+            skill_slot,
+            target,
+            amount,
+            Some(SkillDamage::Skill {
+                skill_ref,
+                slot_offset: skill_slot,
+            }),
+            events,
+        )
+    }
+
+    /// Resolves a direct strike from an extra skill at its flat slot index.
+    pub(in crate::fight) fn extra_direct_effect(
+        &mut self,
+        skill_ref: SkillRef,
+        target: FightActorRef,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
         let amount = self.skill_damage_against(skill_ref, self.domain_of(target))?;
+        let skill_slot = self.skill_slot(skill_ref);
         self.blow(
             skill_ref,
             0,
             skill_slot,
             target,
             amount,
-            Some(SkillDamage::Skill { skill_ref }),
+            Some(SkillDamage::Skill {
+                skill_ref,
+                slot_offset: 0,
+            }),
             events,
         )
     }
@@ -1026,7 +1208,12 @@ impl Simulation {
         let skill = self
             .skill_attacker(skill_ref)
             .ok_or_else(|| Error::new("a striking skill's owner is absent"))?;
-        let (splash_radius, impact) = (skill.splash_radius, skill.attack.impact);
+        let (splash_radius, impact, melee, crosses_shields) = (
+            skill.splash_radius,
+            skill.attack.impact,
+            skill.attack.melee,
+            skill.attack.crosses_shields,
+        );
         let (attacker_team, attacker_pos) = {
             let attacker = &self.actors[&actor_id];
             (
@@ -1079,8 +1266,11 @@ impl Simulation {
         let attacker = &self.actors[&actor_id];
         let hit = DamageHit {
             center_q32,
-            center_y_q32,
+            center_y_q32: center_y_q32.or(Some(attacker_pos.1)),
             splash_radius,
+            provider: Provider::Skill { melee },
+            crosses_shields,
+            shield_damage: self.skill_shield_damage(skill_ref),
             skill_damage,
             shield: hit_shield,
             ..DamageHit::of_skill(
@@ -1090,7 +1280,13 @@ impl Simulation {
                 amount,
             )
         };
+        if let Some(wave) = impact.wave.filter(|_| splash_radius > 0) {
+            return self.start_diffusion(skill_ref, hit, wave);
+        }
+        let center_y = hit.center_y_q32.unwrap_or(0);
+        let center = (hit.center_q32.0, center_y, hit.center_q32.1);
         let struck = self.perform_damage(hit, events)?;
+        self.extra_hit_effect(skill_ref, &struck.targets, center, hit.team, events)?;
         self.record_ends(struck.ends, events);
         Ok(())
     }
@@ -1129,6 +1325,7 @@ impl Simulation {
     fn laser_damage_against(
         &self,
         skill_ref: SkillRef,
+        member: usize,
         blow: usize,
         against: UnitDomain,
     ) -> Result<i64> {
@@ -1137,7 +1334,38 @@ impl Simulation {
             .unit_id()
             .ok_or_else(|| Error::new("a building laser is not supported"))?;
         let actor = &self.actors[&actor_id];
-        Ok(actor.stats.laser_damage(&actor.rules, blow, against))
+        match skill_ref.slot {
+            SkillSlot::Main => Ok(actor.stats.laser_damage(&actor.rules, blow, against)),
+            SkillSlot::Extra(index) => {
+                let extra = self
+                    .extra_skills
+                    .get(&actor_id)
+                    .and_then(|list| list.get(index))
+                    .ok_or_else(|| Error::new("extra laser skill slot is absent"))?;
+                let AttackPath::Laser { damage_multipliers } = &extra.attack.path else {
+                    return Err(Error::new("laser damage requires a laser skill path"));
+                };
+                if let Some(mechcore_modpack::skills::DamageAmount::RateOfMain { rate }) =
+                    &extra.damage_amount
+                {
+                    let stats = self.skill_damage_stats(skill_ref, member)?;
+                    Ok(stats.ramped_laser_damage(
+                        actor.rules.attack.base_damage,
+                        damage_multipliers,
+                        (*rate, blow),
+                        against,
+                        false,
+                    ))
+                } else {
+                    let base =
+                        self.extra_skill_damage(actor, index, skill_ref, member, Some(against))?;
+                    let mult =
+                        damage_multipliers[blow.min(damage_multipliers.len().saturating_sub(1))];
+                    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+                    Ok((base as f64 * mult).trunc() as i64)
+                }
+            }
+        }
     }
 
     /// Resolves the `blow`th ramped laser hit from `skill_ref` at group `member`.
@@ -1154,7 +1382,7 @@ impl Simulation {
             .owner
             .unit_id()
             .ok_or_else(|| Error::new("a building laser is not supported"))?;
-        let damage = self.laser_damage_against(skill_ref, blow, self.domain_of(target))?;
+        let damage = self.laser_damage_against(skill_ref, member, blow, self.domain_of(target))?;
         let skill_slot = u16::try_from(self.skill_slot(skill_ref) + member)
             .map_err(|_| Error::new("a skill slot is outside u16"))?;
         let (attacker_ref, attacker_team, attacker_pos) = {
@@ -1169,10 +1397,17 @@ impl Simulation {
                 ),
             )
         };
-        let splash_radius = self
-            .skill_attacker(skill_ref)
-            .ok_or_else(|| Error::new("laser owner is absent"))?
-            .splash_radius;
+        let (splash_radius, melee, crosses_shields) = {
+            let attacker = self
+                .skill_attacker(skill_ref)
+                .ok_or_else(|| Error::new("laser owner is absent"))?;
+            (
+                attacker.splash_radius,
+                attacker.attack.melee,
+                attacker.attack.crosses_shields,
+            )
+        };
+        let shield_damage = self.skill_shield_damage(skill_ref);
         let target_pos = self.fight_actor_3d_pos(target);
         let selected_shield = target_pos.and_then(|pos| {
             self.blocking_shield_for_skill_hit(skill_ref, member, actor_id, attacker_team, pos)
@@ -1207,7 +1442,14 @@ impl Simulation {
                 center_q32,
                 center_y_q32,
                 splash_radius,
-                skill_damage: Some(SkillDamage::Laser { skill_ref, blow }),
+                provider: Provider::Skill { melee },
+                crosses_shields,
+                shield_damage,
+                skill_damage: Some(SkillDamage::Laser {
+                    skill_ref,
+                    member,
+                    blow,
+                }),
                 shield: hit_shield,
                 ..DamageHit::of_skill(
                     attacker,
@@ -1223,7 +1465,8 @@ impl Simulation {
         if let Some(shield_id) = selected_shield
             && let Some(tpos) = target_pos
         {
-            if damage < 1 {
+            let shield_amount = shield_damage.unwrap_or(damage);
+            if shield_amount < 1 {
                 return Ok(());
             }
             let actual = self.damage_battle_shield(
@@ -1232,12 +1475,15 @@ impl Simulation {
                 Some(attacker_ref),
                 attacker_team,
                 Some(skill_slot),
-                damage,
+                shield_amount,
                 events,
             )?;
             let hit = DamageHit {
                 center_q32: (tpos.0, tpos.2),
                 splash_radius: 0,
+                provider: Provider::Skill { melee },
+                crosses_shields,
+                shield_damage,
                 shield: Some(shield_id),
                 ..DamageHit::of_skill(
                     &self.actors[&actor_id],
@@ -1283,9 +1529,7 @@ impl Simulation {
         };
         let mut struck = Struck::default();
         if self.try_pre_damage(&hit, target, &mut struck, events)? {
-            if let FightActorRef::Unit(target_id) = target {
-                self.record_behavior_hit(&hit, target_id);
-            }
+            self.record_behavior_hit(&hit, target);
             self.dispatch_post_hit_rules(&hit, &mut struck, 0, events)?;
             self.on_behaviors_lethal_hit(&hit, &mut struck, events)?;
             self.dispatch_secondary_splashes(&hit, &mut struck, events)?;
@@ -1300,6 +1544,7 @@ impl Simulation {
             Provider::Skill {
                 melee: self.actors[&actor_id].rules.attack.melee,
             },
+            events,
         )?;
         struck.targets.push(target);
         let mut fallen = Vec::new();
@@ -1307,11 +1552,11 @@ impl Simulation {
             self.count_hit(Some(attacker_ref), attacker_team, reached, &stroke)?;
             self.turned_unit_fell(reached, &stroke);
             struck.lost += stroke.actual;
-            if let FightActorRef::Unit(reached_id) = reached {
+            if matches!(reached, FightActorRef::Unit(_)) {
                 struck.unit_lost += stroke.actual;
-                if stroke.reached_alive {
-                    self.record_behavior_hit(&hit, reached_id);
-                }
+            }
+            if stroke.reached_alive {
+                self.record_behavior_hit(&hit, reached);
             }
             if let Some(position) = stroke.death {
                 events.push(event(

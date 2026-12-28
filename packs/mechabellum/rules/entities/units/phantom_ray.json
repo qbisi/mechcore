@@ -59,7 +59,7 @@
       }
     },
     "sticky_oil_bomb": {
-      "order": 1,
+      "order": 10,
       "unlock": {"tech": "sticky_oil_bomb"},
       "scheduling": {"kind": "independent"},
       "topology": {
@@ -70,7 +70,7 @@
         "targeting": {
           "targets": {"ground": true, "air": false},
           "range": 180,
-          "attack_half_angle": 180,
+          "attack_half_angle": 360,
           "lock_target": true,
           "quick_switch_target": true
         },
@@ -83,7 +83,6 @@
           "release_interval": 0.12,
           "speed": 60,
           "target_offset_radius": 30,
-          "pre_flight_height": 60,
           "interceptible": true,
           "max_life": 226800
         },

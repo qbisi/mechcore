@@ -353,12 +353,11 @@ impl Simulation {
                 attacker.z_q32,
             );
             let y_q32 = space_to_q32(unit_height(domain));
-            let mid_x = stretch.start.x.saturating_add(stretch.end.x) / 2;
-            let mid_z = stretch.start.y.saturating_add(stretch.end.y) / 2;
+            let middle = area.start.add(area.end).div(2_i64 << 32);
             let blocked = [
-                (stretch.end.x, y_q32, stretch.end.y),
-                (mid_x, y_q32, mid_z),
-                (stretch.start.x, y_q32, stretch.start.y),
+                (area.end.x, y_q32, area.end.y),
+                (middle.x, y_q32, middle.y),
+                (area.start.x, y_q32, area.start.y),
             ]
             .into_iter()
             .find_map(|pt| {

@@ -3,7 +3,10 @@
   "formation": {
     "members": 1,
     "slot_size": 40,
-    "footprint": {"width": 40, "depth": 40}
+    "footprint": {
+      "width": 40,
+      "depth": 40
+    }
   },
   "domain": "ground",
   "size": "huge",
@@ -12,39 +15,214 @@
   "move_speed": 6,
   "rotate_speed": 50,
   "has_body": true,
-  "rvo": {"outer_radius": 15, "inner_radius": 9, "size": "xl", "collider_priority": 9, "priority": 0.009},
-  "price": {"supply": 400, "unlock_supply": 200},
+  "rvo": {
+    "outer_radius": 15,
+    "inner_radius": 9,
+    "size": "xl",
+    "collider_priority": 9,
+    "priority": 0.009
+  },
+  "price": {
+    "supply": 400,
+    "unlock_supply": 200
+  },
   "experience": {
-    "upgrade_exp": [1600, 3605, 5699, 7184, 8337, 9278, 10074, 10764],
-    "loot_exp": [400, 1200, 2000, 2800, 3600, 4400, 5200, 6000, 6800]
+    "upgrade_exp": [
+      1600,
+      3605,
+      5699,
+      7184,
+      8337,
+      9278,
+      10074,
+      10764
+    ],
+    "loot_exp": [
+      400,
+      1200,
+      2000,
+      2800,
+      3600,
+      4400,
+      5200,
+      6000,
+      6800
+    ]
   },
   "core_score": 350,
   "skill_slots": {
     "main": {
       "order": 0,
-      "scheduling": {"kind": "primary"},
+      "scheduling": {
+        "kind": "primary"
+      },
       "topology": {
         "layout": "single",
-        "indices": [0, 3]
+        "indices": [
+          0,
+          3
+        ]
       },
       "skill": {
         "targeting": {
-          "targets": {"ground": true, "air": false},
+          "targets": {
+            "ground": true,
+            "air": false
+          },
           "range": 100,
           "attack_half_angle": 20,
           "lock_target": true,
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {"interval": 1.8, "interval_offset": 0.3, "cooling": 0.5}
+          "timing": {
+            "interval": 1.8,
+            "interval_offset": 0.3,
+            "cooling": 0.5
+          }
         },
-        "delivery": {"type": "projectile", "release_interval": 0.2, "speed": 300},
-        "impact": {"splash_radius": 5},
+        "delivery": {
+          "type": "projectile",
+          "release_interval": 0.2,
+          "speed": 300
+        },
+        "impact": {
+          "splash_radius": 5
+        },
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 6524}
+              "amount": {
+                "kind": "flat",
+                "value": 6524
+              }
+            }
+          ]
+        }
+      }
+    },
+    "anti_air_barrage": {
+      "order": 10,
+      "unlock": {
+        "tech": "anti_air_barrage"
+      },
+      "scheduling": {
+        "kind": "independent"
+      },
+      "topology": {
+        "layout": "single",
+        "indices": [
+          2,
+          5
+        ]
+      },
+      "skill": {
+        "targeting": {
+          "targets": {
+            "ground": false,
+            "air": true
+          },
+          "range": 170,
+          "attack_half_angle": 360,
+          "lock_target": false,
+          "quick_switch_target": true
+        },
+        "cadence": {
+          "timing": {
+            "interval": 10
+          }
+        },
+        "delivery": {
+          "type": "projectile",
+          "count": 16,
+          "release_interval": 0.12,
+          "speed": 160,
+          "target_offset_radius": 55,
+          "pre_flight_height": 60,
+          "interceptible": true,
+          "max_life": 58000
+        },
+        "impact": {
+          "splash_radius": 7.5
+        },
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {
+                "kind": "by_level",
+                "values": [
+                  900
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    "rocket_punch": {
+      "order": 20,
+      "unlock": {
+        "tech": "rocket_punch"
+      },
+      "initial_state": "gated",
+      "scheduling": {
+        "kind": "fsm_controlled"
+      },
+      "topology": {
+        "layout": "single",
+        "indices": [
+          1,
+          4
+        ]
+      },
+      "skill": {
+        "targeting": {
+          "targets": {
+            "ground": true,
+            "air": false
+          },
+          "range": 180,
+          "attack_half_angle": 10,
+          "lock_target": true,
+          "quick_switch_target": true
+        },
+        "cadence": {
+          "timing": {
+            "interval": 0.35,
+            "attack_point": 0.12,
+            "backswing": 0.2
+          }
+        },
+        "delivery": {
+          "type": "projectile",
+          "release_interval": 0.2,
+          "speed": 200,
+          "interceptible": true,
+          "max_life": 220800
+        },
+        "impact": {
+          "splash_radius": 25
+        },
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {
+                "kind": "by_level",
+                "values": [
+                  12000,
+                  24000,
+                  36000,
+                  48000,
+                  60000,
+                  72000,
+                  84000,
+                  96000,
+                  108000
+                ]
+              }
             }
           ]
         }
@@ -53,13 +231,26 @@
   },
   "technologies": {
     "anti_air_barrage": {
-      "supply": 200,
-      "deferred": true
+      "supply": 200
     },
     "armor_enhancement": {
       "supply": 150,
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.5, "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.5,
+          "armor_add": [
+            60,
+            120,
+            180,
+            240,
+            300,
+            360,
+            420,
+            480,
+            540
+          ]
+        }
       ]
     },
     "barrier": {
@@ -69,14 +260,28 @@
           "type": "shield",
           "kind": "carried_dome",
           "radius": 60,
-          "energy": [40000, 80000, 120000, 160000, 200000, 240000, 280000, 320000, 360000]
+          "energy": [
+            40000,
+            80000,
+            120000,
+            160000,
+            200000,
+            240000,
+            280000,
+            320000,
+            360000
+          ]
         }
       ]
     },
     "doubleshot": {
       "supply": 100,
       "effects": [
-        {"type": "stat_modifiers", "attack_interval_rate": 0.12, "projectile_count_add": 1}
+        {
+          "type": "stat_modifiers",
+          "attack_interval_rate": 0.12,
+          "projectile_count_add": 1
+        }
       ]
     },
     "elite_marksman": {
@@ -84,8 +289,28 @@
       "effects": [
         {
           "type": "stat_modifiers",
-          "damage_rate": [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25],
-          "attack_range_add": [5, 10, 15, 20, 25, 30, 35, 40, 45]
+          "damage_rate": [
+            0.25,
+            0.5,
+            0.75,
+            1,
+            1.25,
+            1.5,
+            1.75,
+            2,
+            2.25
+          ],
+          "attack_range_add": [
+            5,
+            10,
+            15,
+            20,
+            25,
+            30,
+            35,
+            40,
+            45
+          ]
         }
       ]
     },
@@ -95,15 +320,91 @@
     },
     "launcher_overload": {
       "supply": 150,
-      "effects": [{"type": "stat_modifiers", "attack_range_add": -20, "attack_interval_rate": -0.5}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": -20,
+          "attack_interval_rate": -0.5
+        }
+      ]
     },
     "range_enhancement": {
       "supply": 300,
-      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": 40
+        }
+      ]
     },
     "rocket_punch": {
       "supply": 300,
-      "deferred": true
+      "effects": [
+        {
+          "type": "behavior",
+          "initial": "ready",
+          "states": {
+            "ready": {}
+          },
+          "transitions": [
+            {
+              "from": "ready",
+              "on": "on_slot_start_check",
+              "guard": {
+                "kind": "all",
+                "guards": [
+                  {"kind": "slot_is", "slot": "rocket_punch"},
+                  {"kind": "can_preempt"},
+                  {"kind": "main_at_rest"},
+                  {"kind": "slot_target_in_range", "slot": "rocket_punch"},
+                  {
+                    "kind": "any",
+                    "guards": [
+                      {
+                        "kind": "all",
+                        "guards": [
+                          {"kind": "counter", "op": "eq", "value": 0},
+                          {"kind": "life_ratio", "op": "le", "value": 0.85}
+                        ]
+                      },
+                      {
+                        "kind": "all",
+                        "guards": [
+                          {"kind": "counter", "op": "eq", "value": 1},
+                          {"kind": "life_ratio", "op": "le", "value": 0.55}
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "actions": [{"kind": "authorize_slot_start"}],
+              "to": "ready"
+            },
+            {
+              "from": "ready",
+              "on": "on_slot_blow_committed",
+              "guard": {"kind": "slot_is", "slot": "rocket_punch"},
+              "actions": [{"kind": "add_counter", "by": 1}],
+              "to": "ready"
+            },
+            {
+              "from": "ready",
+              "on": "on_slot_leave_idle",
+              "guard": {"kind": "slot_is", "slot": "rocket_punch"},
+              "actions": [{"kind": "try_preempt", "slot": "rocket_punch", "mode": "transient"}],
+              "to": "ready"
+            },
+            {
+              "from": "ready",
+              "on": "on_slot_enter_idle",
+              "guard": {"kind": "slot_is", "slot": "rocket_punch"},
+              "actions": [{"kind": "release_preemption", "slot": "rocket_punch"}],
+              "to": "ready"
+            }
+          ]
+        }
+      ]
     },
     "solid_shot": {
       "supply": 200,

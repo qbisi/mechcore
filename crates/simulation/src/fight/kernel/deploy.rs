@@ -701,11 +701,30 @@ impl Simulation {
             actor.aim_rotation = actor.body_rotation;
             actor.set_weapon_rotation(target_rotation_q32);
         }
-        // Body-fixed weapons inherit body rotation at battle start.
+        // Body-fixed weapons inherit body rotation at start; arc-limited extra
+        // weapons start at their mount rotation plus their default rest angle.
         for actor in self.actors.values_mut() {
             let rotation_q32 = actor.body_rotation_q32;
             if let Some(group) = &mut actor.skills.main.group {
                 group.sibling_weapon_rotations_q32.fill(rotation_q32);
+            }
+            let turret = actor.turret_rotation();
+            if let Some(extra_cfgs) = self.extra_skills.get(&actor.placement.unit_id) {
+                for (extra, cfg) in actor.skills.extras.iter_mut().zip(extra_cfgs) {
+                    let weapons = &cfg.attack.weapons;
+                    let parent = match (weapons.mount, turret) {
+                        (WeaponMount::MechBody, Some(turret)) => turret,
+                        _ => rotation_q32,
+                    };
+                    for (offset, rotation) in extra.weapon_rotations_q32.iter_mut().enumerate() {
+                        let default = weapons
+                            .arcs
+                            .as_ref()
+                            .and_then(|arcs| arcs.get(cfg.weapon + offset))
+                            .map_or(0, |arc| i64::from(arc.default) << 32);
+                        *rotation = parent.saturating_add(default).rem_euclid(360_i64 << 32);
+                    }
+                }
             }
         }
         Ok(())

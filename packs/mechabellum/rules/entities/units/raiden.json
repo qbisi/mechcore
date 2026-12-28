@@ -100,6 +100,31 @@
           ]
         }
       }
+    },
+    "fork": {
+      "order": 10,
+      "unlock": {
+        "tech": "fork"
+      },
+      "scheduling": {
+        "kind": "join_group",
+        "target_slot": "main"
+      },
+      "topology": {
+        "layout": "group",
+        "indices": [
+          3,
+          4
+        ],
+        "per_skill": 1,
+        "fusillade": true,
+        "allow_same_target": false,
+        "fixed_to_body": true
+      },
+      "overrides": {
+        "range_offset": 10,
+        "attack_half_angle": 360
+      }
     }
   },
   "technologies": {
@@ -157,7 +182,12 @@
     },
     "fork": {
       "supply": 250,
-      "deferred": true
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": -10
+        }
+      ]
     },
     "ionization": {
       "supply": 100,

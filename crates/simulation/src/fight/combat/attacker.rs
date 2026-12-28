@@ -418,6 +418,59 @@ impl Simulation {
         }
     }
 
+    /// Returns effective damage stats for `skill_ref` at group offset `slot`.
+    /// Related equipment writes to the main skill only; an EMP-disabled extra
+    /// or joined slot finishing an in-flight attack retains its owning
+    /// technology's `DamageReduceRateBase` entry.
+    pub(in crate::fight) fn skill_damage_stats(
+        &self,
+        skill_ref: SkillRef,
+        slot: usize,
+    ) -> Result<std::borrow::Cow<'_, crate::data::Stats>> {
+        let id = skill_ref
+            .owner
+            .unit_id()
+            .ok_or_else(|| Error::new("a construction has no unit damage data"))?;
+        let actor = &self.actors[&id];
+        let skill = self.skill(skill_ref).group_skill(slot);
+        let mut stats = std::borrow::Cow::Borrowed(&actor.stats);
+        if matches!(skill_ref.slot, SkillSlot::Extra(_)) {
+            let source = crate::modifier::RELATED_SOURCE;
+            if stats.overlays.has_skill_source(source) {
+                stats
+                    .to_mut()
+                    .overlays
+                    .channel(crate::data::Channel::Skill)
+                    .withdraw(source);
+            }
+        }
+        if skill.disabled {
+            let entries: &[crate::data::Entry] = match skill_ref.slot {
+                SkillSlot::Main => &[],
+                SkillSlot::Extra(index) => self
+                    .extra_skills
+                    .get(&id)
+                    .and_then(|v| v.get(index))
+                    .map_or(&[], |extra| extra.tech_damage_reduce_rate_base.as_slice()),
+            };
+            if !entries.is_empty() {
+                let owned = stats.to_mut();
+                for &entry in entries {
+                    owned
+                        .overlays
+                        .channel(crate::data::Channel::Skill)
+                        .write(entry);
+                }
+                owned.refresh(&actor.rules)?;
+            } else if let std::borrow::Cow::Owned(owned) = &mut stats {
+                owned.refresh(&actor.rules)?;
+            }
+        } else if let std::borrow::Cow::Owned(owned) = &mut stats {
+            owned.refresh(&actor.rules)?;
+        }
+        Ok(stats)
+    }
+
     /// Looks up a skill's static [`AttackConfig`] without constructing a full
     /// [`Attacker`] view.
     #[inline]
@@ -448,8 +501,11 @@ impl Simulation {
     #[inline]
     pub(in crate::fight) fn skill_has_body(&self, skill_ref: SkillRef) -> Option<bool> {
         match (skill_ref.owner, skill_ref.slot) {
-            (FightActorRef::Unit(id), SkillSlot::Main | SkillSlot::Extra(_)) => {
-                Some(self.actors.get(&id)?.has_body())
+            (FightActorRef::Unit(id), SkillSlot::Main) => Some(self.actors.get(&id)?.has_body()),
+            (FightActorRef::Unit(id), SkillSlot::Extra(idx)) => {
+                let actor = self.actors.get(&id)?;
+                let extra = self.extra_skills.get(&id)?.get(idx)?;
+                Some(actor.has_body() || extra.own_transform())
             }
             (FightActorRef::Building(id), SkillSlot::Main) => {
                 self.constructions.active.contains_key(&id).then_some(true)
@@ -469,22 +525,12 @@ impl Simulation {
                         .attack_range_against(self.main_lock_domain(actor)),
                 )
             }
-            (FightActorRef::Unit(id), SkillSlot::Extra(idx)) => {
-                let actor = self.actors.get(&id)?;
-                let extra = self.extra_skills.get(&id)?.get(idx)?;
-                let base = extra.attack.range();
-                Some(
-                    actor
-                        .stats
-                        .extra_attack_range(base)
-                        .unwrap_or((base, space_to_q32(base)))
-                        .0,
-                )
-            }
             (FightActorRef::Building(id), SkillSlot::Main) => {
                 Some(self.constructions.active.get(&id)?.attack.range())
             }
-            (FightActorRef::Building(_), SkillSlot::Extra(_)) => None,
+            _ => self
+                .skill_attacker(skill_ref)
+                .map(|attacker| attacker.attack_range),
         }
     }
 
@@ -495,30 +541,30 @@ impl Simulation {
                 let actor = self.actors.get(&id)?;
                 Some(actor.stats.targets(actor.rules.attack.targets))
             }
-            (FightActorRef::Unit(id), SkillSlot::Extra(idx)) => {
-                Some(self.extra_skills.get(&id)?.get(idx)?.attack.targets)
-            }
             (FightActorRef::Building(id), SkillSlot::Main) => {
                 Some(self.constructions.active.get(&id)?.attack.targets)
             }
-            (FightActorRef::Building(_), SkillSlot::Extra(_)) => None,
+            _ => self
+                .skill_attacker(skill_ref)
+                .map(|attacker| attacker.targets),
         }
     }
 
     /// Returns whether `skill_ref` may attack a tower or wall `target`.
-    /// Main skills always may; zero-damage terrain-spawning extra skills skip
-    /// map towers and blocking fortifications.
+    /// Main skills always may; extra skills require nonzero attack damage or
+    /// bonus shield damage while `target` stands inside a battlefield shield.
     pub(in crate::fight) fn tower_attackable(
         &self,
         skill_ref: SkillRef,
-        _target: FightActorRef,
+        target: FightActorRef,
     ) -> bool {
-        match skill_ref.slot {
-            SkillSlot::Main => true,
-            SkillSlot::Extra(_) => self
-                .skill_attack_rules(skill_ref)
-                .is_some_and(|attack| attack.base_damage > 0),
-        }
+        let SkillSlot::Extra(_) = skill_ref.slot else {
+            return true;
+        };
+        self.skill_attacker(skill_ref)
+            .is_some_and(|attacker| attacker.attack_damage != 0)
+            || (self.skill_shield_damage(skill_ref).is_some()
+                && self.shield_around(target).is_some())
     }
 
     #[inline]
@@ -544,62 +590,107 @@ impl Simulation {
     }
 
     /// Builds an [`Attacker`] view for `skill_ref`.
+    #[allow(clippy::too_many_lines)]
     pub(in crate::fight) fn skill_attacker(&self, skill_ref: SkillRef) -> Option<Attacker<'_>> {
-        match (skill_ref.owner, skill_ref.slot) {
-            (owner, SkillSlot::Main) => self.attacker(owner),
-            (FightActorRef::Unit(id), SkillSlot::Extra(idx)) => {
-                let actor = self.actors.get(&id)?;
-                let extra = self.extra_skills.get(&id)?.get(idx)?;
-                let attack = &extra.attack;
-                Some(Attacker {
-                    owner: skill_ref.owner,
-                    skill: skill_ref,
-                    team: actor.placement.team,
-                    x: actor.x,
-                    z: actor.z,
-                    x_q32: actor.x_q32,
-                    z_q32: actor.z_q32,
-                    query_x_q32: actor.target_query_x_q32,
-                    query_z_q32: actor.target_query_z_q32,
-                    query_rotation_q32: actor.target_query_source_rotation_q32,
-                    radius: actor.rules.collision_radius(),
-                    y: unit_height(actor.domain),
-                    attack,
-                    targets: attack.targets,
-                    score_offset: [0; 2],
-                    target_priority: None,
-                    projectile_speed_add: 0,
-                    projectile_life_rate: ProjectileLifeRate::default(),
-                    projectile_burst_add: ProjectileBurstAdd::default(),
-                    lock_target: attack.lock_target,
-                    min_range: attack.min_range(),
-                    attack_range: actor
-                        .stats
-                        .extra_attack_range(attack.range())
-                        .unwrap_or((attack.range(), space_to_q32(attack.range())))
-                        .0,
-                    range_check: RangeCheck::Skill,
-                    attack_damage: attack.base_damage,
-                    splash_radius: attack.splash_radius(),
-                    attack_interval_q32: crate::data::attack_interval_property(
-                        time_units_to_seconds_q32(attack.interval_time_units()),
-                    ),
-                    facing: Facing::Root(actor.body_rotation_q32),
-                    has_body: actor.has_body(),
-                    turn_q32: actor.turn_q32(),
-                    rotation_window_q32: None,
-                    searches: true,
-                })
-            }
-            (FightActorRef::Building(_), SkillSlot::Extra(_)) => None,
-        }
+        let SkillSlot::Extra(idx) = skill_ref.slot else {
+            return self.attacker(skill_ref.owner);
+        };
+        let FightActorRef::Unit(id) = skill_ref.owner else {
+            return None;
+        };
+        let actor = self.actors.get(&id)?;
+        let extra = self.extra_skills.get(&id)?.get(idx)?;
+        let extra_skill = actor.skills.extras.get(idx)?;
+        let attack = &extra.attack;
+        let mut attacker = self.attacker(skill_ref.owner)?;
+        attacker.skill = skill_ref;
+        attacker.attack = attack;
+        let uses_main_attrs = extra.policy.modifiers.attributes
+            == mechcore_modpack::skills::AttributeChannelScope::Main;
+        (
+            attacker.targets,
+            attacker.projectile_speed_add,
+            attacker.projectile_life_rate,
+            attacker.projectile_burst_add,
+            attacker.lock_target,
+            attacker.min_range,
+        ) = if uses_main_attrs {
+            (
+                actor.stats.targets(attack.targets),
+                actor.stats.projectile_speed_add(),
+                actor.stats.projectile_life_rate(),
+                actor.stats.projectile_burst_add(),
+                actor
+                    .stats
+                    .lock_target(actor.rules.attack.lock_target, attack.lock_target),
+                attack
+                    .min_range()
+                    .saturating_add(actor.stats.min_range_add()),
+            )
+        } else {
+            let own = crate::data::Overlay::of(&extra.skill_corrections);
+            (
+                crate::data::switched_targets(attack.targets, &own),
+                own.value(crate::data::Index::ProjectileSpeed),
+                own.projectile_life_rate(),
+                own.projectile_burst_add(),
+                crate::data::lock_target(&own, actor.rules.attack.lock_target, attack.lock_target),
+                attack
+                    .min_range()
+                    .saturating_add(own.value(crate::data::Index::MinAttackRange)),
+            )
+        };
+        attacker.score_offset = [0; 2];
+        attacker.target_priority = None;
+        attacker.attack_range = q32_to_space_rounded(self.slot_attack_range_q32(skill_ref, 0));
+        let against = self.attack_domain(extra_skill.named_attack_target());
+        attacker.attack_damage = self
+            .extra_skill_damage(actor, idx, skill_ref, 0, Some(against))
+            .ok()?;
+        let own = (!uses_main_attrs).then_some(extra.skill_corrections.as_slice());
+        attacker.splash_radius = actor
+            .stats
+            .splash_of(attack.splash_radius(), own)
+            .ok()?
+            .max(0);
+        attacker.attack_interval_q32 = actor
+            .stats
+            .interval_of(attack.interval_time_units(), own)
+            .ok()?;
+        let mount_rotation = actor.mount_rotation_q32(attack.weapons.mount);
+        let rotation = if extra.own_transform() {
+            attacker.facing = Facing::Weapons(&extra_skill.weapon_rotations_q32);
+            attacker.has_body = true;
+            extra_skill
+                .weapon_rotations_q32
+                .first()
+                .copied()
+                .unwrap_or(mount_rotation)
+        } else {
+            attacker.facing = Facing::Root(mount_rotation);
+            mount_rotation
+        };
+        attacker.query_x_q32 = actor.x_q32;
+        attacker.query_z_q32 = actor.z_q32;
+        attacker.query_rotation_q32 = rotation;
+        attacker.rotation_window_q32 = extra.arc(0).and_then(|arc| {
+            let (left, right) = arc.left.zip(arc.right)?;
+            let parent = match (attack.weapons.mount, actor.turret_rotation()) {
+                (crate::rules::WeaponMount::MechBody, Some(turret)) => turret,
+                _ => actor.body_rotation_q32,
+            };
+            let rest = parent.saturating_add(i64::from(arc.default) << 32);
+            let angle = mdeg_to_degrees_q32(attack.attack_half_angle_mdeg());
+            search_rotation_window(rotation, rest, left, right, angle)
+        });
+        Some(attacker)
     }
 
     /// Returns the flat skill slot index used in MCFR skill snapshots.
     pub(in crate::fight) fn skill_slot(&self, skill_ref: SkillRef) -> usize {
         match skill_ref.slot {
             SkillSlot::Main => 0,
-            SkillSlot::Extra(idx) => self.skills(skill_ref.owner).main_slots() + idx,
+            SkillSlot::Extra(idx) => self.skills(skill_ref.owner).extra_first_slot(idx),
         }
     }
 
@@ -706,6 +797,11 @@ impl Simulation {
         skill_ref: SkillRef,
         target: FightActorRef,
     ) -> bool {
+        if let Some((shield_id, _)) = self.skill(skill_ref).active_shield_target()
+            && Some(target) == self.skill(skill_ref).lock_target
+        {
+            return self.skill_shield_in_attack_range(skill_ref, None, shield_id, Some(target));
+        }
         let (Some(attacker), Some(view)) =
             (self.skill_attacker(skill_ref), self.fight_actor(target))
         else {
@@ -713,6 +809,28 @@ impl Simulation {
         };
         self.skill_reaches_hidden(skill_ref, view.visibility)
             && attacker.reaches(view.x_q32, view.z_q32, view.radius)
+    }
+
+    /// Checks whether the skill driving motion has its current target (or
+    /// cached shield target) in attack range, redirecting to any active
+    /// preemptive extra skill while one holds the main preemption lease.
+    pub(in crate::fight) fn skill_attacker_target_in_range(&self, skill_ref: SkillRef) -> bool {
+        let checked = self
+            .skills(skill_ref.owner)
+            .active_preemptive_extra()
+            .map_or(skill_ref, |index| SkillRef {
+                owner: skill_ref.owner,
+                slot: SkillSlot::Extra(index),
+            });
+        let skill = self.skill(checked);
+        if let Some((shield_id, _)) = skill.active_shield_target() {
+            return self.skill_shield_in_attack_range(checked, None, shield_id, skill.lock_target);
+        }
+        skill
+            .cooling()
+            .and_then(|(_, target)| target)
+            .or_else(|| skill.attack_target())
+            .is_some_and(|target| self.attack_target_in_range(checked, target))
     }
 
     /// Visibility gate for range checks: non-normal visibility is out of range
@@ -765,6 +883,24 @@ impl Simulation {
     ) -> bool {
         self.target_in_attack_range(skill_ref, target)
             && self.target_in_attack_angle(skill_ref, target)
+    }
+
+    /// Direct actor-geometry area check (ignoring any cached shield target),
+    /// used by side-arm target search and turn-retention checks.
+    pub(in crate::fight) fn actor_in_attack_area(
+        &self,
+        skill_ref: SkillRef,
+        target: FightActorRef,
+    ) -> bool {
+        let (Some(attacker), Some(view)) =
+            (self.skill_attacker(skill_ref), self.fight_actor(target))
+        else {
+            return false;
+        };
+        view.alive
+            && self.skill_reaches_hidden(skill_ref, view.visibility)
+            && attacker.reaches(view.x_q32, view.z_q32, view.radius)
+            && attacker.faces_point(view.x_q32, view.z_q32)
     }
 
     /// Draws an attack interval for an owner's skill from its side's stream:
@@ -825,21 +961,11 @@ impl Simulation {
     /// Draws initial intervals for one skill (and any grouped sibling skills)
     /// and initializes each skill clock as ready to attack immediately.
     pub(in crate::fight) fn draw_first_intervals(&mut self, skill_ref: SkillRef) -> Result<()> {
-        let attacker = self
-            .skill_attacker(skill_ref)
-            .expect("skill owner identity is stable");
-        let weapons = &attacker.attack.weapons;
-        let skills = match weapons.layout {
-            WeaponLayout::Single => 1,
-            _ => weapons.count() / weapons.per_skill,
-        };
-        // Position each skill's clock at its sampled interval so it is ready
-        // to attack on its first update.
+        let skills = self.skill(skill_ref).group_size().max(1);
         let step = self.step_now;
         let now = i64::try_from(step).unwrap_or(i64::MAX);
         for index in 0..skills {
             let interval = self.draw_attack_interval(skill_ref)?;
-            let index = usize::try_from(index).expect("u32 skill count fits the supported host");
             let skill = self.skill_mut(skill_ref);
             let skill = if index > 0 && index < skill.group_size() {
                 skill.sibling_mut(index)
@@ -851,7 +977,6 @@ impl Simulation {
             skill.current_attack_interval = interval;
             skill.attack_time_anchor = now - 1 - i64::try_from(interval).unwrap_or(i64::MAX);
             skill.attack_time_step = now - 1;
-            // Entering combat resets any pre-entry wait deadline so the skill is ready immediately.
             skill.next_attack_step = step;
         }
         Ok(())

@@ -99,12 +99,68 @@
           ]
         }
       }
+    },
+    "air_defense_mark": {
+      "order": 10,
+      "unlock": {
+        "tech": "air_defense_mark"
+      },
+      "scheduling": {
+        "kind": "independent"
+      },
+      "topology": {
+        "layout": "standalone",
+        "indices": [
+          1
+        ],
+        "per_skill": 1
+      },
+      "skill": {
+        "targeting": {
+          "targets": {
+            "ground": false,
+            "air": true
+          },
+          "range": 160,
+          "attack_half_angle": 360,
+          "lock_target": false,
+          "quick_switch_target": true
+        },
+        "cadence": {
+          "timing": {
+            "interval": 10
+          }
+        },
+        "delivery": {
+          "type": "projectile",
+          "speed": 140,
+          "interceptible": true,
+          "max_life": 120000
+        },
+        "impact": {
+          "splash_radius": 100
+        },
+        "effects": {
+          "on_hit": [
+            {
+              "type": "apply_buff",
+              "buff": {
+                "slug": "air_defense_mark",
+                "duration": 10,
+                "step_time": 0.5,
+                "debuff": true,
+                "amplify_damage_rate": 0.3,
+                "attack_range_value": -20
+              }
+            }
+          ]
+        }
+      }
     }
   },
   "technologies": {
     "air_defense_mark": {
-      "supply": 300,
-      "deferred": true
+      "supply": 300
     },
     "field_entrenchment": {
       "supply": 200,
@@ -131,7 +187,17 @@
           "params": {
             "range": 100,
             "interval": 3,
-            "flat_heal": [500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500],
+            "flat_heal": [
+              500,
+              1000,
+              1500,
+              2000,
+              2500,
+              3000,
+              3500,
+              4000,
+              4500
+            ],
             "max_life_rate": 0,
             "units_only": true,
             "include_air": true,

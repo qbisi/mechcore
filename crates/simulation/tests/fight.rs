@@ -8,7 +8,7 @@ use mechcore_mcfr::{
     BuffRemovedReason, BuildingKind, EventKind, EventPayload, McfrReader, ObjectKind, ObjectRef,
     OilOrigin, Recording, TerrainOrigin,
 };
-#[cfg(all(feature = "parallel", feature = "staged-combat-tests"))]
+#[cfg(feature = "parallel")]
 use mechcore_simulation::Parallelism;
 use mechcore_simulation::{Record, SimulationCatalog, SimulationOptions, simulate};
 
@@ -682,7 +682,7 @@ red:
     assert!(!result.equal);
 }
 
-#[cfg(all(feature = "parallel", feature = "staged-combat-tests"))]
+#[cfg(feature = "parallel")]
 #[test]
 fn prepared_search_parallel_matches_serial_when_turned_unit_regains_life_priority() {
     use std::sync::{Arc, atomic::AtomicUsize};

@@ -170,6 +170,35 @@ impl Simulation {
             && self.damage_rules.recover_disabled_units.contains(&unit_id)
     }
 
+    /// Returns the Q32.32 post-conversion target life recovery rate granted by
+    /// `owner_id`'s control-beam `slot`, or `0` if none is active.
+    pub(in crate::fight) fn control_recovery_rate_q32(
+        &self,
+        owner_id: u64,
+        slot: super::SkillSlot,
+    ) -> i64 {
+        if !self.damage_rules.has_rules(owner_id) {
+            return 0;
+        }
+        let tech_disabled = self.is_tech_disabled(owner_id);
+        let is_main = matches!(slot, super::SkillSlot::Main);
+        self.damage_rules.rules_by_unit[&owner_id]
+            .iter()
+            .find_map(|rule| {
+                if rule.trigger != DamageRuleTrigger::OnControlConverted
+                    || !rule_enabled(rule, tech_disabled)
+                    || !scope_matches(rule.skill_scope, is_main)
+                {
+                    return None;
+                }
+                match rule.action {
+                    BoundDamageAction::HealConvertedTarget { rate_q32 } => Some(rate_q32),
+                    _ => None,
+                }
+            })
+            .unwrap_or(0)
+    }
+
     /// Evaluates active `OnPreDamage` rules for `(hit, target)` before normal
     /// hit damage calculation. Returns `Ok(true)` when a rule handled the
     /// target and normal damage must be skipped.
@@ -249,6 +278,7 @@ impl Simulation {
             Some((hit.recorded_source(), hit.source_team)),
             (remaining, threshold),
             true,
+            events,
         )?;
         self.count_hit(hit.source, hit.source_team, target, &stroke)?;
         self.turned_unit_fell(target, &stroke);
@@ -374,7 +404,13 @@ impl Simulation {
                     self.run_heal_attacker(attacker_id, eligible_lost, ratio_q32, events)?;
                 }
                 BoundDamageAction::PercentRemainingLife { rate_q32 } => {
-                    self.run_percent_remaining_life(hit, rule.guard.target_kind, rate_q32, struck)?;
+                    self.run_percent_remaining_life(
+                        hit,
+                        rule.guard.target_kind,
+                        rate_q32,
+                        struck,
+                        events,
+                    )?;
                 }
                 BoundDamageAction::ChainBounce { .. } => {
                     // Chain bounces never recursively schedule nested chains
@@ -408,7 +444,9 @@ impl Simulation {
                         })?;
                     }
                 }
-                BoundDamageAction::Execute { .. } | BoundDamageAction::SecondarySplash { .. } => {}
+                BoundDamageAction::Execute { .. }
+                | BoundDamageAction::SecondarySplash { .. }
+                | BoundDamageAction::HealConvertedTarget { .. } => {}
             }
         }
         Ok(())
@@ -637,6 +675,7 @@ impl Simulation {
         target_filter: DamageTargetFilter,
         rate_q32: i64,
         struck: &mut Struck,
+        events: &mut Vec<Event>,
     ) -> Result<()> {
         let targets = struck.targets.clone();
         for target in targets {
@@ -669,6 +708,7 @@ impl Simulation {
                 Some((hit.recorded_source(), hit.source_team)),
                 (bonus, bonus),
                 false,
+                events,
             )?;
             self.turned_unit_fell(target, &stroke);
             if let Some(position) = stroke.death {
@@ -874,6 +914,8 @@ impl Simulation {
             skill_damage: None,
             kind: HitKind::ChainHop,
             shield: None,
+            crosses_shields: attacker.rules.attack.crosses_shields,
+            shield_damage: None,
         };
         let struck = self.perform_damage(hit, events)?;
         self.record_ends(struck.ends, events);
@@ -1055,6 +1097,8 @@ mod tests {
             effect: EffectTarget::Opponent,
             amount,
             provider: Provider::Skill { melee: false },
+            crosses_shields: false,
+            shield_damage: None,
             projectile: None,
             skill_slot: Some(0),
             aimed: Some(target),

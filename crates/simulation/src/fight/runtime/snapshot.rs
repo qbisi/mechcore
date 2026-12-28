@@ -40,11 +40,7 @@ impl Simulation {
                     owner,
                     slot: held_by,
                 };
-                let slot_enabled = !self.is_travelling(id)
-                    && match held_by {
-                        SkillSlot::Main => true,
-                        SkillSlot::Extra(idx) => self.extra_skill_enabled(id, idx),
-                    };
+                let slot_enabled = !self.is_travelling(id) && !skill.disabled;
                 let enabled = slot_enabled.then(|| EnabledSkill {
                     lock_target: skill.lock_target.map(FightActorRef::object_ref),
                     attack_target: actor
@@ -109,13 +105,37 @@ impl Simulation {
                 main.saturating_add(math::space_to_q32(addend))
             }
             SkillSlot::Extra(idx) => {
+                use mechcore_modpack::skills::{
+                    AttributeChannelScope, RangeChannelScope, RangeSource,
+                };
                 let actor = &self.actors[&id];
-                let base = self.extra_skills[&id][idx].attack.range();
-                actor
-                    .stats
-                    .extra_attack_range(base)
-                    .unwrap_or((base, math::space_to_q32(base)))
-                    .1
+                let extra = &self.extra_skills[&id][idx];
+                match extra.policy.range_source {
+                    RangeSource::MainPlusOffset { offset } => {
+                        let offset_mm = crate::rules::quantize_signed_space(
+                            offset,
+                            "policy.range_source.offset",
+                        )
+                        .expect("validated slot range offset");
+                        self.main_attack_range_q32(id)
+                            .saturating_add(math::space_to_q32(offset_mm))
+                    }
+                    RangeSource::Own => {
+                        if extra.attack.melee
+                            || extra.policy.modifiers.range_channel == RangeChannelScope::None
+                        {
+                            math::space_to_q32(extra.attack.range())
+                        } else {
+                            let own = (extra.policy.modifiers.attributes
+                                == AttributeChannelScope::Own)
+                                .then_some(extra.skill_corrections.as_slice());
+                            actor
+                                .stats
+                                .extra_attack_range_q32(extra.attack.range(), own)
+                                .expect("the layout verified the extra range corrections")
+                        }
+                    }
+                }
             }
         }
     }
@@ -134,11 +154,27 @@ impl Simulation {
                 }
                 _ => actor.stats.normal_damage(&actor.rules),
             },
-            SkillSlot::Extra(idx) => self
-                .extra_skills
-                .get(&actor.placement.unit_id)
-                .and_then(|list| list.get(idx))
-                .map_or(0, |cfg| cfg.attack.base_damage),
+            SkillSlot::Extra(idx) => {
+                let extra = &self.extra_skills[&actor.placement.unit_id][idx];
+                match (&extra.attack.path, &extra.damage_amount) {
+                    (
+                        crate::rules::AttackPath::Laser { damage_multipliers },
+                        Some(mechcore_modpack::skills::DamageAmount::RateOfMain { rate }),
+                    ) => self
+                        .skill_damage_stats(skill_ref, 0)
+                        .expect("the layout verified the extra damage corrections")
+                        .ramped_laser_damage(
+                            actor.rules.attack.base_damage,
+                            damage_multipliers,
+                            (*rate, 0),
+                            UnitDomain::Ground,
+                            true,
+                        ),
+                    _ => self
+                        .extra_skill_damage(actor, idx, skill_ref, 0, None)
+                        .expect("the layout verified the extra damage corrections"),
+                }
+            }
         };
         i32::try_from(damage).unwrap_or(i32::MAX)
     }

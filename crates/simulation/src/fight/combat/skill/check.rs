@@ -49,6 +49,7 @@ impl Simulation {
         };
         self.skill_mut(skill_ref).in_the_way = in_the_way;
         self.skill_mut(skill_ref).shield_target = shield_target;
+        self.skill_mut(skill_ref).kept_attack_target = None;
         if let Some((wall, _)) = in_the_way
             && self.skill_owner_mech_search_enabled(skill_ref)
             && (!self.skill(skill_ref).is_grouped() || self.skill(skill_ref).standalone())
@@ -134,7 +135,7 @@ impl Simulation {
                         .is_some_and(|targets| targets.accepts(target.domain))
             })
         }) {
-            if let Some(slot) = slot.filter(|&slot| slot > 0)
+            if let Some(slot) = slot.filter(|&slot| slot > 0 || skill_ref.slot != SkillSlot::Main)
                 && attacking_check
                 && !self.skill(skill_ref).standalone()
                 && self.sibling_yields(skill_ref, slot, target_search_order)?
@@ -221,7 +222,8 @@ impl Simulation {
     }
 
     /// Effective attack range for a skill slot: non-standalone main-skill
-    /// sibling slots add [`MAIN_SLOT_RANGE_ADDEND`] (10 m) over slot 0's range.
+    /// sibling slots add their joined range offset or [`MAIN_SLOT_RANGE_ADDEND`]
+    /// (10 m) over slot 0's range.
     pub(in crate::fight) fn slot_attack_range(
         &self,
         skill_ref: SkillRef,
@@ -232,7 +234,9 @@ impl Simulation {
             .expect("skill owner identity is stable");
         range.saturating_add(match (slot, skill_ref.slot) {
             (Some(slot), SkillSlot::Main) if slot > 0 && !self.skill(skill_ref).standalone() => {
-                super::MAIN_SLOT_RANGE_ADDEND
+                self.skill(skill_ref)
+                    .joined(slot)
+                    .map_or(super::MAIN_SLOT_RANGE_ADDEND, |joined| joined.range)
             }
             _ => 0,
         })
@@ -324,7 +328,11 @@ impl Simulation {
         let skill = self.skill(skill_ref);
         let attack = self.skill_rules(skill_ref);
         let slot = slot.unwrap_or(0);
-        let half_angle = attack.attack_half_angle_mdeg();
+        let half_angle = skill
+            .joined(slot)
+            .map_or(attack.attack_half_angle_mdeg(), |joined| {
+                joined.half_angle_mdeg
+            });
         let rotation = if skill.standalone() {
             skill.weapon_rotations_q32[slot]
         } else {
@@ -477,6 +485,15 @@ impl Simulation {
         slot: Option<usize>,
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
     ) -> Result<bool> {
+        // An EMP-disabled skill finishes an already-pending blow before ending its attack.
+        let skill = self.skill(skill_ref).group_skill(slot.unwrap_or(0));
+        if skill.disabled && skill.pending().is_none() {
+            return Ok(false);
+        }
+        // Preemptive skills attack once and fail the check after performing.
+        if self.skill_is_preemptive(skill_ref) && skill.performed() {
+            return Ok(false);
+        }
         if self.attacks_fallen_construction(skill_ref, slot) {
             return Ok(false);
         }
@@ -491,23 +508,35 @@ impl Simulation {
     /// Returns whether an arc-constrained weapon is currently clamped at
     /// either boundary of its firing arc.
     fn weapon_at_arc_edge(&self, skill_ref: SkillRef, slot: Option<usize>) -> bool {
-        if skill_ref.slot != SkillSlot::Main {
-            return false;
-        }
         let FightActorRef::Unit(actor_id) = skill_ref.owner else {
             return false;
         };
         let actor = &self.actors[&actor_id];
         let slot = slot.unwrap_or(0);
-        let arc = actor
-            .rules
-            .attack
-            .weapons
-            .arcs
-            .as_ref()
-            .and_then(|arcs| arcs.get(slot));
-        let rotation = actor.skills.main.weapon_rotations_q32.get(slot);
-        let mount = actor.rules.attack.weapons.mount;
+        let (arc, rotation, mount) = match skill_ref.slot {
+            SkillSlot::Main => (
+                actor
+                    .rules
+                    .attack
+                    .weapons
+                    .arcs
+                    .as_ref()
+                    .and_then(|arcs| arcs.get(slot)),
+                actor.skills.main.weapon_rotations_q32.get(slot),
+                actor.rules.attack.weapons.mount,
+            ),
+            SkillSlot::Extra(index) => {
+                let Some(extra) = self.extra_skills.get(&actor_id).and_then(|v| v.get(index))
+                else {
+                    return false;
+                };
+                (
+                    extra.arc(slot),
+                    actor.skills.extras[index].weapon_rotations_q32.get(slot),
+                    extra.attack.weapons.mount,
+                )
+            }
+        };
         let (Some(arc), Some(&rotation)) = (arc, rotation) else {
             return false;
         };
@@ -529,6 +558,16 @@ impl Simulation {
     /// Ends an active attack: drops the lock while preserving cooling aim,
     /// then enters cooling (or idle immediately when cooling duration is zero).
     pub(in crate::fight) fn finish_attack(&mut self, skill_ref: SkillRef, step: u64) {
+        // A side arm whose turn it is, with no blow under way, gives the turn back.
+        let skill = self.skill(skill_ref);
+        if skill.pending().is_none()
+            && skill
+                .backswing_finish_step()
+                .is_none_or(|finish| finish < step)
+            && self.can_fire_by_take_turns(skill_ref)
+        {
+            self.force_side_arm_end_fire_turn(skill_ref);
+        }
         let cooling_steps = native_time_units_to_steps(
             self.skill_attack_rules(skill_ref)
                 .expect("skill owner identity is stable")
@@ -596,13 +635,17 @@ impl Simulation {
         skill_ref: SkillRef,
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
     ) -> Result<bool> {
-        let selected = self.select_lock_replacement(skill_ref, target_search_order)?;
+        let selected = match self.side_arm_lock_for_main(skill_ref) {
+            Some(side_arm_lock) => Some(side_arm_lock),
+            None => self.select_lock_replacement(skill_ref, target_search_order)?,
+        };
         let idle = selected.is_none();
         let selected = if idle {
             self.select_alive_target(skill_ref, None)?
         } else {
             selected
         };
+        let firing_at = self.skill(skill_ref).checked_actor_target();
         let skill = self.skill_mut(skill_ref);
         skill.idle = idle;
         let Some(selected) = selected else {
@@ -611,6 +654,8 @@ impl Simulation {
             return Ok(false);
         };
         skill.write_lock(Some(selected));
+        skill.kept_attack_target =
+            (!idle && firing_at != Some(selected)).then_some((firing_at, selected));
         self.hand_motion_after_lock_search(skill_ref);
         Ok(true)
     }

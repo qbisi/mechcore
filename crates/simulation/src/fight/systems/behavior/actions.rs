@@ -1,15 +1,20 @@
 //! Action execution, healing, and team-collapse helpers for [`BehaviorSystem`].
 
+use std::collections::BTreeMap;
+
 use mechcore_mcfr::{Event, EventPayload, ObjectKind, ObjectRef, UnitDeathReason};
 use mechcore_modpack::{
-    BehaviorCollapseReason, CompiledBehaviorAction, pack_rules::ScalarOrByLevel,
+    BehaviorCollapseReason, BehaviorDamageBasis, BehaviorPreemptKind, CompiledBehaviorAction,
+    pack_rules::ScalarOrByLevel,
 };
 
 use crate::{
     Error, Result,
     fight::{
-        math::{native_q32_magnitude, q32_to_space_rounded, space_to_q32},
-        terrain,
+        MotionState, SkillRef, SkillSlot,
+        combat::skill::{PreemptionHolder, PreemptionKind},
+        math::{native_q32_magnitude, q32_mul, q32_to_space_rounded, space_to_q32},
+        terrain, unit_height,
     },
     rules::UnitDomain,
 };
@@ -30,7 +35,7 @@ fn eval_int_curve(curve: &ScalarOrByLevel<i64>, level: i64) -> i64 {
 }
 
 impl Simulation {
-    #[allow(clippy::too_many_lines)]
+    #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
     pub(super) fn execute_behavior_actions(
         &mut self,
         unit_id: u64,
@@ -39,6 +44,7 @@ impl Simulation {
         ctx: BehaviorHookContext,
         mut events: Option<&mut Vec<Event>>,
         mut struck: Option<&mut Struck>,
+        target_search_order: Option<&BTreeMap<u32, Vec<FightActorRef>>>,
     ) -> Result<()> {
         for action in actions {
             match action {
@@ -161,10 +167,79 @@ impl Simulation {
                             skill_damage: None,
                             kind: HitKind::SecondarySplash,
                             shield: None,
+                            crosses_shields: false,
+                            shield_damage: None,
                         };
                         let det_struck = self.perform_damage(det_hit, out_events)?;
                         if let Some(outer_struck) = struck.as_deref_mut() {
                             outer_struck.ends.extend(det_struck.ends);
+                        }
+                    }
+                }
+                CompiledBehaviorAction::DetonateSelf {
+                    damage_basis,
+                    multiplier_q32,
+                    radius_q32,
+                    include_allies,
+                } => {
+                    if let BehaviorHookContext::DeferredDeath { remaining_life } = ctx
+                        && let Some(out_events) = events.as_deref_mut()
+                    {
+                        let base = match damage_basis {
+                            BehaviorDamageBasis::Attack => self
+                                .skill_attacker(SkillRef {
+                                    owner: FightActorRef::Unit(unit_id),
+                                    slot: SkillSlot::Main,
+                                })
+                                .map_or(0, |a| a.attack_damage),
+                            BehaviorDamageBasis::MaxLife => self.actors[&unit_id].stats.max_life(),
+                            BehaviorDamageBasis::CurrentLife => remaining_life.unwrap_or(0),
+                        };
+                        let amount = q32_mul(base << 32, *multiplier_q32) >> 32;
+                        if amount > 0 {
+                            let (owner_ref, team, x_q32, z_q32, y_q32, radius, targets) = {
+                                let actor = &self.actors[&unit_id];
+                                (
+                                    actor.object_ref(),
+                                    actor.original_team,
+                                    actor.x_q32,
+                                    actor.z_q32,
+                                    space_to_q32(unit_height(actor.domain)),
+                                    q32_to_space_rounded(*radius_q32)
+                                        .saturating_add(actor.rules.collision_radius()),
+                                    actor.rules.attack.targets,
+                                )
+                            };
+                            let det_hit = DamageHit {
+                                cause: None,
+                                source: Some(owner_ref),
+                                source_team: team,
+                                team,
+                                effect: if *include_allies {
+                                    EffectTarget::Both
+                                } else {
+                                    EffectTarget::Opponent
+                                },
+                                amount,
+                                provider: Provider::Other,
+                                projectile: None,
+                                skill_slot: None,
+                                aimed: None,
+                                center_q32: (x_q32, z_q32),
+                                center_y_q32: Some(y_q32),
+                                strikes_buildings: true,
+                                splash_radius: radius,
+                                reach: Reach::Targets(targets),
+                                skill_damage: None,
+                                kind: HitKind::SecondarySplash,
+                                shield: None,
+                                crosses_shields: false,
+                                shield_damage: None,
+                            };
+                            let det_struck = self.perform_damage(det_hit, out_events)?;
+                            if let Some(outer_struck) = struck.as_deref_mut() {
+                                outer_struck.ends.extend(det_struck.ends);
+                            }
                         }
                     }
                 }
@@ -211,7 +286,11 @@ impl Simulation {
                         buff: compiled_buff,
                         spec_rounds: rounds.unwrap_or(1),
                         elapsed_rounds: 0,
-                        cut_by_shields: false,
+                        cut_by_shields: matches!(
+                            *kind,
+                            mechcore_modpack::pack_rules::TerrainKind::Fire
+                                | mechcore_modpack::pack_rules::TerrainKind::Acid
+                        ),
                         converted: false,
                         initial_grid: None,
                     })?;
@@ -231,6 +310,87 @@ impl Simulation {
                         (actor.x_q32, actor.z_q32, radius_q32.saturating_add(extra))
                     };
                     self.clear_terrains_in_radius((x_q32, z_q32), eff_radius_q32, kinds);
+                }
+                CompiledBehaviorAction::AuthorizeSlotStart => {
+                    self.behaviors.slot_start_authorized = true;
+                }
+                CompiledBehaviorAction::TryPreempt { slot, mode } => {
+                    let Some(SkillSlot::Extra(index)) = self.resolve_behavior_slot(unit_id, slot)
+                    else {
+                        continue;
+                    };
+                    let mapped = match mode {
+                        BehaviorPreemptKind::Transient => PreemptionKind::Transient,
+                        BehaviorPreemptKind::Permanent => PreemptionKind::Permanent,
+                    };
+                    let acquired = self
+                        .actors
+                        .get_mut(&unit_id)
+                        .expect("actor identity is stable")
+                        .skills
+                        .try_preempt(PreemptionHolder::Extra(index), mapped);
+                    if acquired
+                        && *mode == BehaviorPreemptKind::Transient
+                        && let Some(order) = target_search_order
+                    {
+                        let skill_ref = SkillRef::extra(FightActorRef::Unit(unit_id), index);
+                        self.search_skill_lock_target(skill_ref, order)?;
+                    }
+                }
+                CompiledBehaviorAction::ReleasePreemption { slot } => {
+                    let Some(SkillSlot::Extra(index)) = self.resolve_behavior_slot(unit_id, slot)
+                    else {
+                        continue;
+                    };
+                    if let Some(actor) = self.actors.get_mut(&unit_id) {
+                        actor
+                            .skills
+                            .release_preemption(PreemptionHolder::Extra(index));
+                    }
+                }
+                CompiledBehaviorAction::ResetSlot { slot } => {
+                    let Some(target) = self.resolve_behavior_slot(unit_id, slot) else {
+                        continue;
+                    };
+                    if let Some(actor) = self.actors.get_mut(&unit_id) {
+                        actor.skills.reset_slot(target);
+                    }
+                }
+                CompiledBehaviorAction::SetMotionDriver { slot } => {
+                    let Some(target) = self.resolve_behavior_slot(unit_id, slot) else {
+                        continue;
+                    };
+                    if let Some(actor) = self.actors.get_mut(&unit_id) {
+                        actor.skills.motion_attacker = target;
+                    }
+                }
+                CompiledBehaviorAction::EnterMotionIdle => {
+                    if let Some(actor) = self.actors.get_mut(&unit_id) {
+                        let entered_idle = actor.motion.state != MotionState::Idle;
+                        actor.lose_target_motion(entered_idle);
+                    }
+                }
+                CompiledBehaviorAction::ApplySelfBuff { buff } => {
+                    let Some(out_events) = events.as_deref_mut() else {
+                        return Err(Error::new(
+                            "behavior apply_self_buff invoked without an event sink",
+                        ));
+                    };
+                    let compiled =
+                        crate::modifier::CompiledBuff::from_behavior_buff(buff, &self.document)
+                            .map_err(Error::new)?;
+                    let (owner_ref, team) = {
+                        let actor = &self.actors[&unit_id];
+                        (actor.object_ref(), actor.placement.team)
+                    };
+                    let _ = self.try_apply_compiled_buff(
+                        unit_id,
+                        Some(owner_ref),
+                        team,
+                        &compiled,
+                        crate::fight::Q32_ONE,
+                        out_events,
+                    )?;
                 }
             }
         }
@@ -258,7 +418,7 @@ impl Simulation {
         self.heal_unit_by_amount(target_id, heal_raw, events)
     }
 
-    fn heal_unit_by_amount(
+    pub(in crate::fight) fn heal_unit_by_amount(
         &mut self,
         target_id: u64,
         amount: i64,

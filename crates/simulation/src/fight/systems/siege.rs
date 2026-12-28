@@ -206,26 +206,30 @@ impl Simulation {
     }
 
     fn apply_siege_overlay(&mut self, unit_id: u64, spec: BoundSiegeMode) -> Result<()> {
-        let actor = self.actors.get_mut(&unit_id).expect("siege unit exists");
-        for (channel, entry) in siege_entries(spec) {
-            actor.stats.overlays.channel(channel).write(entry);
+        {
+            let actor = self.actors.get_mut(&unit_id).expect("siege unit exists");
+            for (channel, entry) in siege_entries(spec) {
+                actor.stats.overlays.channel(channel).write(entry);
+            }
         }
-        actor.refresh_life_data()
+        self.refresh_unit_life_data(unit_id)
     }
 
     fn withdraw_siege_overlay(&mut self, unit_id: u64) -> Result<()> {
-        let actor = self.actors.get_mut(&unit_id).expect("siege unit exists");
-        actor
-            .stats
-            .overlays
-            .channel(Channel::Unit)
-            .withdraw(SIEGE_SOURCE);
-        actor
-            .stats
-            .overlays
-            .channel(Channel::Skill)
-            .withdraw(SIEGE_SOURCE);
-        actor.refresh_life_data()
+        {
+            let actor = self.actors.get_mut(&unit_id).expect("siege unit exists");
+            actor
+                .stats
+                .overlays
+                .channel(Channel::Unit)
+                .withdraw(SIEGE_SOURCE);
+            actor
+                .stats
+                .overlays
+                .channel(Channel::Skill)
+                .withdraw(SIEGE_SOURCE);
+        }
+        self.refresh_unit_life_data(unit_id)
     }
 
     /// Activates siege stance on an arriving flank-travelling unit (its

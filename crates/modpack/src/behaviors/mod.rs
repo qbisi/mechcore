@@ -27,11 +27,12 @@ pub use compile::{
     CompiledTransitionFrom,
 };
 pub use schema::{
-    BehaviorActionSpec, BehaviorCollapseReason, BehaviorEffect, BehaviorEmpPolicy,
-    BehaviorGuardSpec, BehaviorHook, BehaviorMachineSpec, BehaviorOverlaySpec, BehaviorParamType,
-    BehaviorParamValue, BehaviorStatOverlaySpec, BehaviorStateSpec, BehaviorTemplateRef,
-    BehaviorTemplateSpec, BehaviorTimerSlot, BehaviorTransitionSpec, BehaviorVisibility, CompareOp,
-    MAX_GUARD_DEPTH, ParamRef, ParamSlot, TransitionFrom,
+    BehaviorActionSpec, BehaviorCollapseReason, BehaviorDamageBasis, BehaviorEffect,
+    BehaviorEmpPolicy, BehaviorGuardSpec, BehaviorHook, BehaviorMachineSpec, BehaviorOverlaySpec,
+    BehaviorParamType, BehaviorParamValue, BehaviorPreemptKind, BehaviorStatOverlaySpec,
+    BehaviorStateSpec, BehaviorTemplateRef, BehaviorTemplateSpec, BehaviorTimerSlot,
+    BehaviorTransitionSpec, BehaviorVisibility, CompareOp, MAX_GUARD_DEPTH, ParamRef, ParamSlot,
+    TransitionFrom,
 };
 
 // ============================================================================
@@ -137,6 +138,7 @@ impl BehaviorSet {
                     if let Effect::Behavior(beh) = effect {
                         let who = format!("unit {unit_slug} technology {tech_slug} effect[{idx}]");
                         let compiled = beh.compile(&who, &rules.behaviors)?;
+                        validate_unit_slot_refs(&who, &compiled, &unit.skill_slots)?;
                         machines.insert(
                             BehaviorOwnerKey::Technology {
                                 unit: unit_slug.clone(),
@@ -219,6 +221,56 @@ impl BehaviorSet {
             machines,
         })
     }
+}
+
+fn validate_guard_slot_refs<V>(
+    who: &str,
+    guard: &CompiledGuard,
+    slots: &BTreeMap<String, V>,
+) -> Result<(), String> {
+    match guard {
+        CompiledGuard::All(guards) | CompiledGuard::Any(guards) => {
+            for g in guards {
+                validate_guard_slot_refs(who, g, slots)?;
+            }
+        }
+        CompiledGuard::Not(g) => validate_guard_slot_refs(who, g, slots)?,
+        CompiledGuard::SlotIs { slot } | CompiledGuard::SlotTargetInRange { slot }
+            if !slots.contains_key(slot) =>
+        {
+            return Err(format!(
+                "{who}: behavior guard references unknown skill slot {slot:?}"
+            ));
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn validate_unit_slot_refs<V>(
+    who: &str,
+    behavior: &CompiledBehavior,
+    slots: &BTreeMap<String, V>,
+) -> Result<(), String> {
+    for tr in &behavior.transitions {
+        validate_guard_slot_refs(who, &tr.guard, slots)?;
+        for act in &tr.actions {
+            match act {
+                CompiledBehaviorAction::TryPreempt { slot, .. }
+                | CompiledBehaviorAction::ReleasePreemption { slot }
+                | CompiledBehaviorAction::ResetSlot { slot }
+                | CompiledBehaviorAction::SetMotionDriver { slot }
+                    if !slots.contains_key(slot) =>
+                {
+                    return Err(format!(
+                        "{who}: behavior action references unknown skill slot {slot:?}"
+                    ));
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Compiled declarative behavior registry produced from a [`BehaviorSet`].

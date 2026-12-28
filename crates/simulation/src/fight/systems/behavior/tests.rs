@@ -1398,7 +1398,7 @@ red:
             (super::FightActorRef::Unit(red_anchor), UnitDomain::Ground),
             10,
         );
-        sim.record_behavior_hit(&dummy_hit, red_anchor);
+        sim.record_behavior_hit(&dummy_hit, super::FightActorRef::Unit(red_anchor));
     }
     let lethal = sim.actors[&red_anchor].life;
     let _ = sim
@@ -1407,6 +1407,7 @@ red:
             Some((Some(sim.actors[&blues[0]].object_ref()), 0)),
             (lethal, lethal),
             true,
+            &mut Vec::new(),
         )
         .unwrap();
     // Both brawlers immediately stepped up damage on kill (assist + killer).
@@ -1810,5 +1811,240 @@ red:
             .1,
         200,
         "technology behavior must activate on arrival"
+    );
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn review_7a_regressions_emp_transient_release_guard_match_preemptive_eligibility_and_around_buff()
+{
+    use mechcore_modpack::behaviors::{BehaviorEffect, CompareOp, CompiledGuard};
+
+    // 1. P2 #2: Negated and guardless slot guards match extra slots without gating `main`.
+    let negated = CompiledGuard::All(vec![
+        CompiledGuard::Not(Box::new(CompiledGuard::SlotIs {
+            slot: "main".to_owned(),
+        })),
+        CompiledGuard::LifeRatio {
+            op: CompareOp::Le,
+            value_q32: crate::fight::Q32_ONE / 2,
+        },
+    ]);
+    assert!(!super::guard_may_match_slot(&negated, |s| s == "main"));
+    assert!(super::guard_may_match_slot(&negated, |s| s == "aux"));
+    assert!(super::guard_may_match_slot(&CompiledGuard::Always, |s| {
+        s == "main"
+    }));
+
+    // 2. P1 + P2 #1 + P2 #3 on synthetic reference pack extensions.
+    let mut pack = reference_pack().clone();
+    let rules = std::sync::Arc::make_mut(&mut pack.rules);
+    let brawler = rules.units.get_mut("brawler").unwrap();
+    // (a) FSM-controlled transient extra slot with `emp_policy: "pause"`.
+    brawler.skill_slots.insert(
+        "fsm_punch".to_owned(),
+        serde_json::from_str(
+            r#"{
+                "order": 10,
+                "unlock": {"tech": "fsm_punch_tech"},
+                "scheduling": {"kind": "fsm_controlled"},
+                "topology": {"layout": "single", "indices": [0]},
+                "skill": {
+                    "targeting": {"targets": {"ground": true, "air": false}, "range": 60, "attack_half_angle": 360, "lock_target": true, "quick_switch_target": true, "melee": true},
+                    "cadence": {"timing": {"interval": 1, "attack_point": 0.1}},
+                    "delivery": {"type": "instant"},
+                    "impact": {"splash_radius": 0},
+                    "effects": {"on_hit": [{"type": "damage", "amount": {"kind": "flat", "value": 100}}]}
+                }
+            }"#,
+        )
+        .unwrap(),
+    );
+    // (b) Ordinary instant transient_preemptive slot (must respect `preemptive_may_start`).
+    brawler.skill_slots.insert(
+        "transient_shot".to_owned(),
+        serde_json::from_str(
+            r#"{
+                "order": 11,
+                "unlock": {"tech": "transient_shot_tech"},
+                "scheduling": {"kind": "transient_preemptive", "preempts": "main"},
+                "topology": {"layout": "single", "indices": [0]},
+                "skill": {
+                    "targeting": {"targets": {"ground": true, "air": false}, "range": 60, "attack_half_angle": 360, "lock_target": true, "quick_switch_target": true, "melee": true},
+                    "cadence": {"timing": {"interval": 1, "attack_point": 0.1}},
+                    "delivery": {"type": "instant"},
+                    "impact": {"splash_radius": 0},
+                    "effects": {"on_hit": [{"type": "damage", "amount": {"kind": "flat", "value": 50}}]}
+                }
+            }"#,
+        )
+        .unwrap(),
+    );
+    // (c) `around_enemy_count` slot carrying an `on_hit` `apply_buff`.
+    brawler.skill_slots.insert(
+        "around_chill".to_owned(),
+        serde_json::from_str(
+            r#"{
+                "order": 12,
+                "unlock": {"tech": "around_chill_tech"},
+                "scheduling": {"kind": "transient_preemptive", "preempts": "main"},
+                "topology": {"layout": "single", "indices": []},
+                "skill": {
+                    "targeting": {"targets": {"ground": true, "air": false}, "range": 60, "attack_half_angle": 360, "lock_target": true, "quick_switch_target": false, "melee": true},
+                    "cadence": {
+                        "timing": {"interval": 1.5, "attack_point": 0.2},
+                        "gate": {"type": "around_enemy_count", "select_radius": 60, "target_count": 1}
+                    },
+                    "delivery": {"type": "instant"},
+                    "impact": {"origin": "self", "splash_radius": 60},
+                    "effects": {
+                        "on_hit": [
+                            {"type": "damage", "amount": {"kind": "flat", "value": 10}},
+                            {"type": "apply_buff", "buff": {"slug": "around_slow", "duration": 2, "debuff": true, "move_speed_rate": -0.25}}
+                        ]
+                    }
+                }
+            }"#,
+        )
+        .unwrap(),
+    );
+    brawler.technologies.insert(
+        "fsm_punch_tech".to_owned(),
+        pack_rules::TechSpec {
+            supply: 100,
+            emp_immune: false,
+            deferred: false,
+            init_order: None,
+            effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
+                serde_json::from_str(
+                    r#"{
+                        "initial": "ready",
+                        "emp_policy": "suspend",
+                        "states": {"ready": {}},
+                        "transitions": [
+                            {
+                                "from": "ready",
+                                "on": "on_slot_leave_idle",
+                                "guard": {"kind": "slot_is", "slot": "fsm_punch"},
+                                "actions": [{"kind": "try_preempt", "slot": "fsm_punch", "mode": "transient"}],
+                                "to": "ready"
+                            },
+                            {
+                                "from": "ready",
+                                "on": "on_slot_enter_idle",
+                                "guard": {"kind": "slot_is", "slot": "fsm_punch"},
+                                "actions": [{"kind": "release_preemption", "slot": "fsm_punch"}],
+                                "to": "ready"
+                            }
+                        ]
+                    }"#,
+                )
+                .unwrap(),
+            ))],
+        },
+    );
+    brawler.technologies.insert(
+        "transient_shot_tech".to_owned(),
+        pack_rules::TechSpec {
+            supply: 100,
+            emp_immune: false,
+            deferred: false,
+            init_order: None,
+            effects: Vec::new(),
+        },
+    );
+    brawler.technologies.insert(
+        "around_chill_tech".to_owned(),
+        pack_rules::TechSpec {
+            supply: 100,
+            emp_immune: false,
+            deferred: false,
+            init_order: None,
+            effects: Vec::new(),
+        },
+    );
+
+    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
+    let yaml = br"kind: layout
+round: 2
+seed: 42
+blue:
+  techs: {brawler: [fsm_punch_tech, transient_shot_tech, around_chill_tech]}
+  units: [{name: brawler, index: 0, position: {x: 5, y: -25}}]
+red:
+  units: [{name: guardian, index: 0, position: {x: 0, y: -30}}]
+";
+    let mut sim = build_sim(&catalog, yaml);
+    let blue_id = sim
+        .actors
+        .values()
+        .find(|a| a.placement.team == 0)
+        .unwrap()
+        .placement
+        .unit_id;
+    let red_id = sim
+        .actors
+        .values()
+        .find(|a| a.placement.team == 1)
+        .unwrap()
+        .placement
+        .unit_id;
+    let owner = super::FightActorRef::Unit(blue_id);
+    let target = super::FightActorRef::Unit(red_id);
+
+    // P1: Acquire transient lease via FSM, suspend FSM under EMP, return extra slot to idle.
+    let fsm_slot = super::SkillSlot::Extra(0);
+    let fsm_ref = super::SkillRef {
+        owner,
+        slot: fsm_slot,
+    };
+    let search_order = sim.target_search_order();
+    sim.on_behaviors_slot_leave_idle(fsm_ref, &search_order)
+        .unwrap();
+    assert_eq!(
+        sim.actors[&blue_id].skills.active_preemptive_extra(),
+        Some(0)
+    );
+    assert_eq!(
+        sim.actors[&blue_id].skills.main.state,
+        crate::fight::skill::SkillState::Lock
+    );
+
+    // P2 #1: Ordinary transient_preemptive slot (Extra(1)) cannot start while Extra(0) holds lease.
+    let shot_ref = super::SkillRef {
+        owner,
+        slot: super::SkillSlot::Extra(1),
+    };
+    sim.skill_mut(shot_ref).write_lock(Some(target));
+    assert!(
+        !sim.may_start_attack(shot_ref).unwrap(),
+        "ordinary transient_preemptive slot must refuse start while lease is held"
+    );
+
+    // Suspend the FSM via EMP, then finish returning `fsm_punch` to idle: lease MUST release.
+    sim.set_tech_disabled(blue_id, true).unwrap();
+    sim.on_behaviors_slot_enter_idle(blue_id, fsm_slot).unwrap();
+    assert!(
+        sim.actors[&blue_id].skills.can_preempt(),
+        "EMP-suspended FSM must not leak transient main-weapon lock when extra slot returns to idle"
+    );
+    assert!(matches!(
+        sim.actors[&blue_id].skills.main.state,
+        crate::fight::skill::SkillState::Idle { .. }
+    ));
+
+    // Once main is idle and lease is free, ordinary transient_preemptive slot can start.
+    assert!(sim.may_start_attack(shot_ref).unwrap());
+
+    // P2 #3: Around strike invokes `extra_hit_effect` and applies `around_slow` buff.
+    let around_ref = super::SkillRef {
+        owner,
+        slot: super::SkillSlot::Extra(2),
+    };
+    let mut events = Vec::new();
+    sim.around_effect(around_ref, target, &mut events).unwrap();
+    assert!(
+        !sim.actors[&red_id].buffs.is_empty(),
+        "around_effect must deliver configured on_hit apply_buff"
     );
 }

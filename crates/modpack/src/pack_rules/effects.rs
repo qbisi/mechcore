@@ -411,6 +411,8 @@ pub struct StatModifiersEffect {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damage_rate: Option<ScalarOrByLevel<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damage_reduce_rate_base: Option<ScalarOrByLevel<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attack_range_add: Option<ScalarOrByLevel<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attack_range_rate: Option<ScalarOrByLevel<f64>>,
@@ -545,6 +547,8 @@ pub enum DamageRuleTrigger {
     OnDamageDealt,
     /// Runs after primary hit resolution and hit callbacks (per-hit or per-target follow-up).
     OnHit,
+    /// Runs when a control-beam skill converts an enemy unit to the attacker's team.
+    OnControlConverted,
 }
 
 /// Target class filter for a [`DamageRuleEffect`].
@@ -636,6 +640,8 @@ pub enum DamageRuleAction {
         max_hops: u32,
         damage_rate_per_hop: f64,
     },
+    /// Heals a newly converted unit up to `floor(max_life * recovery_rate(level))`.
+    HealConvertedTarget { recovery_rate: ScalarOrByLevel<f64> },
 }
 
 /// Declarative reactive damage-pipeline rule (`type: "damage_rule"`).
@@ -656,6 +662,7 @@ impl DamageRuleEffect {
     /// # Errors
     ///
     /// Returns an error naming the violated invariant.
+    #[allow(clippy::too_many_lines)]
     pub fn validate(&self, who: &str) -> Result<(), String> {
         if let Some(group) = &self.guard.exclusivity_group
             && !is_valid_skill_slug(group)
@@ -741,6 +748,30 @@ impl DamageRuleEffect {
                     *max_hops,
                     *damage_rate_per_hop,
                 )?;
+            }
+            (
+                DamageRuleTrigger::OnControlConverted,
+                DamageRuleAction::HealConvertedTarget { recovery_rate },
+            ) => {
+                if !recovery_rate.is_non_empty() {
+                    return Err(format!(
+                        "{who}: damage_rule heal_converted_target recovery_rate list must not be empty"
+                    ));
+                }
+                match recovery_rate {
+                    ScalarOrByLevel::Scalar(v) => {
+                        Self::validate_positive_q32(who, "damage_rule.action.recovery_rate", *v)?;
+                    }
+                    ScalarOrByLevel::ByLevel(vs) => {
+                        for v in vs {
+                            Self::validate_positive_q32(
+                                who,
+                                "damage_rule.action.recovery_rate",
+                                *v,
+                            )?;
+                        }
+                    }
+                }
             }
             _ => {
                 return Err(format!(
@@ -984,6 +1015,8 @@ pub enum BuffTriggerKind {
     OnHit,
     /// Fires when the host unit is struck by an enemy unit's attack or control beam.
     OnBeHit,
+    /// Fires on the host unit after taking actual HP damage (`actual > 0`).
+    OnDamaged,
     /// Fires once at battle start (or on arrival for travelling units), optionally
     /// after `delay` seconds.
     OnBattleStart,
@@ -1148,6 +1181,24 @@ impl BuffTriggerEffect {
                 if self.trigger == BuffTriggerKind::OnHit && self.queued {
                     return Err(format!(
                         "{who}: buff_trigger on_hit does not support queued delivery"
+                    ));
+                }
+            }
+            BuffTriggerKind::OnDamaged => {
+                if self.target != BuffTargetScope::SelfUnit {
+                    return Err(format!(
+                        "{who}: buff_trigger on_damaged requires target \"self\""
+                    ));
+                }
+                if self.range.is_some()
+                    || self.include_target_radius
+                    || self.continuous
+                    || self.delay > 0.0
+                    || self.interval > 0.0
+                    || self.queued
+                {
+                    return Err(format!(
+                        "{who}: buff_trigger on_damaged does not accept range, include_target_radius, delay, interval, continuous, or queued"
                     ));
                 }
             }
@@ -1368,6 +1419,7 @@ impl StatModifiersEffect {
             ("move_speed_add", &self.move_speed_add),
             ("exp_rate", &self.exp_rate),
             ("damage_rate", &self.damage_rate),
+            ("damage_reduce_rate_base", &self.damage_reduce_rate_base),
             ("attack_range_add", &self.attack_range_add),
             ("attack_range_rate", &self.attack_range_rate),
             ("attack_interval_add", &self.attack_interval_add),

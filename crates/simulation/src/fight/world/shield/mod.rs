@@ -48,6 +48,7 @@ const SURFACE_MARGIN_Q32: i64 = Q32_ONE / 2;
 struct PersonalShield {
     source_kind: RuleSourceKind,
     emp_immune: bool,
+    life_rate_q32: i64,
     active: bool,
     enabled: bool,
     energy: i64,
@@ -316,6 +317,7 @@ impl ShieldSystem {
                     PersonalShield {
                         source_kind: winner.source_kind,
                         emp_immune: winner.emp_immune,
+                        life_rate_q32: winner.life_rate_q32,
                         active: max_energy > 0,
                         enabled: true,
                         energy: if travelling { 0 } else { max_energy },
@@ -443,6 +445,32 @@ impl ShieldSystem {
     pub(in crate::fight) fn is_active(&self, shield_id: u64) -> bool {
         self.get(shield_id)
             .is_some_and(|s| s.active && !s.destroyed && s.energy > 0)
+    }
+
+    /// Recomputes a living non-travelling unit's personal shield capacity and
+    /// energy after a max-life change (keeping full energy if full, or scaling
+    /// proportionally via the rounded Q32.32 energy ratio).
+    pub(in crate::fight) fn refresh_personal_shield_on_max_life(
+        &mut self,
+        unit_id: u64,
+        max_life: i64,
+    ) {
+        let Some(shield) = self.personal.get_mut(&unit_id) else {
+            return;
+        };
+        if shield.max_energy < 1 {
+            return;
+        }
+        let maximum = super::math::q32_mul(max_life << 32, shield.life_rate_q32) >> 32;
+        shield.energy = if shield.energy == shield.max_energy {
+            maximum
+        } else {
+            let old = i128::from(shield.max_energy);
+            let share = ((i128::from(shield.energy) << 32) + old / 2) / old;
+            i64::try_from((share * i128::from(maximum)) >> 32)
+                .expect("a share of personal shield maximum fits i64")
+        };
+        shield.max_energy = maximum;
     }
 
     #[inline]
@@ -722,16 +750,47 @@ impl ShieldSystem {
             && shield.contains_3d(target_pos.0, target_pos.1, target_pos.2)
     }
 
-    /// Returns all active enemy shields (`group != attacker_team`) in standing /
-    /// active-list order that should absorb splash damage centered at
-    /// `center_pos` with radius `splash_radius_q32`:
-    /// - `primary_shield`, if active and enemy, is always included;
-    /// - any other active enemy shield not containing `center_pos` whose 2D circle
-    ///   intersects `splash_radius_q32` (`dist_2d - shield_radius <= splash_radius`)
-    ///   or that is listed in `extra_blocked`.
-    pub(in crate::fight) fn enemy_shields_for_splash(
+    /// Returns the first active shield whose team is struck by
+    /// `(attacker_team, hits_friendly)` that covers `target_pos`
+    /// (`target_team == shield.group`) while not containing `attacker_pos`.
+    pub(in crate::fight) fn first_blocking_shield_for_target(
         &self,
         attacker_team: u32,
+        hits_friendly: bool,
+        target_team: u32,
+        attacker_pos: Vector,
+        target_pos: Vector,
+    ) -> Option<u64> {
+        if !hits_friendly && target_team == attacker_team {
+            return None;
+        }
+        let indices = self.active_by_group.get(&target_team)?;
+        for &idx in indices {
+            let shield = &self.shields[idx];
+            if !shield.active || shield.destroyed || shield.energy <= 0 {
+                continue;
+            }
+            if shield.contains_3d(attacker_pos.0, attacker_pos.1, attacker_pos.2) {
+                continue;
+            }
+            if shield.contains_3d(target_pos.0, target_pos.1, target_pos.2) {
+                return Some(shield.id);
+            }
+        }
+        None
+    }
+
+    /// Returns all active shields in standing / active-list order belonging to
+    /// teams struck by `(attacker_team, hits_friendly)` that should absorb
+    /// splash damage centered at `center_pos` with radius `splash_radius_q32`:
+    /// - `primary_shield`, if active and struck, is always included;
+    /// - any other active struck shield not containing `center_pos` whose 2D
+    ///   circle intersects `splash_radius_q32` (`dist_2d - shield_radius <= splash_radius`)
+    ///   or that is listed in `extra_blocked`.
+    pub(in crate::fight) fn shields_for_splash(
+        &self,
+        attacker_team: u32,
+        hits_friendly: bool,
         center_pos: Vector,
         splash_radius_q32: i64,
         primary_shield: Option<u64>,
@@ -742,7 +801,7 @@ impl ShieldSystem {
             return out;
         }
         for (&group, indices) in &self.active_by_group {
-            if group == attacker_team {
+            if !hits_friendly && group == attacker_team {
                 continue;
             }
             for &idx in indices {
@@ -1252,6 +1311,33 @@ impl Simulation {
         Ok(shield_id)
     }
 
+    /// Returns whether `unit_id` currently has an active personal shield with
+    /// remaining energy > 0.
+    pub(in crate::fight) fn personal_shield_available(&self, unit_id: u64) -> bool {
+        self.shields
+            .personal
+            .get(&unit_id)
+            .is_some_and(|s| s.active && s.enabled && s.energy > 0)
+    }
+
+    /// Returns the first active friendly battlefield shield containing `target`.
+    pub(in crate::fight) fn shield_around(&self, target: FightActorRef) -> Option<u64> {
+        if !self.shields.has_battle_shields() {
+            return None;
+        }
+        let team = self.fight_actor(target)?.team;
+        let (x_q32, y_q32, z_q32) = self.fight_actor_3d_pos(target)?;
+        self.shields
+            .active_by_group
+            .get(&team)?
+            .iter()
+            .filter_map(|&idx| self.shields.shields.get(idx))
+            .find(|s| {
+                s.active && !s.destroyed && s.energy > 0 && s.contains_3d(x_q32, y_q32, z_q32)
+            })
+            .map(|s| s.id)
+    }
+
     /// Absorbs `amount` into `unit_id`'s active personal energy shield if energy > 0.
     /// Returns `Some(actual_absorbed)` when absorbed (preventing HP loss), or
     /// `None` when no active personal shield energy remains.
@@ -1499,7 +1585,9 @@ impl Simulation {
         let Some(attacker) = self.skill_attacker(skill_ref) else {
             return false;
         };
-        let range = self.slot_attack_range(skill_ref, slot);
+        let range = self
+            .slot_attack_range(skill_ref, slot)
+            .saturating_add(attacker.attack.extra_shield_range());
         self.shield_range_target(skill_ref, shield_id, lock)
             .is_some_and(|(x, z, radius)| attacker.reaches_within(x, z, radius, range))
     }

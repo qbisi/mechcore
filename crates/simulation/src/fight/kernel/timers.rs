@@ -14,6 +14,8 @@ pub(in crate::fight) enum Callback {
         rule_index: usize,
         skill_slot: u16,
     },
+    /// Repeating expanding-wave impact timer.
+    Diffusion,
 }
 
 /// Active callbacks ordered strictly by monotonic registration sequence.
@@ -55,6 +57,7 @@ impl Simulation {
                     rule_index,
                     skill_slot,
                 } => self.step_damage_rule_timer(unit_id, rule_index, skill_slot, events)?,
+                Callback::Diffusion => self.step_diffusion_timer(timer, events)?,
             };
             if done {
                 self.timers.active.remove(&timer);

@@ -67,11 +67,11 @@ fn push_scaled_damage_rate(
 impl Simulation {
     fn refresh_behavior_actor_stats(&mut self, unit_id: u64) -> Result<()> {
         let travelling = self.is_travelling(unit_id);
+        self.refresh_unit_life_data(unit_id)?;
         let actor = self
             .actors
             .get_mut(&unit_id)
             .expect("behavior owner exists");
-        actor.refresh_life_data()?;
         if i32::try_from(actor.stats.max_life()).is_err() || i32::try_from(actor.life).is_err() {
             return Err(Error::new(format!(
                 "unit {unit_id}: behavior overlay resolved life outside i32 range"

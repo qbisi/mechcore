@@ -73,12 +73,22 @@ impl Simulation {
             if let FightActorRef::Unit(unit_id) = owner
                 && let Some(extras) = self.extra_skills.get(&unit_id)
             {
+                let actor = &self.actors[&unit_id];
                 let extra_intervals: Vec<u64> = extras
                     .iter()
-                    .map(|cfg| {
-                        seconds_q32_to_steps(crate::data::attack_interval_property(
-                            time_units_to_seconds_q32(cfg.attack.interval_time_units()),
-                        ))
+                    .map(|extra| {
+                        let own = (extra.policy.modifiers.attributes
+                            == mechcore_modpack::skills::AttributeChannelScope::Own)
+                            .then_some(extra.skill_corrections.as_slice());
+                        let interval_q32 = actor
+                            .stats
+                            .interval_of(extra.attack.interval_time_units(), own)
+                            .unwrap_or_else(|_| {
+                                crate::data::attack_interval_property(time_units_to_seconds_q32(
+                                    extra.attack.interval_time_units(),
+                                ))
+                            });
+                        seconds_q32_to_steps(interval_q32)
                     })
                     .collect();
                 for (extra_idx, interval) in extra_intervals.into_iter().enumerate() {
@@ -267,6 +277,7 @@ impl Simulation {
         self.step_before_repair_behaviors()?;
         self.step_super_deployment()?;
         self.step_post_deployment_behaviors(&mut events)?;
+        self.step_deferred_death_behaviors(&mut events)?;
         self.step_all_siege_entrenched()?;
         self.finish_crystal_deaths();
         // Run per-actor death cleanup in shared death order (including towers).
@@ -419,6 +430,8 @@ impl Simulation {
                     (!ready_to_finish).then_some(step),
                     core_step_was_finished,
                 );
+                // Return motion ownership to the main skill on fight end.
+                actor.skills.motion_attacker = SkillSlot::Main;
                 if !holding_fire {
                     let skill = &mut actor.skills.main;
                     skill.drop_lock();
@@ -428,23 +441,24 @@ impl Simulation {
                     let cooling_before = skill
                         .cooling()
                         .is_some_and(|(started, _)| core_step_was_finished || started < step);
-                    if ready_to_finish || !cooling_before {
+                    let locked = skill.state == skill::SkillState::Lock;
+                    if ready_to_finish || (!cooling_before && !locked) {
                         skill.set_cooling(None);
                         skill.set_phase(FightSkillPhase::Idle);
                     }
-                    for extra in &mut actor.skills.extras {
+                }
+                // Extra skills clear during drain only if they hold a lock;
+                // lockless extra skills keep their state until final exit.
+                for extra in &mut actor.skills.extras {
+                    if ready_to_finish || extra.lock_target.is_some() {
                         extra.drop_lock();
-                        if ready_to_finish || !matches!(extra.state, skill::SkillState::Idle { .. })
-                        {
-                            extra.attack_target_left = None;
-                        }
-                        let cooling_before = extra
-                            .cooling()
-                            .is_some_and(|(started, _)| core_step_was_finished || started < step);
-                        if ready_to_finish || !cooling_before {
-                            extra.set_cooling(None);
-                            extra.set_phase(FightSkillPhase::Idle);
-                        }
+                        extra.attack_target_left = None;
+                        extra.set_cooling(None);
+                        extra.set_phase(FightSkillPhase::Idle);
+                        extra.clear_slots_cooling_before(
+                            (!ready_to_finish).then_some(step),
+                            core_step_was_finished,
+                        );
                     }
                 }
             }

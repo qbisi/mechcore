@@ -1267,6 +1267,7 @@ impl Simulation {
             terrain_team_id,
             (damage, true),
             Provider::Skill { melee: true },
+            events,
         )?;
         let mut ends = Vec::new();
         for (reached, stroke) in strokes {

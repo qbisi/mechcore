@@ -4,7 +4,10 @@ use mechcore_mcfr::ObjectKind;
 
 use crate::fight::math::fpoint_less_or_equal;
 
-use super::{DamageHit, HOOK_HIT_DEATH, HitKind, NATIVE_LOGIC_DELTA_Q32, Simulation};
+use super::{
+    DamageHit, FightActorRef, HOOK_HIT_DEATH, HOOK_HIT_KILLED, HitKind, NATIVE_LOGIC_DELTA_Q32,
+    Simulation,
+};
 
 /// Rolling hit credit recorded per `(target_unit_id, attacker_unit_id)` when at
 /// least one behavior subscribes to `OnHitTargetKilled` / `OnHitTargetDied`.
@@ -76,10 +79,11 @@ impl HitRecord {
 }
 
 impl Simulation {
-    /// Records a unit-on-unit hit into rolling behavior hit history when any
-    /// active behavior in the fight subscribes to `OnHitTargetDied`.
-    pub(in crate::fight) fn record_behavior_hit(&mut self, hit: &DamageHit, target_unit_id: u64) {
-        if !self.behaviors.has_hook(HOOK_HIT_DEATH) {
+    /// Records a hit into rolling behavior hit history when any active
+    /// behavior in the fight subscribes to `OnHitTargetKilled` or
+    /// `OnHitTargetDied`.
+    pub(in crate::fight) fn record_behavior_hit(&mut self, hit: &DamageHit, target: FightActorRef) {
+        if !self.behaviors.has_hook(HOOK_HIT_DEATH | HOOK_HIT_KILLED) {
             return;
         }
         let Some(attacker_id) = hit
@@ -89,7 +93,7 @@ impl Simulation {
         else {
             return;
         };
-        if attacker_id == target_unit_id || !self.behaviors.has_unit(attacker_id) {
+        if target == FightActorRef::Unit(attacker_id) || !self.behaviors.has_unit(attacker_id) {
             return;
         }
         let is_main_skill = self.actors.get(&attacker_id).is_none_or(|attacker| {
@@ -99,7 +103,7 @@ impl Simulation {
         let is_secondary = hit.kind == HitKind::SecondarySplash;
         self.behaviors
             .hit_history
-            .entry(target_unit_id)
+            .entry(target)
             .or_default()
             .entry(attacker_id)
             .or_default()
@@ -108,9 +112,11 @@ impl Simulation {
 
     /// Post-death tick hook: advances rolling hit-history ages by one logic
     /// step and drops entries expired past the maximum rolling window when no
-    /// unbounded `OnHitTargetDied` subscriber is active.
+    /// unbounded `OnHitTargetKilled` / `OnHitTargetDied` subscriber is active.
     pub(in crate::fight) fn step_behavior_hit_history(&mut self) {
-        if !self.behaviors.has_hook(HOOK_HIT_DEATH) || self.behaviors.hit_history.is_empty() {
+        if !self.behaviors.has_hook(HOOK_HIT_DEATH | HOOK_HIT_KILLED)
+            || self.behaviors.hit_history.is_empty()
+        {
             return;
         }
         let max_window = self.behaviors.hit_history_max_window_q32;

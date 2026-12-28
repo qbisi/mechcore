@@ -99,12 +99,162 @@
           ]
         }
       }
+    },
+    "anti_air_missile": {
+      "order": 10,
+      "unlock": {
+        "tech": "anti_air_missile"
+      },
+      "scheduling": {
+        "kind": "independent"
+      },
+      "topology": {
+        "layout": "single",
+        "indices": [
+          3
+        ]
+      },
+      "policy": {
+        "range_source": {
+          "kind": "main_plus_offset",
+          "offset": 0
+        }
+      },
+      "skill": {
+        "targeting": {
+          "targets": {
+            "ground": false,
+            "air": true
+          },
+          "range": 0,
+          "attack_half_angle": 360,
+          "lock_target": true,
+          "quick_switch_target": true
+        },
+        "cadence": {
+          "timing": {
+            "interval": 3
+          }
+        },
+        "delivery": {
+          "type": "projectile",
+          "release_interval": 1,
+          "speed": 150,
+          "interceptible": true,
+          "max_life": 168000
+        },
+        "impact": {
+          "splash_radius": 3
+        },
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {
+                "kind": "by_level",
+                "values": [
+                  2000,
+                  4000,
+                  6000,
+                  8000,
+                  10000,
+                  12000,
+                  14000,
+                  16000,
+                  18000
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    "secondary_armament": {
+      "order": 20,
+      "unlock": {
+        "tech": "secondary_armament"
+      },
+      "scheduling": {
+        "kind": "independent"
+      },
+      "topology": {
+        "layout": "standalone",
+        "indices": [
+          4,
+          5
+        ],
+        "per_skill": 1,
+        "rotation_speed": 90,
+        "arcs": [
+          {
+            "default": 315,
+            "left": 135,
+            "right": 45
+          },
+          {
+            "default": 45,
+            "left": 45,
+            "right": 135
+          }
+        ]
+      },
+      "policy": {
+        "range_source": {
+          "kind": "main_plus_offset",
+          "offset": 2
+        }
+      },
+      "skill": {
+        "targeting": {
+          "targets": {
+            "ground": true,
+            "air": false
+          },
+          "range": 2,
+          "attack_half_angle": 1,
+          "lock_target": true,
+          "quick_switch_target": true
+        },
+        "cadence": {
+          "timing": {
+            "interval": 4,
+            "interval_offset": 0.6
+          }
+        },
+        "delivery": {
+          "type": "projectile",
+          "speed": 300
+        },
+        "impact": {
+          "splash_radius": 3
+        },
+        "effects": {
+          "on_hit": [
+            {
+              "type": "damage",
+              "amount": {
+                "kind": "by_level",
+                "values": [
+                  2000,
+                  4000,
+                  6000,
+                  8000,
+                  10000,
+                  12000,
+                  14000,
+                  16000,
+                  18000
+                ]
+              }
+            }
+          ]
+        }
+      }
     }
   },
   "technologies": {
     "anti_air_missile": {
-      "supply": 100,
-      "deferred": true
+      "supply": 100
     },
     "doubleshot": {
       "supply": 150,
@@ -132,11 +282,19 @@
     "field_maintenance": {
       "supply": 200,
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.3},
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.3
+        },
         {
           "type": "behavior",
           "template": "auto_recovery",
-          "params": {"start_time": 0, "interval": 0.1, "life_rate": 0.0045, "underground_only": false}
+          "params": {
+            "start_time": 0,
+            "interval": 0.1,
+            "life_rate": 0.0045,
+            "underground_only": false
+          }
         }
       ]
     },
@@ -169,8 +327,7 @@
       ]
     },
     "secondary_armament": {
-      "supply": 300,
-      "deferred": true
+      "supply": 300
     }
   }
 }
