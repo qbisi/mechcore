@@ -53,92 +53,24 @@
           ]
         }
       }
-    },
-    "multi_control": {
-      "order": 10,
-      "unlock": {"tech": "multi_control"},
-      "scheduling": {"kind": "independent"},
-      "topology": {
-        "layout": "group",
-        "indices": [0, 1, 2, 3],
-        "per_skill": 1,
-        "fusillade": false,
-        "allow_same_target": true
-      },
-      "policy": {
-        "modifiers": "main_corrected",
-        "range_source": {"kind": "main_plus_offset", "offset": 10}
-      },
-      "skill": {
-        "targeting": {
-          "targets": {"ground": true, "air": false},
-          "range": 10,
-          "attack_half_angle": 360,
-          "lock_target": true,
-          "quick_switch_target": false
-        },
-        "cadence": {
-          "timing": {"interval": 0.3, "prepare": 0.3, "attack_point": 0.2, "cooling": 0.1}
-        },
-        "delivery": {
-          "type": "control_beam",
-          "warmup_attack_count": 2,
-          "warmup_damage_multiplier": 0.001,
-          "keeps_buffs": ["scorching_charge_rush", "combat_evolvement", "kinetic_charge", "chamber_compression"]
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {"kind": "rate_of_main", "rate": 1}
-            }
-          ]
-        }
-      }
     }
   },
   "technologies": {
     "barrier": {
       "supply": 400,
-      "effects": [
-        {
-          "type": "carried_shield",
-          "energy": [16000, 32000, 48000, 64000, 80000, 96000, 112000, 128000, 144000],
-          "radius": 50
-        }
-      ]
+      "deferred": true
     },
     "electromagnetic_interference": {
       "supply": 100,
-      "effects": [
-        {
-          "type": "buff_trigger",
-          "trigger": "on_hit",
-          "buff": {
-            "slug": "emp_hacker",
-            "duration": 1,
-            "debuff": true,
-            "disable_technology": true,
-            "clear_on_emp": true,
-            "move_speed_rate": -0.4
-          }
-        }
-      ]
+      "deferred": true
     },
     "enhanced_control": {
       "supply": 300,
-      "effects": [
-        {
-          "type": "combat_modifier",
-          "kind": "control_heal",
-          "recovery_rate": 1,
-          "skill_scope": "all_skills"
-        }
-      ]
+      "deferred": true
     },
     "multi_control": {
       "supply": 250,
-      "effects": [{"type": "stat_modifiers", "damage_reduce_rate_base": -0.83, "attack_range_add": -25}]
+      "deferred": true
     },
     "range_enhancement": {
       "supply": 300,

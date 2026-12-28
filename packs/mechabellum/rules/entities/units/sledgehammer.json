@@ -54,13 +54,7 @@
   "technologies": {
     "armor_enhancement": {
       "supply": 250,
-      "effects": [
-        {
-          "type": "stat_modifiers",
-          "max_life_rate": 0.35,
-          "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]
-        }
-      ]
+      "deferred": true
     },
     "armor_piercing_bullets": {
       "supply": 150,
@@ -68,39 +62,15 @@
     },
     "damage_sharing": {
       "supply": 200,
-      "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 1.2},
-        {
-          "type": "linked_group",
-          "purpose": "damage_sharing",
-          "share_distance": 25,
-          "skill_scope": "main"
-        }
-      ]
+      "deferred": true
     },
     "electromagnetic_shot": {
       "supply": 350,
-      "effects": [
-        {
-          "type": "buff_trigger",
-          "trigger": "on_hit",
-          "buff": {
-            "slug": "emp_sledgehammer",
-            "duration": 5.3,
-            "debuff": true,
-            "disable_technology": true,
-            "clear_on_emp": true,
-            "move_speed_rate": -0.4
-          }
-        }
-      ]
+      "deferred": true
     },
     "field_maintenance": {
       "supply": 200,
-      "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.3},
-        {"type": "behavior", "template": "auto_recovery", "priority": "tech"}
-      ]
+      "deferred": true
     },
     "mechanical_rage": {
       "supply": 150,

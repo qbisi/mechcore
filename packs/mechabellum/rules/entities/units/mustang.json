@@ -53,7 +53,7 @@
   "technologies": {
     "aerial_specialization": {
       "supply": 300,
-      "effects": [{"type": "targeting_rule", "air_score_offset": 30, "air_damage_rate": 0.9}]
+      "deferred": true
     },
     "armor_piercing_bullets": {
       "supply": 250,
@@ -61,15 +61,7 @@
     },
     "culling_rounds": {
       "supply": 250,
-      "effects": [
-        {"type": "stat_modifiers", "damage_rate": -0.35},
-        {
-          "type": "combat_modifier",
-          "kind": "execute",
-          "threshold": [320, 520, 720, 920, 1120, 1320, 1520, 1720, 1920],
-          "ignores_shield": true
-        }
-      ]
+      "deferred": true
     },
     "high_explosive_ammo": {
       "supply": 50,
@@ -77,24 +69,7 @@
     },
     "missile_interceptor": {
       "supply": 200,
-      "effects": [
-        {
-          "type": "intercept_missile",
-          "attack": 21067,
-          "range_min": 25,
-          "range_max": 150,
-          "prepare_time": 0.2,
-          "interval": 0.4,
-          "cooling_time": 0,
-          "rise_interval": 0.1,
-          "decline": 0.08,
-          "lower_limit": 0.4,
-          "rise": 0.001,
-          "probability": 1,
-          "weapon_count": 1,
-          "preemptive": true
-        }
-      ]
+      "deferred": true
     },
     "range_enhancement": {
       "supply": 300,

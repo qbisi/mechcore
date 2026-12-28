@@ -7,12 +7,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
-use serde_json::Value;
 
-use crate::behaviors::FsmMachineSpec;
 use crate::economy::RoundSupply;
 use crate::layout::Position;
-use crate::skills::{ProductionLevel, SkillSlotRole, SkillSlotSpec, is_valid_skill_slug};
+use crate::skills::{SkillSlotRole, SkillSlotSpec, is_valid_skill_slug};
 use crate::targets::{Category, UnitSize};
 
 /// Current supported `ModPack` rules schema version.
@@ -68,24 +66,12 @@ fn is_one_u32(v: &u32) -> bool {
     *v == 1
 }
 
-#[allow(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde skip_serializing_if requires &T"
-)]
-fn is_one_f64(v: &f64) -> bool {
-    (*v - 1.0).abs() == 0.0
-}
-
 const fn default_true() -> bool {
     true
 }
 
 const fn default_one_u32() -> u32 {
     1
-}
-
-const fn default_one_f64() -> f64 {
-    1.0
 }
 
 const fn default_schema_version() -> u32 {
@@ -227,9 +213,6 @@ pub struct PackRules {
     pub maps: BTreeMap<String, MapSpec>,
     #[serde(default)]
     pub modes: BTreeMap<String, ModeRulesSpec>,
-    /// Shared parameterized `behaviors_v2` templates (`rules/behaviors/<id>.json`).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub behaviors: BTreeMap<String, FsmMachineSpec>,
 }
 
 impl PackRules {
@@ -254,13 +237,6 @@ impl PackRules {
                 .then(|| self.modes.values().next())
                 .flatten()
         })
-    }
-
-    /// Returns `true` if any shared behavior template or unit private behavior
-    /// is declared in these rules.
-    #[must_use]
-    pub fn has_behaviors(&self) -> bool {
-        !self.behaviors.is_empty() || self.units.values().any(|u| !u.behaviors.is_empty())
     }
 
     /// Returns the effective player territories for `map` (per-map override if
@@ -373,14 +349,11 @@ impl PackRules {
             validate_finite_f64("unit.collision_radius", unit.collision_radius)?;
             validate_finite_f64("unit.move_speed", unit.move_speed)?;
             validate_finite_f64("unit.rotate_speed", unit.rotate_speed)?;
-            for (tech_slug, tech) in &unit.technologies {
+            for tech_slug in unit.technologies.keys() {
                 if !is_valid_skill_slug(tech_slug) {
                     return Err(format!(
                         "unit {slug:?} declares invalid technology slug {tech_slug:?}"
                     ));
-                }
-                for effect in &tech.effects {
-                    effect.validate(self, &format!("unit {slug}.{tech_slug}"))?;
                 }
             }
         }
@@ -450,9 +423,6 @@ impl PackRules {
             if let Some(filter) = &equip.filter {
                 filter.validate(self, &format!("equipment {slug}"))?;
             }
-            for effect in &equip.effects {
-                effect.validate(self, &format!("equipment {slug}"))?;
-            }
         }
 
         for (slug, spec) in &self.specialists {
@@ -461,9 +431,6 @@ impl PackRules {
             }
             if let Some(filter) = &spec.filter {
                 filter.validate(self, &format!("specialist {slug}"))?;
-            }
-            for effect in &spec.effects {
-                effect.validate(self, &format!("specialist {slug}"))?;
             }
         }
 
@@ -488,9 +455,6 @@ impl PackRules {
             if let Some(filter) = &action.filter {
                 filter.validate(self, &format!("facility_action {slug}"))?;
             }
-            for effect in &action.effects {
-                effect.validate(self, &format!("facility_action {slug}"))?;
-            }
         }
 
         for (slug, upgrade) in &self.facility_upgrades {
@@ -510,9 +474,6 @@ impl PackRules {
                 return Err(format!(
                     "facility upgrade {slug:?} grants_power {power:?} does not exist"
                 ));
-            }
-            for effect in &upgrade.effects {
-                effect.validate(self, &format!("facility_upgrade {slug}"))?;
             }
         }
 
@@ -603,7 +564,7 @@ impl PackRules {
 
     /// Collects every distinct buff slug declared anywhere in these rules
     /// (world tower levels, inline unit/fortification skills, contraption
-    /// missiles, powers, effects, and inline FSM self-buffs).
+    /// missiles, and powers).
     #[must_use]
     pub fn collect_all_buff_slugs(&self) -> BTreeSet<String> {
         let mut slugs = BTreeSet::new();
@@ -626,14 +587,6 @@ impl PackRules {
                     }
                 }
             }
-            for tech in unit.technologies.values() {
-                record_effect_buff_slugs(&tech.effects, &mut slugs);
-            }
-            for machine in &unit.behaviors {
-                for b in machine.all_self_buffs() {
-                    slugs.insert(b.slug.clone());
-                }
-            }
         }
         for structure in self.structures.values() {
             if let StructureSpec::Fortification { skill_slots, .. } = structure {
@@ -651,18 +604,6 @@ impl PackRules {
                 slugs.insert(b.slug.clone());
             }
         }
-        for equip in self.equipments.values() {
-            record_effect_buff_slugs(&equip.effects, &mut slugs);
-        }
-        for spec in self.specialists.values() {
-            record_effect_buff_slugs(&spec.effects, &mut slugs);
-        }
-        for action in self.facility_actions.values() {
-            record_effect_buff_slugs(&action.effects, &mut slugs);
-        }
-        for upgrade in self.facility_upgrades.values() {
-            record_effect_buff_slugs(&upgrade.effects, &mut slugs);
-        }
         for power in self.powers.values() {
             match &power.effect {
                 PowerEffectSpec::Damage { buff: Some(b), .. }
@@ -671,11 +612,6 @@ impl PackRules {
                     slugs.insert(b.slug.clone());
                 }
                 _ => {}
-            }
-        }
-        for machine in self.behaviors.values() {
-            for b in machine.all_self_buffs() {
-                slugs.insert(b.slug.clone());
             }
         }
         slugs
@@ -695,14 +631,6 @@ impl PackRules {
                     }
                 }
             }
-            for tech in unit.technologies.values() {
-                record_effect_emp_slugs(&tech.effects, &mut slugs);
-            }
-            for machine in &unit.behaviors {
-                for b in machine.all_self_buffs() {
-                    record_emp_buff(b, &mut slugs);
-                }
-            }
         }
         for structure in self.structures.values() {
             if let StructureSpec::Fortification { skill_slots, .. } = structure {
@@ -720,18 +648,6 @@ impl PackRules {
                 record_emp_buff(b, &mut slugs);
             }
         }
-        for equip in self.equipments.values() {
-            record_effect_emp_slugs(&equip.effects, &mut slugs);
-        }
-        for spec in self.specialists.values() {
-            record_effect_emp_slugs(&spec.effects, &mut slugs);
-        }
-        for action in self.facility_actions.values() {
-            record_effect_emp_slugs(&action.effects, &mut slugs);
-        }
-        for upgrade in self.facility_upgrades.values() {
-            record_effect_emp_slugs(&upgrade.effects, &mut slugs);
-        }
         for power in self.powers.values() {
             match &power.effect {
                 PowerEffectSpec::Damage { buff: Some(b), .. }
@@ -740,92 +656,13 @@ impl PackRules {
                 _ => {}
             }
         }
-        for machine in self.behaviors.values() {
-            for b in machine.all_self_buffs() {
-                record_emp_buff(b, &mut slugs);
-            }
-        }
         slugs
-    }
-}
-
-fn record_effect_buff_slugs(effects: &[Effect], slugs: &mut BTreeSet<String>) {
-    for effect in effects {
-        match effect {
-            Effect::BuffTrigger(bt) => {
-                slugs.insert(bt.buff.slug.clone());
-                if let Some(t) = &bt.hit_terrain
-                    && let Some(b) = &t.buff
-                {
-                    slugs.insert(b.slug.clone());
-                }
-            }
-            Effect::BuffImmunity(bi) => {
-                for s in &bi.ignored_buffs {
-                    slugs.insert(s.clone());
-                }
-            }
-            Effect::CombatModifier(CombatModifierEffect::SecondarySplash {
-                buff: Some(b), ..
-            }) => {
-                slugs.insert(b.slug.clone());
-            }
-            Effect::CombatModifier(CombatModifierEffect::HitTerrain { terrain }) => {
-                if let Some(b) = &terrain.buff {
-                    slugs.insert(b.slug.clone());
-                }
-            }
-            Effect::Behavior(beh) => {
-                if let Some(terrain_val) = beh.params.get("terrain")
-                    && let Some(buff_slug) = terrain_val
-                        .get("buff")
-                        .and_then(|b| b.get("slug"))
-                        .and_then(Value::as_str)
-                {
-                    slugs.insert(buff_slug.to_owned());
-                }
-            }
-            _ => {}
-        }
     }
 }
 
 fn record_emp_buff(b: &BuffSpec, slugs: &mut BTreeSet<String>) {
     if b.disable_technology {
         slugs.insert(b.slug.clone());
-    }
-}
-
-fn record_effect_emp_slugs(effects: &[Effect], slugs: &mut BTreeSet<String>) {
-    for effect in effects {
-        match effect {
-            Effect::BuffTrigger(bt) => {
-                record_emp_buff(&bt.buff, slugs);
-                if let Some(t) = &bt.hit_terrain
-                    && let Some(b) = &t.buff
-                {
-                    record_emp_buff(b, slugs);
-                }
-            }
-            Effect::CombatModifier(CombatModifierEffect::SecondarySplash {
-                buff: Some(b), ..
-            }) => record_emp_buff(b, slugs),
-            Effect::CombatModifier(CombatModifierEffect::HitTerrain { terrain }) => {
-                if let Some(b) = &terrain.buff {
-                    record_emp_buff(b, slugs);
-                }
-            }
-            Effect::Behavior(beh) => {
-                if let Some(terrain_val) = beh.params.get("terrain")
-                    && let Some(buff_val) = terrain_val.get("buff")
-                    && buff_val.get("disable_technology").and_then(Value::as_bool) == Some(true)
-                    && let Some(slug) = buff_val.get("slug").and_then(Value::as_str)
-                {
-                    slugs.insert(slug.to_owned());
-                }
-            }
-            _ => {}
-        }
     }
 }
 
@@ -1108,8 +945,6 @@ pub struct UnitSpec {
     pub skill_slots: BTreeMap<String, SkillSlotSpec>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub technologies: BTreeMap<String, TechSpec>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub behaviors: Vec<FsmMachineSpec>,
 }
 
 impl UnitSpec {
@@ -1129,6 +964,8 @@ pub struct TechSpec {
     pub supply: i32,
     #[serde(default, skip_serializing_if = "is_false")]
     pub emp_immune: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub deferred: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<Effect>,
 }
@@ -1320,7 +1157,7 @@ impl ContraptionSpec {
 }
 
 // ============================================================================
-// 4 Shared Specs: UnitFilter, BuffSpec, TerrainSpec, ProductionSpec
+// Shared Specs: UnitFilter, BuffSpec, TerrainKind
 // ============================================================================
 
 /// Semantic unit target filter replacing numeric target class codes.
@@ -1492,8 +1329,8 @@ impl<'de> Deserialize<'de> for BuffDuration {
     }
 }
 
-/// Unified decimal buff/debuff specification shared across skills, effects,
-/// powers, contraptions, and `behaviors_v2`.
+/// Unified decimal buff/debuff specification shared across skills, powers, and
+/// contraptions.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(
@@ -1592,74 +1429,8 @@ pub enum TerrainKind {
     Sandstorm,
 }
 
-/// Unified battlefield terrain specification.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TerrainSpec {
-    pub kind: TerrainKind,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub radius: Option<ScalarOrByLevel<f64>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub life_time: Option<ScalarOrByLevel<f64>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fire_life_time: Option<f64>,
-    #[serde(default = "default_one_u32", skip_serializing_if = "is_one_u32")]
-    pub rounds: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reduce_damage_from_remote: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub buff: Option<BuffSpec>,
-}
-
-impl TerrainSpec {
-    pub(crate) fn validate(&self, who: &str) -> Result<(), String> {
-        if let Some(b) = &self.buff {
-            b.validate(who)?;
-        }
-        Ok(())
-    }
-}
-
-/// Spawn offset in right/forward (`x`, `z`) metres for `ProductionSpec`.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProductionOffsetXZ {
-    pub x: f64,
-    pub z: f64,
-}
-
-/// Unified unit production / summon specification.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProductionSpec {
-    pub unit: String,
-    pub level: ProductionLevel,
-    pub max_batch: u32,
-    pub max_alive: u32,
-    pub per_time: u32,
-    pub appear: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub start_time: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub interval: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub produce_time: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub frame: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub offsets: Vec<ProductionOffsetXZ>,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub inherit_technology: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unit_life_rate: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unit_damage_rate: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub summon_time: Option<f64>,
-}
-
 // ============================================================================
-// 13 Unified Effect Primitives
+// Unified Effect Primitives
 // ============================================================================
 
 /// Which skill channel(s) an effect applies to.
@@ -1670,14 +1441,6 @@ pub enum EffectSkillScope {
     Main,
     AllSkills,
     Extra,
-}
-
-#[allow(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde skip_serializing_if requires &T"
-)]
-fn is_default_skill_scope(v: &EffectSkillScope) -> bool {
-    *v == EffectSkillScope::Main
 }
 
 /// Target ownership scope for `stat_modifiers`.
@@ -1730,13 +1493,9 @@ pub struct StatModifiersEffect {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub move_speed_add: Option<ScalarOrByLevel<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub armor_add: Option<ScalarOrByLevel<i64>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exp_rate: Option<ScalarOrByLevel<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damage_rate: Option<ScalarOrByLevel<f64>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub damage_reduce_rate_base: Option<ScalarOrByLevel<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damage_per_kill_rate: Option<ScalarOrByLevel<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1744,289 +1503,15 @@ pub struct StatModifiersEffect {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attack_range_rate: Option<ScalarOrByLevel<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub min_attack_range_add: Option<ScalarOrByLevel<f64>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attack_interval_add: Option<ScalarOrByLevel<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attack_interval_rate: Option<ScalarOrByLevel<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub splash_range_add: Option<ScalarOrByLevel<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub projectile_count_add: Option<ScalarOrByLevel<i64>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub projectile_release_interval_add: Option<ScalarOrByLevel<f64>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub projectile_scatter_radius_add: Option<ScalarOrByLevel<f64>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub projectile_speed_add: Option<ScalarOrByLevel<f64>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub projectile_life_rate: Option<ScalarOrByLevel<f64>>,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub inverse_lock_target: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shield_energy_rate: Option<ScalarOrByLevel<f64>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mine_damage_rate: Option<ScalarOrByLevel<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flank_travel_time_rate: Option<ScalarOrByLevel<f64>>,
-}
-
-/// Targeting priority rule (`type: "targeting_rule"`).
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TargetingRuleEffect {
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub invert_air_attack: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub keep_air_attack: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub air_score_offset: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ground_score_offset: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub air_damage_rate: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ground_damage_rate: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub priority: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub skill_scope: Option<EffectSkillScope>,
-}
-
-/// Trigger mode for `buff_trigger`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BuffTriggerMode {
-    OnHit,
-    Cycle,
-    Around,
-    OnBeHit,
-    OnDamaged,
-}
-
-/// Cycle / aura query parameters for `buff_trigger`.
-///
-/// Omitting `domain` matches both ground and air units.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct BuffTriggerCycle {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub range: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub delay: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub interval: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub domain: Option<UnitDomain>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub attack_kind: Option<AttackKind>,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub include_target_radius: bool,
-}
-
-impl BuffTriggerCycle {
-    /// Returns `true` when all cycle parameters are absent/default.
-    #[must_use]
-    pub const fn is_empty(&self) -> bool {
-        self.range.is_none()
-            && self.delay.is_none()
-            && self.interval.is_none()
-            && self.domain.is_none()
-            && self.attack_kind.is_none()
-            && !self.include_target_radius
-    }
-}
-
-/// Buff trigger effect (`type: "buff_trigger"`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct BuffTriggerEffect {
-    pub trigger: BuffTriggerMode,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub targets: Vec<String>,
-    #[serde(default = "default_one_f64", skip_serializing_if = "is_one_f64")]
-    pub probability: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cycle: Option<BuffTriggerCycle>,
-    pub buff: BuffSpec,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hit_terrain: Option<TerrainSpec>,
-}
-
-/// Buff & control immunity effect (`type: "buff_immunity"`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct BuffImmunityEffect {
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub permanent: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub ignored_buffs: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub ignored_effect_kinds: Vec<String>,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub ignore_control_beam: bool,
-}
-
-/// Production trigger mode for `production`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProductionTrigger {
-    Periodic,
-    OnEmerge,
-    OnDeath,
-}
-
-/// Unit production / summon effect (`type: "production"`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProductionEffect {
-    pub trigger: ProductionTrigger,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub spec: Option<ProductionSpec>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unit: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub count: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub level: Option<ProductionLevel>,
-}
-
-/// Unit-mounted missile interception effect (`type: "intercept_missile"`).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct InterceptMissileEffect {
-    pub attack: i64,
-    pub range_min: f64,
-    pub range_max: f64,
-    pub prepare_time: f64,
-    pub interval: f64,
-    pub cooling_time: f64,
-    pub rise_interval: f64,
-    pub decline: f64,
-    pub lower_limit: f64,
-    pub rise: f64,
-    pub probability: f64,
-    pub weapon_count: u32,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub preemptive: bool,
-}
-
-/// Combat hook modifiers (`type: "combat_modifier"`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum CombatModifierEffect {
-    Lifesteal {
-        multiplier: f64,
-        #[serde(default, skip_serializing_if = "is_default_skill_scope")]
-        skill_scope: EffectSkillScope,
-    },
-    Execute {
-        threshold: ScalarOrByLevel<f64>,
-        #[serde(default, skip_serializing_if = "is_false")]
-        ignores_shield: bool,
-    },
-    PercentTargetLife {
-        rate: f64,
-        #[serde(default, skip_serializing_if = "is_default_skill_scope")]
-        skill_scope: EffectSkillScope,
-    },
-    ChainHit {
-        count: u32,
-        damage_rate: f64,
-        delay: f64,
-        select_range: f64,
-        preferred_range: f64,
-        #[serde(default, skip_serializing_if = "is_default_skill_scope")]
-        skill_scope: EffectSkillScope,
-    },
-    SecondarySplash {
-        damage: i64,
-        radius: f64,
-        #[serde(default, skip_serializing_if = "is_false")]
-        hits_main_target: bool,
-        #[serde(default, skip_serializing_if = "is_false")]
-        buffed: bool,
-        #[serde(default, skip_serializing_if = "is_false")]
-        disables_technology: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        buff: Option<BuffSpec>,
-    },
-    HitTerrain {
-        terrain: TerrainSpec,
-    },
-    ControlHeal {
-        recovery_rate: f64,
-        #[serde(default, skip_serializing_if = "is_default_skill_scope")]
-        skill_scope: EffectSkillScope,
-    },
-    SweepOverride {
-        slot: String,
-        #[serde(default, skip_serializing_if = "is_zero_f64")]
-        width_delta: f64,
-        #[serde(default, skip_serializing_if = "is_zero_f64")]
-        length_delta: f64,
-        #[serde(default, skip_serializing_if = "is_false")]
-        perpendicular: bool,
-        #[serde(default, skip_serializing_if = "is_false")]
-        reverse: bool,
-        #[serde(default, skip_serializing_if = "is_false")]
-        fixed_direction: bool,
-    },
-    RvoFormation {
-        move_radius: f64,
-        near_target_threshold: f64,
-    },
-}
-
-/// Linked-group purpose (`damage_sharing` or `damage_scaling`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LinkedGroupPurpose {
-    DamageSharing,
-    DamageScaling,
-}
-
-/// Linked squad/unit group effect (`type: "linked_group"`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LinkedGroupEffect {
-    pub purpose: LinkedGroupPurpose,
-    pub share_distance: ScalarOrByLevel<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub damage_rate: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_count: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub skill_scope: Option<EffectSkillScope>,
-}
-
-/// Optional rebirth follow/re-formation parameters.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RebirthFollowSpec {
-    pub follow_rate: f64,
-    pub follow_rotate_rate: f64,
-    pub follow_start_offset_range: [f64; 3],
-    pub interval_from_center_z: f64,
-    pub interval_x: f64,
-    pub interval_z: f64,
-    pub per_r: f64,
-    pub random_offset_range: [f64; 3],
-    pub speed_in_transfer: f64,
-    pub transfer_distance_min: f64,
-}
-
-/// Rebirth effect (`type: "rebirth"`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RebirthEffect {
-    pub unit: String,
-    pub unit_count: u32,
-    pub count: u32,
-    pub cost_time: f64,
-    pub rebirthing_time: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub follow: Option<RebirthFollowSpec>,
 }
 
 /// Deployment & global identity trait (`type: "deployment_trait"`).
@@ -2035,27 +1520,6 @@ pub struct RebirthEffect {
 pub enum DeploymentTraitKind {
     FreeRedeploy,
     ImportantUnit,
-}
-
-/// Priority tier when multiple `Effect::Behavior` bind the same template.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BehaviorPriority {
-    Tech,
-    Equipment,
-}
-
-/// Parameterized `behaviors_v2` template binding (`type: "behavior"`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct BehaviorEffect {
-    pub template: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub priority: Option<BehaviorPriority>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub skill_scope: Option<EffectSkillScope>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub params: BTreeMap<String, Value>,
 }
 
 /// Unified orthogonal combat & deployment effect primitive (`skills.md`).
@@ -2067,90 +1531,10 @@ pub struct BehaviorEffect {
 )]
 pub enum Effect {
     StatModifiers(StatModifiersEffect),
-    TargetingRule(TargetingRuleEffect),
-    BuffTrigger(BuffTriggerEffect),
-    BuffImmunity(BuffImmunityEffect),
-    PersonalShield {
-        #[serde(default = "default_one_f64", skip_serializing_if = "is_one_f64")]
-        life_rate: f64,
-    },
-    CarriedShield {
-        energy: ScalarOrByLevel<i64>,
-        radius: ScalarOrByLevel<f64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        recover_time: Option<f64>,
-    },
-    Production(ProductionEffect),
-    InterceptMissile(InterceptMissileEffect),
-    CombatModifier(CombatModifierEffect),
-    LinkedGroup(LinkedGroupEffect),
-    Rebirth(RebirthEffect),
     DeploymentTrait {
         #[serde(rename = "trait")]
         trait_kind: DeploymentTraitKind,
     },
-    Behavior(BehaviorEffect),
-}
-
-impl Effect {
-    fn validate(&self, rules: &PackRules, who: &str) -> Result<(), String> {
-        match self {
-            Self::BuffTrigger(bt) => {
-                bt.buff.validate(who)?;
-                if let Some(t) = &bt.hit_terrain {
-                    t.validate(who)?;
-                }
-            }
-            Self::Production(prod) => match prod.trigger {
-                ProductionTrigger::Periodic | ProductionTrigger::OnEmerge => {
-                    let spec = prod.spec.as_ref().ok_or_else(|| {
-                        format!("{who}: periodic/on_emerge production requires `spec`")
-                    })?;
-                    if !rules.units.contains_key(&spec.unit) {
-                        return Err(format!(
-                            "{who}: production references unknown unit {:?}",
-                            spec.unit
-                        ));
-                    }
-                }
-                ProductionTrigger::OnDeath => {
-                    let unit = prod
-                        .unit
-                        .as_deref()
-                        .ok_or_else(|| format!("{who}: on_death production requires `unit`"))?;
-                    if !rules.units.contains_key(unit) {
-                        return Err(format!(
-                            "{who}: on_death production references unknown unit {unit:?}"
-                        ));
-                    }
-                }
-            },
-            Self::Rebirth(reb) => {
-                if !rules.units.contains_key(&reb.unit) {
-                    return Err(format!(
-                        "{who}: rebirth references unknown unit {:?}",
-                        reb.unit
-                    ));
-                }
-            }
-            Self::CombatModifier(CombatModifierEffect::SecondarySplash {
-                buff: Some(b), ..
-            }) => {
-                b.validate(who)?;
-            }
-            Self::CombatModifier(CombatModifierEffect::HitTerrain { terrain }) => {
-                terrain.validate(who)?;
-            }
-            Self::Behavior(beh) if !rules.behaviors.contains_key(&beh.template) => {
-                return Err(format!(
-                    "{who}: behavior references unknown template {:?}",
-                    beh.template
-                ));
-            }
-            _ => {}
-        }
-        Ok(())
-    }
 }
 
 // ============================================================================
@@ -2174,7 +1558,9 @@ pub struct EquipmentSpec {
     pub card: Option<CardEconomy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter: Option<UnitFilter>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub deferred: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<Effect>,
 }
 
@@ -2232,6 +1618,8 @@ pub struct SpecialistSpec {
     pub economy: Option<SpecialistEconomySpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter: Option<UnitFilter>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub deferred: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<Effect>,
 }

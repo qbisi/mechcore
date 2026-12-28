@@ -385,52 +385,13 @@ fn reject_non_self_scope_and_condition(
 }
 
 fn reject_deferred_stat_fields(effect: &StatModifiersEffect) -> std::result::Result<(), String> {
-    let rejected = [
-        (
-            effect
-                .skill_scope
-                .is_some_and(|scope| scope != EffectSkillScope::Main),
-            "extra-skill stat modifiers are not enabled in this simulator stage",
-        ),
-        (
-            effect.inverse_lock_target,
-            "target lock inversion is not enabled in this simulator stage",
-        ),
-        (
-            effect.armor_add.is_some(),
-            "flat armor damage reduction is not enabled in this simulator stage",
-        ),
-        (
-            effect.damage_reduce_rate_base.is_some(),
-            "base damage reduction rate is not enabled in this simulator stage",
-        ),
-        (
-            effect.min_attack_range_add.is_some(),
-            "minimum attack range modification is not enabled in this simulator stage",
-        ),
-        (
-            effect.projectile_count_add.is_some()
-                || effect.projectile_release_interval_add.is_some()
-                || effect.projectile_scatter_radius_add.is_some(),
-            "projectile burst modification is not enabled in this simulator stage",
-        ),
-        (
-            effect.projectile_speed_add.is_some(),
-            "projectile speed modification is not enabled in this simulator stage",
-        ),
-        (
-            effect.shield_energy_rate.is_some(),
-            "shield energy rate modification is not enabled in this simulator stage",
-        ),
-        (
-            effect.mine_damage_rate.is_some(),
-            "mine damage rate modification is not enabled in this simulator stage",
-        ),
-    ];
-    for (present, reason) in rejected {
-        if present {
-            return Err(reason.to_owned());
-        }
+    if effect
+        .skill_scope
+        .is_some_and(|scope| scope != EffectSkillScope::Main)
+    {
+        return Err(
+            "extra-skill stat modifiers are not enabled in this simulator stage".to_owned(),
+        );
     }
     Ok(())
 }

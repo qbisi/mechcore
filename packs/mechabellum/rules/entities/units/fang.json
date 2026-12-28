@@ -57,34 +57,11 @@
     },
     "grenade_launcher": {
       "supply": 100,
-      "effects": [
-        {
-          "type": "stat_modifiers",
-          "attack_range_add": 10,
-          "splash_range_add": 7,
-          "projectile_speed_add": -140
-        },
-        {"type": "targeting_rule", "invert_air_attack": true, "skill_scope": "all_skills"}
-      ]
+      "deferred": true
     },
     "ignite": {
       "supply": 100,
-      "effects": [
-        {
-          "type": "buff_trigger",
-          "trigger": "on_hit",
-          "probability": 0.14,
-          "buff": {
-            "slug": "ignite_burn",
-            "duration": 2,
-            "step_time": 0.5,
-            "debuff": true,
-            "disable_recover": true,
-            "clear_on_emp": true,
-            "life_change_rate": -0.03
-          }
-        }
-      ]
+      "deferred": true
     },
     "mechanical_rage": {
       "supply": 250,
@@ -92,7 +69,7 @@
     },
     "portable_shield": {
       "supply": 450,
-      "effects": [{"type": "personal_shield", "life_rate": 1}]
+      "deferred": true
     },
     "range_enhancement": {
       "supply": 300,

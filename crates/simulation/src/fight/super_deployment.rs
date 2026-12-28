@@ -265,6 +265,7 @@ mod tests {
                         non_unit: true,
                         ..mechcore_document::pack_rules::UnitFilter::default()
                     }),
+                    deferred: false,
                     effects: vec![mechcore_document::pack_rules::Effect::StatModifiers(
                         mechcore_document::pack_rules::StatModifiersEffect {
                             flank_travel_time_rate: Some(

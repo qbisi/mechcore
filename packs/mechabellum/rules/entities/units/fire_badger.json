@@ -50,102 +50,24 @@
           ]
         }
       }
-    },
-    "scorching_charge": {
-      "order": 10,
-      "unlock": {"tech": "scorching_charge"},
-      "initial_state": "locked",
-      "scheduling": {"kind": "fsm_controlled"},
-      "topology": {
-        "layout": "single",
-        "indices": [0]
-      },
-      "policy": {"modifiers": "main_corrected_shared"},
-      "skill": {
-        "targeting": {
-          "targets": {"ground": true, "air": false},
-          "range": 1,
-          "attack_half_angle": 360,
-          "lock_target": false,
-          "quick_switch_target": false,
-          "melee": true,
-          "extra_shield_range": 5
-        },
-        "cadence": {
-          "timing": {}
-        },
-        "delivery": {"type": "instant"},
-        "impact": {"splash_radius": 40},
-        "effects": {
-          "on_cast": [
-            {
-              "type": "self_destruct",
-              "explosion": {
-                "attack_base": 27,
-                "amount": {"kind": "owner_stat", "basis": "current_life", "multiplier": 1},
-                "friendly_fire": true,
-                "dead_fire": {"life_time": 7, "radius": 40}
-              }
-            }
-          ]
-        }
-      }
     }
   },
   "technologies": {
     "counter_fire": {
       "supply": 200,
-      "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.5},
-        {
-          "type": "buff_trigger",
-          "trigger": "on_damaged",
-          "targets": ["self"],
-          "buff": {
-            "slug": "counter_fire_buff",
-            "duration": 20,
-            "clear_on_emp": true,
-            "attack_range_value": 70
-          }
-        }
-      ]
+      "deferred": true
     },
     "field_maintenance": {
       "supply": 150,
-      "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.3},
-        {"type": "behavior", "template": "auto_recovery", "priority": "tech"}
-      ]
+      "deferred": true
     },
     "ignite": {
       "supply": 100,
-      "effects": [
-        {
-          "type": "buff_trigger",
-          "trigger": "on_hit",
-          "probability": 0.7,
-          "buff": {
-            "slug": "ignite_burn",
-            "duration": 2,
-            "step_time": 0.5,
-            "debuff": true,
-            "disable_recover": true,
-            "clear_on_emp": true,
-            "life_change_rate": -0.03
-          }
-        }
-      ]
+      "deferred": true
     },
     "napalm": {
       "supply": 250,
-      "effects": [
-        {"type": "stat_modifiers", "max_life_rate": -0.3},
-        {
-          "type": "combat_modifier",
-          "kind": "hit_terrain",
-          "terrain": {"kind": "fire", "radius": 12, "life_time": 8}
-        }
-      ]
+      "deferred": true
     },
     "range_enhancement": {
       "supply": 300,
@@ -153,55 +75,11 @@
     },
     "scorching_charge": {
       "supply": 200,
-      "effects": [{"type": "stat_modifiers", "max_life_rate": 0.8}]
+      "deferred": true
     },
     "scorching_fire": {
       "supply": 300,
       "effects": [{"type": "stat_modifiers", "damage_rate": 0.85}]
     }
-  },
-  "behaviors": [
-    {
-      "id": "life_preemptive",
-      "bind": {"kind": "slot", "slot": "scorching_charge"},
-      "initial": "dormant",
-      "states": [{"name": "dormant"}, {"name": "active"}],
-      "transitions": [
-        {
-          "on": "preemptive_check",
-          "from": ["dormant"],
-          "guard": {
-            "op": "all",
-            "guards": [
-              {"op": "alive"},
-              {
-                "op": "not",
-                "guard": {"op": "has_permanent_preemption"}
-              },
-              {"op": "tech_enabled"},
-              {"op": "trunc_life_ratio_le", "ratio": 0.5}
-            ]
-          },
-          "to": "active",
-          "actions": [
-            {"op": "try_preempt", "kind": "permanent"},
-            {"op": "clear_command"},
-            {"op": "set_motion_driver", "slot": "bound"},
-            {"op": "reset_slot", "slot": "bound"},
-            {"op": "enter_motion_idle"},
-            {
-              "op": "apply_self_buff",
-              "buff": {
-                "slug": "scorching_charge_rush",
-                "duration": "permanent",
-                "step_time": 0.5,
-                "invincible": true,
-                "move_speed_value": 60
-              }
-            }
-          ]
-        }
-      ]
-    }
-  ]
+  }
 }

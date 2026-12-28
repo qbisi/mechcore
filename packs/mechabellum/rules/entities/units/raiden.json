@@ -52,75 +52,28 @@
           ]
         }
       }
-    },
-    "fork": {
-      "order": 10,
-      "unlock": {"tech": "fork"},
-      "scheduling": {"kind": "join_group", "target_slot": "main"},
-      "topology": {
-        "layout": "group",
-        "indices": [3, 4],
-        "per_skill": 1,
-        "fusillade": true,
-        "allow_same_target": false,
-        "fixed_to_body": true
-      },
-      "overrides": {"range_offset": 10, "attack_half_angle": 360}
     }
   },
   "technologies": {
     "chain": {
       "supply": 200,
-      "effects": [
-        {"type": "stat_modifiers", "attack_range_add": -20},
-        {
-          "type": "combat_modifier",
-          "kind": "chain_hit",
-          "count": 1,
-          "damage_rate": 0.35,
-          "delay": 0.2,
-          "select_range": 60,
-          "preferred_range": 25,
-          "skill_scope": "main"
-        }
-      ]
+      "deferred": true
     },
     "electromagnetic_shot": {
       "supply": 300,
-      "effects": [
-        {
-          "type": "buff_trigger",
-          "trigger": "on_hit",
-          "buff": {
-            "slug": "emp_raiden",
-            "duration": 5,
-            "debuff": true,
-            "disable_technology": true,
-            "clear_on_emp": true,
-            "move_speed_rate": -0.4
-          }
-        }
-      ]
+      "deferred": true
     },
     "energy_shield": {
       "supply": 150,
-      "effects": [{"type": "personal_shield", "life_rate": 1}]
+      "deferred": true
     },
     "fork": {
       "supply": 250,
-      "effects": [{"type": "stat_modifiers", "attack_range_add": -10}]
+      "deferred": true
     },
     "ionization": {
       "supply": 100,
-      "effects": [
-        {"type": "stat_modifiers", "damage_rate": -0.7},
-        {
-          "type": "combat_modifier",
-          "kind": "percent_target_life",
-          "rate": 0.5,
-          "skill_scope": "all_skills"
-        }
-      ]
+      "deferred": true
     },
     "range_enhancement": {
       "supply": 300,

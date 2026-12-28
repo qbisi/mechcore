@@ -5,13 +5,13 @@
 本契约定义 [`ModPack` v2](pack.md) 中两套相互配合的战斗声明 Schema：
 
 1. **内联技能资产与槽位挂载（`skill_slots`）**：单位（`rules/entities/units/<unit>.json`）与防御建筑（`rules/entities/structures/<structure>.json`）通过 `skill_slots` 声明武器硬件拓扑、调度策略与内联 `skill` 投射管线；不再维护独立顶层 `skills.json` 分片。
-2. **统一效果原语（`effects: Effect[]`）与共享结构**：单位科技、装备、专精、设施行动与设施升级共享同一套正交的 `Effect` 联合类型与 4 项共享结构（`UnitFilter`、`BuffSpec`、`TerrainSpec`、`ProductionSpec`），彻底取代旧版按内部类名切分的 `effect.kind` 结构。
+2. **统一效果原语（`effects: Effect[]`）与共享结构**：单位科技、装备、专精、设施行动与设施升级共享同一套正交的 `Effect` 联合类型与共享结构（`UnitFilter`、`BuffSpec`、`TerrainKind`），彻底取代旧版按内部类名切分的 `effect.kind` 结构。
 
 与相邻契约的职责边界：
 
 - [`pack.md`](pack.md)：定义 `ModPack` v2 目录树、通用十进制向零截断量化规则、叠层合并与内容指纹；
 - [`unit.md`](unit.md)：定义单位、建筑与装置的底盘、编队、经济与宿主文件布局；
-- [`fsm.md`](fsm.md)：定义 `behaviors_v2` 参数化状态机模板与单位私有状态机如何通过槽位接口与 `Effect::behavior` 对接；
+- [`fsm.md`](fsm.md)：定义声明式行为扩展的契约定位与准入边界；
 - [`architecture.md`](../simulation/architecture.md)：定义单步阶段顺序、三通道属性求值、队伍随机流、抢占仲裁、伤害回调与死亡清理总顺序；
 - [`mcfr.md`](../mcfr/mcfr.md) 与 [`timeline.md`](../engine/timeline.md)：定义技能槽位与效果在录制与前端时间轴中的投影口径。
 
@@ -21,7 +21,7 @@
 
 ### 共享结构定义
 
-以下 4 项共享结构在技能副作用、统一 `Effect[]`、战术技能（`powers.json`）、装置与行为参数间完全复用：
+以下 3 项共享结构在技能副作用、统一 `Effect[]`、战术技能（`powers.json`）与装置间复用：
 
 #### 1. `UnitFilter`（单位目标过滤器）
 
@@ -37,7 +37,7 @@
 
 #### 2. `BuffSpec`（统一增益/减益定义）
 
-统一技能附带增益、科技/装备触发增益、战场技能增益、装置增益与状态机自施增益，全部时间与倍率采用可读十进制，以 `slug` 标识增益身份（零数字 `id`）：
+统一技能附带增益、战场技能增益与装置增益，全部时间与倍率采用可读十进制，以 `slug` 标识增益身份（零数字 `id`）：
 
 | 字段 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -56,33 +56,9 @@
 | `stacking` | `{ condition?, condition_param?, max_stacks?, reset_condition? }` | 省略 | 叠层配置（对象存在即启用叠层）：`condition` 取 `"periodic_step"` \| `"distance_moved"`，`reset_condition` 取 `"on_projectile_hit"`。 |
 | `on_death_summon` | `{ unit: "self" \| string }` | 省略 | 携带该增益的目标死亡时触发的衍生单位召唤。 |
 
-#### 3. `TerrainSpec`（战场地形规格）
+#### 3. `TerrainKind`（战场地形种类）
 
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `kind` | `"fire"` \| `"oil"` \| `"fog"` \| `"acid"` \| `"sandstorm"` | 地形种类。 |
-| `radius` | 小数（米）或按等级数组 | 作用半径；技能 `spawn_terrain` 中省略时沿用 `impact.splash_radius`。 |
-| `life_time` | 小数（秒）或按等级数组 | 持续时间（`fire` / `sandstorm` 等按秒存续地形）。 |
-| `fire_life_time` | 小数（秒） | 油污被点燃后的燃烧时长（`oil`）。 |
-| `rounds` | `u32` | 按回合存续地形的持续回合数（默认 `1`）。 |
-| `reduce_damage_from_remote` | 小数（倍率） | 沙雾对远程伤害的减免倍率。 |
-| `buff` | `BuffSpec` | 地形光环附带的持续增益/减益。 |
-
-#### 4. `ProductionSpec`（产兵与召唤规格）
-
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `unit` | `string` | 目标单位 `slug`。 |
-| `level` | `"parent"` \| `u32` | 产出单位等级（继承宿主等级或固定正整数等级）。 |
-| `max_batch`、`max_alive` | `u32` | 总批次数上限与最大同时存活数（`0` 表示无上限）。 |
-| `per_time` | `u32` | 单批生成数量（`>= 1`）。 |
-| `appear` | 枚举字符串 | 进场表现与延迟语义：`"immediate"` \| `"immediate_fx"` \| `"airdrop"` \| `"underground_strike"` \| `"underground_emerge"` \| `"transition"` \| `"produced"` \| `"emerge_from_owner"`。 |
-| `start_time`、`interval`、`produce_time` | 小数（秒） | 初始延迟、批次间隔（省略表示单次产出/非循环）与单次生产现形时长（可选）。 |
-| `frame` | `"none"` \| `"parent"` \| `"parent_body"` | 相对落点偏移坐标系（可选）。 |
-| `offsets` | `{ x, z }[]` | 相对宿主的右向/前向偏移列表（米）。 |
-| `inherit_technology` | `bool` | 是否继承己方科技（可选，默认 `false`）。 |
-| `unit_life_rate`、`unit_damage_rate` | 小数 | 赋予衍生单位的常驻属性修正（可选）。 |
-| `summon_time` | 小数（秒） | 破土召唤时机（可选）。 |
+用于 `powers.json` 与技能 `spawn_terrain` 的闭合地形枚举，取值为 `"fire"` \| `"oil"` \| `"fog"` \| `"acid"` \| `"sandstorm"`。
 
 ---
 
@@ -119,7 +95,7 @@
 5. **`effects`**（可选，`on_cast` / `on_hit` 两个有序数组）：
    - `damage`（`on_hit` 至多 1 条）：`amount`（`flat` \| `by_level` \| `rate_of_main`）、可选 `shield_override`、`ignites_oil`（默认 `false`）。
    - `apply_buff`（`on_cast` / `on_hit`）：`{ "type": "apply_buff", "buff": BuffSpec }`。
-   - `spawn_terrain`（`on_cast` / `on_hit`）：`{ "type": "spawn_terrain", ...TerrainSpec }`。
+   - `spawn_terrain`（`on_cast` / `on_hit`）：`{ "type": "spawn_terrain", "kind": TerrainKind, "radius"?, "life_time"?, "fire_life_time"?, "rounds"?, "reduce_damage_from_remote"?, "buff"? }`。
    - `self_destruct`（仅 `on_cast` + `instant` + 空 `on_hit`）：`explosion: { attack_base, amount, friendly_fire, dead_fire? }`。
 
 #### 防御建筑宿主约束
@@ -130,23 +106,12 @@
 
 ### 统一效果原语（`effects`）
 
-单位科技、装备、专精、设施行动与设施升级均通过有序数组 `effects: Effect[]` 组合声明战斗与部署规则。任意 `Effect` 可选携带 `condition`（如 `{ "kind": "unit_squad_count_le", "max_squads": 1 }`）与 `skill_scope`（`"main"` \| `"all_skills"` \| `"extra"`）。
+单位科技、装备、专精、设施行动与设施升级均通过有序数组 `effects: Effect[]` 组合声明战斗与部署规则。该联合类型按洁净室原则严格收敛为已具备明确仿真语义的闭合原语集（新增战斗子系统时按需扩展，禁止保留无执行体的占位变体）。
 
 | `type` | 核心字段与语义 |
 | --- | --- |
-| `stat_modifiers` | 纯数值属性修正（支持单值或按 Lv1..Lv9 索引的数组）；可选 `scope: "self" \| "other_allies"`（搭配 `exclude_equipment` 实现友军光环排除）与 `skill_scope`。允许字段：<br>- 单位通道：`max_life_rate`、`move_speed_add`（米/秒）、`armor_add`（固定减伤）、`exp_rate`；<br>- 技能通道：`damage_rate`、`damage_reduce_rate_base`、`damage_per_kill_rate`、`attack_range_add`（米）、`attack_range_rate`、`min_attack_range_add`（米）、`attack_interval_add`（秒）、`attack_interval_rate`、`splash_range_add`（米）、`projectile_count_add`、`projectile_release_interval_add`（秒）、`projectile_scatter_radius_add`（米）、`projectile_speed_add`（米/秒）、`projectile_life_rate`、`inverse_lock_target`（布尔）；<br>- 全局战术通道（专精）：`shield_energy_rate`、`mine_damage_rate`、`flank_travel_time_rate`。 |
-| `targeting_rule` | 索敌与空地域规则：`invert_air_attack?`、`keep_air_attack?`、`air_score_offset?`、`ground_score_offset?`、`air_damage_rate?`、`ground_damage_rate?`、`priority?: "highest_current_life"`、`skill_scope?`。 |
-| `buff_trigger` | 增益触发器：`trigger`（`"on_hit"` \| `"cycle"` \| `"around"` \| `"on_be_hit"` \| `"on_damaged"`）、`targets?`（`"self"` \| `"other_allies"` \| `"ally_squads"` \| `"enemies"` 数组）、`probability?`（默认 `1`）、`cycle?`（`range`、`delay`、`interval`、`domain` [`"ground"` \| `"air"`，省略匹配全空间域]、`attack_kind`、`include_target_radius`）、`buff: BuffSpec`、可选 `hit_terrain: TerrainSpec`。 |
-| `buff_immunity` | 增益与控制免疫：`permanent?`、`ignored_buffs?: string[]`（增益 slug）、`ignored_effect_kinds?: ("move_speed_rate")[]`、`ignore_control_beam?`。 |
-| `personal_shield` | 单体吸收一击的个人能量盾：`life_rate`（默认 `1`）。 |
-| `carried_shield` | 单位携带的空间穹顶护盾：`energy`（单值或等级数组）、`radius`（米，单值或等级数组）、可选 `recover_time`（护盾耗尽后的再生秒数）。 |
-| `production` | 衍生单位产出与召唤：`trigger: "periodic" \| "on_emerge"` 时携带 `spec: ProductionSpec`；`trigger: "on_death"` 时携带 `{ unit, count, level }`。 |
-| `intercept_missile` | 单位挂载反导拦截：`attack`、`range_min`、`range_max`、`prepare_time`、`interval`、`cooling_time`、`rise_interval`、`decline`、`lower_limit`、`rise`、`probability`、`weapon_count`、`preemptive`。 |
-| `combat_modifier` | 战斗命中/结算钩子（由 `kind` 区分闭合子集）：<br>- `lifesteal`（`multiplier`、`skill_scope`）；<br>- `execute`（`threshold`、`ignores_shield`）；<br>- `percent_target_life`（`rate`、`skill_scope`）；<br>- `chain_hit`（`count`、`damage_rate`、`delay`、`select_range`、`preferred_range`、`skill_scope`）；<br>- `secondary_splash`（`damage`、`radius`、`hits_main_target`、`buffed`、`disables_technology`、`buff?`）；<br>- `hit_terrain`（`terrain: TerrainSpec`）；<br>- `control_heal`（`recovery_rate`、`skill_scope`）；<br>- `sweep_override`（`slot`、`width_delta`、`length_delta`、`perpendicular`、`reverse`、`fixed_direction`）；<br>- `rvo_formation`（`move_radius`、`near_target_threshold`）。 |
-| `linked_group` | 编队/单位链接组：`purpose: "damage_sharing" \| "damage_scaling"`、`share_distance`（米，单值或等级数组）、可选 `damage_rate`、`max_count`、`skill_scope`。 |
-| `rebirth` | 战死重生：`unit`、`unit_count`、`count`、`cost_time`（秒）、`rebirthing_time`（秒）、可选 `follow` 跟随重组参数（全部采用十进制米/秒/倍率）。 |
+| `stat_modifiers` | 纯数值属性修正（支持单值或按 Lv1..Lv9 索引的数组）；可选 `scope: "self" \| "other_allies"`（搭配 `exclude_equipment` 实现友军光环排除）、`skill_scope: "main" \| "all_skills" \| "extra"` 与 `condition: { "kind": "unit_squad_count_le", "max_squads": u32 }`。允许字段：<br>- 单位通道：`max_life_rate`、`move_speed_add`（米/秒）、`exp_rate`；<br>- 技能通道：`damage_rate`、`damage_per_kill_rate`、`attack_range_add`（米）、`attack_range_rate`、`attack_interval_add`（秒）、`attack_interval_rate`、`splash_range_add`（米）、`projectile_life_rate`；<br>- 全局战术通道（专精）：`flank_travel_time_rate`。 |
 | `deployment_trait` | 部署与全局特性：`trait: "free_redeploy" \| "important_unit"`。 |
-| `behavior` | 绑定参数化 `behaviors_v2` 模板：`template`（指向 `rules/behaviors/<template>.json`）、可选 `priority: "tech" \| "equipment"`、`skill_scope?`、`params?`（覆写模板默认参数的键值十进制/字符串/布尔/数组或内嵌 `TerrainSpec` 对象）。 |
 
 ---
 
@@ -175,10 +140,10 @@
 | 字段类别 | 覆盖字段 | 量化规则 |
 | --- | --- | --- |
 | 技能通用空间（米） | `targeting.{range, min_range, extra_shield_range}`、`impact.{splash_radius, wave.step_radius}`、`cadence.gate.select_radius`、`scheduling.side_arm.search_range`、`delivery.projectile.{speed, extra_search_range, pre_flight_height}`、`delivery.gate_production.line.offsets.*`、`overrides.range_offset`、`policy.range_source.offset`、`BuffSpec.{attack_range_value, move_speed_value}` | 量化至 `1 mm` 整数格（`round(v * 1000)`）；`target_offset_radius` 非零时按 `1 cm` 格量化。 |
-| 技能通用时间（秒） | `cadence.timing.*`、`cadence.magazine.reload`、`delivery.projectile.release_interval`、`impact.wave.interval`、`side_arm.fire_delay`、`gate_production.line.{interval, appear}`、技能内 `BuffSpec.{duration, step_time}`、`TerrainSpec.{life_time, fire_life_time}` | 量化至 `0.0005 s` 整数格 → Q32.32 秒 → 除以内核步长 `LOGIC_DELTA_RAW` 取整步。 |
+| 技能通用时间（秒） | `cadence.timing.*`、`cadence.magazine.reload`、`delivery.projectile.release_interval`、`impact.wave.interval`、`side_arm.fire_delay`、`gate_production.line.{interval, appear}`、技能内 `BuffSpec.{duration, step_time}`、`spawn_terrain.{life_time, fire_life_time}` | 量化至 `0.0005 s` 整数格 → Q32.32 秒 → 除以内核步长 `LOGIC_DELTA_RAW` 取整步。 |
 | 扫射参数 | `sweep.{damage_interval, damage_delay, hit_caps[].radius}` | 向零截断 `trunc(v * 2^32)`。 |
 | 角度（度） | `targeting.attack_half_angle`、`topology.{rotation_speed, arcs.*}`、`overrides.attack_half_angle` | 量化至 `0.001°` 毫度整数格。 |
-| 通用 `Effect[]` 与 `BuffSpec` 数值 | `stat_modifiers`（除整数 `armor_add`/`move_speed_add`/`min_attack_range_add`/`projectile_count_add`）、`targeting_rule` 倍率、`buff_trigger` 概率与周期、`combat_modifier` 半径与倍率、`intercept_missile`、`production` 偏移与间隔、`rebirth.follow`、`BuffSpec` 各 `*_rate` | 向零截断 `trunc(v * 2^32)`。 |
+| 通用 `Effect[]` 与 `BuffSpec` 数值 | `stat_modifiers` 全部十进制数值字段、`BuffSpec` 各 `*_rate` | 向零截断 `trunc(v * 2^32)`。 |
 | 主槽比例与预热倍率 | `damage.amount.rate_of_main.rate`、`control_beam.warmup_damage_multiplier`、`self_destruct.explosion.amount.multiplier` | 最近取整 `round(v * 2^32)`（半值远离零）。 |
 | 激光递增倍率 | `delivery.laser.damage_multipliers[]`（含搭配 `rate_of_main` 时的原始浮点 `rate`） | 保留 IEEE-754 `f64`，按 `(base_lv as f64 * rate * multiplier).trunc() as i64` 截断后再进入属性修正管线。 |
 

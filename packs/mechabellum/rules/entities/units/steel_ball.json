@@ -86,58 +86,27 @@
   "technologies": {
     "armor_enhancement": {
       "supply": 300,
-      "effects": [
-        {
-          "type": "stat_modifiers",
-          "max_life_rate": 0.35,
-          "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]
-        }
-      ]
+      "deferred": true
     },
     "damage_sharing": {
       "supply": 250,
-      "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 1.2},
-        {
-          "type": "linked_group",
-          "purpose": "damage_sharing",
-          "share_distance": 25,
-          "skill_scope": "main"
-        }
-      ]
+      "deferred": true
     },
     "energy_absorption": {
       "supply": 200,
-      "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.4},
-        {"type": "combat_modifier", "kind": "lifesteal", "multiplier": 0.8, "skill_scope": "main"}
-      ]
+      "deferred": true
     },
     "fortified_target_lock": {
       "supply": 200,
-      "effects": [{"type": "targeting_rule", "priority": "highest_current_life", "skill_scope": "main"}]
+      "deferred": true
     },
     "kinetic_charge": {
       "supply": 150,
-      "effects": [
-        {
-          "type": "buff_trigger",
-          "trigger": "cycle",
-          "targets": ["self"],
-          "buff": {
-            "slug": "kinetic_charge",
-            "duration": "permanent",
-            "step_time": 0.5,
-            "clear_on_emp": true,
-            "attack_range_value": 1,
-            "stacking": {"condition": "distance_moved", "condition_param": 7, "max_stacks": 100}
-          }
-        }
-      ]
+      "deferred": true
     },
     "mechanical_division": {
       "supply": 300,
-      "effects": [{"type": "production", "trigger": "on_death", "unit": "crawler", "count": 5, "level": 1}]
+      "deferred": true
     },
     "range_enhancement": {
       "supply": 300,

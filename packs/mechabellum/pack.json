@@ -2,7 +2,9 @@
   "schema_version": 2,
   "id": "mechabellum",
   "version": "2.2.0.0.2409",
-  "name": {"en": "Mechabellum", "zh": "钢铁指挥官"},
-  "assets_manifest": "assets/manifest.json",
-  "capabilities": ["builtin_v2", "behaviors_v2"]
+  "name": {
+    "en": "Mechabellum",
+    "zh": "钢铁指挥官"
+  },
+  "assets_manifest": "assets/manifest.json"
 }

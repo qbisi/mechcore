@@ -5,9 +5,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
 use mechcore_document::CompiledCatalog;
-use mechcore_document::pack_rules::{
-    CombatModifierEffect, ContraptionSpec, Effect, PowerEffectSpec,
-};
+use mechcore_document::pack_rules::{ContraptionSpec, PowerEffectSpec};
 use mechcore_mcfr::{BuffDataKind, BuffDataRef};
 
 /// Resolves an officer (specialist) ID to its canonical `ModPack` semantic key.
@@ -127,57 +125,6 @@ fn insert_unique_key(map: &mut HashMap<u32, Option<String>>, id: u32, key: &str)
     }
 }
 
-fn record_effect_buffs(
-    catalog: &CompiledCatalog,
-    by_buff_id: &mut HashMap<u32, Option<String>>,
-    effects: &[Effect],
-    semantic_key: &str,
-) {
-    for effect in effects {
-        match effect {
-            Effect::BuffTrigger(bt) => {
-                if let Some(id) = catalog.buff_id(&bt.buff.slug) {
-                    insert_unique_key(by_buff_id, id, semantic_key);
-                }
-                if let Some(terrain) = &bt.hit_terrain
-                    && let Some(buff) = &terrain.buff
-                    && let Some(id) = catalog.buff_id(&buff.slug)
-                {
-                    insert_unique_key(by_buff_id, id, semantic_key);
-                }
-            }
-            Effect::CombatModifier(CombatModifierEffect::SecondarySplash {
-                buff: Some(buff),
-                ..
-            }) => {
-                if let Some(id) = catalog.buff_id(&buff.slug) {
-                    insert_unique_key(by_buff_id, id, semantic_key);
-                }
-            }
-            Effect::CombatModifier(CombatModifierEffect::HitTerrain { terrain }) => {
-                if let Some(buff) = &terrain.buff
-                    && let Some(id) = catalog.buff_id(&buff.slug)
-                {
-                    insert_unique_key(by_buff_id, id, semantic_key);
-                }
-            }
-            Effect::Behavior(beh) => {
-                if let Some(buff_slug) = beh
-                    .params
-                    .get("terrain")
-                    .and_then(|t| t.get("buff"))
-                    .and_then(|b| b.get("slug"))
-                    .and_then(serde_json::Value::as_str)
-                    && let Some(id) = catalog.buff_id(buff_slug)
-                {
-                    insert_unique_key(by_buff_id, id, semantic_key);
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
 /// Pre-indexed lookup table mapping MCFR `BuffDataRef` and event `buff_id`
 /// values to deterministic `ModPack` semantic keys.
 ///
@@ -218,18 +165,13 @@ impl BuffKeyTable {
             }
         }
 
-        for (slug, eq) in &rules.equipments {
-            record_effect_buffs(catalog, &mut by_buff_id, &eq.effects, slug);
-        }
-
         for (unit_slug, unit) in &rules.units {
-            for (tech_slug, tech) in &unit.technologies {
+            for tech_slug in unit.technologies.keys() {
                 if let Some(raw_tid) = catalog.ids.technology_id(unit_slug, tech_slug)
                     && let Ok(tid) = u32::try_from(raw_tid)
                 {
                     insert_unique_key(&mut by_tech_id, tid, tech_slug);
                 }
-                record_effect_buffs(catalog, &mut by_buff_id, &tech.effects, tech_slug);
             }
 
             for (slot_id, slot) in &unit.skill_slots {
@@ -240,21 +182,6 @@ impl BuffKeyTable {
                 for buff in skill.all_buffs() {
                     if let Some(id) = catalog.buff_id(&buff.slug) {
                         insert_unique_key(&mut by_buff_id, id, semantic_key);
-                    }
-                }
-            }
-
-            for machine in &unit.behaviors {
-                if let mechcore_document::BehaviorBind::Slot { slot, .. } = &machine.bind {
-                    let semantic_key = unit
-                        .skill_slots
-                        .get(slot)
-                        .and_then(|s| s.unlock.tech_slug())
-                        .unwrap_or(slot.as_str());
-                    for buff in machine.all_self_buffs() {
-                        if let Some(id) = catalog.buff_id(&buff.slug) {
-                            insert_unique_key(&mut by_buff_id, id, semantic_key);
-                        }
                     }
                 }
             }

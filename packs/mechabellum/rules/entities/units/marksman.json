@@ -59,7 +59,7 @@
   "technologies": {
     "aerial_specialization": {
       "supply": 250,
-      "effects": [{"type": "targeting_rule", "air_score_offset": 30, "air_damage_rate": 0.9}]
+      "deferred": true
     },
     "assault_mode": {
       "supply": 200,
@@ -76,24 +76,11 @@
     },
     "doubleshot": {
       "supply": 250,
-      "effects": [{"type": "stat_modifiers", "attack_interval_rate": 0.15, "projectile_count_add": 1}]
+      "deferred": true
     },
     "electromagnetic_shot": {
       "supply": 250,
-      "effects": [
-        {
-          "type": "buff_trigger",
-          "trigger": "on_hit",
-          "buff": {
-            "slug": "emp_marksman",
-            "duration": 4,
-            "debuff": true,
-            "disable_technology": true,
-            "clear_on_emp": true,
-            "move_speed_rate": -0.4
-          }
-        }
-      ]
+      "deferred": true
     },
     "elite_marksman": {
       "supply": 400,
@@ -115,30 +102,7 @@
     },
     "shooting_squad": {
       "supply": 300,
-      "effects": [
-        {
-          "type": "production",
-          "trigger": "periodic",
-          "spec": {
-            "unit": "fang",
-            "level": "parent",
-            "max_batch": 0,
-            "max_alive": 100,
-            "per_time": 4,
-            "appear": "transition",
-            "start_time": 1,
-            "frame": "parent",
-            "offsets": [
-              {"x": 20, "z": 20},
-              {"x": 10, "z": 20},
-              {"x": 0, "z": 20},
-              {"x": -10, "z": 20},
-              {"x": -20, "z": 20}
-            ],
-            "inherit_technology": true
-          }
-        }
-      ]
+      "deferred": true
     }
   }
 }

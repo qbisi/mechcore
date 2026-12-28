@@ -4,14 +4,14 @@
 
 本契约定义 [`ModPack` v2](pack.md) 中 `rules/entities/` 下三类可参战实体目录的静态规则 Schema：
 
-- `rules/entities/units/<unit>.json`：所有可部署与衍生单位（Units）的底盘、编队、避障、经济、经验、核心分值、内联技能槽（`skill_slots`）、单位科技（`technologies`）与私有状态机（`behaviors`）；
+- `rules/entities/units/<unit>.json`：所有可部署与衍生单位（Units）的底盘、编队、避障、经济、经验、核心分值、内联技能槽（`skill_slots`）与单位科技（`technologies`）；
 - `rules/entities/structures/<structure>.json`：基地能量塔（`kind: "tower"`）与可部署防御建筑（`kind: "fortification"`）；
 - `rules/entities/contraptions/<contraption>.json`：战场装置（护盾发生器 `shield`、哨戒导弹 `missile`、反导拦截器 `interceptor`）。
 
 本契约刻意不定义：
 
 - 技能投射管线、槽位装配细节与统一效果原语 `Effect[]`（见 [`skills.md`](skills.md)）；
-- `behaviors_v2` 状态机的事件、守卫与动作语义（见 [`fsm.md`](fsm.md)）；
+- 声明式行为扩展的契约定位与准入边界（见 [`fsm.md`](fsm.md)）；
 - 仿真单帧推进序、三通道属性合成公式与确定性算法（见 [`architecture.md`](../simulation/architecture.md#数据层)）；
 - 展示名称、多语言文案与视觉模型配置（见 [`pack.md`](pack.md#视觉与本地化资产清单assets)）。
 
@@ -84,8 +84,7 @@
 | `experience` | `{ upgrade_exp: i64[], loot_exp: i64[] }` | 必填 | 按等级升序排列的升级经验表与击杀掉落经验表。 |
 | `core_score` | `i32` \| `i32[]` | 必填 | 战后单名存活成员的核心伤害分值（单值表示全等级一致，或按等级升序排列的数组）。 |
 | `skill_slots` | `Map<slot_id, SkillSlotSpec>` | 必填 | 宿主内唯一键映射的技能槽，含恰好 1 个 `scheduling.kind == "primary"` 主槽与 `0..N` 个副槽；每个非 `join_group` 槽位直接内联 `skill` 对象，`join_group` 槽位省略 `skill` 并继承 `target_slot` 技能。详见 [`skills.md`](skills.md)。 |
-| `technologies` | `Map<tech_slug, TechSpec>` | 可选 | 本单位可研发的科技表，每条声明 `supply: i32`、可选 `emp_immune: bool`（默认 `false`）与可选 `effects: Effect[]`（默认 `[]`，见 [`skills.md`](skills.md#统一效果原语effects)）。 |
-| `behaviors` | `BehaviorMachine[]` | 可选 | 仅作用于本单位的私有 `behaviors_v2` 状态机列表（如绑定本单位特定槽位的阈值或血量抢占状态机）；声明非空 `behaviors` 时包清单须包含 `"behaviors_v2"` 能力。详见 [`fsm.md`](fsm.md)。 |
+| `technologies` | `Map<tech_slug, TechSpec>` | 可选 | 本单位可研发的科技表，每条声明 `supply: i32`、可选 `emp_immune: bool`（默认 `false`）、可选 `deferred: bool`（默认 `false`；为 `true` 时保留元规则经济与名称元数据，并要求仿真器在战斗编译阶段 fail-closed 拒绝该条目）与可选 `effects: Effect[]`（默认 `[]`，见 [`skills.md`](skills.md#统一效果原语effects)）。 |
 
 #### 编队成员网格排布规则
 

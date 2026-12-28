@@ -226,7 +226,7 @@ def _check_rules_purity(data, label: str, fail) -> None:
             for key, value in obj.items():
                 if key in forbidden_keys:
                     fail(f"{label}:{path_str}.{key}: forbidden v1/i18n/numeric-ID field in rules/")
-                if key == "name" and not path_str.endswith(".states[]"):
+                if key == "name":
                     fail(f"{label}:{path_str}.name: display name belongs in assets/i18n/, not rules/")
                 walk(value, f"{path_str}.{key}")
         elif isinstance(obj, list):
@@ -301,7 +301,8 @@ def _check_modpack_v2(
     caps = manifest.get("capabilities", ["builtin_v2"])
     if not isinstance(caps, list) or "builtin_v2" not in caps:
         fail(f"{pack_rel}/pack.json: capabilities must include 'builtin_v2'")
-    has_behaviors_cap = isinstance(caps, list) and "behaviors_v2" in caps
+    elif any(cap != "builtin_v2" for cap in caps):
+        fail(f"{pack_rel}/pack.json: unsupported capabilities {caps!r}; only 'builtin_v2' is allowed")
 
     rules_rel = manifest.get("rules_dir", "rules")
     rules_dir = pack_dir / rules_rel
@@ -328,7 +329,6 @@ def _check_modpack_v2(
     unit_files = sorted(units_dir.glob("*.json")) if units_dir.is_dir() else []
     if not unit_files:
         fail(f"{pack_rel}/{rules_rel}/entities/units/: missing unit definition files")
-    has_private_behaviors = False
     for uf in unit_files:
         if not SLUG_RE.fullmatch(uf.stem):
             fail(f"{pack_rel}/{rules_rel}/entities/units/{uf.name}: invalid unit slug")
@@ -355,8 +355,8 @@ def _check_modpack_v2(
                         f"{pack_rel}/{rules_rel}/entities/units/{uf.name}: "
                         f"non-join_group slot {sid!r} missing inline 'skill'"
                     )
-        if u_obj.get("behaviors"):
-            has_private_behaviors = True
+        if "behaviors" in u_obj:
+            fail(f"{pack_rel}/{rules_rel}/entities/units/{uf.name}: legacy unit behaviors[] must not exist")
 
     # 3. rules/entities/structures/*.json
     structures_dir = rules_dir / "entities" / "structures"
@@ -425,23 +425,10 @@ def _check_modpack_v2(
                         fail,
                     )
 
-    # 8. rules/behaviors/*.json
+    # 8. Legacy rules/behaviors/ must not exist
     beh_dir = rules_dir / "behaviors"
-    beh_files = sorted(beh_dir.glob("*.json")) if beh_dir.is_dir() else []
-    if (beh_files or has_private_behaviors) and not has_behaviors_cap:
-        fail(f"{pack_rel}/pack.json: declares behaviors without 'behaviors_v2' in capabilities")
-    for bf in beh_files:
-        b_obj = _load_json_object(bf, f"{pack_rel}/{rules_rel}/behaviors/{bf.name}", fail)
-        if b_obj is None:
-            continue
-        if "schema_version" in b_obj and b_obj.get("schema_version") != 2:
-            fail(f"{pack_rel}/{rules_rel}/behaviors/{bf.name}: schema_version must be 2")
-        machine = b_obj.get("machine")
-        if not isinstance(machine, dict):
-            fail(f"{pack_rel}/{rules_rel}/behaviors/{bf.name}: missing machine object")
-        elif "id" in machine and machine.get("id") != bf.stem:
-            fail(f"{pack_rel}/{rules_rel}/behaviors/{bf.name}: machine.id must equal filename stem {bf.stem!r}")
-        _check_rules_purity(b_obj, f"{pack_rel}/{rules_rel}/behaviors/{bf.name}", fail)
+    if beh_dir.exists():
+        fail(f"{pack_rel}/{rules_rel}/behaviors/: obsolete legacy behaviors_v2 directory must not exist")
 
     # 9. compat/
     compat_dir = pack_dir / manifest.get("compat_dir", "compat")

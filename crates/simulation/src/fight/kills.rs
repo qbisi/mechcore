@@ -81,6 +81,7 @@ mod tests {
                         units: vec!["sniper".to_owned()],
                         ..pack_rules::UnitFilter::default()
                     }),
+                    deferred: false,
                     effects: vec![pack_rules::Effect::StatModifiers(
                         pack_rules::StatModifiersEffect {
                             damage_per_kill_rate: Some(pack_rules::ScalarOrByLevel::Scalar(0.5)),

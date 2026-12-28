@@ -68,15 +68,7 @@ pub use assets::{
     ASSETS_SCHEMA_VERSION, AssetLayerInput, AssetRef, AssetsManifest, LoadedAssets,
     MAX_ASSET_FILE_BYTES,
 };
-pub use behaviors::{
-    AreaDamageAmountSpec, BEHAVIORS_SCHEMA_VERSION, BEHAVIORS_V2_CAPABILITY, BehaviorBind,
-    BehaviorSet, BehaviorTemplateFile, BuffTarget, BuffTriggerKind, CompiledBehaviorSet,
-    FlagExprSpec, FsmActionSpec, FsmCmpOp, FsmDistance, FsmDomain, FsmEvent, FsmGuardSpec,
-    FsmInitialOrder, FsmMachineSpec, FsmOverlayChannel, FsmOverlayMode, FsmOverlaySpec,
-    FsmOverlayStat, FsmPhase, FsmPreemptKind, FsmSlotTarget, FsmStateSpec, FsmTarget,
-    FsmTransitionSpec, FsmVisibility, HitHistorySpec, MAX_FSM_STATES, MAX_FSM_VARS, SkillEffect,
-    ValueExprSpec, VarInitSpec,
-};
+pub use behaviors::{BehaviorSet, CompiledBehaviorSet};
 pub use catalog::{
     NativeFormation, battle_skill_type_from_id, chain_blueprint, chain_officer,
     construction_type_from_id, contraption_kind, contraption_kind_from_id,

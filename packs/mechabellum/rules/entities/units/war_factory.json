@@ -71,13 +71,7 @@
   "technologies": {
     "armor_enhancement": {
       "supply": 350,
-      "effects": [
-        {
-          "type": "stat_modifiers",
-          "max_life_rate": 0.5,
-          "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]
-        }
-      ]
+      "deferred": true
     },
     "high_explosive_ammo": {
       "supply": 350,
@@ -89,64 +83,15 @@
     },
     "missile_interceptor": {
       "supply": 350,
-      "effects": [
-        {
-          "type": "intercept_missile",
-          "attack": 55000,
-          "range_min": 25,
-          "range_max": 150,
-          "prepare_time": 0.1,
-          "interval": 0.1,
-          "cooling_time": 0,
-          "rise_interval": 0.1,
-          "decline": 0.05,
-          "lower_limit": 0.3,
-          "rise": 0.001,
-          "probability": 1,
-          "weapon_count": 4,
-          "preemptive": false
-        }
-      ]
+      "deferred": true
     },
     "phoenix_production": {
       "supply": 500,
-      "effects": [
-        {
-          "type": "production",
-          "trigger": "periodic",
-          "spec": {
-            "unit": "phoenix",
-            "level": "parent",
-            "max_batch": 6,
-            "max_alive": 100,
-            "per_time": 1,
-            "appear": "produced",
-            "start_time": 1,
-            "interval": 17.2,
-            "produce_time": 1,
-            "frame": "parent",
-            "offsets": [{"x": 0, "z": 0}],
-            "inherit_technology": true
-          }
-        }
-      ]
+      "deferred": true
     },
     "photon_coating": {
       "supply": 200,
-      "effects": [
-        {
-          "type": "buff_trigger",
-          "trigger": "cycle",
-          "targets": ["self"],
-          "buff": {
-            "slug": "photon_coating",
-            "duration": 30,
-            "invincible": true,
-            "clear_on_emp": true,
-            "amplify_damage_rate": -0.3
-          }
-        }
-      ]
+      "deferred": true
     },
     "range_enhancement": {
       "supply": 500,
@@ -154,49 +99,11 @@
     },
     "sledgehammer_production": {
       "supply": 400,
-      "effects": [
-        {
-          "type": "production",
-          "trigger": "periodic",
-          "spec": {
-            "unit": "sledgehammer",
-            "level": "parent",
-            "max_batch": 14,
-            "max_alive": 100,
-            "per_time": 1,
-            "appear": "emerge_from_owner",
-            "start_time": 2,
-            "interval": 6.6,
-            "produce_time": 1,
-            "frame": "parent",
-            "offsets": [{"x": 0, "z": 40}],
-            "inherit_technology": true
-          }
-        }
-      ]
+      "deferred": true
     },
     "steel_ball_production": {
       "supply": 450,
-      "effects": [
-        {
-          "type": "production",
-          "trigger": "periodic",
-          "spec": {
-            "unit": "steel_ball",
-            "level": "parent",
-            "max_batch": 10,
-            "max_alive": 100,
-            "per_time": 1,
-            "appear": "emerge_from_owner",
-            "start_time": 2,
-            "interval": 9.7,
-            "produce_time": 1,
-            "frame": "parent",
-            "offsets": [{"x": 0, "z": 40}],
-            "inherit_technology": true
-          }
-        }
-      ]
+      "deferred": true
     }
   }
 }

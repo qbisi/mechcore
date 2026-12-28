@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::assets::LoadedAssets;
-use crate::behaviors::{BEHAVIORS_V2_CAPABILITY, BehaviorSet, BehaviorTemplateFile};
+use crate::behaviors::BehaviorSet;
 use crate::compiled_catalog::CompiledCatalog;
 #[cfg(feature = "archive-memory")]
 use crate::pack_archive::PackArchive;
@@ -126,14 +126,6 @@ impl PackManifest {
         self.compat_build.as_deref().unwrap_or(&self.version)
     }
 
-    /// Whether this manifest declares the `"behaviors_v2"` capability.
-    #[must_use]
-    pub fn has_behaviors_capability(&self) -> bool {
-        self.capabilities
-            .iter()
-            .any(|cap| cap == BEHAVIORS_V2_CAPABILITY)
-    }
-
     /// Validates all schema, path-safety, and capability invariants.
     ///
     /// # Errors
@@ -183,10 +175,10 @@ impl PackManifest {
         }
         for capability in &self.capabilities {
             match capability.as_str() {
-                BUILTIN_CAPABILITY | BEHAVIORS_V2_CAPABILITY => {}
+                BUILTIN_CAPABILITY => {}
                 _ => {
                     return Err(format!(
-                        "unsupported pack capability {capability:?} (supported: {BUILTIN_CAPABILITY:?}, {BEHAVIORS_V2_CAPABILITY:?})"
+                        "unsupported pack capability {capability:?} (supported: {BUILTIN_CAPABILITY:?})"
                     ));
                 }
             }
@@ -457,40 +449,15 @@ impl ModPack {
         let mut overlays = Vec::with_capacity(overlay_sources.len());
         let mut seen_ids = BTreeSet::new();
         seen_ids.insert(manifest.id.clone());
-        let mut behaviors_capable = manifest.has_behaviors_capability();
 
         for mut overlay_source in overlay_sources {
             let overlay_manifest =
                 load_overlay_manifest(&mut overlay_source, &manifest.id, &mut seen_ids)?;
-            if overlay_manifest.has_behaviors_capability() {
-                behaviors_capable = true;
-            }
 
-            if let Some(mut patch_rules) =
+            if let Some(patch_rules) =
                 load_overlay_rules_value(&mut overlay_source, &overlay_manifest)?
             {
-                // Shared behavior templates replace wholesale by template id (no field-level patch).
-                let patch_behaviors = patch_rules
-                    .as_object_mut()
-                    .and_then(|obj| obj.remove("behaviors"));
                 merge_json_patch(&mut merged_rules, patch_rules);
-                if let Some(Value::Object(beh_map)) = patch_behaviors {
-                    let target_obj = merged_rules
-                        .as_object_mut()
-                        .expect("merged_rules is a JSON object");
-                    let target_beh = target_obj
-                        .entry("behaviors".to_owned())
-                        .or_insert_with(|| Value::Object(serde_json::Map::new()));
-                    if let Value::Object(target_map) = target_beh {
-                        for (id, val) in beh_map {
-                            if val.is_null() {
-                                target_map.remove(&id);
-                            } else {
-                                target_map.insert(id, val);
-                            }
-                        }
-                    }
-                }
             }
             merge_optional_patch(
                 &mut merged_native_ids,
@@ -509,12 +476,6 @@ impl ModPack {
 
         let rules: PackRules = serde_json::from_value(merged_rules)
             .map_err(|error| format!("invalid merged pack rules: {error}"))?;
-        if rules.has_behaviors() && !behaviors_capable {
-            return Err(format!(
-                "pack {:?}: declares `behaviors_v2` templates or unit behaviors without listing {BEHAVIORS_V2_CAPABILITY:?} in `capabilities`",
-                manifest.id
-            ));
-        }
         rules.validate()?;
         let behaviors = BehaviorSet::from_rules(&rules)?;
         let _ = behaviors.compile_for_rules(&rules)?;
@@ -589,19 +550,10 @@ impl ModPack {
                     manifest.effective_compat_build()
                 ));
             }
-            if rules.has_behaviors() && !manifest.has_behaviors_capability() {
-                return Err(format!(
-                    "pack {:?}: behaviors payload requires capability {BEHAVIORS_V2_CAPABILITY:?}",
-                    manifest.id
-                ));
-            }
             manifest
         } else {
             let ver = rules_build.unwrap_or_else(|| "1.0.0".to_owned());
-            let mut caps = default_capabilities();
-            if rules.has_behaviors() {
-                caps.push(BEHAVIORS_V2_CAPABILITY.to_owned());
-            }
+            let caps = default_capabilities();
             PackManifest {
                 schema_version: PACK_SCHEMA_VERSION,
                 kind: PackKind::Pack,
@@ -729,8 +681,7 @@ pub fn merge_json_patch(target: &mut Value, patch: Value) {
 }
 
 /// Computes the deterministic 64-char lowercase hex `blake3` fingerprint of a
-/// merged `ModPack` v2 rule set (plus optional `compat/native_ids.json` and
-/// optional `behaviors_v2` block).
+/// merged `ModPack` v2 rule set (plus optional `compat/native_ids.json`).
 ///
 /// # Errors
 ///
@@ -738,15 +689,10 @@ pub fn merge_json_patch(target: &mut Value, patch: Value) {
 pub fn compute_fingerprint(
     rules: &PackRules,
     native_ids: Option<&NativeIds>,
-    behaviors: &BehaviorSet,
+    _behaviors: &BehaviorSet,
 ) -> Result<String, String> {
-    // Strip build & shared behaviors from the base rules digest so build-label
-    // aliases or behavior formatting never double-count; unit-private behaviors
-    // are hashed both inside their unit and cleanly bounded by the behaviors_v2
-    // section below when non-empty.
     let mut base_rules = rules.clone();
     base_rules.build = None;
-    base_rules.behaviors.clear();
     let rules_bytes = serde_json::to_vec(&base_rules)
         .map_err(|error| format!("cannot serialize rules for fingerprint: {error}"))?;
     let mut hasher = blake3::Hasher::new();
@@ -756,12 +702,6 @@ pub fn compute_fingerprint(
             .map_err(|error| format!("cannot serialize native_ids for fingerprint: {error}"))?;
         hasher.update(b"\0native_ids\0");
         hasher.update(&native_bytes);
-    }
-    if !behaviors.is_empty() {
-        let beh_bytes = serde_json::to_vec(behaviors)
-            .map_err(|error| format!("cannot serialize behaviors for fingerprint: {error}"))?;
-        hasher.update(b"\0behaviors_v2\0");
-        hasher.update(&beh_bytes);
     }
     Ok(hasher.finalize().to_hex().to_string())
 }
@@ -1154,41 +1094,6 @@ fn load_rules_tree_from_source(
         }
         if !modes_map.is_empty() {
             assembled.insert("modes".to_owned(), Value::Object(modes_map));
-        }
-    }
-
-    // 6. behaviors/*.json (shared parameterized templates)
-    let beh_dir = rules_dir.join("behaviors");
-    if source.has_dir(&beh_dir) {
-        let files = source.list_json_files(&beh_dir)?;
-        let mut beh_map = serde_json::Map::new();
-        for file_rel in files {
-            let stem = file_stem_string(&file_rel)?;
-            let text = source.read_text(&file_rel)?;
-            let raw_val: Value = serde_json::from_str(&text).map_err(|error| {
-                format!(
-                    "invalid JSON in {} ({}): {error}",
-                    file_rel.display(),
-                    source.path().display()
-                )
-            })?;
-            if !is_base && raw_val.is_null() {
-                beh_map.insert(stem, Value::Null);
-                continue;
-            }
-            let parsed = BehaviorTemplateFile::from_json(&text, Some(&stem)).map_err(|error| {
-                format!(
-                    "{} ({}): {error}",
-                    file_rel.display(),
-                    source.path().display()
-                )
-            })?;
-            let machine_val = serde_json::to_value(&parsed.machine)
-                .map_err(|error| format!("cannot re-encode behavior {stem:?}: {error}"))?;
-            beh_map.insert(stem, machine_val);
-        }
-        if !beh_map.is_empty() {
-            assembled.insert("behaviors".to_owned(), Value::Object(beh_map));
         }
     }
 

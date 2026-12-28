@@ -55,28 +55,7 @@
   "technologies": {
     "acidic_explosion": {
       "supply": 100,
-      "effects": [
-        {
-          "type": "behavior",
-          "template": "acidic_explosion",
-          "params": {
-            "terrain": {
-              "kind": "acid",
-              "radius": 9,
-              "rounds": 1,
-              "buff": {
-                "slug": "acid_pool_debuff",
-                "duration": 1,
-                "step_time": 0.5,
-                "debuff": true,
-                "clear_on_emp": true,
-                "amplify_damage_rate": 1.5,
-                "life_change_rate": -0.015
-              }
-            }
-          }
-        }
-      ]
+      "deferred": true
     },
     "impact_drill": {
       "supply": 150,
@@ -84,15 +63,7 @@
     },
     "loose_formation": {
       "supply": 250,
-      "effects": [
-        {"type": "stat_modifiers", "max_life_rate": -0.4},
-        {
-          "type": "combat_modifier",
-          "kind": "rvo_formation",
-          "move_radius": 3.4,
-          "near_target_threshold": 25
-        }
-      ]
+      "deferred": true
     },
     "mechanical_rage": {
       "supply": 100,
@@ -100,29 +71,11 @@
     },
     "replicate": {
       "supply": 200,
-      "effects": [
-        {
-          "type": "buff_trigger",
-          "trigger": "on_hit",
-          "buff": {
-            "slug": "crawler_replicate",
-            "duration": 1.5,
-            "clear_on_emp": true,
-            "on_death_summon": {"unit": "self"}
-          }
-        }
-      ]
+      "deferred": true
     },
     "subterranean_blitz": {
       "supply": 350,
-      "effects": [
-        {"type": "stat_modifiers", "move_speed_add": 3},
-        {
-          "type": "behavior",
-          "template": "subterranean_blitz",
-          "params": {"amplify_damage_rate": -0.35, "relieve_distance": 50}
-        }
-      ]
+      "deferred": true
     }
   }
 }
