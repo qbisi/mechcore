@@ -442,6 +442,107 @@ impl CompiledBehavior {
         }
         subscribed.then_some(max_window)
     }
+
+    /// Returns the Q32.32 unpack delay when this behavior exports `siege_elapsed`.
+    #[must_use]
+    pub fn siege_unpack_delay_q32(&self) -> Option<i64> {
+        let exports_siege = self.states.iter().any(|s| {
+            s.overlays
+                .iter()
+                .any(|o| matches!(o, CompiledBehaviorOverlay::ExportSiegeElapsed))
+        });
+        if !exports_siege {
+            return None;
+        }
+        let guard_delay = self
+            .transitions
+            .iter()
+            .find_map(|tr| guard_delay_timer_q32(&tr.guard));
+        let timer_delay = self.transitions.iter().find_map(|tr| {
+            tr.actions.iter().find_map(|act| match act {
+                CompiledBehaviorAction::ScheduleTimer { delay_q32, .. } if *delay_q32 > 0 => {
+                    Some(*delay_q32)
+                }
+                _ => None,
+            })
+        });
+        Some(guard_delay.or(timer_delay).unwrap_or(0))
+    }
+
+    /// Returns the Q32.32 EMP domain-flip delay when this behavior toggles unit domains.
+    #[must_use]
+    pub fn domain_transition_delay_q32(&self) -> Option<i64> {
+        if !self.changes_domain() {
+            return None;
+        }
+        self.transitions
+            .iter()
+            .filter(|tr| tr.on == BehaviorHook::OnEmpDisabled)
+            .find_map(|tr| {
+                tr.actions.iter().find_map(|act| match act {
+                    CompiledBehaviorAction::ScheduleTimer { delay_q32, .. } if *delay_q32 > 0 => {
+                        Some(*delay_q32)
+                    }
+                    _ => None,
+                })
+            })
+    }
+
+    /// Returns the Q32.32 splash radius of any `detonate_self` action in this behavior.
+    #[must_use]
+    pub fn self_detonation_radius_q32(&self) -> Option<i64> {
+        self.transitions.iter().find_map(|tr| {
+            tr.actions.iter().find_map(|act| match act {
+                CompiledBehaviorAction::DetonateSelf { radius_q32, .. } if *radius_q32 > 0 => {
+                    Some(*radius_q32)
+                }
+                _ => None,
+            })
+        })
+    }
+
+    /// Returns the multiplicative emerge-time remaining factor across all
+    /// `scale_emerge_time` actions in the first matching `on_emerge_start`
+    /// transition of this behavior, if any.
+    #[must_use]
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "Q32.32 emerge-time rate is a small fractional scalar"
+    )]
+    pub fn emerge_time_factor(&self) -> Option<f64> {
+        self.transitions
+            .iter()
+            .filter(|tr| tr.on == BehaviorHook::OnEmergeStart)
+            .find_map(|tr| {
+                let mut found = false;
+                let mut factor = 1.0_f64;
+                for act in &tr.actions {
+                    if let CompiledBehaviorAction::ScaleEmergeTime { rate_q32 } = *act {
+                        let remaining = crate::fixed::Q32_ONE
+                            .saturating_add(rate_q32.clamp(-crate::fixed::Q32_ONE, 0));
+                        factor *= remaining as f64 / crate::fixed::Q32_ONE as f64;
+                        found = true;
+                    }
+                }
+                found.then_some(factor)
+            })
+    }
+}
+
+fn guard_delay_timer_q32(guard: &CompiledGuard) -> Option<i64> {
+    match guard {
+        CompiledGuard::Timer {
+            slot: BehaviorTimerSlot::Delay,
+            after_step: true,
+            value_q32,
+            ..
+        } if *value_q32 > 0 => Some(*value_q32),
+        CompiledGuard::All(guards) | CompiledGuard::Any(guards) => {
+            guards.iter().find_map(guard_delay_timer_q32)
+        }
+        CompiledGuard::Not(inner) => guard_delay_timer_q32(inner),
+        _ => None,
+    }
 }
 
 fn guard_hit_window_q32(guard: &CompiledGuard) -> Option<i64> {

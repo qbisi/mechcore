@@ -1895,10 +1895,6 @@ impl Simulation {
     ///   `timer_q32 = 0`, `delay_timer_q32 = 0`), pauses while disabled;
     ///   re-applies `initial` overlays when re-enabled.
     /// - `Explicit`: stays active and dispatches `OnEmpDisabled` / `OnEmpEnabled`.
-    #[allow(
-        dead_code,
-        reason = "Phase 6 EMP buff integration hook, tested in-process"
-    )]
     pub(in crate::fight) fn set_tech_disabled(
         &mut self,
         unit_id: u64,

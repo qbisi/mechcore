@@ -14,9 +14,9 @@
 #
 #     scripts/check/check-scripts.sh                 against target/release/mechcore
 #     scripts/check/check-scripts.sh 'tests/units/centurion/*.yaml'
-#     scripts/check/check-scripts.sh --manifest scripts/check/staged-gate.txt
-#     scripts/check/check-scripts.sh --expect-refused scripts/check/staged-gate.txt
-#     scripts/check/check-scripts.sh --expect-refused scripts/check/staged-gate.txt 'tests/mechanics/buffs/*.yaml'
+#     scripts/check/check-scripts.sh --manifest path/to/manifest.txt
+#     scripts/check/check-scripts.sh --expect-refused path/to/manifest.txt
+#     scripts/check/check-scripts.sh --expect-refused path/to/manifest.txt 'tests/mechanics/buffs/*.yaml'
 #     MECHCORE=target/debug/mechcore scripts/check/check-scripts.sh
 #     MECHCORE_JOBS=8 scripts/check/check-scripts.sh
 #     JOBS=1 scripts/check/check-scripts.sh          one fight at a time

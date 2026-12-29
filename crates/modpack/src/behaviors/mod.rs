@@ -333,9 +333,52 @@ impl CompiledBehaviorSet {
         })
     }
 
-    /// Permanent preemption delay (Q32.32 seconds) for a unit skill slot, if any.
+    /// Iterates over all compiled `(owner, behavior)` entries in deterministic key order.
+    pub fn iter(&self) -> impl Iterator<Item = (&BehaviorOwnerKey, &CompiledBehavior)> {
+        self.machines.iter()
+    }
+
+    /// Permanent preemption delay (Q32.32 seconds) for a unit skill slot among
+    /// currently researched technologies (filtered by `is_tech_active`), if any.
     #[must_use]
-    pub const fn slot_permanent_preemption(&self, _unit_slug: &str, _slot_id: &str) -> Option<i64> {
+    pub fn slot_permanent_preemption(
+        &self,
+        unit_slug: &str,
+        slot_id: &str,
+        is_tech_active: impl Fn(&str) -> bool,
+    ) -> Option<i64> {
+        for (key, machine) in &self.machines {
+            let BehaviorOwnerKey::Technology { unit, tech, .. } = key else {
+                continue;
+            };
+            if unit != unit_slug || !is_tech_active(tech) {
+                continue;
+            }
+            for tr in &machine.transitions {
+                let preempts_slot = tr.actions.iter().any(|act| {
+                    matches!(
+                        act,
+                        CompiledBehaviorAction::TryPreempt {
+                            slot,
+                            mode: BehaviorPreemptKind::Permanent,
+                        } if slot == slot_id
+                    )
+                });
+                if preempts_slot {
+                    let delay_q32 = tr
+                        .actions
+                        .iter()
+                        .find_map(|act| match act {
+                            CompiledBehaviorAction::ScheduleTimer { delay_q32, .. } => {
+                                Some(*delay_q32)
+                            }
+                            _ => None,
+                        })
+                        .unwrap_or(0);
+                    return Some(delay_q32);
+                }
+            }
+        }
         None
     }
 }

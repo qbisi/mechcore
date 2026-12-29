@@ -1984,12 +1984,10 @@ red:
             || modified.ground_fire_stats(false) != base.ground_fire_stats(false)
     }
 
-    /// Every one of the 236 supported unit technologies (73 Phase 3, 25 Track 4B,
-    /// 26 Track 4A, 11 Track 5A, 4 Track 5B, 15 Track 6B, 25 Track 6A, 2
-    /// Track 6A+6B, 11 Track 6C, 25 Track 7A, and 19 Track 7B) compiles cleanly,
+    /// Every one of the 241 supported unit technologies compiles cleanly,
     /// modifies derived stats, exp rate, runtime traits, reactive damage rules,
-    /// squad links, unit interceptors, shields, buffs, siege stances, extra
-    /// skills, production lines, death summons, rebirths, or behaviors, and runs
+    /// squad links, unit interceptors, shields, buffs, extra skills,
+    /// production lines, death summons, rebirths, or behaviors, and runs
     /// a deterministic combat simulation without error.
     #[test]
     #[allow(clippy::too_many_lines)]

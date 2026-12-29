@@ -871,7 +871,13 @@ impl<'a> TimelineBuilder<'a> {
             .into_values()
             .map(|u| u.finish(catalog, layout))
             .collect();
-        annotate_unit_death_explosions(catalog, layout, &units, &mut self.events);
+        annotate_unit_death_explosions(
+            catalog,
+            layout,
+            &self.emp_buff_ids,
+            &units,
+            &mut self.events,
+        );
 
         let mut timeline = Timeline {
             schema: SCHEMA,
@@ -2463,25 +2469,114 @@ impl StatisticBuilder {
     }
 }
 
+fn is_unit_emp_disabled_at_death(
+    unit: &Unit,
+    emp_buff_ids: &HashSet<u32>,
+    events: &[TimelineEvent],
+    death_idx: usize,
+) -> bool {
+    let tick = events[death_idx].tick;
+    if unit
+        .tech_disabled
+        .iter()
+        .any(|td| tick >= td.from && tick <= td.to)
+    {
+        return true;
+    }
+    let subject = ObjectRef::new(ObjectKind::Unit, unit.id);
+    // Any EMP buff cleared as part of this unit's death teardown on `tick`
+    // directly proves EMP was still active when the unit died.
+    for ev in &events[death_idx + 1..] {
+        if ev.tick != tick {
+            break;
+        }
+        if ev.subject == Some(subject)
+            && let TimelineEventPayload::BuffRemoved {
+                buff_id,
+                reason: mechcore_mcfr::BuffRemovedReason::Cleared,
+                ..
+            } = ev.payload
+            && emp_buff_ids.contains(&buff_id)
+        {
+            return true;
+        }
+    }
+    // Otherwise reconcile the last live snapshot (`tick - 1`) with any
+    // same-tick `BuffApplied` / `BuffRemoved` events preceding `UnitDied`.
+    let mut active_emp: HashMap<u32, usize> = HashMap::new();
+    let mut carried_from_span = false;
+    if let Some(prev) = tick.checked_sub(1) {
+        for buff in &unit.buffs {
+            if buff.data.kind == BuffDataKind::Buff
+                && emp_buff_ids.contains(&buff.data.id)
+                && buff.from <= prev
+                && buff.to >= prev
+            {
+                *active_emp.entry(buff.data.id).or_insert(0) += 1;
+            }
+        }
+        if active_emp.is_empty() {
+            carried_from_span = unit.tech_disabled.iter().any(|td| td.to == prev);
+        }
+    }
+    let mut start = death_idx;
+    while start > 0 && events[start - 1].tick == tick {
+        start -= 1;
+    }
+    for ev in &events[start..death_idx] {
+        if ev.subject != Some(subject) {
+            continue;
+        }
+        match ev.payload {
+            TimelineEventPayload::BuffApplied { buff_id, .. }
+                if emp_buff_ids.contains(&buff_id) =>
+            {
+                *active_emp.entry(buff_id).or_insert(0) += 1;
+            }
+            TimelineEventPayload::BuffRemoved { buff_id, .. }
+                if emp_buff_ids.contains(&buff_id) =>
+            {
+                if let Some(count) = active_emp.get_mut(&buff_id) {
+                    *count = count.saturating_sub(1);
+                    if *count == 0 {
+                        active_emp.remove(&buff_id);
+                    }
+                } else {
+                    carried_from_span = false;
+                }
+            }
+            _ => {}
+        }
+    }
+    !active_emp.is_empty() || carried_from_span
+}
+
 fn annotate_unit_death_explosions(
     catalog: &CompiledCatalog,
     layout: &Layout,
+    emp_buff_ids: &HashSet<u32>,
     units: &[Unit],
     events: &mut [TimelineEvent],
 ) {
     let units_by_id: HashMap<u64, &Unit> = units.iter().map(|u| (u.id, u)).collect();
-    for event in events {
+    for idx in 0..events.len() {
+        let Some((unit, reason)) = (match events[idx].payload {
+            TimelineEventPayload::UnitDied { reason, .. } => events[idx]
+                .subject
+                .filter(|s| s.kind == ObjectKind::Unit)
+                .and_then(|s| units_by_id.get(&s.id).copied())
+                .map(|unit| (unit, reason)),
+            _ => None,
+        }) else {
+            continue;
+        };
+        let emp_disabled = is_unit_emp_disabled_at_death(unit, emp_buff_ids, events, idx);
+        let radius = unit_death_explosion_radius(catalog, layout, unit, emp_disabled, reason);
         if let TimelineEventPayload::UnitDied {
-            reason,
-            explosion_radius,
-            ..
-        } = &mut event.payload
-            && let Some(subject) = event.subject
-            && subject.kind == ObjectKind::Unit
-            && let Some(&unit) = units_by_id.get(&subject.id)
+            explosion_radius, ..
+        } = &mut events[idx].payload
         {
-            *explosion_radius =
-                unit_death_explosion_radius(catalog, layout, unit, event.tick, *reason);
+            *explosion_radius = radius;
         }
     }
 }
@@ -2683,4 +2778,232 @@ const fn object_ref_sort_key(r: ObjectRef) -> (u8, u64) {
         ObjectKind::BattleSkill => 5,
     };
     (kind, r.id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mechcore_mcfr::{BuffDataRef, BuffRemovedReason, UnitDeathReason};
+    use mechcore_modpack::behaviors::{
+        BehaviorActionSpec, BehaviorDamageBasis, BehaviorEffect, BehaviorEmpPolicy, BehaviorHook,
+        BehaviorMachineSpec, BehaviorStartPhase, BehaviorStateSpec, BehaviorTransitionSpec,
+        TransitionFrom,
+    };
+    use mechcore_modpack::pack_rules::{Effect, TechSpec};
+    use std::path::Path;
+    use std::sync::Arc;
+
+    fn test_unit_with_buffs(id: u64, tech_disabled: Vec<TickSpan>, buffs: Vec<BuffSpan>) -> Unit {
+        Unit {
+            id,
+            kind: "guardian".to_owned(),
+            level: 1,
+            original_team: 0,
+            origin: UnitOrigin::Deployed { formation_id: 0 },
+            formation: Some(0),
+            air: false,
+            radius: 500,
+            max_life: 1000,
+            skills: Vec::new(),
+            spans: Vec::new(),
+            teams: Vec::new(),
+            attack_cycles: Vec::new(),
+            skill_states: Vec::new(),
+            skill_targets: Vec::new(),
+            skill_lock_targets: Vec::new(),
+            lock_targets: Vec::new(),
+            preemptive: Vec::new(),
+            tech_disabled,
+            buffs,
+            controls: Vec::new(),
+            production_lines: Vec::new(),
+            underground: None,
+            fly_transitions: Vec::new(),
+            custom_states: Vec::new(),
+        }
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn death_explosion_respects_emp_state_at_death_tick() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+        let base_catalog = CompiledCatalog::load_pack(dir).expect("reference pack loads");
+        let mut rules = (*base_catalog.rules).clone();
+        rules
+            .units
+            .get_mut("guardian")
+            .unwrap()
+            .technologies
+            .insert(
+                "death_blast".to_owned(),
+                TechSpec {
+                    supply: 200,
+                    emp_immune: false,
+                    deferred: false,
+                    init_order: None,
+                    effects: vec![Effect::Behavior(BehaviorEffect::Inline(
+                        BehaviorMachineSpec {
+                            initial: "ready".to_owned(),
+                            emp_policy: BehaviorEmpPolicy::Suspend,
+                            start_phase: BehaviorStartPhase::default(),
+                            states: BTreeMap::from([(
+                                "ready".to_owned(),
+                                BehaviorStateSpec::default(),
+                            )]),
+                            transitions: vec![BehaviorTransitionSpec {
+                                from: TransitionFrom::Single("ready".to_owned()),
+                                on: BehaviorHook::OnDeferredDeath,
+                                guard: None,
+                                actions: vec![BehaviorActionSpec::DetonateSelf {
+                                    damage_basis: BehaviorDamageBasis::MaxLife,
+                                    multiplier: 1.0.into(),
+                                    radius: 30.0.into(),
+                                    include_allies: false.into(),
+                                }],
+                                to: "ready".to_owned(),
+                            }],
+                        },
+                    ))],
+                },
+            );
+        let catalog =
+            Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).expect("compiles"));
+        let blast_id = catalog
+            .ids
+            .technology_id("guardian", "death_blast")
+            .unwrap();
+        let mut layout = catalog
+            .parse_layout_yaml(
+                b"kind: layout\nround: 1\nblue:\n  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]\nred:\n  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]\n",
+            )
+            .expect("parse test layout");
+        layout.blue.techs = vec![blast_id];
+        let emp_id = 9001_u32;
+        let emp_buff_ids = HashSet::from([emp_id]);
+        let subj = Some(ObjectRef::new(ObjectKind::Unit, 1));
+        let died_ev = |tick: u32, ordinal: u32| TimelineEvent {
+            tick,
+            ordinal,
+            subject: subj,
+            target: None,
+            source: None,
+            source_team: None,
+            payload: TimelineEventPayload::UnitDied {
+                x: 0,
+                y: 0,
+                z: 0,
+                reason: UnitDeathReason::Combat,
+                explosion_radius: None,
+            },
+        };
+        let emp_buff_span = |from: u32, to: u32| BuffSpan {
+            key: Some("emp".to_owned()),
+            data: BuffDataRef {
+                id: emp_id,
+                kind: BuffDataKind::Buff,
+            },
+            source: None,
+            source_team: 1,
+            from,
+            to,
+            duration: 40,
+            stacks: super::super::track::Track::default(),
+        };
+
+        // 1. EMP active on tick 19 (`tech_disabled` ends at 19 because dead units are omitted from tick 20
+        // snapshot) and cleared by death on tick 20 -> suppressed (`None`).
+        let u1 = test_unit_with_buffs(
+            1,
+            vec![TickSpan { from: 10, to: 19 }],
+            vec![emp_buff_span(10, 19)],
+        );
+        let mut evs1 = vec![
+            died_ev(20, 0),
+            TimelineEvent {
+                tick: 20,
+                ordinal: 1,
+                subject: subj,
+                target: None,
+                source: None,
+                source_team: None,
+                payload: TimelineEventPayload::BuffRemoved {
+                    buff_key: Some("emp".to_owned()),
+                    buff_id: emp_id,
+                    reason: BuffRemovedReason::Cleared,
+                },
+            },
+        ];
+        annotate_unit_death_explosions(&catalog, &layout, &emp_buff_ids, &[u1], &mut evs1);
+        assert!(matches!(
+            evs1[0].payload,
+            TimelineEventPayload::UnitDied {
+                explosion_radius: None,
+                ..
+            }
+        ));
+
+        // 2. EMP active on tick 19, expires on tick 20 BEFORE UnitDied -> detonates (`Some`).
+        let u2 = test_unit_with_buffs(
+            1,
+            vec![TickSpan { from: 10, to: 19 }],
+            vec![emp_buff_span(10, 19)],
+        );
+        let mut evs2 = vec![
+            TimelineEvent {
+                tick: 20,
+                ordinal: 0,
+                subject: subj,
+                target: None,
+                source: None,
+                source_team: None,
+                payload: TimelineEventPayload::BuffRemoved {
+                    buff_key: Some("emp".to_owned()),
+                    buff_id: emp_id,
+                    reason: BuffRemovedReason::Expired,
+                },
+            },
+            died_ev(20, 1),
+        ];
+        annotate_unit_death_explosions(&catalog, &layout, &emp_buff_ids, &[u2], &mut evs2);
+        assert!(matches!(
+            evs2[1].payload,
+            TimelineEventPayload::UnitDied { explosion_radius: Some(r), .. } if r > 3000
+        ));
+
+        // 3. Not EMP'd on tick 19, EMP applied on tick 20 BEFORE UnitDied -> suppressed (`None`).
+        let u3 = test_unit_with_buffs(1, Vec::new(), Vec::new());
+        let mut evs3 = vec![
+            TimelineEvent {
+                tick: 20,
+                ordinal: 0,
+                subject: subj,
+                target: None,
+                source: None,
+                source_team: None,
+                payload: TimelineEventPayload::BuffApplied {
+                    buff_key: Some("emp".to_owned()),
+                    buff_id: emp_id,
+                    duration: 40,
+                },
+            },
+            died_ev(20, 1),
+        ];
+        annotate_unit_death_explosions(&catalog, &layout, &emp_buff_ids, &[u3], &mut evs3);
+        assert!(matches!(
+            evs3[1].payload,
+            TimelineEventPayload::UnitDied {
+                explosion_radius: None,
+                ..
+            }
+        ));
+
+        // 4. Clean death without EMP -> detonates (`Some`).
+        let u4 = test_unit_with_buffs(1, Vec::new(), Vec::new());
+        let mut evs4 = vec![died_ev(20, 0)];
+        annotate_unit_death_explosions(&catalog, &layout, &emp_buff_ids, &[u4], &mut evs4);
+        assert!(matches!(
+            evs4[0].payload,
+            TimelineEventPayload::UnitDied { explosion_radius: Some(r), .. } if r > 3000
+        ));
+    }
 }

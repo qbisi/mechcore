@@ -1048,14 +1048,14 @@ pub(crate) fn underground_for_unit(
 ) -> Option<Underground> {
     let config = catalog.unit_underground(unit_kind)?;
     let side_techs = layout.map_or(&[][..], |layout| layout_side_techs(layout, original_team));
-    let exit_rate: f64 = side_techs
+    let exit_factor: f64 = side_techs
         .iter()
-        .filter_map(|id| catalog.exit_time_rates.get(id))
+        .filter_map(|id| catalog.exit_time_factors.get(id))
         .filter(|(tech_unit, _)| tech_unit == unit_kind)
-        .map(|(_, rate)| *rate)
-        .sum();
+        .map(|(_, factor)| *factor)
+        .product();
     let enter_ticks = ticks_from_seconds(config.enter);
-    let exit_ticks = ticks_from_seconds(config.exit * (1.0 + exit_rate).max(0.05));
+    let exit_ticks = ticks_from_seconds((config.exit * exit_factor).max(0.05));
     let mut transitions = Vec::new();
     for span in spans {
         transitions.extend(classify_underground_transitions(
@@ -1136,23 +1136,70 @@ fn classify_underground_transitions(
     out
 }
 
-/// Projects declarative custom state machines from catalog metadata and
-/// recorded tracks.
-///
-/// Legacy v1-derived `behaviors_v2` templates were stripped ahead of Phase 4,
-/// so no custom state machine spans are emitted until the clean-room reactive
-/// engine lands.
-pub(crate) const fn custom_states_for_unit(
-    _catalog: &CompiledCatalog,
-    _unit_kind: &str,
-    _original_team: u32,
-    _spans: &[UnitSpan],
-    _layout: &Layout,
-) -> Vec<CustomStateSpan> {
-    Vec::new()
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "Q32.32 transition delays are small durations exact enough in f64 for tick rounding"
+)]
+fn q32_seconds_to_ticks(raw: i64) -> u32 {
+    if raw <= 0 {
+        0
+    } else {
+        ticks_from_seconds(raw as f64 / mechcore_modpack::fixed::Q32_ONE as f64)
+    }
 }
 
-#[cfg(test)]
+/// Projects declarative custom state machines from catalog behavior IR and
+/// recorded tracks (e.g. `siege_mode_fsm`: `entrenched`, `unpacking`, `mobile`).
+pub(crate) fn custom_states_for_unit(
+    catalog: &CompiledCatalog,
+    unit_kind: &str,
+    original_team: u32,
+    spans: &[UnitSpan],
+    layout: &Layout,
+) -> Vec<CustomStateSpan> {
+    let side_techs = layout_side_techs(layout, original_team);
+    if side_techs.is_empty() {
+        return Vec::new();
+    }
+    let Some(unit_spec) = catalog.rules.units.get(unit_kind) else {
+        return Vec::new();
+    };
+    let Some(unpack_delay_q32) = unit_spec.technologies.iter().find_map(|(tech_slug, tech)| {
+        let tid = catalog.ids.technology_id(unit_kind, tech_slug)?;
+        if !side_techs.contains(&tid) {
+            return None;
+        }
+        tech.effects
+            .iter()
+            .enumerate()
+            .find_map(|(effect_index, _)| {
+                catalog
+                    .behaviors
+                    .technology_behavior(unit_kind, tech_slug, effect_index)?
+                    .siege_unpack_delay_q32()
+            })
+    }) else {
+        return Vec::new();
+    };
+    let unpack_ticks = q32_seconds_to_ticks(unpack_delay_q32);
+    let mut out = Vec::new();
+    for span in spans {
+        out.extend(classify_siege_mode_states(
+            span.siege_elapsed.as_ref().map(Track::values),
+            span.motion.values(),
+            span.from,
+            unpack_ticks,
+        ));
+    }
+    out.sort_by(|a, b| {
+        a.machine
+            .cmp(&b.machine)
+            .then_with(|| a.from.cmp(&b.from))
+            .then_with(|| a.state.cmp(&b.state))
+    });
+    out
+}
+
 fn classify_siege_mode_states(
     siege_elapsed: Option<&[i64]>,
     motion: &[i64],
@@ -1208,23 +1255,58 @@ fn classify_siege_mode_states(
 }
 
 /// Projects vertical domain transitions (`fly_transitions`) for units with an
-/// active domain-toggling technology.
-///
-/// Legacy `domain_transition` templates were stripped ahead of Phase 4, so no
-/// transitions are emitted until the clean-room reactive engine lands.
-pub(crate) const fn fly_transitions_for_unit(
-    _catalog: &CompiledCatalog,
-    _unit_kind: &str,
-    _original_team: u32,
-    _unit_air: bool,
-    _spans: &[UnitSpan],
-    _tech_disabled: &[TickSpan],
-    _layout: &Layout,
+/// active domain-toggling behavior technology, reconciling EMP-on delayed
+/// domain flips and EMP-off immediate domain snaps.
+pub(crate) fn fly_transitions_for_unit(
+    catalog: &CompiledCatalog,
+    unit_kind: &str,
+    original_team: u32,
+    unit_air: bool,
+    spans: &[UnitSpan],
+    tech_disabled: &[TickSpan],
+    layout: &Layout,
 ) -> Vec<FlyTransition> {
-    Vec::new()
+    let side_techs = layout_side_techs(layout, original_team);
+    if side_techs.is_empty() {
+        return Vec::new();
+    }
+    let Some(unit_spec) = catalog.rules.units.get(unit_kind) else {
+        return Vec::new();
+    };
+    let Some(duration_q32) = unit_spec.technologies.iter().find_map(|(tech_slug, tech)| {
+        let tid = catalog.ids.technology_id(unit_kind, tech_slug)?;
+        if !side_techs.contains(&tid) {
+            return None;
+        }
+        tech.effects
+            .iter()
+            .enumerate()
+            .find_map(|(effect_index, _)| {
+                catalog
+                    .behaviors
+                    .technology_behavior(unit_kind, tech_slug, effect_index)?
+                    .domain_transition_delay_q32()
+            })
+    }) else {
+        return Vec::new();
+    };
+    let duration = q32_seconds_to_ticks(duration_q32);
+    let base_air = unit_spec.domain == mechcore_modpack::pack_rules::UnitDomain::Air;
+    let mut out = Vec::new();
+    for span in spans {
+        out.extend(classify_fly_transitions(
+            span.domain.as_ref().map(Track::values),
+            unit_air,
+            base_air,
+            span.from,
+            span.to,
+            tech_disabled,
+            duration,
+        ));
+    }
+    out
 }
 
-#[cfg(test)]
 fn classify_fly_transitions(
     domain: Option<&[i64]>,
     unit_air: bool,
@@ -1318,16 +1400,12 @@ pub(crate) fn unit_death_explosion_radius(
     catalog: &CompiledCatalog,
     layout: &Layout,
     unit: &Unit,
-    tick: u32,
+    emp_disabled: bool,
     reason: UnitDeathReason,
 ) -> Option<i64> {
     let profile = catalog.unit_timeline_profile(&unit.kind)?;
     let side_techs = layout_side_techs(layout, unit.original_team);
     let side_tech_set: std::collections::HashSet<i32> = side_techs.iter().copied().collect();
-    let emp_disabled = unit
-        .tech_disabled
-        .iter()
-        .any(|td| tick >= td.from && tick <= td.to);
     let collision_cm = (profile.collision_radius * 100.0).round() as i64;
 
     let resolved_slots = catalog.resolve_unit_skill_slots(&unit.kind, &side_tech_set);
@@ -1352,6 +1430,27 @@ pub(crate) fn unit_death_explosion_radius(
             return Some(splash_cm.saturating_add(collision_cm));
         }
         return None;
+    }
+
+    // 3. On-death self-detonation behavior technology (`detonate_self`).
+    if let Some(unit_spec) = catalog.rules.units.get(&unit.kind)
+        && let Some(radius_q32) = unit_spec.technologies.iter().find_map(|(tech_slug, tech)| {
+            let tid = catalog.ids.technology_id(&unit.kind, tech_slug)?;
+            if !side_techs.contains(&tid) || (emp_disabled && !tech.emp_immune) {
+                return None;
+            }
+            tech.effects
+                .iter()
+                .enumerate()
+                .find_map(|(effect_index, _)| {
+                    catalog
+                        .behaviors
+                        .technology_behavior(&unit.kind, tech_slug, effect_index)?
+                        .self_detonation_radius_q32()
+                })
+        })
+    {
+        return Some(centimetres(radius_q32).saturating_add(collision_cm));
     }
 
     None
@@ -1589,5 +1688,127 @@ mod tests {
                 duration: 20,
             }]
         );
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn underground_emerge_time_factors_multiply_across_behaviors_and_techs() {
+        use super::{Track, UnitSpan, underground_for_unit};
+        use mechcore_document::CompiledCatalog;
+        use mechcore_modpack::behaviors::{
+            BehaviorActionSpec, BehaviorEffect, BehaviorEmpPolicy, BehaviorHook,
+            BehaviorMachineSpec, BehaviorStartPhase, BehaviorStateSpec, BehaviorTransitionSpec,
+            TransitionFrom,
+        };
+        use mechcore_modpack::pack_rules::{Effect, TechSpec, UndergroundConfig};
+        use std::collections::BTreeMap;
+        use std::path::Path;
+        use std::sync::Arc;
+
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+        let base_catalog = CompiledCatalog::load_pack(dir).expect("reference pack loads");
+        let mut rules = (*base_catalog.rules).clone();
+        let guardian = rules.units.get_mut("guardian").unwrap();
+        guardian.underground = Some(UndergroundConfig {
+            enter: 1.0,
+            exit: 2.0,
+            exit_keep: 0.5,
+            attack_range: 10.0,
+        });
+        let reduce_half = || {
+            Effect::Behavior(BehaviorEffect::Inline(BehaviorMachineSpec {
+                initial: "ready".to_owned(),
+                emp_policy: BehaviorEmpPolicy::Suspend,
+                start_phase: BehaviorStartPhase::default(),
+                states: BTreeMap::from([("ready".to_owned(), BehaviorStateSpec::default())]),
+                transitions: vec![BehaviorTransitionSpec {
+                    from: TransitionFrom::Single("ready".to_owned()),
+                    on: BehaviorHook::OnEmergeStart,
+                    guard: None,
+                    actions: vec![BehaviorActionSpec::ScaleEmergeTime {
+                        rate: (-0.5).into(),
+                    }],
+                    to: "ready".to_owned(),
+                }],
+            }))
+        };
+        guardian.technologies.insert(
+            "fast_emerge_a".to_owned(),
+            TechSpec {
+                supply: 100,
+                emp_immune: false,
+                deferred: false,
+                init_order: None,
+                effects: vec![reduce_half(), reduce_half()],
+            },
+        );
+        guardian.technologies.insert(
+            "fast_emerge_b".to_owned(),
+            TechSpec {
+                supply: 100,
+                emp_immune: false,
+                deferred: false,
+                init_order: None,
+                effects: vec![reduce_half()],
+            },
+        );
+        let catalog =
+            Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).expect("compiles"));
+        let tech_a = catalog
+            .ids
+            .technology_id("guardian", "fast_emerge_a")
+            .unwrap();
+        let tech_b = catalog
+            .ids
+            .technology_id("guardian", "fast_emerge_b")
+            .unwrap();
+
+        let make_track = |vals: &[i64]| {
+            let mut t = Track::default();
+            for &v in vals {
+                t.push(v);
+            }
+            t
+        };
+        let make_span = || UnitSpan {
+            from: 0,
+            to: 3,
+            rebirth_count: 0,
+            x: Track::default(),
+            y: Track::default(),
+            z: Track::default(),
+            vx: Track::default(),
+            vz: Track::default(),
+            body: Track::default(),
+            turret: None,
+            weapon_rotations: Vec::new(),
+            life: Track::default(),
+            max_life: Track::default(),
+            personal_shield: None,
+            motion: make_track(&[4, 4, 4, 4]),
+            move_speed: Track::default(),
+            domain: None,
+            visibility: Some(make_track(&[3, 3, 3, 3])),
+            active: None,
+            targetable: None,
+            siege_elapsed: None,
+        };
+
+        // Two -50% behaviors in one tech -> 2.0s * 0.5 * 0.5 = 0.5s = 10 ticks.
+        let mut layout = catalog
+            .parse_layout_yaml(
+                b"kind: layout\nround: 1\nblue:\n  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]\nred:\n  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]\n",
+            )
+            .expect("parse test layout");
+        layout.blue.techs = vec![tech_a];
+        let ug_a =
+            underground_for_unit(&catalog, "guardian", 0, &[make_span()], Some(&layout)).unwrap();
+        assert_eq!(ug_a.transitions[0].duration, 10);
+
+        // Plus third -50% from second tech -> 2.0s * 0.5^3 = 0.25s = 5 ticks.
+        layout.blue.techs.push(tech_b);
+        let ug_ab =
+            underground_for_unit(&catalog, "guardian", 0, &[make_span()], Some(&layout)).unwrap();
+        assert_eq!(ug_ab.transitions[0].duration, 5);
     }
 }

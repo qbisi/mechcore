@@ -13,7 +13,6 @@ fn mechabellum_build() -> &'static str {
     mechabellum().build.as_str()
 }
 
-#[cfg(feature = "staged-combat-tests")]
 use std::fs;
 use std::{
     io::{BufRead, BufReader, Write},
@@ -330,7 +329,6 @@ fn rpc_convert_variants() {
     assert_eq!(by_id(7)["error"]["code"], -32602);
 }
 
-#[cfg(feature = "staged-combat-tests")]
 const SAMPLE_LAYOUT_YAML: &str = "\
 kind: layout
 map_id: 1021
@@ -350,7 +348,6 @@ red:
   - {name: shield_airdrop, standing: {position: {x: -255, y: -10}}}
 ";
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn rpc_convert_to_match_target() {
     let dir = TempDir::new().unwrap();
@@ -428,7 +425,6 @@ fn rpc_convert_to_match_target() {
     }
 }
 
-#[cfg(feature = "staged-combat-tests")]
 fn sample_expanded_fight_yaml(dir: &Path) -> String {
     fs::write(dir.join("layout.yaml"), SAMPLE_LAYOUT_YAML).unwrap();
     let cli_fight = cli(
@@ -450,7 +446,6 @@ fn sample_expanded_fight_yaml(dir: &Path) -> String {
     fs::read_to_string(dir.join("fight.yaml")).unwrap()
 }
 
-#[cfg(feature = "staged-combat-tests")]
 fn roundtrip_batch(reqs: &[Value]) -> Vec<Value> {
     let lines: Vec<String> = reqs.iter().map(Value::to_string).collect();
     let payloads: Vec<&str> = lines.iter().map(String::as_str).collect();
@@ -459,7 +454,6 @@ fn roundtrip_batch(reqs: &[Value]) -> Vec<Value> {
     replies
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn rpc_convert_to_layout_target() {
     let dir = TempDir::new().unwrap();
@@ -509,7 +503,6 @@ fn rpc_convert_to_layout_target() {
     );
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn rpc_convert_to_fight_target() {
     let dir = TempDir::new().unwrap();
@@ -656,7 +649,6 @@ fn rpc_act_and_chained_simulate() {
     );
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn rpc_simulate_emits_projection_warnings() {
     let cloak_state = json!({
@@ -823,7 +815,6 @@ fn rpc_act_strengthen_tower_matches_when_tower_levels_omitted_or_expanded() {
     );
 }
 
-#[cfg(feature = "staged-combat-tests")]
 fn build_restricted_legality_state(dir: &Path) -> (Value, String, Vec<String>, String) {
     let catalog = mechabellum();
     let _scope = CompiledCatalog::enter_scope(catalog);
@@ -903,7 +894,6 @@ fn build_restricted_legality_state(dir: &Path) -> (Value, String, Vec<String>, S
     )
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn rpc_enforces_loadout_research_reinforcement_and_board_collisions() {
     let dir = TempDir::new().unwrap();
@@ -973,7 +963,6 @@ fn rpc_enforces_loadout_research_reinforcement_and_board_collisions() {
     );
 }
 
-#[cfg(feature = "staged-combat-tests")]
 fn skill_sub_effects_match_yaml() -> String {
     let build = mechabellum_build();
     format!(
@@ -1024,7 +1013,6 @@ red: []
     )
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn rpc_convert_act_and_simulate_round_trip_expanded_battle_skill_sub_effects() {
     let doc = skill_sub_effects_match_yaml();
@@ -1123,7 +1111,6 @@ fn rpc_convert_act_and_simulate_round_trip_expanded_battle_skill_sub_effects() {
     );
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn rpc_simulate_defaults_to_outcome_collect() {
     let req_convert = json!({
@@ -1296,7 +1283,6 @@ fn rpc_catalog_export_and_param_validation() {
     assert_eq!(parsed.build.as_deref(), Some(mechabellum_build()));
 }
 
-#[cfg(feature = "staged-combat-tests")]
 fn layout_to_state(layout: &Value) -> Value {
     let mut state = layout.clone();
     state["kind"] = json!("state");
@@ -1330,7 +1316,6 @@ fn layout_to_state(layout: &Value) -> Value {
     state
 }
 
-#[cfg(feature = "staged-combat-tests")]
 fn assert_three_way_expanded_parity(dir: &Path, layout_yaml: &str) -> (Value, String) {
     let layout_path = dir.join("layout.yaml");
     let mcfr_path = dir.join("round.mcfr");
@@ -1415,7 +1400,6 @@ fn assert_three_way_expanded_parity(dir: &Path, layout_yaml: &str) -> (Value, St
     (fight_mcfr, fight_mcfr_yaml)
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn rpc_expanded_outcome_parity_rebirth_evolution_mind_control_and_towers() {
     let dir = TempDir::new().unwrap();
@@ -1496,7 +1480,6 @@ red:
     assert!(compact_doc["outcome"]["blue"].get("summons").is_none());
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn rpc_layout_context_and_timeline_roundtrip() {
     let dir = TempDir::new().unwrap();

@@ -78,7 +78,6 @@ fn format_and_verify_old_layout_hint_migrate() {
     assert!(fmt_exp_err.contains("mechcore migrate"), "{fmt_exp_err}");
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn migrate_and_convert_old_layout_end_to_end() {
     let dir = tempfile::tempdir().unwrap();

@@ -69,20 +69,22 @@ SHOPPING_STEPS = 20
 
 def catalogue(cat):
     """Each deployable unit type's price, footprint, domain, air targeting, and back-line role."""
-    skills = cat["skills"]
     units = {}
     for name, spec in cat["units"].items():
         if not spec.get("deployable") or "price" not in spec:
             continue
-        fp = spec["footprint"]
-        main_slot = next(
-            slot for slot in spec["skill_slots"].values() if slot["role"] == "main"
+        fp = spec["formation"]["footprint"]
+        slots = spec["skill_slots"]
+        main_slot = slots.get("main") or next(
+            slot
+            for slot in slots.values()
+            if slot.get("scheduling", {}).get("kind") == "primary" and "skill" in slot
         )
-        targeting = skills[main_slot["skill"]]["targeting"]
+        targeting = main_slot["skill"]["targeting"]
         units[name] = {
             "supply": spec["price"]["supply"],
-            "width": fp["width"],
-            "depth": fp["depth"],
+            "width": int(round(fp["width"])),
+            "depth": int(round(fp["depth"])),
             "air": spec["domain"] == "air",
             "hits_air": bool(targeting["targets"]["air"]),
             "back_line": float(targeting.get("range", 0)) >= BACK_LINE_MIN_RANGE,
@@ -91,18 +93,12 @@ def catalogue(cat):
 
 
 def blueprints(cat):
-    """The blueprints that grant an officer rather than a commander skill, in ID order."""
-    return [
+    """The facility upgrades that grant stat effects rather than a power, in slug order."""
+    return sorted(
         name
-        for name, _ in sorted(
-            (
-                (name, spec["id"])
-                for name, spec in cat["blueprints"].items()
-                if spec.get("grants_officer") is not None
-            ),
-            key=lambda item: item[1],
-        )
-    ]
+        for name, spec in cat.get("facility_upgrades", {}).items()
+        if spec.get("grants_power") is None and spec.get("effects")
+    )
 
 
 def decision_state(view):
@@ -126,7 +122,7 @@ class Player:
         cat = reply["result"]
         self.units = catalogue(cat)
         self.blueprints = blueprints(cat)
-        self.skills = set(cat["commander_skills"].keys())
+        self.skills = set(cat.get("powers", {}).keys())
 
     # The stream.
 
