@@ -52,7 +52,7 @@ use kernel::{
 };
 pub(crate) use runtime::observe;
 use runtime::{experience, statistics};
-use systems::{behavior, buff, rebirth, siege, spawner, squad_link};
+use systems::{behavior, buff, rebirth, spawner, squad_link};
 use world::{arrival, construction, interceptor, missile, power, shield, terrain, tower};
 
 #[cfg(all(test, feature = "mechabellum-tests"))]
@@ -554,8 +554,6 @@ struct Simulation {
     powers: power::PowerSystem,
     /// Side-table managing circular buff-zone battlefield terrains.
     terrains: terrain::TerrainSystem,
-    /// Side-table managing stationary siege-stance units.
-    siege: siege::SiegeSystem,
     /// Side-table managing production lines, surfacing summons, death summons,
     /// and support-power arrivals.
     spawner: spawner::SpawnerSystem,
@@ -727,7 +725,6 @@ impl Simulation {
             &layout.buff_immunities,
             &layout.emp_tech_sources,
         );
-        let siege = siege::SiegeSystem::enter(&actors, &layout.siege_modes)?;
         let spawner = spawner::SpawnerSystem::enter(&actors, layout);
         let rebirth = rebirth::RebirthSystem::enter(&actors, layout);
         let next_unit = u64::try_from(actors.len()).unwrap_or(0).saturating_add(1);
@@ -799,7 +796,6 @@ impl Simulation {
             shields,
             powers: power::PowerSystem::default(),
             terrains: terrain::TerrainSystem::new(catalog.config.ground_fire),
-            siege,
             spawner,
             rebirth,
             extra_skills,
@@ -866,7 +862,6 @@ impl Simulation {
     /// initial search-range snapshot for `S(0)`.
     pub(in crate::fight) fn prepare_and_enter_fight(&mut self) -> Result<()> {
         self.initialize_presearch_targets()?;
-        self.enter_initial_siege_modes()?;
         self.start_squad_links()?;
         self.finalize_initial_shields()?;
         self.start_post_presearch_behaviors()?;

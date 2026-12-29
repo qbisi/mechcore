@@ -189,7 +189,6 @@ impl Simulation {
         self.update_shield_recovery(step);
         self.update_squad_links()?;
         self.step_terrains(&mut events)?;
-        self.step_siege_unpacking();
         #[cfg(feature = "parallel")]
         self.precompute_prepared_searches(&target_search_order);
         // Count every side that deployed units even if every unit was converted,
@@ -291,7 +290,7 @@ impl Simulation {
             .collect();
         self.step_technology_dead_summons(&dead_units)?;
         self.step_rebirths(&dead_units)?;
-        self.step_all_siege_entrenched()?;
+        self.step_post_terrain_behaviors()?;
         self.finish_crystal_deaths();
         // Run per-actor death cleanup in shared death order (including towers).
         let mut dead_index = 0;
@@ -324,7 +323,6 @@ impl Simulation {
                     self.summon_from_the_dead(unit_id)?;
                     self.drop_buffs_of_the_dead(unit_id)?;
                     self.on_buff_unit_dead(unit_id);
-                    self.on_siege_unit_dead(unit_id)?;
                     if self.actors[&unit_id].motion.state == MotionState::Transitioning {
                         self.exit_transition(unit_id)?;
                     }
@@ -578,7 +576,6 @@ impl Simulation {
             self.flush_shield_events(&mut events);
             self.flush_terrain_events(&mut events);
             self.settle_intervals(true, step);
-            self.on_siege_fight_ending()?;
             self.end_rebirths_as_the_fight_ends();
             self.score_the_fight()?;
         } else {
@@ -761,7 +758,6 @@ impl Simulation {
         self.flush_terrain_events(&mut ignored);
         self.on_behaviors_fight_ending()?;
         self.on_behaviors_fight_end()?;
-        self.on_siege_fight_ending()?;
         self.end_rebirths_as_the_fight_ends();
         self.prune_experience();
         self.score_the_fight()

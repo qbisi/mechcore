@@ -211,6 +211,7 @@ impl Simulation {
         let mut new_visibility = None;
         let mut new_team_anchor = false;
         let mut new_motion_stop = false;
+        let mut new_siege_elapsed = false;
         let mut new_entries = Vec::new();
         for overlay in new_overlays {
             match overlay {
@@ -239,6 +240,16 @@ impl Simulation {
                 }
                 CompiledBehaviorOverlay::MotionStop => {
                     new_motion_stop = true;
+                }
+                CompiledBehaviorOverlay::ExportSiegeElapsed => {
+                    if let Some(&owner) = self.behaviors.active_siege_elapsed.get(&unit_id)
+                        && owner != idx
+                    {
+                        return Err(Error::new(format!(
+                            "unit {unit_id}: conflicting simultaneous export_siege_elapsed overlays from behavior instances {owner} and {idx}"
+                        )));
+                    }
+                    new_siege_elapsed = true;
                 }
                 CompiledBehaviorOverlay::StatModifiers(stats) => {
                     evaluate_behavior_stat_overlay(&stats, source, &mut new_entries);
@@ -346,7 +357,23 @@ impl Simulation {
                 .insert(idx);
             if let Some(actor) = self.actors.get_mut(&unit_id) {
                 actor.motion.state = mechcore_mcfr::MotionState::Stopped;
+                actor.motion.next_target_x_q32 = actor.x_q32;
+                actor.motion.next_target_z_q32 = actor.z_q32;
+                actor.motion.next_speed_q32 = 0;
             }
+        }
+        if was_applied
+            && !new_siege_elapsed
+            && self
+                .behaviors
+                .active_siege_elapsed
+                .get(&unit_id)
+                .is_some_and(|&owner| owner == idx)
+        {
+            self.behaviors.active_siege_elapsed.remove(&unit_id);
+        }
+        if new_siege_elapsed {
+            self.behaviors.active_siege_elapsed.insert(unit_id, idx);
         }
         let inst = &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
         inst.current_state = next_state;
@@ -380,6 +407,7 @@ impl Simulation {
         let mut new_visibility = None;
         let mut new_team_anchor = false;
         let mut new_motion_stop = false;
+        let mut new_siege_elapsed = false;
         let mut entries = Vec::new();
         for overlay in overlays {
             match overlay {
@@ -408,6 +436,16 @@ impl Simulation {
                 }
                 CompiledBehaviorOverlay::MotionStop => {
                     new_motion_stop = true;
+                }
+                CompiledBehaviorOverlay::ExportSiegeElapsed => {
+                    if let Some(&owner) = self.behaviors.active_siege_elapsed.get(&unit_id)
+                        && owner != idx
+                    {
+                        return Err(Error::new(format!(
+                            "unit {unit_id}: conflicting simultaneous export_siege_elapsed overlays from behavior instances {owner} and {idx}"
+                        )));
+                    }
+                    new_siege_elapsed = true;
                 }
                 CompiledBehaviorOverlay::StatModifiers(stats) => {
                     evaluate_behavior_stat_overlay(&stats, source, &mut entries);
@@ -473,7 +511,13 @@ impl Simulation {
                 .insert(idx);
             if let Some(actor) = self.actors.get_mut(&unit_id) {
                 actor.motion.state = mechcore_mcfr::MotionState::Stopped;
+                actor.motion.next_target_x_q32 = actor.x_q32;
+                actor.motion.next_target_z_q32 = actor.z_q32;
+                actor.motion.next_speed_q32 = 0;
             }
+        }
+        if new_siege_elapsed {
+            self.behaviors.active_siege_elapsed.insert(unit_id, idx);
         }
         self.behaviors.instances.get_mut(&unit_id).unwrap()[idx].lifecycle =
             InstanceLifecycle::Active {
@@ -530,6 +574,16 @@ impl Simulation {
                 }
                 CompiledBehaviorOverlay::MotionStop => {
                     self.release_behavior_motion_stop(unit_id, idx);
+                }
+                CompiledBehaviorOverlay::ExportSiegeElapsed => {
+                    if self
+                        .behaviors
+                        .active_siege_elapsed
+                        .get(&unit_id)
+                        .is_some_and(|&owner| owner == idx)
+                    {
+                        self.behaviors.active_siege_elapsed.remove(&unit_id);
+                    }
                 }
                 CompiledBehaviorOverlay::StatModifiers(_)
                 | CompiledBehaviorOverlay::ScaledStatModifiers { .. } => {
@@ -623,6 +677,16 @@ impl Simulation {
                 CompiledBehaviorOverlay::MotionStop => {
                     self.release_behavior_motion_stop(unit_id, idx);
                 }
+                CompiledBehaviorOverlay::ExportSiegeElapsed => {
+                    if self
+                        .behaviors
+                        .active_siege_elapsed
+                        .get(&unit_id)
+                        .is_some_and(|&owner| owner == idx)
+                    {
+                        self.behaviors.active_siege_elapsed.remove(&unit_id);
+                    }
+                }
                 CompiledBehaviorOverlay::StatModifiers(_)
                 | CompiledBehaviorOverlay::ScaledStatModifiers { .. } => {}
             }
@@ -645,7 +709,6 @@ impl Simulation {
         }
         if removed
             && !remaining
-            && !self.siege.is_immobilized(unit_id)
             && let Some(actor) = self.actors.get_mut(&unit_id)
             && actor.alive()
             && actor.motion.state == mechcore_mcfr::MotionState::Stopped

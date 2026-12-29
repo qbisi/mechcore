@@ -15,7 +15,7 @@ use crate::{
     modifier::{
         BoundBehavior, BoundBuffDeathSummon, BoundBuffImmunity, BoundBuffTrigger,
         BoundCarriedShield, BoundDamageRule, BoundDeathSummon, BoundPersonalShield,
-        BoundProductionLine, BoundRebirth, BoundSiegeMode, BoundSquadLink, BoundUnitInterceptor,
+        BoundProductionLine, BoundRebirth, BoundSquadLink, BoundUnitInterceptor,
         CompiledSquadLinkMode, ProductionArrival, UnitRuntimeTraits,
     },
     rules::{AttackPath, CompiledSlotKind, UnitConfig, UnitConfigs},
@@ -83,7 +83,6 @@ pub(crate) struct CompiledUnitLoadout {
     pub(crate) carried_shields: Vec<BoundCarriedShield>,
     pub(crate) buff_triggers: Vec<BoundBuffTrigger>,
     pub(crate) buff_immunities: Vec<BoundBuffImmunity>,
-    pub(crate) siege_modes: Vec<BoundSiegeMode>,
     pub(crate) extra_skills: Vec<crate::rules::ExtraSkillConfig>,
     pub(crate) emp_tech_sources: Vec<crate::modifier::EmpTechSource>,
     pub(crate) productions: Vec<CompiledProduction>,
@@ -168,8 +167,6 @@ pub(crate) struct CompiledLayout {
     pub(crate) buff_triggers: BTreeMap<(u32, i32), Vec<BoundBuffTrigger>>,
     /// Per-formation bound buff/control immunities keyed by `(team, formation_index)`.
     pub(crate) buff_immunities: BTreeMap<(u32, i32), Vec<BoundBuffImmunity>>,
-    /// Per-formation bound stationary siege-stance rules keyed by `(team, formation_index)`.
-    pub(crate) siege_modes: BTreeMap<(u32, i32), Vec<BoundSiegeMode>>,
     /// Per-formation unlocked independent extra skill slots keyed by `(team, formation_index)`,
     /// sorted ascending by `(order, slot_id)`.
     pub(crate) extra_skills: BTreeMap<(u32, i32), Vec<crate::rules::ExtraSkillConfig>>,
@@ -228,7 +225,6 @@ impl CompiledLayout {
             carried_shields: BTreeMap::new(),
             buff_triggers: BTreeMap::new(),
             buff_immunities: BTreeMap::new(),
-            siege_modes: BTreeMap::new(),
             extra_skills: BTreeMap::new(),
             emp_tech_sources: BTreeMap::new(),
             productions: BTreeMap::new(),
@@ -428,7 +424,6 @@ fn compile_plan_with_units(
     let mut carried_shields = BTreeMap::new();
     let mut buff_triggers = BTreeMap::new();
     let mut buff_immunities = BTreeMap::new();
-    let mut siege_modes = BTreeMap::new();
     let mut extra_skills = BTreeMap::new();
     let mut emp_tech_sources = BTreeMap::new();
     let mut productions = BTreeMap::new();
@@ -495,9 +490,6 @@ fn compile_plan_with_units(
                 }
                 if !compiled.buff_immunities.is_empty() {
                     buff_immunities.insert(key, compiled.buff_immunities);
-                }
-                if !compiled.siege_modes.is_empty() {
-                    siege_modes.insert(key, compiled.siege_modes);
                 }
                 if !compiled.extra_skills.is_empty() {
                     extra_skills.insert(key, compiled.extra_skills);
@@ -663,7 +655,6 @@ fn compile_plan_with_units(
             carried_shields,
             buff_triggers,
             buff_immunities,
-            siege_modes,
             extra_skills,
             emp_tech_sources,
             productions,
@@ -764,7 +755,6 @@ struct CompiledFormation {
     carried_shields: Vec<BoundCarriedShield>,
     buff_triggers: Vec<BoundBuffTrigger>,
     buff_immunities: Vec<BoundBuffImmunity>,
-    siege_modes: Vec<BoundSiegeMode>,
     extra_skills: Vec<crate::rules::ExtraSkillConfig>,
     emp_tech_sources: Vec<crate::modifier::EmpTechSource>,
     productions: Vec<CompiledProduction>,
@@ -819,7 +809,6 @@ fn compile_formation(
     let mut carried_shields = Vec::new();
     let mut buff_triggers = Vec::new();
     let mut buff_immunities = Vec::new();
-    let mut siege_modes = Vec::new();
     let mut extra_skills = Vec::new();
     let mut production_lines = Vec::new();
     let mut surfacing_line = None;
@@ -862,7 +851,6 @@ fn compile_formation(
                 &mut carried_shields,
                 &mut buff_triggers,
                 &mut buff_immunities,
-                &mut siege_modes,
                 &mut extra_skills,
                 &mut production_lines,
                 &mut surfacing_line,
@@ -896,7 +884,6 @@ fn compile_formation(
                 &mut carried_shields,
                 &mut buff_triggers,
                 &mut buff_immunities,
-                &mut siege_modes,
                 &mut production_lines,
             )
             .map_err(|error| error.context(format!("side {side_name}"))),
@@ -1122,7 +1109,6 @@ fn compile_formation(
         carried_shields,
         buff_triggers,
         buff_immunities,
-        siege_modes,
         extra_skills,
         emp_tech_sources,
         productions,
@@ -1331,7 +1317,6 @@ fn compile_joining_loadout(
     let mut carried_shields = Vec::new();
     let mut buff_triggers = Vec::new();
     let mut buff_immunities = Vec::new();
-    let mut siege_modes = Vec::new();
     let mut extra_skills = Vec::new();
     let mut production_lines = Vec::new();
     let mut surfacing_line = None;
@@ -1371,7 +1356,6 @@ fn compile_joining_loadout(
                 &mut carried_shields,
                 &mut buff_triggers,
                 &mut buff_immunities,
-                &mut siege_modes,
                 &mut extra_skills,
                 &mut production_lines,
                 &mut surfacing_line,
@@ -1503,7 +1487,6 @@ fn compile_joining_loadout(
         carried_shields,
         buff_triggers,
         buff_immunities,
-        siege_modes,
         extra_skills,
         emp_tech_sources,
         productions,
@@ -2045,7 +2028,6 @@ red:
                 mut carried_shields,
                 mut buff_triggers,
                 mut buff_immunities,
-                mut siege_modes,
                 mut extra_skills,
                 mut production_lines,
                 mut surfacing_production,
@@ -2055,7 +2037,6 @@ red:
                 Vec::new(),
                 ExperienceRate::default(),
                 UnitRuntimeTraits::default(),
-                Vec::new(),
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
@@ -2088,7 +2069,6 @@ red:
                     &mut carried_shields,
                     &mut buff_triggers,
                     &mut buff_immunities,
-                    &mut siege_modes,
                     &mut extra_skills,
                     &mut production_lines,
                     &mut surfacing_production,
@@ -2114,7 +2094,6 @@ red:
                 || !carried_shields.is_empty()
                 || !buff_triggers.is_empty()
                 || !buff_immunities.is_empty()
-                || !siege_modes.is_empty()
                 || !extra_skills.is_empty()
                 || !production_lines.is_empty()
                 || surfacing_production.is_some()
@@ -2122,7 +2101,7 @@ red:
                 || rebirth.is_some();
             assert!(
                 changed,
-                "{unit_slug}.{tech_slug} did not change any derived stat, exp rate, trait, rule, link, interceptor, shield, buff, siege, extra skill, production, death summon, rebirth, or behavior"
+                "{unit_slug}.{tech_slug} did not change any derived stat, exp rate, trait, rule, link, interceptor, shield, buff, extra skill, production, death summon, rebirth, or behavior"
             );
 
             // Also verify level-2 per-level curves stay valid.
@@ -2137,7 +2116,6 @@ red:
                     &mut lv2_corrections,
                     &mut ExperienceRate::default(),
                     &mut UnitRuntimeTraits::default(),
-                    &mut Vec::new(),
                     &mut Vec::new(),
                     &mut Vec::new(),
                     &mut Vec::new(),
@@ -2237,7 +2215,6 @@ red:
             let mut carried_shields = Vec::new();
             let mut buff_triggers = Vec::new();
             let mut buff_immunities = Vec::new();
-            let mut siege_modes = Vec::new();
             let mut production_lines = Vec::new();
             catalog
                 .modifiers
@@ -2256,7 +2233,6 @@ red:
                     &mut carried_shields,
                     &mut buff_triggers,
                     &mut buff_immunities,
-                    &mut siege_modes,
                     &mut production_lines,
                 )
                 .unwrap_or_else(|err| panic!("equipment {slug} failed to apply: {err}"));
@@ -2275,7 +2251,6 @@ red:
                 || !carried_shields.is_empty()
                 || !buff_triggers.is_empty()
                 || !buff_immunities.is_empty()
-                || !siege_modes.is_empty()
                 || !production_lines.is_empty();
             assert_eq!(
                 changed,

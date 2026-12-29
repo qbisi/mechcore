@@ -561,7 +561,6 @@ impl Simulation {
         self.on_squad_link_arrived(unit_id)?;
         self.on_shield_unit_arrived(unit_id);
         self.on_buff_sources_unit_reborn(unit_id);
-        self.on_siege_unit_reborn(unit_id)?;
         self.on_behaviors_unit_reborn(unit_id)?;
         Ok(())
     }

@@ -377,6 +377,9 @@ pub enum BehaviorHook {
     OnHitTargetDied,
     /// Fired immediately when a unit changes teams via conversion.
     OnTeamChanged,
+    /// Stage 8d: post-rebirth / post-terrain tick hook ordered by update order
+    /// (e.g. stationary siege idle countdown and withdrawal).
+    OnPostTerrainTick,
     /// Stage 10a: after hit-history expiry and before crystal collisions,
     /// ordered by `(original_team, initial_z, initial_x, unit_id)`.
     OnPostHitExpiryTick,
@@ -544,6 +547,7 @@ pub enum BehaviorGuardSpec {
     },
     HasEnemyInMainRange {},
     FromTravel {},
+    CombatActive {},
 }
 
 /// Deterministic side-effect action executed on state entry or transition.
@@ -738,6 +742,7 @@ pub enum BehaviorOverlaySpec {
     },
     TeamAnchor {},
     MotionStop {},
+    ExportSiegeElapsed {},
 }
 
 /// Single state inside a behavior template or inline machine.

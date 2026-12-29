@@ -1050,7 +1050,6 @@ impl Simulation {
         self.join_shields_unit(unit_id, &loadout.personal_shields, &loadout.carried_shields)?;
         self.join_interceptors_unit(unit_id, loadout.unit_interceptors);
         self.join_squad_links_unit(unit_id, loadout.squad_links)?;
-        self.join_siege_unit(unit_id, &loadout.siege_modes)?;
         self.join_behaviors_unit(unit_id, &loadout.behaviors, &loadout.domain_corrections)?;
 
         self.draw_owner_first_intervals(FightActorRef::Unit(unit_id))

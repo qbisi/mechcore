@@ -10,7 +10,7 @@ impl Simulation {
         state.production_lines = self.production_line_states(id);
         state.rebirth_count = self.unit_rebirth_count(id);
         state.personal_shield = self.shields.personal_shield_state(id);
-        state.siege_elapsed = self.siege.siege_elapsed(id);
+        state.siege_elapsed = self.behaviors.siege_elapsed(id);
         state.control = self
             .translations
             .iter()

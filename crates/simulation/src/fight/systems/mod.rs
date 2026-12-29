@@ -7,6 +7,5 @@ pub(in crate::fight) use super::*;
 pub(in crate::fight) mod behavior;
 pub(in crate::fight) mod buff;
 pub(in crate::fight) mod rebirth;
-pub(in crate::fight) mod siege;
 pub(in crate::fight) mod spawner;
 pub(in crate::fight) mod squad_link;

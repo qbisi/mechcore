@@ -880,4 +880,31 @@ fn track8a_guards_actions_overlays_and_fail_closed_validation() {
     let err = validate_unit_slot_refs("unit_missing_melee", &compiled, &only_main)
         .expect_err("undeclared melee slot must fail closed");
     assert!(err.contains("melee"), "got: {err}");
+
+    // Accept `export_siege_elapsed` + `on_post_terrain_tick` + `combat_active`, and reject duplicates in one state.
+    let valid_siege: BehaviorMachineSpec = serde_json::from_str(
+        r#"{
+            "initial": "a",
+            "states": {"a": {"overlays": [{"type": "motion_stop"}, {"type": "export_siege_elapsed"}]}},
+            "transitions": [
+                {"from": "a", "on": "on_post_terrain_tick", "actions": [{"kind": "advance_timer"}], "to": "a"},
+                {"from": "a", "on": "on_pre_step", "guard": {"kind": "combat_active"}, "to": "a"}
+            ]
+        }"#,
+    )
+    .unwrap();
+    let compiled_siege = BehaviorEffect::Inline(valid_siege)
+        .compile("valid_siege", &templates)
+        .expect("export_siege_elapsed + on_post_terrain_tick compiles");
+    assert_eq!(compiled_siege.states[0].overlays.len(), 2);
+
+    let dup_siege: BehaviorMachineSpec = serde_json::from_str(
+        r#"{"initial":"a","states":{"a":{"overlays":[{"type":"export_siege_elapsed"},{"type":"export_siege_elapsed"}]}},"transitions":[]}"#,
+    )
+    .unwrap();
+    assert!(
+        BehaviorEffect::Inline(dup_siege)
+            .compile("dup_siege", &templates)
+            .is_err()
+    );
 }

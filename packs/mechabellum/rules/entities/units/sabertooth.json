@@ -270,12 +270,15 @@
       "supply": 200,
       "effects": [
         {
-          "type": "siege_mode",
-          "max_life_rate": 0.5,
-          "attack_interval_rate": -0.2,
-          "attack_range_add": 30,
-          "duration": 7,
-          "animation_delay": 0.3
+          "type": "behavior",
+          "template": "siege_mode",
+          "params": {
+            "max_life_rate": 0.5,
+            "attack_interval_rate": -0.2,
+            "attack_range_add": 30,
+            "duration": 7,
+            "animation_delay": 0.3
+          }
         }
       ]
     },

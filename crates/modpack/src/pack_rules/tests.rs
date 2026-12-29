@@ -201,7 +201,7 @@ fn shield_and_shield_energy_rate_effects_validate_fail_closed() {
 }
 
 #[test]
-fn buff_trigger_immunity_and_siege_mode_validate_fail_closed() {
+fn buff_trigger_and_immunity_validate_fail_closed() {
     let valid = [
         r#"{"type":"buff_trigger","trigger":"on_hit","target":"enemies","probability":0.5,"buff":{"slug":"emp_slow","duration":4,"debuff":true,"disable_technology":true,"move_speed_rate":-0.4}}"#,
         r#"{"type":"buff_trigger","trigger":"on_hit","target":"enemies","buff":{"slug":"acid_hit","duration":1,"debuff":true,"amplify_damage_rate":2.5},"spawn_terrain":{"kind":"acid","radius":15,"life_time":20,"buff":{"slug":"acid_hit","duration":1,"debuff":true,"amplify_damage_rate":2.5}}}"#,
@@ -210,7 +210,6 @@ fn buff_trigger_immunity_and_siege_mode_validate_fail_closed() {
         r#"{"type":"buff_trigger","trigger":"on_battle_start","target":"other_allies","range":100,"include_target_radius":true,"delay":0.6,"buff":{"slug":"photon_aura","duration":20,"invincible":true,"amplify_damage_rate":-0.3}}"#,
         r#"{"type":"buff_trigger","trigger":"periodic","target":"allies_and_self","range":100,"include_target_radius":true,"interval":2,"continuous":true,"buff":{"slug":"radar_aura","duration":2,"attack_range_value":10}}"#,
         r#"{"type":"buff_immunity","ignore_control_beam":true,"ignore_emp_buffs":true,"ignore_tower_loss_buffs":true,"ignore_buff_slugs":["emp_slow"]}"#,
-        r#"{"type":"siege_mode","max_life_rate":0.5,"attack_interval_rate":-0.2,"attack_range_add":30,"duration":7,"animation_delay":0.3}"#,
     ];
     for json in valid {
         let effect = parse_effect(json);
@@ -246,13 +245,6 @@ fn buff_trigger_immunity_and_siege_mode_validate_fail_closed() {
         // Empty or invalid buff_immunity.
         r#"{"type":"buff_immunity"}"#,
         r#"{"type":"buff_immunity","ignore_buff_slugs":["Bad Slug!"]}"#,
-        // Out-of-bounds siege_mode.
-        r#"{"type":"siege_mode","duration":7}"#,
-        r#"{"type":"siege_mode","max_life_rate":0.5,"duration":0}"#,
-        r#"{"type":"siege_mode","max_life_rate":0.5,"duration":1e-12}"#,
-        r#"{"type":"siege_mode","max_life_rate":-1.0,"duration":7}"#,
-        r#"{"type":"siege_mode","attack_interval_rate":-1.0,"duration":7}"#,
-        r#"{"type":"siege_mode","max_life_rate":0.5,"duration":7,"animation_delay":-0.1}"#,
     ];
     for json in invalid {
         let effect = parse_effect(json);
