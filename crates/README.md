@@ -19,10 +19,34 @@ these crates and the core specifications.
 
 ## Testing
 
-- **Focused feature gates**: Keep `#[cfg(feature = "...")]` on the specific
-  tests that require that feature so default `cargo test` exercises all pure
-  logic (math, codecs, formatting, hashing, spatial search).
-- **Fast, isolated setups**: Share read-only pack/catalog/recording fixtures
+Rust tests across the workspace split into two distinct layers (with real-game
+end-to-end fixtures living in root [`tests/README.md`](../tests/README.md)):
+
+- **Unit tests (Zero-Pack, in-process)**: Own pure algorithms, schema/codec
+  roundtrips, state-machine semantics, invariants, and fail-closed validation.
+  Build minimal in-memory specs through focused test builders or small inline
+  fixtures instead of cloning a full pack and patching large inline JSON blocks.
+  Do not add new unit-test dependencies on `packs/reference/` or
+  `packs/mechabellum/`.
+- **Integration tests (`crates/<crate>/tests/*.rs`)**: Exercise public crate
+  boundaries only—cross-crate pipelines (`modpack -> document -> simulation ->
+  mcfr -> engine`), CLI/RPC contracts, and pack-agnostic conformance checks.
+  Prefer passing a target `ModPack` at runtime over introducing new
+  compile-time pack feature gates.
+- **File layout & anti-bloat discipline**:
+  - Move inline `#[cfg(test)]` blocks exceeding ~200 lines out of production
+    source files into sibling `*_tests.rs` or `tests/<topic>.rs` modules.
+  - Organize tests by **capability or invariant** (one focused test per
+    invariant or transition path, and data-driven tables for invalid-input
+    matrices). Never accumulate chronological `roundN_review_regressions`
+    monoliths; merge new regression assertions into the owning topic test and
+    remove superseded cases during refactors.
+  - Keep test functions concise; avoid bypassing `clippy::too_many_lines` on
+    multi-scenario test functions.
+- **Focused feature gates**: Keep `#[cfg(feature = "...")]` strictly on tests
+  that require an optional crate capability (`archive`, `timeline`, `convert`,
+  etc.) so default `cargo test` exercises all core logic.
+- **Fast, isolated setups**: Share read-only catalog/pack/recording fixtures
   through `OnceLock`, inject small thresholds under `#[cfg(test)]` to reach
   batch/window boundaries quickly, and allocate scratch directories with
   `tempfile::tempdir()`.
@@ -31,6 +55,9 @@ these crates and the core specifications.
   `catalog.research_limit(unit)` or `base.catalog.units[...]` instead of magic
   literals), and match structured error kinds or key tokens rather than full
   prose sentences.
+- **Admission**: Every new engine primitive, FSM action/guard/overlay, or
+  schema rule lands with both positive and fail-closed in-memory unit tests in
+  the owning crate, and every new test target must be wired into CI.
 
 ### What a test reads
 

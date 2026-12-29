@@ -94,6 +94,10 @@ contracts.
   no repository version pins, and no reverse-engineering identifiers.
 - **Single-round scope**: this crate has no cross-round match state, no CLI, no
   network/IPC layer, and reads nothing under the repository's root `tests/`.
-- **Testing**: keep pack-independent kernel tests (fixed-point math, RVO,
-  spatial search, overlays, streaming sinks) runnable under default features,
-  and assert concrete structural or relative invariants for combat tests.
+- **Testing**: keep kernel and subsystem unit tests (fixed-point math, RVO,
+  spatial search, overlays, movement/skill FSMs, damage/buff/spawner pipelines,
+  and streaming sinks) runnable under default features on minimal in-memory
+  configs/builders rather than cloning full packs; group tests by subsystem and
+  invariant in dedicated `*_tests.rs` / `tests.rs` files (no review-round
+  monoliths), assert concrete structural or relative invariants, and leave
+  full-battle real-game parity to root [`tests/README.md`](../../tests/README.md).

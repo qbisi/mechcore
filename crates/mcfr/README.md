@@ -38,7 +38,7 @@ the streaming `FrameStream` / `FrameSink` producer-consumer contract.
 - **No game-specific probes or embedded packs**: keep diagnostic probe
   schemas and sidecar storage, embedded commercial catalogs, and
   repository-level version pins outside this crate; unit tests rely only on
-  synthetic fixtures or the reference pack.
+  inline synthetic fixtures.
 - **No combat execution or query engine**: this crate stores, validates, hashes,
   and projects recordings; simulation lives in `mechcore-simulation` and SQL
   querying lives in `mechcore`.

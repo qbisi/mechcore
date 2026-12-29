@@ -44,3 +44,8 @@ This crate owns
 - **Fail-closed validation**: unknown fields, invalid slugs, escaping paths,
   unresolved template parameters, and mismatched pack versions or capabilities
   are rejected explicitly rather than approximated.
+- **Testing**: keep schema, overlay-merge, template-expansion, movement/skill
+  FSM compilation, fixed-point, and archive-security unit tests self-contained
+  on minimal in-memory JSON and `tempfile::tempdir()` fixtures (with data-driven
+  fail-closed tables); isolate full-pack load conformance from unit tests and
+  avoid adding new dependencies on `packs/reference/`.
