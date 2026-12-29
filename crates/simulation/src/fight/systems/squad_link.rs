@@ -876,6 +876,25 @@ impl Simulation {
         self.sync_scale_damage_overlays()
     }
 
+    /// Registers and activates squad links for a mid-battle joining summoned unit.
+    pub(in crate::fight) fn join_squad_links_unit(
+        &mut self,
+        unit_id: u64,
+        links: Vec<BoundSquadLink>,
+    ) -> Result<()> {
+        if links.is_empty() {
+            return Ok(());
+        }
+        for &link in &links {
+            self.squad_links
+                .definitions
+                .entry(link.key())
+                .or_insert(link);
+        }
+        self.squad_links.links_by_unit.insert(unit_id, links);
+        self.on_squad_link_arrived(unit_id)
+    }
+
     /// Registers a flank-travelling unit into its team's squad-link pools when
     /// it finishes arriving on the battlefield.
     pub(in crate::fight) fn on_squad_link_arrived(&mut self, unit_id: u64) -> Result<()> {

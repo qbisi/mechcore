@@ -316,7 +316,24 @@
     },
     "crawler_production": {
       "supply": 300,
-      "deferred": true
+      "effects": [
+        {
+          "type": "production",
+          "trigger": "periodic",
+          "spec": {
+            "unit": "crawler",
+            "level": 1,
+            "max_batch": 3,
+            "max_alive": 100,
+            "per_time": 8,
+            "appear": "immediate_fx",
+            "start_time": 1,
+            "interval": 36,
+            "frame": "parent",
+            "inherit_technology": true
+          }
+        }
+      ]
     },
     "electromagnetic_barrage": {
       "supply": 300

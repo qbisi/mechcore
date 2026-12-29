@@ -54,7 +54,9 @@ deterministic core kernel, and extensible combat subsystems:
 - **L1/L3 pluggable side-tables & declarative rules** (`fight/systems/`):
   timed/stacking buff, immunity, periodic aura, and global EMP sweep subsystem
   (`buff/{mod,emp,auras}`), stationary siege stances (`siege`), proximity squad
-  links (`squad_link`), and minimal L3 state-machine side-table
+  links (`squad_link`), unified unit production, surfacing/death summons, and
+  support-power arrival side-table (`spawner`), delayed in-place and follow-ally
+  pilot rebirth side-table (`rebirth`), and minimal L3 state-machine side-table
   (`behavior/{mod,hit_history,actions,overlays}`).
 - **Execution loop, snapshots & observation** (`fight/runtime/`): fight runner
   and recording comparison (`run`), MCFR world/entity snapshot builders

@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 
 use mechcore_document::CompiledCatalog;
 use mechcore_modpack::{
-    CompiledBehavior, CompiledBehaviorAction, CompiledBehaviorSet,
+    BehaviorEffect, CompiledBehavior, CompiledBehaviorAction, CompiledBehaviorSet,
     fixed::Q32_ONE,
     pack_rules::{DeploymentTraitKind, Effect, EffectCondition, UnitFilter},
     skills::{SkillSlotRole, SlotUnlock},
@@ -29,16 +29,18 @@ use crate::{
 };
 
 pub(crate) use effects::{
-    BoundBehavior, BoundBuffImmunity, BoundBuffTrigger, BoundCarriedShield, BoundDamageAction,
-    BoundDamageRule, BoundPersonalShield, BoundSiegeMode, BoundSquadLink, BoundUnitInterceptor,
-    CompiledBuff, CompiledBuffStackCondition, CompiledBuffStacking, CompiledInterceptConfig,
-    CompiledSquadLinkMode, CompiledSweepOverride as SweepOverrideSpec, RuleSourceKind,
-    SquadLinkKey, UnitRuntimeTraits, evaluate_behavior_stat_overlay,
+    BoundBehavior, BoundBuffDeathSummon, BoundBuffImmunity, BoundBuffTrigger, BoundCarriedShield,
+    BoundDamageAction, BoundDamageRule, BoundDeathSummon, BoundPersonalShield, BoundProductionLine,
+    BoundRebirth, BoundSiegeMode, BoundSquadLink, BoundUnitInterceptor, CompiledBuff,
+    CompiledBuffStackCondition, CompiledBuffStacking, CompiledInterceptConfig,
+    CompiledSquadLinkMode, CompiledSweepOverride as SweepOverrideSpec, MAKE_SOURCE,
+    ProductionArrival, RebirthFollow, RuleSourceKind, SquadLinkKey, UnitRuntimeTraits,
+    evaluate_behavior_stat_overlay,
 };
 use effects::{
-    CompiledBuffImmunity, CompiledBuffTrigger, CompiledDamageRule, CompiledInterceptMissile,
-    CompiledShieldEffect, CompiledSiegeMode, CompiledSquadLink, CompiledStatModifier,
-    CompiledSweepOverride, CompiledTargetingRule,
+    CompiledBuffImmunity, CompiledBuffTrigger, CompiledDamageRule, CompiledDeathSummon,
+    CompiledInterceptMissile, CompiledProduction, CompiledShieldEffect, CompiledSiegeMode,
+    CompiledSquadLink, CompiledStatModifier, CompiledSweepOverride, CompiledTargetingRule,
 };
 
 /// Overlay source tag written by equipments, `emp_immune` unit technologies,
@@ -54,11 +56,12 @@ pub(crate) const RELATED_SOURCE: &str = "RelatedEquipment";
 
 /// Single-source technology effect category that higher-priority equipment can
 /// supersede, suppressing its EMP refresh source when overridden.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum EmpSingleSourceKind {
     PersonalShield,
     CarriedShield,
     HealAttacker,
+    BehaviorTemplate(String),
 }
 
 /// Per-technology stat and targeting overlay group suppressed and restored as
@@ -79,12 +82,16 @@ struct CompiledTechnologyBody {
     damage_rules: Vec<CompiledDamageRule>,
     squad_links: Vec<CompiledSquadLink>,
     intercept_missiles: Vec<CompiledInterceptMissile>,
-    behaviors: Vec<CompiledBehavior>,
+    behaviors: Vec<(Option<String>, CompiledBehavior)>,
     shields: Vec<CompiledShieldEffect>,
     buff_triggers: Vec<CompiledBuffTrigger>,
     buff_immunities: Vec<CompiledBuffImmunity>,
     siege_modes: Vec<CompiledSiegeMode>,
     extra_skills: Vec<ExtraSkillConfig>,
+    production_lines: Vec<BoundProductionLine>,
+    surfacing_production: Option<BoundProductionLine>,
+    death_summon: Option<CompiledDeathSummon>,
+    rebirth: Option<BoundRebirth>,
     free_redeploy: bool,
 }
 
@@ -114,11 +121,12 @@ struct CompiledEquipmentBody {
     rvo_team_group: bool,
     damage_rules: Vec<CompiledDamageRule>,
     squad_links: Vec<CompiledSquadLink>,
-    behaviors: Vec<CompiledBehavior>,
+    behaviors: Vec<(Option<String>, CompiledBehavior)>,
     shields: Vec<CompiledShieldEffect>,
     buff_triggers: Vec<CompiledBuffTrigger>,
     buff_immunities: Vec<CompiledBuffImmunity>,
     siege_modes: Vec<CompiledSiegeMode>,
+    production_lines: Vec<BoundProductionLine>,
     free_redeploy: bool,
 }
 
@@ -133,7 +141,7 @@ struct CompiledEquipment {
 #[derive(Debug, Clone, Default)]
 struct CompiledSpecialistBody {
     unit_modifiers: Vec<CompiledStatModifier>,
-    behaviors: Vec<CompiledBehavior>,
+    behaviors: Vec<(Option<String>, CompiledBehavior)>,
     flank_travel_time_rate: i64,
     mine_damage_rate: i64,
     shield_energy_rate: i64,
@@ -240,6 +248,7 @@ impl ModifierTable {
                 compile_equipment_effects(
                     &format!("equipment {slug:?}"),
                     slug,
+                    equip_id,
                     &equip.effects,
                     doc,
                     &doc.ids.equipments,
@@ -404,12 +413,13 @@ impl ModifierTable {
                     },
                 )
             }));
-            for machine in &body.behaviors {
+            for (template, machine) in &body.behaviors {
                 behaviors.push(BoundBehavior {
                     source_kind: RuleSourceKind::Specialist,
                     source_id: specialist_id,
                     emp_immune: true,
                     level,
+                    template: template.clone(),
                     machine: machine.clone(),
                 });
             }
@@ -441,6 +451,10 @@ impl ModifierTable {
         buff_immunities: &mut Vec<BoundBuffImmunity>,
         siege_modes: &mut Vec<BoundSiegeMode>,
         extra_skills: &mut Vec<ExtraSkillConfig>,
+        production_lines: &mut Vec<BoundProductionLine>,
+        surfacing_production: &mut Option<BoundProductionLine>,
+        death_summon: &mut Option<BoundDeathSummon>,
+        rebirth: &mut Option<BoundRebirth>,
         emp_tech_sources: &mut Vec<EmpTechSource>,
     ) -> Result<()> {
         for &tech_id in tech_ids {
@@ -499,19 +513,22 @@ impl ModifierTable {
                 })
                 .collect();
             if emp_affected {
-                let no_other_effects = entries.is_empty()
-                    && body.targeting_rules.is_empty()
+                let no_other_effects = body.targeting_rules.is_empty()
                     && body.sweep_overrides.is_empty()
                     && !body.rvo_team_group
                     && body.squad_links.is_empty()
                     && body.intercept_missiles.is_empty()
-                    && body.behaviors.is_empty()
                     && body.buff_triggers.is_empty()
                     && body.buff_immunities.is_empty()
                     && body.siege_modes.is_empty()
-                    && body.extra_skills.is_empty();
+                    && body.extra_skills.is_empty()
+                    && body.production_lines.is_empty()
+                    && body.surfacing_production.is_none()
+                    && body.death_summon.is_none()
+                    && body.rebirth.is_none();
                 let superseded_if = if no_other_effects
                     && body.damage_rules.is_empty()
+                    && body.behaviors.is_empty()
                     && body.shields.len() == 1
                 {
                     match body.shields[0] {
@@ -524,6 +541,7 @@ impl ModifierTable {
                     }
                 } else if no_other_effects
                     && body.shields.is_empty()
+                    && body.behaviors.is_empty()
                     && body.damage_rules.len() == 1
                     && matches!(
                         body.damage_rules[0].action,
@@ -531,6 +549,13 @@ impl ModifierTable {
                     )
                 {
                     Some(EmpSingleSourceKind::HealAttacker)
+                } else if no_other_effects
+                    && body.shields.is_empty()
+                    && body.damage_rules.is_empty()
+                    && body.behaviors.len() == 1
+                    && let Some(template) = &body.behaviors[0].0
+                {
+                    Some(EmpSingleSourceKind::BehaviorTemplate(template.clone()))
                 } else {
                     None
                 };
@@ -562,12 +587,13 @@ impl ModifierTable {
             for &intercept in &body.intercept_missiles {
                 unit_interceptors.push(intercept.bind(tech_id, entry.emp_immune));
             }
-            for machine in &body.behaviors {
+            for (template, machine) in &body.behaviors {
                 behaviors.push(BoundBehavior {
                     source_kind: RuleSourceKind::Technology,
                     source_id: tech_id,
                     emp_immune: entry.emp_immune,
                     level,
+                    template: template.clone(),
                     machine: machine.clone(),
                 });
             }
@@ -608,6 +634,31 @@ impl ModifierTable {
                     .extend_from_slice(&tech_damage_reduce_rate_base);
                 extra_skills.push(bound);
             }
+            production_lines.extend(body.production_lines.iter().cloned());
+            if let Some(surf) = &body.surfacing_production {
+                if surfacing_production.is_some() {
+                    return Err(Error::new(format!(
+                        "unit {unit_slug:?} has multiple on_emerge production technologies"
+                    )));
+                }
+                *surfacing_production = Some(surf.clone());
+            }
+            if let Some(ds) = &body.death_summon {
+                if death_summon.is_some() {
+                    return Err(Error::new(format!(
+                        "unit {unit_slug:?} has multiple on_death production technologies"
+                    )));
+                }
+                *death_summon = Some(ds.bind(level));
+            }
+            if let Some(reb) = body.rebirth {
+                if rebirth.is_some() {
+                    return Err(Error::new(format!(
+                        "unit {unit_slug:?} has multiple rebirth technologies"
+                    )));
+                }
+                *rebirth = Some(reb);
+            }
         }
         Ok(())
     }
@@ -634,6 +685,7 @@ impl ModifierTable {
         buff_triggers: &mut Vec<BoundBuffTrigger>,
         buff_immunities: &mut Vec<BoundBuffImmunity>,
         siege_modes: &mut Vec<BoundSiegeMode>,
+        production_lines: &mut Vec<BoundProductionLine>,
     ) -> Result<()> {
         let category = rules.category();
         for &equip_id in equip_ids {
@@ -683,12 +735,13 @@ impl ModifierTable {
                     .map_err(|_| Error::new("squad_link declaration index exceeds u16"))?;
                 squad_links.push(link.bind(RuleSourceKind::Equipment, equip_id, decl_index, true));
             }
-            for machine in &body.behaviors {
+            for (template, machine) in &body.behaviors {
                 behaviors.push(BoundBehavior {
                     source_kind: RuleSourceKind::Equipment,
                     source_id: equip_id,
                     emp_immune: true,
                     level,
+                    template: template.clone(),
                     machine: machine.clone(),
                 });
             }
@@ -718,6 +771,7 @@ impl ModifierTable {
             for &siege in &body.siege_modes {
                 siege_modes.push(siege.bind(RuleSourceKind::Equipment, equip_id, true));
             }
+            production_lines.extend(body.production_lines.iter().cloned());
         }
         Ok(())
     }
@@ -1208,7 +1262,7 @@ fn compile_specialist_effects(
                     "{who} uses sweep_override effect, which is not enabled on specialists"
                 ));
             }
-            Effect::Behavior(_) => {
+            Effect::Behavior(beh) => {
                 let Some(slug) = specialist_slug else {
                     return Err(format!(
                         "{who} uses behavior effect, which is not enabled on facility upgrades in this simulator stage"
@@ -1220,7 +1274,11 @@ fn compile_specialist_effects(
                         format!("{who} effect[{idx}]: missing pre-compiled behavior IR")
                     })?;
                 validate_behavior_terrain_buffs(who, compiled, doc)?;
-                body.behaviors.push(compiled.clone());
+                let template = match beh {
+                    BehaviorEffect::Template(t) => Some(t.template.clone()),
+                    BehaviorEffect::Inline(_) => None,
+                };
+                body.behaviors.push((template, compiled.clone()));
             }
             Effect::DeploymentTrait { .. } => {
                 return Err(format!(
@@ -1262,6 +1320,11 @@ fn compile_specialist_effects(
                     "{who} uses siege_mode effect, which is not enabled on specialists in this simulator stage"
                 ));
             }
+            Effect::Production(_) | Effect::Rebirth(_) => {
+                return Err(format!(
+                    "{who} uses production/rebirth effect, which is not enabled on specialists"
+                ));
+            }
         }
     }
     if Q32_ONE.saturating_add(body.flank_travel_time_rate) <= 0 {
@@ -1282,9 +1345,11 @@ fn compile_specialist_effects(
     Ok(body)
 }
 
+#[allow(clippy::too_many_lines)]
 fn compile_equipment_effects(
     who: &str,
     slug: &str,
+    equip_id: i32,
     effects: &[Effect],
     doc: &CompiledCatalog,
     equip_ids: &BTreeMap<String, i32>,
@@ -1358,14 +1423,18 @@ fn compile_equipment_effects(
                     "{who} uses intercept_missile effect, which is only supported on unit technologies"
                 ));
             }
-            Effect::Behavior(_) => {
+            Effect::Behavior(beh) => {
                 let compiled = compiled_behaviors
                     .equipment_behavior(slug, idx)
                     .ok_or_else(|| {
                         format!("{who} effect[{idx}]: missing pre-compiled behavior IR")
                     })?;
                 validate_behavior_terrain_buffs(who, compiled, doc)?;
-                body.behaviors.push(compiled.clone());
+                let template = match beh {
+                    BehaviorEffect::Template(t) => Some(t.template.clone()),
+                    BehaviorEffect::Inline(_) => None,
+                };
+                body.behaviors.push((template, compiled.clone()));
             }
             Effect::Shield(shield) => {
                 let compiled = CompiledShieldEffect::compile(shield)
@@ -1386,6 +1455,23 @@ fn compile_equipment_effects(
                 let compiled = CompiledSiegeMode::compile(siege)
                     .map_err(|reason| format!("{who}: {reason}"))?;
                 body.siege_modes.push(compiled);
+            }
+            Effect::Production(prod) => {
+                let compiled = CompiledProduction::compile(prod, equip_id, None, true, doc)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                match compiled {
+                    CompiledProduction::Periodic(line) => body.production_lines.push(line),
+                    CompiledProduction::OnEmerge(_) | CompiledProduction::OnDeath(_) => {
+                        return Err(format!(
+                            "{who} uses non-periodic production effect on equipment, which is not supported"
+                        ));
+                    }
+                }
+            }
+            Effect::Rebirth(_) => {
+                return Err(format!(
+                    "{who} uses rebirth effect on equipment, which is not supported"
+                ));
             }
         }
     }
@@ -1457,14 +1543,18 @@ fn compile_technology_body(
                     .map_err(|reason| format!("{who}: {reason}"))?;
                 body.intercept_missiles.push(compiled);
             }
-            Effect::Behavior(_) => {
+            Effect::Behavior(beh) => {
                 let compiled = compiled_behaviors
                     .technology_behavior(unit_slug, tech_slug, idx)
                     .ok_or_else(|| {
                         format!("{who} effect[{idx}]: missing pre-compiled behavior IR")
                     })?;
                 validate_behavior_terrain_buffs(who, compiled, doc)?;
-                body.behaviors.push(compiled.clone());
+                let template = match beh {
+                    BehaviorEffect::Template(t) => Some(t.template.clone()),
+                    BehaviorEffect::Inline(_) => None,
+                };
+                body.behaviors.push((template, compiled.clone()));
             }
             Effect::Shield(shield) => {
                 let compiled = CompiledShieldEffect::compile(shield)
@@ -1485,6 +1575,38 @@ fn compile_technology_body(
                 let compiled = CompiledSiegeMode::compile(siege)
                     .map_err(|reason| format!("{who}: {reason}"))?;
                 body.siege_modes.push(compiled);
+            }
+            Effect::Production(prod) => {
+                let compiled =
+                    CompiledProduction::compile(prod, tech_id, Some(tech_id), emp_immune, doc)
+                        .map_err(|reason| format!("{who}: {reason}"))?;
+                match compiled {
+                    CompiledProduction::Periodic(line) => body.production_lines.push(line),
+                    CompiledProduction::OnEmerge(line) => {
+                        if body.surfacing_production.is_some() {
+                            return Err(format!(
+                                "{who} declares multiple on_emerge production effects"
+                            ));
+                        }
+                        body.surfacing_production = Some(line);
+                    }
+                    CompiledProduction::OnDeath(ds) => {
+                        if body.death_summon.is_some() {
+                            return Err(format!(
+                                "{who} declares multiple on_death production effects"
+                            ));
+                        }
+                        body.death_summon = Some(ds);
+                    }
+                }
+            }
+            Effect::Rebirth(reb) => {
+                if body.rebirth.is_some() {
+                    return Err(format!("{who} declares multiple rebirth effects"));
+                }
+                let compiled = BoundRebirth::compile(reb, unit_slug, emp_immune)
+                    .map_err(|reason| format!("{who}: {reason}"))?;
+                body.rebirth = Some(compiled);
             }
         }
     }
@@ -1587,6 +1709,11 @@ fn compile_effect_list(
             Effect::SiegeMode(_) => {
                 return Err(format!(
                     "{who} uses siege_mode effect, which is not enabled on facility actions in this simulator stage"
+                ));
+            }
+            Effect::Production(_) | Effect::Rebirth(_) => {
+                return Err(format!(
+                    "{who} uses production/rebirth effect, which is not enabled on facility actions"
                 ));
             }
         }

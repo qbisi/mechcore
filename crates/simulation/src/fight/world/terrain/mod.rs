@@ -182,16 +182,6 @@ struct TerrainFootprint {
 }
 
 impl TerrainFootprint {
-    fn query_bounds(&self, padding: i64) -> TargetActorRect {
-        let reach = self.radius_q32.saturating_add(padding);
-        TargetActorRect {
-            min_x: self.x_q32.saturating_sub(reach),
-            min_z: self.z_q32.saturating_sub(reach),
-            max_x: self.x_q32.saturating_add(reach),
-            max_z: self.z_q32.saturating_add(reach),
-        }
-    }
-
     fn overlaps(&self, other: &Self) -> bool {
         match (&self.grid, &other.grid) {
             (None, None) => {
@@ -311,12 +301,12 @@ impl ActiveTerrain {
             grid: self.grid.as_ref().map(TerrainGridState::to_mcfr),
             remaining_rounds: (self.spec_rounds > 1)
                 .then(|| self.spec_rounds.saturating_sub(self.elapsed_rounds)),
-            logic_lifetime: self
-                .logic_lifetime
-                .map(|(elapsed, limit)| TerrainLogicLifetime {
+            logic_lifetime: self.logic_lifetime.filter(|&(_, limit)| limit > 0).map(
+                |(elapsed, limit)| TerrainLogicLifetime {
                     elapsed: to_i32(elapsed),
                     limit: to_i32(limit),
-                }),
+                },
+            ),
             applications,
         }
     }
@@ -329,8 +319,6 @@ impl ActiveTerrain {
 struct TerrainController {
     terrain_type: TerrainType,
     quadtree: FightQuadtree<u64>,
-    /// Conservative high-water mark of the reach beyond indexed boxes.
-    query_padding: i64,
     terrains: Vec<ActiveTerrain>,
     /// Controller-wide active unit applications in exact claim order (stepped
     /// in reverse order for periodic ticks).
@@ -344,7 +332,6 @@ impl TerrainController {
         Self {
             terrain_type,
             quadtree: FightQuadtree::with_max_depth(TERRAIN_QUADTREE_MAX_DEPTH),
-            query_padding: 0,
             terrains: Vec::new(),
             applications: Vec::new(),
             claimed_units: BTreeMap::new(),
@@ -354,17 +341,8 @@ impl TerrainController {
     fn insert(&mut self, terrain: ActiveTerrain) {
         let id = terrain.id;
         let bounds = terrain.bounds();
-        let reach = terrain.radius_q32 - terrain.radius_q32 / 2;
-        self.query_padding = self.query_padding.max(reach.saturating_add(1));
         self.terrains.push(terrain);
         self.quadtree.insert_range(id, bounds);
-    }
-
-    // Only half a radius is indexed on each side of an item. Expand the
-    // broad phase to reach across a split, including tangent circles.
-    fn candidates(&self, footprint: &TerrainFootprint) -> Vec<u64> {
-        self.quadtree
-            .query_rect(footprint.query_bounds(self.query_padding))
     }
 
     fn remove_by_index(&mut self, index: usize) -> ActiveTerrain {
@@ -562,29 +540,26 @@ impl Simulation {
         Ok(())
     }
     /// Resolves and caches direct ground-fire `(radius_q32, life_time_q32)`
-    /// for `unit_id` from its unit-level fire stat modifiers, falling back to
-    /// `fallback` if the unit carries no unit-level fire modifiers.
+    /// for `unit_id` from its unit-level fire stat modifiers on first request
+    /// (caching `(0, 0)` when a summon's effects were cleared before its first
+    /// shot landed).
     pub(in crate::fight) fn resolve_unit_ground_fire_params(
         &mut self,
         unit_id: u64,
         respect_emp: bool,
-        fallback: Option<(i64, i64)>,
-    ) -> Option<(i64, i64)> {
+    ) -> (i64, i64) {
         if let Some(&cached) = self.terrains.owner_fire_cache.get(&unit_id) {
-            return Some(cached);
+            return cached;
         }
         let tech_disabled = respect_emp && self.is_tech_disabled(unit_id);
         let (range_q32, life_time_q32) = self
             .actors
             .get(&unit_id)
             .map_or((0, 0), |a| a.stats.ground_fire_stats(tech_disabled));
-        if range_q32 > 0 && life_time_q32 > 0 {
-            self.terrains
-                .owner_fire_cache
-                .insert(unit_id, (range_q32, life_time_q32));
-            return Some((range_q32, life_time_q32));
-        }
-        fallback.filter(|&(r, lt)| r > 0 && lt > 0)
+        self.terrains
+            .owner_fire_cache
+            .insert(unit_id, (range_q32, life_time_q32));
+        (range_q32, life_time_q32)
     }
 
     /// Spawns a circular unit-sourced buff-zone terrain at `(x_q32, 0, z_q32)`
@@ -614,7 +589,7 @@ impl Simulation {
             buff: Some(buff),
             spec_rounds: 1,
             elapsed_rounds: 0,
-            cut_by_shields: false,
+            cut_by_shields: true,
             converted: false,
             initial_grid: None,
         })
@@ -650,29 +625,8 @@ impl Simulation {
             }
             return Ok(None);
         }
-        if spawn.cut_by_shields && spawn.initial_grid.is_none() && self.shields.has_battle_shields()
-        {
-            let shields = self.shields.active_shields_overlapping_2d(
-                spawn.position_q32.0,
-                spawn.position_q32.2,
-                spawn.radius_q32,
-            );
-            if !shields.is_empty() {
-                let mut grid = TerrainGridState::from_circle(
-                    spawn.position_q32.0,
-                    spawn.position_q32.2,
-                    spawn.radius_q32,
-                )?;
-                for (sx, sz, sr) in shields {
-                    if let Ok(shield_grid) = TerrainGridState::from_circle(sx, sz, sr) {
-                        grid.cut_with(&shield_grid);
-                    }
-                }
-                if grid.is_empty() {
-                    return Ok(None);
-                }
-                spawn.initial_grid = Some(grid);
-            }
+        if spawn.initial_grid.is_none() {
+            spawn.initial_grid = self.lay_out_terrain_grid(&spawn)?;
         }
         let spawn_team = spawn.team_id;
         let terrain_id = self.insert_terrain_raw(spawn)?;
@@ -703,13 +657,52 @@ impl Simulation {
         Ok(Some(terrain_id))
     }
 
+    /// Computes a quantized 5m shield-cut grid for `spawn` when it overlaps any
+    /// active battlefield shield (`converted` keeps the full circle grid without
+    /// cutting).
+    fn lay_out_terrain_grid(&self, spawn: &TerrainSpawn) -> Result<Option<TerrainGridState>> {
+        if !spawn.cut_by_shields || !self.shields.has_battle_shields() {
+            return Ok(None);
+        }
+        let shields = self.shields.active_shields_overlapping_2d(
+            spawn.position_q32.0,
+            spawn.position_q32.2,
+            spawn.radius_q32,
+        );
+        let Some(&(first_x, first_z, first_r)) = shields.first() else {
+            return Ok(None);
+        };
+        let inside = fpoint_less_or_equal(
+            super::math::native_q32_magnitude_3d(
+                first_x.saturating_sub(spawn.position_q32.0),
+                spawn.position_q32.1,
+                first_z.saturating_sub(spawn.position_q32.2),
+            )
+            .saturating_sub(first_r),
+            0,
+        );
+        let mut grid = TerrainGridState::from_circle(
+            spawn.position_q32.0,
+            spawn.position_q32.2,
+            spawn.radius_q32,
+        )?;
+        if !spawn.converted && !inside {
+            for (sx, sz, sr) in shields {
+                if let Ok(shield_grid) = TerrainGridState::from_circle(sx, sz, sr) {
+                    grid.cut_with(&shield_grid);
+                }
+            }
+        }
+        Ok(Some(grid))
+    }
+
     /// Low-level insertion into the matching per-type controller, MCFR terrain
     /// identity manifest, and end-of-tick `created_events` queue.
     fn insert_terrain_raw(&mut self, spawn: TerrainSpawn) -> Result<u64> {
         let terrain_id = self.ids.objects.allocate_object(ObjectKind::Terrain)?.id;
         let logic_lifetime = match spawn.life_time_q32 {
             Some(lt) => {
-                let limit_ticks = u32::try_from(seconds_q32_to_steps(lt).max(1))
+                let limit_ticks = u32::try_from(seconds_q32_to_steps(lt))
                     .map_err(|_| Error::new("terrain lifetime exceeds u32"))?;
                 Some((0_u32, limit_ticks))
             }
@@ -765,7 +758,9 @@ impl Simulation {
             .controllers
             .iter()
             .find(|c| c.terrain_type == TerrainType::Fire)?;
-        let candidates = ctrl.candidates(oil_fp);
+        let candidates = ctrl
+            .quadtree
+            .query_circle(oil_fp.x_q32, oil_fp.z_q32, oil_fp.radius_q32);
         for fire_id in candidates {
             if let Some(t_idx) = ctrl.find_index(fire_id) {
                 let fire = &ctrl.terrains[t_idx];
@@ -804,7 +799,9 @@ impl Simulation {
         let Some(oil_ctrl_idx) = self.terrains.controller_index(TerrainType::Oil) else {
             return Ok(());
         };
-        let candidates = self.terrains.controllers[oil_ctrl_idx].candidates(igniter_fp);
+        let candidates = self.terrains.controllers[oil_ctrl_idx]
+            .quadtree
+            .query_circle(igniter_fp.x_q32, igniter_fp.z_q32, igniter_fp.radius_q32);
         // Claim and remove all oils overlapped by `igniter` first so recursive
         // children cannot steal sibling oils already reached by `igniter`.
         let mut claimed = Vec::new();
@@ -869,13 +866,7 @@ impl Simulation {
         let fire_life_time_q32 = oil
             .fire_life_time_q32
             .ok_or_else(|| Error::new("oil terrain is missing fire_life_time_q32 for ignition"))?;
-        let next_fp = TerrainFootprint {
-            x_q32: oil.x_q32,
-            z_q32: oil.z_q32,
-            radius_q32: oil.radius_q32,
-            grid: oil.grid.clone(),
-        };
-        let new_fire_id = self.insert_terrain_raw(TerrainSpawn {
+        let mut spawn = TerrainSpawn {
             source: ignited_by,
             origin: TerrainOrigin::IgnitedOil {
                 oil_origin,
@@ -891,10 +882,20 @@ impl Simulation {
             buff: None,
             spec_rounds: oil.spec_rounds,
             elapsed_rounds: 0,
-            cut_by_shields: false,
+            cut_by_shields: true,
             converted: true,
             initial_grid: oil.grid,
-        })?;
+        };
+        if spawn.initial_grid.is_none() {
+            spawn.initial_grid = self.lay_out_terrain_grid(&spawn)?;
+        }
+        let next_fp = TerrainFootprint {
+            x_q32: oil.x_q32,
+            z_q32: oil.z_q32,
+            radius_q32: oil.radius_q32,
+            grid: spawn.initial_grid.clone(),
+        };
+        let new_fire_id = self.insert_terrain_raw(spawn)?;
         Ok((ObjectRef::new(ObjectKind::Terrain, new_fire_id), next_fp))
     }
 

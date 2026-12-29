@@ -3,8 +3,8 @@
 //!
 //! Reads [`mechcore_modpack::pack_rules::PowerSpec`] declarations from
 //! `ModPack` v2 `CompiledCatalog` by canonical slug without hardcoding any
-//! commercial power names or IDs. Unsupported power categories (`support`,
-//! `waypoint`, `deployment_action`) fail closed when referenced in a layout.
+//! commercial power names or IDs. Unsupported power categories (`waypoint`,
+//! `deployment_action`) fail closed when referenced in a layout.
 
 use std::collections::BTreeMap;
 
@@ -107,6 +107,16 @@ pub(crate) enum CompiledPowerEffect {
         life_time_q32: Option<i64>,
         fire_life_time_q32: Option<i64>,
         buff: Option<CompiledBuff>,
+    },
+    Support {
+        unit_slug: String,
+        unit_type_id: u32,
+        max_count: u32,
+        per_time: u32,
+        drop_damage: bool,
+        start_time_q32: i64,
+        create_interval_q32: i64,
+        finish_time_q32: i64,
     },
 }
 
@@ -386,9 +396,59 @@ impl PowerConfigs {
                         }),
                     }
                 }
-                PowerEffectSpec::Support { .. } => CatalogPowerEntry::Unsupported {
-                    category: "support",
-                },
+                PowerEffectSpec::Support {
+                    unit,
+                    max_count,
+                    per_time,
+                    appear,
+                    start_time,
+                    move_speed,
+                    move_time,
+                    create_interval,
+                } => {
+                    let shape = compile_shape(slug, spec.deployment)?;
+                    let unit_type_id = doc.ids.units.get(unit).copied().ok_or_else(|| {
+                        Error::new(format!("power {slug:?} references unknown unit {unit:?}"))
+                    })?;
+                    if *max_count == 0 || *per_time == 0 {
+                        return Err(Error::new(format!(
+                            "power {slug:?} support requires max_count > 0 and per_time > 0"
+                        )));
+                    }
+                    if *move_speed != 0.0 || *move_time != 0.0 {
+                        return Err(Error::new(format!(
+                            "power {slug:?} support with nonzero move_speed/move_time is not supported"
+                        )));
+                    }
+                    let drop_damage = match appear.as_str() {
+                        "airdrop" => true,
+                        "transition" | "underground_strike" => false,
+                        other => {
+                            return Err(Error::new(format!(
+                                "power {slug:?} support has unsupported appear kind {other:?}"
+                            )));
+                        }
+                    };
+                    let start_time_q32 = quantize_nonneg(slug, "start_time", *start_time)?;
+                    let create_interval_q32 =
+                        quantize_nonneg(slug, "create_interval", *create_interval)?;
+                    let creations = i64::from(max_count.div_ceil(*per_time));
+                    let finish_time_q32 = start_time_q32
+                        .saturating_add(creations.saturating_mul(create_interval_q32));
+                    CatalogPowerEntry::Supported {
+                        shape,
+                        effect: Box::new(CompiledPowerEffect::Support {
+                            unit_slug: unit.clone(),
+                            unit_type_id,
+                            max_count: *max_count,
+                            per_time: *per_time,
+                            drop_damage,
+                            start_time_q32,
+                            create_interval_q32,
+                            finish_time_q32,
+                        }),
+                    }
+                }
                 PowerEffectSpec::Waypoint => CatalogPowerEntry::Unsupported {
                     category: "waypoint",
                 },

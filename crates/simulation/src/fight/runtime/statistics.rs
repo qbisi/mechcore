@@ -69,13 +69,13 @@ impl Simulation {
         }
     }
 
-    /// Team-converted units record individually rather than under a deployed
-    /// formation; constructions aggregate across their blocks; map towers are
-    /// excluded from statistics tracking.
+    /// Team-converted and dynamically summoned units record individually
+    /// rather than under a deployed formation; constructions aggregate across
+    /// their blocks; map towers are excluded from statistics tracking.
     fn recorder(&self, object: ObjectRef) -> Option<RecorderKey> {
         match object.kind {
             ObjectKind::Unit => self.actors.get(&object.id).map(|actor| {
-                if actor.placement.team == actor.original_team {
+                if !self.is_summoned(object.id) && actor.placement.team == actor.original_team {
                     (
                         actor.placement.team,
                         RecorderKind::Formation,
@@ -133,6 +133,19 @@ impl Simulation {
             );
         }
         self.statistics.recorders.get_mut(&key)
+    }
+
+    /// Charges self-inflicted air-drop landing damage to the summoned unit
+    /// with no attacking source credited.
+    pub(in crate::fight) fn count_self_hit(&mut self, unit_id: u64, taken: i64) -> Result<()> {
+        let taken = i32::try_from(taken).map_err(|_| Error::new("a counted hit exceeds i32"))?;
+        let key = self
+            .recorder(ObjectRef::new(ObjectKind::Unit, unit_id))
+            .ok_or_else(|| Error::new("a summon has no recorder"))?;
+        if let Some(row) = self.row(key) {
+            row.damage_taken = row.damage_taken.wrapping_add(taken);
+        }
+        Ok(())
     }
 
     /// Credits one hit to its attacker and charges its target.

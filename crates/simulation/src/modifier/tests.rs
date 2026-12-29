@@ -60,6 +60,7 @@ fn reference_specialists_upgrades_and_free_redeploy_equipment_apply_cleanly() {
             &mut Vec::new(),
             &mut Vec::new(),
             &mut Vec::new(),
+            &mut Vec::new(),
         )
         .unwrap();
     let buffed_sniper = Stats::corrected(sniper, 1, &sniper_entries).unwrap();
@@ -159,6 +160,7 @@ fn reference_conditional_and_allied_aura_equipments_gate_and_compound() {
                 dst,
                 &mut exp,
                 &mut traits,
+                &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
@@ -418,6 +420,7 @@ fn deferred_flag_fails_closed_for_technologies_equipments_and_specialists() {
                 &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
+                &mut Vec::new(),
             )
             .unwrap_err()
             .to_string()
@@ -461,6 +464,7 @@ fn insert_tech(pack: &mut ModPack, unit: &str, slug: &str, effects: Vec<pack_rul
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn reference_targeting_rule_air_toggle_and_keep_work() {
     let mut pack = load_reference_pack();
     let toggle = vec![pack_rules::Effect::TargetingRule(
@@ -531,6 +535,10 @@ fn reference_targeting_rule_air_toggle_and_keep_work() {
                 &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
+                &mut None,
+                &mut None,
+                &mut None,
+                &mut Vec::new(),
             )
             .unwrap();
         sim.modifiers
@@ -542,6 +550,7 @@ fn reference_targeting_rule_air_toggle_and_keep_work() {
                 &mut entries,
                 &mut exp,
                 &mut traits,
+                &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
@@ -565,6 +574,7 @@ fn reference_targeting_rule_air_toggle_and_keep_work() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn reference_targeting_rule_domain_bias_favors_air_target() {
     use mechcore_mcfr::Recording;
 
@@ -611,6 +621,10 @@ fn reference_targeting_rule_domain_bias_favors_air_target() {
             &mut Vec::new(),
             &mut Vec::new(),
             &mut Vec::new(),
+            &mut Vec::new(),
+            &mut None,
+            &mut None,
+            &mut None,
             &mut Vec::new(),
         )
         .unwrap();
@@ -921,6 +935,10 @@ red:
             &mut Vec::new(),
             &mut Vec::new(),
             &mut Vec::new(),
+            &mut Vec::new(),
+            &mut None,
+            &mut None,
+            &mut None,
             &mut Vec::new(),
         )
         .unwrap();

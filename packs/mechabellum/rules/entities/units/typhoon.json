@@ -176,7 +176,16 @@
     },
     "field_reassembly": {
       "supply": 300,
-      "deferred": true
+      "effects": [
+        {
+          "type": "rebirth",
+          "unit": "typhoon",
+          "unit_count": 1,
+          "count": 1,
+          "cost_time": 3,
+          "rebirthing_time": 1.5
+        }
+      ]
     },
     "maintenance_array": {
       "supply": 200,

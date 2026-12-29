@@ -142,6 +142,7 @@
         {
           "type": "damage_rule",
           "trigger": "on_damage_dealt",
+          "skill_scope": "all_skills",
           "guard": {
             "exclusivity_group": "lifesteal",
             "priority": 1

@@ -195,6 +195,8 @@ pub(in crate::fight) enum Provider {
         /// Ignores battlefield dome shields (`crosses_shields` in `ModPack`).
         crosses_shields: bool,
     },
+    /// Air-drop support-unit landing impact (skips map towers, non-remote).
+    SupportUnit,
     /// Non-skill, non-remote area blast (e.g. death explosions and self-destruct).
     Other,
 }
@@ -204,6 +206,12 @@ impl Provider {
     /// damage-reduction modifiers.
     const fn remote(self) -> bool {
         matches!(self, Self::Projectile | Self::Skill { melee: false })
+    }
+
+    /// Returns whether this hit is a special attack (battle skills and support
+    /// drops), which skips map towers during splash target iteration.
+    const fn special_attack(self) -> bool {
+        matches!(self, Self::BattleSkill { .. } | Self::SupportUnit)
     }
 }
 
@@ -359,7 +367,7 @@ impl Simulation {
         }
         let splash_reaches_buildings =
             hit.strikes_buildings && hit.splash_radius > 0 && hit.reach.touches(UnitDomain::Ground);
-        let strikes_towers = !matches!(hit.provider, Provider::BattleSkill { .. });
+        let strikes_towers = !hit.provider.special_attack();
         let struck = self
             .target_search_order()
             .into_iter()
@@ -412,28 +420,25 @@ impl Simulation {
         if let FightActorRef::Unit(unit_id) = target
             && let Some(members) = self.squad_links.shared_damage_members(unit_id)
         {
-            // Divide by the full active group size until end-of-tick death
-            // cleanup removes fallen members: a same-tick follow-up hit still
-            // uses the pre-cleanup denominator and skips already-dead members.
+            // Mitigate once on the primary target, then divide by full active
+            // group size until end-of-tick death cleanup removes fallen members:
+            // each living member receives the share directly without re-applying
+            // mitigation or flat armor.
+            let (_, amount) = self.first_hit(unit_id, hit, provider)?;
             let count = i64::try_from(members.len())
                 .map_err(|_| Error::new("squad link group size exceeds i64"))?;
-            let (amount, amplified) = hit;
-            let share = amount / count;
-            if share < 1 {
-                return Ok(Vec::new());
-            }
+            let share = q32_div(amount << 32, count << 32) >> 32;
             let mut strokes = Vec::with_capacity(members.len());
             for member_id in members {
                 if !self.actors.get(&member_id).is_some_and(Actor::alive) {
                     continue;
                 }
                 let member = FightActorRef::Unit(member_id);
-                let stroke = self.strike_target(
-                    member,
-                    source,
-                    source_team,
-                    (share, amplified),
-                    provider,
+                let stroke = self.land(
+                    member_id,
+                    Some((source, source_team)),
+                    (share, share),
+                    false,
                     events,
                 )?;
                 strokes.push((member, stroke));
@@ -448,7 +453,7 @@ impl Simulation {
     /// applying multiplicative damage-taken modifiers, flat armor (withheld
     /// while travelling in from a flank, floored at 1 for positive hits), and
     /// stealth zeroing.
-    fn first_hit(
+    pub(in crate::fight) fn first_hit(
         &self,
         unit_id: u64,
         (amount, amplified): (i64, bool),
@@ -540,8 +545,7 @@ impl Simulation {
                 .map(|src| src.id);
             self.on_behaviors_target_killed(FightActorRef::Unit(unit_id), lethal_attacker)?;
         } else if actual > 0 {
-            self.dispatch_on_damaged_buff_triggers(unit_id, events)?;
-            self.on_behaviors_unit_damaged(unit_id)?;
+            self.on_unit_life_lost(unit_id, events)?;
         }
         Ok(Stroke {
             actual,
@@ -552,6 +556,17 @@ impl Simulation {
             death,
             fallen: None,
         })
+    }
+
+    /// Runs damage-reactive buff triggers and L3 `OnDamaged` behavior hooks
+    /// whenever a living unit loses `> 0` HP (normal hit or air-drop self-hit).
+    pub(in crate::fight) fn on_unit_life_lost(
+        &mut self,
+        unit_id: u64,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
+        self.dispatch_on_damaged_buff_triggers(unit_id, events)?;
+        self.on_behaviors_unit_damaged(unit_id)
     }
 
     pub(in crate::fight) fn strike_target(
@@ -676,18 +691,7 @@ impl Simulation {
                     struck.absorbed_by = Some(ObjectRef::new(ObjectKind::Shield, shield_id));
                 }
                 self.dispatch_post_hit_rules(&hit, &mut struck, actual, events)?;
-                if hit.kind == HitKind::Primary
-                    && let Some(attacker_id) = attacker_unit_id
-                {
-                    self.dispatch_on_hit_buff_triggers(
-                        attacker_id,
-                        hit.source_team,
-                        &[],
-                        hit.center_q32,
-                        true,
-                        events,
-                    )?;
-                }
+                self.dispatch_secondary_splashes(&hit, &mut struck, events)?;
                 if actual > 0
                     && hit.kind != HitKind::SecondarySplash
                     && hit.provider == Provider::Projectile
@@ -723,9 +727,7 @@ impl Simulation {
                 space_to_q32(hit.splash_radius),
             )?;
         }
-        if had_targets || !hit_any_shield {
-            self.dispatch_secondary_splashes(&hit, &mut struck, events)?;
-        }
+        self.dispatch_secondary_splashes(&hit, &mut struck, events)?;
         if (had_targets || hit_any_shield)
             && hit.kind == HitKind::Primary
             && hit.skill_slot.is_some()
@@ -844,6 +846,18 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<Struck> {
         let mut struck = Struck::default();
+        let attacker_unit_id = hit
+            .source
+            .filter(|source| source.kind == ObjectKind::Unit)
+            .map(|source| source.id);
+        let direct_hit = matches!(
+            hit.provider,
+            Provider::BattleSkill {
+                direct_hit: true,
+                ..
+            }
+        );
+        let can_disable_tech = self.hit_can_disable_tech(hit);
         for target in targets {
             if self.try_pre_damage(hit, target, &mut struck, events)? {
                 self.record_behavior_hit(hit, target);
@@ -869,6 +883,18 @@ impl Simulation {
             )?;
             struck.targets.push(target);
             for (reached, stroke) in strokes {
+                if stroke.reached_alive
+                    && !direct_hit
+                    && let (FightActorRef::Unit(target_id), Some(attacker_id)) =
+                        (reached, attacker_unit_id)
+                {
+                    self.dispatch_on_be_hit_buff_triggers(
+                        target_id,
+                        attacker_id,
+                        can_disable_tech,
+                        events,
+                    )?;
+                }
                 self.count_hit(hit.source, hit.source_team, reached, &stroke)?;
                 self.turned_unit_fell(reached, &stroke);
                 struck.lost += stroke.actual;
@@ -907,26 +933,10 @@ impl Simulation {
                 .source
                 .filter(|source| source.kind == ObjectKind::Unit)
                 .map(|source| source.id)
+            && struck.lost.saturating_add(shield_absorbed) > 0
+            && hit.provider == Provider::Projectile
         {
-            let struck_targets = struck.targets.clone();
-            for &target in &struck_targets {
-                if let FightActorRef::Unit(target_id) = target {
-                    self.dispatch_on_be_hit_buff_triggers(target_id, attacker_id, events)?;
-                }
-            }
-            self.dispatch_on_hit_buff_triggers(
-                attacker_id,
-                hit.source_team,
-                &struck_targets,
-                hit.center_q32,
-                hit.kind == HitKind::Primary,
-                events,
-            )?;
-            if struck.lost.saturating_add(shield_absorbed) > 0
-                && hit.provider == Provider::Projectile
-            {
-                self.reset_stacks_on_projectile_hit(attacker_id)?;
-            }
+            self.reset_stacks_on_projectile_hit(attacker_id)?;
         }
         Ok(struck)
     }
@@ -1048,7 +1058,7 @@ impl Simulation {
                     .unwrap_or(0)
             }
             None => match extra.attack.path {
-                crate::rules::AttackPath::Suicide { attack_base } => {
+                crate::rules::AttackPath::Suicide { attack_base, .. } => {
                     attack_base.saturating_mul(actor.placement.level)
                 }
                 _ => 0,

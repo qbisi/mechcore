@@ -3,7 +3,10 @@
   "formation": {
     "members": 24,
     "slot_size": 6,
-    "footprint": {"width": 50, "depth": 20}
+    "footprint": {
+      "width": 50,
+      "depth": 20
+    }
   },
   "domain": "ground",
   "size": "small",
@@ -12,24 +15,58 @@
   "move_speed": 16,
   "rotate_speed": 120,
   "has_body": false,
-  "rvo": {"outer_radius": 2, "inner_radius": 1.5, "size": "xs", "collider_priority": 3, "priority": 0.002},
-  "price": {"supply": 100},
+  "rvo": {
+    "outer_radius": 2,
+    "inner_radius": 1.5,
+    "size": "xs",
+    "collider_priority": 3,
+    "priority": 0.002
+  },
+  "price": {
+    "supply": 100
+  },
   "experience": {
-    "upgrade_exp": [450, 1014, 1603, 2021, 2345, 2609, 2833, 3027],
-    "loot_exp": [4, 12, 20, 28, 36, 44, 52, 60, 68]
+    "upgrade_exp": [
+      450,
+      1014,
+      1603,
+      2021,
+      2345,
+      2609,
+      2833,
+      3027
+    ],
+    "loot_exp": [
+      4,
+      12,
+      20,
+      28,
+      36,
+      44,
+      52,
+      60,
+      68
+    ]
   },
   "core_score": 4,
   "skill_slots": {
     "main": {
       "order": 0,
-      "scheduling": {"kind": "primary"},
+      "scheduling": {
+        "kind": "primary"
+      },
       "topology": {
         "layout": "single",
-        "indices": [0]
+        "indices": [
+          0
+        ]
       },
       "skill": {
         "targeting": {
-          "targets": {"ground": true, "air": false},
+          "targets": {
+            "ground": true,
+            "air": false
+          },
           "range": 6,
           "attack_half_angle": 20,
           "lock_target": true,
@@ -38,14 +75,23 @@
           "crosses_shields": true
         },
         "cadence": {
-          "timing": {"interval": 0.6, "attack_point": 0.2, "backswing": 0.4}
+          "timing": {
+            "interval": 0.6,
+            "attack_point": 0.2,
+            "backswing": 0.4
+          }
         },
-        "delivery": {"type": "instant"},
+        "delivery": {
+          "type": "instant"
+        },
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 79}
+              "amount": {
+                "kind": "flat",
+                "value": 79
+              }
             }
           ]
         }
@@ -92,13 +138,24 @@
     },
     "impact_drill": {
       "supply": 150,
-      "effects": [{"type": "stat_modifiers", "damage_rate": 1.25}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "damage_rate": 1.25
+        }
+      ]
     },
     "loose_formation": {
       "supply": 250,
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": -0.4},
-        {"type": "deployment_trait", "trait": "rvo_team_group"},
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": -0.4
+        },
+        {
+          "type": "deployment_trait",
+          "trait": "rvo_team_group"
+        },
         {
           "type": "behavior",
           "template": "dynamic_rvo_spacing",
@@ -111,11 +168,31 @@
     },
     "mechanical_rage": {
       "supply": 100,
-      "effects": [{"type": "stat_modifiers", "move_speed_add": 5, "attack_interval_add": -0.2}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "move_speed_add": 5,
+          "attack_interval_add": -0.2
+        }
+      ]
     },
     "replicate": {
       "supply": 200,
-      "deferred": true
+      "effects": [
+        {
+          "type": "buff_trigger",
+          "trigger": "on_hit",
+          "target": "enemies",
+          "buff": {
+            "slug": "crawler_replicate",
+            "duration": 1.5,
+            "clear_on_emp": true,
+            "on_death_summon": {
+              "unit": "self"
+            }
+          }
+        }
+      ]
     },
     "subterranean_blitz": {
       "supply": 350,

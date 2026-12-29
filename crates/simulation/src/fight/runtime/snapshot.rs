@@ -7,6 +7,8 @@ impl Simulation {
     /// Projects one unit's runtime state into its MCFR snapshot.
     pub(in crate::fight) fn unit_snapshot(&self, id: u64) -> LiveUnitState {
         let mut state = self.actors[&id].snapshot(self.skill_states(id));
+        state.production_lines = self.production_line_states(id);
+        state.rebirth_count = self.unit_rebirth_count(id);
         state.personal_shield = self.shields.personal_shield_state(id);
         state.siege_elapsed = self.siege.siege_elapsed(id);
         state.control = self
@@ -187,7 +189,7 @@ impl Simulation {
                 .filter(|actor| actor.alive())
                 .map(|actor| self.unit_snapshot(actor.placement.unit_id))
                 .collect(),
-            rebirths: Vec::new(),
+            rebirths: self.rebirth_states(),
             projectiles: self.projectiles.iter().map(Projectile::snapshot).collect(),
             buildings: self
                 .buildings

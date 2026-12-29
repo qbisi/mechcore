@@ -1,0 +1,116 @@
+{
+  "params": {
+    "exit_time_rate": "rate",
+    "trigger_count": "integer",
+    "damage_rate": "rate",
+    "splash_range_add": "meters"
+  },
+  "initial": "inactive",
+  "emp_policy": "explicit",
+  "states": {
+    "inactive": {},
+    "ready": {},
+    "enhanced": {
+      "overlays": [
+        {
+          "type": "stat_modifiers",
+          "damage_rate": {"param": "damage_rate"},
+          "splash_range_add": {"param": "splash_range_add"}
+        }
+      ]
+    }
+  },
+  "transitions": [
+    {
+      "from": "*",
+      "on": "on_burrow_start",
+      "actions": [{"kind": "set_counter", "value": 0}],
+      "to": "inactive"
+    },
+    {
+      "from": "inactive",
+      "on": "on_emerge_start",
+      "actions": [{"kind": "scale_emerge_time", "rate": {"param": "exit_time_rate"}}],
+      "to": "inactive"
+    },
+    {
+      "from": "ready",
+      "on": "on_emerge_start",
+      "actions": [{"kind": "scale_emerge_time", "rate": {"param": "exit_time_rate"}}],
+      "to": "ready"
+    },
+    {
+      "from": "enhanced",
+      "on": "on_emerge_start",
+      "actions": [{"kind": "scale_emerge_time", "rate": {"param": "exit_time_rate"}}],
+      "to": "enhanced"
+    },
+    {
+      "from": "*",
+      "on": "on_emerge_finish",
+      "actions": [{"kind": "set_counter", "value": 0}],
+      "to": "ready"
+    },
+    {
+      "from": ["ready", "enhanced"],
+      "on": "on_slot_attack_started",
+      "guard": {
+        "kind": "all",
+        "guards": [
+          {"kind": "slot_is", "slot": "main"},
+          {"kind": "counter", "op": "ge", "value": {"param": "trigger_count"}}
+        ]
+      },
+      "actions": [{"kind": "add_counter", "by": 1}],
+      "to": "inactive"
+    },
+    {
+      "from": "ready",
+      "on": "on_slot_attack_started",
+      "guard": {
+        "kind": "all",
+        "guards": [
+          {"kind": "slot_is", "slot": "main"},
+          {"kind": "not", "guard": {"kind": "emp_disabled"}}
+        ]
+      },
+      "actions": [{"kind": "add_counter", "by": 1}],
+      "to": "enhanced"
+    },
+    {
+      "from": "ready",
+      "on": "on_slot_attack_started",
+      "guard": {"kind": "slot_is", "slot": "main"},
+      "actions": [{"kind": "add_counter", "by": 1}],
+      "to": "ready"
+    },
+    {
+      "from": "enhanced",
+      "on": "on_slot_attack_started",
+      "guard": {"kind": "slot_is", "slot": "main"},
+      "actions": [{"kind": "add_counter", "by": 1}],
+      "to": "enhanced"
+    },
+    {
+      "from": "enhanced",
+      "on": "on_emp_disabled",
+      "to": "ready"
+    },
+    {
+      "from": "*",
+      "on": "on_slot_reset",
+      "guard": {"kind": "slot_is", "slot": "main"},
+      "to": "inactive"
+    },
+    {
+      "from": "*",
+      "on": "on_death",
+      "to": "inactive"
+    },
+    {
+      "from": "*",
+      "on": "on_fight_ending",
+      "to": "inactive"
+    }
+  ]
+}

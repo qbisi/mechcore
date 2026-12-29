@@ -337,6 +337,21 @@ pub(crate) struct WeaponArc {
     pub(crate) right: Option<i32>,
 }
 
+/// Persistent unit production line gated by a `gate_production` extra skill.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CompiledGateProduction {
+    pub(crate) source_id: i32,
+    pub(crate) unit_type_id: u32,
+    pub(crate) parent_level: bool,
+    pub(crate) max_batch: u32,
+    pub(crate) max_alive: u32,
+    pub(crate) per_time: u32,
+    pub(crate) interval_q32: i64,
+    pub(crate) appear_q32: i64,
+    pub(crate) body_frame: bool,
+    pub(crate) offsets: Vec<(i64, i64)>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum AttackPath {
     Projectile {
@@ -383,7 +398,17 @@ pub(crate) enum AttackPath {
     Suicide {
         /// Level-1 static attack base carried for MCFR `attack_damage` snapshots.
         attack_base: i64,
+        /// Stat basis used to compute deferred detonation damage.
+        damage_basis: mechcore_modpack::BehaviorDamageBasis,
+        /// Multiplier in Q32.32 applied to `damage_basis`.
+        multiplier_q32: i64,
+        /// Whether the detonation damages friendly actors.
+        friendly_fire: bool,
+        /// Optional ground fire `(radius_q32, life_time_q32)` spawned on detonation.
+        dead_fire: Option<(i64, i64)>,
     },
+    /// Skill-gated unit production line (`delivery.type = "gate_production"`).
+    GateProduction(Box<CompiledGateProduction>),
     /// Delivery path deferred in the current simulator stage, refused in [`UnitConfig::fired`].
     Unsupported {
         reason: &'static str,
@@ -627,11 +652,6 @@ pub(crate) fn compile_extra_skill_slot(
                 .skill
                 .as_ref()
                 .ok_or_else(|| format!("{ctx}: missing inline skill specification"))?;
-            if matches!(skill.delivery, sk::SkillDelivery::GateProduction { .. }) {
-                return Err(format!(
-                    "{ctx}: gate_production delivery is not enabled in this simulator stage"
-                ));
-            }
             if skill
                 .effects
                 .on_cast
@@ -644,8 +664,14 @@ pub(crate) fn compile_extra_skill_slot(
             }
             let damage_amount = skill.damage_effect().map(|d| d.amount.clone());
             let shield_override = skill.shield_override();
-            let attack = attack_config_from_slot_and_skill(doc, unit_slug, slot, skill)
-                .map_err(|e| format!("{ctx}: {e}"))?;
+            let attack = attack_config_from_slot_and_skill(
+                doc,
+                unit_slug,
+                Some((slot_id, tech_id)),
+                slot,
+                skill,
+            )
+            .map_err(|e| format!("{ctx}: {e}"))?;
             attack.validate().map_err(|e| format!("{ctx}: {e}"))?;
             let direct_buff = skill
                 .direct_buff_effect()
@@ -1147,6 +1173,10 @@ impl UnitConfigs {
         self.units.get(type_name)
     }
 
+    pub(crate) fn by_type_id(&self, id: u32) -> Option<&UnitConfig> {
+        self.units.values().find(|unit| unit.unit_type_id == id)
+    }
+
     fn from_configs(configs: Vec<UnitConfig>) -> Result<Self> {
         if configs.is_empty() {
             return Err(Error::new("no unit configuration is embedded"));
@@ -1258,6 +1288,12 @@ impl UnitConfig {
                 self.type_name
             )));
         }
+        if matches!(self.attack.path, AttackPath::GateProduction(_)) {
+            return Err(Error::new(format!(
+                "unit {:?} uses a gate-production main skill, which is not enabled",
+                self.type_name
+            )));
+        }
         let weapons = &self.attack.weapons;
         let why = match (&self.attack.path, weapons.layout) {
             _ if weapons.is_side_arm => "fires a side arm as its main skill",
@@ -1345,7 +1381,10 @@ impl AttackConfig {
     pub(crate) fn validate(&self) -> Result<()> {
         if !self.targets.ground
             && !self.targets.air
-            && !matches!(self.path, AttackPath::Unsupported { .. })
+            && !matches!(
+                self.path,
+                AttackPath::Unsupported { .. } | AttackPath::GateProduction(_)
+            )
         {
             return Err(Error::new("attack must target ground, air, or both"));
         }
@@ -1375,7 +1414,9 @@ impl AttackConfig {
             "timing.interval",
             matches!(
                 self.path,
-                AttackPath::Unsupported { .. } | AttackPath::Suicide { .. }
+                AttackPath::Unsupported { .. }
+                    | AttackPath::Suicide { .. }
+                    | AttackPath::GateProduction(_)
             ),
         )?;
         validate_scaled(
@@ -1474,9 +1515,10 @@ impl AttackConfig {
                     true,
                 )
             }
-            AttackPath::Direct | AttackPath::Unsupported { .. } | AttackPath::Suicide { .. } => {
-                Ok(())
-            }
+            AttackPath::Direct
+            | AttackPath::Unsupported { .. }
+            | AttackPath::Suicide { .. }
+            | AttackPath::GateProduction(_) => Ok(()),
             AttackPath::Laser { damage_multipliers } => {
                 if damage_multipliers.is_empty()
                     || damage_multipliers
@@ -1792,7 +1834,7 @@ fn unit_config_from_document(
         unsupported_reason = Some("uses an expanding impact wave on its main skill".to_owned());
     }
 
-    let attack = attack_config_from_slot_and_skill(doc, type_name, main_slot, main_skill)?;
+    let attack = attack_config_from_slot_and_skill(doc, type_name, None, main_slot, main_skill)?;
 
     Ok(UnitConfig {
         type_name: type_name.to_owned(),
@@ -1847,6 +1889,7 @@ fn unit_config_from_document(
 pub(crate) fn attack_config_from_slot_and_skill(
     doc: &CompiledCatalog,
     unit_slug: &str,
+    extra_slot_id: Option<(&str, Option<i32>)>,
     slot: &sk::SkillSlotSpec,
     skill: &sk::SkillSpec,
 ) -> Result<AttackConfig> {
@@ -1894,8 +1937,50 @@ pub(crate) fn attack_config_from_slot_and_skill(
         },
         sk::SkillDelivery::Instant => {
             if let Some(explosion) = skill.self_destruct_effect() {
-                AttackPath::Suicide {
-                    attack_base: explosion.attack_base,
+                match explosion.amount {
+                    sk::ExplosionAmount::OwnerStat { basis, multiplier } => {
+                        let damage_basis = match basis {
+                            pr::ExplosionDamage::Attack => {
+                                mechcore_modpack::BehaviorDamageBasis::Attack
+                            }
+                            pr::ExplosionDamage::MaxLife => {
+                                mechcore_modpack::BehaviorDamageBasis::MaxLife
+                            }
+                            pr::ExplosionDamage::CurrentLife => {
+                                mechcore_modpack::BehaviorDamageBasis::CurrentLife
+                            }
+                        };
+                        let multiplier_q32 = pr::decimal_to_q32_trunc(multiplier).map_err(|e| {
+                            Error::new(format!(
+                                "unit {unit_slug:?}: invalid self_destruct multiplier: {e}"
+                            ))
+                        })?;
+                        let dead_fire = match explosion.dead_fire {
+                            Some(fire) => Some((
+                                pr::decimal_to_q32_trunc(fire.radius).map_err(|e| {
+                                    Error::new(format!(
+                                        "unit {unit_slug:?}: invalid self_destruct dead_fire radius: {e}"
+                                    ))
+                                })?,
+                                pr::decimal_to_q32_trunc(fire.life_time).map_err(|e| {
+                                    Error::new(format!(
+                                        "unit {unit_slug:?}: invalid self_destruct dead_fire life_time: {e}"
+                                    ))
+                                })?,
+                            )),
+                            None => None,
+                        };
+                        AttackPath::Suicide {
+                            attack_base: explosion.attack_base,
+                            damage_basis,
+                            multiplier_q32,
+                            friendly_fire: explosion.friendly_fire,
+                            dead_fire,
+                        }
+                    }
+                    sk::ExplosionAmount::Flat { .. } => AttackPath::Unsupported {
+                        reason: "flat self_destruct explosion amount is not supported",
+                    },
                 }
             } else if let Some(sk::CadenceGate::AroundEnemyCount {
                 select_radius,
@@ -1958,9 +2043,54 @@ pub(crate) fn attack_config_from_slot_and_skill(
                 })
                 .collect(),
         },
-        sk::SkillDelivery::GateProduction { .. } => AttackPath::Unsupported {
-            reason: "uses a gate-production main skill",
-        },
+        sk::SkillDelivery::GateProduction { line } => {
+            if let Some((slot_id, tech_id)) = extra_slot_id {
+                let unit_type_id = doc.ids.units.get(&line.unit).copied().ok_or_else(|| {
+                    Error::new(format!(
+                        "unit {unit_slug:?} slot {slot_id:?} gate_production references unknown unit {:?}",
+                        line.unit
+                    ))
+                })?;
+                let source_id = doc
+                    .ids
+                    .skill_production_source_id(unit_slug, slot_id)
+                    .unwrap_or_else(|| tech_id.unwrap_or(slot.order));
+                let interval_q32 = pr::decimal_to_q32_trunc(line.interval).map_err(Error::new)?;
+                let appear_q32 = pr::decimal_to_q32_trunc(line.appear).map_err(Error::new)?;
+                let mut offsets = Vec::with_capacity(line.offsets.len());
+                for offset in &line.offsets {
+                    offsets.push((
+                        pr::decimal_to_q32_trunc(offset.x).map_err(Error::new)?,
+                        pr::decimal_to_q32_trunc(offset.y).map_err(Error::new)?,
+                    ));
+                }
+                let parent_level = match line.level {
+                    sk::ProductionLevel::Parent => true,
+                    sk::ProductionLevel::Fixed(1) => false,
+                    sk::ProductionLevel::Fixed(other) => {
+                        return Err(Error::new(format!(
+                            "unit {unit_slug:?} slot {slot_id:?} gate_production fixed level {other} is not supported (expected 1 or \"parent\")"
+                        )));
+                    }
+                };
+                AttackPath::GateProduction(Box::new(CompiledGateProduction {
+                    source_id,
+                    unit_type_id,
+                    parent_level,
+                    max_batch: line.max_batch,
+                    max_alive: line.max_alive,
+                    per_time: line.per_time,
+                    interval_q32,
+                    appear_q32,
+                    body_frame: line.frame == sk::ProductionFrame::ParentBody,
+                    offsets,
+                }))
+            } else {
+                AttackPath::Unsupported {
+                    reason: "uses a gate-production main skill",
+                }
+            }
+        }
     };
 
     let arcs = topo.arcs.as_ref().map(|arcs| {
@@ -2313,6 +2443,7 @@ mod tests {
         let locked_attack = attack_config_from_slot_and_skill(
             &catalog,
             "abyss",
+            None,
             &locked_slot,
             locked_slot.skill.as_ref().unwrap(),
         )

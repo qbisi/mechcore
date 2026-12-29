@@ -131,9 +131,15 @@ impl Simulation {
         &mut self,
         defender_id: u64,
         attacker_id: u64,
+        can_disable_tech: bool,
         events: &mut Vec<Event>,
     ) -> Result<()> {
         if self.buffs.be_hit_triggers.is_empty() {
+            return Ok(());
+        }
+        // Non-invincible targets struck by a technology-disabling hit are
+        // pre-marked before hit dispatch, suppressing reactive `on_be_hit` triggers.
+        if can_disable_tech && !self.unit_is_invincible(defender_id) {
             return Ok(());
         }
         let Some(triggers) = self.buffs.be_hit_triggers.get(&defender_id).cloned() else {
@@ -393,7 +399,7 @@ impl Simulation {
         out
     }
 
-    fn unit_matches_buff_filter(
+    pub(in crate::fight) fn unit_matches_buff_filter(
         &self,
         unit_id: u64,
         filter: Option<&mechcore_modpack::pack_rules::UnitFilter>,
@@ -410,6 +416,82 @@ impl Simulation {
         let mut category = actor.rules.category();
         category.ground = actor.domain == crate::rules::UnitDomain::Ground;
         filter.matches(&category)
+    }
+
+    /// Registers buff triggers, immunities, and EMP tech sources for a
+    /// mid-battle joining summoned unit, activating periodic/battle-start
+    /// sources immediately.
+    pub(in crate::fight) fn join_buff_unit(
+        &mut self,
+        unit_id: u64,
+        triggers: Vec<BoundBuffTrigger>,
+        immunities: Vec<crate::modifier::BoundBuffImmunity>,
+        emp_tech_sources: Vec<crate::modifier::EmpTechSource>,
+    ) {
+        if !emp_tech_sources.is_empty() {
+            self.buffs
+                .emp_tech_sources
+                .insert(unit_id, emp_tech_sources);
+        }
+        if !immunities.is_empty() {
+            self.buffs.immunities.insert(unit_id, immunities);
+        }
+        if triggers.is_empty() {
+            return;
+        }
+        let original_team = self.actors[&unit_id].original_team;
+        let tech_disabled = self.is_tech_disabled(unit_id);
+        for trigger in triggers {
+            match trigger.trigger {
+                BuffTriggerKind::OnHit => {
+                    self.buffs
+                        .hit_triggers
+                        .entry(unit_id)
+                        .or_default()
+                        .push(trigger);
+                }
+                BuffTriggerKind::OnBeHit => {
+                    self.buffs
+                        .be_hit_triggers
+                        .entry(unit_id)
+                        .or_default()
+                        .push(trigger);
+                }
+                BuffTriggerKind::OnDamaged => {
+                    self.buffs
+                        .damaged_triggers
+                        .entry(unit_id)
+                        .or_default()
+                        .push(trigger);
+                }
+                BuffTriggerKind::OnBattleStart | BuffTriggerKind::Periodic => {
+                    let phase = initial_periodic_phase(&trigger);
+                    let enabled = !trigger.affected_by_emp() || !tech_disabled;
+                    self.buffs.periodic_sources.push(super::PeriodicBuffSource {
+                        owner_unit_id: unit_id,
+                        original_team,
+                        enabled,
+                        trigger,
+                        phase,
+                    });
+                }
+            }
+        }
+    }
+
+    /// Re-activates periodic/battle-start buff sources when a unit revives.
+    pub(in crate::fight) fn on_buff_sources_unit_reborn(&mut self, unit_id: u64) {
+        if self.buffs.periodic_sources.is_empty() {
+            return;
+        }
+        let tech_disabled = self.is_tech_disabled(unit_id);
+        for src in &mut self.buffs.periodic_sources {
+            if src.owner_unit_id != unit_id {
+                continue;
+            }
+            src.phase = initial_periodic_phase(&src.trigger);
+            src.enabled = !src.trigger.affected_by_emp() || !tech_disabled;
+        }
     }
 
     /// Activates periodic/battle-start buff sources for an arriving flank

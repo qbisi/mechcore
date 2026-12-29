@@ -316,7 +316,24 @@
     },
     "fang_production": {
       "supply": 300,
-      "deferred": true
+      "effects": [
+        {
+          "type": "production",
+          "trigger": "periodic",
+          "spec": {
+            "unit": "fang",
+            "level": 1,
+            "max_batch": 3,
+            "max_alive": 100,
+            "per_time": 8,
+            "appear": "immediate_fx",
+            "start_time": 1,
+            "interval": 36,
+            "frame": "parent",
+            "inherit_technology": true
+          }
+        }
+      ]
     },
     "launcher_overload": {
       "supply": 150,
@@ -353,53 +370,108 @@
               "guard": {
                 "kind": "all",
                 "guards": [
-                  {"kind": "slot_is", "slot": "rocket_punch"},
-                  {"kind": "can_preempt"},
-                  {"kind": "main_at_rest"},
-                  {"kind": "slot_target_in_range", "slot": "rocket_punch"},
+                  {
+                    "kind": "slot_is",
+                    "slot": "rocket_punch"
+                  },
+                  {
+                    "kind": "can_preempt"
+                  },
+                  {
+                    "kind": "main_at_rest"
+                  },
+                  {
+                    "kind": "slot_target_in_range",
+                    "slot": "rocket_punch"
+                  },
                   {
                     "kind": "any",
                     "guards": [
                       {
                         "kind": "all",
                         "guards": [
-                          {"kind": "counter", "op": "eq", "value": 0},
-                          {"kind": "life_ratio", "op": "le", "value": 0.85}
+                          {
+                            "kind": "counter",
+                            "op": "eq",
+                            "value": 0
+                          },
+                          {
+                            "kind": "life_ratio",
+                            "op": "le",
+                            "value": 0.85
+                          }
                         ]
                       },
                       {
                         "kind": "all",
                         "guards": [
-                          {"kind": "counter", "op": "eq", "value": 1},
-                          {"kind": "life_ratio", "op": "le", "value": 0.55}
+                          {
+                            "kind": "counter",
+                            "op": "eq",
+                            "value": 1
+                          },
+                          {
+                            "kind": "life_ratio",
+                            "op": "le",
+                            "value": 0.55
+                          }
                         ]
                       }
                     ]
                   }
                 ]
               },
-              "actions": [{"kind": "authorize_slot_start"}],
+              "actions": [
+                {
+                  "kind": "authorize_slot_start"
+                }
+              ],
               "to": "ready"
             },
             {
               "from": "ready",
               "on": "on_slot_blow_committed",
-              "guard": {"kind": "slot_is", "slot": "rocket_punch"},
-              "actions": [{"kind": "add_counter", "by": 1}],
+              "guard": {
+                "kind": "slot_is",
+                "slot": "rocket_punch"
+              },
+              "actions": [
+                {
+                  "kind": "add_counter",
+                  "by": 1
+                }
+              ],
               "to": "ready"
             },
             {
               "from": "ready",
               "on": "on_slot_leave_idle",
-              "guard": {"kind": "slot_is", "slot": "rocket_punch"},
-              "actions": [{"kind": "try_preempt", "slot": "rocket_punch", "mode": "transient"}],
+              "guard": {
+                "kind": "slot_is",
+                "slot": "rocket_punch"
+              },
+              "actions": [
+                {
+                  "kind": "try_preempt",
+                  "slot": "rocket_punch",
+                  "mode": "transient"
+                }
+              ],
               "to": "ready"
             },
             {
               "from": "ready",
               "on": "on_slot_enter_idle",
-              "guard": {"kind": "slot_is", "slot": "rocket_punch"},
-              "actions": [{"kind": "release_preemption", "slot": "rocket_punch"}],
+              "guard": {
+                "kind": "slot_is",
+                "slot": "rocket_punch"
+              },
+              "actions": [
+                {
+                  "kind": "release_preemption",
+                  "slot": "rocket_punch"
+                }
+              ],
               "to": "ready"
             }
           ]

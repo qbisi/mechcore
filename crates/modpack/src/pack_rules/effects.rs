@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 use crate::behaviors::{BehaviorEffect, BehaviorTemplateSpec};
-use crate::skills::is_valid_skill_slug;
+use crate::skills::{ProductionLevel, is_valid_skill_slug};
 use crate::types::{Category, UnitSize};
 
 use super::{
@@ -325,6 +325,300 @@ impl BuffSpec {
                     self.slug
                 ));
             }
+        }
+        if let Some(summon) = &self.on_death_summon
+            && summon.unit != "self"
+            && !is_valid_skill_slug(&summon.unit)
+        {
+            return Err(format!(
+                "{who}: buff {:?} invalid on_death_summon unit {:?}",
+                self.slug, summon.unit
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Spawn offset in right/forward (`x`, `z`) metres for [`ProductionSpec`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProductionOffsetXZ {
+    pub x: f64,
+    pub z: f64,
+}
+
+/// Appearance/spawn transition mode for [`ProductionSpec`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProductionAppearKind {
+    Immediate,
+    ImmediateFx,
+    Transition,
+    UndergroundEmerge,
+    Produced,
+    EmergeFromOwner,
+}
+
+/// Coordinate frame rotating spawn offsets in [`ProductionSpec`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProductionFrameKind {
+    None,
+    Parent,
+    ParentBody,
+}
+
+/// Unified periodic or on-emerge unit production specification.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProductionSpec {
+    pub unit: String,
+    pub level: ProductionLevel,
+    pub max_batch: u32,
+    pub max_alive: u32,
+    pub per_time: u32,
+    pub appear: ProductionAppearKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_time: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interval: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub produce_time: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<ProductionFrameKind>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub offsets: Vec<ProductionOffsetXZ>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub inherit_technology: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit_life_rate: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit_damage_rate: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summon_time: Option<f64>,
+}
+
+impl ProductionSpec {
+    /// Validates unit slug format, positive batch sizes, and finite Q32 timing/rates.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first violated invariant.
+    pub fn validate(&self, who: &str) -> Result<(), String> {
+        if !is_valid_skill_slug(&self.unit) {
+            return Err(format!(
+                "{who}: invalid production unit slug {:?}",
+                self.unit
+            ));
+        }
+        if matches!(self.level, ProductionLevel::Fixed(0)) {
+            return Err(format!("{who}: production level must be >= 1"));
+        }
+        if self.per_time == 0 {
+            return Err(format!("{who}: production per_time must be > 0"));
+        }
+        for (field, value) in [
+            ("start_time", self.start_time),
+            ("interval", self.interval),
+            ("produce_time", self.produce_time),
+            ("summon_time", self.summon_time),
+        ] {
+            if let Some(v) = value {
+                validate_finite_f64(&format!("production.{field}"), v)
+                    .map_err(|e| format!("{who}: {e}"))?;
+                if v < 0.0 {
+                    return Err(format!("{who}: production.{field} must be >= 0"));
+                }
+                decimal_to_q32_trunc(v).map_err(|e| format!("{who}.production.{field}: {e}"))?;
+            }
+        }
+        for (field, value) in [
+            ("unit_life_rate", self.unit_life_rate),
+            ("unit_damage_rate", self.unit_damage_rate),
+        ] {
+            if let Some(v) = value {
+                validate_finite_f64(&format!("production.{field}"), v)
+                    .map_err(|e| format!("{who}: {e}"))?;
+                decimal_to_q32_trunc(v).map_err(|e| format!("{who}.production.{field}: {e}"))?;
+            }
+        }
+        for (idx, offset) in self.offsets.iter().enumerate() {
+            decimal_to_q32_trunc(offset.x)
+                .map_err(|e| format!("{who}.production.offsets[{idx}].x: {e}"))?;
+            decimal_to_q32_trunc(offset.z)
+                .map_err(|e| format!("{who}.production.offsets[{idx}].z: {e}"))?;
+        }
+        Ok(())
+    }
+}
+
+/// Lifecycle trigger for a [`ProductionEffect`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProductionTrigger {
+    Periodic,
+    OnDeath,
+    OnEmerge,
+}
+
+/// Declarative unit production / split / emerge-spawn effect (`type: "production"`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProductionEffect {
+    pub trigger: ProductionTrigger,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spec: Option<ProductionSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<ScalarOrByLevel<u32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<ProductionLevel>,
+}
+
+impl ProductionEffect {
+    /// Validates trigger-specific field presence and numeric bounds.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first violated invariant.
+    pub fn validate(&self, who: &str) -> Result<(), String> {
+        match self.trigger {
+            ProductionTrigger::Periodic | ProductionTrigger::OnEmerge => {
+                if self.unit.is_some() || self.count.is_some() || self.level.is_some() {
+                    return Err(format!(
+                        "{who}: periodic/on_emerge production uses `spec`, not top-level unit/count/level"
+                    ));
+                }
+                let spec = self.spec.as_ref().ok_or_else(|| {
+                    format!("{who}: periodic/on_emerge production requires `spec`")
+                })?;
+                spec.validate(who)
+            }
+            ProductionTrigger::OnDeath => {
+                if self.spec.is_some() {
+                    return Err(format!(
+                        "{who}: on_death production uses unit/count/level, not `spec`"
+                    ));
+                }
+                let unit = self
+                    .unit
+                    .as_deref()
+                    .ok_or_else(|| format!("{who}: on_death production requires `unit`"))?;
+                if !is_valid_skill_slug(unit) {
+                    return Err(format!(
+                        "{who}: on_death production invalid unit slug {unit:?}"
+                    ));
+                }
+                let count = self
+                    .count
+                    .as_ref()
+                    .ok_or_else(|| format!("{who}: on_death production requires `count`"))?;
+                match count {
+                    ScalarOrByLevel::Scalar(0) => {
+                        return Err(format!("{who}: on_death production count must be > 0"));
+                    }
+                    ScalarOrByLevel::ByLevel(vs) if vs.is_empty() || vs.contains(&0) => {
+                        return Err(format!(
+                            "{who}: on_death production count entries must be non-empty and > 0"
+                        ));
+                    }
+                    _ => {}
+                }
+                if let Some(ProductionLevel::Fixed(0)) = self.level {
+                    return Err(format!("{who}: on_death production level must be >= 1"));
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+/// Optional follow-ally pilot flight parameters on [`RebirthEffect`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RebirthFollowSpec {
+    pub follow_rate: f64,
+    pub follow_rotate_rate: f64,
+    pub follow_start_offset_range: [f64; 3],
+    pub interval_from_center_z: f64,
+    pub interval_x: f64,
+    pub interval_z: f64,
+    pub per_r: f64,
+    pub random_offset_range: [f64; 3],
+    pub speed_in_transfer: f64,
+    pub transfer_distance_min: f64,
+}
+
+impl RebirthFollowSpec {
+    fn validate(&self, who: &str) -> Result<(), String> {
+        for (field, value) in [
+            ("follow_rate", self.follow_rate),
+            ("follow_rotate_rate", self.follow_rotate_rate),
+            ("interval_from_center_z", self.interval_from_center_z),
+            ("interval_x", self.interval_x),
+            ("interval_z", self.interval_z),
+            ("per_r", self.per_r),
+            ("speed_in_transfer", self.speed_in_transfer),
+            ("transfer_distance_min", self.transfer_distance_min),
+        ] {
+            decimal_to_q32_trunc(value)
+                .map_err(|e| format!("{who}.rebirth.follow.{field}: {e}"))?;
+        }
+        for (idx, value) in self.follow_start_offset_range.iter().enumerate() {
+            decimal_to_q32_trunc(*value).map_err(|e| {
+                format!("{who}.rebirth.follow.follow_start_offset_range[{idx}]: {e}")
+            })?;
+        }
+        for (idx, value) in self.random_offset_range.iter().enumerate() {
+            decimal_to_q32_trunc(*value)
+                .map_err(|e| format!("{who}.rebirth.follow.random_offset_range[{idx}]: {e}"))?;
+        }
+        Ok(())
+    }
+}
+
+/// Delayed unit rebirth effect (`type: "rebirth"`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RebirthEffect {
+    pub unit: String,
+    pub unit_count: u32,
+    pub count: u32,
+    pub cost_time: f64,
+    pub rebirthing_time: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow: Option<RebirthFollowSpec>,
+}
+
+impl RebirthEffect {
+    /// Validates unit slug format, positive charges/timers, and optional pilot parameters.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first violated invariant.
+    pub fn validate(&self, who: &str) -> Result<(), String> {
+        if !is_valid_skill_slug(&self.unit) {
+            return Err(format!("{who}: rebirth invalid unit slug {:?}", self.unit));
+        }
+        if self.unit_count == 0 {
+            return Err(format!("{who}: rebirth unit_count must be > 0"));
+        }
+        if self.count == 0 {
+            return Err(format!("{who}: rebirth count must be > 0"));
+        }
+        let cost_q32 = decimal_to_q32_trunc(self.cost_time)
+            .map_err(|e| format!("{who}.rebirth.cost_time: {e}"))?;
+        let rebirthing_q32 = decimal_to_q32_trunc(self.rebirthing_time)
+            .map_err(|e| format!("{who}.rebirth.rebirthing_time: {e}"))?;
+        if self.cost_time <= 0.0 || cost_q32 <= 0 {
+            return Err(format!("{who}: rebirth cost_time must quantize to > 0"));
+        }
+        if self.rebirthing_time < 0.0 || rebirthing_q32 < 0 {
+            return Err(format!("{who}: rebirth rebirthing_time must be >= 0"));
+        }
+        if let Some(follow) = &self.follow {
+            follow.validate(who)?;
         }
         Ok(())
     }
@@ -1389,6 +1683,8 @@ pub enum Effect {
     BuffTrigger(BuffTriggerEffect),
     BuffImmunity(BuffImmunityEffect),
     SiegeMode(SiegeModeEffect),
+    Production(Box<ProductionEffect>),
+    Rebirth(Box<RebirthEffect>),
 }
 
 fn validate_scalar_or_by_level_f64(
@@ -1564,6 +1860,8 @@ impl Effect {
             Self::BuffTrigger(trigger) => trigger.validate(who),
             Self::BuffImmunity(immunity) => immunity.validate(who),
             Self::SiegeMode(siege) => siege.validate(who),
+            Self::Production(prod) => prod.validate(who),
+            Self::Rebirth(reb) => reb.validate(who),
         }
     }
 }

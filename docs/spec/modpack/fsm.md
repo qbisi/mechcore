@@ -93,6 +93,8 @@
 | `on_deferred_death` | 行进抵达与后部署钩子之后、死亡单位 Buff 撤除之前，按 FIFO 死亡队列顺序派发（支持链式死亡爆炸依次入队，并自然受死亡时刻 EMP 状态压制）。 |
 | `on_hit_target_died` | 曾受宿主命中的目标单位在阶段 6 死亡清理时，按 `(position, unit_id)` 序向仍存活的订阅宿主派发（可附带滚动时间窗与边缘距离守卫，并支持同目标死亡的回血份额均分）。 |
 | `on_team_changed` | 宿主单位因控制光束转换阵营时即时派发（位于旧阵营迁移完成、写入 `unit_team_changed` 之前）。 |
+| `on_burrow_start` | 地下移动单位开始钻入地下过渡态时即时派发。 |
+| `on_emerge_start` | 地下移动单位开始破土上浮过渡态时即时派发（可供 `scale_emerge_time` 缩放上浮时长）。 |
 | `on_emerge_finish` | 地下移动单位完成破土上浮动作、切回地面可见态时即时派发。 |
 | `on_post_collision_tick` | 死亡清理与地图水晶碰撞之后、晚回复之前，按确定性更新序派发（可配合 `odd_tick` 守卫实现隔帧清除地形等周期动作）。 |
 | `on_late_healing_tick` | 死亡清理与地图水晶碰撞之后的晚回复阶段，按位置序派发（用于周期性范围治疗）。 |
@@ -101,7 +103,9 @@
 | `on_emp_disabled` | 单位科技进入 EMP 禁用态时向 `emp_policy: "explicit"` 实例即时派发。 |
 | `on_emp_enabled` | 单位科技解除 EMP 禁用态时向 `emp_policy: "explicit"` 实例即时派发。 |
 | `on_slot_start_check` | 同步起手门禁：在 `fsm_controlled` 槽位进入起手判定（`may_start_attack`）时按槽位派发，仅当匹配迁移执行 `authorize_slot_start` 时放行。 |
-| `on_slot_blow_committed` | 技能槽位完成一次出手提交时派发（携带当前槽位标识）。 |
+| `on_slot_attack_started` | 技能槽位满足射程与射角并开始排程出手（进入前摇之前）时派发（携带当前槽位标识）。 |
+| `on_slot_blow_committed` | 技能槽位完成前摇并提交出手结算（`perform_attack`）时派发（携带当前槽位标识）。 |
+| `on_slot_reset` | 技能槽位重置战中攻击数据（如退战或转阵营清理）时派发（携带当前槽位标识）。 |
 | `on_slot_leave_idle` | 额外技能槽位由 `Idle` 迁出至活跃攻击态时派发（携带槽位标识与当前索敌序，供 `try_preempt` 抢占主槽并刷新锁定）。 |
 | `on_slot_enter_idle` | 额外技能槽位迁回 `Idle`（含控制转阵营回闲）时派发，供 `release_preemption` 归还临时抢占租约。 |
 | `on_preemptive_check` | 单步技能更新完毕、运动控制执行之前派发（用于生命阈值永久抢占切换）。 |
@@ -174,6 +178,7 @@
 | `set_motion_driver` | `slot`（规范槽位标识）；仅允许在 `on_preemptive_check` / `on_slot_leave_idle` / `on_slot_enter_idle` 迁移中声明 | 将宿主单位的运动驱动槽位（`motion_attacker`）切换至 `slot`。 |
 | `enter_motion_idle` | 无；仅允许在 `on_preemptive_check` / `on_slot_leave_idle` / `on_slot_enter_idle` 迁移中声明 | 将宿主单位运动状态切换为空闲并清空运动目标。 |
 | `apply_self_buff` | `buff: BuffSpec`；仅允许在 `on_preemptive_check` 迁移中声明 | 向宿主单位施加一条内联静态 `BuffSpec` 自身 Buff（经统一 `BuffSpec` 校验与编译期量化，不引入额外硬编码公式）。 |
+| `scale_emerge_time` | `rate`（倍率，`[-1, 0]`）；仅允许在 `on_emerge_start` 迁移中声明 | 按 `1 + clamp(rate, -1, 0)` 缩放当前破土上浮的过渡与显形时长。 |
 
 ### 8. 迁移规则（`transitions[]`）
 

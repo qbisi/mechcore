@@ -29,9 +29,10 @@ use crate::{
 use super::{
     Actor, ActorMap, FightActorRef, Q32_ONE, Simulation, SkillRef, event,
     math::{
-        Vector, angle_rad, clamp_magnitude_3d, fpoint_less_or_equal, fpoint_less_than,
+        Vector, angle_rad, fpoint_greater_than, fpoint_less_or_equal, fpoint_less_than,
         native_q32_magnitude, native_q32_magnitude_3d, normalized, q32_cos, q32_div, q32_mul,
-        q32_sin, scale, seconds_q32_to_steps, space_to_q32,
+        q32_raw_mul, q32_sin, q32_sqrt, scale, seconds_q32_to_steps, space_to_q32,
+        square_magnitude,
     },
     unit_height,
 };
@@ -183,11 +184,34 @@ impl BattleShield {
     }
 }
 
-/// Fixed-point `asin(v)` in Q32.32 radians via `atan2(v, sqrt((1 - v)(1 + v)))`.
+/// Fixed-point `asin(v)` in Q32.32 radians via `atan2(v, sqrt((1 - v)(1 + v)))`,
+/// returning `None` outside `[-1, 1]` to preserve native NaN fallback behavior.
 #[inline]
-fn q32_asin(value: i64) -> i64 {
+fn q32_asin(value: i64) -> Option<i64> {
+    if !(-Q32_ONE..=Q32_ONE).contains(&value) {
+        return None;
+    }
     let complement = q32_mul(Q32_ONE.saturating_sub(value), Q32_ONE.saturating_add(value));
-    super::math::q32_atan2(value, super::math::q32_sqrt(complement))
+    Some(super::math::q32_atan2(
+        value,
+        super::math::q32_sqrt(complement),
+    ))
+}
+
+/// Clamps a 3D vector to `length` using wrapping native `square_magnitude`:
+/// `None` (from out-of-domain `asin`) or negative wrapped `square_magnitude`
+/// leaves `vector` unchanged, matching native C# `Fix64` behavior.
+#[inline]
+fn shield_clamp_magnitude(vector: Vector, length: Option<i64>) -> Vector {
+    let Some(length) = length else {
+        return vector;
+    };
+    let square = square_magnitude(vector);
+    if !fpoint_greater_than(square, q32_raw_mul(length, length)) {
+        return vector;
+    }
+    let inverse = q32_div(Q32_ONE, q32_sqrt(square));
+    scale(scale(vector, inverse), length)
 }
 
 /// Computes the exact ray-sphere surface point `radius + 0.5m` along the ray
@@ -209,13 +233,13 @@ pub(in crate::fight) fn shield_surface_point(
         outside.1.saturating_sub(inside.1),
         outside.2.saturating_sub(inside.2),
     );
-    if dist <= 0 {
+    if fpoint_less_or_equal(dist, 0) {
         let dir = normalized(out_from_inside);
-        let offset = scale(dir, radius_q32.saturating_add(SURFACE_MARGIN_Q32));
+        let offset = scale(dir, radius_q32.wrapping_add(SURFACE_MARGIN_Q32));
         return (
-            center.0.saturating_add(offset.0),
-            center.1.saturating_add(offset.1),
-            center.2.saturating_add(offset.2),
+            center.0.wrapping_add(offset.0),
+            center.1.wrapping_add(offset.1),
+            center.2.wrapping_add(offset.2),
         );
     }
     let to_center = (
@@ -223,23 +247,24 @@ pub(in crate::fight) fn shield_surface_point(
         center.1.saturating_sub(inside.1),
         center.2.saturating_sub(inside.2),
     );
-    let theta_deg = q32_mul(angle_rad(to_center, out_from_inside), RAD_TO_DEG_Q32);
+    let theta_deg = q32_raw_mul(angle_rad(to_center, out_from_inside), RAD_TO_DEG_Q32);
     if fpoint_less_than(theta_deg, 180_i64 << 32) {
-        let theta = q32_mul(theta_deg, DEG_TO_RAD_Q32);
-        let across = q32_mul(q32_sin(theta), dist);
-        let ratio = q32_div(across, radius_q32).clamp(-Q32_ONE, Q32_ONE);
-        let chord_deg = q32_mul(q32_asin(ratio), RAD_TO_DEG_Q32);
-        let chord = q32_mul(chord_deg, DEG_TO_RAD_Q32);
-        let along = q32_mul(q32_cos(theta), dist);
-        let len = along
-            .saturating_add(q32_mul(radius_q32, q32_cos(chord)))
-            .saturating_add(SURFACE_MARGIN_Q32);
+        let theta = q32_raw_mul(theta_deg, DEG_TO_RAD_Q32);
+        let across = q32_raw_mul(q32_sin(theta), dist);
+        let len = q32_asin(q32_div(across, radius_q32)).map(|chord_rad| {
+            let chord_deg = q32_raw_mul(chord_rad, RAD_TO_DEG_Q32);
+            let chord = q32_raw_mul(chord_deg, DEG_TO_RAD_Q32);
+            let along = q32_raw_mul(q32_cos(theta), dist);
+            along
+                .wrapping_add(q32_raw_mul(radius_q32, q32_cos(chord)))
+                .wrapping_add(SURFACE_MARGIN_Q32)
+        });
         let scaled = scale(out_from_inside, 100_i64 << 32);
-        let step = clamp_magnitude_3d(scaled, len);
+        let step = shield_clamp_magnitude(scaled, len);
         (
-            inside.0.saturating_add(step.0),
-            inside.1.saturating_add(step.1),
-            inside.2.saturating_add(step.2),
+            inside.0.wrapping_add(step.0),
+            inside.1.wrapping_add(step.1),
+            inside.2.wrapping_add(step.2),
         )
     } else {
         let out_from_center = (
@@ -248,11 +273,12 @@ pub(in crate::fight) fn shield_surface_point(
             outside.2.saturating_sub(center.2),
         );
         let scaled = scale(out_from_center, 100_i64 << 32);
-        let step = clamp_magnitude_3d(scaled, radius_q32.saturating_add(SURFACE_MARGIN_Q32));
+        let step =
+            shield_clamp_magnitude(scaled, Some(radius_q32.wrapping_add(SURFACE_MARGIN_Q32)));
         (
-            center.0.saturating_add(step.0),
-            center.1.saturating_add(step.1),
-            center.2.saturating_add(step.2),
+            center.0.wrapping_add(step.0),
+            center.1.wrapping_add(step.1),
+            center.2.wrapping_add(step.2),
         )
     }
 }
@@ -933,27 +959,20 @@ impl Simulation {
         if self.shields.shields.is_empty() {
             return Ok(());
         }
-        // Build per-team active order: deployed fixed shields (contraptions and
-        // standing commander-skill shields) sorted by `(x, z, energy, radius)`,
-        // then active carried barriers in unit deployment (`preparation_order`) order.
+        // Build per-team active order: all active initial shields (fixed
+        // contraptions, standing power shields, and active carried domes)
+        // sorted together by `(x, z, energy, radius)`.
         let mut active_order_by_idx = BTreeMap::<usize, u32>::new();
         for team in [0_u32, 1] {
-            let mut fixed: Vec<usize> = self
+            let mut active: Vec<usize> = self
                 .shields
                 .shields
                 .iter()
                 .enumerate()
-                .filter(|(_, s)| {
-                    s.group == team
-                        && s.active
-                        && matches!(
-                            s.source_kind,
-                            ShieldSourceKind::Contraption | ShieldSourceKind::CommanderSkill
-                        )
-                })
+                .filter(|(_, s)| s.group == team && s.active)
                 .map(|(i, _)| i)
                 .collect();
-            fixed.sort_by_key(|&i| {
+            active.sort_by_key(|&i| {
                 let s = &self.shields.shields[i];
                 (
                     s.x_q32,
@@ -963,35 +982,15 @@ impl Simulation {
                     s.source_kind_rank(),
                     s.contraption_index,
                     s.layout_ordinal,
+                    s.initial_owner_unit_id.unwrap_or(0),
                 )
             });
 
-            let mut carried: Vec<usize> = self
-                .shields
-                .shields
-                .iter()
-                .enumerate()
-                .filter(|(_, s)| {
-                    s.group == team && s.active && s.source_kind == ShieldSourceKind::OwnerAdvanced
-                })
-                .map(|(i, _)| i)
-                .collect();
-            carried.sort_by_key(|&i| {
-                let uid = self.shields.shields[i].initial_owner_unit_id.unwrap_or(0);
-                let order = self
-                    .actors
-                    .get(&uid)
-                    .map_or(usize::MAX, |actor| actor.preparation_order);
-                (order, uid)
-            });
-
-            let mut combined = fixed;
-            combined.extend(carried);
-            for (pos, &idx) in combined.iter().enumerate() {
+            for (pos, &idx) in active.iter().enumerate() {
                 active_order_by_idx.insert(idx, u32::try_from(pos).expect("order fits u32"));
             }
-            if !combined.is_empty() {
-                self.shields.active_by_group.insert(team, combined);
+            if !active.is_empty() {
+                self.shields.active_by_group.insert(team, active);
             }
         }
 
@@ -1101,6 +1100,115 @@ impl Simulation {
             shield.x_q32 = x_q32;
             shield.z_q32 = z_q32;
         }
+    }
+
+    /// Registers and activates personal/carried shields for a mid-battle
+    /// joining summoned unit.
+    pub(in crate::fight) fn join_shields_unit(
+        &mut self,
+        unit_id: u64,
+        personal: &[BoundPersonalShield],
+        carried: &[BoundCarriedShield],
+    ) -> Result<()> {
+        if let Some(winner) = personal
+            .iter()
+            .max_by_key(|c| (c.priority, c.source_kind, c.source_id))
+        {
+            let max_life = self.actors[&unit_id].stats.max_life();
+            let max_energy =
+                i64::try_from((i128::from(max_life) * i128::from(winner.life_rate_q32)) >> 32)
+                    .ok()
+                    .filter(|&v| v >= 0 && i32::try_from(v).is_ok())
+                    .ok_or_else(|| {
+                        Error::new(format!(
+                            "unit {unit_id}: personal shield energy resolved outside 0..=i32::MAX"
+                        ))
+                    })?;
+            self.shields.personal.insert(
+                unit_id,
+                PersonalShield {
+                    source_kind: winner.source_kind,
+                    emp_immune: winner.emp_immune,
+                    life_rate_q32: winner.life_rate_q32,
+                    active: max_energy > 0,
+                    enabled: true,
+                    energy: max_energy,
+                    max_energy,
+                    saved_fraction_q32: Q32_ONE,
+                },
+            );
+        }
+        if let Some(winner) = carried
+            .iter()
+            .max_by_key(|c| (c.priority, c.source_kind, c.source_id))
+        {
+            let (team_id, x_q32, z_q32) = {
+                let actor = &self.actors[&unit_id];
+                (actor.placement.team, actor.x_q32, actor.z_q32)
+            };
+            let recover_ticks = winner
+                .recover_seconds_q32
+                .map(seconds_q32_to_steps)
+                .filter(|&ticks| ticks > 0);
+            let shield_id = self.ids.objects.allocate_object(ObjectKind::Shield)?.id;
+            let idx = self.shields.shields.len();
+            self.shields.shields.push(BattleShield {
+                id: shield_id,
+                team_id,
+                group: team_id,
+                source_kind: ShieldSourceKind::OwnerAdvanced,
+                round_policy: ShieldRoundPolicy::ResetToMax,
+                contraption_index: None,
+                skill_id: None,
+                layout_ordinal: None,
+                owner: Some(ObjectRef::new(ObjectKind::Unit, unit_id)),
+                initial_owner_unit_id: None,
+                x_q32,
+                z_q32,
+                radius_q32: winner.radius_q32,
+                energy: winner.energy,
+                max_energy: winner.energy,
+                active: true,
+                destroyed: false,
+                created_step: Some(self.step_now),
+                controller: Some(CarriedController {
+                    source_kind: winner.source_kind,
+                    emp_immune: winner.emp_immune,
+                    enabled: true,
+                    energy_record: 0,
+                    recover_ticks,
+                    recover_due_step: None,
+                }),
+            });
+            self.shields.by_id.insert(shield_id, idx);
+            self.shields.owner_shield.insert(unit_id, idx);
+            self.shields.append_to_active_list(idx);
+            self.manifest.shields.push(ShieldIdentity {
+                initial_max_energy: None,
+                shield_id,
+                team_id,
+                source: ShieldOrigin::OwnerAdvanced {
+                    owner: ObjectRef::new(ObjectKind::Unit, unit_id),
+                },
+            });
+            self.manifest.shields.sort_by_key(|s| s.shield_id);
+            self.shields.created_events.push(event(
+                Some(ObjectRef::new(ObjectKind::Shield, shield_id)),
+                Some(ObjectRef::new(ObjectKind::Unit, unit_id)),
+                Some(team_id),
+                None,
+                EventPayload::ShieldCreated {
+                    position: QVec3 {
+                        x: x_q32,
+                        y: 0,
+                        z: z_q32,
+                    },
+                    source_kind: ShieldSourceKind::OwnerAdvanced,
+                    team_id,
+                },
+            ));
+        }
+        Ok(())
     }
 
     /// Raises an arriving flank-travelling unit's personal shield and carried
@@ -1338,6 +1446,23 @@ impl Simulation {
             .map(|s| s.id)
     }
 
+    /// Returns the shield's world transform `(x_q32, z_q32, body_radius)`:
+    /// the host unit's transform and collision radius when carried, or the
+    /// placed shield's fixed position with radius `0` (spherical coverage
+    /// radius is stored separately on the shield).
+    pub(in crate::fight) fn shield_transform(&self, shield_id: u64) -> Option<(i64, i64, i64)> {
+        let shield = self.shields.get(shield_id)?;
+        if !shield.active || shield.destroyed || shield.energy <= 0 {
+            return None;
+        }
+        if let Some(owner) = shield.owner.filter(|o| o.kind == ObjectKind::Unit) {
+            let actor = self.fight_actor(FightActorRef::Unit(owner.id))?;
+            Some((actor.x_q32, actor.z_q32, actor.radius))
+        } else {
+            Some((shield.x_q32, shield.z_q32, 0))
+        }
+    }
+
     /// Absorbs `amount` into `unit_id`'s active personal energy shield if energy > 0.
     /// Returns `Some(actual_absorbed)` when absorbed (preventing HP loss), or
     /// `None` when no active personal shield energy remains.
@@ -1465,9 +1590,8 @@ impl Simulation {
                 } else {
                     0
                 };
-                // EMP suspends absorption without undoing deployment.
+                // EMP suspends absorption without changing stored energy.
                 personal.enabled = false;
-                personal.energy = 0;
             } else {
                 personal.enabled = true;
                 personal.energy = i64::try_from(
@@ -1488,6 +1612,9 @@ impl Simulation {
             }
             if disabled {
                 let shield = &mut self.shields.shields[idx];
+                if !(shield.active && shield.energy > 0) {
+                    return;
+                }
                 if let Some(c) = &mut shield.controller {
                     c.enabled = false;
                     c.energy_record = shield.energy;
@@ -1564,10 +1691,10 @@ impl Simulation {
             }
             return Some((view.x_q32, view.z_q32, 0));
         }
-        let inside = lock
-            .and_then(|t| self.fight_actor_3d_pos(t))
-            .filter(|&(x, y, z)| shield.contains_3d(x, y, z))
-            .unwrap_or((shield.x_q32, 0, shield.z_q32));
+        let inside = match lock {
+            Some(t) => self.fight_actor_3d_pos(t)?,
+            None => (shield.x_q32, 0, shield.z_q32),
+        };
         let (x, _, z) = shield.surface_point(inside, outside);
         Some((x, z, 0))
     }
@@ -1579,9 +1706,6 @@ impl Simulation {
         shield_id: u64,
         lock: Option<FightActorRef>,
     ) -> bool {
-        if !self.shields.is_active(shield_id) {
-            return false;
-        }
         let Some(attacker) = self.skill_attacker(skill_ref) else {
             return false;
         };
@@ -1601,9 +1725,6 @@ impl Simulation {
         shield_id: u64,
         lock: Option<FightActorRef>,
     ) -> bool {
-        if !self.shields.is_active(shield_id) {
-            return false;
-        }
         let Some(shield) = self.shields.get(shield_id) else {
             return false;
         };
@@ -1623,7 +1744,11 @@ impl Simulation {
             let skill = self.skill(skill_ref);
             let attack = self.skill_rules(skill_ref);
             let slot = slot.unwrap_or(0);
-            let half_angle = attack.attack_half_angle_mdeg();
+            let half_angle = skill
+                .joined(slot)
+                .map_or(attack.attack_half_angle_mdeg(), |joined| {
+                    joined.half_angle_mdeg
+                });
             let rotation = if skill.standalone() {
                 skill.weapon_rotations_q32[slot]
             } else {

@@ -97,10 +97,11 @@ red:
         6_250
     );
 
-    // EMP disables tech shield, zeroes live energy, then restores 50% fraction.
+    // EMP disables tech shield without zeroing stored energy, bypasses hits while disabled,
+    // then restores the saved 50% fraction on re-enable.
     sim.set_shield_tech_disabled(blue_id, true);
     let disabled = sim.shields.personal_shield_state(blue_id);
-    assert!(disabled.active && !disabled.enabled && disabled.energy.current == 0);
+    assert!(disabled.active && !disabled.enabled && disabled.energy.current == 6_250);
     assert_eq!(sim.absorb_personal_shield(blue_id, 100), None);
     sim.set_shield_tech_disabled(blue_id, false);
     let restored = sim.shields.personal_shield_state(blue_id);

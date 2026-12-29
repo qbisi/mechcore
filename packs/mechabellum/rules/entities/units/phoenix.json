@@ -192,7 +192,36 @@
     },
     "quantum_reassembly": {
       "supply": 150,
-      "deferred": true
+      "effects": [
+        {
+          "type": "rebirth",
+          "unit": "phoenix",
+          "unit_count": 1,
+          "count": 1,
+          "cost_time": 12,
+          "rebirthing_time": 2.5,
+          "follow": {
+            "interval_x": 5,
+            "interval_z": 5,
+            "interval_from_center_z": 10,
+            "random_offset_range": [
+              5,
+              5,
+              5
+            ],
+            "follow_start_offset_range": [
+              5,
+              5,
+              5
+            ],
+            "transfer_distance_min": 50,
+            "speed_in_transfer": 40,
+            "per_r": 0.04,
+            "follow_rate": 0.04,
+            "follow_rotate_rate": 0.1
+          }
+        }
+      ]
     },
     "range_enhancement": {
       "supply": 300,

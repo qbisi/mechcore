@@ -52,6 +52,7 @@ impl Actor {
             target_query_domain: rules.domain,
             target_query_ranges: (0, 0),
             target_query_targets: rules.attack.targets,
+            target_query_score_offsets: [0; 2],
             body_rotation: placement.rotation,
             body_rotation_q32: mdeg_to_degrees_q32(placement.rotation),
             aim_rotation: placement.rotation,
@@ -303,6 +304,27 @@ impl Actor {
         self.aim_rotation = self.body_rotation;
         self.set_weapon_rotation(rotation_q32);
         self.target_query_source_rotation_q32 = self.body_rotation_q32;
+    }
+
+    /// Moves the unit directly to `(x_q32, z_q32)`, resetting query and RVO
+    /// position buffers (used for delayed `coming_out` spawns and pilot rebirth).
+    pub(in crate::fight) fn set_position(&mut self, x_q32: i64, z_q32: i64) {
+        self.x_q32 = x_q32;
+        self.placed_domain = self.domain;
+        self.z_q32 = z_q32;
+        self.x = q32_to_space_rounded(x_q32);
+        self.z = q32_to_space_rounded(z_q32);
+        self.target_query_x_q32 = x_q32;
+        self.target_query_z_q32 = z_q32;
+        let motion = &mut self.motion;
+        motion.rvo_tree_x_q32 = x_q32;
+        motion.rvo_tree_z_q32 = z_q32;
+        motion.next_target_x_q32 = x_q32;
+        motion.next_target_z_q32 = z_q32;
+        motion.solver_target_x_q32 = x_q32;
+        motion.solver_target_z_q32 = z_q32;
+        motion.published_target_x_q32 = x_q32;
+        motion.published_target_z_q32 = z_q32;
     }
 
     pub(in crate::fight) fn set_body_rotation(&mut self, rotation_q32: i64) {

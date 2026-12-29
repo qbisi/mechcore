@@ -270,7 +270,30 @@
   "technologies": {
     "dark_companion": {
       "supply": 300,
-      "deferred": true
+      "effects": [
+        {
+          "type": "production",
+          "trigger": "periodic",
+          "spec": {
+            "unit": "wraith",
+            "level": "parent",
+            "max_batch": 1,
+            "max_alive": 100,
+            "per_time": 1,
+            "appear": "immediate",
+            "interval": 1000000,
+            "produce_time": 0.3,
+            "frame": "parent",
+            "offsets": [
+              {
+                "x": 0,
+                "z": 40
+              }
+            ],
+            "inherit_technology": true
+          }
+        }
+      ]
     },
     "disintegration": {
       "supply": 350

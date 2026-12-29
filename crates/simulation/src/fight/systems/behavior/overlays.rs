@@ -2,12 +2,15 @@
 //! helpers for [`BehaviorSystem`].
 
 use mechcore_mcfr::Visibility;
-use mechcore_modpack::{BehaviorVisibility, CompiledBehaviorOverlay};
+use mechcore_modpack::{
+    BehaviorVisibility, CompiledBehaviorOverlay,
+    skills::{AttributeChannelScope, EquipmentModifierScope},
+};
 
 use crate::{
     Error, Result,
     data::{Channel, Correction, Entry, Index, OverlaySource},
-    modifier::evaluate_behavior_stat_overlay,
+    modifier::{RuleSourceKind, evaluate_behavior_stat_overlay},
 };
 
 use super::{InstanceLifecycle, Simulation};
@@ -83,6 +86,42 @@ impl Simulation {
         Ok(())
     }
 
+    /// Mirrors or withdraws `Channel::Skill` entries from an equipment-sourced
+    /// behavior overlay onto extra skills that opt into equipment modifiers
+    /// with independent (`Own`) attribute channels.
+    fn sync_equipment_behavior_extra_skill_entries(
+        &mut self,
+        unit_id: u64,
+        source_kind: RuleSourceKind,
+        source: OverlaySource,
+        withdraw: bool,
+        entries: &[(Channel, Entry)],
+    ) {
+        if source_kind != RuleSourceKind::Equipment {
+            return;
+        }
+        let Some(extras) = self.extra_skills.get_mut(&unit_id) else {
+            return;
+        };
+        for extra in extras {
+            if extra.policy.modifiers.attributes != AttributeChannelScope::Own
+                || extra.policy.modifiers.equipment == EquipmentModifierScope::None
+            {
+                continue;
+            }
+            if withdraw {
+                extra
+                    .skill_corrections
+                    .retain(|entry| entry.source != source);
+            }
+            for &(channel, entry) in entries {
+                if channel == Channel::Skill {
+                    extra.skill_corrections.push(entry);
+                }
+            }
+        }
+    }
+
     /// Re-evaluates all stat overlays (`StatModifiers` and `ScaledStatModifiers`)
     /// for the currently active state of `(unit_id, idx)` after `counter` changed.
     pub(super) fn refresh_behavior_stat_overlays(
@@ -90,9 +129,10 @@ impl Simulation {
         unit_id: u64,
         idx: usize,
     ) -> Result<()> {
-        let (overlays, counter) = {
+        let (source_kind, overlays, counter) = {
             let inst = &self.behaviors.instances[&unit_id][idx];
             (
+                inst.source_kind,
                 inst.machine.states[inst.current_state].overlays.clone(),
                 inst.counter,
             )
@@ -122,19 +162,28 @@ impl Simulation {
                 _ => {}
             }
         }
-        let actor = self
-            .actors
-            .get_mut(&unit_id)
-            .expect("behavior owner exists");
-        actor.stats.overlays.channel(Channel::Unit).withdraw(source);
-        actor
-            .stats
-            .overlays
-            .channel(Channel::Skill)
-            .withdraw(source);
-        for (channel, entry) in entries {
-            actor.stats.overlays.channel(channel).write(entry);
+        {
+            let actor = self
+                .actors
+                .get_mut(&unit_id)
+                .expect("behavior owner exists");
+            actor.stats.overlays.channel(Channel::Unit).withdraw(source);
+            actor
+                .stats
+                .overlays
+                .channel(Channel::Skill)
+                .withdraw(source);
+            for &(channel, entry) in &entries {
+                actor.stats.overlays.channel(channel).write(entry);
+            }
         }
+        self.sync_equipment_behavior_extra_skill_entries(
+            unit_id,
+            source_kind,
+            source,
+            true,
+            &entries,
+        );
         self.refresh_behavior_actor_stats(unit_id)
     }
 
@@ -148,9 +197,10 @@ impl Simulation {
         idx: usize,
         next_state: usize,
     ) -> Result<bool> {
-        let (was_applied, counter, old_overlays, new_overlays) = {
+        let (source_kind, was_applied, counter, old_overlays, new_overlays) = {
             let inst = &self.behaviors.instances[&unit_id][idx];
             (
+                inst.source_kind,
                 inst.overlays_applied(),
                 inst.counter,
                 inst.machine.states[inst.current_state].overlays.clone(),
@@ -210,21 +260,30 @@ impl Simulation {
         let had_old_stats = was_applied && old_overlays.iter().any(overlay_has_stats);
         let stats_changed = had_old_stats || !new_entries.is_empty();
         if stats_changed {
-            let actor = self
-                .actors
-                .get_mut(&unit_id)
-                .expect("behavior owner exists");
-            if had_old_stats {
-                actor.stats.overlays.channel(Channel::Unit).withdraw(source);
-                actor
-                    .stats
-                    .overlays
-                    .channel(Channel::Skill)
-                    .withdraw(source);
+            {
+                let actor = self
+                    .actors
+                    .get_mut(&unit_id)
+                    .expect("behavior owner exists");
+                if had_old_stats {
+                    actor.stats.overlays.channel(Channel::Unit).withdraw(source);
+                    actor
+                        .stats
+                        .overlays
+                        .channel(Channel::Skill)
+                        .withdraw(source);
+                }
+                for &(channel, entry) in &new_entries {
+                    actor.stats.overlays.channel(channel).write(entry);
+                }
             }
-            for (channel, entry) in new_entries {
-                actor.stats.overlays.channel(channel).write(entry);
-            }
+            self.sync_equipment_behavior_extra_skill_entries(
+                unit_id,
+                source_kind,
+                source,
+                had_old_stats,
+                &new_entries,
+            );
             self.refresh_behavior_actor_stats(unit_id)?;
         }
         if was_applied
@@ -286,10 +345,12 @@ impl Simulation {
         Ok(stats_changed)
     }
 
+    #[allow(clippy::too_many_lines)]
     pub(super) fn apply_behavior_overlays(&mut self, unit_id: u64, idx: usize) -> Result<bool> {
-        let (already_applied, counter, overlays) = {
+        let (source_kind, already_applied, counter, overlays) = {
             let inst = &self.behaviors.instances[&unit_id][idx];
             (
+                inst.source_kind,
                 inst.overlays_applied(),
                 inst.counter,
                 inst.machine.states[inst.current_state].overlays.clone(),
@@ -350,13 +411,22 @@ impl Simulation {
         }
         let stats_changed = !entries.is_empty();
         if stats_changed {
-            let actor = self
-                .actors
-                .get_mut(&unit_id)
-                .expect("behavior owner exists");
-            for (channel, entry) in entries {
-                actor.stats.overlays.channel(channel).write(entry);
+            {
+                let actor = self
+                    .actors
+                    .get_mut(&unit_id)
+                    .expect("behavior owner exists");
+                for &(channel, entry) in &entries {
+                    actor.stats.overlays.channel(channel).write(entry);
+                }
             }
+            self.sync_equipment_behavior_extra_skill_entries(
+                unit_id,
+                source_kind,
+                source,
+                false,
+                &entries,
+            );
             self.refresh_behavior_actor_stats(unit_id)?;
         }
         if let Some(radius_q32) = new_rvo_radius {
@@ -388,9 +458,10 @@ impl Simulation {
     }
 
     pub(super) fn retract_behavior_overlays(&mut self, unit_id: u64, idx: usize) -> Result<bool> {
-        let (applied, overlays) = {
+        let (source_kind, applied, overlays) = {
             let inst = &self.behaviors.instances[&unit_id][idx];
             (
+                inst.source_kind,
                 inst.overlays_applied(),
                 inst.machine.states[inst.current_state].overlays.clone(),
             )
@@ -445,16 +516,25 @@ impl Simulation {
                 unit_id,
                 instance_index,
             };
-            let actor = self
-                .actors
-                .get_mut(&unit_id)
-                .expect("behavior owner exists");
-            actor.stats.overlays.channel(Channel::Unit).withdraw(source);
-            actor
-                .stats
-                .overlays
-                .channel(Channel::Skill)
-                .withdraw(source);
+            {
+                let actor = self
+                    .actors
+                    .get_mut(&unit_id)
+                    .expect("behavior owner exists");
+                actor.stats.overlays.channel(Channel::Unit).withdraw(source);
+                actor
+                    .stats
+                    .overlays
+                    .channel(Channel::Skill)
+                    .withdraw(source);
+            }
+            self.sync_equipment_behavior_extra_skill_entries(
+                unit_id,
+                source_kind,
+                source,
+                true,
+                &[],
+            );
             self.refresh_behavior_actor_stats(unit_id)?;
         }
         self.behaviors.instances.get_mut(&unit_id).unwrap()[idx].lifecycle =
@@ -462,5 +542,63 @@ impl Simulation {
                 overlays_applied: false,
             };
         Ok(had_stats)
+    }
+
+    /// Retracts only non-stat transient overlays (`rvo_team_radius`,
+    /// `visibility`, `team_anchor`) on exit while preserving persistent
+    /// equipment stat overlays (e.g. `team_collapse_on_loss` after death or at
+    /// fight end).
+    pub(super) fn retract_behavior_non_stat_overlays(&mut self, unit_id: u64, idx: usize) {
+        let (applied, overlays) = {
+            let inst = &self.behaviors.instances[&unit_id][idx];
+            (
+                inst.overlays_applied(),
+                inst.machine.states[inst.current_state].overlays.clone(),
+            )
+        };
+        if !applied {
+            return;
+        }
+        for overlay in overlays {
+            match overlay {
+                CompiledBehaviorOverlay::RvoTeamRadius { .. } => {
+                    if self
+                        .behaviors
+                        .active_rvo_radius
+                        .get(&unit_id)
+                        .is_some_and(|&(owner, _)| owner == idx)
+                    {
+                        self.behaviors.active_rvo_radius.remove(&unit_id);
+                    }
+                }
+                CompiledBehaviorOverlay::Visibility { .. } => {
+                    if let Some(&(owner, old_vis)) = self.behaviors.active_visibility.get(&unit_id)
+                        && owner == idx
+                    {
+                        self.behaviors.active_visibility.remove(&unit_id);
+                        let actor = self
+                            .actors
+                            .get_mut(&unit_id)
+                            .expect("behavior owner exists");
+                        if actor.visibility == to_mcfr_visibility(old_vis) {
+                            actor.visibility = Visibility::Normal;
+                        }
+                    }
+                }
+                CompiledBehaviorOverlay::TeamAnchor => {
+                    if let Some(team) = self.behaviors.anchor_teams.remove(&(unit_id, idx))
+                        && let Some(anchors) = self.behaviors.team_anchors.get_mut(&team)
+                    {
+                        anchors.remove(&(unit_id, idx));
+                    }
+                }
+                CompiledBehaviorOverlay::StatModifiers(_)
+                | CompiledBehaviorOverlay::ScaledStatModifiers { .. } => {}
+            }
+        }
+        self.behaviors.instances.get_mut(&unit_id).unwrap()[idx].lifecycle =
+            InstanceLifecycle::Active {
+                overlays_applied: false,
+            };
     }
 }

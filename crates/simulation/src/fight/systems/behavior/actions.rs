@@ -286,11 +286,8 @@ impl Simulation {
                         buff: compiled_buff,
                         spec_rounds: rounds.unwrap_or(1),
                         elapsed_rounds: 0,
-                        cut_by_shields: matches!(
-                            *kind,
-                            mechcore_modpack::pack_rules::TerrainKind::Fire
-                                | mechcore_modpack::pack_rules::TerrainKind::Acid
-                        ),
+                        cut_by_shields: *kind
+                            != mechcore_modpack::pack_rules::TerrainKind::Sandstorm,
                         converted: false,
                         initial_grid: None,
                     })?;
@@ -391,6 +388,13 @@ impl Simulation {
                         crate::fight::Q32_ONE,
                         out_events,
                     )?;
+                }
+                CompiledBehaviorAction::ScaleEmergeTime { rate_q32 } => {
+                    if let Some(actor) = self.actors.get_mut(&unit_id)
+                        && let Some(underground) = actor.underground.as_mut()
+                    {
+                        underground.reduce_exit_time(*rate_q32);
+                    }
                 }
             }
         }

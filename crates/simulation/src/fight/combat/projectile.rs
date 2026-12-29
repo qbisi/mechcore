@@ -633,7 +633,7 @@ impl Simulation {
         };
         let struck = self.perform_damage(hit, events)?;
         if let Some(buff) = &payload.buff {
-            let row = super::buff::BuffRow::from_spec(
+            let mut row = super::buff::BuffRow::from_spec(
                 crate::rules::BuffSpec {
                     id: buff.buff_id,
                     divide: 0,
@@ -642,6 +642,7 @@ impl Simulation {
                 buff.ticks,
                 buff.entries.clone(),
             );
+            row.debuff = buff.debuff;
             for &target in &struck.targets {
                 if let FightActorRef::Unit(unit_id) = target
                     && self.actors.get(&unit_id).is_some_and(Actor::alive)
@@ -790,14 +791,8 @@ impl Simulation {
                 let terrain_type = super::terrain::map_terrain_type(st.kind);
                 let (radius_q32, life_time_q32) =
                     if st.kind == mechcore_modpack::pack_rules::TerrainKind::Fire {
-                        match self.resolve_unit_ground_fire_params(
-                            owner_id,
-                            false,
-                            st.life_time_q32.map(|lt| (st.radius_q32, lt)),
-                        ) {
-                            Some((r, lt)) => (r, Some(lt)),
-                            None => (st.radius_q32, st.life_time_q32),
-                        }
+                        let (r, lt) = self.resolve_unit_ground_fire_params(owner_id, false);
+                        (r, Some(lt))
                     } else {
                         (st.radius_q32, st.life_time_q32)
                     };
@@ -814,7 +809,7 @@ impl Simulation {
                     buff: st.buff,
                     spec_rounds: st.rounds.max(1),
                     elapsed_rounds: 0,
-                    cut_by_shields: false,
+                    cut_by_shields: st.kind != mechcore_modpack::pack_rules::TerrainKind::Sandstorm,
                     converted: false,
                     initial_grid: None,
                 })?;
