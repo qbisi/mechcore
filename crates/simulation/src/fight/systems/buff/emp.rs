@@ -179,13 +179,12 @@ impl Simulation {
         }
 
         // 2. Notify L3 behaviors, shields, squad links, interceptors, periodic
-        //    buff sources, siege, and EMP-affected extra / joined skill slots.
+        //    buff sources, and EMP-affected extra / joined skill slots.
         //    Already-written buff slow overlays persist until their buff expires.
         self.set_tech_disabled(actor_id, now_disabled)?;
         if now_disabled {
             self.on_squad_link_tech_disabled(actor_id)?;
             self.on_interceptor_tech_disabled(actor_id);
-            self.on_siege_tech_disabled(actor_id);
         } else {
             self.on_squad_link_tech_enabled(actor_id)?;
         }

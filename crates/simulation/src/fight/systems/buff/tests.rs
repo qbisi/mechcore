@@ -6,8 +6,8 @@ use mechcore_modpack::{
     pack_rules::{
         BuffDuration, BuffImmunityEffect, BuffSpec, BuffStackingSpec, BuffTargetScope,
         BuffTerrainSpec, BuffTriggerEffect, BuffTriggerKind, Effect, EquipmentSpec,
-        ScalarOrByLevel, SiegeModeEffect, SquadLinkEffect, SquadLinkMode, StatModifiersEffect,
-        TechSpec, TerrainKind,
+        ScalarOrByLevel, SquadLinkEffect, SquadLinkMode, StatModifiersEffect, TechSpec,
+        TerrainKind,
     },
 };
 
@@ -580,31 +580,176 @@ red:
     assert_eq!(sim.actors[&blue_id].buffs[1].elapsed, 0);
 }
 
+#[allow(clippy::too_many_lines)]
+fn inline_siege_behavior(duration: f64, animation_delay: f64) -> Effect {
+    serde_json::from_value(serde_json::json!({
+        "type": "behavior",
+        "initial": "unlisted",
+        "emp_policy": "explicit",
+        "states": {
+            "unlisted": {},
+            "entrenched": {
+                "overlays": [
+                    {
+                        "type": "stat_modifiers",
+                        "max_life_rate": 0.5,
+                        "attack_interval_rate": -0.2,
+                        "attack_range_add": 30.0
+                    },
+                    {"type": "motion_stop"},
+                    {"type": "export_siege_elapsed"}
+                ]
+            },
+            "unpacking": {
+                "overlays": [
+                    {"type": "motion_stop"}
+                ]
+            },
+            "mobile": {}
+        },
+        "transitions": [
+            {
+                "from": "unlisted",
+                "on": "on_fight_start",
+                "actions": [
+                    {"kind": "set_timer", "value": 0},
+                    {"kind": "set_timer", "slot": "delay", "value": 0},
+                    {"kind": "set_counter", "value": 0}
+                ],
+                "to": "entrenched"
+            },
+            {
+                "from": "entrenched",
+                "on": "on_post_terrain_tick",
+                "guard": {
+                    "kind": "all",
+                    "guards": [
+                        {
+                            "kind": "any",
+                            "guards": [
+                                {"kind": "counter", "op": "ne", "value": 0},
+                                {"kind": "timer", "op": "ge", "value": duration}
+                            ]
+                        },
+                        {
+                            "kind": "timer",
+                            "slot": "delay",
+                            "op": "ge",
+                            "exact": true,
+                            "value": animation_delay
+                        }
+                    ]
+                },
+                "to": "mobile"
+            },
+            {
+                "from": "entrenched",
+                "on": "on_post_terrain_tick",
+                "guard": {
+                    "kind": "any",
+                    "guards": [
+                        {"kind": "counter", "op": "ne", "value": 0},
+                        {"kind": "timer", "op": "ge", "value": duration}
+                    ]
+                },
+                "actions": [
+                    {"kind": "set_timer", "slot": "delay", "value": 0}
+                ],
+                "to": "unpacking"
+            },
+            {
+                "from": "entrenched",
+                "on": "on_post_terrain_tick",
+                "guard": {"kind": "has_enemy_in_main_range"},
+                "actions": [{"kind": "set_timer", "value": 0}],
+                "to": "entrenched"
+            },
+            {
+                "from": "entrenched",
+                "on": "on_post_terrain_tick",
+                "actions": [{"kind": "advance_timer"}],
+                "to": "entrenched"
+            },
+            {
+                "from": "entrenched",
+                "on": "on_slot_blow_committed",
+                "guard": {
+                    "kind": "all",
+                    "guards": [
+                        {"kind": "slot_is", "slot": "main"},
+                        {"kind": "counter", "op": "eq", "value": 0},
+                        {"kind": "not", "guard": {"kind": "emp_disabled"}}
+                    ]
+                },
+                "actions": [{"kind": "set_timer", "value": 0}],
+                "to": "entrenched"
+            },
+            {
+                "from": "entrenched",
+                "on": "on_emp_disabled",
+                "actions": [
+                    {"kind": "set_timer", "value": duration},
+                    {"kind": "set_counter", "value": 1}
+                ],
+                "to": "entrenched"
+            },
+            {
+                "from": "unpacking",
+                "on": "on_pre_step",
+                "guard": {
+                    "kind": "all",
+                    "guards": [
+                        {"kind": "combat_active"},
+                        {
+                            "kind": "timer",
+                            "slot": "delay",
+                            "op": "ge",
+                            "after_step": true,
+                            "value": animation_delay
+                        }
+                    ]
+                },
+                "actions": [{"kind": "advance_timer", "slot": "delay"}],
+                "to": "mobile"
+            },
+            {
+                "from": "unpacking",
+                "on": "on_pre_step",
+                "guard": {"kind": "combat_active"},
+                "actions": [{"kind": "advance_timer", "slot": "delay"}],
+                "to": "unpacking"
+            }
+        ]
+    }))
+    .expect("valid siege behavior")
+}
+
 #[test]
+#[allow(clippy::too_many_lines)]
 fn siege_mode_entrench_idle_exit_unpacking_and_emp_exit() {
     let mut pack = reference_pack().clone();
     let rules = std::sync::Arc::make_mut(&mut pack.rules);
-    rules
-        .units
-        .get_mut("guardian")
-        .unwrap()
-        .technologies
-        .insert(
-            "tech_siege".to_owned(),
-            TechSpec {
-                supply: 100,
-                emp_immune: false,
-                deferred: false,
-                init_order: None,
-                effects: vec![Effect::SiegeMode(SiegeModeEffect {
-                    max_life_rate: 0.5,
-                    attack_interval_rate: -0.2,
-                    attack_range_add: 30.0,
-                    duration: 0.15,
-                    animation_delay: 0.1,
-                })],
-            },
-        );
+    let techs = &mut rules.units.get_mut("guardian").unwrap().technologies;
+    techs.insert(
+        "tech_siege".to_owned(),
+        TechSpec {
+            supply: 100,
+            emp_immune: false,
+            deferred: false,
+            init_order: None,
+            effects: vec![inline_siege_behavior(0.15, 0.12)],
+        },
+    );
+    techs.insert(
+        "tech_siege_instant".to_owned(),
+        TechSpec {
+            supply: 100,
+            emp_immune: false,
+            deferred: false,
+            init_order: None,
+            effects: vec![inline_siege_behavior(0.15, 0.0)],
+        },
+    );
     let catalog = SimulationCatalog::from_pack(&pack).expect("compile pack");
     let yaml = br"kind: layout
 round: 1
@@ -626,23 +771,59 @@ red:
     let base_life = sim.actors[&blue_id].rules.max_life;
     assert_eq!(sim.actors[&blue_id].stats.max_life(), base_life * 3 / 2);
     assert_eq!(sim.actors[&blue_id].motion.state, MotionState::Stopped);
-    assert_eq!(sim.siege.siege_elapsed(blue_id), Some(0));
+    assert_eq!(sim.behaviors.siege_elapsed(blue_id), Some(0));
 
     // 3 idle ticks reach duration 0.15s; 4th check exits Entrenched -> Unpacking.
     for _ in 0..3 {
-        sim.step_all_siege_entrenched().unwrap();
+        sim.step_post_terrain_behaviors().unwrap();
     }
-    assert!(sim.siege.siege_elapsed(blue_id).is_some());
-    sim.step_all_siege_entrenched().unwrap();
-    assert_eq!(sim.siege.siege_elapsed(blue_id), None);
+    assert!(sim.behaviors.siege_elapsed(blue_id).is_some());
+    sim.step_post_terrain_behaviors().unwrap();
+    assert_eq!(sim.behaviors.siege_elapsed(blue_id), None);
     assert_eq!(sim.actors[&blue_id].stats.max_life(), base_life);
     assert_eq!(sim.actors[&blue_id].motion.state, MotionState::Stopped);
 
-    // 2 ticks (0.1s) of unpacking release MotionState::Stopped -> Idle.
-    sim.step_siege_unpacking();
+    // Fractional 0.12s animation_delay takes 3 active ticks (0.05, 0.10, 0.15 >= 0.12),
+    // NOT 2 ticks, and stays paused whenever projectile drain (`ending.stop_step`) is set.
+    sim.step_pre_step_behaviors().unwrap();
     assert_eq!(sim.actors[&blue_id].motion.state, MotionState::Stopped);
-    sim.step_siege_unpacking();
+    sim.step_pre_step_behaviors().unwrap();
+    assert_eq!(sim.actors[&blue_id].motion.state, MotionState::Stopped);
+    sim.ending.stop_step = Some(99);
+    for _ in 0..3 {
+        sim.step_pre_step_behaviors().unwrap();
+        assert_eq!(sim.actors[&blue_id].motion.state, MotionState::Stopped);
+    }
+    sim.ending.stop_step = None;
+    sim.step_pre_step_behaviors().unwrap();
     assert_eq!(sim.actors[&blue_id].motion.state, MotionState::Idle);
+
+    // Zero animation_delay releases MotionState::Stopped -> Idle immediately on exit tick.
+    let instant_yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs: {guardian: [tech_siege_instant]}
+  units: [{name: guardian, index: 0, position: {x: 0, y: -150}}]
+red:
+  units: [{name: guardian, index: 0, position: {x: 0, y: -150}}]
+";
+    let mut sim_instant = build_sim(&catalog, instant_yaml);
+    let blue_instant = sim_instant
+        .actors
+        .values()
+        .find(|a| a.placement.team == 0)
+        .unwrap()
+        .placement
+        .unit_id;
+    for _ in 0..4 {
+        sim_instant.step_post_terrain_behaviors().unwrap();
+    }
+    assert_eq!(sim_instant.behaviors.siege_elapsed(blue_instant), None);
+    assert_eq!(
+        sim_instant.actors[&blue_instant].motion.state,
+        MotionState::Idle
+    );
 
     // EMP disable forces immediate exit on next entrenched step.
     let mut sim_emp = build_sim(&catalog, yaml);
@@ -653,9 +834,9 @@ red:
         .unwrap()
         .placement
         .unit_id;
-    sim_emp.on_siege_tech_disabled(blue_emp);
-    sim_emp.step_all_siege_entrenched().unwrap();
-    assert_eq!(sim_emp.siege.siege_elapsed(blue_emp), None);
+    sim_emp.set_tech_disabled(blue_emp, true).unwrap();
+    sim_emp.step_post_terrain_behaviors().unwrap();
+    assert_eq!(sim_emp.behaviors.siege_elapsed(blue_emp), None);
     assert_eq!(sim_emp.actors[&blue_emp].stats.max_life(), base_life);
 }
 
@@ -1017,13 +1198,7 @@ fn emp_forced_siege_exit_cannot_be_cancelled_by_same_tick_attack() {
             emp_immune: false,
             deferred: false,
             init_order: None,
-            effects: vec![Effect::SiegeMode(SiegeModeEffect {
-                max_life_rate: 0.5,
-                attack_interval_rate: -0.2,
-                attack_range_add: 30.0,
-                duration: 7.0,
-                animation_delay: 0.1,
-            })],
+            effects: vec![inline_siege_behavior(7.0, 0.1)],
         },
     );
     let catalog = SimulationCatalog::from_pack(&pack).expect("compile pack");
@@ -1046,12 +1221,13 @@ red:
         .unit_id;
     let base_life = sim.actors[&blue_id].rules.max_life;
 
-    // EMP forces siege exit, then the unit releases a blow on the same tick before post-deployment.
-    sim.on_siege_tech_disabled(blue_id);
-    sim.on_siege_unit_attacked(blue_id);
-    sim.step_all_siege_entrenched().unwrap();
+    // EMP forces siege exit, then the unit releases a blow on the same tick before post-terrain.
+    sim.set_tech_disabled(blue_id, true).unwrap();
+    sim.on_behaviors_slot_blow_committed(blue_id, crate::fight::SkillSlot::Main)
+        .unwrap();
+    sim.step_post_terrain_behaviors().unwrap();
     assert_eq!(
-        sim.siege.siege_elapsed(blue_id),
+        sim.behaviors.siege_elapsed(blue_id),
         None,
         "same-tick attack must not cancel EMP-forced siege withdrawal"
     );

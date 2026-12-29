@@ -31,16 +31,15 @@ use crate::{
 pub(crate) use effects::{
     BoundBehavior, BoundBuffDeathSummon, BoundBuffImmunity, BoundBuffTrigger, BoundCarriedShield,
     BoundDamageAction, BoundDamageRule, BoundDeathSummon, BoundPersonalShield, BoundProductionLine,
-    BoundRebirth, BoundSiegeMode, BoundSquadLink, BoundUnitInterceptor, CompiledBuff,
-    CompiledBuffStackCondition, CompiledBuffStacking, CompiledInterceptConfig,
-    CompiledSquadLinkMode, CompiledSweepOverride as SweepOverrideSpec, MAKE_SOURCE,
-    ProductionArrival, RebirthFollow, RuleSourceKind, SquadLinkKey, UnitRuntimeTraits,
-    evaluate_behavior_stat_overlay,
+    BoundRebirth, BoundSquadLink, BoundUnitInterceptor, CompiledBuff, CompiledBuffStackCondition,
+    CompiledBuffStacking, CompiledInterceptConfig, CompiledSquadLinkMode,
+    CompiledSweepOverride as SweepOverrideSpec, MAKE_SOURCE, ProductionArrival, RebirthFollow,
+    RuleSourceKind, SquadLinkKey, UnitRuntimeTraits, evaluate_behavior_stat_overlay,
 };
 use effects::{
     CompiledBuffImmunity, CompiledBuffTrigger, CompiledDamageRule, CompiledDeathSummon,
-    CompiledInterceptMissile, CompiledProduction, CompiledShieldEffect, CompiledSiegeMode,
-    CompiledSquadLink, CompiledStatModifier, CompiledSweepOverride, CompiledTargetingRule,
+    CompiledInterceptMissile, CompiledProduction, CompiledShieldEffect, CompiledSquadLink,
+    CompiledStatModifier, CompiledSweepOverride, CompiledTargetingRule,
 };
 
 /// Overlay source tag written by equipments, `emp_immune` unit technologies,
@@ -88,7 +87,6 @@ struct CompiledTechnologyBody {
     shields: Vec<CompiledShieldEffect>,
     buff_triggers: Vec<CompiledBuffTrigger>,
     buff_immunities: Vec<CompiledBuffImmunity>,
-    siege_modes: Vec<CompiledSiegeMode>,
     extra_skills: Vec<ExtraSkillConfig>,
     production_lines: Vec<BoundProductionLine>,
     surfacing_production: Option<BoundProductionLine>,
@@ -127,7 +125,6 @@ struct CompiledEquipmentBody {
     shields: Vec<CompiledShieldEffect>,
     buff_triggers: Vec<CompiledBuffTrigger>,
     buff_immunities: Vec<CompiledBuffImmunity>,
-    siege_modes: Vec<CompiledSiegeMode>,
     production_lines: Vec<BoundProductionLine>,
     free_redeploy: bool,
 }
@@ -509,7 +506,6 @@ impl ModifierTable {
         carried_shields: &mut Vec<BoundCarriedShield>,
         buff_triggers: &mut Vec<BoundBuffTrigger>,
         buff_immunities: &mut Vec<BoundBuffImmunity>,
-        siege_modes: &mut Vec<BoundSiegeMode>,
         extra_skills: &mut Vec<ExtraSkillConfig>,
         production_lines: &mut Vec<BoundProductionLine>,
         surfacing_production: &mut Option<BoundProductionLine>,
@@ -580,7 +576,6 @@ impl ModifierTable {
                     && body.intercept_missiles.is_empty()
                     && body.buff_triggers.is_empty()
                     && body.buff_immunities.is_empty()
-                    && body.siege_modes.is_empty()
                     && body.extra_skills.is_empty()
                     && body.production_lines.is_empty()
                     && body.surfacing_production.is_none()
@@ -687,9 +682,6 @@ impl ModifierTable {
                     entry.emp_immune,
                 ));
             }
-            for &siege in &body.siege_modes {
-                siege_modes.push(siege.bind(RuleSourceKind::Technology, tech_id, entry.emp_immune));
-            }
             for extra in &body.extra_skills {
                 let mut bound = extra.clone();
                 bound
@@ -747,7 +739,6 @@ impl ModifierTable {
         carried_shields: &mut Vec<BoundCarriedShield>,
         buff_triggers: &mut Vec<BoundBuffTrigger>,
         buff_immunities: &mut Vec<BoundBuffImmunity>,
-        siege_modes: &mut Vec<BoundSiegeMode>,
         production_lines: &mut Vec<BoundProductionLine>,
     ) -> Result<()> {
         let category = rules.category();
@@ -830,9 +821,6 @@ impl ModifierTable {
             }
             for immunity in &body.buff_immunities {
                 buff_immunities.push(immunity.bind(RuleSourceKind::Equipment, equip_id, true));
-            }
-            for &siege in &body.siege_modes {
-                siege_modes.push(siege.bind(RuleSourceKind::Equipment, equip_id, true));
             }
             production_lines.extend(body.production_lines.iter().cloned());
         }
@@ -1378,11 +1366,6 @@ fn compile_specialist_effects(
                     "{who} uses buff_immunity effect, which is not enabled on specialists in this simulator stage"
                 ));
             }
-            Effect::SiegeMode(_) => {
-                return Err(format!(
-                    "{who} uses siege_mode effect, which is not enabled on specialists in this simulator stage"
-                ));
-            }
             Effect::Production(_) | Effect::Rebirth(_) => {
                 return Err(format!(
                     "{who} uses production/rebirth effect, which is not enabled on specialists"
@@ -1514,11 +1497,6 @@ fn compile_equipment_effects(
                     .map_err(|reason| format!("{who}: {reason}"))?;
                 body.buff_immunities.push(compiled);
             }
-            Effect::SiegeMode(siege) => {
-                let compiled = CompiledSiegeMode::compile(siege)
-                    .map_err(|reason| format!("{who}: {reason}"))?;
-                body.siege_modes.push(compiled);
-            }
             Effect::Production(prod) => {
                 let compiled = CompiledProduction::compile(prod, equip_id, None, true, doc)
                     .map_err(|reason| format!("{who}: {reason}"))?;
@@ -1633,11 +1611,6 @@ fn compile_technology_body(
                 let compiled = CompiledBuffImmunity::compile(immunity, doc)
                     .map_err(|reason| format!("{who}: {reason}"))?;
                 body.buff_immunities.push(compiled);
-            }
-            Effect::SiegeMode(siege) => {
-                let compiled = CompiledSiegeMode::compile(siege)
-                    .map_err(|reason| format!("{who}: {reason}"))?;
-                body.siege_modes.push(compiled);
             }
             Effect::Production(prod) => {
                 let compiled =
@@ -1767,11 +1740,6 @@ fn compile_effect_list(
             Effect::BuffImmunity(_) => {
                 return Err(format!(
                     "{who} uses buff_immunity effect, which is not enabled on facility actions in this simulator stage"
-                ));
-            }
-            Effect::SiegeMode(_) => {
-                return Err(format!(
-                    "{who} uses siege_mode effect, which is not enabled on facility actions in this simulator stage"
                 ));
             }
             Effect::Production(_) | Effect::Rebirth(_) => {

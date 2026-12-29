@@ -98,6 +98,7 @@ pub enum CompiledGuard {
     },
     HasEnemyInMainRange,
     FromTravel,
+    CombatActive,
 }
 
 /// Compiled deterministic action executed on state entry or transition.
@@ -339,6 +340,7 @@ pub enum CompiledBehaviorOverlay {
     ScaledStatModifiers { damage_rate_per_counter_q32: i64 },
     TeamAnchor,
     MotionStop,
+    ExportSiegeElapsed,
 }
 
 /// Compiled state within a [`CompiledBehavior`].
@@ -1144,6 +1146,7 @@ impl BehaviorGuardSpec {
             Self::DomainIs { domain } => Ok(Some(CompiledGuard::DomainIs { domain: *domain })),
             Self::HasEnemyInMainRange {} => Ok(Some(CompiledGuard::HasEnemyInMainRange)),
             Self::FromTravel {} => Ok(Some(CompiledGuard::FromTravel)),
+            Self::CombatActive {} => Ok(Some(CompiledGuard::CombatActive)),
         }
     }
 }
@@ -1809,6 +1812,7 @@ impl BehaviorOverlaySpec {
             }
             Self::TeamAnchor {} => Ok(Some(CompiledBehaviorOverlay::TeamAnchor)),
             Self::MotionStop {} => Ok(Some(CompiledBehaviorOverlay::MotionStop)),
+            Self::ExportSiegeElapsed {} => Ok(Some(CompiledBehaviorOverlay::ExportSiegeElapsed)),
         }
     }
 }
@@ -1840,8 +1844,13 @@ fn eval_machine_body(
         let idx = state_indices.len();
         state_indices.insert(state_slug.as_str(), idx);
 
-        let (mut rvo_count, mut vis_count, mut anchor_count, mut stop_count) =
-            (0usize, 0usize, 0usize, 0usize);
+        let (
+            mut rvo_count,
+            mut vis_count,
+            mut anchor_count,
+            mut stop_count,
+            mut siege_elapsed_count,
+        ) = (0usize, 0usize, 0usize, 0usize, 0usize);
         let mut overlays = Vec::with_capacity(if build_ir { state.overlays.len() } else { 0 });
         for (ov_idx, ov) in state.overlays.iter().enumerate() {
             match ov {
@@ -1874,6 +1883,14 @@ fn eval_machine_body(
                     if stop_count > 1 {
                         return Err(format!(
                             "{who} state {state_slug:?}: cannot declare multiple motion_stop overlays"
+                        ));
+                    }
+                }
+                BehaviorOverlaySpec::ExportSiegeElapsed {} => {
+                    siege_elapsed_count += 1;
+                    if siege_elapsed_count > 1 {
+                        return Err(format!(
+                            "{who} state {state_slug:?}: cannot declare multiple export_siege_elapsed overlays"
                         ));
                     }
                 }

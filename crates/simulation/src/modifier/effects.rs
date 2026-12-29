@@ -17,9 +17,8 @@ use mechcore_modpack::{
         DamageRuleTrigger, EffectCondition, EffectSkillScope, InterceptMissileEffect,
         InterceptSpec, ModifierScope, ProductionAppearKind, ProductionEffect, ProductionFrameKind,
         ProductionSpec, ProductionTrigger, RebirthEffect, RebirthFollowSpec, ScalarOrByLevel,
-        ShieldEffect, SiegeModeEffect, SquadLinkEffect, SquadLinkMode, StatModifiersEffect,
-        SweepOverrideEffect, TargetPriority, TargetingRuleEffect, TerrainKind, UnitFilter,
-        decimal_to_q32_trunc,
+        ShieldEffect, SquadLinkEffect, SquadLinkMode, StatModifiersEffect, SweepOverrideEffect,
+        TargetPriority, TargetingRuleEffect, TerrainKind, UnitFilter, decimal_to_q32_trunc,
     },
     skills::ProductionLevel,
 };
@@ -1706,73 +1705,6 @@ impl CompiledBuffImmunity {
             ignore_emp_buffs: self.ignore_emp_buffs,
             ignore_debuffs: self.ignore_debuffs,
             ignore_buff_ids: self.ignore_buff_ids.clone(),
-        }
-    }
-}
-
-/// Compiled stationary siege-stance parameters prior to source binding.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct CompiledSiegeMode {
-    pub(crate) max_life_rate_q32: i64,
-    pub(crate) attack_interval_rate_q32: i64,
-    pub(crate) attack_range_add_mm: i64,
-    pub(crate) duration_q32: i64,
-    pub(crate) animation_delay_q32: i64,
-}
-
-/// Source-bound stationary siege-stance descriptor registered into `SiegeSystem`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct BoundSiegeMode {
-    pub(crate) source_kind: RuleSourceKind,
-    pub(crate) source_id: i32,
-    pub(crate) emp_immune: bool,
-    pub(crate) max_life_rate_q32: i64,
-    pub(crate) attack_interval_rate_q32: i64,
-    pub(crate) attack_range_add_mm: i64,
-    pub(crate) duration_q32: i64,
-    pub(crate) animation_delay_q32: i64,
-}
-
-impl BoundSiegeMode {
-    #[inline]
-    pub(crate) const fn affected_by_emp(&self) -> bool {
-        matches!(self.source_kind, RuleSourceKind::Technology) && !self.emp_immune
-    }
-}
-
-impl CompiledSiegeMode {
-    /// Validates and quantizes one [`SiegeModeEffect`].
-    pub(crate) fn compile(effect: &SiegeModeEffect) -> std::result::Result<Self, String> {
-        effect.validate("siege_mode")?;
-        let range_raw = decimal_to_q32_trunc(effect.attack_range_add)?;
-        Ok(Self {
-            max_life_rate_q32: decimal_to_q32_trunc(effect.max_life_rate)?,
-            attack_interval_rate_q32: decimal_to_q32_trunc(effect.attack_interval_rate)?,
-            attack_range_add_mm: if range_raw == 0 {
-                0
-            } else {
-                fixed_to(range_raw, METERS)
-            },
-            duration_q32: decimal_to_q32_trunc(effect.duration)?,
-            animation_delay_q32: decimal_to_q32_trunc(effect.animation_delay)?,
-        })
-    }
-
-    pub(crate) const fn bind(
-        self,
-        source_kind: RuleSourceKind,
-        source_id: i32,
-        emp_immune: bool,
-    ) -> BoundSiegeMode {
-        BoundSiegeMode {
-            source_kind,
-            source_id,
-            emp_immune,
-            max_life_rate_q32: self.max_life_rate_q32,
-            attack_interval_rate_q32: self.attack_interval_rate_q32,
-            attack_range_add_mm: self.attack_range_add_mm,
-            duration_q32: self.duration_q32,
-            animation_delay_q32: self.animation_delay_q32,
         }
     }
 }

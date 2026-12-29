@@ -661,7 +661,7 @@ impl Simulation {
         events: &mut Vec<Event>,
         update: SkillUpdate,
     ) -> Result<()> {
-        if self.siege.is_immobilized(actor_id) {
+        if self.behaviors.has_motion_stop(actor_id) {
             let actor = self
                 .actors
                 .get_mut(&actor_id)
@@ -1395,7 +1395,8 @@ impl Simulation {
         let actor = &self.actors[&actor_id];
         let skill = &actor.skills.main;
         let attacking = actor.motion.state == MotionState::Attacking
-            || (actor.motion.state == MotionState::Stopped && self.siege.is_immobilized(actor_id))
+            || (actor.motion.state == MotionState::Stopped
+                && self.behaviors.has_motion_stop(actor_id))
             || (actor.motion.state == MotionState::Transitioning
                 && actor.motion.transition_to == Some(MotionState::Attacking));
         if !attacking

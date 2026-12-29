@@ -248,7 +248,6 @@ impl Simulation {
             self.on_shield_unit_arrived(unit_id);
             self.on_behaviors_unit_arrived(unit_id)?;
             self.on_buff_sources_unit_arrived(unit_id);
-            self.on_siege_unit_arrived(unit_id)?;
             self.on_spawner_unit_arrived(unit_id);
             self.damage_rules.on_unit_arrived(unit_id);
             let mut arrival_events = Vec::new();

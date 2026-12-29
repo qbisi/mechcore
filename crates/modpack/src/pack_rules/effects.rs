@@ -1601,65 +1601,6 @@ impl BuffImmunityEffect {
     }
 }
 
-/// Declarative stationary siege-stance effect (`type: "siege_mode"`).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SiegeModeEffect {
-    #[serde(default, skip_serializing_if = "is_zero_f64")]
-    pub max_life_rate: f64,
-    #[serde(default, skip_serializing_if = "is_zero_f64")]
-    pub attack_interval_rate: f64,
-    #[serde(default, skip_serializing_if = "is_zero_f64")]
-    pub attack_range_add: f64,
-    /// Idle seconds with no enemy unit in range before exiting siege stance.
-    pub duration: f64,
-    /// Stationary unpack delay in seconds after exiting siege stance before moving.
-    #[serde(default, skip_serializing_if = "is_zero_f64")]
-    pub animation_delay: f64,
-}
-
-impl SiegeModeEffect {
-    /// Validates finite Q32 bounds and positive duration.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error naming the first violated invariant.
-    pub fn validate(&self, who: &str) -> Result<(), String> {
-        let life_q32 = decimal_to_q32_trunc(self.max_life_rate)
-            .map_err(|e| format!("{who}.siege_mode.max_life_rate: {e}"))?;
-        let interval_q32 = decimal_to_q32_trunc(self.attack_interval_rate)
-            .map_err(|e| format!("{who}.siege_mode.attack_interval_rate: {e}"))?;
-        let range_q32 = decimal_to_q32_trunc(self.attack_range_add)
-            .map_err(|e| format!("{who}.siege_mode.attack_range_add: {e}"))?;
-        let duration_q32 = decimal_to_q32_trunc(self.duration)
-            .map_err(|e| format!("{who}.siege_mode.duration: {e}"))?;
-        decimal_to_q32_trunc(self.animation_delay)
-            .map_err(|e| format!("{who}.siege_mode.animation_delay: {e}"))?;
-        if self.duration <= 0.0 || duration_q32 <= 0 {
-            return Err(format!("{who}: siege_mode.duration must quantize to > 0"));
-        }
-        if self.animation_delay < 0.0 {
-            return Err(format!("{who}: siege_mode.animation_delay must be >= 0"));
-        }
-        if crate::fixed::Q32_ONE.saturating_add(life_q32) <= 0 {
-            return Err(format!(
-                "{who}: siege_mode.max_life_rate reduces max life to zero or below"
-            ));
-        }
-        if crate::fixed::Q32_ONE.saturating_add(interval_q32) <= 0 {
-            return Err(format!(
-                "{who}: siege_mode.attack_interval_rate reduces attack interval to zero or below"
-            ));
-        }
-        if life_q32 == 0 && interval_q32 == 0 && range_q32 == 0 {
-            return Err(format!(
-                "{who}: siege_mode must specify at least one non-zero stat bonus"
-            ));
-        }
-        Ok(())
-    }
-}
-
 /// Unified orthogonal combat & deployment effect primitive (`skills.md`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -1682,7 +1623,6 @@ pub enum Effect {
     Behavior(BehaviorEffect),
     BuffTrigger(BuffTriggerEffect),
     BuffImmunity(BuffImmunityEffect),
-    SiegeMode(SiegeModeEffect),
     Production(Box<ProductionEffect>),
     Rebirth(Box<RebirthEffect>),
 }
@@ -1859,7 +1799,6 @@ impl Effect {
             Self::Behavior(behavior) => behavior.compile(who, templates).map(|_| ()),
             Self::BuffTrigger(trigger) => trigger.validate(who),
             Self::BuffImmunity(immunity) => immunity.validate(who),
-            Self::SiegeMode(siege) => siege.validate(who),
             Self::Production(prod) => prod.validate(who),
             Self::Rebirth(reb) => reb.validate(who),
         }

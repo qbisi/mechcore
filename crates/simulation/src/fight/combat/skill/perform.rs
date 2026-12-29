@@ -89,11 +89,6 @@ impl Simulation {
             self.finish_attacking(skill_ref);
             return Ok(false);
         }
-        if skill_ref.slot == SkillSlot::Main
-            && let FightActorRef::Unit(actor_id) = skill_ref.owner
-        {
-            self.on_siege_unit_attacked(actor_id);
-        }
         match kind {
             SkillKind::Sweep => {
                 let actor_id = skill_ref
@@ -900,9 +895,6 @@ impl Simulation {
         }) {
             event.target = None;
         }
-        if let (FightActorRef::Unit(unit_id), SkillSlot::Main) = (skill_ref.owner, skill_ref.slot) {
-            self.on_siege_unit_attacked(unit_id);
-        }
         Ok(())
     }
 
@@ -974,11 +966,6 @@ impl Simulation {
                 }
                 projectile.climb_to_q32 =
                     climb_q32.map(|climb_q32| projectile.y_q32.saturating_add(climb_q32));
-                if let (FightActorRef::Unit(unit_id), SkillSlot::Main) =
-                    (skill_ref.owner, skill_ref.slot)
-                {
-                    self.on_siege_unit_attacked(unit_id);
-                }
                 self.perform_skill_attack(skill_ref, pending.skill_slot)?;
                 Ok(())
             }
@@ -1015,11 +1002,6 @@ impl Simulation {
                 }
                 projectile.climb_to_q32 =
                     climb_q32.map(|climb_q32| projectile.y_q32.saturating_add(climb_q32));
-                if let (FightActorRef::Unit(unit_id), SkillSlot::Main) =
-                    (skill_ref.owner, skill_ref.slot)
-                {
-                    self.on_siege_unit_attacked(unit_id);
-                }
                 self.perform_skill_attack(skill_ref, pending.skill_slot)?;
                 Ok(())
             }

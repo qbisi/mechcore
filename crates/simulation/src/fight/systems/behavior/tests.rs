@@ -2819,3 +2819,62 @@ red:
         mechcore_mcfr::Visibility::Stealth
     );
 }
+
+#[test]
+fn export_siege_elapsed_overlay_conflicts_fail_closed_across_machines() {
+    let mut pack = reference_pack().clone();
+    let exporter = BehaviorMachineSpec {
+        initial: "entrenched".to_owned(),
+        emp_policy: BehaviorEmpPolicy::Explicit,
+        start_phase: mechcore_modpack::BehaviorStartPhase::default(),
+        states: std::collections::BTreeMap::from([(
+            "entrenched".to_owned(),
+            BehaviorStateSpec {
+                overlays: vec![BehaviorOverlaySpec::ExportSiegeElapsed {}],
+                on_enter: Vec::new(),
+            },
+        )]),
+        transitions: Vec::new(),
+    };
+    let techs = &mut std::sync::Arc::make_mut(&mut pack.rules)
+        .units
+        .get_mut("guardian")
+        .unwrap()
+        .technologies;
+    for slug in ["siege_a", "siege_b"] {
+        techs.insert(
+            slug.to_owned(),
+            pack_rules::TechSpec {
+                supply: 200,
+                emp_immune: false,
+                deferred: false,
+                init_order: None,
+                effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
+                    exporter.clone(),
+                ))],
+            },
+        );
+    }
+    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
+    let yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs:
+    guardian: [siege_a, siege_b]
+  units:
+    - {name: guardian, index: 0, position: {x: 0, y: -50}}
+red:
+  units:
+    - {name: guardian, index: 0, position: {x: 0, y: -50}}
+";
+    let parsed = catalog.document.parse_layout_yaml(yaml).unwrap();
+    let err = crate::simulate(
+        &catalog,
+        &parsed,
+        crate::Record::Hash,
+        &crate::SimulationOptions::default().with_seed(Some(42)),
+    )
+    .expect_err("two active export_siege_elapsed overlays on one unit must fail closed");
+    assert!(err.to_string().contains("export_siege_elapsed"), "{err}");
+}

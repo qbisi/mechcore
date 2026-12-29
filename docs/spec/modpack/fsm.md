@@ -8,7 +8,7 @@
 
 - **编译期类型化展开、零运行时模板查找**：模板文件仅存在于静态规则编译阶段，在 `mechcore-modpack` 加载与编译 `ModPack` 时按强类型参数校验并展开为与内联状态机完全等价的规范中间表示（`CompiledBehavior`）；`mechcore-simulation` 仅消费预编译 IR，不读取模板也不解析任意脚本或字符串反射路径（禁止 `var:*` / `tech:*` / `source:*`）。
 - **零能力标记膨胀与零 `Actor` 膨胀**：本规范属于 `capabilities: ["builtin_v2"]` 能力集，不引入独立能力名；运行时通过稀疏旁路状态表（`BehaviorSystem`，按稳定实体编号索引）挂载，每个行为实例仅持有固定最小状态（当前状态下标、整型计数器 `counter`、循环计数器 `cycles`、双槽 Q32.32 计时器 `primary` / `delay`、EMP 禁用标志），不向核心战斗实体添加字段，也不维护自由键值变量表。
-- **可逆叠加与一等 EMP 策略**：状态附着的叠加层（`rvo_team_radius`、`stat_modifiers`、`visibility`、`scaled_stat_modifiers`、`team_anchor`、`motion_stop`）在入态时自动施加、在离态 / EMP 压制 / 死亡 / 战斗结束时自动撤除并精确还原原值；EMP 禁用语义由一等字段 `emp_policy` 显式声明，不再由零散标志拼凑。
+- **可逆叠加与一等 EMP 策略**：状态附着的叠加层（`rvo_team_radius`、`stat_modifiers`、`visibility`、`scaled_stat_modifiers`、`team_anchor`、`motion_stop`、`export_siege_elapsed`）在入态时自动施加、在离态 / EMP 压制 / 死亡 / 战斗结束时自动撤除并精确还原原值；EMP 禁用语义由一等字段 `emp_policy` 显式声明，不再由零散标志拼凑。
 
 与相邻契约的职责边界：
 
@@ -94,6 +94,7 @@
 | `on_hit_target_killed` | 曾受宿主命中的目标单位在致命伤害落点（生命跌至 `0` 时）即时向仍存活的订阅宿主派发，使同一范围攻击中的后续目标立即观察到更新后的倍率叠加。 |
 | `on_before_repair` | 弹道与拦截结算之后、行进抵达与自回复之前，按确定性更新序派发（用于定时隐身/掩护窗口倒计时）。 |
 | `on_post_deployment_tick` | 行进抵达结算之后、死亡清理之前，按 `(team_id, position)` 确定性顺序派发（用于周期性自回复）。 |
+| `on_post_terrain_tick` | 复活结算之后、地图水晶死亡清理之前，按确定性单位更新序派发（用于固定架设等倒计时与撤收状态机）。 |
 | `on_deferred_death` | 行进抵达与后部署钩子之后、死亡单位 Buff 撤除之前，按 FIFO 死亡队列顺序派发（支持链式死亡爆炸依次入队，并自然受死亡时刻 EMP 状态压制）。 |
 | `on_hit_target_died` | 曾受宿主命中的目标单位在阶段 6 死亡清理时，按 `(position, unit_id)` 序向仍存活的订阅宿主派发（可附带滚动时间窗与边缘距离守卫，并支持同目标死亡的回血份额均分）。 |
 | `on_team_changed` | 宿主单位因控制光束转换阵营时即时派发（位于旧阵营迁移完成、写入 `unit_team_changed` 之前）。 |
@@ -154,6 +155,7 @@
 | `domain_is` | `domain: "base" \| "opposite"` | 宿主单位当前物理空间域等于其基础域或对立域。 |
 | `has_enemy_in_main_range` | 无 | 宿主主技能有效射程内存在可攻击的敌方单位或非墙体建筑。 |
 | `from_travel` | 无 | 当前 `on_unit_joined` 钩子由延迟侧翼抵达触发（召唤/复活为 `false`）。 |
+| `combat_active` | 无 | 当前逻辑步仍处于常规交战期（尚未进入战终弹道排空阶段 `ending.stop_step.is_none()`）。 |
 
 ### 6. 可逆状态叠加层（`states.<state>.overlays[]`）
 
@@ -166,7 +168,8 @@
 | `visibility` | `visibility: "normal" \| "disappear" \| "stealth"`；单状态内至多声明 1 条 | 覆写宿主单位可见性（`"disappear"` 使单位隐形不可被索敌，`"stealth"` 同时免受直接伤害）；撤除时若仍等于所写可见性则精确恢复为 `"normal"`。同一单位上两个行为实例同时持有活跃 `visibility` 叠加层时运行时 fail-closed 拒绝。 |
 | `scaled_stat_modifiers` | `damage_rate_per_counter`（非零倍率） | 按实例 `counter * damage_rate_per_counter` 向技能通道 `AttackDamage` 动态写入倍率加成，在 `counter` 变化时自动刷新并在离态或战终时全量撤除。 |
 | `team_anchor` | 无；单状态内至多声明 1 条 | 将宿主实例登记为当前所属阵营的存活锚点；离态、死亡或战终时自动反注册，供 `collapse_team_if_last_anchor` 判定最后一个锚点失守。 |
-| `motion_stop` | 无；单状态内至多声明 1 条 | 进入该状态时将宿主运动状态切换为 `MotionState::Stopped`。 |
+| `motion_stop` | 无；单状态内至多声明 1 条 | 进入该状态时将宿主运动状态切换为 `MotionState::Stopped` 并清零期望移速；全部持有者离态/撤除时若仍为 `Stopped` 则恢复 `Idle`。 |
+| `export_siege_elapsed` | 无；单状态内至多声明 1 条 | 活跃期间向 MCFR 单位快照 `siege_elapsed` 导出本实例的主计时器值 `timer_q32`（离态/撤除后导出 `null`）；同一单位上两个行为实例同时持有活跃 `export_siege_elapsed` 时运行时 fail-closed 拒绝。 |
 
 ### 7. 确定性状态动作（`states.<state>.on_enter[]` 与 `transitions[].actions[]`）
 

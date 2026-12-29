@@ -166,6 +166,7 @@ const HOOK_SLOT_CYCLE_COMPLETED: u32 = 1 << 19;
 const HOOK_POST_HIT_EXPIRY: u32 = 1 << 20;
 const HOOK_TECH_BOUNDARY: u32 = 1 << 21;
 const HOOK_FIGHT_END: u32 = 1 << 22;
+const HOOK_POST_TERRAIN: u32 = 1 << 23;
 
 /// Transient hook-specific payload threaded through guard evaluation and action
 /// execution without storing temporary fields on `BehaviorSystem`.
@@ -217,6 +218,8 @@ pub(in crate::fight) struct BehaviorSystem {
     active_visibility: BTreeMap<u64, (usize, BehaviorVisibility)>,
     /// Active `motion_stop` overlay owners per unit: `unit_id -> {instance_index}`.
     active_motion_stop: BTreeMap<u64, BTreeSet<usize>>,
+    /// Active `export_siege_elapsed` overlay owner per unit: `unit_id -> instance_index`.
+    active_siege_elapsed: BTreeMap<u64, usize>,
     /// Active `team_anchor` instances per team: `team -> {(unit_id, instance_index)}`.
     team_anchors: BTreeMap<u32, BTreeSet<(u64, usize)>>,
     /// Team each active `team_anchor` instance is currently anchored to.
@@ -358,6 +361,7 @@ impl BehaviorSystem {
             (BehaviorHook::OnBeforeTechApply, HOOK_TECH_BOUNDARY),
             (BehaviorHook::OnAfterTechRemove, HOOK_TECH_BOUNDARY),
             (BehaviorHook::OnFightEnd, HOOK_FIGHT_END),
+            (BehaviorHook::OnPostTerrainTick, HOOK_POST_TERRAIN),
         ];
         if list.is_empty() {
             return;
@@ -421,6 +425,24 @@ impl BehaviorSystem {
         self.death_follow_events
             .remove(&dead_unit_id)
             .unwrap_or_default()
+    }
+
+    /// Returns whether `unit_id` currently holds at least one active
+    /// `motion_stop` behavior overlay (e.g. siege stance or melee transition).
+    #[inline]
+    pub(in crate::fight) fn has_motion_stop(&self, unit_id: u64) -> bool {
+        !self.active_motion_stop.is_empty() && self.active_motion_stop.contains_key(&unit_id)
+    }
+
+    /// Returns MCFR `siege_elapsed` exported by an active `export_siege_elapsed`
+    /// behavior state overlay on `unit_id`.
+    #[inline]
+    pub(in crate::fight) fn siege_elapsed(&self, unit_id: u64) -> Option<i64> {
+        if self.active_siege_elapsed.is_empty() {
+            return None;
+        }
+        let &idx = self.active_siege_elapsed.get(&unit_id)?;
+        Some(self.instances.get(&unit_id)?.get(idx)?.timer_q32)
     }
 
     /// Clears any residual death-follow events at the end of a tick.
@@ -1052,6 +1074,33 @@ impl Simulation {
             let _ = self.dispatch_behavior_hook(
                 unit_id,
                 BehaviorHook::OnPostHitExpiryTick,
+                BehaviorHookContext::None,
+                None,
+                None,
+                None,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Stage 8d hook: evaluates `OnPostTerrainTick` transitions (e.g. siege
+    /// idle countdown and withdrawal) in deterministic update order after
+    /// rebirths and before crystal death cleanup.
+    pub(in crate::fight) fn step_post_terrain_behaviors(&mut self) -> Result<()> {
+        if !self.behaviors.has_hook(HOOK_POST_TERRAIN) {
+            return Ok(());
+        }
+        let ordered: Vec<u64> = self
+            .units_in_update_order()
+            .into_iter()
+            .filter(|&id| {
+                self.behaviors.has_unit(id) && self.actors[&id].alive() && !self.is_travelling(id)
+            })
+            .collect();
+        for unit_id in ordered {
+            let _ = self.dispatch_behavior_hook(
+                unit_id,
+                BehaviorHook::OnPostTerrainTick,
                 BehaviorHookContext::None,
                 None,
                 None,
@@ -2314,6 +2363,7 @@ impl Simulation {
             CompiledGuard::FromTravel => {
                 matches!(ctx, BehaviorHookContext::UnitJoined { from_travel: true })
             }
+            CompiledGuard::CombatActive => self.ending.stop_step.is_none(),
         }
     }
 
