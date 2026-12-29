@@ -1812,7 +1812,10 @@ impl Simulation {
             return None;
         }
         let attacker = self.actors.get(&attacker_id)?;
-        if attacker.rules.attack.crosses_shields {
+        if self
+            .skill_attack_rules(skill_ref)
+            .is_some_and(|attack| attack.crosses_shields)
+        {
             return None;
         }
         let attacker_pos = (

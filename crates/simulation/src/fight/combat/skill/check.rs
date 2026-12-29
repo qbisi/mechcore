@@ -570,7 +570,12 @@ impl Simulation {
 
     /// Ends an active attack: drops the lock while preserving cooling aim,
     /// then enters cooling (or idle immediately when cooling duration is zero).
-    pub(in crate::fight) fn finish_attack(&mut self, skill_ref: SkillRef, step: u64) {
+    pub(in crate::fight) fn finish_attack(
+        &mut self,
+        skill_ref: SkillRef,
+        step: u64,
+        target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
+    ) -> Result<()> {
         // A side arm whose turn it is, with no blow under way, gives the turn back.
         let skill = self.skill(skill_ref);
         if skill.pending().is_none()
@@ -587,8 +592,8 @@ impl Simulation {
                 .cooling_time_units(),
         );
         if cooling_steps == 0 {
-            self.enter_idle_clearing_targets(skill_ref);
-            return;
+            self.enter_idle_clearing_targets(skill_ref, target_search_order)?;
+            return Ok(());
         }
         let skill = self.skill_mut(skill_ref);
         let fired_at = if skill.active_shield_target().is_some() {
@@ -602,15 +607,24 @@ impl Simulation {
         skill.set_pending(None);
         skill.set_cooling(Some((step, fired_at)));
         if skill.standalone() {
-            return;
+            return Ok(());
         }
         self.cool_motion(skill_ref);
+        Ok(())
     }
 
     /// Records that the main skill cooled without a lock so `step_motion`
     /// transitions unit motion to idle unless an extra skill claims
-    /// `motion_attacker` on the same tick.
+    /// `motion_attacker` on the same tick, leaving units with an active
+    /// waypoint command to update in motion.
     pub(in crate::fight) fn cool_motion(&mut self, skill_ref: SkillRef) {
+        if skill_ref
+            .owner
+            .unit_id()
+            .is_some_and(|id| self.has_waypoint_command(id))
+        {
+            return;
+        }
         if let Some(actor) = self.moving_mut(skill_ref) {
             if actor.motion.state == MotionState::Transitioning {
                 return;
@@ -621,6 +635,9 @@ impl Simulation {
 
     /// Applies a deferred main-skill cool-motion transition to idle.
     pub(in crate::fight) fn apply_cool_motion(&mut self, actor_id: u64) {
+        if self.has_waypoint_command(actor_id) {
+            return;
+        }
         let Some(actor) = self.actors.get_mut(&actor_id) else {
             return;
         };
@@ -628,7 +645,7 @@ impl Simulation {
             return;
         }
         let entered_idle = actor.motion.state != MotionState::Idle;
-        actor.lose_target_motion(entered_idle);
+        actor.lose_target_motion(entered_idle, false);
     }
 
     /// Resolves a mid-tick lock replacement search using prepared tick-start
@@ -769,17 +786,35 @@ impl Simulation {
             .filter(|&id| self.tower_attackable(skill_ref, FightActorRef::Building(id)))
     }
 
-    /// Enters idle state clearing targets and cooling motion.
-    pub(in crate::fight) fn enter_idle_clearing_targets(&mut self, skill_ref: SkillRef) {
+    /// Enters idle state clearing targets and cooling motion. If the owner has
+    /// an underground move ability with an active waypoint command, performs an
+    /// immediate re-search and resets the search timer.
+    pub(in crate::fight) fn enter_idle_clearing_targets(
+        &mut self,
+        skill_ref: SkillRef,
+        target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
+    ) -> Result<()> {
         let skill = self.skill_mut(skill_ref);
         skill.drop_lock();
+        skill.shield_target = None;
         skill.set_phase(FightSkillPhase::Idle);
         skill.search_target_time = 0;
         skill.set_backswing_finish_step(None);
         skill.set_pending(None);
-        if skill.standalone() {
-            return;
+        let command_active = skill_ref.owner.unit_id().is_some_and(|actor_id| {
+            self.actors[&actor_id].underground.is_some() && self.has_waypoint_command(actor_id)
+        });
+        if command_active {
+            self.search_skill_lock_target(skill_ref, target_search_order)?;
+            self.skill_mut(skill_ref).search_target_time = SEARCH_TARGET_RESET_TICKS;
+            if self.skill(skill_ref).lock_target.is_some() {
+                self.search_attack_target(skill_ref);
+            }
+        }
+        if self.skill(skill_ref).standalone() {
+            return Ok(());
         }
         self.cool_motion(skill_ref);
+        Ok(())
     }
 }

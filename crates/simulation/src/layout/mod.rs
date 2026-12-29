@@ -2299,25 +2299,41 @@ red:
         }
     }
 
-    /// Deferred Phase 8 features fail closed cleanly before combat starts.
+    /// Non-combat deployment-action powers and invalid waypoint path counts fail
+    /// closed cleanly before combat starts, while valid waypoint paths compile.
     #[test]
-    #[allow(clippy::too_many_lines)]
-    fn deferred_features_fail_closed() {
+    fn non_combat_and_invalid_waypoint_powers_fail_closed() {
         let _scope = mechcore_document::CompiledCatalog::enter_scope(
             mechcore_document::CompiledCatalog::test_mechabellum(),
         );
-        let cases = [(
-            "waypoint_power",
-            LAYOUT.replace(
-                "blue:\n  units:",
-                "blue:\n  battle_skills: [{name: mobile_beacon, positions: [{x: 0, y: -100}, {x: 0, y: 0}, {x: 0, y: 100}]}]\n  units:",
+        let valid_beacon = LAYOUT.replace(
+            "blue:\n  units:",
+            "blue:\n  battle_skills: [{name: mobile_beacon, positions: [{x: 0, y: -100}, {x: 0, y: 0}, {x: 0, y: 100}]}]\n  units:",
+        );
+        let compiled = compile_default(&valid_beacon).expect("valid mobile_beacon compiles");
+        assert_eq!(compiled.battle_skills.len(), 1);
+
+        let cases = [
+            (
+                "waypoint_too_few_positions",
+                LAYOUT.replace(
+                    "blue:\n  units:",
+                    "blue:\n  battle_skills: [{name: mobile_beacon, positions: [{x: 0, y: -100}]}]\n  units:",
+                ),
             ),
-        )];
+            (
+                "deployment_action_power",
+                LAYOUT.replace(
+                    "blue:\n  units:",
+                    "blue:\n  battle_skills: [{name: mobile_redeployment, positions: [{x: 0, y: -100}]}]\n  units:",
+                ),
+            ),
+        ];
 
         for (label, yaml) in cases {
             assert!(
                 compile_default(&yaml).is_err(),
-                "expected deferred feature {label} to fail closed"
+                "expected invalid/non-combat power case {label} to fail closed"
             );
         }
     }

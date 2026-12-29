@@ -5,8 +5,9 @@ use mechcore_mcfr::{EventPayload, ObjectKind, Recording, ShieldSourceKind};
 use mechcore_modpack::{
     ModPack,
     pack_rules::{
-        BattleSkillDeploymentSpec, BattleSkillMapRuleSpec, BattleSkillShapeSpec, BuffSpec, Effect,
-        PowerCooldownSpec, PowerEffectSpec, PowerSpec, ShieldEffect, TechSpec,
+        BattleSkillDeploymentSpec, BattleSkillMapRuleSpec, BattleSkillShapeSpec, BuffSpec,
+        DeploymentActionKind, Effect, PowerCooldownSpec, PowerEffectSpec, PowerSpec, ShieldEffect,
+        TechSpec,
     },
 };
 
@@ -423,7 +424,7 @@ fn buff_and_shield_powers_and_standing_shields_and_fail_closed_categories() {
         },
     );
     rules.powers.insert(
-        "test_waypoint".to_owned(),
+        "test_deployment_action".to_owned(),
         PowerSpec {
             cooldown: PowerCooldownSpec {
                 initial: 0,
@@ -436,7 +437,9 @@ fn buff_and_shield_powers_and_standing_shields_and_fail_closed_categories() {
                 map_rule: BattleSkillMapRuleSpec::Overlap,
                 tower_exclusion_radius: None,
             }),
-            effect: PowerEffectSpec::Waypoint,
+            effect: PowerEffectSpec::DeploymentAction {
+                action: DeploymentActionKind::Redeploy,
+            },
         },
     );
     let catalog = SimulationCatalog::from_pack(&pack).expect("compile pack");
@@ -539,14 +542,280 @@ red:
 round: 1
 blue:
   units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]
-  battle_skills: [{name: test_waypoint, positions: [{x: 0, y: 0}]}]
+  battle_skills: [{name: test_deployment_action, positions: [{x: 0, y: 0}]}]
 red:
   units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]
 ",
         )
         .unwrap();
-    let err = prepare(parsed, &catalog).expect_err("unsupported waypoint must fail closed");
-    assert!(err.to_string().contains("test_waypoint"));
+    let err = prepare(parsed, &catalog).expect_err("non-combat deployment_action must fail closed");
+    assert!(err.to_string().contains("test_deployment_action"));
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn waypoint_power_guides_units_faces_segment_cancels_on_conversion_and_clear_command() {
+    let mut pack = reference_pack().clone();
+    let rules = Arc::make_mut(&mut pack.rules);
+    rules.powers.insert(
+        "waypoint_beacon".to_owned(),
+        PowerSpec {
+            cooldown: PowerCooldownSpec {
+                initial: 0,
+                spent: 1,
+            },
+            card: None,
+            deployment: Some(BattleSkillDeploymentSpec {
+                positions: 3,
+                shape: BattleSkillShapeSpec::Path {
+                    width: 35,
+                    max_segment: 200,
+                },
+                map_rule: BattleSkillMapRuleSpec::Overlap,
+                tower_exclusion_radius: None,
+            }),
+            effect: PowerEffectSpec::Waypoint,
+        },
+    );
+    // Attach a simple behavior that clears the unit's waypoint command on the first pre-step.
+    let clear_behavior: Effect = serde_json::from_str(
+        r#"{
+            "type": "behavior",
+            "initial": "armed",
+            "states": {"armed": {}, "cleared": {}},
+            "transitions": [{
+                "from": "armed",
+                "on": "on_pre_step",
+                "actions": [{"kind": "clear_command"}],
+                "to": "cleared"
+            }]
+        }"#,
+    )
+    .expect("parse clear_command behavior");
+    rules
+        .units
+        .get_mut("guardian")
+        .unwrap()
+        .technologies
+        .insert(
+            "drop_waypoint".to_owned(),
+            TechSpec {
+                supply: 100,
+                emp_immune: true,
+                deferred: false,
+                init_order: None,
+                effects: vec![clear_behavior],
+            },
+        );
+    let catalog = SimulationCatalog::from_pack(&pack).expect("compile pack");
+
+    // 1. Fail-closed position-count validation: < 2 or > max_positions.
+    for bad_positions in [
+        "[{x: -80, y: -120}]",
+        "[{x: -80, y: -120}, {x: 0, y: -120}, {x: 80, y: -120}, {x: 120, y: -120}]",
+    ] {
+        let yaml = format!(
+            "kind: layout\nround: 1\nblue:\n  units: [{{name: guardian, index: 0, position: {{x: -80, y: -120}}}}]\n  battle_skills: [{{name: waypoint_beacon, positions: {bad_positions}}}]\nred:\n  units: [{{name: guardian, index: 0, position: {{x: 0, y: -250}}}}]\n"
+        );
+        let rejected = catalog
+            .document
+            .parse_layout_yaml(yaml.as_bytes())
+            .map_err(crate::Error::new)
+            .and_then(|parsed| prepare(parsed, &catalog).map(|_| ()));
+        assert!(
+            rejected.is_err(),
+            "waypoint path with invalid positions {bad_positions} must fail closed"
+        );
+    }
+
+    // 2. Waypoint captures units in starting circle, skips units outside, sets initial
+    //    facing along segment 0 (preserving it across presearch), marches east, completes
+    //    the path, and records `SkillIdentity` with `trigger_tick: None`.
+    let march_yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  units:
+    - {name: guardian, index: 0, position: {x: -100, y: -150}}
+    - {name: guardian, index: 1, position: {x: 150, y: -90}}
+  battle_skills:
+    - {name: waypoint_beacon, positions: [{x: -100, y: -150}, {x: -60, y: -150}, {x: -60, y: -110}]}
+red:
+  units: [{name: guardian, index: 0, position: {x: 0, y: -280}}]
+";
+    let mut sim = build_sim(&catalog, march_yaml);
+    let mut blue_units: Vec<(u64, i64)> = sim
+        .actors
+        .values()
+        .filter(|a| a.placement.team == 0)
+        .map(|a| (a.placement.unit_id, a.x_q32))
+        .collect();
+    blue_units.sort_by_key(|&(_, x)| x);
+    let captured_id = blue_units[0].0;
+    let outside_id = blue_units[1].0;
+    assert!(sim.has_waypoint_command(captured_id));
+    assert!(!sim.has_waypoint_command(outside_id));
+    // Segment 0 runs due east (+X) -> facing ~90° (90_000 millidegrees).
+    assert_eq!(sim.actors[&captured_id].body_rotation, 90_000);
+    assert_eq!(sim.manifest.skills.len(), 1);
+    assert_eq!(sim.manifest.skills[0].trigger_tick, None);
+    assert_eq!(sim.manifest.skills[0].positions.len(), 3);
+
+    let start_x = sim.actors[&captured_id].x_q32;
+    let mut completed = false;
+    for step in 0..240 {
+        let _ = sim.step(step).unwrap();
+        if !sim.has_waypoint_command(captured_id) {
+            completed = true;
+            break;
+        }
+    }
+    assert!(
+        completed,
+        "guided unit must reach final waypoint and finish command"
+    );
+    assert!(
+        sim.actors[&captured_id].x_q32 > start_x + (30_i64 << 32),
+        "guided unit must march east along segment 0 before turning north"
+    );
+
+    // 3. Two-point path (fewer than `positions: 3` max) passes document
+    //    validation, compiles, and executes `ClearCommand` cleanly.
+    let clear_yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs: {guardian: [drop_waypoint]}
+  units: [{name: guardian, index: 0, position: {x: -100, y: -150}}]
+  battle_skills:
+    - {name: waypoint_beacon, positions: [{x: -100, y: -150}, {x: 50, y: -150}]}
+red:
+  units: [{name: guardian, index: 0, position: {x: 0, y: -280}}]
+";
+    let mut clear_sim = build_sim(&catalog, clear_yaml);
+    let unit_id = clear_sim
+        .actors
+        .values()
+        .find(|a| a.placement.team == 0)
+        .unwrap()
+        .placement
+        .unit_id;
+    assert!(clear_sim.has_waypoint_command(unit_id));
+    assert_eq!(clear_sim.manifest.skills[0].positions.len(), 2);
+    let _ = clear_sim.step(0).unwrap();
+    assert!(
+        !clear_sim.has_waypoint_command(unit_id),
+        "ClearCommand behavior action must cancel the active waypoint command"
+    );
+
+    // 4. Team conversion cancels the active waypoint command immediately.
+    let mut conv_sim = build_sim(&catalog, march_yaml);
+    let mut blue_ids: Vec<(u64, i64)> = conv_sim
+        .actors
+        .values()
+        .filter(|a| a.placement.team == 0)
+        .map(|a| (a.placement.unit_id, a.x_q32))
+        .collect();
+    blue_ids.sort_by_key(|&(_, x)| x);
+    let conv_id = blue_ids[0].0;
+    assert!(conv_sim.has_waypoint_command(conv_id));
+    conv_sim.actor_change_team(conv_id, 1);
+    assert!(
+        !conv_sim.has_waypoint_command(conv_id),
+        "team conversion must cancel the unit's waypoint command"
+    );
+
+    // 5. Long custom-pack path (400 m segment) does not overflow squared cross
+    //    products when an enemy sits 10 m ahead and 120 m laterally away
+    //    (within 140 m attack-move reach but far outside a 20 m corridor).
+    let mut long_pack = reference_pack().clone();
+    {
+        let long_rules = Arc::make_mut(&mut long_pack.rules);
+        long_rules
+            .units
+            .get_mut("guardian")
+            .unwrap()
+            .skill_slots
+            .get_mut("main")
+            .unwrap()
+            .skill
+            .as_mut()
+            .unwrap()
+            .targeting
+            .range = 150.0;
+        long_rules.powers.insert(
+            "long_beacon".to_owned(),
+            PowerSpec {
+                cooldown: PowerCooldownSpec {
+                    initial: 0,
+                    spent: 1,
+                },
+                card: None,
+                deployment: Some(BattleSkillDeploymentSpec {
+                    positions: 3,
+                    shape: BattleSkillShapeSpec::Path {
+                        width: 20,
+                        max_segment: 450,
+                    },
+                    map_rule: BattleSkillMapRuleSpec::Overlap,
+                    tower_exclusion_radius: None,
+                }),
+                effect: PowerEffectSpec::Waypoint,
+            },
+        );
+    }
+    let long_catalog = SimulationCatalog::from_pack(&long_pack).expect("compile long pack");
+    // Blue at (-200, -30) marching due east to (+200, -30) (400 m segment);
+    // red enemy at local (190, -90) -> world (-190, +90), so 10 m ahead
+    // and 120 m north of the segment (edge distance ~112 m < 140 m reach).
+    let long_clear_yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  units: [{name: guardian, index: 0, position: {x: -200, y: -30}}]
+  battle_skills:
+    - {name: long_beacon, positions: [{x: -200, y: -30}, {x: 200, y: -30}]}
+red:
+  units: [{name: guardian, index: 0, position: {x: 190, y: -90}}]
+";
+    let long_clear_sim = build_sim(&long_catalog, long_clear_yaml);
+    let blue_long_id = long_clear_sim
+        .actors
+        .values()
+        .find(|a| a.placement.team == 0)
+        .unwrap()
+        .placement
+        .unit_id;
+    assert!(
+        long_clear_sim.command_attack_moves(blue_long_id),
+        "lateral enemy 120 m off a 400 m corridor must not wrap negative and block attack-move"
+    );
+
+    // Enemy directly inside the corridor: blue at (-200, -50) marching due
+    // north to (-200, +300) (350 m segment), red at local (200, -30) -> world
+    // (-200, +30), 80 m directly ahead on the corridor (< 140 m reach).
+    let long_blocked_yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  units: [{name: guardian, index: 0, position: {x: -200, y: -50}}]
+  battle_skills:
+    - {name: long_beacon, positions: [{x: -200, y: -50}, {x: -200, y: 300}]}
+red:
+  units: [{name: guardian, index: 0, position: {x: 200, y: -30}}]
+";
+    let long_blocked_sim = build_sim(&long_catalog, long_blocked_yaml);
+    let blue_blocked_id = long_blocked_sim
+        .actors
+        .values()
+        .find(|a| a.placement.team == 0)
+        .unwrap()
+        .placement
+        .unit_id;
+    assert!(
+        !long_blocked_sim.command_attack_moves(blue_blocked_id),
+        "enemy directly inside the long corridor within reach must block attack-move"
+    );
 }
 
 #[test]

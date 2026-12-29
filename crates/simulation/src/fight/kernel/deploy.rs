@@ -691,15 +691,19 @@ impl Simulation {
                 view.x_q32.saturating_sub(self.actors[&actor_id].x_q32),
                 view.z_q32.saturating_sub(self.actors[&actor_id].z_q32),
             );
+            let has_command = self.has_waypoint_command(actor_id);
             let actor = self
                 .actors
                 .get_mut(&actor_id)
                 .expect("initial actor identity is stable");
             actor.skills.main.lock_target = Some(target);
             actor.skills.main.set_mech_lock(Some(target));
-            actor.set_body_rotation(target_rotation_q32);
-            actor.aim_rotation = actor.body_rotation;
-            actor.set_weapon_rotation(target_rotation_q32);
+            // A unit with a waypoint command faces its path's first segment rather than its lock.
+            if !has_command {
+                actor.set_body_rotation(target_rotation_q32);
+                actor.aim_rotation = actor.body_rotation;
+                actor.set_weapon_rotation(target_rotation_q32);
+            }
         }
         // Body-fixed weapons inherit body rotation at start; arc-limited extra
         // weapons start at their mount rotation plus their default rest angle.

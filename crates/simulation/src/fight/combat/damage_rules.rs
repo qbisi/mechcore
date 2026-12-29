@@ -95,6 +95,27 @@ impl DamageRuleSystem {
         !self.rules_by_unit.is_empty() && self.rules_by_unit.contains_key(&unit_id)
     }
 
+    pub(in crate::fight) fn on_unit_arrived(&mut self, unit_id: u64) {
+        if self.tech_disabled_units.contains(&unit_id) {
+            return;
+        }
+        if self.rules_by_unit.get(&unit_id).is_some_and(|rules| {
+            rules.iter().any(|rule| {
+                rule.source_kind == RuleSourceKind::Technology
+                    && !rule.emp_immune
+                    && matches!(
+                        rule.action,
+                        BoundDamageAction::SecondarySplash {
+                            apply_buff: Some(_),
+                            ..
+                        }
+                    )
+            })
+        }) {
+            self.secondary_buff_restored.insert(unit_id);
+        }
+    }
+
     pub(in crate::fight) fn set_tech_disabled(&mut self, unit_id: u64, disabled: bool) {
         if disabled {
             self.tech_disabled_units.insert(unit_id);

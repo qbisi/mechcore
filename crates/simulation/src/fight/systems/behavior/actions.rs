@@ -412,7 +412,7 @@ impl Simulation {
                     allow_dead,
                 } => {
                     if *allow_dead || self.actors.get(&unit_id).is_some_and(super::Actor::alive) {
-                        self.schedule_behavior_timer(unit_id, idx, *delay_q32);
+                        self.schedule_behavior_timer(unit_id, idx, *delay_q32, *allow_dead);
                     }
                 }
                 CompiledBehaviorAction::CancelTimers => {
@@ -489,7 +489,7 @@ impl Simulation {
                     self.set_behavior_modifier_domain(unit_id, *domain)?;
                 }
                 CompiledBehaviorAction::ClearCommand => {
-                    // Track 8B wires waypoint command cancellation here.
+                    self.clear_waypoint_command(unit_id);
                 }
             }
         }
@@ -675,7 +675,13 @@ impl Simulation {
         }
     }
 
-    pub(super) fn schedule_behavior_timer(&mut self, unit_id: u64, idx: usize, delay_q32: i64) {
+    pub(super) fn schedule_behavior_timer(
+        &mut self,
+        unit_id: u64,
+        idx: usize,
+        delay_q32: i64,
+        allow_dead: bool,
+    ) {
         let steps = seconds_q32_to_steps(delay_q32.max(0));
         let due = self
             .step_now
@@ -692,7 +698,7 @@ impl Simulation {
         }
         let timer_id = self.timers.start(callback);
         self.behaviors.instances.get_mut(&unit_id).unwrap()[idx].active_timer =
-            Some((timer_id, due));
+            Some((timer_id, due, allow_dead));
     }
 
     pub(super) fn cancel_behavior_timer(&mut self, unit_id: u64, idx: usize) {

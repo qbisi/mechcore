@@ -714,18 +714,6 @@ impl Simulation {
         let mut struck =
             self.strike_targets_with_shield_absorbed(&hit, targets, shield_absorbed, events)?;
         struck.absorbed_by = splash_absorbed_by;
-        if hit.kind == HitKind::Primary
-            && hit.splash_radius > 0
-            && self.hit_ignites_oil(&hit)
-            && let Some(igniter) = hit.recorded_source()
-        {
-            self.ignite_oils_in_circle(
-                igniter,
-                hit.source_team,
-                hit.center_q32,
-                space_to_q32(hit.splash_radius),
-            )?;
-        }
         self.dispatch_secondary_splashes(&hit, &mut struck, events)?;
         if (had_targets || hit_any_shield)
             && hit.kind == HitKind::Primary
@@ -837,6 +825,7 @@ impl Simulation {
         Ok((shield_absorbed, last_absorbed_by, hit_any_shield))
     }
 
+    #[allow(clippy::too_many_lines)]
     pub(in crate::fight) fn strike_targets_with_shield_absorbed(
         &mut self,
         hit: &DamageHit,
@@ -924,6 +913,18 @@ impl Simulation {
                     struck.ends.push((reached, position));
                 }
             }
+        }
+        if hit.kind == HitKind::Primary
+            && hit.splash_radius > 0
+            && self.hit_ignites_oil(hit)
+            && let Some(igniter) = hit.recorded_source()
+        {
+            self.ignite_oils_in_circle(
+                igniter,
+                hit.source_team,
+                hit.center_q32,
+                space_to_q32(hit.splash_radius),
+            )?;
         }
         self.dispatch_post_hit_rules(hit, &mut struck, shield_absorbed, events)?;
         self.on_behaviors_lethal_hit(hit, &mut struck, events)?;
@@ -1545,6 +1546,7 @@ impl Simulation {
             self.record_ends(struck.ends, events);
             return Ok(());
         }
+        let can_disable_tech = self.hit_can_disable_tech(&hit);
         let strokes = self.strike(
             target,
             Some(attacker_ref),
@@ -1558,6 +1560,16 @@ impl Simulation {
         struck.targets.push(target);
         let mut fallen = Vec::new();
         for (reached, stroke) in strokes {
+            if stroke.reached_alive
+                && let FightActorRef::Unit(target_id) = reached
+            {
+                self.dispatch_on_be_hit_buff_triggers(
+                    target_id,
+                    actor_id,
+                    can_disable_tech,
+                    events,
+                )?;
+            }
             self.count_hit(Some(attacker_ref), attacker_team, reached, &stroke)?;
             self.turned_unit_fell(reached, &stroke);
             struck.lost += stroke.actual;

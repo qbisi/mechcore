@@ -152,8 +152,13 @@ impl Actor {
 
     /// Rotates a unit while attacking under an extra skill: bodied units turn
     /// their turret toward `direction` and their body toward velocity;
-    /// non-bodied units turn their root toward `direction`.
-    pub(in crate::fight) fn extra_attack_rotate(&mut self, direction: (i64, i64)) {
+    /// non-bodied units turn their root toward velocity on free-fire commands
+    /// or toward `direction` otherwise.
+    pub(in crate::fight) fn extra_attack_rotate(
+        &mut self,
+        direction: (i64, i64),
+        has_command: bool,
+    ) {
         let bearing = (!fpoint_equal(direction.0, 0) || !fpoint_equal(direction.1, 0))
             .then(|| direction_degrees_q32_raw(direction.0, direction.1));
         if self.has_body() {
@@ -162,7 +167,11 @@ impl Actor {
             }
             self.turn_to_move_direction();
         } else {
-            if let Some(bearing) = bearing {
+            // Free-fire command movement checks the unit's main-skill 360-degree
+            // firing arc regardless of which skill currently drives motion.
+            if has_command && self.rules.attack.attack_half_angle_mdeg() >= 360_000 {
+                self.turn_to_move_direction();
+            } else if let Some(bearing) = bearing {
                 self.rotate_body_towards(bearing);
             }
             self.aim_rotation = self.body_rotation;
@@ -268,11 +277,18 @@ impl Actor {
         self.visibility = Visibility::Normal;
     }
 
-    /// Stops automatic motion when the main skill loses its target.
-    /// Self-searching units and siege-immobilized (`Stopped`) units ignore
-    /// skill target loss.
-    pub(in crate::fight) fn lose_target_motion(&mut self, publish_point: bool) {
+    /// Updates motion when a skill loses its target: stops in place under
+    /// automatic movement, or switches `Attacking` -> `Moving` under an active
+    /// waypoint command. Self-searching units and `Stopped` units ignore skill
+    /// target loss.
+    pub(in crate::fight) fn lose_target_motion(&mut self, publish_point: bool, has_command: bool) {
         if self.skills.main.mech_searches() || self.motion.state == MotionState::Stopped {
+            return;
+        }
+        if has_command {
+            if self.motion.state == MotionState::Attacking {
+                self.motion.state = MotionState::Moving;
+            }
             return;
         }
         self.stop_in_place(publish_point);

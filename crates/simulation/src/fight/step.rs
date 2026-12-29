@@ -201,6 +201,7 @@ impl Simulation {
             .collect::<BTreeSet<_>>();
         let mut team_alive_counts = BTreeMap::new();
         let mut inactive_skill_managers = BTreeSet::new();
+        let mut completed_commands = BTreeSet::new();
         for team_id in team_ids {
             team_alive_counts.insert(
                 team_id,
@@ -241,6 +242,9 @@ impl Simulation {
                 self.step_actor_rvo_position(actor_id);
                 if buffs_due {
                     self.step_actor_buffs(actor_id, &mut events)?;
+                }
+                if self.perform_command(actor_id) {
+                    completed_commands.insert(actor_id);
                 }
             }
             // Step armed structures and structure buffs in ascending building ID order.
@@ -328,6 +332,7 @@ impl Simulation {
                         .get_mut(&unit_id)
                         .expect("actor identity is stable")
                         .exit_fight_on_death();
+                    self.clear_waypoint_command(unit_id);
                     self.on_damage_rules_unit_dead(unit_id);
                     self.on_squad_link_unit_dead(unit_id)?;
                     self.on_interceptor_unit_dead(unit_id);
@@ -433,6 +438,7 @@ impl Simulation {
         let stop_fight = ready_to_finish || core_step_was_finished;
         if stop_fight {
             let super_deployment = &self.super_deployment;
+            let waypoints = &self.powers.waypoints;
             for actor in self.actors.values_mut() {
                 // While draining, skip travelling units and units whose skills
                 // were inactive at tick start; final exit cleans up all units.
@@ -455,8 +461,12 @@ impl Simulation {
                     if let Some(group) = &mut actor.skills.main.group {
                         group.mech_lock = None;
                     }
-                } else if !holding_fire && entered_idle {
-                    actor.lose_target_motion(entered_idle);
+                } else if !holding_fire
+                    && entered_idle
+                    && !completed_commands.contains(&actor.placement.unit_id)
+                {
+                    let has_command = waypoints.has_command(actor.placement.unit_id);
+                    actor.lose_target_motion(entered_idle, has_command);
                 }
                 actor.skills.main.clear_slots_cooling_before(
                     (!ready_to_finish).then_some(step),
@@ -497,6 +507,9 @@ impl Simulation {
             for construction in self.constructions.active.values_mut() {
                 construction.skills.main.drop_lock();
                 construction.skills.main.set_phase(FightSkillPhase::Idle);
+            }
+            if ready_to_finish {
+                self.powers.waypoints.clear_all();
             }
         }
         if !ready_to_finish {

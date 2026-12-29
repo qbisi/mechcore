@@ -44,8 +44,8 @@ deterministic core kernel, and extensible combat subsystems:
   contraptions, carried/regenerating dome barriers, temporary spawned shields,
   and personal energy shields (`shield/`), circular battlefield terrains (`fire`,
   `oil`, `fog`, `fog_sand`, `acid`) whose quadtree controllers tick in that
-  order (`terrain/`), battlefield powers (`power/`), and delayed flank/ambush
-  arrival state (`arrival`). Falling non-piercing powers can be intercepted by
+  order (`terrain/`), battlefield powers and waypoint movement commands
+  (`power/{mod,waypoint}`), and delayed flank/ambush arrival state (`arrival`). Falling non-piercing powers can be intercepted by
   either side’s dome. On interception terrain powers apply their optional buff
   to exposed units without creating terrain. Shield cuts and clearing use 5 m
   cell masks. Standing oil restores surviving cells in world coordinates.

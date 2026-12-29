@@ -1108,10 +1108,13 @@ impl Simulation {
             self.sync_unit_recover_disabled(actor_id);
         }
         if had_emp {
-            // In-flight hits read restored attacker stats. Keep the behavior
-            // machine suspended through its death hook.
+            // In-flight hits read restored attacker stats. Notify explicit-EMP
+            // behaviors (e.g. `domain_transition` scheduling an `allow_dead`
+            // callback) while keeping `Suspend`/`Reset` behaviors paused
+            // through their death hook.
             self.damage_rules.set_tech_disabled(actor_id, false);
             self.restore_tech_overlays(actor_id);
+            self.on_behaviors_dead_emp_cleared(actor_id)?;
         }
         self.refresh_unit_life_data(actor_id)
     }
@@ -1177,9 +1180,6 @@ impl Simulation {
                 }
             }
 
-            if !self.actors[&actor_id].alive() {
-                break;
-            }
             if index >= self.actors[&actor_id].buffs.len() {
                 continue;
             }
@@ -1201,6 +1201,9 @@ impl Simulation {
                     self.sync_unit_emp_state(actor_id, events)?;
                 }
                 self.prune_move_tracker_if_unused(actor_id);
+            }
+            if !self.actors[&actor_id].alive() {
+                break;
             }
         }
 
@@ -1456,23 +1459,52 @@ impl Simulation {
         actor.buffs[index].life_held = held;
         if prev_life_held {
             if let Some(entry) = held_entry {
-                actor.stats.overlays.channel(Channel::Unit).write(entry);
+                self.actors
+                    .get_mut(&actor_id)
+                    .expect("actor identity is stable")
+                    .stats
+                    .overlays
+                    .channel(Channel::Unit)
+                    .write(entry);
             }
-            actor.refresh_life_data()?;
+            self.refresh_unit_life_data(actor_id)?;
         }
         if let Some(entry) = held_entry {
-            actor.stats.overlays.channel(Channel::Unit).remove(entry);
+            self.actors
+                .get_mut(&actor_id)
+                .expect("actor identity is stable")
+                .stats
+                .overlays
+                .channel(Channel::Unit)
+                .remove(entry);
         }
-        actor.refresh_life_data()?;
+        self.refresh_unit_life_data(actor_id)?;
         if held {
+            let actor = self
+                .actors
+                .get_mut(&actor_id)
+                .expect("actor identity is stable");
             let max = actor.stats.max_life();
             return actor.share_life(max, max);
         }
-        let written = actor.buffs[index].written_stacks;
-        actor.buffs[index].life_stacks = written;
-        if let Some(entry) = actor.buffs[index].life_entry_at(written) {
-            actor.stats.overlays.channel(Channel::Unit).write(entry);
-            actor.refresh_life_data()?;
+        let life_entry = {
+            let actor = self
+                .actors
+                .get_mut(&actor_id)
+                .expect("actor identity is stable");
+            let written = actor.buffs[index].written_stacks;
+            actor.buffs[index].life_stacks = written;
+            actor.buffs[index].life_entry_at(written)
+        };
+        if let Some(entry) = life_entry {
+            self.actors
+                .get_mut(&actor_id)
+                .expect("actor identity is stable")
+                .stats
+                .overlays
+                .channel(Channel::Unit)
+                .write(entry);
+            self.refresh_unit_life_data(actor_id)?;
         }
         Ok(())
     }

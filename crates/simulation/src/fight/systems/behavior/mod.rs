@@ -76,7 +76,7 @@ pub(in crate::fight) struct BehaviorInstance {
     cycles: i32,
     timer_q32: i64,
     delay_timer_q32: i64,
-    active_timer: Option<(u64, u64)>,
+    active_timer: Option<(u64, u64, bool)>,
     emp_disabled: bool,
     lifecycle: InstanceLifecycle,
 }
@@ -730,25 +730,35 @@ impl Simulation {
         else {
             return Ok(false);
         };
-        let Some((active_id, due)) = inst.active_timer else {
+        let Some((active_id, due, allow_dead)) = inst.active_timer else {
             return Ok(false);
         };
         if active_id != timer {
             return Ok(false);
         }
         // Preserve suspended callbacks until EMP lifts rather than dropping them.
-        if inst.is_paused() {
+        if !allow_dead && inst.is_paused() {
+            return Ok(true);
+        }
+        if allow_dead
+            && inst.emp_disabled
+            && matches!(
+                inst.machine.emp_policy,
+                BehaviorEmpPolicy::Suspend | BehaviorEmpPolicy::Reset
+            )
+        {
             return Ok(true);
         }
         if due > step {
             return Ok(true);
         }
         self.behaviors.instances.get_mut(&unit_id).unwrap()[idx].active_timer = None;
-        let _ = self.dispatch_behavior_hook_for_instance(
+        let _ = self.dispatch_behavior_hook_for_instance_ext(
             unit_id,
             idx,
             BehaviorHook::OnTimerFired,
             BehaviorHookContext::None,
+            allow_dead,
             None,
             None,
             None,
@@ -1486,12 +1496,13 @@ impl Simulation {
             })
         {
             self.preemptive_enters_idle(unit_id, index);
+            let has_command = self.has_waypoint_command(unit_id);
             if let Some(actor) = self.actors.get_mut(&unit_id)
                 && actor.skills.motion_attacker == slot
             {
                 actor.skills.motion_attacker = SkillSlot::Main;
                 let entered_idle = actor.motion.state != mechcore_mcfr::MotionState::Idle;
-                actor.lose_target_motion(entered_idle);
+                actor.lose_target_motion(entered_idle, has_command);
             }
         }
         Ok(())
@@ -1553,6 +1564,7 @@ impl Simulation {
                     unit.exit_fight_on_death();
                     (unit.object_ref(), unit.x_q32, unit.z_q32)
                 };
+                self.clear_waypoint_command(unit_id);
                 for event in &mut *events {
                     if event.subject == Some(subject)
                         && let mechcore_mcfr::EventPayload::UnitDied { position, .. } =
@@ -1613,7 +1625,12 @@ impl Simulation {
             )?;
             let count = self.behaviors.instances[&unit_id].len();
             for idx in 0..count {
-                self.cancel_behavior_timer(unit_id, idx);
+                let keep_timer = self.behaviors.instances[&unit_id][idx]
+                    .active_timer
+                    .is_some_and(|(_, _, allow_dead)| allow_dead);
+                if !keep_timer {
+                    self.cancel_behavior_timer(unit_id, idx);
+                }
                 let preserve_stats = {
                     let inst = &self.behaviors.instances[&unit_id][idx];
                     inst.source_kind == RuleSourceKind::Equipment
@@ -1764,7 +1781,12 @@ impl Simulation {
             }
             let count = self.behaviors.instances[&unit_id].len();
             for idx in 0..count {
-                self.cancel_behavior_timer(unit_id, idx);
+                let keep_timer = self.behaviors.instances[&unit_id][idx]
+                    .active_timer
+                    .is_some_and(|(_, _, allow_dead)| allow_dead);
+                if !keep_timer {
+                    self.cancel_behavior_timer(unit_id, idx);
+                }
                 let preserve_stats = {
                     let inst = &self.behaviors.instances[&unit_id][idx];
                     inst.source_kind == RuleSourceKind::Equipment
@@ -1777,6 +1799,39 @@ impl Simulation {
                 }
                 self.behaviors.instances.get_mut(&unit_id).unwrap()[idx].lifecycle =
                     InstanceLifecycle::Inactive;
+            }
+        }
+        Ok(())
+    }
+
+    /// Restores explicit-EMP behavior instances (e.g. `domain_transition`) when
+    /// a dying unit's EMP buff is dropped before death deactivation, while
+    /// leaving `Suspend`/`Reset` machines paused through their death hook.
+    pub(in crate::fight) fn on_behaviors_dead_emp_cleared(&mut self, unit_id: u64) -> Result<()> {
+        self.behaviors.tech_disabled_units.remove(&unit_id);
+        if !self.behaviors.has_unit(unit_id) {
+            return Ok(());
+        }
+        let count = self.behaviors.instances[&unit_id].len();
+        for idx in 0..count {
+            let dispatch = {
+                let inst = &self.behaviors.instances[&unit_id][idx];
+                inst.affected_by_emp()
+                    && inst.is_active()
+                    && inst.emp_disabled
+                    && inst.machine.emp_policy == BehaviorEmpPolicy::Explicit
+            };
+            if dispatch {
+                self.behaviors.instances.get_mut(&unit_id).unwrap()[idx].emp_disabled = false;
+                let _ = self.dispatch_behavior_hook_for_instance(
+                    unit_id,
+                    idx,
+                    BehaviorHook::OnEmpEnabled,
+                    BehaviorHookContext::None,
+                    None,
+                    None,
+                    None,
+                )?;
             }
         }
         Ok(())
@@ -1919,13 +1974,46 @@ impl Simulation {
         idx: usize,
         hook: BehaviorHook,
         ctx: BehaviorHookContext,
+        events: Option<&mut Vec<Event>>,
+        struck: Option<&mut Struck>,
+        target_search_order: Option<&BTreeMap<u32, Vec<FightActorRef>>>,
+    ) -> Result<bool> {
+        self.dispatch_behavior_hook_for_instance_ext(
+            unit_id,
+            idx,
+            hook,
+            ctx,
+            false,
+            events,
+            struck,
+            target_search_order,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn dispatch_behavior_hook_for_instance_ext(
+        &mut self,
+        unit_id: u64,
+        idx: usize,
+        hook: BehaviorHook,
+        ctx: BehaviorHookContext,
+        allow_inactive: bool,
         mut events: Option<&mut Vec<Event>>,
         mut struck: Option<&mut Struck>,
         target_search_order: Option<&BTreeMap<u32, Vec<FightActorRef>>>,
     ) -> Result<bool> {
         let (paused, current_state, prev_counter) = {
             let inst = &self.behaviors.instances[&unit_id][idx];
-            (inst.is_paused(), inst.current_state, inst.counter)
+            let paused = if allow_inactive {
+                inst.emp_disabled
+                    && matches!(
+                        inst.machine.emp_policy,
+                        BehaviorEmpPolicy::Suspend | BehaviorEmpPolicy::Reset
+                    )
+            } else {
+                inst.is_paused()
+            };
+            (paused, inst.current_state, inst.counter)
         };
         if paused {
             return Ok(false);

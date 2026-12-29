@@ -30,13 +30,31 @@
       "to": "idle"
     },
     {
-      "from": "*",
+      "from": "idle",
       "on": "on_death",
       "actions": [
         {"kind": "set_modifier_domain", "domain": "base"},
         {"kind": "set_physical_domain", "domain": "base"}
       ],
       "to": "idle"
+    },
+    {
+      "from": "pending_base",
+      "on": "on_death",
+      "actions": [
+        {"kind": "set_modifier_domain", "domain": "base"},
+        {"kind": "set_physical_domain", "domain": "base"}
+      ],
+      "to": "pending_base"
+    },
+    {
+      "from": "pending_opposite",
+      "on": "on_death",
+      "actions": [
+        {"kind": "set_modifier_domain", "domain": "base"},
+        {"kind": "set_physical_domain", "domain": "base"}
+      ],
+      "to": "pending_opposite"
     },
     {
       "from": "idle",

@@ -1,72 +1,9 @@
-# Staged fixture gate manifest for the clean-room simulation refactor.
-#
-# Monotonic ratchet policy:
-# - Every fixture listed here is Tier 1 (MUST pass 100% with exact MCFR hash,
-#   outcome, ticks, and SQL asserts via `check-scripts.sh --manifest`).
-# - Every `kind: fight` fixture under `tests/` NOT listed here is Tier 2
-#   (MUST fail closed with a structured simulator refusal via
-#   `check-scripts.sh --expect-refused`; unexpected passes fail the ratchet so
-#   newly unlocked fixtures are promoted here immediately).
-# - Never remove a fixture once promoted; delete this manifest once all 1,382
-#   pinned fights and 2 layout probes pass cleanly on `check-scripts.sh`.
-# - Root `tests/` stays 100% untouched (`git diff pre-refactor-baseline -- tests/`
-#   must remain empty).
-#
-# Phase 1 + Wave 2 + Wave 3 + Phase 4 + Phase 5 + Phase 6 + Phase 7 (7A + 7B + 7AB) active scope (1225 fights = 102 tests/corpus/* + 703 tests/mechanics/* + 420 tests/units/*;
-# 157 deferred fights; 2 non-fight layout probes excluded):
-#   - 33/33 deployable basic units (all standard layouts + base regressions)
-#   - 65 pure-stat technologyDatas + 8 splashTechnologies (high_explosive_ammo)
-#   - 12 pure-stat equipments (11 unconditional equipmentDatas + explosive_ammo)
-#   - Economy-only empty-effects[] specialists as combat no-ops (equipment_expansion)
-#   - 4 base towers with tower_levels & base tower-loss debuff
-#   - Destructible neutral map crystals (maps including map_id 1001 & 1021)
-#   - Wave 2A: delayed flank/ambush deployment travel (travelling) via world.super_deployment
-#   - Wave 2A: facility actions (energy_tower_skills: enhanced_range, high_mobility, economy no-ops)
-#   - Wave 2B: deployed structures / fortifications (defensive_wall, anti_armor_turret, rapid_fire_turret)
-#   - Wave 3: specialists (102/105), chain facility upgrades (blueprints), quick_teleport,
-#             vanguard_module (unit_squad_count_le), dominator_module (other_allies aura), deployment_module (free_redeploy)
-#   - Track 4B: generic targeting_rule (air-attack toggle/keep, domain range/score/damage bias, highest_life),
-#               weapon delivery stat overrides & inverse_lock_target (multi-attack/burst, siege_mode),
-#               sweep_override (vertical_sweep), L3 behavior + rvo_team_group (loose_formation), and jump_drive (free_redeploy)
-#   - Track 4A: flat armor (armor_add), unified reactive damage_rule (heal_attacker, execute,
-#               percent_remaining_life, secondary_splash, chain_bounce), and proximity squad_link
-#               (share_damage, scale_damage), plus 2 Phase 4 cross-track combo fights
-#   - Track 5B: sentry missile contraptions (missile + slow buff + retained settlement),
-#               advanced_missile_device (mine_damage_rate), missile interceptor contraptions
-#               (interceptor building + RVO obstacle + unified intercept cycle), and unit
-#               intercept_missile technologies (multi-slot + preemptive SkillState::Lock)
-#   - Track 5A: L1 physical shield & barrier side-table (shield contraption, personal shields,
-#               carried & regenerating dome barriers, shield_energy_rate specialist), L3
-#               behavior FSM templates (charged_damage_reduction, hit_counter_spawn_shield),
-#               and 4 Phase 5 cross-track (shield + missile) combo fights
-#   - Track 6B: pure L3 declarative behavior templates (auto_recovery, area_healing,
-#               emergency_armor, wreckage_recycling, wreckage_detonation,
-#               kill_count_damage_scaling specialist, team_collapse_on_loss equipment)
-#               and travelling personal shield arrival initialization
-#   - Track 6A + 6A/6B Combos: declarative buff_trigger (on_hit, on_be_hit queued,
-#               on_battle_start, periodic/continuous aura), buff_immunity (control-beam,
-#               buff-slow, EMP, tower-loss, debuff, explicit slugs), siege_mode side-table
-#               (field_entrenchment), circular Acid buff-zone terrain side-table, distance
-#               stacking, full global EMP sweep, and 5 cross-track (ignite + EMP) combos
-#   - Track 6D: L1 battlefield powers side-table (damage/buff/shield powers across
-#               circle/line/random_circle shapes, mid-fall dome interception, standing
-#               airdrop shields) and exposed edge-case fixes across shields, EMP, and L3 behaviors
-#   - Wave 6.2 (6C + 6CD): 21 terrain and 46 combined fights covering terrain powers,
-#               standing oil, grid cuts, ignition chains, extra skills, and shield interception
-#   - Track 7A: 25 technologies across 15 units — drop-in buff/death/control-heal techs
-#               (including death_explosion L3 template and diffusion weapon delivery),
-#               14 extra-skill / join_group slots, unified SkillManager preemption lease
-#               (consolidating missile interceptors, Around/whirlwind, and L3 slot-control
-#               rocket_punch + scorching_charge), and alternating side-arm dual_wield
-#   - Track 7B+7AB: unified spawner side-table (periodic/initial/on_emerge/on_death
-#               production techs, production-line equipments, GateProduction extra skill,
-#               BuffSpec::on_death_summon parasitic summons, support airdrop powers),
-#               delayed in-place & follow-ally pilot rebirth side-table, and L3 strike
-#               behavior template (plus exposed shield/EMP/buff/chain/motion/search parity fixes)
 tests/corpus/1027-r4.yaml
 tests/corpus/1027-r5.yaml
+tests/corpus/1035-r9.yaml
 tests/corpus/1080-r4.yaml
 tests/corpus/1119-r8.yaml
+tests/corpus/1130-r9.yaml
 tests/corpus/134258634-r4.yaml
 tests/corpus/134258634-r5.yaml
 tests/corpus/134258634-r7.yaml
@@ -85,6 +22,7 @@ tests/corpus/134266831-r3.yaml
 tests/corpus/134267654-r3.yaml
 tests/corpus/134270595-r2.yaml
 tests/corpus/134270595-r3.yaml
+tests/corpus/134270595-r4.yaml
 tests/corpus/134362016-r5.yaml
 tests/corpus/134367609-r4.yaml
 tests/corpus/134369439-r8.yaml
@@ -107,6 +45,8 @@ tests/corpus/201340110-r5.yaml
 tests/corpus/201370830-r1.yaml
 tests/corpus/201370830-r3.yaml
 tests/corpus/201370830-r5.yaml
+tests/corpus/201370830-r6.yaml
+tests/corpus/201370830-r7.yaml
 tests/corpus/201371791-r1.yaml
 tests/corpus/201371791-r4.yaml
 tests/corpus/201371791-r5.yaml
@@ -119,17 +59,26 @@ tests/corpus/201475290-r3.yaml
 tests/corpus/201475625-r3.yaml
 tests/corpus/201475625-r9.yaml
 tests/corpus/201477097-r4.yaml
+tests/corpus/201477097-r9.yaml
 tests/corpus/201477923-r5.yaml
+tests/corpus/201477923-r6.yaml
 tests/corpus/205-r8.yaml
 tests/corpus/2103-r3.yaml
 tests/corpus/213-r5.yaml
 tests/corpus/213-r6.yaml
+tests/corpus/213-r8.yaml
 tests/corpus/2144-r4.yaml
 tests/corpus/2259-r3.yaml
+tests/corpus/2271-r7.yaml
 tests/corpus/2296-r5.yaml
+tests/corpus/2328-r3.yaml
+tests/corpus/2328-r4.yaml
 tests/corpus/2344-r5.yaml
 tests/corpus/2398-r6.yaml
 tests/corpus/2416-r4.yaml
+tests/corpus/2416-r5.yaml
+tests/corpus/2477-r4.yaml
+tests/corpus/2487-r4.yaml
 tests/corpus/2607-r7.yaml
 tests/corpus/268447927-r1.yaml
 tests/corpus/268447927-r2.yaml
@@ -138,15 +87,22 @@ tests/corpus/268477093-r3.yaml
 tests/corpus/268477093-r4.yaml
 tests/corpus/268487043-r4.yaml
 tests/corpus/2763-r7.yaml
+tests/corpus/281-r5.yaml
 tests/corpus/285-r8.yaml
 tests/corpus/3024-r6.yaml
 tests/corpus/311-r7.yaml
+tests/corpus/3156-r8.yaml
+tests/corpus/3208-r7.yaml
 tests/corpus/346-r6.yaml
 tests/corpus/346-r7.yaml
 tests/corpus/346-r8.yaml
 tests/corpus/347-r7.yaml
+tests/corpus/378-r6.yaml
 tests/corpus/41-r2.yaml
+tests/corpus/436-r9.yaml
+tests/corpus/450-r9.yaml
 tests/corpus/506-r6.yaml
+tests/corpus/531-r4.yaml
 tests/corpus/67152171-r1.yaml
 tests/corpus/67152171-r3.yaml
 tests/corpus/67152781-r3.yaml
@@ -154,27 +110,50 @@ tests/corpus/67154636-r6.yaml
 tests/corpus/67156074-r2.yaml
 tests/corpus/67156074-r5.yaml
 tests/corpus/67156354-r3.yaml
+tests/corpus/67157394-r7.yaml
 tests/corpus/67158166-r1.yaml
 tests/corpus/67158166-r2.yaml
 tests/corpus/67158166-r4.yaml
+tests/corpus/67158166-r5.yaml
 tests/corpus/67158946-r3.yaml
 tests/corpus/67159970-r2.yaml
 tests/corpus/67159970-r6.yaml
 tests/corpus/67160345-r1.yaml
 tests/corpus/67160345-r2.yaml
+tests/corpus/67160345-r4.yaml
 tests/corpus/67160729-r1.yaml
 tests/corpus/67160729-r4.yaml
 tests/corpus/67161951-r4.yaml
+tests/corpus/67252629-r4.yaml
 tests/corpus/67252808-r4.yaml
 tests/corpus/67252976-r7.yaml
+tests/corpus/67253187-r6.yaml
 tests/corpus/67257112-r11.yaml
 tests/corpus/67257112-r8.yaml
 tests/corpus/67257780-r5.yaml
 tests/corpus/67260372-r4.yaml
 tests/corpus/67262689-r6.yaml
+tests/corpus/67263060-r5.yaml
+tests/corpus/67263060-r6.yaml
 tests/corpus/67409908-r6.yaml
+tests/corpus/991-r8.yaml
 tests/mechanics/battle_skills/acid-beside-tower-loss.yaml
 tests/mechanics/battle_skills/acid-interrupted-buff.yaml
+tests/mechanics/battle_skills/beacon-cooling-batch-turns-to-velocity.yaml
+tests/mechanics/battle_skills/beacon-enters-attack-on-dead-target.yaml
+tests/mechanics/battle_skills/beacon-enters-cooled-standalone-target.yaml
+tests/mechanics/battle_skills/beacon-fires-walking.yaml
+tests/mechanics/battle_skills/beacon-free-fire.yaml
+tests/mechanics/battle_skills/beacon-hounds.yaml
+tests/mechanics/battle_skills/beacon-keeps-extra-attacker-direction.yaml
+tests/mechanics/battle_skills/beacon-leaves-hidden-cooling-target.yaml
+tests/mechanics/battle_skills/beacon-marksman.yaml
+tests/mechanics/battle_skills/beacon-native-line-overlap.yaml
+tests/mechanics/battle_skills/beacon-reassembled-typhoon.yaml
+tests/mechanics/battle_skills/beacon-red-rhino.yaml
+tests/mechanics/battle_skills/beacon-turns-past-fallen-wall.yaml
+tests/mechanics/battle_skills/beacon-wasps-won.yaml
+tests/mechanics/battle_skills/beacon-wasps.yaml
 tests/mechanics/battle_skills/delayed-summon-splits-target-tree.yaml
 tests/mechanics/battle_skills/drop-spares-tower.yaml
 tests/mechanics/battle_skills/heavy-missile-strike.yaml
@@ -217,6 +196,7 @@ tests/mechanics/battle_skills/wasps.yaml
 tests/mechanics/buffs/absorption-module-control.yaml
 tests/mechanics/buffs/absorption-module-over-technology.yaml
 tests/mechanics/buffs/absorption-module.yaml
+tests/mechanics/buffs/abyss-extra-weapon-rebirth.yaml
 tests/mechanics/buffs/abyss.yaml
 tests/mechanics/buffs/acid-attack.yaml
 tests/mechanics/buffs/active-melee-mode.yaml
@@ -241,12 +221,16 @@ tests/mechanics/buffs/disable-before-death-callback.yaml
 tests/mechanics/buffs/disabled-extra-clock-refresh.yaml
 tests/mechanics/buffs/disabled-shot-allows-electromagnetic-armor.yaml
 tests/mechanics/buffs/disabled.yaml
+tests/mechanics/buffs/electromagnetic-armor-emp-hit.yaml
 tests/mechanics/buffs/electromagnetic-armor.yaml
 tests/mechanics/buffs/emp-burst-exits-before-restart.yaml
 tests/mechanics/buffs/emp-during-super-deployment.yaml
 tests/mechanics/buffs/emp-reset-retains-source-team.yaml
+tests/mechanics/buffs/emp-restores-state-before-life-rates.yaml
+tests/mechanics/buffs/emp-retains-fitted-backswing.yaml
 tests/mechanics/buffs/energy-absorption-extra-skill-scope.yaml
 tests/mechanics/buffs/equipment-photon-coating.yaml
+tests/mechanics/buffs/equipment-shield-overrides-phoenix.yaml
 tests/mechanics/buffs/field-maintenance.yaml
 tests/mechanics/buffs/generated-arclight-buff-order.yaml
 tests/mechanics/buffs/generated-crawler-buff-order.yaml
@@ -273,6 +257,7 @@ tests/mechanics/buffs/in-flight-siege-tracking.yaml
 tests/mechanics/buffs/kinetic-charge-stops.yaml
 tests/mechanics/buffs/kinetic-charge.yaml
 tests/mechanics/buffs/late-melee-does-not-inherit-absorption.yaml
+tests/mechanics/buffs/lethal-emp-skips-queued-explosion.yaml
 tests/mechanics/buffs/life-rates-refresh-in-order.yaml
 tests/mechanics/buffs/mobile-power-station-excludes-vortex.yaml
 tests/mechanics/buffs/mobile-power-station.yaml
@@ -314,6 +299,7 @@ tests/mechanics/buffs/technology-lifesteal.yaml
 tests/mechanics/buffs/technology-photon-coating.yaml
 tests/mechanics/buffs/three-buffs.yaml
 tests/mechanics/buffs/travelling.yaml
+tests/mechanics/buffs/twin-keeps-production-life.yaml
 tests/mechanics/buffs/typhoons.yaml
 tests/mechanics/buffs/void-eye-travelling-reaction.yaml
 tests/mechanics/constructions/anti-armor-advance-team-not-old.yaml
@@ -370,13 +356,16 @@ tests/mechanics/constructions/wall-splash.yaml
 tests/mechanics/constructions/wall-weapon-group.yaml
 tests/mechanics/contraptions/advanced-missile-device.yaml
 tests/mechanics/contraptions/burrowed-sandworm.yaml
+tests/mechanics/contraptions/captured-before-interceptor-activation.yaml
 tests/mechanics/contraptions/captured-mustangs-keep-update-order.yaml
 tests/mechanics/contraptions/crawlers.yaml
 tests/mechanics/contraptions/dead-airdrop-trigger.yaml
+tests/mechanics/contraptions/emp-before-interceptor-death.yaml
 tests/mechanics/contraptions/farseer-interception.yaml
 tests/mechanics/contraptions/fired-inside-airdrop.yaml
 tests/mechanics/contraptions/fired-inside-standing-airdrop.yaml
 tests/mechanics/contraptions/fortress-fells-interceptor.yaml
+tests/mechanics/contraptions/initial-groups-sort-by-position.yaml
 tests/mechanics/contraptions/interceptor-falls.yaml
 tests/mechanics/contraptions/into-airdrop.yaml
 tests/mechanics/contraptions/into-shield.yaml
@@ -398,6 +387,7 @@ tests/mechanics/control/anti-interference-rhino.yaml
 tests/mechanics/control/barrier-technology-turn.yaml
 tests/mechanics/control/barrier.yaml
 tests/mechanics/control/battlefield-shield.yaml
+tests/mechanics/control/beacon-command-cancelled-on-turn.yaml
 tests/mechanics/control/capture-and-replication-have-distinct-origins.yaml
 tests/mechanics/control/captured-unit-dies-before-snapshot.yaml
 tests/mechanics/control/collapse-after-an-earlier-hit.yaml
@@ -482,6 +472,7 @@ tests/mechanics/damage/shockwave-shield-absorption.yaml
 tests/mechanics/damage/sledgehammers.yaml
 tests/mechanics/damage/steel-balls.yaml
 tests/mechanics/damage/target-takes-off-before-shockwave.yaml
+tests/mechanics/damage/travelling-cloud-and-burrow-idle.yaml
 tests/mechanics/damage/vortexes-disabled.yaml
 tests/mechanics/damage/vortexes.yaml
 tests/mechanics/modifiers/dominator-module.yaml
@@ -531,6 +522,7 @@ tests/mechanics/movement/approximate-strip-edge.yaml
 tests/mechanics/movement/arrives.yaml
 tests/mechanics/movement/barrier-restores-after-arrival-under-emp.yaml
 tests/mechanics/movement/barrier-rises-on-arrival.yaml
+tests/mechanics/movement/beacon-reburrows-after-target-loss.yaml
 tests/mechanics/movement/burrow-crawler-impact.yaml
 tests/mechanics/movement/burrow-crawler-rhino.yaml
 tests/mechanics/movement/burrow-crawler-travelling.yaml
@@ -542,6 +534,8 @@ tests/mechanics/movement/chain-emp-starts-flight-timer-in-callback.yaml
 tests/mechanics/movement/cloak-after-last-burst-release.yaml
 tests/mechanics/movement/conditional-officer-arrival-interval.yaml
 tests/mechanics/movement/crawler-marksman.yaml
+tests/mechanics/movement/dead-aerial-mode-after-emp.yaml
+tests/mechanics/movement/delayed-battle-skill-summon.yaml
 tests/mechanics/movement/dies.yaml
 tests/mechanics/movement/disabled-before.yaml
 tests/mechanics/movement/disabled-during.yaml
@@ -567,13 +561,16 @@ tests/mechanics/movement/loose-crawler-travelling.yaml
 tests/mechanics/movement/loose-melting_point-production.yaml
 tests/mechanics/movement/loose-steel_ball-death-summon.yaml
 tests/mechanics/movement/main-shot-before-secondary.yaml
+tests/mechanics/movement/melee-skill-on-arrival.yaml
 tests/mechanics/movement/officers-and-equipment.yaml
 tests/mechanics/movement/own-shield-and-repair-wait.yaml
 tests/mechanics/movement/paused-fight-keeps-sampled-interval.yaml
 tests/mechanics/movement/production-waits-for-arrival.yaml
 tests/mechanics/movement/projectile-strikes-a-landed-wraith.yaml
 tests/mechanics/movement/quick-teleport.yaml
+tests/mechanics/movement/reassembly-wait-blocks-cloak.yaml
 tests/mechanics/movement/replicate.yaml
+tests/mechanics/movement/restored-flight-callback-survives-death.yaml
 tests/mechanics/movement/retain-lock-until-fight-exit.yaml
 tests/mechanics/movement/rises-as-it-arrives.yaml
 tests/mechanics/movement/sabertooth.yaml
@@ -583,6 +580,7 @@ tests/mechanics/movement/sandstorm.yaml
 tests/mechanics/movement/search-preference-waits.yaml
 tests/mechanics/movement/stealth-cloak-electromagnetic-shot.yaml
 tests/mechanics/movement/stealth-cloak.yaml
+tests/mechanics/movement/stopped-extra-attacker-aim.yaml
 tests/mechanics/movement/strike-at-fight-exit.yaml
 tests/mechanics/movement/strike.yaml
 tests/mechanics/movement/struck-while-travelling.yaml
@@ -595,6 +593,8 @@ tests/mechanics/movement/travelling-cloak-enter-timer.yaml
 tests/mechanics/movement/turned.yaml
 tests/mechanics/movement/typhoon.yaml
 tests/mechanics/movement/wall.yaml
+tests/mechanics/settlement/beacon-completes-during-drain.yaml
+tests/mechanics/settlement/enable-technology-before-next-buff-clear.yaml
 tests/mechanics/settlement/exit-fight-transition-and-move.yaml
 tests/mechanics/settlement/final-blitz-simultaneous-death.yaml
 tests/mechanics/settlement/final-buffs-clear-by-team.yaml
@@ -624,7 +624,9 @@ tests/mechanics/shields/beam.yaml
 tests/mechanics/shields/blows-break-it.yaml
 tests/mechanics/shields/captured-active-carrier.yaml
 tests/mechanics/shields/captured-traveller-at-fight-end.yaml
+tests/mechanics/shields/carrier-dies-with-energy.yaml
 tests/mechanics/shields/centurion-wasps.yaml
+tests/mechanics/shields/cooling-without-lock-keeps-attack-motion.yaml
 tests/mechanics/shields/crawlers-cross.yaml
 tests/mechanics/shields/created-and-broken-between-snapshots.yaml
 tests/mechanics/shields/dead-construction-keeps-shield-attack.yaml
@@ -655,6 +657,7 @@ tests/mechanics/summons/captured-owner-current-side.yaml
 tests/mechanics/summons/controlled-unit-rises-without-formation.yaml
 tests/mechanics/summons/crawler-production.yaml
 tests/mechanics/summons/dark-companion.yaml
+tests/mechanics/summons/division-destroyed-before-snapshot.yaml
 tests/mechanics/summons/electromagnetic-twin.yaml
 tests/mechanics/summons/enemy-burst-keeps-firing-during-rebirth.yaml
 tests/mechanics/summons/fang-production.yaml
@@ -703,23 +706,28 @@ tests/mechanics/targeting/anti-aircraft-ammunition-tarantula.yaml
 tests/mechanics/targeting/arc-endpoint-skips-search-widening.yaml
 tests/mechanics/targeting/clock-reset-at-attack-point.yaml
 tests/mechanics/targeting/coincident-target-has-zero-angle.yaml
+tests/mechanics/targeting/command-core-cooling-keeps-turret-turn.yaml
 tests/mechanics/targeting/cooling-keeps-damage-target.yaml
 tests/mechanics/targeting/covered-tower-motion.yaml
+tests/mechanics/targeting/first-tick-sees-cloak.yaml
 tests/mechanics/targeting/fortified-target-lock.yaml
 tests/mechanics/targeting/grenade-launcher-overlord.yaml
 tests/mechanics/targeting/grenade-launcher.yaml
 tests/mechanics/targeting/ground-specialization-wasp.yaml
 tests/mechanics/targeting/ground-targeting-phantom-ray.yaml
 tests/mechanics/targeting/group-shared-lock-order.yaml
+tests/mechanics/targeting/grouped-score-tie-team-order.yaml
 tests/mechanics/targeting/grouped-visible-fallback-range.yaml
 tests/mechanics/targeting/hidden-lock-keeps-motion-in-range.yaml
 tests/mechanics/targeting/idle-gun-keeps-alive-fallback-lock.yaml
 tests/mechanics/targeting/idle-skill-keeps-shield-distance.yaml
 tests/mechanics/targeting/landing-without-prepared-candidates.yaml
 tests/mechanics/targeting/lock-inside-min-range.yaml
+tests/mechanics/targeting/main-gun-arc-edge-refresh.yaml
 tests/mechanics/targeting/map-building-order.yaml
 tests/mechanics/targeting/mech-search-range-margin.yaml
 tests/mechanics/targeting/prepared-domain-survives-flight-restore.yaml
+tests/mechanics/targeting/prepared-search-live-replacement-range.yaml
 tests/mechanics/targeting/presearch-defers-wall-replacement.yaml
 tests/mechanics/targeting/standalone-core-prepared-idle.yaml
 tests/mechanics/targeting/standalone-sibling-prepared-summon.yaml
@@ -736,6 +744,7 @@ tests/mechanics/terrain/crawler-rhino.yaml
 tests/mechanics/terrain/crawler-travelling.yaml
 tests/mechanics/terrain/cut-oil-ignited.yaml
 tests/mechanics/terrain/domain-range-addition-in-smoke.yaml
+tests/mechanics/terrain/elevated-terrain-outside-shield.yaml
 tests/mechanics/terrain/extinguisher-fire.yaml
 tests/mechanics/terrain/fire-at-one-building-kept.yaml
 tests/mechanics/terrain/fire-burns-out.yaml
@@ -755,6 +764,7 @@ tests/mechanics/terrain/new-oil-queries-fire-quadtree.yaml
 tests/mechanics/terrain/oil-cut-by-a-shield.yaml
 tests/mechanics/terrain/oil-ignited-by-the-enemy.yaml
 tests/mechanics/terrain/oil-ignited.yaml
+tests/mechanics/terrain/oil-ignites-before-napalm-callback.yaml
 tests/mechanics/terrain/oil-standing-both-sides.yaml
 tests/mechanics/terrain/oil-standing-cut.yaml
 tests/mechanics/terrain/oil-standing-ignited.yaml
@@ -814,6 +824,8 @@ tests/mechanics/weapons/coincident-target-keeps-facing.yaml
 tests/mechanics/weapons/count-change-rebuilds-every-gun.yaml
 tests/mechanics/weapons/count-change-replaces-active-burst.yaml
 tests/mechanics/weapons/covered-tower-direction.yaml
+tests/mechanics/weapons/dead-target-restores-flight-reach.yaml
+tests/mechanics/weapons/diffusion-before-later-summon-arrival.yaml
 tests/mechanics/weapons/disintegration-retained-underground-target.yaml
 tests/mechanics/weapons/disintegration-rhinos.yaml
 tests/mechanics/weapons/disintegration-shield.yaml
@@ -826,6 +838,7 @@ tests/mechanics/weapons/dual-wield-fallen-wall-reset.yaml
 tests/mechanics/weapons/dual-wield-idle-waits-for-turn.yaml
 tests/mechanics/weapons/dual-wield-lock-leaves-main-target-range.yaml
 tests/mechanics/weapons/dual-wield-mixed.yaml
+tests/mechanics/weapons/dual-wield-near-tower.yaml
 tests/mechanics/weapons/dual-wield-near.yaml
 tests/mechanics/weapons/dual-wield-shield-before-actor-range.yaml
 tests/mechanics/weapons/dual-wield-spread.yaml
@@ -850,6 +863,7 @@ tests/mechanics/weapons/homing-missile-control.yaml
 tests/mechanics/weapons/homing-missile-secondary-fire-control.yaml
 tests/mechanics/weapons/homing-missile-shield-minimum-range.yaml
 tests/mechanics/weapons/homing-missile.yaml
+tests/mechanics/weapons/idle-backswing-keeps-attack-entry.yaml
 tests/mechanics/weapons/idle-fallback-keeps-windup-clock.yaml
 tests/mechanics/weapons/incendiary-bomb-control.yaml
 tests/mechanics/weapons/incendiary-bomb-passes-interceptor.yaml
@@ -857,6 +871,7 @@ tests/mechanics/weapons/incendiary-bomb-vulcan.yaml
 tests/mechanics/weapons/incendiary-bomb-with-main.yaml
 tests/mechanics/weapons/incendiary-bomb.yaml
 tests/mechanics/weapons/keeps-domain-when-target-takes-off.yaml
+tests/mechanics/weapons/longer-interval-postpones-ready-clock.yaml
 tests/mechanics/weapons/main-gun-retakes-motion.yaml
 tests/mechanics/weapons/main-last-round-locks-missile-pose.yaml
 tests/mechanics/weapons/marksman-doubleshot.yaml
@@ -864,6 +879,7 @@ tests/mechanics/weapons/matrix-bombardment-crawlers.yaml
 tests/mechanics/weapons/matrix-bombardment-formations.yaml
 tests/mechanics/weapons/matrix-bombardment-land-cruiser.yaml
 tests/mechanics/weapons/matrix-bombardment-rhino.yaml
+tests/mechanics/weapons/melee-idle-homing-missile-motion.yaml
 tests/mechanics/weapons/melee-main-lock-survives-drain.yaml
 tests/mechanics/weapons/melee-mode-dual-wield.yaml
 tests/mechanics/weapons/melee-mode.yaml
@@ -879,6 +895,7 @@ tests/mechanics/weapons/overlord-waits-after-interval-growth.yaml
 tests/mechanics/weapons/pause-unregisters-mine-death-explosion.yaml
 tests/mechanics/weapons/phantom-ray-rhino-walks-off.yaml
 tests/mechanics/weapons/phantom_ray-burst_mode.yaml
+tests/mechanics/weapons/range-limited-aim-scales-climb.yaml
 tests/mechanics/weapons/resumed-fight-resets-direction.yaml
 tests/mechanics/weapons/rocket-punch-at-cooling-end.yaml
 tests/mechanics/weapons/rocket-punch-motion-range-proxy.yaml
@@ -929,6 +946,7 @@ tests/mechanics/weapons/vertical-rhino-1787720817.yaml
 tests/mechanics/weapons/vertical-rhino-4242.yaml
 tests/mechanics/weapons/wall-vertical-1787720817.yaml
 tests/mechanics/weapons/wall-vertical-4242.yaml
+tests/mechanics/weapons/weapon-facing-after-target-death.yaml
 tests/mechanics/weapons/whirlwind-attack-enhancement.yaml
 tests/mechanics/weapons/whirlwind-berserk-rhino.yaml
 tests/mechanics/weapons/whirlwind-cost-control.yaml
@@ -1159,6 +1177,7 @@ tests/units/phoenix/m6-formations-4242.yaml
 tests/units/phoenix/vs-phoenix.yaml
 tests/units/raiden/alive-fallback-clears-cooling-target.yaml
 tests/units/raiden/core-takes-fallen-wall-lock.yaml
+tests/units/raiden/emp-ready-fusillade.yaml
 tests/units/raiden/fang-in-reach.yaml
 tests/units/raiden/idle-sibling-lock-does-not-hold-motion.yaml
 tests/units/raiden/m1-mirror-1787720817.yaml
@@ -1173,6 +1192,7 @@ tests/units/raiden/m5-rotated-1787720817.yaml
 tests/units/raiden/m5-rotated-4242.yaml
 tests/units/raiden/m6-formations-1787720817.yaml
 tests/units/raiden/m6-formations-4242.yaml
+tests/units/raiden/shielded-lock-outside-actor-range.yaml
 tests/units/rhino/m1-mirror-1787720817.yaml
 tests/units/rhino/m1-mirror-4242.yaml
 tests/units/rhino/m3-crawler-1787720817.yaml
