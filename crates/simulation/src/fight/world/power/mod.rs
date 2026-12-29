@@ -693,6 +693,7 @@ impl Simulation {
                         elapsed_rounds: 0,
                         cut_by_shields: true,
                         converted: false,
+                        distinct_fire_provider: false,
                         initial_grid: None,
                     })?;
                 }

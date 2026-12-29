@@ -18,6 +18,7 @@ use super::{InstanceLifecycle, Simulation};
 const fn to_mcfr_visibility(vis: BehaviorVisibility) -> Visibility {
     match vis {
         BehaviorVisibility::Normal => Visibility::Normal,
+        BehaviorVisibility::Disappear => Visibility::Disappear,
         BehaviorVisibility::Stealth => Visibility::Stealth,
     }
 }
@@ -69,19 +70,12 @@ fn push_scaled_damage_rate(
 
 impl Simulation {
     fn refresh_behavior_actor_stats(&mut self, unit_id: u64) -> Result<()> {
-        let travelling = self.is_travelling(unit_id);
         self.refresh_unit_life_data(unit_id)?;
-        let actor = self
-            .actors
-            .get_mut(&unit_id)
-            .expect("behavior owner exists");
+        let actor = &self.actors[&unit_id];
         if i32::try_from(actor.stats.max_life()).is_err() || i32::try_from(actor.life).is_err() {
             return Err(Error::new(format!(
                 "unit {unit_id}: behavior overlay resolved life outside i32 range"
             )));
-        }
-        if !travelling {
-            actor.rvo_max_speed_q32 = actor.stats.move_speed_q32();
         }
         Ok(())
     }
@@ -216,6 +210,7 @@ impl Simulation {
         let mut new_rvo_radius = None;
         let mut new_visibility = None;
         let mut new_team_anchor = false;
+        let mut new_motion_stop = false;
         let mut new_entries = Vec::new();
         for overlay in new_overlays {
             match overlay {
@@ -241,6 +236,9 @@ impl Simulation {
                 }
                 CompiledBehaviorOverlay::TeamAnchor => {
                     new_team_anchor = true;
+                }
+                CompiledBehaviorOverlay::MotionStop => {
+                    new_motion_stop = true;
                 }
                 CompiledBehaviorOverlay::StatModifiers(stats) => {
                     evaluate_behavior_stat_overlay(&stats, source, &mut new_entries);
@@ -337,6 +335,19 @@ impl Simulation {
                 .insert((unit_id, idx));
             self.behaviors.anchor_teams.insert((unit_id, idx), team);
         }
+        if was_applied && !new_motion_stop {
+            self.release_behavior_motion_stop(unit_id, idx);
+        }
+        if new_motion_stop {
+            self.behaviors
+                .active_motion_stop
+                .entry(unit_id)
+                .or_default()
+                .insert(idx);
+            if let Some(actor) = self.actors.get_mut(&unit_id) {
+                actor.motion.state = mechcore_mcfr::MotionState::Stopped;
+            }
+        }
         let inst = &mut self.behaviors.instances.get_mut(&unit_id).unwrap()[idx];
         inst.current_state = next_state;
         inst.lifecycle = InstanceLifecycle::Active {
@@ -368,6 +379,7 @@ impl Simulation {
         let mut new_rvo_radius = None;
         let mut new_visibility = None;
         let mut new_team_anchor = false;
+        let mut new_motion_stop = false;
         let mut entries = Vec::new();
         for overlay in overlays {
             match overlay {
@@ -393,6 +405,9 @@ impl Simulation {
                 }
                 CompiledBehaviorOverlay::TeamAnchor => {
                     new_team_anchor = true;
+                }
+                CompiledBehaviorOverlay::MotionStop => {
+                    new_motion_stop = true;
                 }
                 CompiledBehaviorOverlay::StatModifiers(stats) => {
                     evaluate_behavior_stat_overlay(&stats, source, &mut entries);
@@ -450,6 +465,16 @@ impl Simulation {
                 .insert((unit_id, idx));
             self.behaviors.anchor_teams.insert((unit_id, idx), team);
         }
+        if new_motion_stop {
+            self.behaviors
+                .active_motion_stop
+                .entry(unit_id)
+                .or_default()
+                .insert(idx);
+            if let Some(actor) = self.actors.get_mut(&unit_id) {
+                actor.motion.state = mechcore_mcfr::MotionState::Stopped;
+            }
+        }
         self.behaviors.instances.get_mut(&unit_id).unwrap()[idx].lifecycle =
             InstanceLifecycle::Active {
                 overlays_applied: true,
@@ -502,6 +527,9 @@ impl Simulation {
                     {
                         anchors.remove(&(unit_id, idx));
                     }
+                }
+                CompiledBehaviorOverlay::MotionStop => {
+                    self.release_behavior_motion_stop(unit_id, idx);
                 }
                 CompiledBehaviorOverlay::StatModifiers(_)
                 | CompiledBehaviorOverlay::ScaledStatModifiers { .. } => {
@@ -592,6 +620,9 @@ impl Simulation {
                         anchors.remove(&(unit_id, idx));
                     }
                 }
+                CompiledBehaviorOverlay::MotionStop => {
+                    self.release_behavior_motion_stop(unit_id, idx);
+                }
                 CompiledBehaviorOverlay::StatModifiers(_)
                 | CompiledBehaviorOverlay::ScaledStatModifiers { .. } => {}
             }
@@ -600,5 +631,26 @@ impl Simulation {
             InstanceLifecycle::Active {
                 overlays_applied: false,
             };
+    }
+
+    fn release_behavior_motion_stop(&mut self, unit_id: u64, idx: usize) {
+        let mut removed = false;
+        let mut remaining = false;
+        if let Some(owners) = self.behaviors.active_motion_stop.get_mut(&unit_id) {
+            removed = owners.remove(&idx);
+            remaining = !owners.is_empty();
+            if !remaining {
+                self.behaviors.active_motion_stop.remove(&unit_id);
+            }
+        }
+        if removed
+            && !remaining
+            && !self.siege.is_immobilized(unit_id)
+            && let Some(actor) = self.actors.get_mut(&unit_id)
+            && actor.alive()
+            && actor.motion.state == mechcore_mcfr::MotionState::Stopped
+        {
+            actor.motion.state = mechcore_mcfr::MotionState::Idle;
+        }
     }
 }

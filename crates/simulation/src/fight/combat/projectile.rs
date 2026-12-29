@@ -811,6 +811,7 @@ impl Simulation {
                     elapsed_rounds: 0,
                     cut_by_shields: st.kind != mechcore_modpack::pack_rules::TerrainKind::Sandstorm,
                     converted: false,
+                    distinct_fire_provider: false,
                     initial_grid: None,
                 })?;
             }

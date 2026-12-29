@@ -4,17 +4,20 @@ use std::collections::BTreeMap;
 
 use mechcore_mcfr::{Event, EventPayload, ObjectKind, ObjectRef, UnitDeathReason};
 use mechcore_modpack::{
-    BehaviorCollapseReason, BehaviorDamageBasis, BehaviorPreemptKind, CompiledBehaviorAction,
-    pack_rules::ScalarOrByLevel,
+    BehaviorCollapseReason, BehaviorDamageBasis, BehaviorDomainRef, BehaviorPreemptKind,
+    CompiledBehaviorAction, pack_rules::ScalarOrByLevel,
 };
 
 use crate::{
     Error, Result,
+    data::Index,
     fight::{
-        MotionState, SkillRef, SkillSlot,
+        MotionState, Q32_ONE, SkillRef, SkillSlot,
         combat::skill::{PreemptionHolder, PreemptionKind},
-        math::{native_q32_magnitude, q32_mul, q32_to_space_rounded, space_to_q32},
-        terrain, unit_height,
+        math::{
+            native_q32_magnitude, q32_mul, q32_to_space_rounded, seconds_q32_to_steps, space_to_q32,
+        },
+        terrain, timers, unit_height,
     },
     rules::UnitDomain,
 };
@@ -289,6 +292,7 @@ impl Simulation {
                         cut_by_shields: *kind
                             != mechcore_modpack::pack_rules::TerrainKind::Sandstorm,
                         converted: false,
+                        distinct_fire_provider: true,
                         initial_grid: None,
                     })?;
                 }
@@ -362,9 +366,16 @@ impl Simulation {
                     }
                 }
                 CompiledBehaviorAction::EnterMotionIdle => {
-                    if let Some(actor) = self.actors.get_mut(&unit_id) {
-                        let entered_idle = actor.motion.state != MotionState::Idle;
-                        actor.lose_target_motion(entered_idle);
+                    if let Some(actor) = self.actors.get_mut(&unit_id)
+                        && actor.alive()
+                    {
+                        if actor.motion.state != MotionState::Idle {
+                            actor.motion.next_target_x_q32 = actor.x_q32;
+                            actor.motion.next_target_z_q32 = actor.z_q32;
+                            actor.motion.next_speed_q32 = 0;
+                            actor.motion.next_max_speed_q32 = actor.rvo_max_speed_q32;
+                        }
+                        actor.motion.state = MotionState::Idle;
                     }
                 }
                 CompiledBehaviorAction::ApplySelfBuff { buff } => {
@@ -395,6 +406,90 @@ impl Simulation {
                     {
                         underground.reduce_exit_time(*rate_q32);
                     }
+                }
+                CompiledBehaviorAction::ScheduleTimer {
+                    delay_q32,
+                    allow_dead,
+                } => {
+                    if *allow_dead || self.actors.get(&unit_id).is_some_and(super::Actor::alive) {
+                        self.schedule_behavior_timer(unit_id, idx, *delay_q32);
+                    }
+                }
+                CompiledBehaviorAction::CancelTimers => {
+                    self.cancel_behavior_timer(unit_id, idx);
+                }
+                CompiledBehaviorAction::LockSlot { slot } => {
+                    if let Some(target) = self.resolve_behavior_slot(unit_id, slot)
+                        && let Some(actor) = self.actors.get_mut(&unit_id)
+                    {
+                        actor.skills.lock_slot(target);
+                    }
+                }
+                CompiledBehaviorAction::UnlockSlot { slot } => {
+                    if let Some(target) = self.resolve_behavior_slot(unit_id, slot)
+                        && let Some(actor) = self.actors.get_mut(&unit_id)
+                    {
+                        actor.skills.unlock_slot(target);
+                    }
+                }
+                CompiledBehaviorAction::SetBodyEnabled { enabled } => {
+                    if let Some(actor) = self.actors.get_mut(&unit_id) {
+                        if *enabled {
+                            actor.motion.body_disabled = false;
+                        } else {
+                            let body = actor.body_rotation_q32;
+                            if actor.has_body()
+                                && let Some(weapon) =
+                                    actor.skills.main.weapon_rotations_q32.first_mut()
+                            {
+                                *weapon = body;
+                            }
+                            actor.motion.body_disabled = true;
+                        }
+                    }
+                }
+                CompiledBehaviorAction::RestoreLife {
+                    max_life_rate_q32,
+                    ignore_disable,
+                } => {
+                    let Some(max_life) = self
+                        .actors
+                        .get(&unit_id)
+                        .filter(|a| a.alive())
+                        .map(|a| a.stats.max_life())
+                    else {
+                        continue;
+                    };
+                    let amount = if *max_life_rate_q32 == Q32_ONE {
+                        max_life
+                    } else {
+                        q32_mul(max_life << 32, *max_life_rate_q32) >> 32
+                    };
+                    if *ignore_disable {
+                        if let Some(actor) = self.actors.get_mut(&unit_id) {
+                            actor.life = actor
+                                .life
+                                .saturating_add(amount)
+                                .min(actor.stats.max_life());
+                        }
+                    } else {
+                        self.heal_unit_by_amount(unit_id, amount, events.as_deref_mut())?;
+                    }
+                }
+                CompiledBehaviorAction::SetPhysicalDomain { domain } => {
+                    if let Some(actor) = self.actors.get_mut(&unit_id) {
+                        let resolved = resolve_behavior_domain(actor.rules.domain, *domain);
+                        if actor.domain != resolved {
+                            actor.domain = resolved;
+                            actor.placed_domain = resolved;
+                        }
+                    }
+                }
+                CompiledBehaviorAction::SetModifierDomain { domain } => {
+                    self.set_behavior_modifier_domain(unit_id, *domain)?;
+                }
+                CompiledBehaviorAction::ClearCommand => {
+                    // Track 8B wires waypoint command cancellation here.
                 }
             }
         }
@@ -578,5 +673,86 @@ impl Simulation {
                 },
             ));
         }
+    }
+
+    pub(super) fn schedule_behavior_timer(&mut self, unit_id: u64, idx: usize, delay_q32: i64) {
+        let steps = seconds_q32_to_steps(delay_q32.max(0));
+        let due = self
+            .step_now
+            .saturating_add(steps.saturating_sub(u64::from(self.timers.updating)).max(1));
+        let callback = timers::Callback::Behavior {
+            unit_id,
+            instance_index: idx,
+        };
+        if self.behaviors.instances[&unit_id][idx]
+            .active_timer
+            .is_some()
+        {
+            self.timers.stop(callback);
+        }
+        let timer_id = self.timers.start(callback);
+        self.behaviors.instances.get_mut(&unit_id).unwrap()[idx].active_timer =
+            Some((timer_id, due));
+    }
+
+    pub(super) fn cancel_behavior_timer(&mut self, unit_id: u64, idx: usize) {
+        if let Some(insts) = self.behaviors.instances.get_mut(&unit_id)
+            && let Some(inst) = insts.get_mut(idx)
+            && inst.active_timer.take().is_some()
+        {
+            self.timers.stop(timers::Callback::Behavior {
+                unit_id,
+                instance_index: idx,
+            });
+        }
+    }
+
+    pub(super) fn set_behavior_modifier_domain(
+        &mut self,
+        unit_id: u64,
+        target: BehaviorDomainRef,
+    ) -> Result<()> {
+        let base = self.actors[&unit_id].rules.domain;
+        let domain = resolve_behavior_domain(base, target);
+        let Some((before, corrections)) = self.behaviors.domain_state.get_mut(&unit_id).map(|st| {
+            let prev = st.0;
+            st.0 = domain;
+            (prev, st.1.clone())
+        }) else {
+            return Ok(());
+        };
+        if before == domain || corrections.is_empty() {
+            return Ok(());
+        }
+        for (held_in, channel, entry) in corrections {
+            {
+                let actor = self.actors.get_mut(&unit_id).expect("domain owner exists");
+                let overlay = actor.stats.overlays.channel(channel);
+                if held_in == before {
+                    overlay.remove(entry);
+                } else if held_in == domain {
+                    overlay.write(entry);
+                }
+            }
+            if entry.index == Index::MaxLife {
+                self.refresh_unit_life_data(unit_id)?;
+            }
+        }
+        self.refresh_unit_life_data(unit_id)?;
+        if self.has_stepped {
+            self.refresh_skill_attack_intervals_for_emp(unit_id, true)?;
+        }
+        Ok(())
+    }
+}
+
+pub(super) const fn resolve_behavior_domain(
+    base: UnitDomain,
+    target: BehaviorDomainRef,
+) -> UnitDomain {
+    match (target, base) {
+        (BehaviorDomainRef::Base, base) => base,
+        (BehaviorDomainRef::Opposite, UnitDomain::Ground) => UnitDomain::Air,
+        (BehaviorDomainRef::Opposite, UnitDomain::Air) => UnitDomain::Ground,
     }
 }

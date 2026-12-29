@@ -18,6 +18,8 @@ pub(in crate::fight) enum Callback {
     Diffusion,
     /// Delayed summon waiting out its appear delay.
     Summon,
+    /// Scheduled L3 behavior callback timer (`ScheduleTimer`).
+    Behavior { unit_id: u64, instance_index: usize },
 }
 
 /// Active callbacks ordered strictly by monotonic registration sequence.
@@ -25,6 +27,7 @@ pub(in crate::fight) enum Callback {
 pub(in crate::fight) struct Timers {
     next: u64,
     active: BTreeMap<u64, Callback>,
+    pub(in crate::fight) updating: bool,
 }
 
 #[allow(dead_code)]
@@ -50,22 +53,31 @@ impl Simulation {
         step: u64,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        let mut cursor = 0_u64;
-        while let Some((&timer, &callback)) = self.timers.active.range((cursor + 1)..).next() {
-            cursor = timer;
-            let done = match callback {
-                Callback::DamageRuleTimer {
-                    unit_id,
-                    rule_index,
-                    skill_slot,
-                } => self.step_damage_rule_timer(unit_id, rule_index, skill_slot, events)?,
-                Callback::Diffusion => self.step_diffusion_timer(timer, events)?,
-                Callback::Summon => self.join_summon(timer, step, events)?,
-            };
-            if done {
-                self.timers.active.remove(&timer);
+        self.timers.updating = true;
+        let result = (|| -> Result<()> {
+            let mut cursor = 0_u64;
+            while let Some((&timer, &callback)) = self.timers.active.range((cursor + 1)..).next() {
+                cursor = timer;
+                let done = match callback {
+                    Callback::DamageRuleTimer {
+                        unit_id,
+                        rule_index,
+                        skill_slot,
+                    } => self.step_damage_rule_timer(unit_id, rule_index, skill_slot, events)?,
+                    Callback::Diffusion => self.step_diffusion_timer(timer, events)?,
+                    Callback::Summon => self.join_summon(timer, step, events)?,
+                    Callback::Behavior {
+                        unit_id,
+                        instance_index,
+                    } => !self.step_behavior_timer(unit_id, instance_index, timer, step)?,
+                };
+                if done {
+                    self.timers.active.remove(&timer);
+                }
             }
-        }
-        Ok(())
+            Ok(())
+        })();
+        self.timers.updating = false;
+        result
     }
 }

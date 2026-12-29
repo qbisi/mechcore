@@ -260,6 +260,21 @@ impl Overlay {
         self.entries.push(entry);
     }
 
+    /// Removes and returns all entries matching `predicate` in original order.
+    pub(crate) fn take_where(&mut self, predicate: impl Fn(&Entry) -> bool) -> Vec<Entry> {
+        let mut taken = Vec::new();
+        let mut kept = Vec::with_capacity(self.entries.len());
+        for entry in self.entries.drain(..) {
+            if predicate(&entry) {
+                taken.push(entry);
+            } else {
+                kept.push(entry);
+            }
+        }
+        self.entries = kept;
+        taken
+    }
+
     /// The values it sums for one number.
     pub(crate) fn value(&self, index: Index) -> i64 {
         self.aggregate(index).map_or(0, |aggregate| {

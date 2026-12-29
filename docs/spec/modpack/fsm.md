@@ -8,7 +8,7 @@
 
 - **编译期类型化展开、零运行时模板查找**：模板文件仅存在于静态规则编译阶段，在 `mechcore-modpack` 加载与编译 `ModPack` 时按强类型参数校验并展开为与内联状态机完全等价的规范中间表示（`CompiledBehavior`）；`mechcore-simulation` 仅消费预编译 IR，不读取模板也不解析任意脚本或字符串反射路径（禁止 `var:*` / `tech:*` / `source:*`）。
 - **零能力标记膨胀与零 `Actor` 膨胀**：本规范属于 `capabilities: ["builtin_v2"]` 能力集，不引入独立能力名；运行时通过稀疏旁路状态表（`BehaviorSystem`，按稳定实体编号索引）挂载，每个行为实例仅持有固定最小状态（当前状态下标、整型计数器 `counter`、循环计数器 `cycles`、双槽 Q32.32 计时器 `primary` / `delay`、EMP 禁用标志），不向核心战斗实体添加字段，也不维护自由键值变量表。
-- **可逆叠加与一等 EMP 策略**：状态附着的叠加层（`rvo_team_radius`、`stat_modifiers`、`visibility`、`scaled_stat_modifiers`、`team_anchor`）在入态时自动施加、在离态 / EMP 压制 / 死亡 / 战斗结束时自动撤除并精确还原原值；EMP 禁用语义由一等字段 `emp_policy` 显式声明，不再由零散标志拼凑。
+- **可逆叠加与一等 EMP 策略**：状态附着的叠加层（`rvo_team_radius`、`stat_modifiers`、`visibility`、`scaled_stat_modifiers`、`team_anchor`、`motion_stop`）在入态时自动施加、在离态 / EMP 压制 / 死亡 / 战斗结束时自动撤除并精确还原原值；EMP 禁用语义由一等字段 `emp_policy` 显式声明，不再由零散标志拼凑。
 
 与相邻契约的职责边界：
 
@@ -29,6 +29,7 @@
 | --- | --- | --- | --- |
 | `params` | `Map<slug, ParamType>` | 可选（默认 `{}`） | 强类型参数声明表；`ParamType` 闭合取值为 `"meters"`、`"seconds"`、`"rate"`、`"integer"`、`"integer_curve"`、`"boolean"`。 |
 | `initial` | `string` | 必填 | 初始状态标识，必须存在于 `states` 中。 |
+| `start_phase` | `StartPhase` | 可选（默认 `"post_presearch"`） | 开战激活相位：`"early"`（在开局射速采样与预搜索前激活，供域切换使用）或 `"post_presearch"`（默认，在部署护盾定型与预搜索后激活）。 |
 | `emp_policy` | `EmpPolicy` | 可选（默认 `"suspend"`） | EMP 压制策略：`"suspend"`、`"reset"` 或 `"explicit"`。 |
 | `states` | `Map<slug, StateSpec>` | 必填（非空） | 状态定义表（按状态标识字典序编译为稠密下标 `0..N`），每项含可选 `overlays[]` 与入态动作 `on_enter[]`。 |
 | `transitions` | `TransitionSpec[]` | 可选（默认 `[]`） | 按声明顺序求值的确定性迁移规则数组，每项可附带迁移前执行的 `actions[]`。 |
@@ -82,6 +83,9 @@
 
 | 钩子名 | 触发时机 |
 | --- | --- |
+| `on_fight_start` | 开战激活阶段（按 `start_phase` 位于预搜索前或预搜索后）向非行进存活单位派发。 |
+| `on_unit_joined` | 行进单位抵达（携带 `from_travel: true`）、召唤入场或复活重入（`from_travel: false`）时派发。 |
+| `on_timer_fired` | 由 `schedule_timer` 排程的确定性定时回调到期时在步首计时器队列阶段派发。 |
 | `on_pre_step` | 单步阶段 3（步首快照之后、并行预搜索之前），按确定性单位更新序派发；若引发属性叠加变更则同步刷新步首射程快照。 |
 | `on_post_move` | 单步阶段 4（移动控制之后、RVO 位置步进之前），逐单位派发。 |
 | `on_damaged` | 宿主单位承受实际生命损耗（`> 0`）后即时派发，使同帧后续受击立即观察到状态迁移结果。 |
@@ -96,15 +100,20 @@
 | `on_burrow_start` | 地下移动单位开始钻入地下过渡态时即时派发。 |
 | `on_emerge_start` | 地下移动单位开始破土上浮过渡态时即时派发（可供 `scale_emerge_time` 缩放上浮时长）。 |
 | `on_emerge_finish` | 地下移动单位完成破土上浮动作、切回地面可见态时即时派发。 |
+| `on_post_hit_expiry_tick` | 死亡清理与命中历史过期之后、地图水晶碰撞之前，按确定性注册序派发（用于地下突袭等基于目标距离的受击减伤切换）。 |
 | `on_post_collision_tick` | 死亡清理与地图水晶碰撞之后、晚回复之前，按确定性更新序派发（可配合 `odd_tick` 守卫实现隔帧清除地形等周期动作）。 |
-| `on_late_healing_tick` | 死亡清理与地图水晶碰撞之后的晚回复阶段，按位置序派发（用于周期性范围治疗）。 |
+| `on_late_healing_tick` | 死亡清理与地图水晶碰撞之后的晚回复阶段，按激活序派发（用于周期性范围治疗）。 |
 | `on_death` | 单步阶段 6 死亡清理时派发，随后强制撤除该单位全部活跃行为叠加层并停用实例。 |
-| `on_fight_ending` | 单步阶段 10 正常收盘或超时强停时派发，随后强制撤除全部残留活跃叠加层并停用实例。 |
+| `on_fight_ending` | 单步阶段 10 正常收盘或超时强停时、终局攻速结算之前派发（用于收拢战中动态修正）。 |
+| `on_fight_end` | 终局结算之后派发，用于取消未到期计时器、回退持久姿态并撤除全部残留活跃叠加层。 |
+| `on_before_tech_apply` | EMP 恢复重新写入该科技源数值叠加层之前派发（供域切换同步修正器域）。 |
+| `on_after_tech_remove` | EMP 压制撤除该科技源数值叠加层之后派发（供域切换回退修正器域）。 |
 | `on_emp_disabled` | 单位科技进入 EMP 禁用态时向 `emp_policy: "explicit"` 实例即时派发。 |
 | `on_emp_enabled` | 单位科技解除 EMP 禁用态时向 `emp_policy: "explicit"` 实例即时派发。 |
 | `on_slot_start_check` | 同步起手门禁：在 `fsm_controlled` 槽位进入起手判定（`may_start_attack`）时按槽位派发，仅当匹配迁移执行 `authorize_slot_start` 时放行。 |
 | `on_slot_attack_started` | 技能槽位满足射程与射角并开始排程出手（进入前摇之前）时派发（携带当前槽位标识）。 |
-| `on_slot_blow_committed` | 技能槽位完成前摇并提交出手结算（`perform_attack`）时派发（携带当前槽位标识）。 |
+| `on_slot_blow_committed` | 技能槽位提交有效攻击释放（每发连射弹道释放、横扫完结或非弹道/非横扫出手释放）时派发（携带当前槽位标识）。 |
+| `on_slot_cycle_completed` | 技能槽位完成一次完整攻击周期（`perform_count` 递增）后、武器转向之前派发（携带当前槽位标识）。 |
 | `on_slot_reset` | 技能槽位重置战中攻击数据（如退战或转阵营清理）时派发（携带当前槽位标识）。 |
 | `on_slot_leave_idle` | 额外技能槽位由 `Idle` 迁出至活跃攻击态时派发（携带槽位标识与当前索敌序，供 `try_preempt` 抢占主槽并刷新锁定）。 |
 | `on_slot_enter_idle` | 额外技能槽位迁回 `Idle`（含控制转阵营回闲）时派发，供 `release_preemption` 归还临时抢占租约。 |
@@ -137,6 +146,14 @@
 | `has_permanent_preemption` | 无 | 宿主单位当前已处于永久主槽抢占态（`SkillManager::has_permanent_preemption`）。 |
 | `main_at_rest` | 无 | 宿主单位主技能当前处于可被抢占的静止态（空闲、无活跃表演者且已完成至少一次出手，或后摇已结束）。 |
 | `slot_target_in_range` | `slot`（规范槽位标识） | 宿主单位的 `slot` 槽位当前存在攻击目标且位于其有效射程内。 |
+| `alive` | 无 | 宿主单位当前存活（`life > 0`）。 |
+| `main_searcher_active` | 无 | 宿主单位主技能的索敌器当前处于激活状态。 |
+| `has_target` | `target: "nearest" \| "attack" \| "lock"` | 指定槽位目标引用存在且可解析。 |
+| `target_distance` | `target: "nearest" \| "attack" \| "lock"`、`metric: "edge2d" \| "signed_edge2d"`、`op`、`value`（米，`>= 0`）与 `to_main_range: true` 严格二选一 | 按容差定点比较宿主到指定目标的边到边距离（无目标时为 `false`）。 |
+| `has_slot` | `slot`（规范槽位标识） | 宿主单位当前已挂载名为 `slot` 的技能槽位。 |
+| `domain_is` | `domain: "base" \| "opposite"` | 宿主单位当前物理空间域等于其基础域或对立域。 |
+| `has_enemy_in_main_range` | 无 | 宿主主技能有效射程内存在可攻击的敌方单位或非墙体建筑。 |
+| `from_travel` | 无 | 当前 `on_unit_joined` 钩子由延迟侧翼抵达触发（召唤/复活为 `false`）。 |
 
 ### 6. 可逆状态叠加层（`states.<state>.overlays[]`）
 
@@ -146,9 +163,10 @@
 | --- | --- | --- |
 | `rvo_team_radius` | `radius`（米，量化后 `> 0`）；单状态内至多声明 1 条 | 覆写该单位在同型 RVO 分组中的避障半径；撤除时自动回退至单位基础 `rvo.inner_radius`。若同一单位上两个行为实例同时持有活跃 `rvo_team_radius`，运行时显式 fail-closed 拒绝。 |
 | `stat_modifiers` | 至少 1 项非零字段：`max_life_rate`、`armor_add`（`>= 0`）、`amplify_damage_rate`、`move_speed_add`、`move_speed_rate`、`damage_rate`、`attack_range_add`、`attack_range_rate`、`attack_interval_add`、`attack_interval_rate`、`splash_range_add`、`min_attack_range_add`、`projectile_speed_add`、`projectile_count_add`、`projectile_release_interval_add`、`projectile_scatter_radius_add`、`projectile_life_rate` | 以唯一实例来源标记（`OverlaySource::Behavior { unit_id, instance_index }`）写入单位/技能叠加层并重算衍生属性（含生命比例缩放与 RVO 最大移速同步）；离态/撤除时按同一来源全量移除并逐比特还原原属性。 |
-| `visibility` | `visibility: "normal" \| "stealth"`；单状态内至多声明 1 条 | 覆写宿主单位可见性（`"stealth"` 下自动不可被索敌且免受直接伤害）；撤除时若仍等于所写可见性则精确恢复为 `"normal"`。同一单位上两个行为实例同时持有活跃 `visibility` 叠加层时运行时 fail-closed 拒绝。 |
+| `visibility` | `visibility: "normal" \| "disappear" \| "stealth"`；单状态内至多声明 1 条 | 覆写宿主单位可见性（`"disappear"` 使单位隐形不可被索敌，`"stealth"` 同时免受直接伤害）；撤除时若仍等于所写可见性则精确恢复为 `"normal"`。同一单位上两个行为实例同时持有活跃 `visibility` 叠加层时运行时 fail-closed 拒绝。 |
 | `scaled_stat_modifiers` | `damage_rate_per_counter`（非零倍率） | 按实例 `counter * damage_rate_per_counter` 向技能通道 `AttackDamage` 动态写入倍率加成，在 `counter` 变化时自动刷新并在离态或战终时全量撤除。 |
 | `team_anchor` | 无；单状态内至多声明 1 条 | 将宿主实例登记为当前所属阵营的存活锚点；离态、死亡或战终时自动反注册，供 `collapse_team_if_last_anchor` 判定最后一个锚点失守。 |
+| `motion_stop` | 无；单状态内至多声明 1 条 | 进入该状态时将宿主运动状态切换为 `MotionState::Stopped`。 |
 
 ### 7. 确定性状态动作（`states.<state>.on_enter[]` 与 `transitions[].actions[]`）
 
@@ -179,6 +197,15 @@
 | `enter_motion_idle` | 无；仅允许在 `on_preemptive_check` / `on_slot_leave_idle` / `on_slot_enter_idle` 迁移中声明 | 将宿主单位运动状态切换为空闲并清空运动目标。 |
 | `apply_self_buff` | `buff: BuffSpec`；仅允许在 `on_preemptive_check` 迁移中声明 | 向宿主单位施加一条内联静态 `BuffSpec` 自身 Buff（经统一 `BuffSpec` 校验与编译期量化，不引入额外硬编码公式）。 |
 | `scale_emerge_time` | `rate`（倍率，`[-1, 0]`）；仅允许在 `on_emerge_start` 迁移中声明 | 按 `1 + clamp(rate, -1, 0)` 缩放当前破土上浮的过渡与显形时长。 |
+| `schedule_timer` | `delay`（秒，`>= 0`）、可选 `allow_dead`（默认 `false`） | 在全局确定性计时器队列中为当前实例排程单次 `on_timer_fired` 回调（自动替代同实例未到期旧计时器）。 |
+| `cancel_timers` | 无 | 取消当前实例的待触发定时回调。 |
+| `lock_slot` | `slot`（规范槽位标识） | 锁定指定技能槽位并清空其锁定目标与表演者。 |
+| `unlock_slot` | `slot`（规范槽位标识） | 解锁指定技能槽位至空闲并重置索敌计时。 |
+| `set_body_enabled` | `enabled`（布尔） | 启用或禁用独立炮塔/车体旋转（禁用时先将主武器朝向对齐车体朝向）。 |
+| `restore_life` | `max_life_rate`（倍率，`> 0`）、可选 `ignore_disable`（默认 `false`） | 按 `trunc(max_life * max_life_rate)` 恢复宿主生命（`ignore_disable: true` 时无视禁疗且不写入 `healing` 事件）。 |
+| `set_physical_domain` | `domain: "base" \| "opposite"` | 将宿主物理空间域与高度放置域切换至基础域或对立域。 |
+| `set_modifier_domain` | `domain: "base" \| "opposite"` | 将宿主域条件专精修正器域切换至基础域或对立域并刷新属性与攻速。 |
+| `clear_command` | 无 | 清除宿主当前激活的航点移动指令。 |
 
 ### 8. 迁移规则（`transitions[]`）
 

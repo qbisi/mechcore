@@ -78,6 +78,7 @@ pub(crate) struct CompiledUnitLoadout {
     pub(crate) squad_links: Vec<BoundSquadLink>,
     pub(crate) unit_interceptors: Vec<BoundUnitInterceptor>,
     pub(crate) behaviors: Vec<BoundBehavior>,
+    pub(crate) domain_corrections: Vec<(crate::rules::UnitDomain, Channel, Entry)>,
     pub(crate) personal_shields: Vec<BoundPersonalShield>,
     pub(crate) carried_shields: Vec<BoundCarriedShield>,
     pub(crate) buff_triggers: Vec<BoundBuffTrigger>,
@@ -105,6 +106,11 @@ pub(crate) type ProductionProfiles =
 
 /// Maximum recursive nesting depth for units producing units that produce units.
 const MAKES_IN_TURN: usize = 4;
+
+/// One domain-conditional specialist correction `(required_domain, channel, entry)`.
+pub(crate) type DomainCorrection = (crate::rules::UnitDomain, Channel, Entry);
+/// Per-formation domain-conditional specialist corrections keyed by `(team, formation_index)`.
+pub(crate) type FormationDomainCorrections = BTreeMap<(u32, i32), Vec<DomainCorrection>>;
 
 #[derive(Debug, Clone)]
 pub(crate) struct CompiledLayout {
@@ -151,6 +157,9 @@ pub(crate) struct CompiledLayout {
     /// Per-formation bound L3 combat behavior machines keyed by
     /// `(team, formation_index)` (populated only for formations with behaviors).
     pub(crate) behaviors: BTreeMap<(u32, i32), Vec<BoundBehavior>>,
+    /// Per-formation domain-conditional specialist corrections keyed by
+    /// `(team, formation_index)` for units with domain-transition behaviors.
+    pub(crate) domain_corrections: FormationDomainCorrections,
     /// Per-formation bound personal shields keyed by `(team, formation_index)`.
     pub(crate) personal_shields: BTreeMap<(u32, i32), Vec<BoundPersonalShield>>,
     /// Per-formation bound carried dome barriers keyed by `(team, formation_index)`.
@@ -214,6 +223,7 @@ impl CompiledLayout {
             squad_links: BTreeMap::new(),
             unit_interceptors: BTreeMap::new(),
             behaviors: BTreeMap::new(),
+            domain_corrections: BTreeMap::new(),
             personal_shields: BTreeMap::new(),
             carried_shields: BTreeMap::new(),
             buff_triggers: BTreeMap::new(),
@@ -413,6 +423,7 @@ fn compile_plan_with_units(
     let mut squad_links = BTreeMap::new();
     let mut unit_interceptors = BTreeMap::new();
     let mut behaviors = BTreeMap::new();
+    let mut domain_corrections = BTreeMap::new();
     let mut personal_shields = BTreeMap::new();
     let mut carried_shields = BTreeMap::new();
     let mut buff_triggers = BTreeMap::new();
@@ -469,6 +480,9 @@ fn compile_plan_with_units(
                 }
                 if !compiled.behaviors.is_empty() {
                     behaviors.insert(key, compiled.behaviors);
+                }
+                if !compiled.domain_corrections.is_empty() {
+                    domain_corrections.insert(key, compiled.domain_corrections);
                 }
                 if !compiled.personal_shields.is_empty() {
                     personal_shields.insert(key, compiled.personal_shields);
@@ -644,6 +658,7 @@ fn compile_plan_with_units(
             squad_links,
             unit_interceptors,
             behaviors,
+            domain_corrections,
             personal_shields,
             carried_shields,
             buff_triggers,
@@ -744,6 +759,7 @@ struct CompiledFormation {
     squad_links: Vec<BoundSquadLink>,
     unit_interceptors: Vec<BoundUnitInterceptor>,
     behaviors: Vec<BoundBehavior>,
+    domain_corrections: Vec<(crate::rules::UnitDomain, Channel, Entry)>,
     personal_shields: Vec<BoundPersonalShield>,
     carried_shields: Vec<BoundCarriedShield>,
     buff_triggers: Vec<BoundBuffTrigger>,
@@ -1052,6 +1068,17 @@ fn compile_formation(
     };
 
     let (world_x, world_z, rotation) = world_placement(&catalog.document, formation.position, team);
+    let domain_corrections = if behaviors.iter().any(|b| b.machine.changes_domain()) {
+        refused.hold(
+            catalog
+                .modifiers
+                .specialist_domain_corrections(&side.techs.officers, rules, level)
+                .map_err(|error| error.context(format!("side {side_name}"))),
+        )?
+    } else {
+        Vec::new()
+    };
+
     Some(CompiledFormation {
         placement: Placement {
             team,
@@ -1090,6 +1117,7 @@ fn compile_formation(
         squad_links,
         unit_interceptors,
         behaviors,
+        domain_corrections,
         personal_shields,
         carried_shields,
         buff_triggers,
@@ -1145,6 +1173,7 @@ fn push_intrinsic_skill_behaviors(
         template: None,
         machine: mechcore_modpack::CompiledBehavior {
             emp_policy: mechcore_modpack::BehaviorEmpPolicy::Explicit,
+            start_phase: mechcore_modpack::BehaviorStartPhase::default(),
             initial_state: 0,
             states: vec![
                 mechcore_modpack::CompiledBehaviorState {
@@ -1449,6 +1478,17 @@ fn compile_joining_loadout(
         refused,
     )?;
 
+    let domain_corrections = if behaviors.iter().any(|b| b.machine.changes_domain()) {
+        refused.hold(
+            catalog
+                .modifiers
+                .specialist_domain_corrections(&side.techs.officers, rules, level)
+                .map_err(|error| error.context(format!("side {side_name}"))),
+        )?
+    } else {
+        Vec::new()
+    };
+
     Some(CompiledUnitLoadout {
         rules: rules.clone(),
         level,
@@ -1458,6 +1498,7 @@ fn compile_joining_loadout(
         squad_links,
         unit_interceptors,
         behaviors,
+        domain_corrections,
         personal_shields,
         carried_shields,
         buff_triggers,
@@ -1976,8 +2017,8 @@ red:
         let supported = catalog.modifiers.supported_technologies();
         assert_eq!(
             supported.len(),
-            236,
-            "expected 73 Phase 3 + 25 Track 4B + 26 Track 4A + 11 Track 5A + 4 Track 5B + 15 Track 6B + 25 Track 6A + 2 Track 6A+6B + 11 Track 6C + 25 Track 7A + 19 Track 7B technologies"
+            241,
+            "expected all 241 unit technologies (73 Phase 3 + 25 Track 4B + 26 Track 4A + 11 Track 5A + 4 Track 5B + 15 Track 6B + 25 Track 6A + 2 Track 6A+6B + 11 Track 6C + 25 Track 7A + 19 Track 7B + 5 Track 8A)"
         );
         let high_explosive_count = supported
             .iter()
@@ -2265,50 +2306,13 @@ red:
         let _scope = mechcore_document::CompiledCatalog::enter_scope(
             mechcore_document::CompiledCatalog::test_mechabellum(),
         );
-        let cases = [
-            (
-                "waypoint_power",
-                LAYOUT.replace(
-                    "blue:\n  units:",
-                    "blue:\n  battle_skills: [{name: mobile_beacon, positions: [{x: 0, y: -100}, {x: 0, y: 0}, {x: 0, y: 100}]}]\n  units:",
-                ),
+        let cases = [(
+            "waypoint_power",
+            LAYOUT.replace(
+                "blue:\n  units:",
+                "blue:\n  battle_skills: [{name: mobile_beacon, positions: [{x: 0, y: -100}, {x: 0, y: 0}, {x: 0, y: 100}]}]\n  units:",
             ),
-            (
-                "deferred_melee_mode",
-                LAYOUT.replace(
-                    "units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]",
-                    "techs: {centurion: [melee_mode]}\n  units: [{name: centurion, index: 0, position: {x: 5, y: -65}}]",
-                ),
-            ),
-            (
-                "deferred_subterranean_blitz",
-                LAYOUT.replace(
-                    "units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]",
-                    "techs: {crawler: [subterranean_blitz]}\n  units: [{name: crawler, index: 0, position: {x: 0, y: -50}}]",
-                ),
-            ),
-            (
-                "deferred_stealth_cloak",
-                LAYOUT.replace(
-                    "units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]",
-                    "techs: {phantom_ray: [stealth_cloak]}\n  units: [{name: phantom_ray, index: 0, position: {x: 0, y: -50}}]",
-                ),
-            ),
-            (
-                "deferred_aerial_mode",
-                LAYOUT.replace(
-                    "units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]",
-                    "techs: {void_eye: [aerial_mode]}\n  units: [{name: void_eye, index: 0, position: {x: 0, y: -50}}]",
-                ),
-            ),
-            (
-                "deferred_land_cruiser",
-                LAYOUT.replace(
-                    "units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]",
-                    "techs: {wraith: [land_cruiser]}\n  units: [{name: wraith, index: 0, position: {x: 5, y: -65}}]",
-                ),
-            ),
-        ];
+        )];
 
         for (label, yaml) in cases {
             assert!(

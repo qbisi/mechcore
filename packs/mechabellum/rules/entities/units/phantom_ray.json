@@ -98,7 +98,6 @@
               "buff": {
                 "slug": "sticky_oil_slow",
                 "duration": 1,
-                "debuff": true,
                 "move_speed_rate": -0.55
               }
             },
@@ -111,7 +110,6 @@
               "buff": {
                 "slug": "sticky_oil_slow",
                 "duration": 1,
-                "debuff": true,
                 "move_speed_rate": -0.55
               }
             }
@@ -159,8 +157,22 @@
     },
     "stealth_cloak": {
       "supply": 150,
-      "deferred": true,
-      "init_order": "cloak"
+      "init_order": "cloak",
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.2,
+          "damage_rate": 0.2
+        },
+        {
+          "type": "behavior",
+          "template": "cloak",
+          "params": {
+            "enter_delay": 2.5,
+            "exit_delay": 1
+          }
+        }
+      ]
     },
     "sticky_oil_bomb": {
       "supply": 100,

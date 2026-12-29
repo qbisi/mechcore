@@ -9,10 +9,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::rules::SuperDeploymentConfig;
+use crate::{
+    data::{Channel, Entry, Index},
+    modifier::TECH_MODIFIER_SOURCE,
+    rules::{ExtraSkillConfig, SuperDeploymentConfig},
+};
 
 use super::{
-    ActorMap, NATIVE_LOGIC_DELTA_Q32, Q32_ONE, Simulation,
+    ActorMap, FightActorRef, NATIVE_LOGIC_DELTA_Q32, Q32_ONE, Simulation, SkillRef,
     math::{fpoint_greater_or_equal, q32_div, q32_raw_mul as q32_mul},
 };
 
@@ -37,6 +41,11 @@ pub(in crate::fight) struct SuperDeploymentSystem {
     teams: BTreeMap<u32, TeamTravel>,
     /// Fast membership table of currently travelling unit IDs.
     travelling: BTreeSet<u64>,
+    /// Extra skill slots withheld while a unit is travelling and installed on arrival.
+    pub(in crate::fight) deferred_extra_slots: BTreeMap<u64, (Vec<ExtraSkillConfig>, [i64; 2])>,
+    /// Technology targeting-rule overlays withheld while a unit is travelling
+    /// and restored upon arrival.
+    withheld: BTreeMap<u64, Vec<(Channel, Entry)>>,
 }
 
 impl SuperDeploymentSystem {
@@ -47,7 +56,7 @@ impl SuperDeploymentSystem {
         actors: &mut ActorMap,
         travel_time_rates: &BTreeMap<u32, i64>,
         config: SuperDeploymentConfig,
-    ) -> Self {
+    ) -> crate::Result<Self> {
         let mut system = Self::default();
         for actor in actors.values_mut() {
             if !actor.placement.travelling {
@@ -55,6 +64,24 @@ impl SuperDeploymentSystem {
             }
             let unit_id = actor.placement.unit_id;
             actor.searched_attack = false;
+            let withheld: Vec<(Channel, Entry)> = actor
+                .stats
+                .overlays
+                .channel(Channel::Skill)
+                .take_where(|entry| {
+                    entry.source == TECH_MODIFIER_SOURCE
+                        && matches!(
+                            entry.index,
+                            Index::RangeAgainst(_) | Index::ScoreOffsetFor(_)
+                        )
+                })
+                .into_iter()
+                .map(|entry| (Channel::Skill, entry))
+                .collect();
+            if !withheld.is_empty() {
+                actor.stats.refresh(&actor.rules)?;
+                system.withheld.insert(unit_id, withheld);
+            }
             let max_life_q32 = actor.stats.max_life() << 32;
             actor.life = q32_mul(max_life_q32, config.life_rate_q32) >> 32;
             let team = actor.placement.team;
@@ -76,7 +103,7 @@ impl SuperDeploymentSystem {
                 .push(unit_id);
             system.travelling.insert(unit_id);
         }
-        system
+        Ok(system)
     }
 
     /// Returns whether `unit_id` is still in deployment travel.
@@ -195,7 +222,7 @@ impl Simulation {
     }
 
     /// Activates RVO agents and exits travel for all arriving units on `team`.
-    fn finish_travel(&mut self, team: u32) -> crate::Result<()> {
+    pub(in crate::fight) fn finish_travel(&mut self, team: u32) -> crate::Result<()> {
         let units = std::mem::take(
             &mut self
                 .super_deployment
@@ -216,6 +243,7 @@ impl Simulation {
             self.rvo.new_agents.insert(unit_id);
             self.rvo.added_units.push(unit_id);
             self.exit_travel(unit_id);
+            self.activate_deferred_slots(unit_id)?;
             self.on_interceptor_unit_arrived(unit_id);
             self.on_shield_unit_arrived(unit_id);
             self.on_behaviors_unit_arrived(unit_id)?;
@@ -224,6 +252,51 @@ impl Simulation {
             self.on_spawner_unit_arrived(unit_id);
             let mut arrival_events = Vec::new();
             self.sync_unit_emp_state(unit_id, &mut arrival_events)?;
+        }
+        Ok(())
+    }
+
+    /// Installs any `deferred_on_travel` extra slots on `unit_id` in ascending
+    /// `(order, slot_id)` position and seeds their initial attack intervals.
+    fn activate_deferred_slots(&mut self, unit_id: u64) -> crate::Result<()> {
+        let Some((configs, air_toggles)) =
+            self.super_deployment.deferred_extra_slots.remove(&unit_id)
+        else {
+            return Ok(());
+        };
+        let mut added_indices = Vec::new();
+        {
+            let actor = self.actors.get_mut(&unit_id).expect("arriving unit exists");
+            let mut built_skills = Vec::new();
+            let built_runtimes =
+                super::build_deferred_extra_skills(actor, &configs, air_toggles, &mut built_skills);
+            let runtimes = self.extra_skills.entry(unit_id).or_default();
+            for (skill, runtime) in built_skills.into_iter().zip(built_runtimes) {
+                let insert_pos = runtimes
+                    .iter()
+                    .position(|existing| {
+                        (runtime.order, runtime.slot_id.as_str())
+                            < (existing.order, existing.slot_id.as_str())
+                    })
+                    .unwrap_or(runtimes.len());
+                actor.skills.extras.insert(insert_pos, skill);
+                runtimes.insert(insert_pos, runtime);
+                for prev in &mut added_indices {
+                    if *prev >= insert_pos {
+                        *prev += 1;
+                    }
+                }
+                added_indices.push(insert_pos);
+            }
+        }
+        let step = i64::try_from(self.step_now).unwrap_or(i64::MAX);
+        for index in added_indices {
+            let skill_ref = SkillRef::extra(FightActorRef::Unit(unit_id), index);
+            let interval = self.draw_attack_interval(skill_ref)?;
+            let skill = self.skill_mut(skill_ref);
+            skill.current_attack_interval = interval;
+            skill.attack_time_step = step;
+            skill.attack_time_anchor = step - i64::try_from(interval).unwrap_or(i64::MAX);
         }
         Ok(())
     }
@@ -256,12 +329,19 @@ impl Simulation {
         }
     }
 
-    /// Clears a unit's travelling state upon arrival, death, or fight end.
+    /// Clears a unit's travelling state upon arrival, death, or fight end,
+    /// restoring any withheld targeting-rule overlays.
     fn exit_travel(&mut self, unit_id: u64) {
         self.super_deployment.travelling.remove(&unit_id);
+        if let Some(withheld) = self.super_deployment.withheld.remove(&unit_id)
+            && let Some(actor) = self.actors.get_mut(&unit_id)
+        {
+            for (channel, entry) in withheld {
+                actor.stats.overlays.channel(channel).write(entry);
+            }
+            let _ = actor.stats.refresh(&actor.rules);
+        }
         let _ = self.on_squad_link_arrived(unit_id);
-        // Future hooks: restore withheld overlays (search-range),
-        // activate effect providers, and reapply EMP technology disable.
     }
 }
 

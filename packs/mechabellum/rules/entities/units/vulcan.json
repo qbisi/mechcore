@@ -224,7 +224,6 @@
               "buff": {
                 "slug": "sticky_oil_slow",
                 "duration": 1,
-                "debuff": true,
                 "move_speed_rate": -0.55
               }
             },
@@ -237,7 +236,6 @@
               "buff": {
                 "slug": "sticky_oil_slow",
                 "duration": 1,
-                "debuff": true,
                 "move_speed_rate": -0.55
               }
             }

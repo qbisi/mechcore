@@ -138,8 +138,9 @@ red:
     }
     assert!(observed_boosted, "brawler never entered engaged stance");
 
-    // Retract via fight-ending hook and assert bit-exact stat restoration.
+    // Retract via fight-ending + fight-end hooks and assert bit-exact stat restoration.
     sim.on_behaviors_fight_ending().unwrap();
+    sim.on_behaviors_fight_end().unwrap();
     assert_eq!(sim.actors[&brawler_id].stats.move_speed_q32(), base_speed);
     assert_eq!(
         sim.actors[&brawler_id]
@@ -198,6 +199,7 @@ fn make_emp_policy_tech(policy: BehaviorEmpPolicy) -> pack_rules::TechSpec {
             BehaviorMachineSpec {
                 initial: "idle".to_owned(),
                 emp_policy: policy,
+                start_phase: mechcore_modpack::BehaviorStartPhase::default(),
                 states,
                 transitions,
             },
@@ -313,6 +315,7 @@ fn conflicting_simultaneous_rvo_team_radius_overlays_fail_closed() {
             BehaviorMachineSpec {
                 initial: "spread".to_owned(),
                 emp_policy: BehaviorEmpPolicy::Suspend,
+                start_phase: mechcore_modpack::BehaviorStartPhase::default(),
                 states: std::collections::BTreeMap::from([(
                     "spread".to_owned(),
                     BehaviorStateSpec {
@@ -387,6 +390,7 @@ fn dynamic_max_life_overflow_fails_closed_without_panic() {
                     BehaviorMachineSpec {
                         initial: "idle".to_owned(),
                         emp_policy: BehaviorEmpPolicy::Suspend,
+                        start_phase: mechcore_modpack::BehaviorStartPhase::default(),
                         states: std::collections::BTreeMap::from([
                             ("idle".to_owned(), BehaviorStateSpec::default()),
                             (
@@ -465,6 +469,7 @@ fn state_transition_preserves_exact_hp_and_guards_track_held_lock_target() {
                     BehaviorMachineSpec {
                         initial: "stance_a".to_owned(),
                         emp_policy: BehaviorEmpPolicy::Suspend,
+                        start_phase: mechcore_modpack::BehaviorStartPhase::default(),
                         states: std::collections::BTreeMap::from([
                             ("stance_a".to_owned(), make_stance(1.0)),
                             ("stance_b".to_owned(), make_stance(2.0)),
@@ -575,6 +580,7 @@ fn charged_damage_reduction_fsm_depletes_same_tick_and_emp_preserves_charges() {
                     BehaviorMachineSpec {
                         initial: "charged".to_owned(),
                         emp_policy: BehaviorEmpPolicy::Suspend,
+                        start_phase: mechcore_modpack::BehaviorStartPhase::default(),
                         states: std::collections::BTreeMap::from([
                             (
                                 "charged".to_owned(),
@@ -710,6 +716,7 @@ fn hit_counter_spawn_shield_fsm_spawns_temporary_shield_on_linear_schedule() {
                     BehaviorMachineSpec {
                         initial: "charging".to_owned(),
                         emp_policy: BehaviorEmpPolicy::Suspend,
+                        start_phase: mechcore_modpack::BehaviorStartPhase::default(),
                         states: std::collections::BTreeMap::from([
                             (
                                 "charging".to_owned(),
@@ -864,6 +871,7 @@ fn behavior_spawn_shield_on_initial_enter_and_on_fight_ending_flushes_cleanly() 
                     BehaviorMachineSpec {
                         initial: "opening".to_owned(),
                         emp_policy: BehaviorEmpPolicy::Suspend,
+                        start_phase: mechcore_modpack::BehaviorStartPhase::default(),
                         states: std::collections::BTreeMap::from([
                             (
                                 "opening".to_owned(),
@@ -1445,8 +1453,9 @@ red:
         );
     }
 
-    // Fight ending retracts ScaledStatModifiers back to exact base damage.
+    // Fight end retracts ScaledStatModifiers back to exact base damage.
     sim.on_behaviors_fight_ending().unwrap();
+    sim.on_behaviors_fight_end().unwrap();
     for &b in &blues {
         assert_eq!(
             sim.actors[&b]
@@ -2196,4 +2205,617 @@ red:
     sim.on_behaviors_slot_reset(blue_id, crate::fight::SkillSlot::Main)
         .unwrap();
     assert_eq!(sim.actors[&blue_id].stats.splash_radius(), base_splash);
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn l3_track8a_cloak_travel_arrival_domain_transition_and_melee_primitives() {
+    use crate::data::{Channel, Correction, Entry, Index, OverlaySource};
+    use crate::rules::UnitDomain;
+
+    let mut pack = reference_pack().clone();
+    let rules = std::sync::Arc::make_mut(&mut pack.rules);
+
+    // 1. Cloak behavior testing `FromTravel` on `OnUnitJoined`, `Disappear` visibility,
+    //    and `OnSlotBlowCommitted` reset.
+    rules.units.get_mut("sniper").unwrap().technologies.insert(
+        "test_cloak".to_owned(),
+        pack_rules::TechSpec {
+            supply: 200,
+            emp_immune: false,
+            deferred: false,
+            init_order: None,
+            effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
+                serde_json::from_str(
+                    r#"{
+                        "initial": "uninit",
+                        "emp_policy": "explicit",
+                        "states": {
+                            "uninit": {},
+                            "none": {},
+                            "entering": {},
+                            "cloaked": {
+                                "overlays": [{"type": "visibility", "visibility": "disappear"}]
+                            }
+                        },
+                        "transitions": [
+                            {
+                                "from": "*",
+                                "on": "on_unit_joined",
+                                "guard": {"kind": "from_travel"},
+                                "actions": [{"kind": "set_timer", "slot": "primary", "value": 2.5}],
+                                "to": "none"
+                            },
+                            {
+                                "from": "*",
+                                "on": "on_unit_joined",
+                                "actions": [{"kind": "set_timer", "slot": "primary", "value": 0}],
+                                "to": "none"
+                            },
+                            {
+                                "from": "none",
+                                "on": "on_pre_step",
+                                "to": "entering"
+                            },
+                            {
+                                "from": "entering",
+                                "on": "on_pre_step",
+                                "guard": {"kind": "timer", "slot": "primary", "op": "ge", "value": 2.5, "after_step": true},
+                                "to": "cloaked"
+                            },
+                            {
+                                "from": "cloaked",
+                                "on": "on_slot_blow_committed",
+                                "to": "none"
+                            }
+                        ]
+                    }"#,
+                )
+                .unwrap(),
+            ))],
+        },
+    );
+
+    // 2. Domain-transition + timer + body-toggle + restore-life + motion-stop behavior.
+    let brawler_spec = rules.units.get_mut("brawler").unwrap();
+    brawler_spec.has_body = true;
+    brawler_spec.technologies.insert(
+        "test_flight_and_stance".to_owned(),
+        pack_rules::TechSpec {
+            supply: 150,
+            emp_immune: false,
+            deferred: false,
+            init_order: None,
+            effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
+                serde_json::from_str(
+                    r#"{
+                        "initial": "idle",
+                        "start_phase": "early",
+                        "emp_policy": "explicit",
+                        "states": {
+                            "idle": {},
+                            "stopped_phase": {
+                                "overlays": [{"type": "motion_stop"}]
+                            },
+                            "restored": {}
+                        },
+                        "transitions": [
+                            {
+                                "from": "idle",
+                                "on": "on_fight_start",
+                                "actions": [
+                                    {"kind": "set_physical_domain", "domain": "opposite"},
+                                    {"kind": "set_modifier_domain", "domain": "opposite"},
+                                    {"kind": "schedule_timer", "delay": 0.1}
+                                ],
+                                "to": "stopped_phase"
+                            },
+                            {
+                                "from": "stopped_phase",
+                                "on": "on_timer_fired",
+                                "guard": {"kind": "domain_is", "domain": "opposite"},
+                                "actions": [
+                                    {"kind": "set_body_enabled", "enabled": false},
+                                    {"kind": "enter_motion_idle"}
+                                ],
+                                "to": "restored"
+                            },
+                            {
+                                "from": "restored",
+                                "on": "on_slot_cycle_completed",
+                                "actions": [
+                                    {"kind": "restore_life", "max_life_rate": 0.5, "ignore_disable": true}
+                                ],
+                                "to": "restored"
+                            },
+                            {
+                                "from": "*",
+                                "on": "on_fight_end",
+                                "actions": [
+                                    {"kind": "cancel_timers"},
+                                    {"kind": "set_body_enabled", "enabled": true},
+                                    {"kind": "set_physical_domain", "domain": "base"}
+                                ],
+                                "to": "idle"
+                            }
+                        ]
+                    }"#,
+                )
+                .unwrap(),
+            ))],
+        },
+    );
+
+    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
+    let yaml = br"kind: layout
+round: 2
+seed: 42
+blue:
+  techs:
+    sniper: [test_cloak]
+    brawler: [test_flight_and_stance]
+  units:
+    - {name: sniper, index: 0, position: {x: -320, y: 120}, travelling: true}
+    - {name: brawler, index: 1, position: {x: 5, y: -145}}
+red:
+  units: [{name: guardian, index: 0, position: {x: 0, y: -100}}]
+";
+    let mut sim = build_sim(&catalog, yaml);
+    let sniper_id = sim
+        .actors
+        .values()
+        .find(|a| a.placement.type_name == "sniper")
+        .unwrap()
+        .placement
+        .unit_id;
+    let brawler_id = sim
+        .actors
+        .values()
+        .find(|a| a.placement.type_name == "brawler")
+        .unwrap()
+        .placement
+        .unit_id;
+
+    // Early start phase switched brawler to Air and set Stopped before S(0).
+    assert_eq!(sim.actors[&brawler_id].domain, UnitDomain::Air);
+    assert!(sim.actors[&brawler_id].has_body());
+    assert_eq!(
+        sim.actors[&brawler_id].motion.state,
+        crate::fight::MotionState::Stopped
+    );
+
+    // Inject a domain-conditional modifier correction and verify `set_modifier_domain` toggles it.
+    let air_bonus = Entry {
+        index: Index::AttackDamage,
+        source: OverlaySource::Module("TestDomainSpec"),
+        correction: Correction::Value(250),
+    };
+    sim.behaviors.domain_state.insert(
+        brawler_id,
+        (
+            UnitDomain::Air,
+            vec![(UnitDomain::Air, Channel::Skill, air_bonus)],
+        ),
+    );
+    let actor = sim.actors.get_mut(&brawler_id).unwrap();
+    actor
+        .stats
+        .overlays
+        .channel(Channel::Skill)
+        .write(air_bonus);
+    actor.stats.refresh(&actor.rules).unwrap();
+    let dmg_air = sim.actors[&brawler_id]
+        .stats
+        .attack_damage_against(UnitDomain::Ground);
+    sim.set_behavior_modifier_domain(brawler_id, mechcore_modpack::BehaviorDomainRef::Base)
+        .unwrap();
+    let dmg_ground = sim.actors[&brawler_id]
+        .stats
+        .attack_damage_against(UnitDomain::Ground);
+    assert!(dmg_air > dmg_ground);
+
+    // Fire the 0.1s (2-tick) timer -> disables body rotation and exits Stopped to Idle.
+    sim.step_now = 2;
+    sim.update_timers(2, &mut Vec::new()).unwrap();
+    assert!(!sim.actors[&brawler_id].has_body());
+    assert_eq!(
+        sim.actors[&brawler_id].motion.state,
+        crate::fight::MotionState::Idle
+    );
+
+    // Reduce brawler life and complete a slot cycle -> restores 50% life via `restore_life`.
+    let max_life = sim.actors[&brawler_id].stats.max_life();
+    sim.actors.get_mut(&brawler_id).unwrap().life = 10;
+    let main_ref = crate::fight::SkillRef::main(crate::fight::FightActorRef::Unit(brawler_id));
+    sim.skill_mut(main_ref).perform_count = 1;
+    let mut events = Vec::new();
+    sim.notify_slot_cycle_completed(main_ref, 0, &mut events)
+        .unwrap();
+    assert_eq!(sim.actors[&brawler_id].life, 10 + max_life / 2);
+
+    // Travelling sniper arrives via `finish_travel` -> receives `on_unit_joined` with `from_travel: true`
+    // and preloads 2.5s timer, so two pre-steps (`none -> entering -> cloaked`) enter `Visibility::Disappear`.
+    sim.finish_travel(0).unwrap();
+    sim.step_pre_step_behaviors().unwrap();
+    sim.step_pre_step_behaviors().unwrap();
+    assert_eq!(
+        sim.actors[&sniper_id].visibility,
+        mechcore_mcfr::Visibility::Disappear
+    );
+    // Attack blow resets cloak back to `Normal`.
+    sim.on_behaviors_slot_blow_committed(sniper_id, crate::fight::SkillSlot::Main)
+        .unwrap();
+    assert_eq!(
+        sim.actors[&sniper_id].visibility,
+        mechcore_mcfr::Visibility::Normal
+    );
+
+    // Fight end runs `OnFightEnd` and reverts brawler physical domain back to `Ground` and body enabled.
+    sim.on_behaviors_fight_end().unwrap();
+    assert_eq!(sim.actors[&brawler_id].domain, UnitDomain::Ground);
+    assert!(sim.actors[&brawler_id].has_body());
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn l3_track8a_review_regressions_emp_timers_arrival_motion_stop_and_domain_cancel() {
+    let mut pack = reference_pack().clone();
+    let rules = std::sync::Arc::make_mut(&mut pack.rules);
+
+    // 1. Suspend timer + MotionStop retraction on state exit & EMP suspend.
+    rules
+        .units
+        .get_mut("guardian")
+        .unwrap()
+        .technologies
+        .insert(
+            "suspend_timer_and_stop".to_owned(),
+            pack_rules::TechSpec {
+                supply: 100,
+                emp_immune: false,
+                deferred: false,
+                init_order: None,
+                effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
+                    serde_json::from_str(
+                        r#"{
+                        "initial": "stopped",
+                        "emp_policy": "suspend",
+                        "states": {
+                            "stopped": {"overlays": [{"type": "motion_stop"}]},
+                            "released": {}
+                        },
+                        "transitions": [
+                            {
+                                "from": "stopped",
+                                "on": "on_fight_start",
+                                "actions": [{"kind": "schedule_timer", "delay": 0.1}],
+                                "to": "stopped"
+                            },
+                            {
+                                "from": "stopped",
+                                "on": "on_timer_fired",
+                                "to": "released"
+                            }
+                        ]
+                    }"#,
+                    )
+                    .unwrap(),
+                ))],
+            },
+        );
+
+    // 2. Reset policy cancels pending timer on EMP disable.
+    rules
+        .units
+        .get_mut("guardian")
+        .unwrap()
+        .technologies
+        .insert(
+            "reset_cancels_timer".to_owned(),
+            pack_rules::TechSpec {
+                supply: 100,
+                emp_immune: false,
+                deferred: false,
+                init_order: None,
+                effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
+                    serde_json::from_str(
+                        r#"{
+                        "initial": "arming",
+                        "emp_policy": "reset",
+                        "states": {
+                            "arming": {},
+                            "fired": {"overlays": [{"type": "visibility", "visibility": "stealth"}]}
+                        },
+                        "transitions": [
+                            {
+                                "from": "arming",
+                                "on": "on_fight_start",
+                                "actions": [{"kind": "schedule_timer", "delay": 0.1}],
+                                "to": "arming"
+                            },
+                            {
+                                "from": "arming",
+                                "on": "on_timer_fired",
+                                "to": "fired"
+                            }
+                        ]
+                    }"#,
+                    )
+                    .unwrap(),
+                ))],
+            },
+        );
+
+    // 3. Domain transition cancels pending_base when EMP ends early.
+    let domain_tpl: mechcore_modpack::BehaviorTemplateSpec = serde_json::from_str(
+        r#"{
+            "params": {"landing_duration": "seconds"},
+            "initial": "idle",
+            "start_phase": "early",
+            "emp_policy": "explicit",
+            "states": {"idle": {}, "pending_base": {}, "pending_opposite": {}},
+            "transitions": [
+                {"from": "*", "on": "on_fight_start", "actions": [{"kind": "set_physical_domain", "domain": "opposite"}], "to": "idle"},
+                {"from": "*", "on": "on_emp_disabled", "guard": {"kind": "domain_is", "domain": "opposite"}, "actions": [{"kind": "schedule_timer", "delay": {"param": "landing_duration"}, "allow_dead": true}], "to": "pending_base"},
+                {"from": "pending_base", "on": "on_emp_enabled", "actions": [{"kind": "cancel_timers"}], "to": "idle"},
+                {"from": "*", "on": "on_emp_enabled", "guard": {"kind": "domain_is", "domain": "base"}, "actions": [{"kind": "set_physical_domain", "domain": "opposite"}, {"kind": "schedule_timer", "delay": {"param": "landing_duration"}, "allow_dead": true}], "to": "pending_opposite"},
+                {"from": "pending_base", "on": "on_timer_fired", "actions": [{"kind": "set_physical_domain", "domain": "base"}], "to": "idle"},
+                {"from": "pending_opposite", "on": "on_timer_fired", "actions": [{"kind": "set_physical_domain", "domain": "opposite"}], "to": "idle"}
+            ]
+        }"#,
+    )
+    .expect("parse domain_transition template");
+    rules
+        .behaviors
+        .insert("domain_transition".to_owned(), domain_tpl);
+    rules.units.get_mut("brawler").unwrap().technologies.insert(
+        "test_domain_toggle".to_owned(),
+        pack_rules::TechSpec {
+            supply: 100,
+            emp_immune: false,
+            deferred: false,
+            init_order: None,
+            effects: vec![pack_rules::Effect::Behavior(
+                serde_json::from_str(
+                    r#"{"template": "domain_transition", "params": {"landing_duration": 0.5}}"#,
+                )
+                .unwrap(),
+            )],
+        },
+    );
+
+    // 4. Equipment (already active on travelling unit) receives OnUnitJoined { from_travel: true }.
+    rules.equipments.insert(
+        "travel_arrival_equip".to_owned(),
+        pack_rules::EquipmentSpec {
+            filter: None,
+            card: None,
+            deferred: false,
+            effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
+                serde_json::from_str(
+                    r#"{
+                        "initial": "waiting",
+                        "states": {
+                            "waiting": {},
+                            "arrived": {"overlays": [{"type": "visibility", "visibility": "disappear"}]}
+                        },
+                        "transitions": [
+                            {
+                                "from": "waiting",
+                                "on": "on_unit_joined",
+                                "guard": {"kind": "from_travel"},
+                                "to": "arrived"
+                            }
+                        ]
+                    }"#,
+                )
+                .unwrap(),
+            ))],
+        },
+    );
+
+    // 5. Surviving air-dropped support unit still receives OnDamaged from landing self-damage.
+    rules.units.get_mut("guardian").unwrap().technologies.insert(
+        "airdrop_on_damaged".to_owned(),
+        pack_rules::TechSpec {
+            supply: 100,
+            emp_immune: false,
+            deferred: false,
+            init_order: None,
+            effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
+                serde_json::from_str(
+                    r#"{
+                        "initial": "fresh",
+                        "states": {
+                            "fresh": {},
+                            "triggered": {"overlays": [{"type": "visibility", "visibility": "stealth"}]}
+                        },
+                        "transitions": [
+                            {"from": "fresh", "on": "on_damaged", "to": "triggered"}
+                        ]
+                    }"#,
+                )
+                .unwrap(),
+            ))],
+        },
+    );
+    rules.powers.insert(
+        "test_airdrop".to_owned(),
+        pack_rules::PowerSpec {
+            cooldown: pack_rules::PowerCooldownSpec {
+                initial: 0,
+                spent: 2,
+            },
+            card: None,
+            deployment: Some(pack_rules::BattleSkillDeploymentSpec {
+                positions: 1,
+                shape: pack_rules::BattleSkillShapeSpec::Circle { radius: 25 },
+                map_rule: pack_rules::BattleSkillMapRuleSpec::Overlap,
+                tower_exclusion_radius: None,
+            }),
+            effect: pack_rules::PowerEffectSpec::Support {
+                unit: "guardian".to_owned(),
+                max_count: 1,
+                per_time: 1,
+                appear: "airdrop".to_owned(),
+                start_time: 0.2,
+                move_speed: 0.0,
+                move_time: 0.0,
+                create_interval: 0.0,
+            },
+        },
+    );
+
+    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
+    let yaml = br"kind: layout
+round: 2
+seed: 42
+blue:
+  techs:
+    guardian: [suspend_timer_and_stop, reset_cancels_timer]
+    brawler: [test_domain_toggle]
+  units:
+    - {name: guardian, index: 0, position: {x: -60, y: -150}}
+    - {name: brawler, index: 1, position: {x: 5, y: -145}}
+    - {name: sniper, index: 2, position: {x: -320, y: 120}, travelling: true, equipments: [travel_arrival_equip]}
+red:
+  units: [{name: trooper, index: 0, position: {x: 5, y: -100}}]
+";
+    let mut sim = build_sim(&catalog, yaml);
+    let guardian_id = sim
+        .actors
+        .values()
+        .find(|a| a.placement.team == 0 && a.placement.type_name == "guardian")
+        .unwrap()
+        .placement
+        .unit_id;
+    let brawler_id = sim
+        .actors
+        .values()
+        .find(|a| a.placement.type_name == "brawler")
+        .unwrap()
+        .placement
+        .unit_id;
+    let sniper_id = sim
+        .actors
+        .values()
+        .find(|a| a.placement.type_name == "sniper")
+        .unwrap()
+        .placement
+        .unit_id;
+
+    // Guardian starts stopped by MotionStop overlay.
+    assert_eq!(
+        sim.actors[&guardian_id].motion.state,
+        crate::fight::MotionState::Stopped
+    );
+    // EMP disables guardian before timer (due step 2) expires:
+    // - MotionStop retracts to Idle,
+    // - Suspend timer stays pending across due step 2,
+    // - Reset timer is cancelled.
+    sim.set_tech_disabled(guardian_id, true).unwrap();
+    assert_eq!(
+        sim.actors[&guardian_id].motion.state,
+        crate::fight::MotionState::Idle
+    );
+    sim.step_now = 2;
+    sim.update_timers(2, &mut Vec::new()).unwrap();
+    assert_eq!(
+        sim.actors[&guardian_id].visibility,
+        mechcore_mcfr::Visibility::Normal
+    );
+    // Lift EMP: Suspend overlay reapplies Stopped, then on next timer tick the preserved
+    // timer fires and transitions `stopped -> released` (retracting MotionStop back to Idle).
+    // Reset timer was cancelled so visibility stays Normal.
+    sim.set_tech_disabled(guardian_id, false).unwrap();
+    assert_eq!(
+        sim.actors[&guardian_id].motion.state,
+        crate::fight::MotionState::Stopped
+    );
+    sim.step_now = 3;
+    sim.update_timers(3, &mut Vec::new()).unwrap();
+    assert_eq!(
+        sim.actors[&guardian_id].motion.state,
+        crate::fight::MotionState::Idle
+    );
+    assert_eq!(
+        sim.actors[&guardian_id].visibility,
+        mechcore_mcfr::Visibility::Normal
+    );
+
+    // Brawler enters Air via domain_transition. EMP starts pending_base (0.5s = 10 ticks),
+    // then EMP lifts early at step 5 -> pending_base timer is cancelled so step 20 stays Air!
+    assert_eq!(sim.actors[&brawler_id].domain, UnitDomain::Air);
+    sim.step_now = 3;
+    sim.set_tech_disabled(brawler_id, true).unwrap();
+    sim.step_now = 5;
+    sim.set_tech_disabled(brawler_id, false).unwrap();
+    sim.step_now = 20;
+    sim.update_timers(20, &mut Vec::new()).unwrap();
+    assert_eq!(sim.actors[&brawler_id].domain, UnitDomain::Air);
+
+    // Travelling sniper with equipment behavior receives `on_unit_joined { from_travel: true }`.
+    assert_eq!(
+        sim.actors[&sniper_id].visibility,
+        mechcore_mcfr::Visibility::Normal
+    );
+    sim.finish_travel(0).unwrap();
+    assert_eq!(
+        sim.actors[&sniper_id].visibility,
+        mechcore_mcfr::Visibility::Disappear
+    );
+
+    // Air-dropped guardian lands directly on red troopers (blue (-5, 100) == red (5, -100)),
+    // survives its own landing self-damage, and triggers `on_damaged` -> Stealth.
+    let drop_yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs:
+    guardian: [airdrop_on_damaged]
+  battle_skills:
+    - {name: test_airdrop, positions: [{x: -5, y: 100}]}
+  units:
+    - {name: sniper, index: 0, position: {x: -200, y: -150}}
+red:
+  units:
+    - {name: trooper, index: 0, position: {x: 5, y: -100}}
+";
+    let parsed_drop = catalog.document.parse_layout_yaml(drop_yaml).unwrap();
+    let rec = crate::simulate(
+        &catalog,
+        &parsed_drop,
+        crate::Record::Memory,
+        &crate::SimulationOptions::default().with_seed(Some(42)),
+    )
+    .unwrap()
+    .recording
+    .unwrap();
+    let summon_id = {
+        use mechcore_mcfr::Recording;
+        rec.identities()
+            .units
+            .iter()
+            .find(|u| matches!(u.origin, mechcore_mcfr::UnitOrigin::Summon { .. }))
+            .expect("air-dropped guardian summon identity must exist")
+            .unit_id
+    };
+    let first_tick_state = {
+        use mechcore_mcfr::Recording;
+        (0..=rec.terminal_tick())
+            .find_map(|tick| {
+                rec.state(tick).ok().and_then(|s| {
+                    s.live_units
+                        .iter()
+                        .find(|u| u.unit_id == summon_id)
+                        .cloned()
+                })
+            })
+            .expect("air-dropped guardian must survive landing")
+    };
+    assert!(first_tick_state.life.current < first_tick_state.life.maximum);
+    assert_eq!(
+        first_tick_state.visibility,
+        mechcore_mcfr::Visibility::Stealth
+    );
 }

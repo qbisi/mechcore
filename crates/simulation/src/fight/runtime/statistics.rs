@@ -160,7 +160,11 @@ impl Simulation {
             return Ok(());
         }
         self.count_experience(source, source_team, target, stroke.killed)?;
-        // Future hook: post-damage behavior listeners.
+        if stroke.actual > 0
+            && let FightActorRef::Unit(id) = target
+        {
+            self.on_behaviors_unit_damaged(id)?;
+        }
         let narrow =
             |value: i64| i32::try_from(value).map_err(|_| Error::new("a counted hit exceeds i32"));
         if let Some(key) = source.and_then(|source| self.recorder(source)) {

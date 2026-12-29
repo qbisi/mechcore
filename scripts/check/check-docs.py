@@ -431,7 +431,14 @@ def _check_modpack_v2(
         if not beh_dir.is_dir():
             fail(f"{pack_rel}/{rules_rel}/behaviors: expected directory")
         else:
-            allowed_keys = {"params", "initial", "emp_policy", "states", "transitions"}
+            allowed_keys = {
+                "params",
+                "initial",
+                "emp_policy",
+                "start_phase",
+                "states",
+                "transitions",
+            }
             allowed_param_types = {
                 "meters",
                 "seconds",
@@ -441,6 +448,7 @@ def _check_modpack_v2(
                 "boolean",
             }
             allowed_emp_policies = {"suspend", "reset", "explicit"}
+            allowed_start_phases = {"early", "post_presearch"}
             for bf in sorted(beh_dir.glob("*.json")):
                 label = f"{pack_rel}/{rules_rel}/behaviors/{bf.name}"
                 if not SLUG_RE.fullmatch(bf.stem):
@@ -467,6 +475,9 @@ def _check_modpack_v2(
                 emp_policy = b_obj.get("emp_policy", "suspend")
                 if emp_policy not in allowed_emp_policies:
                     fail(f"{label}: invalid emp_policy {emp_policy!r}")
+                start_phase = b_obj.get("start_phase", "post_presearch")
+                if start_phase not in allowed_start_phases:
+                    fail(f"{label}: invalid start_phase {start_phase!r}")
                 states = b_obj.get("states")
                 if not isinstance(states, dict) or not states:
                     fail(f"{label}: states must be a non-empty JSON object")

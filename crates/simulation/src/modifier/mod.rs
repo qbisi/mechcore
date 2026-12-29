@@ -68,6 +68,8 @@ pub(crate) enum EmpSingleSourceKind {
 /// an atomic source when EMP disables or re-enables a unit's technologies.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct EmpTechSource {
+    pub(crate) source_id: i32,
+    pub(crate) changes_domain: bool,
     pub(crate) corrections: Vec<(Channel, Entry)>,
     pub(crate) inverse_air_extra_skills: bool,
     pub(crate) superseded_if: Option<EmpSingleSourceKind>,
@@ -427,6 +429,64 @@ impl ModifierTable {
         Ok(())
     }
 
+    /// Evaluates domain-conditional specialist / chain-upgrade corrections for
+    /// `rules` at `level`, pairing each entry with the [`crate::rules::UnitDomain`]
+    /// in which it applies (specialists matching both domains or neither are
+    /// omitted). Used when a domain-transition behavior switches a unit's
+    /// modifier domain between `Ground` and `Air`.
+    pub(crate) fn specialist_domain_corrections(
+        &self,
+        specialist_ids: &[i32],
+        rules: &UnitConfig,
+        level: i64,
+    ) -> Result<Vec<(crate::rules::UnitDomain, Channel, Entry)>> {
+        let base_category = rules.category();
+        let mut written = Vec::new();
+        for &specialist_id in specialist_ids {
+            let Some(entry) = self.specialists.get(&specialist_id) else {
+                return Err(Error::new(format!(
+                    "specialist {specialist_id} is not defined in the loaded catalog"
+                )));
+            };
+            let body = entry.outcome.as_ref().map_err(Error::new)?;
+            let Some(filter) = entry.filter.as_ref() else {
+                continue;
+            };
+            if body.unit_modifiers.is_empty() || !filter.by_domain() {
+                continue;
+            }
+            let reaches = |ground: bool| {
+                let category = mechcore_modpack::Category {
+                    ground,
+                    ..base_category
+                };
+                filter.matches(&category)
+            };
+            let domain = match (reaches(true), reaches(false)) {
+                (true, false) => crate::rules::UnitDomain::Ground,
+                (false, true) => crate::rules::UnitDomain::Air,
+                _ => continue,
+            };
+            let mut raw = Vec::new();
+            let mut ignored_exp = ExperienceRate::default();
+            for modifier in &body.unit_modifiers {
+                modifier.evaluate(level, &mut raw, &mut ignored_exp);
+            }
+            written.extend(raw.into_iter().map(|(channel, index, correction)| {
+                (
+                    domain,
+                    channel,
+                    Entry {
+                        index,
+                        source: MODIFIER_SOURCE.into(),
+                        correction,
+                    },
+                )
+            }));
+        }
+        Ok(written)
+    }
+
     /// Evaluates researched technologies belonging to `unit_slug` at `level`,
     /// appending overlay entries, reactive damage rules, squad links, unit
     /// interceptors, combat behaviors, updating `unit_exp_rate`, and populating
@@ -559,7 +619,10 @@ impl ModifierTable {
                 } else {
                     None
                 };
+                let changes_domain = body.behaviors.iter().any(|(_, m)| m.changes_domain());
                 emp_tech_sources.push(EmpTechSource {
+                    source_id: tech_id,
+                    changes_domain,
                     corrections: entries.clone(),
                     inverse_air_extra_skills,
                     superseded_if,

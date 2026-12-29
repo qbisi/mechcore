@@ -80,10 +80,6 @@ impl Simulation {
         skill.fire_round();
         skill.attack_count += 1;
         skill.total_attack_count += 1;
-        if let FightActorRef::Unit(actor_id) = skill_ref.owner {
-            self.on_behaviors_slot_blow_committed(actor_id, skill_ref.slot)?;
-        }
-        let skill = self.skill_mut(skill_ref);
         skill.attacking_unfinished = backswing_steps == 0;
         skill.set_backswing_finish_step(
             (backswing_steps > 0).then(|| pending.step.saturating_add(backswing_steps)),
@@ -154,8 +150,25 @@ impl Simulation {
             }
             SkillKind::Support => {}
         }
+        if !matches!(kind, SkillKind::Projectile | SkillKind::Sweep) {
+            self.perform_skill_attack(skill_ref, 0)?;
+        }
         self.finish_attacking(skill_ref);
         Ok(false)
+    }
+
+    /// Notifies L3 behavior attack listeners after each committed attack effect
+    /// (per burst projectile release, upon sweep completion, or at non-projectile/
+    /// non-sweep blow release).
+    pub(in crate::fight) fn perform_skill_attack(
+        &mut self,
+        skill_ref: SkillRef,
+        _slot: usize,
+    ) -> Result<()> {
+        if let FightActorRef::Unit(actor_id) = skill_ref.owner {
+            self.on_behaviors_slot_blow_committed(actor_id, skill_ref.slot)?;
+        }
+        Ok(())
     }
 
     /// Marks a zero-backswing blow cycle finished once its performer completes
@@ -909,7 +922,9 @@ impl Simulation {
                 pending.target = target.id();
                 pending.targetless = false;
             } else {
-                return self.release_targetless(skill_ref, pending, events);
+                self.release_targetless(skill_ref, pending, events)?;
+                self.perform_skill_attack(skill_ref, pending.skill_slot)?;
+                return Ok(());
             }
         }
         let target = match pending.target_kind {
@@ -964,6 +979,7 @@ impl Simulation {
                 {
                     self.on_siege_unit_attacked(unit_id);
                 }
+                self.perform_skill_attack(skill_ref, pending.skill_slot)?;
                 Ok(())
             }
             ObjectKind::Building => {
@@ -1004,6 +1020,7 @@ impl Simulation {
                 {
                     self.on_siege_unit_attacked(unit_id);
                 }
+                self.perform_skill_attack(skill_ref, pending.skill_slot)?;
                 Ok(())
             }
             ObjectKind::Projectile

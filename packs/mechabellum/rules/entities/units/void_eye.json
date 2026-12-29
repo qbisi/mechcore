@@ -100,8 +100,25 @@
   "technologies": {
     "aerial_mode": {
       "supply": 150,
-      "deferred": true,
-      "init_order": "domain_transition"
+      "init_order": "domain_transition",
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "move_speed_add": 3,
+          "attack_range_add": -15
+        },
+        {
+          "type": "targeting_rule",
+          "toggle_air_attack": true
+        },
+        {
+          "type": "behavior",
+          "template": "domain_transition",
+          "params": {
+            "landing_duration": 1
+          }
+        }
+      ]
     },
     "charged_shot": {
       "supply": 100,

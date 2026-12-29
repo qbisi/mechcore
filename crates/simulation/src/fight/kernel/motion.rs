@@ -76,6 +76,7 @@ impl RvoState {
 /// Per-unit motion controller state: current motion phase, RVO request/solver
 /// buffers, movement-ability transition target, and obstacle pathfinding.
 #[derive(Debug, Clone)]
+#[allow(clippy::struct_excessive_bools)]
 pub(in crate::fight) struct Motion {
     pub(in crate::fight) rvo_tree_x_q32: i64,
     pub(in crate::fight) rvo_tree_z_q32: i64,
@@ -96,6 +97,10 @@ pub(in crate::fight) struct Motion {
     /// Target state of an active movement-ability transition.
     pub(in crate::fight) transition_to: Option<MotionState>,
     pub(in crate::fight) attack_hold_fire: bool,
+    /// When `true`, independent turret/body rotation is disabled (`SetBodyEnabled(false)`).
+    pub(in crate::fight) body_disabled: bool,
+    /// Whether this unit has executed at least one movement-distance sample step.
+    pub(in crate::fight) moved_mark_set: bool,
     /// Optional obstacle-bypass pathfinding state for this unit.
     pub(in crate::fight) path_finding: Option<path_finding::PathFinding>,
 }
@@ -1771,10 +1776,14 @@ impl Simulation {
         if solve_due {
             self.record_unit_moved_distance(actor_id);
         }
-        self.actors
+        let actor = self
+            .actors
             .get_mut(&actor_id)
-            .expect("actor identity is stable")
-            .move_to(x_q32, z_q32, solve_due);
+            .expect("actor identity is stable");
+        if solve_due {
+            actor.motion.moved_mark_set = true;
+        }
+        actor.move_to(x_q32, z_q32, solve_due);
     }
 
     /// Returns whether this tick precedes the 4-tick RVO solve boundary

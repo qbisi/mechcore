@@ -21,14 +21,16 @@ pub use assets::{
     MAX_ASSET_FILE_BYTES,
 };
 pub use behaviors::{
-    BehaviorActionSpec, BehaviorCollapseReason, BehaviorDamageBasis, BehaviorEffect,
-    BehaviorEmpPolicy, BehaviorGuardSpec, BehaviorHook, BehaviorMachineSpec, BehaviorOverlaySpec,
-    BehaviorOwnerKey, BehaviorParamType, BehaviorParamValue, BehaviorPreemptKind, BehaviorSet,
-    BehaviorStatOverlaySpec, BehaviorStateSpec, BehaviorTemplateRef, BehaviorTemplateSpec,
-    BehaviorTimerSlot, BehaviorTransitionSpec, BehaviorVisibility, CompareOp, CompiledBehavior,
-    CompiledBehaviorAction, CompiledBehaviorBuff, CompiledBehaviorOverlay, CompiledBehaviorSet,
-    CompiledBehaviorStatOverlay, CompiledBehaviorState, CompiledBehaviorTransition, CompiledGuard,
-    CompiledTransitionFrom, ParamRef, ParamSlot,
+    BehaviorActionSpec, BehaviorCollapseReason, BehaviorDamageBasis, BehaviorDistanceMetric,
+    BehaviorDomainRef, BehaviorEffect, BehaviorEmpPolicy, BehaviorGuardSpec, BehaviorHook,
+    BehaviorMachineSpec, BehaviorOverlaySpec, BehaviorOwnerKey, BehaviorParamType,
+    BehaviorParamValue, BehaviorPreemptKind, BehaviorSet, BehaviorStartPhase,
+    BehaviorStatOverlaySpec, BehaviorStateSpec, BehaviorTargetRef, BehaviorTemplateRef,
+    BehaviorTemplateSpec, BehaviorTimerSlot, BehaviorTransitionSpec, BehaviorVisibility, CompareOp,
+    CompiledBehavior, CompiledBehaviorAction, CompiledBehaviorBuff, CompiledBehaviorOverlay,
+    CompiledBehaviorSet, CompiledBehaviorStatOverlay, CompiledBehaviorState,
+    CompiledBehaviorTransition, CompiledDistanceRhs, CompiledGuard, CompiledTransitionFrom,
+    ParamRef, ParamSlot,
 };
 pub use pack::{ModPack, PackKind, PackManifest, compute_fingerprint};
 #[cfg(feature = "archive")]

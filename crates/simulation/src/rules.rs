@@ -556,6 +556,7 @@ pub(crate) struct ExtraSkillConfig {
     pub(crate) order: i32,
     pub(crate) tech_id: Option<i32>,
     pub(crate) emp_immune: bool,
+    pub(crate) deferred_on_travel: bool,
     /// `DamageReduceRateBase` entries contributed by the owning technology,
     /// retained by an EMP-disabled skill while finishing an in-flight attack.
     pub(crate) tech_damage_reduce_rate_base: Vec<crate::data::Entry>,
@@ -574,13 +575,13 @@ pub(crate) fn compile_extra_skill_slot(
     emp_immune: bool,
 ) -> std::result::Result<ExtraSkillConfig, String> {
     let ctx = format!("unit {unit_slug:?} extra skill slot {slot_id:?}");
-    if slot.deferred_on_travel {
-        return Err(format!(
-            "{ctx}: deferred_on_travel is not enabled in this simulator stage"
-        ));
-    }
     match &slot.scheduling {
         sk::SlotScheduling::JoinGroup { target_slot } => {
+            if slot.deferred_on_travel {
+                return Err(format!(
+                    "{ctx}: join_group slot does not support deferred_on_travel"
+                ));
+            }
             if slot.initial_state != sk::SlotInitialState::Active {
                 return Err(format!(
                     "{ctx}: join_group slot requires initial_state \"active\""
@@ -615,6 +616,7 @@ pub(crate) fn compile_extra_skill_slot(
                 order: slot.order,
                 tech_id,
                 emp_immune,
+                deferred_on_travel: false,
                 tech_damage_reduce_rate_base: Vec::new(),
                 kind: CompiledSlotKind::JoinMainGroup {
                     indices: slot.topology.indices.clone(),
@@ -688,6 +690,7 @@ pub(crate) fn compile_extra_skill_slot(
                 order: slot.order,
                 tech_id,
                 emp_immune,
+                deferred_on_travel: slot.deferred_on_travel,
                 tech_damage_reduce_rate_base: Vec::new(),
                 kind: CompiledSlotKind::Extra(Box::new(CompiledExtraSlot {
                     initial_state: slot.initial_state,

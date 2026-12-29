@@ -541,7 +541,9 @@ red:
         .stats
         .attack_range_against(crate::rules::UnitDomain::Ground);
 
-    // Simulate 11 metres of displacement (2 full 5m stacks) and step 2 ticks (0.1s).
+    // First movement sample establishes the baseline mark without accumulating displacement;
+    // then 11 metres of displacement (2 full 5m stacks) over 2 ticks (0.1s) yields 2 stacks.
+    sim.record_unit_moved_distance(blue_id);
     sim.actors.get_mut(&blue_id).unwrap().z_q32 += 11_i64 << 32;
     sim.record_unit_moved_distance(blue_id);
     for _ in 0..2 {
@@ -1136,7 +1138,9 @@ red:
     assert_eq!(sim.actors[&blue_id].buffs.len(), 1);
     assert!(sim.buffs.move_trackers.contains_key(&blue_id));
 
-    // Move the non-owner recipient 11m and tick 0.1s (2 ticks) -> 2 stacks (-4m range).
+    // First sample sets the initial position mark; then move the non-owner recipient 11m
+    // and tick 0.1s (2 ticks) -> 2 stacks (-4m range).
+    sim.record_unit_moved_distance(blue_id);
     sim.actors.get_mut(&blue_id).unwrap().z_q32 += 11_i64 << 32;
     sim.record_unit_moved_distance(blue_id);
     for _ in 0..2 {

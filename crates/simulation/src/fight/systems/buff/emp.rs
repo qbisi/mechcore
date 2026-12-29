@@ -196,10 +196,17 @@ impl Simulation {
         self.prune_move_tracker_if_unused(actor_id);
 
         // 3. Toggle each non-emp_immune unit technology overlay source
-        //    individually in ascending tech-ID order, refreshing max-life on
-        //    each `MaxLife` entry and refreshing skill attack clocks per source.
-        if let Some(sources) = self.buffs.emp_tech_sources.get(&actor_id).cloned() {
+        //    individually (domain-changing technologies first on re-enable and
+        //    last on disable so specialist domain corrections update around
+        //    ordinary life rates), refreshing max-life on each `MaxLife` entry
+        //    and refreshing skill attack clocks per source.
+        if let Some(mut sources) = self.buffs.emp_tech_sources.get(&actor_id).cloned() {
+            let enabling = !now_disabled;
+            sources.sort_by_key(|source| source.changes_domain != enabling);
             for source in sources {
+                if enabling {
+                    self.on_behaviors_tech_overlay_boundary(actor_id, source.source_id, true)?;
+                }
                 for (channel, entry) in source.corrections {
                     {
                         let actor = self
@@ -236,6 +243,9 @@ impl Simulation {
                             }
                         }
                     }
+                }
+                if now_disabled {
+                    self.on_behaviors_tech_overlay_boundary(actor_id, source.source_id, false)?;
                 }
                 self.refresh_unit_life_data(actor_id)?;
                 self.refresh_skill_attack_intervals_for_emp(

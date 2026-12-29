@@ -1051,7 +1051,7 @@ impl Simulation {
         self.join_interceptors_unit(unit_id, loadout.unit_interceptors);
         self.join_squad_links_unit(unit_id, loadout.squad_links)?;
         self.join_siege_unit(unit_id, &loadout.siege_modes)?;
-        self.join_behaviors_unit(unit_id, &loadout.behaviors)?;
+        self.join_behaviors_unit(unit_id, &loadout.behaviors, &loadout.domain_corrections)?;
 
         self.draw_owner_first_intervals(FightActorRef::Unit(unit_id))
     }
@@ -1359,6 +1359,7 @@ impl Simulation {
         };
         if lost > 0 {
             self.on_unit_life_lost(unit_id, events)?;
+            self.on_behaviors_unit_damaged(unit_id)?;
         }
         let unit = FightActorRef::Unit(unit_id);
         if death.is_some() {
