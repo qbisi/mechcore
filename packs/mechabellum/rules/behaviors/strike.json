@@ -23,31 +23,52 @@
   "transitions": [
     {
       "from": "*",
-      "on": "on_burrow_start",
+      "on": {"machine": "movement", "event": "burrow_start"},
       "actions": [{"kind": "set_counter", "value": 0}],
       "to": "inactive"
     },
     {
       "from": "inactive",
-      "on": "on_emerge_start",
-      "actions": [{"kind": "scale_emerge_time", "rate": {"param": "exit_time_rate"}}],
+      "on": {"machine": "movement", "event": "emerge_start"},
+      "actions": [
+        {
+          "kind": "machine_action",
+          "machine": "movement",
+          "action": "scale_transition_time",
+          "params": {"rate": {"param": "exit_time_rate"}}
+        }
+      ],
       "to": "inactive"
     },
     {
       "from": "ready",
-      "on": "on_emerge_start",
-      "actions": [{"kind": "scale_emerge_time", "rate": {"param": "exit_time_rate"}}],
+      "on": {"machine": "movement", "event": "emerge_start"},
+      "actions": [
+        {
+          "kind": "machine_action",
+          "machine": "movement",
+          "action": "scale_transition_time",
+          "params": {"rate": {"param": "exit_time_rate"}}
+        }
+      ],
       "to": "ready"
     },
     {
       "from": "enhanced",
-      "on": "on_emerge_start",
-      "actions": [{"kind": "scale_emerge_time", "rate": {"param": "exit_time_rate"}}],
+      "on": {"machine": "movement", "event": "emerge_start"},
+      "actions": [
+        {
+          "kind": "machine_action",
+          "machine": "movement",
+          "action": "scale_transition_time",
+          "params": {"rate": {"param": "exit_time_rate"}}
+        }
+      ],
       "to": "enhanced"
     },
     {
       "from": "*",
-      "on": "on_emerge_finish",
+      "on": {"machine": "movement", "event": "emerge_finish"},
       "actions": [{"kind": "set_counter", "value": 0}],
       "to": "ready"
     },

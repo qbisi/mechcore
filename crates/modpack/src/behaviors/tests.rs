@@ -45,18 +45,18 @@ const DYNAMIC_RVO_TEMPLATE: &str = r#"{
 
 #[test]
 fn terrain_actions_require_valid_lifetimes_masks_and_hooks() {
-    let compile = |hook: &str, action: serde_json::Value| {
+    let compile = |trigger: serde_json::Value, action: serde_json::Value| {
         let effect: BehaviorEffect = serde_json::from_value(serde_json::json!({
             "initial":"ready", "states":{"ready":{}},
-            "transitions":[{"from":"ready","on":hook,"actions":[action],"to":"ready"}]
+            "transitions":[{"from":"ready","on":trigger,"actions":[action],"to":"ready"}]
         }))
         .unwrap();
         effect.compile("test", &BTreeMap::new())
     };
     let mut spawn =
         serde_json::json!({"kind":"spawn_terrain","terrain":"acid","radius":5,"rounds":1});
-    compile("on_death", spawn.clone()).unwrap();
-    assert!(compile("on_pre_step", spawn.clone()).is_err());
+    compile(serde_json::json!("on_death"), spawn.clone()).unwrap();
+    assert!(compile(serde_json::json!("on_pre_step"), spawn.clone()).is_err());
     for (key, value) in [
         ("rounds", serde_json::json!(0)),
         ("radius", serde_json::json!(0)),
@@ -66,7 +66,7 @@ fn terrain_actions_require_valid_lifetimes_masks_and_hooks() {
     ] {
         let mut bad = spawn.clone();
         bad[key] = value;
-        assert!(compile("on_death", bad).is_err());
+        assert!(compile(serde_json::json!("on_death"), bad).is_err());
     }
     let oil_tpl: BehaviorTemplateSpec = serde_json::from_value(serde_json::json!({
         "params": {},
@@ -82,15 +82,19 @@ fn terrain_actions_require_valid_lifetimes_masks_and_hooks() {
     .unwrap();
     assert!(oil_tpl.validate("oil_tpl").is_err());
     spawn.as_object_mut().unwrap().remove("rounds");
-    assert!(compile("on_death", spawn.clone()).is_err());
+    assert!(compile(serde_json::json!("on_death"), spawn.clone()).is_err());
     spawn["life_time"] = 2.into();
-    compile("on_emerge_finish", spawn).unwrap();
+    compile(
+        serde_json::json!({"machine": "movement", "event": "emerge_finish"}),
+        spawn,
+    )
+    .unwrap();
 
     let mut clear = serde_json::json!({"kind":"clear_terrain","radius":5,"kinds":["fire"]});
-    compile("on_post_collision_tick", clear.clone()).unwrap();
-    assert!(compile("on_death", clear.clone()).is_err());
+    compile(serde_json::json!("on_post_collision_tick"), clear.clone()).unwrap();
+    assert!(compile(serde_json::json!("on_death"), clear.clone()).is_err());
     clear["kinds"] = serde_json::json!([]);
-    assert!(compile("on_post_collision_tick", clear).is_err());
+    assert!(compile(serde_json::json!("on_post_collision_tick"), clear).is_err());
 }
 
 #[test]
@@ -100,7 +104,7 @@ fn template_expansion_matches_inline_compiled_ir_identically() {
     tpl.validate("dynamic_rvo_spacing")
         .expect("template validates");
     let mut templates = BTreeMap::new();
-    templates.insert("dynamic_rvo_spacing".to_owned(), tpl);
+    templates.insert("dynamic_rvo_spacing".to_owned(), tpl.into());
 
     let from_template: BehaviorEffect = serde_json::from_str(
         r#"{
@@ -156,7 +160,7 @@ fn template_validation_and_expansion_reject_invalid_schemas_fail_closed() {
     let tpl: BehaviorTemplateSpec =
         serde_json::from_str(DYNAMIC_RVO_TEMPLATE).expect("parse template");
     let mut templates = BTreeMap::new();
-    templates.insert("dynamic_rvo_spacing".to_owned(), tpl);
+    templates.insert("dynamic_rvo_spacing".to_owned(), tpl.into());
 
     // Unknown template, missing param, extra param, wrong-type param, non-positive radius, negative distance.
     for raw in [
@@ -204,7 +208,7 @@ fn template_validation_and_expansion_reject_invalid_schemas_fail_closed() {
     .expect("parse typed template");
     typed_tpl.validate("typed").expect("validates");
     let mut typed_map = BTreeMap::new();
-    typed_map.insert("typed".to_owned(), typed_tpl);
+    typed_map.insert("typed".to_owned(), typed_tpl.into());
     let ok: BehaviorEffect =
         serde_json::from_str(r#"{"template":"typed","params":{"armor":50,"flag":true}}"#).unwrap();
     assert!(ok.compile("ok", &typed_map).is_ok());
@@ -358,8 +362,11 @@ fn charged_damage_reduction_and_hit_counter_shield_templates_compile_and_reject_
         .expect("validate hit_counter template");
 
     let mut templates = BTreeMap::new();
-    templates.insert("charged_damage_reduction".to_owned(), charged_tpl);
-    templates.insert("hit_counter_spawn_shield".to_owned(), hit_counter_tpl);
+    templates.insert("charged_damage_reduction".to_owned(), charged_tpl.into());
+    templates.insert(
+        "hit_counter_spawn_shield".to_owned(),
+        hit_counter_tpl.into(),
+    );
 
     let reactive: BehaviorEffect = serde_json::from_str(
         r#"{"template":"charged_damage_reduction","params":{"charges":7,"damage_taken_rate":-0.8}}"#,
@@ -378,7 +385,10 @@ fn charged_damage_reduction_and_hit_counter_shield_templates_compile_and_reject_
     let compiled_acc = accumulator
         .compile("accumulator", &templates)
         .expect("compile accumulator");
-    assert_eq!(compiled_acc.transitions[0].on, BehaviorHook::OnPrimaryHit);
+    assert_eq!(
+        compiled_acc.transitions[0].on,
+        CompiledTrigger::Hook(BehaviorHook::OnPrimaryHit)
+    );
 
     // Fail-closed checks: empty energy list, non-positive energy, non-positive radius, float energy.
     for bad in [
@@ -428,7 +438,7 @@ fn phase6_behavior_primitives_compile_compute_hit_windows_and_fail_closed() {
                                 "kind": "any",
                                 "guards": [
                                     {"kind": "not", "guard": {"kind": "bool_param", "value": {"param": "underground_only"}}},
-                                    {"kind": "underground"}
+                                    {"kind": "in_state", "machine": "movement", "state": "underground"}
                                 ]
                             },
                             {"kind": "timer", "slot": "delay", "op": "ge", "value": {"param": "start_time"}, "after_step": true},
@@ -447,7 +457,7 @@ fn phase6_behavior_primitives_compile_compute_hit_windows_and_fail_closed() {
     .expect("parse recovery template");
     recovery_tpl.validate("auto_recovery").expect("validates");
     let mut templates = BTreeMap::new();
-    templates.insert("auto_recovery".to_owned(), recovery_tpl);
+    templates.insert("auto_recovery".to_owned(), recovery_tpl.into());
 
     let rec_call: BehaviorEffect = serde_json::from_str(
         r#"{"template":"auto_recovery","params":{"start_time":0,"interval":0.1,"life_rate":0.0045,"underground_only":false}}"#,
@@ -456,6 +466,24 @@ fn phase6_behavior_primitives_compile_compute_hit_windows_and_fail_closed() {
     let rec_ir = rec_call.compile("rec", &templates).expect("compile rec");
     assert!(rec_ir.subscribes_hook(BehaviorHook::OnPostDeploymentTick));
     assert_eq!(rec_ir.hit_history_window_q32(), None);
+    assert!(
+        !rec_ir.has_machine_refs(),
+        "constant folding must eliminate dead in_state guard when underground_only=false"
+    );
+    let rec_ug_call: BehaviorEffect = serde_json::from_str(
+        r#"{"template":"auto_recovery","params":{"start_time":0,"interval":0.1,"life_rate":0.02,"underground_only":true}}"#,
+    )
+    .unwrap();
+    let rec_ug_ir = rec_ug_call
+        .compile("rec_ug", &templates)
+        .expect("compile underground rec");
+    assert_eq!(
+        rec_ug_ir.machine_states,
+        vec![MachineStateRef {
+            machine: BehaviorMachineKind::Movement,
+            state: "underground".to_owned(),
+        }]
+    );
 
     // 2. Bounded vs unbounded hit_history_window_q32.
     let bounded: BehaviorEffect = serde_json::from_str(
@@ -907,4 +935,434 @@ fn track8a_guards_actions_overlays_and_fail_closed_validation() {
             .compile("dup_siege", &templates)
             .is_err()
     );
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn machine_event_state_action_and_production_trigger_validate_and_compile() {
+    use crate::pack_rules::{BuiltinProductionTrigger, ProductionEffect, ProductionTrigger};
+
+    let tpl: BehaviorTemplateSpec = serde_json::from_str(
+        r#"{
+            "params": {"exit_rate": "rate", "bad_curve": "integer_curve"},
+            "initial": "idle",
+            "states": {"idle": {}},
+            "transitions": [
+                {
+                    "from": "idle",
+                    "on": {"machine": "movement", "event": "emerge_start"},
+                    "actions": [{
+                        "kind": "machine_action",
+                        "machine": "movement",
+                        "action": "scale_transition_time",
+                        "params": {"rate": {"param": "exit_rate"}}
+                    }],
+                    "to": "idle"
+                },
+                {
+                    "from": "idle",
+                    "on": {"machine": "movement", "event": "emerge_finish"},
+                    "actions": [
+                        {"kind": "heal_self", "life_rate": 0.1},
+                        {"kind": "restore_life", "max_life_rate": 0.2},
+                        {"kind": "apply_self_buff", "buff": {"slug": "b", "duration": 1.0, "move_speed_rate": 0.1}}
+                    ],
+                    "to": "idle"
+                }
+            ]
+        }"#,
+    )
+    .unwrap();
+    tpl.validate("scale_tpl").expect("template validates");
+    let templates = BTreeMap::from([("scale_tpl".to_owned(), tpl.into())]);
+    let call: BehaviorEffect = serde_json::from_str(
+        r#"{"template": "scale_tpl", "params": {"exit_rate": -0.5, "bad_curve": 1}}"#,
+    )
+    .unwrap();
+    let compiled = call.compile("scale_call", &templates).unwrap();
+    assert_eq!(compiled.machine_events.len(), 2);
+    assert_eq!(compiled.machine_actions.len(), 1);
+    assert_eq!(
+        compiled.machine_actions[0].params.get("rate"),
+        Some(&CompiledMachineArg::ScalarQ32 {
+            q32: -(crate::fixed::Q32_ONE / 2),
+            dimension: Some(BehaviorParamType::Rate),
+        })
+    );
+    assert_eq!(
+        compiled.movement_transition_time_factor("emerge_start", "scale_transition_time"),
+        Some(0.5)
+    );
+    assert_eq!(
+        compiled.movement_transition_time_factor("other_event", "scale_transition_time"),
+        None
+    );
+
+    // Reject machine_action on built-in hooks and on_enter.
+    let bad_hook: BehaviorMachineSpec = serde_json::from_str(
+        r#"{
+            "initial": "a",
+            "states": {"a": {}},
+            "transitions": [{
+                "from": "a",
+                "on": "on_pre_step",
+                "actions": [{"kind": "machine_action", "machine": "movement", "action": "scale_transition_time", "params": {"rate": -0.5}}],
+                "to": "a"
+            }]
+        }"#,
+    )
+    .unwrap();
+    assert!(bad_hook.compile("bad_hook").is_err());
+
+    let bad_on_enter: BehaviorMachineSpec = serde_json::from_str(
+        r#"{
+            "initial": "a",
+            "states": {"a": {"on_enter": [{"kind": "machine_action", "machine": "movement", "action": "scale_transition_time"}]}},
+            "transitions": []
+        }"#,
+    )
+    .unwrap();
+    assert!(bad_on_enter.compile("bad_on_enter").is_err());
+
+    // Reject invalid slugs and integer_curve param inside machine_action.
+    let bad_curve_tpl: BehaviorTemplateSpec = serde_json::from_str(
+        r#"{
+            "params": {"curve": "integer_curve"},
+            "initial": "a",
+            "states": {"a": {}},
+            "transitions": [{
+                "from": "a",
+                "on": {"machine": "movement", "event": "emerge_start"},
+                "actions": [{"kind": "machine_action", "machine": "movement", "action": "scale_transition_time", "params": {"rate": {"param": "curve"}}}],
+                "to": "a"
+            }]
+        }"#,
+    )
+    .unwrap();
+    assert!(bad_curve_tpl.validate("bad_curve").is_err());
+
+    // ProductionTrigger parses builtin strings and machine event objects cleanly.
+    let periodic: ProductionEffect = serde_json::from_str(
+        r#"{"trigger":"periodic","spec":{"unit":"trooper","level":1,"max_batch":1,"max_alive":2,"per_time":1,"appear":"immediate","interval":5}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        periodic.trigger,
+        ProductionTrigger::Builtin(BuiltinProductionTrigger::Periodic)
+    );
+    periodic.validate("periodic").unwrap();
+
+    let on_event: ProductionEffect = serde_json::from_str(
+        r#"{"trigger":{"machine":"movement","event":"emerge_start"},"spec":{"unit":"larva","level":"parent","max_batch":1,"max_alive":99,"per_time":1,"appear":"underground_emerge","produce_time":1,"summon_time":2}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        on_event.trigger,
+        ProductionTrigger::MachineEvent(MachineEventRef::movement("emerge_start"))
+    );
+    on_event.validate("on_event").unwrap();
+
+    let bad_event: ProductionEffect = serde_json::from_str(
+        r#"{"trigger":{"machine":"movement","event":"BAD EVENT"},"spec":{"unit":"larva","level":"parent","max_batch":1,"max_alive":99,"per_time":1,"appear":"underground_emerge","produce_time":1,"summon_time":2}}"#,
+    )
+    .unwrap();
+    assert!(bad_event.validate("bad_event").is_err());
+
+    // Statically disabled transitions (`bool_param: false` -> `Not(Always)`) are
+    // pruned after full static validation so they never pollute slot-start checks,
+    // hit-history retention windows, or movement machine symbol tables.
+    let gated_tpl: BehaviorTemplateSpec = serde_json::from_str(
+        r#"{
+            "params": {"enabled": "boolean"},
+            "initial": "a",
+            "states": {"a": {}},
+            "transitions": [
+                {
+                    "from": "a",
+                    "on": "on_slot_start_check",
+                    "guard": {"kind": "all", "guards": [
+                        {"kind": "bool_param", "value": {"param": "enabled"}},
+                        {"kind": "slot_is", "slot": "main"}
+                    ]},
+                    "actions": [{"kind": "authorize_slot_start"}],
+                    "to": "a"
+                },
+                {
+                    "from": "a",
+                    "on": "on_hit_target_died",
+                    "guard": {"kind": "all", "guards": [
+                        {"kind": "bool_param", "value": {"param": "enabled"}},
+                        {"kind": "hit_context", "max_window": 5.0}
+                    ]},
+                    "actions": [{"kind": "recycle_wreckage_heal"}],
+                    "to": "a"
+                },
+                {
+                    "from": "a",
+                    "on": {"machine": "movement", "event": "emerge_start"},
+                    "guard": {"kind": "all", "guards": [
+                        {"kind": "bool_param", "value": {"param": "enabled"}},
+                        {"kind": "in_state", "machine": "movement", "state": "underground"}
+                    ]},
+                    "actions": [{
+                        "kind": "machine_action",
+                        "machine": "movement",
+                        "action": "scale_transition_time",
+                        "params": {"rate": -0.5}
+                    }],
+                    "to": "a"
+                }
+            ]
+        }"#,
+    )
+    .unwrap();
+    gated_tpl.validate("gated_tpl").unwrap();
+    let gated_templates = BTreeMap::from([("gated_tpl".to_owned(), gated_tpl.into())]);
+    let disabled_ir = serde_json::from_str::<BehaviorEffect>(
+        r#"{"template": "gated_tpl", "params": {"enabled": false}}"#,
+    )
+    .unwrap()
+    .compile("disabled_gated", &gated_templates)
+    .unwrap();
+    assert_eq!(disabled_ir.transitions.len(), 0);
+    assert!(!disabled_ir.has_machine_refs());
+    assert_eq!(disabled_ir.hit_history_window_q32(), None);
+    assert_eq!(
+        disabled_ir.movement_transition_time_factor("emerge_start", "scale_transition_time"),
+        None
+    );
+
+    // State-gated, runtime-guarded, or shadowed scaling transitions must NOT be
+    // projected as unconditional static multipliers.
+    let state_gated: BehaviorMachineSpec = serde_json::from_str(
+        r#"{
+            "initial": "ready",
+            "states": {"ready": {}, "boosted": {}},
+            "transitions": [
+                {"from": "ready", "on": "on_pre_step", "to": "boosted"},
+                {
+                    "from": "boosted",
+                    "on": {"machine": "movement", "event": "emerge_start"},
+                    "actions": [{
+                        "kind": "machine_action",
+                        "machine": "movement",
+                        "action": "scale_transition_time",
+                        "params": {"rate": -0.5}
+                    }],
+                    "to": "boosted"
+                }
+            ]
+        }"#,
+    )
+    .unwrap();
+    let state_gated_ir = BehaviorEffect::Inline(state_gated)
+        .compile("state_gated", &BTreeMap::new())
+        .unwrap();
+    assert_eq!(
+        state_gated_ir.movement_transition_time_factor("emerge_start", "scale_transition_time"),
+        None
+    );
+
+    let guarded: BehaviorMachineSpec = serde_json::from_str(
+        r#"{
+            "initial": "ready",
+            "states": {"ready": {}},
+            "transitions": [{
+                "from": "ready",
+                "on": {"machine": "movement", "event": "emerge_start"},
+                "guard": {"kind": "has_lock_target"},
+                "actions": [{
+                    "kind": "machine_action",
+                    "machine": "movement",
+                    "action": "scale_transition_time",
+                    "params": {"rate": -0.5}
+                }],
+                "to": "ready"
+            }]
+        }"#,
+    )
+    .unwrap();
+    let guarded_ir = BehaviorEffect::Inline(guarded)
+        .compile("guarded", &BTreeMap::new())
+        .unwrap();
+    assert_eq!(
+        guarded_ir.movement_transition_time_factor("emerge_start", "scale_transition_time"),
+        None
+    );
+    assert_eq!(
+        guarded_ir.possible_movement_transition_scale_multipliers_q32(
+            "emerge_start",
+            "scale_transition_time",
+            false
+        ),
+        vec![vec![], vec![1_i64 << 31]]
+    );
+    assert_eq!(
+        guarded_ir.possible_movement_transition_scale_multipliers_q32(
+            "emerge_start",
+            "scale_transition_time",
+            true
+        ),
+        vec![Vec::<i64>::new()]
+    );
+
+    let state_conditional_scaled: BehaviorMachineSpec = serde_json::from_str(
+        r#"{
+            "initial": "idle",
+            "states": {"idle": {}, "armed": {}},
+            "transitions": [
+                {
+                    "from": "idle",
+                    "on": "on_fight_start",
+                    "to": "armed"
+                },
+                {
+                    "from": "armed",
+                    "on": {"machine": "movement", "event": "emerge_start"},
+                    "actions": [{
+                        "kind": "machine_action",
+                        "machine": "movement",
+                        "action": "scale_transition_time",
+                        "params": {"rate": -0.5}
+                    }],
+                    "to": "idle"
+                }
+            ]
+        }"#,
+    )
+    .unwrap();
+    let state_conditional_ir = BehaviorEffect::Inline(state_conditional_scaled)
+        .compile("state_conditional_scaled", &BTreeMap::new())
+        .unwrap();
+    assert_eq!(
+        state_conditional_ir
+            .movement_transition_time_factor("emerge_start", "scale_transition_time"),
+        None
+    );
+    assert_eq!(
+        state_conditional_ir.possible_movement_transition_scale_multipliers_q32(
+            "emerge_start",
+            "scale_transition_time",
+            false
+        ),
+        vec![vec![], vec![1_i64 << 31]]
+    );
+
+    let idle_only: BehaviorMachineSpec = serde_json::from_str(
+        r#"{
+            "initial": "ready",
+            "states": {"ready": {}},
+            "transitions": [{
+                "from": "ready",
+                "on": "on_timer_fired",
+                "actions": [{"kind": "enter_motion_idle"}],
+                "to": "ready"
+            }]
+        }"#,
+    )
+    .unwrap();
+    let idle_only_ir = BehaviorEffect::Inline(idle_only)
+        .compile("idle_only", &BTreeMap::new())
+        .unwrap();
+    assert!(idle_only_ir.has_enter_motion_idle());
+    assert!(!idle_only_ir.has_preemption_enter_motion_idle());
+    assert!(!idle_only_ir.has_visibility_overlay());
+
+    let preempt_idle: BehaviorMachineSpec = serde_json::from_str(
+        r#"{
+            "initial": "ready",
+            "states": {
+                "ready": {},
+                "active": {"overlays": [{"type": "visibility", "visibility": "stealth"}]}
+            },
+            "transitions": [{
+                "from": "ready",
+                "on": "on_preemptive_check",
+                "actions": [
+                    {"kind": "try_preempt", "slot": "charge", "mode": "permanent"},
+                    {"kind": "enter_motion_idle"}
+                ],
+                "to": "active"
+            }]
+        }"#,
+    )
+    .unwrap();
+    let preempt_idle_ir = BehaviorEffect::Inline(preempt_idle)
+        .compile("preempt_idle", &BTreeMap::new())
+        .unwrap();
+    assert!(preempt_idle_ir.has_enter_motion_idle());
+    assert!(preempt_idle_ir.has_preemption_enter_motion_idle());
+    assert!(preempt_idle_ir.has_visibility_overlay());
+    assert!(!preempt_idle_ir.has_movement_event_motion_stop("enter_finish"));
+
+    let finish_stop: BehaviorMachineSpec = serde_json::from_str(
+        r#"{
+            "initial": "ready",
+            "states": {
+                "ready": {},
+                "pinned": {"overlays": [{"type": "motion_stop"}]}
+            },
+            "transitions": [{
+                "from": "ready",
+                "on": {"machine": "movement", "event": "enter_finish"},
+                "to": "pinned"
+            }]
+        }"#,
+    )
+    .unwrap();
+    let finish_stop_ir = BehaviorEffect::Inline(finish_stop)
+        .compile("finish_stop", &BTreeMap::new())
+        .unwrap();
+    assert!(finish_stop_ir.has_movement_event_motion_stop("enter_finish"));
+    assert!(!finish_stop_ir.has_movement_event_motion_stop("exit_finish"));
+
+    let shadowed: BehaviorMachineSpec = serde_json::from_str(
+        r#"{
+            "initial": "ready",
+            "states": {"ready": {}},
+            "transitions": [
+                {
+                    "from": "ready",
+                    "on": {"machine": "movement", "event": "emerge_start"},
+                    "to": "ready"
+                },
+                {
+                    "from": "ready",
+                    "on": {"machine": "movement", "event": "emerge_start"},
+                    "actions": [{
+                        "kind": "machine_action",
+                        "machine": "movement",
+                        "action": "scale_transition_time",
+                        "params": {"rate": -0.5}
+                    }],
+                    "to": "ready"
+                }
+            ]
+        }"#,
+    )
+    .unwrap();
+    let shadowed_ir = BehaviorEffect::Inline(shadowed)
+        .compile("shadowed", &BTreeMap::new())
+        .unwrap();
+    assert_eq!(
+        shadowed_ir.movement_transition_time_factor("emerge_start", "scale_transition_time"),
+        None
+    );
+
+    // Invalid action placement inside a statically disabled transition still fails closed.
+    let bad_dead_action: BehaviorMachineSpec = serde_json::from_str(
+        r#"{
+            "initial": "a",
+            "states": {"a": {}},
+            "transitions": [{
+                "from": "a",
+                "on": "on_pre_step",
+                "guard": {"kind": "bool_literal", "value": false},
+                "actions": [{"kind": "recycle_wreckage_heal"}],
+                "to": "a"
+            }]
+        }"#,
+    )
+    .unwrap();
+    assert!(bad_dead_action.compile("bad_dead_action").is_err());
 }

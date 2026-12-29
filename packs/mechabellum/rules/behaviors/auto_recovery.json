@@ -28,7 +28,7 @@
             "kind": "any",
             "guards": [
               {"kind": "not", "guard": {"kind": "bool_param", "value": {"param": "underground_only"}}},
-              {"kind": "underground"}
+              {"kind": "in_state", "machine": "movement", "state": "underground"}
             ]
           },
           {"kind": "timer", "slot": "delay", "op": "ge", "value": {"param": "start_time"}, "after_step": true},
@@ -53,7 +53,7 @@
             "kind": "any",
             "guards": [
               {"kind": "not", "guard": {"kind": "bool_param", "value": {"param": "underground_only"}}},
-              {"kind": "underground"}
+              {"kind": "in_state", "machine": "movement", "state": "underground"}
             ]
           },
           {"kind": "timer", "slot": "delay", "op": "ge", "value": {"param": "start_time"}, "after_step": true}
@@ -76,7 +76,7 @@
             "kind": "any",
             "guards": [
               {"kind": "not", "guard": {"kind": "bool_param", "value": {"param": "underground_only"}}},
-              {"kind": "underground"}
+              {"kind": "in_state", "machine": "movement", "state": "underground"}
             ]
           }
         ]
@@ -97,7 +97,7 @@
             "kind": "any",
             "guards": [
               {"kind": "not", "guard": {"kind": "bool_param", "value": {"param": "underground_only"}}},
-              {"kind": "underground"}
+              {"kind": "in_state", "machine": "movement", "state": "underground"}
             ]
           },
           {"kind": "timer", "slot": "primary", "op": "ge", "value": {"param": "interval"}, "after_step": true}
@@ -121,7 +121,7 @@
             "kind": "any",
             "guards": [
               {"kind": "not", "guard": {"kind": "bool_param", "value": {"param": "underground_only"}}},
-              {"kind": "underground"}
+              {"kind": "in_state", "machine": "movement", "state": "underground"}
             ]
           }
         ]

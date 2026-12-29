@@ -62,7 +62,8 @@ pub use catalog::{
 };
 pub use compile::{BattleSkill, Placement, Plan, SidePlan, compile, compile_layout};
 pub use compiled_catalog::{
-    CompiledCatalog, SweepOverrideTechSummary, UnitTimelineProfile, catalog_json,
+    CompiledCatalog, LocomotionTimeScale, SweepOverrideTechSummary, UnitLocomotionTiming,
+    UnitTimelineProfile, catalog_json,
 };
 pub use economy::version;
 pub use fight::{

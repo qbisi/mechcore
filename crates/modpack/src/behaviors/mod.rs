@@ -13,6 +13,7 @@
 //! and never interprets scripts or string reflection paths.
 
 mod compile;
+mod movement;
 mod schema;
 #[cfg(test)]
 mod tests;
@@ -24,16 +25,27 @@ use crate::pack_rules::{Effect, PackRules};
 pub use compile::{
     CompiledBehavior, CompiledBehaviorAction, CompiledBehaviorBuff, CompiledBehaviorOverlay,
     CompiledBehaviorStatOverlay, CompiledBehaviorState, CompiledBehaviorTransition,
-    CompiledDistanceRhs, CompiledGuard, CompiledTransitionFrom,
+    CompiledDistanceRhs, CompiledGuard, CompiledMachineActionCall, CompiledMachineArg,
+    CompiledTransitionFrom, CompiledTrigger,
+};
+pub use movement::{
+    CompiledMovementArrival, CompiledMovementCombat, CompiledMovementExposedAction,
+    CompiledMovementMachine, CompiledMovementOverlays, CompiledMovementState,
+    CompiledMovementTimer, CompiledMovementTransition, MAX_MOVEMENT_EXPORTED_STATES,
+    MAX_MOVEMENT_STATES, MovementActionSpec, MovementArrivalSpec, MovementBehaviorTemplateSpec,
+    MovementCombatSpec, MovementExposedActionSpec, MovementExposedOp, MovementMachineSpec,
+    MovementOverlaySpec, MovementStatePhase, MovementStateSpec, MovementTransitionMode,
+    MovementTransitionSpec, MovementTrigger,
 };
 pub use schema::{
     BehaviorActionSpec, BehaviorCollapseReason, BehaviorDamageBasis, BehaviorDistanceMetric,
     BehaviorDomainRef, BehaviorEffect, BehaviorEmpPolicy, BehaviorGuardSpec, BehaviorHook,
-    BehaviorMachineSpec, BehaviorOverlaySpec, BehaviorParamType, BehaviorParamValue,
-    BehaviorPreemptKind, BehaviorStartPhase, BehaviorStatOverlaySpec, BehaviorStateSpec,
-    BehaviorTargetRef, BehaviorTemplateRef, BehaviorTemplateSpec, BehaviorTimerSlot,
-    BehaviorTransitionSpec, BehaviorVisibility, CompareOp, MAX_GUARD_DEPTH, ParamRef, ParamSlot,
-    TransitionFrom,
+    BehaviorMachineKind, BehaviorMachineSpec, BehaviorOverlaySpec, BehaviorParamType,
+    BehaviorParamValue, BehaviorPreemptKind, BehaviorStartPhase, BehaviorStatOverlaySpec,
+    BehaviorStateSpec, BehaviorTargetRef, BehaviorTemplate, BehaviorTemplateKind,
+    BehaviorTemplateRef, BehaviorTemplateSpec, BehaviorTimerSlot, BehaviorTransitionSpec,
+    BehaviorTrigger, BehaviorVisibility, CompareOp, MAX_GUARD_DEPTH, MachineActionParamSlot,
+    MachineEventRef, MachineStateRef, ParamRef, ParamSlot, TransitionFrom,
 };
 
 // ============================================================================
@@ -86,37 +98,59 @@ impl BehaviorOwnerKey {
     }
 }
 
-/// Validated behavior template registry attached to a loaded [`crate::ModPack`].
+/// Validated behavior template registry attached to a loaded [`crate::ModPack`],
+/// partitioning `rules/behaviors/*.json` by `"kind"` into strictly separated
+/// skill/combat templates (`"skill"`) and movement state-machine templates
+/// (`"movement"`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BehaviorSet {
     templates: BTreeMap<String, BehaviorTemplateSpec>,
+    movement_templates: BTreeMap<String, MovementBehaviorTemplateSpec>,
 }
 
 impl BehaviorSet {
-    /// Builds and validates the behavior template registry from [`PackRules`].
+    /// Builds and validates both skill and movement behavior template registries
+    /// from [`PackRules`].
     ///
     /// # Errors
     ///
     /// Returns an error if any template in `rules.behaviors` fails validation.
     pub fn from_rules(rules: &PackRules) -> Result<Self, String> {
+        let mut templates = BTreeMap::new();
+        let mut movement_templates = BTreeMap::new();
         for (slug, tpl) in &rules.behaviors {
             tpl.validate(slug)?;
+            match tpl {
+                BehaviorTemplate::Skill(spec) => {
+                    templates.insert(slug.clone(), (**spec).clone());
+                }
+                BehaviorTemplate::Movement(spec) => {
+                    movement_templates.insert(slug.clone(), (**spec).clone());
+                }
+            }
         }
         Ok(Self {
-            templates: rules.behaviors.clone(),
+            templates,
+            movement_templates,
         })
     }
 
-    /// Returns `true` when no behavior templates are registered.
+    /// Returns `true` when neither skill nor movement templates are registered.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.templates.is_empty()
+        self.templates.is_empty() && self.movement_templates.is_empty()
     }
 
-    /// Returns all validated compile-time behavior templates keyed by slug.
+    /// Returns all validated compile-time skill behavior templates keyed by slug.
     #[must_use]
     pub const fn templates(&self) -> &BTreeMap<String, BehaviorTemplateSpec> {
         &self.templates
+    }
+
+    /// Returns all validated compile-time movement state-machine templates keyed by slug.
+    #[must_use]
+    pub const fn movement_templates(&self) -> &BTreeMap<String, MovementBehaviorTemplateSpec> {
+        &self.movement_templates
     }
 
     /// Validates templates and compiles every `Effect::Behavior` across `rules`

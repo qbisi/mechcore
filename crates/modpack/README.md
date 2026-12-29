@@ -17,9 +17,12 @@ This crate owns
   types, deterministic ID resolution, semantic bindings, and `blake3` catalog
   fingerprinting (`pack_rules/{mod,world,entities,effects,tactics,modes,compat}`,
   `skills`, `types`),
-- compile-time typed combat behavior templates (`rules/behaviors/*.json`),
-  unified `ParamSlot`-parameterized AST, and canonical `CompiledBehavior` IR
-  expansion (`behaviors/{mod,schema,compile}`), and
+- compile-time typed behavior templates (`rules/behaviors/*.json`),
+  discriminated by `"kind": "skill"` (default) vs `"kind": "movement"`
+  (explicit declarative movement state machines with `states`, `transitions`,
+  overlays, `exposed_actions`, and `CompiledMovementMachine` IR), unified
+  `ParamSlot`-parameterized AST, and canonical `CompiledBehavior` IR expansion
+  (`behaviors/{mod,schema,movement,compile}`), and
 - deterministic Q32.32 fixed-point arithmetic shared by pack compilation and
   combat simulation (`fixed`).
 

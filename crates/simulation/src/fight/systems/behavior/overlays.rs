@@ -15,7 +15,7 @@ use crate::{
 
 use super::{InstanceLifecycle, Simulation};
 
-const fn to_mcfr_visibility(vis: BehaviorVisibility) -> Visibility {
+pub(in crate::fight) const fn to_mcfr_visibility(vis: BehaviorVisibility) -> Visibility {
     match vis {
         BehaviorVisibility::Normal => Visibility::Normal,
         BehaviorVisibility::Disappear => Visibility::Disappear,
@@ -310,25 +310,16 @@ impl Simulation {
                 .insert(unit_id, (idx, radius_q32));
         }
         if was_applied
-            && let Some(&(owner, old_vis)) = self.behaviors.active_visibility.get(&unit_id)
+            && let Some(&(owner, _)) = self.behaviors.active_visibility.get(&unit_id)
             && owner == idx
             && new_visibility.is_none()
         {
             self.behaviors.active_visibility.remove(&unit_id);
-            let actor = self
-                .actors
-                .get_mut(&unit_id)
-                .expect("behavior owner exists");
-            if actor.visibility == to_mcfr_visibility(old_vis) {
-                actor.visibility = Visibility::Normal;
-            }
+            self.sync_actor_visibility(unit_id);
         }
         if let Some(vis) = new_visibility {
             self.behaviors.active_visibility.insert(unit_id, (idx, vis));
-            self.actors
-                .get_mut(&unit_id)
-                .expect("behavior owner exists")
-                .visibility = to_mcfr_visibility(vis);
+            self.sync_actor_visibility(unit_id);
         }
         if was_applied
             && !new_team_anchor
@@ -355,6 +346,7 @@ impl Simulation {
                 .entry(unit_id)
                 .or_default()
                 .insert(idx);
+            self.cancel_movement_ability_for_motion_override(unit_id);
             if let Some(actor) = self.actors.get_mut(&unit_id) {
                 actor.motion.state = mechcore_mcfr::MotionState::Stopped;
                 actor.motion.next_target_x_q32 = actor.x_q32;
@@ -489,10 +481,7 @@ impl Simulation {
         }
         if let Some(vis) = new_visibility {
             self.behaviors.active_visibility.insert(unit_id, (idx, vis));
-            self.actors
-                .get_mut(&unit_id)
-                .expect("behavior owner exists")
-                .visibility = to_mcfr_visibility(vis);
+            self.sync_actor_visibility(unit_id);
         }
         if new_team_anchor {
             let team = self.actors[&unit_id].placement.team;
@@ -509,6 +498,7 @@ impl Simulation {
                 .entry(unit_id)
                 .or_default()
                 .insert(idx);
+            self.cancel_movement_ability_for_motion_override(unit_id);
             if let Some(actor) = self.actors.get_mut(&unit_id) {
                 actor.motion.state = mechcore_mcfr::MotionState::Stopped;
                 actor.motion.next_target_x_q32 = actor.x_q32;
@@ -552,17 +542,11 @@ impl Simulation {
                     }
                 }
                 CompiledBehaviorOverlay::Visibility { .. } => {
-                    if let Some(&(owner, old_vis)) = self.behaviors.active_visibility.get(&unit_id)
+                    if let Some(&(owner, _)) = self.behaviors.active_visibility.get(&unit_id)
                         && owner == idx
                     {
                         self.behaviors.active_visibility.remove(&unit_id);
-                        let actor = self
-                            .actors
-                            .get_mut(&unit_id)
-                            .expect("behavior owner exists");
-                        if actor.visibility == to_mcfr_visibility(old_vis) {
-                            actor.visibility = Visibility::Normal;
-                        }
+                        self.sync_actor_visibility(unit_id);
                     }
                 }
                 CompiledBehaviorOverlay::TeamAnchor => {
@@ -654,17 +638,11 @@ impl Simulation {
                     }
                 }
                 CompiledBehaviorOverlay::Visibility { .. } => {
-                    if let Some(&(owner, old_vis)) = self.behaviors.active_visibility.get(&unit_id)
+                    if let Some(&(owner, _)) = self.behaviors.active_visibility.get(&unit_id)
                         && owner == idx
                     {
                         self.behaviors.active_visibility.remove(&unit_id);
-                        let actor = self
-                            .actors
-                            .get_mut(&unit_id)
-                            .expect("behavior owner exists");
-                        if actor.visibility == to_mcfr_visibility(old_vis) {
-                            actor.visibility = Visibility::Normal;
-                        }
+                        self.sync_actor_visibility(unit_id);
                     }
                 }
                 CompiledBehaviorOverlay::TeamAnchor => {

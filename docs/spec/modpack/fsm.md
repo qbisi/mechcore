@@ -23,16 +23,27 @@
 
 ### 1. 编译期类型化模板（`rules/behaviors/<template>.json`）
 
-模板文件位于 `rules/behaviors/`，文件名主干（`<template>`）须满足规范标识规则（`^[a-z][a-z0-9_]{0,63}$`），顶层严格启用 `deny_unknown_fields`：
+`rules/behaviors/` 为平铺目录（禁止嵌套子目录），文件名主干 `<template>` 须满足 `^[a-z][a-z0-9_]{0,63}$`，顶层严格启用 `deny_unknown_fields`，通过顶层 `"kind"` 字段严格区分两类编译期模板（所有模板共享同一 `<template>` 命名空间，但在解析、校验与调用点强类型隔离）：
+
+#### 1.1 技能/战斗行为状态机模板（`kind: "skill"`，默认）
 
 | 字段 | 类型 | 要求 | 说明 |
 | --- | --- | --- | --- |
+| `kind` | `"skill"` | 可选（默认 `"skill"`） | 显式状态机类别标记；与 `"movement"` 互斥。 |
 | `params` | `Map<slug, ParamType>` | 可选（默认 `{}`） | 强类型参数声明表；`ParamType` 闭合取值为 `"meters"`、`"seconds"`、`"rate"`、`"integer"`、`"integer_curve"`、`"boolean"`。 |
 | `initial` | `string` | 必填 | 初始状态标识，必须存在于 `states` 中。 |
 | `start_phase` | `StartPhase` | 可选（默认 `"post_presearch"`） | 开战激活相位：`"early"`（在开局射速采样与预搜索前激活，供域切换使用）或 `"post_presearch"`（默认，在部署护盾定型与预搜索后激活）。 |
 | `emp_policy` | `EmpPolicy` | 可选（默认 `"suspend"`） | EMP 压制策略：`"suspend"`、`"reset"` 或 `"explicit"`。 |
 | `states` | `Map<slug, StateSpec>` | 必填（非空） | 状态定义表（按状态标识字典序编译为稠密下标 `0..N`），每项含可选 `overlays[]` 与入态动作 `on_enter[]`。 |
 | `transitions` | `TransitionSpec[]` | 可选（默认 `[]`） | 按声明顺序求值的确定性迁移规则数组，每项可附带迁移前执行的 `actions[]`。 |
+
+#### 1.2 单位运动状态机模板（`kind: "movement"`）
+
+同样存放于 `rules/behaviors/<template>.json`，**必须**显式声明 `"kind": "movement"`，供单位 [`UnitSpec.locomotion`](unit.md#特殊过渡运动配置locomotion) 通过 `{"template": "<slug>", "params": {...}}` 复用；在编译与调用点与技能模板严格隔离（技能 `Effect::Behavior` 不可引用 `kind: "movement"` 模板，单位 `locomotion` 不可引用 `kind: "skill"` 模板）：
+
+- `params` 支持 `"seconds"`、`"meters"`、`"integer"`、`"boolean"` 四类量纲；
+- 采用与技能状态机一致的显式状态图结构：`initial`、`states`（含 `phase`、`export_states`、可逆 `overlays` 与 `on_enter`）、`transitions`（确定性 `(from, on) -> to` 迁移表与 `actions`）、`exposed_actions`（显式声明可供技能 FSM 调用的受控动作与允许事件窗口）以及可选 `arrival` / `combat` 策略；
+- `start_timer.{duration, milestone}`、`arrival.{exit_range, check_lock_under_waypoint}` 与 `combat.*` 槽位均支持字面量或 `{"param": "<name>"}` 引用，在包与目录编译期单遍校验并编译为统一的 `CompiledMovementMachine` IR（与内联运动状态机完全等价，零运行时模板查找）。
 
 模板内部所有类型化标量槽位均接受**字面量**或**命名参数引用对象** `{"param": "<name>"}`（严格启用 `deny_unknown_fields`）：
 
@@ -79,7 +90,12 @@
 | `"reset"` | 禁用时撤除当前叠加层并将实例重置为 `initial` 状态（同时将计数器与计时器归零），禁用期间暂停求值；解除禁用后重新施加 `initial` 状态叠加层。 |
 | `"explicit"` | 禁用期间保持活跃，不自动撤除叠加层，在禁用/解除瞬间依次派发 `on_emp_disabled` / `on_emp_enabled` 钩子，允许守卫读取 `emp_disabled` 显式迁移。 |
 
-### 4. 生命周期钩子（`on`）
+### 4. 触发器（`on`）：生命周期钩子与提供者事件
+
+迁移的 `on` 字段接受两种形态：
+
+1. **内建生命周期钩子**（字符串，见下表）；
+2. **提供者机事件对象** `{"machine": "movement", "event": "<slug>"}`：订阅宿主单位对应状态机（如基础运动能力）公开导出的事件（例如潜地导出的 `burrow_start`、`emerge_start`、`emerge_finish`），在宿主已知时解析为局部句柄；缺失提供者或未导出该事件名时 fail-closed 拒绝。
 
 | 钩子名 | 触发时机 |
 | --- | --- |
@@ -98,9 +114,6 @@
 | `on_deferred_death` | 行进抵达与后部署钩子之后、死亡单位 Buff 撤除之前，按 FIFO 死亡队列顺序派发（支持链式死亡爆炸依次入队，并自然受死亡时刻 EMP 状态压制）。 |
 | `on_hit_target_died` | 曾受宿主命中的目标单位在阶段 6 死亡清理时，按 `(position, unit_id)` 序向仍存活的订阅宿主派发（可附带滚动时间窗与边缘距离守卫，并支持同目标死亡的回血份额均分）。 |
 | `on_team_changed` | 宿主单位因控制光束转换阵营时即时派发（位于旧阵营迁移完成、写入 `unit_team_changed` 之前）。 |
-| `on_burrow_start` | 地下移动单位开始钻入地下过渡态时即时派发。 |
-| `on_emerge_start` | 地下移动单位开始破土上浮过渡态时即时派发（可供 `scale_emerge_time` 缩放上浮时长）。 |
-| `on_emerge_finish` | 地下移动单位完成破土上浮动作、切回地面可见态时即时派发。 |
 | `on_post_hit_expiry_tick` | 死亡清理与命中历史过期之后、地图水晶碰撞之前，按确定性注册序派发（用于地下突袭等基于目标距离的受击减伤切换）。 |
 | `on_post_collision_tick` | 死亡清理与地图水晶碰撞之后、晚回复之前，按确定性更新序派发（可配合 `odd_tick` 守卫实现隔帧清除地形等周期动作）。 |
 | `on_late_healing_tick` | 死亡清理与地图水晶碰撞之后的晚回复阶段，按激活序派发（用于周期性范围治疗）。 |
@@ -138,7 +151,7 @@
 | `bool_param` | `value`（布尔或 `boolean` 参数引用） | 编译期直接折叠为常量真/假，便于模板按布尔开关复用同一状态机结构。 |
 | `life_below_max` | 无 | 宿主单位存活且 `life < max_life`。 |
 | `life_ratio` | `op`、`value`（倍率 `[0, 1]`） | 将宿主当前生命比例 `trunc((life << 32) / max_life)` 与 `value` 按容差定点比较（`fpoint_*`）求值。 |
-| `underground` | 无 | 宿主单位当前处于地下移动态（入地完成至破土开始之间）。 |
+| `in_state` | `machine: "movement"`、`state`（规范状态标识） | 只读查询宿主对应提供者机公开导出的状态谓词（例如潜地导出的 `"underground"`，仅覆盖活跃地下移动阶段）；模板编译期经 `bool_param` 常量折叠消除的死分支不参与宿主绑定，存活引用在宿主已知时严格校验并绑定为局部句柄。 |
 | `odd_tick` | 无 | 当前逻辑步号为奇数（`step % 2 == 1`）时求值为真。 |
 | `timer` | `slot: "primary" \| "delay"`（默认 `"primary"`）、`op`、`value`（秒）、`exact`（默认 `false`）、`after_step`（默认 `false`） | 读取指定计时器槽（`after_step: true` 时先预加一个逻辑步长 `LOGIC_DELTA_RAW`），按精确整数（`exact: true`）或容差定点（`exact: false`）与 `value` 比较。 |
 | `hit_context` | `main_skill`（默认 `true`）、`extra_skill`（默认 `true`）、`allow_secondary`（默认 `true`）、可选 `max_window`（秒，`> 0`）、可选 `max_distance`（米，`>= 0`） | 校验 `on_lethal_hit` / `on_hit_target_died` 命中上下文的技能槽位来源、是否允许二次溅射链式触发、滚动时间窗与边到边距离。 |
@@ -184,12 +197,12 @@
 | `spawn_temporary_shield` | `radius`（米，`> 0`）、`energy`（正整数或 9 级 `integer_curve`） | 在宿主当前 `(x, z)` 位置生成一个与宿主解耦的单回合临时友方能量护盾（`source_kind = spawned_temporary`、`round_policy = destroy_at_round_end`，按单位等级取 `energy`）并排队写入 `shield_created` 事件。 |
 | `set_timer` | `slot: "primary" \| "delay"`（默认 `"primary"`）、`value`（秒） | 将指定计时器槽设为 `value`（Q32.32）。 |
 | `advance_timer` | `slot: "primary" \| "delay"`（默认 `"primary"`） | 将指定计时器槽递增一个逻辑步长 `LOGIC_DELTA_RAW`。 |
-| `heal_self` | `life_rate`（倍率，`>= 0`）、可选 `flat`（整数，`>= 0`），二者至少一项 `> 0`；仅允许在具备事件输出的迁移钩子（`on_post_deployment_tick` / `on_late_healing_tick` / `on_lethal_hit` / `on_hit_target_died`）中声明 | 在未受回复禁用时按 `trunc(max_life * life_rate) + flat` 回复宿主自身生命（上限至 `max_life`），仅在实际回复量 `> 0` 时写入 `healing` 事件。 |
-| `heal_area` | `range`（米，`> 0`）、`flat_heal`（非负整数或 `integer_curve`）、`max_life_rate`（倍率，`>= 0`）、`units_only`（当前阶段须为 `true`，`false` 编译期 fail-closed 拒绝）、`include_air`、`include_enemies`；仅允许在具备事件输出的迁移钩子中声明 | 按确定性目标搜索顺序遍历范围内合资格单位（边距离 `<= range`），跳过回复禁用目标，按 `trunc(max_life * max_life_rate) + flat_heal(level)` 治疗并写入 `healing` 事件。 |
+| `heal_self` | `life_rate`（倍率，`>= 0`）、可选 `flat`（整数，`>= 0`），二者至少一项 `> 0`；仅允许在具备事件输出的迁移触发器（`on_post_deployment_tick` / `on_late_healing_tick` / `on_lethal_hit` / `on_hit_target_died` / 提供者机事件）中声明 | 在未受回复禁用时按 `trunc(max_life * life_rate) + flat` 回复宿主自身生命（上限至 `max_life`），仅在实际回复量 `> 0` 时写入 `healing` 事件。 |
+| `heal_area` | `range`（米，`> 0`）、`flat_heal`（非负整数或 `integer_curve`）、`max_life_rate`（倍率，`>= 0`）、`units_only`（当前阶段须为 `true`，`false` 编译期 fail-closed 拒绝）、`include_air`、`include_enemies`；仅允许在具备事件输出的迁移触发器中声明 | 按确定性目标搜索顺序遍历范围内合资格单位（边距离 `<= range`），跳过回复禁用目标，按 `trunc(max_life * max_life_rate) + flat_heal(level)` 治疗并写入 `healing` 事件。 |
 | `recycle_wreckage_heal` | 无；仅允许在 `on_hit_target_died` 迁移中声明 | 将死亡目标最大生命按所有同时满足触发条件的回收实例数均分（下限 `1`），回复宿主生命并将 `healing` 事件紧接该目标 `unit_died` 之后输出。 |
 | `detonate_target` | `damage_base`（正整数）、`range`（米，`> 0`）、`include_allies`、`scale_with_modifiers`；仅允许在 `on_lethal_hit` 迁移中声明 | 以被击杀目标坐标与所属空间域（`Domain(killed.domain)`）为中心，按 `damage_base`（`scale_with_modifiers: true` 时叠加攻击倍率/塔防减益修正）经统一伤害管线触发 `SecondarySplash` 范围爆炸。 |
 | `detonate_self` | `damage_basis: "attack" \| "max_life" \| "current_life"`、`multiplier`（倍率，`> 0`）、`radius`（米，`> 0`）、`include_allies`；仅允许在 `on_deferred_death` 迁移中声明 | 以死亡宿主自身坐标为中心、有效半径 `round(radius) + collision_radius`，按 `trunc(basis * multiplier)` 经统一伤害管线（`Provider::Other`、`Reach::Targets(owner.attack.targets)`、可命中建筑与护盾）触发范围爆炸，并将爆炸击杀结果归入延迟死亡结算。 |
-| `spawn_terrain` | `terrain: TerrainKind`（不含 `oil`，行为动作无点火时长配置，声明 `oil` 在编译期 fail-closed 拒绝）、`radius`（米，`> 0`）、`life_time`（秒，`> 0`）与 `rounds`（正整数）二选一、可选 `remote_damage_reduction`（负倍率）、可选 `buff: BuffSpec`；仅允许在 `on_emerge_finish` / `on_death` / `on_deferred_death` 迁移中声明 | 在宿主当前 `(x, z)` 位置生成一块圆形战场地形（登记于对应类型控制器并排队输出 `terrain_created` 事件）。 |
+| `spawn_terrain` | `terrain: TerrainKind`（不含 `oil`，行为动作无点火时长配置，声明 `oil` 在编译期 fail-closed 拒绝）、`radius`（米，`> 0`）、`life_time`（秒，`> 0`）与 `rounds`（正整数）二选一、可选 `remote_damage_reduction`（负倍率）、可选 `buff: BuffSpec`；仅允许在提供者机事件 / `on_death` / `on_deferred_death` 迁移中声明 | 在宿主当前 `(x, z)` 位置生成一块圆形战场地形（登记于对应类型控制器并排队输出 `terrain_created` 事件）。 |
 | `clear_terrain` | `radius`（米，量化后 `> 0`）、`add_collision_radius`（布尔，是否累加宿主碰撞半径）、`kinds: TerrainKind[]`（非空）；仅允许在 `on_post_collision_tick` 迁移中声明 | 以宿主当前 `(x, z)` 为中心，按 5 米网格裁剪有效半径内属于 `kinds` 的地形。保留未清除的格子，全部清空时移除地形并排队输出 `terrain_removed`（`grid_depleted`）。 |
 | `collapse_team_if_last_anchor` | `reason: "dominion_core"`；仅允许在 `on_death` / `on_team_changed` 迁移中声明 | 反注册当前实例的 `team_anchor`；若该阵营已无任何剩余存活锚点，则按更新序令该阵营全部存活单位（含行进单位、无视个人护盾且不产生伤害事件）立即死亡并写入指定 `reason` 的 `unit_died` 事件。 |
 | `authorize_slot_start` | 无；仅允许在 `on_slot_start_check` 迁移中声明 | 向当前同步起手门禁返回允许（`true`）。 |
@@ -198,8 +211,8 @@
 | `reset_slot` | `slot`（规范槽位标识）；仅允许在 `on_preemptive_check` / `on_slot_leave_idle` / `on_slot_enter_idle` 迁移中声明 | 对 `slot` 执行一次 `lock -> unlock` 重置，清空陈旧目标并重置搜索计时。 |
 | `set_motion_driver` | `slot`（规范槽位标识）；仅允许在 `on_preemptive_check` / `on_slot_leave_idle` / `on_slot_enter_idle` 迁移中声明 | 将宿主单位的运动驱动槽位（`motion_attacker`）切换至 `slot`。 |
 | `enter_motion_idle` | 无；仅允许在 `on_preemptive_check` / `on_slot_leave_idle` / `on_slot_enter_idle` 迁移中声明 | 将宿主单位运动状态切换为空闲并清空运动目标。 |
-| `apply_self_buff` | `buff: BuffSpec`；仅允许在 `on_preemptive_check` 迁移中声明 | 向宿主单位施加一条内联静态 `BuffSpec` 自身 Buff（经统一 `BuffSpec` 校验与编译期量化，不引入额外硬编码公式）。 |
-| `scale_emerge_time` | `rate`（倍率，`[-1, 0]`）；仅允许在 `on_emerge_start` 迁移中声明 | 按 `1 + clamp(rate, -1, 0)` 缩放当前破土上浮的过渡与显形时长。 |
+| `apply_self_buff` | `buff: BuffSpec`；仅允许在 `on_preemptive_check` 或提供者机事件迁移中声明 | 向宿主单位施加一条内联静态 `BuffSpec` 自身 Buff（经统一 `BuffSpec` 校验与编译期量化，不引入额外硬编码公式）。 |
+| `machine_action` | `machine: "movement"`、`action`（规范动作标识）、可选 `params: Map<slug, scalar \| ParamRef>`；仅允许在同 `machine` 的提供者机事件迁移中声明 | 向宿主对应提供者机发出受控、有调用时机与参数类型约束的请求（例如潜地导出的 `scale_transition_time { rate }` 在 `emerge_start` 窗口内按 `1 + clamp(rate, -1, 0)` 缩放当次过渡与显形时长）；宿主已知时严格校验动作存在性、事件时机与参数签名。 |
 | `schedule_timer` | `delay`（秒，`>= 0`）、可选 `allow_dead`（默认 `false`） | 在全局确定性计时器队列中为当前实例排程单次 `on_timer_fired` 回调（自动替代同实例未到期旧计时器）。 |
 | `cancel_timers` | 无 | 取消当前实例的待触发定时回调。 |
 | `lock_slot` | `slot`（规范槽位标识） | 锁定指定技能槽位并清空其锁定目标与表演者。 |

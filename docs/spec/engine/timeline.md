@@ -47,7 +47,7 @@
 
 - **采样闭区间 `[from, to]`**：所有直接对应 MCFR 逐帧状态表的对象与区间（`UnitSpan`、`TeamSpan`、`TargetSpan`、`SkillTargetSpan`、`SkillStateSpan`、`BuffSpan`、`ControlSpan`、`ProductionLineTrack`、`CustomStateSpan`、`RebirthSpan`、`FollowTargetSpan`、`Building`、`Projectile`、`Shield`、`TerrainFrame`、`FormationTrack`、`StatisticTrack`）一律采用**双端闭区间** `from <= to`，覆盖逻辑帧 `from..=to`，轨道长度为 `to - from + 1`。
 - **攻击周期 `[start_tick, end_tick]`**：`AttackCycle` 采用双端闭区间 `start_tick <= end_tick`（瞬发单帧攻击满足 `start_tick == impact_tick == end_tick`）。
-- **钻地与升空过渡区间 `[from, to)`**：`UndergroundTransition` 与 `FlyTransition` 采用左闭右开区间 `from < to`，观测帧数为 `to - from`，完整过渡时长由 `duration`（逻辑帧数）给出。
+- **钻地、过渡运动与升空过渡区间 `[from, to)`**：`UndergroundTransition`、`LocomotionTransition` 与 `FlyTransition` 采用左闭右开区间 `from < to`，观测帧数为 `to - from`，完整过渡时长由 `duration`（逻辑帧数）给出。
 
 ### 统一实体引用（`ObjectRef`）
 
@@ -188,7 +188,8 @@ Opening = {
 | `buffs` | `BuffSpan[]` | 否 | 活跃增益区间与逐帧层数；空时省略 |
 | `controls` | `ControlSpan[]` | 否 | 阵营策反进度与施控源列表区间；空时省略 |
 | `production_lines` | `ProductionLineTrack[]` | 否 | 单位自有常驻产兵时钟轨道；空时省略 |
-| `underground` | `Underground` | 否 | 仅目录配置 `underground` 的钻地单位存在；空时省略 |
+| `underground` | `Underground` | 否 | 仅目录配置地底避障通道（活跃态含 `rvo_channel.kind == "subterranean"`）的钻地单位存在（与 `locomotion` 共享同一过渡分类器并映射为 `burrow`/`emerge`；无过渡时仍写出 `{"transitions": []}`）；非钻地单位省略 |
+| `locomotion` | `Locomotion` | 否 | 仅目录配置 `UnitSpec.locomotion`（运动状态机模板引用或内联运动状态机）的单位存在，基于 `MotionState` 边沿（不依赖 `Visibility::Hide`）统一投影 `enter`/`exit` 过渡窗与缩放时长（无过渡时写出 `{"transitions": []}`）；无特殊运动能力时省略 |
 | `fly_transitions` | `FlyTransition[]` | 否 | 仅激活空地切换科技（`flyTechDatas`）且发生电磁触发的垂直升空/降落过渡窗时存在；空时省略 |
 | `custom_states` | `CustomStateSpan[]` | 否 | 声明式状态机（`behaviors`）的状态驻留区间 `{ machine, state, from, to }`（如 `siege_mode_fsm` 的 `entrenched` / `unpacking` / `mobile`）；空时省略 |
 
@@ -281,7 +282,8 @@ SkillSlotMeta = {
 - `TickSpan = { from: u32, to: u32 }`：用于 `Unit.tech_disabled`，标记单位受任意禁用科技增益影响的连续闭区间。
 - `ControlSpan = { from: u32, to: u32, progress: Track, sources: ObjectRef[] }`：按连续同 `sources` 集合分段，保留逐帧策反进度 `progress`（翻边阈值为当前 `life`，血条叠加进度比例为 `progress / max_life`）。控制光束的显隐由施法者的 `skill_states` 与 `skill_targets` 驱动。
 - `ProductionLineTrack = { source_key: string, from: u32, to: u32, counter: Track }`：保留单位自有产兵线逐帧计数 `interval_time_counter`，以产兵来源（科技或装备语义键 `source_key`）标识。
-- `Underground = { transitions: UndergroundTransition[] }`：`UndergroundTransition = { kind: "burrow" | "emerge", from: u32, to: u32, duration: u32 }`，记录钻地与破土过渡窗。
+- `Underground = { transitions: UndergroundTransition[] }`：`UndergroundTransition = { kind: "burrow" | "emerge", from: u32, to: u32, duration: u32 }`，占用地底 RVO 通道（`rvo_channel.kind == "subterranean"`）单位的兼容投影，与 `Locomotion` 共享同一过渡分类器。
+- `Locomotion = { transitions: LocomotionTransition[] }`：`LocomotionTransition = { kind: "enter" | "exit", from: u32, to: u32, duration: u32 }`，记录所有声明 `UnitSpec.locomotion` 单位（含全程可见自定义运动）的进入与退出过渡窗，并按宿主导出动作自动叠加入/出过渡缩放倍率。
 - `FlyTransition = { kind: "ascend" | "descend", from: u32, to: u32, duration: u32 }`：记录激活空地切换科技的单位在电磁禁用生效（逻辑延迟 `duration` 后跃迁）与电磁解除（逻辑立即回切并开始 `duration` 过渡）时的垂直空域过渡窗 `[from, to)`。
 - `CustomStateSpan = { machine: string, state: string, from: u32, to: u32 }`：声明式自定义状态机（`behaviors`）在闭区间 `[from, to]` 内驻留的状态名称，供渲染宿主按 `assets/manifest.json` 映射表现。
 
@@ -472,7 +474,7 @@ TimelineEvent = {
 | `Unit.preemptive` | 按 `(from, slot)` 严格升序 |
 | `Unit.buffs` | 按 `(from, data.kind, data.id, source_team, source)` 升序 |
 | `Unit.production_lines` | 按 `(source_key, from)` 严格升序 |
-| `Unit.fly_transitions` | 按 `from` 严格升序 |
+| `Unit.underground.transitions`、`Unit.locomotion.transitions`、`Unit.fly_transitions` | 按 `from` 严格升序 |
 | `Unit.custom_states` | 按 `(machine, from, state)` 严格升序 |
 | `UnitSpan.weapon_rotations`、`Building.weapon_rotations` | 按 `(slot, weapon_index)` 严格升序 |
 | `rebirths` | 按 `unit_id` 严格升序；内层 `spans` 与 `follow_targets` 按 `from` 升序 |

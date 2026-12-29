@@ -25,10 +25,7 @@ impl Simulation {
                     && (every_unit
                         || (actor.skills_active
                             && !self.is_travelling(actor.placement.unit_id)
-                            && !actor
-                                .underground
-                                .as_ref()
-                                .is_some_and(|underground| underground.below)))
+                            && !actor.movement_defers_fight_end_drain()))
                     && alive_teams
                         .iter()
                         .all(|&other| other == actor.placement.team)
@@ -116,10 +113,7 @@ impl Simulation {
             for actor in self.actors.values_mut() {
                 if actor.skills_active
                     && !super_deployment.is_travelling(actor.placement.unit_id)
-                    && !actor
-                        .underground
-                        .as_ref()
-                        .is_some_and(|underground| underground.below)
+                    && !actor.movement_defers_fight_end_drain()
                 {
                     actor.skills.hold_attack_clocks();
                 }
@@ -324,7 +318,7 @@ impl Simulation {
                     self.drop_buffs_of_the_dead(unit_id)?;
                     self.on_buff_unit_dead(unit_id);
                     if self.actors[&unit_id].motion.state == MotionState::Transitioning {
-                        self.exit_transition(unit_id)?;
+                        self.exit_transition(unit_id, &mut events)?;
                     }
                     self.actors
                         .get_mut(&unit_id)
@@ -435,6 +429,7 @@ impl Simulation {
         let ready_to_finish = self.ready_to_finish();
         let stop_fight = ready_to_finish || core_step_was_finished;
         if stop_fight {
+            let mut drain_vis_sync = Vec::new();
             let super_deployment = &self.super_deployment;
             let waypoints = &self.powers.waypoints;
             for actor in self.actors.values_mut() {
@@ -447,13 +442,9 @@ impl Simulation {
                     continue;
                 }
                 let entered_idle = actor.motion.state != MotionState::Idle;
-                // Burrowed units holding fire keep updating their main skill
+                // Units deferring fight-end drain keep updating their main skill
                 // and lock until final exit.
-                let holding_fire = !ready_to_finish
-                    && actor
-                        .underground
-                        .as_ref()
-                        .is_some_and(|underground| underground.below);
+                let holding_fire = !ready_to_finish && actor.movement_defers_fight_end_drain();
                 if ready_to_finish {
                     actor.exit_fight();
                     if let Some(group) = &mut actor.skills.main.group {
@@ -464,7 +455,15 @@ impl Simulation {
                     && !completed_commands.contains(&actor.placement.unit_id)
                 {
                     let has_command = waypoints.has_command(actor.placement.unit_id);
+                    let was_moving = actor.motion.state == MotionState::Moving;
                     actor.lose_target_motion(entered_idle, has_command);
+                    if was_moving
+                        && actor.motion.state == MotionState::Idle
+                        && actor.movement_ability_is_active()
+                    {
+                        actor.clear_movement_ability_on_fight_exit();
+                        drain_vis_sync.push(actor.placement.unit_id);
+                    }
                 }
                 actor.skills.main.clear_slots_cooling_before(
                     (!ready_to_finish).then_some(step),
@@ -508,6 +507,9 @@ impl Simulation {
             }
             if ready_to_finish {
                 self.powers.waypoints.clear_all();
+            }
+            for unit_id in drain_vis_sync {
+                self.sync_actor_visibility(unit_id);
             }
         }
         if !ready_to_finish {

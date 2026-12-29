@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mechcore_document::random::GrRandom;
-use mechcore_mcfr::{QVec3, RebirthAction, RebirthState};
+use mechcore_mcfr::{QVec3, RebirthAction, RebirthState, Visibility};
 
 use crate::{
     Error, Result,
@@ -524,6 +524,8 @@ impl Simulation {
                 }
             }
             actor.life = actor.stats.max_life();
+            actor.visibility = Visibility::Normal;
+            actor.reset_movement_ability_on_death();
             actor.rvo_max_speed_q32 = actor.stats.move_speed_q32();
             actor.motion.next_max_speed_q32 = 0;
         }
@@ -554,8 +556,9 @@ impl Simulation {
     }
 
     /// Re-activates side-table combat effects for a revived unit.
-    fn reactivate_reborn_unit(&mut self, unit_id: u64) -> Result<()> {
+    pub(in crate::fight) fn reactivate_reborn_unit(&mut self, unit_id: u64) -> Result<()> {
         self.spawner.dead_effects_active.insert(unit_id);
+        self.switch_movement_event_productions(unit_id, false);
         self.on_damage_rules_unit_reborn(unit_id);
         self.on_interceptor_unit_reborn(unit_id);
         self.on_squad_link_arrived(unit_id)?;

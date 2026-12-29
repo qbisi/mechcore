@@ -842,8 +842,7 @@ impl Simulation {
     }
 
     /// Visibility gate for range checks: non-normal visibility is out of range
-    /// except for units with underground movement, which can reach non-stealth
-    /// hidden targets.
+    /// except for units whose movement capability grants non-stealth hidden reach.
     pub(in crate::fight) fn reaches_hidden(
         &self,
         owner: FightActorRef,
@@ -852,7 +851,7 @@ impl Simulation {
         target_visibility == Visibility::Normal
             || (target_visibility != Visibility::Stealth
                 && matches!(owner, FightActorRef::Unit(id)
-                    if self.actors[&id].rules.underground.is_some()))
+                    if self.actors[&id].movement_reaches_hidden_non_stealth()))
     }
 
     /// Skill-level visibility gate: skills with `impact.retained_reaches_stealth`

@@ -101,6 +101,10 @@ pub(in crate::fight) struct Motion {
     pub(in crate::fight) body_disabled: bool,
     /// Whether this unit has executed at least one movement-distance sample step.
     pub(in crate::fight) moved_mark_set: bool,
+    /// Set by behavior motion overrides (`MotionStop` / `EnterMotionIdle`) so
+    /// extra-skill motion handoff does not revert explicit cancellations back
+    /// to `motion_before`.
+    pub(in crate::fight) behavior_motion_override: bool,
     /// Optional obstacle-bypass pathfinding state for this unit.
     pub(in crate::fight) path_finding: Option<path_finding::PathFinding>,
 }
@@ -647,6 +651,11 @@ struct Approach {
     body_x_q32: i64,
     body_z_q32: i64,
     body_radius: i64,
+    /// Active weapon-range target `(x_q32, z_q32, radius)` when approaching
+    /// under weapon-range exit checks; `None` for idle-lock touch approaches
+    /// (`walk_on_idle_lock`), which complete at `touch_range_q32` rather than
+    /// weapon reach.
+    exit_band_target: Option<(i64, i64, i64)>,
 }
 
 impl Simulation {
@@ -685,7 +694,7 @@ impl Simulation {
                 .expect("actor identity is stable")
                 .motion
                 .set_agent_request(request);
-            self.begin_transition(actor_id, before, after)?;
+            self.begin_transition(actor_id, before, after, events)?;
         }
         Ok(())
     }
@@ -853,7 +862,7 @@ impl Simulation {
             ..
         } = update;
         if let SkillSlot::Extra(index) = self.actors[&actor_id].skills.motion_attacker {
-            self.follow_extra_attacker(actor_id, index)?;
+            self.follow_extra_attacker(actor_id, index, events)?;
             return Ok(());
         }
         // `Stopped` motion (e.g. siege mode) stays stationary while still
@@ -898,15 +907,26 @@ impl Simulation {
             return Ok(());
         }
         let target = self.motion_target(actor_id);
-        // Underground units moving under a waypoint command still test lock
-        // exit range even when the idle skill has no attack target.
+        // Units whose movement ability overrides exit reach under a waypoint
+        // command still test lock exit distance when the idle skill has no attack target.
+        let waypoint_lock = {
+            let actor = &self.actors[&actor_id];
+            let skill = &actor.skills.main;
+            if skill.standalone() && !skill.mech_searches() {
+                let holder = skill.group.as_ref().map_or(0, |group| group.motion_slot);
+                skill.slot_lock(holder)
+            } else {
+                skill.lock_target
+            }
+        };
         if target.is_none()
             && self.actors[&actor_id].motion.state == MotionState::Moving
-            && self.actors[&actor_id].underground.is_some()
+            && self.actors[&actor_id].movement_checks_waypoint_exit_reach()
             && self.has_waypoint_command(actor_id)
-            && let Some(lock) = self.actors[&actor_id].skills.main.lock_target
+            && let Some(lock) = waypoint_lock
             && let Some(view) = self.fight_actor(lock)
         {
+            let min_range = self.main_min_range(actor_id);
             let actor = &self.actors[&actor_id];
             let distance = native_q32_magnitude(
                 view.x_q32.saturating_sub(actor.x_q32),
@@ -915,11 +935,15 @@ impl Simulation {
             .saturating_sub(space_to_q32(actor.rules.collision_radius()))
             .saturating_sub(space_to_q32(view.radius))
             .max(0);
-            let sees = self.reaches_hidden(FightActorRef::Unit(actor_id), view.visibility);
-            if self
-                .reach_or_surface(actor_id, (lock, distance), distance, sees)?
-                .is_none()
+            if actor.movement_active_exit_reached(distance, min_range) == Some(true)
+                && self.exit_weapon_range_reached(actor_id, lock, distance)
             {
+                self.begin_transition(
+                    actor_id,
+                    MotionState::Moving,
+                    MotionState::Attacking,
+                    events,
+                )?;
                 return Ok(());
             }
         }
@@ -930,10 +954,10 @@ impl Simulation {
             if let Flow::Done = self.attack_under_command(actor_id) {
                 return Ok(());
             }
-            if let Flow::Done = self.move_into_cooled_target(actor_id)? {
+            if let Flow::Done = self.move_into_cooled_target(actor_id, events)? {
                 return Ok(());
             }
-            self.follow_command(actor_id)?;
+            self.follow_command(actor_id, events)?;
             return Ok(());
         }
         let Some(target) = target else {
@@ -994,6 +1018,7 @@ impl Simulation {
             (target, edge_distance_q32),
             lock_edge_distance_q32,
             sees_target,
+            events,
         )?
         else {
             return Ok(());
@@ -1023,40 +1048,155 @@ impl Simulation {
                 body_x_q32,
                 body_z_q32,
                 body_radius,
+                exit_band_target: Some((range_x_q32, range_z_q32, range_radius)),
             },
             update,
         );
         Ok(())
     }
 
-    /// Checks reach for normal units or surfacing exit-range for underground
-    /// units currently in `Moving`, beginning a surfacing transition (`None`)
-    /// when within exit range.
+    /// Checks geometric weapon distance reach (without target visibility gating)
+    /// when guarding custom `ArrivalPolicy::ExitRange` transitions against
+    /// exiting outside effective weapon reach or inside positive `min_range`.
+    /// Omitting target visibility preserves native emergence when a locked
+    /// target temporarily enters `Stealth`.
+    fn exit_weapon_range_reached(
+        &self,
+        actor_id: u64,
+        target: FightActorRef,
+        edge_distance_q32: i64,
+    ) -> bool {
+        let min_range = self.main_min_range(actor_id);
+        if min_range > 0 && edge_distance_q32 < space_to_q32(min_range) {
+            return false;
+        }
+        let actor = &self.actors[&actor_id];
+        let main = &actor.skills.main;
+        if main.mech_searches() {
+            fpoint_less_than(
+                edge_distance_q32,
+                self.main_attack_range_q32(actor_id)
+                    .saturating_sub(1_i64 << 32),
+            ) && self.mech_attack_target_in_range(actor_id, target)
+        } else if main.standalone() {
+            let holder = main.group.as_ref().map_or(0, |group| group.motion_slot);
+            let skill_ref = SkillRef::main(FightActorRef::Unit(actor_id));
+            let range = self.slot_attack_range(skill_ref, Some(holder));
+            let extra_shield = if main.group_skill(holder).active_shield_target().is_some() {
+                actor.rules.attack.extra_shield_range()
+            } else {
+                0
+            };
+            edge_distance_q32 <= space_to_q32(range.saturating_add(extra_shield))
+        } else if main.active_shield_target().is_some() {
+            let range = self
+                .main_attack_range(actor_id)
+                .saturating_add(actor.rules.attack.extra_shield_range());
+            edge_distance_q32 <= space_to_q32(range)
+        } else {
+            edge_distance_q32 <= space_to_q32(self.main_attack_range(actor_id))
+        }
+    }
+
+    /// Upper geometric weapon reach in Q32.32 metres matching
+    /// [`Self::exit_weapon_range_reached`], used by [`Self::movement_exit_band_target`]
+    /// so exit steering and exit triggering share the exact same upper bound.
+    fn exit_weapon_upper_reach_q32(&self, actor_id: u64) -> i64 {
+        let actor = &self.actors[&actor_id];
+        let main = &actor.skills.main;
+        if main.mech_searches() {
+            // Self-searching units require `fpoint_less_than(edge_distance_q32,
+            // main_attack_range_q32 - 1 m)` (strict epsilon of 43 Q32 ULPs, so
+            // `<= main_attack_range_q32 - 1 m - 44`).
+            self.main_attack_range_q32(actor_id)
+                .saturating_sub(Q32_ONE)
+                .saturating_sub(44)
+        } else if main.standalone() {
+            let holder = main.group.as_ref().map_or(0, |group| group.motion_slot);
+            let skill_ref = SkillRef::main(FightActorRef::Unit(actor_id));
+            let range = self.slot_attack_range(skill_ref, Some(holder));
+            let extra_shield = if main.group_skill(holder).active_shield_target().is_some() {
+                actor.rules.attack.extra_shield_range()
+            } else {
+                0
+            };
+            space_to_q32(range.saturating_add(extra_shield))
+        } else if main.active_shield_target().is_some() {
+            space_to_q32(
+                self.main_attack_range(actor_id)
+                    .saturating_add(actor.rules.attack.extra_shield_range()),
+            )
+        } else {
+            space_to_q32(self.main_attack_range(actor_id))
+        }
+    }
+
+    /// Checks reach for normal units or custom movement-ability exit range when
+    /// moving in the active special phase, beginning an exit transition (`None`)
+    /// once within both the configured exit range and effective weapon reach.
     fn reach_or_surface(
         &mut self,
         actor_id: u64,
         (target, edge_distance_q32): (FightActorRef, i64),
         lock_edge_distance_q32: i64,
         sees_target: bool,
+        events: &mut Vec<Event>,
     ) -> Result<Option<bool>> {
+        let min_range = self.main_min_range(actor_id);
+        // When the unit has a positive minimum attack range, measure custom
+        // `exit_range` against the same active range target (`target`, e.g. an
+        // obstructing wall or shield) checked for `min_range` and weapon reach,
+        // avoiding disjoint target/lock intervals.
+        let exit_distance_q32 = if min_range > 0 {
+            edge_distance_q32
+        } else {
+            lock_edge_distance_q32
+        };
         let actor = &self.actors[&actor_id];
-        let below = actor
-            .underground
-            .as_ref()
-            .filter(|_| actor.motion.state == MotionState::Moving)
-            .and_then(|underground| underground.lock_in_exit_range(lock_edge_distance_q32));
-        match below {
+        let custom_reach = (actor.motion.state == MotionState::Moving)
+            .then(|| actor.movement_active_exit_reached(exit_distance_q32, min_range))
+            .flatten();
+        match custom_reach {
+            Some(false) => Ok(Some(false)),
             Some(true) => {
-                self.begin_transition(actor_id, MotionState::Moving, MotionState::Attacking)?;
+                // Never exit before the target is actually within geometric
+                // weapon reach (`[min_range, upper_reach]`); otherwise
+                // committing `Attacking` immediately fails range checks and
+                // traps the unit in an enter/exit loop whenever `exit_range`
+                // exceeds weapon reach (or enters inside `min_range`).
+                if !self.exit_weapon_range_reached(actor_id, target, edge_distance_q32) {
+                    return Ok(Some(false));
+                }
+                self.begin_transition(
+                    actor_id,
+                    MotionState::Moving,
+                    MotionState::Attacking,
+                    events,
+                )?;
                 Ok(None)
             }
-            Some(false) => Ok(Some(false)),
-            None => Ok(Some(self.motion_in_reach(
-                actor_id,
-                target,
-                sees_target,
-                edge_distance_q32,
-            ))),
+            None => {
+                let in_reach =
+                    self.motion_in_reach(actor_id, target, sees_target, edge_distance_q32);
+                if in_reach
+                    && self.actors[&actor_id].motion.state == MotionState::Moving
+                    && self.actors[&actor_id].movement_ability_is_active()
+                {
+                    if min_range > 0 && edge_distance_q32 < space_to_q32(min_range) {
+                        return Ok(Some(false));
+                    }
+                    if self.actors[&actor_id].movement_suppresses_main_attack_start() {
+                        self.begin_transition(
+                            actor_id,
+                            MotionState::Moving,
+                            MotionState::Attacking,
+                            events,
+                        )?;
+                        return Ok(None);
+                    }
+                }
+                Ok(Some(in_reach))
+            }
         }
     }
 
@@ -1127,6 +1267,7 @@ impl Simulation {
                 body_x_q32: view.x_q32,
                 body_z_q32: view.z_q32,
                 body_radius: view.radius,
+                exit_band_target: None,
             },
             update,
         );
@@ -1138,7 +1279,12 @@ impl Simulation {
         clippy::too_many_lines,
         reason = "move, attack, and stop states share the active extra attacker view"
     )]
-    fn follow_extra_attacker(&mut self, actor_id: u64, index: usize) -> Result<()> {
+    fn follow_extra_attacker(
+        &mut self,
+        actor_id: u64,
+        index: usize,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
         let skill_ref = SkillRef::extra(FightActorRef::Unit(actor_id), index);
         let skill = self.skill(skill_ref);
         let idle = skill.idle;
@@ -1177,7 +1323,7 @@ impl Simulation {
         }
         if has_command {
             let aimed = aimed.map(|aimed| (aimed.x_q32, aimed.z_q32));
-            self.follow_extra_attacker_under_command(actor_id, in_range, aimed)?;
+            self.follow_extra_attacker_under_command(actor_id, in_range, aimed, events)?;
             return Ok(());
         }
         let Some(lock) = lock else {
@@ -1258,10 +1404,11 @@ impl Simulation {
         actor_id: u64,
         in_range: bool,
         aimed: Option<(i64, i64)>,
+        events: &mut Vec<Event>,
     ) -> Result<()> {
         let state = self.actors[&actor_id].motion.state;
         if !in_range {
-            self.follow_command(actor_id)?;
+            self.follow_command(actor_id, events)?;
             return Ok(());
         }
         match state {
@@ -1567,7 +1714,11 @@ impl Simulation {
     /// Transitions a command-driven moving unit into `Attacking` (publishing a
     /// stop point immediately) when its lockless cooling skill's retained
     /// target enters range; newly entered `Attacking` updates on the next tick.
-    pub(in crate::fight) fn move_into_cooled_target(&mut self, actor_id: u64) -> Result<Flow> {
+    pub(in crate::fight) fn move_into_cooled_target(
+        &mut self,
+        actor_id: u64,
+        events: &mut Vec<Event>,
+    ) -> Result<Flow> {
         let actor = &self.actors[&actor_id];
         if actor.skills.main.mech_searches() {
             return Ok(Flow::Next);
@@ -1583,7 +1734,12 @@ impl Simulation {
             return Ok(Flow::Next);
         }
         if self.transits(actor_id, MotionState::Moving, MotionState::Attacking) {
-            self.begin_transition(actor_id, MotionState::Moving, MotionState::Attacking)?;
+            self.begin_transition(
+                actor_id,
+                MotionState::Moving,
+                MotionState::Attacking,
+                events,
+            )?;
             return Ok(Flow::Done);
         }
         let actor = self
@@ -1829,8 +1985,14 @@ impl Simulation {
         entered_attack: bool,
         prepare_finished: bool,
     ) -> Result<()> {
+        let actor = &self.actors[&actor_id];
+        if actor.skills.main.phase() == FightSkillPhase::Idle
+            && actor.movement_suppresses_main_attack_start()
+        {
+            return Ok(());
+        }
         let owner = FightActorRef::Unit(actor_id);
-        let Some(own) = self.actors[&actor_id].skills.main.attack_target() else {
+        let Some(own) = actor.skills.main.attack_target() else {
             return Ok(());
         };
         if !self.slot_target_in_attack_range(SkillRef::main(owner), Some(0), own) {
@@ -2088,10 +2250,14 @@ impl Simulation {
     /// transitions to `Moving` (without stepping on the entry tick) and walks
     /// toward the current waypoint while aiming weapons toward the attacker's
     /// target direction (or velocity when lockless).
-    pub(in crate::fight) fn follow_command(&mut self, actor_id: u64) -> Result<()> {
+    pub(in crate::fight) fn follow_command(
+        &mut self,
+        actor_id: u64,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
         let state = self.actors[&actor_id].motion.state;
-        if state != MotionState::Moving && self.transits(actor_id, state, MotionState::Moving) {
-            self.begin_transition(actor_id, state, MotionState::Moving)?;
+        if self.transits(actor_id, state, MotionState::Moving) {
+            self.begin_transition(actor_id, state, MotionState::Moving, events)?;
             return Ok(());
         }
         let actor = self
@@ -2240,14 +2406,89 @@ impl Simulation {
 
     /// Enters or steps `Moving` toward the lock target, rotating weapons
     /// toward the lock and body toward velocity.
+    /// Computes a move target at the Q32.32 midpoint of `[min_range, upper_edge]`
+    /// relative to the active range target `(range_x_q32, range_z_q32, range_radius)`
+    /// when an active locomotion unit with a positive minimum attack range
+    /// approaches under `ArrivalPolicy::ExitRange` or attack-suppressing
+    /// `ArrivalPolicy::Default`. Working directly in Q32.32 preserves half-millimetre
+    /// (>2M ULP) margin from both bounds even on 1 mm valid bands so Q32 unit-vector
+    /// truncation cannot stall 1 ULP outside the valid band.
+    fn movement_exit_band_target(
+        actor: &Actor,
+        range_x_q32: i64,
+        range_z_q32: i64,
+        range_radius: i64,
+        min_range: i64,
+        effective_reach_q32: i64,
+    ) -> Option<(i64, i64)> {
+        if min_range <= 0 || !actor.movement_ability_is_active() {
+            return None;
+        }
+        let min_range_q32 = space_to_q32(min_range);
+        let upper_edge_q32 = match actor.rules.movement_ability.as_deref()?.arrival {
+            crate::rules::ArrivalPolicy::ExitRange { range_space, .. } => {
+                if range_space <= min_range {
+                    // Runtime modifiers raised effective `min_range` to or
+                    // above `exit_range`; fall back to the weapon's effective
+                    // reach band so the mover can still exit and attack.
+                    effective_reach_q32
+                } else {
+                    space_to_q32(range_space).min(effective_reach_q32)
+                }
+            }
+            crate::rules::ArrivalPolicy::Default => effective_reach_q32,
+        };
+        if upper_edge_q32 < min_range_q32 {
+            return None;
+        }
+        let stop_edge_q32 =
+            min_range_q32.saturating_add(upper_edge_q32.saturating_sub(min_range_q32) / 2);
+        let stop_center_q32 =
+            space_to_q32(actor.rules.collision_radius().saturating_add(range_radius))
+                .saturating_add(stop_edge_q32);
+        let delta_x = range_x_q32.saturating_sub(actor.x_q32);
+        let delta_z = range_z_q32.saturating_sub(actor.z_q32);
+        let center_distance = native_q32_magnitude(delta_x, delta_z);
+        let (step_x, step_z) = if center_distance >= stop_center_q32 {
+            normalized_velocity_q32_raw(
+                delta_x,
+                delta_z,
+                center_distance.saturating_sub(stop_center_q32),
+            )
+        } else if center_distance == 0 {
+            // Coincident or sub-ULP near-coincident centers whose Q32 magnitude
+            // truncates to zero (e.g. isolated/subterranean RVO channels):
+            // retreat deterministically toward the mover's own side of the board.
+            let retreat_z = if actor.placement.team == 0 {
+                -Q32_ONE
+            } else {
+                Q32_ONE
+            };
+            normalized_velocity_q32_raw(0, retreat_z, stop_center_q32)
+        } else {
+            normalized_velocity_q32_raw(
+                delta_x.saturating_neg(),
+                delta_z.saturating_neg(),
+                stop_center_q32.saturating_sub(center_distance),
+            )
+        };
+        Some((
+            actor.x_q32.saturating_add(step_x),
+            actor.z_q32.saturating_add(step_z),
+        ))
+    }
+
     fn approach(&mut self, actor_id: u64, approach: Approach) {
         let attack_range = self.main_attack_range(actor_id);
+        let effective_reach_q32 = self.exit_weapon_upper_reach_q32(actor_id);
+        let min_range = self.main_min_range(actor_id);
         let attacking_shield = self.motion_attacking_energy_shield(actor_id);
         let Approach {
             target_rotation_q32,
             body_x_q32,
             body_z_q32,
             body_radius,
+            exit_band_target,
         } = approach;
         let solve_due = self.rvo_solve_due();
         let has_command = self.has_waypoint_command(actor_id);
@@ -2282,16 +2523,29 @@ impl Simulation {
             self.move_to_command_point(actor_id);
             return;
         }
-        let (move_target_x_q32, move_target_z_q32) = native_auto_move_target_point(
-            actor.x_q32,
-            actor.z_q32,
-            actor.rules.collision_radius(),
-            body_x_q32,
-            body_z_q32,
-            body_radius,
-            attack_range,
-            attacking_shield,
-        );
+        let (move_target_x_q32, move_target_z_q32) = exit_band_target
+            .and_then(|(range_x_q32, range_z_q32, range_radius)| {
+                Self::movement_exit_band_target(
+                    actor,
+                    range_x_q32,
+                    range_z_q32,
+                    range_radius,
+                    min_range,
+                    effective_reach_q32,
+                )
+            })
+            .unwrap_or_else(|| {
+                native_auto_move_target_point(
+                    actor.x_q32,
+                    actor.z_q32,
+                    actor.rules.collision_radius(),
+                    body_x_q32,
+                    body_z_q32,
+                    body_radius,
+                    attack_range,
+                    attacking_shield,
+                )
+            });
         actor.turn_to_move_direction();
         self.move_body_to(
             actor_id,

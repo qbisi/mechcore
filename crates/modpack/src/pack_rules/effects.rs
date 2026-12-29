@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
-use crate::behaviors::{BehaviorEffect, BehaviorTemplateSpec};
+use crate::behaviors::{BehaviorEffect, BehaviorTemplate, MachineEventRef};
 use crate::skills::{ProductionLevel, is_valid_skill_slug};
 use crate::types::{Category, UnitSize};
 
@@ -452,16 +452,32 @@ impl ProductionSpec {
     }
 }
 
-/// Lifecycle trigger for a [`ProductionEffect`].
+/// Built-in lifecycle trigger for a [`ProductionEffect`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ProductionTrigger {
+pub enum BuiltinProductionTrigger {
     Periodic,
     OnDeath,
-    OnEmerge,
 }
 
-/// Declarative unit production / split / emerge-spawn effect (`type: "production"`).
+/// Lifecycle trigger for a [`ProductionEffect`]: either a built-in trigger
+/// (`"periodic"` / `"on_death"`) or a provider-exported machine event
+/// (`{"machine": "movement", "event": "<slug>"}`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ProductionTrigger {
+    Builtin(BuiltinProductionTrigger),
+    MachineEvent(MachineEventRef),
+}
+
+impl ProductionTrigger {
+    /// Built-in `"periodic"` production trigger.
+    pub const PERIODIC: Self = Self::Builtin(BuiltinProductionTrigger::Periodic);
+    /// Built-in `"on_death"` split/summon trigger.
+    pub const ON_DEATH: Self = Self::Builtin(BuiltinProductionTrigger::OnDeath);
+}
+
+/// Declarative unit production / split / event-spawn effect (`type: "production"`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProductionEffect {
@@ -483,19 +499,38 @@ impl ProductionEffect {
     ///
     /// Returns an error naming the first violated invariant.
     pub fn validate(&self, who: &str) -> Result<(), String> {
-        match self.trigger {
-            ProductionTrigger::Periodic | ProductionTrigger::OnEmerge => {
+        match &self.trigger {
+            ProductionTrigger::Builtin(BuiltinProductionTrigger::Periodic) => {
                 if self.unit.is_some() || self.count.is_some() || self.level.is_some() {
                     return Err(format!(
-                        "{who}: periodic/on_emerge production uses `spec`, not top-level unit/count/level"
+                        "{who}: periodic production uses `spec`, not top-level unit/count/level"
                     ));
                 }
-                let spec = self.spec.as_ref().ok_or_else(|| {
-                    format!("{who}: periodic/on_emerge production requires `spec`")
-                })?;
+                let spec = self
+                    .spec
+                    .as_ref()
+                    .ok_or_else(|| format!("{who}: periodic production requires `spec`"))?;
                 spec.validate(who)
             }
-            ProductionTrigger::OnDeath => {
+            ProductionTrigger::MachineEvent(ev) => {
+                if !is_valid_skill_slug(&ev.event) {
+                    return Err(format!(
+                        "{who}: machine event production has invalid event slug {:?}",
+                        ev.event
+                    ));
+                }
+                if self.unit.is_some() || self.count.is_some() || self.level.is_some() {
+                    return Err(format!(
+                        "{who}: machine-event production uses `spec`, not top-level unit/count/level"
+                    ));
+                }
+                let spec = self
+                    .spec
+                    .as_ref()
+                    .ok_or_else(|| format!("{who}: machine-event production requires `spec`"))?;
+                spec.validate(who)
+            }
+            ProductionTrigger::Builtin(BuiltinProductionTrigger::OnDeath) => {
                 if self.spec.is_some() {
                     return Err(format!(
                         "{who}: on_death production uses unit/count/level, not `spec`"
@@ -1785,7 +1820,7 @@ impl Effect {
     pub fn validate_with_templates(
         &self,
         who: &str,
-        templates: &BTreeMap<String, BehaviorTemplateSpec>,
+        templates: &BTreeMap<String, BehaviorTemplate>,
     ) -> Result<(), String> {
         match self {
             Self::StatModifiers(stats) => stats.validate(who),

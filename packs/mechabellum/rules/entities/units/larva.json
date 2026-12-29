@@ -12,7 +12,7 @@
   "move_speed": 16,
   "rotate_speed": 90,
   "has_body": true,
-  "underground": {"enter": 1, "exit": 1.5, "exit_keep": 1, "attack_range": 15},
+  "locomotion": {"template": "burrow", "params": {"enter": 1, "exit": 1.5, "exit_keep": 1, "attack_range": 15}},
   "rvo": {"outer_radius": 6, "inner_radius": 3, "size": "m", "collider_priority": 5, "priority": 0.009},
   "experience": {
     "upgrade_exp": [1000, 2253, 3562, 4490, 5210, 5799, 6296, 6727],

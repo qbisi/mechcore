@@ -786,9 +786,9 @@ impl Simulation {
             .filter(|&id| self.tower_attackable(skill_ref, FightActorRef::Building(id)))
     }
 
-    /// Enters idle state clearing targets and cooling motion. If the owner has
-    /// an underground move ability with an active waypoint command, performs an
-    /// immediate re-search and resets the search timer.
+    /// Enters idle state clearing targets and cooling motion. If the owner's
+    /// movement policy requests immediate re-search on waypoint target loss,
+    /// performs an immediate re-search and resets the search timer.
     pub(in crate::fight) fn enter_idle_clearing_targets(
         &mut self,
         skill_ref: SkillRef,
@@ -802,7 +802,8 @@ impl Simulation {
         skill.set_backswing_finish_step(None);
         skill.set_pending(None);
         let command_active = skill_ref.owner.unit_id().is_some_and(|actor_id| {
-            self.actors[&actor_id].underground.is_some() && self.has_waypoint_command(actor_id)
+            self.actors[&actor_id].movement_researches_on_waypoint_target_loss()
+                && self.has_waypoint_command(actor_id)
         });
         if command_active {
             self.search_skill_lock_target(skill_ref, target_search_order)?;

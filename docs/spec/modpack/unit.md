@@ -78,13 +78,24 @@
 | `has_body` | `bool` | 必填 | 是否具备独立炮塔/车身分离结构。 |
 | `free_move` | `bool` | 可选（默认 `false`） | 移动时是否可无视当前朝向直接以全速行进。 |
 | `mech_search` | `bool` | 可选（默认 `false`） | 单位自身是否运行独立索敌（移动跟随该索敌且不由技能槽改写）。 |
-| `underground` | `{ enter, exit, exit_keep, attack_range }` | 可选 | 仅当单位具备固有潜地移动能力时声明：潜入时长（秒）、破土时长（秒）、破土后维持隐匿时长（秒）及潜地态射程（米）。 |
+| `locomotion` | `UnitLocomotionSpec` | 可选 | 单位固有特殊过渡运动能力（详见下方 [特殊过渡运动配置](#特殊过渡运动配置locomotion)）。 |
 | `rvo` | `{ outer_radius, inner_radius, size, collider_priority, priority }` | 必填 | 局部避障（RVO）内外半径（米）、体型档（`xs`/`s`/`m`/`l`/`xl`/`xxl`）、碰撞优先级与避让权重。 |
 | `price` | `{ supply, upgrade_supply?, unlock_supply?, wears_equipment? }` | 可部署单位必填 | 购买/升级/解锁费用（补给）及是否可穿戴装备（`upgrade_supply` 省略时默认 `supply / 2`，`wears_equipment` 默认 `true`）。 |
 | `experience` | `{ upgrade_exp: i64[], loot_exp: i64[] }` | 必填 | 按等级升序排列的升级经验表与击杀掉落经验表。 |
 | `core_score` | `i32` \| `i32[]` | 必填 | 战后单名存活成员的核心伤害分值（单值表示全等级一致，或按等级升序排列的数组）。 |
 | `skill_slots` | `Map<slot_id, SkillSlotSpec>` | 必填 | 宿主内唯一键映射的技能槽，含恰好 1 个 `scheduling.kind == "primary"` 主槽与 `0..N` 个副槽；每个非 `join_group` 槽位直接内联 `skill` 对象，`join_group` 槽位省略 `skill` 并继承 `target_slot` 技能。详见 [`skills.md`](skills.md)。 |
 | `technologies` | `Map<tech_slug, TechSpec>` | 可选 | 本单位可研发的科技表，每条声明 `supply: i32`、可选 `emp_immune: bool`（默认 `false`）、可选 `deferred: bool`（默认 `false`；为 `true` 时保留元规则经济与名称元数据，并要求仿真器在战斗编译阶段 fail-closed 拒绝该条目）、可选 `init_order`（`"cloak"` \| `"domain_transition"` \| `"terrain_clear"` \| `"extra_weapon"`，声明部署历史初始化顺序敏感性）与可选 `effects: Effect[]`（默认 `[]`，见 [`skills.md`](skills.md#统一效果原语effects)）。 |
+
+#### 特殊过渡运动配置（`locomotion`）
+
+`locomotion` 支持两种严格互斥的声明形态（时间参数须落在 `0.0005 s` 网格、距离参数须落在 `0.001 m` 网格，包校验期与仿真编译期采用同一 fail-closed 边界；禁止混写模板键与内联状态机键）：
+
+1. **运动状态机模板引用（`{ "template": "<slug>", "params": { ... } }`）**：引用 `rules/behaviors/<slug>.json` 中显式声明 `"kind": "movement"` 的类型化运动状态机模板，在包/目录编译期按 `params` 强类型校验并编译为 `CompiledMovementMachine` IR（零运行时模板查找，详见 [`fsm.md`](fsm.md)）。
+2. **内联声明式运动状态机（`{ "initial": ..., "states": ..., "transitions": ..., ... }`）**：与 `"kind": "movement"` 模板共享同一状态机 AST（不含 `kind` / `params`，禁止参数槽引用）：
+   - **显式状态表 `states`**（上限 64 态）：每态声明 `phase`（`"resting"` 默认 \| `"transitioning"` \| `"active"`）、可选对外暴露状态名 `export_states[]`（供技能 FSM 通过 `in_state` 查询）、可逆叠加层 `overlays[]`（`lock_agent` 与 `suspend_skills` 仅限 `transitioning`、`suppress_main_attack` 仅限 `active`、`rvo_channel`（`subterranean` / `ground` / `air` / `isolated`）与 `visibility`（`hide` / `disappear` / `stealth`）可用于 `transitioning` / `active`）以及入态动作 `on_enter[]`（`start_timer { duration, milestone? }`、`emit_event { event }`）；离态、死亡、取消或战终自动撤除叠加层；
+   - **显式迁移表 `transitions`**：确定性 `(from, on) -> to` 边，触发器闭合为 `enter_moving`（每个 `resting` 态必填，终态落至 `active`）、`leave_moving`（每个 `active` 态必填，终态落至 `resting`）、`idle_to_attack`（需 `mode: "pass_through"`）、`timer_milestone`（禁止 `emit_event` 且目标态 `on_enter` 禁止 `emit_event`，避免缩放计时器时重入行为系统）、`timer_complete`、`death`（仅限 `transitioning`）、`fight_exit`（仅限 `active` 且禁止 `emit_event`），支持 `actions[]`（`emit_event` 与仅限 `fight_exit` 的 `keep_agent_locked`）；既支持对称进出定时过渡，也支持无退场硬直等非对称拓扑；
+   - **公开受控动作 `exposed_actions`**：显式声明对外暴露的动作名、操作（`scale_active_timer`）与允许调用窗口 `allowed_on_event`（须严格绑定在 `start_timer` 之后派发的入态事件上）；
+   - **到达与战斗集成（可选 `arrival` / `combat`）**：`arrival.{exit_range, check_lock_under_waypoint}`（`exit_range` 须严格大于正的主技能 `min_range`）与 `combat.{idle_touch_radius_multiplier, reaches_hidden_non_stealth, waypoint_immediate_research, defer_fight_end_drain}`。
 
 #### 编队成员网格排布规则
 
@@ -144,7 +155,7 @@
 - 每个实体文件名为 `<slug>.json`，`slug` 全包同类别内唯一；
 - 单位内 `skill_slots` 按 `order` 升序排列，`technologies` 按 `tech_slug` 字典序排列；
 - 等级索引数组从 Lv1 起升序排列；炮口 `indices` 与 `arcs` 严格保持硬件声明顺序；
-- 所有可选布尔字段值为 `false` 时省略（`deployable`、`has_body` 与防御建筑显式标志除外）；所有量纲采用米、秒、度与无量纲小数倍率。
+- 所有默认 `false` 的可选布尔字段值为 `false` 时省略（`deployable`、`has_body` 与防御建筑显式标志除外）；默认 `true` 的可选布尔字段（如 `price.wears_equipment`）值为 `true` 时省略；所有量纲采用米、秒、度与无量纲小数倍率。
 
 ---
 

@@ -190,7 +190,7 @@ impl Simulation {
         }
         self.on_periodic_buff_sources_tech_disabled(actor_id, now_disabled);
         self.switch_unit_productions(actor_id, now_disabled);
-        self.switch_surfacing_line(actor_id, now_disabled);
+        self.switch_movement_event_productions(actor_id, now_disabled);
         self.sync_extra_and_joined_skills_for_emp(actor_id, now_disabled);
         self.prune_move_tracker_if_unused(actor_id);
 

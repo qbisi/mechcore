@@ -35,8 +35,8 @@ use super::{
     TICKS_PER_SECOND, TargetSpan, TeamSpan, Terrain, TerrainFrame, TerrainShape, TickSpan,
     Timeline, TimelineEvent, TimelineEventPayload, TowerCards, Track, Unit, UnitSpan,
     WeaponRotationTrack, centimetres, centimetres3, custom_states_for_unit, deployment_regions,
-    fly_transitions_for_unit, released_arsenal_with, scaled, tenths_of_a_degree, terrain_grid,
-    underground_for_unit, unit_death_explosion_radius, unit_kind_with,
+    fly_transitions_for_unit, locomotion_for_unit_with_events, released_arsenal_with, scaled,
+    tenths_of_a_degree, terrain_grid, unit_death_explosion_radius, unit_kind_with,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -836,6 +836,10 @@ impl<'a> TimelineBuilder<'a> {
         }
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "finalizes all timeline sections from one resolved identity snapshot"
+    )]
     fn resolve_identities_and_finish(
         mut self,
         identities: &Identities,
@@ -866,10 +870,16 @@ impl<'a> TimelineBuilder<'a> {
         let layout = self.layout.as_ref().expect("checked above");
         let releases = &self.projectile_releases;
 
+        let formation_equipments = formation_equipments_from_layout(
+            catalog,
+            identities,
+            layout,
+            self.units.values().map(|u| u.kind.as_str()),
+        );
         let units: Vec<Unit> = self
             .units
             .into_values()
-            .map(|u| u.finish(catalog, layout))
+            .map(|u| u.finish(catalog, layout, &formation_equipments, &self.events))
             .collect();
         annotate_unit_death_explosions(
             catalog,
@@ -1093,6 +1103,44 @@ fn compute_score_sources(
     }
     sources.sort_by_key(|s| s.unit);
     Ok(sources)
+}
+
+fn formation_equipments_from_layout<'a, 'u>(
+    catalog: &CompiledCatalog,
+    identities: &Identities,
+    layout: &'a Layout,
+    mut unit_kinds: impl Iterator<Item = &'u str>,
+) -> HashMap<u64, &'a [i32]> {
+    if !unit_kinds.any(|kind| catalog.unit_locomotion(kind).is_some()) {
+        return HashMap::new();
+    }
+    let mut by_placement: HashMap<(u32, i32), &'a [i32]> =
+        HashMap::with_capacity(layout.blue.units.len() + layout.red.units.len());
+    for (team_id, side) in [(0_u32, &layout.blue), (1_u32, &layout.red)] {
+        for unit in &side.units {
+            by_placement
+                .entry((team_id, unit.index))
+                .or_insert(unit.equipments.as_slice());
+        }
+    }
+    identities
+        .formations
+        .iter()
+        .filter_map(|f| {
+            if let Some(&equipments) = by_placement.get(&(f.team_id, f.placement_index)) {
+                return Some((f.formation_id, equipments));
+            }
+            let side = match f.team_id {
+                0 => &layout.blue,
+                1 => &layout.red,
+                _ => return None,
+            };
+            let unit = usize::try_from(f.placement_index)
+                .ok()
+                .and_then(|idx| side.units.get(idx))?;
+            Some((f.formation_id, unit.equipments.as_slice()))
+        })
+        .collect()
 }
 
 fn populate_metadata(
@@ -1485,7 +1533,13 @@ impl UnitBuilder {
         }
     }
 
-    fn finish(mut self, catalog: &CompiledCatalog, layout: &Layout) -> Unit {
+    fn finish(
+        mut self,
+        catalog: &CompiledCatalog,
+        layout: &Layout,
+        formation_equipments: &HashMap<u64, &[i32]>,
+        events: &[TimelineEvent],
+    ) -> Unit {
         self.on_absent();
         let tracked = self.skill_tracker.finish();
         let spans: Vec<UnitSpan> = self
@@ -1507,11 +1561,20 @@ impl UnitBuilder {
                 .cmp(&b.source_key)
                 .then_with(|| a.from.cmp(&b.from))
         });
-        let underground = underground_for_unit(
+        let unit_equipments = self
+            .formation
+            .and_then(|fid| formation_equipments.get(&fid).copied())
+            .unwrap_or(&[]);
+        let (locomotion, underground) = locomotion_for_unit_with_events(
             catalog,
+            self.id,
             &self.kind,
             self.original_team,
             &spans,
+            &self.tech_disabled,
+            unit_equipments,
+            &tracked.preemptive,
+            events,
             Some(layout),
         );
         let fly_transitions = fly_transitions_for_unit(
@@ -1549,6 +1612,7 @@ impl UnitBuilder {
             controls: self.controls,
             production_lines: self.production_lines,
             underground,
+            locomotion,
             fly_transitions,
             custom_states,
         }
@@ -2818,6 +2882,7 @@ mod tests {
             controls: Vec::new(),
             production_lines: Vec::new(),
             underground: None,
+            locomotion: None,
             fly_transitions: Vec::new(),
             custom_states: Vec::new(),
         }
@@ -2852,7 +2917,7 @@ mod tests {
                             )]),
                             transitions: vec![BehaviorTransitionSpec {
                                 from: TransitionFrom::Single("ready".to_owned()),
-                                on: BehaviorHook::OnDeferredDeath,
+                                on: BehaviorHook::OnDeferredDeath.into(),
                                 guard: None,
                                 actions: vec![BehaviorActionSpec::DetonateSelf {
                                     damage_basis: BehaviorDamageBasis::MaxLife,

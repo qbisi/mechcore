@@ -169,7 +169,7 @@ fn make_emp_policy_tech(policy: BehaviorEmpPolicy) -> pack_rules::TechSpec {
     }
     let mut transitions = vec![BehaviorTransitionSpec {
         from: TransitionFrom::Single("idle".to_owned()),
-        on: BehaviorHook::OnPreStep,
+        on: BehaviorHook::OnPreStep.into(),
         guard: Some(BehaviorGuardSpec::HasLockTarget {}),
         actions: Vec::new(),
         to: "active".to_owned(),
@@ -177,14 +177,14 @@ fn make_emp_policy_tech(policy: BehaviorEmpPolicy) -> pack_rules::TechSpec {
     if policy == BehaviorEmpPolicy::Explicit {
         transitions.push(BehaviorTransitionSpec {
             from: TransitionFrom::Single("*".to_owned()),
-            on: BehaviorHook::OnEmpDisabled,
+            on: BehaviorHook::OnEmpDisabled.into(),
             guard: Some(BehaviorGuardSpec::EmpDisabled {}),
             actions: Vec::new(),
             to: "emp_fallback".to_owned(),
         });
         transitions.push(BehaviorTransitionSpec {
             from: TransitionFrom::Single("emp_fallback".to_owned()),
-            on: BehaviorHook::OnEmpEnabled,
+            on: BehaviorHook::OnEmpEnabled.into(),
             guard: None,
             actions: Vec::new(),
             to: "active".to_owned(),
@@ -327,7 +327,7 @@ fn conflicting_simultaneous_rvo_team_radius_overlays_fail_closed() {
                 )]),
                 transitions: vec![BehaviorTransitionSpec {
                     from: TransitionFrom::Single("spread".to_owned()),
-                    on: BehaviorHook::OnPostMove,
+                    on: BehaviorHook::OnPostMove.into(),
                     guard: Some(BehaviorGuardSpec::LockTargetEdgeDistance {
                         op: CompareOp::Lt,
                         value: 0.0.into(),
@@ -408,7 +408,7 @@ fn dynamic_max_life_overflow_fails_closed_without_panic() {
                         ]),
                         transitions: vec![BehaviorTransitionSpec {
                             from: TransitionFrom::Single("idle".to_owned()),
-                            on: BehaviorHook::OnPreStep,
+                            on: BehaviorHook::OnPreStep.into(),
                             guard: Some(BehaviorGuardSpec::Always {}),
                             actions: Vec::new(),
                             to: "giant".to_owned(),
@@ -476,7 +476,7 @@ fn state_transition_preserves_exact_hp_and_guards_track_held_lock_target() {
                         ]),
                         transitions: vec![BehaviorTransitionSpec {
                             from: TransitionFrom::Single("stance_a".to_owned()),
-                            on: BehaviorHook::OnPreStep,
+                            on: BehaviorHook::OnPreStep.into(),
                             guard: Some(BehaviorGuardSpec::Always {}),
                             actions: Vec::new(),
                             to: "stance_b".to_owned(),
@@ -601,7 +601,7 @@ fn charged_damage_reduction_fsm_depletes_same_tick_and_emp_preserves_charges() {
                         transitions: vec![
                             BehaviorTransitionSpec {
                                 from: TransitionFrom::Single("charged".to_owned()),
-                                on: BehaviorHook::OnDamaged,
+                                on: BehaviorHook::OnDamaged.into(),
                                 guard: Some(BehaviorGuardSpec::Counter {
                                     op: CompareOp::Le,
                                     value: 1.into(),
@@ -611,7 +611,7 @@ fn charged_damage_reduction_fsm_depletes_same_tick_and_emp_preserves_charges() {
                             },
                             BehaviorTransitionSpec {
                                 from: TransitionFrom::Single("charged".to_owned()),
-                                on: BehaviorHook::OnDamaged,
+                                on: BehaviorHook::OnDamaged.into(),
                                 guard: Some(BehaviorGuardSpec::Counter {
                                     op: CompareOp::Gt,
                                     value: 1.into(),
@@ -732,7 +732,7 @@ fn hit_counter_spawn_shield_fsm_spawns_temporary_shield_on_linear_schedule() {
                         transitions: vec![
                             BehaviorTransitionSpec {
                                 from: TransitionFrom::Single("charging".to_owned()),
-                                on: BehaviorHook::OnPrimaryHit,
+                                on: BehaviorHook::OnPrimaryHit.into(),
                                 guard: Some(BehaviorGuardSpec::All {
                                     guards: vec![
                                         BehaviorGuardSpec::Counter {
@@ -764,7 +764,7 @@ fn hit_counter_spawn_shield_fsm_spawns_temporary_shield_on_linear_schedule() {
                             },
                             BehaviorTransitionSpec {
                                 from: TransitionFrom::Single("charging".to_owned()),
-                                on: BehaviorHook::OnPrimaryHit,
+                                on: BehaviorHook::OnPrimaryHit.into(),
                                 guard: Some(BehaviorGuardSpec::All {
                                     guards: vec![
                                         BehaviorGuardSpec::Counter {
@@ -782,7 +782,7 @@ fn hit_counter_spawn_shield_fsm_spawns_temporary_shield_on_linear_schedule() {
                             },
                             BehaviorTransitionSpec {
                                 from: TransitionFrom::Single("charging".to_owned()),
-                                on: BehaviorHook::OnPrimaryHit,
+                                on: BehaviorHook::OnPrimaryHit.into(),
                                 guard: Some(BehaviorGuardSpec::Cycles {
                                     op: CompareOp::Ge,
                                     value: 2.into(),
@@ -896,7 +896,7 @@ fn behavior_spawn_shield_on_initial_enter_and_on_fight_ending_flushes_cleanly() 
                         ]),
                         transitions: vec![BehaviorTransitionSpec {
                             from: TransitionFrom::Single("opening".to_owned()),
-                            on: BehaviorHook::OnFightEnding,
+                            on: BehaviorHook::OnFightEnding.into(),
                             guard: None,
                             actions: Vec::new(),
                             to: "closing".to_owned(),
@@ -2064,12 +2064,76 @@ fn l3_underground_emerge_scale_and_slot_attack_strike_lifecycle() {
     let mut pack = reference_pack().clone();
     let rules = std::sync::Arc::make_mut(&mut pack.rules);
     let brawler = rules.units.get_mut("brawler").unwrap();
-    brawler.underground = Some(pack_rules::UndergroundConfig {
-        enter: 1.0,
-        exit: 1.0,
-        exit_keep: 0.5,
-        attack_range: 30.0,
-    });
+    brawler.locomotion = Some(
+        serde_json::from_str(
+            r#"{
+                "initial": "surface",
+                "states": {
+                    "surface": {},
+                    "burrowing": {
+                        "phase": "transitioning",
+                        "overlays": [{"type": "lock_agent"}, {"type": "suspend_skills"}],
+                        "on_enter": [
+                            {"kind": "start_timer", "duration": 1.0},
+                            {"kind": "emit_event", "event": "burrow_start"}
+                        ]
+                    },
+                    "underground": {
+                        "phase": "active",
+                        "export_states": ["underground"],
+                        "overlays": [
+                            {"type": "rvo_channel", "channel": {"kind": "subterranean"}},
+                            {"type": "visibility", "visibility": "hide"},
+                            {"type": "suppress_main_attack"}
+                        ]
+                    },
+                    "emerging_hidden": {
+                        "phase": "transitioning",
+                        "overlays": [
+                            {"type": "lock_agent"},
+                            {"type": "suspend_skills"},
+                            {"type": "rvo_channel", "channel": {"kind": "subterranean"}},
+                            {"type": "visibility", "visibility": "hide"}
+                        ],
+                        "on_enter": [
+                            {"kind": "start_timer", "duration": 1.0, "milestone": 0.5},
+                            {"kind": "emit_event", "event": "emerge_start"}
+                        ]
+                    },
+                    "emerging_visible": {
+                        "phase": "transitioning",
+                        "overlays": [
+                            {"type": "lock_agent"},
+                            {"type": "suspend_skills"},
+                            {"type": "rvo_channel", "channel": {"kind": "subterranean"}}
+                        ]
+                    }
+                },
+                "transitions": [
+                    {"from": "surface", "on": "enter_moving", "to": "burrowing"},
+                    {"from": "burrowing", "on": "timer_complete", "actions": [{"kind": "emit_event", "event": "burrow_finish"}], "to": "underground"},
+                    {"from": "underground", "on": "leave_moving", "to": "emerging_hidden"},
+                    {"from": "emerging_hidden", "on": "timer_milestone", "to": "emerging_visible"},
+                    {"from": ["emerging_hidden", "emerging_visible"], "on": "timer_complete", "actions": [{"kind": "emit_event", "event": "emerge_finish"}], "to": "surface"},
+                    {"from": ["emerging_hidden", "emerging_visible"], "on": "death", "actions": [{"kind": "emit_event", "event": "emerge_finish"}], "to": "surface"},
+                    {"from": "burrowing", "on": "death", "to": "surface"},
+                    {"from": "underground", "on": "fight_exit", "actions": [{"kind": "keep_agent_locked"}], "to": "surface"},
+                    {"from": "surface", "on": "idle_to_attack", "mode": "pass_through", "to": "surface"}
+                ],
+                "exposed_actions": {
+                    "scale_transition_time": {"op": "scale_active_timer", "allowed_on_event": "emerge_start"}
+                },
+                "arrival": {"exit_range": 30.0, "check_lock_under_waypoint": true},
+                "combat": {
+                    "idle_touch_radius_multiplier": 10,
+                    "reaches_hidden_non_stealth": true,
+                    "waypoint_immediate_research": true,
+                    "defer_fight_end_drain": true
+                }
+            }"#,
+        )
+        .unwrap(),
+    );
     brawler.technologies.insert(
         "ambush_strike".to_owned(),
         pack_rules::TechSpec {
@@ -2094,9 +2158,9 @@ fn l3_underground_emerge_scale_and_slot_attack_strike_lifecycle() {
                             }
                         },
                         "transitions": [
-                            {"from": "*", "on": "on_burrow_start", "actions": [{"kind": "set_counter", "value": 0}], "to": "inactive"},
-                            {"from": "inactive", "on": "on_emerge_start", "actions": [{"kind": "scale_emerge_time", "rate": -0.5}], "to": "inactive"},
-                            {"from": "*", "on": "on_emerge_finish", "actions": [{"kind": "set_counter", "value": 0}], "to": "ready"},
+                            {"from": "*", "on": {"machine": "movement", "event": "burrow_start"}, "actions": [{"kind": "set_counter", "value": 0}], "to": "inactive"},
+                            {"from": "inactive", "on": {"machine": "movement", "event": "emerge_start"}, "actions": [{"kind": "machine_action", "machine": "movement", "action": "scale_transition_time", "params": {"rate": -0.5}}], "to": "inactive"},
+                            {"from": "*", "on": {"machine": "movement", "event": "emerge_finish"}, "actions": [{"kind": "set_counter", "value": 0}], "to": "ready"},
                             {
                                 "from": ["ready", "enhanced"],
                                 "on": "on_slot_attack_started",
@@ -2145,22 +2209,39 @@ red:
         .attack_damage_against(UnitDomain::Ground);
     let base_splash = sim.actors[&blue_id].stats.splash_radius();
 
-    // Burrow -> emerge: OnEmergeStart scales 1.0s exit time by (1 + -0.5) = 0.5s (10 ticks),
+    // Burrow -> emerge: first complete 1.0s burrow (20 ticks) into `Active`,
+    // then `emerge_start` scales 1.0s exit time by (1 + -0.5) = 0.5s (10 ticks),
     // so stepping 10 transition ticks completes surfacing into `ready`.
+    let mut events = Vec::new();
+    sim.begin_transition(
+        blue_id,
+        crate::fight::MotionState::Idle,
+        crate::fight::MotionState::Moving,
+        &mut events,
+    )
+    .unwrap();
+    for _ in 0..20 {
+        sim.update_transition(blue_id, &mut events).unwrap();
+    }
+    assert_eq!(
+        sim.actors[&blue_id].motion.state,
+        crate::fight::MotionState::Moving
+    );
     sim.begin_transition(
         blue_id,
         crate::fight::MotionState::Moving,
         crate::fight::MotionState::Attacking,
+        &mut events,
     )
     .unwrap();
     for _ in 0..9 {
-        sim.update_transition(blue_id).unwrap();
+        sim.update_transition(blue_id, &mut events).unwrap();
         assert_eq!(
             sim.actors[&blue_id].motion.state,
             crate::fight::MotionState::Transitioning
         );
     }
-    sim.update_transition(blue_id).unwrap();
+    sim.update_transition(blue_id, &mut events).unwrap();
     assert_eq!(
         sim.actors[&blue_id].motion.state,
         crate::fight::MotionState::Attacking
@@ -2191,14 +2272,25 @@ red:
     );
     assert_eq!(sim.actors[&blue_id].stats.splash_radius(), base_splash);
 
-    // Slot reset also retracts enhanced overlays cleanly after another emerge.
+    // Slot reset also retracts enhanced overlays cleanly after another burrow -> emerge.
+    sim.begin_transition(
+        blue_id,
+        crate::fight::MotionState::Attacking,
+        crate::fight::MotionState::Moving,
+        &mut events,
+    )
+    .unwrap();
+    for _ in 0..20 {
+        sim.update_transition(blue_id, &mut events).unwrap();
+    }
     sim.begin_transition(
         blue_id,
         crate::fight::MotionState::Moving,
         crate::fight::MotionState::Attacking,
+        &mut events,
     )
     .unwrap();
-    sim.exit_transition(blue_id).unwrap();
+    sim.exit_transition(blue_id, &mut events).unwrap();
     sim.on_behaviors_slot_attack_started(blue_id, crate::fight::SkillSlot::Main)
         .unwrap();
     assert!(sim.actors[&blue_id].stats.splash_radius() > base_splash);
@@ -2567,7 +2659,7 @@ fn l3_track8a_review_regressions_emp_timers_arrival_motion_stop_and_domain_cance
     .expect("parse domain_transition template");
     rules
         .behaviors
-        .insert("domain_transition".to_owned(), domain_tpl);
+        .insert("domain_transition".to_owned(), domain_tpl.into());
     rules.units.get_mut("brawler").unwrap().technologies.insert(
         "test_domain_toggle".to_owned(),
         pack_rules::TechSpec {
