@@ -1,6 +1,6 @@
 # 测试夹具（Test Fixtures）
 
-本目录存放由真实游戏录制的回归战斗夹具（[fight.md](../docs/spec/document/fight.md)）及少量布局探针，按来源与归属分为三大桶：
+本目录是三层测试治理体系中的**端到端（E2E）场景层**（单元测试与集成测试规范见 [`AGENTS.md`](../AGENTS.md#testing) 与 [`crates/README.md`](../crates/README.md#testing)），当前阶段仅维护独立 `packs/mechabellum` 规则包（无 overlay）下由真实游戏录制的回归战斗夹具（[fight.md](../docs/spec/document/fight.md)）及少量布局探针，按来源与归属分为三大桶：
 
 | 目录 | 存放内容 |
 | --- | --- |

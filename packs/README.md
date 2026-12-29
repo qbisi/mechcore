@@ -4,8 +4,8 @@
 
 | 目录 | 定位 | 说明 |
 | --- | --- | --- |
-| `reference/` | 合成参考规则包（开源脱敏、零 ID） | 最小完备的原创 `ModPack` v2 原型规则包，不含任何商业实体名、数值或 `compat/` 数字 ID 映射（由编译器按 slug 字典序确定性合成序号），供核心 crate 单元测试、集成示例与 Mod 模板使用 |
-| `mechabellum/` | Mechabellum 对齐规则包 | 对应 [`GAME_VERSION`](../GAME_VERSION) 的完整 1v1 规则包，包含 `pack.json`（`schema_version: 2`）、`rules/`（世界常量、单位/建筑/装置、战术项、地图与模式）、`compat/`（`native_ids.json` 与 `aliases.json`）及 `assets/`（`manifest.json` 与 `i18n/`） |
+| `reference/` | 过渡期合成参考包（逐步退场） | 早期最小原创 `ModPack` v2 原型包（零 ID）。新编写或重构的 crate 单元测试应使用纯内存最小构造器，不再新增对 `packs/reference/` 的依赖（见 [`crates/README.md`](../crates/README.md#testing)） |
+| `mechabellum/` | Mechabellum 对齐规则包（当前主验证包） | 对应 [`GAME_VERSION`](../GAME_VERSION) 的完整 1v1 规则包，包含 `pack.json`（`schema_version: 2`）、`rules/`（世界常量、单位/建筑/装置、战术项、地图与模式）、`compat/`（`native_ids.json` 与 `aliases.json`）及 `assets/`（`manifest.json` 与 `i18n/`），与根目录 [`tests/`](../tests/README.md) 的 E2E 夹具配套 |
 
 ## 校验
 

@@ -32,3 +32,13 @@ and [timeline.md](../../docs/spec/engine/timeline.md) holds the `Timeline` outpu
 format specification.
 This crate carries no CLI parsing, no HTTP server, no SQLite query engine, no
 live-game IPC, and no embedded web assets.
+
+## Testing
+
+- **Facade & projection unit tests**: keep state-machine, match-progression,
+  and timeline classifier unit tests on minimal synthetic tracks/inputs in
+  dedicated test modules (`*_tests.rs` or `tests/*.rs`), rather than growing
+  large inline `#[cfg(test)]` blocks inside production `mod.rs` files.
+- **Integration & pack conformance**: keep cross-crate pipeline checks
+  (`document -> simulation -> mcfr -> timeline`) and pack-parameterized
+  conformance tests in `tests/*.rs` using public `MechEngine` entry points.

@@ -44,3 +44,7 @@ templates live in [`mechcore-modpack`](../modpack/README.md)
   database, or reverse-engineering dependencies.
 - **Fail-closed validation**: unknown fields, unrecognized entity slugs, and
   mismatched pack versions are rejected explicitly rather than approximated.
+- **Testing**: test document codecs, migration, economy/deployment rules, and
+  catalog compilation on minimal in-memory `ModPack` fixtures without coupling
+  unit tests to a specific commercial pack or adding new dependencies on
+  `packs/reference/`.
