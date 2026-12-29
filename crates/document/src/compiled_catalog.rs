@@ -81,10 +81,6 @@ pub struct ConstructionCatalogEntry {
 pub struct UnitTimelineProfile {
     pub domain: UnitDomain,
     pub collision_radius: f64,
-    pub siege_unpack_delay_s: Option<f64>,
-    pub fly_landing_duration_s: Option<f64>,
-    pub death_explosion_radius_m: Option<f64>,
-    pub death_explosion_emp_immune: bool,
     pub underground: Option<UnitUndergroundTiming>,
 }
 
@@ -96,7 +92,7 @@ pub struct SweepOverrideTechSummary {
     pub slot: String,
     pub width_delta: f64,
     pub length_delta: f64,
-    pub perpendicular: bool,
+    pub perpendicular: Option<bool>,
     pub reverse: bool,
     pub fixed_direction: bool,
 }
@@ -222,7 +218,7 @@ pub struct CompiledCatalog {
     unit_timeline_profiles: BTreeMap<String, UnitTimelineProfile>,
     pub tower_cards: TowerCardCatalog,
     pub skill_presentations: BTreeMap<String, SkillPresentation>,
-    pub exit_time_rates: BTreeMap<i32, (String, f64)>,
+    pub exit_time_factors: BTreeMap<i32, (String, f64)>,
     catalog_json_cache: OnceLock<serde_json::Value>,
 }
 
@@ -750,10 +746,6 @@ impl CompiledCatalog {
                 UnitTimelineProfile {
                     domain: spec.domain,
                     collision_radius: spec.collision_radius,
-                    siege_unpack_delay_s: None,
-                    fly_landing_duration_s: None,
-                    death_explosion_radius_m: None,
-                    death_explosion_emp_immune: false,
                     underground,
                 },
             );
@@ -1010,7 +1002,18 @@ impl CompiledCatalog {
             blueprints: blueprint_cards,
         };
 
-        let exit_time_rates = BTreeMap::new();
+        let mut exit_time_factors: BTreeMap<i32, (String, f64)> = BTreeMap::new();
+        for (key, machine) in behaviors.iter() {
+            if let mechcore_modpack::BehaviorOwnerKey::Technology { unit, tech, .. } = key
+                && let Some(beh_factor) = machine.emerge_time_factor()
+                && let Some(tech_id) = ids.technology_id(unit, tech)
+            {
+                exit_time_factors
+                    .entry(tech_id)
+                    .and_modify(|(_, factor)| *factor *= beh_factor)
+                    .or_insert_with(|| (unit.clone(), beh_factor));
+            }
+        }
 
         Ok(Self {
             rules,
@@ -1045,7 +1048,7 @@ impl CompiledCatalog {
             unit_timeline_profiles,
             tower_cards,
             skill_presentations,
-            exit_time_rates,
+            exit_time_factors,
             catalog_json_cache: OnceLock::new(),
         })
     }
@@ -1478,10 +1481,40 @@ impl CompiledCatalog {
         self.unit_timeline_profiles.get(unit_slug)
     }
 
-    /// Returns all sweep-override technologies configured on `unit_slug`.
+    /// Returns all sweep-override technologies configured on `unit_slug`,
+    /// ordered deterministically by `(tech_id, effect_order)`.
     #[must_use]
-    pub const fn sweep_override_techs(&self, _unit_slug: &str) -> Vec<SweepOverrideTechSummary> {
-        Vec::new()
+    pub fn sweep_override_techs(&self, unit_slug: &str) -> Vec<SweepOverrideTechSummary> {
+        let Some(unit) = self.rules.units.get(unit_slug) else {
+            return Vec::new();
+        };
+        let mut by_id: Vec<(i32, &str, &mechcore_modpack::pack_rules::TechSpec)> = unit
+            .technologies
+            .iter()
+            .filter_map(|(tech_slug, tech)| {
+                let tech_id = self.ids.technology_id(unit_slug, tech_slug)?;
+                Some((tech_id, tech_slug.as_str(), tech))
+            })
+            .collect();
+        by_id.sort_by_key(|&(tech_id, _, _)| tech_id);
+        let mut out = Vec::new();
+        for (tech_id, tech_slug, tech) in by_id {
+            for effect in &tech.effects {
+                if let mechcore_modpack::pack_rules::Effect::SweepOverride(ov) = effect {
+                    out.push(SweepOverrideTechSummary {
+                        tech_id,
+                        tech_slug: tech_slug.to_owned(),
+                        slot: String::new(),
+                        width_delta: ov.width_add,
+                        length_delta: ov.length_add,
+                        perpendicular: ov.perpendicular,
+                        reverse: ov.reverse,
+                        fixed_direction: ov.disable_direction_change,
+                    });
+                }
+            }
+        }
+        out
     }
 
     /// Returns whether technology `tech_slug` on `unit_slug` is EMP-immune.
@@ -1495,10 +1528,20 @@ impl CompiledCatalog {
     }
 
     /// Returns the Q32.32 permanent preemption delay for a unit skill slot
-    /// driven by a `behaviors_v2` FSM, if any.
+    /// driven by a currently researched behavior technology, if any.
     #[must_use]
-    pub fn slot_permanent_preemption(&self, unit_slug: &str, slot_id: &str) -> Option<i64> {
-        self.behaviors.slot_permanent_preemption(unit_slug, slot_id)
+    pub fn slot_permanent_preemption(
+        &self,
+        unit_slug: &str,
+        slot_id: &str,
+        active_tech_ids: &HashSet<i32>,
+    ) -> Option<i64> {
+        self.behaviors
+            .slot_permanent_preemption(unit_slug, slot_id, |tech_slug| {
+                self.ids
+                    .technology_id(unit_slug, tech_slug)
+                    .is_some_and(|tid| active_tech_ids.contains(&tid))
+            })
     }
 
     /// Semantic slug for specialist ID `id`.

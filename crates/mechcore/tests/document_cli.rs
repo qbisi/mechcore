@@ -674,7 +674,6 @@ fn verify_doc(path: &std::path::Path) -> (bool, serde_json::Value) {
     (out.status.success(), val)
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 #[allow(clippy::too_many_lines)]
 fn format_expanded_writes_mapping_loadout_and_round_trips_compact() {

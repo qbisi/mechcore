@@ -53,9 +53,9 @@ pub(in crate::fight) struct DamageRuleSystem {
     rules_by_unit: BTreeMap<u64, Vec<BoundDamageRule>>,
     /// Per-unit delayed chain bounce state.
     chain_states: BTreeMap<u64, UnitChainState>,
-    /// Units whose technologies are currently EMP-disabled (ready for Phase 6).
+    /// Units whose technologies are currently EMP-disabled.
     tech_disabled_units: BTreeSet<u64>,
-    /// Units currently prevented from recovering life (ready for Phase 6).
+    /// Units currently prevented from recovering life.
     recover_disabled_units: BTreeSet<u64>,
     /// Units whose end-of-tick death cleanup has already run (disabling
     /// post-death rule providers while keeping already-queued chain timers).

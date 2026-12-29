@@ -279,13 +279,13 @@ pub(crate) struct SweepParams {
 }
 
 /// Per-unit sweep runtime configuration resolved once from the catalog and
-/// team's opening technologies; EMP disables `intensified` unless immune.
+/// team's opening technologies; `normal` composes all active sweep overrides
+/// while `emp_disabled` composes only EMP-immune overrides.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SweepRuntimeConfig {
     pub slot: u16,
-    pub base: SweepParams,
-    pub intensified: Option<SweepParams>,
-    pub intensify_emp_immune: bool,
+    pub normal: SweepParams,
+    pub emp_disabled: SweepParams,
 }
 
 /// Minimal actor snapshot needed to compute sweep attack area geometry.
@@ -342,7 +342,7 @@ pub(crate) fn resolve_unit_skills(
         .into_iter()
         .map(|resolved| {
             let permanent_delay_q32 =
-                catalog.slot_permanent_preemption(unit_kind, resolved.slot_id);
+                catalog.slot_permanent_preemption(unit_kind, resolved.slot_id, &techs);
             let preemptive = permanent_delay_q32.is_some();
             let preemptive_duration_ticks = permanent_delay_q32.map_or(0, |delay_q32| {
                 if delay_q32 > 0 {
@@ -430,19 +430,11 @@ fn resolve_sweep_runtime_config(
     let duration_ticks = ((damage_interval.max(0.0) * f64::from((*damage_times).max(1)))
         * f64::from(TICKS_PER_SECOND))
     .round() as u32;
-    let base = SweepParams {
-        length_cm: i64::from(*length) * 100,
-        width_cm: i64::from(*width) * 100,
-        perpendicular: *perpendicular,
-        reverse: false,
-        fixed_direction: false,
-        crosses_shields: skill.targeting.crosses_shields,
-        duration_ticks: duration_ticks.max(1),
-    };
     let overrides = catalog.sweep_override_techs(unit_kind);
-    let intensify = overrides
+    let active: Vec<_> = overrides
         .iter()
-        .find(|ov| techs.contains(&ov.tech_id) && (ov.slot.is_empty() || ov.slot == slot_id));
+        .filter(|ov| techs.contains(&ov.tech_id) && (ov.slot.is_empty() || ov.slot == slot_id))
+        .collect();
     let changed_cm = |base_m: u32, delta_m: f64| -> i64 {
         let total = f64::from(base_m) + delta_m;
         if total < 1.0 {
@@ -451,22 +443,38 @@ fn resolve_sweep_runtime_config(
             (total * 100.0).round() as i64
         }
     };
-    let intensified = intensify.map(|ov| SweepParams {
-        length_cm: changed_cm(*length, ov.length_delta),
-        width_cm: changed_cm(*width, ov.width_delta),
-        perpendicular: ov.perpendicular,
-        reverse: ov.reverse,
-        fixed_direction: ov.fixed_direction,
-        crosses_shields: skill.targeting.crosses_shields,
-        duration_ticks: duration_ticks.max(1),
-    });
-    let intensify_emp_immune =
-        intensify.is_some_and(|ov| catalog.is_tech_emp_immune(unit_kind, &ov.tech_slug));
+    let compose = |emp_immune_only: bool| -> SweepParams {
+        let mut length_delta = 0.0_f64;
+        let mut width_delta = 0.0_f64;
+        let mut perp = *perpendicular;
+        let mut reverse = false;
+        let mut fixed_direction = false;
+        for ov in &active {
+            if emp_immune_only && !catalog.is_tech_emp_immune(unit_kind, &ov.tech_slug) {
+                continue;
+            }
+            length_delta += ov.length_delta;
+            width_delta += ov.width_delta;
+            if let Some(p) = ov.perpendicular {
+                perp = p;
+            }
+            reverse ^= ov.reverse;
+            fixed_direction |= ov.fixed_direction;
+        }
+        SweepParams {
+            length_cm: changed_cm(*length, length_delta),
+            width_cm: changed_cm(*width, width_delta),
+            perpendicular: perp,
+            reverse,
+            fixed_direction,
+            crosses_shields: skill.targeting.crosses_shields,
+            duration_ticks: duration_ticks.max(1),
+        }
+    };
     Some(SweepRuntimeConfig {
         slot,
-        base,
-        intensified,
-        intensify_emp_immune,
+        normal: compose(false),
+        emp_disabled: compose(true),
     })
 }
 
@@ -482,12 +490,10 @@ fn compute_sweep_stroke(
     total_attack_count: i32,
 ) -> Option<SweepStroke> {
     let cfg = ctx.config?;
-    let use_intensified =
-        cfg.intensified.is_some() && (!ctx.tech_disabled || cfg.intensify_emp_immune);
-    let params = if use_intensified {
-        cfg.intensified.expect("checked above")
+    let params = if ctx.tech_disabled {
+        cfg.emp_disabled
     } else {
-        cfg.base
+        cfg.normal
     };
     let center_ref = enabled
         .attack_target
@@ -1367,5 +1373,172 @@ mod tests {
         assert_eq!(out_b.attack_cycles.len(), 1);
         assert_eq!(out_b.attack_cycles[0].impact_tick, None);
         assert!(out_b.attack_cycles[0].cancelled);
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn sweep_override_composition_and_preemption_require_active_techs() {
+        use mechcore_modpack::behaviors::{
+            BehaviorActionSpec, BehaviorEffect, BehaviorEmpPolicy, BehaviorHook,
+            BehaviorMachineSpec, BehaviorPreemptKind, BehaviorStartPhase, BehaviorStateSpec,
+            BehaviorTransitionSpec, TransitionFrom,
+        };
+        use mechcore_modpack::pack_rules::{Effect, SweepOverrideEffect, TechSpec};
+        use mechcore_modpack::skills::{SkillDelivery, SkillSlotSpec, SlotScheduling, SlotUnlock};
+        use std::collections::BTreeMap;
+        use std::path::Path;
+        use std::sync::Arc;
+
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+        let base_catalog = CompiledCatalog::load_pack(dir).expect("reference pack loads");
+        let mut rules = (*base_catalog.rules).clone();
+        let guardian = rules.units.get_mut("guardian").unwrap();
+        let main_slot = guardian.skill_slots.get_mut("main").unwrap();
+        let main_topology = main_slot.topology.clone();
+        let main_skill = main_slot.skill.as_mut().unwrap();
+        let extra_skill = main_skill.clone();
+        main_skill.delivery = SkillDelivery::Sweep {
+            perpendicular: true,
+            length: 100,
+            width: 10,
+            damage_times: 10,
+            damage_delay: 0.0,
+            damage_interval: 0.1,
+            sweeps: 1,
+            hit_caps: Vec::new(),
+        };
+        guardian.skill_slots.insert(
+            "bonus_mode".to_owned(),
+            SkillSlotSpec {
+                order: 10,
+                unlock: SlotUnlock::Always,
+                initial_state: mechcore_modpack::skills::SlotInitialState::default(),
+                deferred_on_travel: false,
+                scheduling: SlotScheduling::FsmControlled,
+                topology: main_topology,
+                overrides: None,
+                policy: None,
+                skill: Some(extra_skill),
+            },
+        );
+        guardian.technologies.insert(
+            "sweep_emp_sensitive".to_owned(),
+            TechSpec {
+                supply: 100,
+                emp_immune: false,
+                deferred: false,
+                init_order: None,
+                effects: vec![Effect::SweepOverride(SweepOverrideEffect {
+                    perpendicular: None,
+                    reverse: true,
+                    disable_direction_change: false,
+                    length_add: 0.0,
+                    width_add: 10.0,
+                })],
+            },
+        );
+        guardian.technologies.insert(
+            "sweep_emp_immune".to_owned(),
+            TechSpec {
+                supply: 100,
+                emp_immune: true,
+                deferred: false,
+                init_order: None,
+                effects: vec![Effect::SweepOverride(SweepOverrideEffect {
+                    perpendicular: Some(false),
+                    reverse: true,
+                    disable_direction_change: true,
+                    length_add: 40.0,
+                    width_add: 5.0,
+                })],
+            },
+        );
+        guardian.technologies.insert(
+            "permanent_bonus".to_owned(),
+            TechSpec {
+                supply: 100,
+                emp_immune: true,
+                deferred: false,
+                init_order: None,
+                effects: vec![Effect::Behavior(BehaviorEffect::Inline(
+                    BehaviorMachineSpec {
+                        initial: "idle".to_owned(),
+                        emp_policy: BehaviorEmpPolicy::Suspend,
+                        start_phase: BehaviorStartPhase::default(),
+                        states: BTreeMap::from([
+                            ("idle".to_owned(), BehaviorStateSpec::default()),
+                            ("active".to_owned(), BehaviorStateSpec::default()),
+                        ]),
+                        transitions: vec![BehaviorTransitionSpec {
+                            from: TransitionFrom::Single("idle".to_owned()),
+                            on: BehaviorHook::OnPreemptiveCheck,
+                            guard: None,
+                            actions: vec![
+                                BehaviorActionSpec::TryPreempt {
+                                    slot: "bonus_mode".to_owned(),
+                                    mode: BehaviorPreemptKind::Permanent,
+                                },
+                                BehaviorActionSpec::ScheduleTimer {
+                                    delay: 1.5.into(),
+                                    allow_dead: false.into(),
+                                },
+                            ],
+                            to: "active".to_owned(),
+                        }],
+                    },
+                ))],
+            },
+        );
+        let catalog =
+            Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).expect("compiles"));
+        let sens_id = catalog
+            .ids
+            .technology_id("guardian", "sweep_emp_sensitive")
+            .unwrap();
+        let imm_id = catalog
+            .ids
+            .technology_id("guardian", "sweep_emp_immune")
+            .unwrap();
+        let pre_id = catalog
+            .ids
+            .technology_id("guardian", "permanent_bonus")
+            .unwrap();
+
+        let mut layout = catalog
+            .parse_layout_yaml(
+                b"kind: layout\nround: 1\nblue:\n  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]\nred:\n  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]\n",
+            )
+            .expect("parse test layout");
+        layout.blue.techs = vec![sens_id, imm_id];
+        let (slots, sweep) = resolve_unit_skills(&catalog, "guardian", 0, &layout);
+        // Unresearched permanent preemption tech must NOT mark the always-unlocked slot preemptive.
+        let bonus = slots.iter().find(|s| s.skill_key == "bonus_mode").unwrap();
+        assert!(!bonus.preemptive);
+        assert_eq!(bonus.preemptive_duration_ticks, 0);
+
+        // Both sweep overrides compose in `normal` (width +15m, length +40m, perpendicular=false,
+        // reverse=true^true=false, fixed=true), while `emp_disabled` keeps only the EMP-immune one.
+        let cfg = sweep.expect("sweep runtime config present");
+        assert_eq!(cfg.normal.length_cm, 14_000);
+        assert_eq!(cfg.normal.width_cm, 2_500);
+        assert!(!cfg.normal.perpendicular);
+        assert!(!cfg.normal.reverse);
+        assert!(cfg.normal.fixed_direction);
+
+        assert_eq!(cfg.emp_disabled.length_cm, 14_000);
+        assert_eq!(cfg.emp_disabled.width_cm, 1_500);
+        assert!(!cfg.emp_disabled.perpendicular);
+        assert!(cfg.emp_disabled.reverse);
+        assert!(cfg.emp_disabled.fixed_direction);
+
+        // Researching `permanent_bonus` enables permanent preemption on `bonus_mode` (30 ticks = 1.5s).
+        layout.blue.techs.push(pre_id);
+        let (slots_active, _) = resolve_unit_skills(&catalog, "guardian", 0, &layout);
+        let bonus_active = slots_active
+            .iter()
+            .find(|s| s.skill_key == "bonus_mode")
+            .unwrap();
+        assert!(bonus_active.preemptive);
+        assert_eq!(bonus_active.preemptive_duration_ticks, 30);
     }
 }

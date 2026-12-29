@@ -158,7 +158,6 @@ fn conversion_options_are_refused() {
     );
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn convert_expanded_writes_sub_effects_for_layout_fight_and_match_and_refuses_others() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
@@ -340,7 +339,6 @@ fn converting_a_match_selects_a_round_then_fights_its_projected_layout() {
     assert_eq!(report["round"], 2);
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn repeated_reinforcement_and_paid_upgrade_order_on_grbr_conversion() {
     use mechcore_document::r#match::{self as match_doc, Action};

@@ -6,7 +6,10 @@ use std::collections::hash_map::Entry;
 
 use mechcore_document::CompiledCatalog;
 use mechcore_mcfr::{BuffDataKind, BuffDataRef};
-use mechcore_modpack::pack_rules::{ContraptionSpec, PowerEffectSpec};
+use mechcore_modpack::behaviors::{BehaviorOwnerKey, CompiledBehaviorAction};
+use mechcore_modpack::pack_rules::{
+    ContraptionSpec, DamageRuleAction, Effect, PowerEffectSpec, StructureSpec,
+};
 
 /// Resolves an officer (specialist) ID to its canonical `ModPack` semantic key.
 #[must_use]
@@ -125,6 +128,62 @@ fn insert_unique_key(map: &mut HashMap<u32, Option<String>>, id: u32, key: &str)
     }
 }
 
+fn register_effect_buffs(
+    catalog: &CompiledCatalog,
+    by_buff_id: &mut HashMap<u32, Option<String>>,
+    effects: &[Effect],
+    semantic_key: &str,
+    make_key: impl Fn(usize) -> BehaviorOwnerKey,
+) {
+    for (effect_index, effect) in effects.iter().enumerate() {
+        match effect {
+            Effect::BuffTrigger(trigger) => {
+                if let Some(id) = catalog.buff_id(&trigger.buff.slug) {
+                    insert_unique_key(by_buff_id, id, semantic_key);
+                }
+                if let Some(terrain) = &trigger.spawn_terrain
+                    && let Some(id) = catalog.buff_id(&terrain.buff.slug)
+                {
+                    insert_unique_key(by_buff_id, id, semantic_key);
+                }
+            }
+            Effect::DamageRule(rule) => {
+                if let DamageRuleAction::SecondarySplash {
+                    apply_buff: Some(buff),
+                    ..
+                } = &rule.action
+                    && let Some(id) = catalog.buff_id(&buff.slug)
+                {
+                    insert_unique_key(by_buff_id, id, semantic_key);
+                }
+            }
+            Effect::Behavior(_) => {
+                if let Some(compiled) = catalog.behaviors.get(&make_key(effect_index)) {
+                    let all_actions = compiled
+                        .states
+                        .iter()
+                        .flat_map(|s| s.on_enter.iter())
+                        .chain(compiled.transitions.iter().flat_map(|t| t.actions.iter()));
+                    for act in all_actions {
+                        match act {
+                            CompiledBehaviorAction::ApplySelfBuff { buff }
+                            | CompiledBehaviorAction::SpawnTerrain {
+                                buff: Some(buff), ..
+                            } => {
+                                if let Some(id) = catalog.buff_id(&buff.slug) {
+                                    insert_unique_key(by_buff_id, id, semantic_key);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Pre-indexed lookup table mapping MCFR `BuffDataRef` and event `buff_id`
 /// values to deterministic `ModPack` semantic keys.
 ///
@@ -165,13 +224,38 @@ impl BuffKeyTable {
             }
         }
 
+        for (slug, equip) in &rules.equipments {
+            register_effect_buffs(catalog, &mut by_buff_id, &equip.effects, slug, |idx| {
+                BehaviorOwnerKey::Equipment {
+                    slug: slug.clone(),
+                    effect_index: idx,
+                }
+            });
+        }
+
+        for (slug, specialist) in &rules.specialists {
+            register_effect_buffs(catalog, &mut by_buff_id, &specialist.effects, slug, |idx| {
+                BehaviorOwnerKey::Specialist {
+                    slug: slug.clone(),
+                    effect_index: idx,
+                }
+            });
+        }
+
         for (unit_slug, unit) in &rules.units {
-            for tech_slug in unit.technologies.keys() {
+            for (tech_slug, tech) in &unit.technologies {
                 if let Some(raw_tid) = catalog.ids.technology_id(unit_slug, tech_slug)
                     && let Ok(tid) = u32::try_from(raw_tid)
                 {
                     insert_unique_key(&mut by_tech_id, tid, tech_slug);
                 }
+                register_effect_buffs(catalog, &mut by_buff_id, &tech.effects, tech_slug, |idx| {
+                    BehaviorOwnerKey::Technology {
+                        unit: unit_slug.clone(),
+                        tech: tech_slug.clone(),
+                        effect_index: idx,
+                    }
+                });
             }
 
             for (slot_id, slot) in &unit.skill_slots {
@@ -182,6 +266,20 @@ impl BuffKeyTable {
                 for buff in skill.all_buffs() {
                     if let Some(id) = catalog.buff_id(&buff.slug) {
                         insert_unique_key(&mut by_buff_id, id, semantic_key);
+                    }
+                }
+            }
+        }
+
+        for (slug, structure) in &rules.structures {
+            if let StructureSpec::Fortification { skill_slots, .. } = structure {
+                for slot in skill_slots.values() {
+                    if let Some(skill) = &slot.skill {
+                        for buff in skill.all_buffs() {
+                            if let Some(id) = catalog.buff_id(&buff.slug) {
+                                insert_unique_key(&mut by_buff_id, id, slug);
+                            }
+                        }
                     }
                 }
             }
