@@ -52,6 +52,19 @@ impl Underground {
             .then(|| !fpoint_greater_than(edge_distance_q32, space_to_q32(self.exit_range)))
     }
 
+    /// Scales the active surfacing transition and reveal timings by
+    /// `1 + rate_q32` (with `rate_q32 ∈ [-1.0, 0.0]`).
+    pub(in crate::fight) fn reduce_exit_time(&mut self, rate_q32: i64) {
+        if self.state != AbilityState::Exit {
+            return;
+        }
+        let remaining = Q32_ONE.saturating_add(rate_q32.clamp(-Q32_ONE, 0));
+        self.translation_q32 = q32_mul(self.translation_q32, remaining);
+        if let Some(showing_q32) = &mut self.showing_q32 {
+            *showing_q32 = q32_mul(*showing_q32, remaining);
+        }
+    }
+
     /// Builds underground movement state for units configured with underground
     /// transit timings.
     pub(in crate::fight) fn of_unit(rules: &UnitConfig) -> Option<Self> {
@@ -208,36 +221,47 @@ impl Simulation {
         actor_id: u64,
         from: MotionState,
         to: MotionState,
-    ) {
-        let actor = self
-            .actors
-            .get_mut(&actor_id)
-            .expect("actor identity is stable");
-        actor.motion.state = MotionState::Transitioning;
-        actor.motion.transition_to = Some(to);
-        actor.motion.attack_hold_fire = false;
-        let underground = actor
-            .underground
-            .as_mut()
-            .expect("only a unit with a move ability transits");
-        if to == MotionState::Moving {
-            // Begin burrowing.
-            underground.state = AbilityState::Enter;
-            underground.translation_q32 = underground.enter_q32;
-            underground.time_q32 = 0;
-            underground.agent_locked = true;
-            actor.deactivate_skills();
-            // Future hook: move-enter behavior event.
-        } else if from == MotionState::Moving {
-            // Begin surfacing.
-            underground.state = AbilityState::Exit;
-            underground.time_q32 = 0;
-            underground.translation_q32 = underground.exit_q32;
-            underground.agent_locked = true;
-            underground.showing_q32 = Some(underground.exit_keep_q32);
-            actor.deactivate_skills();
-            // Future hook: surfacing summons and move-exit-started behavior event.
+    ) -> Result<()> {
+        let (entering, exiting) = {
+            let actor = self
+                .actors
+                .get_mut(&actor_id)
+                .expect("actor identity is stable");
+            actor.motion.state = MotionState::Transitioning;
+            actor.motion.transition_to = Some(to);
+            actor.motion.attack_hold_fire = false;
+            let underground = actor
+                .underground
+                .as_mut()
+                .expect("only a unit with a move ability transits");
+            if to == MotionState::Moving {
+                // Begin burrowing.
+                underground.state = AbilityState::Enter;
+                underground.translation_q32 = underground.enter_q32;
+                underground.time_q32 = 0;
+                underground.agent_locked = true;
+                actor.deactivate_skills();
+                (true, false)
+            } else if from == MotionState::Moving {
+                // Begin surfacing.
+                underground.state = AbilityState::Exit;
+                underground.time_q32 = 0;
+                underground.translation_q32 = underground.exit_q32;
+                underground.agent_locked = true;
+                underground.showing_q32 = Some(underground.exit_keep_q32);
+                actor.deactivate_skills();
+                (false, true)
+            } else {
+                (false, false)
+            }
+        };
+        if entering {
+            self.on_behaviors_burrow_start(actor_id)?;
+        } else if exiting {
+            self.trigger_surfacing_production(actor_id);
+            self.on_behaviors_emerge_start(actor_id)?;
         }
+        Ok(())
     }
 
     /// Advances an active burrow or surfacing transition, returning `Flow::Done`
@@ -292,22 +316,21 @@ impl Simulation {
     }
 
     /// Finalizes the active burrow or surfacing transition (also invoked if
-    /// death interrupts the transition).
+    /// death interrupts the transition) and reports completed exits.
     pub(in crate::fight) fn exit_transition(&mut self, actor_id: u64) -> Result<()> {
-        let surfaced_alive = {
+        let surfaced = {
             let actor = self
                 .actors
                 .get_mut(&actor_id)
                 .expect("actor identity is stable");
-            let surfaced = actor.alive()
-                && actor
-                    .underground
-                    .as_ref()
-                    .is_some_and(|u| u.state == AbilityState::Exit);
+            let surfaced = actor
+                .underground
+                .as_ref()
+                .is_some_and(|u| u.state == AbilityState::Exit);
             actor.end_move_ability_transition();
             surfaced
         };
-        if surfaced_alive {
+        if surfaced {
             self.on_behaviors_emerge_finished(actor_id)?;
         }
         Ok(())

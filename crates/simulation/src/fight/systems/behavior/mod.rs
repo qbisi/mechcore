@@ -136,21 +136,25 @@ impl BehaviorInstance {
 
 /// Subscription bitmask for O(1) fast-path skips when no active behavior in a
 /// fight listens on a given lifecycle hook.
-const HOOK_PRE_STEP: u16 = 1 << 0;
-const HOOK_BEFORE_REPAIR: u16 = 1 << 1;
-const HOOK_POST_DEPLOYMENT: u16 = 1 << 2;
-const HOOK_LATE_HEALING: u16 = 1 << 3;
-const HOOK_LETHAL_HIT: u16 = 1 << 4;
-const HOOK_HIT_KILLED: u16 = 1 << 5;
-const HOOK_HIT_DEATH: u16 = 1 << 6;
-const HOOK_EMERGE_FINISH: u16 = 1 << 7;
-const HOOK_POST_COLLISION: u16 = 1 << 8;
-const HOOK_DEFERRED_DEATH: u16 = 1 << 9;
-const HOOK_SLOT_START_CHECK: u16 = 1 << 10;
-const HOOK_SLOT_BLOW_COMMITTED: u16 = 1 << 11;
-const HOOK_SLOT_LEAVE_IDLE: u16 = 1 << 12;
-const HOOK_SLOT_ENTER_IDLE: u16 = 1 << 13;
-const HOOK_PREEMPTIVE_CHECK: u16 = 1 << 14;
+const HOOK_PRE_STEP: u32 = 1 << 0;
+const HOOK_BEFORE_REPAIR: u32 = 1 << 1;
+const HOOK_POST_DEPLOYMENT: u32 = 1 << 2;
+const HOOK_LATE_HEALING: u32 = 1 << 3;
+const HOOK_LETHAL_HIT: u32 = 1 << 4;
+const HOOK_HIT_KILLED: u32 = 1 << 5;
+const HOOK_HIT_DEATH: u32 = 1 << 6;
+const HOOK_EMERGE_FINISH: u32 = 1 << 7;
+const HOOK_POST_COLLISION: u32 = 1 << 8;
+const HOOK_DEFERRED_DEATH: u32 = 1 << 9;
+const HOOK_SLOT_START_CHECK: u32 = 1 << 10;
+const HOOK_SLOT_BLOW_COMMITTED: u32 = 1 << 11;
+const HOOK_SLOT_LEAVE_IDLE: u32 = 1 << 12;
+const HOOK_SLOT_ENTER_IDLE: u32 = 1 << 13;
+const HOOK_PREEMPTIVE_CHECK: u32 = 1 << 14;
+const HOOK_BURROW_START: u32 = 1 << 15;
+const HOOK_EMERGE_START: u32 = 1 << 16;
+const HOOK_SLOT_ATTACK_STARTED: u32 = 1 << 17;
+const HOOK_SLOT_RESET: u32 = 1 << 18;
 
 /// Transient hook-specific payload threaded through guard evaluation and action
 /// execution without storing temporary fields on `BehaviorSystem`.
@@ -215,7 +219,11 @@ pub(in crate::fight) struct BehaviorSystem {
     /// during `OnSlotStartCheck` evaluation.
     slot_start_authorized: bool,
     /// Precomputed fast-path hook subscription bitmask (zero overhead when unused).
-    hook_mask: u16,
+    hook_mask: u32,
+    /// Fixed registration order for `OnPostDeploymentTick` units: initial units
+    /// sorted by `(original_team, z_q32, x_q32, unit_id)`, followed by joined
+    /// summons in join order (unaffected by mid-battle team conversions).
+    post_deployment_order: Vec<u64>,
     /// `None` when any `OnHitTargetKilled` / `OnHitTargetDied` subscriber needs
     /// unbounded history; `Some(max_window_q32)` when all use bounded windows.
     hit_history_max_window_q32: Option<i64>,
@@ -228,107 +236,138 @@ impl BehaviorSystem {
         actors: &ActorMap,
         formation_behaviors: &BTreeMap<(u32, i32), Vec<BoundBehavior>>,
     ) -> Self {
-        let mut system = Self::default();
+        let mut system = Self {
+            hit_history_max_window_q32: Some(0),
+            ..Self::default()
+        };
         if formation_behaviors.is_empty() {
             return system;
         }
-        let mut bounded_window: Option<i64> = Some(0);
+        let mut post_deployment = Vec::new();
         for (&unit_id, actor) in actors {
             let key = (actor.placement.team, actor.placement.formation_index);
             if let Some(list) = formation_behaviors.get(&key)
                 && !list.is_empty()
             {
-                let mut instances = Vec::with_capacity(list.len());
-                for bound in list {
-                    if bound.machine.subscribes_hook(BehaviorHook::OnPreStep) {
-                        system.hook_mask |= HOOK_PRE_STEP;
-                    }
-                    if bound.machine.subscribes_hook(BehaviorHook::OnBeforeRepair) {
-                        system.hook_mask |= HOOK_BEFORE_REPAIR;
-                    }
-                    if bound
-                        .machine
+                system.register_bound_behaviors(unit_id, list);
+                if list.iter().any(|b| {
+                    b.machine
                         .subscribes_hook(BehaviorHook::OnPostDeploymentTick)
-                    {
-                        system.hook_mask |= HOOK_POST_DEPLOYMENT;
-                    }
-                    if bound
-                        .machine
-                        .subscribes_hook(BehaviorHook::OnLateHealingTick)
-                    {
-                        system.hook_mask |= HOOK_LATE_HEALING;
-                    }
-                    if bound.machine.subscribes_hook(BehaviorHook::OnLethalHit) {
-                        system.hook_mask |= HOOK_LETHAL_HIT;
-                    }
-                    if bound
-                        .machine
-                        .subscribes_hook(BehaviorHook::OnHitTargetKilled)
-                    {
-                        system.hook_mask |= HOOK_HIT_KILLED;
-                    }
-                    if bound.machine.subscribes_hook(BehaviorHook::OnEmergeFinish) {
-                        system.hook_mask |= HOOK_EMERGE_FINISH;
-                    }
-                    if bound
-                        .machine
-                        .subscribes_hook(BehaviorHook::OnPostCollisionTick)
-                    {
-                        system.hook_mask |= HOOK_POST_COLLISION;
-                    }
-                    if bound.machine.subscribes_hook(BehaviorHook::OnDeferredDeath) {
-                        system.hook_mask |= HOOK_DEFERRED_DEATH;
-                    }
-                    if bound
-                        .machine
-                        .subscribes_hook(BehaviorHook::OnSlotStartCheck)
-                    {
-                        system.hook_mask |= HOOK_SLOT_START_CHECK;
-                    }
-                    if bound
-                        .machine
-                        .subscribes_hook(BehaviorHook::OnSlotBlowCommitted)
-                    {
-                        system.hook_mask |= HOOK_SLOT_BLOW_COMMITTED;
-                    }
-                    if bound.machine.subscribes_hook(BehaviorHook::OnSlotLeaveIdle) {
-                        system.hook_mask |= HOOK_SLOT_LEAVE_IDLE;
-                    }
-                    if bound.machine.subscribes_hook(BehaviorHook::OnSlotEnterIdle) {
-                        system.hook_mask |= HOOK_SLOT_ENTER_IDLE;
-                    }
-                    if bound
-                        .machine
-                        .subscribes_hook(BehaviorHook::OnPreemptiveCheck)
-                    {
-                        system.hook_mask |= HOOK_PREEMPTIVE_CHECK;
-                    }
-                    if let Some(window) = bound.machine.hit_history_window_q32() {
-                        system.hook_mask |= HOOK_HIT_DEATH;
-                        match window {
-                            None => bounded_window = None,
-                            Some(w) => {
-                                if let Some(cur) = bounded_window {
-                                    bounded_window = Some(cur.max(w));
-                                }
-                            }
-                        }
-                    }
-                    instances.push(BehaviorInstance::from_bound(bound));
+                }) {
+                    post_deployment.push((actor.original_team, actor.z_q32, actor.x_q32, unit_id));
                 }
-                system.instances.insert(unit_id, instances);
             }
         }
-        system.hit_history_max_window_q32 = if system.has_hook(HOOK_HIT_DEATH) {
-            bounded_window
-        } else {
-            Some(0)
-        };
+        post_deployment.sort_unstable();
+        system.post_deployment_order = post_deployment
+            .into_iter()
+            .map(|(_, _, _, unit_id)| unit_id)
+            .collect();
         system
     }
 
+    fn register_bound_behaviors(&mut self, unit_id: u64, list: &[BoundBehavior]) {
+        if list.is_empty() {
+            return;
+        }
+        let mut instances = Vec::with_capacity(list.len());
+        for bound in list {
+            if bound.machine.subscribes_hook(BehaviorHook::OnPreStep) {
+                self.hook_mask |= HOOK_PRE_STEP;
+            }
+            if bound.machine.subscribes_hook(BehaviorHook::OnBeforeRepair) {
+                self.hook_mask |= HOOK_BEFORE_REPAIR;
+            }
+            if bound
+                .machine
+                .subscribes_hook(BehaviorHook::OnPostDeploymentTick)
+            {
+                self.hook_mask |= HOOK_POST_DEPLOYMENT;
+            }
+            if bound
+                .machine
+                .subscribes_hook(BehaviorHook::OnLateHealingTick)
+            {
+                self.hook_mask |= HOOK_LATE_HEALING;
+            }
+            if bound.machine.subscribes_hook(BehaviorHook::OnLethalHit) {
+                self.hook_mask |= HOOK_LETHAL_HIT;
+            }
+            if bound
+                .machine
+                .subscribes_hook(BehaviorHook::OnHitTargetKilled)
+            {
+                self.hook_mask |= HOOK_HIT_KILLED;
+            }
+            if bound.machine.subscribes_hook(BehaviorHook::OnEmergeFinish) {
+                self.hook_mask |= HOOK_EMERGE_FINISH;
+            }
+            if bound
+                .machine
+                .subscribes_hook(BehaviorHook::OnPostCollisionTick)
+            {
+                self.hook_mask |= HOOK_POST_COLLISION;
+            }
+            if bound.machine.subscribes_hook(BehaviorHook::OnDeferredDeath) {
+                self.hook_mask |= HOOK_DEFERRED_DEATH;
+            }
+            if bound
+                .machine
+                .subscribes_hook(BehaviorHook::OnSlotStartCheck)
+            {
+                self.hook_mask |= HOOK_SLOT_START_CHECK;
+            }
+            if bound
+                .machine
+                .subscribes_hook(BehaviorHook::OnSlotBlowCommitted)
+            {
+                self.hook_mask |= HOOK_SLOT_BLOW_COMMITTED;
+            }
+            if bound.machine.subscribes_hook(BehaviorHook::OnSlotLeaveIdle) {
+                self.hook_mask |= HOOK_SLOT_LEAVE_IDLE;
+            }
+            if bound.machine.subscribes_hook(BehaviorHook::OnSlotEnterIdle) {
+                self.hook_mask |= HOOK_SLOT_ENTER_IDLE;
+            }
+            if bound
+                .machine
+                .subscribes_hook(BehaviorHook::OnPreemptiveCheck)
+            {
+                self.hook_mask |= HOOK_PREEMPTIVE_CHECK;
+            }
+            if bound.machine.subscribes_hook(BehaviorHook::OnBurrowStart) {
+                self.hook_mask |= HOOK_BURROW_START;
+            }
+            if bound.machine.subscribes_hook(BehaviorHook::OnEmergeStart) {
+                self.hook_mask |= HOOK_EMERGE_START;
+            }
+            if bound
+                .machine
+                .subscribes_hook(BehaviorHook::OnSlotAttackStarted)
+            {
+                self.hook_mask |= HOOK_SLOT_ATTACK_STARTED;
+            }
+            if bound.machine.subscribes_hook(BehaviorHook::OnSlotReset) {
+                self.hook_mask |= HOOK_SLOT_RESET;
+            }
+            if let Some(window) = bound.machine.hit_history_window_q32() {
+                self.hook_mask |= HOOK_HIT_DEATH;
+                match window {
+                    None => self.hit_history_max_window_q32 = None,
+                    Some(w) => {
+                        if let Some(cur) = self.hit_history_max_window_q32 {
+                            self.hit_history_max_window_q32 = Some(cur.max(w));
+                        }
+                    }
+                }
+            }
+            instances.push(BehaviorInstance::from_bound(bound));
+        }
+        self.instances.insert(unit_id, instances);
+    }
+
     #[inline]
-    const fn has_hook(&self, flag: u16) -> bool {
+    const fn has_hook(&self, flag: u32) -> bool {
         self.hook_mask & flag != 0
     }
 
@@ -432,6 +471,49 @@ impl Simulation {
     pub(in crate::fight) fn on_behaviors_unit_arrived(&mut self, unit_id: u64) -> Result<()> {
         if !self.behaviors.has_unit(unit_id) || !self.actors[&unit_id].alive() {
             return Ok(());
+        }
+        self.activate_unit_behaviors(unit_id, false)
+    }
+
+    /// Registers and immediately activates behaviors for a mid-battle joining
+    /// summoned unit.
+    pub(in crate::fight) fn join_behaviors_unit(
+        &mut self,
+        unit_id: u64,
+        bound: &[BoundBehavior],
+    ) -> Result<()> {
+        if bound.is_empty() {
+            return Ok(());
+        }
+        self.behaviors.register_bound_behaviors(unit_id, bound);
+        if bound.iter().any(|b| {
+            b.machine
+                .subscribes_hook(BehaviorHook::OnPostDeploymentTick)
+        }) && !self.behaviors.post_deployment_order.contains(&unit_id)
+        {
+            self.behaviors.post_deployment_order.push(unit_id);
+        }
+        if self.actors[&unit_id].alive() {
+            self.activate_unit_behaviors(unit_id, false)?;
+        }
+        Ok(())
+    }
+
+    /// Resets and re-activates behaviors for a unit that has just revived.
+    pub(in crate::fight) fn on_behaviors_unit_reborn(&mut self, unit_id: u64) -> Result<()> {
+        if !self.behaviors.has_unit(unit_id) || !self.actors[&unit_id].alive() {
+            return Ok(());
+        }
+        if let Some(insts) = self.behaviors.instances.get_mut(&unit_id) {
+            for inst in insts {
+                inst.current_state = inst.machine.initial_state;
+                inst.counter = 0;
+                inst.cycles = 0;
+                inst.timer_q32 = 0;
+                inst.delay_timer_q32 = 0;
+                inst.emp_disabled = false;
+                inst.lifecycle = InstanceLifecycle::Inactive;
+            }
         }
         self.activate_unit_behaviors(unit_id, false)
     }
@@ -664,7 +746,8 @@ impl Simulation {
     }
 
     /// Post-deployment tick hook (`OnPostDeploymentTick`): evaluates periodic
-    /// self-recovery behaviors in deterministic `(team_id, position)` order.
+    /// self-recovery behaviors in fixed registration `(original_team, initial
+    /// position, unit_id)` order (unaffected by mid-battle team conversions).
     pub(in crate::fight) fn step_post_deployment_behaviors(
         &mut self,
         events: &mut Vec<Event>,
@@ -672,20 +755,20 @@ impl Simulation {
         if !self.behaviors.has_hook(HOOK_POST_DEPLOYMENT) {
             return Ok(());
         }
-        let base_order = self.units_in_update_order();
+        let base_order = self.behaviors.post_deployment_order.clone();
         let teams: BTreeSet<u32> = base_order
             .iter()
             .filter(|&&id| {
                 self.behaviors.has_unit(id) && self.actors[&id].alive() && !self.is_travelling(id)
             })
-            .map(|&id| self.actors[&id].placement.team)
+            .map(|&id| self.actors[&id].original_team)
             .collect();
         for team in teams {
             for &unit_id in &base_order {
                 if !self.behaviors.has_unit(unit_id)
                     || !self.actors[&unit_id].alive()
                     || self.is_travelling(unit_id)
-                    || self.actors[&unit_id].placement.team != team
+                    || self.actors[&unit_id].original_team != team
                 {
                     continue;
                 }
@@ -702,12 +785,55 @@ impl Simulation {
         Ok(())
     }
 
-    /// Surfacing hook (`OnEmergeFinish`): fires when a living burrowed unit
-    /// finishes surfacing back to the ground layer.
+    /// Burrow-start hook (`OnBurrowStart`): fires when a living unit begins
+    /// burrowing underground.
+    pub(in crate::fight) fn on_behaviors_burrow_start(&mut self, unit_id: u64) -> Result<()> {
+        if !self.behaviors.has_hook(HOOK_BURROW_START)
+            || !self.behaviors.has_unit(unit_id)
+            || !self.actors[&unit_id].alive()
+            || self.is_travelling(unit_id)
+        {
+            return Ok(());
+        }
+        let _ = self.dispatch_behavior_hook(
+            unit_id,
+            BehaviorHook::OnBurrowStart,
+            BehaviorHookContext::None,
+            None,
+            None,
+            None,
+        )?;
+        Ok(())
+    }
+
+    /// Emerge-start hook (`OnEmergeStart`): fires when a burrowed unit begins
+    /// surfacing back to the ground layer (may scale exit duration via
+    /// `ScaleEmergeTime`).
+    pub(in crate::fight) fn on_behaviors_emerge_start(&mut self, unit_id: u64) -> Result<()> {
+        if !self.behaviors.has_hook(HOOK_EMERGE_START)
+            || !self.behaviors.has_unit(unit_id)
+            || !self.actors[&unit_id].alive()
+            || self.is_travelling(unit_id)
+        {
+            return Ok(());
+        }
+        let _ = self.dispatch_behavior_hook(
+            unit_id,
+            BehaviorHook::OnEmergeStart,
+            BehaviorHookContext::None,
+            None,
+            None,
+            None,
+        )?;
+        Ok(())
+    }
+
+    /// Surfacing hook (`OnEmergeFinish`): fires when a burrowed unit finishes
+    /// surfacing back to the ground layer (including when death interrupts an
+    /// active surfacing transition before death cleanup deactivates behaviors).
     pub(in crate::fight) fn on_behaviors_emerge_finished(&mut self, unit_id: u64) -> Result<()> {
         if !self.behaviors.has_hook(HOOK_EMERGE_FINISH)
             || !self.behaviors.has_unit(unit_id)
-            || !self.actors[&unit_id].alive()
             || self.is_travelling(unit_id)
         {
             return Ok(());
@@ -970,6 +1096,48 @@ impl Simulation {
         Ok(std::mem::take(&mut self.behaviors.slot_start_authorized))
     }
 
+    /// Dispatches `OnSlotAttackStarted` right before `slot` on `unit_id`
+    /// schedules a new blow windup.
+    pub(in crate::fight) fn on_behaviors_slot_attack_started(
+        &mut self,
+        unit_id: u64,
+        slot: SkillSlot,
+    ) -> Result<()> {
+        if !self.behaviors.has_hook(HOOK_SLOT_ATTACK_STARTED) || !self.behaviors.has_unit(unit_id) {
+            return Ok(());
+        }
+        let _ = self.dispatch_behavior_hook(
+            unit_id,
+            BehaviorHook::OnSlotAttackStarted,
+            BehaviorHookContext::Slot { slot },
+            None,
+            None,
+            None,
+        )?;
+        Ok(())
+    }
+
+    /// Dispatches `OnSlotReset` when `slot` on `unit_id` resets its in-fight
+    /// attack state (for example on fight exit).
+    pub(in crate::fight) fn on_behaviors_slot_reset(
+        &mut self,
+        unit_id: u64,
+        slot: SkillSlot,
+    ) -> Result<()> {
+        if !self.behaviors.has_hook(HOOK_SLOT_RESET) || !self.behaviors.has_unit(unit_id) {
+            return Ok(());
+        }
+        let _ = self.dispatch_behavior_hook(
+            unit_id,
+            BehaviorHook::OnSlotReset,
+            BehaviorHookContext::Slot { slot },
+            None,
+            None,
+            None,
+        )?;
+        Ok(())
+    }
+
     /// Dispatches `OnSlotBlowCommitted` when `slot` on `unit_id` commits a blow.
     pub(in crate::fight) fn on_behaviors_slot_blow_committed(
         &mut self,
@@ -1123,6 +1291,9 @@ impl Simulation {
                     }
                 }
             }
+            if remaining_life.is_none() && self.is_travelling(unit_id) {
+                continue;
+            }
             if !self.behaviors.has_unit(unit_id) {
                 continue;
             }
@@ -1164,7 +1335,16 @@ impl Simulation {
             )?;
             let count = self.behaviors.instances[&unit_id].len();
             for idx in 0..count {
-                self.retract_behavior_overlays(unit_id, idx)?;
+                let preserve_stats = {
+                    let inst = &self.behaviors.instances[&unit_id][idx];
+                    inst.source_kind == RuleSourceKind::Equipment
+                        && inst.machine.emp_policy == BehaviorEmpPolicy::Explicit
+                };
+                if preserve_stats {
+                    self.retract_behavior_non_stat_overlays(unit_id, idx);
+                } else {
+                    self.retract_behavior_overlays(unit_id, idx)?;
+                }
                 self.behaviors.instances.get_mut(&unit_id).unwrap()[idx].lifecycle =
                     InstanceLifecycle::Inactive;
             }
@@ -1281,7 +1461,16 @@ impl Simulation {
             )?;
             let count = self.behaviors.instances[&unit_id].len();
             for idx in 0..count {
-                self.retract_behavior_overlays(unit_id, idx)?;
+                let preserve_stats = {
+                    let inst = &self.behaviors.instances[&unit_id][idx];
+                    inst.source_kind == RuleSourceKind::Equipment
+                        && inst.machine.emp_policy == BehaviorEmpPolicy::Explicit
+                };
+                if preserve_stats {
+                    self.retract_behavior_non_stat_overlays(unit_id, idx);
+                } else {
+                    self.retract_behavior_overlays(unit_id, idx)?;
+                }
                 self.behaviors.instances.get_mut(&unit_id).unwrap()[idx].lifecycle =
                     InstanceLifecycle::Inactive;
             }

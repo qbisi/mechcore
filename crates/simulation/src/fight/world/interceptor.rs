@@ -136,6 +136,7 @@ pub(in crate::fight) struct InterceptorSystem {
     projectile_sources: BTreeMap<u64, Vec<usize>>,
     next_update_key: u64,
     next_discovery_key: u64,
+    next_lease_key: u64,
 }
 
 impl InterceptorSystem {
@@ -196,6 +197,7 @@ impl InterceptorSystem {
                 ));
             }
         }
+        system.next_lease_key = next_lease_key;
         Ok(system)
     }
 
@@ -717,6 +719,71 @@ impl Simulation {
             if matches!(group.owner, InterceptorOwner::Unit { unit_id: id, .. } if id == unit_id) {
                 group.active = false;
                 group.removed = true;
+            }
+        }
+    }
+
+    /// Registers and activates unit interceptors for a mid-battle joining
+    /// summoned unit.
+    pub(in crate::fight) fn join_interceptors_unit(
+        &mut self,
+        unit_id: u64,
+        interceptors: Vec<BoundUnitInterceptor>,
+    ) {
+        if interceptors.is_empty() {
+            return;
+        }
+        let team = self.actors[&unit_id].placement.team;
+        let next_lease = &mut self.interceptors.next_lease_key;
+        if *next_lease == 0 {
+            *next_lease = 1;
+        }
+        for entry in interceptors {
+            let mut group = InterceptorGroup::new(
+                InterceptorOwner::Unit {
+                    unit_id,
+                    source_id: entry.source_id,
+                    emp_immune: entry.emp_immune,
+                },
+                team,
+                entry.intercept,
+                entry.weapon_count,
+                entry.preemptive,
+                true,
+                next_lease,
+            );
+            group.update_key = self.interceptors.next_update_key;
+            self.interceptors.next_update_key = self.interceptors.next_update_key.saturating_add(1);
+            group.discovery_key = self.interceptors.next_discovery_key;
+            self.interceptors.next_discovery_key =
+                self.interceptors.next_discovery_key.saturating_add(1);
+            self.interceptors.groups.push(group);
+        }
+    }
+
+    /// Re-activates unit interceptor groups when a previously dead unit revives.
+    pub(in crate::fight) fn on_interceptor_unit_reborn(&mut self, unit_id: u64) {
+        let team = self.actors[&unit_id].placement.team;
+        for group in &mut self.interceptors.groups {
+            if matches!(group.owner, InterceptorOwner::Unit { unit_id: id, .. } if id == unit_id) {
+                group.removed = false;
+                group.active = true;
+                group.discovery_team = team;
+                group.candidates.clear();
+                for slot in &mut group.slots {
+                    slot.state = SlotState::Idle;
+                    slot.target = None;
+                    slot.sum_time_q32 = 0;
+                    slot.sum_cooling_q32 = 0;
+                    slot.cooling = false;
+                    slot.current_attack = group.config.attack;
+                }
+                group.update_key = self.interceptors.next_update_key;
+                self.interceptors.next_update_key =
+                    self.interceptors.next_update_key.saturating_add(1);
+                group.discovery_key = self.interceptors.next_discovery_key;
+                self.interceptors.next_discovery_key =
+                    self.interceptors.next_discovery_key.saturating_add(1);
             }
         }
     }

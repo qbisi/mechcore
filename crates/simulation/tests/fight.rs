@@ -2,11 +2,9 @@
 
 use std::{fs, path::PathBuf, sync::atomic::AtomicBool};
 
-#[cfg(feature = "staged-combat-tests")]
-use mechcore_mcfr::UnitOrigin;
 use mechcore_mcfr::{
     BuffRemovedReason, BuildingKind, EventKind, EventPayload, McfrReader, ObjectKind, ObjectRef,
-    OilOrigin, Recording, TerrainOrigin,
+    OilOrigin, Recording, TerrainOrigin, UnitOrigin,
 };
 #[cfg(feature = "parallel")]
 use mechcore_simulation::Parallelism;
@@ -242,7 +240,6 @@ fn memory(layout: &str) -> mechcore_mcfr::MemoryRecording {
     .unwrap()
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn immediate_production_follows_every_deployed_id() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
@@ -535,7 +532,6 @@ red:
     );
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn wall_slots_and_skill_effect_geometry_are_independent_of_runtime_order_and_scatter() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
@@ -586,7 +582,6 @@ red:
     }
 }
 
-#[cfg(feature = "staged-combat-tests")]
 #[test]
 fn a_summon_killed_by_its_landing_has_no_live_row_but_keeps_its_original_health() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(

@@ -295,6 +295,10 @@ pub enum BehaviorHook {
     OnPreStep,
     /// Stage 4: immediately after unit motion update and before RVO integration.
     OnPostMove,
+    /// Fired immediately when an underground unit begins burrowing into the ground.
+    OnBurrowStart,
+    /// Fired immediately when an underground unit begins surfacing to ground level.
+    OnEmergeStart,
     /// Fired immediately when an underground unit finishes surfacing alive.
     OnEmergeFinish,
     /// Fired immediately on the victim unit when a hit removes actual HP (> 0).
@@ -331,8 +335,12 @@ pub enum BehaviorHook {
     OnEmpEnabled,
     /// Synchronous gate evaluated inside `may_start_attack` for an `fsm_controlled` slot.
     OnSlotStartCheck,
-    /// Fired when a skill slot commits a blow at release/start.
+    /// Fired when a skill slot initiates a blow before `schedule_blow` (start of windup).
+    OnSlotAttackStarted,
+    /// Fired when a skill slot commits a blow at release/start (`perform_attack`).
     OnSlotBlowCommitted,
+    /// Fired when a skill slot resets its in-fight attack data (e.g. fight exit / team change).
+    OnSlotReset,
     /// Fired when an extra skill slot transitions from `Idle` to non-`Idle`.
     OnSlotLeaveIdle,
     /// Fired when an extra skill slot transitions from non-`Idle` to `Idle`.
@@ -548,6 +556,9 @@ pub enum BehaviorActionSpec {
     EnterMotionIdle {},
     ApplySelfBuff {
         buff: Box<BuffSpec>,
+    },
+    ScaleEmergeTime {
+        rate: ParamSlot<f64>,
     },
 }
 

@@ -712,3 +712,69 @@ red:
         .expect("commander skill shield identity exists");
     assert_eq!(broken_shield.initial_max_energy, Some(100));
 }
+
+#[test]
+fn support_power_airdrop_deals_landing_damage_and_records_initial_max_life_on_fatal_drop() {
+    let mut pack = reference_pack().clone();
+    let rules = Arc::make_mut(&mut pack.rules);
+    rules.powers.insert(
+        "trooper_drop".to_owned(),
+        PowerSpec {
+            cooldown: PowerCooldownSpec {
+                initial: 0,
+                spent: 2,
+            },
+            card: None,
+            deployment: Some(BattleSkillDeploymentSpec {
+                positions: 1,
+                shape: BattleSkillShapeSpec::Circle { radius: 20 },
+                map_rule: BattleSkillMapRuleSpec::Overlap,
+                tower_exclusion_radius: None,
+            }),
+            effect: PowerEffectSpec::Support {
+                unit: "trooper".to_owned(),
+                max_count: 1,
+                per_time: 1,
+                appear: "airdrop".to_owned(),
+                start_time: 0.2,
+                move_speed: 0.0,
+                move_time: 0.0,
+                create_interval: 0.0,
+            },
+        },
+    );
+    let catalog = SimulationCatalog::from_pack(&pack).expect("compile pack");
+    // Drop a level-1 trooper directly on top of a healthy high-HP guardian so
+    // the trooper's air-drop landing deals its own life in impact damage and
+    // dies on the same landing tick, recording `initial_max_life`.
+    let yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  units: [{name: guardian, index: 0, position: {x: 0, y: -200}}]
+  battle_skills:
+    - {name: trooper_drop, positions: [{x: 0, y: 200}]}
+red:
+  units: [{name: guardian, index: 0, position: {x: 0, y: -200}}]
+";
+    let parsed = catalog.document.parse_layout_yaml(yaml).unwrap();
+    let rec = crate::simulate(
+        &catalog,
+        &parsed,
+        crate::Record::Memory,
+        &crate::SimulationOptions::default().with_seed(Some(42)),
+    )
+    .unwrap()
+    .recording
+    .unwrap();
+    let summon = rec
+        .identities()
+        .units
+        .iter()
+        .find(|u| matches!(u.origin, mechcore_mcfr::UnitOrigin::Summon { .. }))
+        .expect("support power summon identity must exist");
+    assert!(
+        summon.initial_max_life.is_some_and(|hp| hp > 0),
+        "airdrop unit killed by its own landing must record initial_max_life"
+    );
+}

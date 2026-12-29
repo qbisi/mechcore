@@ -52,7 +52,7 @@ use kernel::{
 };
 pub(crate) use runtime::observe;
 use runtime::{experience, statistics};
-use systems::{behavior, buff, siege, squad_link};
+use systems::{behavior, buff, rebirth, siege, spawner, squad_link};
 use world::{arrival, construction, interceptor, missile, power, shield, terrain, tower};
 
 #[cfg(all(test, feature = "mechabellum-tests"))]
@@ -225,6 +225,8 @@ struct Actor {
     /// Main skill `(attack_range, min_range)` captured at search preparation, in space units.
     target_query_ranges: (i64, i64),
     target_query_targets: crate::rules::AttackTargets,
+    /// Per-domain target-search distance score offsets `[ground, air]` captured at tick start.
+    target_query_score_offsets: [i64; 2],
     body_rotation: i64,
     body_rotation_q32: i64,
     aim_rotation: i64,
@@ -270,6 +272,7 @@ struct Actor {
 /// Runtime object ID allocator for MCFR-tracked projectiles and dynamic entities.
 struct Identities {
     objects: IdentityAllocator,
+    next_unit: u64,
 }
 
 /// Battle termination state: stop tick, torn-down buildings awaiting events, and final scores.
@@ -553,6 +556,11 @@ struct Simulation {
     terrains: terrain::TerrainSystem,
     /// Side-table managing stationary siege-stance units.
     siege: siege::SiegeSystem,
+    /// Side-table managing production lines, surfacing summons, death summons,
+    /// and support-power arrivals.
+    spawner: spawner::SpawnerSystem,
+    /// Side-table managing delayed unit rebirth and follow-ally pilots.
+    rebirth: rebirth::RebirthSystem,
     /// Sparse side-table of compiled runtime extra skills per unit (1-to-1 with
     /// `actor.skills.extras`).
     extra_skills: BTreeMap<u64, Vec<skill::ExtraSkillRuntime>>,
@@ -655,121 +663,7 @@ impl Simulation {
                     .get(&unit_id)
                     .map_or([0, 0], |t| t.extra_air_toggles);
                 let actor = actors.get_mut(&unit_id).expect("actor exists");
-                let init_rot = mdeg_to_degrees_q32(actor.placement.rotation);
-                let mut joined_slots: Vec<skill::JoinedSlot> = Vec::new();
-                let own_main_weapons = actor.rules.attack.weapons.indices.len();
-                let mut runtime_extras: Vec<skill::ExtraSkillRuntime> = Vec::new();
-                for cfg in configs {
-                    match &cfg.kind {
-                        crate::rules::CompiledSlotKind::JoinMainGroup { indices, overrides } => {
-                            actor.rules.attack.weapons.indices.extend(indices);
-                            let half_angle_mdeg = overrides
-                                .attack_half_angle_mdeg
-                                .unwrap_or_else(|| actor.rules.attack.attack_half_angle_mdeg());
-                            let slot = skill::JoinedSlot {
-                                range: overrides.range_offset_mm,
-                                half_angle_mdeg,
-                                emp_immune: cfg.emp_immune,
-                                tech_id: cfg.tech_id,
-                            };
-                            joined_slots.extend(std::iter::repeat_n(slot, indices.len()));
-                        }
-                        crate::rules::CompiledSlotKind::Extra(slot) => {
-                            let crate::rules::CompiledExtraSlot {
-                                initial_state,
-                                transient_preemptive,
-                                policy,
-                                damage_amount,
-                                shield_override,
-                                attack,
-                                direct_buff,
-                                spawn_terrain,
-                                skill_corrections: base_skill_corrections,
-                            } = slot.as_ref();
-                            let count = usize::try_from(attack.weapons.count())
-                                .expect("u32 weapon count fits the supported host");
-                            let (skills, per_skill, group) = match attack.weapons.layout {
-                                WeaponLayout::Standalone => {
-                                    let per_skill = usize::try_from(attack.weapons.per_skill)
-                                        .expect("u32 weapon count fits the supported host");
-                                    (count / per_skill, per_skill, None)
-                                }
-                                WeaponLayout::Group => (
-                                    1,
-                                    count,
-                                    combat::mech::group_shape(attack)
-                                        .filter(|&(skills, _)| skills > 1),
-                                ),
-                                WeaponLayout::Single => (1, count, None),
-                            };
-                            let mut skill_corrections = base_skill_corrections.clone();
-                            if policy.modifiers.attributes
-                                == mechcore_modpack::skills::AttributeChannelScope::Own
-                                && policy.modifiers.invert_air
-                            {
-                                if air_toggles[0] != 0 {
-                                    skill_corrections.push(crate::data::Entry {
-                                        index: crate::data::Index::AttackValueFor(UnitDomain::Air),
-                                        source: crate::modifier::MODIFIER_SOURCE.into(),
-                                        correction: crate::data::Correction::Value(air_toggles[0]),
-                                    });
-                                }
-                                if air_toggles[1] != 0 {
-                                    skill_corrections.push(crate::data::Entry {
-                                        index: crate::data::Index::AttackValueFor(UnitDomain::Air),
-                                        source: crate::modifier::TECH_MODIFIER_SOURCE.into(),
-                                        correction: crate::data::Correction::Value(air_toggles[1]),
-                                    });
-                                }
-                            }
-                            for sub_idx in 0..skills {
-                                let mut extra_skill = Skill::new(
-                                    vec![init_rot; per_skill],
-                                    group,
-                                    attack.magazine,
-                                    SkillKind::of(&attack.path),
-                                );
-                                if *initial_state
-                                    == mechcore_modpack::skills::SlotInitialState::Locked
-                                {
-                                    extra_skill.enter(skill::SkillState::Lock);
-                                }
-                                actor.skills.extras.push(extra_skill);
-                                runtime_extras.push(skill::ExtraSkillRuntime {
-                                    slot_id: cfg.slot_id.clone(),
-                                    order: cfg.order,
-                                    initial_state: *initial_state,
-                                    transient_preemptive: *transient_preemptive,
-                                    emp_immune: cfg.emp_immune,
-                                    tech_damage_reduce_rate_base: cfg
-                                        .tech_damage_reduce_rate_base
-                                        .clone(),
-                                    policy: policy.clone(),
-                                    damage_amount: damage_amount.clone(),
-                                    shield_override: *shield_override,
-                                    attack: attack.clone(),
-                                    direct_buff: direct_buff.clone(),
-                                    spawn_terrain: spawn_terrain.clone(),
-                                    weapon: sub_idx * per_skill,
-                                    skill_corrections: skill_corrections.clone(),
-                                });
-                            }
-                        }
-                    }
-                }
-                if !joined_slots.is_empty() {
-                    let mut rebuilt = combat::mech::main_skill(&actor.rules, &actor.placement);
-                    if let Some(group) = rebuilt.group.as_mut() {
-                        group.joined = (1..own_main_weapons)
-                            .map(|_| None)
-                            .chain(joined_slots.into_iter().map(Some))
-                            .collect();
-                        if actor.rules.mech_search {
-                            group.mech_search_time = Some(0);
-                        }
-                    }
-                    actor.skills.main = rebuilt;
-                }
+                let runtime_extras = build_actor_extra_skills(actor, configs, air_toggles);
                 if !runtime_extras.is_empty() {
                     extra_skills.insert(unit_id, runtime_extras);
                 }
@@ -816,6 +710,9 @@ impl Simulation {
             &layout.emp_tech_sources,
         );
         let siege = siege::SiegeSystem::enter(&actors, &layout.siege_modes)?;
+        let spawner = spawner::SpawnerSystem::enter(&actors, layout);
+        let rebirth = rebirth::RebirthSystem::enter(&actors, layout);
+        let next_unit = u64::try_from(actors.len()).unwrap_or(0).saturating_add(1);
         let InitialBuildings {
             states: buildings,
             unsearchable,
@@ -872,6 +769,7 @@ impl Simulation {
             projectiles: Vec::new(),
             ids: Identities {
                 objects: IdentityAllocator::new(),
+                next_unit,
             },
             ending: Ending::default(),
             super_deployment,
@@ -884,6 +782,8 @@ impl Simulation {
             powers: power::PowerSystem::default(),
             terrains: terrain::TerrainSystem::new(catalog.config.ground_fire),
             siege,
+            spawner,
+            rebirth,
             extra_skills,
             diffusions: Vec::new(),
             buildings,
@@ -951,6 +851,7 @@ impl Simulation {
         self.start_squad_links()?;
         self.finalize_initial_shields()?;
         self.start_behaviors()?;
+        self.initialize_travelling_life();
         self.sort_interceptors_at_battle_start();
         self.sort_periodic_buff_sources();
         self.snapshot_search_ranges(false);
@@ -1122,4 +1023,129 @@ pub(in crate::fight) fn standing_buildings(buildings: &[BuildingState]) -> BTree
         .filter(|building| building_alive(building))
         .map(|building| building.building_id)
         .collect()
+}
+
+/// Attaches compiled extra and `join_group` skill slots to `actor` and returns
+/// its runtime extra-skill metadata entries (shared by initial deployment and
+/// mid-battle summons).
+#[allow(clippy::too_many_lines)]
+pub(in crate::fight) fn build_actor_extra_skills(
+    actor: &mut Actor,
+    configs: &[crate::rules::ExtraSkillConfig],
+    air_toggles: [i64; 2],
+) -> Vec<skill::ExtraSkillRuntime> {
+    if configs.is_empty() {
+        return Vec::new();
+    }
+    let init_rot = mdeg_to_degrees_q32(actor.placement.rotation);
+    let mut joined_slots: Vec<skill::JoinedSlot> = Vec::new();
+    let own_main_weapons = actor.rules.attack.weapons.indices.len();
+    let mut runtime_extras: Vec<skill::ExtraSkillRuntime> = Vec::new();
+    for cfg in configs {
+        match &cfg.kind {
+            crate::rules::CompiledSlotKind::JoinMainGroup { indices, overrides } => {
+                actor.rules.attack.weapons.indices.extend(indices);
+                let half_angle_mdeg = overrides
+                    .attack_half_angle_mdeg
+                    .unwrap_or_else(|| actor.rules.attack.attack_half_angle_mdeg());
+                let slot = skill::JoinedSlot {
+                    range: overrides.range_offset_mm,
+                    half_angle_mdeg,
+                    emp_immune: cfg.emp_immune,
+                    tech_id: cfg.tech_id,
+                };
+                joined_slots.extend(std::iter::repeat_n(slot, indices.len()));
+            }
+            crate::rules::CompiledSlotKind::Extra(slot) => {
+                let crate::rules::CompiledExtraSlot {
+                    initial_state,
+                    transient_preemptive,
+                    policy,
+                    damage_amount,
+                    shield_override,
+                    attack,
+                    direct_buff,
+                    spawn_terrain,
+                    skill_corrections: base_skill_corrections,
+                } = slot.as_ref();
+                let count = usize::try_from(attack.weapons.count())
+                    .expect("u32 weapon count fits the supported host");
+                let (skills, per_skill, group) = match attack.weapons.layout {
+                    WeaponLayout::Standalone => {
+                        let per_skill = usize::try_from(attack.weapons.per_skill)
+                            .expect("u32 weapon count fits the supported host");
+                        (count / per_skill, per_skill, None)
+                    }
+                    WeaponLayout::Group => (
+                        1,
+                        count,
+                        combat::mech::group_shape(attack).filter(|&(skills, _)| skills > 1),
+                    ),
+                    WeaponLayout::Single => (1, count, None),
+                };
+                let mut skill_corrections = base_skill_corrections.clone();
+                if policy.modifiers.attributes
+                    == mechcore_modpack::skills::AttributeChannelScope::Own
+                    && policy.modifiers.invert_air
+                {
+                    if air_toggles[0] != 0 {
+                        skill_corrections.push(crate::data::Entry {
+                            index: crate::data::Index::AttackValueFor(UnitDomain::Air),
+                            source: crate::modifier::MODIFIER_SOURCE.into(),
+                            correction: crate::data::Correction::Value(air_toggles[0]),
+                        });
+                    }
+                    if air_toggles[1] != 0 {
+                        skill_corrections.push(crate::data::Entry {
+                            index: crate::data::Index::AttackValueFor(UnitDomain::Air),
+                            source: crate::modifier::TECH_MODIFIER_SOURCE.into(),
+                            correction: crate::data::Correction::Value(air_toggles[1]),
+                        });
+                    }
+                }
+                for sub_idx in 0..skills {
+                    let mut extra_skill = Skill::new(
+                        vec![init_rot; per_skill],
+                        group,
+                        attack.magazine,
+                        SkillKind::of(&attack.path),
+                    );
+                    if *initial_state == mechcore_modpack::skills::SlotInitialState::Locked {
+                        extra_skill.enter(skill::SkillState::Lock);
+                    }
+                    actor.skills.extras.push(extra_skill);
+                    runtime_extras.push(skill::ExtraSkillRuntime {
+                        slot_id: cfg.slot_id.clone(),
+                        order: cfg.order,
+                        initial_state: *initial_state,
+                        transient_preemptive: *transient_preemptive,
+                        emp_immune: cfg.emp_immune,
+                        tech_damage_reduce_rate_base: cfg.tech_damage_reduce_rate_base.clone(),
+                        policy: policy.clone(),
+                        damage_amount: damage_amount.clone(),
+                        shield_override: *shield_override,
+                        attack: attack.clone(),
+                        direct_buff: direct_buff.clone(),
+                        spawn_terrain: spawn_terrain.clone(),
+                        weapon: sub_idx * per_skill,
+                        skill_corrections: skill_corrections.clone(),
+                    });
+                }
+            }
+        }
+    }
+    if !joined_slots.is_empty() {
+        let mut rebuilt = combat::mech::main_skill(&actor.rules, &actor.placement);
+        if let Some(group) = rebuilt.group.as_mut() {
+            group.joined = (1..own_main_weapons)
+                .map(|_| None)
+                .chain(joined_slots.into_iter().map(Some))
+                .collect();
+            if actor.rules.mech_search {
+                group.mech_search_time = Some(0);
+            }
+        }
+        actor.skills.main = rebuilt;
+    }
+    runtime_extras
 }

@@ -335,8 +335,16 @@ impl Simulation {
                     y: unit_height(actor.domain),
                     attack: &actor.rules.attack,
                     targets: actor.stats.targets(actor.rules.attack.targets),
-                    score_offset: actor.stats.score_offset(),
-                    target_priority: self.effective_target_priority(id),
+                    score_offset: if self.is_travelling(id) {
+                        [0; 2]
+                    } else {
+                        actor.stats.score_offset()
+                    },
+                    target_priority: if self.is_travelling(id) {
+                        None
+                    } else {
+                        self.effective_target_priority(id)
+                    },
                     projectile_speed_add: actor.stats.projectile_speed_add(),
                     projectile_life_rate: actor.stats.projectile_life_rate(),
                     projectile_burst_add: actor.stats.projectile_burst_add(),
@@ -931,6 +939,13 @@ impl Simulation {
         }
     }
 
+    /// Returns mutable access to `team`'s deterministic PRNG stream.
+    pub(in crate::fight) fn side_random(&mut self, team: u32) -> Result<&mut GrRandom> {
+        self.team_random
+            .get_mut(&team)
+            .ok_or_else(|| Error::new(format!("team {team} random stream is absent")))
+    }
+
     /// Draws the initial staggered attack interval for every unit in update
     /// order, followed by armed constructions in ascending building ID order.
     pub(in crate::fight) fn deploy_attack_intervals(&mut self) -> Result<()> {
@@ -947,12 +962,22 @@ impl Simulation {
             )
             .collect::<Vec<_>>();
         for owner in owners {
-            self.draw_first_intervals(SkillRef::main(owner))?;
-            if let FightActorRef::Unit(id) = owner {
-                let extra_count = self.actors[&id].skills.extras.len();
-                for extra_idx in 0..extra_count {
-                    self.draw_first_intervals(SkillRef::extra(owner, extra_idx))?;
-                }
+            self.draw_owner_first_intervals(owner)?;
+        }
+        Ok(())
+    }
+
+    /// Draws initial intervals for `owner`'s main skill followed by all of its
+    /// extra skills (used both at deployment and for mid-battle joiners/rebirths).
+    pub(in crate::fight) fn draw_owner_first_intervals(
+        &mut self,
+        owner: FightActorRef,
+    ) -> Result<()> {
+        self.draw_first_intervals(SkillRef::main(owner))?;
+        if let FightActorRef::Unit(id) = owner {
+            let extra_count = self.actors[&id].skills.extras.len();
+            for extra_idx in 0..extra_count {
+                self.draw_first_intervals(SkillRef::extra(owner, extra_idx))?;
             }
         }
         Ok(())

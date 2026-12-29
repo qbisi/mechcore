@@ -652,6 +652,15 @@ impl PackRules {
                         ));
                     }
                 }
+                if let Some(summon) = &trigger.buff.on_death_summon
+                    && summon.unit != "self"
+                    && !self.units.contains_key(&summon.unit)
+                {
+                    return Err(format!(
+                        "{who}: buff {:?} on_death_summon references unknown unit {:?}",
+                        trigger.buff.slug, summon.unit
+                    ));
+                }
                 if let Some(terrain) = &trigger.spawn_terrain {
                     for excluded in &terrain.buff.exclude_units {
                         if !self.units.contains_key(excluded) {
@@ -698,6 +707,33 @@ impl PackRules {
                 if let Some(e) = err {
                     return Err(e);
                 }
+            }
+            Effect::Production(prod) => match prod.trigger {
+                ProductionTrigger::Periodic | ProductionTrigger::OnEmerge => {
+                    if let Some(spec) = &prod.spec
+                        && !self.units.contains_key(&spec.unit)
+                    {
+                        return Err(format!(
+                            "{who}: production references unknown unit {:?}",
+                            spec.unit
+                        ));
+                    }
+                }
+                ProductionTrigger::OnDeath => {
+                    if let Some(unit) = prod.unit.as_deref()
+                        && !self.units.contains_key(unit)
+                    {
+                        return Err(format!(
+                            "{who}: on_death production references unknown unit {unit:?}"
+                        ));
+                    }
+                }
+            },
+            Effect::Rebirth(reb) if !self.units.contains_key(&reb.unit) => {
+                return Err(format!(
+                    "{who}: rebirth references unknown unit {:?}",
+                    reb.unit
+                ));
             }
             _ => {}
         }

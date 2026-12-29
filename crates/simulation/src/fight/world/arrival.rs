@@ -93,6 +93,23 @@ impl SuperDeploymentSystem {
 }
 
 impl Simulation {
+    /// Initializes opening life for all travelling units from their finalized
+    /// pre-battle `max_life()` (after initial behavior overlays such as
+    /// equipment max-life rates have been applied) without double-rounding.
+    pub(in crate::fight) fn initialize_travelling_life(&mut self) {
+        if self.super_deployment.is_empty() {
+            return;
+        }
+        for travel in self.super_deployment.teams.values() {
+            let life_rate_q32 = travel.life_rate_q32;
+            for &unit_id in &travel.units {
+                if let Some(actor) = self.actors.get_mut(&unit_id) {
+                    actor.life = q32_mul(actor.stats.max_life() << 32, life_rate_q32) >> 32;
+                }
+            }
+        }
+    }
+
     /// Returns whether `unit_id` is still in delayed flank/ambush travel.
     #[inline]
     pub(in crate::fight) fn is_travelling(&self, unit_id: u64) -> bool {
@@ -204,6 +221,7 @@ impl Simulation {
             self.on_behaviors_unit_arrived(unit_id)?;
             self.on_buff_sources_unit_arrived(unit_id);
             self.on_siege_unit_arrived(unit_id)?;
+            self.on_spawner_unit_arrived(unit_id);
             let mut arrival_events = Vec::new();
             self.sync_unit_emp_state(unit_id, &mut arrival_events)?;
         }
@@ -233,6 +251,7 @@ impl Simulation {
             );
             for unit_id in units {
                 self.exit_travel(unit_id);
+                self.on_shield_unit_arrived(unit_id);
             }
         }
     }

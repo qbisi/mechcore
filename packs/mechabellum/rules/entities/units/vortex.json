@@ -3,7 +3,10 @@
   "formation": {
     "members": 1,
     "slot_size": 20,
-    "footprint": {"width": 20, "depth": 20}
+    "footprint": {
+      "width": 20,
+      "depth": 20
+    }
   },
   "domain": "ground",
   "size": "medium",
@@ -12,41 +15,82 @@
   "move_speed": 8,
   "rotate_speed": 80,
   "has_body": false,
-  "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 7, "priority": 0.5},
-  "price": {"supply": 100},
+  "rvo": {
+    "outer_radius": 10,
+    "inner_radius": 6,
+    "size": "l",
+    "collider_priority": 7,
+    "priority": 0.5
+  },
+  "price": {
+    "supply": 100
+  },
   "experience": {
-    "upgrade_exp": [750, 1690, 2671, 3368, 3908, 4349, 4722, 5046],
-    "loot_exp": [100, 300, 500, 700, 900, 1100, 1300, 1500, 1700]
+    "upgrade_exp": [
+      750,
+      1690,
+      2671,
+      3368,
+      3908,
+      4349,
+      4722,
+      5046
+    ],
+    "loot_exp": [
+      100,
+      300,
+      500,
+      700,
+      900,
+      1100,
+      1300,
+      1500,
+      1700
+    ]
   },
   "core_score": 100,
   "skill_slots": {
     "main": {
       "order": 0,
-      "scheduling": {"kind": "primary"},
+      "scheduling": {
+        "kind": "primary"
+      },
       "topology": {
         "layout": "group",
-        "indices": [0],
+        "indices": [
+          0
+        ],
         "per_skill": 1,
         "fusillade": true,
         "allow_same_target": false
       },
       "skill": {
         "targeting": {
-          "targets": {"ground": true, "air": false},
+          "targets": {
+            "ground": true,
+            "air": false
+          },
           "range": 85,
           "attack_half_angle": 60,
           "lock_target": true,
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {"interval": 1.8}
+          "timing": {
+            "interval": 1.8
+          }
         },
-        "delivery": {"type": "instant"},
+        "delivery": {
+          "type": "instant"
+        },
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 1633}
+              "amount": {
+                "kind": "flat",
+                "value": 1633
+              }
             }
           ]
         }
@@ -65,7 +109,17 @@
             "hits_step": 5,
             "max_spawns": 100,
             "radius": 40,
-            "energy": [2500, 5000, 7500, 10000, 12500, 15000, 17500, 20000, 22500]
+            "energy": [
+              2500,
+              5000,
+              7500,
+              10000,
+              12500,
+              15000,
+              17500,
+              20000,
+              22500
+            ]
           }
         }
       ]
@@ -81,7 +135,7 @@
             "kind": "secondary_splash",
             "damage": 0,
             "splash_radius": 10,
-            "hits_main_target": true,
+            "hits_main_target": false,
             "apply_buff": {
               "slug": "emp_vortex_cloud",
               "duration": 2,
@@ -96,7 +150,31 @@
     },
     "electromagnetic_twin": {
       "supply": 300,
-      "deferred": true
+      "effects": [
+        {
+          "type": "production",
+          "trigger": "periodic",
+          "spec": {
+            "unit": "vortex",
+            "level": 1,
+            "max_batch": 1,
+            "max_alive": 100,
+            "per_time": 1,
+            "appear": "transition",
+            "start_time": 1,
+            "frame": "none",
+            "offsets": [
+              {
+                "x": 0,
+                "z": -25
+              }
+            ],
+            "inherit_technology": true,
+            "unit_life_rate": -1,
+            "unit_damage_rate": -0.7
+          }
+        }
+      ]
     },
     "emergency_armor": {
       "supply": 150,
@@ -104,30 +182,54 @@
         {
           "type": "behavior",
           "template": "emergency_armor",
-          "params": {"trigger_life_rate": 0.5, "duration": 4}
+          "params": {
+            "trigger_life_rate": 0.5,
+            "duration": 4
+          }
         }
       ]
     },
     "field_maintenance": {
       "supply": 150,
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.3},
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.3
+        },
         {
           "type": "behavior",
           "template": "auto_recovery",
-          "params": {"start_time": 0, "interval": 0.1, "life_rate": 0.0045, "underground_only": false}
+          "params": {
+            "start_time": 0,
+            "interval": 0.1,
+            "life_rate": 0.0045,
+            "underground_only": false
+          }
         }
       ]
     },
     "grid_integration": {
       "supply": 250,
       "effects": [
-        {"type": "squad_link", "link_distance": 35, "max_group_size": 2, "mode": {"kind": "scale_damage", "damage_rate_per_link": 0.8}}
+        {
+          "type": "squad_link",
+          "link_distance": 35,
+          "max_group_size": 2,
+          "mode": {
+            "kind": "scale_damage",
+            "damage_rate_per_link": 0.8
+          }
+        }
       ]
     },
     "machine_learning": {
       "supply": 50,
-      "effects": [{"type": "stat_modifiers", "exp_rate": 1}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "exp_rate": 1
+        }
+      ]
     },
     "mobile_power_station": {
       "supply": 200,
@@ -162,7 +264,12 @@
     },
     "range_enhancement": {
       "supply": 300,
-      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": 40
+        }
+      ]
     }
   }
 }

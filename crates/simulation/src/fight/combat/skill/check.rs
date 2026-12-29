@@ -36,14 +36,19 @@ impl Simulation {
             };
             wall.map(|building| (building, target))
         });
-        let (in_the_way, shield_target) = if let Some((wall, target)) = found {
-            if let Some(wall_shield) =
-                self.blocking_shield_for_skill(skill_ref, None, FightActorRef::Building(wall))
-            {
-                (None, Some((wall_shield, target)))
-            } else {
-                (Some((wall, target)), None)
-            }
+        let found = found.filter(|&(wall, _)| {
+            lock_shield.is_none_or(|(shield_id, _)| {
+                let Some(shield) = self.shields.get(shield_id) else {
+                    return true;
+                };
+                let Some(actor) = self.fight_actor(FightActorRef::Building(wall)) else {
+                    return true;
+                };
+                !shield.contains_3d(actor.x_q32, 0, actor.z_q32)
+            })
+        });
+        let (in_the_way, shield_target) = if found.is_some() {
+            (found, None)
         } else {
             (None, lock_shield)
         };
@@ -120,11 +125,15 @@ impl Simulation {
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
     ) -> Result<bool> {
         let lock = self.slot_lock_target(skill_ref, slot);
+        // Support skills stay attackable as long as their lock is alive.
+        if self.skill(skill_ref).kind == SkillKind::Support {
+            return Ok(lock.is_some_and(|lock| self.fight_actor_is_alive(lock)));
+        }
         let actor_target = |simulation: &Self| {
             simulation
                 .skill(skill_ref)
                 .group_skill(slot.unwrap_or(0))
-                .checked_attack_target()
+                .checked_actor_target()
         };
         let before = actor_target(self);
         if lock.is_some_and(|lock| {
@@ -412,7 +421,7 @@ impl Simulation {
     ) -> bool {
         let skill = self.skill(skill_ref).group_skill(slot.unwrap_or(0));
         let waiting = skill.pending().is_none()
-            && !skill.performer.burst_active()
+            && skill.performer.pending_empty()
             && !skill.performer.sweeping()
             && skill
                 .backswing_finish_step()
@@ -447,6 +456,7 @@ impl Simulation {
             && (skill.kind == SkillKind::Projectile
                 || self.skill_rules(skill_ref).impact.windup_interrupt
                     != mechcore_modpack::skills::WindupInterrupt::Uninterruptible)
+            && skill.active_shield_target().is_none()
             && if skill.kind == SkillKind::Projectile {
                 skill.lock_target.is_none_or(|lock| {
                     self.fight_actor(lock).is_none_or(|target| {
@@ -472,9 +482,12 @@ impl Simulation {
             Some(slot) => self.slot_attack_target(skill_ref, Some(slot)),
             None => self.skill(skill_ref).attack_target(),
         };
-        target.is_some_and(|target| {
-            self.is_construction(target) && !self.fight_actor_is_alive(target)
-        })
+        let skill = self.skill(skill_ref).group_skill(slot.unwrap_or(0));
+        target
+            .filter(|_| skill.active_shield_target().is_none())
+            .is_some_and(|target| {
+                self.is_construction(target) && !self.fight_actor_is_alive(target)
+            })
     }
 
     /// Attack-state attackability check: fails immediately when attacking a

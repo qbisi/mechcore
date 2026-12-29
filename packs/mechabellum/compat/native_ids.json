@@ -345,15 +345,46 @@
       "range_enhancement": 10218
     }
   },
+  "skill_production_sources": {
+    "tarantula": {
+      "spider_mine": 24002
+    }
+  },
   "legacy": {
-    "level_four_powers_extra": [200004, 300008, 300009, 300010, 300012, 300013, 1100002, 900004, 1200012, 1200013],
-    "recovery_powers_extra": [900002, 900003, 900004]
+    "level_four_powers_extra": [
+      200004,
+      300008,
+      300009,
+      300010,
+      300012,
+      300013,
+      1100002,
+      900004,
+      1200012,
+      1200013
+    ],
+    "recovery_powers_extra": [
+      900002,
+      900003,
+      900004
+    ]
   },
   "structures": {
-    "towers": {"energy_tower": 1, "research_center": 2},
-    "fortifications": {"anti_armor_turret": 2, "defensive_wall": 1, "rapid_fire_turret": 3}
+    "towers": {
+      "energy_tower": 1,
+      "research_center": 2
+    },
+    "fortifications": {
+      "anti_armor_turret": 2,
+      "defensive_wall": 1,
+      "rapid_fire_turret": 3
+    }
   },
-  "contraptions": {"interceptor": 30001, "missile": 20001, "shield": 10001},
+  "contraptions": {
+    "interceptor": 30001,
+    "missile": 20001,
+    "shield": 10001
+  },
   "equipments": {
     "absorption_module": 1309001,
     "amplifying_core": 13030007,
@@ -609,7 +640,9 @@
       "group_28": 28,
       "group_30": 30
     },
-    "structure_groups": {"group_71": 71}
+    "structure_groups": {
+      "group_71": 71
+    }
   },
   "unit_round_pools": {
     "pool_1": 1,

@@ -69,7 +69,7 @@ impl ActivePower {
                 buff,
                 ..
             } => *shield_damage > 0 || buff.debuff,
-            CompiledPowerEffect::Shield { .. } => false,
+            CompiledPowerEffect::Shield { .. } | CompiledPowerEffect::Support { .. } => false,
             CompiledPowerEffect::Terrain { .. } => true,
         }
     }
@@ -135,6 +135,9 @@ impl Simulation {
                         0,
                         compiled.shape.sub_radius_q32(),
                     ),
+                    CompiledPowerEffect::Support { start_time_q32, .. } => {
+                        (1, *start_time_q32, 0, 0, 0, 0)
+                    }
                     CompiledPowerEffect::Damage {
                         count,
                         start_time_q32,
@@ -503,7 +506,6 @@ impl Simulation {
                     let primary_shield = interrupted_by
                         .map(|r| r.id)
                         .filter(|&sid| self.shields.is_active(sid));
-                    let mut extra_blocked = Vec::new();
                     targets.retain(|&unit_id| {
                         let unit_team = self.actors[&unit_id].placement.team;
                         let Some(upos) = self.fight_actor_3d_pos(FightActorRef::Unit(unit_id))
@@ -517,42 +519,49 @@ impl Simulation {
                         {
                             return false;
                         }
-                        if let Some(sid) = self.shields.first_blocking_shield_for_target(
-                            team,
-                            affects_both_sides,
-                            unit_team,
-                            center_pos,
-                            upos,
-                        ) {
-                            if !extra_blocked.contains(&sid) {
-                                extra_blocked.push(sid);
-                            }
-                            false
-                        } else {
-                            true
-                        }
-                    });
-                    if shield_damage > 0 {
-                        let shields_to_hit = self.shields.shields_for_splash(
-                            team,
-                            affects_both_sides,
-                            center_pos,
-                            sub_radius_q32,
-                            primary_shield,
-                            &extra_blocked,
-                        );
-                        for shield_id in shields_to_hit {
-                            self.damage_battle_shield(
-                                shield_id,
-                                None,
-                                Some(skill_ref),
+                        self.shields
+                            .first_blocking_shield_for_target(
                                 team,
-                                None,
-                                shield_damage,
-                                events,
-                            )?;
-                        }
-                    }
+                                affects_both_sides,
+                                unit_team,
+                                center_pos,
+                                upos,
+                            )
+                            .is_none()
+                    });
+                }
+
+                if shield_damage > 0 {
+                    let hit = DamageHit {
+                        cause: Some(skill_ref),
+                        source: Some(skill_ref),
+                        source_team: team,
+                        team,
+                        effect: EffectTarget::Both,
+                        amount: 0,
+                        provider: Provider::BattleSkill {
+                            direct_hit: false,
+                            crosses_shields: false,
+                        },
+                        projectile: None,
+                        skill_slot: None,
+                        aimed: None,
+                        center_q32: (position.x, position.z),
+                        center_y_q32: Some(position.y),
+                        strikes_buildings: true,
+                        splash_radius: sub_radius_space,
+                        reach: Reach::Targets(AttackTargets {
+                            ground: true,
+                            air: true,
+                        }),
+                        skill_damage: None,
+                        kind: HitKind::Primary,
+                        shield: interrupted_by.map(|r| r.id),
+                        crosses_shields: false,
+                        shield_damage: Some(shield_damage),
+                    };
+                    let struck = self.perform_damage(hit, events)?;
+                    self.record_ends(struck.ends, events);
                 }
 
                 for unit_id in targets {
@@ -575,6 +584,41 @@ impl Simulation {
                     sub_radius_q32,
                     energy,
                 )?;
+            }
+            CompiledPowerEffect::Support {
+                unit_type_id,
+                max_count,
+                per_time,
+                create_interval_q32,
+                finish_time_q32,
+                drop_damage,
+                ..
+            } => {
+                let child = self
+                    .spawner
+                    .support_power_loadouts
+                    .get(&(team, unit_type_id))
+                    .cloned()
+                    .ok_or_else(|| {
+                        Error::new(format!(
+                            "support power unit_type_id {unit_type_id} has no compiled loadout for team {team}"
+                        ))
+                    })?;
+                self.spawner
+                    .creators
+                    .push(super::spawner::Creator::battle_skill(
+                        team,
+                        skill_id,
+                        position.x,
+                        position.z,
+                        sub_radius_q32,
+                        max_count,
+                        per_time,
+                        create_interval_q32,
+                        drop_damage,
+                        finish_time_q32,
+                        child,
+                    ));
             }
             CompiledPowerEffect::Terrain {
                 kind,

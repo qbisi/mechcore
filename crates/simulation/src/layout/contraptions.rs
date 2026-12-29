@@ -26,6 +26,7 @@ const BUFF_SOURCE: &str = "BuffSystem";
 pub(crate) struct CompiledContraptionBuff {
     pub(crate) buff_id: u32,
     pub(crate) ticks: u32,
+    pub(crate) debuff: bool,
     pub(crate) entries: Vec<Entry>,
 }
 
@@ -449,6 +450,7 @@ fn compile_contraption_buff(
     Ok(CompiledContraptionBuff {
         buff_id,
         ticks,
+        debuff: buff.debuff,
         entries,
     })
 }

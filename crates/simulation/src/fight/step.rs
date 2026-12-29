@@ -14,7 +14,7 @@ impl Simulation {
         let alive_teams = self
             .actors
             .values()
-            .filter(|actor| actor.alive())
+            .filter(|actor| actor.alive() || self.is_rebirthing(actor.placement.unit_id))
             .map(|actor| actor.placement.team)
             .collect::<BTreeSet<_>>();
         let mut settled = self
@@ -271,13 +271,22 @@ impl Simulation {
         }
         let naturally_finished_before_projectiles = self.naturally_finished();
         self.step_projectiles(&mut events)?;
-        // Post-projectile interceptions, pre-repair behaviors, arrivals, and
-        // post-deployment behaviors:
+        // Post-projectile interceptions, pre-repair behaviors, arrivals,
+        // post-deployment behaviors, support production, deferred deaths,
+        // technology death splits, rebirths, siege updates, and crystal cleanup:
         self.step_interceptors(&mut events)?;
         self.step_before_repair_behaviors()?;
         self.step_super_deployment()?;
         self.step_post_deployment_behaviors(&mut events)?;
+        self.step_support_units(step, &mut events)?;
         self.step_deferred_death_behaviors(&mut events)?;
+        let dead_units: Vec<u64> = self
+            .dead_actors
+            .iter()
+            .filter_map(|actor| actor.unit_id())
+            .collect();
+        self.step_technology_dead_summons(&dead_units)?;
+        self.step_rebirths(&dead_units)?;
         self.step_all_siege_entrenched()?;
         self.finish_crystal_deaths();
         // Run per-actor death cleanup in shared death order (including towers).
@@ -306,6 +315,9 @@ impl Simulation {
                             *position = actor.recorded_position();
                         }
                     }
+                    // On-death buff summons run before dropping buffs and
+                    // exiting combat so living source buffs are observed.
+                    self.summon_from_the_dead(unit_id)?;
                     self.drop_buffs_of_the_dead(unit_id)?;
                     self.on_buff_unit_dead(unit_id);
                     self.on_siege_unit_dead(unit_id)?;
@@ -318,11 +330,15 @@ impl Simulation {
                         .exit_fight_on_death();
                     self.on_damage_rules_unit_dead(unit_id);
                     self.on_squad_link_unit_dead(unit_id)?;
-                    self.on_behaviors_unit_dead(unit_id)?;
                     self.on_interceptor_unit_dead(unit_id);
                     self.on_shield_unit_dead(unit_id);
                     self.on_terrain_unit_dead(unit_id);
                     self.super_deployment_on_dead(unit_id);
+                    self.remove_produced_mech(unit_id);
+                    // Clear dead summon modifier overlays before death
+                    // listeners read its max life (e.g. wreckage recycling).
+                    self.clear_dead_summon(unit_id)?;
+                    self.on_behaviors_unit_dead(unit_id)?;
                     // Stop control beams owned by the dead unit so targets
                     // release their translation entries on this tick.
                     self.sync_beam(unit_id);
@@ -330,9 +346,17 @@ impl Simulation {
             }
         }
         self.dead_actors.clear();
+        // Publish technology-driven on-death summons in callback order;
+        // buff-driven summons remain attached to their individual death events.
+        for unit_id in &dead_units {
+            if let Some((before, _)) = self.spawner.summoned_events.get_mut(unit_id) {
+                events.append(before);
+            }
+        }
         for unit_id in std::mem::take(&mut self.turned_fallen) {
             self.turned_unit_died(unit_id);
         }
+        self.drop_dead_owners_lines();
         // Post-death subsystems: neutral crystal collisions, post-collision
         // behaviors (e.g. terrain clearing), hit-history expiry, and
         // late-healing behaviors.
@@ -351,16 +375,21 @@ impl Simulation {
             && !unit_died_this_tick
             && self.naturally_finished();
         // Mutual elimination with no remaining projectiles tears down both sides' towers.
-        let wiped_out = [0_u32, 1]
-            .into_iter()
-            .all(|team| team_alive_counts.get(&team).is_none_or(|alive| *alive == 0))
-            && !team_alive_counts.is_empty()
+        let wiped_out = [0_u32, 1].into_iter().all(|team| {
+            team_alive_counts.get(&team).is_none_or(|alive| *alive == 0)
+                && !self.appearing_on(team)
+                && !self.rebirthing_on(team)
+        }) && !team_alive_counts.is_empty()
             && self.projectiles.is_empty();
         let towers_fall = !fight_was_finished
             && !winner_was_decided
             && !projectile_finished_fight
             && (self.winner().is_some() || wiped_out);
         let mut queued_late_building_events = false;
+        let pending_teams: BTreeSet<u32> = [0_u32, 1]
+            .into_iter()
+            .filter(|&team| self.appearing_on(team) || self.rebirthing_on(team))
+            .collect();
         for building in self.buildings.iter_mut().filter(|building| {
             towers_fall
                 && building_alive(building)
@@ -370,6 +399,7 @@ impl Simulation {
                 && team_alive_counts
                     .get(&building.team_id)
                     .is_some_and(|alive_count| *alive_count == 0)
+                && !pending_teams.contains(&building.team_id)
         }) {
             building.life.current = 0;
             building.targetable = false;
@@ -522,6 +552,7 @@ impl Simulation {
         }
         events.extend(late_events);
         self.behaviors.clear_death_follow_events();
+        self.spawner.summoned_events.clear();
         self.buffs.dropped.clear();
         self.flush_shield_events(&mut events);
         // Run battle-end teardown after all tick death callbacks have emitted.
@@ -533,6 +564,7 @@ impl Simulation {
             self.flush_terrain_events(&mut events);
             self.settle_intervals(true, step);
             self.on_siege_fight_ending()?;
+            self.end_rebirths_as_the_fight_ends();
             self.score_the_fight()?;
         } else {
             self.flush_terrain_events(&mut events);
@@ -572,9 +604,25 @@ impl Simulation {
         }
         // Update live-snapshot team attribution; dead owners retain their last
         // observed team for projectile events even if death returned them to
-        // their original team.
+        // their original team. Living summoned units clear `initial_max_life`.
+        let summoned = &self.spawner.summoned_units;
         for actor in self.actors.values_mut().filter(|actor| actor.alive()) {
             actor.last_snapshot_team = actor.placement.team;
+            if !summoned.is_empty() && summoned.contains(&actor.placement.unit_id) {
+                let idx = usize::try_from(actor.placement.unit_id - 1).expect("unit index");
+                if let Some(entry) = self.manifest.units.get_mut(idx)
+                    && entry.unit_id == actor.placement.unit_id
+                {
+                    entry.initial_max_life = None;
+                } else if let Some(entry) = self
+                    .manifest
+                    .units
+                    .iter_mut()
+                    .find(|u| u.unit_id == actor.placement.unit_id)
+                {
+                    entry.initial_max_life = None;
+                }
+            }
         }
         for event in &mut events {
             if matches!(
@@ -597,7 +645,13 @@ impl Simulation {
     fn around_an_end(&mut self, end: &Event) -> (Vec<Event>, Vec<Event>) {
         match (end.subject, &end.payload) {
             (Some(subject), EventPayload::UnitDied { .. }) if subject.kind == ObjectKind::Unit => {
-                (Vec::new(), self.buffs_cleared_by_death(subject.id))
+                let (precedes, mut follows) = self
+                    .spawner
+                    .summoned_events
+                    .remove(&subject.id)
+                    .unwrap_or_default();
+                follows.extend(self.buffs_cleared_by_death(subject.id));
+                (precedes, follows)
             }
             (Some(subject), EventPayload::BuildingDestroyed { .. })
                 if subject.kind == ObjectKind::Building =>
@@ -614,11 +668,14 @@ impl Simulation {
         }
     }
 
-    /// Returns whether `team` still has at least one living unit.
+    /// Returns whether `team` still has at least one living, appearing, or
+    /// in-place rebirthing unit.
     pub(in crate::fight) fn standing(&self, team: u32) -> bool {
         self.actors
             .values()
             .any(|actor| actor.placement.team == team && actor.alive())
+            || self.appearing_on(team)
+            || self.rebirthing_on(team)
     }
 
     pub(in crate::fight) fn winner(&self) -> Option<u32> {
@@ -630,12 +687,12 @@ impl Simulation {
         }
     }
 
-    /// Returns whether at most one team has any living units.
+    /// Returns whether at most one team has any living or in-place rebirthing units.
     pub(in crate::fight) fn core_step_finished(&self) -> bool {
         let mut teams = self
             .actors
             .values()
-            .filter(|actor| actor.alive())
+            .filter(|actor| actor.alive() || self.is_rebirthing(actor.placement.unit_id))
             .map(|actor| actor.placement.team);
         teams
             .next()
@@ -643,7 +700,9 @@ impl Simulation {
     }
 
     pub(in crate::fight) fn naturally_finished(&self) -> bool {
-        self.projectiles.is_empty() && self.core_step_finished()
+        self.projectiles.is_empty()
+            && !self.spawner.has_active_summons()
+            && self.core_step_finished()
     }
 
     /// Runs end-of-tick finalization before snapshot serialization: settles
@@ -686,6 +745,7 @@ impl Simulation {
         self.clear_terrains_as_the_fight_ends();
         self.flush_terrain_events(&mut ignored);
         self.clear_buffs_as_the_fight_ends(&mut ignored)?;
+        self.end_rebirths_as_the_fight_ends();
         self.prune_experience();
         self.score_the_fight()
     }
@@ -735,8 +795,8 @@ impl Simulation {
                 .reactor_damage_score(mechcore_document::reactor_damage::Survivor {
                     unit_type: actor.rules.unit_type_id,
                     level: i32::try_from(actor.placement.level).ok(),
-                    support: false,
-                    reborn: false,
+                    support: self.is_created(actor.placement.unit_id),
+                    reborn: self.unit_rebirth_count(actor.placement.unit_id) > 0,
                     team_changed: actor.placement.team != actor.original_team,
                 })
                 .map_err(Error::new)?;

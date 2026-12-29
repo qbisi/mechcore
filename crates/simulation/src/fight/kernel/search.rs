@@ -492,6 +492,18 @@ impl<E: Copy + Ord> FightQuadtree<E> {
         self.query(|rect| overlaps(rect, range))
     }
 
+    /// Queries elements whose nodes strictly overlap the circle at
+    /// `(x_q32, z_q32)` with radius `radius_q32`; root elements are always included.
+    pub(in crate::fight) fn query_circle(&self, x_q32: i64, z_q32: i64, radius_q32: i64) -> Vec<E> {
+        let overlaps_circle = |rect: TargetActorRect| {
+            let dx = x_q32.min(rect.max_x).max(rect.min_x) - x_q32;
+            let dz = z_q32.min(rect.max_z).max(rect.min_z) - z_q32;
+            super::math::q32_mul(dz, dz).saturating_add(super::math::q32_mul(dx, dx))
+                < super::math::q32_mul(radius_q32, radius_q32)
+        };
+        self.query(overlaps_circle)
+    }
+
     /// Queries with a range overlap predicate; the root's own elements are
     /// always included.
     pub(in crate::fight) fn query(&self, overlaps: impl Fn(TargetActorRect) -> bool) -> Vec<E> {
@@ -1007,7 +1019,6 @@ struct PreparedSearchSource {
     child_range: i64,
     rotation: i64,
     window: Option<(i64, i64)>,
-    score_offset: [i64; 2],
 }
 
 #[derive(Clone, Copy, Default)]
@@ -1100,7 +1111,6 @@ impl Simulation {
             child_range,
             rotation: source.query_rotation_q32,
             window: source.rotation_window_q32,
-            score_offset: source.score_offset,
         }
     }
 
@@ -1246,17 +1256,25 @@ impl Simulation {
                     };
                 queued.push(prepared);
             }
+            let score_offsets = if self.is_travelling(id) {
+                [0; 2]
+            } else {
+                actor.stats.score_offset()
+            };
             ranges.push((
                 (self.main_attack_range(id), self.main_min_range(id)),
                 self.skill_targets(SkillRef::main(FightActorRef::Unit(id)))
                     .expect("actor exists"),
+                score_offsets,
                 slots,
             ));
         }
         let mut queued = queued.into_iter();
-        for (actor, (ranges, targets, slots)) in self.actors.values_mut().zip(ranges) {
+        for (actor, (ranges, targets, score_offsets, slots)) in self.actors.values_mut().zip(ranges)
+        {
             actor.target_query_ranges = ranges;
             actor.target_query_targets = targets;
+            actor.target_query_score_offsets = score_offsets;
             if !prepare_searches {
                 continue;
             }
@@ -1711,13 +1729,16 @@ impl Simulation {
         scratch: &mut SearchScratch,
     ) -> (Option<FightActorRef>, Scoring) {
         let mut scoring = Scoring::default();
-        let targets = match source.owner {
+        let (targets, score_offset) = match source.owner {
             FightActorRef::Unit(id)
                 if !use_live_candidate_positions && source.skill.slot == SkillSlot::Main =>
             {
-                self.actors[&id].target_query_targets
+                (
+                    self.actors[&id].target_query_targets,
+                    self.actors[&id].target_query_score_offsets,
+                )
             }
-            _ => source.targets,
+            _ => (source.targets, source.score_offset),
         };
         let (attack_range, min_range) = match source.owner {
             FightActorRef::Unit(id)
@@ -1748,7 +1769,7 @@ impl Simulation {
             attack_range,
             source.rotation_window_q32,
         )
-        .with_score_offset(source.score_offset);
+        .with_score_offset(score_offset);
         let highest_life = source.target_priority
             == Some(mechcore_modpack::pack_rules::TargetPriority::HighestLife);
         let min_range_q32 = space_to_q32(min_range);
@@ -1806,7 +1827,11 @@ impl Simulation {
             };
 
         let admits = |candidate: FightActorRef, target: FightActorView| -> bool {
-            if exclude == Some(candidate) {
+            if exclude.is_some_and(|passed| {
+                candidate == passed
+                    || (matches!(candidate, FightActorRef::Building(_))
+                        && self.shield_around(candidate).is_none())
+            }) {
                 return false;
             }
             let (candidate_alive, candidate_targetable) = if use_live_candidate_positions {
@@ -1820,7 +1845,7 @@ impl Simulation {
                 && !matches!(candidate, FightActorRef::Building(id)
                     if self.constructions.unsearchable.contains(&id))
                 && !(matches!(candidate, FightActorRef::Building(_))
-                    && !self.is_deployed_building(candidate)
+                    && !self.is_construction(candidate)
                     && !self.tower_attackable(source.skill, candidate))
                 && targets.accepts(target.domain)
         };
@@ -2117,7 +2142,7 @@ impl Simulation {
                         || !target.alive
                         || (separate_blocks && blocks != blocking)
                         || (matches!(candidate, FightActorRef::Building(_))
-                            && !self.is_deployed_building(candidate)
+                            && !self.is_construction(candidate)
                             && !self.tower_attackable(skill_ref, candidate))
                     {
                         continue;

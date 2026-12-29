@@ -275,7 +275,7 @@ fn ignition_reserves_siblings_before_depth_first_conversion() {
 }
 
 #[test]
-fn half_range_index_still_reaches_oil_across_quadrants() {
+fn half_range_index_respects_unpadded_quadtree_query_circle() {
     let mut sim = field();
     for x in 0..17 {
         sim.insert_terrain_raw(patch(TerrainType::Oil, 100 + x, 100))
@@ -287,18 +287,17 @@ fn half_range_index_still_reaches_oil_across_quadrants() {
     let ctrl = &sim.terrains.controllers[sim.terrains.controller_index(TerrainType::Oil).unwrap()];
     let bounds = ctrl.terrains.last().unwrap().bounds();
     assert_eq!((bounds.min_x, bounds.max_x), (M / 2, 11 * M / 2 + 1));
-    assert!(
-        !ctrl
-            .quadtree
-            .query_rect(TargetActorRect {
-                min_x: -3 * M,
-                max_x: -M,
-                min_z: 29 * M,
-                max_z: 31 * M
-            })
-            .contains(&id)
-    );
+    assert!(!ctrl.quadtree.query_circle(-2 * M, 30 * M, M).contains(&id));
+    // Circle overlaps the oil geometrically, but its unpadded quadtree query
+    // misses the oil's half-radius node, matching native IsInteractable.
     sim.ignite_oils_in_circle(ObjectRef::new(ObjectKind::Unit, 1), 0, (-2 * M, 30 * M), M)
+        .unwrap();
+    assert_eq!(
+        sim.terrains.snapshots().last().unwrap().terrain_type,
+        TerrainType::Oil
+    );
+    // Once the query circle reaches the oil's quadtree node, ignition triggers.
+    sim.ignite_oils_in_circle(ObjectRef::new(ObjectKind::Unit, 1), 0, (M, 30 * M), M)
         .unwrap();
     assert_eq!(
         sim.terrains.snapshots().last().unwrap().terrain_type,

@@ -570,7 +570,7 @@ red:
     );
 
     // Queued OnBeHit enqueues onto blue_id without applying immediately; flushes on update_buffs with elapsed == 0.
-    sim.dispatch_on_be_hit_buff_triggers(red_id, blue_id, &mut events)
+    sim.dispatch_on_be_hit_buff_triggers(red_id, blue_id, false, &mut events)
         .unwrap();
     assert_eq!(sim.actors[&blue_id].buffs.len(), 1);
     sim.update_buffs(blue_id, &mut events).unwrap();

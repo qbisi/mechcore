@@ -16,6 +16,8 @@ pub(in crate::fight) enum Callback {
     },
     /// Repeating expanding-wave impact timer.
     Diffusion,
+    /// Delayed summon waiting out its appear delay.
+    Summon,
 }
 
 /// Active callbacks ordered strictly by monotonic registration sequence.
@@ -45,7 +47,7 @@ impl Simulation {
     /// callback also executes on the same tick; a stopped timer is skipped.
     pub(in crate::fight) fn update_timers(
         &mut self,
-        _step: u64,
+        step: u64,
         events: &mut Vec<Event>,
     ) -> Result<()> {
         let mut cursor = 0_u64;
@@ -58,6 +60,7 @@ impl Simulation {
                     skill_slot,
                 } => self.step_damage_rule_timer(unit_id, rule_index, skill_slot, events)?,
                 Callback::Diffusion => self.step_diffusion_timer(timer, events)?,
+                Callback::Summon => self.join_summon(timer, step, events)?,
             };
             if done {
                 self.timers.active.remove(&timer);

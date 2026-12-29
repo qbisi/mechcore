@@ -159,6 +159,9 @@ pub enum CompiledBehaviorAction {
     ApplySelfBuff {
         buff: Box<CompiledBehaviorBuff>,
     },
+    ScaleEmergeTime {
+        rate_q32: i64,
+    },
 }
 
 /// Pre-quantized buff descriptor attached to a compiled `SpawnTerrain` behavior action.
@@ -614,7 +617,9 @@ fn validate_guard_hook_placement(
             if !matches!(
                 hook,
                 BehaviorHook::OnSlotStartCheck
+                    | BehaviorHook::OnSlotAttackStarted
                     | BehaviorHook::OnSlotBlowCommitted
+                    | BehaviorHook::OnSlotReset
                     | BehaviorHook::OnSlotLeaveIdle
                     | BehaviorHook::OnSlotEnterIdle
             ) =>
@@ -753,6 +758,13 @@ fn validate_action_hook_placement(
             if hook != Some(BehaviorHook::OnPreemptiveCheck) {
                 return Err(format!(
                     "{who}: apply_self_buff is only valid on on_preemptive_check transitions"
+                ));
+            }
+        }
+        BehaviorActionSpec::ScaleEmergeTime { .. } => {
+            if hook != Some(BehaviorHook::OnEmergeStart) {
+                return Err(format!(
+                    "{who}: scale_emerge_time is only valid on on_emerge_start transitions"
                 ));
             }
         }
@@ -1329,6 +1341,16 @@ impl BehaviorActionSpec {
                 Ok(Some(CompiledBehaviorAction::ApplySelfBuff {
                     buff: Box::new(compiled),
                 }))
+            }
+            Self::ScaleEmergeTime { rate } => {
+                let resolved = eval.f64(who, "rate", rate, BehaviorParamType::Rate)?;
+                if let Some((raw, _)) = resolved
+                    && (!raw.is_finite() || !(-1.0..=0.0).contains(&raw))
+                {
+                    return Err(format!("{who}.rate: must be in [-1, 0]"));
+                }
+                Ok(resolved
+                    .map(|(_, rate_q32)| CompiledBehaviorAction::ScaleEmergeTime { rate_q32 }))
             }
         }
     }

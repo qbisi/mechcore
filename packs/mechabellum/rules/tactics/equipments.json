@@ -248,7 +248,40 @@
       "filter": {
         "size": "huge"
       },
-      "deferred": true
+      "effects": [
+        {
+          "type": "production",
+          "trigger": "periodic",
+          "spec": {
+            "unit": "mustang",
+            "level": 1,
+            "max_batch": 8,
+            "max_alive": 20,
+            "per_time": 4,
+            "appear": "transition",
+            "start_time": 2,
+            "interval": 11,
+            "offsets": [
+              {
+                "x": 20,
+                "z": -15
+              },
+              {
+                "x": -20,
+                "z": -15
+              },
+              {
+                "x": 10,
+                "z": -15
+              },
+              {
+                "x": -10,
+                "z": -15
+              }
+            ]
+          }
+        }
+      ]
     },
     "nano_repair_kit": {
       "card": {
@@ -351,7 +384,32 @@
       "filter": {
         "size": "huge"
       },
-      "deferred": true
+      "effects": [
+        {
+          "type": "production",
+          "trigger": "periodic",
+          "spec": {
+            "unit": "steel_ball",
+            "level": 1,
+            "max_batch": 6,
+            "max_alive": 20,
+            "per_time": 2,
+            "appear": "transition",
+            "start_time": 2,
+            "interval": 16,
+            "offsets": [
+              {
+                "x": 24,
+                "z": 15
+              },
+              {
+                "x": -24,
+                "z": 15
+              }
+            ]
+          }
+        }
+      ]
     },
     "super_heavy_armor": {
       "card": {
@@ -371,7 +429,32 @@
       "filter": {
         "size": "huge"
       },
-      "deferred": true
+      "effects": [
+        {
+          "type": "production",
+          "trigger": "periodic",
+          "spec": {
+            "unit": "sledgehammer",
+            "level": 1,
+            "max_batch": 7,
+            "max_alive": 20,
+            "per_time": 2,
+            "appear": "transition",
+            "start_time": 2,
+            "interval": 13,
+            "offsets": [
+              {
+                "x": 24,
+                "z": 15
+              },
+              {
+                "x": -24,
+                "z": 15
+              }
+            ]
+          }
+        }
+      ]
     },
     "vanguard_module": {
       "card": {

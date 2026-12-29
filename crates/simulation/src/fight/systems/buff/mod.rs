@@ -31,8 +31,8 @@ use crate::{
     Error, Result,
     data::{Channel, Correction, Entry, Index, Overlays},
     modifier::{
-        BoundBuffImmunity, BoundBuffTrigger, CompiledBuff, CompiledBuffStackCondition,
-        CompiledBuffStacking,
+        BoundBuffDeathSummon, BoundBuffImmunity, BoundBuffTrigger, CompiledBuff,
+        CompiledBuffStackCondition, CompiledBuffStacking,
     },
     rules::BuffSpec,
 };
@@ -183,6 +183,7 @@ pub(in crate::fight) struct RunningBuff {
     pub(in crate::fight) entries: Vec<Entry>,
     pub(in crate::fight) slow_entries: Vec<Entry>,
     pub(in crate::fight) slow_applied: bool,
+    pub(in crate::fight) on_death_summon: Option<BoundBuffDeathSummon>,
 }
 
 impl RunningBuff {
@@ -268,6 +269,7 @@ pub(in crate::fight) struct BuffRow {
     pub(in crate::fight) template: BuffStatTemplate,
     pub(in crate::fight) entries: Vec<Entry>,
     pub(in crate::fight) slow_entries: Vec<Entry>,
+    pub(in crate::fight) on_death_summon: Option<BoundBuffDeathSummon>,
 }
 
 impl BuffRow {
@@ -305,6 +307,7 @@ impl BuffRow {
             template: BuffStatTemplate::default(),
             entries: regular,
             slow_entries: slow,
+            on_death_summon: None,
         }
     }
 
@@ -356,6 +359,7 @@ impl BuffRow {
             template,
             entries,
             slow_entries,
+            on_death_summon: buff.on_death_summon,
         }
     }
 }
@@ -415,7 +419,7 @@ pub(in crate::fight) struct BuffState {
     /// after its `building_destroyed` event.
     pub(in crate::fight) tower_events: BTreeMap<u64, Vec<Event>>,
     /// Bound `on_hit`, `on_be_hit`, and `on_damaged` buff triggers per unit.
-    hit_triggers: BTreeMap<u64, Vec<BoundBuffTrigger>>,
+    pub(in crate::fight) hit_triggers: BTreeMap<u64, Vec<BoundBuffTrigger>>,
     be_hit_triggers: BTreeMap<u64, Vec<BoundBuffTrigger>>,
     damaged_triggers: BTreeMap<u64, Vec<BoundBuffTrigger>>,
     /// Bound buff/control immunities per unit.
@@ -428,7 +432,7 @@ pub(in crate::fight) struct BuffState {
     move_trackers: BTreeMap<u64, MoveDistanceTracker>,
     /// Per-technology non-`emp_immune` stat/targeting overlay groups toggled
     /// and refreshed individually when EMP disables or re-enables a unit.
-    emp_tech_sources: BTreeMap<u64, Vec<crate::modifier::EmpTechSource>>,
+    pub(in crate::fight) emp_tech_sources: BTreeMap<u64, Vec<crate::modifier::EmpTechSource>>,
 }
 
 impl BuffState {
@@ -565,6 +569,38 @@ impl super::Actor {
 }
 
 impl Simulation {
+    /// Withdraws `buff`'s stat overlays from `actor_id`. Removing a max-life
+    /// buff always rescales current life and refreshes any active personal
+    /// shield against the post-refresh maximum, even if EMP had already held
+    /// its rate at the same maximum.
+    pub(super) fn withdraw_unit_buff(&mut self, actor_id: u64, buff: &RunningBuff) -> Result<()> {
+        let travelling = self.is_travelling(actor_id);
+        let (alive, max_life) = {
+            let actor = self
+                .actors
+                .get_mut(&actor_id)
+                .expect("actor identity is stable");
+            let before = actor.stats.max_life();
+            actor.withdraw_buff(buff);
+            if buff.template.max_life_rate_q32 != 0 {
+                actor.stats.refresh(&actor.rules)?;
+                let after = actor.stats.max_life();
+                actor.share_life(before, after)?;
+                (actor.alive(), Some(after))
+            } else {
+                (actor.alive(), None)
+            }
+        };
+        if alive
+            && !travelling
+            && let Some(max_life) = max_life
+        {
+            self.shields
+                .refresh_personal_shield_on_max_life(actor_id, max_life);
+        }
+        Ok(())
+    }
+
     /// Recomputes derived stats, rescales life on max-life change, and
     /// refreshes any active personal energy shield proportionally on living
     /// non-travelling units.
@@ -609,7 +645,7 @@ impl Simulation {
         else {
             return Ok(false);
         };
-        if !alive && !buff.disable_technology {
+        if !alive && !buff.disable_technology && buff.on_death_summon.is_none() {
             return Ok(false);
         }
         if buff.exclude_unit_types.contains(&target_unit_type) {
@@ -778,14 +814,12 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<()> {
         let subject = ObjectRef::new(ObjectKind::Unit, actor_id);
-        let (removed, removed_emp, removed_recover) = {
+        let removed_buffs = {
             let actor = self
                 .actors
                 .get_mut(&actor_id)
                 .expect("actor identity is stable");
-            let mut removed = false;
-            let mut removed_emp = false;
-            let mut removed_recover = false;
+            let mut removed = Vec::new();
             for index in (0..actor.buffs.len()).rev() {
                 if kept.contains(&actor.buffs[index].buff_id) {
                     continue;
@@ -796,13 +830,18 @@ impl Simulation {
                     buff.buff_id,
                     BuffRemovedReason::TeamChanged,
                 ));
-                actor.withdraw_buff(&buff);
-                removed_emp |= buff.disable_technology;
-                removed_recover |= buff.disable_recover;
-                removed = true;
+                removed.push(buff);
             }
-            (removed, removed_emp, removed_recover)
+            removed
         };
+        let removed = !removed_buffs.is_empty();
+        let mut removed_emp = false;
+        let mut removed_recover = false;
+        for buff in &removed_buffs {
+            self.withdraw_unit_buff(actor_id, buff)?;
+            removed_emp |= buff.disable_technology;
+            removed_recover |= buff.disable_recover;
+        }
         if removed_recover {
             self.sync_unit_recover_disabled(actor_id);
         }
@@ -961,37 +1000,38 @@ impl Simulation {
         let teams = self.team_random.keys().copied().collect::<Vec<_>>();
         for team in teams {
             for actor_id in unit_order.iter().copied() {
-                let (has_buffs, had_emp, had_recover) = {
-                    let actor = self
-                        .actors
-                        .get_mut(&actor_id)
-                        .expect("actor identity is stable");
-                    if actor.placement.team != team || !actor.alive() || actor.buffs.is_empty() {
-                        continue;
-                    }
-                    let mut had_emp = false;
-                    let mut had_recover = false;
-                    while let Some(buff) = actor.buffs.pop() {
+                if !self.actors.get(&actor_id).is_some_and(|actor| {
+                    actor.placement.team == team && actor.alive() && !actor.buffs.is_empty()
+                }) {
+                    continue;
+                }
+                loop {
+                    let (buff, emp_cleared) = {
+                        let actor = self
+                            .actors
+                            .get_mut(&actor_id)
+                            .expect("actor identity is stable");
+                        let Some(buff) = actor.buffs.pop() else {
+                            break;
+                        };
                         events.push(buff_removed(
                             ObjectRef::new(ObjectKind::Unit, actor_id),
                             buff.buff_id,
                             BuffRemovedReason::Cleared,
                         ));
-                        actor.withdraw_buff(&buff);
-                        had_emp |= buff.disable_technology;
-                        had_recover |= buff.disable_recover;
+                        let emp_cleared = buff.disable_technology
+                            && !actor.buffs.iter().any(|b| b.disable_technology);
+                        (buff, emp_cleared)
+                    };
+                    self.withdraw_unit_buff(actor_id, &buff)?;
+                    if buff.disable_recover {
+                        self.sync_unit_recover_disabled(actor_id);
                     }
-                    (true, had_emp, had_recover)
-                };
-                if had_recover {
-                    self.sync_unit_recover_disabled(actor_id);
+                    if emp_cleared {
+                        self.sync_unit_emp_state(actor_id, events)?;
+                    }
                 }
-                if had_emp {
-                    self.sync_unit_emp_state(actor_id, events)?;
-                }
-                if has_buffs {
-                    self.refresh_unit_life_data(actor_id)?;
-                }
+                self.refresh_unit_life_data(actor_id)?;
             }
             let buildings = self
                 .buffs
@@ -1133,13 +1173,8 @@ impl Simulation {
                 take_expired_buff(&mut actor.buffs, index, subject, events)
             };
             if let Some(buff) = expired {
-                {
-                    let actor = self
-                        .actors
-                        .get_mut(&actor_id)
-                        .expect("actor identity is stable");
-                    actor.withdraw_buff(&buff);
-                }
+                self.withdraw_unit_buff(actor_id, &buff)?;
+                self.refresh_unit_life_data(actor_id)?;
                 if buff.disable_recover {
                     self.sync_unit_recover_disabled(actor_id);
                 }
@@ -1147,7 +1182,6 @@ impl Simulation {
                     self.sync_unit_emp_state(actor_id, events)?;
                 }
                 self.prune_move_tracker_if_unused(actor_id);
-                self.refresh_unit_life_data(actor_id)?;
             }
         }
 
@@ -1214,17 +1248,17 @@ impl Simulation {
             return Ok(());
         }
         let target = FightActorRef::Unit(actor_id);
-        // Direct buff sourceless damage bypasses personal shields on solo targets,
-        // while damage-sharing links redistribute each member share as an
-        // ordinary hit that personal shields still absorb.
+        // Direct buff sourceless damage applies flat armor mitigation (`first_hit`)
+        // and bypasses personal shields on solo targets, while damage-sharing
+        // links mitigate once on the struck unit and redistribute each member
+        // share as an ordinary hit that personal shields still absorb.
         let strokes: Vec<(FightActorRef, super::damage::Stroke)> =
             if let Some(members) = self.squad_links.shared_damage_members(actor_id) {
+                let (_, mitigated) =
+                    self.first_hit(actor_id, (amount, false), super::Provider::Other)?;
                 let count = i64::try_from(members.len())
                     .map_err(|_| Error::new("squad link group size exceeds i64"))?;
-                let share = amount / count;
-                if share < 1 {
-                    return Ok(());
-                }
+                let share = super::math::q32_div(mitigated << 32, count << 32) >> 32;
                 let mut out = Vec::with_capacity(members.len());
                 for member_id in members {
                     if !self.actors.get(&member_id).is_some_and(Actor::alive) {
@@ -1241,10 +1275,12 @@ impl Simulation {
                 }
                 out
             } else {
+                let (taken, mitigated) =
+                    self.first_hit(actor_id, (amount, false), super::Provider::Other)?;
                 let stroke = self.land(
                     actor_id,
                     Some((source_ref, source_team)),
-                    (amount, amount),
+                    (mitigated, taken),
                     true,
                     events,
                 )?;
@@ -1515,6 +1551,7 @@ fn add_buff(
         entries: row.entries.clone(),
         slow_entries: row.slow_entries.clone(),
         slow_applied: false,
+        on_death_summon: row.on_death_summon,
     };
     buffs.push(running.clone());
     (running, true, row.entries.clone())

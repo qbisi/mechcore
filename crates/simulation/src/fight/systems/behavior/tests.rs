@@ -2048,3 +2048,152 @@ red:
         "around_effect must deliver configured on_hit apply_buff"
     );
 }
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn l3_underground_emerge_scale_and_slot_attack_strike_lifecycle() {
+    let mut pack = reference_pack().clone();
+    let rules = std::sync::Arc::make_mut(&mut pack.rules);
+    let brawler = rules.units.get_mut("brawler").unwrap();
+    brawler.underground = Some(pack_rules::UndergroundConfig {
+        enter: 1.0,
+        exit: 1.0,
+        exit_keep: 0.5,
+        attack_range: 30.0,
+    });
+    brawler.technologies.insert(
+        "ambush_strike".to_owned(),
+        pack_rules::TechSpec {
+            supply: 100,
+            emp_immune: false,
+            deferred: false,
+            init_order: None,
+            effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
+                serde_json::from_str(
+                    r#"{
+                        "initial": "inactive",
+                        "emp_policy": "explicit",
+                        "states": {
+                            "inactive": {},
+                            "ready": {},
+                            "enhanced": {
+                                "overlays": [{
+                                    "type": "stat_modifiers",
+                                    "damage_rate": 0.5,
+                                    "splash_range_add": 10
+                                }]
+                            }
+                        },
+                        "transitions": [
+                            {"from": "*", "on": "on_burrow_start", "actions": [{"kind": "set_counter", "value": 0}], "to": "inactive"},
+                            {"from": "inactive", "on": "on_emerge_start", "actions": [{"kind": "scale_emerge_time", "rate": -0.5}], "to": "inactive"},
+                            {"from": "*", "on": "on_emerge_finish", "actions": [{"kind": "set_counter", "value": 0}], "to": "ready"},
+                            {
+                                "from": ["ready", "enhanced"],
+                                "on": "on_slot_attack_started",
+                                "guard": {"kind": "all", "guards": [
+                                    {"kind": "slot_is", "slot": "main"},
+                                    {"kind": "counter", "op": "ge", "value": 1}
+                                ]},
+                                "actions": [{"kind": "add_counter", "by": 1}],
+                                "to": "inactive"
+                            },
+                            {
+                                "from": "ready",
+                                "on": "on_slot_attack_started",
+                                "guard": {"kind": "slot_is", "slot": "main"},
+                                "actions": [{"kind": "add_counter", "by": 1}],
+                                "to": "enhanced"
+                            },
+                            {"from": "*", "on": "on_slot_reset", "guard": {"kind": "slot_is", "slot": "main"}, "to": "inactive"}
+                        ]
+                    }"#,
+                )
+                .unwrap(),
+            ))],
+        },
+    );
+    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
+    let yaml = br"kind: layout
+round: 1
+seed: 42
+blue:
+  techs: {brawler: [ambush_strike]}
+  units: [{name: brawler, index: 0, position: {x: 5, y: -105}}]
+red:
+  units: [{name: guardian, index: 0, position: {x: 0, y: -100}}]
+";
+    let mut sim = build_sim(&catalog, yaml);
+    let blue_id = sim
+        .actors
+        .values()
+        .find(|a| a.placement.team == 0)
+        .unwrap()
+        .placement
+        .unit_id;
+    let base_damage = sim.actors[&blue_id]
+        .stats
+        .attack_damage_against(UnitDomain::Ground);
+    let base_splash = sim.actors[&blue_id].stats.splash_radius();
+
+    // Burrow -> emerge: OnEmergeStart scales 1.0s exit time by (1 + -0.5) = 0.5s (10 ticks),
+    // so stepping 10 transition ticks completes surfacing into `ready`.
+    sim.begin_transition(
+        blue_id,
+        crate::fight::MotionState::Moving,
+        crate::fight::MotionState::Attacking,
+    )
+    .unwrap();
+    for _ in 0..9 {
+        sim.update_transition(blue_id).unwrap();
+        assert_eq!(
+            sim.actors[&blue_id].motion.state,
+            crate::fight::MotionState::Transitioning
+        );
+    }
+    sim.update_transition(blue_id).unwrap();
+    assert_eq!(
+        sim.actors[&blue_id].motion.state,
+        crate::fight::MotionState::Attacking
+    );
+
+    // First main attack after surfacing enters `enhanced`.
+    sim.on_behaviors_slot_attack_started(blue_id, crate::fight::SkillSlot::Main)
+        .unwrap();
+    assert!(
+        sim.actors[&blue_id]
+            .stats
+            .attack_damage_against(UnitDomain::Ground)
+            > base_damage
+    );
+    assert_eq!(
+        sim.actors[&blue_id].stats.splash_radius(),
+        base_splash + 10_000
+    );
+
+    // Second main attack exceeds trigger_count=1 -> returns to `inactive` and retracts overlays.
+    sim.on_behaviors_slot_attack_started(blue_id, crate::fight::SkillSlot::Main)
+        .unwrap();
+    assert_eq!(
+        sim.actors[&blue_id]
+            .stats
+            .attack_damage_against(UnitDomain::Ground),
+        base_damage
+    );
+    assert_eq!(sim.actors[&blue_id].stats.splash_radius(), base_splash);
+
+    // Slot reset also retracts enhanced overlays cleanly after another emerge.
+    sim.begin_transition(
+        blue_id,
+        crate::fight::MotionState::Moving,
+        crate::fight::MotionState::Attacking,
+    )
+    .unwrap();
+    sim.exit_transition(blue_id).unwrap();
+    sim.on_behaviors_slot_attack_started(blue_id, crate::fight::SkillSlot::Main)
+        .unwrap();
+    assert!(sim.actors[&blue_id].stats.splash_radius() > base_splash);
+    sim.on_behaviors_slot_reset(blue_id, crate::fight::SkillSlot::Main)
+        .unwrap();
+    assert_eq!(sim.actors[&blue_id].stats.splash_radius(), base_splash);
+}

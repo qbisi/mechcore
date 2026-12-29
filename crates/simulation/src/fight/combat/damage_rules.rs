@@ -60,6 +60,10 @@ pub(in crate::fight) struct DamageRuleSystem {
     /// Units whose end-of-tick death cleanup has already run (disabling
     /// post-death rule providers while keeping already-queued chain timers).
     dead_units: BTreeSet<u64>,
+    /// Units whose technology-sourced `SecondarySplash { apply_buff }` was
+    /// restored after an EMP cycle, keeping both the origin buff controller
+    /// and the re-activated secondary buff controller active.
+    secondary_buff_restored: BTreeSet<u64>,
 }
 
 impl DamageRuleSystem {
@@ -91,8 +95,23 @@ impl DamageRuleSystem {
     pub(in crate::fight) fn set_tech_disabled(&mut self, unit_id: u64, disabled: bool) {
         if disabled {
             self.tech_disabled_units.insert(unit_id);
-        } else {
-            self.tech_disabled_units.remove(&unit_id);
+            self.secondary_buff_restored.remove(&unit_id);
+        } else if self.tech_disabled_units.remove(&unit_id)
+            && self.rules_by_unit.get(&unit_id).is_some_and(|rules| {
+                rules.iter().any(|rule| {
+                    rule.source_kind == RuleSourceKind::Technology
+                        && !rule.emp_immune
+                        && matches!(
+                            rule.action,
+                            BoundDamageAction::SecondarySplash {
+                                apply_buff: Some(_),
+                                ..
+                            }
+                        )
+                })
+            })
+        {
+            self.secondary_buff_restored.insert(unit_id);
         }
     }
 
@@ -113,12 +132,25 @@ fn rule_enabled(rule: &BoundDamageRule, tech_disabled: bool) -> bool {
     }
 }
 
-/// Returns whether a rule's skill scope matches a hit (main vs extra skill).
-const fn scope_matches(scope: EffectSkillScope, is_main_skill: bool) -> bool {
-    match scope {
-        EffectSkillScope::Main => is_main_skill,
-        EffectSkillScope::Extra => !is_main_skill,
-        EffectSkillScope::AllSkills => true,
+/// Returns whether a rule's skill scope matches a slot's resolved
+/// `SkillEffectScope` (`Main`, `Extra`, or `MainAndExtra`).
+const fn scope_matches(
+    rule_scope: EffectSkillScope,
+    slot_scope: mechcore_modpack::skills::SkillEffectScope,
+) -> bool {
+    use mechcore_modpack::skills::SkillEffectScope;
+    let main_effect = matches!(
+        rule_scope,
+        EffectSkillScope::Main | EffectSkillScope::AllSkills
+    );
+    let extra_effect = matches!(
+        rule_scope,
+        EffectSkillScope::Extra | EffectSkillScope::AllSkills
+    );
+    match slot_scope {
+        SkillEffectScope::Main => main_effect,
+        SkillEffectScope::Extra => extra_effect,
+        SkillEffectScope::MainAndExtra => main_effect || extra_effect,
     }
 }
 
@@ -128,7 +160,7 @@ fn shadowed_by_exclusivity_group(
     rules: &[BoundDamageRule],
     rule_index: usize,
     tech_disabled: bool,
-    is_main_skill: bool,
+    slot_scope: mechcore_modpack::skills::SkillEffectScope,
     hit_kind: HitKind,
 ) -> bool {
     let Some(group) = rules[rule_index].guard.exclusivity_group.as_deref() else {
@@ -139,20 +171,11 @@ fn shadowed_by_exclusivity_group(
         other_idx != rule_index
             && other.guard.exclusivity_group.as_deref() == Some(group)
             && rule_enabled(other, tech_disabled)
-            && scope_matches(other.skill_scope, is_main_skill)
+            && scope_matches(other.skill_scope, slot_scope)
             && (!other.guard.primary_only || hit_kind == HitKind::Primary)
             && (other.guard.priority > own_priority
                 || (other.guard.priority == own_priority && other_idx < rule_index))
     })
-}
-
-/// Computes `rate_q32^exponent` in Q32.32 fixed-point (`exponent >= 1`).
-fn pow_q32(rate_q32: i64, exponent: u32) -> i64 {
-    let mut acc = rate_q32;
-    for _ in 1..exponent {
-        acc = q32_mul(acc, rate_q32);
-    }
-    acc
 }
 
 impl Simulation {
@@ -181,13 +204,22 @@ impl Simulation {
             return 0;
         }
         let tech_disabled = self.is_tech_disabled(owner_id);
-        let is_main = matches!(slot, super::SkillSlot::Main);
+        let slot_scope = match slot {
+            super::SkillSlot::Main => mechcore_modpack::skills::SkillEffectScope::Main,
+            super::SkillSlot::Extra(index) => self
+                .extra_skills
+                .get(&owner_id)
+                .and_then(|list| list.get(index))
+                .map_or(mechcore_modpack::skills::SkillEffectScope::Extra, |extra| {
+                    extra.policy.modifiers.skill_effects
+                }),
+        };
         self.damage_rules.rules_by_unit[&owner_id]
             .iter()
             .find_map(|rule| {
                 if rule.trigger != DamageRuleTrigger::OnControlConverted
                     || !rule_enabled(rule, tech_disabled)
-                    || !scope_matches(rule.skill_scope, is_main)
+                    || !scope_matches(rule.skill_scope, slot_scope)
                 {
                     return None;
                 }
@@ -234,23 +266,20 @@ impl Simulation {
             return Ok(false);
         };
         let tech_disabled = self.is_tech_disabled(attacker_id);
-        let is_main_skill = self.actors.get(&attacker_id).is_none_or(|actor| {
-            hit.skill_slot
-                .is_none_or(|slot| usize::from(slot) < actor.skills.main_slots())
-        });
+        let slot_scope = self.slot_skill_effect_scope(attacker_id, hit.skill_slot);
         let has_personal_shield = self.shields.personal_shield_energy(target_id) > 0;
         let execute_match = {
             let rules = &self.damage_rules.rules_by_unit[&attacker_id];
             rules.iter().enumerate().find_map(|(idx, rule)| {
                 if rule.trigger != DamageRuleTrigger::OnPreDamage
                     || !rule_enabled(rule, tech_disabled)
-                    || !scope_matches(rule.skill_scope, is_main_skill)
+                    || !scope_matches(rule.skill_scope, slot_scope)
                     || (rule.guard.primary_only && hit.kind != HitKind::Primary)
                     || shadowed_by_exclusivity_group(
                         rules,
                         idx,
                         tech_disabled,
-                        is_main_skill,
+                        slot_scope,
                         hit.kind,
                     )
                 {
@@ -305,6 +334,34 @@ impl Simulation {
         Ok(true)
     }
 
+    /// Resolves the [`SkillEffectScope`] for `slot` on `unit_id` (main slots
+    /// and unslotted hits resolve to `Main`; extra slots use their compiled
+    /// `policy.modifiers.skill_effects`).
+    fn slot_skill_effect_scope(
+        &self,
+        unit_id: u64,
+        slot: Option<u16>,
+    ) -> mechcore_modpack::skills::SkillEffectScope {
+        use mechcore_modpack::skills::SkillEffectScope;
+        let Some(slot) = slot else {
+            return SkillEffectScope::Main;
+        };
+        if !self.actors.contains_key(&unit_id) {
+            return SkillEffectScope::Main;
+        }
+        let skill_ref = self.skill_at_slot(FightActorRef::Unit(unit_id), usize::from(slot));
+        match skill_ref.slot {
+            super::SkillSlot::Main => SkillEffectScope::Main,
+            super::SkillSlot::Extra(index) => self
+                .extra_skills
+                .get(&unit_id)
+                .and_then(|list| list.get(index))
+                .map_or(SkillEffectScope::Extra, |extra| {
+                    extra.policy.modifiers.skill_effects
+                }),
+        }
+    }
+
     fn active_post_hit_rules(
         &self,
         attacker_id: u64,
@@ -312,9 +369,7 @@ impl Simulation {
         kind: HitKind,
         include: impl Fn(&BoundDamageRule) -> bool,
     ) -> Vec<(usize, BoundDamageRule)> {
-        let is_main_skill = self.actors.get(&attacker_id).is_none_or(|actor| {
-            slot.is_none_or(|slot| usize::from(slot) < actor.skills.main_slots())
-        });
+        let slot_scope = self.slot_skill_effect_scope(attacker_id, slot);
         let attacker_dead = self.damage_rules.dead_units.contains(&attacker_id);
         let tech_disabled = self.is_tech_disabled(attacker_id);
         let rules = &self.damage_rules.rules_by_unit[&attacker_id];
@@ -322,20 +377,20 @@ impl Simulation {
             .iter()
             .enumerate()
             .filter(|&(idx, rule)| {
-                if attacker_dead && !matches!(rule.action, BoundDamageAction::SpawnGroundFire) {
+                if attacker_dead
+                    && !matches!(
+                        rule.action,
+                        BoundDamageAction::SpawnGroundFire
+                            | BoundDamageAction::PercentRemainingLife { .. }
+                    )
+                {
                     return false;
                 }
                 include(rule)
                     && rule_enabled(rule, tech_disabled)
-                    && scope_matches(rule.skill_scope, is_main_skill)
+                    && scope_matches(rule.skill_scope, slot_scope)
                     && (!rule.guard.primary_only || kind == HitKind::Primary)
-                    && !shadowed_by_exclusivity_group(
-                        rules,
-                        idx,
-                        tech_disabled,
-                        is_main_skill,
-                        kind,
-                    )
+                    && !shadowed_by_exclusivity_group(rules, idx, tech_disabled, slot_scope, kind)
             })
             .map(|(idx, rule)| (idx, rule.clone()))
             .collect()
@@ -364,9 +419,89 @@ impl Simulation {
         Ok(())
     }
 
-    /// Dispatches ordered post-hit callbacks (`OnDamageDealt` and primary
-    /// `OnHit` actions other than `SecondarySplash`) in ascending source-ID
-    /// registration order.
+    /// Returns whether `slot` on `unit_id` receives main-skill hit callbacks
+    /// (`HitCallbackScope::Main | HitCallbackScope::CorrectedMain`).
+    fn slot_receives_main_hit_callbacks(&self, unit_id: u64, slot: u16) -> bool {
+        use mechcore_modpack::skills::HitCallbackScope;
+        let skill_ref = self.skill_at_slot(FightActorRef::Unit(unit_id), usize::from(slot));
+        match skill_ref.slot {
+            super::SkillSlot::Main => true,
+            super::SkillSlot::Extra(index) => self
+                .extra_skills
+                .get(&unit_id)
+                .and_then(|list| list.get(index))
+                .is_some_and(|extra| {
+                    matches!(
+                        extra.policy.modifiers.hit_callbacks,
+                        HitCallbackScope::Main | HitCallbackScope::CorrectedMain
+                    )
+                }),
+        }
+    }
+
+    /// Returns whether `hit` currently carries an active technology-disabling
+    /// on-hit buff from its attacking unit, suppressing non-invincible targets'
+    /// reactive `on_be_hit` triggers.
+    pub(in crate::fight) fn hit_can_disable_tech(&self, hit: &DamageHit) -> bool {
+        let Some(attacker_id) = hit
+            .source
+            .filter(|source| source.kind == ObjectKind::Unit)
+            .map(|source| source.id)
+        else {
+            return false;
+        };
+        let Some(slot) = hit.skill_slot else {
+            return false;
+        };
+        self.unit_slot_can_disable_tech(attacker_id, slot, hit.kind)
+    }
+
+    pub(in crate::fight) fn unit_slot_can_disable_tech(
+        &self,
+        attacker_id: u64,
+        slot: u16,
+        kind: HitKind,
+    ) -> bool {
+        if self.damage_rules.dead_units.contains(&attacker_id)
+            || !self.slot_receives_main_hit_callbacks(attacker_id, slot)
+        {
+            return false;
+        }
+        let tech_disabled = self.is_tech_disabled(attacker_id);
+        let secondary = kind == HitKind::SecondarySplash;
+        if !secondary
+            && self
+                .buffs
+                .hit_triggers
+                .get(&attacker_id)
+                .is_some_and(|list| {
+                    list.iter().any(|trigger| {
+                        !(trigger.affected_by_emp() && tech_disabled)
+                            && trigger.buff.disable_technology
+                    })
+                })
+        {
+            return true;
+        }
+        self.damage_rules.has_rules(attacker_id)
+            && !self
+                .active_post_hit_rules(attacker_id, Some(slot), kind, |rule| {
+                    rule.trigger == DamageRuleTrigger::OnHit
+                        && matches!(
+                            rule.action,
+                            BoundDamageAction::SecondarySplash {
+                                apply_buff: Some(ref buff),
+                                ..
+                            } if buff.disable_technology
+                        )
+                })
+                .is_empty()
+    }
+
+    /// Dispatches ordered post-hit callbacks (`OnDamageDealt` / `OnHit`
+    /// reactive damage rules and `on_hit` buff triggers) merged in ascending
+    /// `source_id` order.
+    #[allow(clippy::too_many_lines)]
     pub(in crate::fight) fn dispatch_post_hit_rules(
         &mut self,
         hit: &DamageHit,
@@ -374,6 +509,11 @@ impl Simulation {
         shield_absorbed: i64,
         events: &mut Vec<Event>,
     ) -> Result<()> {
+        enum PostHitEntry {
+            Rule(usize, BoundDamageRule),
+            Buff(Box<crate::modifier::BoundBuffTrigger>),
+        }
+
         if hit.kind == HitKind::SecondarySplash {
             return Ok(());
         }
@@ -384,50 +524,104 @@ impl Simulation {
         else {
             return Ok(());
         };
-        if !self.damage_rules.has_rules(attacker_id) {
-            return Ok(());
-        }
-        let active_rules =
+        let active_rules = if self.damage_rules.has_rules(attacker_id) {
             self.active_post_hit_rules(attacker_id, hit.skill_slot, hit.kind, |rule| {
                 matches!(
                     rule.trigger,
                     DamageRuleTrigger::OnDamageDealt | DamageRuleTrigger::OnHit
-                ) && !matches!(rule.action, BoundDamageAction::SecondarySplash { .. })
-            });
+                ) && (!matches!(rule.action, BoundDamageAction::SecondarySplash { .. })
+                    || matches!(
+                        rule.action,
+                        BoundDamageAction::SecondarySplash {
+                            apply_buff: Some(_),
+                            ..
+                        }
+                    ))
+            })
+        } else {
+            Vec::new()
+        };
+        let tech_disabled = self.is_tech_disabled(attacker_id);
+        let receives_hit_buffs = hit
+            .skill_slot
+            .is_some_and(|slot| self.slot_receives_main_hit_callbacks(attacker_id, slot));
+        let active_buffs: Vec<crate::modifier::BoundBuffTrigger> = if receives_hit_buffs {
+            self.buffs
+                .hit_triggers
+                .get(&attacker_id)
+                .map(|list| {
+                    list.iter()
+                        .filter(|t| !(t.affected_by_emp() && tech_disabled))
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let mut restored_secondary_buffs = Vec::new();
+        let has_restored_secondary = self
+            .damage_rules
+            .secondary_buff_restored
+            .contains(&attacker_id);
+
+        let mut merged: Vec<(i32, u8, PostHitEntry)> =
+            Vec::with_capacity(active_rules.len() + active_buffs.len());
         for (rule_index, rule) in active_rules {
-            match rule.action {
-                BoundDamageAction::HealAttacker { ratio_q32 } => {
-                    let eligible_lost = match rule.guard.target_kind {
-                        DamageTargetFilter::Any => struck.lost.saturating_add(shield_absorbed),
-                        DamageTargetFilter::Unit => struck.unit_lost,
-                    };
-                    self.run_heal_attacker(attacker_id, eligible_lost, ratio_q32, events)?;
-                }
-                BoundDamageAction::PercentRemainingLife { rate_q32 } => {
-                    self.run_percent_remaining_life(
-                        hit,
-                        rule.guard.target_kind,
-                        rate_q32,
-                        struck,
-                        events,
-                    )?;
-                }
-                BoundDamageAction::ChainBounce { .. } => {
-                    // Chain bounces never recursively schedule nested chains
-                    // from a chain hop, regardless of `guard.primary_only`.
-                    if hit.kind == HitKind::Primary {
-                        self.schedule_chain_bounce(attacker_id, rule_index, hit, &struck.targets);
+            if has_restored_secondary
+                && let BoundDamageAction::SecondarySplash {
+                    apply_buff: Some(ref buff),
+                    ..
+                } = rule.action
+            {
+                restored_secondary_buffs.push(buff.clone());
+            }
+            merged.push((rule.source_id, 0, PostHitEntry::Rule(rule_index, rule)));
+        }
+        for trigger in active_buffs {
+            merged.push((trigger.source_id, 1, PostHitEntry::Buff(Box::new(trigger))));
+        }
+        merged.sort_by_key(|(source_id, kind_rank, _)| (*source_id, *kind_rank));
+
+        let source_ref = mechcore_mcfr::ObjectRef::new(ObjectKind::Unit, attacker_id);
+        let is_primary = hit.kind == HitKind::Primary;
+        for (_, _, entry) in merged {
+            match entry {
+                PostHitEntry::Rule(rule_index, rule) => match rule.action {
+                    BoundDamageAction::HealAttacker { ratio_q32 } => {
+                        let eligible_lost = match rule.guard.target_kind {
+                            DamageTargetFilter::Any => struck.lost.saturating_add(shield_absorbed),
+                            DamageTargetFilter::Unit => struck.unit_lost,
+                        };
+                        self.run_heal_attacker(attacker_id, eligible_lost, ratio_q32, events)?;
                     }
-                }
-                BoundDamageAction::SpawnGroundFire => {
-                    if let Some((radius_q32, life_time_q32)) =
-                        self.resolve_unit_ground_fire_params(attacker_id, true, None)
-                    {
-                        let owner_ref =
-                            mechcore_mcfr::ObjectRef::new(ObjectKind::Unit, attacker_id);
+                    BoundDamageAction::PercentRemainingLife { rate_q32 } => {
+                        self.run_percent_remaining_life(
+                            hit,
+                            rule.guard.target_kind,
+                            rate_q32,
+                            struck,
+                            events,
+                        )?;
+                    }
+                    BoundDamageAction::ChainBounce { .. } => {
+                        // Chain bounces never recursively schedule nested chains
+                        // from a chain hop, regardless of `guard.primary_only`.
+                        if hit.kind == HitKind::Primary {
+                            self.schedule_chain_bounce(
+                                attacker_id,
+                                rule_index,
+                                hit,
+                                &struck.targets,
+                            );
+                        }
+                    }
+                    BoundDamageAction::SpawnGroundFire => {
+                        let (radius_q32, life_time_q32) =
+                            self.resolve_unit_ground_fire_params(attacker_id, true);
                         self.spawn_terrain(super::terrain::TerrainSpawn {
-                            source: owner_ref,
-                            origin: mechcore_mcfr::TerrainOrigin::Unit { owner: owner_ref },
+                            source: source_ref,
+                            origin: mechcore_mcfr::TerrainOrigin::Unit { owner: source_ref },
                             team_id: hit.source_team,
                             terrain_type: mechcore_mcfr::TerrainType::Fire,
                             position_q32: (hit.center_q32.0, 0, hit.center_q32.1),
@@ -438,22 +632,89 @@ impl Simulation {
                             buff: None,
                             spec_rounds: 1,
                             elapsed_rounds: 0,
-                            cut_by_shields: false,
+                            cut_by_shields: true,
                             converted: false,
                             initial_grid: None,
                         })?;
                     }
+                    BoundDamageAction::SecondarySplash {
+                        apply_buff: Some(buff),
+                        ..
+                    } => {
+                        let targets = struck.targets.clone();
+                        self.apply_struck_buff(
+                            &targets,
+                            hit.recorded_source(),
+                            hit.source_team,
+                            &buff,
+                            events,
+                        )?;
+                    }
+                    BoundDamageAction::Execute { .. }
+                    | BoundDamageAction::SecondarySplash {
+                        apply_buff: None, ..
+                    }
+                    | BoundDamageAction::HealConvertedTarget { .. } => {}
+                },
+                PostHitEntry::Buff(trigger) => {
+                    let targets = struck.targets.clone();
+                    for target in targets {
+                        let FightActorRef::Unit(target_id) = target else {
+                            continue;
+                        };
+                        if !self.unit_matches_buff_filter(target_id, trigger.filter.as_ref()) {
+                            continue;
+                        }
+                        self.try_apply_compiled_buff(
+                            target_id,
+                            Some(source_ref),
+                            hit.source_team,
+                            &trigger.buff,
+                            trigger.probability_q32,
+                            events,
+                        )?;
+                    }
+                    if is_primary
+                        && let Some(terrain) = &trigger.spawn_terrain
+                        && let Some(slot) = hit.skill_slot
+                    {
+                        let skill = self.skill(
+                            self.skill_at_slot(FightActorRef::Unit(attacker_id), usize::from(slot)),
+                        );
+                        let aimed = skill.attack_target().or(skill.lock_target);
+                        if aimed.is_some_and(|aimed| {
+                            self.domain_of(aimed) == crate::rules::UnitDomain::Ground
+                        }) {
+                            self.spawn_buff_terrain(
+                                source_ref,
+                                hit.source_team,
+                                terrain.kind,
+                                hit.center_q32,
+                                terrain.radius_q32,
+                                terrain.life_time_q32,
+                                terrain.buff.clone(),
+                            )?;
+                        }
+                    }
                 }
-                BoundDamageAction::Execute { .. }
-                | BoundDamageAction::SecondarySplash { .. }
-                | BoundDamageAction::HealConvertedTarget { .. } => {}
             }
+        }
+        for buff in restored_secondary_buffs {
+            let targets = struck.targets.clone();
+            self.apply_struck_buff(
+                &targets,
+                hit.recorded_source(),
+                hit.source_team,
+                &buff,
+                events,
+            )?;
         }
         Ok(())
     }
 
     /// Runs post-callback `SecondarySplash` rules for `hit` after primary hit
     /// resolution and all primary hit callbacks complete.
+    #[allow(clippy::too_many_lines)]
     pub(in crate::fight) fn dispatch_secondary_splashes(
         &mut self,
         hit: &DamageHit,
@@ -511,12 +772,10 @@ impl Simulation {
             };
             let secondary_hit = DamageHit {
                 amount,
-                aimed: None,
                 splash_radius,
                 reach,
                 skill_damage: None,
                 kind: HitKind::SecondarySplash,
-                shield: None,
                 ..*hit
             };
             let mut targets = self.damage_targets(&secondary_hit)?;
@@ -561,6 +820,19 @@ impl Simulation {
                     &buff,
                     events,
                 )?;
+                if self
+                    .damage_rules
+                    .secondary_buff_restored
+                    .contains(&attacker_id)
+                {
+                    self.apply_struck_buff(
+                        &recipients,
+                        hit.recorded_source(),
+                        hit.source_team,
+                        &buff,
+                        events,
+                    )?;
+                }
             }
         }
         Ok(())
@@ -575,9 +847,7 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<()> {
         for &target in targets {
-            if let FightActorRef::Unit(target_id) = target
-                && self.actors.get(&target_id).is_some_and(super::Actor::alive)
-            {
+            if let FightActorRef::Unit(target_id) = target {
                 self.try_apply_compiled_buff(
                     target_id,
                     source,
@@ -684,16 +954,19 @@ impl Simulation {
             {
                 continue;
             }
-            let FightActorRef::Unit(target_id) = target else {
-                continue;
-            };
-            let Some(remaining) = self
-                .actors
-                .get(&target_id)
-                .filter(|actor| actor.alive())
-                .map(|actor| actor.life)
-            else {
-                continue;
+            let remaining = match target {
+                FightActorRef::Unit(target_id) => match self.actors.get(&target_id) {
+                    Some(actor) if actor.alive() => actor.life,
+                    _ => continue,
+                },
+                FightActorRef::Building(building_id) => match self
+                    .buildings
+                    .iter()
+                    .find(|building| building.building_id == building_id)
+                {
+                    Some(building) if building_alive(building) => i64::from(building.life.current),
+                    _ => continue,
+                },
             };
             let bonus = i64::try_from((i128::from(remaining) * i128::from(rate_q32)) >> 32)
                 .unwrap_or(i64::MAX);
@@ -702,14 +975,20 @@ impl Simulation {
             }
             // Sourceless drain: bypasses incoming damage multipliers & flat armor,
             // drains active personal shields before HP, emits no Damage event and
-            // records no damage statistics, while still tracking killer attribution.
-            let stroke = self.land(
-                target_id,
-                Some((hit.recorded_source(), hit.source_team)),
-                (bonus, bonus),
-                false,
-                events,
-            )?;
+            // records no damage statistics.
+            let stroke = match target {
+                FightActorRef::Unit(target_id) => {
+                    self.land(target_id, None, (bonus, bonus), false, events)?
+                }
+                FightActorRef::Building(_) => self.strike_target(
+                    target,
+                    None,
+                    hit.source_team,
+                    (bonus, false),
+                    Provider::Other,
+                    events,
+                )?,
+            };
             self.turned_unit_fell(target, &stroke);
             if let Some(position) = stroke.death {
                 struck.ends.push((target, position));
@@ -835,6 +1114,7 @@ impl Simulation {
                 target_pos_q32,
                 active.hop_index,
                 damage_rate_per_hop_q32,
+                rule.emp_immune,
                 events,
             )?;
 
@@ -878,20 +1158,21 @@ impl Simulation {
         target_pos_q32: (i64, i64),
         hop_index: u32,
         damage_rate_per_hop_q32: i64,
+        emp_immune: bool,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        self.damage_rules
-            .chain_states
-            .entry(unit_id)
-            .or_default()
-            .ignored
-            .insert(target);
         let target_domain = self.domain_of(target);
         let base =
             self.skill_damage_against(SkillRef::main(FightActorRef::Unit(unit_id)), target_domain)?;
-        let hop_rate = pow_q32(damage_rate_per_hop_q32, hop_index);
-        let damage =
-            i64::try_from((i128::from(base) * i128::from(hop_rate)) >> 32).unwrap_or(i64::MAX);
+        let hop_rate = super::math::q32_pow(damage_rate_per_hop_q32, i64::from(hop_index) << 32);
+        let damage = q32_mul(base << 32, hop_rate) >> 32;
+        let shield = self.shield_around(target).filter(|&sid| {
+            !self.shields.get(sid).is_some_and(|s| {
+                self.fight_actor_3d_pos(FightActorRef::Unit(unit_id))
+                    .is_some_and(|(x, y, z)| s.contains_3d(x, y, z))
+            })
+        });
+        let center_y_q32 = self.fight_actor_3d_pos(target).map(|(_, y, _)| y);
         let attacker = &self.actors[&unit_id];
         let hit = DamageHit {
             cause: None,
@@ -900,24 +1181,34 @@ impl Simulation {
             team: target_team,
             effect: super::EffectTarget::Opponent,
             amount: damage,
-            provider: Provider::Skill {
-                melee: attacker.rules.attack.melee,
-            },
+            provider: Provider::Other,
             projectile: None,
             skill_slot: Some(skill_slot),
             aimed: Some(target),
             center_q32: target_pos_q32,
-            center_y_q32: None,
+            center_y_q32,
             strikes_buildings: true,
             splash_radius: 0,
             reach: Reach::Domain(target_domain),
             skill_damage: None,
             kind: HitKind::ChainHop,
-            shield: None,
-            crosses_shields: attacker.rules.attack.crosses_shields,
+            shield,
+            crosses_shields: false,
             shield_damage: None,
         };
         let struck = self.perform_damage(hit, events)?;
+        // Record only targets actually struck (shield-absorbed hops leave
+        // `struck.targets` empty) while the owner is alive and the rule is
+        // not EMP-disabled; dead owners never re-exclude targets across slots.
+        if !struck.targets.is_empty()
+            && !self.damage_rules.dead_units.contains(&unit_id)
+            && (emp_immune || !self.is_tech_disabled(unit_id))
+        {
+            let state = self.damage_rules.chain_states.entry(unit_id).or_default();
+            for &hit_target in &struck.targets {
+                state.ignored.insert(hit_target);
+            }
+        }
         self.record_ends(struck.ends, events);
         Ok(())
     }
@@ -1004,6 +1295,22 @@ impl Simulation {
         // caster's team RNG stream stays synchronized across hops and volleys.
         let index = usize::try_from(random.next_between_inclusive(0, max)).unwrap_or(0);
         Ok(Some(pool[index]))
+    }
+
+    /// Registers reactive damage rules for a mid-battle joining summoned unit.
+    pub(in crate::fight) fn join_damage_rules_unit(
+        &mut self,
+        unit_id: u64,
+        rules: Vec<BoundDamageRule>,
+    ) {
+        if !rules.is_empty() {
+            self.damage_rules.rules_by_unit.insert(unit_id, rules);
+        }
+    }
+
+    /// Re-enables reactive damage rules when a previously dead unit revives.
+    pub(in crate::fight) fn on_damage_rules_unit_reborn(&mut self, unit_id: u64) {
+        self.damage_rules.dead_units.remove(&unit_id);
     }
 
     /// Host death cleanup: clears the unit's chain ignore set immediately

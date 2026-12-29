@@ -231,6 +231,7 @@ impl Simulation {
                     .map(|actor| actor.placement.unit_id)
             })
             .and_then(|unit| self.actors.get(&unit))
+            .filter(|actor| !self.is_tech_disabled(actor.placement.unit_id))
             .map(|actor| actor.placement.unit_experience_rate)
             .unwrap_or_default();
         if let Some(state) = self.exp.formations.get_mut(&formation) {
@@ -416,9 +417,9 @@ impl Simulation {
             let Some(actor) = self.actors.get(&id) else {
                 continue;
             };
-            // Team-converted units have no eligible formation and do not
-            // dilute the assist pool.
-            if actor.placement.team != actor.original_team {
+            // Dynamically summoned and team-converted units have no eligible
+            // formation and do not dilute the assist pool.
+            if self.is_summoned(id) || actor.placement.team != actor.original_team {
                 continue;
             }
             let formation = actor.placement.formation_id;

@@ -13,11 +13,12 @@ use crate::{
     Error, Result,
     data::{Channel, Entry, ExperienceRate, Stats},
     modifier::{
-        BoundBehavior, BoundBuffImmunity, BoundBuffTrigger, BoundCarriedShield, BoundDamageRule,
-        BoundPersonalShield, BoundSiegeMode, BoundSquadLink, BoundUnitInterceptor,
-        CompiledSquadLinkMode, UnitRuntimeTraits,
+        BoundBehavior, BoundBuffDeathSummon, BoundBuffImmunity, BoundBuffTrigger,
+        BoundCarriedShield, BoundDamageRule, BoundDeathSummon, BoundPersonalShield,
+        BoundProductionLine, BoundRebirth, BoundSiegeMode, BoundSquadLink, BoundUnitInterceptor,
+        CompiledSquadLinkMode, ProductionArrival, UnitRuntimeTraits,
     },
-    rules::{UnitConfig, UnitConfigs},
+    rules::{AttackPath, CompiledSlotKind, UnitConfig, UnitConfigs},
 };
 
 mod contraptions;
@@ -64,6 +65,46 @@ pub(crate) struct Placement {
     /// Pre-battle stat overlay corrections written at deployment.
     pub(crate) corrections: Vec<(Channel, Entry)>,
 }
+
+/// Complete precompiled loadout for a unit joining combat mid-battle
+/// (produced by a production line, summoned by a support power, or split on death).
+#[derive(Debug, Clone)]
+pub(crate) struct CompiledUnitLoadout {
+    pub(crate) rules: UnitConfig,
+    pub(crate) level: i64,
+    pub(crate) corrections: Vec<(Channel, Entry)>,
+    pub(crate) traits: UnitRuntimeTraits,
+    pub(crate) damage_rules: Vec<BoundDamageRule>,
+    pub(crate) squad_links: Vec<BoundSquadLink>,
+    pub(crate) unit_interceptors: Vec<BoundUnitInterceptor>,
+    pub(crate) behaviors: Vec<BoundBehavior>,
+    pub(crate) personal_shields: Vec<BoundPersonalShield>,
+    pub(crate) carried_shields: Vec<BoundCarriedShield>,
+    pub(crate) buff_triggers: Vec<BoundBuffTrigger>,
+    pub(crate) buff_immunities: Vec<BoundBuffImmunity>,
+    pub(crate) siege_modes: Vec<BoundSiegeMode>,
+    pub(crate) extra_skills: Vec<crate::rules::ExtraSkillConfig>,
+    pub(crate) emp_tech_sources: Vec<crate::modifier::EmpTechSource>,
+    pub(crate) productions: Vec<CompiledProduction>,
+    pub(crate) death_summon: Option<BoundDeathSummon>,
+    pub(crate) rebirth: Option<BoundRebirth>,
+}
+
+/// One resolved unit production line together with the compiled loadout of
+/// each child unit it spawns.
+#[derive(Debug, Clone)]
+pub(crate) struct CompiledProduction {
+    pub(crate) line: BoundProductionLine,
+    pub(crate) child: Box<CompiledUnitLoadout>,
+}
+
+/// Per-side resolved production profiles keyed by `(team, source_id, level)` so
+/// team-converted producers resolve child loadouts on their current team.
+pub(crate) type ProductionProfiles =
+    BTreeMap<(u32, i32, i64), std::result::Result<CompiledProduction, String>>;
+
+/// Maximum recursive nesting depth for units producing units that produce units.
+const MAKES_IN_TURN: usize = 4;
 
 #[derive(Debug, Clone)]
 pub(crate) struct CompiledLayout {
@@ -126,6 +167,25 @@ pub(crate) struct CompiledLayout {
     /// Per-formation non-`emp_immune` unit technology stat/targeting overlay
     /// sources in ascending technology ID order for per-source EMP refresh.
     pub(crate) emp_tech_sources: BTreeMap<(u32, i32), Vec<crate::modifier::EmpTechSource>>,
+    /// Per-formation persistent unit-owned production lines (periodic techs,
+    /// equipment production lines, and `gate_production` extra skills).
+    pub(crate) productions: BTreeMap<(u32, i32), Vec<CompiledProduction>>,
+    /// Per-formation surfacing (`on_emerge`) production line.
+    pub(crate) surfacing_productions: BTreeMap<(u32, i32), CompiledProduction>,
+    /// Per-formation technology-driven on-death split/summon descriptor.
+    pub(crate) death_summons_on_death: BTreeMap<(u32, i32), BoundDeathSummon>,
+    /// Per-formation delayed rebirth descriptor.
+    pub(crate) rebirths: BTreeMap<(u32, i32), BoundRebirth>,
+    /// Precompiled level-1 loadouts for support battlefield powers keyed by `(team, unit_type_id)`.
+    pub(crate) support_power_loadouts: BTreeMap<(u32, u32), CompiledUnitLoadout>,
+    /// Precompiled death-summon loadouts keyed by `(team, unit_type_id, level)`
+    /// across own and control-reachable opposing parents.
+    pub(crate) death_summon_templates: BTreeMap<(u32, u32, i64), CompiledUnitLoadout>,
+    /// Deferred refusal messages for opposing-side death-summon loadouts only
+    /// reachable via control-beam conversion.
+    pub(crate) taken_summon_refusals: BTreeMap<u32, String>,
+    /// Per-side production profiles for team-converted producers.
+    pub(crate) production_profiles: ProductionProfiles,
 }
 
 impl CompiledLayout {
@@ -161,6 +221,14 @@ impl CompiledLayout {
             siege_modes: BTreeMap::new(),
             extra_skills: BTreeMap::new(),
             emp_tech_sources: BTreeMap::new(),
+            productions: BTreeMap::new(),
+            surfacing_productions: BTreeMap::new(),
+            death_summons_on_death: BTreeMap::new(),
+            rebirths: BTreeMap::new(),
+            support_power_loadouts: BTreeMap::new(),
+            death_summon_templates: BTreeMap::new(),
+            taken_summon_refusals: BTreeMap::new(),
+            production_profiles: BTreeMap::new(),
         }
     }
 }
@@ -352,6 +420,12 @@ fn compile_plan_with_units(
     let mut siege_modes = BTreeMap::new();
     let mut extra_skills = BTreeMap::new();
     let mut emp_tech_sources = BTreeMap::new();
+    let mut productions = BTreeMap::new();
+    let mut surfacing_productions = BTreeMap::new();
+    let mut death_summons_on_death = BTreeMap::new();
+    let mut rebirths = BTreeMap::new();
+    let mut support_power_loadouts = BTreeMap::new();
+    let mut death_summon_templates = BTreeMap::new();
 
     for (name, team, side) in sides {
         refuse_deferred_side_features(name, side, catalog, &mut refused);
@@ -417,6 +491,18 @@ fn compile_plan_with_units(
                 if !compiled.emp_tech_sources.is_empty() {
                     emp_tech_sources.insert(key, compiled.emp_tech_sources);
                 }
+                if !compiled.productions.is_empty() {
+                    productions.insert(key, compiled.productions);
+                }
+                if let Some(surf) = compiled.surfacing_production {
+                    surfacing_productions.insert(key, surf);
+                }
+                if let Some(ds) = compiled.death_summon {
+                    death_summons_on_death.insert(key, ds);
+                }
+                if let Some(reb) = compiled.rebirth {
+                    rebirths.insert(key, reb);
+                }
                 placements.push(compiled.placement);
                 if !compiled.traits.is_empty() {
                     placement_traits.insert(placement_index, compiled.traits);
@@ -467,6 +553,26 @@ fn compile_plan_with_units(
                     .compile_battle_skill(team, release_ordinal_offset + ordinal, skill)
                     .map_err(|error| error.context(format!("side {name}"))),
             ) {
+                if let CompiledPowerEffect::Support {
+                    unit_slug,
+                    unit_type_id,
+                    ..
+                } = &compiled.effect
+                    && !support_power_loadouts.contains_key(&(team, *unit_type_id))
+                    && let Some(loadout) = compile_joining_loadout(
+                        name,
+                        unit_slug,
+                        1,
+                        0,
+                        &[],
+                        units,
+                        side,
+                        catalog,
+                        &mut refused,
+                    )
+                {
+                    support_power_loadouts.insert((team, *unit_type_id), loadout);
+                }
                 battle_skills.push(compiled);
             }
         }
@@ -476,7 +582,42 @@ fn compile_plan_with_units(
         }
     }
 
+    // Compile own-side death-summon templates eagerly (failures refuse the layout).
+    for &(name, team, side) in &sides {
+        let templates = compile_death_summon_templates(
+            (name, team, side),
+            team,
+            &placements,
+            &buff_triggers,
+            &extra_skills,
+            &productions,
+            &surfacing_productions,
+            &death_summons_on_death,
+            &support_power_loadouts,
+            units,
+            catalog,
+            &mut refused,
+        );
+        death_summon_templates.extend(templates);
+    }
+
     refused.settle()?;
+
+    // Compile control-reachable opposing death-summon templates and per-side
+    // production profiles lazily (refused only if control makes them reachable).
+    let (taken_summon_refusals, production_profiles) = compile_taken_loadouts(
+        &sides,
+        &placements,
+        &buff_triggers,
+        &extra_skills,
+        &productions,
+        &surfacing_productions,
+        &death_summons_on_death,
+        &support_power_loadouts,
+        &mut death_summon_templates,
+        units,
+        catalog,
+    );
 
     let side_plans = [(0_u32, &plan.blue), (1_u32, &plan.red)];
     Ok((
@@ -510,6 +651,14 @@ fn compile_plan_with_units(
             siege_modes,
             extra_skills,
             emp_tech_sources,
+            productions,
+            surfacing_productions,
+            death_summons_on_death,
+            rebirths,
+            support_power_loadouts,
+            death_summon_templates,
+            taken_summon_refusals,
+            production_profiles,
         },
     ))
 }
@@ -602,6 +751,10 @@ struct CompiledFormation {
     siege_modes: Vec<BoundSiegeMode>,
     extra_skills: Vec<crate::rules::ExtraSkillConfig>,
     emp_tech_sources: Vec<crate::modifier::EmpTechSource>,
+    productions: Vec<CompiledProduction>,
+    surfacing_production: Option<CompiledProduction>,
+    death_summon: Option<BoundDeathSummon>,
+    rebirth: Option<BoundRebirth>,
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -652,6 +805,10 @@ fn compile_formation(
     let mut buff_immunities = Vec::new();
     let mut siege_modes = Vec::new();
     let mut extra_skills = Vec::new();
+    let mut production_lines = Vec::new();
+    let mut surfacing_line = None;
+    let mut death_summon = None;
+    let mut rebirth = None;
     let mut emp_tech_sources = Vec::new();
 
     // Preserve exact overlay insertion order: specialists (incl. expanded
@@ -691,6 +848,10 @@ fn compile_formation(
                 &mut buff_immunities,
                 &mut siege_modes,
                 &mut extra_skills,
+                &mut production_lines,
+                &mut surfacing_line,
+                &mut death_summon,
+                &mut rebirth,
                 &mut emp_tech_sources,
             )
             .map_err(|error| error.context(format!("side {side_name}"))),
@@ -700,6 +861,7 @@ fn compile_formation(
             .cmp(&b.order)
             .then_with(|| a.slot_id.cmp(&b.slot_id))
     });
+    append_gate_production_lines(&extra_skills, &mut production_lines);
     let equips_ok = refused.hold(
         catalog
             .modifiers
@@ -719,11 +881,13 @@ fn compile_formation(
                 &mut buff_triggers,
                 &mut buff_immunities,
                 &mut siege_modes,
+                &mut production_lines,
             )
             .map_err(|error| error.context(format!("side {side_name}"))),
     );
-    // Drop EMP refresh entries for single-source technologies superseded by
-    // higher-priority equipment (personal shield, carried dome, or lifesteal).
+    // Drop EMP refresh entries and duplicate behavior instances for
+    // single-source technologies superseded by higher-priority equipment
+    // (personal shield, carried dome, lifesteal, or shared behavior template).
     let equip_personal_shield = personal_shields
         .iter()
         .any(|s| s.source_kind == crate::modifier::RuleSourceKind::Equipment);
@@ -737,12 +901,29 @@ fn compile_formation(
                 crate::modifier::BoundDamageAction::HealAttacker { .. }
             )
     });
-    emp_tech_sources.retain(|src| match src.superseded_if {
+    let equip_behavior_templates: BTreeSet<String> = behaviors
+        .iter()
+        .filter(|b| b.source_kind == crate::modifier::RuleSourceKind::Equipment)
+        .filter_map(|b| b.template.clone())
+        .collect();
+    if !equip_behavior_templates.is_empty() {
+        behaviors.retain(|b| {
+            !(b.source_kind == crate::modifier::RuleSourceKind::Technology
+                && b.template
+                    .as_ref()
+                    .is_some_and(|tpl| equip_behavior_templates.contains(tpl)))
+        });
+    }
+    emp_tech_sources.retain(|src| match &src.superseded_if {
         Some(crate::modifier::EmpSingleSourceKind::PersonalShield) => !equip_personal_shield,
         Some(crate::modifier::EmpSingleSourceKind::CarriedShield) => !equip_carried_shield,
         Some(crate::modifier::EmpSingleSourceKind::HealAttacker) => !equip_heal_attacker,
+        Some(crate::modifier::EmpSingleSourceKind::BehaviorTemplate(tpl)) => {
+            !equip_behavior_templates.contains(tpl)
+        }
         None => true,
     });
+    push_intrinsic_skill_behaviors(rules, level, &mut behaviors);
     // Run registered hit callbacks in ascending order of their first source ID.
     damage_rules.sort_by_key(|rule| rule.source_id);
     buff_triggers.sort_by_key(|trigger| (trigger.source_id, trigger.declaration_index));
@@ -832,10 +1013,42 @@ fn compile_formation(
         Ok,
     ));
 
-    let (Some(()), Some(()), Some(_), Some(formation_index)) =
-        (fired, fits, stats_ok, formation_index)
+    let productions = compile_production_list(
+        side_name,
+        production_lines,
+        level,
+        0,
+        units,
+        side,
+        catalog,
+        refused,
+    );
+    let surfacing_production = match surfacing_line {
+        Some(line) => {
+            if rules.underground.is_none() {
+                refused.push(format!(
+                    "side {side_name} unit type {:?} makes units as it surfaces and never burrows",
+                    rules.type_name
+                ));
+                None
+            } else {
+                Some(compile_one_production(
+                    side_name, line, level, 0, units, side, catalog, refused,
+                ))
+            }
+        }
+        None => None,
+    };
+
+    let (Some(()), Some(()), Some(_), Some(formation_index), Some(productions)) =
+        (fired, fits, stats_ok, formation_index, productions)
     else {
         return None;
+    };
+    let surfacing_production = match surfacing_production {
+        Some(Some(p)) => Some(p),
+        Some(None) => return None,
+        None => None,
     };
 
     let (world_x, world_z, rotation) = world_placement(&catalog.document, formation.position, team);
@@ -884,7 +1097,611 @@ fn compile_formation(
         siege_modes,
         extra_skills,
         emp_tech_sources,
+        productions,
+        surfacing_production,
+        death_summon,
+        rebirth,
     })
+}
+
+fn push_intrinsic_skill_behaviors(
+    rules: &UnitConfig,
+    level: i64,
+    behaviors: &mut Vec<BoundBehavior>,
+) {
+    let AttackPath::Suicide {
+        damage_basis,
+        multiplier_q32,
+        friendly_fire,
+        dead_fire,
+        ..
+    } = rules.attack.path
+    else {
+        return;
+    };
+    let radius_q32 =
+        mechcore_modpack::pack_rules::decimal_to_q32_trunc(rules.attack.splash_radius).unwrap_or(0);
+    let mut actions = vec![mechcore_modpack::CompiledBehaviorAction::DetonateSelf {
+        damage_basis,
+        multiplier_q32,
+        radius_q32,
+        include_allies: friendly_fire,
+    }];
+    if let Some((fire_radius_q32, fire_life_time_q32)) = dead_fire {
+        actions.push(mechcore_modpack::CompiledBehaviorAction::SpawnTerrain {
+            kind: mechcore_modpack::pack_rules::TerrainKind::Fire,
+            radius_q32: fire_radius_q32,
+            life_time_q32: Some(fire_life_time_q32),
+            rounds: Some(1),
+            remote_damage_reduction_q32: 0,
+            buff: None,
+        });
+    }
+    behaviors.push(BoundBehavior {
+        source_kind: crate::modifier::RuleSourceKind::Specialist,
+        source_id: 0,
+        emp_immune: true,
+        level,
+        template: None,
+        machine: mechcore_modpack::CompiledBehavior {
+            emp_policy: mechcore_modpack::BehaviorEmpPolicy::Explicit,
+            initial_state: 0,
+            states: vec![
+                mechcore_modpack::CompiledBehaviorState {
+                    name: "armed".to_owned(),
+                    overlays: Vec::new(),
+                    on_enter: Vec::new(),
+                },
+                mechcore_modpack::CompiledBehaviorState {
+                    name: "disarmed".to_owned(),
+                    overlays: Vec::new(),
+                    on_enter: Vec::new(),
+                },
+            ],
+            transitions: vec![
+                mechcore_modpack::CompiledBehaviorTransition {
+                    from: mechcore_modpack::CompiledTransitionFrom::States(vec![0]),
+                    on: mechcore_modpack::BehaviorHook::OnSlotReset,
+                    guard: mechcore_modpack::CompiledGuard::SlotIs {
+                        slot: "main".to_owned(),
+                    },
+                    actions: Vec::new(),
+                    to: 1,
+                },
+                mechcore_modpack::CompiledBehaviorTransition {
+                    from: mechcore_modpack::CompiledTransitionFrom::States(vec![0]),
+                    on: mechcore_modpack::BehaviorHook::OnDeferredDeath,
+                    guard: mechcore_modpack::CompiledGuard::Always,
+                    actions,
+                    to: 0,
+                },
+            ],
+        },
+    });
+}
+
+fn append_gate_production_lines(
+    extra_skills: &[crate::rules::ExtraSkillConfig],
+    out: &mut Vec<BoundProductionLine>,
+) {
+    for extra in extra_skills {
+        if let CompiledSlotKind::Extra(slot) = &extra.kind
+            && let AttackPath::GateProduction(gp) = &slot.attack.path
+        {
+            out.push(BoundProductionLine {
+                unit_type_id: gp.unit_type_id,
+                source_id: gp.source_id,
+                max_batch: gp.max_batch,
+                max_alive: gp.max_alive,
+                per_time: gp.per_time,
+                interval_q32: gp.interval_q32,
+                offsets: gp.offsets.clone(),
+                appear_q32: gp.appear_q32,
+                parent_level: gp.parent_level,
+                body_frame: gp.body_frame,
+                arrival: ProductionArrival::InPlace,
+                make_corrections: Vec::new(),
+                gated: true,
+                technology: extra.tech_id,
+                emp_immune: extra.emp_immune,
+            });
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compile_production_list(
+    side_name: &str,
+    lines: Vec<BoundProductionLine>,
+    level: i64,
+    depth: usize,
+    units: &UnitConfigs,
+    side: &SidePlan,
+    catalog: &crate::SimulationCatalog,
+    refused: &mut Refusals,
+) -> Option<Vec<CompiledProduction>> {
+    let mut out = Vec::with_capacity(lines.len());
+    for line in lines {
+        out.push(compile_one_production(
+            side_name, line, level, depth, units, side, catalog, refused,
+        )?);
+    }
+    Some(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compile_one_production(
+    side_name: &str,
+    line: BoundProductionLine,
+    parent_level: i64,
+    depth: usize,
+    units: &UnitConfigs,
+    side: &SidePlan,
+    catalog: &crate::SimulationCatalog,
+    refused: &mut Refusals,
+) -> Option<CompiledProduction> {
+    let Some(made_rules) = units.by_type_id(line.unit_type_id) else {
+        refused.push(format!(
+            "side {side_name}: production line references unknown unit {}",
+            line.unit_type_id
+        ));
+        return None;
+    };
+    let child_level = if line.parent_level { parent_level } else { 1 };
+    let child = compile_joining_loadout(
+        side_name,
+        &made_rules.type_name,
+        child_level,
+        depth,
+        &line.make_corrections,
+        units,
+        side,
+        catalog,
+        refused,
+    )?;
+    Some(CompiledProduction {
+        line,
+        child: Box::new(child),
+    })
+}
+
+/// Compiles a complete side-loadout (officers, technologies, facility actions,
+/// no equipment or allied-aura equipments) for a unit joining combat mid-battle.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn compile_joining_loadout(
+    side_name: &str,
+    type_name: &str,
+    level: i64,
+    depth: usize,
+    extra_corrections: &[(Channel, Entry)],
+    units: &UnitConfigs,
+    side: &SidePlan,
+    catalog: &crate::SimulationCatalog,
+    refused: &mut Refusals,
+) -> Option<CompiledUnitLoadout> {
+    let Some(rules) = units.get(type_name) else {
+        refused.push(format!(
+            "side {side_name} joining unit type {type_name:?} has no unit configuration"
+        ));
+        return None;
+    };
+    refused.hold(
+        rules
+            .fired()
+            .map_err(|error| error.context(format!("side {side_name}"))),
+    )?;
+    let mut corrections = Vec::new();
+    let mut experience_rate = ExperienceRate::default();
+    let mut unit_experience_rate = ExperienceRate::default();
+    let mut traits = UnitRuntimeTraits::default();
+    let mut damage_rules = Vec::new();
+    let mut squad_links = Vec::new();
+    let mut unit_interceptors = Vec::new();
+    let mut behaviors = Vec::new();
+    let mut personal_shields = Vec::new();
+    let mut carried_shields = Vec::new();
+    let mut buff_triggers = Vec::new();
+    let mut buff_immunities = Vec::new();
+    let mut siege_modes = Vec::new();
+    let mut extra_skills = Vec::new();
+    let mut production_lines = Vec::new();
+    let mut surfacing_line = None;
+    let mut death_summon = None;
+    let mut rebirth = None;
+    let mut emp_tech_sources = Vec::new();
+
+    let specialists_ok = refused.hold(
+        catalog
+            .modifiers
+            .apply_specialists(
+                &side.techs.officers,
+                rules,
+                level,
+                &mut corrections,
+                &mut experience_rate,
+                &mut behaviors,
+            )
+            .map_err(|error| error.context(format!("side {side_name}"))),
+    );
+    let techs_ok = refused.hold(
+        catalog
+            .modifiers
+            .apply_technologies(
+                &side.techs.units,
+                type_name,
+                rules,
+                level,
+                &mut corrections,
+                &mut unit_experience_rate,
+                &mut traits,
+                &mut damage_rules,
+                &mut squad_links,
+                &mut unit_interceptors,
+                &mut behaviors,
+                &mut personal_shields,
+                &mut carried_shields,
+                &mut buff_triggers,
+                &mut buff_immunities,
+                &mut siege_modes,
+                &mut extra_skills,
+                &mut production_lines,
+                &mut surfacing_line,
+                &mut death_summon,
+                &mut rebirth,
+                &mut emp_tech_sources,
+            )
+            .map_err(|error| error.context(format!("side {side_name}"))),
+    );
+    if surfacing_line.is_some() {
+        refused.push(format!(
+            "side {side_name} joining unit {type_name:?} carries an on_emerge production line, which is not supported"
+        ));
+        return None;
+    }
+    extra_skills.sort_by(|a, b| {
+        a.order
+            .cmp(&b.order)
+            .then_with(|| a.slot_id.cmp(&b.slot_id))
+    });
+    append_gate_production_lines(&extra_skills, &mut production_lines);
+    push_intrinsic_skill_behaviors(rules, level, &mut behaviors);
+    damage_rules.sort_by_key(|rule| rule.source_id);
+    buff_triggers.sort_by_key(|trigger| (trigger.source_id, trigger.declaration_index));
+    if squad_links
+        .iter()
+        .filter(|link| matches!(link.mode, CompiledSquadLinkMode::ShareDamage))
+        .count()
+        > 1
+    {
+        refused.push(format!(
+            "side {side_name} joining unit type {type_name:?} binds multiple share_damage squad_link effects"
+        ));
+    }
+    let actions_ok = refused.hold(
+        catalog
+            .modifiers
+            .apply_facility_actions(
+                &side.energy_tower_skills,
+                rules,
+                level,
+                &mut corrections,
+                &mut experience_rate,
+            )
+            .map_err(|error| error.context(format!("side {side_name}"))),
+    );
+    let extra_mods_ok = refused.hold(
+        catalog
+            .modifiers
+            .apply_extra_skill_modifiers(
+                type_name,
+                rules,
+                level,
+                0,
+                &[],
+                &side.energy_tower_skills,
+                &side.techs.officers,
+                &side.techs.units,
+                &mut extra_skills,
+            )
+            .map_err(|error| error.context(format!("side {side_name}"))),
+    );
+    corrections.extend(extra_corrections.iter().copied());
+    let stats_ok = if specialists_ok.is_some()
+        && techs_ok.is_some()
+        && actions_ok.is_some()
+        && extra_mods_ok.is_some()
+    {
+        refused.hold(
+            traits
+                .validate(rules)
+                .and_then(|()| Stats::corrected(rules, level, &corrections))
+                .and_then(|stats| {
+                    stats.refuse_fieldless_corrections()?;
+                    Ok(stats)
+                })
+                .map_err(|error| {
+                    error.context(format!("side {side_name} joining unit type {type_name:?}"))
+                }),
+        )
+    } else {
+        None
+    };
+    stats_ok?;
+
+    // Joining units drop self-producing lines (preventing infinite recursion
+    // such as electromagnetic_twin) and enforce maximum production depth.
+    production_lines.retain(|line| line.unit_type_id != rules.unit_type_id);
+    let next_depth = depth + 1;
+    if !production_lines.is_empty() && next_depth > MAKES_IN_TURN {
+        refused.push(format!(
+            "side {side_name} unit type {type_name:?} exceeds maximum recursive production depth ({MAKES_IN_TURN})"
+        ));
+        return None;
+    }
+    let productions = compile_production_list(
+        side_name,
+        production_lines,
+        level,
+        next_depth,
+        units,
+        side,
+        catalog,
+        refused,
+    )?;
+
+    Some(CompiledUnitLoadout {
+        rules: rules.clone(),
+        level,
+        corrections,
+        traits,
+        damage_rules,
+        squad_links,
+        unit_interceptors,
+        behaviors,
+        personal_shields,
+        carried_shields,
+        buff_triggers,
+        buff_immunities,
+        siege_modes,
+        extra_skills,
+        emp_tech_sources,
+        productions,
+        death_summon,
+        rebirth,
+    })
+}
+
+fn collect_death_summon_keys_from_loadout(
+    loadout: &CompiledUnitLoadout,
+    out: &mut Vec<(u32, i64)>,
+) {
+    collect_death_summon_keys_parts(
+        loadout.rules.unit_type_id,
+        &loadout.buff_triggers,
+        &loadout.extra_skills,
+        &loadout.productions,
+        loadout.death_summon,
+        out,
+    );
+}
+
+fn collect_death_summon_keys_parts(
+    own_unit_type_id: u32,
+    buff_triggers: &[BoundBuffTrigger],
+    extra_skills: &[crate::rules::ExtraSkillConfig],
+    productions: &[CompiledProduction],
+    death_summon: Option<BoundDeathSummon>,
+    out: &mut Vec<(u32, i64)>,
+) {
+    let push_buff_summon = |summon: Option<BoundBuffDeathSummon>, out: &mut Vec<(u32, i64)>| {
+        if let Some(s) = summon {
+            let id = match s {
+                BoundBuffDeathSummon::SourceType => own_unit_type_id,
+                BoundBuffDeathSummon::Unit(id) => id,
+            };
+            out.push((id, 1));
+        }
+    };
+    if let Some(ds) = death_summon {
+        out.push((ds.unit_type_id, ds.level));
+    }
+    for trigger in buff_triggers {
+        push_buff_summon(trigger.buff.on_death_summon, out);
+        if let Some(terrain) = &trigger.spawn_terrain {
+            push_buff_summon(terrain.buff.on_death_summon, out);
+        }
+    }
+    for extra in extra_skills {
+        if let CompiledSlotKind::Extra(slot) = &extra.kind {
+            if let Some(buff) = &slot.direct_buff {
+                push_buff_summon(buff.on_death_summon, out);
+            }
+            if let Some(terrain) = &slot.spawn_terrain
+                && let Some(buff) = &terrain.buff
+            {
+                push_buff_summon(buff.on_death_summon, out);
+            }
+        }
+    }
+    for prod in productions {
+        collect_death_summon_keys_from_loadout(&prod.child, out);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compile_death_summon_templates(
+    (name, team, side): (&str, u32, &SidePlan),
+    parent_team: u32,
+    placements: &[Placement],
+    buff_triggers: &BTreeMap<(u32, i32), Vec<BoundBuffTrigger>>,
+    extra_skills: &BTreeMap<(u32, i32), Vec<crate::rules::ExtraSkillConfig>>,
+    productions: &BTreeMap<(u32, i32), Vec<CompiledProduction>>,
+    surfacing_productions: &BTreeMap<(u32, i32), CompiledProduction>,
+    death_summons_on_death: &BTreeMap<(u32, i32), BoundDeathSummon>,
+    support_power_loadouts: &BTreeMap<(u32, u32), CompiledUnitLoadout>,
+    units: &UnitConfigs,
+    catalog: &crate::SimulationCatalog,
+    refused: &mut Refusals,
+) -> BTreeMap<(u32, u32, i64), CompiledUnitLoadout> {
+    let mut pending = Vec::new();
+    for placement in placements.iter().filter(|p| p.team == parent_team) {
+        let Some(rules) = units.get(&placement.type_name) else {
+            continue;
+        };
+        let key = (placement.team, placement.formation_index);
+        collect_death_summon_keys_parts(
+            rules.unit_type_id,
+            buff_triggers.get(&key).map_or(&[][..], Vec::as_slice),
+            extra_skills.get(&key).map_or(&[][..], Vec::as_slice),
+            productions.get(&key).map_or(&[][..], Vec::as_slice),
+            death_summons_on_death.get(&key).copied(),
+            &mut pending,
+        );
+        if let Some(surf) = surfacing_productions.get(&key) {
+            collect_death_summon_keys_from_loadout(&surf.child, &mut pending);
+        }
+    }
+    for (&(power_team, _), loadout) in support_power_loadouts {
+        if power_team == parent_team {
+            collect_death_summon_keys_from_loadout(loadout, &mut pending);
+        }
+    }
+
+    let mut templates = BTreeMap::new();
+    while let Some((unit_type_id, level)) = pending.pop() {
+        if templates.contains_key(&(team, unit_type_id, level)) {
+            continue;
+        }
+        let Some(rules) = units.by_type_id(unit_type_id) else {
+            refused.push(format!(
+                "side {name} death-summons unknown unit {unit_type_id}"
+            ));
+            continue;
+        };
+        let Some(loadout) = compile_joining_loadout(
+            name,
+            &rules.type_name,
+            level,
+            0,
+            &[],
+            units,
+            side,
+            catalog,
+            refused,
+        ) else {
+            continue;
+        };
+        collect_death_summon_keys_from_loadout(&loadout, &mut pending);
+        templates.insert((team, unit_type_id, level), loadout);
+    }
+    templates
+}
+
+fn collect_production_lines(
+    productions: &[CompiledProduction],
+    parent_level: i64,
+    out: &mut Vec<(BoundProductionLine, i64)>,
+) {
+    for prod in productions {
+        let level = if prod.line.parent_level {
+            parent_level
+        } else {
+            1
+        };
+        out.push((prod.line.clone(), level));
+        collect_production_lines(&prod.child.productions, level, out);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compile_taken_loadouts(
+    sides: &[(&str, u32, &SidePlan); 2],
+    placements: &[Placement],
+    buff_triggers: &BTreeMap<(u32, i32), Vec<BoundBuffTrigger>>,
+    extra_skills: &BTreeMap<(u32, i32), Vec<crate::rules::ExtraSkillConfig>>,
+    productions: &BTreeMap<(u32, i32), Vec<CompiledProduction>>,
+    surfacing_productions: &BTreeMap<(u32, i32), CompiledProduction>,
+    death_summons_on_death: &BTreeMap<(u32, i32), BoundDeathSummon>,
+    support_power_loadouts: &BTreeMap<(u32, u32), CompiledUnitLoadout>,
+    death_summon_templates: &mut BTreeMap<(u32, u32, i64), CompiledUnitLoadout>,
+    units: &UnitConfigs,
+    catalog: &crate::SimulationCatalog,
+) -> (BTreeMap<u32, String>, ProductionProfiles) {
+    let mut refusals = BTreeMap::new();
+    for &(name, team, side) in sides {
+        let mut taken = Refusals::default();
+        for (key, loadout) in compile_death_summon_templates(
+            (name, team, side),
+            1 - team,
+            placements,
+            buff_triggers,
+            extra_skills,
+            productions,
+            surfacing_productions,
+            death_summons_on_death,
+            support_power_loadouts,
+            units,
+            catalog,
+            &mut taken,
+        ) {
+            death_summon_templates.entry(key).or_insert(loadout);
+        }
+        if let Err(error) = taken.settle() {
+            refusals.insert(team, error.to_string());
+        }
+    }
+
+    let mut pending = Vec::new();
+    for placement in placements {
+        let key = (placement.team, placement.formation_index);
+        if let Some(prods) = productions.get(&key) {
+            collect_production_lines(prods, placement.level, &mut pending);
+        }
+        if let Some(surf) = surfacing_productions.get(&key) {
+            collect_production_lines(std::slice::from_ref(surf), placement.level, &mut pending);
+        }
+    }
+    for loadout in support_power_loadouts.values() {
+        collect_production_lines(&loadout.productions, 1, &mut pending);
+    }
+    for loadout in death_summon_templates.values() {
+        collect_production_lines(&loadout.productions, loadout.level, &mut pending);
+    }
+
+    let mut profiles = ProductionProfiles::new();
+    while let Some((line, level)) = pending.pop() {
+        for &(name, team, side) in sides {
+            let key = (team, line.source_id, level);
+            if profiles.contains_key(&key) {
+                continue;
+            }
+            let mut refused = Refusals::default();
+            let compiled = compile_one_production(
+                name,
+                line.clone(),
+                level,
+                0,
+                units,
+                side,
+                catalog,
+                &mut refused,
+            );
+            let result = match (compiled, refused.settle()) {
+                (Some(prod), Ok(())) => {
+                    collect_production_lines(&prod.child.productions, level, &mut pending);
+                    Ok(prod)
+                }
+                (_, Err(error)) => Err(error.to_string()),
+                (None, Ok(())) => Err(format!(
+                    "side {name}: production source {} could not be compiled",
+                    line.source_id
+                )),
+            };
+            profiles.insert(key, result);
+        }
+    }
+
+    (refusals, profiles)
 }
 
 /// Converts a side-local placement coordinate to world space (red mirrored
@@ -1143,12 +1960,13 @@ red:
             || modified.ground_fire_stats(false) != base.ground_fire_stats(false)
     }
 
-    /// Every one of the 217 supported unit technologies (73 Phase 3, 25 Track 4B,
+    /// Every one of the 236 supported unit technologies (73 Phase 3, 25 Track 4B,
     /// 26 Track 4A, 11 Track 5A, 4 Track 5B, 15 Track 6B, 25 Track 6A, 2
-    /// Track 6A+6B, 11 Track 6C, and 25 Track 7A) compiles cleanly, modifies
-    /// derived stats, exp rate, runtime traits, reactive damage rules, squad
-    /// links, unit interceptors, shields, buffs, siege stances, extra skills,
-    /// or behaviors, and runs a deterministic combat simulation without error.
+    /// Track 6A+6B, 11 Track 6C, 25 Track 7A, and 19 Track 7B) compiles cleanly,
+    /// modifies derived stats, exp rate, runtime traits, reactive damage rules,
+    /// squad links, unit interceptors, shields, buffs, siege stances, extra
+    /// skills, production lines, death summons, rebirths, or behaviors, and runs
+    /// a deterministic combat simulation without error.
     #[test]
     #[allow(clippy::too_many_lines)]
     fn all_supported_unit_technologies_compile_and_modify_stats() {
@@ -1158,8 +1976,8 @@ red:
         let supported = catalog.modifiers.supported_technologies();
         assert_eq!(
             supported.len(),
-            217,
-            "expected 73 Phase 3 + 25 Track 4B + 26 Track 4A + 11 Track 5A + 4 Track 5B + 15 Track 6B + 25 Track 6A + 2 Track 6A+6B + 11 Track 6C + 25 Track 7A technologies"
+            236,
+            "expected 73 Phase 3 + 25 Track 4B + 26 Track 4A + 11 Track 5A + 4 Track 5B + 15 Track 6B + 25 Track 6A + 2 Track 6A+6B + 11 Track 6C + 25 Track 7A + 19 Track 7B technologies"
         );
         let high_explosive_count = supported
             .iter()
@@ -1188,6 +2006,10 @@ red:
                 mut buff_immunities,
                 mut siege_modes,
                 mut extra_skills,
+                mut production_lines,
+                mut surfacing_production,
+                mut death_summon,
+                mut rebirth,
             ) = (
                 Vec::new(),
                 ExperienceRate::default(),
@@ -1202,6 +2024,10 @@ red:
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
+                Vec::new(),
+                None,
+                None,
+                None,
             );
             catalog
                 .modifiers
@@ -1223,6 +2049,10 @@ red:
                     &mut buff_immunities,
                     &mut siege_modes,
                     &mut extra_skills,
+                    &mut production_lines,
+                    &mut surfacing_production,
+                    &mut death_summon,
+                    &mut rebirth,
                     &mut Vec::new(),
                 )
                 .unwrap_or_else(|err| panic!("{unit_slug}.{tech_slug} failed to apply: {err}"));
@@ -1244,10 +2074,14 @@ red:
                 || !buff_triggers.is_empty()
                 || !buff_immunities.is_empty()
                 || !siege_modes.is_empty()
-                || !extra_skills.is_empty();
+                || !extra_skills.is_empty()
+                || !production_lines.is_empty()
+                || surfacing_production.is_some()
+                || death_summon.is_some()
+                || rebirth.is_some();
             assert!(
                 changed,
-                "{unit_slug}.{tech_slug} did not change any derived stat, exp rate, trait, rule, link, interceptor, shield, buff, siege, extra skill, or behavior"
+                "{unit_slug}.{tech_slug} did not change any derived stat, exp rate, trait, rule, link, interceptor, shield, buff, siege, extra skill, production, death summon, rebirth, or behavior"
             );
 
             // Also verify level-2 per-level curves stay valid.
@@ -1272,6 +2106,10 @@ red:
                     &mut Vec::new(),
                     &mut Vec::new(),
                     &mut Vec::new(),
+                    &mut Vec::new(),
+                    &mut None,
+                    &mut None,
+                    &mut None,
                     &mut Vec::new(),
                 )
                 .unwrap();
@@ -1317,10 +2155,10 @@ red:
         assert!(result.steps > 0, "{unit}.{tech} produced zero steps");
     }
 
-    /// Every one of the 25 supported equipments (15 Phase 3, `anti_air_radar`,
+    /// Every one of the 28 supported equipments (15 Phase 3, `anti_air_radar`,
     /// `absorption_module`, 3 Track 5A shields/barriers, 2 Track 6B behavior
-    /// equipments, and 3 Track 6A anti-buff/photon equipments) compiles cleanly
-    /// and simulates deterministically.
+    /// equipments, 3 Track 6A anti-buff/photon equipments, and 3 Track 7B
+    /// production lines) compiles cleanly and simulates deterministically.
     #[test]
     fn all_supported_equipments_compile_modify_stats_and_simulate() {
         let catalog = crate::SimulationCatalog::test_mechabellum();
@@ -1329,15 +2167,22 @@ red:
         let supported = catalog.modifiers.supported_equipments();
         assert_eq!(
             supported.len(),
-            25,
-            "expected 15 Phase 3 + 1 Track 4B + 1 Track 4A + 3 Track 5A + 2 Track 6B + 3 Track 6A equipments"
+            28,
+            "expected 15 Phase 3 + 1 Track 4B + 1 Track 4A + 3 Track 5A + 2 Track 6B + 3 Track 6A + 3 Track 7B equipments"
         );
 
         let arclight = catalog.config.units.get("arclight").unwrap();
         let fortress = catalog.config.units.get("fortress").unwrap();
 
         for (equip_id, slug) in supported {
-            let (unit_slug, unit) = if matches!(slug, "barrier" | "regeneration_barrier") {
+            let (unit_slug, unit) = if matches!(
+                slug,
+                "barrier"
+                    | "regeneration_barrier"
+                    | "mustang_production_line"
+                    | "steel_ball_production_line"
+                    | "tank_production_line"
+            ) {
                 ("fortress", fortress)
             } else {
                 ("arclight", arclight)
@@ -1352,6 +2197,7 @@ red:
             let mut buff_triggers = Vec::new();
             let mut buff_immunities = Vec::new();
             let mut siege_modes = Vec::new();
+            let mut production_lines = Vec::new();
             catalog
                 .modifiers
                 .apply_equipments(
@@ -1370,6 +2216,7 @@ red:
                     &mut buff_triggers,
                     &mut buff_immunities,
                     &mut siege_modes,
+                    &mut production_lines,
                 )
                 .unwrap_or_else(|err| panic!("equipment {slug} failed to apply: {err}"));
             let modified = Stats::corrected(unit, 1, &corrections)
@@ -1387,7 +2234,8 @@ red:
                 || !carried_shields.is_empty()
                 || !buff_triggers.is_empty()
                 || !buff_immunities.is_empty()
-                || !siege_modes.is_empty();
+                || !siege_modes.is_empty()
+                || !production_lines.is_empty();
             assert_eq!(
                 changed,
                 slug != "deployment_module",
@@ -1410,7 +2258,7 @@ red:
         }
     }
 
-    /// Deferred features fail closed cleanly before combat starts.
+    /// Deferred Phase 8 features fail closed cleanly before combat starts.
     #[test]
     #[allow(clippy::too_many_lines)]
     fn deferred_features_fail_closed() {
@@ -1419,13 +2267,6 @@ red:
         );
         let cases = [
             (
-                "support_power",
-                LAYOUT.replace(
-                    "blue:\n  units:",
-                    "blue:\n  battle_skills: [{name: rhino_assault, positions: [{x: 0, y: -100}]}]\n  units:",
-                ),
-            ),
-            (
                 "waypoint_power",
                 LAYOUT.replace(
                     "blue:\n  units:",
@@ -1433,31 +2274,38 @@ red:
                 ),
             ),
             (
-                "deferred_summon_tech",
+                "deferred_melee_mode",
                 LAYOUT.replace(
                     "units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]",
-                    "techs: {fortress: [fang_production]}\n  units: [{name: fortress, index: 0, position: {x: 0, y: -70}}]",
+                    "techs: {centurion: [melee_mode]}\n  units: [{name: centurion, index: 0, position: {x: 5, y: -65}}]",
                 ),
             ),
             (
-                "extra_skill_slot_tech",
+                "deferred_subterranean_blitz",
                 LAYOUT.replace(
                     "units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]",
-                    "techs: {abyss: [dark_companion]}\n  units: [{name: abyss, index: 0, position: {x: 5, y: -145}}]",
+                    "techs: {crawler: [subterranean_blitz]}\n  units: [{name: crawler, index: 0, position: {x: 0, y: -50}}]",
                 ),
             ),
             (
-                "deferred_equipment_tank_production_line",
+                "deferred_stealth_cloak",
                 LAYOUT.replace(
-                    "{name: marksman, index: 0, position: {x: 0, y: -50}}",
-                    "{name: fortress, index: 0, position: {x: 0, y: -70}, equipments: [tank_production_line]}",
+                    "units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]",
+                    "techs: {phantom_ray: [stealth_cloak]}\n  units: [{name: phantom_ray, index: 0, position: {x: 0, y: -50}}]",
                 ),
             ),
             (
-                "deferred_equipment_production_line",
+                "deferred_aerial_mode",
                 LAYOUT.replace(
-                    "{name: marksman, index: 0, position: {x: 0, y: -50}}",
-                    "{name: fortress, index: 0, position: {x: 0, y: -70}, equipments: [mustang_production_line]}",
+                    "units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]",
+                    "techs: {void_eye: [aerial_mode]}\n  units: [{name: void_eye, index: 0, position: {x: 0, y: -50}}]",
+                ),
+            ),
+            (
+                "deferred_land_cruiser",
+                LAYOUT.replace(
+                    "units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]",
+                    "techs: {wraith: [land_cruiser]}\n  units: [{name: wraith, index: 0, position: {x: 5, y: -65}}]",
                 ),
             ),
         ];

@@ -196,7 +196,31 @@
     },
     "phoenix_production": {
       "supply": 500,
-      "deferred": true
+      "effects": [
+        {
+          "type": "production",
+          "trigger": "periodic",
+          "spec": {
+            "unit": "phoenix",
+            "level": "parent",
+            "max_batch": 6,
+            "max_alive": 100,
+            "per_time": 1,
+            "appear": "produced",
+            "start_time": 1,
+            "interval": 17.2,
+            "produce_time": 1,
+            "frame": "parent",
+            "offsets": [
+              {
+                "x": 0,
+                "z": 0
+              }
+            ],
+            "inherit_technology": true
+          }
+        }
+      ]
     },
     "photon_coating": {
       "supply": 200,
@@ -226,11 +250,59 @@
     },
     "sledgehammer_production": {
       "supply": 400,
-      "deferred": true
+      "effects": [
+        {
+          "type": "production",
+          "trigger": "periodic",
+          "spec": {
+            "unit": "sledgehammer",
+            "level": "parent",
+            "max_batch": 14,
+            "max_alive": 100,
+            "per_time": 1,
+            "appear": "emerge_from_owner",
+            "start_time": 2,
+            "interval": 6.6,
+            "produce_time": 1,
+            "frame": "parent",
+            "offsets": [
+              {
+                "x": 0,
+                "z": 40
+              }
+            ],
+            "inherit_technology": true
+          }
+        }
+      ]
     },
     "steel_ball_production": {
       "supply": 450,
-      "deferred": true
+      "effects": [
+        {
+          "type": "production",
+          "trigger": "periodic",
+          "spec": {
+            "unit": "steel_ball",
+            "level": "parent",
+            "max_batch": 10,
+            "max_alive": 100,
+            "per_time": 1,
+            "appear": "emerge_from_owner",
+            "start_time": 2,
+            "interval": 9.7,
+            "produce_time": 1,
+            "frame": "parent",
+            "offsets": [
+              {
+                "x": 0,
+                "z": 40
+              }
+            ],
+            "inherit_technology": true
+          }
+        }
+      ]
     }
   }
 }

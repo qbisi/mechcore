@@ -66,6 +66,7 @@ pub(in crate::fight) enum SkillKind {
     Sweep,
     Around,
     Suicide,
+    Support,
 }
 
 impl SkillKind {
@@ -78,6 +79,7 @@ impl SkillKind {
             AttackPath::Sweep { .. } => Self::Sweep,
             AttackPath::Around { .. } => Self::Around,
             AttackPath::Suicide { .. } => Self::Suicide,
+            AttackPath::GateProduction(_) => Self::Support,
             AttackPath::Unsupported { .. } => {
                 unreachable!("deferred attack path rejected during layout compilation")
             }
@@ -114,7 +116,8 @@ impl Performer {
             | SkillKind::ControlBeam
             | SkillKind::Sweep
             | SkillKind::Around
-            | SkillKind::Suicide => Self::Normal,
+            | SkillKind::Suicide
+            | SkillKind::Support => Self::Normal,
         }
     }
 
@@ -133,6 +136,15 @@ impl Performer {
             self,
             Self::Projectile { .. } | Self::RestartProjectile { .. }
         ) && !self.done()
+    }
+
+    /// Whether no queued burst projectiles remain (true for `RestartProjectile`,
+    /// which lets between-blow attackability checks run before restarting).
+    pub(in crate::fight) fn pending_empty(&self) -> bool {
+        match self {
+            Self::Projectile { pending, .. } => pending.is_empty(),
+            Self::Normal | Self::RestartProjectile { .. } | Self::Sweep(_) => true,
+        }
     }
 
     pub(in crate::fight) fn restart_burst(&mut self) {
@@ -468,6 +480,24 @@ impl SkillManager {
     /// (for example during burrowing or surfacing transitions).
     pub(in crate::fight) fn pause_attack_intervals(&mut self) {
         self.hold_attack_clocks();
+    }
+
+    /// Sets every skill clock ready to fire immediately at `step` (used when a
+    /// unit revives via rebirth).
+    pub(in crate::fight) fn ready_attack_clocks(&mut self, step: u64) {
+        let now = i64::try_from(step).unwrap_or(i64::MAX);
+        for skill in std::iter::once(&mut self.main).chain(self.extras.iter_mut()) {
+            skill.attack_time_anchor =
+                now - i64::try_from(skill.current_attack_interval).unwrap_or(i64::MAX);
+            skill.attack_time_step = now;
+            skill.next_attack_step = step;
+            for sibling in skill.siblings_mut() {
+                sibling.attack_time_anchor =
+                    now - i64::try_from(sibling.current_attack_interval).unwrap_or(i64::MAX);
+                sibling.attack_time_step = now;
+                sibling.next_attack_step = step;
+            }
+        }
     }
 
     /// Number of flat skill slots owned by the main skill (1, or group size).
@@ -1492,7 +1522,7 @@ impl Simulation {
             )
             && let Some(update) = update
         {
-            self.start_standalone_core(actor_id, step, false, update.prepare_finished);
+            self.start_standalone_core(actor_id, step, false, update.prepare_finished)?;
             if self.actors[&actor_id]
                 .skills
                 .main
@@ -1792,7 +1822,7 @@ impl Simulation {
         {
             self.skill_mut(skill_ref).performer = Performer::Normal;
         }
-        if let Flow::Done = self.exit_fight_when_over(skill_ref) {
+        if let Flow::Done = self.exit_fight_when_over(skill_ref)? {
             return Ok(None);
         }
         if matches!(self.skill(skill_ref).state, SkillState::Lock) {
@@ -1894,7 +1924,7 @@ impl Simulation {
         entered_attack: bool,
         in_attack_angle: bool,
         prepare_finished: bool,
-    ) {
+    ) -> Result<()> {
         let attack = self
             .skill_attack_rules(skill_ref)
             .expect("skill owner identity is stable");
@@ -1939,10 +1969,14 @@ impl Simulation {
                 .draw_attack_interval(skill_ref)
                 .expect("every skill owner's team owns one attack random stream");
             let timing = fitted_attack_timing(attack_point_steps, backswing_steps, interval);
+            if let FightActorRef::Unit(actor_id) = skill_ref.owner {
+                self.on_behaviors_slot_attack_started(actor_id, skill_ref.slot)?;
+            }
             self.skill_mut(skill_ref)
                 .schedule_blow(step, interval, timing, target);
             self.set_fire_turns_mark(skill_ref);
         }
+        Ok(())
     }
 
     /// Runs opening state checks: cooling countdown, prepare attackability, and
@@ -1993,9 +2027,9 @@ impl Simulation {
     }
 
     /// Pauses skills once battle end is decided, clearing any active lock and performer.
-    fn exit_fight_when_over(&mut self, skill_ref: SkillRef) -> Flow {
+    fn exit_fight_when_over(&mut self, skill_ref: SkillRef) -> Result<Flow> {
         if self.ending.stop_step.is_none() {
-            return Flow::Next;
+            return Ok(Flow::Next);
         }
         // Burrowed units continue updating their main skill until final exit.
         if let (FightActorRef::Unit(actor_id), SkillSlot::Main) = (skill_ref.owner, skill_ref.slot)
@@ -2004,7 +2038,7 @@ impl Simulation {
                 .as_ref()
                 .is_some_and(|underground| underground.below)
         {
-            return Flow::Next;
+            return Ok(Flow::Next);
         }
         if self.skill(skill_ref).lock_target.is_some() {
             let clear_velocity = self.ending.terminal_drain_pending;
@@ -2013,20 +2047,22 @@ impl Simulation {
             skill.enter(SkillState::Idle { ready_step: None });
             skill.performer.stop();
             skill.total_attack_count = 0;
-            if let FightActorRef::Unit(actor_id) = skill_ref.owner
-                && let Some(actor) = self.actors.get_mut(&actor_id)
-                && actor.skills.motion_attacker == skill_ref.slot
-            {
-                if clear_velocity {
-                    actor.motion.current_velocity_x_q32 = 0;
-                    actor.motion.current_velocity_z_q32 = 0;
+            if let FightActorRef::Unit(actor_id) = skill_ref.owner {
+                self.on_behaviors_slot_reset(actor_id, skill_ref.slot)?;
+                if let Some(actor) = self.actors.get_mut(&actor_id)
+                    && actor.skills.motion_attacker == skill_ref.slot
+                {
+                    if clear_velocity {
+                        actor.motion.current_velocity_x_q32 = 0;
+                        actor.motion.current_velocity_z_q32 = 0;
+                    }
+                    let entered_idle = actor.motion.state != MotionState::Idle;
+                    actor.lose_target_motion(entered_idle);
+                    actor.skills.motion_attacker = SkillSlot::Main;
                 }
-                let entered_idle = actor.motion.state != MotionState::Idle;
-                actor.lose_target_motion(entered_idle);
-                actor.skills.motion_attacker = SkillSlot::Main;
             }
         }
-        Flow::Done
+        Ok(Flow::Done)
     }
 
     /// Ends an attack when its non-quick-switching target dies between blows.
@@ -2041,7 +2077,8 @@ impl Simulation {
             .expect("skill owner identity is stable")
             .quick_switch_target;
         let skill = self.skill(skill_ref);
-        let dead_target = !quick_switch_target
+        let dead_target = skill.kind != SkillKind::Support
+            && !quick_switch_target
             && skill.phase() == FightSkillPhase::Attack
             && skill.backswing_finish_step().is_none()
             && !skill.performer.sweeping()
@@ -2109,10 +2146,14 @@ impl Simulation {
         Ok(())
     }
 
-    /// Whether an opposing side still has an active or same-tick-fallen unit.
+    /// Whether an opposing side still has an active, rebirthing, or
+    /// same-tick-fallen unit.
     pub(in crate::fight) fn enemy_left(&self, team: u32) -> bool {
         self.actors.values().any(|actor| {
-            actor.placement.team != team && (actor.alive() || actor.target_query_alive)
+            actor.placement.team != team
+                && (actor.alive()
+                    || self.is_rebirthing(actor.placement.unit_id)
+                    || actor.target_query_alive)
         })
     }
 

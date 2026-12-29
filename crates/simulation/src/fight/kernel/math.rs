@@ -510,7 +510,7 @@ pub(in crate::fight) fn scale(vector: Vector, factor: i64) -> Vector {
 }
 
 /// Squared magnitude in Q32.32: `(y^2 + x^2) + z^2`.
-fn square_magnitude(vector: Vector) -> i64 {
+pub(in crate::fight) fn square_magnitude(vector: Vector) -> i64 {
     q32_raw_mul(vector.1, vector.1)
         .wrapping_add(q32_raw_mul(vector.0, vector.0))
         .wrapping_add(q32_raw_mul(vector.2, vector.2))

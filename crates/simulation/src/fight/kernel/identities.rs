@@ -117,6 +117,31 @@ impl Simulation {
         ids.sort_by_key(|entry| entry.members.iter().min().copied());
     }
 
+    pub(in crate::fight) fn record_joiner(
+        &mut self,
+        actor: &Actor,
+        origin: UnitOrigin,
+    ) -> ObjectRef {
+        self.manifest.units.push(UnitIdentity {
+            // A delayed air drop can die as it lands; retain its original
+            // maximum only until the first live snapshot that holds the unit.
+            initial_max_life: matches!(origin, UnitOrigin::Summon { .. })
+                .then(|| i32::try_from(actor.stats.max_life()).expect("unit max life fits i32")),
+            unit_id: actor.placement.unit_id,
+            original_team_id: actor.placement.team,
+            level: u32::try_from(actor.placement.level).expect("positive unit level"),
+            unit_type_id: actor.rules.unit_type_id,
+            origin,
+        });
+        match origin {
+            UnitOrigin::Produced { parent_unit_id, .. } => {
+                ObjectRef::new(ObjectKind::Unit, parent_unit_id)
+            }
+            UnitOrigin::Summon { skill_id } => ObjectRef::new(ObjectKind::BattleSkill, skill_id),
+            UnitOrigin::Deployed { .. } => unreachable!("deployment creates no dynamic unit"),
+        }
+    }
+
     pub(in crate::fight) fn identities(
         &self,
         numbering: &UnitNumbering,
@@ -124,6 +149,9 @@ impl Simulation {
         let mut manifest = self.manifest.clone();
         for unit in &mut manifest.units {
             unit.unit_id = numbering.unit(unit.unit_id);
+            if let UnitOrigin::Produced { parent_unit_id, .. } = &mut unit.origin {
+                *parent_unit_id = numbering.unit(*parent_unit_id);
+            }
         }
         manifest.units.sort_by_key(|unit| unit.unit_id);
         for shield in &mut manifest.shields {
@@ -138,6 +166,27 @@ impl Simulation {
             }
         }
         manifest.shields.sort_by_key(|shield| shield.shield_id);
+        for terrain in &mut manifest.terrains {
+            match &mut terrain.origin {
+                mechcore_mcfr::TerrainOrigin::Unit { owner } if owner.kind == ObjectKind::Unit => {
+                    owner.id = numbering.unit(owner.id);
+                }
+                mechcore_mcfr::TerrainOrigin::IgnitedOil {
+                    ignited_by,
+                    oil_origin,
+                } => {
+                    if let mechcore_mcfr::OilOrigin::Unit { owner } = oil_origin
+                        && owner.kind == ObjectKind::Unit
+                    {
+                        owner.id = numbering.unit(owner.id);
+                    }
+                    if ignited_by.kind == ObjectKind::Unit {
+                        ignited_by.id = numbering.unit(ignited_by.id);
+                    }
+                }
+                _ => {}
+            }
+        }
         manifest
     }
 }

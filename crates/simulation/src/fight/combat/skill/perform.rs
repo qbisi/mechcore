@@ -152,6 +152,7 @@ impl Simulation {
             SkillKind::Suicide => {
                 self.self_destruct_cast(skill_ref, events)?;
             }
+            SkillKind::Support => {}
         }
         self.finish_attacking(skill_ref);
         Ok(false)
@@ -849,13 +850,68 @@ impl Simulation {
         )
     }
 
+    fn release_targetless(
+        &mut self,
+        skill_ref: SkillRef,
+        pending: PendingProjectileRelease,
+        events: &mut Vec<Event>,
+    ) -> Result<()> {
+        self.release_projectile_to(
+            skill_ref,
+            pending.target_kind,
+            pending.target,
+            (
+                pending.target_x_q32,
+                pending.target_y_q32,
+                pending.target_z_q32,
+            ),
+            0,
+            pending.skill_slot,
+            pending.weapon_index,
+            events,
+        )?;
+        let projectile = self
+            .projectiles
+            .last_mut()
+            .expect("a projectile was just released");
+        projectile.targetless = true;
+        projectile.target_reach = Reach::Targets(crate::rules::AttackTargets {
+            ground: true,
+            air: true,
+        });
+        projectile.lock_target = false;
+        let released = projectile.object_ref();
+        if let Some(event) = events.iter_mut().rev().find(|event| {
+            event.subject == Some(released)
+                && matches!(event.payload, EventPayload::ProjectileReleased { .. })
+        }) {
+            event.target = None;
+        }
+        if let (FightActorRef::Unit(unit_id), SkillSlot::Main) = (skill_ref.owner, skill_ref.slot) {
+            self.on_siege_unit_attacked(unit_id);
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_lines)]
     pub(in crate::fight) fn release_pending_projectile(
         &mut self,
         skill_ref: SkillRef,
         pending: PendingProjectileRelease,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        let pending = self.allocate_evenly(skill_ref, pending)?;
+        let mut pending = self.allocate_evenly(skill_ref, pending)?;
+        if pending.targetless {
+            // Fall back to the skill's attack target or lock without an alive check.
+            let skill = self.skill(skill_ref);
+            if let Some(target) = skill.attack_target().or(skill.lock_target) {
+                pending.target_kind = target.kind();
+                pending.target = target.id();
+                pending.targetless = false;
+            } else {
+                return self.release_targetless(skill_ref, pending, events);
+            }
+        }
         let target = match pending.target_kind {
             ObjectKind::Unit => Some(FightActorRef::Unit(pending.target)),
             ObjectKind::Building => Some(FightActorRef::Building(pending.target)),
@@ -903,6 +959,11 @@ impl Simulation {
                 }
                 projectile.climb_to_q32 =
                     climb_q32.map(|climb_q32| projectile.y_q32.saturating_add(climb_q32));
+                if let (FightActorRef::Unit(unit_id), SkillSlot::Main) =
+                    (skill_ref.owner, skill_ref.slot)
+                {
+                    self.on_siege_unit_attacked(unit_id);
+                }
                 Ok(())
             }
             ObjectKind::Building => {
@@ -938,6 +999,11 @@ impl Simulation {
                 }
                 projectile.climb_to_q32 =
                     climb_q32.map(|climb_q32| projectile.y_q32.saturating_add(climb_q32));
+                if let (FightActorRef::Unit(unit_id), SkillSlot::Main) =
+                    (skill_ref.owner, skill_ref.slot)
+                {
+                    self.on_siege_unit_attacked(unit_id);
+                }
                 Ok(())
             }
             ObjectKind::Projectile

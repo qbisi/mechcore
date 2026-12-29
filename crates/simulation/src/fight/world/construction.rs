@@ -197,7 +197,11 @@ impl Simulation {
         else {
             return Ok(());
         };
-        if !self.target_in_attack_range(skill_ref, target) {
+        // Standard and area skills require the target to be in attack range;
+        // support skills only require a living lock target.
+        if self.skill(skill_ref).kind != SkillKind::Support
+            && !self.target_in_attack_range(skill_ref, target)
+        {
             return Ok(());
         }
         // Idle skills must pass their start-attack precondition before entering attack.
@@ -217,7 +221,7 @@ impl Simulation {
             entered_attack,
             in_attack_angle,
             update.prepare_finished,
-        );
+        )?;
         if self
             .skill(skill_ref)
             .pending()

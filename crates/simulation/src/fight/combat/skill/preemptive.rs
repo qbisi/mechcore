@@ -61,19 +61,22 @@ pub(super) fn unlock(skill: &mut Skill) {
 
 impl Simulation {
     /// Checks start preconditions for a skill (FSM-gated `on_slot_start_check`,
-    /// `SkillKind::Around` enemy-count gate, or any fast-path
-    /// `transient_preemptive` slot); other skills pass unconditionally.
+    /// `SkillKind::Support` production gate, `SkillKind::Around` enemy-count
+    /// gate, or any fast-path `transient_preemptive` slot); other skills pass
+    /// unconditionally.
     pub(in crate::fight) fn may_start_attack(&mut self, skill_ref: SkillRef) -> Result<bool> {
         if self.behaviors_slot_has_start_check(skill_ref) {
             return self.on_behaviors_slot_start_check(skill_ref);
         }
-        if self.skill(skill_ref).kind == SkillKind::Around {
-            return Ok(self.around_may_start(skill_ref));
+        match (self.skill(skill_ref).kind, skill_ref.owner) {
+            (SkillKind::Support, FightActorRef::Unit(actor_id)) => {
+                Ok(self.support_gate(actor_id, skill_ref.slot))
+            }
+            (SkillKind::Support, FightActorRef::Building(_)) => Ok(false),
+            (SkillKind::Around, _) => Ok(self.around_may_start(skill_ref)),
+            _ if self.takes_main_place(skill_ref) => Ok(self.preemptive_may_start(skill_ref)),
+            _ => Ok(true),
         }
-        if self.takes_main_place(skill_ref) {
-            return Ok(self.preemptive_may_start(skill_ref));
-        }
-        Ok(true)
     }
 
     /// Returns whether `skill_ref` currently holds the unit's main-slot

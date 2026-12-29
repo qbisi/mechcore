@@ -129,7 +129,7 @@ impl StructureConfigs {
                         "structure {slug:?} skill slot {slot_id:?} is missing an inline skill"
                     ))
                 })?;
-                let attack = attack_config_from_slot_and_skill(doc, slug, slot, inline)?;
+                let attack = attack_config_from_slot_and_skill(doc, slug, None, slot, inline)?;
                 attack.validate()?;
                 Some((slot_id.clone(), attack))
             } else {

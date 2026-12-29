@@ -18,7 +18,7 @@
 
 use std::collections::BTreeMap;
 
-use mechcore_mcfr::{MotionState, Visibility};
+use mechcore_mcfr::MotionState;
 
 use crate::{
     Result,
@@ -29,7 +29,6 @@ use crate::{
 use super::{
     ActorMap, FightActorRef, NATIVE_LOGIC_DELTA_Q32, Simulation, SkillRef,
     math::{fpoint_greater_or_equal, space_to_q32},
-    search::target_edge_distance_q32,
 };
 
 /// Overlay source tag written by active stationary siege stances.
@@ -232,6 +231,30 @@ impl Simulation {
         self.refresh_unit_life_data(unit_id)
     }
 
+    /// Registers and activates a siege stance for a mid-battle joining summoned unit.
+    pub(in crate::fight) fn join_siege_unit(
+        &mut self,
+        unit_id: u64,
+        specs: &[BoundSiegeMode],
+    ) -> Result<()> {
+        if specs.is_empty() {
+            return Ok(());
+        }
+        if specs.len() > 1 {
+            return Err(crate::Error::new(
+                "a unit cannot declare multiple siege_mode effects",
+            ));
+        }
+        self.siege.units.insert(
+            unit_id,
+            SiegeInstance {
+                spec: specs[0],
+                phase: SiegePhase::WaitingArrival,
+            },
+        );
+        self.on_siege_unit_arrived(unit_id)
+    }
+
     /// Activates siege stance on an arriving flank-travelling unit (its
     /// arrival-tick entrenched check runs immediately afterwards in
     /// `step_all_siege_entrenched`).
@@ -264,6 +287,25 @@ impl Simulation {
         actor.motion.next_target_x_q32 = actor.x_q32;
         actor.motion.next_target_z_q32 = actor.z_q32;
         actor.motion.next_speed_q32 = 0;
+        Ok(())
+    }
+
+    /// Re-entrenches a reborn unit that owns a siege stance, resetting its
+    /// phase from `Done` back to `WaitingArrival` and restoring full entrenched
+    /// life after overlays apply.
+    pub(in crate::fight) fn on_siege_unit_reborn(&mut self, unit_id: u64) -> Result<()> {
+        let Some(inst) = self.siege.units.get_mut(&unit_id) else {
+            return Ok(());
+        };
+        inst.phase = SiegePhase::WaitingArrival;
+        self.on_siege_unit_arrived(unit_id)?;
+        if matches!(
+            self.siege.units.get(&unit_id).map(|i| i.phase),
+            Some(SiegePhase::Entrenched { .. })
+        ) {
+            let actor = self.actors.get_mut(&unit_id).expect("siege unit exists");
+            actor.life = actor.stats.max_life();
+        }
         Ok(())
     }
 
@@ -400,38 +442,24 @@ impl Simulation {
         Ok(())
     }
 
-    /// Returns whether any living, non-stealth enemy **unit** (constructions
-    /// excluded) matching this unit's main-skill target domains stands within
-    /// effective main attack range.
+    /// Returns whether any visible enemy unit or crystal (towers and
+    /// interceptors, excluding fortification constructions) matching this unit's
+    /// main-skill target domains stands within main effective attack range.
     fn siege_enemy_unit_in_range(&self, unit_id: u64) -> bool {
-        let actor = &self.actors[&unit_id];
-        let skill_ref = SkillRef::main(FightActorRef::Unit(unit_id));
-        let Some(targets) = self.skill_targets(skill_ref) else {
+        let Some(attacker) = self.skill_attacker(SkillRef::main(FightActorRef::Unit(unit_id)))
+        else {
             return false;
         };
-        let min_range_q32 = space_to_q32(self.main_min_range(unit_id));
-        let radius = actor.rules.collision_radius();
-        let (x_q32, z_q32) = (actor.x_q32, actor.z_q32);
-        let team = actor.placement.team;
-        self.actors.values().any(|other| {
-            if !other.alive()
-                || other.placement.team == team
-                || other.visibility == Visibility::Stealth
-                || other.visibility == Visibility::Hide
-                || !targets.accepts(other.domain)
-            {
-                return false;
-            }
-            let max_range_q32 = space_to_q32(actor.stats.attack_range_against(other.domain));
-            let edge_dist_q32 = target_edge_distance_q32(
-                x_q32,
-                z_q32,
-                radius,
-                other.x_q32,
-                other.z_q32,
-                other.rules.collision_radius(),
-            );
-            edge_dist_q32 >= min_range_q32 && edge_dist_q32 <= max_range_q32
+        let enemies = self.range_targets(
+            attacker.team,
+            (attacker.x_q32, attacker.z_q32),
+            space_to_q32(attacker.radius),
+            space_to_q32(attacker.attack_range),
+            attacker.targets,
+        );
+        enemies.into_iter().any(|candidate| match candidate {
+            FightActorRef::Building(id) => !self.constructions.blocks.contains(&id),
+            FightActorRef::Unit(_) => true,
         })
     }
 

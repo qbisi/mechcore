@@ -269,7 +269,9 @@ impl Simulation {
             .get(&lock)
             .map_or((0, 0), |actor| (actor.x_q32, actor.z_q32));
         self.on_conversion_power(actor_id, i64::from(power), events)?;
-        self.dispatch_on_be_hit_buff_triggers(lock, actor_id, events)?;
+        let can_disable_tech =
+            self.unit_slot_can_disable_tech(actor_id, 0, super::HitKind::Primary);
+        self.dispatch_on_be_hit_buff_triggers(lock, actor_id, can_disable_tech, events)?;
         self.dispatch_on_hit_buff_triggers(
             actor_id,
             team,
@@ -360,6 +362,9 @@ impl Simulation {
     /// Returns a dead converted unit to its original team and formation during
     /// end-of-tick death cleanup, stopping any skills still locked on it.
     pub(in crate::fight) fn turned_unit_died(&mut self, unit_id: u64) {
+        if self.is_summoned(unit_id) {
+            return;
+        }
         let Some(actor) = self.actors.get(&unit_id) else {
             return;
         };

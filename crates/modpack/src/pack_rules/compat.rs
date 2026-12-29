@@ -49,6 +49,8 @@ pub struct NativeIds {
     pub units: BTreeMap<String, u32>,
     #[serde(default)]
     pub technologies: BTreeMap<String, BTreeMap<String, i32>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub skill_production_sources: BTreeMap<String, BTreeMap<String, i32>>,
     #[serde(default)]
     pub structures: StructureNativeIds,
     #[serde(default)]
@@ -236,6 +238,7 @@ pub struct ResolvedIds {
     pub buffs_by_id: BTreeMap<u32, String>,
     pub technologies: BTreeMap<(String, String), i32>,
     pub technologies_by_id: BTreeMap<i32, (String, String)>,
+    pub skill_production_sources: BTreeMap<(String, String), i32>,
     pub equipments: BTreeMap<String, i32>,
     pub specialists: BTreeMap<String, i32>,
     pub facility_upgrade_officers: BTreeMap<String, i32>,
@@ -337,6 +340,52 @@ impl ResolvedIds {
                         .insert((unit_slug.clone(), tech_slug.clone()), id);
                     out.technologies_by_id
                         .insert(id, (unit_slug.clone(), tech_slug.clone()));
+                }
+            }
+        }
+
+        // Skill-gated production line source IDs (e.g. GateProduction slots).
+        // Honors explicit `native_ids.skill_production_sources`, falling back
+        // to the unlocking technology ID or a deterministic synthesized ID.
+        {
+            let mut next_synth = out
+                .technologies_by_id
+                .keys()
+                .next_back()
+                .copied()
+                .unwrap_or(0)
+                .saturating_add(1)
+                .max(1);
+            let mut used_sources: BTreeSet<i32> = out.technologies_by_id.keys().copied().collect();
+            for (unit_slug, unit) in &rules.units {
+                let native_slots = native.and_then(|n| n.skill_production_sources.get(unit_slug));
+                for (slot_id, slot) in &unit.skill_slots {
+                    let is_gate_prod = slot.skill.as_ref().is_some_and(|s| {
+                        matches!(
+                            s.delivery,
+                            crate::skills::SkillDelivery::GateProduction { .. }
+                        )
+                    });
+                    if !is_gate_prod {
+                        continue;
+                    }
+                    let id = if let Some(&pinned) = native_slots.and_then(|m| m.get(slot_id)) {
+                        pinned
+                    } else if let crate::skills::SlotUnlock::Tech { tech } = &slot.unlock
+                        && let Some(&tid) = out.technologies.get(&(unit_slug.clone(), tech.clone()))
+                    {
+                        tid
+                    } else {
+                        while used_sources.contains(&next_synth) {
+                            next_synth = next_synth.saturating_add(1);
+                        }
+                        let assigned = next_synth;
+                        next_synth = next_synth.saturating_add(1);
+                        assigned
+                    };
+                    used_sources.insert(id);
+                    out.skill_production_sources
+                        .insert((unit_slug.clone(), slot_id.clone()), id);
                 }
             }
         }
@@ -471,6 +520,15 @@ impl ResolvedIds {
     pub fn technology_id(&self, unit_slug: &str, tech_slug: &str) -> Option<i32> {
         self.technologies
             .get(&(unit_slug.to_owned(), tech_slug.to_owned()))
+            .copied()
+    }
+
+    /// Resolves a `(unit_slug, slot_id)` pair to its production-line source ID
+    /// for `gate_production` skill slots.
+    #[must_use]
+    pub fn skill_production_source_id(&self, unit_slug: &str, slot_id: &str) -> Option<i32> {
+        self.skill_production_sources
+            .get(&(unit_slug.to_owned(), slot_id.to_owned()))
             .copied()
     }
 

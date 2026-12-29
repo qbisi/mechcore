@@ -201,7 +201,7 @@
           "trigger": "on_hit",
           "skill_scope": "all_skills",
           "guard": {
-            "target_kind": "unit"
+            "target_kind": "any"
           },
           "action": {
             "kind": "percent_remaining_life",

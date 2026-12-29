@@ -3,7 +3,10 @@
   "formation": {
     "members": 1,
     "slot_size": 30,
-    "footprint": {"width": 30, "depth": 30}
+    "footprint": {
+      "width": 30,
+      "depth": 30
+    }
   },
   "domain": "ground",
   "size": "medium",
@@ -12,41 +15,140 @@
   "move_speed": 8,
   "rotate_speed": 80,
   "has_body": true,
-  "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 7, "priority": 0.5},
-  "price": {"supply": 200},
+  "rvo": {
+    "outer_radius": 10,
+    "inner_radius": 6,
+    "size": "l",
+    "collider_priority": 7,
+    "priority": 0.5
+  },
+  "price": {
+    "supply": 200
+  },
   "experience": {
-    "upgrade_exp": [1500, 3380, 5343, 6735, 7816, 8698, 9445, 10091],
-    "loot_exp": [200, 600, 1000, 1400, 1800, 2200, 2600, 3000, 3400]
+    "upgrade_exp": [
+      1500,
+      3380,
+      5343,
+      6735,
+      7816,
+      8698,
+      9445,
+      10091
+    ],
+    "loot_exp": [
+      200,
+      600,
+      1000,
+      1400,
+      1800,
+      2200,
+      2600,
+      3000,
+      3400
+    ]
   },
   "core_score": 200,
   "skill_slots": {
     "main": {
       "order": 0,
-      "scheduling": {"kind": "primary"},
+      "scheduling": {
+        "kind": "primary"
+      },
       "topology": {
         "layout": "single",
-        "indices": [0]
+        "indices": [
+          0
+        ]
       },
       "skill": {
         "targeting": {
-          "targets": {"ground": true, "air": false},
+          "targets": {
+            "ground": true,
+            "air": false
+          },
           "range": 80,
           "attack_half_angle": 15,
           "lock_target": true,
           "quick_switch_target": true
         },
         "cadence": {
-          "timing": {"interval": 0.6, "interval_offset": 0.05}
+          "timing": {
+            "interval": 0.6,
+            "interval_offset": 0.05
+          }
         },
-        "delivery": {"type": "projectile", "speed": 420},
-        "impact": {"splash_radius": 5},
+        "delivery": {
+          "type": "projectile",
+          "speed": 420
+        },
+        "impact": {
+          "splash_radius": 5
+        },
         "effects": {
           "on_hit": [
             {
               "type": "damage",
-              "amount": {"kind": "flat", "value": 496}
+              "amount": {
+                "kind": "flat",
+                "value": 496
+              }
             }
           ]
+        }
+      }
+    },
+    "spider_mine": {
+      "order": 10,
+      "unlock": {
+        "tech": "spider_mine"
+      },
+      "scheduling": {
+        "kind": "transient_preemptive",
+        "preempts": "main"
+      },
+      "topology": {
+        "layout": "single",
+        "indices": []
+      },
+      "skill": {
+        "targeting": {
+          "targets": {
+            "ground": false,
+            "air": false
+          },
+          "range": 80,
+          "attack_half_angle": 360,
+          "lock_target": false,
+          "quick_switch_target": false
+        },
+        "cadence": {
+          "timing": {
+            "prepare": 1.5
+          }
+        },
+        "delivery": {
+          "type": "gate_production",
+          "line": {
+            "unit": "spider_mine",
+            "level": "parent",
+            "max_batch": 0,
+            "max_alive": 99,
+            "per_time": 2,
+            "interval": 15,
+            "appear": 2,
+            "frame": "parent_body",
+            "offsets": [
+              {
+                "x": 20,
+                "y": 40
+              },
+              {
+                "x": -20,
+                "y": 40
+              }
+            ]
+          }
         }
       }
     }
@@ -55,45 +157,92 @@
     "anti_aircraft_ammunition": {
       "supply": 150,
       "effects": [
-        {"type": "targeting_rule", "skill_scope": "all_skills", "toggle_air_attack": true}
+        {
+          "type": "targeting_rule",
+          "skill_scope": "all_skills",
+          "toggle_air_attack": true
+        }
       ]
     },
     "armor_enhancement": {
       "supply": 100,
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.5, "armor_add": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.5,
+          "armor_add": [
+            60,
+            120,
+            180,
+            240,
+            300,
+            360,
+            420,
+            480,
+            540
+          ]
+        }
       ]
     },
     "armor_piercing_bullets": {
       "supply": 150,
-      "effects": [{"type": "stat_modifiers", "damage_rate": 0.5}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "damage_rate": 0.5
+        }
+      ]
     },
     "field_maintenance": {
       "supply": 200,
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.3},
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.3
+        },
         {
           "type": "behavior",
           "template": "auto_recovery",
-          "params": {"start_time": 0, "interval": 0.1, "life_rate": 0.0045, "underground_only": false}
+          "params": {
+            "start_time": 0,
+            "interval": 0.1,
+            "life_rate": 0.0045,
+            "underground_only": false
+          }
         }
       ]
     },
     "high_explosive_ammo": {
       "supply": 350,
-      "effects": [{"type": "stat_modifiers", "damage_rate": -0.45, "splash_range_add": 7}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "damage_rate": -0.45,
+          "splash_range_add": 7
+        }
+      ]
     },
     "mechanical_rage": {
       "supply": 400,
-      "effects": [{"type": "stat_modifiers", "move_speed_add": 4, "attack_interval_add": -0.2}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "move_speed_add": 4,
+          "attack_interval_add": -0.2
+        }
+      ]
     },
     "range_enhancement": {
       "supply": 300,
-      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": 40
+        }
+      ]
     },
     "spider_mine": {
-      "supply": 150,
-      "deferred": true
+      "supply": 150
     }
   }
 }

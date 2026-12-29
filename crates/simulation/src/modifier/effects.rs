@@ -15,11 +15,19 @@ use mechcore_modpack::{
         BuffDuration, BuffImmunityEffect, BuffSpec, BuffTargetScope, BuffTerrainSpec,
         BuffTriggerEffect, BuffTriggerKind, DamageRuleAction, DamageRuleEffect, DamageRuleGuard,
         DamageRuleTrigger, EffectCondition, EffectSkillScope, InterceptMissileEffect,
-        InterceptSpec, ModifierScope, ScalarOrByLevel, ShieldEffect, SiegeModeEffect,
-        SquadLinkEffect, SquadLinkMode, StatModifiersEffect, SweepOverrideEffect, TargetPriority,
-        TargetingRuleEffect, TerrainKind, UnitFilter, decimal_to_q32_trunc,
+        InterceptSpec, ModifierScope, ProductionAppearKind, ProductionEffect, ProductionFrameKind,
+        ProductionSpec, ProductionTrigger, RebirthEffect, RebirthFollowSpec, ScalarOrByLevel,
+        ShieldEffect, SiegeModeEffect, SquadLinkEffect, SquadLinkMode, StatModifiersEffect,
+        SweepOverrideEffect, TargetPriority, TargetingRuleEffect, TerrainKind, UnitFilter,
+        decimal_to_q32_trunc,
     },
+    skills::ProductionLevel,
 };
+
+/// Overlay source tag written by a unit production creator (`unit_life_rate`,
+/// `unit_damage_rate`) onto produced children, preserved when dead-summon
+/// team effects are cleared.
+pub(crate) const MAKE_SOURCE: &str = "SupportUnitCreator";
 
 pub(crate) use crate::rules::SPACE_UNITS_PER_METER_SCALE as METERS;
 use crate::{
@@ -531,6 +539,7 @@ pub(crate) struct BoundBehavior {
     pub(crate) source_id: i32,
     pub(crate) emp_immune: bool,
     pub(crate) level: i64,
+    pub(crate) template: Option<String>,
     pub(crate) machine: CompiledBehavior,
 }
 
@@ -1244,6 +1253,15 @@ pub(crate) struct CompiledBuffStacking {
     pub(crate) resets_on_projectile_hit: bool,
 }
 
+/// Unit summoned when a target carrying a [`CompiledBuff`] dies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BoundBuffDeathSummon {
+    /// Summons the same unit type as the buff's source unit (`"self"`).
+    SourceType,
+    /// Summons a specific unit type ID.
+    Unit(u32),
+}
+
 /// Quantized, ID-resolved runtime buff definition compiled from [`BuffSpec`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(
@@ -1274,6 +1292,7 @@ pub(crate) struct CompiledBuff {
     pub(crate) attack_range_rate_q32: i64,
     pub(crate) extra_attack_range_rate_q32: i64,
     pub(crate) stacking: Option<CompiledBuffStacking>,
+    pub(crate) on_death_summon: Option<BoundBuffDeathSummon>,
 }
 
 impl CompiledBuff {
@@ -1286,12 +1305,19 @@ impl CompiledBuff {
         let id = doc
             .buff_id(&spec.slug)
             .ok_or_else(|| format!("unknown buff slug {:?}", spec.slug))?;
-        if spec.on_death_summon.is_some() {
-            return Err(format!(
-                "buff {:?} uses on_death_summon, which is not enabled in this simulator stage",
-                spec.slug
-            ));
-        }
+        let on_death_summon = match &spec.on_death_summon {
+            None => None,
+            Some(summon) if summon.unit == "self" => Some(BoundBuffDeathSummon::SourceType),
+            Some(summon) => {
+                let unit_id = doc.ids.units.get(&summon.unit).copied().ok_or_else(|| {
+                    format!(
+                        "buff {:?} on_death_summon references unknown unit {:?}",
+                        spec.slug, summon.unit
+                    )
+                })?;
+                Some(BoundBuffDeathSummon::Unit(unit_id))
+            }
+        };
         let (permanent, duration_q32) = match spec.duration {
             BuffDuration::Permanent => (true, 0),
             BuffDuration::Seconds(secs) => (false, decimal_to_q32_trunc(secs)?),
@@ -1346,6 +1372,7 @@ impl CompiledBuff {
             attack_range_rate_q32: decimal_to_q32_trunc(spec.attack_range_rate)?,
             extra_attack_range_rate_q32: decimal_to_q32_trunc(spec.extra_attack_range_rate)?,
             stacking,
+            on_death_summon,
         })
     }
 
@@ -1399,6 +1426,7 @@ impl CompiledBuff {
             attack_range_rate_q32: b.attack_range_rate_q32,
             extra_attack_range_rate_q32: b.extra_attack_range_rate_q32,
             stacking: None,
+            on_death_summon: None,
         })
     }
 }
@@ -1746,6 +1774,369 @@ impl CompiledSiegeMode {
             duration_q32: self.duration_q32,
             animation_delay_q32: self.animation_delay_q32,
         }
+    }
+}
+
+/// Spawn placement mode for units produced by a [`BoundProductionLine`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProductionArrival {
+    /// Spawns directly at its rotated offset from the owner.
+    InPlace,
+    /// Spawns at the owner's position and moves to its offset upon joining.
+    ComesOut,
+}
+
+/// Unit-mounted production line spawning subordinate units at configured offsets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "orthogonal catalog production flags compiled once per source"
+)]
+pub(crate) struct BoundProductionLine {
+    /// Spawned unit type ID.
+    pub(crate) unit_type_id: u32,
+    /// Catalog ID of the owning equipment, technology, or gate-production skill source.
+    pub(crate) source_id: i32,
+    /// Maximum total batches produced (`0` for unbounded).
+    pub(crate) max_batch: u32,
+    /// Maximum simultaneously living units from this line (`0` for unbounded).
+    pub(crate) max_alive: u32,
+    /// Units spawned per batch.
+    pub(crate) per_time: u32,
+    /// Time between batches in Q32.32 seconds.
+    pub(crate) interval_q32: i64,
+    /// Per-unit spawn offsets `(right, forward)` in Q32.32 metres relative to owner facing.
+    pub(crate) offsets: Vec<(i64, i64)>,
+    /// Spawn appear delay in Q32.32 seconds.
+    pub(crate) appear_q32: i64,
+    /// When `true`, spawned units inherit the owner's level rather than level 1.
+    pub(crate) parent_level: bool,
+    /// When `true`, spawn offsets rotate with the owner's turret/body rather than root facing.
+    pub(crate) body_frame: bool,
+    /// Spawn placement transition mode.
+    pub(crate) arrival: ProductionArrival,
+    /// Overlay corrections applied to each spawned unit (`unit_life_rate` / `unit_damage_rate`).
+    pub(crate) make_corrections: Vec<(Channel, Entry)>,
+    /// When `true`, a support skill gates batch releases while idle/busy.
+    pub(crate) gated: bool,
+    /// Owning disableable support technology ID (`None` for equipment or surfacing lines).
+    pub(crate) technology: Option<i32>,
+    /// Whether this production line is immune to EMP technology suppression.
+    pub(crate) emp_immune: bool,
+}
+
+/// Compiled technology-driven on-death split/summon specification prior to level binding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CompiledDeathSummon {
+    pub(crate) unit_type_id: u32,
+    pub(crate) counts: ScalarOrByLevel<u32>,
+    pub(crate) parent_level: bool,
+    pub(crate) emp_immune: bool,
+}
+
+/// Level-bound technology on-death summon descriptor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BoundDeathSummon {
+    pub(crate) unit_type_id: u32,
+    pub(crate) count: u32,
+    pub(crate) level: i64,
+    pub(crate) emp_immune: bool,
+}
+
+impl CompiledDeathSummon {
+    pub(crate) fn bind(&self, level: i64) -> BoundDeathSummon {
+        let count = self
+            .counts
+            .at_level(usize::try_from(level).unwrap_or(1))
+            .unwrap_or(0);
+        BoundDeathSummon {
+            unit_type_id: self.unit_type_id,
+            count,
+            level: if self.parent_level { level } else { 1 },
+            emp_immune: self.emp_immune,
+        }
+    }
+}
+
+/// Compiled `Effect::Production` variant classified by trigger.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CompiledProduction {
+    Periodic(BoundProductionLine),
+    OnEmerge(BoundProductionLine),
+    OnDeath(CompiledDeathSummon),
+}
+
+impl CompiledProduction {
+    /// Compiles one [`ProductionEffect`] for a technology or equipment source.
+    pub(crate) fn compile(
+        effect: &ProductionEffect,
+        source_id: i32,
+        technology: Option<i32>,
+        emp_immune: bool,
+        doc: &CompiledCatalog,
+    ) -> std::result::Result<Self, String> {
+        effect.validate("production")?;
+        match effect.trigger {
+            ProductionTrigger::Periodic => {
+                let spec = effect
+                    .spec
+                    .as_ref()
+                    .ok_or_else(|| "periodic production requires `spec`".to_owned())?;
+                let line =
+                    compile_production_spec(spec, source_id, technology, emp_immune, false, doc)?;
+                Ok(Self::Periodic(line))
+            }
+            ProductionTrigger::OnEmerge => {
+                let spec = effect
+                    .spec
+                    .as_ref()
+                    .ok_or_else(|| "on_emerge production requires `spec`".to_owned())?;
+                let line = compile_production_spec(spec, source_id, None, emp_immune, true, doc)?;
+                Ok(Self::OnEmerge(line))
+            }
+            ProductionTrigger::OnDeath => {
+                let unit_slug = effect
+                    .unit
+                    .as_deref()
+                    .ok_or_else(|| "on_death production requires `unit`".to_owned())?;
+                let unit_type_id = doc.ids.units.get(unit_slug).copied().ok_or_else(|| {
+                    format!("on_death production references unknown unit {unit_slug:?}")
+                })?;
+                let counts = effect
+                    .count
+                    .clone()
+                    .ok_or_else(|| "on_death production requires `count`".to_owned())?;
+                let parent_level = match effect.level.unwrap_or(ProductionLevel::Fixed(1)) {
+                    ProductionLevel::Parent => true,
+                    ProductionLevel::Fixed(1) => false,
+                    ProductionLevel::Fixed(other) => {
+                        return Err(format!(
+                            "on_death production fixed level {other} is not supported (expected 1 or \"parent\")"
+                        ));
+                    }
+                };
+                Ok(Self::OnDeath(CompiledDeathSummon {
+                    unit_type_id,
+                    counts,
+                    parent_level,
+                    emp_immune,
+                }))
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+fn compile_production_spec(
+    spec: &ProductionSpec,
+    source_id: i32,
+    technology: Option<i32>,
+    emp_immune: bool,
+    is_on_emerge: bool,
+    doc: &CompiledCatalog,
+) -> std::result::Result<BoundProductionLine, String> {
+    let unit_type_id = doc
+        .ids
+        .units
+        .get(&spec.unit)
+        .copied()
+        .ok_or_else(|| format!("production references unknown unit {:?}", spec.unit))?;
+    let parent_level = match spec.level {
+        ProductionLevel::Parent => true,
+        ProductionLevel::Fixed(1) => false,
+        ProductionLevel::Fixed(other) => {
+            return Err(format!(
+                "production fixed level {other} is not supported (expected 1 or \"parent\")"
+            ));
+        }
+    };
+    let produce_time_q32 = spec
+        .produce_time
+        .map(decimal_to_q32_trunc)
+        .transpose()?
+        .unwrap_or(0);
+    let (appear_q32, arrival) = match spec.appear {
+        ProductionAppearKind::Immediate | ProductionAppearKind::ImmediateFx => {
+            (0, ProductionArrival::InPlace)
+        }
+        ProductionAppearKind::Transition | ProductionAppearKind::UndergroundEmerge => {
+            (Q32_ONE, ProductionArrival::InPlace)
+        }
+        ProductionAppearKind::Produced => (produce_time_q32, ProductionArrival::InPlace),
+        ProductionAppearKind::EmergeFromOwner => (produce_time_q32, ProductionArrival::ComesOut),
+    };
+    if appear_q32 > 0 && spec.offsets.is_empty() {
+        return Err("production with appear delay > 0 requires non-empty offsets".to_owned());
+    }
+    let interval_q32 = spec
+        .interval
+        .map(decimal_to_q32_trunc)
+        .transpose()?
+        .unwrap_or(0);
+    let mut offsets = Vec::with_capacity(spec.offsets.len());
+    for offset in &spec.offsets {
+        offsets.push((
+            decimal_to_q32_trunc(offset.x)?,
+            decimal_to_q32_trunc(offset.z)?,
+        ));
+    }
+    let body_frame = matches!(spec.frame, Some(ProductionFrameKind::ParentBody));
+    let mut make_corrections = Vec::new();
+    if let Some(life_rate) = spec.unit_life_rate {
+        let raw = decimal_to_q32_trunc(life_rate)?;
+        if raw != 0 {
+            let correction = if raw > 0 {
+                Correction::Rate {
+                    add: raw,
+                    reduce: 0,
+                }
+            } else {
+                Correction::Rate {
+                    add: 0,
+                    reduce: -raw,
+                }
+            };
+            make_corrections.push((
+                Channel::Unit,
+                Entry {
+                    index: Index::MaxLife,
+                    source: MAKE_SOURCE.into(),
+                    correction,
+                },
+            ));
+        }
+    }
+    if let Some(damage_rate) = spec.unit_damage_rate {
+        let raw = decimal_to_q32_trunc(damage_rate)?;
+        if raw != 0 {
+            let correction = if raw > 0 {
+                Correction::Rate {
+                    add: raw,
+                    reduce: 0,
+                }
+            } else {
+                Correction::Rate {
+                    add: 0,
+                    reduce: -raw,
+                }
+            };
+            make_corrections.push((
+                Channel::Skill,
+                Entry {
+                    index: Index::AttackDamage,
+                    source: MAKE_SOURCE.into(),
+                    correction,
+                },
+            ));
+        }
+    }
+    let _ = is_on_emerge;
+    Ok(BoundProductionLine {
+        unit_type_id,
+        source_id,
+        max_batch: spec.max_batch,
+        max_alive: spec.max_alive,
+        per_time: spec.per_time,
+        interval_q32,
+        offsets,
+        appear_q32,
+        parent_level,
+        body_frame,
+        arrival,
+        make_corrections,
+        gated: false,
+        technology,
+        emp_immune,
+    })
+}
+
+/// Quantized Q32.32 follow-ally pilot flight parameters for a [`BoundRebirth`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    clippy::struct_field_names,
+    reason = "explicit _q32 suffixes denote Q32.32 fixed-point scaling across sibling modifier structs"
+)]
+pub(crate) struct RebirthFollow {
+    pub(crate) interval_x_q32: i64,
+    pub(crate) interval_z_q32: i64,
+    pub(crate) interval_from_center_z_q32: i64,
+    pub(crate) random_offset_q32: [i64; 3],
+    pub(crate) start_offset_q32: [i64; 3],
+    pub(crate) transfer_distance_q32: i64,
+    pub(crate) transfer_speed_q32: i64,
+    pub(crate) per_r_q32: i64,
+    pub(crate) follow_rate_q32: i64,
+}
+
+impl RebirthFollow {
+    fn compile(spec: &RebirthFollowSpec) -> std::result::Result<Self, String> {
+        let q3 = |arr: [f64; 3]| -> std::result::Result<[i64; 3], String> {
+            Ok([
+                decimal_to_q32_trunc(arr[0])?,
+                decimal_to_q32_trunc(arr[1])?,
+                decimal_to_q32_trunc(arr[2])?,
+            ])
+        };
+        Ok(Self {
+            interval_x_q32: decimal_to_q32_trunc(spec.interval_x)?,
+            interval_z_q32: decimal_to_q32_trunc(spec.interval_z)?,
+            interval_from_center_z_q32: decimal_to_q32_trunc(spec.interval_from_center_z)?,
+            random_offset_q32: q3(spec.random_offset_range)?,
+            start_offset_q32: q3(spec.follow_start_offset_range)?,
+            transfer_distance_q32: decimal_to_q32_trunc(spec.transfer_distance_min)?,
+            transfer_speed_q32: decimal_to_q32_trunc(spec.speed_in_transfer)?,
+            per_r_q32: decimal_to_q32_trunc(spec.per_r)?,
+            follow_rate_q32: decimal_to_q32_trunc(spec.follow_rate)?,
+        })
+    }
+}
+
+/// Compiled delayed-rebirth technology descriptor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BoundRebirth {
+    pub(crate) cost_seconds_q32: i64,
+    pub(crate) count: i64,
+    pub(crate) rebirthing_q32: i64,
+    pub(crate) follow: Option<RebirthFollow>,
+    pub(crate) emp_immune: bool,
+}
+
+impl BoundRebirth {
+    pub(crate) fn compile(
+        effect: &RebirthEffect,
+        owner_unit_slug: &str,
+        emp_immune: bool,
+    ) -> std::result::Result<Self, String> {
+        effect.validate("rebirth")?;
+        if effect.unit != owner_unit_slug || effect.unit_count != 1 {
+            return Err(format!(
+                "rebirth on {owner_unit_slug:?} must revive 1 {owner_unit_slug:?}, got {} x {:?}",
+                effect.unit_count, effect.unit
+            ));
+        }
+        let cost_seconds_q32 = decimal_to_q32_trunc(effect.cost_time)?;
+        let cost_ticks = mechcore_modpack::fixed::q32_div(
+            cost_seconds_q32,
+            mechcore_modpack::fixed::LOGIC_DELTA_RAW,
+        ) >> 32;
+        if cost_ticks < 2 {
+            return Err(format!(
+                "rebirth on {owner_unit_slug:?} cost_time must be at least 2 logic ticks (>= 0.1s), got {}",
+                effect.cost_time
+            ));
+        }
+        let follow = effect
+            .follow
+            .as_ref()
+            .map(RebirthFollow::compile)
+            .transpose()?;
+        Ok(Self {
+            cost_seconds_q32,
+            count: i64::from(effect.count),
+            rebirthing_q32: decimal_to_q32_trunc(effect.rebirthing_time)?,
+            follow,
+            emp_immune,
+        })
     }
 }
 
