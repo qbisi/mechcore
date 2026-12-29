@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::behaviors::BehaviorTemplateSpec;
+use crate::behaviors::BehaviorTemplate;
 use crate::skills::is_valid_skill_slug;
 
 mod compat;
@@ -244,9 +244,10 @@ pub struct PackRules {
     pub facility_actions: BTreeMap<String, FacilityActionSpec>,
     #[serde(default)]
     pub facility_upgrades: BTreeMap<String, FacilityUpgradeSpec>,
-    /// Optional compile-time typed combat behavior templates (`rules/behaviors/*.json`).
+    /// Optional compile-time typed behavior templates (`rules/behaviors/*.json`),
+    /// discriminated by `"kind": "skill"` (default) vs `"kind": "movement"`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub behaviors: BTreeMap<String, BehaviorTemplateSpec>,
+    pub behaviors: BTreeMap<String, BehaviorTemplate>,
     pub maps: BTreeMap<String, MapSpec>,
     #[serde(default)]
     pub modes: BTreeMap<String, ModeRulesSpec>,
@@ -263,6 +264,29 @@ impl PackRules {
             .map_err(|error| format!("invalid ModPack v2 rules JSON: {error}"))?;
         rules.validate()?;
         Ok(rules)
+    }
+
+    /// Resolves and compiles `unit_slug`'s optional locomotion specification
+    /// against `self.behaviors` (requiring `"kind": "movement"`).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the unit references an unknown or non-movement
+    /// behavior template, passes invalid parameters, or produces an invalid
+    /// movement state machine.
+    pub fn resolve_unit_locomotion(
+        &self,
+        unit_slug: &str,
+    ) -> Result<Option<crate::behaviors::CompiledMovementMachine>, String> {
+        let Some(loco) = self
+            .units
+            .get(unit_slug)
+            .and_then(|unit| unit.locomotion.as_ref())
+        else {
+            return Ok(None);
+        };
+        loco.resolve(&format!("unit {unit_slug:?}"), &self.behaviors)
+            .map(Some)
     }
 
     /// Returns the active match mode rules (`standard_1v1` if present, else the
@@ -390,6 +414,48 @@ impl PackRules {
             validate_finite_f64("unit.collision_radius", unit.collision_radius)?;
             validate_finite_f64("unit.move_speed", unit.move_speed)?;
             validate_finite_f64("unit.rotate_speed", unit.rotate_speed)?;
+            if let Some(locomotion) = &unit.locomotion {
+                let resolved = locomotion.resolve(&format!("unit {slug:?}"), &self.behaviors)?;
+                if let Some(main_slot) = unit
+                    .skill_slots
+                    .values()
+                    .find(|s| matches!(s.scheduling, crate::skills::SlotScheduling::Primary))
+                    && let Some(targeting) = main_slot.skill.as_ref().map(|sk| &sk.targeting)
+                {
+                    #[allow(
+                        clippy::cast_possible_truncation,
+                        reason = "skill ranges are validated finite metres quantized to millimetres"
+                    )]
+                    let range_mm = (targeting.range * 1_000.0).round() as i64;
+                    #[allow(
+                        clippy::cast_possible_truncation,
+                        reason = "skill ranges are validated finite metres quantized to millimetres"
+                    )]
+                    let min_range_mm = (targeting.min_range * 1_000.0).round() as i64;
+                    if let Some(exit_range) = resolved.exit_range() {
+                        #[allow(
+                            clippy::cast_possible_truncation,
+                            reason = "exit_range is validated positive finite metres quantized to millimetres"
+                        )]
+                        let exit_range_mm = (exit_range * 1_000.0).round() as i64;
+                        if min_range_mm > 0 && exit_range_mm <= min_range_mm {
+                            return Err(format!(
+                                "unit {slug:?}.locomotion exit_range ({exit_range}) must be > positive main skill min_range ({})",
+                                targeting.min_range
+                            ));
+                        }
+                    }
+                    if unit.mech_search
+                        && main_slot.topology.layout != crate::skills::WeaponLayout::Single
+                        && range_mm.saturating_sub(1_000) <= min_range_mm
+                    {
+                        return Err(format!(
+                            "unit {slug:?} self-searching reach (range {} - 1.0) must be > main skill min_range ({})",
+                            targeting.range, targeting.min_range
+                        ));
+                    }
+                }
+            }
             for (tech_slug, tech) in &unit.technologies {
                 if !is_valid_skill_slug(tech_slug) {
                     return Err(format!(
@@ -708,8 +774,9 @@ impl PackRules {
                     return Err(e);
                 }
             }
-            Effect::Production(prod) => match prod.trigger {
-                ProductionTrigger::Periodic | ProductionTrigger::OnEmerge => {
+            Effect::Production(prod) => match &prod.trigger {
+                ProductionTrigger::Builtin(BuiltinProductionTrigger::Periodic)
+                | ProductionTrigger::MachineEvent(_) => {
                     if let Some(spec) = &prod.spec
                         && !self.units.contains_key(&spec.unit)
                     {
@@ -719,7 +786,7 @@ impl PackRules {
                         ));
                     }
                 }
-                ProductionTrigger::OnDeath => {
+                ProductionTrigger::Builtin(BuiltinProductionTrigger::OnDeath) => {
                     if let Some(unit) = prod.unit.as_deref()
                         && !self.units.contains_key(unit)
                     {

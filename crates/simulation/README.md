@@ -27,8 +27,9 @@ deterministic core kernel, and extensible combat subsystems:
   identities (`timers`, `identities`), formation deployment and initial facing
   (`deploy`), spatial quadtrees and target scoring (`search`), motion
   controllers, 4-tick RVO steering, huge-unit structure pathfinding,
-  underground state, and neutral crystal collisions/damage (`motion`, `rvo`,
-  `path_finding`, `underground`, `crystal_collide`, `crystal_damage`).
+  table-driven declarative movement state machines (`movement_ability`), and
+  neutral crystal collisions/damage (`motion`, `rvo`, `path_finding`,
+  `movement_ability`, `crystal_collide`, `crystal_damage`).
 - **L1 core combat pipeline** (`fight/combat/`): lean entity state and unified
   `Attacker` owner view (`mech`, `attacker`), skill state machines (`skill/`
   including unified `SkillManager` preemption leases in `preemptive` and
@@ -54,7 +55,7 @@ deterministic core kernel, and extensible combat subsystems:
 - **L1/L3 pluggable side-tables & declarative rules** (`fight/systems/`):
   timed/stacking buff, immunity, periodic aura, and global EMP sweep subsystem
   (`buff/{mod,emp,auras}`), proximity squad links (`squad_link`), unified unit
-  production, surfacing/death summons, and support-power arrival side-table
+  production, movement-event/death summons, and support-power arrival side-table
   (`spawner`), delayed in-place and follow-ally pilot rebirth side-table
   (`rebirth`), and minimal L3 state-machine side-table
   (`behavior/{mod,hit_history,actions,overlays}`, including stationary siege

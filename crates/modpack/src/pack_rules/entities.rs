@@ -73,13 +73,139 @@ pub struct FormationConfig {
     pub footprint: FormationFootprint,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct UndergroundConfig {
-    pub enter: f64,
-    pub exit: f64,
-    pub exit_keep: f64,
-    pub attack_range: f64,
+/// Semantic RVO avoidance channel occupied during a locomotion ability's state
+/// (orthogonal to combat [`UnitDomain`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum LocomotionRvoChannel {
+    /// Subterranean avoidance plane (`main_layer = 0`).
+    Subterranean {},
+    /// Standard ground avoidance plane (`main_layer = 1`).
+    Ground {},
+    /// Standard air avoidance plane (`main_layer = 2`).
+    Air {},
+    /// Isolated named avoidance plane deterministically mapped at catalog
+    /// compilation time to a dedicated non-conflicting RVO layer (`>= 3`).
+    Isolated { channel: String },
+}
+
+/// Visibility override applied by a movement state overlay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LocomotionVisibility {
+    Hide,
+    Disappear,
+    Stealth,
+}
+
+/// Validates that a locomotion timing or distance value fits on the exact
+/// `1/scale` kernel grid and satisfies positivity/non-negativity bounds.
+pub(crate) fn validate_locomotion_grid_value(
+    who: &str,
+    field: &str,
+    v: f64,
+    scale: f64,
+    allow_zero: bool,
+) -> Result<i64, String> {
+    let raw = decimal_to_q32_trunc(v).map_err(|e| format!("{who}.locomotion.{field}: {e}"))?;
+    let scaled = v * scale;
+    if !v.is_finite()
+        || v < 0.0
+        || (!allow_zero && v == 0.0)
+        || scaled > 9_000_000_000_000_000.0
+        || (scaled - scaled.round()).abs() > 1.0e-9
+    {
+        return Err(format!(
+            "{who}.locomotion.{field} ({v}) cannot be represented exactly on the 1/{scale} kernel grid"
+        ));
+    }
+    if !allow_zero && raw <= 0 {
+        return Err(format!("{who}.locomotion.{field} must be > 0"));
+    }
+    if raw < 0 {
+        return Err(format!("{who}.locomotion.{field} must be >= 0"));
+    }
+    Ok(raw)
+}
+
+/// Controlled declarative special locomotion specification on a [`UnitSpec`].
+///
+/// Mirrors [`crate::behaviors::BehaviorEffect`]: supports either a compile-time
+/// movement state-machine template call (`rules/behaviors/<slug>.json`, with
+/// `"kind": "movement"`) or an inline declarative movement state machine
+/// (`{"initial": ..., "states": ..., "transitions": ...}`). Both compile in
+/// one pass into identical [`crate::behaviors::CompiledMovementMachine`] IR at
+/// pack/catalog compile time.
+#[derive(Debug, Clone, PartialEq)]
+pub enum UnitLocomotionSpec {
+    /// Compile-time movement state-machine template invocation
+    /// (`{"template": "<slug>", "params": {...}}`).
+    Template(crate::behaviors::BehaviorTemplateRef),
+    /// Inline declarative movement state machine (`{"initial": ..., "states": ..., ...}`).
+    Inline(Box<crate::behaviors::MovementMachineSpec>),
+}
+
+impl Serialize for UnitLocomotionSpec {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Template(call) => call.serialize(serializer),
+            Self::Inline(spec) => spec.serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for UnitLocomotionSpec {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        let Some(obj) = value.as_object() else {
+            return Err(serde::de::Error::custom(
+                "unit locomotion must be a JSON object",
+            ));
+        };
+        if obj.contains_key("template") {
+            let call: crate::behaviors::BehaviorTemplateRef =
+                serde_json::from_value(value).map_err(serde::de::Error::custom)?;
+            Ok(Self::Template(call))
+        } else {
+            let spec: crate::behaviors::MovementMachineSpec =
+                serde_json::from_value(value).map_err(serde::de::Error::custom)?;
+            Ok(Self::Inline(Box::new(spec)))
+        }
+    }
+}
+
+impl UnitLocomotionSpec {
+    /// Compiles and validates this unit locomotion specification against the
+    /// pack's compile-time movement state-machine templates, returning the
+    /// canonical [`crate::behaviors::CompiledMovementMachine`] IR.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a referenced movement template does not exist or has
+    /// the wrong kind, template parameters do not match, or the resulting
+    /// movement state machine violates any structural, timing, or grid invariant.
+    pub fn resolve(
+        &self,
+        who: &str,
+        templates: &BTreeMap<String, crate::behaviors::BehaviorTemplate>,
+    ) -> Result<crate::behaviors::CompiledMovementMachine, String> {
+        match self {
+            Self::Inline(spec) => spec.compile(who),
+            Self::Template(call) => match templates.get(&call.template) {
+                Some(crate::behaviors::BehaviorTemplate::Movement(tpl)) => {
+                    tpl.compile_with_args(who, &call.params)
+                }
+                Some(crate::behaviors::BehaviorTemplate::Skill(_)) => Err(format!(
+                    "{who}.locomotion: behavior template {:?} has kind \"skill\" and cannot be used as unit locomotion (expected kind \"movement\")",
+                    call.template
+                )),
+                None => Err(format!(
+                    "{who}.locomotion: unknown movement behavior template {:?}",
+                    call.template
+                )),
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -209,7 +335,7 @@ pub struct UnitSpec {
     #[serde(default, skip_serializing_if = "is_false")]
     pub mech_search: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub underground: Option<UndergroundConfig>,
+    pub locomotion: Option<UnitLocomotionSpec>,
     pub rvo: RvoConfig,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price: Option<UnitPriceSpec>,

@@ -47,8 +47,8 @@ mod world;
 
 use combat::{attacker, control, damage, damage_rules, projectile, skill};
 use kernel::{
-    crystal_collide, crystal_damage, deploy, line_range, math, motion, path_finding, rvo, search,
-    timers, underground,
+    crystal_collide, crystal_damage, deploy, line_range, math, motion, movement_ability,
+    path_finding, rvo, search, timers,
 };
 pub(crate) use runtime::observe;
 use runtime::{experience, statistics};
@@ -254,10 +254,10 @@ struct Actor {
     rvo_max_speed_q32: i64,
     /// Current unit visibility (hidden units cannot be targeted).
     visibility: Visibility,
-    /// Whether skill updates are active (paused during burrow/surface transitions).
+    /// Whether skill updates are active (paused during movement-ability transitions).
     skills_active: bool,
-    /// Underground movement ability state, if present.
-    underground: Option<underground::Underground>,
+    /// Per-unit mutable runtime state for a special movement ability, if present.
+    movement_ability: Option<movement_ability::MovementAbilityState>,
     /// Deployment team ID (preserved across control-beam team conversions).
     original_team: u32,
     /// Team recorded at the most recent live snapshot, retained after death
@@ -702,8 +702,11 @@ impl Simulation {
                 rvo_team_groups.insert(unit_id, team_id);
             }
         }
-        let behaviors =
-            behavior::BehaviorSystem::enter(&actors, &layout.behaviors, &layout.domain_corrections);
+        let behaviors = behavior::BehaviorSystem::enter(
+            &actors,
+            &layout.behaviors,
+            &layout.domain_corrections,
+        )?;
         let mut super_deployment = arrival::SuperDeploymentSystem::enter(
             &mut actors,
             &layout.travel_time_rates,

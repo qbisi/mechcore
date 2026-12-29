@@ -1729,6 +1729,10 @@ pub(crate) struct BoundProductionLine {
     pub(crate) unit_type_id: u32,
     /// Catalog ID of the owning equipment, technology, or gate-production skill source.
     pub(crate) source_id: i32,
+    /// Declaration index within the owning technology/equipment `effects[]`
+    /// list (`0` for gate-production slots), disambiguating multiple production
+    /// effects under one `source_id`.
+    pub(crate) declaration_index: u16,
     /// Maximum total batches produced (`0` for unbounded).
     pub(crate) max_batch: u32,
     /// Maximum simultaneously living units from this line (`0` for unbounded).
@@ -1794,7 +1798,10 @@ impl CompiledDeathSummon {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum CompiledProduction {
     Periodic(BoundProductionLine),
-    OnEmerge(BoundProductionLine),
+    MovementEvent {
+        event: String,
+        line: BoundProductionLine,
+    },
     OnDeath(CompiledDeathSummon),
 }
 
@@ -1803,30 +1810,49 @@ impl CompiledProduction {
     pub(crate) fn compile(
         effect: &ProductionEffect,
         source_id: i32,
+        declaration_index: u16,
         technology: Option<i32>,
         emp_immune: bool,
         doc: &CompiledCatalog,
     ) -> std::result::Result<Self, String> {
+        use mechcore_modpack::pack_rules::BuiltinProductionTrigger;
+
         effect.validate("production")?;
-        match effect.trigger {
-            ProductionTrigger::Periodic => {
+        match &effect.trigger {
+            ProductionTrigger::Builtin(BuiltinProductionTrigger::Periodic) => {
                 let spec = effect
                     .spec
                     .as_ref()
                     .ok_or_else(|| "periodic production requires `spec`".to_owned())?;
-                let line =
-                    compile_production_spec(spec, source_id, technology, emp_immune, false, doc)?;
+                let line = compile_production_spec(
+                    spec,
+                    source_id,
+                    declaration_index,
+                    technology,
+                    emp_immune,
+                    doc,
+                )?;
                 Ok(Self::Periodic(line))
             }
-            ProductionTrigger::OnEmerge => {
+            ProductionTrigger::MachineEvent(ev) => {
                 let spec = effect
                     .spec
                     .as_ref()
-                    .ok_or_else(|| "on_emerge production requires `spec`".to_owned())?;
-                let line = compile_production_spec(spec, source_id, None, emp_immune, true, doc)?;
-                Ok(Self::OnEmerge(line))
+                    .ok_or_else(|| "machine-event production requires `spec`".to_owned())?;
+                let line = compile_production_spec(
+                    spec,
+                    source_id,
+                    declaration_index,
+                    None,
+                    emp_immune,
+                    doc,
+                )?;
+                Ok(Self::MovementEvent {
+                    event: ev.event.clone(),
+                    line,
+                })
             }
-            ProductionTrigger::OnDeath => {
+            ProductionTrigger::Builtin(BuiltinProductionTrigger::OnDeath) => {
                 let unit_slug = effect
                     .unit
                     .as_deref()
@@ -1862,9 +1888,9 @@ impl CompiledProduction {
 fn compile_production_spec(
     spec: &ProductionSpec,
     source_id: i32,
+    declaration_index: u16,
     technology: Option<i32>,
     emp_immune: bool,
-    is_on_emerge: bool,
     doc: &CompiledCatalog,
 ) -> std::result::Result<BoundProductionLine, String> {
     let unit_type_id = doc
@@ -1962,10 +1988,10 @@ fn compile_production_spec(
             ));
         }
     }
-    let _ = is_on_emerge;
     Ok(BoundProductionLine {
         unit_type_id,
         source_id,
+        declaration_index,
         max_batch: spec.max_batch,
         max_alive: spec.max_alive,
         per_time: spec.per_time,

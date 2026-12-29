@@ -490,9 +490,34 @@ impl SkillManager {
     }
 
     /// Shifts attack schedules forward by one tick while skills are paused
-    /// (for example during burrowing or surfacing transitions).
+    /// (for example during movement-ability transitions).
     pub(in crate::fight) fn pause_attack_intervals(&mut self) {
         self.hold_attack_clocks();
+    }
+
+    /// Suspends all skills for a movement-ability transition, stopping active
+    /// attacks and clearing locks while preserving an already-idle attack target
+    /// and respecting main-vs-extra slot cleanup differences.
+    pub(in crate::fight) fn suspend_for_movement_transition(&mut self) {
+        let was_idle = matches!(self.main.state, SkillState::Idle { .. });
+        self.main.attack_target_left = was_idle.then(|| self.main.attack_target()).flatten();
+        self.main.set_pending(None);
+        self.main.drop_lock();
+        if !was_idle {
+            self.main.enter(SkillState::Idle { ready_step: None });
+        }
+        self.main.clear_slots();
+        self.main.performer.stop();
+        for extra in &mut self.extras {
+            let extra_was_idle = matches!(extra.state, SkillState::Idle { .. });
+            extra.attack_target_left = extra_was_idle.then(|| extra.attack_target()).flatten();
+            extra.set_pending(None);
+            extra.drop_lock();
+            if !extra_was_idle {
+                extra.enter(SkillState::Idle { ready_step: None });
+            }
+            extra.performer.stop();
+        }
     }
 
     /// Sets every skill clock ready to fire immediately at `step` (used when a
@@ -1480,7 +1505,7 @@ impl Simulation {
                 .expect("actor identity is stable")
                 .skills
                 .pause_attack_intervals();
-            self.update_transition(actor_id)?;
+            self.update_transition(actor_id, events)?;
             return Ok(());
         }
         let (extras_before, extras_after) = self.extra_skills_around_main(actor_id);
@@ -1491,14 +1516,23 @@ impl Simulation {
             }
         }
         let core_lock = self.actors[&actor_id].skills.main.lock_target;
-        let motion_before = self.actors[&actor_id].motion.state;
-        let motion = &self.actors[&actor_id].motion;
-        let target_before = (
-            motion.next_target_x_q32,
-            motion.next_target_z_q32,
-            motion.next_speed_q32,
-            motion.next_max_speed_q32,
-        );
+        let (motion_before, target_before) = {
+            let motion = &mut self
+                .actors
+                .get_mut(&actor_id)
+                .expect("actor identity is stable")
+                .motion;
+            motion.behavior_motion_override = false;
+            (
+                motion.state,
+                (
+                    motion.next_target_x_q32,
+                    motion.next_target_z_q32,
+                    motion.next_speed_q32,
+                    motion.next_max_speed_q32,
+                ),
+            )
+        };
         let core_attack_state_before = matches!(
             self.actors[&actor_id].skills.main.state,
             SkillState::Attack(_)
@@ -1763,7 +1797,7 @@ impl Simulation {
 
     /// Updates unit motion after skills: steps any active movement transition
     /// or delegates to [`Simulation::update_motion`] / extra-skill motion.
-    fn step_motion(
+    pub(in crate::fight) fn step_motion(
         &mut self,
         actor_id: u64,
         step: u64,
@@ -1773,11 +1807,23 @@ impl Simulation {
         target_before: (i64, i64, i64, i64),
     ) -> Result<()> {
         let was_moving = motion_before == MotionState::Moving;
-        if let SkillSlot::Extra(_) = self.actors[&actor_id].skills.motion_attacker
+        let behavior_overrode_motion = std::mem::take(
+            &mut self
+                .actors
+                .get_mut(&actor_id)
+                .expect("actor identity is stable")
+                .motion
+                .behavior_motion_override,
+        );
+        if !behavior_overrode_motion
+            && let SkillSlot::Extra(_) = self.actors[&actor_id].skills.motion_attacker
             && self.actors[&actor_id]
                 .skills
                 .permanent_preemptive_extra()
                 .is_none_or(|p| self.actors[&actor_id].skills.extras[p].state != SkillState::Lock)
+            && self.actors[&actor_id].motion.state != MotionState::Stopped
+            && (motion_before != MotionState::Transitioning
+                || self.actors[&actor_id].motion.transition_to.is_some())
         {
             // The main skill dropping its target idles motion during its own
             // update; an extra skill that claimed motion since finds motion in
@@ -1798,7 +1844,7 @@ impl Simulation {
         // Preemptive-skill transitions resolve at the end of skill updates,
         // before motion updates.
         self.on_behaviors_preemptive_check(actor_id, events)?;
-        if let Flow::Done = self.update_transition(actor_id)? {
+        if let Flow::Done = self.update_transition(actor_id, events)? {
             // A running transition handles the entire motion update.
             return Ok(());
         }
@@ -1824,9 +1870,32 @@ impl Simulation {
             self.update_motion(actor_id, step, events, SkillUpdate::default())?;
         } else if was_moving
             && self.has_waypoint_command(actor_id)
-            && let Flow::Next = self.move_into_cooled_target(actor_id)?
+            && let Flow::Next = self.move_into_cooled_target(actor_id, events)?
         {
-            self.follow_command(actor_id)?;
+            self.follow_command(actor_id, events)?;
+        }
+        // If skill target-loss (`retarget_pending_blow`, `projectile_burst_lost_target`,
+        // or `apply_cool_motion`) idled a unit that began the tick in `Moving` while
+        // `MovementPhase::Active`, route `Moving -> Idle` through `begin_transition`
+        // here (after `update_transition`) so `Exit` runs its full duration with no
+        // same-tick double-step or mid-tick extra-skill suspension.
+        if was_moving
+            && self.actors[&actor_id].motion.state == MotionState::Idle
+            && self.actors[&actor_id].movement_ability_is_active()
+            && self.transits(actor_id, MotionState::Moving, MotionState::Idle)
+        {
+            let motion = &mut self
+                .actors
+                .get_mut(&actor_id)
+                .expect("actor identity is stable")
+                .motion;
+            (
+                motion.next_target_x_q32,
+                motion.next_target_z_q32,
+                motion.next_speed_q32,
+                motion.next_max_speed_q32,
+            ) = target_before;
+            self.begin_transition(actor_id, MotionState::Moving, MotionState::Idle, events)?;
         }
         Ok(())
     }
@@ -1965,9 +2034,16 @@ impl Simulation {
         let backswing_steps = native_time_units_to_steps(attack.backswing_time_units());
         let in_turn = self.can_fire_by_take_turns(skill_ref);
         let side_arm = self.is_side_arm(skill_ref);
+        let main_attack_suppressed = skill_ref.slot == SkillSlot::Main
+            && matches!(
+                skill_ref.owner,
+                FightActorRef::Unit(actor_id)
+                    if self.actors[&actor_id].movement_suppresses_main_attack_start()
+            );
         let skill = self.skill_mut(skill_ref);
         let mut entered_skill_phase = false;
-        if in_turn
+        if !main_attack_suppressed
+            && in_turn
             && in_attack_angle
             && skill.pending().is_none()
             && skill.backswing_finish_step().is_none()
@@ -2059,16 +2135,13 @@ impl Simulation {
     }
 
     /// Pauses skills once battle end is decided, clearing any active lock and performer.
-    fn exit_fight_when_over(&mut self, skill_ref: SkillRef) -> Result<Flow> {
+    pub(in crate::fight) fn exit_fight_when_over(&mut self, skill_ref: SkillRef) -> Result<Flow> {
         if self.ending.stop_step.is_none() {
             return Ok(Flow::Next);
         }
-        // Burrowed units continue updating their main skill until final exit.
+        // Units deferring fight-end drain keep updating their main skill until final exit.
         if let (FightActorRef::Unit(actor_id), SkillSlot::Main) = (skill_ref.owner, skill_ref.slot)
-            && self.actors[&actor_id]
-                .underground
-                .as_ref()
-                .is_some_and(|underground| underground.below)
+            && self.actors[&actor_id].movement_defers_fight_end_drain()
         {
             return Ok(Flow::Next);
         }
@@ -2083,6 +2156,7 @@ impl Simulation {
             if let FightActorRef::Unit(actor_id) = skill_ref.owner {
                 self.on_behaviors_slot_reset(actor_id, skill_ref.slot)?;
                 let has_command = self.has_waypoint_command(actor_id);
+                let mut need_vis_sync = false;
                 if let Some(actor) = self.actors.get_mut(&actor_id)
                     && actor.skills.motion_attacker == skill_ref.slot
                 {
@@ -2090,9 +2164,20 @@ impl Simulation {
                         actor.motion.current_velocity_x_q32 = 0;
                         actor.motion.current_velocity_z_q32 = 0;
                     }
+                    let was_moving = actor.motion.state == MotionState::Moving;
                     let entered_idle = actor.motion.state != MotionState::Idle;
                     actor.lose_target_motion(entered_idle, has_command);
                     actor.skills.motion_attacker = SkillSlot::Main;
+                    if was_moving
+                        && actor.motion.state == MotionState::Idle
+                        && actor.movement_ability_is_active()
+                    {
+                        actor.clear_movement_ability_on_fight_exit();
+                        need_vis_sync = true;
+                    }
+                }
+                if need_vis_sync {
+                    self.sync_actor_visibility(actor_id);
                 }
             }
         }
@@ -2143,9 +2228,7 @@ impl Simulation {
             || skill.mech_searches()
             || skill.is_grouped()
             || self.is_travelling(actor_id)
-            || actor.underground.as_ref().is_some_and(|underground| {
-                underground.state == super::underground::AbilityState::Moving
-            })
+            || actor.movement_suppresses_main_attack_start()
             || skill.idle
             || skill.phase() != FightSkillPhase::Idle
             || !matches!(skill.state, SkillState::Idle { ready_step: None })

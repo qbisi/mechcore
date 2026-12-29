@@ -53,8 +53,8 @@
 │   │   ├── specialists.json          # 专精（specialists）
 │   │   ├── powers.json               # 战场与部署阶段指挥技能（powers）
 │   │   └── facilities.json           # 设施行动（actions）与设施升级链（upgrades）
-│   ├── behaviors/                    # 可选：编译期类型化行为模板（参与 RFC 7396 合并与规则指纹）
-│   │   └── <template>.json
+│   ├── behaviors/                    # 可选：编译期类型化状态机模板（参与 RFC 7396 合并与规则指纹）
+│   │   └── <template>.json           # 技能行为模板（kind: "skill"，可省略）或运动状态机模板（kind: "movement"）
 │   ├── maps/                         # 必填：每物理地图单文件（整米晶体与可选部署区/塔覆写）
 │   │   └── <map>.json
 │   └── modes/                        # 可选（对局模式完整包必填，如 standard_1v1）

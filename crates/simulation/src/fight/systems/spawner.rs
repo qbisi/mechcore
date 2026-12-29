@@ -106,6 +106,7 @@ pub(in crate::fight) struct Creator {
     technology: Option<i32>,
     emp_immune: bool,
     source_id: Option<i32>,
+    declaration_index: u16,
 }
 
 impl Creator {
@@ -167,6 +168,7 @@ impl Creator {
             technology: None,
             emp_immune: true,
             source_id: None,
+            declaration_index: 0,
         }
     }
 
@@ -216,11 +218,12 @@ impl Creator {
             technology: line.technology,
             emp_immune: line.emp_immune,
             source_id: Some(line.source_id),
+            declaration_index: line.declaration_index,
         }
     }
 
-    /// Creates a single-update temporary creator for an `on_emerge` surfacing spawn.
-    pub(in crate::fight) fn surfacing(owner: &Actor, production: &CompiledProduction) -> Self {
+    /// Creates a single-update temporary creator for a movement-event spawn.
+    pub(in crate::fight) fn event_spawn(owner: &Actor, production: &CompiledProduction) -> Self {
         let mut creator = Self::production(owner, false, production);
         creator.finish_time_q32 = Some(-Q32_ONE);
         creator
@@ -247,9 +250,10 @@ pub(in crate::fight) struct SavedSummonEffects {
     pub(in crate::fight) emp_tech_sources: Vec<EmpTechSource>,
 }
 
-/// Surfacing (`on_emerge`) production attachment stored per unit in side-table.
+/// Movement-event-triggered production attachment stored per unit in side-table.
 #[derive(Debug, Clone)]
-struct SurfacingLineEntry {
+struct MovementEventProductionEntry {
+    event_id: crate::rules::MovementEventId,
     production: CompiledProduction,
     held: bool,
     emp_immune: bool,
@@ -276,8 +280,9 @@ pub(in crate::fight) struct SpawnerSystem {
     pub(in crate::fight) dead_effects_active: BTreeSet<u64>,
     /// Saved overlays stripped from dead summoned units (restored if reborn).
     pub(in crate::fight) cleared_summon_effects: BTreeMap<u64, SavedSummonEffects>,
-    /// Per-unit surfacing (`on_emerge`) production lines.
-    surfacing_lines: BTreeMap<u64, SurfacingLineEntry>,
+    /// Per-unit movement-event-triggered production lines (bound to provider
+    /// `MovementEventId` handles at layout compile time).
+    event_productions: BTreeMap<u64, Vec<MovementEventProductionEntry>>,
     /// Per-unit technology-driven on-death split/summon descriptors.
     dead_summons_on_death: BTreeMap<u64, BoundDeathSummon>,
     /// Precompiled level-1 loadouts for support powers keyed by `(team, unit_type_id)`.
@@ -288,8 +293,8 @@ pub(in crate::fight) struct SpawnerSystem {
     taken_summon_refusals: BTreeMap<u32, String>,
     /// Per-side production profiles for team-converted producers.
     production_profiles: ProductionProfiles,
-    /// Shared per-source spawn offset cursors.
-    position_indices: BTreeMap<i32, usize>,
+    /// Shared per-source spawn offset cursors keyed by `(source_id, declaration_index)`.
+    position_indices: BTreeMap<(i32, u16), usize>,
     /// Pending `UnitCreated` events attached around each dying unit:
     /// `(before_unit_died, after_unit_died)`.
     pub(in crate::fight) summoned_events: BTreeMap<u64, (Vec<Event>, Vec<Event>)>,
@@ -301,7 +306,8 @@ impl SpawnerSystem {
     pub(in crate::fight) fn enter(actors: &ActorMap, layout: &CompiledLayout) -> Self {
         let mut raw_lines = Vec::new();
         let mut dead_effects_active = BTreeSet::new();
-        let mut surfacing_lines = BTreeMap::new();
+        let mut event_productions: BTreeMap<u64, Vec<MovementEventProductionEntry>> =
+            BTreeMap::new();
         let mut dead_summons_on_death = BTreeMap::new();
 
         for (&unit_id, actor) in actors {
@@ -314,15 +320,16 @@ impl SpawnerSystem {
                     raw_lines.push(Creator::production(actor, actor.placement.travelling, prod));
                 }
             }
-            if let Some(surf) = layout.surfacing_productions.get(&key) {
-                surfacing_lines.insert(
-                    unit_id,
-                    SurfacingLineEntry {
-                        production: surf.clone(),
+            if let Some(ev_prods) = layout.event_productions.get(&key) {
+                let entries = event_productions.entry(unit_id).or_default();
+                for (event_id, prod) in ev_prods {
+                    entries.push(MovementEventProductionEntry {
+                        event_id: *event_id,
+                        production: prod.clone(),
                         held: true,
-                        emp_immune: surf.line.emp_immune,
-                    },
-                );
+                        emp_immune: prod.line.emp_immune,
+                    });
+                }
             }
             if let Some(&ds) = layout.death_summons_on_death.get(&key) {
                 dead_summons_on_death.insert(unit_id, ds);
@@ -352,7 +359,7 @@ impl SpawnerSystem {
             created_units: BTreeSet::new(),
             dead_effects_active,
             cleared_summon_effects: BTreeMap::new(),
-            surfacing_lines,
+            event_productions,
             dead_summons_on_death,
             support_power_loadouts: layout.support_power_loadouts.clone(),
             death_summon_templates: layout.death_summon_templates.clone(),
@@ -438,24 +445,60 @@ impl Simulation {
             .any(|appearing| appearing.actor.placement.team == team)
     }
 
-    /// Queues a temporary surfacing creator when a burrowed unit begins emerging.
-    pub(in crate::fight) fn trigger_surfacing_production(&mut self, actor_id: u64) {
-        let Some(entry) = self.spawner.surfacing_lines.get(&actor_id) else {
+    /// Queues temporary creators for all active movement-event production lines
+    /// on `actor_id` bound to `event_id` in deterministic declaration order.
+    pub(in crate::fight) fn trigger_movement_event_productions(
+        &mut self,
+        actor_id: u64,
+        event_id: crate::rules::MovementEventId,
+    ) {
+        let Some(entries) = self.spawner.event_productions.get(&actor_id) else {
             return;
         };
-        if !entry.held {
-            return;
+        let owner = &self.actors[&actor_id];
+        for entry in entries {
+            if entry.held && entry.event_id == event_id {
+                self.spawner
+                    .creators
+                    .push(Creator::event_spawn(owner, &entry.production));
+            }
         }
-        let creator = Creator::surfacing(&self.actors[&actor_id], &entry.production);
-        self.spawner.creators.push(creator);
     }
 
-    /// Toggles a unit's surfacing production line on EMP disable/enable.
-    pub(in crate::fight) fn switch_surfacing_line(&mut self, actor_id: u64, disabled: bool) {
-        if let Some(entry) = self.spawner.surfacing_lines.get_mut(&actor_id)
-            && !entry.emp_immune
-        {
-            entry.held = !disabled;
+    /// Registers a movement-event-triggered production line on `actor_id`
+    /// directly in unit tests exercising non-burrow movement providers.
+    #[cfg(test)]
+    pub(in crate::fight) fn register_movement_event_production(
+        &mut self,
+        actor_id: u64,
+        event_id: crate::rules::MovementEventId,
+        production: CompiledProduction,
+    ) {
+        let emp_immune = production.line.emp_immune;
+        self.spawner
+            .event_productions
+            .entry(actor_id)
+            .or_default()
+            .push(MovementEventProductionEntry {
+                event_id,
+                production,
+                held: true,
+                emp_immune,
+            });
+    }
+
+    /// Toggles all EMP-affected movement-event production lines on `actor_id`.
+    pub(in crate::fight) fn switch_movement_event_productions(
+        &mut self,
+        actor_id: u64,
+        disabled: bool,
+    ) {
+        if let Some(entries) = self.spawner.event_productions.get_mut(&actor_id) {
+            for entry in entries {
+                if !entry.emp_immune {
+                    entry.held = !disabled;
+                }
+            }
         }
     }
 
@@ -679,7 +722,7 @@ impl Simulation {
             let profile = self
                 .spawner
                 .production_profiles
-                .get(&(team, source, level))
+                .get(&(team, source, creator.declaration_index, level))
                 .ok_or_else(|| {
                     Error::new(format!(
                         "production source {source} has no profile for team {team} level {level}"
@@ -789,7 +832,11 @@ impl Simulation {
         let source = creator
             .source_id
             .ok_or_else(|| Error::new("position data has no source identity"))?;
-        let index = self.spawner.position_indices.entry(source).or_default();
+        let index = self
+            .spawner
+            .position_indices
+            .entry((source, creator.declaration_index))
+            .or_default();
         if *index >= creator.offsets.len() {
             *index = 0;
         }
@@ -1447,7 +1494,7 @@ mod tests {
     };
 
     use mechcore_mcfr::{EventPayload, ObjectKind, ProductionCause, Recording, UnitOrigin};
-    use mechcore_modpack::{ModPack, pack_rules};
+    use mechcore_modpack::ModPack;
 
     use crate::{Record, SimulationCatalog, SimulationOptions, fight::Simulation, layout::prepare};
 
@@ -1677,12 +1724,76 @@ red:
         let mut pack = reference_pack().clone();
         let rules = Arc::make_mut(&mut pack.rules);
         let brawler = rules.units.get_mut("brawler").unwrap();
-        brawler.underground = Some(pack_rules::UndergroundConfig {
-            enter: 0.5,
-            exit: 0.5,
-            exit_keep: 0.2,
-            attack_range: 30.0,
-        });
+        brawler.locomotion = Some(
+            serde_json::from_str(
+                r#"{
+                    "initial": "surface",
+                    "states": {
+                        "surface": {},
+                        "burrowing": {
+                            "phase": "transitioning",
+                            "overlays": [{"type": "lock_agent"}, {"type": "suspend_skills"}],
+                            "on_enter": [
+                                {"kind": "start_timer", "duration": 0.5},
+                                {"kind": "emit_event", "event": "burrow_start"}
+                            ]
+                        },
+                        "underground": {
+                            "phase": "active",
+                            "export_states": ["underground"],
+                            "overlays": [
+                                {"type": "rvo_channel", "channel": {"kind": "subterranean"}},
+                                {"type": "visibility", "visibility": "hide"},
+                                {"type": "suppress_main_attack"}
+                            ]
+                        },
+                        "emerging_hidden": {
+                            "phase": "transitioning",
+                            "overlays": [
+                                {"type": "lock_agent"},
+                                {"type": "suspend_skills"},
+                                {"type": "rvo_channel", "channel": {"kind": "subterranean"}},
+                                {"type": "visibility", "visibility": "hide"}
+                            ],
+                            "on_enter": [
+                                {"kind": "start_timer", "duration": 0.5, "milestone": 0.2},
+                                {"kind": "emit_event", "event": "emerge_start"}
+                            ]
+                        },
+                        "emerging_visible": {
+                            "phase": "transitioning",
+                            "overlays": [
+                                {"type": "lock_agent"},
+                                {"type": "suspend_skills"},
+                                {"type": "rvo_channel", "channel": {"kind": "subterranean"}}
+                            ]
+                        }
+                    },
+                    "transitions": [
+                        {"from": "surface", "on": "enter_moving", "to": "burrowing"},
+                        {"from": "burrowing", "on": "timer_complete", "actions": [{"kind": "emit_event", "event": "burrow_finish"}], "to": "underground"},
+                        {"from": "underground", "on": "leave_moving", "to": "emerging_hidden"},
+                        {"from": "emerging_hidden", "on": "timer_milestone", "to": "emerging_visible"},
+                        {"from": ["emerging_hidden", "emerging_visible"], "on": "timer_complete", "actions": [{"kind": "emit_event", "event": "emerge_finish"}], "to": "surface"},
+                        {"from": ["emerging_hidden", "emerging_visible"], "on": "death", "actions": [{"kind": "emit_event", "event": "emerge_finish"}], "to": "surface"},
+                        {"from": "burrowing", "on": "death", "to": "surface"},
+                        {"from": "underground", "on": "fight_exit", "actions": [{"kind": "keep_agent_locked"}], "to": "surface"},
+                        {"from": "surface", "on": "idle_to_attack", "mode": "pass_through", "to": "surface"}
+                    ],
+                    "exposed_actions": {
+                        "scale_transition_time": {"op": "scale_active_timer", "allowed_on_event": "emerge_start"}
+                    },
+                    "arrival": {"exit_range": 30.0, "check_lock_under_waypoint": true},
+                    "combat": {
+                        "idle_touch_radius_multiplier": 10,
+                        "reaches_hidden_non_stealth": true,
+                        "waypoint_immediate_research": true,
+                        "defer_fight_end_drain": true
+                    }
+                }"#,
+            )
+            .unwrap(),
+        );
         brawler.technologies.insert(
             "surface_spawn".to_owned(),
             serde_json::from_str(
@@ -1690,7 +1801,7 @@ red:
                     "supply": 100,
                     "effects": [{
                         "type": "production",
-                        "trigger": "on_emerge",
+                        "trigger": {"machine": "movement", "event": "emerge_start"},
                         "spec": {
                             "unit": "trooper",
                             "level": "parent",
@@ -1942,12 +2053,76 @@ red:
 
         // P1 #1: Owner dying with pending surfacing creator removes the temporary creator.
         let brawler = rules.units.get_mut("brawler").unwrap();
-        brawler.underground = Some(pack_rules::UndergroundConfig {
-            enter: 0.5,
-            exit: 0.5,
-            exit_keep: 0.2,
-            attack_range: 30.0,
-        });
+        brawler.locomotion = Some(
+            serde_json::from_str(
+                r#"{
+                    "initial": "surface",
+                    "states": {
+                        "surface": {},
+                        "burrowing": {
+                            "phase": "transitioning",
+                            "overlays": [{"type": "lock_agent"}, {"type": "suspend_skills"}],
+                            "on_enter": [
+                                {"kind": "start_timer", "duration": 0.5},
+                                {"kind": "emit_event", "event": "burrow_start"}
+                            ]
+                        },
+                        "underground": {
+                            "phase": "active",
+                            "export_states": ["underground"],
+                            "overlays": [
+                                {"type": "rvo_channel", "channel": {"kind": "subterranean"}},
+                                {"type": "visibility", "visibility": "hide"},
+                                {"type": "suppress_main_attack"}
+                            ]
+                        },
+                        "emerging_hidden": {
+                            "phase": "transitioning",
+                            "overlays": [
+                                {"type": "lock_agent"},
+                                {"type": "suspend_skills"},
+                                {"type": "rvo_channel", "channel": {"kind": "subterranean"}},
+                                {"type": "visibility", "visibility": "hide"}
+                            ],
+                            "on_enter": [
+                                {"kind": "start_timer", "duration": 0.5, "milestone": 0.2},
+                                {"kind": "emit_event", "event": "emerge_start"}
+                            ]
+                        },
+                        "emerging_visible": {
+                            "phase": "transitioning",
+                            "overlays": [
+                                {"type": "lock_agent"},
+                                {"type": "suspend_skills"},
+                                {"type": "rvo_channel", "channel": {"kind": "subterranean"}}
+                            ]
+                        }
+                    },
+                    "transitions": [
+                        {"from": "surface", "on": "enter_moving", "to": "burrowing"},
+                        {"from": "burrowing", "on": "timer_complete", "actions": [{"kind": "emit_event", "event": "burrow_finish"}], "to": "underground"},
+                        {"from": "underground", "on": "leave_moving", "to": "emerging_hidden"},
+                        {"from": "emerging_hidden", "on": "timer_milestone", "to": "emerging_visible"},
+                        {"from": ["emerging_hidden", "emerging_visible"], "on": "timer_complete", "actions": [{"kind": "emit_event", "event": "emerge_finish"}], "to": "surface"},
+                        {"from": ["emerging_hidden", "emerging_visible"], "on": "death", "actions": [{"kind": "emit_event", "event": "emerge_finish"}], "to": "surface"},
+                        {"from": "burrowing", "on": "death", "to": "surface"},
+                        {"from": "underground", "on": "fight_exit", "actions": [{"kind": "keep_agent_locked"}], "to": "surface"},
+                        {"from": "surface", "on": "idle_to_attack", "mode": "pass_through", "to": "surface"}
+                    ],
+                    "exposed_actions": {
+                        "scale_transition_time": {"op": "scale_active_timer", "allowed_on_event": "emerge_start"}
+                    },
+                    "arrival": {"exit_range": 30.0, "check_lock_under_waypoint": true},
+                    "combat": {
+                        "idle_touch_radius_multiplier": 10,
+                        "reaches_hidden_non_stealth": true,
+                        "waypoint_immediate_research": true,
+                        "defer_fight_end_drain": true
+                    }
+                }"#,
+            )
+            .unwrap(),
+        );
         brawler.technologies.insert(
             "surface_spawn".to_owned(),
             serde_json::from_str(
@@ -1955,7 +2130,7 @@ red:
                     "supply": 100,
                     "effects": [{
                         "type": "production",
-                        "trigger": "on_emerge",
+                        "trigger": {"machine": "movement", "event": "emerge_start"},
                         "spec": {
                             "unit": "trooper",
                             "level": 1,
@@ -2029,7 +2204,15 @@ red:
             .unwrap()
             .placement
             .unit_id;
-        sim_surf.trigger_surfacing_production(brawler_id);
+        let emerge_start = sim_surf.actors[&brawler_id]
+            .rules
+            .movement_ability
+            .as_deref()
+            .unwrap()
+            .exports
+            .resolve_event("emerge_start")
+            .unwrap();
+        sim_surf.trigger_movement_event_productions(brawler_id, emerge_start);
         assert!(sim_surf.spawner.has_active_summons());
         sim_surf.actors.get_mut(&brawler_id).unwrap().life = 0;
         sim_surf.drop_dead_owners_lines();

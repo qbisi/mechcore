@@ -1471,7 +1471,7 @@ mod tests {
                         ]),
                         transitions: vec![BehaviorTransitionSpec {
                             from: TransitionFrom::Single("idle".to_owned()),
-                            on: BehaviorHook::OnPreemptiveCheck,
+                            on: BehaviorHook::OnPreemptiveCheck.into(),
                             guard: None,
                             actions: vec![
                                 BehaviorActionSpec::TryPreempt {

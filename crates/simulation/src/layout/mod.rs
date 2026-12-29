@@ -98,10 +98,11 @@ pub(crate) struct CompiledProduction {
     pub(crate) child: Box<CompiledUnitLoadout>,
 }
 
-/// Per-side resolved production profiles keyed by `(team, source_id, level)` so
-/// team-converted producers resolve child loadouts on their current team.
+/// Per-side resolved production profiles keyed by
+/// `(team, source_id, declaration_index, level)` so team-converted producers
+/// resolve child loadouts on their current team without sibling-effect collisions.
 pub(crate) type ProductionProfiles =
-    BTreeMap<(u32, i32, i64), std::result::Result<CompiledProduction, String>>;
+    BTreeMap<(u32, i32, u16, i64), std::result::Result<CompiledProduction, String>>;
 
 /// Maximum recursive nesting depth for units producing units that produce units.
 const MAKES_IN_TURN: usize = 4;
@@ -176,8 +177,10 @@ pub(crate) struct CompiledLayout {
     /// Per-formation persistent unit-owned production lines (periodic techs,
     /// equipment production lines, and `gate_production` extra skills).
     pub(crate) productions: BTreeMap<(u32, i32), Vec<CompiledProduction>>,
-    /// Per-formation surfacing (`on_emerge`) production line.
-    pub(crate) surfacing_productions: BTreeMap<(u32, i32), CompiledProduction>,
+    /// Per-formation movement-event-triggered production lines (e.g. surfacing
+    /// replication bound to `emerge_start`).
+    pub(crate) event_productions:
+        BTreeMap<(u32, i32), Vec<(crate::rules::MovementEventId, CompiledProduction)>>,
     /// Per-formation technology-driven on-death split/summon descriptor.
     pub(crate) death_summons_on_death: BTreeMap<(u32, i32), BoundDeathSummon>,
     /// Per-formation delayed rebirth descriptor.
@@ -228,7 +231,7 @@ impl CompiledLayout {
             extra_skills: BTreeMap::new(),
             emp_tech_sources: BTreeMap::new(),
             productions: BTreeMap::new(),
-            surfacing_productions: BTreeMap::new(),
+            event_productions: BTreeMap::new(),
             death_summons_on_death: BTreeMap::new(),
             rebirths: BTreeMap::new(),
             support_power_loadouts: BTreeMap::new(),
@@ -427,7 +430,7 @@ fn compile_plan_with_units(
     let mut extra_skills = BTreeMap::new();
     let mut emp_tech_sources = BTreeMap::new();
     let mut productions = BTreeMap::new();
-    let mut surfacing_productions = BTreeMap::new();
+    let mut event_productions = BTreeMap::new();
     let mut death_summons_on_death = BTreeMap::new();
     let mut rebirths = BTreeMap::new();
     let mut support_power_loadouts = BTreeMap::new();
@@ -500,8 +503,8 @@ fn compile_plan_with_units(
                 if !compiled.productions.is_empty() {
                     productions.insert(key, compiled.productions);
                 }
-                if let Some(surf) = compiled.surfacing_production {
-                    surfacing_productions.insert(key, surf);
+                if !compiled.event_productions.is_empty() {
+                    event_productions.insert(key, compiled.event_productions);
                 }
                 if let Some(ds) = compiled.death_summon {
                     death_summons_on_death.insert(key, ds);
@@ -597,7 +600,7 @@ fn compile_plan_with_units(
             &buff_triggers,
             &extra_skills,
             &productions,
-            &surfacing_productions,
+            &event_productions,
             &death_summons_on_death,
             &support_power_loadouts,
             units,
@@ -617,7 +620,7 @@ fn compile_plan_with_units(
         &buff_triggers,
         &extra_skills,
         &productions,
-        &surfacing_productions,
+        &event_productions,
         &death_summons_on_death,
         &support_power_loadouts,
         &mut death_summon_templates,
@@ -658,7 +661,7 @@ fn compile_plan_with_units(
             extra_skills,
             emp_tech_sources,
             productions,
-            surfacing_productions,
+            event_productions,
             death_summons_on_death,
             rebirths,
             support_power_loadouts,
@@ -758,7 +761,7 @@ struct CompiledFormation {
     extra_skills: Vec<crate::rules::ExtraSkillConfig>,
     emp_tech_sources: Vec<crate::modifier::EmpTechSource>,
     productions: Vec<CompiledProduction>,
-    surfacing_production: Option<CompiledProduction>,
+    event_productions: Vec<(crate::rules::MovementEventId, CompiledProduction)>,
     death_summon: Option<BoundDeathSummon>,
     rebirth: Option<BoundRebirth>,
 }
@@ -811,7 +814,7 @@ fn compile_formation(
     let mut buff_immunities = Vec::new();
     let mut extra_skills = Vec::new();
     let mut production_lines = Vec::new();
-    let mut surfacing_line = None;
+    let mut movement_event_lines = Vec::new();
     let mut death_summon = None;
     let mut rebirth = None;
     let mut emp_tech_sources = Vec::new();
@@ -853,7 +856,7 @@ fn compile_formation(
                 &mut buff_immunities,
                 &mut extra_skills,
                 &mut production_lines,
-                &mut surfacing_line,
+                &mut movement_event_lines,
                 &mut death_summon,
                 &mut rebirth,
                 &mut emp_tech_sources,
@@ -1026,33 +1029,61 @@ fn compile_formation(
         catalog,
         refused,
     );
-    let surfacing_production = match surfacing_line {
-        Some(line) => {
-            if rules.underground.is_none() {
-                refused.push(format!(
-                    "side {side_name} unit type {:?} makes units as it surfaces and never burrows",
-                    rules.type_name
-                ));
-                None
-            } else {
-                Some(compile_one_production(
-                    side_name, line, level, 0, units, side, catalog, refused,
-                ))
-            }
+    let mut event_productions_ok = true;
+    let mut event_productions = Vec::with_capacity(movement_event_lines.len());
+    for (event_name, line) in movement_event_lines {
+        let Some(event_id) = rules
+            .movement_ability
+            .as_ref()
+            .and_then(|ability| ability.exports.resolve_event(&event_name))
+        else {
+            refused.push(format!(
+                "side {side_name} unit type {:?} binds production to unknown movement event {event_name:?}",
+                rules.type_name
+            ));
+            event_productions_ok = false;
+            continue;
+        };
+        if let Some(compiled) =
+            compile_one_production(side_name, line, level, 0, units, side, catalog, refused)
+        {
+            event_productions.push((event_id, compiled));
+        } else {
+            event_productions_ok = false;
         }
-        None => None,
-    };
+    }
+    let mut behaviors_bound_ok = true;
+    for (beh_idx, beh) in behaviors.iter().enumerate() {
+        let bind_who = match beh.template.as_deref() {
+            Some(tpl) => format!(
+                "side {side_name} unit type {:?} behavior[{beh_idx}] (template {tpl:?})",
+                rules.type_name
+            ),
+            None => format!(
+                "side {side_name} unit type {:?} behavior[{beh_idx}]",
+                rules.type_name
+            ),
+        };
+        if refused
+            .hold(crate::rules::bind_behavior_to_movement(
+                &bind_who,
+                &beh.machine,
+                rules.movement_ability.as_deref(),
+            ))
+            .is_none()
+        {
+            behaviors_bound_ok = false;
+        }
+    }
 
     let (Some(()), Some(()), Some(_), Some(formation_index), Some(productions)) =
         (fired, fits, stats_ok, formation_index, productions)
     else {
         return None;
     };
-    let surfacing_production = match surfacing_production {
-        Some(Some(p)) => Some(p),
-        Some(None) => return None,
-        None => None,
-    };
+    if !event_productions_ok || !behaviors_bound_ok {
+        return None;
+    }
 
     let (world_x, world_z, rotation) = world_placement(&catalog.document, formation.position, team);
     let domain_corrections = if behaviors.iter().any(|b| b.machine.changes_domain()) {
@@ -1112,7 +1143,7 @@ fn compile_formation(
         extra_skills,
         emp_tech_sources,
         productions,
-        surfacing_production,
+        event_productions,
         death_summon,
         rebirth,
     })
@@ -1176,7 +1207,9 @@ fn push_intrinsic_skill_behaviors(
             transitions: vec![
                 mechcore_modpack::CompiledBehaviorTransition {
                     from: mechcore_modpack::CompiledTransitionFrom::States(vec![0]),
-                    on: mechcore_modpack::BehaviorHook::OnSlotReset,
+                    on: mechcore_modpack::CompiledTrigger::Hook(
+                        mechcore_modpack::BehaviorHook::OnSlotReset,
+                    ),
                     guard: mechcore_modpack::CompiledGuard::SlotIs {
                         slot: "main".to_owned(),
                     },
@@ -1185,12 +1218,17 @@ fn push_intrinsic_skill_behaviors(
                 },
                 mechcore_modpack::CompiledBehaviorTransition {
                     from: mechcore_modpack::CompiledTransitionFrom::States(vec![0]),
-                    on: mechcore_modpack::BehaviorHook::OnDeferredDeath,
+                    on: mechcore_modpack::CompiledTrigger::Hook(
+                        mechcore_modpack::BehaviorHook::OnDeferredDeath,
+                    ),
                     guard: mechcore_modpack::CompiledGuard::Always,
                     actions,
                     to: 0,
                 },
             ],
+            machine_events: Vec::new(),
+            machine_states: Vec::new(),
+            machine_actions: Vec::new(),
         },
     });
 }
@@ -1206,6 +1244,7 @@ fn append_gate_production_lines(
             out.push(BoundProductionLine {
                 unit_type_id: gp.unit_type_id,
                 source_id: gp.source_id,
+                declaration_index: 0,
                 max_batch: gp.max_batch,
                 max_alive: gp.max_alive,
                 per_time: gp.per_time,
@@ -1319,7 +1358,7 @@ fn compile_joining_loadout(
     let mut buff_immunities = Vec::new();
     let mut extra_skills = Vec::new();
     let mut production_lines = Vec::new();
-    let mut surfacing_line = None;
+    let mut movement_event_lines = Vec::new();
     let mut death_summon = None;
     let mut rebirth = None;
     let mut emp_tech_sources = Vec::new();
@@ -1358,16 +1397,16 @@ fn compile_joining_loadout(
                 &mut buff_immunities,
                 &mut extra_skills,
                 &mut production_lines,
-                &mut surfacing_line,
+                &mut movement_event_lines,
                 &mut death_summon,
                 &mut rebirth,
                 &mut emp_tech_sources,
             )
             .map_err(|error| error.context(format!("side {side_name}"))),
     );
-    if surfacing_line.is_some() {
+    if !movement_event_lines.is_empty() {
         refused.push(format!(
-            "side {side_name} joining unit {type_name:?} carries an on_emerge production line, which is not supported"
+            "side {side_name} joining unit {type_name:?} carries a movement-event production line, which is not supported"
         ));
         return None;
     }
@@ -1378,6 +1417,19 @@ fn compile_joining_loadout(
     });
     append_gate_production_lines(&extra_skills, &mut production_lines);
     push_intrinsic_skill_behaviors(rules, level, &mut behaviors);
+    for (beh_idx, beh) in behaviors.iter().enumerate() {
+        let bind_who = match beh.template.as_deref() {
+            Some(tpl) => format!(
+                "side {side_name} joining unit {type_name:?} behavior[{beh_idx}] (template {tpl:?})"
+            ),
+            None => format!("side {side_name} joining unit {type_name:?} behavior[{beh_idx}]"),
+        };
+        let _ = refused.hold(crate::rules::bind_behavior_to_movement(
+            &bind_who,
+            &beh.machine,
+            rules.movement_ability.as_deref(),
+        ))?;
+    }
     damage_rules.sort_by_key(|rule| rule.source_id);
     buff_triggers.sort_by_key(|trigger| (trigger.source_id, trigger.declaration_index));
     if squad_links
@@ -1560,7 +1612,10 @@ fn compile_death_summon_templates(
     buff_triggers: &BTreeMap<(u32, i32), Vec<BoundBuffTrigger>>,
     extra_skills: &BTreeMap<(u32, i32), Vec<crate::rules::ExtraSkillConfig>>,
     productions: &BTreeMap<(u32, i32), Vec<CompiledProduction>>,
-    surfacing_productions: &BTreeMap<(u32, i32), CompiledProduction>,
+    event_productions: &BTreeMap<
+        (u32, i32),
+        Vec<(crate::rules::MovementEventId, CompiledProduction)>,
+    >,
     death_summons_on_death: &BTreeMap<(u32, i32), BoundDeathSummon>,
     support_power_loadouts: &BTreeMap<(u32, u32), CompiledUnitLoadout>,
     units: &UnitConfigs,
@@ -1581,8 +1636,10 @@ fn compile_death_summon_templates(
             death_summons_on_death.get(&key).copied(),
             &mut pending,
         );
-        if let Some(surf) = surfacing_productions.get(&key) {
-            collect_death_summon_keys_from_loadout(&surf.child, &mut pending);
+        if let Some(ev_prods) = event_productions.get(&key) {
+            for (_, prod) in ev_prods {
+                collect_death_summon_keys_from_loadout(&prod.child, &mut pending);
+            }
         }
     }
     for (&(power_team, _), loadout) in support_power_loadouts {
@@ -1644,7 +1701,10 @@ fn compile_taken_loadouts(
     buff_triggers: &BTreeMap<(u32, i32), Vec<BoundBuffTrigger>>,
     extra_skills: &BTreeMap<(u32, i32), Vec<crate::rules::ExtraSkillConfig>>,
     productions: &BTreeMap<(u32, i32), Vec<CompiledProduction>>,
-    surfacing_productions: &BTreeMap<(u32, i32), CompiledProduction>,
+    event_productions: &BTreeMap<
+        (u32, i32),
+        Vec<(crate::rules::MovementEventId, CompiledProduction)>,
+    >,
     death_summons_on_death: &BTreeMap<(u32, i32), BoundDeathSummon>,
     support_power_loadouts: &BTreeMap<(u32, u32), CompiledUnitLoadout>,
     death_summon_templates: &mut BTreeMap<(u32, u32, i64), CompiledUnitLoadout>,
@@ -1661,7 +1721,7 @@ fn compile_taken_loadouts(
             buff_triggers,
             extra_skills,
             productions,
-            surfacing_productions,
+            event_productions,
             death_summons_on_death,
             support_power_loadouts,
             units,
@@ -1681,8 +1741,10 @@ fn compile_taken_loadouts(
         if let Some(prods) = productions.get(&key) {
             collect_production_lines(prods, placement.level, &mut pending);
         }
-        if let Some(surf) = surfacing_productions.get(&key) {
-            collect_production_lines(std::slice::from_ref(surf), placement.level, &mut pending);
+        if let Some(ev_prods) = event_productions.get(&key) {
+            for (_, prod) in ev_prods {
+                collect_production_lines(std::slice::from_ref(prod), placement.level, &mut pending);
+            }
         }
     }
     for loadout in support_power_loadouts.values() {
@@ -1695,7 +1757,7 @@ fn compile_taken_loadouts(
     let mut profiles = ProductionProfiles::new();
     while let Some((line, level)) = pending.pop() {
         for &(name, team, side) in sides {
-            let key = (team, line.source_id, level);
+            let key = (team, line.source_id, line.declaration_index, level);
             if profiles.contains_key(&key) {
                 continue;
             }
@@ -2028,7 +2090,7 @@ red:
                 mut buff_immunities,
                 mut extra_skills,
                 mut production_lines,
-                mut surfacing_production,
+                mut movement_event_productions,
                 mut death_summon,
                 mut rebirth,
             ) = (
@@ -2045,7 +2107,7 @@ red:
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
-                None,
+                Vec::new(),
                 None,
                 None,
             );
@@ -2069,7 +2131,7 @@ red:
                     &mut buff_immunities,
                     &mut extra_skills,
                     &mut production_lines,
-                    &mut surfacing_production,
+                    &mut movement_event_productions,
                     &mut death_summon,
                     &mut rebirth,
                     &mut Vec::new(),
@@ -2094,7 +2156,7 @@ red:
                 || !buff_immunities.is_empty()
                 || !extra_skills.is_empty()
                 || !production_lines.is_empty()
-                || surfacing_production.is_some()
+                || !movement_event_productions.is_empty()
                 || death_summon.is_some()
                 || rebirth.is_some();
             assert!(
@@ -2124,7 +2186,7 @@ red:
                     &mut Vec::new(),
                     &mut Vec::new(),
                     &mut Vec::new(),
-                    &mut None,
+                    &mut Vec::new(),
                     &mut None,
                     &mut None,
                     &mut Vec::new(),

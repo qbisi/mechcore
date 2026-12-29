@@ -179,20 +179,51 @@ impl<T> ParamSlot<T> {
 }
 
 impl ParamSlot<bool> {
-    const fn default_true() -> Self {
+    pub(super) const fn default_true() -> Self {
         Self::Literal(true)
     }
 
-    const fn default_false() -> Self {
+    pub(super) const fn default_false() -> Self {
         Self::Literal(false)
     }
 
-    const fn is_true(&self) -> bool {
+    #[allow(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde skip_serializing_if requires &T"
+    )]
+    pub(super) const fn is_true(&self) -> bool {
         matches!(self, Self::Literal(true))
     }
 
-    const fn is_false(&self) -> bool {
+    #[allow(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde skip_serializing_if requires &T"
+    )]
+    pub(super) const fn is_false(&self) -> bool {
         matches!(self, Self::Literal(false))
+    }
+}
+
+/// Top-level state-machine category inside `rules/behaviors/<slug>.json`,
+/// separating skill/combat behavior templates (`"skill"`, default) from unit
+/// movement state-machine templates (`"movement"`, explicit).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BehaviorTemplateKind {
+    /// Skill/combat behavior state machine (`rules/behaviors/<slug>.json`, default).
+    #[default]
+    Skill,
+    /// Unit movement / locomotion state machine (`rules/behaviors/<slug>.json`, explicit `"kind": "movement"`).
+    Movement,
+}
+
+impl BehaviorTemplateKind {
+    #[allow(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde skip_serializing_if requires &T"
+    )]
+    const fn is_skill(&self) -> bool {
+        matches!(self, Self::Skill)
     }
 }
 
@@ -335,6 +366,117 @@ pub enum BehaviorPreemptKind {
     Permanent,
 }
 
+/// Provider machine namespace for declarative cross-machine references.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BehaviorMachineKind {
+    Movement,
+}
+
+impl BehaviorMachineKind {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Movement => "movement",
+        }
+    }
+}
+
+/// Reference to an event exported by a provider machine
+/// (`{"machine": "movement", "event": "<slug>"}`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MachineEventRef {
+    pub machine: BehaviorMachineKind,
+    pub event: String,
+}
+
+impl MachineEventRef {
+    /// Creates a movement-provider event reference.
+    #[must_use]
+    pub fn movement(event: impl Into<String>) -> Self {
+        Self {
+            machine: BehaviorMachineKind::Movement,
+            event: event.into(),
+        }
+    }
+}
+
+/// Reference to a read-only state exported by a provider machine.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MachineStateRef {
+    pub machine: BehaviorMachineKind,
+    pub state: String,
+}
+
+/// Event source triggering a behavior transition: either a built-in lifecycle
+/// hook (string) or a provider-exported machine event object.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum BehaviorTrigger {
+    Hook(BehaviorHook),
+    MachineEvent(MachineEventRef),
+}
+
+impl BehaviorTrigger {
+    /// Creates a trigger subscribed to a provider-exported machine event.
+    #[must_use]
+    pub fn machine_event(machine: BehaviorMachineKind, event: impl Into<String>) -> Self {
+        Self::MachineEvent(MachineEventRef {
+            machine,
+            event: event.into(),
+        })
+    }
+}
+
+impl From<BehaviorHook> for BehaviorTrigger {
+    fn from(hook: BehaviorHook) -> Self {
+        Self::Hook(hook)
+    }
+}
+
+impl From<MachineEventRef> for BehaviorTrigger {
+    fn from(event: MachineEventRef) -> Self {
+        Self::MachineEvent(event)
+    }
+}
+
+/// Parameter value inside a declarative `machine_action` call: either a
+/// template parameter reference (`{"param": "<name>"}`) or a concrete scalar.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum MachineActionParamSlot {
+    Param(ParamRef),
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+}
+
+impl From<ParamRef> for MachineActionParamSlot {
+    fn from(param: ParamRef) -> Self {
+        Self::Param(param)
+    }
+}
+
+impl From<bool> for MachineActionParamSlot {
+    fn from(value: bool) -> Self {
+        Self::Bool(value)
+    }
+}
+
+impl From<i64> for MachineActionParamSlot {
+    fn from(value: i64) -> Self {
+        Self::Int(value)
+    }
+}
+
+impl From<f64> for MachineActionParamSlot {
+    fn from(value: f64) -> Self {
+        Self::Float(value)
+    }
+}
+
 /// Deterministic lifecycle hook points where behavior transitions evaluate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -349,12 +491,6 @@ pub enum BehaviorHook {
     OnPreStep,
     /// Stage 4: immediately after unit motion update and before RVO integration.
     OnPostMove,
-    /// Fired immediately when an underground unit begins burrowing into the ground.
-    OnBurrowStart,
-    /// Fired immediately when an underground unit begins surfacing to ground level.
-    OnEmergeStart,
-    /// Fired immediately when an underground unit finishes surfacing alive.
-    OnEmergeFinish,
     /// Fired immediately on the victim unit when a hit removes actual HP (> 0).
     OnDamaged,
     /// Fired on the attacking unit when a primary main-skill hit completes.
@@ -483,7 +619,10 @@ pub enum BehaviorGuardSpec {
         op: CompareOp,
         value: ParamSlot<f64>,
     },
-    Underground {},
+    InState {
+        machine: BehaviorMachineKind,
+        state: String,
+    },
     OddTick {},
     Timer {
         #[serde(default, skip_serializing_if = "is_default_timer_slot")]
@@ -648,8 +787,11 @@ pub enum BehaviorActionSpec {
     ApplySelfBuff {
         buff: Box<BuffSpec>,
     },
-    ScaleEmergeTime {
-        rate: ParamSlot<f64>,
+    MachineAction {
+        machine: BehaviorMachineKind,
+        action: String,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        params: BTreeMap<String, MachineActionParamSlot>,
     },
     ScheduleTimer {
         delay: ParamSlot<f64>,
@@ -760,7 +902,7 @@ pub struct BehaviorStateSpec {
 #[serde(deny_unknown_fields)]
 pub struct BehaviorTransitionSpec {
     pub from: TransitionFrom,
-    pub on: BehaviorHook,
+    pub on: BehaviorTrigger,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guard: Option<BehaviorGuardSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -768,10 +910,13 @@ pub struct BehaviorTransitionSpec {
     pub to: String,
 }
 
-/// Compile-time typed behavior template loaded from `rules/behaviors/<slug>.json`.
+/// Compile-time typed skill/combat behavior template loaded from `rules/behaviors/<slug>.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BehaviorTemplateSpec {
+    /// Optional explicit template kind discriminator; defaults to `"skill"` and rejects `"movement"`.
+    #[serde(default, skip_serializing_if = "BehaviorTemplateKind::is_skill")]
+    pub kind: BehaviorTemplateKind,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, BehaviorParamType>,
     pub initial: String,
@@ -782,6 +927,116 @@ pub struct BehaviorTemplateSpec {
     pub states: BTreeMap<String, BehaviorStateSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub transitions: Vec<BehaviorTransitionSpec>,
+}
+
+/// Unified compile-time behavior template entry stored in `PackRules.behaviors`
+/// (`rules/behaviors/<slug>.json`), discriminated by `"kind"`:
+/// - `"skill"` (default when omitted) -> [`BehaviorTemplateSpec`]
+/// - `"movement"` (explicit) -> [`super::MovementBehaviorTemplateSpec`]
+#[derive(Debug, Clone, PartialEq)]
+pub enum BehaviorTemplate {
+    Skill(Box<BehaviorTemplateSpec>),
+    Movement(Box<super::MovementBehaviorTemplateSpec>),
+}
+
+impl BehaviorTemplate {
+    /// Returns the template's state-machine category.
+    #[must_use]
+    pub const fn kind(&self) -> BehaviorTemplateKind {
+        match self {
+            Self::Skill(_) => BehaviorTemplateKind::Skill,
+            Self::Movement(_) => BehaviorTemplateKind::Movement,
+        }
+    }
+
+    /// Returns the inner skill behavior template when `self` has kind `"skill"`.
+    #[must_use]
+    pub fn as_skill(&self) -> Option<&BehaviorTemplateSpec> {
+        match self {
+            Self::Skill(spec) => Some(spec),
+            Self::Movement(_) => None,
+        }
+    }
+
+    /// Returns the inner movement behavior template when `self` has kind `"movement"`.
+    #[must_use]
+    pub fn as_movement(&self) -> Option<&super::MovementBehaviorTemplateSpec> {
+        match self {
+            Self::Movement(spec) => Some(spec),
+            Self::Skill(_) => None,
+        }
+    }
+
+    /// Validates this template against its slug and category invariants.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first violated invariant.
+    pub fn validate(&self, slug: &str) -> Result<(), String> {
+        match self {
+            Self::Skill(spec) => spec.validate(slug),
+            Self::Movement(spec) => spec.validate(slug),
+        }
+    }
+
+    /// Visits every [`BuffSpec`] declared inside this template (skill templates only).
+    pub fn visit_buffs<'a>(&'a self, visit: impl FnMut(&'a BuffSpec)) {
+        if let Self::Skill(spec) = self {
+            spec.visit_buffs(visit);
+        }
+    }
+}
+
+impl From<BehaviorTemplateSpec> for BehaviorTemplate {
+    fn from(spec: BehaviorTemplateSpec) -> Self {
+        Self::Skill(Box::new(spec))
+    }
+}
+
+impl From<super::MovementBehaviorTemplateSpec> for BehaviorTemplate {
+    fn from(spec: super::MovementBehaviorTemplateSpec) -> Self {
+        Self::Movement(Box::new(spec))
+    }
+}
+
+impl Serialize for BehaviorTemplate {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Skill(spec) => spec.serialize(serializer),
+            Self::Movement(spec) => spec.serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for BehaviorTemplate {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        let Some(obj) = value.as_object() else {
+            return Err(serde::de::Error::custom(
+                "behavior template must be a JSON object",
+            ));
+        };
+        match obj.get("kind") {
+            None => {
+                let spec: BehaviorTemplateSpec =
+                    serde_json::from_value(value).map_err(serde::de::Error::custom)?;
+                Ok(Self::Skill(Box::new(spec)))
+            }
+            Some(serde_json::Value::String(kind)) if kind == "skill" => {
+                let spec: BehaviorTemplateSpec =
+                    serde_json::from_value(value).map_err(serde::de::Error::custom)?;
+                Ok(Self::Skill(Box::new(spec)))
+            }
+            Some(serde_json::Value::String(kind)) if kind == "movement" => {
+                let spec: super::MovementBehaviorTemplateSpec =
+                    serde_json::from_value(value).map_err(serde::de::Error::custom)?;
+                Ok(Self::Movement(Box::new(spec)))
+            }
+            Some(other) => Err(serde::de::Error::custom(format!(
+                "invalid behavior template kind {other}; expected \"skill\" or \"movement\""
+            ))),
+        }
+    }
 }
 
 /// Template invocation (`{"type": "behavior", "template": "<slug>", "params": {...}}`).

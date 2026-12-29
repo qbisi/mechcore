@@ -11,15 +11,48 @@ use crate::{
 use super::schema::{
     BehaviorActionSpec, BehaviorCollapseReason, BehaviorDamageBasis, BehaviorDistanceMetric,
     BehaviorDomainRef, BehaviorEffect, BehaviorEmpPolicy, BehaviorGuardSpec, BehaviorHook,
-    BehaviorMachineSpec, BehaviorOverlaySpec, BehaviorParamType, BehaviorParamValue,
-    BehaviorPreemptKind, BehaviorStartPhase, BehaviorStatOverlaySpec, BehaviorStateSpec,
-    BehaviorTargetRef, BehaviorTemplateSpec, BehaviorTimerSlot, BehaviorTransitionSpec,
-    BehaviorVisibility, CompareOp, MAX_GUARD_DEPTH, ParamRef, ParamSlot, TransitionFrom,
+    BehaviorMachineKind, BehaviorMachineSpec, BehaviorOverlaySpec, BehaviorParamType,
+    BehaviorParamValue, BehaviorPreemptKind, BehaviorStartPhase, BehaviorStatOverlaySpec,
+    BehaviorStateSpec, BehaviorTargetRef, BehaviorTemplate, BehaviorTemplateSpec,
+    BehaviorTimerSlot, BehaviorTransitionSpec, BehaviorTrigger, BehaviorVisibility, CompareOp,
+    MAX_GUARD_DEPTH, MachineActionParamSlot, MachineEventRef, MachineStateRef, ParamRef, ParamSlot,
+    TransitionFrom,
 };
 
 // ============================================================================
 // Compiled Behavior IR (consumed directly by crates/simulation)
 // ============================================================================
+
+/// Compiled transition trigger: either a built-in lifecycle hook or a dense
+/// slot index into [`CompiledBehavior::machine_events`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CompiledTrigger {
+    Hook(BehaviorHook),
+    MachineEvent { slot: u16 },
+}
+
+/// Pre-validated scalar argument bound into a [`CompiledMachineActionCall`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompiledMachineArg {
+    Bool(bool),
+    Int(i64),
+    /// Quantized Q32.32 scalar, preserving the declared template parameter
+    /// dimension (`Meters` / `Seconds` / `Rate`) when resolved from a template
+    /// parameter so host-time binding can reject dimension mismatches.
+    ScalarQ32 {
+        q32: i64,
+        dimension: Option<BehaviorParamType>,
+    },
+}
+
+/// Compiled invocation of a provider-exported machine action, indexed by
+/// [`CompiledBehaviorAction::MachineAction::slot`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompiledMachineActionCall {
+    pub machine: BehaviorMachineKind,
+    pub action: String,
+    pub params: BTreeMap<String, CompiledMachineArg>,
+}
 
 /// Right-hand distance operand for [`CompiledGuard::TargetDistance`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,7 +87,9 @@ pub enum CompiledGuard {
         op: CompareOp,
         value_q32: i64,
     },
-    Underground,
+    InState {
+        slot: u16,
+    },
     OddTick,
     Timer {
         slot: BehaviorTimerSlot,
@@ -187,8 +222,8 @@ pub enum CompiledBehaviorAction {
     ApplySelfBuff {
         buff: Box<CompiledBehaviorBuff>,
     },
-    ScaleEmergeTime {
-        rate_q32: i64,
+    MachineAction {
+        slot: u16,
     },
     ScheduleTimer {
         delay_q32: i64,
@@ -372,7 +407,7 @@ impl CompiledTransitionFrom {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompiledBehaviorTransition {
     pub from: CompiledTransitionFrom,
-    pub on: BehaviorHook,
+    pub on: CompiledTrigger,
     pub guard: CompiledGuard,
     pub actions: Vec<CompiledBehaviorAction>,
     pub to: usize,
@@ -387,13 +422,30 @@ pub struct CompiledBehavior {
     pub initial_state: usize,
     pub states: Vec<CompiledBehaviorState>,
     pub transitions: Vec<CompiledBehaviorTransition>,
+    /// Deduplicated table of provider machine events subscribed by transitions.
+    pub machine_events: Vec<MachineEventRef>,
+    /// Deduplicated table of live provider machine states queried by `InState` guards.
+    pub machine_states: Vec<MachineStateRef>,
+    /// Per-call-site provider machine action invocations referenced by `MachineAction`.
+    pub machine_actions: Vec<CompiledMachineActionCall>,
 }
 
 impl CompiledBehavior {
+    /// Returns whether this machine holds any cross-machine event, state, or
+    /// action references requiring host-time binding.
+    #[must_use]
+    pub fn has_machine_refs(&self) -> bool {
+        !self.machine_events.is_empty()
+            || !self.machine_states.is_empty()
+            || !self.machine_actions.is_empty()
+    }
+
     /// Returns whether any transition in this machine subscribes to `hook`.
     #[must_use]
     pub fn subscribes_hook(&self, hook: BehaviorHook) -> bool {
-        self.transitions.iter().any(|tr| tr.on == hook)
+        self.transitions
+            .iter()
+            .any(|tr| tr.on == CompiledTrigger::Hook(hook))
     }
 
     /// Returns whether any state entry or transition action modifies the unit's
@@ -426,7 +478,9 @@ impl CompiledBehavior {
         for tr in &self.transitions {
             if !matches!(
                 tr.on,
-                BehaviorHook::OnHitTargetKilled | BehaviorHook::OnHitTargetDied
+                CompiledTrigger::Hook(
+                    BehaviorHook::OnHitTargetKilled | BehaviorHook::OnHitTargetDied
+                )
             ) {
                 continue;
             }
@@ -477,7 +531,7 @@ impl CompiledBehavior {
         }
         self.transitions
             .iter()
-            .filter(|tr| tr.on == BehaviorHook::OnEmpDisabled)
+            .filter(|tr| tr.on == CompiledTrigger::Hook(BehaviorHook::OnEmpDisabled))
             .find_map(|tr| {
                 tr.actions.iter().find_map(|act| match act {
                     CompiledBehaviorAction::ScheduleTimer { delay_q32, .. } if *delay_q32 > 0 => {
@@ -501,31 +555,310 @@ impl CompiledBehavior {
         })
     }
 
-    /// Returns the multiplicative emerge-time remaining factor across all
-    /// `scale_emerge_time` actions in the first matching `on_emerge_start`
-    /// transition of this behavior, if any.
+    /// Returns the deduplicated set of sequential Q32.32 `1 + clamp(rate_q32, -1, 0)`
+    /// multiplier lists this behavior can apply on a single `movement` provider
+    /// `(event, action)` firing across all reachable states under `emp_disabled`.
+    ///
+    /// An empty inner `Vec<i64>` represents an unscaled firing (no scale action
+    /// executed). When the returned outer `Vec` has length 1, that multiplier
+    /// sequence is guaranteed unconditionally across all reachable states.
+    #[must_use]
+    pub fn possible_movement_transition_scale_multipliers_q32(
+        &self,
+        event: &str,
+        action: &str,
+        emp_disabled: bool,
+    ) -> Vec<Vec<i64>> {
+        self.possible_movement_transition_scale_multipliers_q32_with_states(
+            event,
+            action,
+            emp_disabled,
+            &[],
+        )
+    }
+
+    /// Variant of [`Self::possible_movement_transition_scale_multipliers_q32`]
+    /// that also evaluates `in_state` guards on exported `movement` provider
+    /// states against their known values at `event`.
+    #[must_use]
+    pub fn possible_movement_transition_scale_multipliers_q32_with_states(
+        &self,
+        event: &str,
+        action: &str,
+        emp_disabled: bool,
+        known_movement_states: &[(&str, bool)],
+    ) -> Vec<Vec<i64>> {
+        if (emp_disabled && self.emp_policy != BehaviorEmpPolicy::Explicit)
+            || self.states.is_empty()
+        {
+            return vec![Vec::new()];
+        }
+
+        let mut reachable = vec![false; self.states.len()];
+        let mut stack = Vec::new();
+        if self.initial_state < self.states.len() {
+            reachable[self.initial_state] = true;
+            stack.push(self.initial_state);
+        }
+        while let Some(state_idx) = stack.pop() {
+            for tr in &self.transitions {
+                let from_matches = match &tr.from {
+                    CompiledTransitionFrom::Any => true,
+                    CompiledTransitionFrom::States(list) => list.contains(&state_idx),
+                };
+                if from_matches && tr.to < self.states.len() && !reachable[tr.to] {
+                    reachable[tr.to] = true;
+                    stack.push(tr.to);
+                }
+            }
+        }
+
+        let extract_multipliers = |actions: &[CompiledBehaviorAction], out: &mut Vec<i64>| {
+            for act in actions {
+                if let CompiledBehaviorAction::MachineAction { slot } = *act
+                    && let Some(call) = self.machine_actions.get(usize::from(slot))
+                    && call.machine == BehaviorMachineKind::Movement
+                    && call.action == action
+                    && let Some(rate_arg) = call.params.get("rate")
+                {
+                    let rate_q32 = match *rate_arg {
+                        CompiledMachineArg::ScalarQ32 { q32, .. } => q32,
+                        CompiledMachineArg::Int(v) if (-1..=0).contains(&v) => v << 32,
+                        CompiledMachineArg::Int(_) | CompiledMachineArg::Bool(_) => continue,
+                    };
+                    let remaining = crate::fixed::Q32_ONE
+                        .saturating_add(rate_q32.clamp(-crate::fixed::Q32_ONE, 0));
+                    out.push(remaining);
+                }
+            }
+        };
+
+        let mut outcomes: BTreeSet<Vec<i64>> = BTreeSet::new();
+        for (state_idx, is_reachable) in reachable.into_iter().enumerate() {
+            if !is_reachable {
+                continue;
+            }
+            let mut guaranteed_match = false;
+            for tr in &self.transitions {
+                let from_matches = match &tr.from {
+                    CompiledTransitionFrom::Any => true,
+                    CompiledTransitionFrom::States(list) => list.contains(&state_idx),
+                };
+                if !from_matches {
+                    continue;
+                }
+                let on_matches = matches!(
+                    tr.on,
+                    CompiledTrigger::MachineEvent { slot }
+                        if self.machine_events.get(usize::from(slot)).is_some_and(|ev| {
+                            ev.machine == BehaviorMachineKind::Movement && ev.event == event
+                        })
+                );
+                if !on_matches {
+                    continue;
+                }
+                let eval_state = |slot: u16| -> Option<bool> {
+                    let st = self.machine_states.get(usize::from(slot))?;
+                    if st.machine != BehaviorMachineKind::Movement {
+                        return None;
+                    }
+                    known_movement_states
+                        .iter()
+                        .find_map(|&(name, val)| (name == st.state).then_some(val))
+                };
+                match eval_guard_under_emp_and_states(&tr.guard, emp_disabled, &eval_state) {
+                    Some(false) => {}
+                    None => {
+                        let mut multipliers = Vec::new();
+                        extract_multipliers(&tr.actions, &mut multipliers);
+                        outcomes.insert(multipliers);
+                    }
+                    Some(true) => {
+                        let mut multipliers = Vec::new();
+                        extract_multipliers(&tr.actions, &mut multipliers);
+                        outcomes.insert(multipliers);
+                        guaranteed_match = true;
+                        break;
+                    }
+                }
+            }
+            if !guaranteed_match {
+                outcomes.insert(Vec::new());
+            }
+        }
+        if outcomes.is_empty() {
+            outcomes.insert(Vec::new());
+        }
+        outcomes.into_iter().collect()
+    }
+
+    /// Returns the sequential Q32.32 `1 + clamp(rate_q32, -1, 0)` scaling
+    /// multipliers applied unconditionally by this behavior on `movement`
+    /// provider `(event, action)` under the given EMP-disabled state.
+    ///
+    /// Returns an empty `Vec` if suspended under EMP, if the matching
+    /// transition in any reachable state has a runtime-dependent guard, or if
+    /// reachable states disagree on the resulting multipliers.
+    #[must_use]
+    pub fn movement_transition_scale_multipliers_q32(
+        &self,
+        event: &str,
+        action: &str,
+        emp_disabled: bool,
+    ) -> Vec<i64> {
+        self.movement_transition_scale_multipliers_q32_with_states(event, action, emp_disabled, &[])
+    }
+
+    /// Variant of [`Self::movement_transition_scale_multipliers_q32`] that
+    /// evaluates `in_state` guards on exported `movement` provider states
+    /// against their known values at `event`.
+    #[must_use]
+    pub fn movement_transition_scale_multipliers_q32_with_states(
+        &self,
+        event: &str,
+        action: &str,
+        emp_disabled: bool,
+        known_movement_states: &[(&str, bool)],
+    ) -> Vec<i64> {
+        let mut outcomes = self.possible_movement_transition_scale_multipliers_q32_with_states(
+            event,
+            action,
+            emp_disabled,
+            known_movement_states,
+        );
+        if outcomes.len() == 1 {
+            outcomes.pop().unwrap_or_default()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Returns whether any state entry or transition in this behavior can execute
+    /// `EnterMotionIdle` (interrupting an active movement transition into `Idle`).
+    #[must_use]
+    pub fn has_enter_motion_idle(&self) -> bool {
+        self.states.iter().any(|state| {
+            state
+                .on_enter
+                .iter()
+                .any(|act| matches!(act, CompiledBehaviorAction::EnterMotionIdle))
+        }) || self.transitions.iter().any(|tr| {
+            tr.actions
+                .iter()
+                .any(|act| matches!(act, CompiledBehaviorAction::EnterMotionIdle))
+        })
+    }
+
+    /// Returns whether this behavior pairs `EnterMotionIdle` with permanent
+    /// preemption (`TryPreempt { mode: Permanent }`).
+    #[must_use]
+    pub fn has_preemption_enter_motion_idle(&self) -> bool {
+        if !self.has_enter_motion_idle() {
+            return false;
+        }
+        let is_perm_preempt = |act: &CompiledBehaviorAction| {
+            matches!(
+                act,
+                CompiledBehaviorAction::TryPreempt {
+                    mode: BehaviorPreemptKind::Permanent,
+                    ..
+                }
+            )
+        };
+        self.states
+            .iter()
+            .any(|state| state.on_enter.iter().any(is_perm_preempt))
+            || self
+                .transitions
+                .iter()
+                .any(|tr| tr.actions.iter().any(is_perm_preempt))
+    }
+
+    /// Returns whether any state in this behavior declares a visibility overlay.
+    #[must_use]
+    pub fn has_visibility_overlay(&self) -> bool {
+        self.states.iter().any(|state| {
+            state
+                .overlays
+                .iter()
+                .any(|ov| matches!(ov, CompiledBehaviorOverlay::Visibility { .. }))
+        })
+    }
+
+    /// Returns whether any transition triggered by the named movement-machine
+    /// event enters a state carrying a `MotionStop` overlay.
+    #[must_use]
+    pub fn has_movement_event_motion_stop(&self, event: &str) -> bool {
+        self.transitions.iter().any(|tr| {
+            let matches_event = matches!(
+                tr.on,
+                CompiledTrigger::MachineEvent { slot }
+                    if self.machine_events.get(usize::from(slot)).is_some_and(|ev| {
+                        ev.machine == BehaviorMachineKind::Movement && ev.event == event
+                    })
+            );
+            matches_event
+                && self.states.get(tr.to).is_some_and(|state| {
+                    state
+                        .overlays
+                        .iter()
+                        .any(|ov| matches!(ov, CompiledBehaviorOverlay::MotionStop))
+                })
+        })
+    }
+
+    /// Returns the combined floating-point transition-time scaling factor for
+    /// `movement` provider `(event, action)` when not EMP-disabled, if any.
     #[must_use]
     #[allow(
         clippy::cast_precision_loss,
-        reason = "Q32.32 emerge-time rate is a small fractional scalar"
+        reason = "Q32.32 transition-time rate is a small fractional scalar"
     )]
-    pub fn emerge_time_factor(&self) -> Option<f64> {
-        self.transitions
-            .iter()
-            .filter(|tr| tr.on == BehaviorHook::OnEmergeStart)
-            .find_map(|tr| {
-                let mut found = false;
-                let mut factor = 1.0_f64;
-                for act in &tr.actions {
-                    if let CompiledBehaviorAction::ScaleEmergeTime { rate_q32 } = *act {
-                        let remaining = crate::fixed::Q32_ONE
-                            .saturating_add(rate_q32.clamp(-crate::fixed::Q32_ONE, 0));
-                        factor *= remaining as f64 / crate::fixed::Q32_ONE as f64;
-                        found = true;
-                    }
-                }
-                found.then_some(factor)
+    pub fn movement_transition_time_factor(&self, event: &str, action: &str) -> Option<f64> {
+        let multipliers = self.movement_transition_scale_multipliers_q32(event, action, false);
+        (!multipliers.is_empty()).then(|| {
+            multipliers.into_iter().fold(1.0_f64, |acc, m| {
+                acc * (m as f64 / crate::fixed::Q32_ONE as f64)
             })
+        })
+    }
+}
+
+fn eval_guard_under_emp_and_states(
+    guard: &CompiledGuard,
+    emp_disabled: bool,
+    eval_state: &impl Fn(u16) -> Option<bool>,
+) -> Option<bool> {
+    match guard {
+        CompiledGuard::Always => Some(true),
+        CompiledGuard::EmpDisabled => Some(emp_disabled),
+        CompiledGuard::InState { slot } => eval_state(*slot),
+        CompiledGuard::Not(inner) => {
+            eval_guard_under_emp_and_states(inner, emp_disabled, eval_state).map(|v| !v)
+        }
+        CompiledGuard::All(guards) => {
+            let mut all_true = true;
+            for g in guards {
+                match eval_guard_under_emp_and_states(g, emp_disabled, eval_state) {
+                    Some(false) => return Some(false),
+                    Some(true) => {}
+                    None => all_true = false,
+                }
+            }
+            all_true.then_some(true)
+        }
+        CompiledGuard::Any(guards) => {
+            let mut all_false = true;
+            for g in guards {
+                match eval_guard_under_emp_and_states(g, emp_disabled, eval_state) {
+                    Some(true) => return Some(true),
+                    Some(false) => {}
+                    None => all_false = false,
+                }
+            }
+            all_false.then_some(false)
+        }
+        _ => None,
     }
 }
 
@@ -581,9 +914,93 @@ enum SlotEval<'a> {
     /// and check all literal bounds; parameter slots return `Ok(None)`.
     Template(&'a BTreeMap<String, BehaviorParamType>),
     /// Compile a template call with concrete arguments (always returns `Some`).
-    Args(&'a BTreeMap<String, BehaviorParamValue>),
+    Args {
+        declared: &'a BTreeMap<String, BehaviorParamType>,
+        args: &'a BTreeMap<String, BehaviorParamValue>,
+    },
     /// Compile an inline machine: reject any `ParamSlot::Param` (always returns `Some`).
     Inline,
+}
+
+#[derive(Default)]
+struct MachineTables {
+    events: Vec<MachineEventRef>,
+    states: Vec<MachineStateRef>,
+    actions: Vec<CompiledMachineActionCall>,
+}
+
+impl MachineTables {
+    fn intern_event(&mut self, who: &str, ev: &MachineEventRef) -> Result<u16, String> {
+        if let Some(pos) = self.events.iter().position(|existing| existing == ev) {
+            return u16::try_from(pos)
+                .map_err(|_| format!("{who}: machine event table exceeds u16"));
+        }
+        let idx = u16::try_from(self.events.len())
+            .map_err(|_| format!("{who}: machine event table exceeds u16"))?;
+        self.events.push(ev.clone());
+        Ok(idx)
+    }
+
+    fn intern_state(&mut self, who: &str, st: &MachineStateRef) -> Result<u16, String> {
+        if let Some(pos) = self.states.iter().position(|existing| existing == st) {
+            return u16::try_from(pos)
+                .map_err(|_| format!("{who}: machine state table exceeds u16"));
+        }
+        let idx = u16::try_from(self.states.len())
+            .map_err(|_| format!("{who}: machine state table exceeds u16"))?;
+        self.states.push(st.clone());
+        Ok(idx)
+    }
+
+    fn push_action(&mut self, who: &str, call: CompiledMachineActionCall) -> Result<u16, String> {
+        let idx = u16::try_from(self.actions.len())
+            .map_err(|_| format!("{who}: machine action table exceeds u16"))?;
+        self.actions.push(call);
+        Ok(idx)
+    }
+}
+
+fn compact_machine_states(
+    transitions: &mut [CompiledBehaviorTransition],
+    states: &mut Vec<MachineStateRef>,
+) {
+    fn visit(
+        guard: &mut CompiledGuard,
+        states: &[MachineStateRef],
+        remap: &mut [Option<u16>],
+        compacted: &mut Vec<MachineStateRef>,
+    ) {
+        match guard {
+            CompiledGuard::All(guards) | CompiledGuard::Any(guards) => {
+                for g in guards {
+                    visit(g, states, remap, compacted);
+                }
+            }
+            CompiledGuard::Not(inner) => visit(inner, states, remap, compacted),
+            CompiledGuard::InState { slot } => {
+                let old = usize::from(*slot);
+                let new_slot = if let Some(existing) = remap[old] {
+                    existing
+                } else {
+                    let next = u16::try_from(compacted.len()).expect("compacted <= original u16");
+                    compacted.push(states[old].clone());
+                    remap[old] = Some(next);
+                    next
+                };
+                *slot = new_slot;
+            }
+            _ => {}
+        }
+    }
+    if states.is_empty() {
+        return;
+    }
+    let mut remap: Vec<Option<u16>> = vec![None; states.len()];
+    let mut compacted = Vec::new();
+    for tr in transitions {
+        visit(&mut tr.guard, states, &mut remap, &mut compacted);
+    }
+    *states = compacted;
 }
 
 impl SlotEval<'_> {
@@ -625,7 +1042,7 @@ impl SlotEval<'_> {
                 Self::check_declared(params, who, field, param, expected)?;
                 return Ok(None);
             }
-            (Self::Args(args), ParamSlot::Param(ParamRef { param })) => {
+            (Self::Args { args, .. }, ParamSlot::Param(ParamRef { param })) => {
                 let raw = args
                     .get(param)
                     .ok_or_else(|| format!("{who}: missing parameter {param:?}"))?;
@@ -646,7 +1063,7 @@ impl SlotEval<'_> {
                 Self::check_declared(params, who, field, param, BehaviorParamType::Integer)?;
                 Ok(None)
             }
-            (Self::Args(args), ParamSlot::Param(ParamRef { param })) => {
+            (Self::Args { args, .. }, ParamSlot::Param(ParamRef { param })) => {
                 let raw = args
                     .get(param)
                     .ok_or_else(|| format!("{who}: missing parameter {param:?}"))?;
@@ -673,7 +1090,7 @@ impl SlotEval<'_> {
                 Self::check_declared(params, who, field, param, BehaviorParamType::Boolean)?;
                 Ok(None)
             }
-            (Self::Args(args), ParamSlot::Param(ParamRef { param })) => {
+            (Self::Args { args, .. }, ParamSlot::Param(ParamRef { param })) => {
                 let raw = args
                     .get(param)
                     .ok_or_else(|| format!("{who}: missing parameter {param:?}"))?;
@@ -698,7 +1115,7 @@ impl SlotEval<'_> {
                 Self::check_declared(params, who, field, param, BehaviorParamType::IntegerCurve)?;
                 return Ok(None);
             }
-            (Self::Args(args), ParamSlot::Param(ParamRef { param })) => {
+            (Self::Args { args, .. }, ParamSlot::Param(ParamRef { param })) => {
                 let raw = args
                     .get(param)
                     .ok_or_else(|| format!("{who}: missing parameter {param:?}"))?;
@@ -711,6 +1128,73 @@ impl SlotEval<'_> {
         };
         validate_int_curve(who, field, &curve, require_positive)?;
         Ok(Some(curve))
+    }
+    fn machine_arg(
+        self,
+        who: &str,
+        key: &str,
+        slot: &MachineActionParamSlot,
+    ) -> Result<Option<CompiledMachineArg>, String> {
+        let field = format!("params.{key}");
+        match (self, slot) {
+            (Self::Template(declared), MachineActionParamSlot::Param(ParamRef { param })) => {
+                let Some(&ty) = declared.get(param) else {
+                    return Err(format!(
+                        "{who}.{field}: references undeclared parameter {param:?}"
+                    ));
+                };
+                if ty == BehaviorParamType::IntegerCurve {
+                    return Err(format!(
+                        "{who}.{field}: machine_action parameter {param:?} cannot use integer_curve"
+                    ));
+                }
+                Ok(None)
+            }
+            (Self::Args { declared, args }, MachineActionParamSlot::Param(ParamRef { param })) => {
+                let Some(&ty) = declared.get(param) else {
+                    return Err(format!(
+                        "{who}.{field}: references undeclared parameter {param:?}"
+                    ));
+                };
+                let raw = args
+                    .get(param)
+                    .ok_or_else(|| format!("{who}: missing parameter {param:?}"))?;
+                match ty {
+                    BehaviorParamType::Boolean => {
+                        Ok(Some(CompiledMachineArg::Bool(raw.as_bool(who, param)?)))
+                    }
+                    BehaviorParamType::Integer => {
+                        Ok(Some(CompiledMachineArg::Int(raw.as_i64(who, param)?)))
+                    }
+                    BehaviorParamType::Meters
+                    | BehaviorParamType::Seconds
+                    | BehaviorParamType::Rate => {
+                        let f = raw.as_f64(who, param, ty)?;
+                        let q32 =
+                            decimal_to_q32_trunc(f).map_err(|e| format!("{who}.{field}: {e}"))?;
+                        Ok(Some(CompiledMachineArg::ScalarQ32 {
+                            q32,
+                            dimension: Some(ty),
+                        }))
+                    }
+                    BehaviorParamType::IntegerCurve => Err(format!(
+                        "{who}.{field}: machine_action parameter {param:?} cannot use integer_curve"
+                    )),
+                }
+            }
+            (Self::Inline, MachineActionParamSlot::Param(ParamRef { param })) => {
+                Err(Self::reject_inline_param(who, &field, param))
+            }
+            (_, MachineActionParamSlot::Bool(b)) => Ok(Some(CompiledMachineArg::Bool(*b))),
+            (_, MachineActionParamSlot::Int(v)) => Ok(Some(CompiledMachineArg::Int(*v))),
+            (_, MachineActionParamSlot::Float(v)) => {
+                let q32 = decimal_to_q32_trunc(*v).map_err(|e| format!("{who}.{field}: {e}"))?;
+                Ok(Some(CompiledMachineArg::ScalarQ32 {
+                    q32,
+                    dimension: None,
+                }))
+            }
+        }
     }
 }
 
@@ -778,26 +1262,28 @@ fn validate_transition_from_names(
 
 fn validate_guard_hook_placement(
     who: &str,
-    hook: BehaviorHook,
+    trigger: &BehaviorTrigger,
     guard: &BehaviorGuardSpec,
 ) -> Result<(), String> {
     match guard {
         BehaviorGuardSpec::All { guards } | BehaviorGuardSpec::Any { guards } => {
             for g in guards {
-                validate_guard_hook_placement(who, hook, g)?;
+                validate_guard_hook_placement(who, trigger, g)?;
             }
         }
-        BehaviorGuardSpec::Not { guard } => validate_guard_hook_placement(who, hook, guard)?,
+        BehaviorGuardSpec::Not { guard } => validate_guard_hook_placement(who, trigger, guard)?,
         BehaviorGuardSpec::SlotIs { .. }
             if !matches!(
-                hook,
-                BehaviorHook::OnSlotStartCheck
-                    | BehaviorHook::OnSlotAttackStarted
-                    | BehaviorHook::OnSlotBlowCommitted
-                    | BehaviorHook::OnSlotCycleCompleted
-                    | BehaviorHook::OnSlotReset
-                    | BehaviorHook::OnSlotLeaveIdle
-                    | BehaviorHook::OnSlotEnterIdle
+                trigger,
+                BehaviorTrigger::Hook(
+                    BehaviorHook::OnSlotStartCheck
+                        | BehaviorHook::OnSlotAttackStarted
+                        | BehaviorHook::OnSlotBlowCommitted
+                        | BehaviorHook::OnSlotCycleCompleted
+                        | BehaviorHook::OnSlotReset
+                        | BehaviorHook::OnSlotLeaveIdle
+                        | BehaviorHook::OnSlotEnterIdle
+                )
             ) =>
         {
             return Err(format!(
@@ -810,50 +1296,52 @@ fn validate_guard_hook_placement(
 }
 
 /// Validates fail-closed that context- or event-requiring behavior actions are
-/// only declared on lifecycle hooks that supply their required runtime context
-/// and event sink (`hook == None` denotes state `on_enter`).
+/// only declared on lifecycle hooks or machine events that supply their
+/// required runtime context and event sink (`trigger == None` denotes `on_enter`).
 #[allow(
     clippy::too_many_lines,
     reason = "exhaustive per-action hook placement validation table"
 )]
 fn validate_action_hook_placement(
     who: &str,
-    hook: Option<BehaviorHook>,
+    trigger: Option<&BehaviorTrigger>,
     action: &BehaviorActionSpec,
 ) -> Result<(), String> {
     match action {
         BehaviorActionSpec::HealSelf { .. } | BehaviorActionSpec::HealArea { .. } => {
             if !matches!(
-                hook,
+                trigger,
                 Some(
-                    BehaviorHook::OnPostDeploymentTick
-                        | BehaviorHook::OnLateHealingTick
-                        | BehaviorHook::OnLethalHit
-                        | BehaviorHook::OnHitTargetDied
+                    BehaviorTrigger::Hook(
+                        BehaviorHook::OnPostDeploymentTick
+                            | BehaviorHook::OnLateHealingTick
+                            | BehaviorHook::OnLethalHit
+                            | BehaviorHook::OnHitTargetDied
+                    ) | BehaviorTrigger::MachineEvent(_)
                 )
             ) {
                 return Err(format!(
                     "{who}: healing actions require an event-emitting hook \
-                     (on_post_deployment_tick, on_late_healing_tick, on_lethal_hit, or on_hit_target_died)"
+                     (on_post_deployment_tick, on_late_healing_tick, on_lethal_hit, on_hit_target_died, or a machine event)"
                 ));
             }
         }
         BehaviorActionSpec::RecycleWreckageHeal {} => {
-            if hook != Some(BehaviorHook::OnHitTargetDied) {
+            if trigger != Some(&BehaviorTrigger::Hook(BehaviorHook::OnHitTargetDied)) {
                 return Err(format!(
                     "{who}: recycle_wreckage_heal is only valid on on_hit_target_died transitions"
                 ));
             }
         }
         BehaviorActionSpec::DetonateTarget { .. } => {
-            if hook != Some(BehaviorHook::OnLethalHit) {
+            if trigger != Some(&BehaviorTrigger::Hook(BehaviorHook::OnLethalHit)) {
                 return Err(format!(
                     "{who}: detonate_target is only valid on on_lethal_hit transitions"
                 ));
             }
         }
         BehaviorActionSpec::DetonateSelf { .. } => {
-            if hook != Some(BehaviorHook::OnDeferredDeath) {
+            if trigger != Some(&BehaviorTrigger::Hook(BehaviorHook::OnDeferredDeath)) {
                 return Err(format!(
                     "{who}: detonate_self is only valid on on_deferred_death transitions"
                 ));
@@ -861,8 +1349,10 @@ fn validate_action_hook_placement(
         }
         BehaviorActionSpec::CollapseTeamIfLastAnchor { .. } => {
             if !matches!(
-                hook,
-                Some(BehaviorHook::OnDeath | BehaviorHook::OnTeamChanged)
+                trigger,
+                Some(BehaviorTrigger::Hook(
+                    BehaviorHook::OnDeath | BehaviorHook::OnTeamChanged
+                ))
             ) {
                 return Err(format!(
                     "{who}: collapse_team_if_last_anchor is only valid on on_death or on_team_changed transitions"
@@ -871,27 +1361,26 @@ fn validate_action_hook_placement(
         }
         BehaviorActionSpec::SpawnTerrain { .. } => {
             if !matches!(
-                hook,
+                trigger,
                 Some(
-                    BehaviorHook::OnEmergeFinish
-                        | BehaviorHook::OnDeath
-                        | BehaviorHook::OnDeferredDeath
+                    BehaviorTrigger::Hook(BehaviorHook::OnDeath | BehaviorHook::OnDeferredDeath)
+                        | BehaviorTrigger::MachineEvent(_)
                 )
             ) {
                 return Err(format!(
-                    "{who}: spawn_terrain is only valid on on_emerge_finish, on_death, or on_deferred_death transitions"
+                    "{who}: spawn_terrain is only valid on machine event, on_death, or on_deferred_death transitions"
                 ));
             }
         }
         BehaviorActionSpec::ClearTerrain { .. } => {
-            if hook != Some(BehaviorHook::OnPostCollisionTick) {
+            if trigger != Some(&BehaviorTrigger::Hook(BehaviorHook::OnPostCollisionTick)) {
                 return Err(format!(
                     "{who}: clear_terrain is only valid on on_post_collision_tick transitions"
                 ));
             }
         }
         BehaviorActionSpec::AuthorizeSlotStart {} => {
-            if hook != Some(BehaviorHook::OnSlotStartCheck) {
+            if trigger != Some(&BehaviorTrigger::Hook(BehaviorHook::OnSlotStartCheck)) {
                 return Err(format!(
                     "{who}: authorize_slot_start is only valid on on_slot_start_check transitions"
                 ));
@@ -899,12 +1388,12 @@ fn validate_action_hook_placement(
         }
         BehaviorActionSpec::TryPreempt { .. } => {
             if !matches!(
-                hook,
-                Some(
+                trigger,
+                Some(BehaviorTrigger::Hook(
                     BehaviorHook::OnSlotLeaveIdle
                         | BehaviorHook::OnSlotCycleCompleted
                         | BehaviorHook::OnPreemptiveCheck
-                )
+                ))
             ) {
                 return Err(format!(
                     "{who}: try_preempt is only valid on on_slot_leave_idle, on_slot_cycle_completed, or on_preemptive_check transitions"
@@ -912,7 +1401,7 @@ fn validate_action_hook_placement(
             }
         }
         BehaviorActionSpec::ReleasePreemption { .. } => {
-            if hook != Some(BehaviorHook::OnSlotEnterIdle) {
+            if trigger != Some(&BehaviorTrigger::Hook(BehaviorHook::OnSlotEnterIdle)) {
                 return Err(format!(
                     "{who}: release_preemption is only valid on on_slot_enter_idle transitions"
                 ));
@@ -924,15 +1413,15 @@ fn validate_action_hook_placement(
         | BehaviorActionSpec::SetMotionDriver { .. }
         | BehaviorActionSpec::EnterMotionIdle {} => {
             if !matches!(
-                hook,
-                Some(
+                trigger,
+                Some(BehaviorTrigger::Hook(
                     BehaviorHook::OnPreemptiveCheck
                         | BehaviorHook::OnSlotLeaveIdle
                         | BehaviorHook::OnSlotEnterIdle
                         | BehaviorHook::OnSlotCycleCompleted
                         | BehaviorHook::OnTimerFired
                         | BehaviorHook::OnFightEnd
-                )
+                ))
             ) {
                 return Err(format!(
                     "{who}: slot/motion control actions are only valid on slot, preemptive, timer, or fight-end transitions"
@@ -941,14 +1430,14 @@ fn validate_action_hook_placement(
         }
         BehaviorActionSpec::SetBodyEnabled { .. } => {
             if !matches!(
-                hook,
-                Some(
+                trigger,
+                Some(BehaviorTrigger::Hook(
                     BehaviorHook::OnPreemptiveCheck
                         | BehaviorHook::OnSlotCycleCompleted
                         | BehaviorHook::OnTimerFired
                         | BehaviorHook::OnDeath
                         | BehaviorHook::OnFightEnd
-                )
+                ))
             ) {
                 return Err(format!(
                     "{who}: set_body_enabled is only valid on preemptive, slot-cycle, timer, death, or fight-end transitions"
@@ -957,30 +1446,43 @@ fn validate_action_hook_placement(
         }
         BehaviorActionSpec::RestoreLife { .. } => {
             if !matches!(
-                hook,
+                trigger,
                 Some(
-                    BehaviorHook::OnPreemptiveCheck
-                        | BehaviorHook::OnSlotCycleCompleted
-                        | BehaviorHook::OnPostDeploymentTick
-                        | BehaviorHook::OnLateHealingTick
+                    BehaviorTrigger::Hook(
+                        BehaviorHook::OnPreemptiveCheck
+                            | BehaviorHook::OnSlotCycleCompleted
+                            | BehaviorHook::OnPostDeploymentTick
+                            | BehaviorHook::OnLateHealingTick
+                    ) | BehaviorTrigger::MachineEvent(_)
                 )
             ) {
                 return Err(format!(
-                    "{who}: restore_life requires a hook with an event sink (on_preemptive_check, on_slot_cycle_completed, on_post_deployment_tick, or on_late_healing_tick)"
+                    "{who}: restore_life requires a hook with an event sink (on_preemptive_check, on_slot_cycle_completed, on_post_deployment_tick, on_late_healing_tick, or a machine event)"
                 ));
             }
         }
         BehaviorActionSpec::ApplySelfBuff { .. } => {
-            if hook != Some(BehaviorHook::OnPreemptiveCheck) {
+            if !matches!(
+                trigger,
+                Some(
+                    BehaviorTrigger::Hook(BehaviorHook::OnPreemptiveCheck)
+                        | BehaviorTrigger::MachineEvent(_)
+                )
+            ) {
                 return Err(format!(
-                    "{who}: apply_self_buff is only valid on on_preemptive_check transitions"
+                    "{who}: apply_self_buff is only valid on on_preemptive_check or machine event transitions"
                 ));
             }
         }
-        BehaviorActionSpec::ScaleEmergeTime { .. } => {
-            if hook != Some(BehaviorHook::OnEmergeStart) {
+        BehaviorActionSpec::MachineAction { machine, .. } => {
+            if !matches!(
+                trigger,
+                Some(BehaviorTrigger::MachineEvent(ev)) if ev.machine == *machine
+            ) {
                 return Err(format!(
-                    "{who}: scale_emerge_time is only valid on on_emerge_start transitions"
+                    "{who}: machine_action for {:?} is only valid on a matching {:?} machine event transition",
+                    machine.as_str(),
+                    machine.as_str()
                 ));
             }
         }
@@ -1000,6 +1502,57 @@ fn validate_action_hook_placement(
     Ok(())
 }
 
+fn is_const_false(guard: &CompiledGuard) -> bool {
+    matches!(
+        guard,
+        CompiledGuard::Not(inner) if matches!(inner.as_ref(), CompiledGuard::Always)
+    )
+}
+
+fn fold_not(guard: CompiledGuard) -> CompiledGuard {
+    if matches!(guard, CompiledGuard::Always) {
+        CompiledGuard::Not(Box::new(CompiledGuard::Always))
+    } else if is_const_false(&guard) {
+        CompiledGuard::Always
+    } else {
+        CompiledGuard::Not(Box::new(guard))
+    }
+}
+
+fn fold_all(guards: Vec<CompiledGuard>) -> CompiledGuard {
+    let mut kept = Vec::with_capacity(guards.len());
+    for g in guards {
+        if is_const_false(&g) {
+            return CompiledGuard::Not(Box::new(CompiledGuard::Always));
+        }
+        if !matches!(g, CompiledGuard::Always) {
+            kept.push(g);
+        }
+    }
+    match kept.len() {
+        0 => CompiledGuard::Always,
+        1 => kept.pop().expect("len == 1"),
+        _ => CompiledGuard::All(kept),
+    }
+}
+
+fn fold_any(guards: Vec<CompiledGuard>) -> CompiledGuard {
+    let mut kept = Vec::with_capacity(guards.len());
+    for g in guards {
+        if matches!(g, CompiledGuard::Always) {
+            return CompiledGuard::Always;
+        }
+        if !is_const_false(&g) {
+            kept.push(g);
+        }
+    }
+    match kept.len() {
+        0 => CompiledGuard::Not(Box::new(CompiledGuard::Always)),
+        1 => kept.pop().expect("len == 1"),
+        _ => CompiledGuard::Any(kept),
+    }
+}
+
 // ============================================================================
 // AST Node Evaluation & Compilation
 // ============================================================================
@@ -1010,6 +1563,7 @@ impl BehaviorGuardSpec {
         &self,
         who: &str,
         eval: SlotEval<'_>,
+        tables: &mut Option<&mut MachineTables>,
         depth: usize,
     ) -> Result<Option<CompiledGuard>, String> {
         if depth > MAX_GUARD_DEPTH {
@@ -1022,7 +1576,24 @@ impl BehaviorGuardSpec {
             Self::HasLockTarget {} => Ok(Some(CompiledGuard::HasLockTarget)),
             Self::EmpDisabled {} => Ok(Some(CompiledGuard::EmpDisabled)),
             Self::LifeBelowMax {} => Ok(Some(CompiledGuard::LifeBelowMax)),
-            Self::Underground {} => Ok(Some(CompiledGuard::Underground)),
+            Self::InState { machine, state } => {
+                if !is_valid_skill_slug(state) {
+                    return Err(format!(
+                        "{who}: in_state guard has invalid state slug {state:?}"
+                    ));
+                }
+                let Some(t) = tables.as_deref_mut() else {
+                    return Ok(None);
+                };
+                let slot = t.intern_state(
+                    who,
+                    &MachineStateRef {
+                        machine: *machine,
+                        state: state.clone(),
+                    },
+                )?;
+                Ok(Some(CompiledGuard::InState { slot }))
+            }
             Self::OddTick {} => Ok(Some(CompiledGuard::OddTick)),
             Self::All { guards } => {
                 if guards.is_empty() {
@@ -1031,12 +1602,12 @@ impl BehaviorGuardSpec {
                 let mut compiled = Vec::with_capacity(guards.len());
                 let mut all_concrete = true;
                 for g in guards {
-                    match g.eval(who, eval, depth + 1)? {
+                    match g.eval(who, eval, tables, depth + 1)? {
                         Some(cg) => compiled.push(cg),
                         None => all_concrete = false,
                     }
                 }
-                Ok(all_concrete.then_some(CompiledGuard::All(compiled)))
+                Ok(all_concrete.then(|| fold_all(compiled)))
             }
             Self::Any { guards } => {
                 if guards.is_empty() {
@@ -1045,16 +1616,14 @@ impl BehaviorGuardSpec {
                 let mut compiled = Vec::with_capacity(guards.len());
                 let mut all_concrete = true;
                 for g in guards {
-                    match g.eval(who, eval, depth + 1)? {
+                    match g.eval(who, eval, tables, depth + 1)? {
                         Some(cg) => compiled.push(cg),
                         None => all_concrete = false,
                     }
                 }
-                Ok(all_concrete.then_some(CompiledGuard::Any(compiled)))
+                Ok(all_concrete.then(|| fold_any(compiled)))
             }
-            Self::Not { guard } => Ok(guard
-                .eval(who, eval, depth + 1)?
-                .map(|g| CompiledGuard::Not(Box::new(g)))),
+            Self::Not { guard } => Ok(guard.eval(who, eval, tables, depth + 1)?.map(fold_not)),
             Self::LockTargetEdgeDistance { op, value } => {
                 let resolved = eval.f64(who, "guard.value", value, BehaviorParamType::Meters)?;
                 if let Some((_, q32)) = resolved
@@ -1258,6 +1827,7 @@ impl BehaviorActionSpec {
         &self,
         who: &str,
         eval: SlotEval<'_>,
+        tables: &mut Option<&mut MachineTables>,
     ) -> Result<Option<CompiledBehaviorAction>, String> {
         match self {
             Self::SetCounter { value } => Ok(eval
@@ -1610,15 +2180,46 @@ impl BehaviorActionSpec {
                     buff: Box::new(compiled),
                 }))
             }
-            Self::ScaleEmergeTime { rate } => {
-                let resolved = eval.f64(who, "rate", rate, BehaviorParamType::Rate)?;
-                if let Some((raw, _)) = resolved
-                    && (!raw.is_finite() || !(-1.0..=0.0).contains(&raw))
-                {
-                    return Err(format!("{who}.rate: must be in [-1, 0]"));
+            Self::MachineAction {
+                machine,
+                action,
+                params,
+            } => {
+                if !is_valid_skill_slug(action) {
+                    return Err(format!(
+                        "{who}.action: invalid machine action slug {action:?}"
+                    ));
                 }
-                Ok(resolved
-                    .map(|(_, rate_q32)| CompiledBehaviorAction::ScaleEmergeTime { rate_q32 }))
+                let mut compiled_params = BTreeMap::new();
+                let mut all_concrete = true;
+                for (key, slot) in params {
+                    if !is_valid_skill_slug(key) {
+                        return Err(format!(
+                            "{who}.params: invalid machine action parameter name {key:?}"
+                        ));
+                    }
+                    match eval.machine_arg(who, key, slot)? {
+                        Some(arg) => {
+                            compiled_params.insert(key.clone(), arg);
+                        }
+                        None => all_concrete = false,
+                    }
+                }
+                if !all_concrete {
+                    return Ok(None);
+                }
+                let Some(t) = tables.as_deref_mut() else {
+                    return Ok(None);
+                };
+                let slot = t.push_action(
+                    who,
+                    CompiledMachineActionCall {
+                        machine: *machine,
+                        action: action.clone(),
+                        params: compiled_params,
+                    },
+                )?;
+                Ok(Some(CompiledBehaviorAction::MachineAction { slot }))
             }
             Self::ScheduleTimer { delay, allow_dead } => {
                 let del = eval.f64(who, "delay", delay, BehaviorParamType::Seconds)?;
@@ -1935,6 +2536,7 @@ fn eval_machine_body(
         return Err(format!("{who}: behavior states must not be empty"));
     }
     let build_ir = !matches!(eval, SlotEval::Template(_));
+    let mut tables = MachineTables::default();
     let mut state_indices: BTreeMap<&str, usize> = BTreeMap::new();
     let mut compiled_states = Vec::with_capacity(if build_ir { states_map.len() } else { 0 });
 
@@ -2010,7 +2612,8 @@ fn eval_machine_body(
         for (act_idx, act) in state.on_enter.iter().enumerate() {
             let act_who = format!("{who} state {state_slug:?} on_enter[{act_idx}]");
             validate_action_hook_placement(&act_who, None, act)?;
-            let compiled = act.eval(&act_who, eval)?;
+            let mut tables_ref = build_ir.then_some(&mut tables);
+            let compiled = act.eval(&act_who, eval, &mut tables_ref)?;
             if build_ir {
                 on_enter.push(compiled.expect("concrete on_enter action compiled"));
             }
@@ -2038,26 +2641,45 @@ fn eval_machine_body(
     for (idx, tr) in transition_specs.iter().enumerate() {
         let tr_who = format!("{who} transition[{idx}]");
         validate_transition_from_names(&tr_who, &tr.from, &state_names)?;
+        if let BehaviorTrigger::MachineEvent(ev) = &tr.on
+            && !is_valid_skill_slug(&ev.event)
+        {
+            return Err(format!(
+                "{tr_who}: machine event trigger has invalid event slug {:?}",
+                ev.event
+            ));
+        }
         let Some(&to) = state_indices.get(tr.to.as_str()) else {
             return Err(format!("{tr_who}: unknown target state {:?}", tr.to));
         };
         let compiled_guard = match &tr.guard {
             Some(g) => {
-                validate_guard_hook_placement(&tr_who, tr.on, g)?;
-                g.eval(&tr_who, eval, 0)?
+                validate_guard_hook_placement(&tr_who, &tr.on, g)?;
+                let mut tables_ref = build_ir.then_some(&mut tables);
+                g.eval(&tr_who, eval, &mut tables_ref, 0)?
             }
             None => Some(CompiledGuard::Always),
         };
-        let mut compiled_actions = Vec::with_capacity(if build_ir { tr.actions.len() } else { 0 });
+        let transition_dead = build_ir && compiled_guard.as_ref().is_some_and(is_const_false);
+        let record_tables = build_ir && !transition_dead;
+        let mut compiled_actions =
+            Vec::with_capacity(if record_tables { tr.actions.len() } else { 0 });
         for (act_idx, act) in tr.actions.iter().enumerate() {
             let act_who = format!("{tr_who} action[{act_idx}]");
-            validate_action_hook_placement(&act_who, Some(tr.on), act)?;
-            let compiled = act.eval(&act_who, eval)?;
-            if build_ir {
+            validate_action_hook_placement(&act_who, Some(&tr.on), act)?;
+            let mut tables_ref = record_tables.then_some(&mut tables);
+            let compiled = act.eval(&act_who, eval, &mut tables_ref)?;
+            if record_tables {
                 compiled_actions.push(compiled.expect("concrete transition action compiled"));
             }
         }
-        if build_ir {
+        if record_tables {
+            let on = match &tr.on {
+                BehaviorTrigger::Hook(h) => CompiledTrigger::Hook(*h),
+                BehaviorTrigger::MachineEvent(ev) => CompiledTrigger::MachineEvent {
+                    slot: tables.intern_event(&tr_who, ev)?,
+                },
+            };
             let from = match &tr.from {
                 TransitionFrom::Single(s) if s == "*" => CompiledTransitionFrom::Any,
                 TransitionFrom::Single(s) => {
@@ -2076,12 +2698,16 @@ fn eval_machine_body(
             };
             compiled_transitions.push(CompiledBehaviorTransition {
                 from,
-                on: tr.on,
+                on,
                 guard: compiled_guard.expect("concrete guard compiled"),
                 actions: compiled_actions,
                 to,
             });
         }
+    }
+
+    if build_ir {
+        compact_machine_states(&mut compiled_transitions, &mut tables.states);
     }
 
     Ok(build_ir.then_some(CompiledBehavior {
@@ -2090,6 +2716,9 @@ fn eval_machine_body(
         initial_state,
         states: compiled_states,
         transitions: compiled_transitions,
+        machine_events: tables.events,
+        machine_states: tables.states,
+        machine_actions: tables.actions,
     }))
 }
 
@@ -2126,6 +2755,11 @@ impl BehaviorTemplateSpec {
         let who = format!("behavior template {slug:?}");
         if !is_valid_skill_slug(slug) {
             return Err(format!("invalid behavior template slug {slug:?}"));
+        }
+        if self.kind != super::schema::BehaviorTemplateKind::Skill {
+            return Err(format!(
+                "{who}: skill behavior template must declare kind \"skill\""
+            ));
         }
         for param_name in self.params.keys() {
             if !is_valid_skill_slug(param_name) {
@@ -2177,7 +2811,10 @@ impl BehaviorTemplateSpec {
             self.start_phase,
             &self.states,
             &self.transitions,
-            SlotEval::Args(args),
+            SlotEval::Args {
+                declared: &self.params,
+                args,
+            },
         )?
         .ok_or_else(|| format!("{who}: internal error compiling template"))
     }
@@ -2228,7 +2865,7 @@ impl BehaviorEffect {
     pub fn compile(
         &self,
         who: &str,
-        templates: &BTreeMap<String, BehaviorTemplateSpec>,
+        templates: &BTreeMap<String, BehaviorTemplate>,
     ) -> Result<CompiledBehavior, String> {
         match self {
             Self::Template(inv) => {
@@ -2238,13 +2875,17 @@ impl BehaviorEffect {
                         inv.template
                     ));
                 }
-                let Some(tpl) = templates.get(&inv.template) else {
-                    return Err(format!(
+                match templates.get(&inv.template) {
+                    Some(BehaviorTemplate::Skill(tpl)) => tpl.compile_with_args(who, &inv.params),
+                    Some(BehaviorTemplate::Movement(_)) => Err(format!(
+                        "{who}: behavior template {:?} has kind \"movement\" and cannot be used in Effect::Behavior (expected kind \"skill\")",
+                        inv.template
+                    )),
+                    None => Err(format!(
                         "{who}: references unknown behavior template {:?}",
                         inv.template
-                    ));
-                };
-                tpl.compile_with_args(who, &inv.params)
+                    )),
+                }
             }
             Self::Inline(machine) => machine.compile(who),
         }

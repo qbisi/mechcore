@@ -34,7 +34,7 @@ impl Actor {
         let x = q32_to_space_rounded(x_q32);
         let z = q32_to_space_rounded(z_q32);
         let max_speed_q32 = stats.move_speed_q32();
-        let underground = underground::Underground::of_unit(&rules);
+        let movement_ability = movement_ability::MovementAbilityState::of_unit(&rules);
         let original_team = placement.team;
         let original_formation = placement.formation_id;
         let path_finding = path_finding::PathFinding::of(&rules);
@@ -75,7 +75,7 @@ impl Actor {
             rvo_max_speed_q32: max_speed_q32,
             visibility: Visibility::Normal,
             skills_active: true,
-            underground,
+            movement_ability,
             original_team,
             last_snapshot_team: original_team,
             original_formation,
@@ -100,6 +100,7 @@ impl Actor {
                 attack_hold_fire: false,
                 body_disabled: false,
                 moved_mark_set: false,
+                behavior_motion_override: false,
                 path_finding,
             },
             skills: SkillManager::new(main_skill),
@@ -227,6 +228,7 @@ impl Actor {
 
     pub(in crate::fight) fn exit_fight_on_death(&mut self) {
         self.motion.state = MotionState::Idle;
+        self.reset_movement_ability_on_death();
         let skill = &mut self.skills.main;
         skill.set_pending(None);
         skill.lock_target = None;
@@ -260,33 +262,37 @@ impl Actor {
 
     /// Exits combat state after the tick's motion update (used on combat end):
     /// deactivates velocity, transitions motion to `Idle` without publishing a
-    /// new stop point, clears any move ability when leaving a non-idle state,
-    /// and restores normal visibility.
+    /// new stop point, clears any movement ability state (even if drain already
+    /// entered `Idle`), and restores normal visibility.
     pub(in crate::fight) fn exit_fight(&mut self) {
         self.motion.current_velocity_x_q32 = 0;
         self.motion.current_velocity_z_q32 = 0;
         if self.motion.state != MotionState::Idle {
             if self.motion.state == MotionState::Transitioning {
-                self.end_move_ability_transition();
+                let _ = self.finish_movement_transition_state();
             }
             self.motion.state = MotionState::Idle;
             self.motion.transition_to = None;
             self.motion.attack_hold_fire = false;
-            self.clear_move_ability();
         }
+        self.clear_movement_ability_on_fight_exit();
         self.visibility = Visibility::Normal;
     }
 
     /// Updates motion when a skill loses its target: stops in place under
     /// automatic movement, or switches `Attacking` -> `Moving` under an active
-    /// waypoint command. Self-searching units and `Stopped` units ignore skill
-    /// target loss.
+    /// waypoint command. Self-searching units, `Stopped` units, and active
+    /// timed movement transitions ignore skill target loss.
     pub(in crate::fight) fn lose_target_motion(&mut self, publish_point: bool, has_command: bool) {
-        if self.skills.main.mech_searches() || self.motion.state == MotionState::Stopped {
+        if self.skills.main.mech_searches()
+            || self.motion.state == MotionState::Stopped
+            || self.has_active_timed_movement_transition()
+        {
             return;
         }
         if has_command {
-            if self.motion.state == MotionState::Attacking {
+            if self.motion.state == MotionState::Attacking && self.rules.movement_ability.is_none()
+            {
                 self.motion.state = MotionState::Moving;
             }
             return;

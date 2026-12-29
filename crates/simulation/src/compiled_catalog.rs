@@ -94,7 +94,7 @@ impl SimulationCatalog {
     pub fn from_document(document: Arc<CompiledCatalog>) -> Result<Self> {
         let config = SimulationConfig::from_document(&document)?;
         let experience = Arc::new(ExperienceTable::from_document(&document)?);
-        let modifiers = ModifierTable::from_document(&document);
+        let modifiers = ModifierTable::from_document(&document, &config.units);
         Ok(Self {
             document,
             config,

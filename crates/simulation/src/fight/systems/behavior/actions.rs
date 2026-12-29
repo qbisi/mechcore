@@ -366,19 +366,23 @@ impl Simulation {
                     }
                 }
                 CompiledBehaviorAction::EnterMotionIdle => {
-                    if let Some(actor) = self.actors.get_mut(&unit_id)
-                        && actor.alive()
-                    {
-                        if actor.motion.state != MotionState::Idle {
-                            actor.motion.next_target_x_q32 = actor.x_q32;
-                            actor.motion.next_target_z_q32 = actor.z_q32;
-                            actor.motion.next_speed_q32 = 0;
-                            actor.motion.next_max_speed_q32 = actor.rvo_max_speed_q32;
+                    if self.actors.get(&unit_id).is_some_and(super::Actor::alive) {
+                        self.cancel_movement_ability_for_motion_override(unit_id);
+                        if let Some(actor) = self.actors.get_mut(&unit_id) {
+                            if actor.motion.state != MotionState::Idle {
+                                actor.motion.next_target_x_q32 = actor.x_q32;
+                                actor.motion.next_target_z_q32 = actor.z_q32;
+                                actor.motion.next_speed_q32 = 0;
+                                actor.motion.next_max_speed_q32 = actor.rvo_max_speed_q32;
+                            }
+                            actor.motion.state = MotionState::Idle;
                         }
-                        actor.motion.state = MotionState::Idle;
                     }
                 }
                 CompiledBehaviorAction::ApplySelfBuff { buff } => {
+                    if !self.actors.get(&unit_id).is_some_and(super::Actor::alive) {
+                        continue;
+                    }
                     let Some(out_events) = events.as_deref_mut() else {
                         return Err(Error::new(
                             "behavior apply_self_buff invoked without an event sink",
@@ -400,11 +404,23 @@ impl Simulation {
                         out_events,
                     )?;
                 }
-                CompiledBehaviorAction::ScaleEmergeTime { rate_q32 } => {
-                    if let Some(actor) = self.actors.get_mut(&unit_id)
-                        && let Some(underground) = actor.underground.as_mut()
+                CompiledBehaviorAction::MachineAction { slot } => {
+                    if let BehaviorHookContext::MovementEvent { event_id } = ctx
+                        && let Some(bound) = self.behaviors.instances[&unit_id][idx]
+                            .movement_bindings
+                            .as_deref()
+                            .and_then(|b| b.actions.get(usize::from(*slot)).copied())
                     {
-                        underground.reduce_exit_time(*rate_q32);
+                        match bound.op {
+                            crate::rules::BoundMovementOp::ScaleActiveTimer { rate_q32 } => {
+                                self.apply_movement_scale_action(
+                                    unit_id,
+                                    bound.action_id,
+                                    event_id,
+                                    rate_q32,
+                                );
+                            }
+                        }
                     }
                 }
                 CompiledBehaviorAction::ScheduleTimer {
@@ -568,9 +584,13 @@ impl Simulation {
         include_enemies: bool,
         mut events: Option<&mut Vec<Event>>,
     ) -> Result<()> {
-        let (healer_team, healer_x_q32, healer_z_q32) = {
-            let healer = &self.actors[&healer_id];
-            (healer.placement.team, healer.x_q32, healer.z_q32)
+        let Some((healer_team, healer_x_q32, healer_z_q32)) = self
+            .actors
+            .get(&healer_id)
+            .filter(|a| a.alive())
+            .map(|healer| (healer.placement.team, healer.x_q32, healer.z_q32))
+        else {
+            return Ok(());
         };
         if !units_only {
             return Err(Error::new(

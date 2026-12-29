@@ -367,6 +367,12 @@ impl Simulation {
         step: u64,
         prepare_steps: u64,
     ) {
+        if skill_ref.slot == SkillSlot::Main
+            && let FightActorRef::Unit(actor_id) = skill_ref.owner
+            && self.actors[&actor_id].movement_suppresses_main_attack_start()
+        {
+            return;
+        }
         if let Some(target) = self.skill(skill_ref).group_attack_target(slot)
             && self.slot_target_in_attack_area(skill_ref, Some(slot), target)
         {

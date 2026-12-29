@@ -984,5 +984,39 @@ mod tests {
         }
         let err = ModPack::load(&symlink_zip).unwrap_err();
         assert!(err.contains("symlink"), "{err}");
+
+        // 4. Nested subdirectory under `rules/behaviors/` inside `.mpack` archive
+        //    (written directly as ZIP file entries without explicit dir entries to verify
+        //    ancestor-directory tracking fails closed identically to directory packs).
+        let nested_move_mpack = tmp.path().join("nested_move.mpack");
+        {
+            let file = File::create(&nested_move_mpack).expect("create");
+            let mut writer = ZipWriter::new(file);
+            writer
+                .start_file("pack.json", SimpleFileOptions::default())
+                .expect("start pack.json");
+            writer
+                .write_all(
+                    br#"{"schema_version":2,"kind":"overlay","id":"nested-move-mpack","version":"1.0.0","extends":"reference"}"#,
+                )
+                .expect("write pack.json");
+            writer
+                .start_file(
+                    "rules/behaviors/movement/leap.json",
+                    SimpleFileOptions::default(),
+                )
+                .expect("start nested behavior template");
+            writer
+                .write_all(br#"{"kind":"movement","enter":0.5,"exit":0.5}"#)
+                .expect("write nested behavior template");
+            writer.finish().expect("finish");
+        }
+        let err =
+            ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&nested_move_mpack])
+                .unwrap_err();
+        assert!(
+            err.contains("unexpected subdirectory \"movement\""),
+            "{err}"
+        );
     }
 }

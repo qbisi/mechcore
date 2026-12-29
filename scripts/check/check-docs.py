@@ -425,13 +425,20 @@ def _check_modpack_v2(
                         fail,
                     )
 
-    # 8. Optional compile-time typed behavior templates (rules/behaviors/*.json)
+    # 8. Optional compile-time typed behavior templates (`rules/behaviors/*.json`),
+    #    discriminated by `kind: "skill"` (default) vs `kind: "movement"`.
     beh_dir = rules_dir / "behaviors"
     if beh_dir.exists():
         if not beh_dir.is_dir():
             fail(f"{pack_rel}/{rules_rel}/behaviors: expected directory")
         else:
-            allowed_keys = {
+            for sub in sorted(p for p in beh_dir.iterdir() if p.is_dir()):
+                fail(
+                    f"{pack_rel}/{rules_rel}/behaviors/{sub.name}: "
+                    "unexpected subdirectory (nested directories are not supported)"
+                )
+            allowed_skill_keys = {
+                "kind",
                 "params",
                 "initial",
                 "emp_policy",
@@ -439,7 +446,7 @@ def _check_modpack_v2(
                 "states",
                 "transitions",
             }
-            allowed_param_types = {
+            allowed_skill_param_types = {
                 "meters",
                 "seconds",
                 "rate",
@@ -449,6 +456,17 @@ def _check_modpack_v2(
             }
             allowed_emp_policies = {"suspend", "reset", "explicit"}
             allowed_start_phases = {"early", "post_presearch"}
+            allowed_move_keys = {
+                "kind",
+                "params",
+                "initial",
+                "states",
+                "transitions",
+                "exposed_actions",
+                "arrival",
+                "combat",
+            }
+            allowed_move_param_types = {"meters", "seconds", "integer", "boolean"}
             for bf in sorted(beh_dir.glob("*.json")):
                 label = f"{pack_rel}/{rules_rel}/behaviors/{bf.name}"
                 if not SLUG_RE.fullmatch(bf.stem):
@@ -457,37 +475,72 @@ def _check_modpack_v2(
                 if b_obj is None:
                     continue
                 _check_rules_purity(b_obj, label, fail)
-                extra = set(b_obj.keys()) - allowed_keys
-                if extra:
-                    fail(f"{label}: unexpected top-level keys {sorted(extra)!r}")
-                params = b_obj.get("params", {})
-                if not isinstance(params, dict):
-                    fail(f"{label}: params must be a JSON object")
-                else:
-                    for pname, ptype in params.items():
-                        if not SLUG_RE.fullmatch(pname):
-                            fail(f"{label}: invalid parameter name {pname!r}")
-                        if ptype not in allowed_param_types:
+                tpl_kind = b_obj.get("kind", "skill")
+                if tpl_kind == "skill":
+                    extra = set(b_obj.keys()) - allowed_skill_keys
+                    if extra:
+                        fail(f"{label}: unexpected top-level keys {sorted(extra)!r}")
+                    params = b_obj.get("params", {})
+                    if not isinstance(params, dict):
+                        fail(f"{label}: params must be a JSON object")
+                    else:
+                        for pname, ptype in params.items():
+                            if not SLUG_RE.fullmatch(pname):
+                                fail(f"{label}: invalid parameter name {pname!r}")
+                            if ptype not in allowed_skill_param_types:
+                                fail(
+                                    f"{label}: invalid parameter type {ptype!r} for {pname!r}; "
+                                    f"expected one of {sorted(allowed_skill_param_types)}"
+                                )
+                    emp_policy = b_obj.get("emp_policy", "suspend")
+                    if emp_policy not in allowed_emp_policies:
+                        fail(f"{label}: invalid emp_policy {emp_policy!r}")
+                    start_phase = b_obj.get("start_phase", "post_presearch")
+                    if start_phase not in allowed_start_phases:
+                        fail(f"{label}: invalid start_phase {start_phase!r}")
+                    states = b_obj.get("states")
+                    if not isinstance(states, dict) or not states:
+                        fail(f"{label}: states must be a non-empty JSON object")
+                    else:
+                        initial = b_obj.get("initial")
+                        if not isinstance(initial, str) or initial not in states:
+                            fail(f"{label}: initial state {initial!r} not declared in states")
+                    transitions = b_obj.get("transitions", [])
+                    if not isinstance(transitions, list):
+                        fail(f"{label}: transitions must be a JSON array")
+                elif tpl_kind == "movement":
+                    extra = set(b_obj.keys()) - allowed_move_keys
+                    if extra:
+                        fail(f"{label}: unexpected top-level keys {sorted(extra)!r}")
+                    params = b_obj.get("params", {})
+                    if not isinstance(params, dict):
+                        fail(f"{label}: params must be a JSON object")
+                    else:
+                        for pname, ptype in params.items():
+                            if not SLUG_RE.fullmatch(pname):
+                                fail(f"{label}: invalid parameter name {pname!r}")
+                            if ptype not in allowed_move_param_types:
+                                fail(
+                                    f"{label}: invalid movement parameter type {ptype!r} for {pname!r}; "
+                                    f"expected one of {sorted(allowed_move_param_types)}"
+                                )
+                    states = b_obj.get("states")
+                    if not isinstance(states, dict) or not states:
+                        fail(f"{label}: movement states must be a non-empty JSON object")
+                    else:
+                        initial = b_obj.get("initial")
+                        if not isinstance(initial, str) or initial not in states:
                             fail(
-                                f"{label}: invalid parameter type {ptype!r} for {pname!r}; "
-                                f"expected one of {sorted(allowed_param_types)}"
+                                f"{label}: movement initial state {initial!r} not declared in states"
                             )
-                emp_policy = b_obj.get("emp_policy", "suspend")
-                if emp_policy not in allowed_emp_policies:
-                    fail(f"{label}: invalid emp_policy {emp_policy!r}")
-                start_phase = b_obj.get("start_phase", "post_presearch")
-                if start_phase not in allowed_start_phases:
-                    fail(f"{label}: invalid start_phase {start_phase!r}")
-                states = b_obj.get("states")
-                if not isinstance(states, dict) or not states:
-                    fail(f"{label}: states must be a non-empty JSON object")
+                    transitions = b_obj.get("transitions", [])
+                    if not isinstance(transitions, list):
+                        fail(f"{label}: movement transitions must be a JSON array")
                 else:
-                    initial = b_obj.get("initial")
-                    if not isinstance(initial, str) or initial not in states:
-                        fail(f"{label}: initial state {initial!r} not declared in states")
-                transitions = b_obj.get("transitions", [])
-                if not isinstance(transitions, list):
-                    fail(f"{label}: transitions must be a JSON array")
+                    fail(
+                        f"{label}: invalid behavior template kind {tpl_kind!r}; "
+                        "expected 'skill' or 'movement'"
+                    )
 
     # 9. compat/
     compat_dir = pack_dir / manifest.get("compat_dir", "compat")

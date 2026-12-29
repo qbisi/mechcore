@@ -15,11 +15,14 @@
   "move_speed": 16,
   "rotate_speed": 90,
   "has_body": true,
-  "underground": {
-    "enter": 1,
-    "exit": 1.5,
-    "exit_keep": 1,
-    "attack_range": 30
+  "locomotion": {
+    "template": "burrow",
+    "params": {
+      "enter": 1,
+      "exit": 1.5,
+      "exit_keep": 1,
+      "attack_range": 30
+    }
   },
   "rvo": {
     "outer_radius": 15,
@@ -188,7 +191,7 @@
       "effects": [
         {
           "type": "production",
-          "trigger": "on_emerge",
+          "trigger": {"machine": "movement", "event": "emerge_start"},
           "spec": {
             "unit": "larva",
             "level": "parent",
@@ -221,7 +224,7 @@
           "transitions": [
             {
               "from": "enabled",
-              "on": "on_emerge_finish",
+              "on": {"machine": "movement", "event": "emerge_finish"},
               "actions": [
                 {
                   "kind": "spawn_terrain",

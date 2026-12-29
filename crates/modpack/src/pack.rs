@@ -306,9 +306,10 @@ impl PackSource {
                         format!("cannot list directory {}: {error}", full_dir.display())
                     })?;
                     let path = entry.path();
-                    if path.is_dir()
-                        && let Some(name) = path.file_name().and_then(|n| n.to_str())
-                    {
+                    if path.is_dir() {
+                        let name = path.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
+                            format!("non-UTF-8 directory name in {}", full_dir.display())
+                        })?;
                         dirs.push(name.to_owned());
                     }
                 }
@@ -950,9 +951,19 @@ fn load_rules_tree_from_source(
         );
     }
 
-    // Optional compile-time typed behavior templates (`rules/behaviors/*.json`).
-    if let Some(behaviors) = load_entity_dir(source, &rules_dir.join("behaviors"), false, !is_base)?
+    // Optional compile-time typed behavior templates (`rules/behaviors/*.json`,
+    // discriminated by `"kind": "skill"` (default) vs `"kind": "movement"`).
+    let behaviors_dir = rules_dir.join("behaviors");
+    if source.has_dir(&behaviors_dir)
+        && let Some(sub) = source.list_subdirs(&behaviors_dir)?.into_iter().next()
     {
+        return Err(format!(
+            "{}: unexpected subdirectory {sub:?} under {} (nested directories are not supported)",
+            source.path().display(),
+            behaviors_dir.display()
+        ));
+    }
+    if let Some(behaviors) = load_entity_dir(source, &behaviors_dir, false, !is_base)? {
         assembled.insert("behaviors".to_owned(), Value::Object(behaviors));
     }
 
@@ -1364,6 +1375,185 @@ mod tests {
             unit_beh_err.contains("unknown field `behaviors`"),
             "{unit_beh_err}"
         );
+
+        // Unexpected subdirectories under rules/behaviors/ fail closed.
+        let bad_sub = tmp.path().join("bad_sub");
+        fs::create_dir_all(bad_sub.join("rules/behaviors/unknown_kind")).expect("mkdir");
+        fs::write(
+            bad_sub.join("pack.json"),
+            r#"{"schema_version":2,"kind":"overlay","id":"bad-sub","version":"1.0.0","extends":"reference"}"#,
+        )
+        .expect("write");
+        let bad_sub_err =
+            ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&bad_sub])
+                .unwrap_err();
+        assert!(
+            bad_sub_err.contains("unexpected subdirectory"),
+            "{bad_sub_err}"
+        );
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn movement_behavior_template_overlays_merge_delete_and_bind_units() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+
+        let add_move = tmp.path().join("add_move");
+        fs::create_dir_all(add_move.join("rules/behaviors")).expect("mkdir");
+        fs::create_dir_all(add_move.join("rules/entities/units")).expect("mkdir");
+        fs::write(
+            add_move.join("pack.json"),
+            r#"{"schema_version":2,"kind":"overlay","id":"add-move","version":"1.0.0","extends":"reference"}"#,
+        )
+        .expect("write");
+        fs::write(
+            add_move.join("rules/behaviors/leap.json"),
+            r#"{
+                "kind": "movement",
+                "params": {"enter": "seconds", "exit": "seconds", "range": "meters"},
+                "initial": "grounded",
+                "states": {
+                    "grounded": {},
+                    "leaping": {
+                        "phase": "transitioning",
+                        "overlays": [{"type": "lock_agent"}, {"type": "suspend_skills"}],
+                        "on_enter": [
+                            {"kind": "start_timer", "duration": {"param": "enter"}},
+                            {"kind": "emit_event", "event": "leap_start"}
+                        ]
+                    },
+                    "airborne": {
+                        "phase": "active",
+                        "export_states": ["airborne"],
+                        "overlays": [
+                            {"type": "rvo_channel", "channel": {"kind": "isolated", "channel": "leap"}},
+                            {"type": "suppress_main_attack"}
+                        ]
+                    },
+                    "landing": {
+                        "phase": "transitioning",
+                        "overlays": [{"type": "lock_agent"}, {"type": "suspend_skills"}],
+                        "on_enter": [
+                            {"kind": "start_timer", "duration": {"param": "exit"}},
+                            {"kind": "emit_event", "event": "land_start"}
+                        ]
+                    }
+                },
+                "transitions": [
+                    {"from": "grounded", "on": "enter_moving", "to": "leaping"},
+                    {"from": "leaping", "on": "timer_complete", "to": "airborne"},
+                    {"from": "airborne", "on": "leave_moving", "to": "landing"},
+                    {"from": "landing", "on": "timer_complete", "to": "grounded"}
+                ],
+                "exposed_actions": {
+                    "scale_leap": {"op": "scale_active_timer", "allowed_on_event": "leap_start"}
+                },
+                "arrival": {"exit_range": {"param": "range"}}
+            }"#,
+        )
+        .expect("write");
+        fs::write(
+            add_move.join("rules/entities/units/brawler.json"),
+            r#"{"locomotion": {"template": "leap", "params": {"enter": 0.5, "exit": 1.0, "range": 15}}}"#,
+        )
+        .expect("write");
+
+        let patch_move = tmp.path().join("patch_move");
+        fs::create_dir_all(patch_move.join("rules/behaviors")).expect("mkdir");
+        fs::write(
+            patch_move.join("pack.json"),
+            r#"{"schema_version":2,"kind":"overlay","id":"patch-move","version":"1.0.0","extends":"reference"}"#,
+        )
+        .expect("write");
+        fs::write(
+            patch_move.join("rules/behaviors/leap.json"),
+            r#"{"states": {"airborne": {"overlays": [{"type": "rvo_channel", "channel": {"kind": "isolated", "channel": "leap"}}, {"type": "visibility", "visibility": "stealth"}, {"type": "suppress_main_attack"}]}}}"#,
+        )
+        .expect("write");
+
+        let delete_move = tmp.path().join("delete_move");
+        fs::create_dir_all(delete_move.join("rules/behaviors")).expect("mkdir");
+        fs::write(
+            delete_move.join("pack.json"),
+            r#"{"schema_version":2,"kind":"overlay","id":"delete-move","version":"1.0.0","extends":"reference"}"#,
+        )
+        .expect("write");
+        fs::write(delete_move.join("rules/behaviors/leap.json"), "null").expect("write");
+
+        let base = ModPack::load(repo_packs_dir().join("reference")).expect("base");
+        let with_move =
+            ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&add_move])
+                .expect("overlay adds movement template and binds brawler");
+        assert!(
+            with_move
+                .rules
+                .behaviors
+                .get("leap")
+                .is_some_and(|tpl| tpl.as_movement().is_some())
+        );
+        assert!(
+            with_move
+                .behaviors
+                .movement_templates()
+                .contains_key("leap")
+        );
+        assert!(!with_move.behaviors.templates().contains_key("leap"));
+        assert_ne!(base.fingerprint, with_move.fingerprint);
+        let resolved = with_move
+            .rules
+            .resolve_unit_locomotion("brawler")
+            .expect("resolves")
+            .expect("locomotion present");
+        assert_eq!(resolved.active_visibility(), None);
+        assert_eq!(resolved.exit_range(), Some(15.0));
+
+        let patched = ModPack::load_with_overlays(
+            repo_packs_dir().join("reference"),
+            &[&add_move, &patch_move],
+        )
+        .expect("overlay patches movement template via RFC 7396");
+        assert_ne!(with_move.fingerprint, patched.fingerprint);
+        assert_eq!(
+            patched
+                .rules
+                .resolve_unit_locomotion("brawler")
+                .unwrap()
+                .unwrap()
+                .active_visibility(),
+            Some(crate::pack_rules::LocomotionVisibility::Stealth)
+        );
+
+        let delete_err = ModPack::load_with_overlays(
+            repo_packs_dir().join("reference"),
+            &[&add_move, &delete_move],
+        )
+        .unwrap_err();
+        assert!(
+            delete_err.contains("unknown movement behavior template"),
+            "{delete_err}"
+        );
+
+        // Any subdirectory under `rules/behaviors/` (including legacy `movement/`)
+        // must fail closed instead of being silently ignored.
+        let nested_move = tmp.path().join("nested_move");
+        fs::create_dir_all(nested_move.join("rules/behaviors/movement")).expect("mkdir");
+        fs::write(
+            nested_move.join("pack.json"),
+            r#"{"schema_version":2,"kind":"overlay","id":"nested-move","version":"1.0.0","extends":"reference"}"#,
+        )
+        .expect("write");
+        fs::write(
+            nested_move.join("rules/behaviors/movement/leap.json"),
+            r#"{"kind":"movement","enter":0.5,"exit":0.5}"#,
+        )
+        .expect("write");
+        let nested_err =
+            ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&nested_move])
+                .unwrap_err();
+        assert!(
+            nested_err.contains("unexpected subdirectory \"movement\""),
+            "{nested_err}"
+        );
     }
 
     #[test]
@@ -1426,7 +1616,10 @@ mod tests {
         )
         .expect("overlay patches template via RFC 7396");
         assert_eq!(
-            patched.rules.behaviors["custom_stance"].emp_policy,
+            patched.rules.behaviors["custom_stance"]
+                .as_skill()
+                .expect("skill template")
+                .emp_policy,
             crate::behaviors::BehaviorEmpPolicy::Reset
         );
         assert_ne!(with_tpl.fingerprint, patched.fingerprint);

@@ -89,7 +89,7 @@ struct CompiledTechnologyBody {
     buff_immunities: Vec<CompiledBuffImmunity>,
     extra_skills: Vec<ExtraSkillConfig>,
     production_lines: Vec<BoundProductionLine>,
-    surfacing_production: Option<BoundProductionLine>,
+    movement_event_productions: Vec<(String, BoundProductionLine)>,
     death_summon: Option<CompiledDeathSummon>,
     rebirth: Option<BoundRebirth>,
     free_redeploy: bool,
@@ -176,9 +176,12 @@ pub(crate) struct ModifierTable {
 impl ModifierTable {
     /// Compiles all technologies, equipments, specialists, chain facility
     /// upgrades, and facility actions declared by `doc`.
-    pub(crate) fn from_document(doc: &CompiledCatalog) -> Self {
+    pub(crate) fn from_document(doc: &CompiledCatalog, units: &crate::rules::UnitConfigs) -> Self {
         let mut technologies = BTreeMap::new();
         for (unit_slug, unit) in &doc.rules.units {
+            let unit_movement = units
+                .get(unit_slug)
+                .and_then(|u| u.movement_ability.as_deref());
             let mut unlocked_by_tech: BTreeMap<
                 &str,
                 Vec<(&str, &mechcore_modpack::skills::SkillSlotSpec)>,
@@ -217,6 +220,7 @@ impl ModifierTable {
                         tech.emp_immune,
                         &tech.effects,
                         unlocked_slots,
+                        unit_movement,
                         doc,
                         &doc.behaviors,
                     )
@@ -508,7 +512,7 @@ impl ModifierTable {
         buff_immunities: &mut Vec<BoundBuffImmunity>,
         extra_skills: &mut Vec<ExtraSkillConfig>,
         production_lines: &mut Vec<BoundProductionLine>,
-        surfacing_production: &mut Option<BoundProductionLine>,
+        movement_event_productions: &mut Vec<(String, BoundProductionLine)>,
         death_summon: &mut Option<BoundDeathSummon>,
         rebirth: &mut Option<BoundRebirth>,
         emp_tech_sources: &mut Vec<EmpTechSource>,
@@ -578,7 +582,7 @@ impl ModifierTable {
                     && body.buff_immunities.is_empty()
                     && body.extra_skills.is_empty()
                     && body.production_lines.is_empty()
-                    && body.surfacing_production.is_none()
+                    && body.movement_event_productions.is_empty()
                     && body.death_summon.is_none()
                     && body.rebirth.is_none();
                 let superseded_if = if no_other_effects
@@ -690,14 +694,7 @@ impl ModifierTable {
                 extra_skills.push(bound);
             }
             production_lines.extend(body.production_lines.iter().cloned());
-            if let Some(surf) = &body.surfacing_production {
-                if surfacing_production.is_some() {
-                    return Err(Error::new(format!(
-                        "unit {unit_slug:?} has multiple on_emerge production technologies"
-                    )));
-                }
-                *surfacing_production = Some(surf.clone());
-            }
+            movement_event_productions.extend(body.movement_event_productions.iter().cloned());
             if let Some(ds) = &body.death_summon {
                 if death_summon.is_some() {
                     return Err(Error::new(format!(
@@ -1498,11 +1495,14 @@ fn compile_equipment_effects(
                 body.buff_immunities.push(compiled);
             }
             Effect::Production(prod) => {
-                let compiled = CompiledProduction::compile(prod, equip_id, None, true, doc)
-                    .map_err(|reason| format!("{who}: {reason}"))?;
+                let decl_index = u16::try_from(idx)
+                    .map_err(|_| format!("{who}: production effect index exceeds u16"))?;
+                let compiled =
+                    CompiledProduction::compile(prod, equip_id, decl_index, None, true, doc)
+                        .map_err(|reason| format!("{who}: {reason}"))?;
                 match compiled {
                     CompiledProduction::Periodic(line) => body.production_lines.push(line),
-                    CompiledProduction::OnEmerge(_) | CompiledProduction::OnDeath(_) => {
+                    CompiledProduction::MovementEvent { .. } | CompiledProduction::OnDeath(_) => {
                         return Err(format!(
                             "{who} uses non-periodic production effect on equipment, which is not supported"
                         ));
@@ -1528,6 +1528,7 @@ fn compile_technology_body(
     emp_immune: bool,
     effects: &[Effect],
     unlocked_slots: &[(&str, &mechcore_modpack::skills::SkillSlotSpec)],
+    unit_movement: Option<&crate::rules::MovementAbilityDef>,
     doc: &CompiledCatalog,
     compiled_behaviors: &CompiledBehaviorSet,
 ) -> std::result::Result<CompiledTechnologyBody, String> {
@@ -1595,6 +1596,12 @@ fn compile_technology_body(
                     BehaviorEffect::Template(t) => Some(t.template.clone()),
                     BehaviorEffect::Inline(_) => None,
                 };
+                let bind_who = match template.as_deref() {
+                    Some(tpl) => format!("{who} effect[{idx}] (template {tpl:?})"),
+                    None => format!("{who} effect[{idx}]"),
+                };
+                crate::rules::bind_behavior_to_movement(&bind_who, compiled, unit_movement)
+                    .map_err(|err| err.to_string())?;
                 body.behaviors.push((template, compiled.clone()));
             }
             Effect::Shield(shield) => {
@@ -1613,18 +1620,31 @@ fn compile_technology_body(
                 body.buff_immunities.push(compiled);
             }
             Effect::Production(prod) => {
-                let compiled =
-                    CompiledProduction::compile(prod, tech_id, Some(tech_id), emp_immune, doc)
-                        .map_err(|reason| format!("{who}: {reason}"))?;
+                let decl_index = u16::try_from(idx)
+                    .map_err(|_| format!("{who}: production effect index exceeds u16"))?;
+                let compiled = CompiledProduction::compile(
+                    prod,
+                    tech_id,
+                    decl_index,
+                    Some(tech_id),
+                    emp_immune,
+                    doc,
+                )
+                .map_err(|reason| format!("{who}: {reason}"))?;
                 match compiled {
                     CompiledProduction::Periodic(line) => body.production_lines.push(line),
-                    CompiledProduction::OnEmerge(line) => {
-                        if body.surfacing_production.is_some() {
+                    CompiledProduction::MovementEvent { event, line } => {
+                        let Some(def) = unit_movement else {
                             return Err(format!(
-                                "{who} declares multiple on_emerge production effects"
+                                "{who} effect[{idx}]: production subscribes to movement event {event:?}, but unit {unit_slug:?} has no movement ability"
+                            ));
+                        };
+                        if def.exports.resolve_event(&event).is_none() {
+                            return Err(format!(
+                                "{who} effect[{idx}]: production references unknown movement event {event:?} for unit {unit_slug:?}"
                             ));
                         }
-                        body.surfacing_production = Some(line);
+                        body.movement_event_productions.push((event, line));
                     }
                     CompiledProduction::OnDeath(ds) => {
                         if body.death_summon.is_some() {

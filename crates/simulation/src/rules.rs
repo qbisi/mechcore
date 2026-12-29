@@ -5,9 +5,11 @@
 //! kernel.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use mechcore_document::CompiledCatalog;
-use mechcore_modpack::{pack_rules as pr, skills as sk};
+use mechcore_mcfr::Visibility;
+use mechcore_modpack::{fixed::Q32_ONE, pack_rules as pr, skills as sk};
 
 use crate::{Error, Result};
 
@@ -63,9 +65,10 @@ pub(crate) struct UnitConfig {
     /// drives movement separately from individual skills.
     pub(crate) mech_search: bool,
     pub(crate) rvo: RvoConfig,
-    /// Underground movement parameters for units that burrow to move and
-    /// surface to attack.
-    pub(crate) underground: Option<UndergroundConfig>,
+    /// Special transition-gated movement ability definition (e.g. burrowing or
+    /// declarative transition locomotion), compiled once from unit rules and
+    /// shared read-only across instances.
+    pub(crate) movement_ability: Option<Arc<MovementAbilityDef>>,
     /// Execution ordering index of the unit's primary (`main`) skill slot.
     pub(crate) main_order: i32,
     pub(crate) attack: AttackConfig,
@@ -92,56 +95,721 @@ impl BuffSpec {
     }
 }
 
-/// Underground movement timing (in seconds) and range (in metres).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct UndergroundConfig {
-    /// Duration to burrow underground, in seconds.
-    pub(crate) enter: f64,
-    /// Duration to surface, in seconds.
-    pub(crate) exit: f64,
-    /// Duration into surfacing during which the unit remains hidden, in seconds.
-    pub(crate) exit_keep: f64,
-    /// Attack-range threshold used while underground to trigger surfacing, in metres.
-    pub(crate) attack_range: f64,
+/// Collider priority applied while a movement transition locks a unit's RVO agent.
+pub(crate) const MOVEMENT_LOCKED_COLLIDER_PRIORITY: i32 = 11;
+
+/// First non-conflicting RVO `main_layer` assigned to isolated locomotion
+/// channels (`0` = subterranean, `1` = ground, `2` = air).
+pub(crate) const FIRST_ISOLATED_RVO_LAYER: i32 = 3;
+
+/// Canonical controlled operations a movement provider may expose to consumers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum KernelMovementOp {
+    /// Scales the active timed transition's total duration and milestone
+    /// by `1 + clamp(rate_q32, -1, 0)` on the current transition instance only.
+    ScaleActiveTimer,
 }
 
-impl UndergroundConfig {
-    pub(crate) fn enter_time_units(&self) -> u64 {
-        quantize_u64(self.enter, TIME_UNITS_PER_SECOND)
+/// Dense provider-local event handle resolved at host binding time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct MovementEventId(pub(crate) u8);
+
+/// Dense provider-local read-only state handle resolved at host binding time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct MovementStateId(pub(crate) u8);
+
+/// Dense provider-local controlled action handle resolved at host binding time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct MovementActionId(pub(crate) u8);
+
+/// Public controlled action exported by a movement ability provider.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ExportedMovementAction {
+    pub(crate) name: String,
+    pub(crate) op: KernelMovementOp,
+    /// Public event during whose synchronous dispatch window consumers may invoke this action.
+    pub(crate) allowed_on_event: MovementEventId,
+}
+
+/// Public contract exported by a movement provider for host-time consumer binding.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct MovementProviderExports {
+    /// Public event names indexed 1-to-1 by [`MovementEventId`].
+    pub(crate) events: Vec<String>,
+    /// Public read-only state names indexed 1-to-1 by [`MovementStateId`] (and state bitmask).
+    pub(crate) states: Vec<String>,
+    /// Public controlled actions indexed 1-to-1 by [`MovementActionId`].
+    pub(crate) actions: Vec<ExportedMovementAction>,
+}
+
+impl MovementProviderExports {
+    pub(crate) fn resolve_event(&self, name: &str) -> Option<MovementEventId> {
+        self.events.iter().enumerate().find_map(|(index, entry)| {
+            (entry == name)
+                .then(|| MovementEventId(u8::try_from(index).expect("export count fits u8")))
+        })
     }
 
-    pub(crate) fn exit_time_units(&self) -> u64 {
-        quantize_u64(self.exit, TIME_UNITS_PER_SECOND)
+    pub(crate) fn resolve_state(&self, name: &str) -> Option<MovementStateId> {
+        self.states.iter().enumerate().find_map(|(index, entry)| {
+            (entry == name)
+                .then(|| MovementStateId(u8::try_from(index).expect("export count fits u8")))
+        })
     }
 
-    pub(crate) fn exit_keep_time_units(&self) -> u64 {
-        quantize_u64(self.exit_keep, TIME_UNITS_PER_SECOND)
+    pub(crate) fn resolve_action(&self, name: &str) -> Option<MovementActionId> {
+        self.actions.iter().enumerate().find_map(|(index, entry)| {
+            (entry.name == name)
+                .then(|| MovementActionId(u8::try_from(index).expect("export count fits u8")))
+        })
     }
 
-    pub(crate) fn attack_range(&self) -> i64 {
-        quantize_i64(self.attack_range, SPACE_UNITS_PER_METER)
+    pub(crate) fn action(&self, id: MovementActionId) -> Option<&ExportedMovementAction> {
+        self.actions.get(usize::from(id.0))
     }
 
     fn validate(&self) -> Result<()> {
-        validate_scaled(
-            self.enter,
-            TIME_UNITS_PER_SECOND,
-            "underground.enter",
-            false,
-        )?;
-        validate_scaled(self.exit, TIME_UNITS_PER_SECOND, "underground.exit", false)?;
-        validate_scaled(
-            self.exit_keep,
-            TIME_UNITS_PER_SECOND,
-            "underground.exit_keep",
-            true,
-        )?;
-        validate_scaled(
-            self.attack_range,
-            SPACE_UNITS_PER_METER,
-            "underground.attack_range",
-            false,
+        if self.events.len() > usize::from(u8::MAX)
+            || self.states.len() > mechcore_modpack::MAX_MOVEMENT_EXPORTED_STATES
+            || self.actions.len() > usize::from(u8::MAX)
+        {
+            return Err(Error::new(
+                "movement provider exports exceed compact index range",
+            ));
+        }
+        let mut seen = BTreeSet::new();
+        for name in &self.events {
+            if name.is_empty() || !seen.insert(name.as_str()) {
+                return Err(Error::new(
+                    "movement provider exported events must have unique non-empty names",
+                ));
+            }
+        }
+        seen.clear();
+        for name in &self.states {
+            if name.is_empty() || !seen.insert(name.as_str()) {
+                return Err(Error::new(
+                    "movement provider exported states must have unique non-empty names",
+                ));
+            }
+        }
+        seen.clear();
+        for entry in &self.actions {
+            if entry.name.is_empty() || !seen.insert(entry.name.as_str()) {
+                return Err(Error::new(
+                    "movement provider exported actions must have unique non-empty names",
+                ));
+            }
+            if usize::from(entry.allowed_on_event.0) >= self.events.len() {
+                return Err(Error::new(
+                    "movement provider exported action references an unexported event",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Host-bound concrete parameter payload for a movement provider action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BoundMovementOp {
+    ScaleActiveTimer { rate_q32: i64 },
+}
+
+/// Host-resolved provider-local action handle and validated parameter payload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BoundMovementAction {
+    pub(crate) action_id: MovementActionId,
+    pub(crate) op: BoundMovementOp,
+}
+
+/// Dense host-bound handles mapping a [`mechcore_modpack::CompiledBehavior`]'s
+/// symbolic `machine_events` / `machine_states` / `machine_actions` tables onto
+/// the host unit's [`MovementProviderExports`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BehaviorMovementBindings {
+    /// 1-to-1 with `CompiledBehavior::machine_events`.
+    pub(crate) events: Vec<MovementEventId>,
+    /// 1-to-1 with `CompiledBehavior::machine_states`.
+    pub(crate) states: Vec<MovementStateId>,
+    /// 1-to-1 with `CompiledBehavior::machine_actions`.
+    pub(crate) actions: Vec<BoundMovementAction>,
+}
+
+fn bind_movement_action_op(
+    who: &str,
+    tr_idx: usize,
+    action_name: &str,
+    op: KernelMovementOp,
+    params: &std::collections::BTreeMap<String, mechcore_modpack::CompiledMachineArg>,
+) -> Result<BoundMovementOp> {
+    use mechcore_modpack::{BehaviorParamType, CompiledMachineArg, fixed::Q32_ONE};
+
+    match op {
+        KernelMovementOp::ScaleActiveTimer => {
+            if params.len() != 1 {
+                return Err(Error::new(format!(
+                    "{who} transition[{tr_idx}]: movement action {action_name:?} requires exactly one parameter \"rate\""
+                )));
+            }
+            let Some(rate_arg) = params.get("rate") else {
+                return Err(Error::new(format!(
+                    "{who} transition[{tr_idx}]: movement action {action_name:?} requires parameter \"rate\""
+                )));
+            };
+            let rate_q32 = match *rate_arg {
+                CompiledMachineArg::ScalarQ32 { q32, dimension } => {
+                    if let Some(dim) = dimension
+                        && dim != BehaviorParamType::Rate
+                    {
+                        return Err(Error::new(format!(
+                            "{who} transition[{tr_idx}]: movement action {action_name:?} parameter \"rate\" has dimension {}, expected rate",
+                            dim.as_str()
+                        )));
+                    }
+                    if !(-Q32_ONE..=0).contains(&q32) {
+                        return Err(Error::new(format!(
+                            "{who} transition[{tr_idx}]: movement action {action_name:?} parameter \"rate\" must be in [-1, 0]"
+                        )));
+                    }
+                    q32
+                }
+                CompiledMachineArg::Int(v) => {
+                    if !(-1..=0).contains(&v) {
+                        return Err(Error::new(format!(
+                            "{who} transition[{tr_idx}]: movement action {action_name:?} parameter \"rate\" must be in [-1, 0]"
+                        )));
+                    }
+                    v << 32
+                }
+                CompiledMachineArg::Bool(_) => {
+                    return Err(Error::new(format!(
+                        "{who} transition[{tr_idx}]: movement action {action_name:?} parameter \"rate\" expected rate, got boolean"
+                    )));
+                }
+            };
+            Ok(BoundMovementOp::ScaleActiveTimer { rate_q32 })
+        }
+    }
+}
+
+/// Resolves and validates all cross-machine movement references in `machine`
+/// against `movement_ability` fail-closed at host-binding time.
+///
+/// Returns `Ok(None)` immediately with zero allocations when `machine` declares
+/// no machine references.
+#[allow(
+    clippy::too_many_lines,
+    reason = "sequential event, state, on_enter, and transition action binding pass"
+)]
+pub(crate) fn bind_behavior_to_movement(
+    who: &str,
+    machine: &mechcore_modpack::CompiledBehavior,
+    movement_ability: Option<&MovementAbilityDef>,
+) -> Result<Option<BehaviorMovementBindings>> {
+    use mechcore_modpack::{BehaviorMachineKind, CompiledBehaviorAction, CompiledTrigger};
+
+    if !machine.has_machine_refs() {
+        return Ok(None);
+    }
+    let Some(def) = movement_ability else {
+        return Err(Error::new(format!(
+            "{who}: references movement provider symbols, but host unit has no movement ability"
+        )));
+    };
+
+    let mut events = Vec::with_capacity(machine.machine_events.len());
+    for ev in &machine.machine_events {
+        match ev.machine {
+            BehaviorMachineKind::Movement => {
+                let Some(event_id) = def.exports.resolve_event(&ev.event) else {
+                    return Err(Error::new(format!(
+                        "{who}: references unknown movement event {:?}",
+                        ev.event
+                    )));
+                };
+                events.push(event_id);
+            }
+        }
+    }
+
+    let mut states = Vec::with_capacity(machine.machine_states.len());
+    for st in &machine.machine_states {
+        match st.machine {
+            BehaviorMachineKind::Movement => {
+                let Some(state_id) = def.exports.resolve_state(&st.state) else {
+                    return Err(Error::new(format!(
+                        "{who}: references unknown movement state {:?}",
+                        st.state
+                    )));
+                };
+                states.push(state_id);
+            }
+        }
+    }
+
+    for (state_idx, state) in machine.states.iter().enumerate() {
+        for act in &state.on_enter {
+            if matches!(act, CompiledBehaviorAction::MachineAction { .. }) {
+                return Err(Error::new(format!(
+                    "{who} state[{state_idx}] on_enter: machine_action is not allowed in on_enter"
+                )));
+            }
+        }
+    }
+
+    let mut resolved_actions: Vec<Option<BoundMovementAction>> =
+        vec![None; machine.machine_actions.len()];
+    for (tr_idx, tr) in machine.transitions.iter().enumerate() {
+        for act in &tr.actions {
+            let CompiledBehaviorAction::MachineAction { slot } = *act else {
+                continue;
+            };
+            let Some(call) = machine.machine_actions.get(usize::from(slot)) else {
+                return Err(Error::new(format!(
+                    "{who} transition[{tr_idx}]: machine_action slot {slot} is out of bounds"
+                )));
+            };
+            let CompiledTrigger::MachineEvent { slot: ev_slot } = tr.on else {
+                return Err(Error::new(format!(
+                    "{who} transition[{tr_idx}]: movement action {:?} must run on a movement event transition",
+                    call.action
+                )));
+            };
+            let Some(&tr_event_id) = events.get(usize::from(ev_slot)) else {
+                return Err(Error::new(format!(
+                    "{who} transition[{tr_idx}]: movement event slot {ev_slot} is out of bounds"
+                )));
+            };
+            let ev_name = machine
+                .machine_events
+                .get(usize::from(ev_slot))
+                .map_or("", |ev| ev.event.as_str());
+            match call.machine {
+                BehaviorMachineKind::Movement => {
+                    let Some(action_id) = def.exports.resolve_action(&call.action) else {
+                        return Err(Error::new(format!(
+                            "{who} transition[{tr_idx}]: references unknown movement action {:?}",
+                            call.action
+                        )));
+                    };
+                    let exported = def
+                        .exports
+                        .action(action_id)
+                        .expect("resolved movement action exists");
+                    if exported.allowed_on_event != tr_event_id {
+                        return Err(Error::new(format!(
+                            "{who} transition[{tr_idx}]: movement action {:?} is not allowed during movement event {ev_name:?}",
+                            call.action
+                        )));
+                    }
+                    let op = bind_movement_action_op(
+                        who,
+                        tr_idx,
+                        &call.action,
+                        exported.op,
+                        &call.params,
+                    )?;
+                    resolved_actions[usize::from(slot)] =
+                        Some(BoundMovementAction { action_id, op });
+                }
+            }
+        }
+    }
+
+    let mut actions = Vec::with_capacity(resolved_actions.len());
+    for (slot, bound) in resolved_actions.into_iter().enumerate() {
+        let Some(bound) = bound else {
+            return Err(Error::new(format!(
+                "{who}: unbound machine_action entry at slot {slot}"
+            )));
+        };
+        actions.push(bound);
+    }
+
+    Ok(Some(BehaviorMovementBindings {
+        events,
+        states,
+        actions,
+    }))
+}
+
+/// RVO agent lock parameters applied while a movement state locks the unit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AgentLockSpec {
+    pub(crate) collider_priority: i32,
+    pub(crate) priority_q32: i64,
+}
+
+/// Compiled reversible overlay set active while occupying one movement state.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct MovementStateOverlays {
+    pub(crate) lock_agent: bool,
+    pub(crate) suspend_skills: bool,
+    pub(crate) rvo_layer: Option<i32>,
+    pub(crate) visibility: Option<Visibility>,
+    pub(crate) suppress_main_attack: bool,
+}
+
+/// Compiled Q32.32 transition timer started on entering a `Transitioning` state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct MovementStateTimer {
+    pub(crate) duration_q32: i64,
+    pub(crate) milestone_q32: Option<i64>,
+}
+
+/// Compiled simulation-layer state inside a [`MovementAbilityDef`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CompiledSimMovementState {
+    pub(crate) phase: mechcore_modpack::MovementStatePhase,
+    pub(crate) exported_states_mask: u64,
+    pub(crate) overlays: MovementStateOverlays,
+    pub(crate) timer: Option<MovementStateTimer>,
+    pub(crate) on_enter_events: Vec<MovementEventId>,
+}
+
+/// Compiled simulation-layer transition edge inside a [`MovementAbilityDef`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CompiledSimMovementTransition {
+    pub(crate) from: u8,
+    pub(crate) on: mechcore_modpack::MovementTrigger,
+    pub(crate) mode: mechcore_modpack::MovementTransitionMode,
+    pub(crate) emit_events: Vec<MovementEventId>,
+    pub(crate) keep_agent_locked: bool,
+    pub(crate) to: u8,
+}
+
+/// Target arrival / exit trigger rule while moving in an `Active` state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "non-burrow policy variants are exercised in tests and reserved for future movement abilities"
+)]
+pub(crate) enum ArrivalPolicy {
+    /// Use the unit's standard weapon reach checks.
+    Default,
+    /// Trigger exit transition when walked-on lock edge distance is `<= range_space`.
+    ExitRange {
+        range_space: i64,
+        /// Whether a unit moving under a waypoint command without an attack target
+        /// still tests its main lock against `range_space`.
+        check_lock_under_waypoint: bool,
+    },
+}
+
+/// Hidden-target reachability granted by the movement capability.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "non-burrow policy variants are exercised in tests and reserved for future movement abilities"
+)]
+pub(crate) enum HiddenTargetReach {
+    NormalOnly,
+    /// Can reach non-stealth hidden targets (`Visibility::Hide` and `Disappear`).
+    NonStealth,
+}
+
+/// Behavior when a unit clears skill targets into idle under an active waypoint command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "non-burrow policy variants are exercised in tests and reserved for future movement abilities"
+)]
+pub(crate) enum WaypointTargetLoss {
+    Standard,
+    ImmediateResearch,
+}
+
+/// Fight-end drain policy while a special RVO layer is held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "non-burrow policy variants are exercised in tests and reserved for future movement abilities"
+)]
+pub(crate) enum FightEndDrainPolicy {
+    Standard,
+    /// Keep main skill/clock/lock active during post-decision drain until final exit.
+    DeferWhileLayerHeld,
+}
+
+/// Combat, targeting, waypoint, and fight-end integration rules owned by the policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CombatIntegrationPolicy {
+    pub(crate) idle_touch_radius_multiplier: i64,
+    pub(crate) hidden_target_reach: HiddenTargetReach,
+    pub(crate) waypoint_target_loss: WaypointTargetLoss,
+    pub(crate) fight_end_drain: FightEndDrainPolicy,
+}
+
+/// Immutable, compiled definition of a unit's declarative movement state machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MovementAbilityDef {
+    pub(crate) initial_state: u8,
+    pub(crate) states: Vec<CompiledSimMovementState>,
+    pub(crate) transitions: Vec<CompiledSimMovementTransition>,
+    pub(crate) lock_spec: AgentLockSpec,
+    pub(crate) arrival: ArrivalPolicy,
+    pub(crate) combat: CombatIntegrationPolicy,
+    pub(crate) exports: MovementProviderExports,
+}
+
+impl MovementAbilityDef {
+    /// Looks up the deterministic transition edge for `(from, on)`.
+    #[must_use]
+    pub(crate) fn transition(
+        &self,
+        from: u8,
+        on: mechcore_modpack::MovementTrigger,
+    ) -> Option<&CompiledSimMovementTransition> {
+        self.transitions
+            .iter()
+            .find(|tr| tr.from == from && tr.on == on)
+    }
+
+    /// Compiles a validated `ModPack` [`mechcore_modpack::CompiledMovementMachine`]
+    /// into an immutable simulation-layer [`MovementAbilityDef`].
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn from_compiled(
+        machine: &mechcore_modpack::CompiledMovementMachine,
+        isolated_rvo_layers: &BTreeMap<&str, i32>,
+    ) -> Result<Self> {
+        let quantize_time_q32 = |secs: f64, label: &str, allow_zero: bool| -> Result<i64> {
+            validate_scaled(secs, TIME_UNITS_PER_SECOND, label, allow_zero)?;
+            let units = quantize_u64(secs, TIME_UNITS_PER_SECOND);
+            i64::try_from(
+                i128::from(units) * i128::from(Q32_ONE) / i128::from(TIME_UNITS_PER_SECOND_SCALE),
+            )
+            .map_err(|_| Error::new(format!("{label} exceeds Q32.32 range")))
+        };
+
+        let mut states = Vec::with_capacity(machine.states.len());
+        for st in &machine.states {
+            let rvo_layer = match &st.overlays.rvo_channel {
+                None => None,
+                Some(pr::LocomotionRvoChannel::Subterranean {}) => Some(0),
+                Some(pr::LocomotionRvoChannel::Ground {}) => Some(1),
+                Some(pr::LocomotionRvoChannel::Air {}) => Some(2),
+                Some(pr::LocomotionRvoChannel::Isolated { channel }) => {
+                    let &layer = isolated_rvo_layers.get(channel.as_str()).ok_or_else(|| {
+                        Error::new(format!(
+                            "locomotion.rvo_channel {channel:?} was not assigned an RVO layer"
+                        ))
+                    })?;
+                    Some(layer)
+                }
+            };
+            let visibility = st.overlays.visibility.map(|vis| match vis {
+                pr::LocomotionVisibility::Hide => Visibility::Hide,
+                pr::LocomotionVisibility::Disappear => Visibility::Disappear,
+                pr::LocomotionVisibility::Stealth => Visibility::Stealth,
+            });
+            let timer = match st.timer {
+                None => None,
+                Some(t) => Some(MovementStateTimer {
+                    duration_q32: quantize_time_q32(t.duration_secs, "locomotion.duration", false)?,
+                    milestone_q32: t
+                        .milestone_secs
+                        .map(|m| quantize_time_q32(m, "locomotion.milestone", true))
+                        .transpose()?,
+                }),
+            };
+            states.push(CompiledSimMovementState {
+                phase: st.phase,
+                exported_states_mask: st.exported_states_mask,
+                overlays: MovementStateOverlays {
+                    lock_agent: st.overlays.lock_agent,
+                    suspend_skills: st.overlays.suspend_skills,
+                    rvo_layer,
+                    visibility,
+                    suppress_main_attack: st.overlays.suppress_main_attack,
+                },
+                timer,
+                on_enter_events: st
+                    .on_enter_events
+                    .iter()
+                    .copied()
+                    .map(MovementEventId)
+                    .collect(),
+            });
+        }
+
+        let transitions = machine
+            .transitions
+            .iter()
+            .map(|tr| CompiledSimMovementTransition {
+                from: tr.from,
+                on: tr.on,
+                mode: tr.mode,
+                emit_events: tr
+                    .emit_events
+                    .iter()
+                    .copied()
+                    .map(MovementEventId)
+                    .collect(),
+                keep_agent_locked: tr.keep_agent_locked,
+                to: tr.to,
+            })
+            .collect();
+
+        let exports = MovementProviderExports {
+            events: machine.events.clone(),
+            states: machine.exported_states.clone(),
+            actions: machine
+                .exposed_actions
+                .iter()
+                .map(|act| ExportedMovementAction {
+                    name: act.name.clone(),
+                    op: match act.op {
+                        mechcore_modpack::MovementExposedOp::ScaleActiveTimer => {
+                            KernelMovementOp::ScaleActiveTimer
+                        }
+                    },
+                    allowed_on_event: MovementEventId(act.allowed_on_event),
+                })
+                .collect(),
+        };
+
+        let arrival = match machine.arrival.exit_range {
+            None => ArrivalPolicy::Default,
+            Some(range) => {
+                validate_scaled(
+                    range,
+                    SPACE_UNITS_PER_METER,
+                    "locomotion.arrival.exit_range",
+                    false,
+                )?;
+                ArrivalPolicy::ExitRange {
+                    range_space: quantize_i64(range, SPACE_UNITS_PER_METER),
+                    check_lock_under_waypoint: machine.arrival.check_lock_under_waypoint,
+                }
+            }
+        };
+
+        let def = Self {
+            initial_state: machine.initial_state,
+            states,
+            transitions,
+            lock_spec: AgentLockSpec {
+                collider_priority: MOVEMENT_LOCKED_COLLIDER_PRIORITY,
+                priority_q32: Q32_ONE,
+            },
+            arrival,
+            combat: CombatIntegrationPolicy {
+                idle_touch_radius_multiplier: machine.combat.idle_touch_radius_multiplier,
+                hidden_target_reach: if machine.combat.reaches_hidden_non_stealth {
+                    HiddenTargetReach::NonStealth
+                } else {
+                    HiddenTargetReach::NormalOnly
+                },
+                waypoint_target_loss: if machine.combat.waypoint_immediate_research {
+                    WaypointTargetLoss::ImmediateResearch
+                } else {
+                    WaypointTargetLoss::Standard
+                },
+                fight_end_drain: if machine.combat.defer_fight_end_drain {
+                    FightEndDrainPolicy::DeferWhileLayerHeld
+                } else {
+                    FightEndDrainPolicy::Standard
+                },
+            },
+            exports,
+        };
+        def.validate()?;
+        Ok(def)
+    }
+
+    /// Returns whether this movement capability can reach non-stealth hidden targets.
+    #[must_use]
+    pub(crate) const fn reaches_hidden_non_stealth(&self) -> bool {
+        matches!(
+            self.combat.hidden_target_reach,
+            HiddenTargetReach::NonStealth
         )
+    }
+
+    pub(crate) fn validate(&self) -> Result<()> {
+        if self.states.is_empty() || usize::from(self.initial_state) >= self.states.len() {
+            return Err(Error::new(
+                "movement_ability must have a valid initial_state",
+            ));
+        }
+        let state_count = self.states.len();
+        let event_count = self.exports.events.len();
+        for (idx, st) in self.states.iter().enumerate() {
+            for &ev in &st.on_enter_events {
+                if usize::from(ev.0) >= event_count {
+                    return Err(Error::new(format!(
+                        "movement_ability state[{idx}] on_enter event {} is out of bounds",
+                        ev.0
+                    )));
+                }
+            }
+            if let Some(timer) = st.timer {
+                if timer.duration_q32 <= 0 {
+                    return Err(Error::new(format!(
+                        "movement_ability state[{idx}] timer duration must be positive"
+                    )));
+                }
+                if let Some(ms) = timer.milestone_q32
+                    && (ms < 0 || ms > timer.duration_q32)
+                {
+                    return Err(Error::new(format!(
+                        "movement_ability state[{idx}] timer milestone must be in [0, duration]"
+                    )));
+                }
+            }
+        }
+        for (idx, tr) in self.transitions.iter().enumerate() {
+            if usize::from(tr.from) >= state_count || usize::from(tr.to) >= state_count {
+                return Err(Error::new(format!(
+                    "movement_ability transition[{idx}] state index out of bounds"
+                )));
+            }
+            for &ev in &tr.emit_events {
+                if usize::from(ev.0) >= event_count {
+                    return Err(Error::new(format!(
+                        "movement_ability transition[{idx}] emit event {} is out of bounds",
+                        ev.0
+                    )));
+                }
+            }
+            if matches!(
+                tr.on,
+                mechcore_modpack::MovementTrigger::EnterMoving
+                    | mechcore_modpack::MovementTrigger::LeaveMoving
+            ) && self.states[usize::from(tr.to)].phase
+                == mechcore_modpack::MovementStatePhase::Transitioning
+                && self.states[usize::from(tr.to)].timer.is_none()
+            {
+                return Err(Error::new(format!(
+                    "movement_ability transition[{idx}] targets transitioning state without timer"
+                )));
+            }
+        }
+        let any_rvo_layer = self.states.iter().any(|st| st.overlays.rvo_layer.is_some());
+        if !any_rvo_layer
+            && matches!(
+                self.combat.fight_end_drain,
+                FightEndDrainPolicy::DeferWhileLayerHeld
+            )
+        {
+            return Err(Error::new(
+                "movement_ability.combat.fight_end_drain DeferWhileLayerHeld requires an rvo_layer overlay",
+            ));
+        }
+        if let ArrivalPolicy::ExitRange { range_space, .. } = self.arrival
+            && range_space <= 0
+        {
+            return Err(Error::new(
+                "movement_ability.arrival.exit_range must be positive",
+            ));
+        }
+        if self.combat.idle_touch_radius_multiplier < 2 {
+            return Err(Error::new(
+                "movement_ability.combat.idle_touch_radius_multiplier must be >= 2",
+            ));
+        }
+        self.exports.validate()
     }
 }
 
@@ -1158,11 +1826,26 @@ impl BuildingConfig {
 
 impl UnitConfigs {
     pub(crate) fn from_document(doc: &CompiledCatalog) -> Result<Self> {
+        let mut isolated_channels = BTreeSet::new();
+        for name in doc.rules.units.keys() {
+            if let Some(machine) = doc.resolved_unit_locomotion(name) {
+                isolated_channels.extend(machine.isolated_rvo_channels());
+            }
+        }
+        let mut isolated_rvo_layers = BTreeMap::new();
+        for (idx, channel) in isolated_channels.into_iter().enumerate() {
+            let layer = i32::try_from(idx)
+                .ok()
+                .and_then(|n| FIRST_ISOLATED_RVO_LAYER.checked_add(n))
+                .ok_or_else(|| Error::new("too many isolated locomotion RVO channels"))?;
+            isolated_rvo_layers.insert(channel, layer);
+        }
+
         let configs = doc
             .rules
             .units
             .iter()
-            .map(|(name, spec)| unit_config_from_document(doc, name, spec))
+            .map(|(name, spec)| unit_config_from_document(doc, name, spec, &isolated_rvo_layers))
             .collect::<Result<Vec<_>>>()?;
         Self::from_configs(configs)
     }
@@ -1271,8 +1954,8 @@ impl UnitConfig {
                 "rvo collider_priority or priority is outside its valid range",
             ));
         }
-        if let Some(underground) = &self.underground {
-            underground.validate()?;
+        if let Some(movement_ability) = &self.movement_ability {
+            movement_ability.validate()?;
         }
         self.attack.validate()
     }
@@ -1815,6 +2498,7 @@ fn unit_config_from_document(
     doc: &CompiledCatalog,
     type_name: &str,
     src: &pr::UnitSpec,
+    isolated_rvo_layers: &BTreeMap<&str, i32>,
 ) -> Result<UnitConfig> {
     let unit_type_id = doc
         .ids
@@ -1876,12 +2560,31 @@ fn unit_config_from_document(
             collider_priority: src.rvo.collider_priority,
             priority: src.rvo.priority,
         },
-        underground: src.underground.map(|u| UndergroundConfig {
-            enter: u.enter,
-            exit: u.exit,
-            exit_keep: u.exit_keep,
-            attack_range: u.attack_range,
-        }),
+        movement_ability: doc
+            .resolved_unit_locomotion(type_name)
+            .map(|loco| {
+                let def = MovementAbilityDef::from_compiled(loco, isolated_rvo_layers)?;
+                let min_range = attack.min_range();
+                if let ArrivalPolicy::ExitRange { range_space, .. } = def.arrival
+                    && min_range > 0
+                    && range_space <= min_range
+                {
+                    return Err(Error::new(format!(
+                        "unit {type_name:?} locomotion exit_range ({range_space}) must be > positive main skill min_range ({min_range})"
+                    )));
+                }
+                if src.mech_search
+                    && attack.weapons.layout != WeaponLayout::Single
+                    && attack.range().saturating_sub(1_000) <= min_range
+                {
+                    return Err(Error::new(format!(
+                        "unit {type_name:?} self-searching reach (range {} - 1000) must be > main skill min_range ({min_range})",
+                        attack.range()
+                    )));
+                }
+                Ok(Arc::new(def))
+            })
+            .transpose()?,
         main_order: main_slot.order,
         attack,
         unsupported_reason,
