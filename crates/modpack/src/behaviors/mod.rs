@@ -23,14 +23,15 @@ use crate::pack_rules::{Effect, PackRules};
 
 pub use compile::{
     CompiledBehavior, CompiledBehaviorAction, CompiledBehaviorBuff, CompiledBehaviorOverlay,
-    CompiledBehaviorStatOverlay, CompiledBehaviorState, CompiledBehaviorTransition, CompiledGuard,
-    CompiledTransitionFrom,
+    CompiledBehaviorStatOverlay, CompiledBehaviorState, CompiledBehaviorTransition,
+    CompiledDistanceRhs, CompiledGuard, CompiledTransitionFrom,
 };
 pub use schema::{
-    BehaviorActionSpec, BehaviorCollapseReason, BehaviorDamageBasis, BehaviorEffect,
-    BehaviorEmpPolicy, BehaviorGuardSpec, BehaviorHook, BehaviorMachineSpec, BehaviorOverlaySpec,
-    BehaviorParamType, BehaviorParamValue, BehaviorPreemptKind, BehaviorStatOverlaySpec,
-    BehaviorStateSpec, BehaviorTemplateRef, BehaviorTemplateSpec, BehaviorTimerSlot,
+    BehaviorActionSpec, BehaviorCollapseReason, BehaviorDamageBasis, BehaviorDistanceMetric,
+    BehaviorDomainRef, BehaviorEffect, BehaviorEmpPolicy, BehaviorGuardSpec, BehaviorHook,
+    BehaviorMachineSpec, BehaviorOverlaySpec, BehaviorParamType, BehaviorParamValue,
+    BehaviorPreemptKind, BehaviorStartPhase, BehaviorStatOverlaySpec, BehaviorStateSpec,
+    BehaviorTargetRef, BehaviorTemplateRef, BehaviorTemplateSpec, BehaviorTimerSlot,
     BehaviorTransitionSpec, BehaviorVisibility, CompareOp, MAX_GUARD_DEPTH, ParamRef, ParamSlot,
     TransitionFrom,
 };
@@ -260,6 +261,8 @@ fn validate_unit_slot_refs<V>(
                 | CompiledBehaviorAction::ReleasePreemption { slot }
                 | CompiledBehaviorAction::ResetSlot { slot }
                 | CompiledBehaviorAction::SetMotionDriver { slot }
+                | CompiledBehaviorAction::LockSlot { slot }
+                | CompiledBehaviorAction::UnlockSlot { slot }
                     if !slots.contains_key(slot) =>
                 {
                     return Err(format!(

@@ -825,25 +825,30 @@ impl Simulation {
 }
 
 /// Builds the initial active-actor ordering per team: units followed by
-/// deployed fortification structures, each sorted by [`sort_by_actor_comparer`].
+/// interceptor buildings and then other deployed fortification structures,
+/// each sorted by [`sort_by_actor_comparer`].
 pub(in crate::fight) fn prepare_actors(
     actors: &ActorMap,
     buildings: &[BuildingState],
+    interceptors: &BTreeMap<u64, i32>,
 ) -> Vec<FightActorRef> {
     let units = sort_by_actor_comparer(actors, |(_, actor)| {
         (actor.placement.team, actor.z_q32, actor.x_q32)
     })
     .into_iter()
     .map(|(&id, _)| FightActorRef::Unit(id));
-    let structures = sort_by_actor_comparer(
-        buildings
-            .iter()
-            .filter(|building| building.building_type_id == CONSTRUCTION_BUILDING_TYPE),
-        |building| (building.team_id, building.position.z, building.position.x),
-    )
-    .into_iter()
-    .map(|building| FightActorRef::Building(building.building_id));
-    units.chain(structures).collect()
+    let placed = |crystals: bool| {
+        sort_by_actor_comparer(
+            buildings.iter().filter(move |building| {
+                building.building_type_id == CONSTRUCTION_BUILDING_TYPE
+                    && interceptors.contains_key(&building.building_id) == crystals
+            }),
+            |building| (building.team_id, building.position.z, building.position.x),
+        )
+        .into_iter()
+        .map(|building| FightActorRef::Building(building.building_id))
+    };
+    units.chain(placed(true)).chain(placed(false)).collect()
 }
 
 /// Stable insertion sort ordered by `(leading_key, z, x)` where `z` values

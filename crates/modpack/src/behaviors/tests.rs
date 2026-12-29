@@ -745,3 +745,139 @@ fn slot_control_and_preemption_primitives_compile_and_reject_bad_hooks_and_slots
             .is_err()
     );
 }
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn track8a_guards_actions_overlays_and_fail_closed_validation() {
+    let templates = BTreeMap::new();
+    let valid: BehaviorMachineSpec = serde_json::from_str(
+        r#"{
+            "initial": "idle",
+            "start_phase": "early",
+            "emp_policy": "explicit",
+            "states": {
+                "idle": {},
+                "cloaked": {
+                    "overlays": [
+                        {"type": "visibility", "visibility": "disappear"},
+                        {"type": "motion_stop"}
+                    ]
+                }
+            },
+            "transitions": [
+                {
+                    "from": "idle",
+                    "on": "on_fight_start",
+                    "guard": {"kind": "has_slot", "slot": "main"},
+                    "actions": [
+                        {"kind": "set_physical_domain", "domain": "opposite"},
+                        {"kind": "set_modifier_domain", "domain": "opposite"},
+                        {"kind": "schedule_timer", "delay": 1.5, "allow_dead": true}
+                    ],
+                    "to": "cloaked"
+                },
+                {
+                    "from": "idle",
+                    "on": "on_unit_joined",
+                    "guard": {"kind": "from_travel"},
+                    "to": "cloaked"
+                },
+                {
+                    "from": "cloaked",
+                    "on": "on_post_hit_expiry_tick",
+                    "guard": {
+                        "kind": "all",
+                        "guards": [
+                            {"kind": "alive"},
+                            {"kind": "main_searcher_active"},
+                            {"kind": "has_target", "target": "nearest"},
+                            {"kind": "target_distance", "target": "nearest", "metric": "edge2d", "op": "le", "to_main_range": true},
+                            {"kind": "domain_is", "domain": "opposite"},
+                            {"kind": "has_enemy_in_main_range"}
+                        ]
+                    },
+                    "to": "idle"
+                },
+                {
+                    "from": "cloaked",
+                    "on": "on_timer_fired",
+                    "actions": [
+                        {"kind": "lock_slot", "slot": "melee"},
+                        {"kind": "unlock_slot", "slot": "melee"},
+                        {"kind": "set_body_enabled", "enabled": false},
+                        {"kind": "clear_command"}
+                    ],
+                    "to": "idle"
+                },
+                {
+                    "from": "cloaked",
+                    "on": "on_slot_cycle_completed",
+                    "actions": [
+                        {"kind": "restore_life", "max_life_rate": 1, "ignore_disable": true}
+                    ],
+                    "to": "idle"
+                },
+                {
+                    "from": "*",
+                    "on": "on_fight_end",
+                    "actions": [{"kind": "cancel_timers"}],
+                    "to": "idle"
+                }
+            ]
+        }"#,
+    )
+    .expect("parse Track 8A machine");
+    let compiled = BehaviorEffect::Inline(valid)
+        .compile("track8a_valid", &templates)
+        .expect("Track 8A machine compiles");
+    assert_eq!(compiled.start_phase, BehaviorStartPhase::Early);
+    assert!(compiled.changes_domain());
+
+    // Reject duplicate `motion_stop` in one state.
+    let dup_motion_stop: BehaviorMachineSpec = serde_json::from_str(
+        r#"{"initial":"a","states":{"a":{"overlays":[{"type":"motion_stop"},{"type":"motion_stop"}]}},"transitions":[]}"#,
+    )
+    .unwrap();
+    assert!(
+        BehaviorEffect::Inline(dup_motion_stop)
+            .compile("dup_motion_stop", &templates)
+            .is_err()
+    );
+
+    // Reject `target_distance` specifying both `value` and `to_main_range: true` or neither.
+    let both_rhs: BehaviorMachineSpec = serde_json::from_str(
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_pre_step","guard":{"kind":"target_distance","target":"nearest","metric":"edge2d","op":"le","value":5,"to_main_range":true},"to":"a"}]}"#,
+    )
+    .unwrap();
+    assert!(
+        BehaviorEffect::Inline(both_rhs)
+            .compile("both_rhs", &templates)
+            .is_err()
+    );
+    let neither_rhs: BehaviorMachineSpec = serde_json::from_str(
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_pre_step","guard":{"kind":"target_distance","target":"nearest","metric":"edge2d","op":"le"},"to":"a"}]}"#,
+    )
+    .unwrap();
+    assert!(
+        BehaviorEffect::Inline(neither_rhs)
+            .compile("neither_rhs", &templates)
+            .is_err()
+    );
+
+    // Reject `restore_life` on hooks without an event sink.
+    let bad_restore_hook: BehaviorMachineSpec = serde_json::from_str(
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_timer_fired","actions":[{"kind":"restore_life","max_life_rate":1,"ignore_disable":false}],"to":"a"}]}"#,
+    )
+    .unwrap();
+    assert!(
+        BehaviorEffect::Inline(bad_restore_hook)
+            .compile("bad_restore_hook", &templates)
+            .is_err()
+    );
+
+    // Reject undeclared slot referenced by `lock_slot`/`unlock_slot`.
+    let only_main: BTreeMap<String, u8> = [("main".to_owned(), 1)].into_iter().collect();
+    let err = validate_unit_slot_refs("unit_missing_melee", &compiled, &only_main)
+        .expect_err("undeclared melee slot must fail closed");
+    assert!(err.contains("melee"), "got: {err}");
+}

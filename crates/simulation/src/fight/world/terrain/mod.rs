@@ -243,6 +243,9 @@ struct ActiveTerrain {
     elapsed_rounds: u32,
     /// True when this fire was converted from an ignited oil patch.
     converted: bool,
+    /// Distinguishes behavior/explosion fire from unit-skill fire so the two
+    /// never deduplicate against each other at identical coordinates.
+    distinct_fire_provider: bool,
 }
 
 impl ActiveTerrain {
@@ -475,6 +478,7 @@ pub(in crate::fight) struct TerrainSpawn {
     pub(in crate::fight) elapsed_rounds: u32,
     pub(in crate::fight) cut_by_shields: bool,
     pub(in crate::fight) converted: bool,
+    pub(in crate::fight) distinct_fire_provider: bool,
     pub(in crate::fight) initial_grid: Option<TerrainGridState>,
 }
 
@@ -531,6 +535,7 @@ impl Simulation {
                     elapsed_rounds: 1,
                     cut_by_shields: false,
                     converted: false,
+                    distinct_fire_provider: false,
                     initial_grid,
                 })?;
             }
@@ -591,6 +596,7 @@ impl Simulation {
             elapsed_rounds: 0,
             cut_by_shields: true,
             converted: false,
+            distinct_fire_provider: false,
             initial_grid: None,
         })
     }
@@ -611,6 +617,7 @@ impl Simulation {
                 .iter_mut()
                 .find(|t| {
                     t.team_id == spawn.team_id
+                        && t.distinct_fire_provider == spawn.distinct_fire_provider
                         && same_fire_provider(&t.origin, &spawn.origin)
                         && fpoint_equal(t.x_q32, spawn.position_q32.0)
                         && fpoint_equal(t.z_q32, spawn.position_q32.2)
@@ -726,6 +733,7 @@ impl Simulation {
             spec_rounds: spawn.spec_rounds.max(1),
             elapsed_rounds: spawn.elapsed_rounds,
             converted: spawn.converted,
+            distinct_fire_provider: spawn.distinct_fire_provider,
         };
         let position = terrain.position_qvec3();
         let ctrl_idx = self.terrains.controller_index_or_create(spawn.terrain_type);
@@ -884,6 +892,7 @@ impl Simulation {
             elapsed_rounds: 0,
             cut_by_shields: true,
             converted: true,
+            distinct_fire_provider: false,
             initial_grid: oil.grid,
         };
         if spawn.initial_grid.is_none() {

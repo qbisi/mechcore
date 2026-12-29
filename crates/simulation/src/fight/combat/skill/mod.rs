@@ -284,6 +284,9 @@ pub(in crate::fight) struct ExtraSkillRuntime {
     pub(in crate::fight) initial_state: mechcore_modpack::skills::SlotInitialState,
     pub(in crate::fight) transient_preemptive: bool,
     pub(in crate::fight) emp_immune: bool,
+    /// Whether this slot was installed after travel arrival (`deferred_on_travel`),
+    /// which starts without pre-existing unit hit-effect provider registrations.
+    pub(in crate::fight) deferred_installed: bool,
     pub(in crate::fight) tech_damage_reduce_rate_base: Vec<crate::data::Entry>,
     pub(in crate::fight) policy: mechcore_modpack::skills::ResolvedSlotPolicy,
     pub(in crate::fight) damage_amount: Option<mechcore_modpack::skills::DamageAmount>,
@@ -392,6 +395,16 @@ impl SkillManager {
             }) => Some(index),
             _ => None,
         }
+    }
+
+    /// Locks `slot`, clearing its targets and performer until explicitly unlocked.
+    pub(in crate::fight) fn lock_slot(&mut self, slot: SkillSlot) {
+        preemptive::lock(self.get_mut(slot));
+    }
+
+    /// Unlocks `slot` into idle, clearing stale targets and resetting search timer.
+    pub(in crate::fight) fn unlock_slot(&mut self, slot: SkillSlot) {
+        preemptive::unlock(self.get_mut(slot));
     }
 
     /// Resets `slot` through lock -> unlock so targets clear and search restarts.
@@ -1503,6 +1516,7 @@ impl Simulation {
             skills.main.lock_written = false;
             skills.main_cooled_motion = false;
         }
+        let performed_before = self.actors[&actor_id].skills.main.perform_count;
         let update = self.update_skill(
             SkillRef::main(FightActorRef::Unit(actor_id)),
             step,
@@ -1533,6 +1547,11 @@ impl Simulation {
                     self.release(SkillRef::main(FightActorRef::Unit(actor_id)), events)?;
             }
         }
+        self.notify_slot_cycle_completed(
+            SkillRef::main(FightActorRef::Unit(actor_id)),
+            performed_before,
+            events,
+        )?;
         let core = &mut self
             .actors
             .get_mut(&actor_id)
@@ -1643,9 +1662,14 @@ impl Simulation {
         self.skill_mut(skill_ref).lock_written = false;
         let was_attacking = self.skill(skill_ref).phase() == FightSkillPhase::Attack;
         let attack_state_before = matches!(self.skill(skill_ref).state, SkillState::Attack(_));
+        let performed_before = self.skill(skill_ref).perform_count;
         if let Some(update) = self.update_skill(skill_ref, step, target_search_order, events)? {
             self.attack_in_reach(skill_ref, step, update, events)?;
         }
+        if self.skill(skill_ref).state == SkillState::Lock {
+            return Ok(());
+        }
+        self.notify_slot_cycle_completed(skill_ref, performed_before, events)?;
         if self.skill(skill_ref).state == SkillState::Lock {
             return Ok(());
         }

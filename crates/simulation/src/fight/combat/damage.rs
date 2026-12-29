@@ -558,15 +558,14 @@ impl Simulation {
         })
     }
 
-    /// Runs damage-reactive buff triggers and L3 `OnDamaged` behavior hooks
-    /// whenever a living unit loses `> 0` HP (normal hit or air-drop self-hit).
+    /// Runs damage-reactive buff triggers whenever a living unit loses `> 0`
+    /// HP (normal hit or air-drop self-hit).
     pub(in crate::fight) fn on_unit_life_lost(
         &mut self,
         unit_id: u64,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        self.dispatch_on_damaged_buff_triggers(unit_id, events)?;
-        self.on_behaviors_unit_damaged(unit_id)
+        self.dispatch_on_damaged_buff_triggers(unit_id, events)
     }
 
     pub(in crate::fight) fn strike_target(

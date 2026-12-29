@@ -357,12 +357,14 @@ impl Simulation {
             self.turned_unit_died(unit_id);
         }
         self.drop_dead_owners_lines();
-        // Post-death subsystems: neutral crystal collisions, post-collision
-        // behaviors (e.g. terrain clearing), hit-history expiry, and
-        // late-healing behaviors.
+        // Post-death subsystems: hit-history expiry, post-hit-expiry behaviors
+        // (e.g. subterranean approach), neutral crystal collisions,
+        // post-collision behaviors (e.g. terrain clearing), and late-healing
+        // behaviors.
+        self.step_behavior_hit_history();
+        self.step_post_hit_expiry_behaviors()?;
         self.step_building_collisions();
         self.step_post_collision_behaviors()?;
-        self.step_behavior_hit_history();
         let mut late_events = Vec::new();
         self.step_late_healing_behaviors(&mut late_events)?;
         // Tear down the defeated team's towers when its last standing unit dies
@@ -557,10 +559,10 @@ impl Simulation {
         self.flush_shield_events(&mut events);
         // Run battle-end teardown after all tick death callbacks have emitted.
         if self.ready_to_finish() {
-            self.on_behaviors_fight_ending()?;
-            self.flush_shield_events(&mut events);
             self.clear_buffs_as_the_fight_ends(&mut events)?;
             self.clear_terrains_as_the_fight_ends();
+            self.on_behaviors_fight_ending()?;
+            self.flush_shield_events(&mut events);
             self.flush_terrain_events(&mut events);
             self.settle_intervals(true, step);
             self.on_siege_fight_ending()?;
@@ -716,6 +718,7 @@ impl Simulation {
             self.settle_intervals_if_finishing();
         }
         if self.ready_to_finish() {
+            self.on_behaviors_fight_end()?;
             self.prune_experience();
             self.score_the_fight()?;
         }
@@ -740,11 +743,12 @@ impl Simulation {
     pub(in crate::fight) fn stop_fight(&mut self) -> Result<()> {
         self.projectiles.clear();
         let mut ignored = Vec::new();
-        self.on_behaviors_fight_ending()?;
-        self.on_siege_fight_ending()?;
+        self.clear_buffs_as_the_fight_ends(&mut ignored)?;
         self.clear_terrains_as_the_fight_ends();
         self.flush_terrain_events(&mut ignored);
-        self.clear_buffs_as_the_fight_ends(&mut ignored)?;
+        self.on_behaviors_fight_ending()?;
+        self.on_behaviors_fight_end()?;
+        self.on_siege_fight_ending()?;
         self.end_rebirths_as_the_fight_ends();
         self.prune_experience();
         self.score_the_fight()

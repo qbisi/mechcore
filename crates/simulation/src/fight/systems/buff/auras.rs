@@ -134,7 +134,7 @@ impl Simulation {
         can_disable_tech: bool,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        if self.buffs.be_hit_triggers.is_empty() {
+        if self.buffs.be_hit_triggers.is_empty() || self.is_travelling(defender_id) {
             return Ok(());
         }
         // Non-invincible targets struck by a technology-disabling hit are
@@ -614,9 +614,9 @@ impl Simulation {
         let Some(tracker) = self.buffs.move_trackers.get_mut(&actor_id) else {
             return;
         };
-        if active_distance_buff {
-            let dx = cur.0.saturating_sub(tracker.prev_pos.0);
-            let dz = cur.1.saturating_sub(tracker.prev_pos.1);
+        if active_distance_buff && let Some(prev) = tracker.prev_pos {
+            let dx = cur.0.saturating_sub(prev.0);
+            let dz = cur.1.saturating_sub(prev.1);
             if dx != 0 || dz != 0 {
                 let step_dist = native_q32_magnitude_3d(dx, 0, dz);
                 if step_dist > 0 {
@@ -624,6 +624,6 @@ impl Simulation {
                 }
             }
         }
-        tracker.prev_pos = cur;
+        tracker.prev_pos = Some(cur);
     }
 }

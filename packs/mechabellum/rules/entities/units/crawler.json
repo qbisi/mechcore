@@ -196,7 +196,20 @@
     },
     "subterranean_blitz": {
       "supply": 350,
-      "deferred": true
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "move_speed_add": 3
+        },
+        {
+          "type": "behavior",
+          "template": "subterranean_blitz",
+          "params": {
+            "amplify_damage_rate": -0.35,
+            "relieve_distance": 50
+          }
+        }
+      ]
     }
   }
 }

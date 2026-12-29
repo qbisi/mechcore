@@ -222,6 +222,28 @@ pub enum BehaviorEmpPolicy {
     Explicit,
 }
 
+/// Battle-start activation phase for a combat behavior machine.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BehaviorStartPhase {
+    /// Activate before initial attack-interval sampling and target presearch
+    /// (used by domain transitions whose physical/modifier domain updates must
+    /// precede presearch and `S(0)`).
+    Early,
+    /// Activate after initial attack-interval sampling, target presearch, and
+    /// deployment shield finalization (default for all standard behaviors).
+    #[default]
+    PostPresearch,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+fn is_default_start_phase(v: &BehaviorStartPhase) -> bool {
+    *v == BehaviorStartPhase::PostPresearch
+}
+
 #[allow(
     clippy::trivially_copy_pass_by_ref,
     reason = "serde skip_serializing_if requires &T"
@@ -260,7 +282,33 @@ fn is_default_timer_slot(v: &BehaviorTimerSlot) -> bool {
 #[serde(rename_all = "snake_case")]
 pub enum BehaviorVisibility {
     Normal,
+    Disappear,
     Stealth,
+}
+
+/// Target actor slot inspected by `has_target` and `target_distance` guards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BehaviorTargetRef {
+    Nearest,
+    Attack,
+    Lock,
+}
+
+/// Distance metric evaluated by `target_distance` guards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BehaviorDistanceMetric {
+    Edge2d,
+    SignedEdge2d,
+}
+
+/// Relative domain selector (`base` unit domain vs `opposite` domain).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BehaviorDomainRef {
+    Base,
+    Opposite,
 }
 
 /// Unit death reason recorded when a `collapse_team_if_last_anchor` action fires.
@@ -291,6 +339,12 @@ pub enum BehaviorPreemptKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BehaviorHook {
+    /// Battle entry for non-travelling units (ordered by `start_phase`).
+    OnFightStart,
+    /// Mid-battle arrival (flank/ambush), summon join, or rebirth activation.
+    OnUnitJoined,
+    /// Scheduled callback timer fired at tick start (`update_timers`).
+    OnTimerFired,
     /// Stage 3: start of tick before unit updates and parallel prepared search.
     OnPreStep,
     /// Stage 4: immediately after unit motion update and before RVO integration.
@@ -323,12 +377,21 @@ pub enum BehaviorHook {
     OnHitTargetDied,
     /// Fired immediately when a unit changes teams via conversion.
     OnTeamChanged,
-    /// Stage 10a: post-death / post-collision tick hook (e.g. terrain clearing).
+    /// Stage 10a: after hit-history expiry and before crystal collisions,
+    /// ordered by `(original_team, initial_z, initial_x, unit_id)`.
+    OnPostHitExpiryTick,
+    /// Stage 10b: post-death / post-collision tick hook (e.g. terrain clearing).
     OnPostCollisionTick,
-    /// Stage 10b: post-death / post-collision late healing phase ordered by position.
+    /// Stage 10c: post-death / post-collision late healing phase ordered by position.
     OnLateHealingTick,
-    /// Stage 10: fight-end teardown (retraction follows transition).
+    /// Stage 10: fight-ending teardown before final interval settlement.
     OnFightEnding,
+    /// Stage 10: final fight-end teardown after interval settlement (retraction follows).
+    OnFightEnd,
+    /// Fired immediately before a specific technology's overlays are re-applied on EMP recovery.
+    OnBeforeTechApply,
+    /// Fired immediately after a specific technology's overlays are removed on EMP disable.
+    OnAfterTechRemove,
     /// Fired immediately when EMP disables a unit's technologies (`Explicit` policy).
     OnEmpDisabled,
     /// Fired immediately when EMP stops disabling a unit's technologies (`Explicit` policy).
@@ -339,6 +402,8 @@ pub enum BehaviorHook {
     OnSlotAttackStarted,
     /// Fired when a skill slot commits a blow at release/start (`perform_attack`).
     OnSlotBlowCommitted,
+    /// Fired when a skill slot completes an attack blow cycle (backswing/performer end).
+    OnSlotCycleCompleted,
     /// Fired when a skill slot resets its in-fight attack data (e.g. fight exit / team change).
     OnSlotReset,
     /// Fired when an extra skill slot transitions from `Idle` to non-`Idle`.
@@ -457,6 +522,28 @@ pub enum BehaviorGuardSpec {
     SlotTargetInRange {
         slot: String,
     },
+    Alive {},
+    MainSearcherActive {},
+    HasTarget {
+        target: BehaviorTargetRef,
+    },
+    TargetDistance {
+        target: BehaviorTargetRef,
+        metric: BehaviorDistanceMetric,
+        op: CompareOp,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<ParamSlot<f64>>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        to_main_range: bool,
+    },
+    HasSlot {
+        slot: String,
+    },
+    DomainIs {
+        domain: BehaviorDomainRef,
+    },
+    HasEnemyInMainRange {},
+    FromTravel {},
 }
 
 /// Deterministic side-effect action executed on state entry or transition.
@@ -560,6 +647,39 @@ pub enum BehaviorActionSpec {
     ScaleEmergeTime {
         rate: ParamSlot<f64>,
     },
+    ScheduleTimer {
+        delay: ParamSlot<f64>,
+        #[serde(
+            default = "ParamSlot::default_false",
+            skip_serializing_if = "ParamSlot::is_false"
+        )]
+        allow_dead: ParamSlot<bool>,
+    },
+    CancelTimers {},
+    LockSlot {
+        slot: String,
+    },
+    UnlockSlot {
+        slot: String,
+    },
+    SetBodyEnabled {
+        enabled: ParamSlot<bool>,
+    },
+    RestoreLife {
+        max_life_rate: ParamSlot<f64>,
+        #[serde(
+            default = "ParamSlot::default_false",
+            skip_serializing_if = "ParamSlot::is_false"
+        )]
+        ignore_disable: ParamSlot<bool>,
+    },
+    SetPhysicalDomain {
+        domain: BehaviorDomainRef,
+    },
+    SetModifierDomain {
+        domain: BehaviorDomainRef,
+    },
+    ClearCommand {},
 }
 
 /// Reversible stat overlay shared by templates and inline machines.
@@ -617,6 +737,7 @@ pub enum BehaviorOverlaySpec {
         damage_rate_per_counter: ParamSlot<f64>,
     },
     TeamAnchor {},
+    MotionStop {},
 }
 
 /// Single state inside a behavior template or inline machine.
@@ -651,6 +772,8 @@ pub struct BehaviorTemplateSpec {
     pub initial: String,
     #[serde(default, skip_serializing_if = "is_default_emp_policy")]
     pub emp_policy: BehaviorEmpPolicy,
+    #[serde(default, skip_serializing_if = "is_default_start_phase")]
+    pub start_phase: BehaviorStartPhase,
     pub states: BTreeMap<String, BehaviorStateSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub transitions: Vec<BehaviorTransitionSpec>,
@@ -675,6 +798,8 @@ pub struct BehaviorMachineSpec {
     pub initial: String,
     #[serde(default, skip_serializing_if = "is_default_emp_policy")]
     pub emp_policy: BehaviorEmpPolicy,
+    #[serde(default, skip_serializing_if = "is_default_start_phase")]
+    pub start_phase: BehaviorStartPhase,
     pub states: BTreeMap<String, BehaviorStateSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub transitions: Vec<BehaviorTransitionSpec>,

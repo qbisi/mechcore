@@ -4,6 +4,7 @@
     "near_target_threshold": "meters"
   },
   "initial": "spread",
+  "emp_policy": "explicit",
   "states": {
     "spread": {
       "overlays": [
@@ -18,11 +19,22 @@
   "transitions": [
     {
       "from": "spread",
+      "on": "on_emp_disabled",
+      "to": "engaged"
+    },
+    {
+      "from": "spread",
       "on": "on_post_move",
       "guard": {
-        "kind": "lock_target_edge_distance",
-        "op": "le",
-        "value": {"param": "near_target_threshold"}
+        "kind": "all",
+        "guards": [
+          {"kind": "not", "guard": {"kind": "emp_disabled"}},
+          {
+            "kind": "lock_target_edge_distance",
+            "op": "le",
+            "value": {"param": "near_target_threshold"}
+          }
+        ]
       },
       "to": "engaged"
     },
@@ -30,12 +42,18 @@
       "from": "engaged",
       "on": "on_post_move",
       "guard": {
-        "kind": "not",
-        "guard": {
-          "kind": "lock_target_edge_distance",
-          "op": "le",
-          "value": {"param": "near_target_threshold"}
-        }
+        "kind": "all",
+        "guards": [
+          {"kind": "not", "guard": {"kind": "emp_disabled"}},
+          {
+            "kind": "not",
+            "guard": {
+              "kind": "lock_target_edge_distance",
+              "op": "le",
+              "value": {"param": "near_target_threshold"}
+            }
+          }
+        ]
       },
       "to": "spread"
     }

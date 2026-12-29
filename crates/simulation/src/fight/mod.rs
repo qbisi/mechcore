@@ -646,6 +646,10 @@ impl Simulation {
         let (mut actors, record_positions, unit_traits) =
             initialize_actors_with_record_positions(layout, configs, &document, seed)?;
         let mut extra_skills = BTreeMap::new();
+        let mut deferred_extra_slots: BTreeMap<
+            u64,
+            (Vec<crate::rules::ExtraSkillConfig>, [i64; 2]),
+        > = BTreeMap::new();
         if !layout.extra_skills.is_empty() {
             let unit_ids: Vec<u64> = actors.keys().copied().collect();
             for unit_id in unit_ids {
@@ -662,8 +666,20 @@ impl Simulation {
                 let air_toggles = unit_traits
                     .get(&unit_id)
                     .map_or([0, 0], |t| t.extra_air_toggles);
+                let travelling = actors[&unit_id].placement.travelling;
+                let (immediate, deferred): (Vec<_>, Vec<_>) = if travelling {
+                    configs
+                        .iter()
+                        .cloned()
+                        .partition(|cfg| !cfg.deferred_on_travel)
+                } else {
+                    (configs.clone(), Vec::new())
+                };
+                if !deferred.is_empty() {
+                    deferred_extra_slots.insert(unit_id, (deferred, air_toggles));
+                }
                 let actor = actors.get_mut(&unit_id).expect("actor exists");
-                let runtime_extras = build_actor_extra_skills(actor, configs, air_toggles);
+                let runtime_extras = build_actor_extra_skills(actor, &immediate, air_toggles);
                 if !runtime_extras.is_empty() {
                     extra_skills.insert(unit_id, runtime_extras);
                 }
@@ -688,12 +704,14 @@ impl Simulation {
                 rvo_team_groups.insert(unit_id, team_id);
             }
         }
-        let behaviors = behavior::BehaviorSystem::enter(&actors, &layout.behaviors);
-        let super_deployment = arrival::SuperDeploymentSystem::enter(
+        let behaviors =
+            behavior::BehaviorSystem::enter(&actors, &layout.behaviors, &layout.domain_corrections);
+        let mut super_deployment = arrival::SuperDeploymentSystem::enter(
             &mut actors,
             &layout.travel_time_rates,
             catalog.config.super_deployment,
-        );
+        )?;
+        super_deployment.deferred_extra_slots = deferred_extra_slots;
         let damage_rules = damage_rules::DamageRuleSystem::enter(&actors, &layout.damage_rules);
         let squad_links = squad_link::SquadLinkSystem::enter(&actors, &layout.squad_links);
         let shields = shield::ShieldSystem::enter(
@@ -739,7 +757,7 @@ impl Simulation {
             &actors,
             &layout.unit_interceptors,
         )?;
-        let active_actors = deploy::prepare_actors(&actors, &buildings);
+        let active_actors = deploy::prepare_actors(&actors, &buildings, &interceptor_colliders);
         let initial_rvo_units = active_actors
             .iter()
             .filter_map(|actor| match *actor {
@@ -827,6 +845,7 @@ impl Simulation {
             prepared_search_cache: PreparedSearchCache::default(),
         };
         simulation.seed_identities(layout);
+        simulation.start_early_behaviors()?;
         simulation.seed_statistics(&construction_groups);
         simulation.seed_experience()?;
         simulation.start_side_streams(layout.round);
@@ -850,7 +869,7 @@ impl Simulation {
         self.initialize_presearch_targets()?;
         self.start_squad_links()?;
         self.finalize_initial_shields()?;
-        self.start_behaviors()?;
+        self.start_post_presearch_behaviors()?;
         self.initialize_travelling_life();
         self.sort_interceptors_at_battle_start();
         self.sort_periodic_buff_sources();
@@ -1120,6 +1139,7 @@ pub(in crate::fight) fn build_actor_extra_skills(
                         initial_state: *initial_state,
                         transient_preemptive: *transient_preemptive,
                         emp_immune: cfg.emp_immune,
+                        deferred_installed: false,
                         tech_damage_reduce_rate_base: cfg.tech_damage_reduce_rate_base.clone(),
                         policy: policy.clone(),
                         damage_amount: damage_amount.clone(),
@@ -1146,6 +1166,99 @@ pub(in crate::fight) fn build_actor_extra_skills(
             }
         }
         actor.skills.main = rebuilt;
+    }
+    runtime_extras
+}
+
+/// Builds standalone `deferred_on_travel` extra skills upon flank arrival
+/// without touching `actor.skills.extras` directly (so the caller can insert
+/// each built skill in ascending `(order, slot_id)` order).
+pub(in crate::fight) fn build_deferred_extra_skills(
+    actor: &Actor,
+    configs: &[crate::rules::ExtraSkillConfig],
+    air_toggles: [i64; 2],
+    out_skills: &mut Vec<Skill>,
+) -> Vec<skill::ExtraSkillRuntime> {
+    let init_rot = actor.body_rotation_q32;
+    let mut runtime_extras = Vec::new();
+    for cfg in configs {
+        let crate::rules::CompiledSlotKind::Extra(slot) = &cfg.kind else {
+            continue;
+        };
+        let crate::rules::CompiledExtraSlot {
+            initial_state,
+            transient_preemptive,
+            policy,
+            damage_amount,
+            shield_override,
+            attack,
+            direct_buff,
+            spawn_terrain,
+            skill_corrections: base_skill_corrections,
+        } = slot.as_ref();
+        let count = usize::try_from(attack.weapons.count())
+            .expect("u32 weapon count fits the supported host");
+        let (skills, per_skill, group) = match attack.weapons.layout {
+            WeaponLayout::Standalone => {
+                let per_skill = usize::try_from(attack.weapons.per_skill)
+                    .expect("u32 weapon count fits the supported host");
+                (count / per_skill, per_skill, None)
+            }
+            WeaponLayout::Group => (
+                1,
+                count,
+                combat::mech::group_shape(attack).filter(|&(skills, _)| skills > 1),
+            ),
+            WeaponLayout::Single => (1, count, None),
+        };
+        let mut skill_corrections = base_skill_corrections.clone();
+        if policy.modifiers.attributes == mechcore_modpack::skills::AttributeChannelScope::Own
+            && policy.modifiers.invert_air
+        {
+            if air_toggles[0] != 0 {
+                skill_corrections.push(crate::data::Entry {
+                    index: crate::data::Index::AttackValueFor(UnitDomain::Air),
+                    source: crate::modifier::MODIFIER_SOURCE.into(),
+                    correction: crate::data::Correction::Value(air_toggles[0]),
+                });
+            }
+            if air_toggles[1] != 0 {
+                skill_corrections.push(crate::data::Entry {
+                    index: crate::data::Index::AttackValueFor(UnitDomain::Air),
+                    source: crate::modifier::TECH_MODIFIER_SOURCE.into(),
+                    correction: crate::data::Correction::Value(air_toggles[1]),
+                });
+            }
+        }
+        for sub_idx in 0..skills {
+            let mut extra_skill = Skill::new(
+                vec![init_rot; per_skill],
+                group,
+                attack.magazine,
+                SkillKind::of(&attack.path),
+            );
+            if *initial_state == mechcore_modpack::skills::SlotInitialState::Locked {
+                extra_skill.enter(skill::SkillState::Lock);
+            }
+            out_skills.push(extra_skill);
+            runtime_extras.push(skill::ExtraSkillRuntime {
+                slot_id: cfg.slot_id.clone(),
+                order: cfg.order,
+                initial_state: *initial_state,
+                transient_preemptive: *transient_preemptive,
+                emp_immune: cfg.emp_immune,
+                deferred_installed: true,
+                tech_damage_reduce_rate_base: cfg.tech_damage_reduce_rate_base.clone(),
+                policy: policy.clone(),
+                damage_amount: damage_amount.clone(),
+                shield_override: *shield_override,
+                attack: attack.clone(),
+                direct_buff: direct_buff.clone(),
+                spawn_terrain: spawn_terrain.clone(),
+                weapon: sub_idx * per_skill,
+                skill_corrections: skill_corrections.clone(),
+            });
+        }
     }
     runtime_extras
 }

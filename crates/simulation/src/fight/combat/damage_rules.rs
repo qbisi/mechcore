@@ -64,6 +64,9 @@ pub(in crate::fight) struct DamageRuleSystem {
     /// restored after an EMP cycle, keeping both the origin buff controller
     /// and the re-activated secondary buff controller active.
     secondary_buff_restored: BTreeSet<u64>,
+    /// Units whose EMP-affected hit-buff triggers were re-registered after an
+    /// EMP cycle, ordering them after equipment/non-EMP hit callbacks.
+    buff_triggers_restored_after_emp: BTreeSet<u64>,
 }
 
 impl DamageRuleSystem {
@@ -96,8 +99,10 @@ impl DamageRuleSystem {
         if disabled {
             self.tech_disabled_units.insert(unit_id);
             self.secondary_buff_restored.remove(&unit_id);
-        } else if self.tech_disabled_units.remove(&unit_id)
-            && self.rules_by_unit.get(&unit_id).is_some_and(|rules| {
+            self.buff_triggers_restored_after_emp.remove(&unit_id);
+        } else if self.tech_disabled_units.remove(&unit_id) {
+            self.buff_triggers_restored_after_emp.insert(unit_id);
+            if self.rules_by_unit.get(&unit_id).is_some_and(|rules| {
                 rules.iter().any(|rule| {
                     rule.source_kind == RuleSourceKind::Technology
                         && !rule.emp_immune
@@ -109,9 +114,9 @@ impl DamageRuleSystem {
                             }
                         )
                 })
-            })
-        {
-            self.secondary_buff_restored.insert(unit_id);
+            }) {
+                self.secondary_buff_restored.insert(unit_id);
+            }
         }
     }
 
@@ -362,6 +367,23 @@ impl Simulation {
         }
     }
 
+    /// Returns whether `slot` on `unit_id` was installed via `deferred_on_travel`
+    /// and therefore starts without pre-existing unit hit-effect registrations.
+    fn is_deferred_installed_slot(&self, unit_id: u64, slot: Option<u16>) -> bool {
+        let Some(slot_index) = slot else {
+            return false;
+        };
+        let skill_ref = self.skill_at_slot(FightActorRef::Unit(unit_id), usize::from(slot_index));
+        match skill_ref.slot {
+            super::SkillSlot::Extra(index) => self
+                .extra_skills
+                .get(&unit_id)
+                .and_then(|list| list.get(index))
+                .is_some_and(|extra| extra.deferred_installed),
+            super::SkillSlot::Main => false,
+        }
+    }
+
     fn active_post_hit_rules(
         &self,
         attacker_id: u64,
@@ -369,6 +391,9 @@ impl Simulation {
         kind: HitKind,
         include: impl Fn(&BoundDamageRule) -> bool,
     ) -> Vec<(usize, BoundDamageRule)> {
+        if self.is_deferred_installed_slot(attacker_id, slot) {
+            return Vec::new();
+        }
         let slot_scope = self.slot_skill_effect_scope(attacker_id, slot);
         let attacker_dead = self.damage_rules.dead_units.contains(&attacker_id);
         let tech_disabled = self.is_tech_disabled(attacker_id);
@@ -431,10 +456,11 @@ impl Simulation {
                 .get(&unit_id)
                 .and_then(|list| list.get(index))
                 .is_some_and(|extra| {
-                    matches!(
-                        extra.policy.modifiers.hit_callbacks,
-                        HitCallbackScope::Main | HitCallbackScope::CorrectedMain
-                    )
+                    !extra.deferred_installed
+                        && matches!(
+                            extra.policy.modifiers.hit_callbacks,
+                            HitCallbackScope::Main | HitCallbackScope::CorrectedMain
+                        )
                 }),
         }
     }
@@ -564,8 +590,12 @@ impl Simulation {
             .damage_rules
             .secondary_buff_restored
             .contains(&attacker_id);
+        let buff_restored = self
+            .damage_rules
+            .buff_triggers_restored_after_emp
+            .contains(&attacker_id);
 
-        let mut merged: Vec<(i32, u8, PostHitEntry)> =
+        let mut merged: Vec<(u8, i32, u8, PostHitEntry)> =
             Vec::with_capacity(active_rules.len() + active_buffs.len());
         for (rule_index, rule) in active_rules {
             if has_restored_secondary
@@ -576,16 +606,24 @@ impl Simulation {
             {
                 restored_secondary_buffs.push(buff.clone());
             }
-            merged.push((rule.source_id, 0, PostHitEntry::Rule(rule_index, rule)));
+            merged.push((0, rule.source_id, 0, PostHitEntry::Rule(rule_index, rule)));
         }
         for trigger in active_buffs {
-            merged.push((trigger.source_id, 1, PostHitEntry::Buff(Box::new(trigger))));
+            let restored_rank = u8::from(buff_restored && trigger.affected_by_emp());
+            merged.push((
+                restored_rank,
+                trigger.source_id,
+                1,
+                PostHitEntry::Buff(Box::new(trigger)),
+            ));
         }
-        merged.sort_by_key(|(source_id, kind_rank, _)| (*source_id, *kind_rank));
+        merged.sort_by_key(|(restored_rank, source_id, kind_rank, _)| {
+            (*restored_rank, *source_id, *kind_rank)
+        });
 
         let source_ref = mechcore_mcfr::ObjectRef::new(ObjectKind::Unit, attacker_id);
         let is_primary = hit.kind == HitKind::Primary;
-        for (_, _, entry) in merged {
+        for (_, _, _, entry) in merged {
             match entry {
                 PostHitEntry::Rule(rule_index, rule) => match rule.action {
                     BoundDamageAction::HealAttacker { ratio_q32 } => {
@@ -617,6 +655,13 @@ impl Simulation {
                         }
                     }
                     BoundDamageAction::SpawnGroundFire => {
+                        if hit
+                            .aimed
+                            .and_then(|target| self.fight_actor(target))
+                            .is_some_and(|view| view.domain == crate::rules::UnitDomain::Air)
+                        {
+                            continue;
+                        }
                         let (radius_q32, life_time_q32) =
                             self.resolve_unit_ground_fire_params(attacker_id, true);
                         self.spawn_terrain(super::terrain::TerrainSpawn {
@@ -634,6 +679,7 @@ impl Simulation {
                             elapsed_rounds: 0,
                             cut_by_shields: true,
                             converted: false,
+                            distinct_fire_provider: false,
                             initial_grid: None,
                         })?;
                     }

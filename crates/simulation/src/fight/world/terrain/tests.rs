@@ -111,6 +111,7 @@ fn patch(kind: TerrainType, x: i64, z: i64) -> TerrainSpawn {
         elapsed_rounds: 0,
         cut_by_shields: false,
         converted: false,
+        distinct_fire_provider: false,
         initial_grid: None,
     }
 }
@@ -318,6 +319,7 @@ fn extra_skill_projectile_impact_preserves_multi_round_oil() {
             initial_state: mechcore_modpack::skills::SlotInitialState::Active,
             transient_preemptive: false,
             emp_immune: false,
+            deferred_installed: false,
             tech_damage_reduce_rate_base: Vec::new(),
             policy: mechcore_modpack::skills::ResolvedSlotPolicy {
                 modifiers: mechcore_modpack::skills::ResolvedModifierPolicy::from_preset(

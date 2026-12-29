@@ -31,6 +31,14 @@ use super::{
 /// Overlay source tag written into `Channel::Skill` by `ScaleDamage` squad links.
 pub(in crate::fight) const SQUAD_LINK_SOURCE: &str = "SquadLink";
 
+/// Q32.32 approximate-equality tolerance (~1e-5 in fixed-point raw units).
+const APPROXIMATELY: i64 = 0xA7C5;
+
+const fn approximately(left: i64, right: i64) -> bool {
+    const SENTINEL: i64 = i64::MIN + 1;
+    left != SENTINEL && right != SENTINEL && left.abs_diff(right) <= APPROXIMATELY as u64
+}
+
 /// Pool key scoping proximity links within a team to one unit type and link declaration.
 type PoolKey = (u32, SquadLinkKey);
 
@@ -144,22 +152,14 @@ fn stable_insertion_sort<T>(items: &mut [T], mut cmp: impl FnMut(&T, &T) -> Orde
 
 impl Simulation {
     /// Tolerant spatial order comparator (`z_q32` when `|a.z - b.z| > 43`, else
-    /// `x_q32`).
+    /// exact `x_q32`).
     fn squad_link_group_order_cmp(&self, a: u64, b: u64) -> Ordering {
         let ua = &self.actors[&a];
         let ub = &self.actors[&b];
-        if !fpoint_equal(ua.z_q32, ub.z_q32) {
-            if fpoint_less_than(ua.z_q32, ub.z_q32) {
-                Ordering::Less
-            } else {
-                Ordering::Greater
-            }
-        } else if fpoint_less_than(ua.x_q32, ub.x_q32) {
-            Ordering::Less
-        } else if fpoint_less_than(ub.x_q32, ua.x_q32) {
-            Ordering::Greater
+        if ua.z_q32.abs_diff(ub.z_q32) > 43 {
+            ua.z_q32.cmp(&ub.z_q32)
         } else {
-            Ordering::Equal
+            ua.x_q32.cmp(&ub.x_q32)
         }
     }
 
@@ -222,18 +222,20 @@ impl Simulation {
         if fpoint_less_than(d, nearest) {
             nearest = d;
         }
-        if fpoint_equal(nearest, c) {
+        if approximately(nearest, c) {
             source.extend(target);
             source
-        } else if fpoint_equal(nearest, b) {
+        } else if approximately(nearest, b) {
             target.extend(source);
             target
-        } else if fpoint_equal(nearest, d) {
+        } else if approximately(nearest, d) {
             target.reverse();
             source.extend(target);
             source
         } else {
-            source.reverse();
+            if approximately(nearest, a) {
+                source.reverse();
+            }
             source.extend(target);
             source
         }
@@ -731,49 +733,72 @@ impl Simulation {
         }
 
         parts.retain(|part| !part.is_empty());
-        // If the entire group stayed connected in one piece, preserve its
-        // original member order without rewriting.
-        if parts.len() == 1 && parts[0].len() == members.len() {
-            return;
-        }
-
-        // Collect length-1 singletons to ungroup.
-        let mut singletons = Vec::new();
-        let mut multi_parts = Vec::new();
-        for part in parts {
-            if part.len() < 2 {
-                singletons.extend(part);
-            } else {
-                multi_parts.push(part);
-            }
-        }
-
+        // Detach length-1 singletons from `gid` via endpoint re-chaining
+        // (preserving existing member order when the remaining group stays whole).
         let link_key = def.key();
-        for uid in singletons {
-            if self.squad_links.unit_group.get(&(uid, link_key)) == Some(&gid) {
-                self.squad_links.unit_group.remove(&(uid, link_key));
-            }
-            if matches!(def.mode, CompiledSquadLinkMode::ShareDamage)
-                && self.squad_links.share_group_of_unit.get(&uid) == Some(&gid)
-            {
-                self.squad_links.share_group_of_unit.remove(&uid);
+        for index in (0..parts.len()).rev() {
+            if parts[index].len() == 1 {
+                let singleton = parts[index][0];
+                if self
+                    .squad_links
+                    .groups
+                    .get(&gid)
+                    .is_some_and(|g| !g.members.is_empty())
+                {
+                    self.detach_unit_from_group_inplace(gid, link_key, def.mode, singleton);
+                }
+                parts.remove(index);
             }
         }
-
-        if multi_parts.is_empty() {
+        if parts.is_empty() {
             self.dissolve_link_group(gid);
-            return;
+        } else if parts.len() >= 2 {
+            let mut iter = parts.into_iter();
+            let first = iter.next().expect("two parts");
+            self.squad_links
+                .groups
+                .get_mut(&gid)
+                .expect("original group exists")
+                .members = first;
+            for extra in iter {
+                self.create_link_group(team, unit_type_id, def, extra);
+            }
         }
+    }
 
-        let mut iter = multi_parts.into_iter();
-        let first = iter.next().expect("non-empty multi_parts");
-        self.squad_links
-            .groups
-            .get_mut(&gid)
-            .expect("original group exists")
-            .members = first;
-        for extra in iter {
-            self.create_link_group(team, unit_type_id, def, extra);
+    /// Removes `unit_id` from `gid` in-place, re-chaining its prefix and tail
+    /// via `link_units` and dissolving the group if fewer than two members remain.
+    fn detach_unit_from_group_inplace(
+        &mut self,
+        gid: u64,
+        link_key: SquadLinkKey,
+        mode: CompiledSquadLinkMode,
+        unit_id: u64,
+    ) {
+        if self.squad_links.unit_group.get(&(unit_id, link_key)) == Some(&gid) {
+            self.squad_links.unit_group.remove(&(unit_id, link_key));
+        }
+        if matches!(mode, CompiledSquadLinkMode::ShareDamage)
+            && self.squad_links.share_group_of_unit.get(&unit_id) == Some(&gid)
+        {
+            self.squad_links.share_group_of_unit.remove(&unit_id);
+        }
+        let Some(members) = self.squad_links.groups.get(&gid).map(|g| g.members.clone()) else {
+            return;
+        };
+        if let Some(pos) = members.iter().position(|&id| id == unit_id) {
+            let prefix = members[..pos].to_vec();
+            let tail = members[(pos + 1)..].to_vec();
+            let reconnected = self.link_units(prefix, tail);
+            if reconnected.len() < 2 {
+                self.dissolve_link_group(gid);
+            } else {
+                self.squad_links
+                    .groups
+                    .get_mut(&gid)
+                    .expect("group exists")
+                    .members = reconnected;
+            }
         }
     }
 

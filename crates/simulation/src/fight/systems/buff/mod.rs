@@ -401,7 +401,7 @@ struct PendingUnitBuff {
 
 #[derive(Debug, Clone, Copy, Default)]
 struct MoveDistanceTracker {
-    prev_pos: (i64, i64),
+    prev_pos: Option<(i64, i64)>,
     moved_q32: i64,
 }
 
@@ -708,11 +708,27 @@ impl Simulation {
             return Ok(());
         }
         let (running, added, regular_written) = {
+            let level_of = |unit: Option<ObjectRef>| {
+                unit.filter(|unit| unit.kind == ObjectKind::Unit)
+                    .and_then(|unit| self.actors.get(&unit.id))
+                    .map(|actor| actor.placement.level)
+            };
+            let takes_source = row.on_death_summon.is_some()
+                && self.actors[&actor_id]
+                    .buffs
+                    .iter()
+                    .find(|running| same_buff(running, row))
+                    .is_some_and(|running| {
+                        matches!(
+                            (level_of(running.source_actor), level_of(source)),
+                            (Some(was), Some(now)) if was < now
+                        )
+                    });
             let actor = self
                 .actors
                 .get_mut(&actor_id)
                 .expect("actor identity is stable");
-            add_buff(&mut actor.buffs, row, source, team)
+            add_buff(&mut actor.buffs, row, (source, takes_source), team)
         };
         if added {
             if let Some(st) = row.stacking
@@ -721,15 +737,18 @@ impl Simulation {
                     CompiledBuffStackCondition::DistanceMoved { .. }
                 )
             {
-                let pos = {
+                let prev_pos = {
                     let actor = &self.actors[&actor_id];
-                    (actor.x_q32, actor.z_q32)
+                    actor
+                        .motion
+                        .moved_mark_set
+                        .then_some((actor.x_q32, actor.z_q32))
                 };
                 self.buffs
                     .move_trackers
                     .entry(actor_id)
                     .or_insert(MoveDistanceTracker {
-                        prev_pos: pos,
+                        prev_pos,
                         moved_q32: 0,
                     });
             }
@@ -894,7 +913,7 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<()> {
         let buffed = self.buffs.building_buffs.entry(building_id).or_default();
-        let (running, added, written) = add_buff(&mut buffed.buffs, row, None, team);
+        let (running, added, written) = add_buff(&mut buffed.buffs, row, (None, false), team);
         events.push(buff_applied(
             ObjectRef::new(ObjectKind::Building, building_id),
             &running,
@@ -1512,10 +1531,15 @@ impl Simulation {
 fn add_buff(
     buffs: &mut Vec<RunningBuff>,
     row: &BuffRow,
-    source_actor: Option<ObjectRef>,
+    (source_actor, takes_source): (Option<ObjectRef>, bool),
     team: u32,
 ) -> (RunningBuff, bool, Vec<Entry>) {
     if let Some(running) = buffs.iter_mut().find(|running| same_buff(running, row)) {
+        if takes_source {
+            running.source_ref = source_actor;
+            running.source_actor = source_actor
+                .filter(|source| matches!(source.kind, ObjectKind::Unit | ObjectKind::Building));
+        }
         if running.additive {
             running.duration = running.duration.saturating_add(row.ticks);
         } else {

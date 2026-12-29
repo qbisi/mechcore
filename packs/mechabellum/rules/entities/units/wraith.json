@@ -214,8 +214,26 @@
     },
     "land_cruiser": {
       "supply": 300,
-      "deferred": true,
-      "init_order": "domain_transition"
+      "init_order": "domain_transition",
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": 50,
+          "attack_interval_add": 0.6
+        },
+        {
+          "type": "targeting_rule",
+          "skill_scope": "all_skills",
+          "toggle_air_attack": true
+        },
+        {
+          "type": "behavior",
+          "template": "domain_transition",
+          "params": {
+            "landing_duration": 1
+          }
+        }
+      ]
     },
     "range_enhancement": {
       "supply": 300,

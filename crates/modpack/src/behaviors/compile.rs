@@ -9,16 +9,24 @@ use crate::{
 };
 
 use super::schema::{
-    BehaviorActionSpec, BehaviorCollapseReason, BehaviorDamageBasis, BehaviorEffect,
-    BehaviorEmpPolicy, BehaviorGuardSpec, BehaviorHook, BehaviorMachineSpec, BehaviorOverlaySpec,
-    BehaviorParamType, BehaviorParamValue, BehaviorPreemptKind, BehaviorStatOverlaySpec,
-    BehaviorStateSpec, BehaviorTemplateSpec, BehaviorTimerSlot, BehaviorTransitionSpec,
+    BehaviorActionSpec, BehaviorCollapseReason, BehaviorDamageBasis, BehaviorDistanceMetric,
+    BehaviorDomainRef, BehaviorEffect, BehaviorEmpPolicy, BehaviorGuardSpec, BehaviorHook,
+    BehaviorMachineSpec, BehaviorOverlaySpec, BehaviorParamType, BehaviorParamValue,
+    BehaviorPreemptKind, BehaviorStartPhase, BehaviorStatOverlaySpec, BehaviorStateSpec,
+    BehaviorTargetRef, BehaviorTemplateSpec, BehaviorTimerSlot, BehaviorTransitionSpec,
     BehaviorVisibility, CompareOp, MAX_GUARD_DEPTH, ParamRef, ParamSlot, TransitionFrom,
 };
 
 // ============================================================================
 // Compiled Behavior IR (consumed directly by crates/simulation)
 // ============================================================================
+
+/// Right-hand distance operand for [`CompiledGuard::TargetDistance`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompiledDistanceRhs {
+    MetersQ32(i64),
+    MainRange,
+}
 
 /// Compiled Q32.32 / integer guard expression.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,6 +79,25 @@ pub enum CompiledGuard {
     SlotTargetInRange {
         slot: String,
     },
+    Alive,
+    MainSearcherActive,
+    HasTarget {
+        target: BehaviorTargetRef,
+    },
+    TargetDistance {
+        target: BehaviorTargetRef,
+        metric: BehaviorDistanceMetric,
+        op: CompareOp,
+        rhs: CompiledDistanceRhs,
+    },
+    HasSlot {
+        slot: String,
+    },
+    DomainIs {
+        domain: BehaviorDomainRef,
+    },
+    HasEnemyInMainRange,
+    FromTravel,
 }
 
 /// Compiled deterministic action executed on state entry or transition.
@@ -162,6 +189,31 @@ pub enum CompiledBehaviorAction {
     ScaleEmergeTime {
         rate_q32: i64,
     },
+    ScheduleTimer {
+        delay_q32: i64,
+        allow_dead: bool,
+    },
+    CancelTimers,
+    LockSlot {
+        slot: String,
+    },
+    UnlockSlot {
+        slot: String,
+    },
+    SetBodyEnabled {
+        enabled: bool,
+    },
+    RestoreLife {
+        max_life_rate_q32: i64,
+        ignore_disable: bool,
+    },
+    SetPhysicalDomain {
+        domain: BehaviorDomainRef,
+    },
+    SetModifierDomain {
+        domain: BehaviorDomainRef,
+    },
+    ClearCommand,
 }
 
 /// Pre-quantized buff descriptor attached to a compiled `SpawnTerrain` behavior action.
@@ -286,6 +338,7 @@ pub enum CompiledBehaviorOverlay {
     Visibility { visibility: BehaviorVisibility },
     ScaledStatModifiers { damage_rate_per_counter_q32: i64 },
     TeamAnchor,
+    MotionStop,
 }
 
 /// Compiled state within a [`CompiledBehavior`].
@@ -328,6 +381,7 @@ pub struct CompiledBehaviorTransition {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompiledBehavior {
     pub emp_policy: BehaviorEmpPolicy,
+    pub start_phase: BehaviorStartPhase,
     pub initial_state: usize,
     pub states: Vec<CompiledBehaviorState>,
     pub transitions: Vec<CompiledBehaviorTransition>,
@@ -338,6 +392,24 @@ impl CompiledBehavior {
     #[must_use]
     pub fn subscribes_hook(&self, hook: BehaviorHook) -> bool {
         self.transitions.iter().any(|tr| tr.on == hook)
+    }
+
+    /// Returns whether any state entry or transition action modifies the unit's
+    /// physical or modifier domain (`SetPhysicalDomain` / `SetModifierDomain`).
+    #[must_use]
+    pub fn changes_domain(&self) -> bool {
+        let is_domain = |act: &CompiledBehaviorAction| {
+            matches!(
+                act,
+                CompiledBehaviorAction::SetPhysicalDomain { .. }
+                    | CompiledBehaviorAction::SetModifierDomain { .. }
+            )
+        };
+        self.states.iter().any(|s| s.on_enter.iter().any(is_domain))
+            || self
+                .transitions
+                .iter()
+                .any(|tr| tr.actions.iter().any(is_domain))
     }
 
     /// Returns the required hit-history retention window for `OnHitTargetKilled`
@@ -619,6 +691,7 @@ fn validate_guard_hook_placement(
                 BehaviorHook::OnSlotStartCheck
                     | BehaviorHook::OnSlotAttackStarted
                     | BehaviorHook::OnSlotBlowCommitted
+                    | BehaviorHook::OnSlotCycleCompleted
                     | BehaviorHook::OnSlotReset
                     | BehaviorHook::OnSlotLeaveIdle
                     | BehaviorHook::OnSlotEnterIdle
@@ -724,10 +797,14 @@ fn validate_action_hook_placement(
         BehaviorActionSpec::TryPreempt { .. } => {
             if !matches!(
                 hook,
-                Some(BehaviorHook::OnSlotLeaveIdle | BehaviorHook::OnPreemptiveCheck)
+                Some(
+                    BehaviorHook::OnSlotLeaveIdle
+                        | BehaviorHook::OnSlotCycleCompleted
+                        | BehaviorHook::OnPreemptiveCheck
+                )
             ) {
                 return Err(format!(
-                    "{who}: try_preempt is only valid on on_slot_leave_idle or on_preemptive_check transitions"
+                    "{who}: try_preempt is only valid on on_slot_leave_idle, on_slot_cycle_completed, or on_preemptive_check transitions"
                 ));
             }
         }
@@ -739,6 +816,8 @@ fn validate_action_hook_placement(
             }
         }
         BehaviorActionSpec::ResetSlot { .. }
+        | BehaviorActionSpec::LockSlot { .. }
+        | BehaviorActionSpec::UnlockSlot { .. }
         | BehaviorActionSpec::SetMotionDriver { .. }
         | BehaviorActionSpec::EnterMotionIdle {} => {
             if !matches!(
@@ -747,10 +826,44 @@ fn validate_action_hook_placement(
                     BehaviorHook::OnPreemptiveCheck
                         | BehaviorHook::OnSlotLeaveIdle
                         | BehaviorHook::OnSlotEnterIdle
+                        | BehaviorHook::OnSlotCycleCompleted
+                        | BehaviorHook::OnTimerFired
+                        | BehaviorHook::OnFightEnd
                 )
             ) {
                 return Err(format!(
-                    "{who}: slot/motion control actions are only valid on on_preemptive_check, on_slot_leave_idle, or on_slot_enter_idle transitions"
+                    "{who}: slot/motion control actions are only valid on slot, preemptive, timer, or fight-end transitions"
+                ));
+            }
+        }
+        BehaviorActionSpec::SetBodyEnabled { .. } => {
+            if !matches!(
+                hook,
+                Some(
+                    BehaviorHook::OnPreemptiveCheck
+                        | BehaviorHook::OnSlotCycleCompleted
+                        | BehaviorHook::OnTimerFired
+                        | BehaviorHook::OnDeath
+                        | BehaviorHook::OnFightEnd
+                )
+            ) {
+                return Err(format!(
+                    "{who}: set_body_enabled is only valid on preemptive, slot-cycle, timer, death, or fight-end transitions"
+                ));
+            }
+        }
+        BehaviorActionSpec::RestoreLife { .. } => {
+            if !matches!(
+                hook,
+                Some(
+                    BehaviorHook::OnPreemptiveCheck
+                        | BehaviorHook::OnSlotCycleCompleted
+                        | BehaviorHook::OnPostDeploymentTick
+                        | BehaviorHook::OnLateHealingTick
+                )
+            ) {
+                return Err(format!(
+                    "{who}: restore_life requires a hook with an event sink (on_preemptive_check, on_slot_cycle_completed, on_post_deployment_tick, or on_late_healing_tick)"
                 ));
             }
         }
@@ -774,7 +887,12 @@ fn validate_action_hook_placement(
         | BehaviorActionSpec::AddCycles { .. }
         | BehaviorActionSpec::SpawnTemporaryShield { .. }
         | BehaviorActionSpec::SetTimer { .. }
-        | BehaviorActionSpec::AdvanceTimer { .. } => {}
+        | BehaviorActionSpec::AdvanceTimer { .. }
+        | BehaviorActionSpec::ScheduleTimer { .. }
+        | BehaviorActionSpec::CancelTimers {}
+        | BehaviorActionSpec::SetPhysicalDomain { .. }
+        | BehaviorActionSpec::SetModifierDomain { .. }
+        | BehaviorActionSpec::ClearCommand {} => {}
     }
     Ok(())
 }
@@ -980,6 +1098,52 @@ impl BehaviorGuardSpec {
                     slot: slot.clone(),
                 }))
             }
+            Self::Alive {} => Ok(Some(CompiledGuard::Alive)),
+            Self::MainSearcherActive {} => Ok(Some(CompiledGuard::MainSearcherActive)),
+            Self::HasTarget { target } => Ok(Some(CompiledGuard::HasTarget { target: *target })),
+            Self::TargetDistance {
+                target,
+                metric,
+                op,
+                value,
+                to_main_range,
+            } => {
+                if value.is_some() == *to_main_range {
+                    return Err(format!(
+                        "{who}: target_distance requires exactly one of `value` and `to_main_range: true`"
+                    ));
+                }
+                if *to_main_range {
+                    return Ok(Some(CompiledGuard::TargetDistance {
+                        target: *target,
+                        metric: *metric,
+                        op: *op,
+                        rhs: CompiledDistanceRhs::MainRange,
+                    }));
+                }
+                let slot = value.as_ref().expect("checked above");
+                let resolved = eval.f64(who, "guard.value", slot, BehaviorParamType::Meters)?;
+                if let Some((_, q32)) = resolved
+                    && q32 < 0
+                {
+                    return Err(format!("{who}: target_distance value must be >= 0"));
+                }
+                Ok(resolved.map(|(_, q32)| CompiledGuard::TargetDistance {
+                    target: *target,
+                    metric: *metric,
+                    op: *op,
+                    rhs: CompiledDistanceRhs::MetersQ32(q32),
+                }))
+            }
+            Self::HasSlot { slot } => {
+                if !is_valid_skill_slug(slot) {
+                    return Err(format!("{who}: invalid slot slug {slot:?}"));
+                }
+                Ok(Some(CompiledGuard::HasSlot { slot: slot.clone() }))
+            }
+            Self::DomainIs { domain } => Ok(Some(CompiledGuard::DomainIs { domain: *domain })),
+            Self::HasEnemyInMainRange {} => Ok(Some(CompiledGuard::HasEnemyInMainRange)),
+            Self::FromTravel {} => Ok(Some(CompiledGuard::FromTravel)),
         }
     }
 }
@@ -1352,6 +1516,73 @@ impl BehaviorActionSpec {
                 Ok(resolved
                     .map(|(_, rate_q32)| CompiledBehaviorAction::ScaleEmergeTime { rate_q32 }))
             }
+            Self::ScheduleTimer { delay, allow_dead } => {
+                let del = eval.f64(who, "delay", delay, BehaviorParamType::Seconds)?;
+                if let Some((_, q)) = del
+                    && q < 0
+                {
+                    return Err(format!("{who}.delay: must be >= 0"));
+                }
+                let dead = eval.bool(who, "allow_dead", allow_dead)?;
+                Ok(del.zip(dead).map(|((_, delay_q32), allow_dead)| {
+                    CompiledBehaviorAction::ScheduleTimer {
+                        delay_q32,
+                        allow_dead,
+                    }
+                }))
+            }
+            Self::CancelTimers {} => Ok(Some(CompiledBehaviorAction::CancelTimers)),
+            Self::LockSlot { slot } => {
+                if !is_valid_skill_slug(slot) {
+                    return Err(format!("{who}.slot: invalid slot slug {slot:?}"));
+                }
+                Ok(Some(CompiledBehaviorAction::LockSlot {
+                    slot: slot.clone(),
+                }))
+            }
+            Self::UnlockSlot { slot } => {
+                if !is_valid_skill_slug(slot) {
+                    return Err(format!("{who}.slot: invalid slot slug {slot:?}"));
+                }
+                Ok(Some(CompiledBehaviorAction::UnlockSlot {
+                    slot: slot.clone(),
+                }))
+            }
+            Self::SetBodyEnabled { enabled } => Ok(eval
+                .bool(who, "enabled", enabled)?
+                .map(|enabled| CompiledBehaviorAction::SetBodyEnabled { enabled })),
+            Self::RestoreLife {
+                max_life_rate,
+                ignore_disable,
+            } => {
+                let rate =
+                    eval.f64(who, "max_life_rate", max_life_rate, BehaviorParamType::Rate)?;
+                if let Some((_, q)) = rate
+                    && q <= 0
+                {
+                    return Err(format!("{who}.max_life_rate: must be > 0"));
+                }
+                let ign = eval.bool(who, "ignore_disable", ignore_disable)?;
+                Ok(rate
+                    .zip(ign)
+                    .map(|((_, max_life_rate_q32), ignore_disable)| {
+                        CompiledBehaviorAction::RestoreLife {
+                            max_life_rate_q32,
+                            ignore_disable,
+                        }
+                    }))
+            }
+            Self::SetPhysicalDomain { domain } => {
+                Ok(Some(CompiledBehaviorAction::SetPhysicalDomain {
+                    domain: *domain,
+                }))
+            }
+            Self::SetModifierDomain { domain } => {
+                Ok(Some(CompiledBehaviorAction::SetModifierDomain {
+                    domain: *domain,
+                }))
+            }
+            Self::ClearCommand {} => Ok(Some(CompiledBehaviorAction::ClearCommand)),
         }
     }
 }
@@ -1577,6 +1808,7 @@ impl BehaviorOverlaySpec {
                 }))
             }
             Self::TeamAnchor {} => Ok(Some(CompiledBehaviorOverlay::TeamAnchor)),
+            Self::MotionStop {} => Ok(Some(CompiledBehaviorOverlay::MotionStop)),
         }
     }
 }
@@ -1589,6 +1821,7 @@ fn eval_machine_body(
     who: &str,
     initial: &str,
     emp_policy: BehaviorEmpPolicy,
+    start_phase: BehaviorStartPhase,
     states_map: &BTreeMap<String, BehaviorStateSpec>,
     transition_specs: &[BehaviorTransitionSpec],
     eval: SlotEval<'_>,
@@ -1607,7 +1840,8 @@ fn eval_machine_body(
         let idx = state_indices.len();
         state_indices.insert(state_slug.as_str(), idx);
 
-        let (mut rvo_count, mut vis_count, mut anchor_count) = (0usize, 0usize, 0usize);
+        let (mut rvo_count, mut vis_count, mut anchor_count, mut stop_count) =
+            (0usize, 0usize, 0usize, 0usize);
         let mut overlays = Vec::with_capacity(if build_ir { state.overlays.len() } else { 0 });
         for (ov_idx, ov) in state.overlays.iter().enumerate() {
             match ov {
@@ -1632,6 +1866,14 @@ fn eval_machine_body(
                     if anchor_count > 1 {
                         return Err(format!(
                             "{who} state {state_slug:?}: cannot declare multiple team_anchor overlays"
+                        ));
+                    }
+                }
+                BehaviorOverlaySpec::MotionStop {} => {
+                    stop_count += 1;
+                    if stop_count > 1 {
+                        return Err(format!(
+                            "{who} state {state_slug:?}: cannot declare multiple motion_stop overlays"
                         ));
                     }
                 }
@@ -1726,6 +1968,7 @@ fn eval_machine_body(
 
     Ok(build_ir.then_some(CompiledBehavior {
         emp_policy,
+        start_phase,
         initial_state,
         states: compiled_states,
         transitions: compiled_transitions,
@@ -1775,6 +2018,7 @@ impl BehaviorTemplateSpec {
             &who,
             &self.initial,
             self.emp_policy,
+            self.start_phase,
             &self.states,
             &self.transitions,
             SlotEval::Template(&self.params),
@@ -1812,6 +2056,7 @@ impl BehaviorTemplateSpec {
             who,
             &self.initial,
             self.emp_policy,
+            self.start_phase,
             &self.states,
             &self.transitions,
             SlotEval::Args(args),
@@ -1838,6 +2083,7 @@ impl BehaviorMachineSpec {
             who,
             &self.initial,
             self.emp_policy,
+            self.start_phase,
             &self.states,
             &self.transitions,
             SlotEval::Inline,

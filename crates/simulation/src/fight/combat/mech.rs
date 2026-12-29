@@ -98,6 +98,8 @@ impl Actor {
                 state: MotionState::Idle,
                 transition_to: None,
                 attack_hold_fire: false,
+                body_disabled: false,
+                moved_mark_set: false,
                 path_finding,
             },
             skills: SkillManager::new(main_skill),
@@ -205,9 +207,9 @@ impl Actor {
         self.skills.main.unit_lock()
     }
 
-    /// Returns whether this unit has an independent turret/body.
+    /// Returns whether this unit currently has an independent turret/body.
     pub(in crate::fight) const fn has_body(&self) -> bool {
-        self.rules.has_body
+        self.rules.has_body && !self.motion.body_disabled
     }
 
     pub(in crate::fight) fn alive(&self) -> bool {
