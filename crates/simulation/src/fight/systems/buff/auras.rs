@@ -240,7 +240,7 @@ impl Simulation {
                 let src = &self.buffs.periodic_sources[idx];
                 (src.owner_unit_id, src.enabled)
             };
-            if !enabled || !self.actors.get(&owner_id).is_some_and(Actor::alive) {
+            if !enabled {
                 continue;
             }
             let action = {

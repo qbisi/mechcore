@@ -1003,7 +1003,6 @@ impl Skill {
 
     /// Drops the skill's lock target and propagates to unit-level group lock.
     pub(in crate::fight) fn drop_lock(&mut self) {
-        self.shield_target = None;
         self.write_lock(None);
         self.set_mech_lock(None);
     }
@@ -1773,6 +1772,7 @@ impl Simulation {
         motion_before: MotionState,
         target_before: (i64, i64, i64, i64),
     ) -> Result<()> {
+        let was_moving = motion_before == MotionState::Moving;
         if let SkillSlot::Extra(_) = self.actors[&actor_id].skills.motion_attacker
             && self.actors[&actor_id]
                 .skills
@@ -1815,11 +1815,18 @@ impl Simulation {
             self.update_motion(actor_id, step, events, SkillUpdate::default())?;
         } else if self.actors[&actor_id].skills.main_cooled_motion {
             self.apply_cool_motion(actor_id);
-        } else if self.actors[&actor_id].skills.main.standalone()
+        } else if (self.actors[&actor_id].skills.main.standalone()
             && (self.ending.stop_step.is_none()
-                || self.actors[&actor_id].skills.main.mech_searches())
+                || self.actors[&actor_id].skills.main.mech_searches()))
+            || (self.has_waypoint_command(actor_id)
+                && self.actors[&actor_id].motion.state == MotionState::Attacking)
         {
             self.update_motion(actor_id, step, events, SkillUpdate::default())?;
+        } else if was_moving
+            && self.has_waypoint_command(actor_id)
+            && let Flow::Next = self.move_into_cooled_target(actor_id)?
+        {
+            self.follow_command(actor_id)?;
         }
         Ok(())
     }
@@ -1861,7 +1868,8 @@ impl Simulation {
         if let Flow::Done = self.update_skill_checks(skill_ref, step, target_search_order)? {
             return Ok(None);
         }
-        if let Flow::Done = self.finish_attack_at_dead_target(skill_ref, step, target_search_order)
+        if let Flow::Done =
+            self.finish_attack_at_dead_target(skill_ref, step, target_search_order)?
         {
             return Ok(None);
         }
@@ -2024,7 +2032,7 @@ impl Simulation {
         ) && !self.check_attackable(skill_ref, target_search_order)?
         {
             self.force_side_arm_end_fire_turn(skill_ref);
-            self.enter_idle_clearing_targets(skill_ref);
+            self.enter_idle_clearing_targets(skill_ref, target_search_order)?;
             return Ok(Flow::Done);
         }
         // While attacking, a side arm re-checks its lock before other checks.
@@ -2036,7 +2044,7 @@ impl Simulation {
         }
         if self.between_blows(skill_ref, None, step) {
             if !self.attack_state_check_attackable(skill_ref, None, target_search_order)? {
-                self.finish_attack(skill_ref, step);
+                self.finish_attack(skill_ref, step, target_search_order)?;
                 return Ok(Flow::Done);
             }
             let skill = self.skill_mut(skill_ref);
@@ -2067,12 +2075,14 @@ impl Simulation {
         if self.skill(skill_ref).lock_target.is_some() {
             let clear_velocity = self.ending.terminal_drain_pending;
             let skill = self.skill_mut(skill_ref);
+            skill.shield_target = None;
             skill.drop_lock();
             skill.enter(SkillState::Idle { ready_step: None });
             skill.performer.stop();
             skill.total_attack_count = 0;
             if let FightActorRef::Unit(actor_id) = skill_ref.owner {
                 self.on_behaviors_slot_reset(actor_id, skill_ref.slot)?;
+                let has_command = self.has_waypoint_command(actor_id);
                 if let Some(actor) = self.actors.get_mut(&actor_id)
                     && actor.skills.motion_attacker == skill_ref.slot
                 {
@@ -2081,7 +2091,7 @@ impl Simulation {
                         actor.motion.current_velocity_z_q32 = 0;
                     }
                     let entered_idle = actor.motion.state != MotionState::Idle;
-                    actor.lose_target_motion(entered_idle);
+                    actor.lose_target_motion(entered_idle, has_command);
                     actor.skills.motion_attacker = SkillSlot::Main;
                 }
             }
@@ -2094,8 +2104,8 @@ impl Simulation {
         &mut self,
         skill_ref: SkillRef,
         step: u64,
-        _target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
-    ) -> Flow {
+        target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
+    ) -> Result<Flow> {
         let quick_switch_target = self
             .skill_attack_rules(skill_ref)
             .expect("skill owner identity is stable")
@@ -2112,10 +2122,10 @@ impl Simulation {
                 .attack_target()
                 .is_some_and(|target| !self.fight_actor_is_alive(target));
         if dead_target {
-            self.finish_attack(skill_ref, step);
-            return Flow::Done;
+            self.finish_attack(skill_ref, step, target_search_order)?;
+            return Ok(Flow::Done);
         }
-        Flow::Next
+        Ok(Flow::Next)
     }
 
     /// Advances an idle main skill into prepare or attack when its attack
@@ -2199,12 +2209,17 @@ impl Simulation {
                 .skill(skill_ref)
                 .lock_target
                 .is_some_and(|lock| self.fight_actor_is_alive(lock));
+            let has_command = skill_ref
+                .owner
+                .unit_id()
+                .is_some_and(|id| self.has_waypoint_command(id));
             if let Some(actor) = self.moving_mut(skill_ref)
+                && !has_command
                 && !lock_lives
                 && !actor.skills.main.standalone()
             {
                 let entered_idle = actor.motion.state != MotionState::Idle;
-                actor.lose_target_motion(entered_idle);
+                actor.lose_target_motion(entered_idle, false);
             }
             self.perform_projectile_burst(skill_ref, 0, step, events)?;
             self.finish_attacking(skill_ref);
@@ -2264,8 +2279,12 @@ impl Simulation {
             skill.drop_lock();
             skill.set_pending(None);
             skill.set_phase(FightSkillPhase::Idle);
+            let has_command = skill_ref
+                .owner
+                .unit_id()
+                .is_some_and(|id| self.has_waypoint_command(id));
             if let Some(actor) = self.moving_mut(skill_ref) {
-                actor.lose_target_motion(true);
+                actor.lose_target_motion(true, has_command);
             }
             return Flow::Done;
         }

@@ -2087,7 +2087,22 @@ red:
         .unwrap_err();
         assert_eq!(
             wrong_length,
-            "side blue battle skill type \"mobile_beacon\" requires 3 positions, got 1"
+            "side blue battle skill type \"mobile_beacon\" requires 2..=3 positions, got 1"
+        );
+        let two_point_beacon = compile(&layout(json!([{
+            "name": "mobile_beacon",
+            "positions": [{"x": 0, "y": -50}, {"x": 0, "y": 50}]
+        }])))
+        .unwrap();
+        assert_eq!(two_point_beacon.blue.battle_skills[0].positions.len(), 2);
+
+        let wrong_line = compile(&layout(json!([{
+            "name": "sticky_oil_bomb", "positions": [{"x": 0, "y": 0}]
+        }])))
+        .unwrap_err();
+        assert_eq!(
+            wrong_line,
+            "side blue battle skill type \"sticky_oil_bomb\" requires 2 positions, got 1"
         );
 
         // A side holding two of one skill releases both in a round, which the

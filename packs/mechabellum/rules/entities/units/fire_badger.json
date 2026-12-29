@@ -277,6 +277,7 @@
               },
               "actions": [
                 {"kind": "try_preempt", "slot": "scorching_charge", "mode": "permanent"},
+                {"kind": "clear_command"},
                 {"kind": "set_motion_driver", "slot": "scorching_charge"},
                 {"kind": "reset_slot", "slot": "scorching_charge"},
                 {"kind": "enter_motion_idle"},

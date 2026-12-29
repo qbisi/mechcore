@@ -852,7 +852,6 @@ impl Simulation {
         simulation.start_powers(layout)?;
         simulation.start_standing_oils(layout)?;
         simulation.deploy_attack_intervals()?;
-        simulation.enter_initial_siege_modes()?;
         simulation.refresh_opponent_actor_lists();
         simulation.face_constructions_at_fight_start(
             &layout.legacy,
@@ -867,6 +866,7 @@ impl Simulation {
     /// initial search-range snapshot for `S(0)`.
     pub(in crate::fight) fn prepare_and_enter_fight(&mut self) -> Result<()> {
         self.initialize_presearch_targets()?;
+        self.enter_initial_siege_modes()?;
         self.start_squad_links()?;
         self.finalize_initial_shields()?;
         self.start_post_presearch_behaviors()?;

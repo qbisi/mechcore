@@ -346,15 +346,15 @@ impl Simulation {
         } else {
             UnitDomain::Ground
         };
-        if !self.actors[&actor_id].rules.attack.crosses_shields && self.shields.has_battle_shields()
-        {
+        let crosses = self.actors[&actor_id].rules.attack.crosses_shields;
+        let y_q32 = space_to_q32(unit_height(domain));
+        if !crosses && self.shields.has_battle_shields() {
             let attacker = &self.actors[&actor_id];
             let attacker_pos = (
                 attacker.x_q32,
                 space_to_q32(unit_height(attacker.domain)),
                 attacker.z_q32,
             );
-            let y_q32 = space_to_q32(unit_height(domain));
             let middle = area.start.add(area.end).div(2_i64 << 32);
             let blocked = [
                 (area.end.x, y_q32, area.end.y),
@@ -396,6 +396,7 @@ impl Simulation {
                     self.record_ends(struck.ends, events);
                 }
                 sweep.previous = Some(stretch);
+                sweep.count_struck(&excluded);
                 return Ok(());
             }
         }
@@ -422,6 +423,10 @@ impl Simulation {
                             radius,
                         )
                     })
+                    && (crosses
+                        || self.fight_actor_3d_pos(*candidate).is_none_or(|pos| {
+                            self.blocking_shield_for_hit(actor_id, team, pos).is_none()
+                        }))
             })
             .collect::<Vec<_>>();
         for target in &hits {

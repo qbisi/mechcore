@@ -809,13 +809,11 @@ fn compile_battle_skills(
         let spec = resolve_battle_skill_type(&type_name).ok_or_else(|| {
             format!("side {side_name} battle skill type {type_name:?} is unknown")
         })?;
-        if positions.len() != spec.positions {
-            return Err(format!(
-                "side {side_name} battle skill type {type_name:?} requires {} positions, got {}",
-                spec.positions,
-                positions.len()
-            ));
-        }
+        validate_battle_skill_position_count(
+            &format!("side {side_name} battle skill type {type_name:?}"),
+            positions.len(),
+            spec,
+        )?;
         validate_battle_skill_positions(side_name, &type_name, &positions, spec)?;
         skills.push(BattleSkill {
             type_name,
@@ -962,19 +960,38 @@ pub(crate) fn project_battle_skill_positions_by_id(
     }
 }
 
+pub(crate) fn validate_battle_skill_position_count(
+    label: &str,
+    len: usize,
+    spec: BattleSkillSpec,
+) -> Result<(), String> {
+    if matches!(spec.shape, BattleSkillShape::Path { .. }) {
+        if !(2..=spec.positions).contains(&len) {
+            return Err(format!(
+                "{label} requires 2..={} positions, got {len}",
+                spec.positions
+            ));
+        }
+    } else if len != spec.positions {
+        return Err(format!(
+            "{label} requires {} positions, got {len}",
+            spec.positions
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_battle_skill_area_by_name(
     type_name: &str,
     positions: &[Position],
 ) -> Result<(), String> {
     let spec = resolve_battle_skill_type(type_name)
         .ok_or_else(|| format!("unknown battle skill {type_name:?}"))?;
-    if positions.len() != spec.positions {
-        return Err(format!(
-            "battle skill {type_name:?} requires {} positions, got {}",
-            spec.positions,
-            positions.len()
-        ));
-    }
+    validate_battle_skill_position_count(
+        &format!("battle skill {type_name:?}"),
+        positions.len(),
+        spec,
+    )?;
     let projected = project_battle_skill_positions(positions, spec.shape);
     validate_battle_skill_positions("side", type_name, &projected, spec)
 }

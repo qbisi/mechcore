@@ -3,8 +3,8 @@
 //!
 //! Reads [`mechcore_modpack::pack_rules::PowerSpec`] declarations from
 //! `ModPack` v2 `CompiledCatalog` by canonical slug without hardcoding any
-//! commercial power names or IDs. Unsupported power categories (`waypoint`,
-//! `deployment_action`) fail closed when referenced in a layout.
+//! commercial power names or IDs. Non-combat power categories
+//! (`deployment_action`) fail closed when referenced in a layout.
 
 use std::collections::BTreeMap;
 
@@ -35,6 +35,12 @@ pub(crate) enum CompiledPowerShape {
         sub_radius_q32: i64,
         sub_radius_space: i64,
     },
+    /// Multi-segment waypoint path with corridor width and maximum control points.
+    Path {
+        width_q32: i64,
+        width_space: i64,
+        max_positions: usize,
+    },
 }
 
 impl CompiledPowerShape {
@@ -48,6 +54,10 @@ impl CompiledPowerShape {
             }
             | Self::Line {
                 sub_radius_q32: radius_q32,
+                ..
+            }
+            | Self::Path {
+                width_q32: radius_q32,
                 ..
             } => radius_q32,
         }
@@ -63,6 +73,10 @@ impl CompiledPowerShape {
             }
             | Self::Line {
                 sub_radius_space: radius_space,
+                ..
+            }
+            | Self::Path {
+                width_space: radius_space,
                 ..
             } => radius_space,
         }
@@ -118,6 +132,7 @@ pub(crate) enum CompiledPowerEffect {
         create_interval_q32: i64,
         finish_time_q32: i64,
     },
+    Waypoint,
 }
 
 #[derive(Debug, Clone)]
@@ -449,9 +464,13 @@ impl PowerConfigs {
                         }),
                     }
                 }
-                PowerEffectSpec::Waypoint => CatalogPowerEntry::Unsupported {
-                    category: "waypoint",
-                },
+                PowerEffectSpec::Waypoint => {
+                    let shape = compile_path_shape(slug, spec.deployment)?;
+                    CatalogPowerEntry::Supported {
+                        shape,
+                        effect: Box::new(CompiledPowerEffect::Waypoint),
+                    }
+                }
                 PowerEffectSpec::DeploymentAction { .. } => CatalogPowerEntry::Unsupported {
                     category: "deployment_action",
                 },
@@ -494,16 +513,34 @@ impl PowerConfigs {
                 )));
             }
         };
-        let expected_positions = match shape {
-            CompiledPowerShape::Circle { .. } | CompiledPowerShape::RandomCircle { .. } => 1,
-            CompiledPowerShape::Line { .. } => 2,
-        };
-        if skill.positions.len() != expected_positions {
-            return Err(Error::new(format!(
-                "battle skill {:?} expects {expected_positions} position(s), got {}",
-                skill.type_name,
-                skill.positions.len()
-            )));
+        match shape {
+            CompiledPowerShape::Circle { .. } | CompiledPowerShape::RandomCircle { .. } => {
+                if skill.positions.len() != 1 {
+                    return Err(Error::new(format!(
+                        "battle skill {:?} expects 1 position(s), got {}",
+                        skill.type_name,
+                        skill.positions.len()
+                    )));
+                }
+            }
+            CompiledPowerShape::Line { .. } => {
+                if skill.positions.len() != 2 {
+                    return Err(Error::new(format!(
+                        "battle skill {:?} expects 2 position(s), got {}",
+                        skill.type_name,
+                        skill.positions.len()
+                    )));
+                }
+            }
+            CompiledPowerShape::Path { max_positions, .. } => {
+                if skill.positions.len() < 2 || skill.positions.len() > max_positions {
+                    return Err(Error::new(format!(
+                        "battle skill {:?} expects 2..={max_positions} positions, got {}",
+                        skill.type_name,
+                        skill.positions.len()
+                    )));
+                }
+            }
         }
         let skill_type_id = u32::try_from(skill.commander_skill_id).map_err(|_| {
             Error::new(format!(
@@ -673,7 +710,37 @@ fn compile_shape(
             })
         }
         BattleSkillShapeSpec::Path { .. } => Err(Error::new(format!(
-            "power {slug:?} path shape is not enabled in this simulator stage"
+            "power {slug:?} path shape is only valid for waypoint powers"
+        ))),
+    }
+}
+
+fn compile_path_shape(
+    slug: &str,
+    deployment: Option<pr::BattleSkillDeploymentSpec>,
+) -> Result<CompiledPowerShape> {
+    let dep = deployment
+        .ok_or_else(|| Error::new(format!("power {slug:?} is missing deployment shape")))?;
+    if dep.positions < 2 {
+        return Err(Error::new(format!(
+            "waypoint power {slug:?} requires deployment.positions >= 2"
+        )));
+    }
+    match dep.shape {
+        BattleSkillShapeSpec::Path { width, max_segment } => {
+            if width <= 0 || max_segment <= 0 {
+                return Err(Error::new(format!(
+                    "power {slug:?} path width and max_segment must be positive"
+                )));
+            }
+            Ok(CompiledPowerShape::Path {
+                width_q32: width.saturating_mul(Q32_ONE),
+                width_space: width.saturating_mul(SPACE_UNITS_PER_METER_SCALE),
+                max_positions: dep.positions,
+            })
+        }
+        _ => Err(Error::new(format!(
+            "waypoint power {slug:?} requires a path deployment shape"
         ))),
     }
 }

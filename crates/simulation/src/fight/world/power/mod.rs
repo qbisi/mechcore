@@ -11,6 +11,8 @@
 //!   shield interception, emitting `BattleSkillResolved`, and routing effects
 //!   through the damage, buff, shield, and terrain pipelines.
 
+pub(in crate::fight) mod waypoint;
+
 use mechcore_mcfr::{Event, EventPayload, ObjectKind, ObjectRef, QVec3, SkillIdentity, Visibility};
 
 use crate::{
@@ -69,7 +71,9 @@ impl ActivePower {
                 buff,
                 ..
             } => *shield_damage > 0 || buff.debuff,
-            CompiledPowerEffect::Shield { .. } | CompiledPowerEffect::Support { .. } => false,
+            CompiledPowerEffect::Shield { .. }
+            | CompiledPowerEffect::Support { .. }
+            | CompiledPowerEffect::Waypoint => false,
             CompiledPowerEffect::Terrain { .. } => true,
         }
     }
@@ -79,6 +83,7 @@ impl ActivePower {
 #[derive(Debug, Default)]
 pub(in crate::fight) struct PowerSystem {
     powers: Vec<ActivePower>,
+    pub(in crate::fight) waypoints: waypoint::WaypointSystem,
 }
 
 impl PowerSystem {
@@ -113,6 +118,14 @@ impl Simulation {
                 team_id: compiled.team,
                 trigger_tick: None,
             });
+            if matches!(compiled.effect, CompiledPowerEffect::Waypoint) {
+                self.assign_waypoint_path(
+                    compiled.team,
+                    &compiled.positions,
+                    compiled.shape.sub_radius_q32(),
+                );
+                continue;
+            }
 
             let (count, start_time_q32, move_speed_q32, move_time_q32, interval_q32, target_y_q32) =
                 match &compiled.effect {
@@ -138,6 +151,7 @@ impl Simulation {
                     CompiledPowerEffect::Support { start_time_q32, .. } => {
                         (1, *start_time_q32, 0, 0, 0, 0)
                     }
+                    CompiledPowerEffect::Waypoint => unreachable!("waypoints handled above"),
                     CompiledPowerEffect::Damage {
                         count,
                         start_time_q32,
@@ -256,6 +270,7 @@ impl Simulation {
                 }
                 Ok(pts)
             }
+            CompiledPowerShape::Path { .. } => Ok(Vec::new()),
             CompiledPowerShape::RandomCircle {
                 outer_radius_q32,
                 sub_radius_q32,
@@ -620,6 +635,7 @@ impl Simulation {
                         child,
                     ));
             }
+            CompiledPowerEffect::Waypoint => {}
             CompiledPowerEffect::Terrain {
                 kind,
                 rounds,

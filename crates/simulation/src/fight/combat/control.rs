@@ -408,6 +408,8 @@ impl Simulation {
             .get_mut(&unit_id)
             .expect("actor identity is stable");
         actor.placement.team = team;
+        // Changing teams cancels any active path command and restores automatic movement.
+        self.clear_waypoint_command(unit_id);
         self.team_change_epoch = self.team_change_epoch.wrapping_add(1);
         self.unit_recorder_changes_side(unit_id, old_team, team);
         self.add_opponent_actor(unit, team);
@@ -585,6 +587,8 @@ impl Simulation {
             .expect("actor identity is stable");
         actor.placement.team = team;
         actor.placement.formation_id = formation_id;
+        // Cancel the previous team's waypoint command and restore auto movement.
+        self.clear_waypoint_command(unit_id);
         self.team_change_epoch = self.team_change_epoch.wrapping_add(1);
         self.unit_recorder_changes_side(unit_id, old_team, team);
         self.add_opponent_actor(unit, team);

@@ -44,13 +44,11 @@ pub fn project_battle_skill_area(
         let spec = catalog
             .resolve_battle_skill_type(type_name)
             .ok_or_else(|| format!("unknown battle skill {type_name:?}"))?;
-        if area.len() != spec.positions {
-            return Err(format!(
-                "battle skill {type_name:?} requires {} positions, got {}",
-                spec.positions,
-                area.len()
-            ));
-        }
+        crate::compile::validate_battle_skill_position_count(
+            &format!("battle skill {type_name:?}"),
+            area.len(),
+            spec,
+        )?;
         Ok(crate::compile::project_battle_skill_positions(
             area, spec.shape,
         ))
