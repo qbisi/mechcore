@@ -692,6 +692,10 @@ impl Simulation {
                         self.spawn_terrain(super::terrain::TerrainSpawn {
                             source: source_ref,
                             origin: mechcore_frame::TerrainOrigin::Unit { owner: source_ref },
+                            provider: super::terrain::TerrainProvider::Unit {
+                                team: hit.source_team,
+                                owner: source_ref,
+                            },
                             team_id: hit.source_team,
                             terrain_type: mechcore_frame::TerrainType::Fire,
                             position_q32: (hit.center_q32.0, 0, hit.center_q32.1),
@@ -704,7 +708,6 @@ impl Simulation {
                             elapsed_rounds: 0,
                             cut_by_shields: true,
                             converted: false,
-                            distinct_fire_provider: false,
                             initial_grid: None,
                         })?;
                     }

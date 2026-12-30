@@ -829,6 +829,10 @@ impl Simulation {
                 self.spawn_terrain(super::terrain::TerrainSpawn {
                     source: owner_ref,
                     origin: mechcore_frame::TerrainOrigin::Unit { owner: owner_ref },
+                    provider: super::terrain::TerrainProvider::Unit {
+                        team: source_team,
+                        owner: owner_ref,
+                    },
                     team_id: source_team,
                     terrain_type,
                     position_q32: center,
@@ -841,7 +845,6 @@ impl Simulation {
                     elapsed_rounds: 0,
                     cut_by_shields: st.kind != mechcore_modpack::pack_rules::TerrainKind::Sandstorm,
                     converted: false,
-                    distinct_fire_provider: false,
                     initial_grid: None,
                 })?;
             }
