@@ -1,5 +1,6 @@
 {
   "deployable": true,
+  "max_level": 9,
   "formation": {
     "members": 1,
     "slot_size": 40,
@@ -197,10 +198,8 @@
             "max_alive": 100,
             "per_time": 8,
             "appear": "immediate_fx",
-            "start_time": 1,
             "interval": 36,
-            "frame": "parent",
-            "inherit_technology": true
+            "frame": "parent"
           }
         }
       ]

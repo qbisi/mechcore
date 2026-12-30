@@ -300,14 +300,16 @@ fn behavior_primitives_fold_bool_params_compute_hit_windows_and_fail_closed() {
         r#"{"initial":"a","states":{"a":{"overlays":[{"type":"scaled_stat_modifiers","damage_rate_per_counter":0}]}},"transitions":[]}"#,
         r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_post_deployment_tick","actions":[{"kind":"heal_self","life_rate":0,"flat":0}],"to":"a"}]}"#,
         r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_late_healing_tick","actions":[{"kind":"heal_area","range":10,"flat_heal":0,"max_life_rate":0,"units_only":true,"include_air":true,"include_enemies":false}],"to":"a"}]}"#,
-        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","actions":[{"kind":"detonate_target","damage_base":0,"range":12,"include_allies":true,"scale_with_modifiers":true}],"to":"a"}]}"#,
-        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","actions":[{"kind":"detonate_target","damage_base":100,"range":0,"include_allies":true,"scale_with_modifiers":true}],"to":"a"}]}"#,
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","actions":[{"kind":"detonate_target","damage_base":0,"range":12,"include_allies":true,"scale_with_tower":true}],"to":"a"}]}"#,
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","actions":[{"kind":"detonate_target","damage_base":[100,0],"range":12,"include_allies":true,"scale_with_tower":true}],"to":"a"}]}"#,
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","actions":[{"kind":"detonate_target","damage_base":[],"range":12,"include_allies":true,"scale_with_tower":true}],"to":"a"}]}"#,
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","actions":[{"kind":"detonate_target","damage_base":100,"range":0,"include_allies":true,"scale_with_tower":true}],"to":"a"}]}"#,
         r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_late_healing_tick","actions":[{"kind":"heal_area","range":10,"flat_heal":100,"max_life_rate":0,"units_only":false,"include_air":true,"include_enemies":false}],"to":"a"}]}"#,
         r#"{"initial":"a","states":{"a":{"on_enter":[{"kind":"heal_self","life_rate":0.1}]}},"transitions":[]}"#,
         r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_pre_step","actions":[{"kind":"heal_self","life_rate":0.1}],"to":"a"}]}"#,
         r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_damaged","actions":[{"kind":"heal_area","range":10,"flat_heal":100,"max_life_rate":0,"units_only":true,"include_air":true,"include_enemies":false}],"to":"a"}]}"#,
         r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_hit_target_killed","actions":[{"kind":"recycle_wreckage_heal"}],"to":"a"}]}"#,
-        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_primary_hit","actions":[{"kind":"detonate_target","damage_base":100,"range":12,"include_allies":true,"scale_with_modifiers":true}],"to":"a"}]}"#,
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_primary_hit","actions":[{"kind":"detonate_target","damage_base":100,"range":12,"include_allies":true,"scale_with_tower":true}],"to":"a"}]}"#,
         r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_pre_step","actions":[{"kind":"collapse_team_if_last_anchor","reason":"dominion_core"}],"to":"a"}]}"#,
     ] {
         assert!(compile_inline(bad).is_err(), "reject {bad}");
@@ -522,4 +524,84 @@ fn static_pruning_drops_disabled_guarded_transitions_and_machine_refs() {
     .unwrap();
     assert_eq!(disabled.transitions.len(), 0);
     assert!(!disabled.has_machine_refs() && disabled.hit_history_window_q32().is_none());
+}
+
+#[test]
+fn detonate_target_accepts_integer_curve_and_rejects_legacy_scale_with_modifiers() {
+    let tpl = tpl_map(&[(
+        "det",
+        r#"{"params":{"dmg":"integer_curve","range":"meters","tower":"boolean"},"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","actions":[{"kind":"detonate_target","damage_base":{"param":"dmg"},"range":{"param":"range"},"include_allies":true,"scale_with_tower":{"param":"tower"}}],"to":"a"}]}"#,
+    )]);
+    let scalar = compile_call(
+        &tpl,
+        r#"{"template":"det","params":{"dmg":115,"range":12,"tower":true}}"#,
+    )
+    .unwrap();
+    assert!(matches!(
+        &scalar.transitions[0].actions[0],
+        CompiledBehaviorAction::DetonateTarget {
+            damage_base: crate::pack_rules::ScalarOrByLevel::Scalar(115),
+            scale_with_tower: true,
+            ..
+        }
+    ));
+    let curve = compile_call(
+        &tpl,
+        r#"{"template":"det","params":{"dmg":[100,200,300],"range":12,"tower":false}}"#,
+    )
+    .unwrap();
+    assert!(matches!(
+        &curve.transitions[0].actions[0],
+        CompiledBehaviorAction::DetonateTarget {
+            damage_base: crate::pack_rules::ScalarOrByLevel::ByLevel(rows),
+            scale_with_tower: false,
+            ..
+        } if rows.as_slice() == [100, 200, 300]
+    ));
+    assert!(
+        serde_json::from_str::<BehaviorMachineSpec>(
+            r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","actions":[{"kind":"detonate_target","damage_base":100,"range":12,"include_allies":true,"scale_with_modifiers":true}],"to":"a"}]}"#,
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn template_validate_and_compile_with_args_both_enforce_declared_param_dimensions() {
+    let cases = [
+        (
+            r#"{"params":{"dist":"meters"},"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_pre_step","actions":[{"kind":"set_timer","value":{"param":"dist"}}],"to":"a"}]}"#,
+            r#"{"dist": 2}"#,
+            "expected seconds",
+        ),
+        (
+            r#"{"params":{"wait":"seconds"},"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_post_move","guard":{"kind":"lock_target_edge_distance","op":"le","value":{"param":"wait"}},"to":"a"}]}"#,
+            r#"{"wait": 5}"#,
+            "expected meters",
+        ),
+        (
+            r#"{"params":{"ratio":"rate"},"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_pre_step","actions":[{"kind":"set_timer","value":{"param":"ratio"}}],"to":"a"}]}"#,
+            r#"{"ratio": 0.5}"#,
+            "expected seconds",
+        ),
+        (
+            r#"{"params":{"n":"integer"},"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_pre_step","actions":[{"kind":"set_counter","value":{"param":"undeclared"}}],"to":"a"}]}"#,
+            r#"{"n": 1}"#,
+            "undeclared parameter",
+        ),
+    ];
+    for (tpl_json, args_json, expected_err) in cases {
+        let tpl: BehaviorTemplateSpec = serde_json::from_str(tpl_json).unwrap();
+        let args: BTreeMap<String, BehaviorParamValue> = serde_json::from_str(args_json).unwrap();
+        let validate_err = tpl.validate("tpl").unwrap_err();
+        let compile_err = tpl.compile_with_args("tpl", &args).unwrap_err();
+        assert!(
+            validate_err.contains(expected_err),
+            "validate: {validate_err}"
+        );
+        assert!(
+            compile_err.contains(expected_err),
+            "compile_with_args: {compile_err}"
+        );
+    }
 }

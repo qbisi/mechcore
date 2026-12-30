@@ -404,6 +404,7 @@ impl TestUnitBuilder {
         Self {
             spec: UnitSpec {
                 deployable: true,
+                max_level: 9,
                 research_limit: None,
                 formation: FormationConfig {
                     members: 1,
@@ -461,6 +462,7 @@ impl TestUnitBuilder {
         Self {
             spec: UnitSpec {
                 deployable: true,
+                max_level: 9,
                 research_limit: None,
                 formation: FormationConfig {
                     members: 1,
@@ -532,6 +534,12 @@ impl TestUnitBuilder {
         if !deployable {
             self.spec.price = None;
         }
+        self
+    }
+
+    #[must_use]
+    pub fn max_level(mut self, max_level: u32) -> Self {
+        self.spec.max_level = max_level;
         self
     }
 

@@ -139,7 +139,7 @@ impl Simulation {
                     damage_base,
                     range_q32,
                     include_allies,
-                    scale_with_modifiers,
+                    scale_with_tower,
                 } => {
                     if let BehaviorHookContext::LethalHit {
                         killed_unit_id,
@@ -148,10 +148,12 @@ impl Simulation {
                     } = ctx
                         && let Some(out_events) = events.as_deref_mut()
                     {
-                        let amount = if *scale_with_modifiers {
-                            self.apply_tower_debuff_damage_rate(unit_id, *damage_base)?
+                        let base =
+                            eval_int_curve(damage_base, self.actors[&unit_id].placement.level);
+                        let amount = if *scale_with_tower {
+                            self.apply_tower_debuff_damage_rate(unit_id, base)?
                         } else {
-                            *damage_base
+                            base
                         };
                         let (killed_x, killed_z, killed_domain) = {
                             let killed = &self.actors[&killed_unit_id];

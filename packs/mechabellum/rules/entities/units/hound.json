@@ -1,5 +1,6 @@
 {
   "deployable": true,
+  "max_level": 9,
   "formation": {
     "members": 5,
     "slot_size": 13,

@@ -1,5 +1,6 @@
 {
   "deployable": true,
+  "max_level": 9,
   "research_limit": 6,
   "formation": {
     "members": 1,
@@ -178,7 +179,6 @@
             "max_alive": 100,
             "per_time": 1,
             "appear": "produced",
-            "start_time": 1,
             "interval": 17.2,
             "produce_time": 1,
             "frame": "parent",
@@ -187,8 +187,7 @@
                 "x": 0,
                 "z": 0
               }
-            ],
-            "inherit_technology": true
+            ]
           }
         }
       ]
@@ -232,7 +231,6 @@
             "max_alive": 100,
             "per_time": 1,
             "appear": "emerge_from_owner",
-            "start_time": 2,
             "interval": 6.6,
             "produce_time": 1,
             "frame": "parent",
@@ -241,8 +239,7 @@
                 "x": 0,
                 "z": 40
               }
-            ],
-            "inherit_technology": true
+            ]
           }
         }
       ]
@@ -260,7 +257,6 @@
             "max_alive": 100,
             "per_time": 1,
             "appear": "emerge_from_owner",
-            "start_time": 2,
             "interval": 9.7,
             "produce_time": 1,
             "frame": "parent",
@@ -269,8 +265,7 @@
                 "x": 0,
                 "z": 40
               }
-            ],
-            "inherit_technology": true
+            ]
           }
         }
       ]

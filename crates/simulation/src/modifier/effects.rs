@@ -1756,8 +1756,8 @@ pub(crate) struct BoundProductionLine {
     pub(crate) offsets: Vec<(i64, i64)>,
     /// Spawn appear delay in Q32.32 seconds.
     pub(crate) appear_q32: i64,
-    /// When `true`, spawned units inherit the owner's level rather than level 1.
-    pub(crate) parent_level: bool,
+    /// Spawned unit level policy (`"parent"` or fixed level `1` / `< product max_level`).
+    pub(crate) level: ProductionLevel,
     /// When `true`, spawn offsets rotate with the owner's turret/body rather than root facing.
     pub(crate) body_frame: bool,
     /// Spawn placement transition mode.
@@ -1777,7 +1777,7 @@ pub(crate) struct BoundProductionLine {
 pub(crate) struct CompiledDeathSummon {
     pub(crate) unit_type_id: u32,
     pub(crate) counts: ScalarOrByLevel<u32>,
-    pub(crate) parent_level: bool,
+    pub(crate) level: ProductionLevel,
     pub(crate) emp_immune: bool,
 }
 
@@ -1796,10 +1796,14 @@ impl CompiledDeathSummon {
             .counts
             .at_level(usize::try_from(level).unwrap_or(1))
             .unwrap_or(0);
+        let child_level = match self.level {
+            ProductionLevel::Parent => level,
+            ProductionLevel::Fixed(fixed) => i64::from(fixed),
+        };
         BoundDeathSummon {
             unit_type_id: self.unit_type_id,
             count,
-            level: if self.parent_level { level } else { 1 },
+            level: child_level,
             emp_immune: self.emp_immune,
         }
     }
@@ -1875,19 +1879,20 @@ impl CompiledProduction {
                     .count
                     .clone()
                     .ok_or_else(|| "on_death production requires `count`".to_owned())?;
-                let parent_level = match effect.level.unwrap_or(ProductionLevel::Fixed(1)) {
-                    ProductionLevel::Parent => true,
-                    ProductionLevel::Fixed(1) => false,
-                    ProductionLevel::Fixed(other) => {
-                        return Err(format!(
-                            "on_death production fixed level {other} is not supported (expected 1 or \"parent\")"
-                        ));
-                    }
-                };
+                let target = doc.rules.units.get(unit_slug).ok_or_else(|| {
+                    format!("on_death production references unknown unit {unit_slug:?}")
+                })?;
+                let level = effect.level.unwrap_or(ProductionLevel::Fixed(1));
+                mechcore_modpack::pack_rules::validate_production_level(
+                    level,
+                    unit_slug,
+                    target.max_level,
+                    "on_death production",
+                )?;
                 Ok(Self::OnDeath(CompiledDeathSummon {
                     unit_type_id,
                     counts,
-                    parent_level,
+                    level,
                     emp_immune,
                 }))
             }
@@ -1910,15 +1915,18 @@ fn compile_production_spec(
         .get(&spec.unit)
         .copied()
         .ok_or_else(|| format!("production references unknown unit {:?}", spec.unit))?;
-    let parent_level = match spec.level {
-        ProductionLevel::Parent => true,
-        ProductionLevel::Fixed(1) => false,
-        ProductionLevel::Fixed(other) => {
-            return Err(format!(
-                "production fixed level {other} is not supported (expected 1 or \"parent\")"
-            ));
-        }
-    };
+    let target = doc
+        .rules
+        .units
+        .get(&spec.unit)
+        .ok_or_else(|| format!("production references unknown unit {:?}", spec.unit))?;
+    mechcore_modpack::pack_rules::validate_production_level(
+        spec.level,
+        &spec.unit,
+        target.max_level,
+        "production",
+    )?;
+    let level = spec.level;
     let produce_time_q32 = spec
         .produce_time
         .map(decimal_to_q32_trunc)
@@ -2009,7 +2017,7 @@ fn compile_production_spec(
         interval_q32,
         offsets,
         appear_q32,
-        parent_level,
+        level,
         body_frame,
         arrival,
         make_corrections,
@@ -2077,12 +2085,6 @@ impl BoundRebirth {
         emp_immune: bool,
     ) -> std::result::Result<Self, String> {
         effect.validate("rebirth")?;
-        if effect.unit != owner_unit_slug || effect.unit_count != 1 {
-            return Err(format!(
-                "rebirth on {owner_unit_slug:?} must revive 1 {owner_unit_slug:?}, got {} x {:?}",
-                effect.unit_count, effect.unit
-            ));
-        }
         let cost_seconds_q32 = decimal_to_q32_trunc(effect.cost_time)?;
         let cost_ticks = mechcore_modpack::fixed::q32_div(
             cost_seconds_q32,

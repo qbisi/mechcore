@@ -344,7 +344,11 @@ fn step_placing_inner(
         Action::UpgradeUnit { index } => {
             let formation = formation_mut(&mut next, *index)?;
             let level = formation.level.unwrap_or(1);
-            if level >= crate::experience::MAX_LEVEL {
+            let max_level = crate::CompiledCatalog::with_current(|catalog| {
+                catalog.unit_max_level(&formation.type_name)
+            })
+            .unwrap_or(crate::experience::MAX_LEVEL);
+            if level >= max_level {
                 return Err(Unsettled::Refused("upgrading a unit at the last level"));
             }
             if !formation.exp.is_some_and(Experience::is_full) {
@@ -622,9 +626,13 @@ fn release(
         };
         let formation = formation_mut(next, *index)?;
         let level = formation.level.unwrap_or(1);
+        let max_level = crate::CompiledCatalog::with_current(|catalog| {
+            catalog.unit_max_level(&formation.type_name)
+        })
+        .unwrap_or(crate::experience::MAX_LEVEL);
         // Training takes neither a formation at the last level nor one whose
         // bar is already full.
-        if level >= crate::experience::MAX_LEVEL {
+        if level >= max_level {
             return Err(Unsettled::Refused("training a unit at the last level"));
         }
         // A unit the experience table does not name has no bar to fill.

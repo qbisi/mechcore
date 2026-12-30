@@ -11,7 +11,7 @@ fn in_place_rebirth_holds_battle_revives_once_and_respects_emp() {
         .tech_json(
             "guardian",
             "self_rebirth",
-            r#"{"supply":100,"effects":[{"type":"rebirth","unit":"guardian","unit_count":1,"count":1,"cost_time":1.0,"rebirthing_time":0.5}]}"#,
+            r#"{"supply":100,"effects":[{"type":"rebirth","count":1,"cost_time":1.0,"rebirthing_time":0.5}]}"#,
         )
         .tech_json(
             "guardian",
@@ -68,7 +68,7 @@ fn follow_ally_rebirth_tracks_living_same_type_ally_and_aborts_when_alone() {
     draft.tech_json(
         "guardian",
         "pilot_rebirth",
-        r#"{"supply":100,"effects":[{"type":"rebirth","unit":"guardian","unit_count":1,"count":1,"cost_time":1.0,"rebirthing_time":0.5,"follow":{"interval_x":5,"interval_z":5,"interval_from_center_z":10,"random_offset_range":[5,5,5],"follow_start_offset_range":[5,5,5],"transfer_distance_min":50,"speed_in_transfer":40,"per_r":0.04,"follow_rate":0.04,"follow_rotate_rate":0.1}}]}"#,
+        r#"{"supply":100,"effects":[{"type":"rebirth","count":1,"cost_time":1.0,"rebirthing_time":0.5,"follow":{"interval_x":5,"interval_z":5,"interval_from_center_z":10,"random_offset_range":[5,5,5],"follow_start_offset_range":[5,5,5],"transfer_distance_min":50,"speed_in_transfer":40,"per_r":0.04,"follow_rate":0.04}}]}"#,
     );
     let catalog = draft.compile();
 
@@ -128,7 +128,7 @@ fn rebirth_sort_follow_point_extension_and_short_cost_time_refusal() {
     draft.tech_json(
         "guardian",
         "instant_rebirth",
-        r#"{"supply":100,"effects":[{"type":"rebirth","unit":"guardian","unit_count":1,"count":1,"cost_time":0.05,"rebirthing_time":0.0}]}"#,
+        r#"{"supply":100,"effects":[{"type":"rebirth","count":1,"cost_time":0.05,"rebirthing_time":0.0}]}"#,
     );
     let catalog = draft.compile();
     let bad_yaml = LayoutDraft::new()

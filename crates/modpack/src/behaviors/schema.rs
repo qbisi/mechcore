@@ -749,10 +749,10 @@ pub enum BehaviorActionSpec {
     },
     RecycleWreckageHeal {},
     DetonateTarget {
-        damage_base: ParamSlot<i64>,
+        damage_base: ParamSlot<ScalarOrByLevel<i64>>,
         range: ParamSlot<f64>,
         include_allies: ParamSlot<bool>,
-        scale_with_modifiers: ParamSlot<bool>,
+        scale_with_tower: ParamSlot<bool>,
     },
     DetonateSelf {
         damage_basis: BehaviorDamageBasis,

@@ -368,6 +368,29 @@ pub enum ProductionFrameKind {
     ParentBody,
 }
 
+/// Validates a production line or death-split level against the produced unit's
+/// declarative `max_level`: `"parent"` and `1` are always valid; fixed levels
+/// `> 1` must be strictly less than `product_max_level`.
+///
+/// # Errors
+///
+/// Returns an error naming the invalid level and product cap.
+pub fn validate_production_level(
+    level: ProductionLevel,
+    product_unit: &str,
+    product_max_level: u32,
+    who: &str,
+) -> Result<(), String> {
+    match level {
+        ProductionLevel::Parent | ProductionLevel::Fixed(1) => Ok(()),
+        ProductionLevel::Fixed(0) => Err(format!("{who}: production level must be >= 1")),
+        ProductionLevel::Fixed(lvl) if lvl < product_max_level => Ok(()),
+        ProductionLevel::Fixed(lvl) => Err(format!(
+            "{who}: fixed production level {lvl} must be 1 or < {product_unit:?} max_level ({product_max_level})"
+        )),
+    }
+}
+
 /// Unified periodic or on-emerge unit production specification.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -379,8 +402,6 @@ pub struct ProductionSpec {
     pub per_time: u32,
     pub appear: ProductionAppearKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub start_time: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interval: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub produce_time: Option<f64>,
@@ -388,8 +409,6 @@ pub struct ProductionSpec {
     pub frame: Option<ProductionFrameKind>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub offsets: Vec<ProductionOffsetXZ>,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub inherit_technology: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit_life_rate: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -418,7 +437,6 @@ impl ProductionSpec {
             return Err(format!("{who}: production per_time must be > 0"));
         }
         for (field, value) in [
-            ("start_time", self.start_time),
             ("interval", self.interval),
             ("produce_time", self.produce_time),
             ("summon_time", self.summon_time),
@@ -574,7 +592,6 @@ impl ProductionEffect {
 #[serde(deny_unknown_fields)]
 pub struct RebirthFollowSpec {
     pub follow_rate: f64,
-    pub follow_rotate_rate: f64,
     pub follow_start_offset_range: [f64; 3],
     pub interval_from_center_z: f64,
     pub interval_x: f64,
@@ -589,7 +606,6 @@ impl RebirthFollowSpec {
     fn validate(&self, who: &str) -> Result<(), String> {
         for (field, value) in [
             ("follow_rate", self.follow_rate),
-            ("follow_rotate_rate", self.follow_rotate_rate),
             ("interval_from_center_z", self.interval_from_center_z),
             ("interval_x", self.interval_x),
             ("interval_z", self.interval_z),
@@ -613,12 +629,10 @@ impl RebirthFollowSpec {
     }
 }
 
-/// Delayed unit rebirth effect (`type: "rebirth"`).
+/// Delayed single self-rebirth effect (`type: "rebirth"`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RebirthEffect {
-    pub unit: String,
-    pub unit_count: u32,
     pub count: u32,
     pub cost_time: f64,
     pub rebirthing_time: f64,
@@ -627,18 +641,12 @@ pub struct RebirthEffect {
 }
 
 impl RebirthEffect {
-    /// Validates unit slug format, positive charges/timers, and optional pilot parameters.
+    /// Validates positive charges/timers and optional pilot parameters.
     ///
     /// # Errors
     ///
     /// Returns an error naming the first violated invariant.
     pub fn validate(&self, who: &str) -> Result<(), String> {
-        if !is_valid_skill_slug(&self.unit) {
-            return Err(format!("{who}: rebirth invalid unit slug {:?}", self.unit));
-        }
-        if self.unit_count == 0 {
-            return Err(format!("{who}: rebirth unit_count must be > 0"));
-        }
         if self.count == 0 {
             return Err(format!("{who}: rebirth count must be > 0"));
         }
