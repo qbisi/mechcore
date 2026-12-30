@@ -1,0 +1,17 @@
+[package]
+name = "mechcore-frame"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+# Opt-in JSON Schema derivation for hashed-content pinning tests in `mechcore-mcfr`.
+schema = ["dep:schemars"]
+
+[dependencies]
+schemars = { version = "1", optional = true }
+serde.workspace = true
+
+[lints]
+workspace = true

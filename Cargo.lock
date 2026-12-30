@@ -676,12 +676,21 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "mechcore-document",
+ "mechcore-frame",
  "mechcore-mcfr",
  "mechcore-modpack",
  "mechcore-simulation",
  "serde",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "mechcore-frame"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
 ]
 
 [[package]]
@@ -694,6 +703,7 @@ dependencies = [
  "blake3",
  "bytes",
  "mechcore-document",
+ "mechcore-frame",
  "mechcore-modpack",
  "parquet",
  "schemars",
@@ -721,7 +731,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "mechcore-document",
- "mechcore-mcfr",
+ "mechcore-frame",
  "mechcore-modpack",
  "rayon",
  "serde",

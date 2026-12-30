@@ -351,9 +351,9 @@ impl Simulation {
 mod tests {
     use std::sync::atomic::AtomicBool;
 
-    use mechcore_mcfr::Recording;
-
-    use crate::{ObservationPlan, Record, SimulationCatalog, SimulationOptions, simulate};
+    use crate::{
+        ObservationPlan, SimulationCatalog, SimulationOptions, test_support::record_layout,
+    };
 
     fn reference_catalog() -> SimulationCatalog {
         SimulationCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
@@ -399,9 +399,9 @@ red:
   - {name: brawler, index: 0, position: {x: -265, y: -285}}
 ";
         let layout = sim.document.parse_layout_yaml(yaml).expect("parse layout");
-        let result = simulate(&sim, &layout, Record::Memory, &SimulationOptions::default())
+        let result = record_layout(&sim, &layout, &SimulationOptions::default())
             .expect("fast_flank fight succeeds");
-        let recording = result.recording.expect("memory recording");
+        let recording = result.output.expect("memory frames");
 
         let s0 = recording.state(0).expect("S(0)");
         let blue_s0 = s0.live_units.iter().find(|u| u.team_id == 0).unwrap();
@@ -475,9 +475,9 @@ red:
             "travelling units must not emit preview lock edges"
         );
 
-        let result = simulate(&sim, &layout, Record::Memory, &SimulationOptions::default())
+        let result = record_layout(&sim, &layout, &SimulationOptions::default())
             .expect("travelling fight succeeds");
-        let recording = result.recording.expect("memory recording");
+        let recording = result.output.expect("memory frames");
         assert!(
             recording.terminal_tick() > 161,
             "expected fight to pass arrival tick 161, ended at {}",
@@ -566,13 +566,8 @@ red:
             .document
             .parse_layout_yaml(struck_yaml)
             .expect("parse struck layout");
-        let struck = simulate(
-            &sim,
-            &struck_layout,
-            Record::Memory,
-            &SimulationOptions::default(),
-        )
-        .expect("struck-while-travelling fight succeeds");
+        let struck = record_layout(&sim, &struck_layout, &SimulationOptions::default())
+            .expect("struck-while-travelling fight succeeds");
         assert_eq!(struck.winner, Some("red"));
         assert!(
             struck.steps < 161,
@@ -597,20 +592,15 @@ red:
             .document
             .parse_layout_yaml(early_end_yaml)
             .expect("parse early-end layout");
-        let early = simulate(
-            &sim,
-            &early_layout,
-            Record::Memory,
-            &SimulationOptions::default(),
-        )
-        .expect("early-victory fight succeeds");
+        let early = record_layout(&sim, &early_layout, &SimulationOptions::default())
+            .expect("early-victory fight succeeds");
         assert_eq!(early.winner, Some("blue"));
         assert!(
             early.steps < 161,
             "expected early victory before tick 161, ended at {}",
             early.steps
         );
-        let rec = early.recording.expect("memory recording");
+        let rec = early.output.expect("memory frames");
         let final_state = rec.state(rec.terminal_tick()).expect("S(T)");
         assert!(
             final_state

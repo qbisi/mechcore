@@ -13,7 +13,9 @@
 
 pub(in crate::fight) mod waypoint;
 
-use mechcore_mcfr::{Event, EventPayload, ObjectKind, ObjectRef, QVec3, SkillIdentity, Visibility};
+use mechcore_frame::{
+    Event, EventPayload, ObjectKind, ObjectRef, QVec3, SkillIdentity, Visibility,
+};
 
 use crate::{
     Error, Result,
@@ -693,7 +695,7 @@ impl Simulation {
                 } else {
                     self.spawn_terrain(super::terrain::TerrainSpawn {
                         source: skill_ref,
-                        origin: mechcore_mcfr::TerrainOrigin::BattleSkill {
+                        origin: mechcore_frame::TerrainOrigin::BattleSkill {
                             skill_id,
                             sub_index,
                         },

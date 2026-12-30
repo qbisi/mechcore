@@ -2,6 +2,7 @@
 members = [
     "crates/document",
     "crates/engine",
+    "crates/frame",
     "crates/mcfr",
     "crates/mechcore",
     "crates/modpack",
@@ -23,6 +24,7 @@ blake3 = "1"
 libc = "0.2"
 mechcore-document = { path = "crates/document" }
 mechcore-engine = { path = "crates/engine" }
+mechcore-frame = { path = "crates/frame" }
 mechcore-mcfr = { path = "crates/mcfr" }
 mechcore-modpack = { path = "crates/modpack" }
 mechcore-simulation = { path = "crates/simulation" }

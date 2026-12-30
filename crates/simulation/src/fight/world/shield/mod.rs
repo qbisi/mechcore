@@ -14,7 +14,7 @@
 
 use std::collections::BTreeMap;
 
-use mechcore_mcfr::{
+use mechcore_frame::{
     Event, EventPayload, GaugeI32, ObjectKind, ObjectRef, PersonalShieldState, QVec3,
     ShieldControllerState, ShieldDestroyedReason, ShieldIdentity, ShieldOrigin, ShieldRoundPolicy,
     ShieldSourceKind, ShieldState,

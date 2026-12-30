@@ -8,7 +8,7 @@ use crate::fight::{
     math::{native_q32_magnitude_3d, space_to_q32},
     unit_height,
 };
-use mechcore_mcfr::{EventPayload, QVec3, UnitDeathReason};
+use mechcore_frame::{EventPayload, QVec3, UnitDeathReason};
 
 /// Durability of a main-slot preemption lease held on [`SkillManager`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

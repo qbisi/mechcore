@@ -101,7 +101,8 @@ impl Meta {
         }
         self.durable_context.with_match_seed(0).validate()?;
         self.hashes().validate_encoding()?;
-        self.settlement.validate()
+        self.settlement.validate()?;
+        Ok(())
     }
 }
 

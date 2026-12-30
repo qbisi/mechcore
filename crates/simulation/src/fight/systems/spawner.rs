@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mechcore_mcfr::{
+use mechcore_frame::{
     Event, EventPayload, ObjectKind, ObjectRef, ProductionCause, ProductionLineState, QVec3,
     UnitOrigin,
 };

@@ -1,4 +1,4 @@
-use mechcore_mcfr::EventPayload;
+use mechcore_frame::EventPayload;
 use mechcore_modpack::pack_rules::{Effect, SquadLinkEffect, SquadLinkMode};
 
 use crate::{

@@ -24,7 +24,7 @@ mod tests;
 
 use std::collections::BTreeMap;
 
-use mechcore_mcfr::{BuffRemovedReason, Event, EventPayload, ObjectKind, ObjectRef};
+use mechcore_frame::{BuffRemovedReason, Event, EventPayload, ObjectKind, ObjectRef};
 use mechcore_modpack::{fixed::Q32_ONE, pack_rules::BuffTriggerKind};
 
 use crate::{
@@ -188,11 +188,11 @@ pub(in crate::fight) struct RunningBuff {
 
 impl RunningBuff {
     /// Projects this active buff to its MCFR state snapshot.
-    pub(in crate::fight) fn state(&self) -> mechcore_mcfr::BuffState {
+    pub(in crate::fight) fn state(&self) -> mechcore_frame::BuffState {
         let ticks = |value: u32| i32::try_from(value).unwrap_or(i32::MAX);
-        mechcore_mcfr::BuffState {
-            data: mechcore_mcfr::BuffDataRef {
-                kind: mechcore_mcfr::BuffDataKind::Buff,
+        mechcore_frame::BuffState {
+            data: mechcore_frame::BuffDataRef {
+                kind: mechcore_frame::BuffDataKind::Buff,
                 id: self.buff_id,
             },
             source: self.source_actor,

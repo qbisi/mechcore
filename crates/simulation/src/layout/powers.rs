@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use mechcore_document::{BattleSkill, CompiledCatalog, OilArea, Position};
-use mechcore_mcfr::QVec3;
+use mechcore_frame::QVec3;
 use mechcore_modpack::{
     fixed::Q32_ONE,
     pack_rules::{

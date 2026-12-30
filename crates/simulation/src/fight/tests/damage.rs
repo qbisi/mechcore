@@ -93,7 +93,7 @@ fn direct_kill_emits_damage_before_death_with_raw_target_position() {
     assert_eq!(
         events[1].payload,
         EventPayload::UnitDied {
-            reason: mechcore_mcfr::UnitDeathReason::Combat,
+            reason: mechcore_frame::UnitDeathReason::Combat,
             position: expected_position
         }
     );

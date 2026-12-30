@@ -1,5 +1,5 @@
 use mechcore_document::random::GrRandom;
-use mechcore_mcfr::{EventPayload, QVec3};
+use mechcore_frame::{EventPayload, QVec3};
 use mechcore_modpack::pack_rules::{
     DamageRuleAction, DamageRuleEffect, DamageRuleGuard, DamageRuleTrigger, DamageTargetFilter,
     Effect, EffectSkillScope, ScalarOrByLevel, StatModifiersEffect,

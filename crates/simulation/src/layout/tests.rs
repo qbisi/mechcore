@@ -1,4 +1,3 @@
-use mechcore_mcfr::Recording;
 use mechcore_modpack::{
     pack_rules::{PowerSpec, SpecialistSpec},
     skills::WeaponLayout,
@@ -392,13 +391,9 @@ fn travelling_formation_compiles_and_combines_with_facility_actions() {
         .document
         .parse_layout_yaml(draft.to_yaml().as_bytes())
         .unwrap();
-    let result = crate::simulate(
-        catalog,
-        &parsed,
-        crate::Record::Hash,
-        &crate::SimulationOptions::default(),
-    )
-    .unwrap();
+    let result =
+        crate::test_support::hash_layout(catalog, &parsed, &crate::SimulationOptions::default())
+            .unwrap();
     assert!(result.steps > 161);
 }
 

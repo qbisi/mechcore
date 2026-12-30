@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use mechcore_mcfr::{Event, EventPayload, ObjectKind, ObjectRef, UnitDeathReason};
+use mechcore_frame::{Event, EventPayload, ObjectKind, ObjectRef, UnitDeathReason};
 use mechcore_modpack::{
     BehaviorCollapseReason, BehaviorDamageBasis, BehaviorDomainRef, BehaviorPreemptKind,
     CompiledBehaviorAction, pack_rules::ScalarOrByLevel,
@@ -289,7 +289,7 @@ impl Simulation {
                         .transpose()?;
                     self.spawn_terrain(terrain::TerrainSpawn {
                         source: owner_ref,
-                        origin: mechcore_mcfr::TerrainOrigin::Unit { owner: owner_ref },
+                        origin: mechcore_frame::TerrainOrigin::Unit { owner: owner_ref },
                         team_id,
                         terrain_type: terrain::map_terrain_type(*kind),
                         position_q32: (x_q32, 0, z_q32),

@@ -1123,7 +1123,7 @@ red:
     assert_eq!(simulation.skill(skill_ref).lock_target, Some(fortress));
     assert_eq!(
         recorded_machine_state(&simulation.skill(skill_ref).state, 10, 0),
-        mechcore_mcfr::SkillMachineState::Reloading
+        mechcore_frame::SkillMachineState::Reloading
     );
 
     // Intermediate reload ticks stay reloading and preserve the lock.

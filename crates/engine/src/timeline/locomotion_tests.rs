@@ -271,7 +271,8 @@ red:
         engine.simulation_catalog(),
         &layout,
         &SimulationOptions::default().with_cancel(&cancel),
-        TimelineBuilder::new(engine.catalog()).with_warnings(&mut warnings),
+        TimelineBuilder::new(engine.catalog(), layout.clone().normalized())
+            .with_warnings(&mut warnings),
     )
     .unwrap()
     .output

@@ -10,7 +10,8 @@ use crate::model::{
 
 /// Both numbering and validation stable-sort creations by this key. Units
 /// missing at the end of the tick follow all live units in event order.
-pub(crate) fn creation_key(unit: Option<&LiveUnitState>) -> (bool, u32, i64, i64) {
+#[must_use]
+pub fn creation_key(unit: Option<&LiveUnitState>) -> (bool, u32, i64, i64) {
     unit.map_or((true, 0, 0, 0), |unit| {
         (false, unit.team_id, unit.position.z, unit.position.x)
     })

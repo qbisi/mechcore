@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mechcore_mcfr::{Event, EventPayload, ObjectKind, Visibility};
+use mechcore_frame::{Event, EventPayload, ObjectKind, Visibility};
 use mechcore_modpack::pack_rules::{DamageRuleTrigger, DamageTargetFilter, EffectSkillScope};
 
 use crate::{
@@ -646,7 +646,7 @@ impl Simulation {
             (*restored_rank, *source_id, *kind_rank)
         });
 
-        let source_ref = mechcore_mcfr::ObjectRef::new(ObjectKind::Unit, attacker_id);
+        let source_ref = mechcore_frame::ObjectRef::new(ObjectKind::Unit, attacker_id);
         let is_primary = hit.kind == HitKind::Primary;
         for (_, _, _, entry) in merged {
             match entry {
@@ -691,9 +691,9 @@ impl Simulation {
                             self.resolve_unit_ground_fire_params(attacker_id, true);
                         self.spawn_terrain(super::terrain::TerrainSpawn {
                             source: source_ref,
-                            origin: mechcore_mcfr::TerrainOrigin::Unit { owner: source_ref },
+                            origin: mechcore_frame::TerrainOrigin::Unit { owner: source_ref },
                             team_id: hit.source_team,
-                            terrain_type: mechcore_mcfr::TerrainType::Fire,
+                            terrain_type: mechcore_frame::TerrainType::Fire,
                             position_q32: (hit.center_q32.0, 0, hit.center_q32.1),
                             radius_q32,
                             life_time_q32: Some(life_time_q32),
@@ -912,7 +912,7 @@ impl Simulation {
     pub(in crate::fight) fn apply_struck_buff(
         &mut self,
         targets: &[FightActorRef],
-        source: Option<mechcore_mcfr::ObjectRef>,
+        source: Option<mechcore_frame::ObjectRef>,
         source_team: u32,
         buff: &crate::modifier::CompiledBuff,
         events: &mut Vec<Event>,

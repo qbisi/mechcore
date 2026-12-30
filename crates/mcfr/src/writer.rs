@@ -15,10 +15,11 @@ use tempfile::TempPath;
 use crate::parquet_storage::{self, StorageWriter};
 use crate::{
     AbortReason, DurableContext, Error, FrameHeader, FrameSink, Hashes, Identities, IdentityDelta,
-    IdentityDeltaTracker, MemoryRecording, Meta, Producer, Result, Settlement, TickHashes,
-    TransitionEvents, WorldSnapshot, canonical,
-    stream::{SinkState, finalize_hashes, validate_tick_frame},
+    IdentityDeltaTracker, MemoryRecording, Meta, Producer, Result, Settlement, TickFrame,
+    TickHashes, TransitionEvents, WorldSnapshot, canonical, stream::finalize_hashes,
+    validate_tick_parts,
 };
+use mechcore_frame::SinkState;
 
 /// A failed append invalidates the recording. No further tick or final result
 /// can be accepted after that failure.
@@ -52,14 +53,18 @@ impl McfrWriter {
     /// `path`.
     #[cfg(feature = "archive")]
     #[must_use]
-    pub fn for_archive(path: impl AsRef<Path>, catalog: Arc<CompiledCatalog>) -> Self {
+    pub fn for_archive(
+        path: impl AsRef<Path>,
+        catalog: Arc<CompiledCatalog>,
+        layout: Layout,
+    ) -> Self {
         Self {
             target: Some(path.as_ref().to_path_buf()),
             temporary: None,
             storage: None,
             producer: None,
             catalog: Some(catalog),
-            layout: None,
+            layout: Some(layout),
             context: None,
             memory: None,
             tick_hashes: Vec::new(),
@@ -85,13 +90,13 @@ impl McfrWriter {
         context: &DurableContext,
         layout: &Layout,
     ) -> Result<Self> {
-        let mut writer = Self::for_archive(path, Arc::clone(catalog));
+        let embedded = embedded_layout(catalog, context, layout)?;
+        let mut writer = Self::for_archive(path, Arc::clone(catalog), embedded);
         let header = FrameHeader {
             producer,
             game_build: catalog.build.clone(),
             pack_fingerprint: Some(catalog.fingerprint.clone()),
             context: context.clone(),
-            layout: layout.clone(),
         };
         writer.on_start(&header)?;
         Ok(writer)
@@ -292,7 +297,7 @@ impl McfrWriter {
     ) -> Result<TickHashes> {
         self.begin_append()?;
         let expected = self.next_tick()?;
-        validate_tick_frame(tick, expected, state.as_ref(), events)?;
+        validate_tick_parts(tick, expected, state.as_ref(), events)?;
         canonical::encode_into(&mut self.state_bytes, state.as_ref())?;
         canonical::encode_into(&mut self.event_bytes, events)?;
         let tick_hash = canonical::tick_hash(tick, &self.state_bytes, &self.event_bytes);
@@ -346,7 +351,7 @@ impl McfrWriter {
             .catalog
             .take()
             .ok_or_else(|| Error::invalid("writer catalog is unavailable"))?;
-        identities.validate(Some(&catalog), &layout, &meta)?;
+        crate::validation::validate_identities(&identities, Some(&catalog), &layout, &meta)?;
         let recording = MemoryRecording {
             meta,
             layout,
@@ -447,10 +452,10 @@ impl McfrWriter {
 impl FrameSink for McfrWriter {
     type Output = Hashes;
 
-    fn on_start(&mut self, header: &FrameHeader) -> Result<()> {
+    fn on_start(&mut self, header: &FrameHeader) -> mechcore_frame::Result<()> {
         if self.state != SinkState::Ready {
             self.state = SinkState::Poisoned;
-            return Err(Error::invalid(
+            return Err(mechcore_frame::Error::invalid(
                 "FrameSink::on_start called on an already-started or poisoned McfrWriter",
             ));
         }
@@ -459,24 +464,29 @@ impl FrameSink for McfrWriter {
         #[cfg(feature = "archive")]
         if let Some(target) = self.target.as_ref() {
             if target.exists() {
-                return Err(Error::invalid(format!(
+                return Err(mechcore_frame::Error::invalid(format!(
                     "refusing to overwrite existing MCFR {}",
                     target.display()
                 )));
             }
-            let catalog = self
-                .catalog
-                .as_ref()
-                .ok_or_else(|| Error::invalid("archive writer catalog is unavailable"))?;
-            let layout = embedded_layout(catalog, &header.context, &header.layout)?;
+            let catalog = self.catalog.as_ref().ok_or_else(|| {
+                mechcore_frame::Error::invalid("archive writer catalog is unavailable")
+            })?;
+            let raw_layout = self.layout.as_ref().ok_or_else(|| {
+                mechcore_frame::Error::invalid("archive writer layout is unavailable")
+            })?;
+            let layout = embedded_layout_for_header(catalog, header, raw_layout)
+                .map_err(Error::into_frame_error)?;
             let parent = target.parent().unwrap_or_else(|| Path::new("."));
-            fs::create_dir_all(parent)?;
+            fs::create_dir_all(parent)
+                .map_err(|e| mechcore_frame::Error::internal(e.to_string()))?;
             let temporary = tempfile::Builder::new()
                 .prefix(".mcfr-")
                 .suffix(".zip.part")
-                .tempfile_in(parent)?
+                .tempfile_in(parent)
+                .map_err(|e| mechcore_frame::Error::internal(e.to_string()))?
                 .into_temp_path();
-            let storage = StorageWriter::create(parent)?;
+            let storage = StorageWriter::create(parent).map_err(Error::into_frame_error)?;
             self.temporary = Some(temporary);
             self.storage = Some(storage);
             self.producer = Some(header.producer);
@@ -486,33 +496,37 @@ impl FrameSink for McfrWriter {
             return Ok(());
         }
         self.producer = Some(header.producer);
-        self.layout = Some(header.layout.clone().normalized());
         self.context = Some(header.context.clone());
         self.state = SinkState::Streaming;
         Ok(())
     }
 
-    fn on_identity_delta(&mut self, tick: u32, delta: &IdentityDelta) -> Result<()> {
-        self.begin_append()?;
+    fn on_identity_delta(
+        &mut self,
+        tick: u32,
+        delta: &IdentityDelta,
+    ) -> mechcore_frame::Result<()> {
+        self.begin_append().map_err(Error::into_frame_error)?;
         let current = u32::try_from(self.tick_hashes.len().saturating_sub(1))
-            .map_err(|_| Error::invalid("tick count overflow"))?;
+            .map_err(|_| mechcore_frame::Error::invalid("tick count overflow"))?;
         self.deltas.record(tick, current, delta)?;
         self.state = SinkState::Streaming;
         Ok(())
     }
 
-    fn on_tick(
-        &mut self,
-        tick: u32,
-        state: &WorldSnapshot,
-        events: &TransitionEvents,
-    ) -> Result<ControlFlow<()>> {
-        self.record_canonical_tick(tick, Cow::Borrowed(state), events)?;
+    fn on_tick(&mut self, frame: &TickFrame) -> mechcore_frame::Result<ControlFlow<()>> {
+        self.record_canonical_tick(frame.tick, Cow::Borrowed(&frame.state), &frame.events)
+            .map_err(Error::into_frame_error)?;
         Ok(ControlFlow::Continue(()))
     }
 
-    fn on_finish(self, identities: &Identities, settlement: &Settlement) -> Result<Hashes> {
+    fn on_finish(
+        self,
+        identities: &Identities,
+        settlement: &Settlement,
+    ) -> mechcore_frame::Result<Hashes> {
         self.finish(settlement, identities)
+            .map_err(Error::into_frame_error)
     }
 
     fn on_abort(mut self, _reason: AbortReason) {
@@ -526,6 +540,25 @@ impl FrameSink for McfrWriter {
         self.tick_hashes.clear();
         self.last_formations.clear();
     }
+}
+
+/// Validates `layout` against `header` and `catalog`, stamping `header.context.match_seed`
+/// when `layout.seed` was omitted by a streaming producer.
+pub(crate) fn embedded_layout_for_header(
+    catalog: &Arc<CompiledCatalog>,
+    header: &FrameHeader,
+    layout: &Layout,
+) -> Result<Layout> {
+    if layout.game_build != header.game_build {
+        return Err(Error::invalid(
+            "layout game_build differs from frame header game_build",
+        ));
+    }
+    let mut resolved = layout.clone();
+    if resolved.seed.is_none() {
+        resolved.seed = Some(header.context.match_seed);
+    }
+    embedded_layout(catalog, &header.context, &resolved)
 }
 
 /// The layout a recording embeds, in canonical form, once it is checked

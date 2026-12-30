@@ -10,8 +10,8 @@ use mechcore_mcfr::{
     DamageStatistics, Domain, DurableContext, Event, EventPayload, FormationIdentity,
     FormationState, FrameHeader, FrameSink, GaugeI32, HashSink, Identities, IdentityDelta,
     LiveUnitState, MotionState, ObjectKind, ObjectRef, PersonalShieldState, Producer, QPlanar,
-    QVec3, Rational, RecorderKind, Settlement, TeamSettlement, TransitionEvents, UnitIdentity,
-    UnitOrigin, Visibility, WorldSnapshot,
+    QVec3, Rational, RecorderKind, Settlement, TeamSettlement, TickFrame, TransitionEvents,
+    UnitIdentity, UnitOrigin, Visibility, WorldSnapshot,
 };
 
 fn ref_catalog() -> &'static Arc<CompiledCatalog> {
@@ -59,7 +59,6 @@ fn header() -> FrameHeader {
         game_build: ref_catalog().build.clone(),
         pack_fingerprint: Some(ref_catalog().fingerprint.clone()),
         context: context(),
-        layout: sample_layout(),
     }
 }
 
@@ -244,19 +243,27 @@ fn empty_events() -> TransitionEvents {
     TransitionEvents { events: Vec::new() }
 }
 
+fn frame(tick: u32, state: &WorldSnapshot, events: &TransitionEvents) -> TickFrame {
+    TickFrame {
+        tick,
+        state: state.clone(),
+        events: events.clone(),
+    }
+}
+
 #[test]
 #[allow(clippy::too_many_lines)]
 fn hash_sink_enforces_lifecycle_header_validation_and_poisoning() {
     let mut unstarted = HashSink::new();
     assert!(
         unstarted
-            .on_tick(0, &sample_snapshot(100), &empty_events())
+            .on_tick(&frame(0, &sample_snapshot(100), &empty_events()))
             .is_err()
     );
     assert!(unstarted.on_start(&header()).is_err());
 
     let mut bad_seed = header();
-    bad_seed.layout.seed = Some(0);
+    bad_seed.context.match_seed = 0;
     let mut sink = HashSink::new();
     assert!(sink.on_start(&bad_seed).is_err());
     assert!(sink.on_start(&header()).is_err());
@@ -279,7 +286,7 @@ fn hash_sink_enforces_lifecycle_header_validation_and_poisoning() {
     only_s0.on_start(&header()).unwrap();
     assert_eq!(
         only_s0
-            .on_tick(0, &sample_snapshot(100), &empty_events())
+            .on_tick(&frame(0, &sample_snapshot(100), &empty_events()))
             .unwrap(),
         ControlFlow::Continue(())
     );
@@ -293,12 +300,12 @@ fn hash_sink_enforces_lifecycle_header_validation_and_poisoning() {
     skipped.on_start(&header()).unwrap();
     assert!(
         skipped
-            .on_tick(1, &sample_snapshot(100), &empty_events())
+            .on_tick(&frame(1, &sample_snapshot(100), &empty_events()))
             .is_err()
     );
     assert!(
         skipped
-            .on_tick(0, &sample_snapshot(100), &empty_events())
+            .on_tick(&frame(0, &sample_snapshot(100), &empty_events()))
             .is_err()
     );
     assert!(
@@ -311,7 +318,7 @@ fn hash_sink_enforces_lifecycle_header_validation_and_poisoning() {
     bad_event_sink.on_start(&header()).unwrap();
     assert_eq!(
         bad_event_sink
-            .on_tick(0, &sample_snapshot(100), &empty_events())
+            .on_tick(&frame(0, &sample_snapshot(100), &empty_events()))
             .unwrap(),
         ControlFlow::Continue(())
     );
@@ -326,12 +333,12 @@ fn hash_sink_enforces_lifecycle_header_validation_and_poisoning() {
     };
     assert!(
         bad_event_sink
-            .on_tick(1, &sample_snapshot(100), &bad_events)
+            .on_tick(&frame(1, &sample_snapshot(100), &bad_events))
             .is_err()
     );
     assert!(
         bad_event_sink
-            .on_tick(1, &sample_snapshot(100), &empty_events())
+            .on_tick(&frame(1, &sample_snapshot(100), &empty_events()))
             .is_err()
     );
 
@@ -349,12 +356,12 @@ fn hash_sink_enforces_lifecycle_header_validation_and_poisoning() {
     };
     assert!(
         e0_sink
-            .on_tick(0, &sample_snapshot(100), &valid_events)
+            .on_tick(&frame(0, &sample_snapshot(100), &valid_events))
             .is_err()
     );
     assert!(
         e0_sink
-            .on_tick(0, &sample_snapshot(100), &empty_events())
+            .on_tick(&frame(0, &sample_snapshot(100), &empty_events()))
             .is_err()
     );
 }
@@ -372,12 +379,12 @@ fn identity_delta_validates_ordering_conflicts_and_terminal_coverage() {
     };
     sink.on_identity_delta(0, &delta0).unwrap();
     assert_eq!(
-        sink.on_tick(0, &sample_snapshot(100), &empty_events())
+        sink.on_tick(&frame(0, &sample_snapshot(100), &empty_events()))
             .unwrap(),
         ControlFlow::Continue(())
     );
     assert_eq!(
-        sink.on_tick(1, &sample_snapshot(100), &empty_events())
+        sink.on_tick(&frame(1, &sample_snapshot(100), &empty_events()))
             .unwrap(),
         ControlFlow::Continue(())
     );
@@ -409,13 +416,13 @@ fn identity_delta_validates_ordering_conflicts_and_terminal_coverage() {
     missing.on_identity_delta(0, &delta0).unwrap();
     assert_eq!(
         missing
-            .on_tick(0, &sample_snapshot(100), &empty_events())
+            .on_tick(&frame(0, &sample_snapshot(100), &empty_events()))
             .unwrap(),
         ControlFlow::Continue(())
     );
     assert_eq!(
         missing
-            .on_tick(1, &sample_snapshot(100), &empty_events())
+            .on_tick(&frame(1, &sample_snapshot(100), &empty_events()))
             .unwrap(),
         ControlFlow::Continue(())
     );
@@ -443,13 +450,13 @@ fn identity_delta_validates_ordering_conflicts_and_terminal_coverage() {
         .unwrap();
     assert_eq!(
         dropped_opt
-            .on_tick(0, &sample_snapshot(100), &empty_events())
+            .on_tick(&frame(0, &sample_snapshot(100), &empty_events()))
             .unwrap(),
         ControlFlow::Continue(())
     );
     assert_eq!(
         dropped_opt
-            .on_tick(1, &sample_snapshot(100), &empty_events())
+            .on_tick(&frame(1, &sample_snapshot(100), &empty_events()))
             .unwrap(),
         ControlFlow::Continue(())
     );
@@ -463,13 +470,13 @@ fn identity_delta_validates_ordering_conflicts_and_terminal_coverage() {
     filled_opt.on_identity_delta(0, &delta0).unwrap();
     assert_eq!(
         filled_opt
-            .on_tick(0, &sample_snapshot(100), &empty_events())
+            .on_tick(&frame(0, &sample_snapshot(100), &empty_events()))
             .unwrap(),
         ControlFlow::Continue(())
     );
     assert_eq!(
         filled_opt
-            .on_tick(1, &sample_snapshot(100), &empty_events())
+            .on_tick(&frame(1, &sample_snapshot(100), &empty_events()))
             .unwrap(),
         ControlFlow::Continue(())
     );
@@ -489,23 +496,23 @@ fn mcfr_writer_frame_sink_and_replay_into() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("streamed.mcfr");
 
-    let mut writer = McfrWriter::for_archive(&path, Arc::clone(ref_catalog()));
+    let mut writer = McfrWriter::for_archive(&path, Arc::clone(ref_catalog()), sample_layout());
     writer.on_start(&header()).unwrap();
     assert_eq!(
         writer
-            .on_tick(0, &sample_snapshot(100), &empty_events())
+            .on_tick(&frame(0, &sample_snapshot(100), &empty_events()))
             .unwrap(),
         ControlFlow::Continue(())
     );
     assert_eq!(
         writer
-            .on_tick(1, &sample_snapshot(100), &empty_events())
+            .on_tick(&frame(1, &sample_snapshot(100), &empty_events()))
             .unwrap(),
         ControlFlow::Continue(())
     );
     assert_eq!(
         writer
-            .on_tick(2, &sample_snapshot(90), &empty_events())
+            .on_tick(&frame(2, &sample_snapshot(90), &empty_events()))
             .unwrap(),
         ControlFlow::Continue(())
     );
@@ -530,17 +537,12 @@ struct StopAtTick {
 impl FrameSink for StopAtTick {
     type Output = ();
 
-    fn on_start(&mut self, _header: &FrameHeader) -> mechcore_mcfr::Result<()> {
+    fn on_start(&mut self, _header: &FrameHeader) -> mechcore_frame::Result<()> {
         Ok(())
     }
 
-    fn on_tick(
-        &mut self,
-        tick: u32,
-        _state: &WorldSnapshot,
-        _events: &TransitionEvents,
-    ) -> mechcore_mcfr::Result<ControlFlow<()>> {
-        if tick == self.stop_tick {
+    fn on_tick(&mut self, frame: &TickFrame) -> mechcore_frame::Result<ControlFlow<()>> {
+        if frame.tick == self.stop_tick {
             Ok(ControlFlow::Break(()))
         } else {
             Ok(ControlFlow::Continue(()))
@@ -551,7 +553,7 @@ impl FrameSink for StopAtTick {
         self,
         _identities: &Identities,
         _settlement: &Settlement,
-    ) -> mechcore_mcfr::Result<()> {
+    ) -> mechcore_frame::Result<()> {
         panic!("early-stopping sink must not receive on_finish");
     }
 
@@ -568,21 +570,21 @@ fn tee_sink_fans_out_and_cleans_up_archive_on_early_stop() {
 
     let mut tee = TeeSink::new(
         HashSink::new(),
-        McfrWriter::for_archive(&ok_path, Arc::clone(ref_catalog())),
+        McfrWriter::for_archive(&ok_path, Arc::clone(ref_catalog()), sample_layout()),
     );
     tee.on_start(&header()).unwrap();
     assert_eq!(
-        tee.on_tick(0, &sample_snapshot(100), &empty_events())
+        tee.on_tick(&frame(0, &sample_snapshot(100), &empty_events()))
             .unwrap(),
         ControlFlow::Continue(())
     );
     assert_eq!(
-        tee.on_tick(1, &sample_snapshot(100), &empty_events())
+        tee.on_tick(&frame(1, &sample_snapshot(100), &empty_events()))
             .unwrap(),
         ControlFlow::Continue(())
     );
     assert_eq!(
-        tee.on_tick(2, &sample_snapshot(85), &empty_events())
+        tee.on_tick(&frame(2, &sample_snapshot(85), &empty_events()))
             .unwrap(),
         ControlFlow::Continue(())
     );
@@ -601,7 +603,7 @@ fn tee_sink_fans_out_and_cleans_up_archive_on_early_stop() {
             stop_tick: 1,
             aborted: Arc::clone(&aborted_reason),
         },
-        McfrWriter::for_archive(&aborted_path, Arc::clone(ref_catalog())),
+        McfrWriter::for_archive(&aborted_path, Arc::clone(ref_catalog()), sample_layout()),
     );
     let result = reader.replay_into(tee_stop).unwrap();
     assert!(result.is_none());
@@ -631,13 +633,13 @@ fn tee_sink_fans_out_and_cleans_up_archive_on_early_stop() {
     tee_refuse.on_start(&header()).unwrap();
     assert_eq!(
         tee_refuse
-            .on_tick(0, &sample_snapshot(100), &empty_events())
+            .on_tick(&frame(0, &sample_snapshot(100), &empty_events()))
             .unwrap(),
         ControlFlow::Continue(())
     );
     assert_eq!(
         tee_refuse
-            .on_tick(1, &sample_snapshot(100), &empty_events())
+            .on_tick(&frame(1, &sample_snapshot(100), &empty_events()))
             .unwrap(),
         ControlFlow::Break(())
     );
@@ -657,12 +659,12 @@ fn hash_sink_rejects_incomplete_terminal_identities_without_deltas() {
     let mut sink = HashSink::new();
     sink.on_start(&header()).unwrap();
     assert_eq!(
-        sink.on_tick(0, &sample_snapshot(100), &empty_events())
+        sink.on_tick(&frame(0, &sample_snapshot(100), &empty_events()))
             .unwrap(),
         ControlFlow::Continue(())
     );
     assert_eq!(
-        sink.on_tick(1, &sample_snapshot(100), &empty_events())
+        sink.on_tick(&frame(1, &sample_snapshot(100), &empty_events()))
             .unwrap(),
         ControlFlow::Continue(())
     );
@@ -682,24 +684,19 @@ struct CancellingSink {
 impl FrameSink for CancellingSink {
     type Output = ();
 
-    fn on_start(&mut self, _header: &FrameHeader) -> mechcore_mcfr::Result<()> {
+    fn on_start(&mut self, _header: &FrameHeader) -> mechcore_frame::Result<()> {
         Ok(())
     }
 
-    fn on_tick(
-        &mut self,
-        _tick: u32,
-        _state: &WorldSnapshot,
-        _events: &TransitionEvents,
-    ) -> mechcore_mcfr::Result<ControlFlow<()>> {
-        Err(mechcore_mcfr::Error::cancelled("replay cancelled"))
+    fn on_tick(&mut self, _frame: &TickFrame) -> mechcore_frame::Result<ControlFlow<()>> {
+        Err(mechcore_frame::Error::cancelled("replay cancelled"))
     }
 
     fn on_finish(
         self,
         _identities: &Identities,
         _settlement: &Settlement,
-    ) -> mechcore_mcfr::Result<()> {
+    ) -> mechcore_frame::Result<()> {
         panic!("cancelled sink must not receive on_finish");
     }
 
@@ -713,17 +710,17 @@ impl FrameSink for CancellingSink {
 fn replay_into_maps_cancelled_error_to_abort_reason_cancelled() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("cancel_replay.mcfr");
-    let mut writer = McfrWriter::for_archive(&path, Arc::clone(ref_catalog()));
+    let mut writer = McfrWriter::for_archive(&path, Arc::clone(ref_catalog()), sample_layout());
     writer.on_start(&header()).unwrap();
     assert_eq!(
         writer
-            .on_tick(0, &sample_snapshot(100), &empty_events())
+            .on_tick(&frame(0, &sample_snapshot(100), &empty_events()))
             .unwrap(),
         ControlFlow::Continue(())
     );
     assert_eq!(
         writer
-            .on_tick(1, &sample_snapshot(100), &empty_events())
+            .on_tick(&frame(1, &sample_snapshot(100), &empty_events()))
             .unwrap(),
         ControlFlow::Continue(())
     );

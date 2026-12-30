@@ -1,22 +1,21 @@
 # mechcore-mcfr
 
-Shared MCFR (MechCore Combat Fight Recording) data model, canonicalization,
+MCFR (MechCore Combat Fight Recording) archive codec, canonicalization,
 BLAKE3 content hashing, Parquet archive I/O, and recording-to-outcome
 extraction.
 
-This crate owns
+This crate builds on the canonical combat frame types and `FrameSink` contract
+defined in [`mechcore-frame`](../frame/README.md) (re-exported for MCFR
+consumers) and owns
 
-- the tick-indexed world snapshot, transition event, identity manifest,
-  metadata, and settlement data model (`model`, `identities`, `metadata`,
-  `numbering`, `recording`),
-- the `FrameStream` / `FrameSink` streaming interface, header and identity-delta
-  validation, zero-history hashing, fan-out teeing, and recording replay
-  (`stream`),
-- deterministic canonicalization, fail-closed semantic validation, and BLAKE3
-  per-tick / result hashing locked by [`hashed-content.txt`](hashed-content.txt)
-  (`canonical`, `validation`),
-- streaming settlement evidence and deterministic `FightOutcome` extraction
-  from recordings (`evidence`, `outcome`), and
+- recording metadata, tick slices, in-memory/on-disk `Recording` views
+  (`model`, `metadata`, `recording`),
+- MCFR streaming consumers (`HashSink`, `MemorySink`, `McfrWriter`) and
+  recording replay (`stream`, `writer`),
+- deterministic canonicalization, fail-closed cross-member validation, and
+  BLAKE3 per-tick / result hashing locked by
+  [`hashed-content.txt`](hashed-content.txt) (`canonical`, `validation`),
+- deterministic `FightOutcome` extraction from recordings (`outcome`), and
 - optional STORE-only ZIP64 + ZSTD Parquet archive reading and atomic writing
   behind the opt-in `archive` Cargo feature (`parquet_storage`, `event_table`,
   `reader`, `writer`; disabled by default for lightweight / `wasm32` targets).

@@ -16,6 +16,18 @@ pub struct Identities {
     pub units: Vec<UnitIdentity>,
 }
 
+impl Identities {
+    /// Looks up the owning team of a triggered missile contraption projectile.
+    #[must_use]
+    pub fn missile_team(&self, projectile_id: u64) -> Option<u32> {
+        let index = self
+            .missiles
+            .binary_search_by_key(&projectile_id, |m| m.projectile_id)
+            .ok()?;
+        Some(self.missiles[index].team_id)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BuildingIdentity {
     pub building_type_id: u32,

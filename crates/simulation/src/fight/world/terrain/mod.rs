@@ -17,7 +17,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mechcore_mcfr::{
+use mechcore_frame::{
     Event, EventPayload, ObjectKind, ObjectRef, OilOrigin, QVec3, TerrainApplicationState,
     TerrainEffectClock, TerrainGridState as McfrTerrainGridState, TerrainIdentity,
     TerrainLogicLifetime, TerrainOrigin, TerrainRemovedReason, TerrainState, TerrainType,

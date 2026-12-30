@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mechcore_mcfr::{Event, ObjectKind, ObjectRef, Visibility};
+use mechcore_frame::{Event, ObjectKind, ObjectRef, Visibility};
 use mechcore_modpack::pack_rules::{BuffTargetScope, BuffTriggerKind};
 
 use crate::{

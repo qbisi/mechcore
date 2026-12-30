@@ -1,4 +1,4 @@
-use mechcore_mcfr::{EventPayload, ObjectKind, Recording, ShieldOrigin, ShieldSourceKind};
+use mechcore_frame::{EventPayload, ObjectKind, ShieldOrigin, ShieldSourceKind};
 use mechcore_modpack::pack_rules::{
     BattleSkillDeploymentSpec, BattleSkillMapRuleSpec, BattleSkillShapeSpec, BuffSpec,
     DeploymentActionKind, Effect, PowerEffectSpec, ShieldEffect,
@@ -606,7 +606,7 @@ fn support_power_airdrop_records_initial_max_life_on_fatal_landing() {
         .identities()
         .units
         .iter()
-        .find(|u| matches!(u.origin, mechcore_mcfr::UnitOrigin::Summon { .. }))
+        .find(|u| matches!(u.origin, mechcore_frame::UnitOrigin::Summon { .. }))
         .expect("support power summon identity must exist");
     assert!(summon.initial_max_life.is_some_and(|hp| hp > 0));
 }

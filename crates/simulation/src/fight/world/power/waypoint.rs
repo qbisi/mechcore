@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use mechcore_mcfr::QVec3;
+use mechcore_frame::QVec3;
 
 use mechcore_modpack::fixed::clamp_magnitude_q32_raw;
 

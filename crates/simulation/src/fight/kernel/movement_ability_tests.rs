@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use mechcore_mcfr::{Event, EventPayload, MotionState, Visibility};
+use mechcore_frame::{Event, EventPayload, MotionState, Visibility};
 use mechcore_modpack::{
     ModPack,
     behaviors::{BehaviorEffect, BehaviorMachineSpec},

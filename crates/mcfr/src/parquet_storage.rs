@@ -1793,7 +1793,7 @@ fn read_headers(
     }
     let identities: Identities =
         decode_json(&read_json(members, "identities.json")?, "identities.json")?;
-    identities.validate(catalog.map(Arc::as_ref), &layout, &meta)?;
+    crate::validation::validate_identities(&identities, catalog.map(Arc::as_ref), &layout, &meta)?;
     Ok((meta, layout, identities))
 }
 
@@ -2065,7 +2065,7 @@ fn read_events(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
     let mut expected_ordinal = 0_u32;
     for batch in checked_builder(member, event_schema().as_ref(), "events")?.build()? {
         for (tick, ordinal, event) in batch_events(&batch?)? {
-            crate::validation::validate_event_refs(&event)?;
+            crate::validate_event_refs(&event)?;
             if tick == 0 {
                 return Err(Error::invalid("events.parquet contains E(0)"));
             }

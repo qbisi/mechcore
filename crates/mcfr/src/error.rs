@@ -27,6 +27,24 @@ impl Error {
     pub(crate) fn internal(message: impl Into<String>) -> Self {
         Self::Internal(message.into())
     }
+
+    pub(crate) fn into_frame_error(self) -> mechcore_frame::Error {
+        match self {
+            Self::Invalid(message) => mechcore_frame::Error::Invalid(message),
+            Self::Cancelled(message) => mechcore_frame::Error::Cancelled(message),
+            other => mechcore_frame::Error::Internal(other.to_string()),
+        }
+    }
+}
+
+impl From<mechcore_frame::Error> for Error {
+    fn from(error: mechcore_frame::Error) -> Self {
+        match error {
+            mechcore_frame::Error::Invalid(message) => Self::Invalid(message),
+            mechcore_frame::Error::Cancelled(message) => Self::Cancelled(message),
+            mechcore_frame::Error::Internal(message) => Self::Internal(message),
+        }
+    }
 }
 
 impl fmt::Display for Error {

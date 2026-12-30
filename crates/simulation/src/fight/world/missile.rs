@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use mechcore_mcfr::{Event, EventPayload, MissileIdentity, ObjectKind, Visibility};
+use mechcore_frame::{Event, EventPayload, MissileIdentity, ObjectKind, Visibility};
 
 use super::{
     FightActorRef, Projectile, ProjectileOwner, Reach, Simulation, building_alive, building_radius,

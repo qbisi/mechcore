@@ -1,7 +1,7 @@
 //! Reversible state-overlay application, retraction, and atomic transition
 //! helpers for [`BehaviorSystem`].
 
-use mechcore_mcfr::Visibility;
+use mechcore_frame::Visibility;
 use mechcore_modpack::{BehaviorVisibility, CompiledBehaviorOverlay, skills::ModifierGroup};
 
 use crate::{
@@ -343,7 +343,7 @@ impl Simulation {
                 .insert(idx);
             self.cancel_movement_ability_for_motion_override(unit_id);
             if let Some(actor) = self.actors.get_mut(&unit_id) {
-                actor.motion.state = mechcore_mcfr::MotionState::Stopped;
+                actor.motion.state = mechcore_frame::MotionState::Stopped;
                 actor.motion.next_target_x_q32 = actor.x_q32;
                 actor.motion.next_target_z_q32 = actor.z_q32;
                 actor.motion.next_speed_q32 = 0;
@@ -495,7 +495,7 @@ impl Simulation {
                 .insert(idx);
             self.cancel_movement_ability_for_motion_override(unit_id);
             if let Some(actor) = self.actors.get_mut(&unit_id) {
-                actor.motion.state = mechcore_mcfr::MotionState::Stopped;
+                actor.motion.state = mechcore_frame::MotionState::Stopped;
                 actor.motion.next_target_x_q32 = actor.x_q32;
                 actor.motion.next_target_z_q32 = actor.z_q32;
                 actor.motion.next_speed_q32 = 0;
@@ -684,9 +684,9 @@ impl Simulation {
             && !remaining
             && let Some(actor) = self.actors.get_mut(&unit_id)
             && actor.alive()
-            && actor.motion.state == mechcore_mcfr::MotionState::Stopped
+            && actor.motion.state == mechcore_frame::MotionState::Stopped
         {
-            actor.motion.state = mechcore_mcfr::MotionState::Idle;
+            actor.motion.state = mechcore_frame::MotionState::Idle;
         }
     }
 }

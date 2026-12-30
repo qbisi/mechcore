@@ -981,8 +981,11 @@ pub fn timeline_with(
     catalog: &CompiledCatalog,
     recording: &dyn Recording,
 ) -> Result<Timeline, Error> {
-    mechcore_mcfr::replay_recording_into(recording, TimelineBuilder::new(catalog))?
-        .ok_or_else(|| Error("timeline builder stopped replay early".into()))
+    mechcore_mcfr::replay_recording_into(
+        recording,
+        TimelineBuilder::new(catalog, recording.layout().clone()),
+    )?
+    .ok_or_else(|| Error("timeline builder stopped replay early".into()))
 }
 
 /// Undoes MCFR's transposed `TerrainGridState` storage into spatial rows.

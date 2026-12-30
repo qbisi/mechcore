@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mechcore_document::random::GrRandom;
-use mechcore_mcfr::{QVec3, RebirthAction, RebirthState, Visibility};
+use mechcore_frame::{QVec3, RebirthAction, RebirthState, Visibility};
 
 use crate::{
     Error, Result,
