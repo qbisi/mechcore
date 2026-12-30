@@ -1,17 +1,21 @@
+use std::borrow::Cow;
+use std::ops::ControlFlow;
 use std::sync::{OnceLock, atomic::AtomicBool};
 
-#[cfg(feature = "archive")]
-use mechcore_mcfr::McfrReader;
-use mechcore_mcfr::{
-    BuffRemovedReason, BuildingKind, EventKind, EventPayload, ObjectKind, ObjectRef, OilOrigin,
-    Recording, TerrainOrigin, UnitOrigin,
+use mechcore_frame::{
+    BuffRemovedReason, BuildingKind, EventKind, EventPayload, ExpandedEvidence, FormationState,
+    FrameHeader, FrameSink, Identities, ObjectKind, ObjectRef, OilOrigin, ProductionCause,
+    Settlement, TerrainOrigin, TickFrame, TransitionEvents, UnitOrigin, WorldSnapshot,
+    validate_settlement_formations, validate_tick_frame,
 };
 use mechcore_modpack::{
     pack_rules::{PowerSpec, StructureSpec, TechSpec},
     skills::SkillDelivery,
     testing::sandbox_builder,
 };
-use mechcore_simulation::{Record, SimulationCatalog, SimulationOptions, simulate};
+use mechcore_simulation::{
+    SimulationCatalog, SimulationOptions, StreamSimulationResult, simulate_into_pipelined,
+};
 
 /// In-memory neutral sandbox catalog augmented with one sentry turret, one
 /// immediate-production tech, one control-beam unit, and standing oil/fire/drop
@@ -134,49 +138,155 @@ fn parse_layout(yaml: &str) -> mechcore_document::Layout {
         .unwrap()
 }
 
+struct RecordedFight {
+    identities: Identities,
+    settlement: Settlement,
+    ticks: Vec<TickFrame>,
+}
+
+impl RecordedFight {
+    fn terminal_tick(&self) -> u32 {
+        u32::try_from(self.ticks.len().saturating_sub(1)).unwrap_or(0)
+    }
+
+    fn state(&self, tick: u32) -> mechcore_frame::Result<Cow<'_, WorldSnapshot>> {
+        self.ticks
+            .get(usize::try_from(tick).unwrap_or(usize::MAX))
+            .map(|f| Cow::Borrowed(&f.state))
+            .ok_or_else(|| mechcore_frame::Error::invalid("tick out of range"))
+    }
+
+    fn events(&self, tick: u32) -> mechcore_frame::Result<Cow<'_, TransitionEvents>> {
+        self.ticks
+            .get(usize::try_from(tick).unwrap_or(usize::MAX))
+            .map(|f| Cow::Borrowed(&f.events))
+            .ok_or_else(|| mechcore_frame::Error::invalid("tick out of range"))
+    }
+
+    fn identities(&self) -> &Identities {
+        &self.identities
+    }
+
+    fn settlement(&self) -> &Settlement {
+        &self.settlement
+    }
+}
+
+struct MemoryFrameSink {
+    ticks: Vec<TickFrame>,
+}
+
+impl FrameSink for MemoryFrameSink {
+    type Output = RecordedFight;
+
+    fn on_start(&mut self, header: &FrameHeader) -> mechcore_frame::Result<()> {
+        header.validate()
+    }
+
+    fn on_tick(&mut self, frame: &TickFrame) -> mechcore_frame::Result<ControlFlow<()>> {
+        let expected = u32::try_from(self.ticks.len()).unwrap_or(u32::MAX);
+        validate_tick_frame(frame, expected)?;
+        self.ticks.push(frame.clone());
+        Ok(ControlFlow::Continue(()))
+    }
+
+    fn on_finish(
+        self,
+        identities: &Identities,
+        settlement: &Settlement,
+    ) -> mechcore_frame::Result<RecordedFight> {
+        let last = self
+            .ticks
+            .last()
+            .ok_or_else(|| mechcore_frame::Error::invalid("empty fight"))?;
+        validate_settlement_formations(&last.state.formations, settlement)?;
+        Ok(RecordedFight {
+            identities: identities.clone(),
+            settlement: settlement.clone(),
+            ticks: self.ticks,
+        })
+    }
+}
+
+struct DigestSink {
+    expected: u32,
+    last_formations: Vec<FormationState>,
+    hasher: blake3::Hasher,
+}
+
+impl FrameSink for DigestSink {
+    type Output = [u8; 32];
+
+    fn on_start(&mut self, header: &FrameHeader) -> mechcore_frame::Result<()> {
+        header.validate()
+    }
+
+    fn on_tick(&mut self, frame: &TickFrame) -> mechcore_frame::Result<ControlFlow<()>> {
+        validate_tick_frame(frame, self.expected)?;
+        self.expected = self.expected.saturating_add(1);
+        self.last_formations.clone_from(&frame.state.formations);
+        self.hasher.update(&frame.tick.to_le_bytes());
+        self.hasher
+            .update(&serde_json::to_vec(&frame.state).unwrap());
+        self.hasher
+            .update(&serde_json::to_vec(&frame.events).unwrap());
+        Ok(ControlFlow::Continue(()))
+    }
+
+    fn on_finish(
+        mut self,
+        _identities: &Identities,
+        settlement: &Settlement,
+    ) -> mechcore_frame::Result<[u8; 32]> {
+        validate_settlement_formations(&self.last_formations, settlement)?;
+        self.hasher.update(&serde_json::to_vec(settlement).unwrap());
+        Ok(*self.hasher.finalize().as_bytes())
+    }
+}
+
+fn simulate_hash(
+    layout: &mechcore_document::Layout,
+    options: &SimulationOptions<'_>,
+) -> Result<StreamSimulationResult<[u8; 32]>, mechcore_simulation::Error> {
+    simulate_into_pipelined(
+        catalog(),
+        layout,
+        options,
+        DigestSink {
+            expected: 0,
+            last_formations: Vec::new(),
+            hasher: blake3::Hasher::new(),
+        },
+    )
+}
+
 fn simulate_duel(
-    record: Record<'_>,
     seed: Option<i32>,
-) -> Result<mechcore_simulation::SimulationResult, mechcore_simulation::Error> {
+) -> Result<StreamSimulationResult<[u8; 32]>, mechcore_simulation::Error> {
     let options = SimulationOptions::default()
         .with_seed(seed)
         .allow_generated_seed();
-    simulate(catalog(), &parse_layout(DUEL_LAYOUT), record, &options)
+    simulate_hash(&parse_layout(DUEL_LAYOUT), &options)
 }
 
-fn memory(layout: &str) -> mechcore_mcfr::MemoryRecording {
-    simulate(
+fn memory(layout: &str) -> RecordedFight {
+    simulate_into_pipelined(
         catalog(),
         &parse_layout(layout),
-        Record::Memory,
         &SimulationOptions::default().with_seed(Some(4242)),
+        MemoryFrameSink { ticks: Vec::new() },
     )
     .unwrap()
-    .recording
+    .output
     .unwrap()
 }
 
-#[cfg(feature = "archive")]
-fn open_reader(path: &std::path::Path) -> McfrReader {
-    mechcore_document::CompiledCatalog::scope(&catalog().document, || {
-        McfrReader::open(path).unwrap()
-    })
-}
-
-/// The streaming path keeps bounded evidence; the disk path sees only
+/// The streaming observer keeps bounded evidence; full frame recording sees only
 /// canonical snapshots, events, and identities. Both must tell the same story.
-#[cfg(feature = "archive")]
 fn stream_and_read(layout: &str) -> mechcore_simulation::Observation {
-    let directory = tempfile::tempdir().unwrap();
-    let output = directory.path().join("dual.mcfr");
-    simulate(
-        catalog(),
-        &parse_layout(layout),
-        Record::File(&output),
-        &SimulationOptions::default().with_seed(Some(4242)),
-    )
-    .unwrap();
-    let recording = open_reader(&output);
+    let mut parsed = parse_layout(layout);
+    parsed.seed = Some(4242);
+    let recording = memory(layout);
     let plan = mechcore_simulation::ObservationPlan::parse(
         None,
         Some(serde_json::json!({
@@ -187,24 +297,26 @@ fn stream_and_read(layout: &str) -> mechcore_simulation::Observation {
     )
     .unwrap();
     let observation = plan
-        .run(catalog(), recording.layout(), &AtomicBool::new(false))
+        .run(catalog(), &parsed, &AtomicBool::new(false))
         .unwrap();
     let streaming = observation.evidence.as_ref().unwrap();
     assert_eq!(&streaming.identities, recording.identities());
-    assert_eq!(streaming.first, recording.state(0).unwrap());
+    assert_eq!(streaming.first, *recording.state(0).unwrap());
     assert_eq!(
         streaming.last,
-        recording.state(recording.terminal_tick()).unwrap()
+        *recording.state(recording.terminal_tick()).unwrap()
     );
     assert_eq!(&streaming.settlement, recording.settlement());
-    let mut expanded = mechcore_mcfr::ExpandedEvidence::default();
+    let mut expanded = ExpandedEvidence::default();
     let mut shields = std::collections::BTreeMap::new();
     for tick in 0..=recording.terminal_tick() {
         let state = recording.state(tick).unwrap();
         let events = recording.events(tick).unwrap();
         expanded.record_tick(tick, &state, &events.events, recording.identities());
-        for shield in state.shields {
-            shields.entry(shield.shield_id).or_insert(shield);
+        for shield in &state.shields {
+            shields
+                .entry(shield.shield_id)
+                .or_insert_with(|| shield.clone());
         }
     }
     assert_eq!(streaming.shields, shields);
@@ -215,30 +327,17 @@ fn stream_and_read(layout: &str) -> mechcore_simulation::Observation {
 #[test]
 fn simulate_validates_layout_before_normalization_and_supports_cancel() {
     let mut layout = parse_layout(DUEL_LAYOUT);
-    let from_external = simulate(
-        catalog(),
-        &layout,
-        Record::Hash,
-        &SimulationOptions::default().with_seed(Some(7)),
-    )
-    .unwrap();
+    let from_external =
+        simulate_hash(&layout, &SimulationOptions::default().with_seed(Some(7))).unwrap();
     layout.seed = Some(7);
-    let from_layout = simulate(
-        catalog(),
-        &layout,
-        Record::Hash,
-        &SimulationOptions::default(),
-    )
-    .unwrap();
-    assert_eq!(from_layout.hashes, from_external.hashes);
+    let from_layout = simulate_hash(&layout, &SimulationOptions::default()).unwrap();
+    assert_eq!(from_layout.output, from_external.output);
     assert_eq!(from_layout.seed_source, "layout");
     assert_eq!(from_external.seed_source, "external");
 
     let cancelled = AtomicBool::new(true);
-    let err = simulate(
-        catalog(),
+    let err = simulate_hash(
         &layout,
-        Record::Hash,
         &SimulationOptions::default().with_cancel(&cancelled),
     )
     .unwrap_err();
@@ -247,125 +346,28 @@ fn simulate_validates_layout_before_normalization_and_supports_cancel() {
     // Normalization drops all-zero levels. An invalid length must fail first.
     layout.blue.tower_strengthen_levels = vec![0];
     assert!(matches!(
-        simulate(
-            catalog(),
-            &layout,
-            Record::Hash,
-            &SimulationOptions::default(),
-        ),
+        simulate_hash(&layout, &SimulationOptions::default()),
         Err(error) if error.to_string().contains("tower_strengthen_levels")
     ));
 }
 
-#[cfg(feature = "archive")]
-#[test]
-fn sandbox_duel_runs_to_a_readable_terminal_result() {
-    let directory = tempfile::tempdir().unwrap();
-    let output = directory.path().join("fight.mcfr");
-    let result = simulate_duel(Record::File(&output), Some(7)).unwrap();
-    assert_eq!(result.game_build, catalog().build());
-    assert_eq!(result.seed, 7);
-    assert_eq!(result.seed_source, "external");
-    assert_eq!(result.end_reason, "natural_module_drain");
-    assert_eq!(result.output.as_deref(), output.to_str());
-    assert!(result.profiling.generation_duration_milliseconds > 0.0);
-    assert!(result.profiling.simulation_to_real_time_rate > 0.0);
-    assert!(result.winner.is_some());
-    assert!(!result.draw);
-
-    let reader = open_reader(&output);
-    assert_eq!(reader.game_build(), catalog().build());
-    assert_eq!(reader.hashes(), &result.hashes);
-    assert_eq!(
-        Some(reader.file_size_bytes()),
-        result.profiling.file_size_bytes
-    );
-    assert_eq!(
-        Some(reader.member_sizes_bytes()),
-        result.profiling.member_sizes_bytes.as_ref()
-    );
-    assert_eq!(u64::from(reader.terminal_tick()), result.steps);
-    assert_eq!(
-        reader
-            .state(reader.terminal_tick())
-            .unwrap()
-            .live_units
-            .len(),
-        1
-    );
-    let event_kinds = (1..=reader.tick_count())
-        .flat_map(|tick| reader.events(tick).unwrap().events)
-        .map(|event| event.kind())
-        .collect::<Vec<_>>();
-    assert!(event_kinds.contains(&EventKind::ProjectileReleased));
-    assert!(event_kinds.contains(&EventKind::Damage));
-    assert!(event_kinds.contains(&EventKind::ProjectileRemoved));
-}
-
-/// A fight kept in memory reads identically to the recording written to disk.
-#[cfg(feature = "archive")]
-#[test]
-fn a_fight_kept_in_memory_reads_as_its_recording() {
-    let directory = tempfile::tempdir().unwrap();
-    let output = directory.path().join("fight.mcfr");
-    let written = simulate_duel(Record::File(&output), Some(7)).unwrap();
-    let kept = simulate_duel(Record::Memory, Some(7)).unwrap();
-    assert!(written.recording.is_none());
-    assert_eq!(kept.output, None);
-    assert_eq!(kept.hashes, written.hashes);
-    let kept = kept.recording.unwrap();
-    let reader = open_reader(&output);
-    let written: &dyn Recording = &reader;
-    assert_eq!(kept.producer(), written.producer());
-    assert_eq!(kept.layout(), written.layout());
-    assert_eq!(kept.identities(), written.identities());
-    assert_eq!(kept.identities().formations.len(), 2);
-    assert_eq!(kept.identities().buildings.len(), 4);
-    assert_eq!(kept.identities().units.len(), 2);
-    let hashed = simulate_duel(Record::Hash, Some(7)).unwrap();
-    assert_eq!(&hashed.hashes, written.hashes());
-    let comparison = mechcore_simulation::compare_recording(catalog(), &reader, None).unwrap();
-    assert!(comparison.equal);
-    assert_eq!(comparison.identities_equal, Some(true));
-    assert_eq!(kept.hashes(), written.hashes());
-    assert_eq!(kept.terminal_tick(), written.terminal_tick());
-    for tick in 0..=written.terminal_tick() {
-        assert_eq!(kept.state(tick).unwrap(), written.state(tick).unwrap());
-        assert_eq!(kept.events(tick).unwrap(), written.events(tick).unwrap());
-    }
-    assert_eq!(kept.events(0).unwrap().events.len(), 0);
-    assert!(kept.state(written.terminal_tick() + 1).is_err());
-}
-
 #[test]
 fn generated_seed_is_reported_and_replayable() {
-    let generated = simulate_duel(Record::Hash, None).unwrap();
+    let generated = simulate_duel(None).unwrap();
     assert_eq!(generated.seed_source, "generated");
-    assert_eq!(generated.output, None);
-    let replayed = simulate_duel(Record::Hash, Some(generated.seed)).unwrap();
-    assert_eq!(generated.hashes, replayed.hashes);
+    let replayed = simulate_duel(Some(generated.seed)).unwrap();
+    assert_eq!(generated.output, replayed.output);
 }
 
 #[test]
 fn layout_seed_is_used_and_external_seed_overrides_it() {
     let mut layout = parse_layout(DUEL_LAYOUT);
     layout.seed = Some(-17);
-    let from_layout = simulate(
-        catalog(),
-        &layout,
-        Record::Hash,
-        &SimulationOptions::default(),
-    )
-    .unwrap();
+    let from_layout = simulate_hash(&layout, &SimulationOptions::default()).unwrap();
     assert_eq!((from_layout.seed, from_layout.seed_source), (-17, "layout"));
 
-    let overridden = simulate(
-        catalog(),
-        &layout,
-        Record::Hash,
-        &SimulationOptions::default().with_seed(Some(23)),
-    )
-    .unwrap();
+    let overridden =
+        simulate_hash(&layout, &SimulationOptions::default().with_seed(Some(23))).unwrap();
     assert_eq!((overridden.seed, overridden.seed_source), (23, "external"));
 }
 
@@ -374,18 +376,13 @@ fn the_zero_seed_sentinel_is_refused_from_either_source() {
     let mut layout = parse_layout(DUEL_LAYOUT);
     layout.seed = Some(0);
     assert!(
-        simulate(
-            catalog(),
-            &layout,
-            Record::Hash,
-            &SimulationOptions::default()
-        )
-        .unwrap_err()
-        .to_string()
-        .contains("native system-random request")
+        simulate_hash(&layout, &SimulationOptions::default())
+            .unwrap_err()
+            .to_string()
+            .contains("native system-random request")
     );
     assert!(
-        simulate_duel(Record::Hash, Some(0))
+        simulate_duel(Some(0))
             .unwrap_err()
             .to_string()
             .contains("system-random request")
@@ -434,7 +431,7 @@ red:
         identities.units[3].origin,
         UnitOrigin::Produced {
             parent_unit_id: 1,
-            cause: mechcore_mcfr::ProductionCause::Production
+            cause: ProductionCause::Production
         }
     ));
 }
@@ -485,7 +482,6 @@ red:
     assert_eq!(identities.skills[0].positions[0].z, -160 << 32);
 }
 
-#[cfg(feature = "archive")]
 #[test]
 fn simultaneous_missiles_use_projectile_ids_even_when_deployment_order_is_reversed() {
     let observation = stream_and_read(
@@ -519,7 +515,6 @@ red:
     }
 }
 
-#[cfg(feature = "archive")]
 #[test]
 fn capture_drops_the_formation_without_creating_a_recorder_formation() {
     let observation = stream_and_read(
@@ -613,59 +608,6 @@ red:
         assert_eq!(position.y, i64::from(height) << 32);
         assert_eq!(radius, range << 32);
     }
-}
-
-#[cfg(feature = "archive")]
-#[test]
-fn a_slot_permutation_fails_comparison_even_if_the_timeline_hash_matches() {
-    let layout = parse_layout(
-        r"kind: layout
-round: 1
-blue:
-  units:
-  - {name: trooper, index: 3, position: {x: -95, y: -20}}
-red:
-  units:
-  - {name: brawler, index: 0, position: {x: 5, y: -295}}
-  contraptions:
-  - {name: missile, index: 9, position: {x: 100, y: -40}}
-",
-    );
-    let directory = tempfile::tempdir().unwrap();
-    let original = directory.path().join("original.mcfr");
-    let permuted = directory.path().join("permuted.mcfr");
-    simulate(
-        catalog(),
-        &layout,
-        Record::File(&original),
-        &SimulationOptions::default().with_seed(Some(4242)),
-    )
-    .unwrap();
-    let source = open_reader(&original);
-    let mut writer = mechcore_document::CompiledCatalog::scope(&catalog().document, || {
-        mechcore_mcfr::McfrWriter::create(
-            &permuted,
-            source.producer(),
-            source.game_build(),
-            source.context(),
-            source.layout(),
-        )
-        .unwrap()
-    });
-    for tick in 0..=source.terminal_tick() {
-        writer
-            .append_tick(source.state(tick).unwrap(), &source.events(tick).unwrap())
-            .unwrap();
-    }
-    let mut identities = source.identities().clone();
-    identities.formations[0].members.swap(0, 1);
-    let hashes = writer.finish(source.settlement(), &identities).unwrap();
-    assert_eq!(&hashes, source.hashes());
-    let result =
-        mechcore_simulation::compare_recording(catalog(), &open_reader(&permuted), None).unwrap();
-    assert_eq!(result.first_divergence, None);
-    assert_eq!(result.identities_equal, Some(false));
-    assert!(!result.equal);
 }
 
 #[test]

@@ -146,13 +146,9 @@ red:
         )
         .expect("parse layout");
         foreign.game_build = "0.0.0.0.1".to_owned();
-        let err = crate::simulate(
-            sim,
-            &foreign,
-            crate::Record::Hash,
-            &crate::SimulationOptions::default(),
-        )
-        .unwrap_err();
+        let err =
+            crate::test_support::hash_layout(sim, &foreign, &crate::SimulationOptions::default())
+                .unwrap_err();
         assert!(
             err.to_string().contains("unsupported game build 0.0.0.0.1"),
             "{err}"
@@ -183,13 +179,9 @@ red:
             .parse_layout_yaml(yaml)
             .expect("reference layout parses");
 
-        let result = crate::simulate(
-            &sim,
-            &layout,
-            crate::Record::Memory,
-            &crate::SimulationOptions::default(),
-        )
-        .expect("reference pack combat fight runs cleanly");
+        let result =
+            crate::test_support::record_layout(&sim, &layout, &crate::SimulationOptions::default())
+                .expect("reference pack combat fight runs cleanly");
         assert_eq!(result.game_build, "1.0.0");
         assert!(
             result.steps > 1,
@@ -200,17 +192,9 @@ red:
             result.winner.is_some(),
             "expected a winner in sniper vs trooper"
         );
-        let recording = result
-            .recording
-            .as_ref()
-            .expect("memory recording produced");
-        let fight = mechcore_mcfr::outcome::read_with(&sim.document, recording)
-            .expect("outcome reads reference recording")
-            .fight()
-            .expect("reference fight settles cleanly");
-        assert_eq!(fight.game_build, "1.0.0");
+        let frames = result.output.expect("memory frames produced");
         assert!(
-            fight.outcome.blue.core_damage > 0 || fight.outcome.red.core_damage > 0,
+            frames.settlement().teams.iter().any(|t| t.score > 0),
             "expected non-zero core damage in settled fight"
         );
 

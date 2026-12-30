@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use mechcore_document::CompiledCatalog;
-use mechcore_mcfr::Visibility;
+use mechcore_frame::Visibility;
 use mechcore_modpack::{fixed::Q32_ONE, pack_rules as pr, skills as sk};
 
 use crate::{Error, Result};

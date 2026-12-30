@@ -1,4 +1,4 @@
-use mechcore_mcfr::{MotionState, TerrainRemovedReason, TerrainType};
+use mechcore_frame::{MotionState, TerrainRemovedReason, TerrainType};
 use mechcore_modpack::pack_rules::{
     BuffImmunityEffect, BuffSpec, BuffStackingSpec, BuffTargetScope, BuffTerrainSpec,
     BuffTriggerEffect, BuffTriggerKind, Effect, ScalarOrByLevel, SquadLinkEffect, SquadLinkMode,

@@ -204,7 +204,8 @@ red:
         engine.simulation_catalog(),
         &layout,
         &mechcore_engine::SimulationOptions::default().with_cancel(&cancel),
-        TimelineBuilder::new(engine.catalog()).with_warnings(&mut streamed_warnings),
+        TimelineBuilder::new(engine.catalog(), layout.clone().normalized())
+            .with_warnings(&mut streamed_warnings),
     )
     .unwrap();
     let streamed_timeline = streamed.output.expect("streamed timeline finished");
@@ -236,6 +237,7 @@ red:
         let archive_timeline = reader
             .replay_into(mechcore_engine::timeline::TimelineBuilder::new(
                 engine.catalog(),
+                reader.layout().clone(),
             ))
             .unwrap()
             .expect("archive replay finished");
@@ -244,13 +246,12 @@ red:
     }
 
     // 4. Streaming with eager on_identity_delta(0, ...) produces byte-identical JSON.
-    let mut delta_builder = TimelineBuilder::new(engine.catalog());
+    let mut delta_builder = TimelineBuilder::new(engine.catalog(), recording.layout().clone());
     let header = FrameHeader {
         producer: recording.producer(),
         game_build: recording.game_build().to_owned(),
         pack_fingerprint: None,
         context: recording.context().unwrap(),
-        layout: recording.layout().clone(),
     };
     delta_builder.on_start(&header).unwrap();
     let ids = recording.identities();
@@ -271,12 +272,12 @@ red:
     for tick in 0..=recording.terminal_tick() {
         let state = recording.state(tick).unwrap();
         let events = recording.events(tick).unwrap();
-        assert!(
-            delta_builder
-                .on_tick(tick, state.as_ref(), events.as_ref())
-                .unwrap()
-                .is_continue()
-        );
+        let frame = mechcore_mcfr::TickFrame {
+            tick,
+            state: state.into_owned(),
+            events: events.into_owned(),
+        };
+        assert!(delta_builder.on_tick(&frame).unwrap().is_continue());
     }
     let delta_timeline = delta_builder
         .on_finish(ids, recording.settlement())
@@ -315,19 +316,18 @@ red:
         game_build: recording.game_build().to_owned(),
         pack_fingerprint: None,
         context: recording.context().unwrap(),
-        layout: recording.layout().clone(),
     };
-    let mut builder = TimelineBuilder::new(engine.catalog());
+    let mut builder = TimelineBuilder::new(engine.catalog(), recording.layout().clone());
     builder.on_start(&header).unwrap();
     for tick in 0..=recording.terminal_tick() {
         let state = recording.state(tick).unwrap();
         let events = recording.events(tick).unwrap();
-        assert!(
-            builder
-                .on_tick(tick, state.as_ref(), events.as_ref())
-                .unwrap()
-                .is_continue()
-        );
+        let frame = mechcore_mcfr::TickFrame {
+            tick,
+            state: state.into_owned(),
+            events: events.into_owned(),
+        };
+        assert!(builder.on_tick(&frame).unwrap().is_continue());
     }
     let mut bad_settlement = recording.settlement().clone();
     bad_settlement.formations.pop();
@@ -339,17 +339,18 @@ red:
     );
 
     // Also verify incomplete terminal Identities (missing observed units/formations) fails closed.
-    let mut missing_ids_builder = TimelineBuilder::new(engine.catalog());
+    let mut missing_ids_builder =
+        TimelineBuilder::new(engine.catalog(), recording.layout().clone());
     missing_ids_builder.on_start(&header).unwrap();
     for tick in 0..=recording.terminal_tick() {
         let state = recording.state(tick).unwrap();
         let events = recording.events(tick).unwrap();
-        assert!(
-            missing_ids_builder
-                .on_tick(tick, state.as_ref(), events.as_ref())
-                .unwrap()
-                .is_continue()
-        );
+        let frame = mechcore_mcfr::TickFrame {
+            tick,
+            state: state.into_owned(),
+            events: events.into_owned(),
+        };
+        assert!(missing_ids_builder.on_tick(&frame).unwrap().is_continue());
     }
     assert!(
         missing_ids_builder

@@ -111,65 +111,6 @@ fn nibble(value: u8, label: &str) -> Result<u8> {
 mod tests {
     use crate::{EventPayload, ObjectKind, ObjectRef};
 
-    /// The fields of every struct `source` declares, and of every variant of
-    /// its `EventPayload`, by the type that declares them.
-    fn declared(source: &str) -> Vec<(String, Vec<String>)> {
-        let mut types = Vec::new();
-        let mut current: Option<(String, String, Vec<String>)> = None;
-        let mut in_payload = false;
-        for line in source.lines() {
-            if line.starts_with("pub enum EventPayload") {
-                in_payload = true;
-            } else if in_payload && line == "}" {
-                in_payload = false;
-            }
-            if let Some((indent, name, fields)) = &mut current {
-                if line == format!("{indent}}}") || line == format!("{indent}}},") {
-                    types.push((std::mem::take(name), std::mem::take(fields)));
-                    current = None;
-                    continue;
-                }
-                let field = line.trim_start();
-                if field.starts_with("//") || field.starts_with("#[") || field.is_empty() {
-                    continue;
-                }
-                let field = field.strip_prefix("pub ").unwrap_or(field);
-                if let Some((name, _)) = field.split_once(": ") {
-                    fields.push(name.to_owned());
-                }
-                continue;
-            }
-            let indent = &line[..line.len() - line.trim_start().len()];
-            let Some(head) = line.trim_start().strip_suffix(" {") else {
-                continue;
-            };
-            let name = if let Some(name) = head.strip_prefix("pub struct ") {
-                name
-            } else if in_payload && indent == "    " && !head.contains(' ') {
-                head
-            } else {
-                continue;
-            };
-            current = Some((indent.to_owned(), name.to_owned(), Vec::new()));
-        }
-        types
-    }
-
-    /// Every hashed type declares its fields in byte order, which is what
-    /// makes [`super::encode`] write every object's keys sorted without
-    /// sorting anything itself.
-    #[test]
-    fn the_model_declares_every_field_in_byte_order() {
-        let types = declared(include_str!("model.rs"));
-        assert!(types.iter().any(|(name, _)| name == "LiveUnitState"));
-        assert!(types.iter().any(|(name, _)| name == "UnitCreated"));
-        for (name, fields) in types {
-            let mut sorted = fields.clone();
-            sorted.sort();
-            assert_eq!(fields, sorted, "{name} declares its fields out of order");
-        }
-    }
-
     #[test]
     fn profile_30_frames_domains_counts_and_segments_in_little_endian() {
         fn digest(segments: &[&[u8]]) -> [u8; 32] {

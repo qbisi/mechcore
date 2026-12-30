@@ -7,14 +7,12 @@ use std::{
 };
 
 use mechcore_document::Layout;
-#[cfg(feature = "archive")]
-use mechcore_mcfr::TeeSink;
-use mechcore_mcfr::{
-    AbortReason, FrameHeader, FrameSink, HashSink, Identities, Settlement, TransitionEvents,
-    WorldSnapshot,
+use mechcore_frame::{
+    AbortReason, FrameHeader, FrameSink, Identities, Settlement, TeeSink, TickFrame,
+    validate_settlement_formations, validate_tick_frame,
 };
 use mechcore_simulation::{
-    Record, SimulationCatalog, SimulationOptions, simulate, simulate_into, simulate_into_pipelined,
+    SimulationCatalog, SimulationOptions, simulate_into, simulate_into_pipelined,
 };
 
 fn ref_catalog() -> &'static Arc<SimulationCatalog> {
@@ -45,6 +43,53 @@ red:
         .unwrap()
 }
 
+struct DigestSink {
+    expected: u32,
+    last_formations: Vec<mechcore_frame::FormationState>,
+    hasher: blake3::Hasher,
+}
+
+impl DigestSink {
+    fn new() -> Self {
+        Self {
+            expected: 0,
+            last_formations: Vec::new(),
+            hasher: blake3::Hasher::new(),
+        }
+    }
+}
+
+impl FrameSink for DigestSink {
+    type Output = [u8; 32];
+
+    fn on_start(&mut self, header: &FrameHeader) -> mechcore_frame::Result<()> {
+        header.validate()
+    }
+
+    fn on_tick(&mut self, frame: &TickFrame) -> mechcore_frame::Result<ControlFlow<()>> {
+        validate_tick_frame(frame, self.expected)?;
+        self.expected = self.expected.saturating_add(1);
+        self.last_formations.clone_from(&frame.state.formations);
+        self.hasher.update(&frame.tick.to_le_bytes());
+        self.hasher
+            .update(&serde_json::to_vec(&frame.state).unwrap());
+        self.hasher
+            .update(&serde_json::to_vec(&frame.events).unwrap());
+        Ok(ControlFlow::Continue(()))
+    }
+
+    fn on_finish(
+        mut self,
+        identities: &Identities,
+        settlement: &Settlement,
+    ) -> mechcore_frame::Result<[u8; 32]> {
+        validate_settlement_formations(&self.last_formations, settlement)?;
+        self.hasher.update(&serde_json::to_vec(identities).unwrap());
+        self.hasher.update(&serde_json::to_vec(settlement).unwrap());
+        Ok(*self.hasher.finalize().as_bytes())
+    }
+}
+
 struct EarlyStopSink {
     stop_at: u32,
     seen_ticks: Arc<Mutex<Vec<u32>>>,
@@ -54,18 +99,13 @@ struct EarlyStopSink {
 impl FrameSink for EarlyStopSink {
     type Output = ();
 
-    fn on_start(&mut self, _header: &FrameHeader) -> mechcore_mcfr::Result<()> {
+    fn on_start(&mut self, _header: &FrameHeader) -> mechcore_frame::Result<()> {
         Ok(())
     }
 
-    fn on_tick(
-        &mut self,
-        tick: u32,
-        _state: &WorldSnapshot,
-        _events: &TransitionEvents,
-    ) -> mechcore_mcfr::Result<ControlFlow<()>> {
-        self.seen_ticks.lock().unwrap().push(tick);
-        if tick >= self.stop_at {
+    fn on_tick(&mut self, frame: &TickFrame) -> mechcore_frame::Result<ControlFlow<()>> {
+        self.seen_ticks.lock().unwrap().push(frame.tick);
+        if frame.tick >= self.stop_at {
             Ok(ControlFlow::Break(()))
         } else {
             Ok(ControlFlow::Continue(()))
@@ -76,7 +116,7 @@ impl FrameSink for EarlyStopSink {
         self,
         _identities: &Identities,
         _settlement: &Settlement,
-    ) -> mechcore_mcfr::Result<()> {
+    ) -> mechcore_frame::Result<()> {
         panic!("early-stopping sink must not be finished");
     }
 
@@ -86,19 +126,25 @@ impl FrameSink for EarlyStopSink {
 }
 
 #[test]
-fn simulate_into_inline_and_pipelined_match_record_hash() {
+fn simulate_into_inline_and_pipelined_match_frame_digests() {
     let catalog = ref_catalog();
     let layout = ref_layout();
     let options = SimulationOptions::default();
 
-    let baseline = simulate(catalog, &layout, Record::Hash, &options).unwrap();
-    let inline = simulate_into(catalog, &layout, &options, HashSink::new()).unwrap();
-    let pipelined = simulate_into_pipelined(catalog, &layout, &options, HashSink::new()).unwrap();
+    let inline = simulate_into(catalog, &layout, &options, DigestSink::new()).unwrap();
+    let pipelined = simulate_into_pipelined(catalog, &layout, &options, DigestSink::new()).unwrap();
+    let tee = simulate_into_pipelined(
+        catalog,
+        &layout,
+        &options,
+        TeeSink::new(DigestSink::new(), DigestSink::new()),
+    )
+    .unwrap();
 
-    assert_eq!(inline.steps, baseline.steps);
-    assert_eq!(inline.output.unwrap(), baseline.hashes);
-    assert_eq!(pipelined.steps, baseline.steps);
-    assert_eq!(pipelined.output.unwrap(), baseline.hashes);
+    assert_eq!(inline.steps, pipelined.steps);
+    let inline_digest = inline.output.unwrap();
+    assert_eq!(pipelined.output.unwrap(), inline_digest);
+    assert_eq!(tee.output.unwrap(), (inline_digest, inline_digest));
 }
 
 #[test]
@@ -143,46 +189,6 @@ fn simulate_into_honors_early_stop_and_cancellation() {
     );
 }
 
-#[cfg(feature = "archive")]
-#[test]
-fn simulate_into_tee_archive_matches_and_early_stop_leaves_no_file() {
-    let catalog = ref_catalog();
-    let layout = ref_layout();
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("tee.mcfr");
-
-    let tee = TeeSink::new(
-        HashSink::new(),
-        mechcore_mcfr::McfrWriter::for_archive(&path, Arc::clone(&catalog.document)),
-    );
-    let result =
-        simulate_into_pipelined(catalog, &layout, &SimulationOptions::default(), tee).unwrap();
-    let (hash_out, archive_out) = result.output.unwrap();
-    assert_eq!(hash_out, archive_out);
-
-    let reader = mechcore_mcfr::McfrReader::open_with(&path, &catalog.document).unwrap();
-    assert_eq!(reader.hashes(), &hash_out);
-    let replayed = reader.replay_into(HashSink::new()).unwrap().unwrap();
-    assert_eq!(replayed, hash_out);
-
-    // Early stop in TeeSink with McfrWriter never publishes partial archive.
-    let partial_path = dir.path().join("partial.mcfr");
-    let aborted = Arc::new(Mutex::new(None));
-    let tee_stop = TeeSink::new(
-        EarlyStopSink {
-            stop_at: 2,
-            seen_ticks: Arc::new(Mutex::new(Vec::new())),
-            aborted: Arc::clone(&aborted),
-        },
-        mechcore_mcfr::McfrWriter::for_archive(&partial_path, Arc::clone(&catalog.document)),
-    );
-    let stopped =
-        simulate_into_pipelined(catalog, &layout, &SimulationOptions::default(), tee_stop).unwrap();
-    assert!(stopped.output.is_none());
-    assert_eq!(*aborted.lock().unwrap(), Some(AbortReason::EarlyStop));
-    assert!(!partial_path.exists());
-}
-
 struct CancelOnTickSink {
     cancel_at: u32,
     cancel: Arc<AtomicBool>,
@@ -192,17 +198,12 @@ struct CancelOnTickSink {
 impl FrameSink for CancelOnTickSink {
     type Output = ();
 
-    fn on_start(&mut self, _header: &FrameHeader) -> mechcore_mcfr::Result<()> {
+    fn on_start(&mut self, _header: &FrameHeader) -> mechcore_frame::Result<()> {
         Ok(())
     }
 
-    fn on_tick(
-        &mut self,
-        tick: u32,
-        _state: &WorldSnapshot,
-        _events: &TransitionEvents,
-    ) -> mechcore_mcfr::Result<ControlFlow<()>> {
-        if tick == self.cancel_at {
+    fn on_tick(&mut self, frame: &TickFrame) -> mechcore_frame::Result<ControlFlow<()>> {
+        if frame.tick == self.cancel_at {
             self.cancel.store(true, Ordering::Relaxed);
         }
         Ok(ControlFlow::Continue(()))
@@ -212,7 +213,7 @@ impl FrameSink for CancelOnTickSink {
         self,
         _identities: &Identities,
         _settlement: &Settlement,
-    ) -> mechcore_mcfr::Result<()> {
+    ) -> mechcore_frame::Result<()> {
         panic!("cancelled simulation must not invoke on_finish");
     }
 
@@ -225,11 +226,11 @@ impl FrameSink for CancelOnTickSink {
 fn simulate_into_aborts_before_on_finish_when_cancelled_on_terminal_tick() {
     let catalog = ref_catalog();
     let layout = ref_layout();
-    let baseline = simulate(
+    let baseline = simulate_into(
         catalog,
         &layout,
-        Record::Hash,
         &SimulationOptions::default(),
+        DigestSink::new(),
     )
     .unwrap();
     let terminal_tick = u32::try_from(baseline.steps).unwrap();
@@ -254,31 +255,20 @@ fn simulate_into_aborts_before_on_finish_when_cancelled_on_terminal_tick() {
         Some(AbortReason::Cancelled)
     );
 
-    // Pipelined path (with archive writer): cancel flipped on the final tick
-    // prevents archive publication and aborts cleanly with Cancelled.
-    #[cfg(feature = "archive")]
-    {
-        let dir = tempfile::tempdir().unwrap();
-        let cancelled_path = dir.path().join("cancelled_before_commit.mcfr");
-        let cancel_pipe = Arc::new(AtomicBool::new(false));
-        let aborted_pipe = Arc::new(Mutex::new(None));
-        let tee = TeeSink::new(
-            CancelOnTickSink {
-                cancel_at: terminal_tick,
-                cancel: Arc::clone(&cancel_pipe),
-                aborted: Arc::clone(&aborted_pipe),
-            },
-            mechcore_mcfr::McfrWriter::for_archive(&cancelled_path, Arc::clone(&catalog.document)),
-        );
-        let err = simulate_into_pipelined(
-            catalog,
-            &layout,
-            &SimulationOptions::default().with_cancel(&cancel_pipe),
-            tee,
-        )
-        .unwrap_err();
-        assert!(err.is_cancelled());
-        assert_eq!(*aborted_pipe.lock().unwrap(), Some(AbortReason::Cancelled));
-        assert!(!cancelled_path.exists());
-    }
+    // Pipelined path: cancel flipped on the final tick aborts cleanly with Cancelled.
+    let cancel_pipe = Arc::new(AtomicBool::new(false));
+    let aborted_pipe = Arc::new(Mutex::new(None));
+    let err = simulate_into_pipelined(
+        catalog,
+        &layout,
+        &SimulationOptions::default().with_cancel(&cancel_pipe),
+        CancelOnTickSink {
+            cancel_at: terminal_tick,
+            cancel: Arc::clone(&cancel_pipe),
+            aborted: Arc::clone(&aborted_pipe),
+        },
+    )
+    .unwrap_err();
+    assert!(err.is_cancelled());
+    assert_eq!(*aborted_pipe.lock().unwrap(), Some(AbortReason::Cancelled));
 }

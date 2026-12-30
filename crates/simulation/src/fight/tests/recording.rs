@@ -1,44 +1,33 @@
 //! Check the first observable change, separately for the running mechanism
 //! and for its serialization. These synthetic layouts are software tests.
 use super::*;
-use mechcore_mcfr::{BuildingDestroyedReason, EventKind};
+use crate::test_support::{MemoryFrames, record_layout, tick_digest};
+use mechcore_frame::{BuildingDestroyedReason, EventKind};
 
 const SEED: i32 = 4242;
 
 struct Probe {
-    fight: MemoryRecording,
+    fight: MemoryFrames,
     /// Lazily populated prefix of per-tick canonical hashes (`0..=computed`).
-    ticks: std::cell::RefCell<Vec<String>>,
+    ticks: std::cell::RefCell<Vec<[u8; 32]>>,
 }
 
 impl Probe {
     fn new(layout: &[u8]) -> Self {
         let catalog = crate::SimulationCatalog::test_mechabellum();
         let parsed = mechcore_document::parse_yaml(layout).unwrap();
-        let fight = crate::simulate(
+        let fight = record_layout(
             catalog,
             &parsed,
-            Record::Memory,
             &crate::SimulationOptions::default().with_seed(Some(SEED)),
         )
         .unwrap()
-        .recording
+        .output
         .unwrap();
         Self {
             fight,
             ticks: std::cell::RefCell::new(Vec::new()),
         }
-    }
-
-    fn writer(&self) -> McfrWriter {
-        let timing = self.fight.meta().durable_context;
-        McfrWriter::hash_only(&DurableContext {
-            combat_round: timing.combat_round,
-            logic_step: timing.logic_step,
-            time_units_per_second: timing.time_units_per_second,
-            match_seed: SEED,
-        })
-        .unwrap()
     }
 
     fn ensure_baseline_ticks(&self, up_to: u32) {
@@ -57,14 +46,14 @@ impl Probe {
         &self,
         up_to: u32,
         mut change: impl FnMut(u32, &mut WorldSnapshot, &mut Vec<Event>),
-    ) -> Vec<String> {
-        let mut writer = self.writer();
+    ) -> Vec<[u8; 32]> {
         let mut ticks = Vec::with_capacity(usize::try_from(up_to).unwrap() + 1);
         for tick in 0..=up_to {
             let mut state = self.fight.state(tick).unwrap().into_owned();
             let mut events = self.fight.events(tick).unwrap().into_owned();
             change(tick, &mut state, &mut events.events);
-            ticks.push(writer.append_tick(state, &events).unwrap().tick_hash);
+            state.canonicalize();
+            ticks.push(tick_digest(tick, &state, &events));
         }
         ticks
     }
@@ -87,20 +76,17 @@ impl Probe {
             crate::layout::compile_deployment(self.fight.layout().clone(), catalog, false).unwrap();
         let mut sim = Simulation::new_unprepared_with_catalog(&layout, catalog, SEED).unwrap();
         sim.prepare_and_enter_fight().unwrap();
-        let mut writer = self.writer();
-        let s0_digest = writer
-            .append_tick(sim.snapshot(), &TransitionEvents { events: Vec::new() })
-            .unwrap()
-            .tick_hash;
+        let mut s0 = sim.snapshot();
+        s0.canonicalize();
+        let s0_digest = tick_digest(0, &s0, &TransitionEvents { events: Vec::new() });
         assert_eq!(&s0_digest, &baseline[0], "S(0) must match");
         for tick in 1..=at {
             change(tick, &mut sim);
             let events = sim.step(u64::from(tick - 1)).unwrap();
             sim.close_tick().unwrap();
-            let digest = writer
-                .append_tick(sim.snapshot(), &events)
-                .unwrap()
-                .tick_hash;
+            let mut snap = sim.snapshot();
+            snap.canonicalize();
+            let digest = tick_digest(tick, &snap, &events);
             let original = &baseline[usize::try_from(tick).unwrap()];
             assert_eq!(
                 &digest == original,

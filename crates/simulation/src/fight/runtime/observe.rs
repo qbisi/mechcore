@@ -1,6 +1,6 @@
 //! Streaming observations of a speculative battle at complete logic-tick boundaries.
 use super::*;
-use mechcore_mcfr::{EventKind, ExpandedEvidence, SettlementEvidence, ShieldState, UnitNumbering};
+use mechcore_frame::{EventKind, ExpandedEvidence, SettlementEvidence, ShieldState, UnitNumbering};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};

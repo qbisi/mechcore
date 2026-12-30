@@ -11,23 +11,21 @@ use std::{
     time::Duration,
 };
 
-use mechcore_mcfr::{
+use mechcore_frame::{
     AbortReason, AttackPhase, BuildingState, ControlState, DamageStatistics, Domain,
     DurableContext, EnabledSkill, Event, EventPayload, FormationState, FrameHeader, FrameSink,
-    GaugeI32, HashSink, Hashes, IdentityAllocator, LiveUnitState, MemoryRecording, MemorySink,
-    MotionState, ObjectKind, ObjectRef, PersonalShieldState, Producer, ProjectileState, QPlanar,
-    QPose, QVec3, Rational, RecorderKind, Recording, SkillMachineState, SkillState, TickSlice,
-    TransitionEvents, Visibility, WeaponState, WorldSnapshot,
+    GaugeI32, IdentityAllocator, LiveUnitState, MotionState, ObjectKind, ObjectRef,
+    PersonalShieldState, Producer, ProjectileState, QPlanar, QPose, QVec3, Rational, RecorderKind,
+    SkillMachineState, SkillState, TickFrame, TransitionEvents, Visibility, WeaponState,
+    WorldSnapshot,
 };
-#[cfg(feature = "archive")]
-use mechcore_mcfr::{McfrReader, McfrWriter, Settlement};
 
 use serde::Serialize;
 
 #[cfg(all(test, feature = "mechabellum-tests"))]
 use crate::rules::SimulationConfig;
 use crate::{
-    Error, Record, Result,
+    Error, Result,
     layout::{CompiledLayout, Placement},
     rules::{
         AttackConfig, AttackPath, AttackTargets, MapBuilding, MapsConfig, RvoSize,
@@ -69,8 +67,7 @@ use projectile::*;
 pub(crate) use runtime::preview::preview;
 pub(crate) use runtime::run::*;
 pub use runtime::run::{
-    DivergentTick, Phases, SimulationComparison, SimulationProfile, SimulationResult, SlowestStep,
-    StreamSimulationResult, TimelineSummary,
+    Phases, SimulationProfile, SlowestStep, StreamSimulationResult, TeamResult,
 };
 #[cfg(all(test, feature = "mechabellum-tests"))]
 use runtime::snapshot::recorded_machine_state;
@@ -467,7 +464,7 @@ impl FromIterator<(u64, Actor)> for ActorMap {
 }
 
 pub(crate) struct Simulation {
-    manifest: mechcore_mcfr::Identities,
+    manifest: mechcore_frame::Identities,
     fallen_sources: BTreeMap<u64, (Option<ObjectRef>, u32)>,
     actors: ActorMap,
     /// Active control-beam translation entries in deterministic target-ID order.
@@ -773,7 +770,7 @@ impl Simulation {
         let buildings_query_alive = standing_buildings(&buildings);
         let mut simulation = Self {
             actors,
-            manifest: mechcore_mcfr::Identities::default(),
+            manifest: mechcore_frame::Identities::default(),
             fallen_sources: BTreeMap::new(),
             translations: Vec::new(),
             turned_fallen: Vec::new(),

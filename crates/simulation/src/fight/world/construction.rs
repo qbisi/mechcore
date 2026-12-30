@@ -263,20 +263,20 @@ impl Simulation {
     pub(in crate::fight) fn building_skill(
         &self,
         building_id: u64,
-    ) -> Option<mechcore_mcfr::BuildingSkill> {
+    ) -> Option<mechcore_frame::BuildingSkill> {
         let construction = self
             .constructions
             .active
             .get(&building_id)
             .filter(|construction| construction.searches)?;
         let skill = &construction.skills.main;
-        Some(mechcore_mcfr::BuildingSkill {
+        Some(mechcore_frame::BuildingSkill {
             lock_target: skill.lock_target.map(FightActorRef::object_ref),
             weapons: skill
                 .weapon_rotations_q32
                 .iter()
                 .enumerate()
-                .map(|(weapon, &rotation)| mechcore_mcfr::BuildingWeapon {
+                .map(|(weapon, &rotation)| mechcore_frame::BuildingWeapon {
                     rotation,
                     weapon_index: construction.attack.weapons.index(weapon),
                 })

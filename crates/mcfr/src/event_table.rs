@@ -610,7 +610,7 @@ fn decode_kind_tag(tag: u8) -> Result<EventKind> {
 }
 
 pub(crate) const fn kind_name(kind: EventKind) -> &'static str {
-    crate::validation::event_kind_name(kind)
+    crate::event_kind_name(kind)
 }
 
 const fn encode_unit_reason(reason: UnitDeathReason) -> u8 {

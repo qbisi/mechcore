@@ -6,10 +6,8 @@ rust-version.workspace = true
 
 [features]
 default = []
-archive = ["mechcore-mcfr/archive"]
 parallel = ["dep:rayon"]
 mechabellum-tests = [
-    "archive",
     "mechcore-document/mechabellum-tests",
     "mechcore-modpack/mechabellum-tests",
 ]
@@ -17,7 +15,7 @@ mechabellum-tests = [
 [dependencies]
 blake3.workspace = true
 mechcore-document.workspace = true
-mechcore-mcfr = { workspace = true, default-features = false }
+mechcore-frame.workspace = true
 mechcore-modpack.workspace = true
 rayon = { workspace = true, optional = true }
 serde.workspace = true

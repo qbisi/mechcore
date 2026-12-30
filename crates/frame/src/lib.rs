@@ -1,0 +1,23 @@
+//! Canonical combat frame data model and streaming consumer contract.
+//!
+//! This leaf crate carries zero internal workspace dependencies so that
+//! `mechcore-simulation` (producer), `mechcore-mcfr` (world-recording codec and
+//! semantic hasher), and `mechcore-engine::timeline` (playback projector) share
+//! one frame vocabulary without coupling to one another.
+
+mod error;
+mod evidence;
+mod identities;
+mod model;
+mod numbering;
+mod stream;
+
+pub use error::{Error, Result};
+pub use evidence::{CreatedUnitEvidence, ExpandedEvidence, MissileEvidence, SettlementEvidence};
+pub use identities::*;
+pub use model::*;
+pub use numbering::{UnitNumbering, creation_key};
+pub use stream::{
+    AbortReason, FrameHeader, FrameSink, IdentityDelta, IdentityDeltaTracker, ObservedEntityIds,
+    SinkState, TeeSink, validate_settlement_formations, validate_tick_frame, validate_tick_parts,
+};

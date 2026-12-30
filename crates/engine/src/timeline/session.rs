@@ -473,7 +473,8 @@ fn simulate_timeline(
     options: &SimulationOptions<'_>,
 ) -> Result<ComputedRound> {
     let mut warnings = Vec::new();
-    let builder = TimelineBuilder::new(&simulation.document).with_warnings(&mut warnings);
+    let builder = TimelineBuilder::new(&simulation.document, layout.clone().normalized())
+        .with_warnings(&mut warnings);
     let streamed =
         mechcore_simulation::simulate_into_pipelined(simulation, layout, options, builder)
             .map_err(|error| Error::from_simulation(&error))?;
@@ -714,7 +715,8 @@ pub(crate) fn timeline_from_recording_with(
         .require_build(Some(recording.game_build()))
         .map_err(Error::refused)?;
     let mut warnings = Vec::new();
-    let builder = TimelineBuilder::new(catalog).with_warnings(&mut warnings);
+    let builder =
+        TimelineBuilder::new(catalog, recording.layout().clone()).with_warnings(&mut warnings);
     let timeline = mechcore_mcfr::replay_recording_into(recording, builder)
         .map_err(|error| Error::failed(format!("cannot read the fight: {error}")))?
         .ok_or_else(|| Error::failed("timeline builder stopped replay early"))?;

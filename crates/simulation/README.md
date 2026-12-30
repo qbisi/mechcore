@@ -4,9 +4,9 @@ Pure deterministic single-round combat simulation kernel.
 
 Given a runtime-compiled `SimulationCatalog` (from a `ModPack`) and a validated
 `Layout`, this crate executes tick-by-tick Q32.32 fixed-point combat and
-produces an MCFR recording, streaming observation, zero-tick deployment
-preview, or recording divergence comparison with uniform cooperative
-cancellation.
+streams canonical [`mechcore_frame::TickFrame`]s into a `FrameSink`, streaming
+observation, or zero-tick deployment preview with uniform cooperative
+cancellation (zero dependency on `mechcore-mcfr`).
 
 ## Architecture
 
@@ -61,18 +61,18 @@ deterministic core kernel, and extensible combat subsystems:
   (`behavior/{mod,hit_history,actions,overlays}`, including stationary siege
   stances via `siege_mode.json`).
 - **Execution loop, snapshots & observation** (`fight/runtime/`): fight runner
-  and recording comparison (`run`), MCFR world/entity snapshot builders
-  (`snapshot`), zero-tick deployment preview (`preview`), streaming observation
-  (`observe`), and experience/statistics accounting (`experience`,
-  `statistics`), plus in-process fight kernel tests under `fight/tests/`.
-- **Optional Cargo features** (all opt-in, `default = []`): `archive` (enables
-  on-disk MCFR archive output via `mechcore-mcfr/archive`) and `parallel`
-  (enables deterministic Rayon worker parallelism without altering combat
-  hashes).
+  (`run`), canonical world/entity snapshot builders (`snapshot`), zero-tick
+  deployment preview (`preview`), streaming observation (`observe`), and
+  experience/statistics accounting (`experience`, `statistics`), plus
+  in-process fight kernel tests under `fight/tests/`.
+- **Optional Cargo features** (`default = []`): `parallel` (enables
+  deterministic Rayon worker parallelism without altering combat frames).
 
-Public entry points stay stable behind `SimulationCatalog`, `simulate`,
-`simulate_into`, `simulate_into_pipelined`, `compare_recording`, `Record`,
-`SimulationOptions`, `Parallelism`, `ObservationPlan`, and `Error`.
+Public entry points stay stable behind `SimulationCatalog`, `simulate_into`,
+`simulate_into_pipelined`, `SimulationOptions`, `Parallelism`,
+`ObservationPlan`, `StreamSimulationResult`, and `Error`. Recording
+orchestration (`Record::File`, `Record::Memory`, `compare_recording`) lives in
+`mechcore-engine`.
 
 [architecture.md](../../docs/spec/simulation/architecture.md) defines the
 architectural invariants, tick pipeline order, RNG stream contract, and

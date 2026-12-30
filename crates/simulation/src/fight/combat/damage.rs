@@ -1006,7 +1006,7 @@ impl Simulation {
                 None,
                 EventPayload::UnitDied {
                     position,
-                    reason: mechcore_mcfr::UnitDeathReason::Combat,
+                    reason: mechcore_frame::UnitDeathReason::Combat,
                 },
             ));
         }
@@ -1396,7 +1396,7 @@ impl Simulation {
                     None,
                     EventPayload::BuildingDestroyed {
                         position,
-                        reason: mechcore_mcfr::BuildingDestroyedReason::Combat,
+                        reason: mechcore_frame::BuildingDestroyedReason::Combat,
                     },
                 )),
             }
@@ -1659,7 +1659,7 @@ impl Simulation {
                     None,
                     EventPayload::UnitDied {
                         position,
-                        reason: mechcore_mcfr::UnitDeathReason::Combat,
+                        reason: mechcore_frame::UnitDeathReason::Combat,
                     },
                 ));
             }
@@ -1691,7 +1691,7 @@ impl Simulation {
                 None,
                 EventPayload::BuildingDestroyed {
                     position,
-                    reason: mechcore_mcfr::BuildingDestroyedReason::Combat,
+                    reason: mechcore_frame::BuildingDestroyedReason::Combat,
                 },
             ));
         }

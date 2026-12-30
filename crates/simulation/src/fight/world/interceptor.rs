@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use mechcore_mcfr::{BuildingState, Event, EventPayload, QVec3};
+use mechcore_frame::{BuildingState, Event, EventPayload, QVec3};
 
 use super::{
     ActorMap, NATIVE_LOGIC_DELTA_Q32, Simulation, building_alive, deploy, event,

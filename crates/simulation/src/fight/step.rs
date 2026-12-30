@@ -151,7 +151,7 @@ impl Simulation {
                     None,
                     EventPayload::BuildingDestroyed {
                         position,
-                        reason: mechcore_mcfr::BuildingDestroyedReason::TeamDefeated,
+                        reason: mechcore_frame::BuildingDestroyedReason::TeamDefeated,
                     },
                 ));
             }
@@ -776,18 +776,18 @@ impl Simulation {
         retained
     }
 
-    pub(in crate::fight) fn settlement(&self) -> Result<mechcore_mcfr::Settlement> {
+    pub(in crate::fight) fn settlement(&self) -> Result<mechcore_frame::Settlement> {
         if !self.ending.scored {
             return Err(Error::new("fight has not settled"));
         }
-        Ok(mechcore_mcfr::Settlement {
+        Ok(mechcore_frame::Settlement {
             formations: self.formation_states(),
             teams: self
                 .ending
                 .scores
                 .iter()
                 .enumerate()
-                .map(|(team, score)| mechcore_mcfr::TeamSettlement {
+                .map(|(team, score)| mechcore_frame::TeamSettlement {
                     retained_contraptions: self
                         .retained_contraptions(u32::try_from(team).expect("a fight has two teams")),
                     score: *score,

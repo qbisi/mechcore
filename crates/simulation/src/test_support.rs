@@ -6,12 +6,17 @@
 #![allow(dead_code)]
 
 use std::{
+    borrow::Cow,
     collections::BTreeMap,
     fmt::Write as _,
+    ops::ControlFlow,
     sync::{Arc, OnceLock},
 };
 
-use mechcore_mcfr::MemoryRecording;
+use mechcore_frame::{
+    FrameHeader, FrameSink, Identities, Settlement, TickFrame, TransitionEvents, WorldSnapshot,
+    validate_settlement_formations, validate_tick_frame,
+};
 use mechcore_modpack::{
     ModPack,
     behaviors::BehaviorEffect,
@@ -22,7 +27,174 @@ use mechcore_modpack::{
     },
 };
 
-use crate::{Record, SimulationCatalog, SimulationOptions, fight::Simulation};
+use crate::{SimulationCatalog, SimulationOptions, StreamSimulationResult, fight::Simulation};
+
+/// Lightweight in-memory frame recording for Zero-Pack simulation unit tests.
+pub(crate) struct MemoryFrames {
+    pub(crate) layout: mechcore_document::Layout,
+    pub(crate) identities: Identities,
+    pub(crate) settlement: Settlement,
+    pub(crate) ticks: Vec<TickFrame>,
+    pub(crate) hash: [u8; 32],
+}
+
+impl MemoryFrames {
+    pub(crate) fn terminal_tick(&self) -> u32 {
+        u32::try_from(self.ticks.len().saturating_sub(1)).unwrap_or(0)
+    }
+
+    pub(crate) fn state(&self, tick: u32) -> mechcore_frame::Result<Cow<'_, WorldSnapshot>> {
+        self.ticks
+            .get(usize::try_from(tick).unwrap_or(usize::MAX))
+            .map(|frame| Cow::Borrowed(&frame.state))
+            .ok_or_else(|| mechcore_frame::Error::invalid(format!("tick {tick} out of range")))
+    }
+
+    pub(crate) fn events(&self, tick: u32) -> mechcore_frame::Result<Cow<'_, TransitionEvents>> {
+        self.ticks
+            .get(usize::try_from(tick).unwrap_or(usize::MAX))
+            .map(|frame| Cow::Borrowed(&frame.events))
+            .ok_or_else(|| mechcore_frame::Error::invalid(format!("tick {tick} out of range")))
+    }
+
+    pub(crate) const fn identities(&self) -> &Identities {
+        &self.identities
+    }
+
+    pub(crate) const fn settlement(&self) -> &Settlement {
+        &self.settlement
+    }
+
+    pub(crate) const fn layout(&self) -> &mechcore_document::Layout {
+        &self.layout
+    }
+}
+
+pub(crate) fn tick_digest(tick: u32, state: &WorldSnapshot, events: &TransitionEvents) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&tick.to_le_bytes());
+    let state_bytes = serde_json::to_vec(state).expect("serialize snapshot");
+    let event_bytes = serde_json::to_vec(events).expect("serialize events");
+    hasher.update(&(state_bytes.len() as u64).to_le_bytes());
+    hasher.update(&state_bytes);
+    hasher.update(&(event_bytes.len() as u64).to_le_bytes());
+    hasher.update(&event_bytes);
+    *hasher.finalize().as_bytes()
+}
+
+struct MemoryFrameSink {
+    layout: mechcore_document::Layout,
+    ticks: Vec<TickFrame>,
+    hasher: blake3::Hasher,
+}
+
+impl FrameSink for MemoryFrameSink {
+    type Output = MemoryFrames;
+
+    fn on_start(&mut self, header: &FrameHeader) -> mechcore_frame::Result<()> {
+        header.validate()
+    }
+
+    fn on_tick(&mut self, frame: &TickFrame) -> mechcore_frame::Result<ControlFlow<()>> {
+        let expected = u32::try_from(self.ticks.len()).unwrap_or(u32::MAX);
+        validate_tick_frame(frame, expected)?;
+        self.hasher
+            .update(&tick_digest(frame.tick, &frame.state, &frame.events));
+        self.ticks.push(frame.clone());
+        Ok(ControlFlow::Continue(()))
+    }
+
+    fn on_finish(
+        mut self,
+        identities: &Identities,
+        settlement: &Settlement,
+    ) -> mechcore_frame::Result<MemoryFrames> {
+        let last = self
+            .ticks
+            .last()
+            .ok_or_else(|| mechcore_frame::Error::invalid("empty fight"))?;
+        validate_settlement_formations(&last.state.formations, settlement)?;
+        let settlement_bytes = serde_json::to_vec(settlement)
+            .map_err(|e| mechcore_frame::Error::internal(e.to_string()))?;
+        self.hasher.update(&settlement_bytes);
+        Ok(MemoryFrames {
+            layout: self.layout,
+            identities: identities.clone(),
+            settlement: settlement.clone(),
+            ticks: self.ticks,
+            hash: *self.hasher.finalize().as_bytes(),
+        })
+    }
+}
+
+struct HashFrameSink {
+    expected: u32,
+    last_formations: Vec<mechcore_frame::FormationState>,
+    hasher: blake3::Hasher,
+}
+
+impl FrameSink for HashFrameSink {
+    type Output = [u8; 32];
+
+    fn on_start(&mut self, header: &FrameHeader) -> mechcore_frame::Result<()> {
+        header.validate()
+    }
+
+    fn on_tick(&mut self, frame: &TickFrame) -> mechcore_frame::Result<ControlFlow<()>> {
+        validate_tick_frame(frame, self.expected)?;
+        self.expected = self.expected.saturating_add(1);
+        self.last_formations.clone_from(&frame.state.formations);
+        self.hasher
+            .update(&tick_digest(frame.tick, &frame.state, &frame.events));
+        Ok(ControlFlow::Continue(()))
+    }
+
+    fn on_finish(
+        mut self,
+        _identities: &Identities,
+        settlement: &Settlement,
+    ) -> mechcore_frame::Result<[u8; 32]> {
+        validate_settlement_formations(&self.last_formations, settlement)?;
+        let settlement_bytes = serde_json::to_vec(settlement)
+            .map_err(|e| mechcore_frame::Error::internal(e.to_string()))?;
+        self.hasher.update(&settlement_bytes);
+        Ok(*self.hasher.finalize().as_bytes())
+    }
+}
+
+pub(crate) fn record_layout(
+    catalog: &SimulationCatalog,
+    layout: &mechcore_document::Layout,
+    options: &SimulationOptions<'_>,
+) -> crate::Result<StreamSimulationResult<MemoryFrames>> {
+    crate::simulate_into_pipelined(
+        catalog,
+        layout,
+        options,
+        MemoryFrameSink {
+            layout: layout.clone(),
+            ticks: Vec::new(),
+            hasher: blake3::Hasher::new(),
+        },
+    )
+}
+
+pub(crate) fn hash_layout(
+    catalog: &SimulationCatalog,
+    layout: &mechcore_document::Layout,
+    options: &SimulationOptions<'_>,
+) -> crate::Result<StreamSimulationResult<[u8; 32]>> {
+    crate::simulate_into_pipelined(
+        catalog,
+        layout,
+        options,
+        HashFrameSink {
+            expected: 0,
+            last_formations: Vec::new(),
+            hasher: blake3::Hasher::new(),
+        },
+    )
+}
 
 /// Shared compiled catalog backed by the in-memory `mechcore_modpack::testing` sandbox pack.
 pub(crate) fn sandbox_catalog() -> &'static SimulationCatalog {
@@ -392,20 +564,15 @@ impl LayoutDraft {
         build_sim(catalog, self.to_yaml().as_bytes())
     }
 
-    pub(crate) fn record(&self, catalog: &SimulationCatalog) -> MemoryRecording {
+    pub(crate) fn record(&self, catalog: &SimulationCatalog) -> MemoryFrames {
         let layout = catalog
             .document
             .parse_layout_yaml(self.to_yaml().as_bytes())
             .expect("parse draft layout");
-        crate::simulate(
-            catalog,
-            &layout,
-            Record::Memory,
-            &SimulationOptions::default(),
-        )
-        .expect("simulate draft layout")
-        .recording
-        .expect("memory recording")
+        record_layout(catalog, &layout, &SimulationOptions::default())
+            .expect("simulate draft layout")
+            .output
+            .expect("memory frames")
     }
 }
 

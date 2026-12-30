@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use mechcore_mcfr::{BuildingKind, Domain, EventPayload, Recording, SkillMachineState};
+use mechcore_frame::{BuildingKind, Domain, EventPayload, SkillMachineState};
 use mechcore_modpack::pack_rules::{
     self, AttackKind, DeploymentTraitKind, Effect, EffectCondition, EffectSkillScope,
     EquipmentSpec, FacilityActionSpec, InterceptMissileEffect, InterceptSpec, ModifierScope,
@@ -9,7 +9,7 @@ use mechcore_modpack::pack_rules::{
 };
 
 use crate::{
-    Record, SimulationCatalog, SimulationOptions,
+    SimulationCatalog, SimulationOptions,
     data::{Channel, Entry, ExperienceRate, Stats},
     modifier::UnitLoadoutDraft,
     rules::{UnitConfig, UnitDomain},
@@ -49,14 +49,14 @@ fn try_simulate(sim: &SimulationCatalog, draft: &LayoutDraft) -> crate::Result<(
         .document
         .parse_layout_yaml(draft.to_yaml().as_bytes())
         .unwrap();
-    crate::simulate(sim, &layout, Record::Hash, &SimulationOptions::default()).map(|_| ())
+    crate::test_support::hash_layout(sim, &layout, &SimulationOptions::default()).map(|_| ())
 }
 
 fn locked_unit_on_tick1(
-    rec: &mechcore_mcfr::MemoryRecording,
+    rec: &crate::test_support::MemoryFrames,
     team_id: u32,
     unit_type_id: Option<u32>,
-) -> mechcore_mcfr::LiveUnitState {
+) -> mechcore_frame::LiveUnitState {
     let s1 = rec.state(1).unwrap();
     let unit = s1
         .live_units
@@ -509,20 +509,18 @@ fn highest_life_priority_selects_highest_hp_and_matches_parallel_search() {
             .document
             .parse_layout_yaml(big.to_yaml().as_bytes())
             .unwrap();
-        let serial = crate::simulate(
+        let serial = crate::test_support::record_layout(
             &sim,
             &layout,
-            Record::Memory,
             &SimulationOptions {
                 parallelism: crate::Parallelism::Serial,
                 ..SimulationOptions::default()
             },
         )
         .unwrap();
-        let parallel = crate::simulate(
+        let parallel = crate::test_support::hash_layout(
             &sim,
             &layout,
-            Record::Hash,
             &SimulationOptions {
                 parallelism: crate::Parallelism::Adaptive {
                     active_jobs: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
@@ -532,10 +530,11 @@ fn highest_life_priority_selects_highest_hp_and_matches_parallel_search() {
             },
         )
         .unwrap();
-        assert_eq!(serial.hashes, parallel.hashes);
+        let serial_frames = serial.output.as_ref().unwrap();
+        assert_eq!(serial_frames.hash, parallel.output.unwrap());
         let sniper_type = sim.document.ids.units["sniper"];
         assert_eq!(
-            locked_unit_on_tick1(serial.recording.as_ref().unwrap(), 0, Some(sniper_type))
+            locked_unit_on_tick1(serial_frames, 0, Some(sniper_type))
                 .life
                 .maximum,
             25_000
@@ -781,7 +780,7 @@ fn contraption_missile_scaling_and_retention_work() {
         }
         layout.record(&sim)
     };
-    let missile_damages = |rec: &mechcore_mcfr::MemoryRecording| {
+    let missile_damages = |rec: &crate::test_support::MemoryFrames| {
         let ids: BTreeSet<u64> = rec
             .identities()
             .missiles
@@ -960,7 +959,7 @@ fn intercept_catalog() -> SimulationCatalog {
 #[test]
 fn interceptor_contraption_preemptive_lock_multi_slot_and_specialist_refusal() {
     let sim = intercept_catalog();
-    let intercepted_tick = |rec: &mechcore_mcfr::MemoryRecording, max_t: u32| {
+    let intercepted_tick = |rec: &crate::test_support::MemoryFrames, max_t: u32| {
         (1..=max_t.min(rec.terminal_tick())).find(|&t| {
             rec.events(t).unwrap().events.iter().any(|ev| {
                 matches!(

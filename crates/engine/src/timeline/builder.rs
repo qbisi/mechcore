@@ -150,9 +150,9 @@ struct ProjectileReleaseMeta {
 }
 
 impl<'a> TimelineBuilder<'a> {
-    /// Creates an unstarted [`TimelineBuilder`] bound to `catalog`.
+    /// Creates an unstarted [`TimelineBuilder`] bound to `catalog` and `layout`.
     #[must_use]
-    pub fn new(catalog: &'a CompiledCatalog) -> Self {
+    pub fn new(catalog: &'a CompiledCatalog, layout: Layout) -> Self {
         let emp_buff_ids = collect_emp_buff_ids(catalog);
         let buff_keys = BuffKeyTable::from_catalog(catalog);
         Self {
@@ -161,7 +161,7 @@ impl<'a> TimelineBuilder<'a> {
             state: SinkState::Ready,
             producer: None,
             game_build: None,
-            layout: None,
+            layout: Some(layout),
             last_tick: None,
             delta_tracker: IdentityDeltaTracker::default(),
             building_ids: HashMap::new(),
@@ -648,17 +648,17 @@ impl<'a> TimelineBuilder<'a> {
         &mut self,
         identities: &Identities,
         settlement: &Settlement,
-    ) -> mechcore_mcfr::Result<()> {
+    ) -> mechcore_frame::Result<()> {
         let catalog = self.catalog;
         let layout = self
             .layout
             .as_ref()
-            .ok_or_else(|| mechcore_mcfr::Error::invalid("timeline builder layout missing"))?;
+            .ok_or_else(|| mechcore_frame::Error::invalid("timeline builder layout missing"))?;
 
         let unit_ids: HashSet<u64> = identities.units.iter().map(|u| u.unit_id).collect();
         for &id in self.units.keys().chain(self.rebirths.keys()) {
             if !unit_ids.contains(&id) {
-                return Err(mechcore_mcfr::Error::invalid(format!(
+                return Err(mechcore_frame::Error::invalid(format!(
                     "terminal identities missing observed unit {id}"
                 )));
             }
@@ -683,7 +683,7 @@ impl<'a> TimelineBuilder<'a> {
         }
         for (&id, building) in &mut self.buildings {
             let entry = building_ids.get(&id).ok_or_else(|| {
-                mechcore_mcfr::Error::invalid(format!(
+                mechcore_frame::Error::invalid(format!(
                     "terminal identities missing observed building {id}"
                 ))
             })?;
@@ -711,7 +711,7 @@ impl<'a> TimelineBuilder<'a> {
             .collect();
         for (&id, shield) in &mut self.shields {
             let &origin = shield_ids.get(&id).ok_or_else(|| {
-                mechcore_mcfr::Error::invalid(format!(
+                mechcore_frame::Error::invalid(format!(
                     "terminal identities missing observed shield {id}"
                 ))
             })?;
@@ -725,7 +725,7 @@ impl<'a> TimelineBuilder<'a> {
             .collect();
         for (&id, terrain) in &mut self.terrains {
             let &origin = terrain_ids.get(&id).ok_or_else(|| {
-                mechcore_mcfr::Error::invalid(format!(
+                mechcore_frame::Error::invalid(format!(
                     "terminal identities missing observed terrain {id}"
                 ))
             })?;
@@ -744,7 +744,7 @@ impl<'a> TimelineBuilder<'a> {
             .collect();
         for (&id, formation) in &mut self.formations {
             let identity = formation_ids.get(&id).copied().ok_or_else(|| {
-                mechcore_mcfr::Error::invalid(format!(
+                mechcore_frame::Error::invalid(format!(
                     "terminal identities missing observed formation {id}"
                 ))
             })?;
@@ -759,12 +759,12 @@ impl<'a> TimelineBuilder<'a> {
     fn resolve_skills_and_deployments(
         &mut self,
         identities: &Identities,
-    ) -> mechcore_mcfr::Result<Vec<Deployment>> {
+    ) -> mechcore_frame::Result<Vec<Deployment>> {
         let catalog = self.catalog;
         let layout = self
             .layout
             .as_ref()
-            .ok_or_else(|| mechcore_mcfr::Error::invalid("timeline builder layout missing"))?;
+            .ok_or_else(|| mechcore_frame::Error::invalid("timeline builder layout missing"))?;
 
         let skill_ids: HashMap<u64, &SkillIdentity> =
             identities.skills.iter().map(|s| (s.skill_id, s)).collect();
@@ -773,7 +773,7 @@ impl<'a> TimelineBuilder<'a> {
             let skill = event
                 .subject
                 .and_then(|o| skill_ids.get(&o.id).copied())
-                .ok_or_else(|| mechcore_mcfr::Error::invalid("unidentified battle skill"))?;
+                .ok_or_else(|| mechcore_frame::Error::invalid("unidentified battle skill"))?;
             if let TimelineEventPayload::BattleSkillResolved {
                 skill_id,
                 team,
@@ -844,15 +844,15 @@ impl<'a> TimelineBuilder<'a> {
         mut self,
         identities: &Identities,
         settlement: &Settlement,
-    ) -> mechcore_mcfr::Result<Timeline> {
+    ) -> mechcore_frame::Result<Timeline> {
         let catalog = self.catalog;
         let producer = self
             .producer
-            .ok_or_else(|| mechcore_mcfr::Error::invalid("timeline builder producer missing"))?;
+            .ok_or_else(|| mechcore_frame::Error::invalid("timeline builder producer missing"))?;
         let game_build = self
             .game_build
             .as_ref()
-            .ok_or_else(|| mechcore_mcfr::Error::invalid("timeline builder game_build missing"))?
+            .ok_or_else(|| mechcore_frame::Error::invalid("timeline builder game_build missing"))?
             .clone();
 
         self.apply_terminal_identities(identities, settlement)?;
@@ -960,10 +960,10 @@ impl<'a> TimelineBuilder<'a> {
 impl FrameSink for TimelineBuilder<'_> {
     type Output = Timeline;
 
-    fn on_start(&mut self, header: &FrameHeader) -> mechcore_mcfr::Result<()> {
+    fn on_start(&mut self, header: &FrameHeader) -> mechcore_frame::Result<()> {
         if self.state != SinkState::Ready {
             self.state = SinkState::Poisoned;
-            return Err(mechcore_mcfr::Error::invalid(
+            return Err(mechcore_frame::Error::invalid(
                 "FrameSink::on_start called on a started or poisoned TimelineBuilder",
             ));
         }
@@ -971,18 +971,24 @@ impl FrameSink for TimelineBuilder<'_> {
         header.validate()?;
         self.catalog
             .require_build(Some(&header.game_build))
-            .map_err(mechcore_mcfr::Error::invalid)?;
+            .map_err(mechcore_frame::Error::invalid)?;
         self.producer = Some(header.producer);
         self.game_build = Some(header.game_build.clone());
-        self.layout = Some(header.layout.clone());
+        if let Some(layout) = self.layout.as_mut() {
+            layout.seed = Some(header.context.match_seed);
+        }
         self.state = SinkState::Streaming;
         Ok(())
     }
 
-    fn on_identity_delta(&mut self, tick: u32, delta: &IdentityDelta) -> mechcore_mcfr::Result<()> {
+    fn on_identity_delta(
+        &mut self,
+        tick: u32,
+        delta: &IdentityDelta,
+    ) -> mechcore_frame::Result<()> {
         if self.state != SinkState::Streaming {
             self.state = SinkState::Poisoned;
-            return Err(mechcore_mcfr::Error::invalid(
+            return Err(mechcore_frame::Error::invalid(
                 "TimelineBuilder::on_identity_delta requires streaming state",
             ));
         }
@@ -996,13 +1002,11 @@ impl FrameSink for TimelineBuilder<'_> {
 
     fn on_tick(
         &mut self,
-        tick: u32,
-        state: &WorldSnapshot,
-        events: &TransitionEvents,
-    ) -> mechcore_mcfr::Result<ControlFlow<()>> {
+        frame: &mechcore_frame::TickFrame,
+    ) -> mechcore_frame::Result<ControlFlow<()>> {
         if self.state != SinkState::Streaming {
             self.state = SinkState::Poisoned;
-            return Err(mechcore_mcfr::Error::invalid(
+            return Err(mechcore_frame::Error::invalid(
                 "TimelineBuilder::on_tick requires streaming state",
             ));
         }
@@ -1011,11 +1015,11 @@ impl FrameSink for TimelineBuilder<'_> {
             None => 0,
             Some(last) => last
                 .checked_add(1)
-                .ok_or_else(|| mechcore_mcfr::Error::invalid("tick count overflow"))?,
+                .ok_or_else(|| mechcore_frame::Error::invalid("tick count overflow"))?,
         };
-        mechcore_mcfr::validate_tick_frame(tick, expected, state, events)?;
-        self.ingest_tick_frame(tick, state, events);
-        self.last_tick = Some(tick);
+        mechcore_frame::validate_tick_frame(frame, expected)?;
+        self.ingest_tick_frame(frame.tick, &frame.state, &frame.events);
+        self.last_tick = Some(frame.tick);
         self.state = SinkState::Streaming;
         Ok(ControlFlow::Continue(()))
     }
@@ -1024,18 +1028,18 @@ impl FrameSink for TimelineBuilder<'_> {
         self,
         identities: &Identities,
         settlement: &Settlement,
-    ) -> mechcore_mcfr::Result<Timeline> {
+    ) -> mechcore_frame::Result<Timeline> {
         if self.state != SinkState::Streaming {
-            return Err(mechcore_mcfr::Error::invalid(
+            return Err(mechcore_frame::Error::invalid(
                 "TimelineBuilder::on_finish requires a streaming, unpoisoned sink",
             ));
         }
         if self.last_tick.is_none_or(|tick| tick < 1) {
-            return Err(mechcore_mcfr::Error::invalid(
+            return Err(mechcore_frame::Error::invalid(
                 "TimelineBuilder requires T(0) and at least T(1) before finish",
             ));
         }
-        mechcore_mcfr::validate_settlement_formations(&self.last_formations, settlement)?;
+        mechcore_frame::validate_settlement_formations(&self.last_formations, settlement)?;
         self.delta_tracker.verify_subset_of(identities)?;
         self.resolve_identities_and_finish(identities, settlement)
     }

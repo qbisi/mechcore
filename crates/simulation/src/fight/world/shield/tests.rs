@@ -1,4 +1,4 @@
-use mechcore_mcfr::{EventPayload, ObjectKind, ObjectRef, ShieldRoundPolicy, ShieldSourceKind};
+use mechcore_frame::{EventPayload, ObjectKind, ObjectRef, ShieldRoundPolicy, ShieldSourceKind};
 use mechcore_modpack::pack_rules::{
     DamageRuleAction, DamageRuleEffect, DamageRuleGuard, DamageRuleTrigger, Effect,
     EffectSkillScope, ScalarOrByLevel, ShieldEffect, SpecialistSpec, StatModifiersEffect,

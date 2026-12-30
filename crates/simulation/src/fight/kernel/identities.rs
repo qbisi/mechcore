@@ -3,7 +3,7 @@
 //! Runtime unit IDs are translated via [`UnitNumbering`] at recording close.
 
 use super::*;
-use mechcore_mcfr::{
+use mechcore_frame::{
     BuildingIdentity, BuildingKind, FormationIdentity, UnitIdentity, UnitNumbering, UnitOrigin,
 };
 
@@ -145,7 +145,7 @@ impl Simulation {
     pub(in crate::fight) fn identities(
         &self,
         numbering: &UnitNumbering,
-    ) -> mechcore_mcfr::Identities {
+    ) -> mechcore_frame::Identities {
         let mut manifest = self.manifest.clone();
         for unit in &mut manifest.units {
             unit.unit_id = numbering.unit(unit.unit_id);
@@ -156,8 +156,8 @@ impl Simulation {
         manifest.units.sort_by_key(|unit| unit.unit_id);
         for shield in &mut manifest.shields {
             match &mut shield.source {
-                mechcore_mcfr::ShieldOrigin::OwnerAdvanced { owner }
-                | mechcore_mcfr::ShieldOrigin::SpawnedTemporary { owner }
+                mechcore_frame::ShieldOrigin::OwnerAdvanced { owner }
+                | mechcore_frame::ShieldOrigin::SpawnedTemporary { owner }
                     if owner.kind == ObjectKind::Unit =>
                 {
                     owner.id = numbering.unit(owner.id);
@@ -168,14 +168,14 @@ impl Simulation {
         manifest.shields.sort_by_key(|shield| shield.shield_id);
         for terrain in &mut manifest.terrains {
             match &mut terrain.origin {
-                mechcore_mcfr::TerrainOrigin::Unit { owner } if owner.kind == ObjectKind::Unit => {
+                mechcore_frame::TerrainOrigin::Unit { owner } if owner.kind == ObjectKind::Unit => {
                     owner.id = numbering.unit(owner.id);
                 }
-                mechcore_mcfr::TerrainOrigin::IgnitedOil {
+                mechcore_frame::TerrainOrigin::IgnitedOil {
                     ignited_by,
                     oil_origin,
                 } => {
-                    if let mechcore_mcfr::OilOrigin::Unit { owner } = oil_origin
+                    if let mechcore_frame::OilOrigin::Unit { owner } = oil_origin
                         && owner.kind == ObjectKind::Unit
                     {
                         owner.id = numbering.unit(owner.id);

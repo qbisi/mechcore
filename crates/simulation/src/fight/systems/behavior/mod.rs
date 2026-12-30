@@ -22,7 +22,7 @@ mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mechcore_mcfr::{Event, ObjectKind};
+use mechcore_frame::{Event, ObjectKind};
 use mechcore_modpack::{
     BehaviorDistanceMetric, BehaviorEmpPolicy, BehaviorHook, BehaviorStartPhase, BehaviorTargetRef,
     BehaviorTimerSlot, BehaviorVisibility, CompareOp, CompiledBehavior, CompiledBehaviorAction,
@@ -480,7 +480,7 @@ impl BehaviorSystem {
     pub(in crate::fight) fn active_visibility_of(
         &self,
         unit_id: u64,
-    ) -> Option<mechcore_mcfr::Visibility> {
+    ) -> Option<mechcore_frame::Visibility> {
         if self.active_visibility.is_empty() {
             return None;
         }
@@ -1765,11 +1765,11 @@ impl Simulation {
                 && actor.skills.motion_attacker == slot
             {
                 actor.skills.motion_attacker = SkillSlot::Main;
-                let was_moving = actor.motion.state == mechcore_mcfr::MotionState::Moving;
-                let entered_idle = actor.motion.state != mechcore_mcfr::MotionState::Idle;
+                let was_moving = actor.motion.state == mechcore_frame::MotionState::Moving;
+                let entered_idle = actor.motion.state != mechcore_frame::MotionState::Idle;
                 actor.lose_target_motion(entered_idle, has_command);
                 if was_moving
-                    && actor.motion.state == mechcore_mcfr::MotionState::Idle
+                    && actor.motion.state == mechcore_frame::MotionState::Idle
                     && actor.movement_ability_is_active()
                 {
                     need_cancel = true;
@@ -1841,7 +1841,7 @@ impl Simulation {
                 self.clear_waypoint_command(unit_id);
                 for event in &mut *events {
                     if event.subject == Some(subject)
-                        && let mechcore_mcfr::EventPayload::UnitDied { position, .. } =
+                        && let mechcore_frame::EventPayload::UnitDied { position, .. } =
                             &mut event.payload
                     {
                         position.x = x_q32;

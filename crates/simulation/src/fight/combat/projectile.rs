@@ -828,7 +828,7 @@ impl Simulation {
                     };
                 self.spawn_terrain(super::terrain::TerrainSpawn {
                     source: owner_ref,
-                    origin: mechcore_mcfr::TerrainOrigin::Unit { owner: owner_ref },
+                    origin: mechcore_frame::TerrainOrigin::Unit { owner: owner_ref },
                     team_id: source_team,
                     terrain_type,
                     position_q32: center,

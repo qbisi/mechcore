@@ -1,7 +1,7 @@
 //! Buff immunity queries, ref-counted EMP suppression, slow-overlay gating,
 //! and skill attack-interval refresh for [`BuffState`].
 
-use mechcore_mcfr::{BuffRemovedReason, Event, ObjectKind, ObjectRef};
+use mechcore_frame::{BuffRemovedReason, Event, ObjectKind, ObjectRef};
 
 use crate::{
     Result,

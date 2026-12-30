@@ -1,6 +1,6 @@
-use mechcore_mcfr::{
-    EventPayload, ObjectKind, ObjectRef, Recording, ShieldRoundPolicy, ShieldSourceKind,
-    UnitDeathReason, UnitOrigin, Visibility,
+use mechcore_frame::{
+    EventPayload, ObjectKind, ObjectRef, ShieldRoundPolicy, ShieldSourceKind, UnitDeathReason,
+    UnitOrigin, Visibility,
 };
 use mechcore_modpack::{
     BehaviorDomainRef, BehaviorTemplateSpec,
@@ -13,7 +13,7 @@ use mechcore_modpack::{
 };
 
 use crate::{
-    Record, SimulationOptions,
+    SimulationOptions,
     data::{Channel, Correction, Entry, Index, OverlaySource},
     fight::{
         FightActorRef, MotionState, SkillRef, SkillSlot, math::space_to_q32, skill::SkillState,
@@ -178,14 +178,9 @@ fn conflicting_overlays_and_max_life_overflow_fail_closed() {
 
     let sim_err = |yaml: String| {
         let layout = catalog.document.parse_layout_yaml(yaml.as_bytes()).unwrap();
-        crate::simulate(
-            &catalog,
-            &layout,
-            Record::Hash,
-            &SimulationOptions::default(),
-        )
-        .unwrap_err()
-        .to_string()
+        crate::test_support::hash_layout(&catalog, &layout, &SimulationOptions::default())
+            .unwrap_err()
+            .to_string()
     };
 
     assert!(

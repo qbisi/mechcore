@@ -1,6 +1,6 @@
 //! Rolling unit-on-unit hit credit history for `OnHitTargetDied` behaviors.
 
-use mechcore_mcfr::ObjectKind;
+use mechcore_frame::ObjectKind;
 
 use crate::fight::math::fpoint_less_or_equal;
 
