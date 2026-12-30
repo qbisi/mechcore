@@ -245,7 +245,8 @@
             }
           ]
         }
-      }
+      },
+      "modifier_group": "main"
     }
   },
   "technologies": {
@@ -274,7 +275,9 @@
             "dormant": {},
             "transitioning": {
               "overlays": [
-                {"type": "motion_stop"}
+                {
+                  "type": "motion_stop"
+                }
               ]
             },
             "active": {
@@ -293,27 +296,53 @@
             {
               "from": "init",
               "on": "on_fight_start",
-              "guard": {"kind": "has_slot", "slot": "dual_wield"},
-              "actions": [{"kind": "set_counter", "value": 26}],
+              "guard": {
+                "kind": "has_slot",
+                "slot": "dual_wield"
+              },
+              "actions": [
+                {
+                  "kind": "set_counter",
+                  "value": 26
+                }
+              ],
               "to": "dormant"
             },
             {
               "from": "init",
               "on": "on_fight_start",
-              "actions": [{"kind": "set_counter", "value": 13}],
+              "actions": [
+                {
+                  "kind": "set_counter",
+                  "value": 13
+                }
+              ],
               "to": "dormant"
             },
             {
               "from": "init",
               "on": "on_unit_joined",
-              "guard": {"kind": "has_slot", "slot": "dual_wield"},
-              "actions": [{"kind": "set_counter", "value": 26}],
+              "guard": {
+                "kind": "has_slot",
+                "slot": "dual_wield"
+              },
+              "actions": [
+                {
+                  "kind": "set_counter",
+                  "value": 26
+                }
+              ],
               "to": "dormant"
             },
             {
               "from": "init",
               "on": "on_unit_joined",
-              "actions": [{"kind": "set_counter", "value": 13}],
+              "actions": [
+                {
+                  "kind": "set_counter",
+                  "value": 13
+                }
+              ],
               "to": "dormant"
             },
             {
@@ -322,11 +351,22 @@
               "guard": {
                 "kind": "any",
                 "guards": [
-                  {"kind": "slot_is", "slot": "main"},
-                  {"kind": "slot_is", "slot": "dual_wield"}
+                  {
+                    "kind": "slot_is",
+                    "slot": "main"
+                  },
+                  {
+                    "kind": "slot_is",
+                    "slot": "dual_wield"
+                  }
                 ]
               },
-              "actions": [{"kind": "add_counter", "by": -1}],
+              "actions": [
+                {
+                  "kind": "add_counter",
+                  "by": -1
+                }
+              ],
               "to": "dormant"
             },
             {
@@ -338,23 +378,63 @@
                   {
                     "kind": "any",
                     "guards": [
-                      {"kind": "slot_is", "slot": "main"},
-                      {"kind": "slot_is", "slot": "dual_wield"}
+                      {
+                        "kind": "slot_is",
+                        "slot": "main"
+                      },
+                      {
+                        "kind": "slot_is",
+                        "slot": "dual_wield"
+                      }
                     ]
                   },
-                  {"kind": "alive"},
-                  {"kind": "not", "guard": {"kind": "has_permanent_preemption"}},
-                  {"kind": "counter", "op": "le", "value": 0}
+                  {
+                    "kind": "alive"
+                  },
+                  {
+                    "kind": "not",
+                    "guard": {
+                      "kind": "has_permanent_preemption"
+                    }
+                  },
+                  {
+                    "kind": "counter",
+                    "op": "le",
+                    "value": 0
+                  }
                 ]
               },
               "actions": [
-                {"kind": "try_preempt", "slot": "melee_mode", "mode": "permanent"},
-                {"kind": "set_motion_driver", "slot": "melee_mode"},
-                {"kind": "lock_slot", "slot": "melee_mode"},
-                {"kind": "lock_slot", "slot": "dual_wield"},
-                {"kind": "schedule_timer", "delay": 1.5},
-                {"kind": "set_body_enabled", "enabled": false},
-                {"kind": "heal_self", "life_rate": 1, "ignore_disable": true}
+                {
+                  "kind": "try_preempt",
+                  "slot": "melee_mode",
+                  "mode": "permanent"
+                },
+                {
+                  "kind": "set_motion_driver",
+                  "slot": "melee_mode"
+                },
+                {
+                  "kind": "lock_slot",
+                  "slot": "melee_mode"
+                },
+                {
+                  "kind": "lock_slot",
+                  "slot": "dual_wield"
+                },
+                {
+                  "kind": "schedule_timer",
+                  "delay": 1.5
+                },
+                {
+                  "kind": "set_body_enabled",
+                  "enabled": false
+                },
+                {
+                  "kind": "heal_self",
+                  "life_rate": 1,
+                  "ignore_disable": true
+                }
               ],
               "to": "transitioning"
             },
@@ -364,19 +444,53 @@
               "guard": {
                 "kind": "all",
                 "guards": [
-                  {"kind": "alive"},
-                  {"kind": "not", "guard": {"kind": "has_permanent_preemption"}},
-                  {"kind": "counter", "op": "le", "value": 0}
+                  {
+                    "kind": "alive"
+                  },
+                  {
+                    "kind": "not",
+                    "guard": {
+                      "kind": "has_permanent_preemption"
+                    }
+                  },
+                  {
+                    "kind": "counter",
+                    "op": "le",
+                    "value": 0
+                  }
                 ]
               },
               "actions": [
-                {"kind": "try_preempt", "slot": "melee_mode", "mode": "permanent"},
-                {"kind": "set_motion_driver", "slot": "melee_mode"},
-                {"kind": "lock_slot", "slot": "melee_mode"},
-                {"kind": "lock_slot", "slot": "dual_wield"},
-                {"kind": "schedule_timer", "delay": 1.5},
-                {"kind": "set_body_enabled", "enabled": false},
-                {"kind": "heal_self", "life_rate": 1, "ignore_disable": true}
+                {
+                  "kind": "try_preempt",
+                  "slot": "melee_mode",
+                  "mode": "permanent"
+                },
+                {
+                  "kind": "set_motion_driver",
+                  "slot": "melee_mode"
+                },
+                {
+                  "kind": "lock_slot",
+                  "slot": "melee_mode"
+                },
+                {
+                  "kind": "lock_slot",
+                  "slot": "dual_wield"
+                },
+                {
+                  "kind": "schedule_timer",
+                  "delay": 1.5
+                },
+                {
+                  "kind": "set_body_enabled",
+                  "enabled": false
+                },
+                {
+                  "kind": "heal_self",
+                  "life_rate": 1,
+                  "ignore_disable": true
+                }
               ],
               "to": "transitioning"
             },
@@ -386,26 +500,46 @@
               "guard": {
                 "kind": "all",
                 "guards": [
-                  {"kind": "alive"},
-                  {"kind": "has_permanent_preemption"}
+                  {
+                    "kind": "alive"
+                  },
+                  {
+                    "kind": "has_permanent_preemption"
+                  }
                 ]
               },
               "actions": [
-                {"kind": "unlock_slot", "slot": "melee_mode"},
-                {"kind": "enter_motion_idle"}
+                {
+                  "kind": "unlock_slot",
+                  "slot": "melee_mode"
+                },
+                {
+                  "kind": "enter_motion_idle"
+                }
               ],
               "to": "active"
             },
             {
               "from": "transitioning",
               "on": "on_death",
-              "actions": [{"kind": "cancel_timers"}],
+              "actions": [
+                {
+                  "kind": "cancel_timers"
+                }
+              ],
               "to": "transitioning"
             },
             {
-              "from": ["transitioning", "active"],
+              "from": [
+                "transitioning",
+                "active"
+              ],
               "on": "on_fight_end",
-              "actions": [{"kind": "cancel_timers"}],
+              "actions": [
+                {
+                  "kind": "cancel_timers"
+                }
+              ],
               "to": "exited"
             }
           ]

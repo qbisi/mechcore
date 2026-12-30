@@ -189,8 +189,20 @@ impl Q32Curve {
 }
 
 /// Compiled pure-numeric stat modifier ready for per-unit evaluation at level.
+/// Source-kind default direct-attribute skill scope when `stat_modifiers.skill_scope` is omitted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DefaultSkillScope {
+    /// Technologies and specialists default to `main` only.
+    MainOnly,
+    /// Normal equipments default to `main` and `extra` (not `isolated`).
+    MainAndExtra,
+    /// All-weapon facility actions default to every group (`main`, `extra`, `isolated`).
+    AllGroups,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct CompiledStatModifier {
+    pub(crate) skill_scope: Option<EffectSkillScope>,
     max_life_rate: Option<Q32Curve>,
     armor_add: Option<IntCurve>,
     move_speed_add: Option<Q32Curve>,
@@ -1129,7 +1141,6 @@ pub(crate) struct CompiledEquipmentStat {
     pub(crate) scope: ModifierScope,
     pub(crate) exclude_equipment: Option<String>,
     pub(crate) condition: Option<EffectCondition>,
-    pub(crate) reaches_extra_skills: bool,
     pub(crate) modifier: CompiledStatModifier,
 }
 
@@ -2231,9 +2242,55 @@ impl CompiledStatModifier {
             scope: effect.scope,
             exclude_equipment: effect.exclude_equipment.clone(),
             condition: effect.condition.clone(),
-            reaches_extra_skills: effect.skill_scope != Some(EffectSkillScope::Main),
             modifier,
         })
+    }
+
+    /// Returns whether this stat modifier's `Channel::Skill` entries reach a
+    /// weapon slot belonging to `group` under the source's `default` scope.
+    #[must_use]
+    pub(crate) const fn reaches_group(
+        &self,
+        group: mechcore_modpack::skills::ModifierGroup,
+        default: DefaultSkillScope,
+    ) -> bool {
+        use mechcore_modpack::skills::ModifierGroup;
+        match self.skill_scope {
+            Some(EffectSkillScope::Main) => matches!(group, ModifierGroup::Main),
+            Some(EffectSkillScope::Extra) => matches!(group, ModifierGroup::Extra),
+            Some(EffectSkillScope::AllSkills) => true,
+            None => match default {
+                DefaultSkillScope::MainOnly => matches!(group, ModifierGroup::Main),
+                DefaultSkillScope::MainAndExtra => {
+                    matches!(group, ModifierGroup::Main | ModifierGroup::Extra)
+                }
+                DefaultSkillScope::AllGroups => true,
+            },
+        }
+    }
+
+    /// Evaluates this modifier for a unit's main channel (`ModifierGroup::Main`):
+    /// unit stats always emit, while `Channel::Skill` entries emit only when
+    /// this modifier reaches `ModifierGroup::Main`.
+    pub(crate) fn evaluate_for_main(
+        &self,
+        level: i64,
+        default: DefaultSkillScope,
+        out: &mut Vec<(Channel, Index, Correction)>,
+        exp_rate: &mut ExperienceRate,
+    ) {
+        let start = out.len();
+        self.evaluate(level, out, exp_rate);
+        if !self.reaches_group(mechcore_modpack::skills::ModifierGroup::Main, default) {
+            let mut idx = start;
+            while idx < out.len() {
+                if out[idx].0 == Channel::Skill {
+                    out.remove(idx);
+                } else {
+                    idx += 1;
+                }
+            }
+        }
     }
 
     /// Returns whether this modifier writes no unit stats or experience rate.
@@ -2429,8 +2486,8 @@ fn push_raw_curve(
 fn compile_unit_fields(
     effect: &StatModifiersEffect,
 ) -> std::result::Result<CompiledStatModifier, String> {
-    reject_deferred_stat_fields(effect)?;
     Ok(CompiledStatModifier {
+        skill_scope: effect.skill_scope,
         max_life_rate: effect
             .max_life_rate
             .as_ref()
@@ -2542,15 +2599,6 @@ fn reject_non_self_scope_and_condition(
     }
     if effect.condition.is_some() {
         return Err("conditional stat modifiers are only supported on equipments".to_owned());
-    }
-    Ok(())
-}
-
-fn reject_deferred_stat_fields(effect: &StatModifiersEffect) -> std::result::Result<(), String> {
-    if effect.skill_scope == Some(EffectSkillScope::Extra) {
-        return Err(
-            "extra-skill-only stat modifiers are not enabled in this simulator stage".to_owned(),
-        );
     }
     Ok(())
 }

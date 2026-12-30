@@ -1044,3 +1044,265 @@ fn interceptor_contraption_preemptive_lock_multi_slot_and_specialist_refusal() {
         .is_err()
     );
 }
+
+fn build_modifier_group_pack() -> SimulationCatalog {
+    use mechcore_modpack::skills::SkillSlotSpec;
+    let mut draft = PackDraft::sandbox();
+    let slot_json = |order: u32, group: &str, dmg_json: &str| {
+        serde_json::from_str::<SkillSlotSpec>(&format!(
+            r#"{{
+                "order": {order},
+                "unlock": {{"tech": "slots_bundle"}},
+                "modifier_group": "{group}",
+                "scheduling": {{"kind": "independent"}},
+                "topology": {{"layout": "single", "indices": [0]}},
+                "skill": {{
+                    "targeting": {{"targets": {{"ground": true, "air": false}}, "range": 100, "attack_half_angle": 360, "lock_target": true, "quick_switch_target": true}},
+                    "cadence": {{"timing": {{"interval": 2.0}}}},
+                    "delivery": {{"type": "instant"}},
+                    "effects": {{"on_hit": [{{"type": "damage", "amount": {dmg_json}}}]}}
+                }}
+            }}"#
+        ))
+        .unwrap()
+    };
+    draft
+        .tech("guardian", "slots_bundle", Vec::new())
+        .rules_mut(|rules| {
+            let g = rules.units.get_mut("guardian").unwrap();
+            g.skill_slots.insert(
+                "main_grp".into(),
+                slot_json(10, "main", r#"{"kind": "rate_of_main", "rate": 0.5}"#),
+            );
+            g.skill_slots.insert(
+                "extra_grp".into(),
+                slot_json(20, "extra", r#"{"kind": "flat", "value": 1000}"#),
+            );
+            g.skill_slots.insert(
+                "iso_grp".into(),
+                slot_json(30, "isolated", r#"{"kind": "flat", "value": 1000}"#),
+            );
+            rules.specialists.insert(
+                "spec_default".into(),
+                SpecialistSpec {
+                    opening_core_hp: None,
+                    card: None,
+                    economy: None,
+                    filter: None,
+                    deferred: false,
+                    effects: vec![Effect::StatModifiers(StatModifiersEffect {
+                        damage_rate: Some(ScalarOrByLevel::Scalar(0.25)),
+                        ..StatModifiersEffect::default()
+                    })],
+                },
+            );
+            rules.facility_actions.insert(
+                "fac_range_all".into(),
+                FacilityActionSpec {
+                    supply: 0,
+                    fight_visible: true,
+                    mass_recruit: false,
+                    shop_unit_level: 0,
+                    granted: 0,
+                    owed: 0,
+                    filter: None,
+                    effects: vec![Effect::StatModifiers(StatModifiersEffect {
+                        attack_range_add: Some(ScalarOrByLevel::Scalar(15.0)),
+                        ..StatModifiersEffect::default()
+                    })],
+                },
+            );
+        })
+        .tech(
+            "guardian",
+            "tech_default_main",
+            vec![Effect::StatModifiers(StatModifiersEffect {
+                damage_rate: Some(ScalarOrByLevel::Scalar(0.5)),
+                ..StatModifiersEffect::default()
+            })],
+        )
+        .tech(
+            "guardian",
+            "tech_extra_only",
+            vec![Effect::StatModifiers(StatModifiersEffect {
+                skill_scope: Some(EffectSkillScope::Extra),
+                damage_rate: Some(ScalarOrByLevel::Scalar(0.25)),
+                ..StatModifiersEffect::default()
+            })],
+        )
+        .equipment(
+            "equip_split_aura",
+            vec![
+                Effect::StatModifiers(StatModifiersEffect {
+                    damage_rate: Some(ScalarOrByLevel::Scalar(0.5)),
+                    ..StatModifiersEffect::default()
+                }),
+                Effect::StatModifiers(StatModifiersEffect {
+                    scope: ModifierScope::OtherAllies,
+                    skill_scope: Some(EffectSkillScope::AllSkills),
+                    damage_rate: Some(ScalarOrByLevel::Scalar(-0.25)),
+                    ..StatModifiersEffect::default()
+                }),
+            ],
+        );
+    draft.compile()
+}
+
+fn eval_extra_dmg_range(
+    base_main: i64,
+    main_stats: &Stats,
+    extra: &crate::rules::ExtraSkillConfig,
+) -> (i64, i64) {
+    let crate::rules::CompiledSlotKind::Extra(slot) = &extra.kind else {
+        panic!("expected extra slot");
+    };
+    let is_main = slot.policy.modifiers.group == mechcore_modpack::skills::ModifierGroup::Main;
+    let base_dmg = match slot.attack.base_damage {
+        0 => base_main / 2,
+        v => v,
+    };
+    let dmg = if is_main {
+        main_stats
+            .damage_from(base_dmg, UnitDomain::Ground)
+            .unwrap()
+    } else {
+        main_stats
+            .damage_with(base_dmg, &slot.skill_corrections, UnitDomain::Ground)
+            .unwrap()
+    };
+    #[allow(clippy::cast_possible_truncation)]
+    let range_space = (slot.attack.range * 1000.0) as i64;
+    let skill_entries = (!is_main).then_some(slot.skill_corrections.as_slice());
+    let range = main_stats
+        .extra_attack_range_q32(range_space, skill_entries)
+        .unwrap()
+        >> 32;
+    (dmg, range)
+}
+
+#[test]
+fn modifier_group_tech_scope_and_rate_of_main_apply_once() {
+    let sim = build_modifier_group_pack();
+    let unit = sim.config.units.get("guardian").unwrap();
+    let base_main = unit.attack.base_damage;
+    let (slots_bundle, tech_main, tech_extra) = (
+        sim.document
+            .ids
+            .technology_id("guardian", "slots_bundle")
+            .unwrap(),
+        sim.document
+            .ids
+            .technology_id("guardian", "tech_default_main")
+            .unwrap(),
+        sim.document
+            .ids
+            .technology_id("guardian", "tech_extra_only")
+            .unwrap(),
+    );
+    let techs = [slots_bundle, tech_main, tech_extra];
+    let mut draft = UnitLoadoutDraft::default();
+    sim.modifiers
+        .apply_technologies(&techs, "guardian", unit, 1, &mut draft)
+        .unwrap();
+    let mut extras = draft.extra_skills;
+    assert_eq!(extras.len(), 3);
+    sim.modifiers
+        .apply_extra_skill_modifiers(
+            "guardian",
+            unit,
+            1,
+            1,
+            &[],
+            None,
+            &[],
+            &[],
+            &techs,
+            &mut extras,
+        )
+        .unwrap();
+    let stats = Stats::corrected(unit, 1, &draft.corrections).unwrap();
+    assert_eq!(
+        eval_extra_dmg_range(base_main, &stats, &extras[0]).0,
+        (base_main / 2) * 3 / 2
+    );
+    assert_eq!(eval_extra_dmg_range(base_main, &stats, &extras[1]).0, 1250);
+    assert_eq!(eval_extra_dmg_range(base_main, &stats, &extras[2]).0, 1000);
+}
+
+#[test]
+fn modifier_group_routes_equipment_allied_aura_specialist_and_facility_uniformly() {
+    let sim = build_modifier_group_pack();
+    let unit = sim.config.units.get("guardian").unwrap();
+    let base_main = unit.attack.base_damage;
+    let slots_bundle = sim
+        .document
+        .ids
+        .technology_id("guardian", "slots_bundle")
+        .unwrap();
+    let (equip_id, spec_id, fac_id) = (
+        sim.document.ids.equipments["equip_split_aura"],
+        sim.document.ids.specialists["spec_default"],
+        sim.document.ids.facility_actions["fac_range_all"],
+    );
+    let side = [(1_usize, &[equip_id][..]), (1, &[equip_id][..])];
+    let mut draft = UnitLoadoutDraft::default();
+    sim.modifiers
+        .apply_technologies(&[slots_bundle], "guardian", unit, 1, &mut draft)
+        .unwrap();
+    sim.modifiers
+        .apply_equipments(&[equip_id], 1, unit, 1, &mut draft)
+        .unwrap();
+    sim.modifiers
+        .apply_related_equipments(
+            0,
+            &side,
+            &[equip_id],
+            1,
+            &mut draft.corrections,
+            &mut draft.experience_rate,
+        )
+        .unwrap();
+    sim.modifiers
+        .apply_specialists(&[spec_id], unit, 1, &mut draft)
+        .unwrap();
+    sim.modifiers
+        .apply_facility_actions(
+            &[fac_id],
+            unit,
+            1,
+            &mut draft.corrections,
+            &mut draft.experience_rate,
+        )
+        .unwrap();
+    let mut extras = draft.extra_skills;
+    sim.modifiers
+        .apply_extra_skill_modifiers(
+            "guardian",
+            unit,
+            1,
+            1,
+            &[equip_id],
+            Some((0, &side)),
+            &[fac_id],
+            &[spec_id],
+            &[],
+            &mut extras,
+        )
+        .unwrap();
+    let stats = Stats::corrected(unit, 1, &draft.corrections).unwrap();
+    // main_grp: (1 + 0.5 equip + 0.25 spec) * (1 - 0.25 allied aura) = 1.75 * 0.75 on base_main / 2 = 1640.
+    assert_eq!(
+        eval_extra_dmg_range(base_main, &stats, &extras[0]),
+        ((base_main / 2) * 7 / 4 * 3 / 4, 115)
+    );
+    // extra_grp: (1 + 0.5 equip) * (1 - 0.25 allied aura) = 1.5 * 0.75 on 1000 = 1125 (no spec).
+    assert_eq!(
+        eval_extra_dmg_range(base_main, &stats, &extras[1]),
+        (1125, 115)
+    );
+    // iso_grp: (1 - 0.25 allied aura) only on 1000 = 750; facility range +15m reaches isolated.
+    assert_eq!(
+        eval_extra_dmg_range(base_main, &stats, &extras[2]),
+        (750, 115)
+    );
+}

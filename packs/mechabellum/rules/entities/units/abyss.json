@@ -136,9 +136,6 @@
           }
         ]
       },
-      "policy": {
-        "modifiers": "isolated"
-      },
       "skill": {
         "targeting": {
           "targets": {
@@ -182,7 +179,8 @@
             }
           ]
         }
-      }
+      },
+      "modifier_group": "isolated"
     },
     "swarm_missiles": {
       "order": 20,

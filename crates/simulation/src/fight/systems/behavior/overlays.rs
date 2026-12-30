@@ -2,10 +2,7 @@
 //! helpers for [`BehaviorSystem`].
 
 use mechcore_mcfr::Visibility;
-use mechcore_modpack::{
-    BehaviorVisibility, CompiledBehaviorOverlay,
-    skills::{AttributeChannelScope, EquipmentModifierScope},
-};
+use mechcore_modpack::{BehaviorVisibility, CompiledBehaviorOverlay, skills::ModifierGroup};
 
 use crate::{
     Error, Result,
@@ -98,9 +95,7 @@ impl Simulation {
             return;
         };
         for extra in extras {
-            if extra.policy.modifiers.attributes != AttributeChannelScope::Own
-                || extra.policy.modifiers.equipment == EquipmentModifierScope::None
-            {
+            if extra.policy.modifiers.group != ModifierGroup::Extra {
                 continue;
             }
             if withdraw {

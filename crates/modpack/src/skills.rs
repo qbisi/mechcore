@@ -109,6 +109,10 @@ pub struct SkillSpec {
     pub impact: SkillImpact,
     #[serde(default, skip_serializing_if = "SkillEffects::is_empty")]
     pub effects: SkillEffects,
+    /// Optional per-cycle damage multiplier table indexed by the attacking
+    /// member's 0-based `attack_count` (clamped to the last entry).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub damage_multipliers: Vec<f64>,
 }
 
 impl SkillSpec {
@@ -285,12 +289,8 @@ pub enum SkillDelivery {
         projectile_strength: i32,
     },
     Instant,
-    Laser {
-        damage_multipliers: Vec<f64>,
-    },
+    Laser,
     ControlBeam {
-        warmup_attack_count: u32,
-        warmup_damage_multiplier: f64,
         keeps_buffs: Vec<String>,
     },
     Sweep {
@@ -825,19 +825,14 @@ pub enum ModifierPreset {
     Isolated,
 }
 
+/// Direct-attribute modifier group of a weapon slot, selected by each
+/// modifier effect's `skill_scope`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum AttributeChannelScope {
-    Main,
-    Own,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum EquipmentModifierScope {
+pub enum ModifierGroup {
     Main,
     Extra,
-    None,
+    Isolated,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -869,11 +864,7 @@ pub enum RangeChannelScope {
 #[serde(deny_unknown_fields)]
 pub struct ModifierPolicyPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub attributes: Option<AttributeChannelScope>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub equipment: Option<EquipmentModifierScope>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub energy_tower: Option<bool>,
+    pub group: Option<ModifierGroup>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skill_effects: Option<SkillEffectScope>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -895,9 +886,7 @@ pub enum ModifierPolicySpec {
 /// Fully expanded modifier-routing matrix for a slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResolvedModifierPolicy {
-    pub attributes: AttributeChannelScope,
-    pub equipment: EquipmentModifierScope,
-    pub energy_tower: bool,
+    pub group: ModifierGroup,
     pub skill_effects: SkillEffectScope,
     pub hit_callbacks: HitCallbackScope,
     pub range_channel: RangeChannelScope,
@@ -909,45 +898,35 @@ impl ResolvedModifierPolicy {
     pub const fn from_preset(preset: ModifierPreset) -> Self {
         match preset {
             ModifierPreset::Main => Self {
-                attributes: AttributeChannelScope::Main,
-                equipment: EquipmentModifierScope::Main,
-                energy_tower: true,
+                group: ModifierGroup::Main,
                 skill_effects: SkillEffectScope::Main,
                 hit_callbacks: HitCallbackScope::Main,
                 range_channel: RangeChannelScope::Main,
                 invert_air: true,
             },
             ModifierPreset::MainCorrected => Self {
-                attributes: AttributeChannelScope::Main,
-                equipment: EquipmentModifierScope::Main,
-                energy_tower: true,
+                group: ModifierGroup::Main,
                 skill_effects: SkillEffectScope::Main,
                 hit_callbacks: HitCallbackScope::CorrectedMain,
                 range_channel: RangeChannelScope::Main,
                 invert_air: true,
             },
             ModifierPreset::MainCorrectedShared => Self {
-                attributes: AttributeChannelScope::Main,
-                equipment: EquipmentModifierScope::Main,
-                energy_tower: true,
+                group: ModifierGroup::Main,
                 skill_effects: SkillEffectScope::MainAndExtra,
                 hit_callbacks: HitCallbackScope::CorrectedMain,
                 range_channel: RangeChannelScope::Main,
                 invert_air: true,
             },
             ModifierPreset::Extra => Self {
-                attributes: AttributeChannelScope::Own,
-                equipment: EquipmentModifierScope::Extra,
-                energy_tower: true,
+                group: ModifierGroup::Extra,
                 skill_effects: SkillEffectScope::Extra,
                 hit_callbacks: HitCallbackScope::Extra,
                 range_channel: RangeChannelScope::Extra,
                 invert_air: true,
             },
             ModifierPreset::Isolated => Self {
-                attributes: AttributeChannelScope::Own,
-                equipment: EquipmentModifierScope::None,
-                energy_tower: true,
+                group: ModifierGroup::Isolated,
                 skill_effects: SkillEffectScope::Extra,
                 hit_callbacks: HitCallbackScope::Extra,
                 range_channel: RangeChannelScope::Extra,
@@ -959,17 +938,9 @@ impl ResolvedModifierPolicy {
     #[must_use]
     pub const fn apply_patch(self, patch: ModifierPolicyPatch) -> Self {
         Self {
-            attributes: match patch.attributes {
+            group: match patch.group {
                 Some(v) => v,
-                None => self.attributes,
-            },
-            equipment: match patch.equipment {
-                Some(v) => v,
-                None => self.equipment,
-            },
-            energy_tower: match patch.energy_tower {
-                Some(v) => v,
-                None => self.energy_tower,
+                None => self.group,
             },
             skill_effects: match patch.skill_effects {
                 Some(v) => v,
@@ -1043,6 +1014,10 @@ pub struct SkillSlotSpec {
     pub group: Option<GroupPolicySpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overrides: Option<SlotOverrides>,
+    /// Direct-attribute modifier group override (`main`, `extra`, or `isolated`).
+    /// Defaults to `main` for primary / `join_group` slots and `extra` for other slots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modifier_group: Option<ModifierGroup>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policy: Option<SlotPolicySpec>,
     /// Inline skill specification; required unless `scheduling` is `join_group`,
@@ -1086,7 +1061,7 @@ impl SkillSlotSpec {
         })
     }
 
-    /// Resolves `policy` with role/scheduling defaults applied.
+    /// Resolves `policy` and `modifier_group` with role/scheduling defaults applied.
     #[must_use]
     pub fn effective_policy(&self) -> ResolvedSlotPolicy {
         let default_preset = if self.role() == SkillSlotRole::Main || self.joins_main_group() {
@@ -1094,22 +1069,23 @@ impl SkillSlotSpec {
         } else {
             ModifierPreset::Extra
         };
-        let Some(policy) = &self.policy else {
-            return ResolvedSlotPolicy {
-                modifiers: ResolvedModifierPolicy::from_preset(default_preset),
-                range_source: RangeSource::Own,
-            };
-        };
-        let modifiers = match policy.modifiers {
+        let mut modifiers = match self.policy.as_ref().and_then(|p| p.modifiers) {
             None => ResolvedModifierPolicy::from_preset(default_preset),
             Some(ModifierPolicySpec::Preset(preset)) => ResolvedModifierPolicy::from_preset(preset),
             Some(ModifierPolicySpec::Explicit(patch)) => {
                 ResolvedModifierPolicy::from_preset(default_preset).apply_patch(patch)
             }
         };
+        if let Some(group) = self.modifier_group {
+            modifiers.group = group;
+        }
         ResolvedSlotPolicy {
             modifiers,
-            range_source: policy.range_source.unwrap_or(RangeSource::Own),
+            range_source: self
+                .policy
+                .as_ref()
+                .and_then(|p| p.range_source)
+                .unwrap_or(RangeSource::Own),
         }
     }
 }
@@ -1354,6 +1330,10 @@ fn validate_skill_spec(ctx: &str, skill: &SkillSpec, rules: &PackRules) -> Resul
         return Err(format!("{ctx}: `cadence.timing.interval` must be > 0"));
     }
 
+    for &m in &skill.damage_multipliers {
+        check_pos(m, ctx, "damage_multipliers[]")?;
+    }
+
     match &skill.delivery {
         SkillDelivery::Projectile {
             count,
@@ -1389,34 +1369,17 @@ fn validate_skill_spec(ctx: &str, skill: &SkillSpec, rules: &PackRules) -> Resul
             }
         }
         SkillDelivery::Instant => {}
-        SkillDelivery::Laser { damage_multipliers } => {
-            if damage_multipliers.is_empty() {
+        SkillDelivery::Laser => {
+            if skill.damage_multipliers.is_empty() {
                 return Err(format!(
-                    "{ctx}: `delivery.damage_multipliers` must not be empty"
+                    "{ctx}: `laser` delivery requires non-empty `damage_multipliers`"
                 ));
-            }
-            for &m in damage_multipliers {
-                check_pos(m, ctx, "delivery.damage_multipliers[]")?;
             }
             if skill.damage_effect().is_none() {
                 return Err(format!("{ctx}: `laser` delivery requires `on_hit` damage"));
             }
         }
-        SkillDelivery::ControlBeam {
-            warmup_attack_count,
-            warmup_damage_multiplier,
-            keeps_buffs,
-        } => {
-            if *warmup_attack_count == 0 {
-                return Err(format!(
-                    "{ctx}: `delivery.warmup_attack_count` must be >= 1"
-                ));
-            }
-            check_pos(
-                *warmup_damage_multiplier,
-                ctx,
-                "delivery.warmup_damage_multiplier",
-            )?;
+        SkillDelivery::ControlBeam { keeps_buffs } => {
             for buff_slug in keeps_buffs {
                 if !is_valid_skill_slug(buff_slug) {
                     return Err(format!(

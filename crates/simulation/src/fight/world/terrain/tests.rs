@@ -369,8 +369,8 @@ fn extra_skill_projectile_impact_preserves_multi_round_oil() {
 #[test]
 fn extra_skill_slot_refuses_unsupported_modifier_policies() {
     use mechcore_modpack::skills::{
-        AttributeChannelScope, ModifierPolicyPatch, ModifierPolicySpec, ModifierPreset,
-        RangeChannelScope, RangeSource, SlotPolicySpec, SlotScheduling,
+        ModifierGroup, ModifierPolicyPatch, ModifierPolicySpec, ModifierPreset, RangeChannelScope,
+        RangeSource, SlotPolicySpec, SlotScheduling,
     };
     let sim = field();
     let mut slot = sim.document.rules.units["probe"].skill_slots["main"].clone();
@@ -400,7 +400,7 @@ fn extra_skill_slot_refuses_unsupported_modifier_policies() {
         },
         SlotPolicySpec {
             modifiers: Some(ModifierPolicySpec::Explicit(ModifierPolicyPatch {
-                attributes: Some(AttributeChannelScope::Main),
+                group: Some(ModifierGroup::Main),
                 ..Default::default()
             })),
             range_source: None,

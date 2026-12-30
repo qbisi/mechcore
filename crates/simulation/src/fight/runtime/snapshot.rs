@@ -107,9 +107,7 @@ impl Simulation {
                 main.saturating_add(math::space_to_q32(addend))
             }
             SkillSlot::Extra(idx) => {
-                use mechcore_modpack::skills::{
-                    AttributeChannelScope, RangeChannelScope, RangeSource,
-                };
+                use mechcore_modpack::skills::{ModifierGroup, RangeChannelScope, RangeSource};
                 let actor = &self.actors[&id];
                 let extra = &self.extra_skills[&id][idx];
                 match extra.policy.range_source {
@@ -128,8 +126,7 @@ impl Simulation {
                         {
                             math::space_to_q32(extra.attack.range())
                         } else {
-                            let own = (extra.policy.modifiers.attributes
-                                == AttributeChannelScope::Own)
+                            let own = (extra.policy.modifiers.group != ModifierGroup::Main)
                                 .then_some(extra.skill_corrections.as_slice());
                             actor
                                 .stats
@@ -151,30 +148,35 @@ impl Simulation {
         let damage = match skill_ref.slot {
             SkillSlot::Main => match &actor.rules.attack.path {
                 // Laser snapshots always report ramp step 0 damage.
-                crate::rules::AttackPath::Laser { .. } => {
-                    actor.stats.laser_normal_damage(&actor.rules, 0)
-                }
-                _ => actor.stats.normal_damage(&actor.rules),
+                crate::rules::AttackPath::Laser => actor.stats.laser_normal_damage(&actor.rules, 0),
+                _ => super::damage::apply_damage_multiplier(
+                    actor.stats.normal_damage(&actor.rules),
+                    &actor.rules.attack.damage_multipliers,
+                    0,
+                ),
             },
             SkillSlot::Extra(idx) => {
                 let extra = &self.extra_skills[&actor.placement.unit_id][idx];
                 match (&extra.attack.path, &extra.damage_amount) {
                     (
-                        crate::rules::AttackPath::Laser { damage_multipliers },
+                        crate::rules::AttackPath::Laser,
                         Some(mechcore_modpack::skills::DamageAmount::RateOfMain { rate }),
                     ) => self
                         .skill_damage_stats(skill_ref, 0)
                         .expect("the layout verified the extra damage corrections")
                         .ramped_laser_damage(
                             actor.rules.attack.base_damage,
-                            damage_multipliers,
+                            &extra.attack.damage_multipliers,
                             (*rate, 0),
                             UnitDomain::Ground,
                             true,
                         ),
-                    _ => self
-                        .extra_skill_damage(actor, idx, skill_ref, 0, None)
-                        .expect("the layout verified the extra damage corrections"),
+                    _ => super::damage::apply_damage_multiplier(
+                        self.extra_skill_damage(actor, idx, skill_ref, 0, None)
+                            .expect("the layout verified the extra damage corrections"),
+                        &extra.attack.damage_multipliers,
+                        0,
+                    ),
                 }
             }
         };

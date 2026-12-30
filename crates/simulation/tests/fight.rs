@@ -82,10 +82,9 @@ fn catalog() -> &'static SimulationCatalog {
                 main.cadence.timing.attack_point = 0.2;
                 main.cadence.timing.cooling = 0.1;
                 main.delivery = SkillDelivery::ControlBeam {
-                    warmup_attack_count: 2,
-                    warmup_damage_multiplier: 0.001,
                     keeps_buffs: Vec::new(),
                 };
+                main.damage_multipliers = vec![0.001, 0.001, 0.001, 1.0];
                 rules.units.insert("beam_controller".to_owned(), beam);
 
                 for (slug, json) in [

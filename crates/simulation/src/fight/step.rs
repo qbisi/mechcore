@@ -74,8 +74,8 @@ impl Simulation {
                 let extra_intervals: Vec<u64> = extras
                     .iter()
                     .map(|extra| {
-                        let own = (extra.policy.modifiers.attributes
-                            == mechcore_modpack::skills::AttributeChannelScope::Own)
+                        let own = (extra.policy.modifiers.group
+                            != mechcore_modpack::skills::ModifierGroup::Main)
                             .then_some(extra.skill_corrections.as_slice());
                         let interval_q32 = actor
                             .stats

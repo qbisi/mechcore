@@ -204,6 +204,7 @@ fn projectile_splash_emits_one_damage_event_per_actual_target() {
         owner: ProjectileOwner::Actor {
             owner: FightActorRef::Unit(1),
             skill_slot: 0,
+            attack_index: 0,
         },
         interceptible: false,
         target_kind: ObjectKind::Unit,
@@ -299,6 +300,7 @@ fn dual_domain_projectile_splash_uses_the_main_targets_domain() {
         owner: ProjectileOwner::Actor {
             owner: FightActorRef::Unit(1),
             skill_slot: 0,
+            attack_index: 0,
         },
         interceptible: false,
         target_kind: ObjectKind::Unit,
@@ -357,6 +359,7 @@ fn projectile_drain_does_not_late_teardown_the_defeated_teams_buildings() {
         owner: ProjectileOwner::Actor {
             owner: FightActorRef::Unit(1),
             skill_slot: 0,
+            attack_index: 0,
         },
         interceptible: false,
         target_kind: ObjectKind::Unit,
@@ -426,6 +429,7 @@ fn projectile_splash_takes_a_building_beside_its_target() {
         owner: ProjectileOwner::Actor {
             owner: FightActorRef::Unit(1),
             skill_slot: 0,
+            attack_index: 0,
         },
         interceptible: false,
         target_kind: ObjectKind::Unit,
@@ -550,6 +554,7 @@ fn forced_exit_clears_the_projectile_container() {
         owner: ProjectileOwner::Actor {
             owner: FightActorRef::Unit(1),
             skill_slot: 0,
+            attack_index: 0,
         },
         interceptible: false,
         target_kind: ObjectKind::Unit,

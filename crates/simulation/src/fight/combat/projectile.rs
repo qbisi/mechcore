@@ -11,6 +11,8 @@ pub(in crate::fight) enum ProjectileOwner {
     Actor {
         owner: FightActorRef,
         skill_slot: u16,
+        /// Captured 0-based `attack_count` from blow commit for `damage_multipliers`.
+        attack_index: usize,
     },
     Missile(MissilePayload),
 }
@@ -155,7 +157,9 @@ impl Simulation {
                 continue;
             }
             match &projectile.owner {
-                ProjectileOwner::Actor { owner, skill_slot } => {
+                ProjectileOwner::Actor {
+                    owner, skill_slot, ..
+                } => {
                     let source = self
                         .skill_attacker(self.skill_at_slot(*owner, usize::from(*skill_slot)))
                         .ok_or_else(|| Error::new("projectile data source is absent"))?;
@@ -295,7 +299,10 @@ impl Simulation {
         if !self.shields.has_battle_shields() {
             return Ok(false);
         }
-        if let ProjectileOwner::Actor { owner, skill_slot } = projectile.owner {
+        if let ProjectileOwner::Actor {
+            owner, skill_slot, ..
+        } = projectile.owner
+        {
             let skill_ref = self.skill_at_slot(owner, usize::from(skill_slot));
             if self
                 .skill_attacker(skill_ref)
@@ -319,7 +326,7 @@ impl Simulation {
 
     /// Absorbs `projectile` on its arrival tick if the impact would resolve and
     /// its position lies inside a non-spawn active enemy shield.
-    fn try_absorb_projectile_on_arrival(
+    pub(in crate::fight) fn try_absorb_projectile_on_arrival(
         &mut self,
         projectile: &Projectile,
         distance_q32: i64,
@@ -329,7 +336,9 @@ impl Simulation {
             return Ok(false);
         }
         let (splash_radius, simulated) = match &projectile.owner {
-            ProjectileOwner::Actor { owner, skill_slot } => {
+            ProjectileOwner::Actor {
+                owner, skill_slot, ..
+            } => {
                 let skill_ref = self.skill_at_slot(*owner, usize::from(*skill_slot));
                 let Some(attacker) = self.skill_attacker(skill_ref) else {
                     return Ok(false);
@@ -425,7 +434,11 @@ impl Simulation {
             .expect("matched active shield exists")
             .surface_point(inside_pos, outside_pos);
         let (struck, removed_source, removed_source_team) = match &projectile.owner {
-            ProjectileOwner::Actor { owner, skill_slot } => {
+            ProjectileOwner::Actor {
+                owner,
+                skill_slot,
+                attack_index,
+            } => {
                 let (held_by, slot_offset) = self.skills(*owner).at_slot(usize::from(*skill_slot));
                 let skill_ref = SkillRef {
                     owner: *owner,
@@ -436,8 +449,12 @@ impl Simulation {
                     .map_or((0, false), |attacker| {
                         (attacker.splash_radius, attacker.attack.crosses_shields)
                     });
-                let amount =
-                    self.skill_damage_against_slot(skill_ref, slot_offset, self.domain_of(aimed))?;
+                let amount = self.skill_damage_against_slot_blow(
+                    skill_ref,
+                    slot_offset,
+                    self.domain_of(aimed),
+                    *attack_index,
+                )?;
                 let source_team = self
                     .fight_actor(*owner)
                     .filter(|view| view.alive)
@@ -453,6 +470,7 @@ impl Simulation {
                     skill_damage: Some(super::damage::SkillDamage::Skill {
                         skill_ref,
                         slot_offset,
+                        attack_index: *attack_index,
                     }),
                     shield: self.projectile_impact_shield(*owner, splash_radius, shield_id),
                     ..DamageHit::of_projectile(projectile, aimed, amount, projectile.target_reach)
@@ -551,12 +569,17 @@ impl Simulation {
             FightActorRef::Unit(projectile.target)
         };
         let (struck, source, source_team) = match &projectile.owner {
-            ProjectileOwner::Actor { owner, skill_slot } => {
+            ProjectileOwner::Actor {
+                owner,
+                skill_slot,
+                attack_index,
+            } => {
                 let skill_ref = self.skill_at_slot(*owner, usize::from(*skill_slot));
                 let struck = self.actor_hit(
                     projectile,
                     skill_ref,
                     *skill_slot,
+                    *attack_index,
                     aimed,
                     projectile.target_reach,
                     events,
@@ -675,11 +698,13 @@ impl Simulation {
     }
 
     /// Resolves a unit projectile impact through the single damage pipeline.
+    #[allow(clippy::too_many_arguments)]
     fn actor_hit(
         &mut self,
         projectile: &Projectile,
         skill_ref: SkillRef,
         skill_slot: u16,
+        attack_index: usize,
         aimed: FightActorRef,
         reach: Reach,
         events: &mut Vec<Event>,
@@ -691,8 +716,12 @@ impl Simulation {
         let (_, slot_offset) = self
             .skills(skill_ref.owner)
             .at_slot(usize::from(skill_slot));
-        let amount =
-            self.skill_damage_against_slot(skill_ref, slot_offset, self.domain_of(aimed))?;
+        let amount = self.skill_damage_against_slot_blow(
+            skill_ref,
+            slot_offset,
+            self.domain_of(aimed),
+            attack_index,
+        )?;
         let simulated = self.skill_attacker(skill_ref).is_some_and(|attacker| {
             matches!(
                 attacker.attack.path,
@@ -744,6 +773,7 @@ impl Simulation {
                 skill_damage: Some(super::damage::SkillDamage::Skill {
                     skill_ref,
                     slot_offset,
+                    attack_index,
                 }),
                 shield,
                 ..DamageHit::of_projectile(projectile, aimed, amount, reach)

@@ -40,6 +40,7 @@ fn base_instant_skill(damage: i64) -> SkillSpec {
                 ignites_oil: false,
             })],
         },
+        damage_multipliers: Vec::new(),
     }
 }
 
@@ -69,6 +70,7 @@ fn sample_slot(
         },
         group: None,
         overrides: None,
+        modifier_group: None,
         policy: None,
         skill,
     }
@@ -527,16 +529,21 @@ fn expands_slot_policy_presets_and_sparse_patches() {
     );
     patched.policy = Some(SlotPolicySpec {
         modifiers: Some(ModifierPolicySpec::Explicit(ModifierPolicyPatch {
-            equipment: Some(EquipmentModifierScope::None),
+            group: Some(ModifierGroup::Isolated),
             invert_air: Some(false),
             ..ModifierPolicyPatch::default()
         })),
         ..SlotPolicySpec::default()
     });
     let eff = patched.effective_policy();
-    assert_eq!(eff.modifiers.attributes, AttributeChannelScope::Own);
-    assert_eq!(eff.modifiers.equipment, EquipmentModifierScope::None);
+    assert_eq!(eff.modifiers.group, ModifierGroup::Isolated);
     assert!(!eff.modifiers.invert_air);
+
+    // Explicit `modifier_group` overrides preset/default without changing hit_callbacks or skill_effects.
+    patched.modifier_group = Some(ModifierGroup::Main);
+    let eff2 = patched.effective_policy();
+    assert_eq!(eff2.modifiers.group, ModifierGroup::Main);
+    assert!(!eff2.modifiers.invert_air);
 
     let corrected = ResolvedModifierPolicy::from_preset(ModifierPreset::MainCorrected);
     assert_eq!(

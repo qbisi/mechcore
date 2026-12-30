@@ -228,7 +228,13 @@ impl Simulation {
             attacker.attack.crosses_shields,
             attacker.targets,
         );
-        let amount = self.skill_damage_against(skill_ref, self.domain_of(target))?;
+        let attack_index = usize::try_from(self.skill(skill_ref).attack_count.max(0)).unwrap_or(0);
+        let amount = self.skill_damage_against_slot_blow(
+            skill_ref,
+            0,
+            self.domain_of(target),
+            attack_index,
+        )?;
         let skill_slot = u16::try_from(self.skill_slot(skill_ref))
             .map_err(|_| Error::new("a skill slot is outside u16"))?;
         let (owner_ref, team, x_q32, y_q32, z_q32) = {
@@ -262,6 +268,7 @@ impl Simulation {
             skill_damage: Some(SkillDamage::Skill {
                 skill_ref,
                 slot_offset: 0,
+                attack_index,
             }),
             kind: HitKind::Primary,
             shield: None,

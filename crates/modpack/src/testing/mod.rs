@@ -1239,6 +1239,7 @@ fn default_main_slot(
         },
         group: None,
         overrides: None,
+        modifier_group: None,
         policy: None,
         skill: Some(SkillSpec {
             targeting: SkillTargeting {
@@ -1291,6 +1292,7 @@ fn default_main_slot(
                     ignites_oil: false,
                 })],
             },
+            damage_multipliers: Vec::new(),
         }),
     }
 }
