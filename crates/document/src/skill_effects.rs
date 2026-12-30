@@ -276,29 +276,271 @@ pub fn skill_ticks(seconds_raw: i64) -> Result<i64, String> {
         .map_err(|_| format!("a battle skill time of {seconds_raw} is not a tick count"))
 }
 
+/// Sub-effect vertical delivery mode for battle-skill scheduling.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SkillDelivery {
+    /// Sub-effects resolve immediately after activation with no vertical fall.
+    Instant,
+    /// Sub-effects descend vertically from `move_speed_q32 * min(start, move_time)`
+    /// above target height by `move_speed_q32 * LOGIC_DELTA_RAW` per tick.
+    Falling {
+        move_time_q32: i64,
+        move_speed_q32: i64,
+    },
+}
+
+impl SkillDelivery {
+    /// Classifies `(move_time_q32, move_speed_q32)` into [`Self::Falling`]
+    /// when both are strictly positive, or [`Self::Instant`] when either is zero.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if either motion parameter is negative.
+    pub fn from_motion(move_time_q32: i64, move_speed_q32: i64) -> Result<Self, String> {
+        if move_time_q32 < 0 || move_speed_q32 < 0 {
+            return Err(format!(
+                "battle skill motion parameters must be non-negative (move_time={move_time_q32}, move_speed={move_speed_q32})"
+            ));
+        }
+        if move_time_q32 > 0 && move_speed_q32 > 0 {
+            Ok(Self::Falling {
+                move_time_q32,
+                move_speed_q32,
+            })
+        } else {
+            Ok(Self::Instant)
+        }
+    }
+}
+
+/// Deterministic tick schedule for one battle-skill sub-effect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScheduledSubEffect {
+    /// 1-based logic tick on which this sub-effect becomes active.
+    pub activate_on: u64,
+    /// 1-based logic tick on which this sub-effect first moves (or resolves for `Instant`).
+    pub first_move_on: u64,
+    /// Expected unobstructed 1-based landing tick.
+    pub lands_on: u64,
+    /// Offset in ticks relative to sub-effect 0.
+    pub later_ticks: u64,
+}
+
+/// Shared multi-hit battle-skill timing schedule consumed by both document
+/// expansion and combat simulation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PowerSchedule {
+    pub delivery: SkillDelivery,
+    pub start_height_q32: i64,
+    pub fall_step_q32: i64,
+    pub first_move_on: u64,
+    pub first_lands_on: u64,
+    pub sub_effects: Vec<ScheduledSubEffect>,
+}
+
+fn checked_q32_mul_nonneg(left: i64, right: i64) -> Result<i64, String> {
+    if left < 0 || right < 0 {
+        return Err("negative operand in battle skill timing".to_owned());
+    }
+    let product = (i128::from(left) * i128::from(right)) >> 32;
+    i64::try_from(product).map_err(|_| "battle skill vertical motion overflow".to_owned())
+}
+
+fn checked_nonneg_skill_ticks(seconds_raw: i64, label: &str) -> Result<i64, String> {
+    if seconds_raw < 0 {
+        return Err(format!("battle skill {label} must be non-negative"));
+    }
+    let ticks = skill_ticks(seconds_raw)?;
+    if ticks > i64::from(i32::MAX) {
+        return Err(format!(
+            "battle skill {label} ({ticks} ticks) exceeds supported duration limit"
+        ));
+    }
+    Ok(ticks)
+}
+
+/// Computes the deterministic multi-hit schedule shared between document
+/// `expanded` projection and simulation `PowerSystem`.
+///
+/// Dispatches by delivery mode:
+/// - [`SkillDelivery::Falling`] preserves native separate quantization before
+///   wait subtraction, first-interval offset, and vertical descent parameters.
+/// - [`SkillDelivery::Instant`] schedules sub-effects at the declared quantized
+///   `interval_time` with a minimum 1-tick gap between consecutive activations.
+///
+/// # Errors
+///
+/// Returns an error if any timing/motion parameter is negative, if a falling
+/// power's per-tick descent step quantizes to zero, or if any tick/height
+/// calculation overflows supported bounds (`u32::MAX` ticks / `i64` Q32.32 height).
+#[allow(clippy::too_many_lines)]
+pub fn skill_schedule_power(
+    start_time: i64,
+    move_time: i64,
+    move_speed: i64,
+    interval_time: i64,
+    count: u32,
+) -> Result<PowerSchedule, String> {
+    let delivery = SkillDelivery::from_motion(move_time, move_speed)?;
+    let start = checked_nonneg_skill_ticks(start_time, "start_time")?;
+    let interval = checked_nonneg_skill_ticks(interval_time, "interval_time")?;
+    let count_clamped = count.max(1);
+    let count_usize = usize::try_from(count_clamped)
+        .map_err(|_| "battle skill sub-effect count exceeds usize".to_owned())?;
+
+    match delivery {
+        SkillDelivery::Falling {
+            move_time_q32,
+            move_speed_q32,
+        } => {
+            let move_ticks = checked_nonneg_skill_ticks(move_time_q32, "move_time")?;
+            let prepare = start
+                .checked_sub(move_ticks)
+                .ok_or_else(|| "battle skill prepare tick overflow".to_owned())?
+                .max(1);
+            let first_activate = u64::try_from(
+                prepare
+                    .checked_add(1)
+                    .ok_or_else(|| "battle skill activation tick overflow".to_owned())?,
+            )
+            .map_err(|_| "a battle skill activates before the fight begins".to_owned())?;
+            let first_move_on = first_activate
+                .checked_add(1)
+                .ok_or_else(|| "battle skill move tick overflow".to_owned())?;
+            let start_height_q32 =
+                checked_q32_mul_nonneg(move_speed_q32, start_time.min(move_time_q32))?;
+            let fall_step_q32 = checked_q32_mul_nonneg(move_speed_q32, LOGIC_DELTA_RAW)?;
+            if fall_step_q32 <= 0 {
+                return Err("battle skill fall step quantizes to zero".to_owned());
+            }
+            let falls: u64 = if start_height_q32 == 0 {
+                1
+            } else {
+                let h = u128::from(start_height_q32.unsigned_abs());
+                let s = u128::from(fall_step_q32.unsigned_abs());
+                let steps = ((h - 1) / s) + 1;
+                u64::try_from(steps)
+                    .map_err(|_| "battle skill fall tick count overflow".to_owned())?
+            };
+            let first_lands_on = first_activate
+                .checked_add(falls)
+                .ok_or_else(|| "battle skill landing tick overflow".to_owned())?;
+            if first_lands_on > u64::from(u32::MAX) {
+                return Err("battle skill landing tick exceeds u32".to_owned());
+            }
+            let entered = skill_ticks(
+                start_time
+                    .checked_sub(move_time_q32)
+                    .ok_or_else(|| "battle skill entry time overflow".to_owned())?,
+            )?;
+            let mut update = 0_i64;
+            let mut sub_effects = Vec::with_capacity(count_usize);
+            for activated in 0..i64::from(count_clamped) {
+                let target = interval
+                    .checked_mul(activated)
+                    .and_then(|v| start.checked_add(v))
+                    .and_then(|v| v.checked_sub(move_ticks))
+                    .and_then(|v| v.checked_sub(entered))
+                    .ok_or_else(|| "battle skill schedule tick overflow".to_owned())?;
+                update = update
+                    .checked_add(1)
+                    .ok_or_else(|| "battle skill schedule tick overflow".to_owned())?
+                    .max(target);
+                let later = u64::try_from(update - 1)
+                    .map_err(|_| "a sub-effect is activated before the first".to_owned())?;
+                let activate_on = first_activate
+                    .checked_add(later)
+                    .ok_or_else(|| "battle skill activation tick overflow".to_owned())?;
+                let move_on = first_move_on
+                    .checked_add(later)
+                    .ok_or_else(|| "battle skill move tick overflow".to_owned())?;
+                let lands_on = first_lands_on
+                    .checked_add(later)
+                    .ok_or_else(|| "battle skill landing tick overflow".to_owned())?;
+                if lands_on > u64::from(u32::MAX) {
+                    return Err("battle skill landing tick exceeds u32".to_owned());
+                }
+                sub_effects.push(ScheduledSubEffect {
+                    activate_on,
+                    first_move_on: move_on,
+                    lands_on,
+                    later_ticks: later,
+                });
+            }
+            Ok(PowerSchedule {
+                delivery,
+                start_height_q32,
+                fall_step_q32,
+                first_move_on,
+                first_lands_on,
+                sub_effects,
+            })
+        }
+        SkillDelivery::Instant => {
+            let prepare = start.max(1);
+            let first_activate = u64::try_from(
+                prepare
+                    .checked_add(1)
+                    .ok_or_else(|| "battle skill activation tick overflow".to_owned())?,
+            )
+            .map_err(|_| "a battle skill activates before the fight begins".to_owned())?;
+            let first_move_on = first_activate
+                .checked_add(1)
+                .ok_or_else(|| "battle skill move tick overflow".to_owned())?;
+            let first_lands_on = first_move_on;
+            let step_ticks = u64::try_from(interval.max(1))
+                .map_err(|_| "battle skill interval must be non-negative".to_owned())?;
+            let mut sub_effects = Vec::with_capacity(count_usize);
+            for index in 0..u64::from(count_clamped) {
+                let later = step_ticks
+                    .checked_mul(index)
+                    .ok_or_else(|| "battle skill schedule tick overflow".to_owned())?;
+                let activate_on = first_activate
+                    .checked_add(later)
+                    .ok_or_else(|| "battle skill activation tick overflow".to_owned())?;
+                let move_on = first_move_on
+                    .checked_add(later)
+                    .ok_or_else(|| "battle skill move tick overflow".to_owned())?;
+                let lands_on = first_lands_on
+                    .checked_add(later)
+                    .ok_or_else(|| "battle skill landing tick overflow".to_owned())?;
+                if lands_on > u64::from(u32::MAX) {
+                    return Err("battle skill landing tick exceeds u32".to_owned());
+                }
+                sub_effects.push(ScheduledSubEffect {
+                    activate_on,
+                    first_move_on: move_on,
+                    lands_on,
+                    later_ticks: later,
+                });
+            }
+            Ok(PowerSchedule {
+                delivery,
+                start_height_q32: 0,
+                fall_step_q32: 0,
+                first_move_on,
+                first_lands_on,
+                sub_effects,
+            })
+        }
+    }
+}
+
 /// Returns the tick on which the first sub-effect of a `CSRC_Common` skill lands.
 ///
 /// # Errors
 ///
-/// Returns an error if timing arithmetic overflows or lands before tick 1.
+/// Returns an error if timing arithmetic overflows, fall step quantizes to zero,
+/// or timing parameters are invalid.
 pub fn skill_lands_on(start_raw: i64, move_time_raw: i64, speed_raw: i64) -> Result<u64, String> {
-    let prepare = (skill_ticks(start_raw)? - skill_ticks(move_time_raw)?).max(1);
-    let falls = if speed_raw == 0 {
-        1
-    } else {
-        let height = q32_mul(speed_raw, start_raw.min(move_time_raw));
-        let step = q32_mul(speed_raw, LOGIC_DELTA_RAW);
-        (height + step - 1) / step
-    };
-    u64::try_from(prepare + 1 + falls)
-        .map_err(|_| String::from("a battle skill lands before the fight begins"))
+    Ok(skill_schedule_power(start_raw, move_time_raw, speed_raw, 0, 1)?.first_lands_on)
 }
 
 /// Returns `(lands_on, later_ticks)` for every sub-effect of a skill row.
 ///
 /// # Errors
 ///
-/// Returns an error when landing ticks are invalid or negative.
+/// Returns an error when landing ticks are invalid, overflow, or fall step is zero.
 pub fn skill_schedule_landings(
     start_time: i64,
     move_time: i64,
@@ -306,26 +548,13 @@ pub fn skill_schedule_landings(
     interval_time: i64,
     count: u32,
 ) -> Result<Vec<(u64, u64)>, String> {
-    let first_lands = skill_lands_on(start_time, move_time, move_speed)?;
-    let (start, interval, move_ticks) = (
-        skill_ticks(start_time)?,
-        skill_ticks(interval_time)?,
-        skill_ticks(move_time)?,
-    );
-    let entered = skill_ticks(start_time.saturating_sub(move_time))?;
-    let mut update = 0_i64;
-    let mut landings = Vec::with_capacity(usize::try_from(count.max(1)).unwrap_or(1));
-    for activated in 0..i64::from(count.max(1)) {
-        update = if move_time == 0 {
-            update + 1
-        } else {
-            (update + 1).max(start + interval * activated - move_ticks - entered)
-        };
-        let later = u64::try_from(update - 1)
-            .map_err(|_| String::from("a sub-effect is activated before the first"))?;
-        landings.push((first_lands + later, later));
-    }
-    Ok(landings)
+    Ok(
+        skill_schedule_power(start_time, move_time, move_speed, interval_time, count)?
+            .sub_effects
+            .into_iter()
+            .map(|sub| (sub.lands_on, sub.later_ticks))
+            .collect(),
+    )
 }
 
 fn round_to_int(value: i64) -> i64 {
@@ -722,6 +951,86 @@ mod tests {
         let total: u32 = mask.iter().map(|col| col.count_ones()).sum();
         assert_eq!(total, 112);
         assert_eq!(rotate_oil_grid_rows(&mask), mask);
+    }
+
+    #[test]
+    fn power_schedule_matches_falling_instant_short_wait_and_fractional_cases() {
+        let sec = |v: f64| decimal_to_q32_trunc(v).unwrap();
+        let ticks = |start: f64,
+                     move_time: f64,
+                     speed: f64,
+                     interval: f64,
+                     count: u32|
+         -> Vec<u64> {
+            skill_schedule_landings(sec(start), sec(move_time), sec(speed), sec(interval), count)
+                .unwrap()
+                .into_iter()
+                .map(|(tick, _)| tick)
+                .collect()
+        };
+
+        // Native falling schedules (exact first-interval & quantization semantics).
+        assert_eq!(&ticks(3.0, 1.0, 200.0, 0.3, 60)[..4], [62, 67, 73, 79]);
+        assert_eq!(&ticks(3.0, 0.1, 10000.0, 0.4, 30)[..3], [62, 69, 77]);
+        let orbital = ticks(3.0, 4.5, 650.0, 1.0, 15);
+        assert_eq!(&orbital[..3], [63, 83, 103]);
+        assert_eq!(orbital[14], 343);
+        assert_eq!(ticks(3.0, 4.5, 650.0, 0.2, 7), [63, 67, 71, 75, 79, 83, 87]);
+        assert_eq!(ticks(3.0, 2.0, 1000.0, 0.0, 1), [62]);
+        assert_eq!(ticks(2.7, 4.5, 650.0, 0.0, 1), [57]);
+        assert_eq!(ticks(0.6, 0.0, 0.0, 0.0, 1), [14]);
+        assert_eq!(ticks(1.3, 0.0, 0.0, 0.0, 1), [28]);
+
+        // Zero-flight positive interval (Instant honors declared interval, >= 1 tick gap).
+        assert_eq!(ticks(0.2, 0.0, 0.0, 0.2, 3), [6, 10, 14]);
+        assert_eq!(ticks(0.5, 0.0, 0.0, 0.25, 3), [12, 17, 22]);
+        assert_eq!(ticks(0.2, 0.0, 0.0, 0.02, 3), [6, 7, 8]);
+
+        // Zero interval (both Instant and Falling enforce >= 1 tick gap).
+        assert_eq!(ticks(1.0, 0.0, 0.0, 0.0, 3), [22, 23, 24]);
+        let falling_zero = ticks(1.0, 0.5, 200.0, 0.0, 3);
+        assert_eq!(
+            falling_zero,
+            [falling_zero[0], falling_zero[0] + 1, falling_zero[0] + 2]
+        );
+
+        // Short wait (start < 1 tick / start == 0 for both Instant and Falling).
+        assert_eq!(ticks(0.0, 0.0, 0.0, 0.2, 2), [3, 7]);
+        assert_eq!(ticks(0.02, 0.0, 0.0, 0.2, 2), [3, 7]);
+        assert_eq!(ticks(0.0, 1.0, 200.0, 0.2, 2), [3, 7]);
+        assert_eq!(ticks(0.04, 1.0, 650.0, 0.2, 3), [3, 6, 10]);
+
+        // Fractional boundary (30-A): separate quantization before subtraction.
+        let frac = skill_schedule_power(sec(1.01), sec(0.04), sec(650.0), sec(0.2), 2).unwrap();
+        assert_eq!(frac.first_move_on, 22);
+        assert_eq!(
+            frac.sub_effects
+                .iter()
+                .map(|s| (s.activate_on, s.lands_on, s.later_ticks))
+                .collect::<Vec<_>>(),
+            vec![(21, 22, 0), (25, 26, 4)]
+        );
+    }
+
+    #[test]
+    fn power_schedule_guards_zero_step_extreme_duration_and_overflow() {
+        let one_sec = 1_i64 << 32;
+        // Zero fall step: tiny positive move_speed quantizes `speed * LOGIC_DELTA_RAW` to 0.
+        assert!(skill_schedule_power(one_sec, one_sec, 1, 0, 1).is_err());
+        // Negative timing/motion parameters fail closed.
+        assert!(skill_schedule_power(-1, 0, 0, 0, 1).is_err());
+        assert!(skill_schedule_power(one_sec, -1, one_sec, 0, 1).is_err());
+        assert!(skill_schedule_power(one_sec, one_sec, -1, 0, 1).is_err());
+        assert!(skill_schedule_power(one_sec, 0, 0, -1, 2).is_err());
+        // Extreme durations fail closed instead of saturating/wrapping.
+        assert!(skill_schedule_power(i64::MAX, 0, 0, 0, 1).is_err());
+        assert!(skill_schedule_power(one_sec, i64::MAX, one_sec, 0, 1).is_err());
+        assert!(skill_schedule_power(one_sec, 0, 0, i64::MAX, 2).is_err());
+        // Overflowing vertical height (`speed * move_time` wraps Q32.32 i64) fails closed.
+        assert!(skill_schedule_power(2 * one_sec, 2 * one_sec, i64::MAX, 0, 1).is_err());
+        // Multi-hit landing tick overflowing u32::MAX fails closed.
+        let huge_interval = 10_000_000_i64 << 32;
+        assert!(skill_schedule_power(one_sec, 0, 0, huge_interval, 100).is_err());
     }
 
     #[cfg(feature = "mechabellum-tests")]

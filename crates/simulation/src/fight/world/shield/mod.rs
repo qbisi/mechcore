@@ -720,20 +720,6 @@ impl ShieldSystem {
         })
     }
 
-    /// Returns whether any active standing shield owned by `team` contains 3D `pos`.
-    pub(in crate::fight) fn has_friendly_shield_containing(&self, team: u32, pos: Vector) -> bool {
-        let Some(indices) = self.active_by_group.get(&team) else {
-            return false;
-        };
-        indices.iter().any(|&idx| {
-            let shield = &self.shields[idx];
-            shield.active
-                && !shield.destroyed
-                && shield.energy > 0
-                && shield.contains_3d(pos.0, pos.1, pos.2)
-        })
-    }
-
     /// Finds the first active enemy shield (`group != shooter_team`) in active-list
     /// order containing `(x_q32, y_q32, z_q32)` and not listed in `excluded`.
     pub(in crate::fight) fn first_enemy_shield_containing(
