@@ -83,8 +83,6 @@
         },
         "delivery": {
           "type": "control_beam",
-          "warmup_attack_count": 2,
-          "warmup_damage_multiplier": 0.001,
           "keeps_buffs": [
             "scorching_charge_rush",
             "combat_evolvement",
@@ -102,7 +100,13 @@
               }
             }
           ]
-        }
+        },
+        "damage_multipliers": [
+          0.001,
+          0.001,
+          0.001,
+          1
+        ]
       }
     },
     "multi_control": {
@@ -153,8 +157,6 @@
         },
         "delivery": {
           "type": "control_beam",
-          "warmup_attack_count": 2,
-          "warmup_damage_multiplier": 0.001,
           "keeps_buffs": [
             "scorching_charge_rush",
             "combat_evolvement",
@@ -172,8 +174,15 @@
               }
             }
           ]
-        }
-      }
+        },
+        "damage_multipliers": [
+          0.001,
+          0.001,
+          0.001,
+          1
+        ]
+      },
+      "modifier_group": "main"
     }
   },
   "technologies": {

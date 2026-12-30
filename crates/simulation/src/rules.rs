@@ -885,6 +885,8 @@ pub(crate) struct AttackConfig {
     pub(crate) lock_target: bool,
     pub(crate) quick_switch_target: bool,
     pub(crate) timing: AttackTiming,
+    /// Optional per-cycle damage multiplier table indexed by 0-based `attack_count`.
+    pub(crate) damage_multipliers: Vec<f64>,
     pub(crate) splash_radius: f64,
     /// Whether hits carry the fire-damage flag.
     pub(crate) fire_damage: bool,
@@ -1053,12 +1055,8 @@ pub(crate) enum AttackPath {
         max_life: i64,
     },
     Direct,
-    Laser {
-        damage_multipliers: Vec<f64>,
-    },
+    Laser,
     ControlBeam {
-        warmup_attack_count: u32,
-        warmup_damage_multiplier: f64,
         /// Buff IDs preserved on a unit when team-conversion clears its buffs.
         keeps_buffs: Vec<u32>,
     },
@@ -2124,6 +2122,15 @@ impl AttackConfig {
             true,
         )?;
         self.weapons.validate()?;
+        if self
+            .damage_multipliers
+            .iter()
+            .any(|value| !value.is_finite() || *value <= 0.0)
+        {
+            return Err(Error::new(
+                "damage_multipliers entries must be positive finite numbers",
+            ));
+        }
         match &self.path {
             AttackPath::Projectile {
                 count,
@@ -2176,15 +2183,12 @@ impl AttackConfig {
             }
             AttackPath::Direct
             | AttackPath::Around
+            | AttackPath::ControlBeam { .. }
             | AttackPath::Unsupported { .. }
             | AttackPath::Suicide { .. }
             | AttackPath::GateProduction(_) => Ok(()),
-            AttackPath::Laser { damage_multipliers } => {
-                if damage_multipliers.is_empty()
-                    || damage_multipliers
-                        .iter()
-                        .any(|value| !value.is_finite() || *value <= 0.0)
-                {
+            AttackPath::Laser => {
+                if self.damage_multipliers.is_empty() {
                     return Err(Error::new(
                         "laser path requires positive finite damage multipliers",
                     ));
@@ -2198,21 +2202,6 @@ impl AttackConfig {
             } => {
                 if *damage_times == 0 || !damage_interval.is_finite() || *damage_interval <= 0.0 {
                     return Err(Error::new("sweep path requires positive strikes"));
-                }
-                Ok(())
-            }
-            AttackPath::ControlBeam {
-                warmup_attack_count,
-                warmup_damage_multiplier,
-                ..
-            } => {
-                if *warmup_attack_count == 0
-                    || !warmup_damage_multiplier.is_finite()
-                    || *warmup_damage_multiplier <= 0.0
-                {
-                    return Err(Error::new(
-                        "control beam path requires a positive warmup definition",
-                    ));
                 }
                 Ok(())
             }
@@ -2646,14 +2635,8 @@ pub(crate) fn attack_config_from_slot_and_skill(
                 AttackPath::Direct
             }
         }
-        sk::SkillDelivery::Laser { damage_multipliers } => AttackPath::Laser {
-            damage_multipliers: damage_multipliers.clone(),
-        },
-        sk::SkillDelivery::ControlBeam {
-            warmup_attack_count,
-            warmup_damage_multiplier,
-            keeps_buffs,
-        } => {
+        sk::SkillDelivery::Laser => AttackPath::Laser,
+        sk::SkillDelivery::ControlBeam { keeps_buffs } => {
             let mut resolved = Vec::with_capacity(keeps_buffs.len());
             for slug in keeps_buffs {
                 let id = doc.buff_id(slug).ok_or_else(|| {
@@ -2664,8 +2647,6 @@ pub(crate) fn attack_config_from_slot_and_skill(
                 resolved.push(id);
             }
             AttackPath::ControlBeam {
-                warmup_attack_count: *warmup_attack_count,
-                warmup_damage_multiplier: *warmup_damage_multiplier,
                 keeps_buffs: resolved,
             }
         }
@@ -2775,6 +2756,7 @@ pub(crate) fn attack_config_from_slot_and_skill(
             backswing: tm.backswing,
             cooling: tm.cooling,
         },
+        damage_multipliers: skill.damage_multipliers.clone(),
         splash_radius: skill.impact.splash_radius,
         fire_damage: skill.ignites_oil(),
         weapons: WeaponTopology {
@@ -2961,9 +2943,8 @@ mod tests {
     fn laser_damage_truncates_and_caps_the_multiplier_sequence() {
         let mut rules = sniper();
         rules.attack.base_damage = 9;
-        rules.attack.path = AttackPath::Laser {
-            damage_multipliers: vec![0.25, 0.4, 0.9, 1.9, 3.5, 5.7, 8.6, 289.4],
-        };
+        rules.attack.path = AttackPath::Laser;
+        rules.attack.damage_multipliers = vec![0.25, 0.4, 0.9, 1.9, 3.5, 5.7, 8.6, 289.4];
         let stats = crate::data::Stats::of(&rules).unwrap();
         let damage = (0..7)
             .map(|attack_count| stats.laser_damage(&rules, attack_count, UnitDomain::Ground))

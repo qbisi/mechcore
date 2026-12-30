@@ -50,7 +50,7 @@ impl From<&SkillDelivery> for SkillDeliveryKind {
         match delivery {
             SkillDelivery::Projectile { .. } => Self::Projectile,
             SkillDelivery::Instant => Self::Instant,
-            SkillDelivery::Laser { .. } => Self::Laser,
+            SkillDelivery::Laser => Self::Laser,
             SkillDelivery::ControlBeam { .. } => Self::ControlBeam,
             SkillDelivery::Sweep { .. } => Self::Sweep,
             SkillDelivery::GateProduction { .. } => Self::GateProduction,
@@ -1395,6 +1395,7 @@ mod tests {
                 topology: main_topology,
                 group: None,
                 overrides: None,
+                modifier_group: None,
                 policy: None,
                 skill: Some(extra_skill),
             },

@@ -162,8 +162,8 @@ impl Simulation {
         }
     }
 
-    /// Computes control-beam damage for `attack_count` (0-based), scaling by
-    /// the warm-up multiplier ([`warm_up`]) while `attack_count <= warmup_attack_count`.
+    /// Computes control-beam damage for `attack_count` (0-based), applying
+    /// `attack.damage_multipliers` when declared.
     fn beam_damage(&self, skill_ref: SkillRef, offset: usize, attack_count: i32) -> i64 {
         let attacker = self
             .skill_attacker(skill_ref)
@@ -178,45 +178,29 @@ impl Simulation {
                 .skill_damage_against_slot(skill_ref, offset, domain)
                 .expect("the layout verified the beam damage corrections"),
         };
-        let AttackPath::ControlBeam {
-            warmup_attack_count,
-            warmup_damage_multiplier,
-            ..
-        } = attacker.attack.path
-        else {
-            unreachable!("a control beam's damage needs a control beam's path")
-        };
-        if attack_count > i32::try_from(warmup_attack_count).unwrap_or(i32::MAX) {
-            return damage;
-        }
-        warm_up(damage, warmup_damage_multiplier)
+        let blow = usize::try_from(attack_count.max(0)).unwrap_or(0);
+        super::damage::apply_damage_multiplier(damage, &attacker.attack.damage_multipliers, blow)
     }
 
-    /// Snapshot attack damage reported for a control-beam skill: warm-up
-    /// damage computed over the skill's normal attack damage.
+    /// Snapshot attack damage reported for a control-beam skill: step-0
+    /// multiplier applied to the skill's normal attack damage.
     pub(in crate::fight) fn beam_snapshot_damage(&self, skill_ref: SkillRef) -> Option<i32> {
         if self.skill(skill_ref).kind != SkillKind::ControlBeam {
             return None;
         }
         let actor = &self.actors[&skill_ref.owner.id()];
-        let AttackPath::ControlBeam {
-            warmup_damage_multiplier,
-            ..
-        } = self
+        let multipliers = &self
             .skill_attacker(skill_ref)
             .expect("skill owner identity is stable")
             .attack
-            .path
-        else {
-            unreachable!("a control beam's damage needs a control beam's path")
-        };
+            .damage_multipliers;
         let base_normal = match skill_ref.slot {
             SkillSlot::Main => actor.stats.normal_damage(&actor.rules),
             SkillSlot::Extra(index) => self
                 .extra_skill_damage(actor, index, skill_ref, 0, None)
                 .expect("the layout verified the beam damage corrections"),
         };
-        let warm = warm_up(base_normal, warmup_damage_multiplier);
+        let warm = super::damage::apply_damage_multiplier(base_normal, multipliers, 0);
         Some(i32::try_from(warm).unwrap_or(i32::MAX))
     }
 
@@ -626,15 +610,4 @@ impl Simulation {
         ));
         Ok(true)
     }
-}
-
-/// Warm-up hit damage: `floor(damage * multiplier_q32)` in Q32.32, clamped to at least 1.
-fn warm_up(damage: i64, multiplier: f64) -> i64 {
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "quantizes multiplier decimal to rounded Q32.32"
-    )]
-    let multiplier_raw = (multiplier * 4_294_967_296.0).round() as i64;
-    let warm = (i128::from(damage) * i128::from(multiplier_raw)) >> 32;
-    i64::try_from(warm).unwrap_or(i64::MAX).max(1)
 }

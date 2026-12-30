@@ -1150,12 +1150,10 @@ impl Stats {
         attack_count: usize,
         against: UnitDomain,
     ) -> i64 {
-        let AttackPath::Laser { damage_multipliers } = &rules.attack.path else {
-            unreachable!("laser damage requires the laser attack path")
-        };
+        debug_assert!(matches!(rules.attack.path, crate::rules::AttackPath::Laser));
         self.ramped_laser_damage(
             rules.attack.base_damage,
-            damage_multipliers,
+            &rules.attack.damage_multipliers,
             (1.0, attack_count),
             against,
             false,
@@ -1165,12 +1163,10 @@ impl Stats {
     /// Baseline version of [`Self::laser_damage`], including
     /// [`Index::DamageReduceRateBase`] and omitting per-target domain rates.
     pub(crate) fn laser_normal_damage(&self, rules: &UnitConfig, attack_count: usize) -> i64 {
-        let AttackPath::Laser { damage_multipliers } = &rules.attack.path else {
-            unreachable!("laser damage requires the laser attack path")
-        };
+        debug_assert!(matches!(rules.attack.path, crate::rules::AttackPath::Laser));
         self.ramped_laser_damage(
             rules.attack.base_damage,
-            damage_multipliers,
+            &rules.attack.damage_multipliers,
             (1.0, attack_count),
             UnitDomain::Ground,
             true,

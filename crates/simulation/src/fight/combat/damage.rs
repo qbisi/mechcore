@@ -12,10 +12,11 @@ use super::*;
 /// per struck actor (selecting each target's physical domain).
 #[derive(Debug, Clone, Copy)]
 pub(in crate::fight) enum SkillDamage {
-    /// Standard skill or skill-backed projectile damage.
+    /// Standard skill or skill-backed projectile damage at captured `attack_index`.
     Skill {
         skill_ref: SkillRef,
         slot_offset: usize,
+        attack_index: usize,
     },
     /// Ramped laser skill damage at group `member` and ramp step `blow`.
     Laser {
@@ -23,6 +24,32 @@ pub(in crate::fight) enum SkillDamage {
         member: usize,
         blow: usize,
     },
+}
+
+/// Applies an optional weapon-level per-cycle `damage_multipliers` table at
+/// `attack_index` (clamped to the last entry). Returns `damage` unchanged when
+/// `multipliers` is empty or the selected multiplier equals `1.0`; otherwise
+/// scales via rounded Q32.32 multiplication, floored and clamped to at least 1.
+#[must_use]
+pub(in crate::fight) fn apply_damage_multiplier(
+    damage: i64,
+    multipliers: &[f64],
+    attack_index: usize,
+) -> i64 {
+    if multipliers.is_empty() {
+        return damage;
+    }
+    let multiplier = multipliers[attack_index.min(multipliers.len() - 1)];
+    if (multiplier - 1.0).abs() == 0.0 {
+        return damage;
+    }
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "quantizes multiplier decimal to rounded Q32.32"
+    )]
+    let multiplier_raw = (multiplier * 4_294_967_296.0).round() as i64;
+    let scaled = (i128::from(damage) * i128::from(multiplier_raw)) >> 32;
+    i64::try_from(scaled).unwrap_or(i64::MAX).max(1)
 }
 
 /// Distinguishes primary hits from follow-up hits (chain hops and secondary
@@ -1031,7 +1058,7 @@ impl Simulation {
         slot_offset: usize,
         target: Option<UnitDomain>,
     ) -> Result<i64> {
-        use mechcore_modpack::skills::{AttributeChannelScope, DamageAmount};
+        use mechcore_modpack::skills::{DamageAmount, ModifierGroup};
         let extra = self
             .extra_skills
             .get(&actor.placement.unit_id)
@@ -1064,7 +1091,7 @@ impl Simulation {
                 _ => 0,
             },
         };
-        if extra.policy.modifiers.attributes == AttributeChannelScope::Main {
+        if extra.policy.modifiers.group == ModifierGroup::Main {
             let stats = self.skill_damage_stats(skill_ref, slot_offset)?;
             match target {
                 Some(domain) => stats.damage_from(base, domain),
@@ -1121,6 +1148,22 @@ impl Simulation {
         }
     }
 
+    /// Computes `skill_ref`'s hit damage at group `slot_offset` against a target
+    /// in `domain`, applying weapon-level `damage_multipliers` at `attack_index`.
+    pub(in crate::fight) fn skill_damage_against_slot_blow(
+        &self,
+        skill_ref: SkillRef,
+        slot_offset: usize,
+        domain: UnitDomain,
+        attack_index: usize,
+    ) -> Result<i64> {
+        let base = self.skill_damage_against_slot(skill_ref, slot_offset, domain)?;
+        let multipliers = self
+            .skill_attack_rules(skill_ref)
+            .map_or(&[][..], |attack| attack.damage_multipliers.as_slice());
+        Ok(apply_damage_multiplier(base, multipliers, attack_index))
+    }
+
     fn target_hit_damage(&self, hit: &DamageHit, target: FightActorRef) -> Result<i64> {
         let Some(skill_damage) = hit.skill_damage else {
             return Ok(hit.amount);
@@ -1130,7 +1173,8 @@ impl Simulation {
             SkillDamage::Skill {
                 skill_ref,
                 slot_offset,
-            } => self.skill_damage_against_slot(skill_ref, slot_offset, domain),
+                attack_index,
+            } => self.skill_damage_against_slot_blow(skill_ref, slot_offset, domain, attack_index),
             SkillDamage::Laser {
                 skill_ref,
                 member,
@@ -1147,7 +1191,19 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<()> {
         let skill_ref = SkillRef::main(FightActorRef::Unit(actor_id));
-        let amount = self.skill_damage_against_slot(skill_ref, member, self.domain_of(target))?;
+        let attack_index = usize::try_from(
+            self.skill(skill_ref)
+                .group_skill(member)
+                .attack_count
+                .max(0),
+        )
+        .unwrap_or(0);
+        let amount = self.skill_damage_against_slot_blow(
+            skill_ref,
+            member,
+            self.domain_of(target),
+            attack_index,
+        )?;
         let skill_slot = self.flat_skill_slot(skill_ref, member);
         self.blow(
             skill_ref,
@@ -1158,6 +1214,7 @@ impl Simulation {
             Some(SkillDamage::Skill {
                 skill_ref,
                 slot_offset: member,
+                attack_index,
             }),
             events,
         )
@@ -1171,7 +1228,19 @@ impl Simulation {
         target: FightActorRef,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        let amount = self.skill_damage_against_slot(skill_ref, member, self.domain_of(target))?;
+        let attack_index = usize::try_from(
+            self.skill(skill_ref)
+                .group_skill(member)
+                .attack_count
+                .max(0),
+        )
+        .unwrap_or(0);
+        let amount = self.skill_damage_against_slot_blow(
+            skill_ref,
+            member,
+            self.domain_of(target),
+            attack_index,
+        )?;
         let skill_slot = self.flat_skill_slot(skill_ref, member);
         self.blow(
             skill_ref,
@@ -1182,6 +1251,7 @@ impl Simulation {
             Some(SkillDamage::Skill {
                 skill_ref,
                 slot_offset: member,
+                attack_index,
             }),
             events,
         )
@@ -1353,9 +1423,10 @@ impl Simulation {
                     .get(&actor_id)
                     .and_then(|list| list.get(index))
                     .ok_or_else(|| Error::new("extra laser skill slot is absent"))?;
-                let AttackPath::Laser { damage_multipliers } = &extra.attack.path else {
+                if !matches!(extra.attack.path, crate::rules::AttackPath::Laser) {
                     return Err(Error::new("laser damage requires a laser skill path"));
-                };
+                }
+                let damage_multipliers = &extra.attack.damage_multipliers;
                 if let Some(mechcore_modpack::skills::DamageAmount::RateOfMain { rate }) =
                     &extra.damage_amount
                 {

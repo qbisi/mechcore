@@ -455,3 +455,165 @@ fn transient_preemptive_composes_base_checks_with_fsm_and_respects_permanent_tak
     assert_eq!(sim.skill(main_ref).state, SkillState::Lock);
     assert!(sim.actors[&blue].skills.has_permanent_preemption());
 }
+
+fn build_multiplier_projectile_catalog(
+    burst_count: u32,
+    release_interval: f64,
+    speed: f64,
+) -> crate::SimulationCatalog {
+    let mut draft = PackDraft::sandbox();
+    draft.rules_mut(|rules| {
+        let g = rules.units.get_mut("guardian").unwrap();
+        let skill = g.skill_slots.get_mut("main").unwrap().skill.as_mut().unwrap();
+        skill.targeting.range = 150.0;
+        skill.targeting.attack_half_angle = 360.0;
+        skill.cadence.timing.interval = 0.5;
+        skill.cadence.timing.prepare = 0.0;
+        skill.cadence.timing.attack_point = 0.0;
+        skill.cadence.timing.backswing = 0.0;
+        skill.cadence.timing.cooling = 0.0;
+        skill.damage_multipliers = vec![0.5, 2.0];
+        skill.impact.splash_radius = 0.0;
+        skill.delivery = serde_json::from_str(&format!(
+            r#"{{"type":"projectile","speed":{speed},"count":{burst_count},"release_interval":{release_interval}}}"#
+        ))
+        .unwrap();
+        skill.effects.on_hit =
+            serde_json::from_str(r#"[{"type":"damage","amount":{"kind":"flat","value":1000}}]"#)
+                .unwrap();
+        rules.units.get_mut("sniper").unwrap().max_life = 50_000;
+    });
+    draft.compile()
+}
+
+fn release_two_shots(sim: &mut Simulation, blue: u64, red: u64, events: &mut Vec<Event>) {
+    let main_ref = SkillRef::main(FightActorRef::Unit(blue));
+    sim.skill_mut(main_ref).lock_target = Some(FightActorRef::Unit(red));
+    for step in [1u64, 2u64] {
+        sim.skill_mut(main_ref)
+            .enter(SkillState::Attack(Blow::Waiting));
+        sim.skill_mut(main_ref)
+            .schedule_blow(step, 10, (0, 0), FightActorRef::Unit(red));
+        sim.release_member(main_ref, 0, events).unwrap();
+    }
+}
+
+#[test]
+fn damage_multipliers_capture_attack_index_across_flight_reset_buff_and_shield() {
+    use crate::data::{Correction, Entry, Index};
+
+    let catalog = build_multiplier_projectile_catalog(1, 0.0, 20.0);
+    let mut sim = LayoutDraft::new()
+        .blue("guardian", 0, -60)
+        .red("sniper", 0, -60)
+        .sim(&catalog);
+    let (blue, red) = (unit_on(&sim, 0), unit_on(&sim, 1));
+    let main_ref = SkillRef::main(FightActorRef::Unit(blue));
+    let mut events = Vec::new();
+
+    release_two_shots(&mut sim, blue, red, &mut events);
+    assert_eq!(sim.projectiles.len(), 2);
+
+    // Reset lock & apply +100% damage buff while both projectiles are in flight.
+    sim.skill_mut(main_ref).write_lock(None);
+    sim.skill_mut(main_ref).attack_count = ATTACK_COUNT_RESET;
+    let buff_entry = Entry {
+        index: Index::AttackDamage,
+        source: "test_buff".into(),
+        correction: Correction::Rate {
+            add: 1_i64 << 32,
+            reduce: 0,
+        },
+    };
+    {
+        let actor = sim.actors.get_mut(&blue).unwrap();
+        actor
+            .stats
+            .overlays
+            .channel(crate::data::Channel::Buff)
+            .write(buff_entry);
+        actor.stats.refresh(&actor.rules).unwrap();
+    }
+
+    // Shot 0 hits with captured attack_index 0 (0.5x) and current buffed base 2000 -> 1000 damage.
+    let p0 = sim.projectiles.remove(0);
+    let hp_before = sim.actors[&red].life;
+    sim.impact(&p0, &mut events).unwrap();
+    assert_eq!(hp_before - sim.actors[&red].life, 1000);
+
+    // Expire blue's buff, then let shot 1 hit with captured attack_index 1 (2.0x) on unbuffed 1000 -> 2000 damage.
+    {
+        let actor = sim.actors.get_mut(&blue).unwrap();
+        actor
+            .stats
+            .overlays
+            .channel(crate::data::Channel::Buff)
+            .remove(buff_entry);
+        actor.stats.refresh(&actor.rules).unwrap();
+    }
+    let p1 = sim.projectiles.remove(0);
+    let hp_before_p1 = sim.actors[&red].life;
+    sim.impact(&p1, &mut events).unwrap();
+    assert_eq!(hp_before_p1 - sim.actors[&red].life, 2000);
+
+    // Shield absorption uses captured attack_index (shot 0 -> 500, shot 1 -> 2000) even after lock reset.
+    let mut ssim = LayoutDraft::new()
+        .blue("guardian", 0, -60)
+        .red("sniper", 0, -80)
+        .red_contraption("{name: shield, index: 0, position: {x: 0, y: -80}}")
+        .sim(&catalog);
+    let (s_blue, s_red) = (unit_on(&ssim, 0), unit_on(&ssim, 1));
+    release_two_shots(&mut ssim, s_blue, s_red, &mut events);
+    ssim.skill_mut(SkillRef::main(FightActorRef::Unit(s_blue)))
+        .attack_count = ATTACK_COUNT_RESET;
+    let mut sp0 = ssim.projectiles.remove(0);
+    let mut sp1 = ssim.projectiles.remove(0);
+    for sp in [&mut sp0, &mut sp1] {
+        sp.x_q32 = sp.cached_target_x_q32;
+        sp.y_q32 = sp.cached_target_y_q32;
+        sp.z_q32 = sp.cached_target_z_q32;
+    }
+    let before = ssim.shields.snapshots()[0].energy.current;
+    assert!(
+        ssim.try_absorb_projectile_on_arrival(&sp0, 0, &mut events)
+            .unwrap()
+    );
+    let after0 = ssim.shields.snapshots()[0].energy.current;
+    assert_eq!(before - after0, 500);
+    assert!(
+        ssim.try_absorb_projectile_on_arrival(&sp1, 0, &mut events)
+            .unwrap()
+    );
+    assert_eq!(after0 - ssim.shields.snapshots()[0].energy.current, 2000);
+}
+
+#[test]
+fn damage_multipliers_burst_projectiles_share_attack_index_per_cycle() {
+    let burst_catalog = build_multiplier_projectile_catalog(4, 0.1, 300.0);
+    let mut bsim = LayoutDraft::new()
+        .blue("guardian", 0, -60)
+        .red("sniper", 0, -60)
+        .sim(&burst_catalog);
+    let (b_blue, b_red) = (unit_on(&bsim, 0), unit_on(&bsim, 1));
+    let b_main = SkillRef::main(FightActorRef::Unit(b_blue));
+    let mut events = Vec::new();
+    bsim.skill_mut(b_main).lock_target = Some(FightActorRef::Unit(b_red));
+    for (cycle_idx, start_step) in [(0usize, 1u64), (1usize, 10u64)] {
+        bsim.skill_mut(b_main)
+            .enter(SkillState::Attack(Blow::Waiting));
+        bsim.skill_mut(b_main)
+            .schedule_blow(start_step, 10, (0, 0), FightActorRef::Unit(b_red));
+        bsim.release_member(b_main, 0, &mut events).unwrap();
+        for s in start_step..=(start_step + 6) {
+            bsim.perform_projectile_burst(b_main, 0, s, &mut events)
+                .unwrap();
+        }
+        assert_eq!(bsim.projectiles.len(), 4);
+        let expected_dmg = if cycle_idx == 0 { 500 } else { 2000 };
+        for p in std::mem::take(&mut bsim.projectiles) {
+            let hp = bsim.actors[&b_red].life;
+            bsim.impact(&p, &mut events).unwrap();
+            assert_eq!(hp - bsim.actors[&b_red].life, expected_dmg);
+        }
+    }
+}

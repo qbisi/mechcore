@@ -45,6 +45,8 @@ pub(in crate::fight) struct PendingProjectileRelease {
     pub(in crate::fight) weapon_index: usize,
     /// Flat skill slot index firing this projectile.
     pub(in crate::fight) skill_slot: usize,
+    /// Captured 0-based `attack_count` for the blow that launched this burst.
+    pub(in crate::fight) attack_index: usize,
 }
 
 /// Live target-allocation state for an evenly-allocated multi-target burst.
@@ -74,7 +76,7 @@ impl SkillKind {
     pub(in crate::fight) fn of(path: &AttackPath) -> Self {
         match path {
             AttackPath::Direct => Self::Strike,
-            AttackPath::Laser { .. } => Self::Laser,
+            AttackPath::Laser => Self::Laser,
             AttackPath::Projectile { .. } => Self::Projectile,
             AttackPath::ControlBeam { .. } => Self::ControlBeam,
             AttackPath::Sweep { .. } => Self::Sweep,

@@ -623,8 +623,8 @@ impl Simulation {
         let mut attacker = self.attacker(skill_ref.owner)?;
         attacker.skill = skill_ref;
         attacker.attack = attack;
-        let uses_main_attrs = extra.policy.modifiers.attributes
-            == mechcore_modpack::skills::AttributeChannelScope::Main;
+        let uses_main_attrs =
+            extra.policy.modifiers.group == mechcore_modpack::skills::ModifierGroup::Main;
         (
             attacker.targets,
             attacker.projectile_speed_add,

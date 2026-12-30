@@ -904,6 +904,7 @@ fn apply_side_and_extra_modifiers(
                     level,
                     same_type_count,
                     worn,
+                    equip.map(|eq| (eq.index, eq.side_equipments)),
                     &side.energy_tower_skills,
                     &side.techs.officers,
                     &side.techs.units,

@@ -53,6 +53,10 @@ pub(crate) const TECH_MODIFIER_SOURCE: &str = "TechModifier";
 /// Overlay source tag written by side-wide allied-aura equipment modifiers.
 pub(crate) const RELATED_SOURCE: &str = "RelatedEquipment";
 
+/// Side-wide equipment roster passed when evaluating `OtherAllies` auras:
+/// `(owner_squad_index, &[(squad_count, equip_ids)])`.
+pub(crate) type RelatedEquipments<'a> = (usize, &'a [(usize, &'a [i32])]);
+
 /// Single-source technology effect category that higher-priority equipment can
 /// supersede, suppressing its EMP refresh source when overridden.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -284,8 +288,8 @@ struct AlliedAura {
 
 #[derive(Debug, Clone, Default)]
 struct CompiledEquipmentBody {
-    /// `(condition, reaches_extra_skills, modifier)`.
-    self_modifiers: Vec<(Option<EffectCondition>, bool, CompiledStatModifier)>,
+    /// `(condition, modifier)`.
+    self_modifiers: Vec<(Option<EffectCondition>, CompiledStatModifier)>,
     allied_auras: Vec<AlliedAura>,
     common: CompiledCommonEffects,
 }
@@ -557,7 +561,12 @@ impl ModifierTable {
             }
             let mut raw = Vec::new();
             for modifier in &body.unit_modifiers {
-                modifier.evaluate(level, &mut raw, &mut draft.experience_rate);
+                modifier.evaluate_for_main(
+                    level,
+                    effects::DefaultSkillScope::MainOnly,
+                    &mut raw,
+                    &mut draft.experience_rate,
+                );
             }
             draft
                 .corrections
@@ -626,7 +635,12 @@ impl ModifierTable {
             let mut raw = Vec::new();
             let mut ignored_exp = ExperienceRate::default();
             for modifier in &body.unit_modifiers {
-                modifier.evaluate(level, &mut raw, &mut ignored_exp);
+                modifier.evaluate_for_main(
+                    level,
+                    effects::DefaultSkillScope::MainOnly,
+                    &mut raw,
+                    &mut ignored_exp,
+                );
             }
             written.extend(raw.into_iter().map(|(channel, index, correction)| {
                 (
@@ -667,7 +681,12 @@ impl ModifierTable {
             let emp_affected = !entry.emp_immune;
             let mut raw = Vec::new();
             for modifier in &body.stat_modifiers {
-                modifier.evaluate(level, &mut raw, &mut draft.unit_experience_rate);
+                modifier.evaluate_for_main(
+                    level,
+                    effects::DefaultSkillScope::MainOnly,
+                    &mut raw,
+                    &mut draft.unit_experience_rate,
+                );
             }
             let inverse_air_extra_skills =
                 body.common
@@ -677,29 +696,21 @@ impl ModifierTable {
             } else {
                 MODIFIER_SOURCE
             };
-            let tech_damage_reduce_rate_base: Vec<Entry> = raw
+            let to_entry = |(channel, index, correction)| {
+                (
+                    channel,
+                    Entry {
+                        index,
+                        source: source.into(),
+                        correction,
+                    },
+                )
+            };
+            let entries: Vec<(Channel, Entry)> = raw.into_iter().map(to_entry).collect();
+            let tech_damage_reduce_rate_base: Vec<Entry> = entries
                 .iter()
-                .filter(|&&(channel, index, _)| {
-                    channel == Channel::Skill && index == Index::DamageReduceRateBase
-                })
-                .map(|&(_, index, correction)| Entry {
-                    index,
-                    source: source.into(),
-                    correction,
-                })
-                .collect();
-            let entries: Vec<(Channel, Entry)> = raw
-                .into_iter()
-                .map(|(channel, index, correction)| {
-                    (
-                        channel,
-                        Entry {
-                            index,
-                            source: source.into(),
-                            correction,
-                        },
-                    )
-                })
+                .filter(|(c, e)| *c == Channel::Skill && e.index == Index::DamageReduceRateBase)
+                .map(|(_, e)| *e)
                 .collect();
             if emp_affected {
                 record_emp_tech_source(
@@ -779,9 +790,14 @@ impl ModifierTable {
                 continue;
             }
             let mut raw = Vec::new();
-            for (condition, _, modifier) in &body.self_modifiers {
+            for (condition, modifier) in &body.self_modifiers {
                 if condition_holds(condition.as_ref(), same_type_count) {
-                    modifier.evaluate(level, &mut raw, &mut draft.experience_rate);
+                    modifier.evaluate_for_main(
+                        level,
+                        effects::DefaultSkillScope::MainAndExtra,
+                        &mut raw,
+                        &mut draft.experience_rate,
+                    );
                 }
             }
             let _ = body
@@ -840,7 +856,12 @@ impl ModifierTable {
                         continue;
                     }
                     let mut raw = Vec::new();
-                    aura.modifier.evaluate(level, &mut raw, exp_rate);
+                    aura.modifier.evaluate_for_main(
+                        level,
+                        effects::DefaultSkillScope::MainAndExtra,
+                        &mut raw,
+                        exp_rate,
+                    );
                     out.extend(raw.into_iter().map(|(channel, index, correction)| {
                         (
                             channel,
@@ -886,7 +907,12 @@ impl ModifierTable {
             }
             let mut raw = Vec::new();
             for modifier in modifiers {
-                modifier.evaluate(level, &mut raw, exp_rate);
+                modifier.evaluate_for_main(
+                    level,
+                    effects::DefaultSkillScope::AllGroups,
+                    &mut raw,
+                    exp_rate,
+                );
             }
             out.extend(raw.into_iter().map(|(channel, index, correction)| {
                 (
@@ -913,14 +939,14 @@ impl ModifierTable {
         level: i64,
         same_type_count: usize,
         equipment_ids: &[i32],
+        related_equipments: Option<RelatedEquipments<'_>>,
         facility_action_ids: &[i32],
         specialist_ids: &[i32],
         tech_ids: &[i32],
         extra_skills: &mut [ExtraSkillConfig],
     ) -> Result<()> {
-        use mechcore_modpack::skills::{
-            AttributeChannelScope, EquipmentModifierScope, RangeSource,
-        };
+        use effects::DefaultSkillScope;
+        use mechcore_modpack::skills::ModifierGroup;
         let category = rules.category();
         for extra in extra_skills {
             match &mut extra.kind {
@@ -934,11 +960,8 @@ impl ModifierTable {
                     }
                 }
                 crate::rules::CompiledSlotKind::Extra(slot) => {
-                    let mods = slot.policy.modifiers;
-                    let uses_main_attrs = mods.attributes == AttributeChannelScope::Main;
-                    let parent_range =
-                        matches!(slot.policy.range_source, RangeSource::MainPlusOffset { .. });
-                    let range_read = parent_range || slot.attack.melee || !uses_main_attrs;
+                    let group = slot.policy.modifiers.group;
+                    let uses_main_attrs = group == ModifierGroup::Main;
                     let read = |index: Index| {
                         matches!(
                             index,
@@ -946,15 +969,13 @@ impl ModifierTable {
                                 | Index::DamageReduceRateBase
                                 | Index::AttackInterval
                                 | Index::SplashRange
-                        ) || (index == Index::AttackRange && range_read)
+                                | Index::AttackRange
+                        )
                     };
                     let mut sources: Vec<(String, Vec<Entry>)> = Vec::new();
                     let mut dummy_exp = ExperienceRate::default();
 
                     for &equip_id in equipment_ids {
-                        if matches!(mods.equipment, EquipmentModifierScope::None) {
-                            continue;
-                        }
                         let Some(entry) = self.equipments.get(&equip_id) else {
                             continue;
                         };
@@ -969,13 +990,10 @@ impl ModifierTable {
                             continue;
                         }
                         let mut raw = Vec::new();
-                        for (condition, reaches_extra, modifier) in &body.self_modifiers {
-                            let applies = match mods.equipment {
-                                EquipmentModifierScope::Main => true,
-                                EquipmentModifierScope::Extra => *reaches_extra,
-                                EquipmentModifierScope::None => false,
-                            };
-                            if applies && condition_holds(condition.as_ref(), same_type_count) {
+                        for (condition, modifier) in &body.self_modifiers {
+                            if modifier.reaches_group(group, DefaultSkillScope::MainAndExtra)
+                                && condition_holds(condition.as_ref(), same_type_count)
+                            {
                                 modifier.evaluate(level, &mut raw, &mut dummy_exp);
                             }
                         }
@@ -993,105 +1011,151 @@ impl ModifierTable {
                         }
                     }
 
-                    if mods.energy_tower {
-                        for &action_id in facility_action_ids {
-                            let Some(entry) = self.facility_actions.get(&action_id) else {
-                                continue;
-                            };
-                            let Ok(modifiers) = entry.outcome.as_ref() else {
-                                continue;
-                            };
-                            if modifiers.is_empty()
-                                || entry
-                                    .filter
-                                    .as_ref()
-                                    .is_some_and(|filter| !filter.matches(&category))
-                            {
+                    if let Some((self_index, side_equipments)) = related_equipments {
+                        for (wearer_index, &(wearer_count, worn)) in
+                            side_equipments.iter().enumerate()
+                        {
+                            if wearer_index == self_index {
                                 continue;
                             }
-                            let mut raw = Vec::new();
-                            for modifier in modifiers {
-                                modifier.evaluate(level, &mut raw, &mut dummy_exp);
-                            }
-                            let on_skill = raw
-                                .into_iter()
-                                .filter(|(channel, _, _)| *channel == Channel::Skill)
-                                .map(|(_, index, correction)| Entry {
-                                    index,
-                                    source: MODIFIER_SOURCE.into(),
-                                    correction,
-                                })
-                                .collect::<Vec<_>>();
-                            if !on_skill.is_empty() {
-                                sources.push((format!("energy tower skill {action_id}"), on_skill));
+                            for &equip_id in worn {
+                                let Some(entry) = self.equipments.get(&equip_id) else {
+                                    continue;
+                                };
+                                let Ok(body) = entry.outcome.as_ref() else {
+                                    continue;
+                                };
+                                let mut raw = Vec::new();
+                                for aura in &body.allied_auras {
+                                    if aura
+                                        .modifier
+                                        .reaches_group(group, DefaultSkillScope::MainAndExtra)
+                                        && condition_holds(aura.condition.as_ref(), wearer_count)
+                                        && aura.exclude_equipment_id.is_none_or(|exclude_id| {
+                                            !equipment_ids.contains(&exclude_id)
+                                        })
+                                    {
+                                        aura.modifier.evaluate(level, &mut raw, &mut dummy_exp);
+                                    }
+                                }
+                                let on_skill = raw
+                                    .into_iter()
+                                    .filter(|(channel, _, _)| *channel == Channel::Skill)
+                                    .map(|(_, index, correction)| Entry {
+                                        index,
+                                        source: RELATED_SOURCE.into(),
+                                        correction,
+                                    })
+                                    .collect::<Vec<_>>();
+                                if !on_skill.is_empty() {
+                                    sources
+                                        .push((format!("allied equipment {equip_id}"), on_skill));
+                                }
                             }
                         }
                     }
 
-                    if uses_main_attrs {
-                        for &spec_id in specialist_ids {
-                            let Some(entry) = self.specialists.get(&spec_id) else {
-                                continue;
-                            };
-                            let Ok(body) = entry.outcome.as_ref() else {
-                                continue;
-                            };
-                            if entry
+                    for &action_id in facility_action_ids {
+                        let Some(entry) = self.facility_actions.get(&action_id) else {
+                            continue;
+                        };
+                        let Ok(modifiers) = entry.outcome.as_ref() else {
+                            continue;
+                        };
+                        if modifiers.is_empty()
+                            || entry
                                 .filter
                                 .as_ref()
                                 .is_some_and(|filter| !filter.matches(&category))
-                            {
-                                continue;
-                            }
-                            let mut raw = Vec::new();
-                            for modifier in &body.unit_modifiers {
+                        {
+                            continue;
+                        }
+                        let mut raw = Vec::new();
+                        for modifier in modifiers {
+                            if modifier.reaches_group(group, DefaultSkillScope::AllGroups) {
                                 modifier.evaluate(level, &mut raw, &mut dummy_exp);
-                            }
-                            let on_skill = raw
-                                .into_iter()
-                                .filter(|(channel, _, _)| *channel == Channel::Skill)
-                                .map(|(_, index, correction)| Entry {
-                                    index,
-                                    source: MODIFIER_SOURCE.into(),
-                                    correction,
-                                })
-                                .collect::<Vec<_>>();
-                            if !on_skill.is_empty() {
-                                sources.push((format!("officer {spec_id}"), on_skill));
                             }
                         }
+                        let on_skill = raw
+                            .into_iter()
+                            .filter(|(channel, _, _)| *channel == Channel::Skill)
+                            .map(|(_, index, correction)| Entry {
+                                index,
+                                source: MODIFIER_SOURCE.into(),
+                                correction,
+                            })
+                            .collect::<Vec<_>>();
+                        if !on_skill.is_empty() {
+                            sources.push((format!("energy tower skill {action_id}"), on_skill));
+                        }
+                    }
 
-                        for &tech_id in tech_ids {
-                            let Some(entry) = self.technologies.get(&tech_id) else {
-                                continue;
-                            };
-                            if entry.unit_slug != unit_slug {
-                                continue;
-                            }
-                            let Ok(body) = entry.outcome.as_ref() else {
-                                continue;
-                            };
-                            let source = if entry.emp_immune {
-                                MODIFIER_SOURCE
-                            } else {
-                                TECH_MODIFIER_SOURCE
-                            };
-                            let mut raw = Vec::new();
-                            for modifier in &body.stat_modifiers {
+                    for &spec_id in specialist_ids {
+                        let Some(entry) = self.specialists.get(&spec_id) else {
+                            continue;
+                        };
+                        let Ok(body) = entry.outcome.as_ref() else {
+                            continue;
+                        };
+                        if entry
+                            .filter
+                            .as_ref()
+                            .is_some_and(|filter| !filter.matches(&category))
+                        {
+                            continue;
+                        }
+                        let mut raw = Vec::new();
+                        for modifier in &body.unit_modifiers {
+                            if modifier.reaches_group(group, DefaultSkillScope::MainOnly) {
                                 modifier.evaluate(level, &mut raw, &mut dummy_exp);
                             }
-                            let on_skill = raw
-                                .into_iter()
-                                .filter(|(channel, _, _)| *channel == Channel::Skill)
-                                .map(|(_, index, correction)| Entry {
-                                    index,
-                                    source: source.into(),
-                                    correction,
-                                })
-                                .collect::<Vec<_>>();
-                            if !on_skill.is_empty() {
-                                sources.push((format!("technology {tech_id}"), on_skill));
+                        }
+                        let on_skill = raw
+                            .into_iter()
+                            .filter(|(channel, _, _)| *channel == Channel::Skill)
+                            .map(|(_, index, correction)| Entry {
+                                index,
+                                source: MODIFIER_SOURCE.into(),
+                                correction,
+                            })
+                            .collect::<Vec<_>>();
+                        if !on_skill.is_empty() {
+                            sources.push((format!("officer {spec_id}"), on_skill));
+                        }
+                    }
+
+                    for &tech_id in tech_ids {
+                        let Some(entry) = self.technologies.get(&tech_id) else {
+                            continue;
+                        };
+                        if entry.unit_slug != unit_slug {
+                            continue;
+                        }
+                        let Ok(body) = entry.outcome.as_ref() else {
+                            continue;
+                        };
+                        let source = if entry.emp_immune {
+                            MODIFIER_SOURCE
+                        } else {
+                            TECH_MODIFIER_SOURCE
+                        };
+                        let mut raw = Vec::new();
+                        for modifier in &body.stat_modifiers {
+                            if modifier.reaches_group(group, DefaultSkillScope::MainOnly) {
+                                modifier.evaluate(level, &mut raw, &mut dummy_exp);
                             }
+                        }
+                        let on_skill = raw
+                            .into_iter()
+                            .filter(|(channel, _, _)| *channel == Channel::Skill)
+                            .map(|(_, index, correction)| Entry {
+                                index,
+                                source: source.into(),
+                                correction,
+                            })
+                            .collect::<Vec<_>>();
+                        if !on_skill.is_empty() {
+                            sources.push((format!("technology {tech_id}"), on_skill));
                         }
                     }
 
@@ -1405,11 +1469,8 @@ fn compile_equipment_effects(
                 let compiled = CompiledStatModifier::compile_for_equipment(stats)
                     .map_err(|reason| format!("{who}: {reason}"))?;
                 if compiled.scope.is_self() {
-                    body.self_modifiers.push((
-                        compiled.condition,
-                        compiled.reaches_extra_skills,
-                        compiled.modifier,
-                    ));
+                    body.self_modifiers
+                        .push((compiled.condition, compiled.modifier));
                 } else {
                     let exclude_equipment_id = match compiled.exclude_equipment.as_deref() {
                         Some(slug) => Some(*equip_ids.get(slug).ok_or_else(|| {

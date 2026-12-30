@@ -227,8 +227,8 @@ impl Simulation {
                         && let Some(extras) = self.extra_skills.get_mut(&actor_id)
                     {
                         for extra in extras.iter_mut().filter(|extra| {
-                            extra.policy.modifiers.attributes
-                                == mechcore_modpack::skills::AttributeChannelScope::Own
+                            extra.policy.modifiers.group
+                                != mechcore_modpack::skills::ModifierGroup::Main
                                 && extra.policy.modifiers.invert_air
                         }) {
                             if now_disabled {
@@ -333,7 +333,7 @@ impl Simulation {
         actor_id: u64,
         extra_effect: bool,
     ) -> Result<()> {
-        use mechcore_modpack::skills::AttributeChannelScope;
+        use mechcore_modpack::skills::ModifierGroup;
         let new_main_interval = {
             let actor = &self.actors[&actor_id];
             seconds_q32_to_steps(actor.stats.attack_interval_q32()).max(1)
@@ -346,8 +346,7 @@ impl Simulation {
                 extras
                     .iter()
                     .map(|extra| {
-                        let own_attrs =
-                            extra.policy.modifiers.attributes == AttributeChannelScope::Own;
+                        let own_attrs = extra.policy.modifiers.group != ModifierGroup::Main;
                         if !extra_effect && own_attrs {
                             return Ok(None);
                         }

@@ -159,7 +159,8 @@
             }
           ]
         }
-      }
+      },
+      "modifier_group": "main"
     }
   },
   "technologies": {
@@ -186,11 +187,19 @@
     "field_maintenance": {
       "supply": 150,
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.3},
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.3
+        },
         {
           "type": "behavior",
           "template": "auto_recovery",
-          "params": {"start_time": 0, "interval": 0.1, "life_rate": 0.0045, "underground_only": false}
+          "params": {
+            "start_time": 0,
+            "interval": 0.1,
+            "life_rate": 0.0045,
+            "underground_only": false
+          }
         }
       ]
     },
@@ -266,21 +275,43 @@
                 "guards": [
                   {
                     "kind": "not",
-                    "guard": {"kind": "has_permanent_preemption"}
+                    "guard": {
+                      "kind": "has_permanent_preemption"
+                    }
                   },
                   {
                     "kind": "not",
-                    "guard": {"kind": "emp_disabled"}
+                    "guard": {
+                      "kind": "emp_disabled"
+                    }
                   },
-                  {"kind": "life_ratio", "op": "le", "value": 0.5}
+                  {
+                    "kind": "life_ratio",
+                    "op": "le",
+                    "value": 0.5
+                  }
                 ]
               },
               "actions": [
-                {"kind": "try_preempt", "slot": "scorching_charge", "mode": "permanent"},
-                {"kind": "clear_command"},
-                {"kind": "set_motion_driver", "slot": "scorching_charge"},
-                {"kind": "reset_slot", "slot": "scorching_charge"},
-                {"kind": "enter_motion_idle"},
+                {
+                  "kind": "try_preempt",
+                  "slot": "scorching_charge",
+                  "mode": "permanent"
+                },
+                {
+                  "kind": "clear_command"
+                },
+                {
+                  "kind": "set_motion_driver",
+                  "slot": "scorching_charge"
+                },
+                {
+                  "kind": "reset_slot",
+                  "slot": "scorching_charge"
+                },
+                {
+                  "kind": "enter_motion_idle"
+                },
                 {
                   "kind": "apply_self_buff",
                   "buff": {

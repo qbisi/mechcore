@@ -104,7 +104,9 @@ impl Simulation {
                 continue;
             }
             let (strength, damage) = match &projectile.owner {
-                ProjectileOwner::Actor { owner, skill_slot } => {
+                ProjectileOwner::Actor {
+                    owner, skill_slot, ..
+                } => {
                     let source = self
                         .skill_attacker(self.skill_at_slot(*owner, usize::from(*skill_slot)))
                         .ok_or_else(|| Error::new("projectile data source is absent"))?;

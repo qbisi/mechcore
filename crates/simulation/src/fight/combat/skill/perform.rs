@@ -294,6 +294,13 @@ impl Simulation {
             radius,
         )?;
         let aims_at_release = radius == 0 && (member == 0 || !self.skill(skill_ref).standalone());
+        let attack_index = usize::try_from(
+            self.skill(skill_ref)
+                .group_skill(member)
+                .attack_count
+                .max(0),
+        )
+        .unwrap_or(0);
         let mut releases =
             offsets
                 .into_iter()
@@ -312,6 +319,7 @@ impl Simulation {
                     targetless: false,
                     weapon_index: first_weapon + index % turns,
                     skill_slot,
+                    attack_index,
                 });
         let first = releases
             .next()
@@ -405,6 +413,7 @@ impl Simulation {
             _ => 0,
         };
         let first_aim = self.attack_position(skill_ref.owner, skill_slot, target, 0, true)?;
+        let attack_index = usize::try_from(self.skill(skill_ref).attack_count.max(0)).unwrap_or(0);
         let Performer::Projectile {
             pending, evenly, ..
         } = &mut self.skill_mut(skill_ref).performer
@@ -432,6 +441,7 @@ impl Simulation {
             targetless: false,
             weapon_index: first_weapon,
             skill_slot,
+            attack_index,
         };
         pending.extend((1..count).map(placeholder));
         self.release_pending_projectile(skill_ref, placeholder(0), events)
@@ -803,6 +813,9 @@ impl Simulation {
             .projectiles
             .last_mut()
             .expect("a projectile was just released");
+        if let ProjectileOwner::Actor { attack_index, .. } = &mut projectile.owner {
+            *attack_index = pending.attack_index;
+        }
         projectile.targetless = true;
         projectile.target_reach = Reach::Targets(crate::rules::AttackTargets {
             ground: true,
@@ -878,6 +891,9 @@ impl Simulation {
                     .projectiles
                     .last_mut()
                     .expect("a projectile was just released");
+                if let ProjectileOwner::Actor { attack_index, .. } = &mut projectile.owner {
+                    *attack_index = pending.attack_index;
+                }
                 projectile.offset_x_q32 = pending.offset_x_q32;
                 projectile.offset_z_q32 = pending.offset_z_q32;
                 projectile.targetless = pending.targetless;
@@ -915,6 +931,9 @@ impl Simulation {
                     .projectiles
                     .last_mut()
                     .expect("a projectile was just released");
+                if let ProjectileOwner::Actor { attack_index, .. } = &mut projectile.owner {
+                    *attack_index = pending.attack_index;
+                }
                 projectile.offset_x_q32 = pending.offset_x_q32;
                 projectile.offset_z_q32 = pending.offset_z_q32;
                 projectile.targetless = pending.targetless;
@@ -1049,6 +1068,7 @@ impl Simulation {
             owner: ProjectileOwner::Actor {
                 owner: source.owner,
                 skill_slot,
+                attack_index: 0,
             },
             target_kind,
             target: target_id,

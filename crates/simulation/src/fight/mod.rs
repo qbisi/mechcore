@@ -1141,8 +1141,7 @@ pub(in crate::fight) fn build_actor_extra_skills(
                     WeaponLayout::Single => (1, count, None),
                 };
                 let mut skill_corrections = base_skill_corrections.clone();
-                if policy.modifiers.attributes
-                    == mechcore_modpack::skills::AttributeChannelScope::Own
+                if policy.modifiers.group != mechcore_modpack::skills::ModifierGroup::Main
                     && policy.modifiers.invert_air
                 {
                     if air_toggles[0] != 0 {
@@ -1251,7 +1250,7 @@ pub(in crate::fight) fn build_deferred_extra_skills(
             WeaponLayout::Single => (1, count, None),
         };
         let mut skill_corrections = base_skill_corrections.clone();
-        if policy.modifiers.attributes == mechcore_modpack::skills::AttributeChannelScope::Own
+        if policy.modifiers.group != mechcore_modpack::skills::ModifierGroup::Main
             && policy.modifiers.invert_air
         {
             if air_toggles[0] != 0 {
