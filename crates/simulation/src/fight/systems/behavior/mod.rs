@@ -2753,6 +2753,19 @@ impl Simulation {
                     member,
                 } if self.behavior_slot_matches(unit_id, actual, member, slot)
             ),
+            CompiledGuard::SlotReloading => match ctx {
+                BehaviorHookContext::Slot { slot, member } => {
+                    self.actors.get(&unit_id).is_some_and(|actor| {
+                        let holder = actor.skills.get(slot);
+                        member < holder.group_size().max(1)
+                            && matches!(
+                                holder.group_skill(member).state,
+                                crate::fight::skill::SkillState::Reloading
+                            )
+                    })
+                }
+                _ => false,
+            },
             CompiledGuard::CanPreempt => self.actors[&unit_id].skills.can_preempt(),
             CompiledGuard::HasPermanentPreemption => {
                 self.actors[&unit_id].skills.has_permanent_preemption()

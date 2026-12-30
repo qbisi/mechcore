@@ -56,13 +56,14 @@ impl ConstructionBehavior {
         }
     }
 
-    fn eval_guard(&self, guard: &CompiledGuard) -> bool {
+    fn eval_guard(&self, guard: &CompiledGuard, slot_reloading: bool) -> bool {
         match guard {
             CompiledGuard::Always => true,
-            CompiledGuard::All(gs) => gs.iter().all(|g| self.eval_guard(g)),
-            CompiledGuard::Any(gs) => gs.iter().any(|g| self.eval_guard(g)),
-            CompiledGuard::Not(g) => !self.eval_guard(g),
+            CompiledGuard::All(gs) => gs.iter().all(|g| self.eval_guard(g, slot_reloading)),
+            CompiledGuard::Any(gs) => gs.iter().any(|g| self.eval_guard(g, slot_reloading)),
+            CompiledGuard::Not(g) => !self.eval_guard(g, slot_reloading),
             CompiledGuard::SlotIs { slot } => slot == "main",
+            CompiledGuard::SlotReloading => slot_reloading,
             CompiledGuard::Counter { op, value } => compare_i32(self.counter, *op, *value),
             CompiledGuard::Timer {
                 slot,
@@ -378,7 +379,7 @@ impl Simulation {
             let matched = beh.machine.transitions.iter().find_map(|tr| {
                 (tr.on == CompiledTrigger::Hook(BehaviorHook::OnSlotBlowCommitted)
                     && tr.from.matches(beh.current_state)
-                    && beh.eval_guard(&tr.guard))
+                    && beh.eval_guard(&tr.guard, false))
                 .then(|| (tr.to, tr.actions.clone()))
             });
             let Some((next_state, actions)) = matched else {
@@ -402,10 +403,12 @@ impl Simulation {
         };
         let mut consumed = false;
         for beh in &mut construction.behaviors {
+            let slot_reloading =
+                matches!(construction.skills.main.state, skill::SkillState::Reloading);
             let matched = beh.machine.transitions.iter().find_map(|tr| {
                 (tr.on == CompiledTrigger::Hook(BehaviorHook::OnSlotPreUpdate)
                     && tr.from.matches(beh.current_state)
-                    && beh.eval_guard(&tr.guard))
+                    && beh.eval_guard(&tr.guard, slot_reloading))
                 .then(|| (tr.to, tr.actions.clone()))
             });
             let Some((next_state, actions)) = matched else {

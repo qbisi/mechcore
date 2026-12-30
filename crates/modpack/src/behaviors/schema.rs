@@ -660,6 +660,7 @@ pub enum BehaviorGuardSpec {
     SlotIs {
         slot: String,
     },
+    SlotReloading {},
     CanPreempt {},
     HasPermanentPreemption {},
     MainAtRest {},

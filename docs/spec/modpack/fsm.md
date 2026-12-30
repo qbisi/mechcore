@@ -157,6 +157,7 @@
 | `timer` | `slot: "primary" \| "delay"`（默认 `"primary"`）、`op`、`value`（秒）、`exact`（默认 `false`）、`after_step`（默认 `false`） | 读取指定计时器槽（`after_step: true` 时先预加一个逻辑步长 `LOGIC_DELTA_RAW`），按精确整数（`exact: true`）或容差定点（`exact: false`）与 `value` 比较。 |
 | `hit_context` | `main_skill`（默认 `true`）、`extra_skill`（默认 `true`）、`allow_secondary`（默认 `true`）、可选 `max_window`（秒，`> 0`）、可选 `max_distance`（米，`>= 0`） | 校验 `on_lethal_hit` / `on_hit_target_died` 命中上下文的技能槽位来源、是否允许二次溅射链式触发、滚动时间窗与边到边距离。 |
 | `slot_is` | `slot`（规范槽位标识） | 校验当前槽位生命周期钩子（`on_slot_*`）的来源槽位标识是否等于 `slot`。 |
+| `slot_reloading` | 无 | 仅允许用于 `on_slot_pre_update`，当当前更新槽位正处于 `SkillState::Reloading` 时求值为真（配合 `not` 可检测装填中途被外部转阵营等状态重置打断并重启装填倒计时）。 |
 | `can_preempt` | 无 | 宿主单位当前未持有任何主槽抢占租约（`SkillManager::can_preempt`）。 |
 | `has_permanent_preemption` | 无 | 宿主单位当前已处于永久主槽抢占态（`SkillManager::has_permanent_preemption`）。 |
 | `main_at_rest` | 无 | 宿主单位主技能当前处于可被抢占的静止态（空闲、无活跃表演者且已完成至少一次出手，或后摇已结束）。 |
