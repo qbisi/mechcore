@@ -835,7 +835,10 @@ fn stand_on_panel(
         Seat::Blue => retained.blue,
         Seat::Red => retained.red,
     };
-    for GrbrStanding { index, standing } in retained {
+    for GrbrStanding {
+        index, standing, ..
+    } in retained
+    {
         let slot = panel
             .iter_mut()
             .find(|slot| slot.index == index)

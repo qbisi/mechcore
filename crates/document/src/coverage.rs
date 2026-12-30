@@ -398,8 +398,6 @@ fn compare(predicted: &SideState, recorded: &SideState, fought: bool) -> Vec<Lea
 /// and what the slot released, and a shield outside that is the record
 /// contradicting the rules.
 fn stray_shields(state: &SideState, actions: &[Action], recorded: &SideState, leaves: &mut [Leaf]) {
-    let standing_shield_id =
-        crate::CompiledCatalog::with_current(crate::CompiledCatalog::standing_shield_skill);
     for slot in &recorded.battle_skills {
         let mut possible: Vec<Position> = state
             .battle_skills
@@ -415,7 +413,8 @@ fn stray_shields(state: &SideState, actions: &[Action], recorded: &SideState, le
                 target: SkillTarget::Area(points),
             } = action
                 && *index == slot.index
-                && *id == standing_shield_id
+                && *id == slot.id
+                && crate::CompiledCatalog::with_current(|c| c.is_standing_shield_skill(*id))
             {
                 possible.extend(points.iter().copied());
             }
@@ -614,7 +613,7 @@ mod tests {
             equipments: vec![1_305_003],
             battle_skills: vec![crate::r#match::PanelSkill {
                 index: 0,
-                id: crate::CompiledCatalog::test_mechabellum().standing_shield_skill(),
+                id: crate::CompiledCatalog::test_mechabellum().standing_shield_skills()[0],
                 cooldown: 0,
                 standing: vec![Standing::Shield {
                     position: Position { x: 0, y: -50 },

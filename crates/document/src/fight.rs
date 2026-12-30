@@ -1241,7 +1241,18 @@ fn normalize_outcome_side(
 
     for oil in &mut outcome.oils {
         oil.ordinal = own_map.get(oil.ordinal).copied().unwrap_or(oil.ordinal);
-        crate::layout::normalize_grid_rows(&mut oil.grid_rows);
+        let point_count = side
+            .battle_skills
+            .get(oil.ordinal)
+            .and_then(|entry| match entry {
+                BattleSkillEntry::Release(r) => crate::CompiledCatalog::active()
+                    .ok()
+                    .and_then(|c| c.oil_power_spec(&r.type_name).ok().flatten())
+                    .map(|spec| spec.count),
+                BattleSkillEntry::Standing(_) => None,
+            })
+            .unwrap_or(crate::layout::OIL_TERRAIN_POINT_COUNT);
+        crate::layout::normalize_grid_rows_for(&mut oil.grid_rows, point_count);
     }
     if !expanded {
         outcome
@@ -2007,21 +2018,21 @@ fn expected_shield_count(layout_side: &Side) -> usize {
         .iter()
         .filter(|c| crate::catalog::contraption_kind(&c.type_name) == Some(ContraptionKind::Shield))
         .count();
-    let standing_shield_id =
-        crate::CompiledCatalog::with_current(crate::CompiledCatalog::standing_shield_skill);
-    let skills = layout_side
-        .battle_skills
-        .iter()
-        .filter(|entry| {
-            matches!(entry, BattleSkillEntry::Standing(Standing::Shield { .. }))
-                || matches!(
+    let skills = crate::CompiledCatalog::with_current(|catalog| {
+        layout_side
+            .battle_skills
+            .iter()
+            .filter(|entry| {
+                matches!(
                     entry,
-                    BattleSkillEntry::Release(r)
-                        if crate::catalog::resolve_battle_skill_type(&r.type_name)
-                            .is_some_and(|spec| spec.commander_skill_id == standing_shield_id)
+                    BattleSkillEntry::Standing(s) if matches!(s.standing, Standing::Shield { .. })
+                ) || matches!(
+                    entry,
+                    BattleSkillEntry::Release(r) if catalog.is_standing_shield_skill_name(&r.type_name)
                 )
-        })
-        .count();
+            })
+            .count()
+    });
     contraptions + skills
 }
 
@@ -2031,13 +2042,6 @@ fn validate_outcome_shields(
     shields: &[ShieldOutcome],
     expanded: bool,
 ) -> Result<(), String> {
-    let (standing_shield_id, standing_shield_name) =
-        crate::CompiledCatalog::with_current(|catalog| {
-            (
-                catalog.standing_shield_skill(),
-                catalog.standing_shield_skill_name(),
-            )
-        });
     let mut seen_contraptions = BTreeSet::new();
     let mut seen_skills = BTreeSet::new();
     for shield in shields {
@@ -2077,16 +2081,21 @@ fn validate_outcome_shields(
                     ));
                 }
                 match layout_side.battle_skills.get(ordinal) {
-                    Some(BattleSkillEntry::Standing(Standing::Shield { .. })) => true,
+                    Some(BattleSkillEntry::Standing(s))
+                        if matches!(s.standing, Standing::Shield { .. }) =>
+                    {
+                        true
+                    }
                     Some(BattleSkillEntry::Release(r))
-                        if crate::catalog::resolve_battle_skill_type(&r.type_name)
-                            .is_some_and(|spec| spec.commander_skill_id == standing_shield_id) =>
+                        if crate::CompiledCatalog::with_current(|catalog| {
+                            catalog.is_standing_shield_skill_name(&r.type_name)
+                        }) =>
                     {
                         false
                     }
                     _ => {
                         return Err(format!(
-                            "outcome.{side_name}.shields battle_skill ordinal {ordinal} is not a {standing_shield_name}"
+                            "outcome.{side_name}.shields battle_skill ordinal {ordinal} is not a standing shield power"
                         ));
                     }
                 }
@@ -2345,12 +2354,6 @@ fn validate_outcome_oils(
     oils: &[OilOutcome],
     expanded: bool,
 ) -> Result<(), String> {
-    let (standing_oil_id, standing_oil_name) = crate::CompiledCatalog::with_current(|catalog| {
-        (
-            catalog.standing_oil_skill(),
-            catalog.standing_oil_skill_name(),
-        )
-    });
     let mut seen = BTreeSet::new();
     for oil in oils {
         if !seen.insert(oil.ordinal) {
@@ -2359,50 +2362,53 @@ fn validate_outcome_oils(
                 oil.ordinal
             ));
         }
-        let valid = layout_side
-            .battle_skills
-            .get(oil.ordinal)
-            .is_some_and(|entry| {
-                matches!(
-                    entry,
-                    BattleSkillEntry::Release(r)
-                        if crate::catalog::resolve_battle_skill_type(&r.type_name)
-                            .is_some_and(|spec| spec.commander_skill_id == standing_oil_id)
-                )
-            });
-        if !valid {
-            return Err(format!(
-                "outcome.{side_name}.oils ordinal {} is not a {standing_oil_name} release",
+        let release_name = match layout_side.battle_skills.get(oil.ordinal) {
+            Some(BattleSkillEntry::Release(r)) => r.type_name.as_str(),
+            _ => {
+                return Err(format!(
+                    "outcome.{side_name}.oils ordinal {} is not a standing oil release",
+                    oil.ordinal
+                ));
+            }
+        };
+        let oil_spec = crate::CompiledCatalog::try_with_current(|catalog| {
+            catalog.oil_power_spec(release_name)
+        })?
+        .filter(|spec| spec.recoverable)
+        .ok_or_else(|| {
+            format!(
+                "outcome.{side_name}.oils ordinal {} ({release_name}) is not a recoverable standing oil release",
                 oil.ordinal
-            ));
-        }
+            )
+        })?;
         if !oil.retained && !oil.grid_rows.is_empty() {
             return Err(format!(
                 "outcome.{side_name}.oils ordinal {} states both grid_rows and retained: false",
                 oil.ordinal
             ));
         }
-        crate::compile::validate_grid_rows(
+        crate::compile::validate_grid_rows_for(
             &format!("outcome.{side_name}.oils[{}]", oil.ordinal),
             &oil.grid_rows,
+            oil_spec,
         )?;
     }
     if expanded {
-        let expected = layout_side
-            .battle_skills
-            .iter()
-            .filter(|entry| {
-                matches!(
-                    entry,
-                    BattleSkillEntry::Release(r)
-                        if crate::catalog::resolve_battle_skill_type(&r.type_name)
-                            .is_some_and(|spec| spec.commander_skill_id == standing_oil_id)
-                )
-            })
-            .count();
+        let expected = crate::CompiledCatalog::with_current(|catalog| {
+            layout_side
+                .battle_skills
+                .iter()
+                .filter(|entry| {
+                    matches!(
+                        entry,
+                        BattleSkillEntry::Release(r) if catalog.is_standing_oil_skill_name(&r.type_name)
+                    )
+                })
+                .count()
+        });
         if oils.len() != expected {
             return Err(format!(
-                "outcome.{side_name}.oils count {} must match released {standing_oil_name} count {expected}",
+                "outcome.{side_name}.oils count {} must match released standing oil count {expected}",
                 oils.len()
             ));
         }
@@ -2922,8 +2928,11 @@ outcome:
         let mut reordered = fight.clone();
         reordered.red.battle_skills.insert(
             2,
-            BattleSkillEntry::Standing(Standing::Shield {
-                position: crate::Position { x: 0, y: -150 },
+            BattleSkillEntry::Standing(crate::layout::StandingBattleSkill {
+                type_name: "shield_airdrop".to_owned(),
+                standing: Standing::Shield {
+                    position: crate::Position { x: 0, y: -150 },
+                },
             }),
         );
         reordered.outcome.red.shields.push(ShieldOutcome {

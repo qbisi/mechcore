@@ -9,7 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 use crate::pack_rules::{
     AttackTargets, AttackTiming, BuffSpec, DeadFire, ExplosionDamage, PackRules, ResolvedIds,
-    StructureSpec, SweepHitCap, UnitSpec, WeaponArc, WeaponMount,
+    StructureSpec, SweepHitCap, TerrainKind, TerrainSpec, UnitSpec, WeaponArc, WeaponMount,
 };
 
 #[path = "skills_wire.rs"]
@@ -630,6 +630,19 @@ pub enum SkillTerrainKind {
     Acid,
 }
 
+impl SkillTerrainKind {
+    /// Converts this weapon terrain kind to the shared [`TerrainKind`].
+    #[must_use]
+    pub const fn to_terrain_kind(self) -> TerrainKind {
+        match self {
+            Self::Fire => TerrainKind::Fire,
+            Self::Oil => TerrainKind::Oil,
+            Self::Fog => TerrainKind::Fog,
+            Self::Acid => TerrainKind::Acid,
+        }
+    }
+}
+
 /// Battlefield terrain spawn effect.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -645,6 +658,68 @@ pub struct SpawnTerrainEffect {
     pub rounds: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub buff: Option<BuffSpec>,
+}
+
+impl SpawnTerrainEffect {
+    /// Validates and compiles this weapon terrain effect into a shared
+    /// single-round [`TerrainSpec`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if radius, duration, `rounds`, oil `fire_life_time`
+    /// quantization, or required kind-specific fields fail validation.
+    pub fn to_terrain_spec(&self, default_splash: f64, ctx: &str) -> Result<TerrainSpec, String> {
+        let radius = match self.radius {
+            Some(r) => {
+                check_pos(r, ctx, "spawn_terrain.radius")?;
+                r
+            }
+            None => default_splash,
+        };
+        if radius <= 0.0 {
+            return Err(format!(
+                "{ctx}: `spawn_terrain` requires positive `radius` or `impact.splash_radius`"
+            ));
+        }
+        if self.rounds != 1 {
+            return Err(format!(
+                "{ctx}: `spawn_terrain.rounds` must be 1 (unit weapons cannot persist terrain across rounds, got {})",
+                self.rounds
+            ));
+        }
+        match self.kind {
+            SkillTerrainKind::Fire => {
+                if self.life_time.is_none() {
+                    return Err(format!("{ctx}: `fire` terrain requires `life_time`"));
+                }
+            }
+            SkillTerrainKind::Oil => {
+                if self.fire_life_time.is_none() {
+                    return Err(format!("{ctx}: `oil` terrain requires `fire_life_time`"));
+                }
+                if self.buff.is_none() {
+                    return Err(format!("{ctx}: `oil` terrain requires `buff`"));
+                }
+            }
+            SkillTerrainKind::Fog => {
+                if self.buff.is_none() {
+                    return Err(format!("{ctx}: `fog` terrain requires `buff`"));
+                }
+            }
+            SkillTerrainKind::Acid => {}
+        }
+        TerrainSpec::validate_and_compile(
+            &format!("{ctx}.spawn_terrain"),
+            self.kind.to_terrain_kind(),
+            radius,
+            self.life_time,
+            self.fire_life_time,
+            self.rounds,
+            1,
+            0.0,
+            self.buff.as_ref(),
+        )
+    }
 }
 
 /// Self-destruct explosion parameters attached to `on_cast` `self_destruct`.
@@ -1683,47 +1758,10 @@ fn validate_terrain(
     default_splash: f64,
     ctx: &str,
 ) -> Result<(), String> {
-    let radius = match terrain.radius {
-        Some(r) => {
-            check_pos(r, ctx, "spawn_terrain.radius")?;
-            r
-        }
-        None => default_splash,
-    };
-    if radius <= 0.0 {
-        return Err(format!(
-            "{ctx}: `spawn_terrain` requires positive `radius` or `impact.splash_radius`"
-        ));
-    }
-    if terrain.rounds == 0 {
-        return Err(format!("{ctx}: `spawn_terrain.rounds` must be >= 1"));
-    }
     if let Some(buff) = &terrain.buff {
         validate_buff(buff, ctx)?;
     }
-    match terrain.kind {
-        SkillTerrainKind::Fire => {
-            let Some(lt) = terrain.life_time else {
-                return Err(format!("{ctx}: `fire` terrain requires `life_time`"));
-            };
-            check_pos(lt, ctx, "spawn_terrain.life_time")?;
-        }
-        SkillTerrainKind::Oil => {
-            let Some(flt) = terrain.fire_life_time else {
-                return Err(format!("{ctx}: `oil` terrain requires `fire_life_time`"));
-            };
-            check_pos(flt, ctx, "spawn_terrain.fire_life_time")?;
-            if terrain.buff.is_none() {
-                return Err(format!("{ctx}: `oil` terrain requires `buff`"));
-            }
-        }
-        SkillTerrainKind::Fog => {
-            if terrain.buff.is_none() {
-                return Err(format!("{ctx}: `fog` terrain requires `buff`"));
-            }
-        }
-        SkillTerrainKind::Acid => {}
-    }
+    let _ = terrain.to_terrain_spec(default_splash, ctx)?;
     Ok(())
 }
 

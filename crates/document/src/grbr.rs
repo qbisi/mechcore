@@ -17,6 +17,7 @@ pub(crate) struct GrbrRoundRetained {
 pub(crate) struct GrbrStanding {
     /// The panel slot's index.
     pub(crate) index: i32,
+    pub(crate) type_name: String,
     pub(crate) standing: Standing,
 }
 
@@ -129,8 +130,6 @@ pub(crate) fn retained_from_grbr_round(
         ));
     }
     let catalog = crate::CompiledCatalog::active()?;
-    let standing_shield_id = catalog.standing_shield_skill();
-    let standing_oil_id = catalog.standing_oil_skill();
     let mut sides: [Vec<GrbrStanding>; 2] = Default::default();
     for (team, player) in players.into_iter().enumerate() {
         let selected = player
@@ -141,7 +140,7 @@ pub(crate) fn retained_from_grbr_round(
             .ok_or_else(|| format!("GRBR has no player round snapshot {round} for team {team}"))?;
         for skill in selected.player_data.commander_skills.entries {
             for item in skill.range_items.entries {
-                let standing = if skill.id == standing_shield_id {
+                let standing = if catalog.is_standing_shield_skill(skill.id) {
                     Standing::Shield {
                         position: airdrop_shield_center(&item, team)?,
                     }
@@ -151,7 +150,7 @@ pub(crate) fn retained_from_grbr_round(
                     if item.round <= 0 {
                         continue;
                     }
-                    if skill.id != standing_oil_id {
+                    if !catalog.is_standing_oil_skill(skill.id) {
                         return Err(format!(
                             "GRBR round {round} contains unsupported retained commander-skill \
                              object {}",
@@ -163,8 +162,18 @@ pub(crate) fn retained_from_grbr_round(
                     };
                     Standing::Oil(area)
                 };
+                let type_name = catalog
+                    .battle_skill_type_from_id(skill.id)
+                    .ok_or_else(|| {
+                        format!(
+                            "GRBR round {round} references unknown commander skill id {}",
+                            skill.id
+                        )
+                    })?
+                    .to_owned();
                 sides[team].push(GrbrStanding {
                     index: skill.index,
+                    type_name,
                     standing,
                 });
             }
@@ -425,8 +434,8 @@ mod tests {
     fn parses_retained_shield_and_oil_across_both_players() {
         let catalog = crate::CompiledCatalog::test_reference();
         let _scope = crate::CompiledCatalog::enter_scope(catalog);
-        let shield_skill = catalog.standing_shield_skill();
-        let oil_skill = catalog.standing_oil_skill();
+        let shield_skill = catalog.standing_shield_skills()[0];
+        let oil_skill = catalog.standing_oil_skills()[0];
         let shield = shield_item_xml(120, -40);
         let oil = "<CommanderSkillRangeItemData>\
             <positions><Vector2Int><x>-60</x><y>40</y></Vector2Int>\
@@ -464,6 +473,7 @@ mod tests {
             retained.blue,
             vec![GrbrStanding {
                 index: 0,
+                type_name: "shield_drop".to_owned(),
                 standing: Standing::Shield {
                     position: Position { x: 120, y: -40 },
                 },
@@ -473,6 +483,7 @@ mod tests {
             retained.red,
             vec![GrbrStanding {
                 index: 3,
+                type_name: "oil_drop".to_owned(),
                 standing: Standing::Oil(OilArea {
                     control_points: vec![Position { x: 60, y: -40 }, Position { x: -60, y: -40 }],
                     grid_rows: BTreeMap::new(),

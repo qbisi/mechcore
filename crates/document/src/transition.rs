@@ -1363,13 +1363,6 @@ fn apply_battle_skill_outcomes(
     use crate::fight::ShieldSource;
     use crate::layout::{BattleSkillEntry, OilArea, Standing};
 
-    let (standing_shield_id, standing_oil_id) = crate::CompiledCatalog::with_current(|catalog| {
-        (
-            catalog.standing_shield_skill(),
-            catalog.standing_oil_skill(),
-        )
-    });
-
     // Match standing and released battle skills from the layout side using
     // their original 0-based `layout.battle_skills` ordinals.
     let mut standing = Vec::new();
@@ -1381,11 +1374,14 @@ fn apply_battle_skill_outcomes(
         }
     }
     for slot in &mut next.battle_skills {
+        let slot_name = crate::catalog::battle_skill_type_from_id(slot.id);
         let mut remaining = Vec::new();
         for object in std::mem::take(&mut slot.standing) {
             let at = standing
                 .iter()
-                .position(|(_, item)| *item == &object)
+                .position(|(_, item)| {
+                    slot_name.as_deref() == Some(item.type_name.as_str()) && item.standing == object
+                })
                 .ok_or(Unsettled::Missing("standing object of the fight"))?;
             let (ordinal, _) = standing.remove(at);
             let shield_lost = outcome.shields.iter().any(|s| {
@@ -1414,8 +1410,14 @@ fn apply_battle_skill_outcomes(
         if name.as_deref() != Some(release.type_name.as_str()) {
             return Err(Unsettled::Missing("release of the fight"));
         }
+        let (is_shield, is_oil) = crate::CompiledCatalog::with_current(|catalog| {
+            (
+                catalog.is_standing_shield_skill(slot.id),
+                catalog.is_standing_oil_skill(slot.id),
+            )
+        });
         let positions = release.positions.clone();
-        let left = if slot.id == standing_shield_id {
+        let left = if is_shield {
             let shield_lost = outcome.shields.iter().any(|s| {
                 s.source == ShieldSource::BattleSkill && s.ordinal == Some(ordinal) && !s.retained
             });
@@ -1426,7 +1428,7 @@ fn apply_battle_skill_outcomes(
                 [position] => Standing::Shield { position },
                 _ => return Err(Unsettled::Missing("release of the fight")),
             }
-        } else if slot.id == standing_oil_id {
+        } else if is_oil {
             let oil_out = outcome.oils.iter().find(|o| o.ordinal == ordinal);
             if oil_out.is_some_and(|o| !o.retained) {
                 continue;

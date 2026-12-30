@@ -60,8 +60,10 @@ pub use catalog::{
     construction_type_from_id, contraption_kind, contraption_kind_from_id,
     contraption_type_from_id, unit_type_from_id,
 };
-pub use compile::{BattleSkill, Placement, Plan, SidePlan, compile, compile_layout};
-pub use compiled_catalog::{CompiledCatalog, UnitTimelineProfile, catalog_json};
+pub use compile::{
+    BattleSkill, Placement, Plan, SidePlan, StandingOil, StandingShield, compile, compile_layout,
+};
+pub use compiled_catalog::{CompiledCatalog, OilPowerSpec, UnitTimelineProfile, catalog_json};
 pub use economy::version;
 pub use fight::{
     ConstructionOutcome, Fight, FightHash, FightKind, FightOutcome, InterceptorOutcome,
@@ -72,9 +74,9 @@ pub use fight::{
 pub use kind::{DocumentKind, GRBR_HEADER, MCFR_HEADER, ReadFileError, identify, read_file};
 pub use layout::{
     BattleSkillEntry, BattleSkillRelease, ContraptionPlacement, Experience, Layout,
-    MAX_TOWER_STRENGTHEN_LEVEL, OilArea, Position, Region, Side, Standing, StaticPlacement,
-    TOWER_COUNT, Techs, UnitPlacement, UnitSource, canonical_embedded_yaml, canonical_yaml,
-    parse_embedded_yaml, parse_yaml,
+    MAX_TOWER_STRENGTHEN_LEVEL, OilArea, Position, Region, Side, Standing, StandingBattleSkill,
+    StaticPlacement, TOWER_COUNT, Techs, UnitPlacement, UnitSource, canonical_embedded_yaml,
+    canonical_yaml, parse_embedded_yaml, parse_yaml, rotate_oil_grid_rows_sized,
 };
 pub use rules::{
     BoardGeometry, ShopPrice, SideDeployer, battle_skill_area_legal, evaluate_match_result,
@@ -352,12 +354,10 @@ red:
             .battle_skills
             .iter()
             .map(|entry| match entry {
-                BattleSkillEntry::Standing(Standing::Shield { position }) => {
-                    ("shield_airdrop".to_owned(), position.x)
-                }
-                BattleSkillEntry::Standing(Standing::Oil(area)) => {
-                    ("sticky_oil_bomb".to_owned(), area.control_points[0].x)
-                }
+                BattleSkillEntry::Standing(s) => match &s.standing {
+                    Standing::Shield { position } => (s.type_name.clone(), position.x),
+                    Standing::Oil(area) => (s.type_name.clone(), area.control_points[0].x),
+                },
                 BattleSkillEntry::Release(release) => {
                     (release.type_name.clone(), release.positions[0].x)
                 }
@@ -446,9 +446,12 @@ red:
         .unwrap();
 
         assert_eq!(plan.standing_oil_count(), 2);
-        assert!(plan.blue.standing_oil[0].grid_rows.is_empty());
-        assert_eq!(plan.blue.standing_oil[1].grid_rows[&0], [] as [u32; 0]);
-        assert_eq!(plan.blue.standing_oil[1].grid_rows[&1], vec![0x0fff; 12]);
+        assert!(plan.blue.standing_oil[0].area.grid_rows.is_empty());
+        assert_eq!(plan.blue.standing_oil[1].area.grid_rows[&0], [] as [u32; 0]);
+        assert_eq!(
+            plan.blue.standing_oil[1].area.grid_rows[&1],
+            vec![0x0fff; 12]
+        );
         assert_eq!(plan.red.standing_oil.as_slice(), []);
         assert_eq!(plan.blue.battle_skills.as_slice(), []);
     }
@@ -1502,25 +1505,33 @@ red:
         );
     }
 
-    /// A standing object's skill is named as the battle-skill catalogue names
-    /// it, so a written entry reads back as the same skill.
+    /// A standing object preserves its skill name across YAML/JSON roundtrips.
     #[test]
     fn a_standing_object_names_its_skill_as_the_catalogue_does() {
-        let _scope =
-            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
-        for standing in [
-            Standing::Shield {
-                position: Position { x: 0, y: 0 },
-            },
-            Standing::Oil(OilArea {
-                control_points: Vec::new(),
-                grid_rows: std::collections::BTreeMap::new(),
-            }),
+        let catalog = crate::CompiledCatalog::test_mechabellum();
+        let _scope = crate::CompiledCatalog::enter_scope(catalog);
+        for (name, standing) in [
+            (
+                "shield_airdrop",
+                Standing::Shield {
+                    position: Position { x: 0, y: 0 },
+                },
+            ),
+            (
+                "sticky_oil_bomb",
+                Standing::Oil(OilArea {
+                    control_points: Vec::new(),
+                    grid_rows: std::collections::BTreeMap::new(),
+                }),
+            ),
         ] {
-            assert_eq!(
-                battle_skill_type_from_id(standing.skill()).as_deref(),
-                Some(standing.skill_name().as_str())
-            );
+            let entry = BattleSkillEntry::Standing(StandingBattleSkill {
+                type_name: name.to_owned(),
+                standing,
+            });
+            let json = serde_json::to_string(&entry).unwrap();
+            let roundtripped: BattleSkillEntry = serde_json::from_str(&json).unwrap();
+            assert_eq!(roundtripped, entry);
         }
     }
 
@@ -1539,8 +1550,14 @@ red:
         assert_eq!(plan.blue.contraptions.len(), 1);
         assert_eq!(plan.standing_shield_count(), 2);
         // They are restored in normal form's order, not as written.
+        let positions: Vec<Position> = plan
+            .blue
+            .standing_shields
+            .iter()
+            .map(|s| s.position)
+            .collect();
         assert_eq!(
-            plan.blue.standing_shields,
+            positions,
             [Position { x: -300, y: 20 }, Position { x: 300, y: 20 }]
         );
         assert_eq!(plan.blue.battle_skills.as_slice(), []);

@@ -10,10 +10,28 @@ use crate::compile::compile_layout;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub(crate) const OIL_TERRAIN_GRID_SIZE: usize = 12;
-pub(crate) const OIL_TERRAIN_GRID_MASK: u32 = (1 << OIL_TERRAIN_GRID_SIZE) - 1;
 pub(crate) const LAYOUT_KIND: &str = "layout";
 pub(crate) const OIL_TERRAIN_POINT_COUNT: u32 = 7;
+
+/// Rotates a standing oil point's recorded grid rows (`rows[x]` holding bits
+/// `0..grid_size_y`) by 180 degrees between world space and red's local frame.
+#[must_use]
+pub fn rotate_oil_grid_rows_sized(rows: &[u32], grid_size_y: u32) -> Vec<u32> {
+    if grid_size_y == 0 {
+        return vec![0; rows.len()];
+    }
+    let width = grid_size_y.min(32);
+    let mask = if width == 32 {
+        u32::MAX
+    } else {
+        (1_u32 << width) - 1
+    };
+    let shift = 32 - width;
+    rows.iter()
+        .rev()
+        .map(|row| (row & mask).reverse_bits() >> shift)
+        .collect()
+}
 
 /// How many fixed towers a side's building list holds.
 ///
@@ -284,13 +302,13 @@ pub struct ContraptionPlacement {
 ///
 /// The two are told apart by which field the entry carries, `positions` or
 /// `standing`, and an entry carrying both or neither is refused. A standing
-/// entry names its skill, which is the one its [`Standing`] payload belongs
-/// to, so the payload is all the entry holds.
+/// entry preserves the actual skill `type_name` that created it so multiple
+/// shield or oil powers can coexist unambiguously.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(try_from = "BattleSkillFields", into = "BattleSkillFields")]
 pub enum BattleSkillEntry {
     Release(BattleSkillRelease),
-    Standing(Standing),
+    Standing(StandingBattleSkill),
 }
 
 /// A battle skill released this round.
@@ -300,15 +318,29 @@ pub struct BattleSkillRelease {
     pub positions: Vec<Position>,
 }
 
+/// A standing battlefield object carried from an earlier round together with
+/// the canonical power slug (`type_name`) that produced it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StandingBattleSkill {
+    pub type_name: String,
+    pub standing: Standing,
+}
+
+impl StandingBattleSkill {
+    /// Normal-form ordering key: by skill name, then by position/control points.
+    pub(crate) fn sort_key(&self) -> (String, Vec<(i32, i32)>) {
+        (self.type_name.clone(), self.standing.sort_points())
+    }
+}
+
 /// An object an earlier round's release of a battle skill left standing.
 ///
-/// Under standard 1v1 only two skill categories leave an object that outlives
-/// its round: a standing shield (configured in
-/// [`mechcore_modpack::SemanticBindings::standing_shield_skill`]), which is
-/// not time-limited and stands until destroyed, and a standing oil area
-/// (configured in
-/// [`mechcore_modpack::SemanticBindings::standing_oil_skill`]), whose
-/// terrain lasts into the next round.
+/// Standing shields (any power in
+/// [`mechcore_modpack::SemanticBindings::standing_shield_skills`]) are not
+/// time-limited and stand until destroyed; standing oil areas (any recoverable
+/// line-oil power in
+/// [`mechcore_modpack::SemanticBindings::standing_oil_skills`]) persist into
+/// the following round.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(try_from = "StandingFields", into = "StandingFields")]
 pub enum Standing {
@@ -318,8 +350,8 @@ pub enum Standing {
     Oil(OilArea),
 }
 
-/// A standing oil area: the release's two control points, and which of the
-/// seven points they expand into survive, and how much of each.
+/// A standing oil area: the release's two control points, which of the
+/// generated points survive, and each clipped point's cell bitmask.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OilArea {
     pub control_points: Vec<Position>,
@@ -327,118 +359,113 @@ pub struct OilArea {
 }
 
 impl OilArea {
-    /// Drops a `grid_rows` that says every point survives whole, which is what
-    /// an absent one says.
+    /// Drops a `grid_rows` that says every point (`0..point_count`) survives
+    /// whole, which is what an absent one says.
+    pub fn normalize_grid_rows_for(&mut self, point_count: u32) {
+        normalize_grid_rows_for(&mut self.grid_rows, point_count);
+    }
+
+    /// Drops a `grid_rows` that says all default points survive whole.
     pub fn normalize_grid_rows(&mut self) {
-        normalize_grid_rows(&mut self.grid_rows);
+        normalize_grid_rows_for(&mut self.grid_rows, OIL_TERRAIN_POINT_COUNT);
     }
 }
 
-/// Drops a standing oil area's `grid_rows` that says every point survives
-/// whole, which is what an absent one says.
-pub(crate) fn normalize_grid_rows(grid_rows: &mut BTreeMap<u32, Vec<u32>>) {
-    if grid_rows.len() == OIL_TERRAIN_POINT_COUNT as usize
-        && (0..OIL_TERRAIN_POINT_COUNT)
-            .all(|index| grid_rows.get(&index).is_some_and(Vec::is_empty))
+/// Drops a standing oil area's `grid_rows` that says every point
+/// (`0..point_count`) survives whole, which is what an absent one says.
+pub(crate) fn normalize_grid_rows_for(grid_rows: &mut BTreeMap<u32, Vec<u32>>, point_count: u32) {
+    if point_count > 0
+        && grid_rows.len() == point_count as usize
+        && (0..point_count).all(|index| grid_rows.get(&index).is_some_and(Vec::is_empty))
     {
         grid_rows.clear();
     }
 }
 
 impl Standing {
-    /// The commander skill whose release leaves this object, read from the
-    /// active catalog's semantic bindings.
-    #[must_use]
-    pub fn skill(&self) -> i32 {
-        crate::CompiledCatalog::with_current(|catalog| match self {
-            Self::Shield { .. } => catalog.standing_shield_skill(),
-            Self::Oil(_) => catalog.standing_oil_skill(),
-        })
-    }
-
-    /// The layout name of that skill in the active battle-skill catalog.
-    #[must_use]
-    pub fn skill_name(&self) -> String {
-        crate::CompiledCatalog::with_current(|catalog| match self {
-            Self::Shield { .. } => catalog.standing_shield_skill_name(),
-            Self::Oil(_) => catalog.standing_oil_skill_name(),
-        })
-    }
-
     /// Refuses a standing object on a skill it does not belong to.
     ///
     /// # Errors
     ///
     /// Names the skill, and says which skills leave a standing object.
     pub fn require_skill(&self, skill: i32) -> Result<(), String> {
-        let (shield_id, oil_id, shield_name, oil_name, skill_name) =
+        let (is_shield, is_oil, skill_name, own_label, standing_names) =
             crate::CompiledCatalog::with_current(|catalog| {
-                let shield_id = catalog.standing_shield_skill();
-                let oil_id = catalog.standing_oil_skill();
+                let is_shield = catalog.is_standing_shield_skill(skill);
+                let is_oil = catalog.is_standing_oil_skill(skill);
                 let skill_name = catalog
                     .battle_skill_type_from_id(skill)
                     .map_or_else(|| skill.to_string(), str::to_owned);
-                (
-                    shield_id,
-                    oil_id,
-                    catalog.standing_shield_skill_name(),
-                    catalog.standing_oil_skill_name(),
-                    skill_name,
-                )
+                let own_ids = match self {
+                    Self::Shield { .. } => catalog.standing_shield_skills(),
+                    Self::Oil(_) => catalog.standing_oil_skills(),
+                };
+                let own_names: Vec<_> = own_ids
+                    .iter()
+                    .filter_map(|&id| catalog.battle_skill_type_from_id(id))
+                    .collect();
+                let own_label = if own_names.len() == 1 {
+                    own_names[0].to_owned()
+                } else {
+                    match self {
+                        Self::Shield { .. } => "standing shield".to_owned(),
+                        Self::Oil(_) => "standing oil".to_owned(),
+                    }
+                };
+                let all_names: Vec<_> = catalog
+                    .standing_shield_skills()
+                    .iter()
+                    .chain(catalog.standing_oil_skills().iter())
+                    .filter_map(|&id| catalog.battle_skill_type_from_id(id))
+                    .map(str::to_owned)
+                    .collect();
+                (is_shield, is_oil, skill_name, own_label, all_names)
             });
-        let expected = match self {
-            Self::Shield { .. } => shield_id,
-            Self::Oil(_) => oil_id,
+        let matches_own = match self {
+            Self::Shield { .. } => is_shield,
+            Self::Oil(_) => is_oil,
         };
-        if expected == skill {
+        if matches_own {
             return Ok(());
         }
-        let own_name = match self {
-            Self::Shield { .. } => shield_name.as_str(),
-            Self::Oil(_) => oil_name.as_str(),
-        };
-        if skill == shield_id || skill == oil_id {
+        if is_shield || is_oil {
             Err(format!(
-                "battle skill {skill_name} carries a {own_name}'s standing object"
+                "battle skill {skill_name} carries a {own_label}'s standing object"
             ))
         } else {
+            let allowed = if standing_names.is_empty() {
+                "no configured skills".to_owned()
+            } else {
+                standing_names.join(", ")
+            };
             Err(format!(
-                "battle skill {skill_name} leaves nothing standing: only {shield_name} and \
-                 {oil_name} leave an object that outlives its round"
+                "battle skill {skill_name} leaves nothing standing: only {allowed} \
+                 leave an object that outlives its round"
             ))
         }
     }
 
-    /// The order standing entries take in normal form: by skill name (when a
-    /// catalog is scoped) or standing variant, then a shield by its centre and
-    /// an oil area by its control points.
-    pub(crate) fn sort_key(&self) -> (u8, String, Vec<(i32, i32)>) {
-        let (rank, name, points) = match self {
-            Self::Shield { position } => (
-                0,
-                crate::CompiledCatalog::active()
-                    .ok()
-                    .map(|catalog| catalog.standing_shield_skill_name())
-                    .unwrap_or_default(),
-                vec![(position.x, position.y)],
-            ),
-            Self::Oil(area) => (
-                1,
-                crate::CompiledCatalog::active()
-                    .ok()
-                    .map(|catalog| catalog.standing_oil_skill_name())
-                    .unwrap_or_default(),
-                area.control_points
-                    .iter()
-                    .map(|position| (position.x, position.y))
-                    .collect(),
-            ),
-        };
-        if name.is_empty() {
-            (rank, name, points)
-        } else {
-            (0, name, points)
+    /// The coordinate key used to order standing objects belonging to the same
+    /// skill in normal form.
+    pub(crate) fn sort_points(&self) -> Vec<(i32, i32)> {
+        match self {
+            Self::Shield { position } => vec![(position.x, position.y)],
+            Self::Oil(area) => area
+                .control_points
+                .iter()
+                .map(|position| (position.x, position.y))
+                .collect(),
         }
+    }
+
+    /// The order standing entries take in normal form within a single panel
+    /// skill slot.
+    pub(crate) fn sort_key(&self) -> (u8, Vec<(i32, i32)>) {
+        let rank = match self {
+            Self::Shield { .. } => 0,
+            Self::Oil(_) => 1,
+        };
+        (rank, self.sort_points())
     }
 }
 
@@ -474,7 +501,10 @@ impl TryFrom<BattleSkillFields> for BattleSkillEntry {
                     .ok_or_else(|| format!("battle skill type {name:?} is unknown"))?
                     .commander_skill_id;
                 standing.require_skill(skill)?;
-                Ok(Self::Standing(standing))
+                Ok(Self::Standing(StandingBattleSkill {
+                    type_name: name,
+                    standing,
+                }))
             }
             (Some(_), Some(_)) => Err(format!(
                 "battle skill {name} states both positions and standing: an entry is either \
@@ -496,9 +526,9 @@ impl From<BattleSkillEntry> for BattleSkillFields {
                 standing: None,
             },
             BattleSkillEntry::Standing(standing) => Self {
-                name: standing.skill_name(),
+                name: standing.type_name,
                 positions: None,
-                standing: Some(standing),
+                standing: Some(standing.standing),
             },
         }
     }
@@ -797,8 +827,14 @@ pub(crate) fn normalize_side(side: &mut Side) -> Vec<usize> {
         }
     }
     for entry in &mut side.battle_skills {
-        if let BattleSkillEntry::Standing(Standing::Oil(area)) = entry {
-            area.normalize_grid_rows();
+        if let BattleSkillEntry::Standing(standing_entry) = entry
+            && let Standing::Oil(area) = &mut standing_entry.standing
+        {
+            let count = crate::CompiledCatalog::active()
+                .ok()
+                .and_then(|c| c.oil_power_spec(&standing_entry.type_name).ok().flatten())
+                .map_or(OIL_TERRAIN_POINT_COUNT, |spec| spec.count);
+            area.normalize_grid_rows_for(count);
         }
     }
     old_to_new

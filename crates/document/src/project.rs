@@ -700,12 +700,24 @@ fn project_battle_skills(
 ) -> Result<Vec<BattleSkillEntry>, String> {
     let mut standing = Vec::new();
     for slot in &state.battle_skills {
+        if slot.standing.is_empty() {
+            continue;
+        }
+        let type_name = battle_skill_type_from_id(slot.id).ok_or_else(|| {
+            format!(
+                "side {side_name} standing commander skill {}, which has no layout type",
+                slot.id
+            )
+        })?;
         for object in &slot.standing {
             object.require_skill(slot.id)?;
-            standing.push(object.clone());
+            standing.push(crate::layout::StandingBattleSkill {
+                type_name: type_name.clone(),
+                standing: object.clone(),
+            });
         }
     }
-    standing.sort_by_cached_key(crate::layout::Standing::sort_key);
+    standing.sort_by_cached_key(crate::layout::StandingBattleSkill::sort_key);
     let mut entries: Vec<BattleSkillEntry> = standing
         .into_iter()
         .map(BattleSkillEntry::Standing)

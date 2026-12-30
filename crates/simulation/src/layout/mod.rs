@@ -528,24 +528,23 @@ fn compile_plan_with_units(
             &mut refused,
         );
 
-        for (ordinal, &position) in side.standing_shields.iter().enumerate() {
+        for shield in &side.standing_shields {
             if let Some(compiled) = refused.hold(
                 catalog
                     .config
                     .powers
-                    .compile_standing_shield(team, ordinal, position)
+                    .compile_standing_shield(team, shield)
                     .map_err(|error| error.context(format!("side {name}"))),
             ) {
                 standing_shields.push(compiled);
             }
         }
-        let oil_ordinal_offset = side.standing_shields.len();
-        for (ordinal, area) in side.standing_oil.iter().enumerate() {
+        for oil in &side.standing_oil {
             if let Some(compiled) = refused.hold(
                 catalog
                     .config
                     .powers
-                    .compile_standing_oil(team, oil_ordinal_offset + ordinal, area)
+                    .compile_standing_oil(team, oil)
                     .map_err(|error| error.context(format!("side {name}"))),
             ) {
                 standing_oil.push(compiled);

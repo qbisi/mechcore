@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use mechcore_document::{BattleSkill, CompiledCatalog, OilArea, Position};
+use mechcore_document::{BattleSkill, CompiledCatalog, Position, StandingOil, StandingShield};
 use mechcore_frame::QVec3;
 use mechcore_modpack::{
     fixed::Q32_ONE,
@@ -185,36 +185,19 @@ pub(crate) struct CompiledStandingOil {
     pub(crate) buff: Option<CompiledBuff>,
 }
 
-#[derive(Debug, Clone, Copy)]
-struct StandingShieldTemplate {
-    energy: i64,
-    radius_q32: i64,
-}
-
-#[derive(Debug, Clone)]
-struct StandingOilTemplate {
-    count: u32,
-    rounds: u32,
-    radius_q32: i64,
-    fire_life_time_q32: Option<i64>,
-    buff: Option<CompiledBuff>,
-}
-
 /// Compiled catalog of battlefield powers keyed by canonical slug.
 #[derive(Debug, Clone)]
 pub(crate) struct PowerConfigs {
     specs: BTreeMap<String, CatalogPowerEntry>,
-    standing_shield: Option<StandingShieldTemplate>,
-    standing_oil: Option<StandingOilTemplate>,
 }
 
 impl PowerConfigs {
     /// Compiles every [`pr::PowerSpec`] declared in `doc.rules.powers`.
     ///
     /// Supported categories (`damage`, `buff`, `shield`, `terrain`) are
-    /// quantized and validated eagerly; unsupported categories (`support`,
-    /// `waypoint`, `deployment_action`) are recorded so layouts referencing
-    /// them fail closed by name and category.
+    /// quantized and validated eagerly; unsupported categories
+    /// (`deployment_action`) are recorded so layouts referencing them fail
+    /// closed by name and category.
     ///
     /// # Errors
     ///
@@ -223,10 +206,6 @@ impl PowerConfigs {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn from_document(doc: &CompiledCatalog) -> Result<Self> {
         let mut specs = BTreeMap::new();
-        let mut standing_shield = None;
-        let mut standing_oil = None;
-        let standing_shield_slug = doc.standing_shield_skill_name();
-        let standing_oil_slug = doc.standing_oil_skill_name();
 
         for (slug, spec) in &doc.rules.powers {
             let entry = match &spec.effect {
@@ -323,12 +302,6 @@ impl PowerConfigs {
                     let start_time_q32 = quantize_nonneg(slug, "start_time", *start_time)?;
                     let move_speed_q32 = quantize_nonneg(slug, "move_speed", *move_speed)?;
                     let move_time_q32 = quantize_nonneg(slug, "move_time", *move_time)?;
-                    if *slug == standing_shield_slug || standing_shield.is_none() {
-                        standing_shield = Some(StandingShieldTemplate {
-                            energy: *energy,
-                            radius_q32: shape.sub_radius_q32(),
-                        });
-                    }
                     CatalogPowerEntry::Supported {
                         shape,
                         effect: Box::new(CompiledPowerEffect::Shield {
@@ -340,16 +313,12 @@ impl PowerConfigs {
                     }
                 }
                 PowerEffectSpec::Terrain {
-                    kind,
                     count,
-                    rounds,
                     start_time,
                     move_speed,
                     move_time,
                     interval,
-                    life_time,
-                    fire_life_time,
-                    buff,
+                    ..
                 } => {
                     let shape = compile_shape(slug, spec.deployment)?;
                     if *count == 0 || *count > pr::MAX_POWER_SUB_EFFECT_COUNT {
@@ -358,55 +327,36 @@ impl PowerConfigs {
                             pr::MAX_POWER_SUB_EFFECT_COUNT
                         )));
                     }
-                    if *rounds == 0 {
-                        return Err(Error::new(format!(
-                            "power {slug:?} terrain rounds must be >= 1"
-                        )));
-                    }
+                    let terrain = spec
+                        .terrain_spec(&format!("power {slug:?}"))
+                        .map_err(Error::new)?
+                        .ok_or_else(|| {
+                            Error::new(format!("power {slug:?} missing terrain specification"))
+                        })?;
                     let start_time_q32 = quantize_nonneg(slug, "start_time", *start_time)?;
                     let move_speed_q32 = quantize_nonneg(slug, "move_speed", *move_speed)?;
                     let move_time_q32 = quantize_nonneg(slug, "move_time", *move_time)?;
                     let interval_q32 = quantize_nonneg(slug, "interval", *interval)?;
-                    let life_time_q32 = if *life_time > 0.0 {
-                        Some(quantize_nonneg(slug, "life_time", *life_time)?)
-                    } else {
-                        None
-                    };
-                    let fire_life_time_q32 = if *fire_life_time > 0.0 {
-                        Some(quantize_nonneg(slug, "fire_life_time", *fire_life_time)?)
-                    } else {
-                        None
-                    };
-                    let compiled_buff = buff
+                    let compiled_buff = terrain
+                        .buff
                         .as_ref()
                         .map(|b| {
                             CompiledBuff::compile(b, doc)
                                 .map_err(|e| Error::new(format!("power {slug:?}: {e}")))
                         })
                         .transpose()?;
-                    if *kind == TerrainKind::Oil
-                        && (*slug == standing_oil_slug || standing_oil.is_none())
-                    {
-                        standing_oil = Some(StandingOilTemplate {
-                            count: *count,
-                            rounds: *rounds,
-                            radius_q32: shape.sub_radius_q32(),
-                            fire_life_time_q32,
-                            buff: compiled_buff.clone(),
-                        });
-                    }
                     CatalogPowerEntry::Supported {
                         shape,
                         effect: Box::new(CompiledPowerEffect::Terrain {
-                            kind: *kind,
+                            kind: terrain.kind,
                             count: *count,
-                            rounds: *rounds,
+                            rounds: terrain.rounds,
                             start_time_q32,
                             move_speed_q32,
                             move_time_q32,
                             interval_q32,
-                            life_time_q32,
-                            fire_life_time_q32,
+                            life_time_q32: terrain.life_time_q32,
+                            fire_life_time_q32: terrain.fire_life_time_q32,
                             buff: compiled_buff,
                         }),
                     }
@@ -478,11 +428,7 @@ impl PowerConfigs {
             specs.insert(slug.clone(), entry);
         }
 
-        Ok(Self {
-            specs,
-            standing_shield,
-            standing_oil,
-        })
+        Ok(Self { specs })
     }
 
     /// Compiles one validated [`BattleSkill`] release into world coordinates.
@@ -567,62 +513,112 @@ impl PowerConfigs {
     }
 
     /// Compiles one standing battlefield shield (`SidePlan.standing_shields`)
-    /// into world coordinates using the catalog's shield power specification.
+    /// into world coordinates using its own originating shield power spec.
     ///
     /// # Errors
     ///
-    /// Fails closed if the active pack declares no shield power.
+    /// Fails closed if the standing shield's power slug is unknown or not a
+    /// shield power.
     pub(crate) fn compile_standing_shield(
         &self,
         team: u32,
-        layout_ordinal: usize,
-        position: Position,
+        shield: &StandingShield,
     ) -> Result<CompiledStandingShield> {
-        let template = self.standing_shield.ok_or_else(|| {
-            Error::new("standing shield cannot compile: pack declares no shield power")
-        })?;
-        let layout_ordinal = u32::try_from(layout_ordinal)
+        let (shape, energy) = match self.specs.get(&shield.type_name) {
+            Some(CatalogPowerEntry::Supported { shape, effect }) => match effect.as_ref() {
+                CompiledPowerEffect::Shield { energy, .. } => (*shape, *energy),
+                _ => {
+                    return Err(Error::new(format!(
+                        "standing shield {:?} is not a shield power",
+                        shield.type_name
+                    )));
+                }
+            },
+            _ => {
+                return Err(Error::new(format!(
+                    "standing shield {:?} is not a supported shield power",
+                    shield.type_name
+                )));
+            }
+        };
+        let layout_ordinal = u32::try_from(shield.layout_ordinal)
             .map_err(|_| Error::new("standing shield layout ordinal exceeds u32"))?;
-        let pos = world_position_qvec3(position, team);
+        let pos = world_position_qvec3(shield.position, team);
         Ok(CompiledStandingShield {
             team,
             layout_ordinal,
             x_q32: pos.x,
             z_q32: pos.z,
-            energy: template.energy,
-            radius_q32: template.radius_q32,
+            energy,
+            radius_q32: shape.sub_radius_q32(),
         })
     }
+
     /// Compiles one standing battlefield oil field (`SidePlan.standing_oil`)
-    /// into world coordinates (rotating red-side cut masks half a turn).
+    /// into world coordinates using its own originating line-oil power spec
+    /// (rotating red-side cut masks by the source radius's template size).
     ///
     /// # Errors
     ///
-    /// Fails closed if the active pack declares no oil terrain power or if the
-    /// standing oil area does not carry exactly two control points.
+    /// Fails closed if the standing oil's power slug is not a recoverable
+    /// 2-round line-oil terrain power or if the area does not carry two control
+    /// points.
     pub(crate) fn compile_standing_oil(
         &self,
         team: u32,
-        layout_ordinal: usize,
-        area: &OilArea,
+        oil: &StandingOil,
     ) -> Result<CompiledStandingOil> {
-        let template = self.standing_oil.as_ref().ok_or_else(|| {
-            Error::new("standing oil cannot compile: pack declares no oil terrain power")
-        })?;
-        if area.control_points.len() != 2 {
+        let (radius_q32, count, rounds, fire_life_time_q32, buff) =
+            match self.specs.get(&oil.type_name) {
+                Some(CatalogPowerEntry::Supported {
+                    shape: CompiledPowerShape::Line { sub_radius_q32, .. },
+                    effect,
+                }) => match effect.as_ref() {
+                    CompiledPowerEffect::Terrain {
+                        kind: TerrainKind::Oil,
+                        count,
+                        rounds: 2,
+                        fire_life_time_q32,
+                        buff,
+                        ..
+                    } => (
+                        *sub_radius_q32,
+                        *count,
+                        2_u32,
+                        *fire_life_time_q32,
+                        buff.clone(),
+                    ),
+                    _ => {
+                        return Err(Error::new(format!(
+                            "standing oil {:?} is not a recoverable 2-round line oil power",
+                            oil.type_name
+                        )));
+                    }
+                },
+                _ => {
+                    return Err(Error::new(format!(
+                        "standing oil {:?} is not a recoverable line oil power",
+                        oil.type_name
+                    )));
+                }
+            };
+        if oil.area.control_points.len() != 2 {
             return Err(Error::new(format!(
-                "standing oil expects 2 control points, got {}",
-                area.control_points.len()
+                "standing oil {:?} expects 2 control points, got {}",
+                oil.type_name,
+                oil.area.control_points.len()
             )));
         }
-        let layout_ordinal = u32::try_from(layout_ordinal)
+        let tpl = mechcore_document::skill_effects::circle_grid_template(radius_q32)
+            .map_err(Error::new)?;
+        let layout_ordinal = u32::try_from(oil.layout_ordinal)
             .map_err(|_| Error::new("standing oil layout ordinal exceeds u32"))?;
-        let p0 = world_position_qvec3(area.control_points[0], team);
-        let p1 = world_position_qvec3(area.control_points[1], team);
+        let p0 = world_position_qvec3(oil.area.control_points[0], team);
+        let p1 = world_position_qvec3(oil.area.control_points[1], team);
         let mut grid_rows = BTreeMap::new();
-        for (&sub_index, rows) in &area.grid_rows {
+        for (&sub_index, rows) in &oil.area.grid_rows {
             let world_rows = if team == 1 && !rows.is_empty() {
-                mechcore_document::rotate_oil_grid_rows(rows)
+                mechcore_document::rotate_oil_grid_rows_sized(rows, tpl.size.1)
             } else {
                 rows.clone()
             };
@@ -633,11 +629,11 @@ impl PowerConfigs {
             layout_ordinal,
             control_points: [p0, p1],
             grid_rows,
-            count: template.count,
-            rounds: template.rounds,
-            radius_q32: template.radius_q32,
-            fire_life_time_q32: template.fire_life_time_q32,
-            buff: template.buff.clone(),
+            count,
+            rounds,
+            radius_q32,
+            fire_life_time_q32,
+            buff,
         })
     }
 }
@@ -742,5 +738,88 @@ fn compile_path_shape(
         _ => Err(Error::new(format!(
             "waypoint power {slug:?} requires a path deployment shape"
         ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use mechcore_document::CompiledCatalog;
+
+    use crate::{SimulationCatalog, layout::prepare};
+
+    #[test]
+    fn multi_source_standing_powers_preserve_specs_ordinals_and_sized_red_rotation() {
+        let base = mechcore_modpack::testing::sandbox_pack();
+        let mut rules = (*base.rules).clone();
+        rules.powers.insert(
+            "aa_oil".to_owned(),
+            serde_json::from_str(
+                r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":2,"shape":{"type":"line","width":20,"length":60},"map_rule":"overlap"},"effect":{"category":"terrain","kind":"oil","count":4,"rounds":2,"start_time":0,"fire_life_time":8}}"#,
+            )
+            .unwrap(),
+        );
+        rules.powers.insert(
+            "zz_shield".to_owned(),
+            serde_json::from_str(
+                r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":40},"map_rule":"overlap"},"effect":{"category":"shield","energy":15000,"start_time":0}}"#,
+            )
+            .unwrap(),
+        );
+        let doc = CompiledCatalog::from_rules(Arc::new(rules), None).unwrap();
+        let catalog = SimulationCatalog::from_document(Arc::new(doc)).unwrap();
+        let layout = catalog
+            .document
+            .parse_layout_yaml(
+                br"kind: layout
+round: 2
+blue:
+  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+  battle_skills:
+    - {name: zz_shield, standing: {position: {x: 40, y: -100}}}
+    - {name: shield_drop, standing: {position: {x: -40, y: -100}}}
+    - {name: aa_oil, standing: {control_points: [{x: -30, y: 20}, {x: 30, y: 20}]}}
+red:
+  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+  battle_skills:
+    - {name: aa_oil, standing: {control_points: [{x: -30, y: 20}, {x: 30, y: 20}], grid_rows: {0: [1, 0, 0, 0, 0, 0, 0, 0]}}}
+",
+            )
+            .unwrap();
+        let (_, compiled, _) = prepare(layout, &catalog).unwrap();
+        // Blue normalized ordinals: 0=aa_oil, 1=shield_drop, 2=zz_shield.
+        assert_eq!(compiled.standing_shields.len(), 2);
+        assert_eq!(
+            (
+                compiled.standing_shields[0].layout_ordinal,
+                compiled.standing_shields[0].energy,
+                compiled.standing_shields[0].radius_q32 >> 32,
+            ),
+            (1, 40_000, 70)
+        );
+        assert_eq!(
+            (
+                compiled.standing_shields[1].layout_ordinal,
+                compiled.standing_shields[1].energy,
+                compiled.standing_shields[1].radius_q32 >> 32,
+            ),
+            (2, 15_000, 40)
+        );
+        assert_eq!(compiled.standing_oil.len(), 2);
+        assert_eq!(
+            (
+                compiled.standing_oil[0].team,
+                compiled.standing_oil[0].layout_ordinal,
+                compiled.standing_oil[0].count,
+                compiled.standing_oil[0].radius_q32 >> 32,
+            ),
+            (0, 0, 4, 20)
+        );
+        // Red aa_oil uses 8x8 rotation: row 0 bit 0 -> row 7 bit 7 (1 << 7).
+        assert_eq!(
+            compiled.standing_oil[1].grid_rows[&0],
+            vec![0, 0, 0, 0, 0, 0, 0, 1 << 7]
+        );
     }
 }

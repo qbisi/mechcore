@@ -857,7 +857,7 @@ fn battle_skills(
                     .is_some_and(|s| stands(scene.ended, s.shield_id));
                 Ok((retained, BTreeMap::new()))
             } else if scene::is_oil_release_entry(catalog, entry) {
-                oil(scene, side, at)
+                oil(catalog, scene, side, at)
             } else {
                 Ok((true, BTreeMap::new()))
             };
@@ -866,7 +866,7 @@ fn battle_skills(
                     unresolved.push(format!(
                         "{} battle_skills[{at}] ({}): {reason}",
                         side.name(),
-                        scene::battle_skill_label(catalog, entry)
+                        scene::battle_skill_label(entry)
                     ));
                 })
                 .ok()
@@ -899,13 +899,26 @@ pub(crate) fn skill_shield(
     })
 }
 
-fn oil(scene: &Scene, side: Side, ordinal: usize) -> Result<BattleSkillOutcomeReading, String> {
+fn oil(
+    catalog: &CompiledCatalog,
+    scene: &Scene,
+    side: Side,
+    ordinal: usize,
+) -> Result<BattleSkillOutcomeReading, String> {
     let ids = scene.identities;
     let release = ids
         .skills
         .iter()
         .find(|s| s.team_id == team(side) && s.layout_ordinal as usize == ordinal)
         .ok_or("missing skill identity")?;
+    let oil_spec = catalog.oil_power_spec(&release.name)?.ok_or_else(|| {
+        format!(
+            "battle skill {:?} is not an oil terrain power",
+            release.name
+        )
+    })?;
+    let expected_x = oil_spec.grid_size_x;
+    let expected_y = oil_spec.grid_size_y;
     let mut grid_rows = BTreeMap::new();
     for terrain in &scene.ended.terrains {
         if terrain.terrain_type != TerrainType::Oil || terrain.remaining_rounds.unwrap_or(0) == 0 {
@@ -926,18 +939,30 @@ fn oil(scene: &Scene, side: Side, ordinal: usize) -> Result<BattleSkillOutcomeRe
         if skill_id != release.skill_id {
             continue;
         }
+        if point >= oil_spec.count {
+            return Err(format!(
+                "point {point} exceeds oil skill {:?} count {}",
+                release.name, oil_spec.count
+            ));
+        }
         let rows = match &terrain.grid {
             None => Vec::new(),
-            Some(grid) if grid.size_x == 12 && grid.size_y == 12 && grid.rows.len() == 12 => {
+            Some(grid)
+                if grid.size_x == expected_x
+                    && grid.size_y == expected_y
+                    && grid.rows.len() == expected_x as usize =>
+            {
                 match side {
                     Side::Blue => grid.rows.clone(),
-                    Side::Red => mechcore_document::rotate_oil_grid_rows(&grid.rows),
+                    Side::Red => {
+                        mechcore_document::rotate_oil_grid_rows_sized(&grid.rows, expected_y)
+                    }
                 }
             }
             Some(grid) => {
                 return Err(format!(
-                    "point {point}'s grid is {}x{}, and an oil point's is 12x12",
-                    grid.size_x, grid.size_y
+                    "point {point}'s grid is {}x{}, expected {expected_x}x{expected_y} for {:?}",
+                    grid.size_x, grid.size_y, release.name
                 ));
             }
         };
@@ -946,4 +971,108 @@ fn oil(scene: &Scene, side: Side, ordinal: usize) -> Result<BattleSkillOutcomeRe
         }
     }
     Ok((!grid_rows.is_empty(), grid_rows))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{QVec3, SkillIdentity, TerrainGridState, TerrainIdentity, TerrainState};
+
+    fn make_oil_scene(
+        skill_type_id: u32,
+        side: Side,
+        sub_index: u32,
+        grid_dim: u32,
+        rows: Vec<u32>,
+    ) -> (Identities, WorldSnapshot) {
+        let identities = Identities {
+            formations: Vec::new(),
+            units: Vec::new(),
+            buildings: Vec::new(),
+            shields: Vec::new(),
+            skills: vec![SkillIdentity {
+                skill_id: 1,
+                team_id: team(side),
+                skill_type_id,
+                name: "aa_oil".to_owned(),
+                layout_ordinal: 0,
+                positions: Vec::new(),
+                trigger_tick: Some(0),
+            }],
+            terrains: vec![TerrainIdentity {
+                terrain_id: 1,
+                team_id: Some(team(side)),
+                terrain_type: TerrainType::Oil,
+                origin: TerrainOrigin::BattleSkill {
+                    skill_id: 1,
+                    sub_index,
+                },
+            }],
+            missiles: Vec::new(),
+        };
+        let ended = WorldSnapshot {
+            terrains: vec![TerrainState {
+                applications: Vec::new(),
+                terrain_id: 1,
+                team_id: Some(team(side)),
+                terrain_type: TerrainType::Oil,
+                position: QVec3 { x: 0, y: 0, z: 0 },
+                radius: 20 << 32,
+                logic_lifetime: None,
+                remaining_rounds: Some(1),
+                grid: Some(TerrainGridState {
+                    origin_x: 0,
+                    origin_y: 0,
+                    size_x: grid_dim,
+                    size_y: grid_dim,
+                    rows,
+                }),
+            }],
+            ..WorldSnapshot::default()
+        };
+        (identities, ended)
+    }
+
+    #[test]
+    fn oil_outcome_uses_source_power_grid_dimensions_and_count() {
+        let mut rules = (*mechcore_modpack::testing::sandbox_pack().rules).clone();
+        rules.powers.insert(
+            "aa_oil".to_owned(),
+            serde_json::from_str(
+                r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":2,"shape":{"type":"line","width":20,"length":60},"map_rule":"overlap"},"effect":{"category":"terrain","kind":"oil","count":4,"rounds":2,"start_time":0,"fire_life_time":8}}"#,
+            )
+            .unwrap(),
+        );
+        let catalog = CompiledCatalog::from_rules(Arc::new(rules), None).unwrap();
+        let skill_type_id = u32::try_from(catalog.battle_skill_id("aa_oil").unwrap()).unwrap();
+        let formations = BTreeMap::new();
+        let empty = WorldSnapshot::default();
+        let run = |side, sub_index, grid_dim, rows| {
+            let (identities, ended) =
+                make_oil_scene(skill_type_id, side, sub_index, grid_dim, rows);
+            let scene = Scene {
+                formations: &formations,
+                opened: &empty,
+                ended: &ended,
+                identities: &identities,
+            };
+            oil(&catalog, &scene, side, 0)
+        };
+
+        let (retained, rows_b) = run(Side::Blue, 3, 8, vec![1, 0, 0, 0, 0, 0, 0, 0]).unwrap();
+        assert!(retained);
+        assert_eq!(rows_b[&3], vec![1, 0, 0, 0, 0, 0, 0, 0]);
+        let (_, rows_r) = run(Side::Red, 0, 8, vec![1, 0, 0, 0, 0, 0, 0, 0]).unwrap();
+        assert_eq!(rows_r[&0], vec![0, 0, 0, 0, 0, 0, 0, 1 << 7]);
+        assert!(
+            run(Side::Blue, 0, 12, vec![1; 12])
+                .unwrap_err()
+                .contains("expected 8x8")
+        );
+        assert!(
+            run(Side::Blue, 4, 8, vec![1; 8])
+                .unwrap_err()
+                .contains("exceeds oil skill")
+        );
+    }
 }

@@ -445,27 +445,35 @@ fn write_battle_skill_panel(
             )
         })
         .collect();
-    let (standing_shield_id, standing_oil_id, recovery_skill_id, training_skill_id) =
-        crate::CompiledCatalog::with_current(|catalog| {
-            (
-                catalog.standing_shield_skill(),
-                catalog.standing_oil_skill(),
-                catalog.bindings.recovery_skills.first().copied(),
-                catalog.bindings.training_skills.first().copied(),
-            )
-        });
-    for center in &side.standing_shields {
+    let (recovery_skill_id, training_skill_id) = crate::CompiledCatalog::with_current(|catalog| {
+        (
+            catalog.bindings.recovery_skills.first().copied(),
+            catalog.bindings.training_skills.first().copied(),
+        )
+    });
+    for shield in &side.standing_shields {
         slots.push((
-            standing_shield_id,
+            shield.commander_skill_id,
             true,
             format!(
                 "<rangeItems>{}</rangeItems>",
-                shield_range_data(*center, sign)
+                shield_range_data(shield.position, sign)
             ),
         ));
     }
-    for area in &side.standing_oil {
-        slots.push((standing_oil_id, true, oil_range_item(area, sign)));
+    for oil in &side.standing_oil {
+        let (count, grid_size_y) = crate::CompiledCatalog::with_current(|catalog| {
+            catalog
+                .oil_power_spec(&oil.type_name)
+                .ok()
+                .flatten()
+                .map_or((TERRAIN_POINTS, 12), |spec| (spec.count, spec.grid_size_y))
+        });
+        slots.push((
+            oil.commander_skill_id,
+            true,
+            oil_range_item(&oil.area, count, grid_size_y, sign),
+        ));
     }
     // Recovery slots follow the fight's slots, one inactive slot per
     // recovered squad (2.1+ refuses an already-active unit-effect skill).
@@ -497,7 +505,7 @@ fn write_battle_skill_panel(
     xml.push_str("</commanderSkills>");
 }
 
-/// The points a Sticky Oil Bomb's line expands into.
+/// Default points a Sticky Oil Bomb's line expands into.
 const TERRAIN_POINTS: u32 = 7;
 /// The rounds a standing oil area has left as the round opens: it lasts two,
 /// and the one that released it is over.
@@ -506,22 +514,30 @@ const TERRAIN_ROUNDS_LEFT: i32 = 1;
 /// A standing oil area as its skill's range item: the two control points, the
 /// points still standing, and the clipped grid of each that is not whole,
 /// turned half a turn for red as its coordinates are.
-fn oil_range_item(area: &OilArea, sign: i32) -> String {
-    format!("<rangeItems>{}</rangeItems>", oil_range_data(area, sign))
+fn oil_range_item(area: &OilArea, point_count: u32, grid_size_y: u32, sign: i32) -> String {
+    format!(
+        "<rangeItems>{}</rangeItems>",
+        oil_range_data(area, point_count, grid_size_y, sign)
+    )
 }
 
 /// One standing oil area's `CommanderSkillRangeItemData`.
-pub(crate) fn oil_range_data(area: &OilArea, sign: i32) -> String {
-    let active: Vec<bool> = (0..TERRAIN_POINTS)
+pub(crate) fn oil_range_data(
+    area: &OilArea,
+    point_count: u32,
+    grid_size_y: u32,
+    sign: i32,
+) -> String {
+    let active: Vec<bool> = (0..point_count)
         .map(|point| area.grid_rows.is_empty() || area.grid_rows.contains_key(&point))
         .collect();
     let mut grids = String::new();
-    for point in (0..TERRAIN_POINTS).filter(|point| active[*point as usize]) {
+    for point in (0..point_count).filter(|point| active[*point as usize]) {
         match area.grid_rows.get(&point).filter(|rows| !rows.is_empty()) {
             None => grids.push_str("<int>0</int>"),
             Some(rows) => {
                 let rows = if sign < 0 {
-                    crate::skill_effects::rotate_oil_grid_rows(rows)
+                    crate::layout::rotate_oil_grid_rows_sized(rows, grid_size_y)
                 } else {
                     rows.clone()
                 };

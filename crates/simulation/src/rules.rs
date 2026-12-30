@@ -1367,33 +1367,18 @@ fn compile_skill_terrain(
     default_splash: f64,
     doc: &CompiledCatalog,
 ) -> std::result::Result<CompiledSkillTerrain, String> {
-    let kind = match spec.kind {
-        sk::SkillTerrainKind::Fire => pr::TerrainKind::Fire,
-        sk::SkillTerrainKind::Oil => pr::TerrainKind::Oil,
-        sk::SkillTerrainKind::Fog => pr::TerrainKind::Fog,
-        sk::SkillTerrainKind::Acid => pr::TerrainKind::Acid,
-    };
-    let radius = spec.radius.unwrap_or(default_splash);
-    let radius_q32 = pr::decimal_to_q32_trunc(radius)?;
-    if radius_q32 <= 0 {
-        return Err("spawn_terrain radius must quantize to > 0".to_owned());
-    }
-    let life_time_q32 = spec.life_time.map(pr::decimal_to_q32_trunc).transpose()?;
-    let fire_life_time_q32 = spec
-        .fire_life_time
-        .map(pr::decimal_to_q32_trunc)
-        .transpose()?;
-    let buff = spec
+    let terrain = spec.to_terrain_spec(default_splash, "spawn_terrain")?;
+    let buff = terrain
         .buff
         .as_ref()
         .map(|b| crate::modifier::CompiledBuff::compile(b, doc))
         .transpose()?;
     Ok(CompiledSkillTerrain {
-        kind,
-        radius_q32,
-        life_time_q32,
-        fire_life_time_q32,
-        rounds: spec.rounds,
+        kind: terrain.kind,
+        radius_q32: terrain.radius_q32,
+        life_time_q32: terrain.life_time_q32,
+        fire_life_time_q32: terrain.fire_life_time_q32,
+        rounds: terrain.rounds,
         buff,
     })
 }

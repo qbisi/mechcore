@@ -1380,6 +1380,132 @@ pub struct BuffTerrainSpec {
     pub buff: BuffSpec,
 }
 
+/// Shared internal compiled terrain payload used to unify semantic validation
+/// and oil-to-fire (`burning`) construction across weapon skills, battlefield
+/// powers, buff triggers, and behavior actions.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TerrainSpec {
+    pub kind: TerrainKind,
+    pub radius_q32: i64,
+    pub life_time_q32: Option<i64>,
+    pub fire_life_time_q32: Option<i64>,
+    pub rounds: u32,
+    pub remote_damage_reduction_q32: i64,
+    pub buff: Option<BuffSpec>,
+}
+
+/// Quantizes a strictly positive decimal value to Q32.32 (truncating toward
+/// zero) and rejects values that quantize to `<= 0` (such as `1e-12`).
+///
+/// # Errors
+///
+/// Returns an error if `value` is non-finite, out of Q32.32 range, or
+/// truncates to `<= 0`.
+pub fn validate_positive_q32(who: &str, field: &str, value: f64) -> Result<i64, String> {
+    validate_finite_f64(field, value).map_err(|e| format!("{who}: {e}"))?;
+    if value <= 0.0 {
+        return Err(format!("{who}: {field} must be > 0"));
+    }
+    let quantized = decimal_to_q32_trunc(value).map_err(|e| format!("{who}.{field}: {e}"))?;
+    if quantized <= 0 {
+        return Err(format!("{who}: {field} must quantize to > 0"));
+    }
+    Ok(quantized)
+}
+
+impl TerrainSpec {
+    /// Validates and quantizes a terrain payload under caller-supplied
+    /// persistence (`max_rounds`) constraints.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first violated invariant.
+    #[allow(clippy::too_many_arguments)]
+    pub fn validate_and_compile(
+        who: &str,
+        kind: TerrainKind,
+        radius: f64,
+        life_time: Option<f64>,
+        fire_life_time: Option<f64>,
+        rounds: u32,
+        max_rounds: u32,
+        remote_damage_reduction: f64,
+        buff: Option<&BuffSpec>,
+    ) -> Result<Self, String> {
+        let radius_q32 = validate_positive_q32(who, "radius", radius)?;
+        if rounds == 0 {
+            return Err(format!("{who}: terrain rounds must be >= 1"));
+        }
+        if rounds > max_rounds {
+            return Err(format!(
+                "{who}: terrain rounds {rounds} exceeds maximum {max_rounds} for this source"
+            ));
+        }
+        let life_time_q32 = life_time
+            .map(|lt| validate_positive_q32(who, "life_time", lt))
+            .transpose()?;
+        let fire_life_time_q32 = if kind == TerrainKind::Oil {
+            let flt = fire_life_time
+                .ok_or_else(|| format!("{who}: oil terrain requires `fire_life_time`"))?;
+            Some(validate_positive_q32(who, "fire_life_time", flt)?)
+        } else {
+            if let Some(flt) = fire_life_time {
+                validate_finite_f64("fire_life_time", flt).map_err(|e| format!("{who}: {e}"))?;
+                if flt < 0.0 {
+                    return Err(format!("{who}: fire_life_time must be >= 0"));
+                }
+                let _ =
+                    decimal_to_q32_trunc(flt).map_err(|e| format!("{who}.fire_life_time: {e}"))?;
+            }
+            None
+        };
+        validate_finite_f64("remote_damage_reduction", remote_damage_reduction)
+            .map_err(|e| format!("{who}: {e}"))?;
+        if !(-1.0..=0.0).contains(&remote_damage_reduction) {
+            return Err(format!("{who}: remote_damage_reduction must be in [-1, 0]"));
+        }
+        if kind != TerrainKind::Sandstorm && remote_damage_reduction != 0.0 {
+            return Err(format!(
+                "{who}: remote_damage_reduction is only valid for sandstorm terrain"
+            ));
+        }
+        let remote_damage_reduction_q32 = decimal_to_q32_trunc(remote_damage_reduction)
+            .map_err(|e| format!("{who}.remote_damage_reduction: {e}"))?;
+        if let Some(b) = buff {
+            b.validate(who)?;
+        }
+        Ok(Self {
+            kind,
+            radius_q32,
+            life_time_q32,
+            fire_life_time_q32,
+            rounds,
+            remote_damage_reduction_q32,
+            buff: buff.cloned(),
+        })
+    }
+
+    /// Constructs the fire terrain produced when an oil terrain ignites,
+    /// preserving the oil's radius and round count and using
+    /// `fire_life_time_q32` as the resulting fire's duration.
+    #[must_use]
+    pub fn burning(&self) -> Option<Self> {
+        if self.kind != TerrainKind::Oil {
+            return None;
+        }
+        let fire_life_time_q32 = self.fire_life_time_q32?;
+        Some(Self {
+            kind: TerrainKind::Fire,
+            radius_q32: self.radius_q32,
+            life_time_q32: Some(fire_life_time_q32),
+            fire_life_time_q32: None,
+            rounds: self.rounds,
+            remote_damage_reduction_q32: 0,
+            buff: None,
+        })
+    }
+}
+
 impl BuffTerrainSpec {
     /// Validates finite positive radius, lifetime, and embedded buff spec.
     ///
@@ -1387,25 +1513,18 @@ impl BuffTerrainSpec {
     ///
     /// Returns an error naming the violated invariant.
     pub fn validate(&self, who: &str) -> Result<(), String> {
-        validate_finite_f64("buff_trigger.spawn_terrain.radius", self.radius)
-            .map_err(|e| format!("{who}: {e}"))?;
-        if self.radius <= 0.0
-            || decimal_to_q32_trunc(self.radius).map_err(|e| format!("{who}: {e}"))? <= 0
-        {
-            return Err(format!(
-                "{who}: buff_trigger.spawn_terrain.radius must quantize to > 0"
-            ));
-        }
-        validate_finite_f64("buff_trigger.spawn_terrain.life_time", self.life_time)
-            .map_err(|e| format!("{who}: {e}"))?;
-        if self.life_time <= 0.0
-            || decimal_to_q32_trunc(self.life_time).map_err(|e| format!("{who}: {e}"))? <= 0
-        {
-            return Err(format!(
-                "{who}: buff_trigger.spawn_terrain.life_time must quantize to > 0"
-            ));
-        }
-        self.buff.validate(&format!("{who}.spawn_terrain"))
+        let _ = TerrainSpec::validate_and_compile(
+            &format!("{who}.spawn_terrain"),
+            self.kind,
+            self.radius,
+            Some(self.life_time),
+            None,
+            1,
+            1,
+            0.0,
+            Some(&self.buff),
+        )?;
+        Ok(())
     }
 }
 

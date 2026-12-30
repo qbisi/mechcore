@@ -378,10 +378,14 @@ impl IdentitiesValidator<'_> {
                 ShieldOrigin::CommanderSkill {
                     skill_id: None,
                     layout_ordinal: Some(ordinal),
-                } => matches!(
-                    release(layout, s.team_id, ordinal)?,
-                    BattleSkillEntry::Standing(Standing::Shield { .. })
-                ),
+                } => match release(layout, s.team_id, ordinal)? {
+                    BattleSkillEntry::Standing(entry)
+                        if matches!(entry.standing, Standing::Shield { .. }) =>
+                    {
+                        catalog.is_none_or(|c| scene::is_standing_shield_skill(c, &entry.type_name))
+                    }
+                    _ => false,
+                },
                 ShieldOrigin::CommanderSkill { .. } => false,
                 ShieldOrigin::OwnerAdvanced { owner }
                 | ShieldOrigin::SpawnedTemporary { owner } => {
@@ -399,31 +403,71 @@ impl IdentitiesValidator<'_> {
         Ok(())
     }
 
+    fn check_oil_skill_sub(
+        catalog: Option<&CompiledCatalog>,
+        skill_name: &str,
+        sub_index: u32,
+    ) -> Result<bool> {
+        if let Some(c) = catalog {
+            Ok(c.oil_power_spec(skill_name)
+                .map_err(Error::invalid)?
+                .is_some_and(|spec| sub_index < spec.count))
+        } else {
+            Ok(sub_index < mechcore_modpack::pack_rules::MAX_POWER_SUB_EFFECT_COUNT)
+        }
+    }
+
+    fn check_standing_oil(
+        catalog: Option<&CompiledCatalog>,
+        layout: &Layout,
+        team: u32,
+        ordinal: u32,
+        sub: u32,
+    ) -> Result<bool> {
+        let BattleSkillEntry::Standing(entry) = release(layout, team, ordinal)? else {
+            return Ok(false);
+        };
+        if !matches!(entry.standing, Standing::Oil(_)) {
+            return Ok(false);
+        }
+        if let Some(c) = catalog {
+            let Some(spec) = c.oil_power_spec(&entry.type_name).map_err(Error::invalid)? else {
+                return Ok(false);
+            };
+            Ok(spec.recoverable && sub < spec.count)
+        } else {
+            Ok(sub < mechcore_modpack::pack_rules::MAX_POWER_SUB_EFFECT_COUNT)
+        }
+    }
+
     fn check_terrains(&self, catalog: Option<&CompiledCatalog>, layout: &Layout) -> Result<()> {
         sequential(self.terrains.iter().map(|t| t.terrain_id), "terrain")?;
-        let standing = |team, ordinal, sub| -> Result<bool> {
-            Ok(sub <= 6
-                && matches!(
-                    release(layout, team, ordinal)?,
-                    BattleSkillEntry::Standing(Standing::Oil(_))
-                ))
-        };
         for t in &self.terrains {
             if let Some(team) = t.team_id {
                 side(layout, team)?;
             }
             let valid = match t.origin {
-                TerrainOrigin::BattleSkill { skill_id, .. } => {
-                    Some(row(&self.skills, skill_id, "terrain skill")?.team_id) == t.team_id
+                TerrainOrigin::BattleSkill {
+                    skill_id,
+                    sub_index,
+                } => {
+                    let skill = row(&self.skills, skill_id, "terrain skill")?;
+                    let sub_ok = t.terrain_type != TerrainType::Oil
+                        || Self::check_oil_skill_sub(catalog, &skill.name, sub_index)?;
+                    Some(skill.team_id) == t.team_id && sub_ok
                 }
                 TerrainOrigin::StandingOil {
                     layout_ordinal,
                     sub_index,
                 } => {
+                    let team = t
+                        .team_id
+                        .ok_or_else(|| Error::invalid("standing oil lacks team"))?;
                     t.terrain_type == TerrainType::Oil
-                        && standing(
-                            t.team_id
-                                .ok_or_else(|| Error::invalid("standing oil lacks team"))?,
+                        && Self::check_standing_oil(
+                            catalog,
+                            layout,
+                            team,
                             layout_ordinal,
                             sub_index,
                         )?
@@ -458,15 +502,19 @@ impl IdentitiesValidator<'_> {
                             sub_index,
                         } => {
                             let skill = row(&self.skills, skill_id, "oil skill")?;
-                            sub_index <= 6
-                                && catalog
-                                    .is_none_or(|c| scene::is_standing_oil_skill(c, &skill.name))
+                            Self::check_oil_skill_sub(catalog, &skill.name, sub_index)?
                         }
                         OilOrigin::StandingOil {
                             layout_ordinal,
                             sub_index,
                             team_id,
-                        } => standing(team_id, layout_ordinal, sub_index)?,
+                        } => Self::check_standing_oil(
+                            catalog,
+                            layout,
+                            team_id,
+                            layout_ordinal,
+                            sub_index,
+                        )?,
                     };
                     igniter && oil && t.terrain_type == TerrainType::Fire
                 }
@@ -1020,5 +1068,162 @@ impl<'a> Observed<'a> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::{SkillIdentity, TerrainIdentity};
+
+    fn multi_oil_catalog() -> Arc<CompiledCatalog> {
+        let base = mechcore_modpack::testing::sandbox_pack();
+        let mut rules = (*base.rules).clone();
+        rules.powers.insert(
+            "aa_oil".to_owned(),
+            serde_json::from_str(
+                r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":2,"shape":{"type":"line","width":20,"length":60},"map_rule":"overlap"},"effect":{"category":"terrain","kind":"oil","count":4,"rounds":2,"start_time":0,"fire_life_time":8}}"#,
+            )
+            .unwrap(),
+        );
+        rules.powers.insert(
+            "wide_oil".to_owned(),
+            serde_json::from_str(
+                r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":2,"shape":{"type":"line","width":20,"length":100},"map_rule":"overlap"},"effect":{"category":"terrain","kind":"oil","count":10,"rounds":2,"start_time":0,"fire_life_time":8}}"#,
+            )
+            .unwrap(),
+        );
+        rules.powers.insert(
+            "single_oil".to_owned(),
+            serde_json::from_str(
+                r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":20},"map_rule":"overlap"},"effect":{"category":"terrain","kind":"oil","count":2,"rounds":1,"start_time":0,"fire_life_time":5}}"#,
+            )
+            .unwrap(),
+        );
+        Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).unwrap())
+    }
+
+    fn oil_identities(catalog: &CompiledCatalog, terrains: Vec<TerrainIdentity>) -> Identities {
+        let skill_id = u32::try_from(catalog.battle_skill_id("single_oil").unwrap()).unwrap();
+        Identities {
+            formations: Vec::new(),
+            units: Vec::new(),
+            buildings: Vec::new(),
+            shields: Vec::new(),
+            skills: vec![SkillIdentity {
+                skill_id: 1,
+                team_id: 0,
+                skill_type_id: skill_id,
+                name: "single_oil".to_owned(),
+                layout_ordinal: 2,
+                positions: Vec::new(),
+                trigger_tick: Some(0),
+            }],
+            terrains,
+            missiles: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn check_terrains_enforces_source_power_count_and_allows_single_round_oil_ignition() {
+        let catalog = multi_oil_catalog();
+        let layout = catalog
+            .parse_layout_yaml(
+                br"kind: layout
+round: 2
+blue:
+  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+  battle_skills:
+    - {name: aa_oil, standing: {control_points: [{x: -30, y: 20}, {x: 30, y: 20}]}}
+    - {name: wide_oil, standing: {control_points: [{x: -50, y: 40}, {x: 50, y: 40}]}}
+    - {name: single_oil, positions: [{x: 0, y: 0}]}
+red:
+  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
+",
+            )
+            .unwrap()
+            .normalized();
+        let valid = oil_identities(
+            &catalog,
+            vec![
+                TerrainIdentity {
+                    terrain_id: 1,
+                    team_id: Some(0),
+                    terrain_type: TerrainType::Oil,
+                    origin: TerrainOrigin::StandingOil {
+                        layout_ordinal: 0,
+                        sub_index: 3,
+                    },
+                },
+                TerrainIdentity {
+                    terrain_id: 2,
+                    team_id: Some(0),
+                    terrain_type: TerrainType::Oil,
+                    origin: TerrainOrigin::StandingOil {
+                        layout_ordinal: 1,
+                        sub_index: 9,
+                    },
+                },
+                TerrainIdentity {
+                    terrain_id: 3,
+                    team_id: Some(0),
+                    terrain_type: TerrainType::Fire,
+                    origin: TerrainOrigin::IgnitedOil {
+                        ignited_by: ObjectRef::new(ObjectKind::BattleSkill, 1),
+                        oil_origin: OilOrigin::BattleSkill {
+                            skill_id: 1,
+                            sub_index: 1,
+                        },
+                    },
+                },
+            ],
+        );
+        IdentitiesValidator(&valid)
+            .check_terrains(Some(&catalog), &layout)
+            .unwrap();
+
+        for (terrain_type, origin) in [
+            (
+                TerrainType::Oil,
+                TerrainOrigin::StandingOil {
+                    layout_ordinal: 0,
+                    sub_index: 4,
+                },
+            ),
+            (
+                TerrainType::Oil,
+                TerrainOrigin::StandingOil {
+                    layout_ordinal: 1,
+                    sub_index: 10,
+                },
+            ),
+            (
+                TerrainType::Fire,
+                TerrainOrigin::IgnitedOil {
+                    ignited_by: ObjectRef::new(ObjectKind::BattleSkill, 1),
+                    oil_origin: OilOrigin::BattleSkill {
+                        skill_id: 1,
+                        sub_index: 2,
+                    },
+                },
+            ),
+        ] {
+            let invalid = oil_identities(
+                &catalog,
+                vec![TerrainIdentity {
+                    terrain_id: 1,
+                    team_id: Some(0),
+                    terrain_type,
+                    origin,
+                }],
+            );
+            assert!(
+                IdentitiesValidator(&invalid)
+                    .check_terrains(Some(&catalog), &layout)
+                    .is_err()
+            );
+        }
     }
 }
