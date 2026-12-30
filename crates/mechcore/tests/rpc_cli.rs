@@ -167,11 +167,24 @@ fn rpc_initialize_framing_batching_and_cancel() {
     assert_eq!(init_output["version"], mechcore_document::version());
     assert_eq!(init_output["game_build"], mechabellum_build());
     assert_eq!(init_output["parallel"], 1);
+    let pack_obj = init_output["pack"].as_object().unwrap();
+    let mut pack_keys: Vec<&str> = pack_obj.keys().map(String::as_str).collect();
+    pack_keys.sort_unstable();
+    assert_eq!(
+        pack_keys,
+        ["fingerprint", "id", "schema_version", "version"]
+    );
+    assert_eq!(pack_obj["id"], "mechabellum");
+    assert_eq!(pack_obj["version"], mechabellum_build());
+    assert_eq!(pack_obj["schema_version"], 2);
+    assert!(
+        pack_obj["fingerprint"]
+            .as_str()
+            .is_some_and(|fp| !fp.is_empty())
+    );
     assert_eq!(
         init_output["capabilities"]["methods"],
-        json!([
-            "catalog", "assets", "convert", "act", "simulate", "timeline"
-        ])
+        json!(["rules", "assets", "convert", "act", "simulate", "timeline"])
     );
     assert_eq!(init_output["capabilities"]["has_assets"], true);
 
@@ -1165,16 +1178,17 @@ fn rpc_simulate_defaults_to_outcome_collect() {
 }
 
 #[test]
-fn rpc_catalog_rejects_invalid_params() {
+fn rpc_rules_rejects_invalid_params_and_legacy_catalog_method() {
     let unknown_key =
-        json!({"jsonrpc": "2.0", "id": 4, "method": "catalog", "params": {"unexpected": 1}});
-    let array_params = json!({"jsonrpc": "2.0", "id": 5, "method": "catalog", "params": []});
+        json!({"jsonrpc": "2.0", "id": 4, "method": "rules", "params": {"unexpected": 1}});
+    let array_params = json!({"jsonrpc": "2.0", "id": 5, "method": "rules", "params": []});
     let non_string_build =
-        json!({"jsonrpc": "2.0", "id": 6, "method": "catalog", "params": {"build": 123}});
+        json!({"jsonrpc": "2.0", "id": 6, "method": "rules", "params": {"build": 123}});
     let unknown_build =
-        json!({"jsonrpc": "2.0", "id": 7, "method": "catalog", "params": {"build": "0.0.0.0.1"}});
+        json!({"jsonrpc": "2.0", "id": 7, "method": "rules", "params": {"build": "0.0.0.0.1"}});
     let empty_build =
-        json!({"jsonrpc": "2.0", "id": 8, "method": "catalog", "params": {"build": ""}});
+        json!({"jsonrpc": "2.0", "id": 8, "method": "rules", "params": {"build": ""}});
+    let legacy_catalog = json!({"jsonrpc": "2.0", "id": 9, "method": "catalog", "params": {}});
 
     let (replies, stderr, status) = roundtrip(
         &[
@@ -1183,6 +1197,7 @@ fn rpc_catalog_rejects_invalid_params() {
             &non_string_build.to_string(),
             &unknown_build.to_string(),
             &empty_build.to_string(),
+            &legacy_catalog.to_string(),
         ],
         &[],
     );
@@ -1191,22 +1206,25 @@ fn rpc_catalog_rejects_invalid_params() {
     for id in [4, 5, 6] {
         assert_eq!(by_id(id)["error"]["code"], -32602, "id={id}");
         assert_eq!(by_id(id)["error"]["data"]["kind"], "usage", "id={id}");
+        assert_eq!(by_id(id)["error"]["data"]["operation"], "rules", "id={id}");
     }
     for id in [7, 8] {
         assert_eq!(by_id(id)["error"]["code"], -32001, "id={id}");
         assert_eq!(by_id(id)["error"]["data"]["kind"], "refused", "id={id}");
+        assert_eq!(by_id(id)["error"]["data"]["operation"], "rules", "id={id}");
     }
+    assert_eq!(by_id(9)["error"]["code"], -32601);
 }
 
 #[test]
-fn rpc_catalog_export_and_param_validation() {
-    let omit_params = json!({"jsonrpc": "2.0", "id": 1, "method": "catalog"});
-    let empty_params = json!({"jsonrpc": "2.0", "id": 2, "method": "catalog", "params": {}});
-    let null_params = json!({"jsonrpc": "2.0", "id": 3, "method": "catalog", "params": null});
+fn rpc_rules_export_and_param_validation() {
+    let omit_params = json!({"jsonrpc": "2.0", "id": 1, "method": "rules"});
+    let empty_params = json!({"jsonrpc": "2.0", "id": 2, "method": "rules", "params": {}});
+    let null_params = json!({"jsonrpc": "2.0", "id": 3, "method": "rules", "params": null});
     let explicit_build = json!({
         "jsonrpc": "2.0",
         "id": 4,
-        "method": "catalog",
+        "method": "rules",
         "params": {"build": mechabellum_build()}
     });
 

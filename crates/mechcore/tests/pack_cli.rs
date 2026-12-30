@@ -238,7 +238,7 @@ fn reference_profile_works_end_to_end_across_verify_convert_format_diff_query_an
         String::from_utf8_lossy(&mcfr_query.stderr)
     );
 
-    // 5. rpc initialize + catalog with a standalone declarative *.profile.json
+    // 5. rpc initialize + rules with a standalone declarative *.profile.json
     let overlay = tmp.path().join("fast_sniper");
     fs::create_dir_all(overlay.join("rules/entities/units")).unwrap();
     fs::write(
@@ -283,7 +283,13 @@ fn reference_profile_works_end_to_end_across_verify_convert_format_diff_query_an
         writeln!(
             stdin,
             "{}",
-            json!({"jsonrpc":"2.0","id":2,"method":"catalog","params":{}})
+            json!({"jsonrpc":"2.0","id":2,"method":"rules","params":{}})
+        )
+        .unwrap();
+        writeln!(
+            stdin,
+            "{}",
+            json!({"jsonrpc":"2.0","id":3,"method":"catalog","params":{}})
         )
         .unwrap();
     }
@@ -298,11 +304,21 @@ fn reference_profile_works_end_to_end_across_verify_convert_format_diff_query_an
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
-    assert_eq!(lines.len(), 2);
+    assert_eq!(lines.len(), 3);
     assert_eq!(lines[0]["result"]["game_build"], "1.0.0");
-    assert_eq!(lines[0]["result"]["pack"]["id"], "reference");
+    let pack_obj = lines[0]["result"]["pack"].as_object().unwrap();
+    let mut pack_keys: Vec<&str> = pack_obj.keys().map(String::as_str).collect();
+    pack_keys.sort_unstable();
+    assert_eq!(
+        pack_keys,
+        ["fingerprint", "id", "schema_version", "version"]
+    );
+    assert_eq!(pack_obj["id"], "reference");
+    assert_eq!(pack_obj["schema_version"], 2);
+    assert_eq!(lines[1]["result"]["schema_version"], 2);
     assert_eq!(lines[1]["result"]["build"], "1.0.0");
     assert_eq!(lines[1]["result"]["units"]["sniper"]["max_life"], 2500);
+    assert_eq!(lines[2]["error"]["code"], -32601);
 }
 
 #[test]

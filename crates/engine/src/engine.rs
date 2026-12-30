@@ -45,6 +45,7 @@ use crate::{
 pub struct PackInfo {
     pub id: String,
     pub version: String,
+    pub schema_version: u32,
     pub compat_build: String,
     pub fingerprint: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -315,6 +316,7 @@ impl MechEngine {
         PackInfo {
             id: doc.pack_id.clone(),
             version: doc.pack_version.clone(),
+            schema_version: doc.rules.schema_version,
             compat_build: doc.build.clone(),
             fingerprint: doc.fingerprint.clone(),
             behavior_machines: doc.behaviors.machine_ids().to_vec(),

@@ -352,7 +352,7 @@ OPTIONS:
   --parallel <n>     Concurrent worker thread limit (default: available CPU cores)
 
 DESCRIPTION:
-  Reads JSON-RPC 2.0 JSONL requests from stdin (`initialize`, `catalog`,
+  Reads JSON-RPC 2.0 JSONL requests from stdin (`initialize`, `rules`,
   `assets`, `convert`, `act`, `simulate`, `timeline`, `$/cancel`) and writes
   responses to stdout. See docs/spec/mechcore/rpc.md for the wire protocol."
         ),

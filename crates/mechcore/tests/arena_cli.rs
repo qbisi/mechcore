@@ -79,8 +79,12 @@ for raw in sys.stdin:
     method = msg["method"]
     msg_id = msg["id"]
     if method == "initialize":
-        caps = msg["params"]["capabilities"]
-        assert caps["methods"] == ["catalog", "convert", "act", "simulate"]
+        p = msg["params"]
+        caps = p["capabilities"]
+        assert p["protocol"] == "mechcore-rpc"
+        assert sorted(p["pack"].keys()) == ["fingerprint", "id", "schema_version", "version"]
+        assert p["pack"]["schema_version"] == 2
+        assert caps["methods"] == ["rules", "convert", "act", "simulate"]
         reply = {"jsonrpc": "2.0", "id": msg_id, "result": {"name": bot_name}}
         # Delay wire recording until first solve tells us our side, or record on flush once side is known.
         init_host_msg = raw.strip()

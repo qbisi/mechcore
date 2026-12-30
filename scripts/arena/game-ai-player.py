@@ -11,7 +11,7 @@ standard library.
 Its random seed comes from `--seed`, independently of the match's player
 seed; when omitted, Python initializes it from system randomness. Static unit,
 blueprint, and commander-skill metadata is fetched directly from the host's
-merged `catalog` JSON-RPC endpoint so named profiles, `.mpack` archives, and
+merged `rules` JSON-RPC endpoint so named profiles, `.mpack` archives, and
 overlays always stay aligned with the engine.
 
 This bot is a lightweight rule-driven reference opponent over the JSON-RPC
@@ -28,7 +28,7 @@ Each round:
   whose experience bar is full, fitting equipment and activating a blueprint,
   each weight moving linearly from its first-round to its tenth-round value;
 - units the round brought that it did not buy are moved beside older ones,
-  keeping long-range units (main skill `targeting.range >= 100`) behind the front line;
+  keeping long-range units (main weapon `range >= 100`) behind the front line;
 - from round 2 (with probability 0.3 there, always later) one or two units
   that may move are sent to the flank the other side holds more of.
 
@@ -49,7 +49,7 @@ X_MIN, X_MAX, Y_MIN, Y_MAX = -200, 200, -260, -60
 CENTRE = ((X_MIN + X_MAX) // 2, (Y_MIN + Y_MAX) // 2)
 WIDTH, HEIGHT = X_MAX - X_MIN, Y_MAX - Y_MIN
 
-# Units whose main skill has targeting.range >= BACK_LINE_MIN_RANGE are kept behind the front line.
+# Units whose main weapon has range >= BACK_LINE_MIN_RANGE are kept behind the front line.
 BACK_LINE_MIN_RANGE = 100
 # Optional equipment slugs the bot avoids (empty by default; override via --shun-equipment).
 DEFAULT_SHUNNED_EQUIPMENT = frozenset()
@@ -67,27 +67,52 @@ MAX_ROUND = 10
 SHOPPING_STEPS = 20
 
 
-def catalogue(cat):
+def _hits_air(targets):
+    if isinstance(targets, str):
+        return targets in ("air", "both")
+    if isinstance(targets, dict):
+        return bool(targets.get("air"))
+    return False
+
+
+def _main_weapon_targeting(spec):
+    """Extract `(targets, range)` from flattened `main_weapon` or fallback `skill_slots`."""
+    weapon = spec.get("main_weapon")
+    if isinstance(weapon, dict) and "targets" in weapon:
+        return weapon["targets"], weapon.get("range", 0)
+    slots = spec.get("skill_slots") or {}
+    main_slot = slots.get("main")
+    if main_slot is None:
+        for slot in slots.values():
+            scheduling = slot.get("scheduling")
+            if scheduling == "primary" or (
+                isinstance(scheduling, dict) and scheduling.get("kind") == "primary"
+            ):
+                main_slot = slot
+                break
+    if not isinstance(main_slot, dict):
+        raise KeyError("missing main_weapon / primary skill_slots entry")
+    if "targets" in main_slot:
+        return main_slot["targets"], main_slot.get("range", 0)
+    targeting = main_slot["skill"]["targeting"]
+    return targeting["targets"], targeting.get("range", 0)
+
+
+def catalogue(rules):
     """Each deployable unit type's price, footprint, domain, air targeting, and back-line role."""
     units = {}
-    for name, spec in cat["units"].items():
+    for name, spec in rules["units"].items():
         if not spec.get("deployable") or "price" not in spec:
             continue
         fp = spec["formation"]["footprint"]
-        slots = spec["skill_slots"]
-        main_slot = slots.get("main") or next(
-            slot
-            for slot in slots.values()
-            if slot.get("scheduling", {}).get("kind") == "primary" and "skill" in slot
-        )
-        targeting = main_slot["skill"]["targeting"]
+        targets, attack_range = _main_weapon_targeting(spec)
         units[name] = {
             "supply": spec["price"]["supply"],
             "width": int(round(fp["width"])),
             "depth": int(round(fp["depth"])),
             "air": spec["domain"] == "air",
-            "hits_air": bool(targeting["targets"]["air"]),
-            "back_line": float(targeting.get("range", 0)) >= BACK_LINE_MIN_RANGE,
+            "hits_air": _hits_air(targets),
+            "back_line": float(attack_range) >= BACK_LINE_MIN_RANGE,
         }
     return units
 
@@ -113,16 +138,16 @@ class Player:
         self.skills = None
         self.shunned_equipment = set(shunned_equipment)
 
-    def ensure_catalog(self, problem):
+    def ensure_rules(self, problem):
         if self.units is not None:
             return
-        reply = problem.ask("catalog", {})
+        reply = problem.ask("rules", {})
         if "error" in reply:
-            raise RuntimeError(f"catalog RPC failed: {reply['error']}")
-        cat = reply["result"]
-        self.units = catalogue(cat)
-        self.blueprints = blueprints(cat)
-        self.skills = set(cat.get("powers", {}).keys())
+            raise RuntimeError(f"rules RPC failed: {reply['error']}")
+        rules = reply["result"]
+        self.units = catalogue(rules)
+        self.blueprints = blueprints(rules)
+        self.skills = set(rules.get("powers", {}).keys())
 
     # The stream.
 
@@ -404,7 +429,7 @@ class Player:
     # The match.
 
     def solve_round(self, problem):
-        self.ensure_catalog(problem)
+        self.ensure_rules(problem)
         self.problem = problem
         self.side = problem.side
         view = {"state": dict(problem.state), "round": problem.number}
