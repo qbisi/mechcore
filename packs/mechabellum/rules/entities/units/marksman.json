@@ -49,56 +49,23 @@
     ]
   },
   "core_score": 100,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {
-        "kind": "primary"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          0
-        ]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": true
-          },
-          "range": 140,
-          "attack_half_angle": 20,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 3.1,
-            "interval_offset": 0.6,
-            "prepare": 0.5,
-            "attack_point": 0.1,
-            "cooling": 0.2
-          }
-        },
-        "delivery": {
-          "type": "projectile",
-          "release_interval": 0.2,
-          "speed": 500
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "flat",
-                "value": 2329
-              }
-            }
-          ]
-        }
-      }
-    }
+  "main_weapon": {
+    "targets": "both",
+    "range": 140,
+    "attack_half_angle": 20,
+    "timing": {
+      "interval": 3.1,
+      "interval_offset": 0.6,
+      "prepare": 0.5,
+      "attack_point": 0.1,
+      "cooling": 0.2
+    },
+    "delivery": {
+      "type": "projectile",
+      "release_interval": 0.2,
+      "speed": 500
+    },
+    "damage": 2329
   },
   "technologies": {
     "aerial_specialization": {

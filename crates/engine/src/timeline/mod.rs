@@ -1346,7 +1346,7 @@ pub(crate) fn unit_death_explosion_radius(
         .find(|s| s.role == mechcore_modpack::skills::SkillSlotRole::Main)
         && main.skill.is_self_destruct()
     {
-        let splash_cm = (main.skill.impact.splash_radius * 100.0).round() as i64;
+        let splash_cm = (main.skill.splash_radius * 100.0).round() as i64;
         return Some(splash_cm.saturating_add(collision_cm));
     }
 
@@ -1356,7 +1356,7 @@ pub(crate) fn unit_death_explosion_radius(
         s.role == mechcore_modpack::skills::SkillSlotRole::Extra && s.skill.is_self_destruct()
     }) {
         if reason == UnitDeathReason::Suicide || !emp_disabled || extra.emp_immune {
-            let splash_cm = (extra.skill.impact.splash_radius * 100.0).round() as i64;
+            let splash_cm = (extra.skill.splash_radius * 100.0).round() as i64;
             return Some(splash_cm.saturating_add(collision_cm));
         }
         return None;

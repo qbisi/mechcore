@@ -239,12 +239,50 @@ pub struct UnitExperienceSpec {
     pub loot_exp: Vec<i64>,
 }
 
-/// Shared weapon sub-structs referenced by [`crate::skills`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// Shared weapon targeting mask serialized as `"ground" | "air" | "both" | "none"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AttackTargets {
     pub ground: bool,
     pub air: bool,
+}
+
+impl Serialize for AttackTargets {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let tag = match (self.ground, self.air) {
+            (true, false) => "ground",
+            (false, true) => "air",
+            (true, true) => "both",
+            (false, false) => "none",
+        };
+        serializer.serialize_str(tag)
+    }
+}
+
+impl<'de> Deserialize<'de> for AttackTargets {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        match s.as_str() {
+            "ground" => Ok(Self {
+                ground: true,
+                air: false,
+            }),
+            "air" => Ok(Self {
+                ground: false,
+                air: true,
+            }),
+            "both" => Ok(Self {
+                ground: true,
+                air: true,
+            }),
+            "none" => Ok(Self {
+                ground: false,
+                air: false,
+            }),
+            other => Err(serde::de::Error::custom(format!(
+                "invalid `targets` {other:?}: expected \"ground\", \"air\", \"both\", or \"none\""
+            ))),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -305,15 +343,13 @@ pub struct DeadFire {
     pub radius: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 #[allow(
     clippy::struct_excessive_bools,
     reason = "unit flags mirror orthogonal ModPack v2 rules properties"
 )]
 pub struct UnitSpec {
     pub deployable: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub research_limit: Option<usize>,
     pub formation: FormationConfig,
     pub domain: UnitDomain,
@@ -323,20 +359,114 @@ pub struct UnitSpec {
     pub move_speed: f64,
     pub rotate_speed: f64,
     pub has_body: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
     pub free_move: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
     pub mech_search: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locomotion: Option<UnitLocomotionSpec>,
     pub rvo: RvoConfig,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price: Option<UnitPriceSpec>,
     pub experience: UnitExperienceSpec,
     pub core_score: ScalarOrByLevel<i32>,
     pub skill_slots: BTreeMap<String, SkillSlotSpec>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub technologies: BTreeMap<String, TechSpec>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "wire representation mirrors UnitSpec orthogonal booleans"
+)]
+struct UnitSpecWire {
+    deployable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    research_limit: Option<usize>,
+    formation: FormationConfig,
+    domain: UnitDomain,
+    size: UnitSize,
+    max_life: i64,
+    collision_radius: f64,
+    move_speed: f64,
+    rotate_speed: f64,
+    has_body: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    free_move: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    mech_search: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    locomotion: Option<UnitLocomotionSpec>,
+    rvo: RvoConfig,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    price: Option<UnitPriceSpec>,
+    experience: UnitExperienceSpec,
+    core_score: ScalarOrByLevel<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    main_weapon: Option<crate::skills::AuthorWeaponSpec>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    skill_slots: BTreeMap<String, crate::skills::AuthorWeaponSpec>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    technologies: BTreeMap<String, crate::skills::TechSpecWire>,
+}
+
+impl Serialize for UnitSpec {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let (main_weapon, skill_slots, technologies) = crate::skills::project_unit_weapons(self);
+        UnitSpecWire {
+            deployable: self.deployable,
+            research_limit: self.research_limit,
+            formation: self.formation,
+            domain: self.domain,
+            size: self.size,
+            max_life: self.max_life,
+            collision_radius: self.collision_radius,
+            move_speed: self.move_speed,
+            rotate_speed: self.rotate_speed,
+            has_body: self.has_body,
+            free_move: self.free_move,
+            mech_search: self.mech_search,
+            locomotion: self.locomotion.clone(),
+            rvo: self.rvo,
+            price: self.price,
+            experience: self.experience.clone(),
+            core_score: self.core_score.clone(),
+            main_weapon,
+            skill_slots,
+            technologies,
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for UnitSpec {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let wire = UnitSpecWire::deserialize(deserializer)?;
+        let (skill_slots, technologies) = crate::skills::expand_unit_weapons(
+            wire.main_weapon,
+            wire.skill_slots,
+            wire.technologies,
+        )
+        .map_err(serde::de::Error::custom)?;
+        Ok(Self {
+            deployable: wire.deployable,
+            research_limit: wire.research_limit,
+            formation: wire.formation,
+            domain: wire.domain,
+            size: wire.size,
+            max_life: wire.max_life,
+            collision_radius: wire.collision_radius,
+            move_speed: wire.move_speed,
+            rotate_speed: wire.rotate_speed,
+            has_body: wire.has_body,
+            free_move: wire.free_move,
+            mech_search: wire.mech_search,
+            locomotion: wire.locomotion,
+            rvo: wire.rvo,
+            price: wire.price,
+            experience: wire.experience,
+            core_score: wire.core_score,
+            skill_slots,
+            technologies,
+        })
+    }
 }
 
 impl UnitSpec {
@@ -386,9 +516,36 @@ pub struct TechSpec {
 // Structures (rules/entities/structures/<slug>.json)
 // ============================================================================
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum StructureSpec {
+    Tower {
+        footprint: Footprint,
+        max_life: i64,
+        exp: i64,
+        radius: f64,
+        collision_enabled: bool,
+    },
+    Fortification {
+        footprint: Footprint,
+        segment_offsets: Vec<f64>,
+        recovers: i32,
+        max_life: i64,
+        rotate_speed: f64,
+        exp: i64,
+        collider_priority: i32,
+        radius: f64,
+        enable_block: bool,
+        affected_by_tower_buff: bool,
+        enable_search_target: bool,
+        skill_slots: BTreeMap<String, SkillSlotSpec>,
+        behaviors: Vec<crate::behaviors::BehaviorEffect>,
+    },
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[allow(clippy::large_enum_variant)]
+enum StructureSpecWire {
     Tower {
         footprint: Footprint,
         max_life: i64,
@@ -412,11 +569,123 @@ pub enum StructureSpec {
         affected_by_tower_buff: bool,
         #[serde(default, skip_serializing_if = "is_false")]
         enable_search_target: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        main_weapon: Option<crate::skills::AuthorWeaponSpec>,
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-        skill_slots: BTreeMap<String, SkillSlotSpec>,
+        skill_slots: BTreeMap<String, crate::skills::AuthorWeaponSpec>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         behaviors: Vec<crate::behaviors::BehaviorEffect>,
     },
+}
+
+impl Serialize for StructureSpec {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Tower {
+                footprint,
+                max_life,
+                exp,
+                radius,
+                collision_enabled,
+            } => StructureSpecWire::Tower {
+                footprint: *footprint,
+                max_life: *max_life,
+                exp: *exp,
+                radius: *radius,
+                collision_enabled: *collision_enabled,
+            }
+            .serialize(serializer),
+            Self::Fortification {
+                footprint,
+                segment_offsets,
+                recovers,
+                max_life,
+                rotate_speed,
+                exp,
+                collider_priority,
+                radius,
+                enable_block,
+                affected_by_tower_buff,
+                enable_search_target,
+                skill_slots,
+                behaviors,
+            } => {
+                let (main_weapon, explicit_slots) =
+                    crate::skills::project_structure_weapons(skill_slots);
+                StructureSpecWire::Fortification {
+                    footprint: *footprint,
+                    segment_offsets: segment_offsets.clone(),
+                    recovers: *recovers,
+                    max_life: *max_life,
+                    rotate_speed: *rotate_speed,
+                    exp: *exp,
+                    collider_priority: *collider_priority,
+                    radius: *radius,
+                    enable_block: *enable_block,
+                    affected_by_tower_buff: *affected_by_tower_buff,
+                    enable_search_target: *enable_search_target,
+                    main_weapon,
+                    skill_slots: explicit_slots,
+                    behaviors: behaviors.clone(),
+                }
+                .serialize(serializer)
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for StructureSpec {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match StructureSpecWire::deserialize(deserializer)? {
+            StructureSpecWire::Tower {
+                footprint,
+                max_life,
+                exp,
+                radius,
+                collision_enabled,
+            } => Ok(Self::Tower {
+                footprint,
+                max_life,
+                exp,
+                radius,
+                collision_enabled,
+            }),
+            StructureSpecWire::Fortification {
+                footprint,
+                segment_offsets,
+                recovers,
+                max_life,
+                rotate_speed,
+                exp,
+                collider_priority,
+                radius,
+                enable_block,
+                affected_by_tower_buff,
+                enable_search_target,
+                main_weapon,
+                skill_slots,
+                behaviors,
+            } => {
+                let skill_slots = crate::skills::expand_structure_weapons(main_weapon, skill_slots)
+                    .map_err(serde::de::Error::custom)?;
+                Ok(Self::Fortification {
+                    footprint,
+                    segment_offsets,
+                    recovers,
+                    max_life,
+                    rotate_speed,
+                    exp,
+                    collider_priority,
+                    radius,
+                    enable_block,
+                    affected_by_tower_buff,
+                    enable_search_target,
+                    skill_slots,
+                    behaviors,
+                })
+            }
+        }
+    }
 }
 
 // ============================================================================

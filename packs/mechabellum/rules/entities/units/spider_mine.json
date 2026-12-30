@@ -3,7 +3,10 @@
   "formation": {
     "members": 6,
     "slot_size": 20,
-    "footprint": {"width": 20, "depth": 20}
+    "footprint": {
+      "width": 20,
+      "depth": 20
+    }
   },
   "domain": "ground",
   "size": "small",
@@ -12,47 +15,60 @@
   "move_speed": 24,
   "rotate_speed": 100,
   "has_body": false,
-  "rvo": {"outer_radius": 2, "inner_radius": 1.5, "size": "xs", "collider_priority": 3, "priority": 0.002},
+  "rvo": {
+    "outer_radius": 2,
+    "inner_radius": 1.5,
+    "size": "xs",
+    "collider_priority": 3,
+    "priority": 0.002
+  },
   "experience": {
-    "upgrade_exp": [170, 383, 606, 763, 886, 986, 1070, 1144],
-    "loot_exp": [6, 18, 30, 42, 54, 66, 78, 90, 102]
+    "upgrade_exp": [
+      170,
+      383,
+      606,
+      763,
+      886,
+      986,
+      1070,
+      1144
+    ],
+    "loot_exp": [
+      6,
+      18,
+      30,
+      42,
+      54,
+      66,
+      78,
+      90,
+      102
+    ]
   },
   "core_score": 6,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {"kind": "primary"},
-      "topology": {
-        "layout": "single",
-        "indices": [0]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {"ground": true, "air": false},
-          "range": 1,
-          "attack_half_angle": 40,
-          "lock_target": false,
-          "quick_switch_target": false,
-          "melee": true
-        },
-        "cadence": {
-          "timing": {}
-        },
-        "delivery": {"type": "instant"},
-        "impact": {"splash_radius": 12},
-        "effects": {
-          "on_cast": [
-            {
-              "type": "self_destruct",
-              "explosion": {
-                "attack_base": 2500,
-                "amount": {"kind": "owner_stat", "basis": "attack", "multiplier": 1},
-                "friendly_fire": true
-              }
-            }
-          ]
+  "main_weapon": {
+    "targets": "ground",
+    "range": 1,
+    "attack_half_angle": 40,
+    "melee": true,
+    "lock_target": false,
+    "quick_switch_target": false,
+    "timing": {},
+    "delivery": "instant",
+    "splash_radius": 12,
+    "on_cast": [
+      {
+        "type": "self_destruct",
+        "explosion": {
+          "attack_base": 2500,
+          "amount": {
+            "kind": "owner_stat",
+            "basis": "attack",
+            "multiplier": 1
+          },
+          "friendly_fire": true
         }
       }
-    }
+    ]
   }
 }

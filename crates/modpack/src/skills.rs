@@ -12,11 +12,22 @@ use crate::pack_rules::{
     StructureSpec, SweepHitCap, UnitSpec, WeaponArc, WeaponMount,
 };
 
+#[path = "skills_wire.rs"]
+mod wire;
+
+pub use wire::{
+    AuthorWeaponSpec, DamageShorthand, DeliveryOrMain, MountsSpec, RangeSpec, TimingOrMain,
+};
+pub(crate) use wire::{
+    TechSpecWire, deserialize_named_map, expand_structure_weapons, expand_unit_weapons,
+    project_structure_weapons, project_unit_weapons,
+};
+
 #[allow(
     clippy::trivially_copy_pass_by_ref,
     reason = "serde skip_serializing_if requires &T"
 )]
-fn is_false(value: &bool) -> bool {
+pub(crate) fn is_false(value: &bool) -> bool {
     !*value
 }
 
@@ -24,7 +35,7 @@ fn is_false(value: &bool) -> bool {
     clippy::trivially_copy_pass_by_ref,
     reason = "serde skip_serializing_if requires &T"
 )]
-fn is_true(value: &bool) -> bool {
+pub(crate) fn is_true(value: &bool) -> bool {
     *value
 }
 
@@ -40,7 +51,7 @@ fn is_zero_i64(value: &i64) -> bool {
     clippy::trivially_copy_pass_by_ref,
     reason = "serde skip_serializing_if requires &T"
 )]
-fn is_zero_f64(value: &f64) -> bool {
+pub(crate) fn is_zero_f64(value: &f64) -> bool {
     *value == 0.0
 }
 
@@ -67,7 +78,7 @@ fn is_default_projectile_strength(value: &i32) -> bool {
     *value == DEFAULT_PROJECTILE_STRENGTH
 }
 
-const fn default_true() -> bool {
+pub(crate) const fn default_true() -> bool {
     true
 }
 
@@ -95,31 +106,45 @@ pub fn is_valid_skill_slug(slug: &str) -> bool {
 }
 
 // ============================================================================
-// SkillSpec (data/skills.json)
+// SkillSpec (flattened inline weapon skill definition)
 // ============================================================================
 
-/// First-class static weapon/skill asset stored in `data/skills.json`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// Flattened static weapon/skill specification attached to a [`SkillSlotSpec`].
+#[derive(Debug, Clone, PartialEq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "weapon targeting and impact flags are independent catalog properties"
+)]
 pub struct SkillSpec {
-    pub targeting: SkillTargeting,
-    pub cadence: SkillCadence,
+    pub targets: AttackTargets,
+    pub min_range: f64,
+    pub range: f64,
+    pub attack_half_angle: f64,
+    pub lock_target: bool,
+    pub quick_switch_target: bool,
+    pub melee: bool,
+    pub crosses_shields: bool,
+    pub extra_shield_range: f64,
+    pub timing: AttackTiming,
     pub delivery: SkillDelivery,
-    #[serde(default, skip_serializing_if = "SkillImpact::is_default")]
-    pub impact: SkillImpact,
-    #[serde(default, skip_serializing_if = "SkillEffects::is_empty")]
-    pub effects: SkillEffects,
+    pub origin: ImpactOrigin,
+    pub splash_radius: f64,
+    pub windup_interrupt: WindupInterrupt,
+    pub retained_reaches_stealth: bool,
+    pub shield_blocks_center: bool,
+    pub wave: Option<ImpactWave>,
     /// Optional per-cycle damage multiplier table indexed by the attacking
     /// member's 0-based `attack_count` (clamped to the last entry).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub damage_multipliers: Vec<f64>,
+    pub on_cast: Vec<SkillEffectEntry>,
+    pub on_hit: Vec<SkillEffectEntry>,
 }
 
 impl SkillSpec {
     /// Returns the single `on_hit` damage effect, if declared.
     #[must_use]
     pub fn damage_effect(&self) -> Option<&DamageEffect> {
-        self.effects.on_hit.iter().find_map(|entry| match entry {
+        self.on_hit.iter().find_map(|entry| match entry {
             SkillEffectEntry::Damage(dmg) => Some(dmg),
             _ => None,
         })
@@ -128,7 +153,7 @@ impl SkillSpec {
     /// Returns the single direct `on_hit` buff effect, if declared.
     #[must_use]
     pub fn direct_buff_effect(&self) -> Option<&BuffSpec> {
-        self.effects.on_hit.iter().find_map(|entry| match entry {
+        self.on_hit.iter().find_map(|entry| match entry {
             SkillEffectEntry::ApplyBuff { buff } => Some(buff),
             _ => None,
         })
@@ -137,7 +162,7 @@ impl SkillSpec {
     /// Returns the single `on_hit` terrain spawn effect, if declared.
     #[must_use]
     pub fn terrain_effect(&self) -> Option<&SpawnTerrainEffect> {
-        self.effects.on_hit.iter().find_map(|entry| match entry {
+        self.on_hit.iter().find_map(|entry| match entry {
             SkillEffectEntry::SpawnTerrain(terrain) => Some(terrain),
             _ => None,
         })
@@ -146,7 +171,7 @@ impl SkillSpec {
     /// Returns the `on_cast` self-destruct explosion block, if declared.
     #[must_use]
     pub fn self_destruct_effect(&self) -> Option<&SelfDestructExplosion> {
-        self.effects.on_cast.iter().find_map(|entry| match entry {
+        self.on_cast.iter().find_map(|entry| match entry {
             SkillEffectEntry::SelfDestruct { explosion } => Some(explosion),
             _ => None,
         })
@@ -216,10 +241,9 @@ impl SkillSpec {
     /// Iterates every [`BuffSpec`] referenced by this skill (direct buffs
     /// and terrain aura buffs across all effect phases).
     pub fn all_buffs(&self) -> impl Iterator<Item = &BuffSpec> {
-        self.effects
-            .on_cast
+        self.on_cast
             .iter()
-            .chain(self.effects.on_hit.iter())
+            .chain(self.on_hit.iter())
             .filter_map(|entry| match entry {
                 SkillEffectEntry::ApplyBuff { buff } => Some(buff),
                 SkillEffectEntry::SpawnTerrain(terrain) => terrain.buff.as_ref(),
@@ -228,40 +252,48 @@ impl SkillSpec {
     }
 }
 
-/// Target acquisition and engagement parameters for a [`SkillSpec`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "targeting flags are independent catalog fields"
-)]
-pub struct SkillTargeting {
-    pub targets: AttackTargets,
-    #[serde(default, skip_serializing_if = "is_zero_f64")]
-    pub min_range: f64,
-    pub range: f64,
-    pub attack_half_angle: f64,
-    pub lock_target: bool,
-    pub quick_switch_target: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub melee: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub crosses_shields: bool,
-    #[serde(default, skip_serializing_if = "is_zero_f64")]
-    pub extra_shield_range: f64,
-}
-
-/// Attack cadence timing.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SkillCadence {
-    pub timing: AttackTiming,
-}
-
 /// Physical delivery mechanism carrying a skill's attack to its impact point.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+///
+/// Unit deliveries (`instant`, `laser`) serialize as strings and accept either
+/// strings or `{"type": ...}` objects on deserialization.
+#[derive(Debug, Clone, PartialEq)]
 pub enum SkillDelivery {
+    Projectile {
+        count: u32,
+        release_interval: f64,
+        speed: f64,
+        target_offset_radius: f64,
+        evenly_allocate_targets: bool,
+        extra_search_range: f64,
+        pre_flight_height: f64,
+        simulated_motion: bool,
+        interceptible: bool,
+        max_life: i64,
+        projectile_strength: i32,
+    },
+    Instant,
+    Laser,
+    ControlBeam {
+        keeps_buffs: Vec<String>,
+    },
+    Sweep {
+        perpendicular: bool,
+        length: u32,
+        width: u32,
+        sweeps: u32,
+        damage_times: u32,
+        damage_interval: f64,
+        damage_delay: f64,
+        hit_caps: Vec<SweepHitCap>,
+    },
+    GateProduction {
+        line: ProductionLineSpec,
+    },
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+enum SkillDeliveryTagged {
     Projectile {
         #[serde(default = "default_one_u32", skip_serializing_if = "is_one_u32")]
         count: u32,
@@ -306,6 +338,135 @@ pub enum SkillDelivery {
     GateProduction {
         line: ProductionLineSpec,
     },
+}
+
+impl Serialize for SkillDelivery {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Instant => serializer.serialize_str("instant"),
+            Self::Laser => serializer.serialize_str("laser"),
+            Self::Projectile {
+                count,
+                release_interval,
+                speed,
+                target_offset_radius,
+                evenly_allocate_targets,
+                extra_search_range,
+                pre_flight_height,
+                simulated_motion,
+                interceptible,
+                max_life,
+                projectile_strength,
+            } => SkillDeliveryTagged::Projectile {
+                count: *count,
+                release_interval: *release_interval,
+                speed: *speed,
+                target_offset_radius: *target_offset_radius,
+                evenly_allocate_targets: *evenly_allocate_targets,
+                extra_search_range: *extra_search_range,
+                pre_flight_height: *pre_flight_height,
+                simulated_motion: *simulated_motion,
+                interceptible: *interceptible,
+                max_life: *max_life,
+                projectile_strength: *projectile_strength,
+            }
+            .serialize(serializer),
+            Self::ControlBeam { keeps_buffs } => SkillDeliveryTagged::ControlBeam {
+                keeps_buffs: keeps_buffs.clone(),
+            }
+            .serialize(serializer),
+            Self::Sweep {
+                perpendicular,
+                length,
+                width,
+                sweeps,
+                damage_times,
+                damage_interval,
+                damage_delay,
+                hit_caps,
+            } => SkillDeliveryTagged::Sweep {
+                perpendicular: *perpendicular,
+                length: *length,
+                width: *width,
+                sweeps: *sweeps,
+                damage_times: *damage_times,
+                damage_interval: *damage_interval,
+                damage_delay: *damage_delay,
+                hit_caps: hit_caps.clone(),
+            }
+            .serialize(serializer),
+            Self::GateProduction { line } => {
+                SkillDeliveryTagged::GateProduction { line: line.clone() }.serialize(serializer)
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for SkillDelivery {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        if let Some(s) = value.as_str() {
+            return match s {
+                "instant" => Ok(Self::Instant),
+                "laser" => Ok(Self::Laser),
+                other => Err(de::Error::custom(format!(
+                    "invalid string delivery {other:?}: expected \"instant\", \"laser\", or a tagged delivery object"
+                ))),
+            };
+        }
+        let tagged: SkillDeliveryTagged =
+            serde_json::from_value(value).map_err(de::Error::custom)?;
+        Ok(match tagged {
+            SkillDeliveryTagged::Projectile {
+                count,
+                release_interval,
+                speed,
+                target_offset_radius,
+                evenly_allocate_targets,
+                extra_search_range,
+                pre_flight_height,
+                simulated_motion,
+                interceptible,
+                max_life,
+                projectile_strength,
+            } => Self::Projectile {
+                count,
+                release_interval,
+                speed,
+                target_offset_radius,
+                evenly_allocate_targets,
+                extra_search_range,
+                pre_flight_height,
+                simulated_motion,
+                interceptible,
+                max_life,
+                projectile_strength,
+            },
+            SkillDeliveryTagged::Instant => Self::Instant,
+            SkillDeliveryTagged::Laser => Self::Laser,
+            SkillDeliveryTagged::ControlBeam { keeps_buffs } => Self::ControlBeam { keeps_buffs },
+            SkillDeliveryTagged::Sweep {
+                perpendicular,
+                length,
+                width,
+                sweeps,
+                damage_times,
+                damage_interval,
+                damage_delay,
+                hit_caps,
+            } => Self::Sweep {
+                perpendicular,
+                length,
+                width,
+                sweeps,
+                damage_times,
+                damage_interval,
+                damage_delay,
+                hit_caps,
+            },
+            SkillDeliveryTagged::GateProduction { line } => Self::GateProduction { line },
+        })
+    }
 }
 
 /// Persistent unit production line gated by a `gate_production` skill.
@@ -400,7 +561,7 @@ pub enum ImpactOrigin {
     clippy::trivially_copy_pass_by_ref,
     reason = "serde skip_serializing_if requires &T"
 )]
-fn is_default_impact_origin(value: &ImpactOrigin) -> bool {
+pub(crate) fn is_default_impact_origin(value: &ImpactOrigin) -> bool {
     *value == ImpactOrigin::Target
 }
 
@@ -417,7 +578,7 @@ pub enum WindupInterrupt {
     clippy::trivially_copy_pass_by_ref,
     reason = "serde skip_serializing_if requires &T"
 )]
-fn is_default_windup_interrupt(value: &WindupInterrupt) -> bool {
+pub(crate) fn is_default_windup_interrupt(value: &WindupInterrupt) -> bool {
     *value == WindupInterrupt::TargetAndAngle
 }
 
@@ -427,61 +588,6 @@ fn is_default_windup_interrupt(value: &WindupInterrupt) -> bool {
 pub struct ImpactWave {
     pub interval: f64,
     pub step_radius: f64,
-}
-
-/// Impact center, visibility, windup interruption, and splash geometry.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SkillImpact {
-    #[serde(default, skip_serializing_if = "is_default_impact_origin")]
-    pub origin: ImpactOrigin,
-    #[serde(default, skip_serializing_if = "is_zero_f64")]
-    pub splash_radius: f64,
-    #[serde(default, skip_serializing_if = "is_default_windup_interrupt")]
-    pub windup_interrupt: WindupInterrupt,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub retained_reaches_stealth: bool,
-    #[serde(default = "default_true", skip_serializing_if = "is_true")]
-    pub shield_blocks_center: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub wave: Option<ImpactWave>,
-}
-
-impl Default for SkillImpact {
-    fn default() -> Self {
-        Self {
-            origin: ImpactOrigin::Target,
-            splash_radius: 0.0,
-            windup_interrupt: WindupInterrupt::TargetAndAngle,
-            retained_reaches_stealth: false,
-            shield_blocks_center: true,
-            wave: None,
-        }
-    }
-}
-
-impl SkillImpact {
-    #[must_use]
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-}
-
-/// Composable side-effect lists attached to a [`SkillSpec`].
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SkillEffects {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub on_cast: Vec<SkillEffectEntry>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub on_hit: Vec<SkillEffectEntry>,
-}
-
-impl SkillEffects {
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.on_cast.is_empty() && self.on_hit.is_empty()
-    }
 }
 
 /// One composable effect entry inside `on_cast` or `on_hit`.
@@ -654,32 +760,17 @@ impl<'de> Deserialize<'de> for SlotUnlock {
     }
 }
 
-/// Initial fight-entry state of a slot.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// Cross-slot macro scheduling strategy (always serialized as a `snake_case` string).
+///
+/// The host's primary slot is fixed to `"main"`, so `join_group` and
+/// `transient_preemptive` always bind to `"main"` without redundant slot refs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum SlotInitialState {
-    #[default]
-    Active,
-    Gated,
-    Locked,
-}
-
-#[allow(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde skip_serializing_if requires &T"
-)]
-fn is_default_initial_state(value: &SlotInitialState) -> bool {
-    *value == SlotInitialState::Active
-}
-
-/// Cross-slot macro scheduling strategy.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SlotScheduling {
     Primary,
     Independent,
-    JoinGroup { target_slot: String },
-    TransientPreemptive { preempts: String },
+    JoinGroup,
+    TransientPreemptive,
     FsmControlled,
 }
 
@@ -973,20 +1064,20 @@ pub enum RangeSource {
     },
 }
 
-/// Sparse slot policy block serialized in `rules/entities/{units,structures}/*.json`.
+/// Sparse slot policy block for modifier-callback/effect routing overrides.
+///
+/// Range source is declared directly on the weapon via `range: {"main_plus": N}`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SlotPolicySpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modifiers: Option<ModifierPolicySpec>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub range_source: Option<RangeSource>,
 }
 
 impl SlotPolicySpec {
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.modifiers.is_none() && self.range_source.is_none()
+        self.modifiers.is_none()
     }
 }
 
@@ -997,33 +1088,41 @@ pub struct ResolvedSlotPolicy {
     pub range_source: RangeSource,
 }
 
-/// One declared skill slot on a unit or fortification host.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// One normalized skill slot on a unit or fortification host.
+#[derive(Debug, Clone, PartialEq)]
 pub struct SkillSlotSpec {
     pub order: i32,
-    #[serde(default, skip_serializing_if = "SlotUnlock::is_always")]
     pub unlock: SlotUnlock,
-    #[serde(default, skip_serializing_if = "is_default_initial_state")]
-    pub initial_state: SlotInitialState,
-    #[serde(default, skip_serializing_if = "is_false")]
+    pub initially_locked: bool,
     pub deferred_on_travel: bool,
     pub scheduling: SlotScheduling,
     pub topology: SlotTopology,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range_source: RangeSource,
     pub group: Option<GroupPolicySpec>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overrides: Option<SlotOverrides>,
     /// Direct-attribute modifier group override (`main`, `extra`, or `isolated`).
     /// Defaults to `main` for primary / `join_group` slots and `extra` for other slots.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modifier_group: Option<ModifierGroup>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policy: Option<SlotPolicySpec>,
     /// Inline skill specification; required unless `scheduling` is `join_group`,
-    /// in which case it must be omitted (inheriting `target_slot`'s skill).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// in which case it must be omitted (inheriting the host's `main` skill).
     pub skill: Option<SkillSpec>,
+}
+
+impl Serialize for SkillSlotSpec {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        AuthorWeaponSpec::from_slot(self, wire::WeaponOrigin::ExplicitSlot, false)
+            .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for SkillSlotSpec {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let author = AuthorWeaponSpec::deserialize(deserializer)?;
+        author
+            .expand("<slot>", wire::WeaponOrigin::ExplicitSlot, None, true, None)
+            .map_err(de::Error::custom)
+    }
 }
 
 impl SkillSlotSpec {
@@ -1039,7 +1138,7 @@ impl SkillSlotSpec {
     /// Whether this slot joins its host's main weapon group.
     #[must_use]
     pub const fn joins_main_group(&self) -> bool {
-        matches!(self.scheduling, SlotScheduling::JoinGroup { .. })
+        matches!(self.scheduling, SlotScheduling::JoinGroup)
     }
 
     /// Effective group coordination policy if declared explicitly or implied by
@@ -1061,7 +1160,7 @@ impl SkillSlotSpec {
         })
     }
 
-    /// Resolves `policy` and `modifier_group` with role/scheduling defaults applied.
+    /// Resolves `policy`, `modifier_group`, and `range_source` with role/scheduling defaults applied.
     #[must_use]
     pub fn effective_policy(&self) -> ResolvedSlotPolicy {
         let default_preset = if self.role() == SkillSlotRole::Main || self.joins_main_group() {
@@ -1081,11 +1180,7 @@ impl SkillSlotSpec {
         }
         ResolvedSlotPolicy {
             modifiers,
-            range_source: self
-                .policy
-                .as_ref()
-                .and_then(|p| p.range_source)
-                .unwrap_or(RangeSource::Own),
+            range_source: self.range_source,
         }
     }
 }
@@ -1186,14 +1281,7 @@ pub fn resolve_unit_skill_slots<'a, S: std::hash::BuildHasher>(
 
     for extra in unlocked_extras {
         if extra.slot_spec.joins_main_group() {
-            let inherited = match &extra.slot_spec.scheduling {
-                SlotScheduling::JoinGroup { target_slot } => unit
-                    .skill_slots
-                    .get(target_slot)
-                    .and_then(|t| t.skill.as_ref()),
-                _ => None,
-            };
-            if let Some(skill) = inherited {
+            if let Some(skill) = main_skill {
                 push_resolved_subslots(
                     &mut slots,
                     extra.slot_id,
@@ -1292,42 +1380,51 @@ fn validate_buff(buff: &BuffSpec, ctx: &str) -> Result<(), String> {
 }
 
 #[allow(clippy::too_many_lines)]
-fn validate_skill_spec(ctx: &str, skill: &SkillSpec, rules: &PackRules) -> Result<(), String> {
-    let t = &skill.targeting;
+fn validate_skill_spec(
+    ctx: &str,
+    skill: &SkillSpec,
+    range_source: RangeSource,
+    rules: &PackRules,
+) -> Result<(), String> {
     let is_gate_prod = matches!(skill.delivery, SkillDelivery::GateProduction { .. });
-    if !is_gate_prod && !t.targets.ground && !t.targets.air {
+    if !is_gate_prod && !skill.targets.ground && !skill.targets.air {
+        return Err(format!("{ctx}: `targets` cannot be \"none\""));
+    }
+    check_non_neg(skill.min_range, ctx, "min_range")?;
+    match range_source {
+        RangeSource::Own => {
+            check_non_neg(skill.range, ctx, "range")?;
+            if skill.min_range > skill.range {
+                return Err(format!(
+                    "{ctx}: `min_range` ({}) exceeds `range` ({})",
+                    skill.min_range, skill.range
+                ));
+            }
+        }
+        RangeSource::MainPlusOffset { offset } => {
+            check_finite(offset, ctx, "range.main_plus")?;
+        }
+    }
+    check_non_neg(skill.attack_half_angle, ctx, "attack_half_angle")?;
+    if skill.attack_half_angle > 360.0 {
         return Err(format!(
-            "{ctx}: `targeting.targets` cannot have both ground and air false"
+            "{ctx}: `attack_half_angle` ({}) exceeds 360",
+            skill.attack_half_angle
         ));
     }
-    check_non_neg(t.min_range, ctx, "targeting.min_range")?;
-    check_non_neg(t.range, ctx, "targeting.range")?;
-    if t.min_range > t.range {
-        return Err(format!(
-            "{ctx}: `targeting.min_range` ({}) exceeds `targeting.range` ({})",
-            t.min_range, t.range
-        ));
-    }
-    check_non_neg(t.attack_half_angle, ctx, "targeting.attack_half_angle")?;
-    if t.attack_half_angle > 360.0 {
-        return Err(format!(
-            "{ctx}: `targeting.attack_half_angle` ({}) exceeds 360",
-            t.attack_half_angle
-        ));
-    }
-    check_non_neg(t.extra_shield_range, ctx, "targeting.extra_shield_range")?;
+    check_non_neg(skill.extra_shield_range, ctx, "extra_shield_range")?;
 
-    let tm = &skill.cadence.timing;
-    check_non_neg(tm.interval, ctx, "cadence.timing.interval")?;
-    check_non_neg(tm.interval_offset, ctx, "cadence.timing.interval_offset")?;
-    check_non_neg(tm.prepare, ctx, "cadence.timing.prepare")?;
-    check_non_neg(tm.attack_point, ctx, "cadence.timing.attack_point")?;
-    check_non_neg(tm.backswing, ctx, "cadence.timing.backswing")?;
-    check_non_neg(tm.cooling, ctx, "cadence.timing.cooling")?;
+    let tm = &skill.timing;
+    check_non_neg(tm.interval, ctx, "timing.interval")?;
+    check_non_neg(tm.interval_offset, ctx, "timing.interval_offset")?;
+    check_non_neg(tm.prepare, ctx, "timing.prepare")?;
+    check_non_neg(tm.attack_point, ctx, "timing.attack_point")?;
+    check_non_neg(tm.backswing, ctx, "timing.backswing")?;
+    check_non_neg(tm.cooling, ctx, "timing.cooling")?;
     let allows_zero_interval = is_gate_prod
         || (matches!(skill.delivery, SkillDelivery::Instant) && skill.is_self_destruct());
     if !allows_zero_interval && tm.interval <= 0.0 {
-        return Err(format!("{ctx}: `cadence.timing.interval` must be > 0"));
+        return Err(format!("{ctx}: `timing.interval` must be > 0"));
     }
 
     for &m in &skill.damage_multipliers {
@@ -1426,10 +1523,8 @@ fn validate_skill_spec(ctx: &str, skill: &SkillSpec, rules: &PackRules) -> Resul
             }
         }
         SkillDelivery::GateProduction { line } => {
-            if !skill.effects.on_hit.is_empty() {
-                return Err(format!(
-                    "{ctx}: `gate_production` requires empty `effects.on_hit`"
-                ));
+            if !skill.on_hit.is_empty() {
+                return Err(format!("{ctx}: `gate_production` requires empty `on_hit`"));
             }
             if !rules.units.contains_key(&line.unit) {
                 return Err(format!(
@@ -1459,23 +1554,23 @@ fn validate_skill_spec(ctx: &str, skill: &SkillSpec, rules: &PackRules) -> Resul
         }
     }
 
-    check_non_neg(skill.impact.splash_radius, ctx, "impact.splash_radius")?;
-    if let Some(wave) = skill.impact.wave {
+    check_non_neg(skill.splash_radius, ctx, "splash_radius")?;
+    if let Some(wave) = skill.wave {
         if !matches!(skill.delivery, SkillDelivery::Instant) {
             return Err(format!(
-                "{ctx}: `impact.wave` is only allowed on `instant` delivery"
+                "{ctx}: `wave` is only allowed on `instant` delivery"
             ));
         }
-        if skill.impact.splash_radius <= 0.0 {
-            return Err(format!("{ctx}: `impact.wave` requires `splash_radius > 0`"));
+        if skill.splash_radius <= 0.0 {
+            return Err(format!("{ctx}: `wave` requires `splash_radius > 0`"));
         }
-        check_pos(wave.interval, ctx, "impact.wave.interval")?;
-        check_pos(wave.step_radius, ctx, "impact.wave.step_radius")?;
+        check_pos(wave.interval, ctx, "wave.interval")?;
+        check_pos(wave.step_radius, ctx, "wave.step_radius")?;
     }
 
     // Validate effects per phase.
     let mut self_destruct_count = 0usize;
-    for entry in &skill.effects.on_cast {
+    for entry in &skill.on_cast {
         match entry {
             SkillEffectEntry::Damage(_) => {
                 return Err(format!(
@@ -1484,24 +1579,22 @@ fn validate_skill_spec(ctx: &str, skill: &SkillSpec, rules: &PackRules) -> Resul
             }
             SkillEffectEntry::ApplyBuff { buff } => validate_buff(buff, ctx)?,
             SkillEffectEntry::SpawnTerrain(terrain) => {
-                validate_terrain(terrain, skill.impact.splash_radius, ctx)?;
+                validate_terrain(terrain, skill.splash_radius, ctx)?;
             }
             SkillEffectEntry::SelfDestruct { explosion } => {
                 self_destruct_count += 1;
                 if !matches!(skill.delivery, SkillDelivery::Instant) {
                     return Err(format!(
-                        "{ctx}: `self_destruct` requires `delivery.type = \"instant\"`"
+                        "{ctx}: `self_destruct` requires `delivery = \"instant\"`"
                     ));
                 }
-                if skill.impact.splash_radius <= 0.0 {
+                if skill.splash_radius <= 0.0 {
                     return Err(format!(
-                        "{ctx}: `self_destruct` requires `impact.splash_radius > 0`"
+                        "{ctx}: `self_destruct` requires `splash_radius > 0`"
                     ));
                 }
-                if !skill.effects.on_hit.is_empty() {
-                    return Err(format!(
-                        "{ctx}: `self_destruct` requires empty `effects.on_hit`"
-                    ));
+                if !skill.on_hit.is_empty() {
+                    return Err(format!("{ctx}: `self_destruct` requires empty `on_hit`"));
                 }
                 if explosion.attack_base < 0 {
                     return Err(format!("{ctx}: `self_destruct.attack_base` must be >= 0"));
@@ -1535,7 +1628,7 @@ fn validate_skill_spec(ctx: &str, skill: &SkillSpec, rules: &PackRules) -> Resul
     }
 
     let (mut dmg_n, mut buff_n, mut terrain_n) = (0usize, 0usize, 0usize);
-    for entry in &skill.effects.on_hit {
+    for entry in &skill.on_hit {
         match entry {
             SkillEffectEntry::Damage(dmg) => {
                 dmg_n += 1;
@@ -1568,7 +1661,7 @@ fn validate_skill_spec(ctx: &str, skill: &SkillSpec, rules: &PackRules) -> Resul
             }
             SkillEffectEntry::SpawnTerrain(terrain) => {
                 terrain_n += 1;
-                validate_terrain(terrain, skill.impact.splash_radius, ctx)?;
+                validate_terrain(terrain, skill.splash_radius, ctx)?;
             }
             SkillEffectEntry::SelfDestruct { .. } => {
                 return Err(format!(
@@ -1579,7 +1672,7 @@ fn validate_skill_spec(ctx: &str, skill: &SkillSpec, rules: &PackRules) -> Resul
     }
     if dmg_n > 1 || buff_n > 1 || terrain_n > 1 {
         return Err(format!(
-            "{ctx}: `effects.on_hit` allows at most one damage, one apply_buff, and one spawn_terrain"
+            "{ctx}: `on_hit` allows at most one damage, one apply_buff, and one spawn_terrain"
         ));
     }
     Ok(())
@@ -1753,48 +1846,50 @@ fn validate_unit_slots(unit_slug: &str, unit: &UnitSpec, rules: &PackRules) -> R
         }
         if !orders.insert(slot.order) {
             return Err(format!(
-                "unit {unit_slug:?}: duplicate `skill_slots` order {}",
+                "unit {unit_slug:?} slot {slot_id:?}: duplicate weapon slot order {}",
                 slot.order
             ));
         }
-        if slot.role() == SkillSlotRole::Main && main_slot_id.replace(slot_id.as_str()).is_some() {
-            return Err(format!(
-                "unit {unit_slug:?}: declared more than one `scheduling.kind = \"primary\"` slot"
-            ));
+        if slot.role() == SkillSlotRole::Main {
+            if slot_id != "main" {
+                return Err(format!(
+                    "unit {unit_slug:?} slot {slot_id:?}: primary weapon slot must be named \"main\""
+                ));
+            }
+            if main_slot_id.replace(slot_id.as_str()).is_some() {
+                return Err(format!(
+                    "unit {unit_slug:?}: declared more than one `scheduling = \"primary\"` slot"
+                ));
+            }
         }
     }
     let Some(main_id) = main_slot_id else {
         return Err(format!(
-            "unit {unit_slug:?}: missing required `scheduling.kind = \"primary\"` skill slot"
+            "unit {unit_slug:?}: missing required `scheduling = \"primary\"` main weapon"
         ));
     };
     let main_slot = &unit.skill_slots[main_id];
     let main_skill = main_slot.skill.as_ref().ok_or_else(|| {
-        format!("unit {unit_slug:?} slot {main_id:?}: `main` slot must declare inline `skill`")
+        format!("unit {unit_slug:?} slot {main_id:?}: `main` slot must declare weapon skill")
     })?;
 
-    let mut alternating_targets = BTreeSet::new();
+    let mut alternating_bound = false;
     let mut total_subslots = 0usize;
     for (slot_id, slot) in &unit.skill_slots {
         let ctx = format!("unit {unit_slug:?} slot {slot_id:?}");
-        let skill = if let SlotScheduling::JoinGroup { target_slot } = &slot.scheduling {
+        let skill = if slot.scheduling == SlotScheduling::JoinGroup {
             if slot.skill.is_some() {
                 return Err(format!(
-                    "{ctx}: `join_group` slot must omit inline `skill` (inherits target_slot)"
+                    "{ctx}: `join_group` slot must omit inline skill (inherits \"main\")"
                 ));
             }
-            let target = unit.skill_slots.get(target_slot).ok_or_else(|| {
-                format!("{ctx}: `join_group.target_slot` references unknown slot {target_slot:?}")
-            })?;
-            target.skill.as_ref().ok_or_else(|| {
-                format!("{ctx}: `join_group.target_slot` {target_slot:?} has no inline `skill`")
-            })?
+            main_skill
         } else {
             let inline = slot
                 .skill
                 .as_ref()
-                .ok_or_else(|| format!("{ctx}: non-join_group slot must declare inline `skill`"))?;
-            validate_skill_spec(&ctx, inline, rules)?;
+                .ok_or_else(|| format!("{ctx}: non-join_group slot must declare inline skill"))?;
+            validate_skill_spec(&ctx, inline, slot.range_source, rules)?;
             inline
         };
 
@@ -1818,39 +1913,37 @@ fn validate_unit_slots(unit_slug: &str, unit: &UnitSpec, rules: &PackRules) -> R
             && slot.topology.indices.is_empty()
         {
             return Err(format!(
-                "{ctx}: `projectile` delivery cannot mount on empty `topology.indices`"
+                "{ctx}: `projectile` delivery cannot mount on empty `mounts`"
             ));
         }
         if matches!(skill.delivery, SkillDelivery::GateProduction { .. })
-            && !matches!(slot.scheduling, SlotScheduling::TransientPreemptive { .. })
+            && slot.scheduling != SlotScheduling::TransientPreemptive
         {
             return Err(format!(
-                "{ctx}: `gate_production` delivery requires `scheduling.kind = \"transient_preemptive\"`"
+                "{ctx}: `gate_production` delivery requires `scheduling = \"transient_preemptive\"`"
             ));
         }
 
         let policy = slot.effective_policy();
         if let RangeSource::MainPlusOffset { offset } = policy.range_source {
-            check_finite(offset, &ctx, "policy.range_source.offset")?;
+            check_finite(offset, &ctx, "range.main_plus")?;
             if slot.role() == SkillSlotRole::Main || slot.joins_main_group() {
                 return Err(format!(
-                    "{ctx}: `policy.range_source = main_plus_offset` is only allowed on non-join_group extra slots"
+                    "{ctx}: `range.main_plus` on `range_source` is only allowed on non-join_group extra slots"
                 ));
             }
         }
         if let Some(ov) = &slot.overrides {
             if !slot.joins_main_group() {
                 return Err(format!(
-                    "{ctx}: `overrides` is only allowed on `scheduling.kind = \"join_group\"`"
+                    "{ctx}: `overrides` is only allowed on `scheduling = \"join_group\"`"
                 ));
             }
-            check_finite(ov.range_offset, &ctx, "overrides.range_offset")?;
+            check_finite(ov.range_offset, &ctx, "range.main_plus")?;
             if let Some(angle) = ov.attack_half_angle {
-                check_non_neg(angle, &ctx, "overrides.attack_half_angle")?;
+                check_non_neg(angle, &ctx, "attack_half_angle")?;
                 if angle > 360.0 {
-                    return Err(format!(
-                        "{ctx}: `overrides.attack_half_angle` ({angle}) exceeds 360"
-                    ));
+                    return Err(format!("{ctx}: `attack_half_angle` ({angle}) exceeds 360"));
                 }
             }
         }
@@ -1870,10 +1963,8 @@ fn validate_unit_slots(unit_slug: &str, unit: &UnitSpec, rules: &PackRules) -> R
                         "{ctx}: `main` slot must have `unlock = \"always\"`"
                     ));
                 }
-                if slot.initial_state != SlotInitialState::Active {
-                    return Err(format!(
-                        "{ctx}: `main` slot must have `initial_state = \"active\"`"
-                    ));
+                if slot.initially_locked {
+                    return Err(format!("{ctx}: `main` slot cannot set `initially_locked`"));
                 }
                 if slot.deferred_on_travel {
                     return Err(format!(
@@ -1882,7 +1973,7 @@ fn validate_unit_slots(unit_slug: &str, unit: &UnitSpec, rules: &PackRules) -> R
                 }
                 if skill.rate_of_main().is_some() {
                     return Err(format!(
-                        "{ctx}: `main` slot cannot use `damage.amount.kind = \"rate_of_main\"`"
+                        "{ctx}: `main` slot cannot use `rate_of_main` damage"
                     ));
                 }
             }
@@ -1907,45 +1998,41 @@ fn validate_unit_slots(unit_slug: &str, unit: &UnitSpec, rules: &PackRules) -> R
             }
         }
 
-        match &slot.scheduling {
+        match slot.scheduling {
             SlotScheduling::Primary
             | SlotScheduling::Independent
-            | SlotScheduling::FsmControlled => {}
-            SlotScheduling::JoinGroup { target_slot } => {
+            | SlotScheduling::FsmControlled
+            | SlotScheduling::TransientPreemptive => {}
+            SlotScheduling::JoinGroup => {
                 if slot.deferred_on_travel {
                     return Err(format!(
                         "{ctx}: `join_group` slot does not support `deferred_on_travel`"
                     ));
                 }
-                if slot.initial_state != SlotInitialState::Active {
+                if slot.initially_locked {
                     return Err(format!(
-                        "{ctx}: `join_group` slot requires `initial_state = \"active\"`"
-                    ));
-                }
-                let target = &unit.skill_slots[target_slot];
-                if target.role() != SkillSlotRole::Main {
-                    return Err(format!(
-                        "{ctx}: `join_group.target_slot` must reference a `main` slot"
+                        "{ctx}: `join_group` slot cannot set `initially_locked`"
                     ));
                 }
                 if slot.topology.indices.is_empty() {
                     return Err(format!(
-                        "{ctx}: `join_group` slot requires non-empty `topology.indices`"
+                        "{ctx}: `join_group` slot requires non-empty `mounts`"
                     ));
                 }
-                if slot.topology.effective_per_skill() != target.topology.effective_per_skill() {
+                if slot.topology.effective_per_skill() != main_slot.topology.effective_per_skill() {
                     return Err(format!(
-                        "{ctx}: `join_group` topology `per_skill` must match target slot"
+                        "{ctx}: `join_group` mounts `per_skill` must match main slot"
                     ));
                 }
-                match target.topology.layout {
+                match main_slot.topology.layout {
                     WeaponLayout::Group => {
                         if slot.topology.layout != WeaponLayout::Group
-                            || slot.topology.fusillade != target.topology.fusillade
-                            || slot.topology.allow_same_target != target.topology.allow_same_target
+                            || slot.topology.fusillade != main_slot.topology.fusillade
+                            || slot.topology.allow_same_target
+                                != main_slot.topology.allow_same_target
                         {
                             return Err(format!(
-                                "{ctx}: `join_group` topology (`layout`/`per_skill`/`fusillade`/`allow_same_target`) must match target slot"
+                                "{ctx}: `join_group` mounts (`layout`/`per_skill`/`fusillade`/`allow_same_target`) must match main slot"
                             ));
                         }
                     }
@@ -1957,22 +2044,23 @@ fn validate_unit_slots(unit_slug: &str, unit: &UnitSpec, rules: &PackRules) -> R
                         };
                         if matches!(group.firing, GroupFiringPolicy::Alternating { .. }) {
                             if slot.topology.subslot_count() != 1
-                                || target.topology.subslot_count() != 1
+                                || main_slot.topology.subslot_count() != 1
                             {
                                 return Err(format!(
                                     "{ctx}: `alternating` group requires exactly 1 core member and 1 joined member"
                                 ));
                             }
-                            if !alternating_targets.insert(target_slot.as_str()) {
+                            if alternating_bound {
                                 return Err(format!(
-                                    "{ctx}: target slot {target_slot:?} cannot bind more than one `alternating` join_group slot"
+                                    "{ctx}: main slot cannot bind more than one `alternating` join_group slot"
                                 ));
                             }
+                            alternating_bound = true;
                         }
                     }
                     WeaponLayout::Standalone => {
                         return Err(format!(
-                            "{ctx}: `join_group.target_slot` cannot reference a `standalone` slot"
+                            "{ctx}: `join_group` cannot extend a `standalone` main slot"
                         ));
                     }
                 }
@@ -1982,16 +2070,6 @@ fn validate_unit_slots(unit_slug: &str, unit: &UnitSpec, rules: &PackRules) -> R
                 ) {
                     return Err(format!(
                         "{ctx}: `join_group` slot requires main hit callbacks"
-                    ));
-                }
-            }
-            SlotScheduling::TransientPreemptive { preempts } => {
-                let target = unit.skill_slots.get(preempts).ok_or_else(|| {
-                    format!("{ctx}: `transient_preemptive.preempts` references unknown slot {preempts:?}")
-                })?;
-                if target.role() != SkillSlotRole::Main {
-                    return Err(format!(
-                        "{ctx}: `transient_preemptive.preempts` must reference a `main` slot"
                     ));
                 }
             }
@@ -2013,15 +2091,12 @@ fn validate_structure_slots(
             return Err(format!("{ctx}: invalid slot_id {slot_id:?}"));
         }
         let sctx = format!("{ctx} slot {slot_id:?}");
-        if slot.role() != SkillSlotRole::Main {
+        if slot.role() != SkillSlotRole::Main || slot_id != "main" {
             return Err(format!(
-                "{sctx}: structures only allow `scheduling.kind = \"primary\"`"
+                "{sctx}: structures only allow primary slot \"main\""
             ));
         }
-        if !slot.unlock.is_always()
-            || slot.initial_state != SlotInitialState::Active
-            || slot.deferred_on_travel
-        {
+        if !slot.unlock.is_always() || slot.initially_locked || slot.deferred_on_travel {
             return Err(format!(
                 "{sctx}: structure slot violates unlock/state/scheduling whitelist"
             ));
@@ -2040,15 +2115,15 @@ fn validate_structure_slots(
         let skill = slot
             .skill
             .as_ref()
-            .ok_or_else(|| format!("{sctx}: structure slot must declare inline `skill`"))?;
-        validate_skill_spec(&sctx, skill, rules)?;
-        let tm = &skill.cadence.timing;
+            .ok_or_else(|| format!("{sctx}: structure slot must declare weapon skill"))?;
+        validate_skill_spec(&sctx, skill, slot.range_source, rules)?;
+        let tm = &skill.timing;
         if tm.prepare != 0.0 || tm.attack_point != 0.0 || tm.backswing != 0.0 || tm.cooling != 0.0 {
             return Err(format!(
                 "{sctx}: structure skill requires zero prepare/attack_point/backswing/cooling"
             ));
         }
-        if skill.impact.wave.is_some() || skill.is_self_destruct() {
+        if skill.wave.is_some() || skill.is_self_destruct() {
             return Err(format!(
                 "{sctx}: structure skill cannot declare wave or self_destruct"
             ));

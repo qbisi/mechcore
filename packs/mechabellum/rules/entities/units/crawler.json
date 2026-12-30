@@ -49,54 +49,20 @@
     ]
   },
   "core_score": 4,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {
-        "kind": "primary"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          0
-        ]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": false
-          },
-          "range": 6,
-          "attack_half_angle": 20,
-          "lock_target": true,
-          "quick_switch_target": false,
-          "melee": true,
-          "crosses_shields": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 0.6,
-            "attack_point": 0.2,
-            "backswing": 0.4
-          }
-        },
-        "delivery": {
-          "type": "instant"
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "flat",
-                "value": 79
-              }
-            }
-          ]
-        }
-      }
-    }
+  "main_weapon": {
+    "targets": "ground",
+    "range": 6,
+    "attack_half_angle": 20,
+    "melee": true,
+    "crosses_shields": true,
+    "quick_switch_target": false,
+    "timing": {
+      "interval": 0.6,
+      "attack_point": 0.2,
+      "backswing": 0.4
+    },
+    "delivery": "instant",
+    "damage": 79
   },
   "technologies": {
     "acidic_explosion": {

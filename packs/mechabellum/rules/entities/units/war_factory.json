@@ -53,85 +53,56 @@
     ]
   },
   "core_score": 500,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {
-        "kind": "primary"
-      },
-      "topology": {
-        "layout": "standalone",
-        "indices": [
-          0,
-          1,
-          2,
-          3
-        ],
-        "per_skill": 1,
-        "rotation_speed": 90,
-        "arcs": [
-          {
-            "default": 340,
-            "left": 105,
-            "right": 35
-          },
-          {
-            "default": 240,
-            "left": 95,
-            "right": 85
-          },
-          {
-            "default": 20,
-            "left": 35,
-            "right": 105
-          },
-          {
-            "default": 120,
-            "left": 85,
-            "right": 95
-          }
-        ],
-        "default_rotation_search": true
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": false
-          },
-          "range": 100,
-          "attack_half_angle": 10,
-          "lock_target": true,
-          "quick_switch_target": true
+  "main_weapon": {
+    "mounts": {
+      "layout": "standalone",
+      "indices": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "per_skill": 1,
+      "rotation_speed": 90,
+      "arcs": [
+        {
+          "default": 340,
+          "left": 105,
+          "right": 35
         },
-        "cadence": {
-          "timing": {
-            "interval": 1.8,
-            "interval_offset": 0.3,
-            "cooling": 0.5
-          }
+        {
+          "default": 240,
+          "left": 95,
+          "right": 85
         },
-        "delivery": {
-          "type": "projectile",
-          "release_interval": 0.05,
-          "speed": 300
+        {
+          "default": 20,
+          "left": 35,
+          "right": 105
         },
-        "impact": {
-          "splash_radius": 4.5
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "flat",
-                "value": 7520
-              }
-            }
-          ]
+        {
+          "default": 120,
+          "left": 85,
+          "right": 95
         }
-      }
-    }
+      ],
+      "default_rotation_search": true
+    },
+    "targets": "ground",
+    "range": 100,
+    "attack_half_angle": 10,
+    "timing": {
+      "interval": 1.8,
+      "interval_offset": 0.3,
+      "cooling": 0.5
+    },
+    "delivery": {
+      "type": "projectile",
+      "release_interval": 0.05,
+      "speed": 300
+    },
+    "splash_radius": 4.5,
+    "damage": 7520
   },
   "technologies": {
     "armor_enhancement": {

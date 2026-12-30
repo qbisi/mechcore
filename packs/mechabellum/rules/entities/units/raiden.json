@@ -50,82 +50,28 @@
     ]
   },
   "core_score": 350,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {
-        "kind": "primary"
-      },
-      "topology": {
-        "layout": "group",
-        "indices": [
-          0,
-          1,
-          2
-        ],
-        "per_skill": 1,
-        "fusillade": true,
-        "allow_same_target": false,
-        "fixed_to_body": true
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": true
-          },
-          "range": 110,
-          "attack_half_angle": 60,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 4.6,
-            "cooling": 0.5
-          }
-        },
-        "delivery": {
-          "type": "instant"
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "flat",
-                "value": 5027
-              }
-            }
-          ]
-        }
-      }
+  "main_weapon": {
+    "mounts": {
+      "layout": "group",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "per_skill": 1,
+      "fusillade": true,
+      "allow_same_target": false,
+      "fixed_to_body": true
     },
-    "fork": {
-      "order": 10,
-      "unlock": {
-        "tech": "fork"
-      },
-      "scheduling": {
-        "kind": "join_group",
-        "target_slot": "main"
-      },
-      "topology": {
-        "layout": "group",
-        "indices": [
-          3,
-          4
-        ],
-        "per_skill": 1,
-        "fusillade": true,
-        "allow_same_target": false,
-        "fixed_to_body": true
-      },
-      "overrides": {
-        "range_offset": 10,
-        "attack_half_angle": 360
-      }
-    }
+    "targets": "both",
+    "range": 110,
+    "attack_half_angle": 60,
+    "timing": {
+      "interval": 4.6,
+      "cooling": 0.5
+    },
+    "delivery": "instant",
+    "damage": 5027
   },
   "technologies": {
     "chain": {
@@ -187,7 +133,25 @@
           "type": "stat_modifiers",
           "attack_range_add": -10
         }
-      ]
+      ],
+      "weapon": {
+        "scheduling": "join_group",
+        "mounts": {
+          "layout": "group",
+          "indices": [
+            3,
+            4
+          ],
+          "per_skill": 1,
+          "fusillade": true,
+          "allow_same_target": false,
+          "fixed_to_body": true
+        },
+        "range": {
+          "main_plus": 10
+        },
+        "attack_half_angle": 360
+      }
     },
     "ionization": {
       "supply": 100,

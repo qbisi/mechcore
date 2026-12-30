@@ -49,92 +49,44 @@
     ]
   },
   "core_score": 200,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {
-        "kind": "primary"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          0,
-          2
-        ],
-        "mount": "mech_body"
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": false
-          },
-          "range": 95,
-          "attack_half_angle": 15,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 3.2,
-            "interval_offset": 0.6
-          }
-        },
-        "delivery": {
-          "type": "projectile",
-          "speed": 300
-        },
-        "impact": {
-          "splash_radius": 5
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "flat",
-                "value": 6537
-              }
-            }
-          ]
-        }
-      }
+  "main_weapon": {
+    "mounts": {
+      "layout": "single",
+      "indices": [
+        0,
+        2
+      ],
+      "mount": "mech_body"
     },
+    "targets": "ground",
+    "range": 95,
+    "attack_half_angle": 15,
+    "timing": {
+      "interval": 3.2,
+      "interval_offset": 0.6
+    },
+    "delivery": {
+      "type": "projectile",
+      "speed": 300
+    },
+    "splash_radius": 5,
+    "damage": 6537
+  },
+  "technologies": {
     "anti_air_missile": {
-      "order": 10,
-      "unlock": {
-        "tech": "anti_air_missile"
-      },
-      "scheduling": {
-        "kind": "independent"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
+      "supply": 100,
+      "weapon": {
+        "order": 10,
+        "mounts": [
           3
-        ]
-      },
-      "policy": {
-        "range_source": {
-          "kind": "main_plus_offset",
-          "offset": 0
-        }
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": false,
-            "air": true
-          },
-          "range": 0,
-          "attack_half_angle": 360,
-          "lock_target": true,
-          "quick_switch_target": true
+        ],
+        "targets": "air",
+        "range": {
+          "main_plus": 0
         },
-        "cadence": {
-          "timing": {
-            "interval": 3
-          }
+        "attack_half_angle": 360,
+        "timing": {
+          "interval": 3
         },
         "delivery": {
           "type": "projectile",
@@ -143,118 +95,19 @@
           "interceptible": true,
           "max_life": 168000
         },
-        "impact": {
-          "splash_radius": 3
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "by_level",
-                "values": [
-                  2000,
-                  4000,
-                  6000,
-                  8000,
-                  10000,
-                  12000,
-                  14000,
-                  16000,
-                  18000
-                ]
-              }
-            }
-          ]
-        }
-      }
-    },
-    "secondary_armament": {
-      "order": 20,
-      "unlock": {
-        "tech": "secondary_armament"
-      },
-      "scheduling": {
-        "kind": "independent"
-      },
-      "topology": {
-        "layout": "standalone",
-        "indices": [
-          4,
-          5
-        ],
-        "per_skill": 1,
-        "rotation_speed": 90,
-        "arcs": [
-          {
-            "default": 315,
-            "left": 135,
-            "right": 45
-          },
-          {
-            "default": 45,
-            "left": 45,
-            "right": 135
-          }
+        "splash_radius": 3,
+        "damage": [
+          2000,
+          4000,
+          6000,
+          8000,
+          10000,
+          12000,
+          14000,
+          16000,
+          18000
         ]
-      },
-      "policy": {
-        "range_source": {
-          "kind": "main_plus_offset",
-          "offset": 2
-        }
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": false
-          },
-          "range": 2,
-          "attack_half_angle": 1,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 4,
-            "interval_offset": 0.6
-          }
-        },
-        "delivery": {
-          "type": "projectile",
-          "speed": 300
-        },
-        "impact": {
-          "splash_radius": 3
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "by_level",
-                "values": [
-                  2000,
-                  4000,
-                  6000,
-                  8000,
-                  10000,
-                  12000,
-                  14000,
-                  16000,
-                  18000
-                ]
-              }
-            }
-          ]
-        }
       }
-    }
-  },
-  "technologies": {
-    "anti_air_missile": {
-      "supply": 100
     },
     "doubleshot": {
       "supply": 150,
@@ -330,7 +183,53 @@
       ]
     },
     "secondary_armament": {
-      "supply": 300
+      "supply": 300,
+      "weapon": {
+        "order": 20,
+        "mounts": {
+          "layout": "standalone",
+          "indices": [
+            4,
+            5
+          ],
+          "per_skill": 1,
+          "rotation_speed": 90,
+          "arcs": [
+            {
+              "default": 315,
+              "left": 135,
+              "right": 45
+            },
+            {
+              "default": 45,
+              "left": 45,
+              "right": 135
+            }
+          ]
+        },
+        "targets": "ground",
+        "range": {
+          "main_plus": 2
+        },
+        "attack_half_angle": 1,
+        "timing": {
+          "interval": 4,
+          "interval_offset": 0.6
+        },
+        "delivery": "main",
+        "splash_radius": 3,
+        "damage": [
+          2000,
+          4000,
+          6000,
+          8000,
+          10000,
+          12000,
+          14000,
+          16000,
+          18000
+        ]
+      }
     }
   }
 }

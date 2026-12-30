@@ -293,10 +293,14 @@ pub(in crate::fight) struct JoinedSlot {
 /// Runtime metadata for one expanded extra skill slot held in the sparse
 /// `Simulation::extra_skills` side-table (1-to-1 with `actor.skills.extras`).
 #[derive(Debug, Clone)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "runtime extra-skill flags are orthogonal compiled properties"
+)]
 pub(in crate::fight) struct ExtraSkillRuntime {
     pub(in crate::fight) slot_id: String,
     pub(in crate::fight) order: i32,
-    pub(in crate::fight) initial_state: mechcore_modpack::skills::SlotInitialState,
+    pub(in crate::fight) initially_locked: bool,
     pub(in crate::fight) transient_preemptive: bool,
     pub(in crate::fight) emp_immune: bool,
     /// Whether this slot was installed after travel arrival (`deferred_on_travel`),

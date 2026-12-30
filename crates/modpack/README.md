@@ -13,10 +13,12 @@ This crate owns
 - declarative `PackProfile` storage and resolution (`pack_profile`),
 - thin `assets/` manifest validation, source-pack path rebasing, RFC 7396
   overlay merging, and uniform directory/`.mpack` file byte reading (`assets`),
-- zero-ID `ModPack` v2 rule schemas, inline skill pipelines, shared value
-  types, deterministic ID resolution, semantic bindings, and `blake3` catalog
+- zero-ID `ModPack` v2 rule schemas, flattened declarative weapon syntax
+  (`main_weapon`, `technologies.<id>.weapon`, explicit `skill_slots`) with
+  compile-time expansion (`skills`, `skills_wire`), shared value types,
+  deterministic ID resolution, semantic bindings, and `blake3` catalog
   fingerprinting (`pack_rules/{mod,world,entities,effects,tactics,modes,compat}`,
-  `skills`, `types`),
+  `types`),
 - compile-time typed behavior templates (`rules/behaviors/*.json`),
   discriminated by `"kind": "skill"` (default) vs `"kind": "movement"`
   (explicit declarative movement state machines with `states`, `transitions`,

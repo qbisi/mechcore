@@ -424,10 +424,7 @@ impl Simulation {
                         .extra_skills
                         .get(&actor_id)
                         .and_then(|list| list.get(index))
-                        .is_some_and(|extra| {
-                            extra.initial_state
-                                == mechcore_modpack::skills::SlotInitialState::Locked
-                        })
+                        .is_some_and(|extra| extra.initially_locked)
             }
             (FightActorRef::Building(_), SkillSlot::Extra(_)) => false,
         };

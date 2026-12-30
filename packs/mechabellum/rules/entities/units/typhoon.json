@@ -50,86 +50,42 @@
     ]
   },
   "core_score": 125,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {
-        "kind": "primary"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          0,
-          2
-        ]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": true
-          },
-          "range": 100,
-          "attack_half_angle": 20,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 0.2
-          }
-        },
-        "delivery": {
-          "type": "projectile",
-          "speed": 400,
-          "simulated_motion": true
-        },
-        "impact": {
-          "splash_radius": 5
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "flat",
-                "value": 93
-              }
-            }
-          ]
-        }
-      }
+  "main_weapon": {
+    "mounts": [
+      0,
+      2
+    ],
+    "targets": "both",
+    "range": 100,
+    "attack_half_angle": 20,
+    "timing": {
+      "interval": 0.2
     },
+    "delivery": {
+      "type": "projectile",
+      "speed": 400,
+      "simulated_motion": true
+    },
+    "splash_radius": 5,
+    "damage": 93
+  },
+  "technologies": {
     "air_defense_mark": {
-      "order": 10,
-      "unlock": {
-        "tech": "air_defense_mark"
-      },
-      "scheduling": {
-        "kind": "independent"
-      },
-      "topology": {
-        "layout": "standalone",
-        "indices": [
-          1
-        ],
-        "per_skill": 1
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": false,
-            "air": true
-          },
-          "range": 160,
-          "attack_half_angle": 360,
-          "lock_target": false,
-          "quick_switch_target": true
+      "supply": 300,
+      "weapon": {
+        "mounts": {
+          "layout": "standalone",
+          "indices": [
+            1
+          ],
+          "per_skill": 1
         },
-        "cadence": {
-          "timing": {
-            "interval": 10
-          }
+        "targets": "air",
+        "range": 160,
+        "attack_half_angle": 360,
+        "lock_target": false,
+        "timing": {
+          "interval": 10
         },
         "delivery": {
           "type": "projectile",
@@ -137,30 +93,21 @@
           "interceptible": true,
           "max_life": 120000
         },
-        "impact": {
-          "splash_radius": 100
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "apply_buff",
-              "buff": {
-                "slug": "air_defense_mark",
-                "duration": 10,
-                "step_time": 0.5,
-                "debuff": true,
-                "amplify_damage_rate": 0.3,
-                "attack_range_value": -20
-              }
+        "splash_radius": 100,
+        "on_hit": [
+          {
+            "type": "apply_buff",
+            "buff": {
+              "slug": "air_defense_mark",
+              "duration": 10,
+              "step_time": 0.5,
+              "debuff": true,
+              "amplify_damage_rate": 0.3,
+              "attack_range_value": -20
             }
-          ]
-        }
+          }
+        ]
       }
-    }
-  },
-  "technologies": {
-    "air_defense_mark": {
-      "supply": 300
     },
     "field_entrenchment": {
       "supply": 200,

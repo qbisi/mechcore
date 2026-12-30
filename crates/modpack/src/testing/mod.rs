@@ -24,12 +24,12 @@ use crate::pack_rules::{
     ReinforcementModeSpec, RvoConfig, RvoSize, ScalarOrByLevel, ScenarioDefaultsSpec, ScenarioSpec,
     SpecialistSpec, StarterSpec, StructureSpec, SuperDeploymentSpec, TechSpec,
     TowerDestroyedBuffSpec, TowerLevelSpec, UnitCardSpec, UnitDomain, UnitExperienceSpec,
-    UnitLocomotionSpec, UnitPoolSpec, UnitPriceSpec, UnitSpec, WeaponMount, WorldSpec,
+    UnitLocomotionSpec, UnitPoolSpec, UnitPriceSpec, UnitSpec, WorldSpec,
 };
 use crate::skills::{
-    DamageAmount, DamageEffect, SkillCadence, SkillDelivery, SkillEffectEntry, SkillEffects,
-    SkillImpact, SkillSlotSpec, SkillSpec, SkillTargeting, SlotInitialState, SlotScheduling,
-    SlotTopology, SlotUnlock, WeaponLayout,
+    DamageAmount, DamageEffect, ImpactOrigin, RangeSource, SkillDelivery, SkillEffectEntry,
+    SkillSlotSpec, SkillSpec, SlotScheduling, SlotTopology, SlotUnlock, WeaponLayout,
+    WindupInterrupt,
 };
 use crate::types::{Position, RoundSupply, UnitSize};
 
@@ -522,7 +522,7 @@ impl TestUnitBuilder {
         b.spec.move_speed = 14.0;
         b.spec.rvo.outer_radius = 6.0;
         b.spec.rvo.inner_radius = 4.0;
-        b.main_skill_mut().targeting.range = 80.0;
+        b.main_skill_mut().range = 80.0;
         b
     }
 
@@ -567,25 +567,25 @@ impl TestUnitBuilder {
 
     #[must_use]
     pub fn range(mut self, range: f64) -> Self {
-        self.main_skill_mut().targeting.range = range;
+        self.main_skill_mut().range = range;
         self
     }
 
     #[must_use]
     pub fn min_range(mut self, min_range: f64) -> Self {
-        self.main_skill_mut().targeting.min_range = min_range;
+        self.main_skill_mut().min_range = min_range;
         self
     }
 
     #[must_use]
     pub fn targets(mut self, ground: bool, air: bool) -> Self {
-        self.main_skill_mut().targeting.targets = AttackTargets { ground, air };
+        self.main_skill_mut().targets = AttackTargets { ground, air };
         self
     }
 
     #[must_use]
     pub fn quick_switch_target(mut self, enabled: bool) -> Self {
-        self.main_skill_mut().targeting.quick_switch_target = enabled;
+        self.main_skill_mut().quick_switch_target = enabled;
         self
     }
 
@@ -598,7 +598,7 @@ impl TestUnitBuilder {
         backswing: f64,
         cooling: f64,
     ) -> Self {
-        self.main_skill_mut().cadence.timing = AttackTiming {
+        self.main_skill_mut().timing = AttackTiming {
             interval,
             interval_offset: 0.0,
             prepare,
@@ -611,7 +611,7 @@ impl TestUnitBuilder {
 
     #[must_use]
     pub fn damage(mut self, value: i64) -> Self {
-        self.main_skill_mut().effects.on_hit = vec![SkillEffectEntry::Damage(DamageEffect {
+        self.main_skill_mut().on_hit = vec![SkillEffectEntry::Damage(DamageEffect {
             amount: DamageAmount::Flat { value },
             shield_override: None,
             ignites_oil: false,
@@ -1222,46 +1222,32 @@ fn default_main_slot(
     SkillSlotSpec {
         order: 0,
         unlock: SlotUnlock::Always,
-        initial_state: SlotInitialState::Active,
+        initially_locked: false,
         deferred_on_travel: false,
         scheduling: SlotScheduling::Primary,
-        topology: SlotTopology {
-            layout: WeaponLayout::Single,
-            indices: vec![0],
-            per_skill: None,
-            fusillade: None,
-            allow_same_target: None,
-            mount: WeaponMount::Default,
-            rotation_speed: None,
-            fixed_to_body: false,
-            arcs: None,
-            default_rotation_search: false,
-        },
+        topology: SlotTopology::single(vec![0]),
+        range_source: RangeSource::Own,
         group: None,
         overrides: None,
         modifier_group: None,
         policy: None,
         skill: Some(SkillSpec {
-            targeting: SkillTargeting {
-                targets,
-                min_range: 0.0,
-                range,
-                attack_half_angle: 45.0,
-                lock_target: true,
-                quick_switch_target: false,
-                melee,
-                crosses_shields: false,
-                extra_shield_range: 0.0,
-            },
-            cadence: SkillCadence {
-                timing: AttackTiming {
-                    interval: 1.0,
-                    interval_offset: 0.1,
-                    prepare: 0.2,
-                    attack_point: 0.1,
-                    backswing: 0.0,
-                    cooling: 0.1,
-                },
+            targets,
+            min_range: 0.0,
+            range,
+            attack_half_angle: 45.0,
+            lock_target: true,
+            quick_switch_target: false,
+            melee,
+            crosses_shields: false,
+            extra_shield_range: 0.0,
+            timing: AttackTiming {
+                interval: 1.0,
+                interval_offset: 0.1,
+                prepare: 0.2,
+                attack_point: 0.1,
+                backswing: 0.0,
+                cooling: 0.1,
             },
             delivery: if melee {
                 SkillDelivery::Instant
@@ -1280,19 +1266,19 @@ fn default_main_slot(
                     projectile_strength: crate::skills::DEFAULT_PROJECTILE_STRENGTH,
                 }
             },
-            impact: SkillImpact {
-                splash_radius: if melee { 5.0 } else { 0.0 },
-                ..SkillImpact::default()
-            },
-            effects: SkillEffects {
-                on_cast: Vec::new(),
-                on_hit: vec![SkillEffectEntry::Damage(DamageEffect {
-                    amount: DamageAmount::Flat { value: damage },
-                    shield_override: None,
-                    ignites_oil: false,
-                })],
-            },
+            origin: ImpactOrigin::Target,
+            splash_radius: if melee { 5.0 } else { 0.0 },
+            windup_interrupt: WindupInterrupt::TargetAndAngle,
+            retained_reaches_stealth: false,
+            shield_blocks_center: true,
+            wave: None,
             damage_multipliers: Vec::new(),
+            on_cast: Vec::new(),
+            on_hit: vec![SkillEffectEntry::Damage(DamageEffect {
+                amount: DamageAmount::Flat { value: damage },
+                shield_override: None,
+                ignites_oil: false,
+            })],
         }),
     }
 }

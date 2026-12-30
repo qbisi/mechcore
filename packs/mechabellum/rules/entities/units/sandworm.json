@@ -59,57 +59,20 @@
     ]
   },
   "core_score": 350,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {
-        "kind": "primary"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          0
-        ]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": false
-          },
-          "range": 60,
-          "attack_half_angle": 30,
-          "lock_target": true,
-          "quick_switch_target": true,
-          "melee": true,
-          "crosses_shields": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 2.5,
-            "attack_point": 1,
-            "backswing": 1.5
-          }
-        },
-        "delivery": {
-          "type": "instant"
-        },
-        "impact": {
-          "splash_radius": 12
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "flat",
-                "value": 9726
-              }
-            }
-          ]
-        }
-      }
-    }
+  "main_weapon": {
+    "targets": "ground",
+    "range": 60,
+    "attack_half_angle": 30,
+    "melee": true,
+    "crosses_shields": true,
+    "timing": {
+      "interval": 2.5,
+      "attack_point": 1,
+      "backswing": 1.5
+    },
+    "delivery": "instant",
+    "splash_radius": 12,
+    "damage": 9726
   },
   "technologies": {
     "anti_aerial": {
@@ -191,7 +154,10 @@
       "effects": [
         {
           "type": "production",
-          "trigger": {"machine": "movement", "event": "emerge_start"},
+          "trigger": {
+            "machine": "movement",
+            "event": "emerge_start"
+          },
           "spec": {
             "unit": "larva",
             "level": "parent",
@@ -224,7 +190,10 @@
           "transitions": [
             {
               "from": "enabled",
-              "on": {"machine": "movement", "event": "emerge_finish"},
+              "on": {
+                "machine": "movement",
+                "event": "emerge_finish"
+              },
               "actions": [
                 {
                   "kind": "spawn_terrain",

@@ -1249,12 +1249,7 @@ fn standalone_main_skill_enforces_suppress_main_attack_start() {
     main_slot.topology.layout = mechcore_modpack::skills::WeaponLayout::Standalone;
     main_slot.topology.indices = vec![0, 1];
     main_slot.topology.per_skill = Some(1);
-    main_slot
-        .skill
-        .as_mut()
-        .unwrap()
-        .targeting
-        .attack_half_angle = 180.0;
+    main_slot.skill.as_mut().unwrap().attack_half_angle = 180.0;
 
     let pack = TestPackBuilder::minimal().with_unit("melee", unit).build();
     let mut sim = build_sim(&pack, DUEL_YAML);

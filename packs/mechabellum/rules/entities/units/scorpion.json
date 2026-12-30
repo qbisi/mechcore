@@ -50,57 +50,22 @@
     ]
   },
   "core_score": 250,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {
-        "kind": "primary"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          0
-        ]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": false
-          },
-          "range": 100,
-          "attack_half_angle": 20,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 4.5,
-            "interval_offset": 0.6,
-            "prepare": 0.5
-          }
-        },
-        "delivery": {
-          "type": "projectile",
-          "release_interval": 0.2,
-          "speed": 300
-        },
-        "impact": {
-          "splash_radius": 15
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "flat",
-                "value": 10650
-              }
-            }
-          ]
-        }
-      }
-    }
+  "main_weapon": {
+    "targets": "ground",
+    "range": 100,
+    "attack_half_angle": 20,
+    "timing": {
+      "interval": 4.5,
+      "interval_offset": 0.6,
+      "prepare": 0.5
+    },
+    "delivery": {
+      "type": "projectile",
+      "release_interval": 0.2,
+      "speed": 300
+    },
+    "splash_radius": 15,
+    "damage": 10650
   },
   "technologies": {
     "acid_attack": {
@@ -177,11 +142,19 @@
     "field_maintenance": {
       "supply": 150,
       "effects": [
-        {"type": "stat_modifiers", "max_life_rate": 0.3},
+        {
+          "type": "stat_modifiers",
+          "max_life_rate": 0.3
+        },
         {
           "type": "behavior",
           "template": "auto_recovery",
-          "params": {"start_time": 0, "interval": 0.1, "life_rate": 0.0045, "underground_only": false}
+          "params": {
+            "start_time": 0,
+            "interval": 0.1,
+            "life_rate": 0.0045,
+            "underground_only": false
+          }
         }
       ]
     },

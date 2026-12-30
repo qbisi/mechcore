@@ -49,119 +49,29 @@
     ]
   },
   "core_score": 67,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {
-        "kind": "primary"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          0
-        ]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": false
-          },
-          "range": 75,
-          "attack_half_angle": 15,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 0.1
-          }
-        },
-        "delivery": {
-          "type": "projectile",
-          "speed": 400,
-          "simulated_motion": true
-        },
-        "impact": {
-          "splash_radius": 7
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "flat",
-                "value": 27
-              },
-              "ignites_oil": true
-            }
-          ]
-        }
-      }
+  "main_weapon": {
+    "targets": "ground",
+    "range": 75,
+    "attack_half_angle": 15,
+    "timing": {
+      "interval": 0.1
     },
-    "scorching_charge": {
-      "order": 10,
-      "unlock": {
-        "tech": "scorching_charge"
-      },
-      "initial_state": "locked",
-      "scheduling": {
-        "kind": "fsm_controlled"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          0
-        ]
-      },
-      "policy": {
-        "modifiers": "main_corrected_shared"
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": false
-          },
-          "range": 1,
-          "attack_half_angle": 360,
-          "lock_target": false,
-          "quick_switch_target": false,
-          "melee": true,
-          "extra_shield_range": 5
+    "delivery": {
+      "type": "projectile",
+      "speed": 400,
+      "simulated_motion": true
+    },
+    "splash_radius": 7,
+    "on_hit": [
+      {
+        "type": "damage",
+        "amount": {
+          "kind": "flat",
+          "value": 27
         },
-        "cadence": {
-          "timing": {}
-        },
-        "delivery": {
-          "type": "instant"
-        },
-        "impact": {
-          "splash_radius": 40
-        },
-        "effects": {
-          "on_cast": [
-            {
-              "type": "self_destruct",
-              "explosion": {
-                "attack_base": 27,
-                "amount": {
-                  "kind": "owner_stat",
-                  "basis": "current_life",
-                  "multiplier": 1
-                },
-                "friendly_fire": true,
-                "dead_fire": {
-                  "life_time": 7,
-                  "radius": 40
-                }
-              }
-            }
-          ]
-        }
-      },
-      "modifier_group": "main"
-    }
+        "ignites_oil": true
+      }
+    ]
   },
   "technologies": {
     "counter_fire": {
@@ -356,7 +266,46 @@
             }
           ]
         }
-      ]
+      ],
+      "weapon": {
+        "scheduling": "fsm_controlled",
+        "initially_locked": true,
+        "mounts": [
+          0
+        ],
+        "modifier_group": "main",
+        "policy": {
+          "modifiers": "main_corrected_shared"
+        },
+        "targets": "ground",
+        "range": 1,
+        "attack_half_angle": 360,
+        "melee": true,
+        "extra_shield_range": 5,
+        "lock_target": false,
+        "quick_switch_target": false,
+        "timing": {},
+        "delivery": "instant",
+        "splash_radius": 40,
+        "on_cast": [
+          {
+            "type": "self_destruct",
+            "explosion": {
+              "attack_base": 27,
+              "amount": {
+                "kind": "owner_stat",
+                "basis": "current_life",
+                "multiplier": 1
+              },
+              "friendly_fire": true,
+              "dead_fire": {
+                "life_time": 7,
+                "radius": 40
+              }
+            }
+          }
+        ]
+      }
     },
     "scorching_fire": {
       "supply": 300,

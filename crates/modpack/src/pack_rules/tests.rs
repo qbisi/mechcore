@@ -657,7 +657,6 @@ fn unit_locomotion_post_milestone_metadata_and_cross_field_range_validation() {
         .skill
         .as_mut()
         .unwrap()
-        .targeting
         .min_range = 15.0;
     for bad_exit in [10.0, 15.0] {
         rules.units.get_mut("brawler").unwrap().locomotion = Some(
@@ -683,14 +682,13 @@ fn unit_locomotion_post_milestone_metadata_and_cross_field_range_validation() {
         (16.3, 15.3, ""),
     ] {
         let mb = mech_rules.units.get_mut("brawler").unwrap();
-        let t = &mut mb
+        let t = mb
             .skill_slots
             .get_mut("main")
             .unwrap()
             .skill
             .as_mut()
-            .unwrap()
-            .targeting;
+            .unwrap();
         (t.range, t.min_range) = (range, min_range);
         mb.locomotion = Some(
             serde_json::from_str(&format!(
@@ -716,7 +714,7 @@ fn production_source_ids_avoid_cross_source_collisions_and_reject_pinned_conflic
     .unwrap();
     let gate_slot = |order: i32| -> crate::skills::SkillSlotSpec {
         serde_json::from_str(&format!(
-            r#"{{"order":{order},"unlock":{{"tech":"prod_tech"}},"scheduling":{{"kind":"transient_preemptive","preempts":"main"}},"topology":{{"layout":"single","indices":[]}},"skill":{{"targeting":{{"targets":{{"ground":false,"air":false}},"range":50,"attack_half_angle":360,"lock_target":false,"quick_switch_target":false}},"cadence":{{"timing":{{"prepare":0.2}}}},"delivery":{{"type":"gate_production","line":{{"unit":"trooper","level":1,"max_batch":1,"max_alive":1,"per_time":1,"interval":5,"appear":0.2,"frame":"parent_body","offsets":[{{"x":0,"y":15}}]}}}}}}}}"#
+            r#"{{"order":{order},"unlock":{{"tech":"prod_tech"}},"scheduling":"transient_preemptive","mounts":[],"targets":"none","range":50,"attack_half_angle":360,"lock_target":false,"quick_switch_target":false,"timing":{{"prepare":0.2}},"delivery":{{"type":"gate_production","line":{{"unit":"trooper","level":1,"max_batch":1,"max_alive":1,"per_time":1,"interval":5,"appear":0.2,"frame":"parent_body","offsets":[{{"x":0,"y":15}}]}}}}}}"#
         ))
         .unwrap()
     };

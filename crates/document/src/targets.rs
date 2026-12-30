@@ -139,9 +139,7 @@ pub(crate) fn unit_rows_from_rules(rules: &mechcore_modpack::PackRules) -> Vec<U
         .units
         .iter()
         .map(|(name, spec)| {
-            let melee = spec
-                .main_skill()
-                .is_some_and(|(_, _, skill)| skill.targeting.melee);
+            let melee = spec.main_skill().is_some_and(|(_, _, skill)| skill.melee);
             UnitRow {
                 type_name: name.clone(),
                 ground: spec.domain == mechcore_modpack::pack_rules::UnitDomain::Ground,

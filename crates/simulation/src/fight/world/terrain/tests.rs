@@ -51,12 +51,8 @@ fn field() -> Simulation {
                 "move_speed":5,"rotate_speed":90,"has_body":true,"core_score":1,
                 "rvo":{"outer_radius":5,"inner_radius":3,"size":"l","collider_priority":1,"priority":0.1},
                 "experience":{"upgrade_exp":[10,20,30,40,50,60,70,80],"loot_exp":[1,2,3,4,5,6,7,8,9]},
-                "skill_slots":{"main":{"order":0,"scheduling":{"kind":"primary"},
-                  "topology":{"layout":"single","indices":[0]},"skill":{
-                    "targeting":{"targets":{"ground":true,"air":false},"range":50,"attack_half_angle":90,"lock_target":true,"quick_switch_target":true},
-                    "cadence":{"timing":{"interval":1}},"delivery":{"type":"projectile","speed":100},
-                    "impact":{},"effects":{"on_hit":[{"type":"damage","amount":{"kind":"flat","value":1}}]}
-                }}}
+                "main_weapon":{"targets":"ground","range":50,"attack_half_angle":90,
+                  "timing":{"interval":1},"delivery":{"type":"projectile","speed":100},"damage":1}
               }},
               "powers":{
                 "trail":{"cooldown":{"initial":0,"spent":1},
@@ -316,7 +312,7 @@ fn extra_skill_projectile_impact_preserves_multi_round_oil() {
         vec![crate::fight::combat::skill::ExtraSkillRuntime {
             slot_id: "oil_launcher".to_owned(),
             order: 1,
-            initial_state: mechcore_modpack::skills::SlotInitialState::Active,
+            initially_locked: false,
             transient_preemptive: false,
             emp_immune: false,
             deferred_installed: false,
@@ -370,7 +366,7 @@ fn extra_skill_projectile_impact_preserves_multi_round_oil() {
 fn extra_skill_slot_refuses_unsupported_modifier_policies() {
     use mechcore_modpack::skills::{
         ModifierGroup, ModifierPolicyPatch, ModifierPolicySpec, ModifierPreset, RangeChannelScope,
-        RangeSource, SlotPolicySpec, SlotScheduling,
+        SlotPolicySpec, SlotScheduling,
     };
     let sim = field();
     let mut slot = sim.document.rules.units["probe"].skill_slots["main"].clone();
@@ -383,7 +379,6 @@ fn extra_skill_slot_refuses_unsupported_modifier_policies() {
         .unwrap();
     slot.policy = Some(SlotPolicySpec {
         modifiers: Some(ModifierPolicySpec::Preset(ModifierPreset::Extra)),
-        range_source: Some(RangeSource::Own),
     });
     crate::rules::compile_extra_skill_slot(&sim.document, "probe", "aux", &slot, None, false)
         .unwrap();
@@ -392,25 +387,21 @@ fn extra_skill_slot_refuses_unsupported_modifier_policies() {
     for ok_policy in [
         SlotPolicySpec {
             modifiers: Some(ModifierPolicySpec::Preset(ModifierPreset::Main)),
-            range_source: None,
         },
         SlotPolicySpec {
             modifiers: Some(ModifierPolicySpec::Preset(ModifierPreset::Isolated)),
-            range_source: None,
         },
         SlotPolicySpec {
             modifiers: Some(ModifierPolicySpec::Explicit(ModifierPolicyPatch {
                 group: Some(ModifierGroup::Main),
                 ..Default::default()
             })),
-            range_source: None,
         },
         SlotPolicySpec {
             modifiers: Some(ModifierPolicySpec::Explicit(ModifierPolicyPatch {
                 range_channel: Some(RangeChannelScope::Main),
                 ..Default::default()
             })),
-            range_source: None,
         },
     ] {
         slot.policy = Some(ok_policy);

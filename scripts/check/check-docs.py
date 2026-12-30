@@ -336,25 +336,40 @@ def _check_modpack_v2(
         if u_obj is None:
             continue
         _check_rules_purity(u_obj, f"{pack_rel}/{rules_rel}/entities/units/{uf.name}", fail)
+        main_weapon = u_obj.get("main_weapon")
         slots = u_obj.get("skill_slots")
-        if not isinstance(slots, dict) or not slots:
-            fail(f"{pack_rel}/{rules_rel}/entities/units/{uf.name}: missing skill_slots object")
-        else:
+        has_main = isinstance(main_weapon, dict)
+        has_slot_main = isinstance(slots, dict) and isinstance(slots.get("main"), dict)
+        if not has_main and not has_slot_main:
+            fail(f"{pack_rel}/{rules_rel}/entities/units/{uf.name}: missing main_weapon or skill_slots.main")
+        if has_main and has_slot_main:
+            fail(f"{pack_rel}/{rules_rel}/entities/units/{uf.name}: duplicate main weapon in main_weapon and skill_slots")
+        weapon_entries = []
+        if has_main:
+            weapon_entries.append(("main", main_weapon))
+        if isinstance(slots, dict):
             for sid, slot in slots.items():
-                if not isinstance(slot, dict):
-                    continue
-                sched = slot.get("scheduling", {})
-                if isinstance(sched, dict) and sched.get("kind") == "join_group":
-                    if "skill" in slot:
-                        fail(
-                            f"{pack_rel}/{rules_rel}/entities/units/{uf.name}: "
-                            f"join_group slot {sid!r} must omit 'skill'"
-                        )
-                elif "skill" not in slot:
+                if isinstance(slot, dict):
+                    weapon_entries.append((sid, slot))
+        techs = u_obj.get("technologies")
+        if isinstance(techs, dict):
+            for tid, tech in techs.items():
+                if isinstance(tech, dict) and isinstance(tech.get("weapon"), dict):
+                    weapon_entries.append((tid, tech["weapon"]))
+        for sid, slot in weapon_entries:
+            for legacy_k in ("topology", "cadence", "impact", "effects", "initial_state", "overrides", "skill"):
+                if legacy_k in slot:
                     fail(
                         f"{pack_rel}/{rules_rel}/entities/units/{uf.name}: "
-                        f"non-join_group slot {sid!r} missing inline 'skill'"
+                        f"slot {sid!r} uses retired legacy field {legacy_k!r}"
                     )
+            if slot.get("scheduling") == "join_group":
+                for forbidden in ("targets", "timing", "delivery", "damage", "on_hit", "on_cast"):
+                    if forbidden in slot:
+                        fail(
+                            f"{pack_rel}/{rules_rel}/entities/units/{uf.name}: "
+                            f"join_group slot {sid!r} must omit {forbidden!r}"
+                        )
         if "behaviors" in u_obj:
             fail(f"{pack_rel}/{rules_rel}/entities/units/{uf.name}: legacy unit behaviors[] must not exist")
 

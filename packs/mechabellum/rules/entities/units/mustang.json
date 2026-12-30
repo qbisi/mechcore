@@ -3,7 +3,10 @@
   "formation": {
     "members": 12,
     "slot_size": 8,
-    "footprint": {"width": 50, "depth": 20}
+    "footprint": {
+      "width": 50,
+      "depth": 20
+    }
   },
   "domain": "ground",
   "size": "small",
@@ -12,43 +15,54 @@
   "move_speed": 16,
   "rotate_speed": 120,
   "has_body": false,
-  "rvo": {"outer_radius": 3.5, "inner_radius": 2, "size": "s", "collider_priority": 3, "priority": 0.002},
-  "price": {"supply": 200},
+  "rvo": {
+    "outer_radius": 3.5,
+    "inner_radius": 2,
+    "size": "s",
+    "collider_priority": 3,
+    "priority": 0.002
+  },
+  "price": {
+    "supply": 200
+  },
   "experience": {
-    "upgrade_exp": [1200, 2704, 4274, 5388, 6253, 6959, 7556, 8073],
-    "loot_exp": [17, 51, 85, 119, 153, 187, 221, 255, 289]
+    "upgrade_exp": [
+      1200,
+      2704,
+      4274,
+      5388,
+      6253,
+      6959,
+      7556,
+      8073
+    ],
+    "loot_exp": [
+      17,
+      51,
+      85,
+      119,
+      153,
+      187,
+      221,
+      255,
+      289
+    ]
   },
   "core_score": 17,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {"kind": "primary"},
-      "topology": {
-        "layout": "single",
-        "indices": [0]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {"ground": true, "air": true},
-          "range": 95,
-          "attack_half_angle": 20,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {"interval": 0.4, "interval_offset": 0.2}
-        },
-        "delivery": {"type": "projectile", "speed": 400, "simulated_motion": true},
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {"kind": "flat", "value": 36}
-            }
-          ]
-        }
-      }
-    }
+  "main_weapon": {
+    "targets": "both",
+    "range": 95,
+    "attack_half_angle": 20,
+    "timing": {
+      "interval": 0.4,
+      "interval_offset": 0.2
+    },
+    "delivery": {
+      "type": "projectile",
+      "speed": 400,
+      "simulated_motion": true
+    },
+    "damage": 36
   },
   "technologies": {
     "aerial_specialization": {
@@ -64,18 +78,53 @@
     },
     "armor_piercing_bullets": {
       "supply": 250,
-      "effects": [{"type": "stat_modifiers", "damage_rate": 0.5}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "damage_rate": 0.5
+        }
+      ]
     },
     "culling_rounds": {
       "supply": 250,
       "effects": [
-        {"type": "stat_modifiers", "damage_rate": -0.35},
-        {"type": "damage_rule", "trigger": "on_pre_damage", "guard": {"target_kind": "unit"}, "action": {"kind": "execute", "threshold": [320, 520, 720, 920, 1120, 1320, 1520, 1720, 1920], "ignores_shield": true}}
+        {
+          "type": "stat_modifiers",
+          "damage_rate": -0.35
+        },
+        {
+          "type": "damage_rule",
+          "trigger": "on_pre_damage",
+          "guard": {
+            "target_kind": "unit"
+          },
+          "action": {
+            "kind": "execute",
+            "threshold": [
+              320,
+              520,
+              720,
+              920,
+              1120,
+              1320,
+              1520,
+              1720,
+              1920
+            ],
+            "ignores_shield": true
+          }
+        }
       ]
     },
     "high_explosive_ammo": {
       "supply": 50,
-      "effects": [{"type": "stat_modifiers", "damage_rate": -0.35, "splash_range_add": 7}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "damage_rate": -0.35,
+          "splash_range_add": 7
+        }
+      ]
     },
     "missile_interceptor": {
       "supply": 200,
@@ -99,7 +148,12 @@
     },
     "range_enhancement": {
       "supply": 300,
-      "effects": [{"type": "stat_modifiers", "attack_range_add": 40}]
+      "effects": [
+        {
+          "type": "stat_modifiers",
+          "attack_range_add": 40
+        }
+      ]
     }
   }
 }

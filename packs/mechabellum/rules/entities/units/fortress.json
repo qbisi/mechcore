@@ -50,88 +50,42 @@
     ]
   },
   "core_score": 350,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {
-        "kind": "primary"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          0,
-          3
-        ]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": false
-          },
-          "range": 100,
-          "attack_half_angle": 20,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 1.8,
-            "interval_offset": 0.3,
-            "cooling": 0.5
-          }
-        },
-        "delivery": {
-          "type": "projectile",
-          "release_interval": 0.2,
-          "speed": 300
-        },
-        "impact": {
-          "splash_radius": 5
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "flat",
-                "value": 6524
-              }
-            }
-          ]
-        }
-      }
+  "main_weapon": {
+    "mounts": [
+      0,
+      3
+    ],
+    "targets": "ground",
+    "range": 100,
+    "attack_half_angle": 20,
+    "timing": {
+      "interval": 1.8,
+      "interval_offset": 0.3,
+      "cooling": 0.5
     },
+    "delivery": {
+      "type": "projectile",
+      "release_interval": 0.2,
+      "speed": 300
+    },
+    "splash_radius": 5,
+    "damage": 6524
+  },
+  "technologies": {
     "anti_air_barrage": {
-      "order": 10,
-      "unlock": {
-        "tech": "anti_air_barrage"
-      },
-      "scheduling": {
-        "kind": "independent"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
+      "supply": 200,
+      "weapon": {
+        "order": 10,
+        "mounts": [
           2,
           5
-        ]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": false,
-            "air": true
-          },
-          "range": 170,
-          "attack_half_angle": 360,
-          "lock_target": false,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 10
-          }
+        ],
+        "targets": "air",
+        "range": 170,
+        "attack_half_angle": 360,
+        "lock_target": false,
+        "timing": {
+          "interval": 10
         },
         "delivery": {
           "type": "projectile",
@@ -143,95 +97,11 @@
           "interceptible": true,
           "max_life": 58000
         },
-        "impact": {
-          "splash_radius": 7.5
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "by_level",
-                "values": [
-                  900
-                ]
-              }
-            }
-          ]
-        }
-      }
-    },
-    "rocket_punch": {
-      "order": 20,
-      "unlock": {
-        "tech": "rocket_punch"
-      },
-      "scheduling": {
-        "kind": "transient_preemptive",
-        "preempts": "main"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          1,
-          4
+        "splash_radius": 7.5,
+        "damage": [
+          900
         ]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": false
-          },
-          "range": 180,
-          "attack_half_angle": 10,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 0.35,
-            "attack_point": 0.12,
-            "backswing": 0.2
-          }
-        },
-        "delivery": {
-          "type": "projectile",
-          "release_interval": 0.2,
-          "speed": 200,
-          "interceptible": true,
-          "max_life": 220800
-        },
-        "impact": {
-          "splash_radius": 25
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "by_level",
-                "values": [
-                  12000,
-                  24000,
-                  36000,
-                  48000,
-                  60000,
-                  72000,
-                  84000,
-                  96000,
-                  108000
-                ]
-              }
-            }
-          ]
-        }
       }
-    }
-  },
-  "technologies": {
-    "anti_air_barrage": {
-      "supply": 200
     },
     "armor_enhancement": {
       "supply": 150,
@@ -435,7 +305,42 @@
             }
           ]
         }
-      ]
+      ],
+      "weapon": {
+        "order": 20,
+        "scheduling": "transient_preemptive",
+        "mounts": [
+          1,
+          4
+        ],
+        "targets": "ground",
+        "range": 180,
+        "attack_half_angle": 10,
+        "timing": {
+          "interval": 0.35,
+          "attack_point": 0.12,
+          "backswing": 0.2
+        },
+        "delivery": {
+          "type": "projectile",
+          "release_interval": 0.2,
+          "speed": 200,
+          "interceptible": true,
+          "max_life": 220800
+        },
+        "splash_radius": 25,
+        "damage": [
+          12000,
+          24000,
+          36000,
+          48000,
+          60000,
+          72000,
+          84000,
+          96000,
+          108000
+        ]
+      }
     },
     "solid_shot": {
       "supply": 200,

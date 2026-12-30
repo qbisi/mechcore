@@ -50,204 +50,21 @@
     ]
   },
   "core_score": 250,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {
-        "kind": "primary"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          0
-        ]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": true
-          },
-          "range": 110,
-          "attack_half_angle": 10,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 1,
-            "prepare": 0.1,
-            "attack_point": 0.1,
-            "cooling": 0.1
-          }
-        },
-        "delivery": {
-          "type": "projectile",
-          "speed": 500
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "flat",
-                "value": 1813
-              }
-            }
-          ]
-        }
-      }
+  "main_weapon": {
+    "targets": "both",
+    "range": 110,
+    "attack_half_angle": 10,
+    "timing": {
+      "interval": 1,
+      "prepare": 0.1,
+      "attack_point": 0.1,
+      "cooling": 0.1
     },
-    "dual_wield": {
-      "order": 20,
-      "unlock": {
-        "tech": "dual_wield"
-      },
-      "scheduling": {
-        "kind": "join_group",
-        "target_slot": "main"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          2
-        ]
-      },
-      "group": {
-        "firing": {
-          "kind": "alternating",
-          "fire_delay": 0.2
-        },
-        "targeting": {
-          "kind": "around_main_target",
-          "search_range": 40
-        }
-      },
-      "overrides": {
-        "range_offset": 0,
-        "attack_half_angle": 360
-      },
-      "policy": {
-        "modifiers": "main_corrected_shared"
-      }
+    "delivery": {
+      "type": "projectile",
+      "speed": 500
     },
-    "homing_missile": {
-      "order": 30,
-      "unlock": {
-        "tech": "homing_missile"
-      },
-      "scheduling": {
-        "kind": "independent"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          1
-        ]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": true
-          },
-          "min_range": 45,
-          "range": 160,
-          "attack_half_angle": 360,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 5
-          }
-        },
-        "delivery": {
-          "type": "projectile",
-          "count": 2,
-          "release_interval": 0.25,
-          "speed": 200,
-          "interceptible": true,
-          "max_life": 46400
-        },
-        "impact": {
-          "splash_radius": 5
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "by_level",
-                "values": [
-                  2000
-                ]
-              }
-            }
-          ]
-        }
-      }
-    },
-    "melee_mode": {
-      "order": 10,
-      "unlock": {
-        "tech": "melee_mode"
-      },
-      "initial_state": "locked",
-      "deferred_on_travel": true,
-      "scheduling": {
-        "kind": "fsm_controlled"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          0
-        ]
-      },
-      "policy": {
-        "modifiers": "main_corrected_shared"
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": false
-          },
-          "range": 20,
-          "attack_half_angle": 360,
-          "lock_target": true,
-          "quick_switch_target": false,
-          "melee": true,
-          "crosses_shields": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 1.6,
-            "prepare": 0.1,
-            "attack_point": 0.8,
-            "backswing": 0.2
-          }
-        },
-        "delivery": {
-          "type": "instant"
-        },
-        "impact": {
-          "splash_radius": 9
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "rate_of_main",
-                "rate": 1
-              }
-            }
-          ]
-        }
-      },
-      "modifier_group": "main"
-    }
+    "damage": 1813
   },
   "technologies": {
     "dual_wield": {
@@ -258,10 +75,56 @@
           "type": "stat_modifiers",
           "attack_range_add": -25
         }
-      ]
+      ],
+      "weapon": {
+        "order": 20,
+        "scheduling": "join_group",
+        "mounts": [
+          2
+        ],
+        "group": {
+          "firing": {
+            "kind": "alternating",
+            "fire_delay": 0.2
+          },
+          "targeting": {
+            "kind": "around_main_target",
+            "search_range": 40
+          }
+        },
+        "policy": {
+          "modifiers": "main_corrected_shared"
+        },
+        "attack_half_angle": 360
+      }
     },
     "homing_missile": {
-      "supply": 250
+      "supply": 250,
+      "weapon": {
+        "order": 30,
+        "mounts": [
+          1
+        ],
+        "targets": "both",
+        "min_range": 45,
+        "range": 160,
+        "attack_half_angle": 360,
+        "timing": {
+          "interval": 5
+        },
+        "delivery": {
+          "type": "projectile",
+          "count": 2,
+          "release_interval": 0.25,
+          "speed": 200,
+          "interceptible": true,
+          "max_life": 46400
+        },
+        "splash_radius": 5,
+        "damage": [
+          2000
+        ]
+      }
     },
     "melee_mode": {
       "supply": 100,
@@ -544,7 +407,37 @@
             }
           ]
         }
-      ]
+      ],
+      "weapon": {
+        "order": 10,
+        "scheduling": "fsm_controlled",
+        "initially_locked": true,
+        "deferred_on_travel": true,
+        "mounts": [
+          0
+        ],
+        "modifier_group": "main",
+        "policy": {
+          "modifiers": "main_corrected_shared"
+        },
+        "targets": "ground",
+        "range": 20,
+        "attack_half_angle": 360,
+        "melee": true,
+        "crosses_shields": true,
+        "quick_switch_target": false,
+        "timing": {
+          "interval": 1.6,
+          "prepare": 0.1,
+          "attack_point": 0.8,
+          "backswing": 0.2
+        },
+        "delivery": "instant",
+        "splash_radius": 9,
+        "damage": {
+          "rate_of_main": 1
+        }
+      }
     },
     "range_enhancement": {
       "supply": 300,

@@ -49,53 +49,24 @@
     ]
   },
   "core_score": 100,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {
-        "kind": "primary"
-      },
-      "topology": {
-        "layout": "group",
-        "indices": [
-          0
-        ],
-        "per_skill": 1,
-        "fusillade": true,
-        "allow_same_target": false
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": false
-          },
-          "range": 85,
-          "attack_half_angle": 60,
-          "lock_target": true,
-          "quick_switch_target": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 1.8
-          }
-        },
-        "delivery": {
-          "type": "instant"
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "flat",
-                "value": 1633
-              }
-            }
-          ]
-        }
-      }
-    }
+  "main_weapon": {
+    "mounts": {
+      "layout": "group",
+      "indices": [
+        0
+      ],
+      "per_skill": 1,
+      "fusillade": true,
+      "allow_same_target": false
+    },
+    "targets": "ground",
+    "range": 85,
+    "attack_half_angle": 60,
+    "timing": {
+      "interval": 1.8
+    },
+    "delivery": "instant",
+    "damage": 1633
   },
   "technologies": {
     "accumulator_shield": {

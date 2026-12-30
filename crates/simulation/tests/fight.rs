@@ -34,20 +34,26 @@ fn catalog() -> &'static SimulationCatalog {
                         "radius": 12,
                         "affected_by_tower_buff": true,
                         "enable_search_target": true,
-                        "skill_slots": {
-                            "main": {
-                                "order": 0,
-                                "scheduling": {"kind": "primary"},
-                                "topology": {"layout": "standalone", "indices": [0], "per_skill": 1},
-                                "skill": {
-                                    "targeting": {"targets": {"ground": true, "air": false}, "range": 115, "attack_half_angle": 20, "lock_target": true, "quick_switch_target": true},
-                                    "cadence": {"timing": {"interval": 0.3, "interval_offset": 0.1}, "magazine": {"capacity": 10, "reload": 2.5}},
-                                    "delivery": {"type": "projectile", "speed": 400},
-                                    "impact": {"splash_radius": 10},
-                                    "effects": {"on_hit": [{"type": "damage", "amount": {"kind": "flat", "value": 82}}]}
-                                }
-                            }
-                        }
+                        "main_weapon": {
+                            "mounts": {"layout": "standalone", "indices": [0], "per_skill": 1},
+                            "targets": "ground",
+                            "range": 115,
+                            "attack_half_angle": 20,
+                            "timing": {"interval": 0.3, "interval_offset": 0.1},
+                            "delivery": {"type": "projectile", "speed": 400},
+                            "splash_radius": 10,
+                            "damage": 82
+                        },
+                        "behaviors": [{
+                            "initial": "ready",
+                            "states": {"ready": {"on_enter": [{"kind": "set_counter", "value": 10}]}, "reloading": {}},
+                            "transitions": [
+                                {"from": "ready", "on": "on_slot_blow_committed", "guard": {"kind": "slot_is", "slot": "main"}, "actions": [{"kind": "add_counter", "by": -1}], "to": "ready"},
+                                {"from": "ready", "on": "on_slot_pre_update", "guard": {"kind": "all", "guards": [{"kind": "slot_is", "slot": "main"}, {"kind": "counter", "op": "le", "value": 0}]}, "actions": [{"kind": "set_counter_steps", "duration": 2.5}, {"kind": "begin_slot_reload", "slot": "main"}], "to": "reloading"},
+                                {"from": "reloading", "on": "on_slot_pre_update", "guard": {"kind": "all", "guards": [{"kind": "slot_is", "slot": "main"}, {"kind": "counter", "op": "le", "value": 1}]}, "actions": [{"kind": "finish_slot_reload", "slot": "main"}], "to": "ready"},
+                                {"from": "reloading", "on": "on_slot_pre_update", "guard": {"kind": "slot_is", "slot": "main"}, "actions": [{"kind": "add_counter", "by": -1}], "to": "reloading"}
+                            ]
+                        }]
                     }"#,
                 )
                 .unwrap();
@@ -73,14 +79,14 @@ fn catalog() -> &'static SimulationCatalog {
                     .skill
                     .as_mut()
                     .unwrap();
-                main.targeting.targets.air = false;
-                main.targeting.range = 110.0;
-                main.targeting.quick_switch_target = false;
-                main.cadence.timing.interval = 0.3;
-                main.cadence.timing.interval_offset = 0.0;
-                main.cadence.timing.prepare = 0.3;
-                main.cadence.timing.attack_point = 0.2;
-                main.cadence.timing.cooling = 0.1;
+                main.targets.air = false;
+                main.range = 110.0;
+                main.quick_switch_target = false;
+                main.timing.interval = 0.3;
+                main.timing.interval_offset = 0.0;
+                main.timing.prepare = 0.3;
+                main.timing.attack_point = 0.2;
+                main.timing.cooling = 0.1;
                 main.delivery = SkillDelivery::ControlBeam {
                     keeps_buffs: Vec::new(),
                 };

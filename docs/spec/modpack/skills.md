@@ -4,7 +4,7 @@
 
 本契约定义 [`ModPack` v2](pack.md) 中两套相互配合的战斗声明 Schema：
 
-1. **内联技能资产与槽位挂载（`skill_slots`）**：单位（`rules/entities/units/<unit>.json`）与防御建筑（`rules/entities/structures/<structure>.json`）通过 `skill_slots` 声明武器硬件拓扑、调度策略与内联 `skill` 投射管线；不再维护独立顶层 `skills.json` 分片。
+1. **声明式武器与槽位挂载（`main_weapon` / `technologies.<id>.weapon` / `skill_slots`）**：单位（`rules/entities/units/<unit>.json`）与防御建筑（`rules/entities/structures/<structure>.json`）通过扁平化的 `main_weapon`、`technologies.<id>.weapon` 与可选显式 `skill_slots` 声明武器挂点拓扑、组协作策略、调度策略与投射管线；编译期展开为统一的规范 `skill_slots` 表，不再维护独立顶层 `skills.json` 分片。
 2. **统一效果原语（`effects: Effect[]`）与共享结构**：单位科技、装备、专精、设施行动与设施升级共享同一套正交的 `Effect` 联合类型与共享结构（`UnitFilter`、`BuffSpec`、`TerrainKind`），彻底取代旧版按内部类名切分的 `effect.kind` 结构。
 
 与相邻契约的职责边界：
@@ -62,45 +62,40 @@
 
 ---
 
-### 内联技能资产（`SkillSpec`）与槽位挂载（`skill_slots`）
+### 声明式武器（`main_weapon`、`technologies.<id>.weapon` 与 `skill_slots`）
 
-单位与防御建筑在自身 JSON 中通过 `skill_slots` 对象挂载全部技能槽。`skill_slots` 必须为 JSON 对象（禁止数组），键为宿主内唯一 `slot_id`。槽位角色由 `scheduling.kind` 唯一决定：`scheduling.kind == "primary"` 为主槽（`main`），其余为副槽（`extra`）；单位有且仅有 1 个主槽，防御建筑至多 1 个主槽且无副槽。
+单位与防御建筑通过扁平作者语法声明武器，加载期静态展开为宿主内唯一键映射的规范槽位表（禁止重复定义同一槽位）：
 
-#### `SkillSlotSpec` 字段
+- **`main_weapon`**：固定绑定槽位 `"main"`、主角色（`scheduling = "primary"`）、`order = 0`、`unlock = "always"`；普通主炮 `mounts` 省略时默认 `[0]`（允许显式 `[]`），不得使用 `main_plus` 射程或自引用 `"timing": "main"` / `"delivery": "main"`。
+- **`technologies.<tech_slug>.weapon`**：默认绑定同名槽位 `<tech_slug>`、由该科技解锁并继承其 `emp_immune`，默认 `scheduling = "independent"`；若单位仅有 1 门副武器则 `order` 默认 `10`，存在多门副武器时全部副槽必须显式声明 `order`（与本局研发顺序无关）。
+- **`skill_slots`**（可选对象，禁止数组）：用于常驻副武器、异名槽或单科技多槽显式挂载，与 `main_weapon` / `technologies.<id>.weapon` 共享同一套扁平武器字段；若省略 `main_weapon`，则 `skill_slots` 中必须包含键为 `"main"` 的 `primary` 槽位。单位有且仅有 1 个主槽 `"main"`，防御建筑至多 1 个主槽 `"main"` 且无副槽。
+
+#### 武器槽位与扁平字段
 
 | 字段 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `order` | `i32` | 必填 | 同宿主内全序键（不得重复），决定单步更新分段、初始间隔抽样顺序与同阶段抢占决胜顺序。 |
-| `unlock` | `"always"` \| `{ "tech": "<tech_slug>" }` | `"always"` | 装配条件；主槽固定为 `"always"`。副槽的 EMP 免疫策略直接继承对应科技的 `emp_immune`。 |
-| `initial_state` | `"active"` \| `"gated"` \| `"locked"` | `"active"` | 开战初始状态（主槽固定为 `"active"`）。 |
-| `deferred_on_travel` | `bool` | `false` | 仅对副槽在宿主传送/行进期间延迟注册。 |
-| `scheduling` | `SlotScheduling` | 必填 | 跨槽宏观调度策略：`primary`（主槽）、`independent`、`join_group { target_slot }`、`side_arm { anchor_slot, search_range, fire_delay }`、`transient_preemptive { preempts }`、`fsm_controlled`。 |
-| `topology` | `WeaponTopology` | 必填 | 炮口挂点硬件拓扑：`layout`（`single` \| `group` \| `standalone`）、`indices`、`per_skill`（`layout == "single"` 时可省略并默认等于 `indices.len()`；`group`/`standalone` 必填）、`fusillade`、`allow_same_target`、`mount`（`default` \| `mech_body`）、`rotation_speed`、`fixed_to_body`、`arcs`（`{ default?, left?, right? }[]`，`left`/`right` 省略表示自由旋转、显式 `0` 表示锁定）、`default_rotation_search`。 |
-| `overrides` | `SlotOverrides` | 省略 | 仅用于 `join_group`：`range_offset`（米）与 `attack_half_angle`（度）。 |
-| `policy` | `SlotPolicy` | 见下 | 属性修正路由 `modifiers`（`"main"` \| `"main_corrected"` \| `"main_corrected_shared"` \| `"extra"` \| `"isolated"` 或显式稀疏覆写对象）与 `range_source`（`own` \| `main_plus_offset`）。 |
-| `skill` | `SkillSpec` | 非 `join_group` 必填 | **内联技能资产对象**。当 `scheduling.kind == "join_group"` 时**必须省略**，编译期直接继承 `target_slot` 的 `skill` 定义；禁止在 `join_group` 槽位重复声明 `skill`。 |
+| `order` | `i32` | 主槽 `0`；单副槽 `10`；多副槽必填 | 同宿主内全序键（不得重复），决定单步更新分段、初始间隔抽样顺序、同阶段抢占决胜与 MCFR 槽位投影顺序。 |
+| `unlock` | `"always"` \| `{ "tech": "<tech_slug>" }` | `"always"`（科技内联武器固定绑定所属科技） | 装配条件；主槽固定为 `"always"`。 |
+| `scheduling` | `"primary"` \| `"independent"` \| `"join_group"` \| `"transient_preemptive"` \| `"fsm_controlled"` | 主槽 `"primary"`；副槽 `"independent"` | 跨槽宏观调度策略（全字符串枚举）；`join_group` 与 `transient_preemptive` 固定绑定唯一主槽 `"main"`。 |
+| `initially_locked` | `bool` | `false` | 副槽开战是否处于锁定态（由 FSM 解锁）；主槽与 `join_group` 不得为 `true`。 |
+| `deferred_on_travel` | `bool` | `false` | 仅对非 `join_group` 副槽在宿主传送/行进期间延迟注册。 |
+| `mounts` | `i32[]` \| `MountTopology` | `main_weapon` 默认 `[0]`；其余必填 | 物理炮口挂点：数组 `[0]`、`[0, 3]`、`[]` 简写展开为 `layout: "single"`；复杂拓扑使用对象 `{ layout ("single" \| "group" \| "standalone"), indices, per_skill?, fusillade?, allow_same_target?, mount ("default" \| "mech_body")?, rotation_speed?, fixed_to_body?, arcs?, default_rotation_search? }`。 |
+| `group` | `{ firing, targeting }` | `layout == "group"` 时由 `fusillade`/`allow_same_target` 推导 | 正交炮组协作策略：`firing` 取 `"each"`、`"fusillade"` 或 `{ "kind": "alternating", "fire_delay": f64 }`；`targeting` 取 `{ "kind": "spread", "allow_same_target": bool }` 或 `{ "kind": "around_main_target", "search_range": f64 }`。 |
+| `modifier_group` | `"main"` \| `"extra"` \| `"isolated"` | 主槽与 `join_group` 默认 `"main"`；其余默认 `"extra"` | 直接属性修正分组，由效果的 `skill_scope` 路由；独立于 `rate_of_main`、`main_plus` 与 `timing`/`delivery` 复用。 |
+| `policy` | `{ modifiers? }` | 按角色默认 | 可选非属性回调/伤害规则路由覆写（`"main"` \| `"main_corrected"` \| `"main_corrected_shared"` \| `"extra"` \| `"isolated"` 或稀疏覆写对象）。 |
+| `targets`、`range`、`attack_half_angle` | `string` / `f64 \| { "main_plus": f64 }` / `f64` | 非 `join_group` 必填 | `targets` 为 `"ground"` \| `"air"` \| `"both"` \| `"none"`；`range` 为单一射程来源（副槽与 `join_group` 可写 `{"main_plus": N}`）；`join_group` 仅可写 `range`（`main_plus`）与 `attack_half_angle` 覆写新增成员，禁止重复声明整份技能。 |
+| `min_range`、`melee`、`crosses_shields`、`extra_shield_range`、`lock_target`、`quick_switch_target` | 数值 / 布尔 | `lock_target` 与 `quick_switch_target` 默认 `true`，其余默认 `0`/`false` | 沿用独立瞄准与近战/穿盾属性；四种 `lock_target` × `quick_switch_target` 组合相互独立。 |
+| `timing` | `AttackTiming` \| `"main"` | 非 `join_group` 必填 | 六项节拍字段 `{ interval?, interval_offset?, prepare?, attack_point?, backswing?, cooling? }`（均默认 `0`；非 `gate_production`/非自爆技能须 `interval > 0`）；副槽可写 `"main"` 编译期静态复制主武器时序（运行时独立计时与计数，禁止主槽自引用）。 |
+| `delivery` | `"instant"` \| `"laser"` \| `DeliveryObject` \| `"main"` | 非 `join_group` 必填 | 投送机制（副槽可写 `"main"` 编译期静态复制主武器投送，**不复制** `damage_multipliers`，禁止主槽自引用）：<br>- `"instant"`：瞬发结算，配合 `origin`/`splash_radius`/`wave`；<br>- `"laser"`：递增激光（要求武器层非空 `damage_multipliers` 与 `on_hit` 伤害）；<br>- `projectile`：`speed`（必填）及可选 `count`（默认 `1`）、`release_interval`、`target_offset_radius`、`evenly_allocate_targets`、`extra_search_range`、`pre_flight_height`、`simulated_motion`、`interceptible`、`max_life`、`projectile_strength`（默认 `3`）；<br>- `control_beam`：`keeps_buffs: string[]`（易主保留的增益 `slug` 列表，预热曲线写在武器层 `damage_multipliers`）；<br>- `sweep`（仅主槽）：`perpendicular`、`length`、`width`、`sweeps`、`damage_times`、`damage_interval`、`damage_delay`、`hit_caps`；<br>- `gate_production`（须 `transient_preemptive`）：`line: { unit, level, max_batch, max_alive, per_time, interval, appear, frame, offsets }`。 |
+| `damage_multipliers` | `f64[]` | `[]` | 武器层逐击倍率表（各项有限 `> 0`），按攻击成员本轮 0 基 `attack_count` 索引并钳制于末项；提交攻击时捕获序号，穿过待发队列、弹体飞行、护盾吸收与溅射路径。 |
+| `origin`、`splash_radius`、`windup_interrupt`、`retained_reaches_stealth`、`shield_blocks_center`、`wave` | 扁平命中几何字段 | `origin: "target"`、`splash_radius: 0`、`windup_interrupt: "target_and_angle"`、`shield_blocks_center: true` | 去掉 `impact` 外壳，直接平铺于武器对象；`wave: { interval, step_radius }` 仅限 `instant` 且 `splash_radius > 0`。 |
+| `damage`、`on_hit`、`on_cast` | 简写 / 有序效果数组 | 省略为空 | `damage` 为单条纯伤害简写：整数（`flat`，显式 `0` 区别于省略）、整数数组（`by_level`）或 `{ "rate_of_main": R }`；与 `on_hit` 严格互斥。组合效果、护盾覆写（`shield_override`）或点油（`ignites_oil`）使用完整有序 `on_hit` / `on_cast` 数组（含 `damage`、`apply_buff`、`spawn_terrain`、`self_destruct`）。 |
 
-#### `SkillSpec` 五大正交块
-
-1. **`targeting`**：`targets: { ground, air }`、`min_range`（默认 `0`）、`range`、`attack_half_angle`、`lock_target`、`quick_switch_target`、`melee`（默认 `false`）、`crosses_shields`（默认 `false`）、`extra_shield_range`（默认 `0`）。
-2. **`cadence`**：`timing: { interval?, interval_offset?, prepare?, attack_point?, backswing?, cooling? }`（各项默认 `0`；非 `gate_production`/非自爆技能须 `interval > 0`）、可选 `magazine: { capacity, reload }`、可选 `gate: { type: "around_enemy_count", select_radius, target_count }`。
-3. **`delivery`**（标记联合 `type`）：
-   - `projectile`：`speed`（必填），及带默认值的可选字段：`count`（默认 `1`）、`release_interval`（默认 `0`）、`target_offset_radius`（默认 `0`）、`evenly_allocate_targets`（默认 `false`）、`extra_search_range`（默认 `0`）、`pre_flight_height`（默认 `0`）、`simulated_motion`（默认 `false`）、`interceptible`（默认 `false`）、`max_life`（默认 `0`）、`projectile_strength`（默认 `3`）。
-   - `instant`：瞬发结算，配合 `impact` 与可选 `wave`。
-   - `laser`：`damage_multipliers`（非空正有限 `f64` 数组，首跳为下标 `0`，离开攻击态重置；录制快照读取第 `0` 阶）。
-   - `control_beam`：`warmup_attack_count`、`warmup_damage_multiplier`、`keeps_buffs: string[]`（易主后保留的增益 `slug` 列表，零数字 ID）。
-   - `sweep`（仅主槽）：`perpendicular`、`length`、`width`、`sweeps`、`damage_times`、`damage_interval`、`damage_delay`、`hit_caps: { radius, hits }[]`。
-   - `gate_production`：`line: { unit, level, max_batch, max_alive, per_time, interval, appear, frame, offsets }`（不再携带数字 `source_id`，由所属科技/槽位编译期解析）。
-4. **`impact`**（可选）：`origin`（`"target"` \| `"self"`）、`splash_radius`（默认 `0`）、`windup_interrupt`（`"target_and_angle"` \| `"uninterruptible"`）、`retained_reaches_stealth`（默认 `false`）、`shield_blocks_center`（默认 `true`）、可选 `wave: { interval, step_radius }`。
-5. **`effects`**（可选，`on_cast` / `on_hit` 两个有序数组）：
-   - `damage`（`on_hit` 至多 1 条）：`amount`（`flat` \| `by_level` \| `rate_of_main`）、可选 `shield_override`、`ignites_oil`（默认 `false`）。
-   - `apply_buff`（`on_cast` / `on_hit`）：`{ "type": "apply_buff", "buff": BuffSpec }`。
-   - `spawn_terrain`（`on_cast` / `on_hit`）：`{ "type": "spawn_terrain", "kind": TerrainKind, "radius"?, "life_time"?, "fire_life_time"?, "rounds"?, "reduce_damage_from_remote"?, "buff"? }`。
-   - `self_destruct`（仅 `on_cast` + `instant` + 空 `on_hit`）：`explosion: { attack_base, amount, friendly_fire, dead_fire? }`。
+> 弹匣装填（`magazine_reload` 模板）与空间起手条件（`slot_enemies_in_radius` 守卫）均已迁移至 L3 行为状态机（见 [`fsm.md`](fsm.md)），武器层不再包含 `cadence`、`magazine` 或 `gate`。
 
 #### 防御建筑宿主约束
 
-防御建筑的 `skill_slots` 至多声明 1 个 `scheduling.kind == "primary"` 主槽，须满足：`unlock = "always"`、`initial_state = "active"`、`deferred_on_travel = false`、`topology.layout ∈ {"single", "standalone"}` 且 `indices.len() == 1 && effective_per_skill == 1`、`delivery.type == "projectile"` 且单发无散布无起飞高度、节拍前后摇均为 `0`，不含 `wave` / `self_destruct` / `gate_production`。
+防御建筑可通过 `main_weapon`（或 `skill_slots.main`）声明至多 1 个主槽 `"main"`，须满足：`unlock = "always"`、`initially_locked = false`、`deferred_on_travel = false`、`mounts.layout ∈ {"single", "standalone"}` 且 `indices.len() == 1 && effective_per_skill == 1`、`delivery.type == "projectile"` 且单发无散布无起飞高度、节拍前后摇均为 `0`，不含 `wave` / `self_destruct` / `gate_production`；防御建筑可通过顶层 `behaviors[]` 挂载装填等行为模板（如 `magazine_reload`）。
 
 ---
 
@@ -140,9 +135,10 @@
 
 设主槽有效射程为 `R`：
 
-- 主槽（`scheduling.kind == "primary"`）单槽 / `standalone` / `group` 核心槽使用 `targeting.range`；`group` 原生非核心子槽使用 `R + 10 m`；
-- `join_group` 并入子槽使用 `R + overrides.range_offset`（省略默认 `+0 m`，替代 `+10 m` 不叠加），且默认 `policy.modifiers = "main"`、`hit_callbacks` 固定为 `"main"`；
-- 其他副槽按 `policy.range_source` 取 `targeting.range` 或 `R + offset`，默认 `policy.modifiers = "extra"`，EMP 免疫由所属科技的 `emp_immune` 决定（主槽固定 EMP 免疫）。
+- 主槽（`"main"`）单槽 / `standalone` / `group` 核心槽使用 `range`；`group` 原生非核心子槽使用 `R + 10 m`；
+- `join_group` 并入子槽使用 `R + range.main_plus`（省略默认 `+0 m`，替代 `+10 m` 不叠加），默认 `modifier_group = "main"`、`hit_callbacks = "main"`；
+- 其他副槽声明 `range: {"main_plus": N}` 时使用 `R + N`，否则使用自身 `range`；默认 `modifier_group = "extra"`，EMP 免疫继承所属科技的 `emp_immune`（主槽固定 EMP 免疫）。
+- **直接属性修正分组路由（`skill_scope` × `modifier_group`）**：省略 `skill_scope` 时，科技与专家默认覆盖 `main`，装备（含友军光环）默认覆盖 `main` 与 `extra`，设施行动默认覆盖全部三组（`main`/`extra`/`isolated`）；显式指定 `skill_scope: "main" | "extra" | "all_skills"` 按对应组精确投递。
 
 ### 十进制字段量化矩阵
 
@@ -150,13 +146,13 @@
 
 | 字段类别 | 覆盖字段 | 量化规则 |
 | --- | --- | --- |
-| 技能通用空间（米） | `targeting.{range, min_range, extra_shield_range}`、`impact.{splash_radius, wave.step_radius}`、`cadence.gate.select_radius`、`scheduling.side_arm.search_range`、`delivery.projectile.{speed, extra_search_range, pre_flight_height}`、`delivery.gate_production.line.offsets.*`、`overrides.range_offset`、`policy.range_source.offset`、`BuffSpec.{attack_range_value, move_speed_value}` | 量化至 `1 mm` 整数格（`round(v * 1000)`）；`target_offset_radius` 非零时按 `1 cm` 格量化。 |
-| 技能通用时间（秒） | `cadence.timing.*`、`cadence.magazine.reload`、`delivery.projectile.release_interval`、`impact.wave.interval`、`side_arm.fire_delay`、`gate_production.line.{interval, appear}`、技能内 `BuffSpec.{duration, step_time}`、`spawn_terrain.{life_time, fire_life_time}` | 量化至 `0.0005 s` 整数格 → Q32.32 秒 → 除以内核步长 `LOGIC_DELTA_RAW` 取整步。 |
+| 技能通用空间（米） | `range`、`min_range`、`extra_shield_range`、`range.main_plus`、`splash_radius`、`wave.step_radius`、`group.targeting.search_range`、`delivery.projectile.{speed, extra_search_range, pre_flight_height}`、`delivery.gate_production.line.offsets.*`、`BuffSpec.{attack_range_value, move_speed_value}` | 量化至 `1 mm` 整数格（`round(v * 1000)`）；`target_offset_radius` 非零时按 `1 cm` 格量化。 |
+| 技能通用时间（秒） | `timing.*`、`delivery.projectile.release_interval`、`wave.interval`、`group.firing.fire_delay`、`delivery.gate_production.line.{interval, appear}`、技能内 `BuffSpec.{duration, step_time}`、`spawn_terrain.{life_time, fire_life_time}` | 量化至 `0.0005 s` 整数格 → Q32.32 秒 → 除以内核步长 `LOGIC_DELTA_RAW` 取整步。 |
 | 扫射参数 | `sweep.{damage_interval, damage_delay, hit_caps[].radius}` | 向零截断 `trunc(v * 2^32)`。 |
-| 角度（度） | `targeting.attack_half_angle`、`topology.{rotation_speed, arcs.*}`、`overrides.attack_half_angle` | 量化至 `0.001°` 毫度整数格。 |
+| 角度（度） | `attack_half_angle`、`mounts.{rotation_speed, arcs.*}` | 量化至 `0.001°` 毫度整数格。 |
 | 通用 `Effect[]`、行为模板与 `BuffSpec` 数值 | `stat_modifiers`、`targeting_rule`、`sweep_override`、`damage_rule`、`squad_link`、`intercept_missile`、`behavior` 模板/状态机全部十进制数值字段、`BuffSpec` 各 `*_rate` | 向零截断 `trunc(v * 2^32)`。 |
-| 主槽比例与预热倍率 | `damage.amount.rate_of_main.rate`、`control_beam.warmup_damage_multiplier`、`self_destruct.explosion.amount.multiplier` | 最近取整 `round(v * 2^32)`（半值远离零）。 |
-| 激光递增倍率 | `delivery.laser.damage_multipliers[]`（含搭配 `rate_of_main` 时的原始浮点 `rate`） | 保留 IEEE-754 `f64`，按 `(base_lv as f64 * rate * multiplier).trunc() as i64` 截断后再进入属性修正管线。 |
+| 主槽比例与通用逐击倍率 | `damage.rate_of_main`、`self_destruct.explosion.amount.multiplier`、非激光 `damage_multipliers[]` | 最近取整 `round(v * 2^32)`（半值远离零）；非激光预热/缩放段对修正后伤害做 Q32 乘法向下取整且至少为 `1`，`1.0` 段保留原值。 |
+| 激光递增倍率 | `laser` 武器的 `damage_multipliers[]`（含搭配 `rate_of_main` 时的原始浮点 `rate`） | 保留 IEEE-754 `f64`，按 `(base_lv as f64 * rate * multiplier).trunc() as i64` 截断后再进入属性修正管线；快照读取第 `0` 阶。 |
 
 ---
 
@@ -164,21 +160,22 @@
 
 - **初始时钟与随机流顺序**：开战注册槽位按 `order < main.order` 副槽升序 → 主槽及分组成员 → `order > main.order` 副槽升序完成初始间隔抽样（`interval_offset == 0` 不消费随机流）；详细步序见 [`architecture.md`](../simulation/architecture.md#单帧推进序与随机流契约)。
 - **主槽静止窗口（`main_at_rest`）与唯一抢占锁**：同一单位维护唯一主槽抢占锁（`transient` / `permanent`），`transient_preemptive`、`fsm_controlled` 与反导拦截统一通过该锁仲裁；永久接管生效后拒绝新的临时抢占。
-- **MCFR `runtime_slot` 分配顺序**：主槽全部子槽 → 按 `order` 升序排列的已解锁 `join_group` 子槽 → 按 `order` 升序排列的其余当前已注册副槽子槽；时间轴通过 `(unit_slug, slot_id, subslot_index)` 暴露稳定语义键。
+- **MCFR `runtime_slot` 分配顺序**：主槽核心与原生分组子槽 → 按 `order` 升序排列的全部已解锁副槽与 `join_group` 子槽；时间轴通过 `(unit_slug, slot_id, subslot_index)` 暴露稳定语义键。
 
 ---
 
 ## 规范形式
 
-- `skill_slots` 必须为 JSON 对象，`join_group` 槽位必须省略 `skill` 字段；
-- `effects` 数组保持声明顺序，`stat_modifiers` 中单值与等级数组均禁止出现冗余全零条目；
-- 所有可选标志为 `false`、可选数值为 `0` 时省略，所有跨实体引用使用规范 `slug`。
+- 普通主炮使用 `main_weapon`（默认挂点 `[0]` 时省略 `mounts`），科技同名副武器优先内联于 `technologies.<id>.weapon`，常驻/异名/多槽显式声明于 `skill_slots`；禁止重复定义同一槽位；
+- `join_group` 槽位仅声明挂点、组策略、可选 `range.main_plus` / `attack_half_angle` 覆写与 `policy`，禁止重复声明技能字段；
+- `damage` 与 `on_hit` 互斥，单纯伤害优先写 `damage` 简写；`effects` 数组保持声明顺序，`stat_modifiers` 禁止出现冗余全零条目；
+- 所有可选标志等于默认值（`false`，或 `lock_target` / `quick_switch_target` / `shield_blocks_center` 为 `true`）、可选数值为 `0` 时省略，所有跨实体引用使用规范 `slug`。
 
 ---
 
 ## 排除字段
 
-- **独立 `skills.json` 分片与旧式内联攻击块**：禁止顶层 `skills.json` 或旧式 `attack` / `extra_weapons` / `main_skill` 字段；
+- **独立 `skills.json` 分片与旧式嵌套外壳**：禁止顶层 `skills.json`、旧式 `attack` / `extra_weapons` / `main_skill` 字段，以及已移除的 `topology` / `cadence` / `impact` / `effects` / `overrides` / `initial_state` / `side_arm` / `policy.range_source` 写法；
 - **内部类名与数字编码**：禁止 `effect.kind` 旧类名、数字 `mech_type`、数字 `buff.id` 与数字 `source_id`；
 - **视觉与多语言内容**：音效、VFX 预设、骨骼坐标与文案归 [`assets/manifest.json`](pack.md#视觉与本地化资产清单assets)。
 

@@ -50,118 +50,25 @@
     ]
   },
   "core_score": 200,
-  "skill_slots": {
-    "main": {
-      "order": 0,
-      "scheduling": {
-        "kind": "primary"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": [
-          0,
-          1
-        ]
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": false
-          },
-          "range": 6,
-          "attack_half_angle": 40,
-          "lock_target": true,
-          "quick_switch_target": false,
-          "melee": true,
-          "crosses_shields": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 0.9,
-            "attack_point": 0.4,
-            "backswing": 0.45
-          }
-        },
-        "delivery": {
-          "type": "instant"
-        },
-        "impact": {
-          "splash_radius": 6
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "flat",
-                "value": 3560
-              }
-            }
-          ]
-        }
-      }
+  "main_weapon": {
+    "mounts": [
+      0,
+      1
+    ],
+    "targets": "ground",
+    "range": 6,
+    "attack_half_angle": 40,
+    "melee": true,
+    "crosses_shields": true,
+    "quick_switch_target": false,
+    "timing": {
+      "interval": 0.9,
+      "attack_point": 0.4,
+      "backswing": 0.45
     },
-    "whirlwind": {
-      "order": 10,
-      "unlock": {
-        "tech": "whirlwind"
-      },
-      "scheduling": {
-        "kind": "transient_preemptive",
-        "preempts": "main"
-      },
-      "topology": {
-        "layout": "single",
-        "indices": []
-      },
-      "policy": {
-        "modifiers": "main_corrected_shared"
-      },
-      "skill": {
-        "targeting": {
-          "targets": {
-            "ground": true,
-            "air": false
-          },
-          "range": 25,
-          "attack_half_angle": 360,
-          "lock_target": true,
-          "quick_switch_target": false,
-          "melee": true,
-          "crosses_shields": true
-        },
-        "cadence": {
-          "timing": {
-            "interval": 1.5,
-            "attack_point": 0.6,
-            "backswing": 0.5
-          }
-        },
-        "delivery": {
-          "type": "instant"
-        },
-        "impact": {
-          "origin": "self",
-          "splash_radius": 35,
-          "windup_interrupt": "uninterruptible",
-          "retained_reaches_stealth": true,
-          "shield_blocks_center": false
-        },
-        "effects": {
-          "on_hit": [
-            {
-              "type": "damage",
-              "amount": {
-                "kind": "rate_of_main",
-                "rate": 1.4
-              }
-            }
-          ]
-        }
-      },
-      "modifier_group": "main"
-    }
+    "delivery": "instant",
+    "splash_radius": 6,
+    "damage": 3560
   },
   "technologies": {
     "armor_enhancement": {
@@ -311,7 +218,35 @@
             }
           ]
         }
-      ]
+      ],
+      "weapon": {
+        "scheduling": "transient_preemptive",
+        "mounts": [],
+        "modifier_group": "main",
+        "policy": {
+          "modifiers": "main_corrected_shared"
+        },
+        "targets": "ground",
+        "range": 25,
+        "attack_half_angle": 360,
+        "melee": true,
+        "crosses_shields": true,
+        "quick_switch_target": false,
+        "timing": {
+          "interval": 1.5,
+          "attack_point": 0.6,
+          "backswing": 0.5
+        },
+        "delivery": "main",
+        "origin": "self",
+        "splash_radius": 35,
+        "windup_interrupt": "uninterruptible",
+        "retained_reaches_stealth": true,
+        "shield_blocks_center": false,
+        "damage": {
+          "rate_of_main": 1.4
+        }
+      }
     },
     "wreckage_recycling": {
       "supply": 100,

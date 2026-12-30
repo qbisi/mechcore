@@ -124,7 +124,8 @@
 | `on_after_tech_remove` | EMP 压制撤除该科技源数值叠加层之后派发（供域切换回退修正器域）。 |
 | `on_emp_disabled` | 单位科技进入 EMP 禁用态时向 `emp_policy: "explicit"` 实例即时派发。 |
 | `on_emp_enabled` | 单位科技解除 EMP 禁用态时向 `emp_policy: "explicit"` 实例即时派发。 |
-| `on_slot_start_check` | 同步起手门禁：在 `fsm_controlled` 槽位进入起手判定（`may_start_attack`）时按槽位派发，仅当匹配迁移执行 `authorize_slot_start` 时放行。 |
+| `on_slot_pre_update` | 技能槽位每步更新前（主槽/炮台更新入口）派发（携带当前槽位标识），供装填倒计时等状态机与槽位时钟同步推进。 |
+| `on_slot_start_check` | 同步起手门禁：在槽位进入起手判定（`may_start_attack`）时按槽位派发（与基础抢占/投送前置条件按逻辑与组合），仅当匹配迁移执行 `authorize_slot_start` 时放行。 |
 | `on_slot_attack_started` | 技能槽位满足射程与射角并开始排程出手（进入前摇之前）时派发（携带当前槽位标识）。 |
 | `on_slot_blow_committed` | 技能槽位提交有效攻击释放（每发连射弹道释放、横扫完结或非弹道/非横扫出手释放）时派发（携带当前槽位标识）。 |
 | `on_slot_cycle_completed` | 技能槽位完成一次完整攻击周期（`perform_count` 递增）后、武器转向之前派发（携带当前槽位标识）。 |
@@ -160,6 +161,7 @@
 | `has_permanent_preemption` | 无 | 宿主单位当前已处于永久主槽抢占态（`SkillManager::has_permanent_preemption`）。 |
 | `main_at_rest` | 无 | 宿主单位主技能当前处于可被抢占的静止态（空闲、无活跃表演者且已完成至少一次出手，或后摇已结束）。 |
 | `slot_target_in_range` | `slot`（规范槽位标识） | 宿主单位的 `slot` 槽位当前存在攻击目标且位于其有效射程内。 |
+| `slot_enemies_in_radius` | `slot`（规范槽位标识）、`radius`（米，`> 0`）、`min_count`（正整数） | 宿主自身半径 `radius` 范围内符合 `slot` 目标域的存活敌方数量 `>= min_count`（供近身范围技起手判定）。 |
 | `alive` | 无 | 宿主单位当前存活（`life > 0`）。 |
 | `main_searcher_active` | 无 | 宿主单位主技能的索敌器当前处于激活状态。 |
 | `has_target` | `target: "nearest" \| "attack" \| "lock"` | 指定槽位目标引用存在且可解析。 |
@@ -191,13 +193,14 @@
 | `kind` | 字段与约束 | 语义 |
 | --- | --- | --- |
 | `set_counter` | `value`（整数） | 将 `counter` 设为 `value`。 |
+| `set_counter_steps` | `duration`（秒，`> 0`） | 按内核步长换算 `seconds_q32_to_steps(duration)` 将 `counter` 设为精确倒计时步数（零 Q32 累加漂移）。 |
 | `add_counter` | `by`（整数） | 按饱和加法执行 `counter += by`。 |
 | `set_counter_linear` | `base`（整数）、`step`（整数） | 按当前 `cycles` 计算 `counter = base + cycles * step`。 |
 | `add_cycles` | `by`（整数） | 按饱和加法执行 `cycles += by`。 |
 | `spawn_temporary_shield` | `radius`（米，`> 0`）、`energy`（正整数或 9 级 `integer_curve`） | 在宿主当前 `(x, z)` 位置生成一个与宿主解耦的单回合临时友方能量护盾（`source_kind = spawned_temporary`、`round_policy = destroy_at_round_end`，按单位等级取 `energy`）并排队写入 `shield_created` 事件。 |
 | `set_timer` | `slot: "primary" \| "delay"`（默认 `"primary"`）、`value`（秒） | 将指定计时器槽设为 `value`（Q32.32）。 |
 | `advance_timer` | `slot: "primary" \| "delay"`（默认 `"primary"`） | 将指定计时器槽递增一个逻辑步长 `LOGIC_DELTA_RAW`。 |
-| `heal_self` | `life_rate`（倍率，`>= 0`）、可选 `flat`（整数，`>= 0`），二者至少一项 `> 0`；仅允许在具备事件输出的迁移触发器（`on_post_deployment_tick` / `on_late_healing_tick` / `on_lethal_hit` / `on_hit_target_died` / 提供者机事件）中声明 | 在未受回复禁用时按 `trunc(max_life * life_rate) + flat` 回复宿主自身生命（上限至 `max_life`），仅在实际回复量 `> 0` 时写入 `healing` 事件。 |
+| `heal_self` | `life_rate`（倍率，`[0, 1]`）、可选 `flat`（整数，`>= 0`），二者至少一项 `> 0`；可选 `ignore_disable`（默认 `false`） | 按 `trunc(max_life * life_rate) + flat`（`i128` 防溢出）回复宿主自身生命（上限至 `max_life`）；`ignore_disable: true` 时无视禁疗且不写入 `healing` 事件，否则未受禁疗且实际回复量 `> 0` 时写入 `healing` 事件。 |
 | `heal_area` | `range`（米，`> 0`）、`flat_heal`（非负整数或 `integer_curve`）、`max_life_rate`（倍率，`>= 0`）、`units_only`（当前阶段须为 `true`，`false` 编译期 fail-closed 拒绝）、`include_air`、`include_enemies`；仅允许在具备事件输出的迁移触发器中声明 | 按确定性目标搜索顺序遍历范围内合资格单位（边距离 `<= range`），跳过回复禁用目标，按 `trunc(max_life * max_life_rate) + flat_heal(level)` 治疗并写入 `healing` 事件。 |
 | `recycle_wreckage_heal` | 无；仅允许在 `on_hit_target_died` 迁移中声明 | 将死亡目标最大生命按所有同时满足触发条件的回收实例数均分（下限 `1`），回复宿主生命并将 `healing` 事件紧接该目标 `unit_died` 之后输出。 |
 | `detonate_target` | `damage_base`（正整数）、`range`（米，`> 0`）、`include_allies`、`scale_with_modifiers`；仅允许在 `on_lethal_hit` 迁移中声明 | 以被击杀目标坐标与所属空间域（`Domain(killed.domain)`）为中心，按 `damage_base`（`scale_with_modifiers: true` 时叠加攻击倍率/塔防减益修正）经统一伤害管线触发 `SecondarySplash` 范围爆炸。 |
@@ -216,9 +219,10 @@
 | `schedule_timer` | `delay`（秒，`>= 0`）、可选 `allow_dead`（默认 `false`） | 在全局确定性计时器队列中为当前实例排程单次 `on_timer_fired` 回调（自动替代同实例未到期旧计时器）。 |
 | `cancel_timers` | 无 | 取消当前实例的待触发定时回调。 |
 | `lock_slot` | `slot`（规范槽位标识） | 锁定指定技能槽位并清空其锁定目标与表演者。 |
-| `unlock_slot` | `slot`（规范槽位标识） | 解锁指定技能槽位至空闲并重置索敌计时。 |
+| `unlock_slot` | `slot`（规范槽位标识） | 解锁指定技能槽位至空闲并重置索敌计时（宿主已死亡或失活时静默跳过）。 |
+| `begin_slot_reload` | `slot`（规范槽位标识） | 将指定技能槽位切换至 `Reloading` 状态（保留锁定目标并在 MCFR 投影为装填态）。 |
+| `finish_slot_reload` | `slot`（规范槽位标识） | 将指定技能槽位从 `Reloading` 恢复至 `Idle` 以便继续攻击。 |
 | `set_body_enabled` | `enabled`（布尔） | 启用或禁用独立炮塔/车体旋转（禁用时先将主武器朝向对齐车体朝向）。 |
-| `restore_life` | `max_life_rate`（倍率，`> 0`）、可选 `ignore_disable`（默认 `false`） | 按 `trunc(max_life * max_life_rate)` 恢复宿主生命（`ignore_disable: true` 时无视禁疗且不写入 `healing` 事件）。 |
 | `set_physical_domain` | `domain: "base" \| "opposite"` | 将宿主物理空间域与高度放置域切换至基础域或对立域。 |
 | `set_modifier_domain` | `domain: "base" \| "opposite"` | 将宿主域条件专精修正器域切换至基础域或对立域并刷新属性与攻速。 |
 | `clear_command` | 无 | 清除宿主当前激活的航点移动指令。 |
