@@ -184,10 +184,12 @@ pub fn deployment(
     map_id: i32,
     seed: i32,
 ) -> Result<Deployment, String> {
+    let map = crate::CompiledCatalog::try_with_current(|c| c.resolve_1v1_map(Some(map_id)))?;
     let mut warnings = Vec::new();
     let mut deploy = |opened: &SideState, actions: &[Action], red| {
         let (position, side_warnings) = deploy_side(
             economy,
+            &map,
             opened,
             actions,
             red,
@@ -220,6 +222,7 @@ pub fn deployment(
 /// Conversion and formatting use the same boundary as battle verification.
 fn deploy_side(
     economy: &crate::economy::Economy,
+    map: &crate::territory::Standard1v1Map,
     opened: &SideState,
     actions: &[Action],
     red: bool,
@@ -228,8 +231,9 @@ fn deploy_side(
     let mut position = opened.clone();
     let mut history = InitializationHistory::default();
     for action in actions {
-        let next = crate::transition::deployed(
+        let next = crate::transition::deployed_on_map(
             economy,
+            map,
             &position,
             std::slice::from_ref(action),
             red,
@@ -584,12 +588,13 @@ pub fn every_round(
             .and_then(crate::compile_layout)
             .map_err(|error| format!("round {round}'s {which} position: {error}"))
     };
+    let map = crate::CompiledCatalog::try_with_current(|c| c.resolve_1v1_map(Some(stated.map_id)))?;
     let mut layouts = 0;
     for turn in &stated.turns {
         compiled(&turn.state, &turn.state, turn.round, "opening")?;
         let offers = turn.state.reinforce_offers.as_ref();
         let deployed = |state, actions, red| {
-            crate::transition::deployed(economy, state, actions, red, offers)
+            crate::transition::deployed_on_map(economy, &map, state, actions, red, offers)
                 .map_err(|unsettled| format!("round {} does not deploy: {unsettled}", turn.round))
         };
         let state = State {

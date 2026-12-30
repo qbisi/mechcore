@@ -8,6 +8,7 @@ use mechcore_modpack::{PackRules, ResolvedIds};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Default)]
 pub(crate) struct Config {
     pub(crate) ordinary_count: usize,
     pub(crate) unit_count: usize,
@@ -149,9 +150,9 @@ fn delivered_before(economy: &Economy, side: &SideState, round: i32) -> Result<i
 impl Config {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn from_pack_rules(rules: &PackRules, ids: &ResolvedIds) -> Result<Self, String> {
-        let (_, mode) = rules
-            .single_mode()?
-            .ok_or_else(|| "pack rules define no game mode".to_owned())?;
+        let Some((_, mode)) = rules.single_mode()? else {
+            return Ok(Self::default());
+        };
         let src = &mode.reinforcements;
 
         let unit_i32 = |slug: &str| -> Result<i32, String> {

@@ -1071,11 +1071,12 @@ fn migrate_round_segment(
             "round {round} states reinforcements while they are disabled"
         ));
     }
+    let map = catalog.resolve_1v1_map(Some(header.map_id))?;
     state
         .check_reinforcement(true)
         .map_err(|error| format!("round {round}: {error}"))?;
     state
-        .check_towers(true)
+        .check_towers_for_map(Some(header.map_id), true)
         .map_err(|error| format!("round {round}: {error}"))?;
     state
         .blue
@@ -1116,6 +1117,7 @@ fn migrate_round_segment(
 
     let blue_deficit = validate_and_top_up_side(
         economy,
+        &map,
         round,
         false,
         "blue",
@@ -1126,6 +1128,7 @@ fn migrate_round_segment(
     )?;
     let red_deficit = validate_and_top_up_side(
         economy,
+        &map,
         round,
         true,
         "red",
@@ -1158,6 +1161,7 @@ struct RoundActionCtx<'a> {
 #[allow(clippy::too_many_arguments)]
 fn validate_and_top_up_side(
     economy: &Economy,
+    map: &crate::territory::Standard1v1Map,
     round: i32,
     red: bool,
     side_name: &str,
@@ -1179,7 +1183,7 @@ fn validate_and_top_up_side(
         cur.reinforce_choice = Some(Offers::UNANSWERED);
     }
     crate::transition::open_allowances(&mut cur);
-    let mut placement = crate::landing::placement(red);
+    let mut placement = crate::landing::placement_on_map(map.clone(), red);
     let mut total_deficit = 0i32;
 
     for (idx, action) in side_actions.iter().enumerate() {
@@ -1188,8 +1192,10 @@ fn validate_and_top_up_side(
             validate_technology(economy, loadout, *tech, &techs)
                 .map_err(|error| format!("round {round} {side_name} action[{idx}]: {error}"))?;
         }
-        let (next, deficit) = crate::transition::step_placing_with_supply_top_up(
+        let (next, deficit) = crate::transition::step_placing_with_supply_top_up_on_map(
             economy,
+            map,
+            red,
             &cur,
             action,
             ctx.offers,
@@ -1214,6 +1220,7 @@ fn validate_and_top_up_side(
     if ctx.normalize {
         *side_actions = crate::normalize::normalize_turn_side(
             economy,
+            map,
             round,
             opened,
             side_actions,

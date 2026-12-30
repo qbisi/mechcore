@@ -8,8 +8,8 @@ use crate::skills::{SkillSlotRole, SkillSlotSpec};
 use crate::types::UnitSize;
 
 use super::{
-    BuffSpec, Effect, ScalarOrByLevel, decimal_to_q32_trunc, default_true, is_false, is_true,
-    is_zero_f64, is_zero_i32,
+    BuffSpec, Effect, FacilityActionSpec, FacilityUpgradeSpec, ScalarOrByLevel,
+    decimal_to_q32_trunc, default_true, is_false, is_true, is_zero_f64, is_zero_i32,
 };
 
 // ============================================================================
@@ -529,6 +529,29 @@ pub struct TechSpec {
 // Structures (rules/entities/structures/<slug>.json)
 // ============================================================================
 
+/// Per-level strengthen curve entry on a `kind: "tower"` structure.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TowerLevelSpec {
+    pub life_add: i64,
+    pub loss_buff: String,
+    pub loss_duration: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supply: Option<i32>,
+}
+
+/// Shared destruction debuff parameters owned by a `kind: "tower"` structure.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TowerDestroyedBuffSpec {
+    pub divide: i32,
+    pub additive: bool,
+    pub affects_structures: bool,
+    pub move_speed_rate: f64,
+    pub damage_rate: f64,
+    pub amplify_damage_rate: f64,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum StructureSpec {
     Tower {
@@ -537,6 +560,10 @@ pub enum StructureSpec {
         exp: i64,
         radius: f64,
         collision_enabled: bool,
+        levels: Vec<TowerLevelSpec>,
+        destroyed_buff: TowerDestroyedBuffSpec,
+        actions: BTreeMap<String, FacilityActionSpec>,
+        upgrades: BTreeMap<String, FacilityUpgradeSpec>,
     },
     Fortification {
         footprint: Footprint,
@@ -565,6 +592,12 @@ enum StructureSpecWire {
         exp: i64,
         radius: f64,
         collision_enabled: bool,
+        levels: Vec<TowerLevelSpec>,
+        destroyed_buff: TowerDestroyedBuffSpec,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        actions: BTreeMap<String, FacilityActionSpec>,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        upgrades: BTreeMap<String, FacilityUpgradeSpec>,
     },
     Fortification {
         footprint: Footprint,
@@ -600,12 +633,20 @@ impl Serialize for StructureSpec {
                 exp,
                 radius,
                 collision_enabled,
+                levels,
+                destroyed_buff,
+                actions,
+                upgrades,
             } => StructureSpecWire::Tower {
                 footprint: *footprint,
                 max_life: *max_life,
                 exp: *exp,
                 radius: *radius,
                 collision_enabled: *collision_enabled,
+                levels: levels.clone(),
+                destroyed_buff: *destroyed_buff,
+                actions: actions.clone(),
+                upgrades: upgrades.clone(),
             }
             .serialize(serializer),
             Self::Fortification {
@@ -656,12 +697,20 @@ impl<'de> Deserialize<'de> for StructureSpec {
                 exp,
                 radius,
                 collision_enabled,
+                levels,
+                destroyed_buff,
+                actions,
+                upgrades,
             } => Ok(Self::Tower {
                 footprint,
                 max_life,
                 exp,
                 radius,
                 collision_enabled,
+                levels,
+                destroyed_buff,
+                actions,
+                upgrades,
             }),
             StructureSpecWire::Fortification {
                 footprint,

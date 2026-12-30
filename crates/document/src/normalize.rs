@@ -12,6 +12,7 @@ use crate::economy::Economy;
 use crate::layout::{Experience, Region};
 use crate::ledger::Purse;
 use crate::r#match::{Action, Offers, SideState, SkillTarget, StateUnit};
+use crate::territory::Standard1v1Map;
 
 const ENHANCEMENT_MODULE: i32 = 13_030_004;
 
@@ -42,6 +43,7 @@ impl DeploymentHistory {
 /// Normalizes a recorded deployment when its endpoint and initialization allow it.
 pub(crate) fn deployment_with_history(
     economy: &Economy,
+    map: &Standard1v1Map,
     opened: &SideState,
     ended: &SideState,
     offers: Option<&Offers>,
@@ -53,15 +55,17 @@ pub(crate) fn deployment_with_history(
         .warnings_with(&economy.init_order, opened, ended)
         .is_empty()
     {
-        return historical_deployment(economy, opened, ended, red, offers, &history.actions);
+        return historical_deployment(economy, map, opened, ended, red, offers, &history.actions);
     }
-    match deployment(economy, opened, ended, offers, red) {
+    match deployment(economy, map, opened, ended, offers, red) {
         Ok(actions) => Ok(actions),
         Err(error) if history.actions.is_empty() => Err(error),
-        Err(error) => historical_deployment(economy, opened, ended, red, offers, &history.actions)
-            .map_err(|historical| {
-                format!("{error}; historical deployment also failed: {historical}")
-            }),
+        Err(error) => {
+            historical_deployment(economy, map, opened, ended, red, offers, &history.actions)
+                .map_err(|historical| {
+                    format!("{error}; historical deployment also failed: {historical}")
+                })
+        }
     }
 }
 
@@ -79,6 +83,7 @@ pub fn match_yaml(bytes: &[u8]) -> Result<String, String> {
 /// order-sensitive histories when required to preserve initialization behavior.
 pub(crate) fn normalize_turn_side(
     economy: &Economy,
+    map: &Standard1v1Map,
     round: i32,
     opened: &SideState,
     actions: &[Action],
@@ -95,19 +100,26 @@ pub(crate) fn normalize_turn_side(
     crate::transition::open_allowances(&mut open_side);
 
     let mut closed = open_side.clone();
-    let mut placement = crate::landing::placement(red);
+    let mut placement = crate::landing::placement_on_map(map.clone(), red);
     let mut history = DeploymentHistory::default();
     let side_name = if red { "red" } else { "blue" };
     for action in actions {
-        let next =
-            crate::transition::step_placing(economy, &closed, action, offers, &mut placement)
-                .map_err(|error| format!("round {round} {side_name}: {action:?}: {error}"))?;
+        let next = crate::transition::step_placing_on_map(
+            economy,
+            map,
+            red,
+            &closed,
+            action,
+            offers,
+            &mut placement,
+        )
+        .map_err(|error| format!("round {round} {side_name}: {action:?}: {error}"))?;
         history.record(economy, &closed, &next, action);
         closed = next;
     }
     let conceded = actions.last() == Some(&Action::Concede);
     let mut normalized =
-        deployment_with_history(economy, &open_side, &closed, offers, red, &history)
+        deployment_with_history(economy, map, &open_side, &closed, offers, red, &history)
             .map_err(|error| format!("round {round} {side_name}: {error}"))?;
     if conceded {
         normalized.push(Action::Concede);
@@ -129,6 +141,7 @@ pub fn match_yaml_with(
     crate::economy::require_current_build(Some(&game.game_build))?;
     let catalog = crate::CompiledCatalog::active()?;
     let economy = &catalog.economy;
+    let map = catalog.resolve_1v1_map(Some(game.map_id))?;
     let last = game.turns.len().saturating_sub(1);
     for (at, turn) in game.turns.iter_mut().enumerate() {
         if at == last && !stated.ends_on_actions {
@@ -139,7 +152,8 @@ pub fn match_yaml_with(
             (false, &turn.state.blue, &mut turn.actions.blue),
             (true, &turn.state.red, &mut turn.actions.red),
         ] {
-            *actions = normalize_turn_side(economy, turn.round, opened, actions, offers, red)?;
+            *actions =
+                normalize_turn_side(economy, &map, turn.round, opened, actions, offers, red)?;
         }
     }
     let mut values = crate::r#match::segment_values_with(&game, format)?;
@@ -166,6 +180,7 @@ pub fn match_yaml_with(
 /// Refuses an endpoint the standard sequence cannot reproduce.
 pub(crate) fn deployment(
     economy: &Economy,
+    map: &Standard1v1Map,
     opened: &SideState,
     ended: &SideState,
     offers: Option<&Offers>,
@@ -173,6 +188,7 @@ pub(crate) fn deployment(
 ) -> Result<Vec<Action>, String> {
     let mut builder = Builder {
         economy,
+        map,
         target: ended,
         red,
         offers,
@@ -198,8 +214,14 @@ pub(crate) fn deployment(
             None => return Err("closing position omits its reinforcement choice".into()),
         }
     }
-    if builder.can_activate(1) {
-        builder.push(Action::ActiveEnergyTowerSkill { skill: 1 })?;
+    for skill in ended.energy_tower_skills.iter().copied() {
+        if builder.can_activate(skill)
+            && economy
+                .energy_tower_skill(skill)
+                .is_some_and(|row| row.granted > 0)
+        {
+            builder.push(Action::ActiveEnergyTowerSkill { skill })?;
+        }
     }
     let first = builder.position.next_index.unit;
     let after_purchases = ended.next_index.unit;
@@ -214,8 +236,13 @@ pub(crate) fn deployment(
     {
         return Err("closing unit allocator has a gap without a formation or tombstone".into());
     }
-    let elite = builder.can_activate(4);
-    let cuts = if elite {
+    let elite_skill = ended.energy_tower_skills.iter().copied().find(|&id| {
+        builder.can_activate(id)
+            && economy
+                .energy_tower_skill(id)
+                .is_some_and(|row| row.shop_unit_level > 0)
+    });
+    let cuts = if elite_skill.is_some() {
         first..=after_purchases
     } else {
         first..=first
@@ -224,7 +251,7 @@ pub(crate) fn deployment(
     let mut errors = Vec::new();
     for cut in cuts {
         let mut candidate = builder.clone();
-        candidate.elite_recruitment_at = elite.then_some(cut);
+        candidate.elite_recruitment_at = elite_skill.map(|skill| (cut, skill));
         match candidate.finish() {
             Ok(actions) => {
                 if best.as_ref().is_none_or(|held| actions.len() < held.len()) {
@@ -247,6 +274,7 @@ pub(crate) fn deployment(
 
 fn historical_deployment(
     economy: &Economy,
+    map: &Standard1v1Map,
     opened: &SideState,
     ended: &SideState,
     red: bool,
@@ -256,7 +284,7 @@ fn historical_deployment(
     let check = |actions: &[Action]| -> Result<(), String> {
         let mut position = opened.clone();
         for action in actions {
-            position = checked_step(economy, &position, action, offers, red)?;
+            position = checked_step(economy, map, &position, action, offers, red)?;
         }
         if position == *ended {
             Ok(())
@@ -264,7 +292,7 @@ fn historical_deployment(
             Err("historical actions do not reproduce the closing position".into())
         }
     };
-    let compacted = collapse_same_region_moves(economy, opened, history, red, offers)?;
+    let compacted = collapse_same_region_moves(economy, map, opened, history, red, offers)?;
     if compacted != history && check(&compacted).is_ok() {
         return Ok(compacted);
     }
@@ -274,20 +302,23 @@ fn historical_deployment(
 
 fn checked_step(
     economy: &Economy,
+    map: &Standard1v1Map,
     position: &SideState,
     action: &Action,
     offers: Option<&Offers>,
     red: bool,
 ) -> Result<SideState, String> {
     crate::transition::check_operation(position, action)
-        .and_then(|()| crate::transition::check_place(position, action))
+        .and_then(|()| crate::transition::check_place_on_map(map, red, position, action))
         .and_then(|()| {
-            crate::transition::step_placing(
+            crate::transition::step_placing_on_map(
                 economy,
+                map,
+                red,
                 position,
                 action,
                 offers,
-                &mut crate::landing::placement(red),
+                &mut crate::landing::placement_on_map(map.clone(), red),
             )
         })
         .map_err(|error| format!("{action:?}: {error}"))
@@ -298,6 +329,7 @@ fn checked_step(
 /// to the same unit, and have no intervening decision.
 fn collapse_same_region_moves(
     economy: &Economy,
+    map: &Standard1v1Map,
     opened: &SideState,
     history: &[Action],
     red: bool,
@@ -306,7 +338,7 @@ fn collapse_same_region_moves(
     let mut position = opened.clone();
     let mut actions = Vec::new();
     let mut previous_move = None;
-    let mut placement = crate::landing::placement(red);
+    let mut placement = crate::landing::placement_on_map(map.clone(), red);
     for action in history {
         let current_move = match action {
             Action::MoveUnit {
@@ -318,8 +350,8 @@ fn collapse_same_region_moves(
                 .iter()
                 .find(|entry| entry.index == *index)
                 .and_then(|entry| {
-                    let region = Region::of(entry.position?);
-                    (region == Region::of(*destination)).then_some((*index, region))
+                    let region = map.region_of(red, entry.position?);
+                    (region == map.region_of(red, *destination)).then_some((*index, region))
                 }),
             _ => None,
         };
@@ -328,9 +360,16 @@ fn collapse_same_region_moves(
         } else {
             actions.push(action.clone());
         }
-        position =
-            crate::transition::step_placing(economy, &position, action, offers, &mut placement)
-                .map_err(|error| error.to_string())?;
+        position = crate::transition::step_placing_on_map(
+            economy,
+            map,
+            red,
+            &position,
+            action,
+            offers,
+            &mut placement,
+        )
+        .map_err(|error| error.to_string())?;
         previous_move = current_move;
     }
     Ok(actions)
@@ -339,19 +378,27 @@ fn collapse_same_region_moves(
 #[derive(Clone)]
 struct Builder<'a> {
     economy: &'a Economy,
+    map: &'a Standard1v1Map,
     target: &'a SideState,
     red: bool,
     offers: Option<&'a Offers>,
     position: SideState,
     actions: Vec<Action>,
     research: BTreeSet<i32>,
-    elite_recruitment_at: Option<i32>,
+    elite_recruitment_at: Option<(i32, i32)>,
 }
 
 impl Builder<'_> {
     fn push(&mut self, action: Action) -> Result<(), String> {
         self.dependencies(&action)?;
-        self.position = checked_step(self.economy, &self.position, &action, self.offers, self.red)?;
+        self.position = checked_step(
+            self.economy,
+            self.map,
+            &self.position,
+            &action,
+            self.offers,
+            self.red,
+        )?;
         self.actions.push(action);
         Ok(())
     }
@@ -367,11 +414,22 @@ impl Builder<'_> {
                 if !self.position.unlocked_units.contains(unit) {
                     self.push(Action::UnlockUnit { unit: *unit })?;
                 }
-                if self.position.shop.buys_remaining == 0 && self.can_activate(3) {
-                    self.push(Action::ActiveEnergyTowerSkill { skill: 3 })?;
+                if self.position.shop.buys_remaining == 0
+                    && let Some(skill) =
+                        self.target.energy_tower_skills.iter().copied().find(|&id| {
+                            self.can_activate(id)
+                                && self
+                                    .economy
+                                    .energy_tower_skill(id)
+                                    .is_some_and(|row| row.shop_buy_count > 0)
+                        })
+                {
+                    self.push(Action::ActiveEnergyTowerSkill { skill })?;
                 }
-                if self.elite_recruitment_at == Some(self.position.next_index.unit) {
-                    self.push(Action::ActiveEnergyTowerSkill { skill: 4 })?;
+                if let Some((cut, skill)) = self.elite_recruitment_at
+                    && cut == self.position.next_index.unit
+                {
+                    self.push(Action::ActiveEnergyTowerSkill { skill })?;
                 }
             }
             Action::ReleaseCommanderSkill { index, id, target } => {
@@ -419,7 +477,7 @@ impl Builder<'_> {
             .blueprints
             .iter()
             .copied()
-            .find(|blueprint| self.economy.blueprint_skill(*blueprint) == Some(id))
+            .find(|blueprint| self.economy.blueprint_skills(*blueprint).contains(&id))
             .ok_or_else(|| format!("no blueprint creates panel slot {index} for skill {id}"))?;
         self.blueprint(blueprint)
     }
@@ -431,33 +489,33 @@ impl Builder<'_> {
         if let Some(first) = self.economy.blueprint_predecessor(id) {
             self.blueprint(first)?;
         }
-        if let Some(skill) = self.economy.blueprint_skill(id) {
-            let slot = self
+        let skills = self.economy.blueprint_skills(id);
+        if !skills.is_empty() {
+            let unfilled: Vec<_> = self
                 .target
                 .battle_skills
                 .iter()
-                .find(|slot| {
-                    slot.id == skill
-                        && !self
-                            .position
-                            .battle_skills
-                            .iter()
-                            .any(|held| held.index == slot.index)
-                })
-                .ok_or("blueprint has no unfilled target panel slot")?
-                .index;
-            let before: Vec<_> = self
-                .target
-                .battle_skills
-                .iter()
-                .filter(|wanted| wanted.index < slot)
-                .filter(|wanted| {
+                .filter(|slot| {
                     !self
                         .position
                         .battle_skills
                         .iter()
-                        .any(|held| held.index == wanted.index)
+                        .any(|held| held.index == slot.index)
                 })
+                .collect();
+            let slot = unfilled
+                .windows(skills.len())
+                .find(|window| {
+                    window
+                        .iter()
+                        .zip(skills.iter())
+                        .all(|(entry, &skill)| entry.id == skill)
+                })
+                .map(|window| window[0].index)
+                .ok_or("blueprint has no unfilled target panel slot")?;
+            let before: Vec<_> = unfilled
+                .into_iter()
+                .filter(|wanted| wanted.index < slot)
                 .map(|wanted| (wanted.index, wanted.id))
                 .collect();
             for (index, skill) in before {
@@ -494,14 +552,16 @@ impl Builder<'_> {
         blueprints.sort_by_key(|id| {
             (
                 self.economy
-                    .blueprint_skill(*id)
-                    .and_then(|skill| {
+                    .blueprint_skills(*id)
+                    .iter()
+                    .filter_map(|&skill| {
                         self.target
                             .battle_skills
                             .iter()
                             .find(|slot| slot.id == skill)
                             .map(|slot| slot.index)
                     })
+                    .min()
                     .unwrap_or(i32::MAX),
                 *id,
             )
@@ -1039,9 +1099,16 @@ mod tests {
         })
     }
 
+    fn default_map() -> Standard1v1Map {
+        crate::CompiledCatalog::test_mechabellum()
+            .resolve_1v1_map(None)
+            .unwrap()
+    }
+
     fn normalized(opened: &SideState, closed: &SideState) -> Vec<Action> {
         let economy = &crate::CompiledCatalog::test_mechabellum().economy;
-        let actions = deployment(economy, opened, closed, None, false).unwrap();
+        let map = default_map();
+        let actions = deployment(economy, &map, opened, closed, None, false).unwrap();
         assert_eq!(
             crate::transition::deployed(economy, opened, &actions, false, None).unwrap(),
             *closed
@@ -1171,8 +1238,16 @@ mod tests {
         let mut closed = opened.clone();
         closed.supply += 1;
         let history = recorded_history(&opened, &[moved(0, -100, -160)]);
-        let error =
-            deployment_with_history(economy, &opened, &closed, None, false, &history).unwrap_err();
+        let error = deployment_with_history(
+            economy,
+            &default_map(),
+            &opened,
+            &closed,
+            None,
+            false,
+            &history,
+        )
+        .unwrap_err();
         assert!(error.contains("supply"), "{error}");
         assert!(
             error.contains("historical actions do not reproduce"),
@@ -1193,6 +1268,7 @@ mod tests {
         assert_eq!(
             collapse_same_region_moves(
                 &crate::CompiledCatalog::test_mechabellum().economy,
+                &default_map(),
                 &opened,
                 &history,
                 false,
@@ -1209,14 +1285,17 @@ mod tests {
         dependencies: &DeploymentHistory,
     ) -> Vec<Action> {
         let economy = &crate::CompiledCatalog::test_mechabellum().economy;
+        let map = default_map();
         let actions =
-            deployment_with_history(economy, opened, closed, None, false, dependencies).unwrap();
+            deployment_with_history(economy, &map, opened, closed, None, false, dependencies)
+                .unwrap();
         let reproduced =
             crate::transition::deployed(economy, opened, &actions, false, None).unwrap();
         assert_eq!(&reproduced, closed);
         assert_eq!(
             deployment_with_history(
                 economy,
+                &map,
                 opened,
                 &reproduced,
                 None,
@@ -1277,6 +1356,7 @@ mod tests {
             assert_eq!(opened.supply - closed.supply, cost);
             let pure = deployment(
                 &crate::CompiledCatalog::test_mechabellum().economy,
+                &default_map(),
                 &opened,
                 &closed,
                 None,
@@ -1324,6 +1404,7 @@ mod tests {
         assert!(
             deployment(
                 &crate::CompiledCatalog::test_mechabellum().economy,
+                &default_map(),
                 &opened,
                 &closed,
                 None,
@@ -1409,6 +1490,7 @@ mod tests {
         let closed = close(&opened, &history);
         let error = deployment(
             &crate::CompiledCatalog::test_mechabellum().economy,
+            &default_map(),
             &opened,
             &closed,
             None,
@@ -1550,6 +1632,7 @@ mod tests {
         assert!(
             deployment(
                 &crate::CompiledCatalog::test_mechabellum().economy,
+                &default_map(),
                 &opened,
                 &closed,
                 None,
@@ -1832,7 +1915,15 @@ mod tests {
         ];
         let closed =
             crate::transition::deployed(economy, &opened, &history, false, Some(&offers)).unwrap();
-        let actions = deployment(economy, &opened, &closed, Some(&offers), false).unwrap();
+        let actions = deployment(
+            economy,
+            &default_map(),
+            &opened,
+            &closed,
+            Some(&offers),
+            false,
+        )
+        .unwrap();
         assert_eq!(actions[0], choice);
         assert_eq!(
             crate::transition::deployed(economy, &opened, &actions, false, Some(&offers)).unwrap(),
@@ -1895,7 +1986,15 @@ mod tests {
             Some(&offers),
         )
         .unwrap();
-        let actions = deployment(economy, &opened, &closed, Some(&offers), false).unwrap();
+        let actions = deployment(
+            economy,
+            &default_map(),
+            &opened,
+            &closed,
+            Some(&offers),
+            false,
+        )
+        .unwrap();
         assert_eq!(
             actions,
             [choice, loan, default_purchase(1), moved(2, -100, -160)]

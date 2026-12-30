@@ -131,16 +131,21 @@
 
 #### 1. 基地能量塔（`kind: "tower"`）
 
-由 `rules/world.json` 的 `tower_slots` 索引，落点与注册顺序声明于 `rules/world.json`（或按图覆写于 `rules/maps/<map>.json`）的 `towers[]`：
+由每张物理地图 `rules/maps/<map>.json` 的 `structures.<instance_id>`（按 `type` 引用，经 `structure_order` 显式确定注册顺序）实例化；支持通过 `rules/entities/structures/templates/<tpl>.json` 单层继承共享基础属性、强化曲线与倒塔效果，并在具体建筑文件中独立覆写与托管 `actions` / `upgrades`：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
+| `template` | `string`（仅展开前） | 可选：引用同类别 `rules/entities/structures/templates/<tpl>.json`。 |
 | `kind` | `"tower"` | 固定标记。 |
-| `footprint` | `{ width, depth }` | 占地尺寸（米）。 |
-| `max_life` | `i64` | 0 级基础生命值（升级加成读取 `world.json` 的 `tower_levels`）。 |
-| `exp` | `i64` | 被摧毁时提供的经验值。 |
-| `radius` | 小数（米） | 碰撞与受击半径。 |
+| `footprint` | `{ width, depth }` | 占地尺寸（正整米）。 |
+| `max_life` | `i64` | 0 级基础生命值（须 `> 0`，每座塔按自身 `levels` 累加 `life_add`）。 |
+| `exp` | `i64` | 被摧毁时提供的经验值（`>= 0`）。 |
+| `radius` | 小数（米） | 碰撞与受击半径（`>= 0`）。 |
 | `collision_enabled` | `bool` | 是否启用碰撞。 |
+| `levels` | `{ life_add, loss_buff, loss_duration, supply? }[]` | 必填非空：按 `0..N` 排列的本塔强化等级表；`levels[0]` 必须省略 `supply`，`levels[1..]` 须声明非负 `supply`；每级包含非负生命增量 `life_add`（逐级累加至基础 `max_life`）、倒塔增益标识 `loss_buff` 与非负持续时长 `loss_duration`（秒）。 |
+| `destroyed_buff` | `{ divide, additive, affects_structures, move_speed_rate, damage_rate, amplify_damage_rate }` | 必填：本塔被摧毁时施加的专用倒塔减益参数（保留 `divide`、`additive`、`affects_structures`、免疫与无敌穿透语义；每座倒塌的塔按自身配置结算并支持双塔叠加）。 |
+| `actions` | `Map<action_slug, { supply, economy?, filter?, effects? }>` | 可选（默认 `{}`）：本塔托管的回合临时设施行动，`action_slug` 须在全部塔间全局唯一；战斗可见性由 `!effects.is_empty()` 自动推导（无 `fight_visible` 字段）；`economy` 为可选非空对象 `{ shop_buy_count?, shop_unit_level?, granted?, owed? }`（均须 `>= 0`，`shop_buy_count` 替代旧 `mass_recruit` / `EXTRA_BUYS`）。 |
+| `upgrades` | `Map<upgrade_slug, { supply, successor?, grants?, effects? }>` | 可选（默认 `{}`）：本塔托管的永久设施升级，`upgrade_slug` 须在全部塔间全局唯一；`successor` 须引用同一座塔上的升级，且全链无环、单前驱并执行传递互斥（高级升级替换低级）；`grants` 复用 `GrantSpec[]`（设施升级仅允许 `on: "acquire"` 发放不重复 `tactic`）。 |
 
 #### 2. 可部署防御建筑（`kind: "fortification"`）
 

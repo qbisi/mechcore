@@ -945,18 +945,10 @@ impl Simulation {
         let Some(actor) = self.actors.get(&attacker_id) else {
             return Ok(base_damage);
         };
-        let tower_divide = self.towers.config.destroyed_buff.buff_divide;
         let mut overlays = Overlays::default();
         let mut has_tower_debuff = false;
         for buff in &actor.buffs {
-            let is_tower_buff = (tower_divide != 0 && buff.divide == tower_divide)
-                || self
-                    .towers
-                    .config
-                    .levels
-                    .iter()
-                    .any(|lvl| lvl.buff == buff.buff_id);
-            if !is_tower_buff {
+            if !buff.is_tower_loss {
                 continue;
             }
             for &entry in &buff.entries {

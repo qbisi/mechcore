@@ -1229,8 +1229,8 @@ fn compile_specialists(doc: &CompiledCatalog) -> BTreeMap<i32, CompiledSpecialis
         );
     }
     for (slug, &officer_id) in &doc.ids.facility_upgrade_officers {
-        let outcome = match doc.rules.facility_upgrades.get(slug) {
-            Some(upgrade) if upgrade.grants_chain_officer() => compile_specialist_effects(
+        let outcome = match doc.rules.facility_upgrade(slug) {
+            Some((_, upgrade)) if upgrade.grants_chain_officer() => compile_specialist_effects(
                 &format!("facility upgrade {slug:?}"),
                 None,
                 &upgrade.effects,
@@ -1648,7 +1648,7 @@ fn compile_technology_body(
 
 fn compile_facility_actions(doc: &CompiledCatalog) -> BTreeMap<i32, CompiledFacilityAction> {
     let mut facility_actions = BTreeMap::new();
-    for (slug, action) in &doc.rules.facility_actions {
+    for (slug, (_, action)) in doc.rules.facility_actions() {
         let Some(&action_id) = doc.ids.facility_actions.get(slug) else {
             continue;
         };
@@ -1661,9 +1661,9 @@ fn compile_facility_actions(doc: &CompiledCatalog) -> BTreeMap<i32, CompiledFaci
             action_id,
             CompiledFacilityAction {
                 #[cfg(test)]
-                slug: slug.clone(),
+                slug: slug.to_owned(),
                 #[cfg(test)]
-                fight_visible: action.fight_visible,
+                fight_visible: action.is_fight_visible(),
                 filter: action.filter.clone(),
                 outcome,
             },

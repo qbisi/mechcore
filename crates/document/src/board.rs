@@ -1,18 +1,10 @@
-//! What stands on the board before anyone deploys.
-//!
-//! Each side's Energy Tower and Research Center are fixed elements of its main
-//! deployment region, and new placements cannot overlap them. Their deployment
-//! footprint is a 20 m square centred on each tower's map position (edges may
-//! touch without overlapping).
+//! Expanded `battle_skills` `sub_effects` YAML/JSON helpers for layouts and rounds.
 
 use serde::Serialize;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 use yaml_serde::{Mapping as YamlMap, Value as YamlValue};
 
 use crate::r#match::SideState;
-
-/// The side of a tower's deployment footprint, in metres.
-pub(crate) const TOWER_FOOTPRINT: i64 = 20;
 
 pub(crate) fn expand_round_side_json(
     ordered: &mut JsonMap<String, JsonValue>,

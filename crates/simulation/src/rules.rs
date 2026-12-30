@@ -30,6 +30,8 @@ const Q32_UNITS_PER_ONE: f64 = 4_294_967_296.0;
 pub(crate) const TIME_UNITS_PER_SECOND_SCALE: i64 = 2_000;
 #[allow(clippy::cast_precision_loss, reason = "2000 is exact in f64")]
 const TIME_UNITS_PER_SECOND: f64 = TIME_UNITS_PER_SECOND_SCALE as f64;
+/// Logic ticks per second (`TIME_UNITS_PER_SECOND / LOGIC_TICK_TIME_UNITS = 2000 / 100 = 20`).
+const LOGIC_TICKS_PER_SECOND: f64 = 20.0;
 const MILLIDEGREES_PER_DEGREE: f64 = 1_000.0;
 
 /// The catalog stores metres. Keep the validated millimetres shared by all
@@ -1395,37 +1397,45 @@ pub(crate) struct SimulationConfig {
     pub(crate) ground_fire: GroundFireConfig,
 }
 
-/// One building placed on a map: a fixed side tower or a destructible neutral crystal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum MapBuilding {
-    Tower {
-        team_id: u32,
-        building_type_id: u32,
-        /// Whole metres.
-        x: i64,
-        /// Whole metres.
-        z: i64,
-    },
-    Crystal {
-        /// Raw Q32.32 metres.
-        x: i64,
-        /// Raw Q32.32 metres.
-        z: i64,
-        /// Raw Q32.32 metres.
-        radius: i64,
-        collider_priority: i32,
-        life: i64,
-        strength: i32,
-    },
+/// A fixed tower placed on a specific physical map (slot-agnostic until bound to teams).
+#[derive(Debug, Clone)]
+pub(crate) struct MapTowerPlacement {
+    pub(crate) instance_id: String,
+    pub(crate) slot: String,
+    pub(crate) building_type_id: u32,
+    pub(crate) position: BuildingPosition,
+    pub(crate) life: i64,
+    pub(crate) exp: i64,
+    pub(crate) radius: f64,
+    pub(crate) collision_enabled: bool,
 }
 
-/// Map datasets keyed by scenario map ID.
+/// A neutral destructible crystal placed on a specific physical map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct MapCrystalConfig {
+    /// Raw Q32.32 metres.
+    pub(crate) x: i64,
+    /// Raw Q32.32 metres.
+    pub(crate) z: i64,
+    /// Raw Q32.32 metres.
+    pub(crate) radius: i64,
+    pub(crate) collider_priority: i32,
+    pub(crate) life: i64,
+    pub(crate) strength: i32,
+}
+
+/// Independently compiled physical map data (towers in explicit registration
+/// order + neutral crystals).
+#[derive(Debug, Clone)]
+pub(crate) struct CompiledSimMap {
+    pub(crate) towers: Vec<MapTowerPlacement>,
+    pub(crate) crystals: Vec<MapCrystalConfig>,
+}
+
+/// Independently compiled physical maps keyed by physical map slug (zero mode dependency).
 #[derive(Debug, Clone)]
 pub(crate) struct MapsConfig {
-    /// Map dataset slug keyed by map ID; multiple map IDs may share one dataset.
-    maps: BTreeMap<i32, String>,
-    /// Neutral and tower buildings for each map dataset in creation order.
-    map_data: BTreeMap<String, Vec<MapBuilding>>,
+    maps: BTreeMap<String, CompiledSimMap>,
 }
 
 /// One tower strengthen level (level 0 upwards).
@@ -1434,8 +1444,8 @@ pub(crate) struct TowerLevel {
     pub(crate) level: u8,
     pub(crate) life: i64,
     pub(crate) buff: u32,
-    /// Debuff duration in whole seconds.
-    pub(crate) duration: u32,
+    /// Debuff duration in 20 Hz logic ticks.
+    pub(crate) duration_ticks: u32,
 }
 
 /// Quantized tower-destruction debuff rates and flags.
@@ -1449,21 +1459,26 @@ pub(crate) struct DestroyedBuff {
     pub(crate) amplify_damage_rate: i64,
 }
 
-/// Map tower buildings, strengthen levels, and tower-destruction debuff rules.
+/// Per-tower-type strengthen levels and destruction debuff parameters compiled
+/// from `rules/entities/structures/<tower>.json`.
 #[derive(Debug, Clone)]
-pub(crate) struct TowersConfig {
-    /// Map tower building descriptors.
-    pub(crate) buildings: Vec<BuildingConfig>,
-    /// Pack-defined tower names keyed by `building_type_id` (1-based).
-    pub(crate) names: BTreeMap<u32, String>,
-    /// Buff applied to a side when one of its towers is destroyed.
+pub(crate) struct TowerTypeConfig {
+    pub(crate) name: String,
+    /// Buff applied to a side when one of these towers is destroyed.
     pub(crate) destroyed_buff: DestroyedBuff,
     /// Tower strengthen levels starting at level 0.
     pub(crate) levels: Vec<TowerLevel>,
 }
 
-#[derive(Debug, Clone, Copy)]
+/// Map tower type configs keyed by pack-defined `building_type_id` (1-based).
+#[derive(Debug, Clone)]
+pub(crate) struct TowersConfig {
+    pub(crate) types: BTreeMap<u32, TowerTypeConfig>,
+}
+
+#[derive(Debug, Clone)]
 pub(crate) struct BuildingConfig {
+    pub(crate) instance_id: String,
     pub(crate) team_id: u32,
     pub(crate) building_type_id: u32,
     pub(crate) position: BuildingPosition,
@@ -1483,7 +1498,7 @@ pub(crate) struct BuildingPosition {
 impl SimulationConfig {
     pub(crate) fn from_document(doc: &CompiledCatalog) -> Result<Self> {
         let towers = TowersConfig::from_document(doc)?;
-        let maps = MapsConfig::from_document(doc, &towers)?;
+        let maps = MapsConfig::from_document(doc)?;
         let units = UnitConfigs::from_document(doc)?;
         let structures = crate::layout::StructureConfigs::from_document(doc)?;
         let contraptions = crate::layout::ContraptionConfigs::from_document(doc)?;
@@ -1510,272 +1525,245 @@ impl SimulationConfig {
 }
 
 impl TowersConfig {
-    #[allow(
-        clippy::too_many_lines,
-        reason = "compiles tower slots, destruction debuffs, and levels from world rules"
-    )]
     fn from_document(doc: &CompiledCatalog) -> Result<Self> {
         let rules = &doc.rules;
         let ids = &doc.ids;
-        let mut names = BTreeMap::new();
-        for slug in &rules.world.tower_slots {
-            let &type_id = ids
-                .towers
-                .get(slug)
-                .ok_or_else(|| Error::new(format!("tower slot {slug:?} has no resolved id")))?;
-            names.insert(type_id, slug.clone());
-        }
-
-        let default_map_slug = rules
-            .single_mode()
-            .map_err(Error::new)?
-            .and_then(|(_, mode)| mode.opening.scenarios.get(&mode.opening.default_scenario))
-            .map(|scenario| scenario.map.as_str())
-            .or_else(|| rules.maps.keys().next().map(String::as_str))
-            .ok_or_else(|| Error::new("pack defines no map for tower placement"))?;
-        let default_map = rules.maps.get(default_map_slug).ok_or_else(|| {
-            Error::new(format!(
-                "default scenario map {default_map_slug:?} is missing from rules.maps"
-            ))
-        })?;
-
-        let default_towers = rules.map_towers(default_map);
-        let mut buildings = Vec::with_capacity(default_towers.len());
-        for placed in default_towers {
-            let &building_type_id = ids.towers.get(&placed.structure).ok_or_else(|| {
-                Error::new(format!(
-                    "map tower structure {:?} has no resolved id",
-                    placed.structure
-                ))
-            })?;
+        let mut types = BTreeMap::new();
+        for (slug, &type_id) in &ids.towers {
             let Some(pr::StructureSpec::Tower {
-                max_life,
-                exp,
-                radius,
-                collision_enabled,
+                levels: raw_levels,
+                destroyed_buff: tb,
                 ..
-            }) = rules.structures.get(&placed.structure)
+            }) = rules.structures.get(slug)
             else {
                 return Err(Error::new(format!(
-                    "map tower {:?} is not a tower structure in rules.structures",
-                    placed.structure
+                    "resolved tower {slug:?} is not a kind=\"tower\" structure"
                 )));
             };
-            #[allow(
-                clippy::cast_precision_loss,
-                reason = "tower coordinates are small whole-metre integers"
-            )]
-            buildings.push(BuildingConfig {
-                team_id: placed.team,
-                building_type_id,
-                position: BuildingPosition {
-                    x: placed.x as f64,
-                    z: placed.z as f64,
+            let destroyed_buff = DestroyedBuff {
+                buff_divide: tb.divide,
+                additive: tb.additive,
+                affects_structures: tb.affects_structures,
+                move_speed_rate: pr::decimal_to_q32_trunc(tb.move_speed_rate)
+                    .map_err(Error::new)?,
+                damage_rate: pr::decimal_to_q32_trunc(tb.damage_rate).map_err(Error::new)?,
+                amplify_damage_rate: pr::decimal_to_q32_trunc(tb.amplify_damage_rate)
+                    .map_err(Error::new)?,
+            };
+
+            let mut levels = Vec::with_capacity(raw_levels.len());
+            for (idx, lvl) in raw_levels.iter().enumerate() {
+                let level = u8::try_from(idx)
+                    .map_err(|_| Error::new(format!("tower {slug:?} level {idx} exceeds u8")))?;
+                let buff = doc.buff_id(&lvl.loss_buff).ok_or_else(|| {
+                    Error::new(format!(
+                        "tower {slug:?} level {idx} loss_buff {:?} has no resolved buff id",
+                        lvl.loss_buff
+                    ))
+                })?;
+                validate_scaled(
+                    lvl.loss_duration,
+                    LOGIC_TICKS_PER_SECOND,
+                    "levels.loss_duration",
+                    true,
+                )?;
+                let duration_ticks = u32::try_from(quantize_u64(
+                    lvl.loss_duration,
+                    LOGIC_TICKS_PER_SECOND,
+                ))
+                .map_err(|_| {
+                    Error::new(format!(
+                        "tower {slug:?} level {idx} loss_duration {} exceeds u32 logic ticks",
+                        lvl.loss_duration
+                    ))
+                })?;
+                levels.push(TowerLevel {
+                    level,
+                    life: lvl.life_add,
+                    buff,
+                    duration_ticks,
+                });
+            }
+
+            types.insert(
+                type_id,
+                TowerTypeConfig {
+                    name: slug.clone(),
+                    destroyed_buff,
+                    levels,
                 },
-                life: *max_life,
-                exp: *exp,
-                radius: *radius,
-                collision_enabled: *collision_enabled,
-            });
+            );
         }
 
-        let tb = &rules.world.tower_destroyed_buff;
-        let destroyed_buff = DestroyedBuff {
-            buff_divide: tb.divide,
-            additive: tb.additive,
-            affects_structures: tb.affects_structures,
-            move_speed_rate: pr::decimal_to_q32_trunc(tb.move_speed_rate).map_err(Error::new)?,
-            damage_rate: pr::decimal_to_q32_trunc(tb.damage_rate).map_err(Error::new)?,
-            amplify_damage_rate: pr::decimal_to_q32_trunc(tb.amplify_damage_rate)
-                .map_err(Error::new)?,
-        };
-
-        let mut levels = Vec::with_capacity(rules.world.tower_levels.len());
-        for (idx, lvl) in rules.world.tower_levels.iter().enumerate() {
-            let level = u8::try_from(idx)
-                .map_err(|_| Error::new(format!("tower level {idx} exceeds u8")))?;
-            let buff = doc.buff_id(&lvl.loss_buff).ok_or_else(|| {
-                Error::new(format!(
-                    "tower level {idx} loss_buff {:?} has no resolved buff id",
-                    lvl.loss_buff
-                ))
-            })?;
-            validate_scaled(lvl.duration, 1.0, "tower_levels.duration", true)?;
-            let duration = u32::try_from(quantize_u64(lvl.duration, 1.0)).map_err(|_| {
-                Error::new(format!(
-                    "tower level {idx} duration {} exceeds u32",
-                    lvl.duration
-                ))
-            })?;
-            levels.push(TowerLevel {
-                level,
-                life: lvl.life,
-                buff,
-                duration,
-            });
-        }
-
-        let towers = Self {
-            buildings,
-            names,
-            destroyed_buff,
-            levels,
-        };
+        let towers = Self { types };
         towers.validate()?;
         Ok(towers)
     }
 
     pub(crate) fn building_name(&self, building_type_id: u32) -> Option<&str> {
-        self.names.get(&building_type_id).map(String::as_str)
+        self.types
+            .get(&building_type_id)
+            .map(|cfg| cfg.name.as_str())
+    }
+
+    pub(crate) fn tower_type(&self, building_type_id: u32) -> Result<&TowerTypeConfig> {
+        self.types.get(&building_type_id).ok_or_else(|| {
+            Error::new(format!(
+                "building type {building_type_id} has no tower configuration"
+            ))
+        })
     }
 
     fn validate(&self) -> Result<()> {
-        if self.buildings.is_empty() {
-            return Err(Error::new("tower config must contain tower building rows"));
-        }
-        if !self
-            .levels
-            .iter()
-            .enumerate()
-            .all(|(index, level)| usize::from(level.level) == index)
-        {
-            return Err(Error::new("the tower levels are not 0 onwards in order"));
-        }
-        for building in &self.buildings {
-            if building.team_id > 1 || building.building_type_id == 0 || building.life <= 0 {
-                return Err(Error::new(
-                    "a tower building contains invalid identities or life",
-                ));
+        for cfg in self.types.values() {
+            if cfg.levels.is_empty()
+                || !cfg
+                    .levels
+                    .iter()
+                    .enumerate()
+                    .all(|(index, level)| usize::from(level.level) == index)
+            {
+                return Err(Error::new(format!(
+                    "tower {:?} levels are empty or not 0 onwards in order",
+                    cfg.name
+                )));
             }
-            validate_signed_scaled(building.position.x, SPACE_UNITS_PER_METER, "position.x")?;
-            validate_signed_scaled(building.position.z, SPACE_UNITS_PER_METER, "position.z")?;
-            validate_scaled(building.radius, SPACE_UNITS_PER_METER, "radius", false)?;
         }
         Ok(())
     }
 }
 
 impl MapsConfig {
-    fn from_document(doc: &CompiledCatalog, towers: &TowersConfig) -> Result<Self> {
+    fn from_document(doc: &CompiledCatalog) -> Result<Self> {
         let rules = &doc.rules;
         let ids = &doc.ids;
         let mut maps = BTreeMap::new();
-        if let Some((_, mode)) = rules.single_mode().map_err(Error::new)? {
-            for (scenario_slug, scenario) in &mode.opening.scenarios {
-                let &map_id = ids.scenarios.get(scenario_slug).ok_or_else(|| {
-                    Error::new(format!("scenario {scenario_slug:?} has no resolved map id"))
-                })?;
-                maps.insert(map_id, scenario.map.clone());
-            }
-        } else {
-            for (map_slug, &map_id) in &ids.scenarios {
-                maps.insert(map_id, map_slug.clone());
-            }
-        }
-
-        let mut map_data = BTreeMap::new();
         for (map_slug, spec) in &rules.maps {
-            let map_towers = rules.map_towers(spec);
-            let mut buildings = Vec::with_capacity(map_towers.len() + spec.crystals.len());
-            for tower in map_towers {
-                let &building_type_id = ids.towers.get(&tower.structure).ok_or_else(|| {
-                    Error::new(format!(
-                        "map {map_slug:?} tower {:?} has no resolved id",
-                        tower.structure
-                    ))
-                })?;
-                buildings.push(MapBuilding::Tower {
-                    team_id: tower.team,
+            let ordered = spec.ordered_structures();
+            let mut towers = Vec::with_capacity(ordered.len());
+            for (instance_id, placed) in ordered {
+                let &building_type_id =
+                    ids.towers.get(&placed.structure_type).ok_or_else(|| {
+                        Error::new(format!(
+                            "map {map_slug:?} structure {instance_id:?} type {:?} has no resolved tower id",
+                            placed.structure_type
+                        ))
+                    })?;
+                let Some(pr::StructureSpec::Tower {
+                    max_life,
+                    exp,
+                    radius,
+                    collision_enabled,
+                    ..
+                }) = rules.structures.get(&placed.structure_type)
+                else {
+                    return Err(Error::new(format!(
+                        "map {map_slug:?} structure {instance_id:?} type {:?} is not a tower structure",
+                        placed.structure_type
+                    )));
+                };
+                if building_type_id == 0 || *max_life <= 0 {
+                    return Err(Error::new(format!(
+                        "map {map_slug:?} structure {instance_id:?} has invalid identity or life"
+                    )));
+                }
+                #[allow(
+                    clippy::cast_precision_loss,
+                    reason = "map structure coordinates are whole-metre integers"
+                )]
+                let position = BuildingPosition {
+                    x: placed.x as f64,
+                    z: placed.y as f64,
+                };
+                validate_signed_scaled(position.x, SPACE_UNITS_PER_METER, "position.x")?;
+                validate_signed_scaled(position.z, SPACE_UNITS_PER_METER, "position.z")?;
+                validate_scaled(*radius, SPACE_UNITS_PER_METER, "radius", false)?;
+                towers.push(MapTowerPlacement {
+                    instance_id: instance_id.to_owned(),
+                    slot: placed.slot.clone(),
                     building_type_id,
-                    x: tower.x,
-                    z: tower.z,
+                    position,
+                    life: *max_life,
+                    exp: *exp,
+                    radius: *radius,
+                    collision_enabled: *collision_enabled,
                 });
             }
+            let mut crystals = Vec::with_capacity(spec.crystals.len());
             for crystal in &spec.crystals {
-                buildings.push(MapBuilding::Crystal {
+                if !(1..=16).contains(&crystal.collider_priority) {
+                    return Err(Error::new(format!(
+                        "map data {map_slug} has a crystal whose collider priority no RVO layer holds"
+                    )));
+                }
+                crystals.push(MapCrystalConfig {
                     x: pr::int_to_q32(crystal.x),
-                    z: pr::int_to_q32(crystal.z),
+                    z: pr::int_to_q32(crystal.y),
                     radius: pr::int_to_q32(crystal.radius),
                     collider_priority: crystal.collider_priority,
                     life: crystal.life,
                     strength: crystal.strength,
                 });
             }
-            map_data.insert(map_slug.clone(), buildings);
+            maps.insert(map_slug.clone(), CompiledSimMap { towers, crystals });
         }
 
-        let config = Self { maps, map_data };
-        config.validate(towers)?;
-        Ok(config)
+        Ok(Self { maps })
     }
 
-    /// The buildings map `map_id` places, in the order the map declares them.
+    /// Returns the compiled physical map for `map_slug`.
     ///
     /// # Errors
     ///
-    /// Returns an error naming a map id that is not a configured 1v1 map.
-    pub(crate) fn buildings(&self, map_id: i32) -> Result<&[MapBuilding]> {
-        let name = self.maps.get(&map_id).ok_or_else(|| {
+    /// Returns an error if `map_slug` is not a configured physical map.
+    pub(crate) fn map(&self, map_slug: &str) -> Result<&CompiledSimMap> {
+        self.maps.get(map_slug).ok_or_else(|| {
             Error::new(format!(
-                "map_id {map_id} is not a standard 1v1 map; the maps are {}",
-                self.maps
-                    .keys()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                "physical map {map_slug:?} is not configured; known maps are {}",
+                self.maps.keys().cloned().collect::<Vec<_>>().join(", ")
             ))
-        })?;
-        Ok(&self.map_data[name])
+        })
     }
 
-    /// Validates that every configured map exists, stands towers matching
-    /// `towers`, and gives each crystal an RVO-valid collider priority.
-    fn validate(&self, towers: &TowersConfig) -> Result<()> {
-        let expected = towers
-            .buildings
-            .iter()
-            .map(|tower| {
-                (
-                    tower.team_id,
-                    tower.building_type_id,
-                    tower.x() / SPACE_UNITS_PER_METER_SCALE,
-                    tower.z() / SPACE_UNITS_PER_METER_SCALE,
-                )
-            })
-            .collect::<Vec<_>>();
-        for (map_id, name) in &self.maps {
-            let buildings = self.map_data.get(name).ok_or_else(|| {
+    /// Binds a physical map's fixed towers to concrete team IDs via `slot_teams`,
+    /// preserving the map's explicit structure registration order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the physical map is unknown or any map structure
+    /// belongs to an unbound slot or invalid team.
+    pub(crate) fn towers_for_slots(
+        &self,
+        map_slug: &str,
+        slot_teams: &BTreeMap<String, u32>,
+    ) -> Result<Vec<BuildingConfig>> {
+        let map = self.map(map_slug)?;
+        let mut out = Vec::with_capacity(map.towers.len());
+        for tower in &map.towers {
+            let &team_id = slot_teams.get(&tower.slot).ok_or_else(|| {
                 Error::new(format!(
-                    "map {map_id} names map data {name}, which is not in the config"
+                    "map {map_slug:?} structure {:?} belongs to unbound slot {:?}",
+                    tower.instance_id, tower.slot
                 ))
             })?;
-            let placed = buildings
-                .iter()
-                .filter_map(|building| match *building {
-                    MapBuilding::Tower {
-                        team_id,
-                        building_type_id,
-                        x,
-                        z,
-                    } => Some((team_id, building_type_id, x, z)),
-                    MapBuilding::Crystal { .. } => None,
-                })
-                .collect::<Vec<_>>();
-            if placed != expected {
+            if team_id > 1 {
                 return Err(Error::new(format!(
-                    "map data {name} does not stand tower config's towers"
+                    "map {map_slug:?} structure {:?} bound to unsupported team {team_id}",
+                    tower.instance_id
                 )));
             }
-            if buildings.iter().any(|building| {
-                matches!(building, MapBuilding::Crystal { collider_priority, .. }
-                    if !(1..=16).contains(collider_priority))
-            }) {
-                return Err(Error::new(format!(
-                    "map data {name} has a crystal whose collider priority no RVO layer holds"
-                )));
-            }
+            out.push(BuildingConfig {
+                instance_id: tower.instance_id.clone(),
+                team_id,
+                building_type_id: tower.building_type_id,
+                position: tower.position,
+                life: tower.life,
+                exp: tower.exp,
+                radius: tower.radius,
+                collision_enabled: tower.collision_enabled,
+            });
         }
-        Ok(())
+        Ok(out)
     }
 }
 
@@ -2843,9 +2831,19 @@ mod tests {
         assert_eq!(sniper.attack.interval_offset_time_units(), 800);
         assert!(sniper.has_body);
         assert!(!config.units.get("brawler").unwrap().has_body);
-        assert_eq!(config.towers.buildings.len(), 4);
-        assert_eq!(config.towers.buildings[0].x(), -140_000);
-        assert_eq!(config.towers.buildings[0].radius(), 10_000);
+        let default_map = sandbox_catalog().document.default_physical_map();
+        let slot_teams = sandbox_catalog()
+            .document
+            .resolve_1v1_map_by_slug(default_map, None)
+            .unwrap()
+            .slot_teams();
+        let towers = config
+            .maps
+            .towers_for_slots(default_map, &slot_teams)
+            .unwrap();
+        assert_eq!(towers.len(), 4);
+        assert_eq!(towers[0].x(), -140_000);
+        assert_eq!(towers[0].radius(), 10_000);
     }
 
     #[test]

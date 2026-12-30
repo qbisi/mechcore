@@ -65,8 +65,6 @@ impl std::fmt::Display for Unsettled {
 
 #[cfg(all(test, feature = "mechabellum-tests"))]
 pub(crate) const EXTRA_DEPLOYMENT_CARD: i32 = 10_004;
-/// Extra unit purchases granted by a mass-recruit energy tower skill.
-pub(crate) const EXTRA_BUYS: i32 = 1;
 
 /// Applies one decision to the position it was taken from.
 ///
@@ -173,10 +171,43 @@ pub fn step_placing(
     offers: Option<&Offers>,
     placement: &mut dyn FnMut(&SideState, &str) -> Option<Position>,
 ) -> Result<SideState, Unsettled> {
-    step_with_grants(economy, state, action, offers, placement, &mut |_| {})
+    let next = step_placing_inner(economy, None, state, action, offers, placement, &mut |_| {})?;
+    afford(&next)?;
+    Ok(next)
+}
+
+/// [`step_placing`] resolved against an explicit bound 1v1 `map` and seat
+/// (`red`), so per-tower strengthen curves and prices use the active map's
+/// tower structure types.
+///
+/// # Errors
+///
+/// The same as [`step`].
+pub fn step_placing_on_map(
+    economy: &Economy,
+    map: &crate::territory::Standard1v1Map,
+    red: bool,
+    state: &SideState,
+    action: &Action,
+    offers: Option<&Offers>,
+    placement: &mut dyn FnMut(&SideState, &str) -> Option<Position>,
+) -> Result<SideState, Unsettled> {
+    let next = step_placing_inner(
+        economy,
+        Some((map, red)),
+        state,
+        action,
+        offers,
+        placement,
+        &mut |_| {},
+    )?;
+    afford(&next)?;
+    Ok(next)
 }
 
 /// Native replay actions refer to equipment in grant order, before sorting stock.
+#[cfg(test)]
+#[allow(dead_code)]
 pub(crate) fn step_with_grants(
     economy: &Economy,
     state: &SideState,
@@ -185,22 +216,59 @@ pub(crate) fn step_with_grants(
     placement: &mut dyn FnMut(&SideState, &str) -> Option<Position>,
     granted: &mut dyn FnMut(&[i32]),
 ) -> Result<SideState, Unsettled> {
-    let next = step_placing_inner(economy, state, action, offers, placement, granted)?;
+    let next = step_placing_inner(economy, None, state, action, offers, placement, granted)?;
     afford(&next)?;
     Ok(next)
 }
 
-/// Like [`step_placing`], except a negative post-step `supply` is clamped to `0`
-/// and returned as the minimum supply deficit for that step while all other
-/// legality and allowance checks remain strict.
-pub(crate) fn step_placing_with_supply_top_up(
+/// Native replay actions resolved against an explicit bound 1v1 `map` and seat
+/// (`red`), preserving per-tower strengthen curves and equipment grant order.
+#[cfg(feature = "convert")]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn step_with_grants_on_map(
     economy: &Economy,
+    map: &crate::territory::Standard1v1Map,
+    red: bool,
+    state: &SideState,
+    action: &Action,
+    offers: Option<&Offers>,
+    placement: &mut dyn FnMut(&SideState, &str) -> Option<Position>,
+    granted: &mut dyn FnMut(&[i32]),
+) -> Result<SideState, Unsettled> {
+    let next = step_placing_inner(
+        economy,
+        Some((map, red)),
+        state,
+        action,
+        offers,
+        placement,
+        granted,
+    )?;
+    afford(&next)?;
+    Ok(next)
+}
+
+/// Like [`step_placing_on_map`], except a negative post-step `supply` is clamped
+/// to `0` and returned as the minimum supply deficit for that step while all
+/// other legality and allowance checks remain strict.
+pub(crate) fn step_placing_with_supply_top_up_on_map(
+    economy: &Economy,
+    map: &crate::territory::Standard1v1Map,
+    red: bool,
     state: &SideState,
     action: &Action,
     offers: Option<&Offers>,
     placement: &mut dyn FnMut(&SideState, &str) -> Option<Position>,
 ) -> Result<(SideState, i32), Unsettled> {
-    let mut next = step_placing_inner(economy, state, action, offers, placement, &mut |_| {})?;
+    let mut next = step_placing_inner(
+        economy,
+        Some((map, red)),
+        state,
+        action,
+        offers,
+        placement,
+        &mut |_| {},
+    )?;
     afford_allowances(&next)?;
     let deficit = if next.supply < 0 {
         let shortfall = -next.supply;
@@ -215,6 +283,7 @@ pub(crate) fn step_placing_with_supply_top_up(
 #[allow(clippy::too_many_lines)] // Thirteen decisions, each one short.
 fn step_placing_inner(
     economy: &Economy,
+    tower_context: Option<(&crate::territory::Standard1v1Map, bool)>,
     state: &SideState,
     action: &Action,
     offers: Option<&Offers>,
@@ -421,10 +490,7 @@ fn step_placing_inner(
                     "activating a chain's second level before its first",
                 ));
             }
-            if economy
-                .blueprint_successor(*id)
-                .is_some_and(|second| state.blueprints.contains(&second))
-            {
+            if economy.blueprint_has_held_successor(*id, &state.blueprints) {
                 return Err(Unsettled::Refused(
                     "activating a chain's first level after its second replaced it",
                 ));
@@ -437,7 +503,7 @@ fn step_placing_inner(
                 .retain(|held| economy.blueprint_successor(*held) != Some(*id));
             next.blueprints.push(*id);
             next.blueprints.sort_unstable();
-            if let Some(skill) = economy.blueprint_skill(*id) {
+            for &skill in economy.blueprint_skills(*id) {
                 panel_add(economy, &mut next, skill)?;
             }
         }
@@ -453,21 +519,24 @@ fn step_placing_inner(
                 .energy_tower_skill(*skill)
                 .ok_or(Unsettled::Unpriced("energy tower skill"))?;
             next.supply -= row.supply - row.granted;
-            if crate::CompiledCatalog::with_current(|c| c.is_mass_recruit_skill(*skill)) {
-                next.shop.buys_remaining += EXTRA_BUYS;
+            if row.shop_buy_count != 0 {
+                next.shop.buys_remaining = next
+                    .shop
+                    .buys_remaining
+                    .checked_add(row.shop_buy_count)
+                    .ok_or(Unsettled::Refused("shop buy count overflow"))?;
             }
             next.energy_tower_skills.push(*skill);
             next.energy_tower_skills.sort_unstable();
         }
         Action::StrengthenTower { tower } => {
-            let level = usize::try_from(*tower)
-                .ok()
-                .and_then(|index| next.tower_strengthen_levels.get_mut(index))
+            let tower_idx = usize::try_from(*tower).map_err(|_| Unsettled::Missing("tower"))?;
+            let level = next
+                .tower_strengthen_levels
+                .get_mut(tower_idx)
                 .ok_or(Unsettled::Missing("tower"))?;
             *level += 1;
-            let price = economy
-                .tower_strengthen(*level)
-                .ok_or(Unsettled::Unpriced("tower level"))?;
+            let price = resolve_tower_strengthen_price(economy, tower_context, tower_idx, *level)?;
             next.supply -= price;
         }
         // Fitting is free; the card was paid for when it was taken. A formation
@@ -538,6 +607,35 @@ fn step_placing_inner(
         }
     }
     Ok(next)
+}
+
+fn resolve_tower_strengthen_price(
+    economy: &Economy,
+    tower_context: Option<(&crate::territory::Standard1v1Map, bool)>,
+    tower_idx: usize,
+    level: i32,
+) -> Result<i32, Unsettled> {
+    if let Some((map, red)) = tower_context {
+        let structure = map
+            .doc_structures(red)
+            .get(tower_idx)
+            .ok_or(Unsettled::Missing("tower"))?;
+        return economy
+            .tower_strengthen_for(&structure.structure_type, level)
+            .ok_or(Unsettled::Unpriced("tower level"));
+    }
+    if let Some(map) = crate::territory::default_1v1_map() {
+        let structure = map
+            .doc_structures(false)
+            .get(tower_idx)
+            .ok_or(Unsettled::Missing("tower"))?;
+        return economy
+            .tower_strengthen_for(&structure.structure_type, level)
+            .ok_or(Unsettled::Unpriced("tower level"));
+    }
+    economy
+        .tower_strengthen(level)
+        .ok_or(Unsettled::Unpriced("tower level"))
 }
 
 /// Refuses a decision the position could not pay for.
@@ -881,6 +979,36 @@ pub(crate) const CONTRAPTION_RELEASES_PER_ROUND: i32 = 8;
 /// # Errors
 ///
 /// The same as [`step_placing`].
+/// Like [`deployed`], resolved against an explicit bound 1v1 `map` and seat
+/// (`red`) so per-tower strengthen curves and board placement use the active
+/// map's geometry and structures.
+///
+/// # Errors
+///
+/// The same as [`step_placing_on_map`].
+pub fn deployed_on_map(
+    economy: &Economy,
+    map: &crate::territory::Standard1v1Map,
+    state: &SideState,
+    actions: &[Action],
+    red: bool,
+    offers: Option<&Offers>,
+) -> Result<SideState, Unsettled> {
+    let mut placement = crate::landing::placement_on_map(map.clone(), red);
+    let mut position = state.clone();
+    for action in actions {
+        check_place_on_map(map, red, &position, action)?;
+        position =
+            step_placing_on_map(economy, map, red, &position, action, offers, &mut placement)?;
+    }
+    Ok(position)
+}
+
+/// The position a round's decisions reach on the default 1v1 map.
+///
+/// # Errors
+///
+/// The same as [`deployed_on_map`].
 pub fn deployed(
     economy: &Economy,
     state: &SideState,
@@ -888,6 +1016,9 @@ pub fn deployed(
     red: bool,
     offers: Option<&Offers>,
 ) -> Result<SideState, Unsettled> {
+    if let Some(map) = crate::territory::default_1v1_map() {
+        return deployed_on_map(economy, &map, state, actions, red, offers);
+    }
     let mut placement = crate::landing::placement(red);
     let mut position = state.clone();
     for action in actions {
@@ -917,6 +1048,73 @@ pub fn check_operation(state: &SideState, action: &Action) -> Result<(), Unsettl
         }
     }
     Ok(())
+}
+
+/// Refuses a decision that puts something where the board already has
+/// something on `map` for the given seat (`red`).
+///
+/// # Errors
+///
+/// [`Unsettled::Refused`] for a taken place, and [`Unsettled::Missing`] or
+/// [`Unsettled::Unpriced`] for a formation or type the position cannot name.
+pub fn check_place_on_map(
+    map: &crate::territory::Standard1v1Map,
+    red: bool,
+    state: &SideState,
+    action: &Action,
+) -> Result<(), Unsettled> {
+    let free = match action {
+        Action::BuyUnit {
+            unit,
+            position: Some(position),
+            rotated,
+            ..
+        } => {
+            let (type_name, _) = unit_type_from_id(*unit).ok_or(Unsettled::Unpriced("unit"))?;
+            crate::landing::unit_fits_on_map(
+                map,
+                red,
+                state,
+                state.next_index.unit,
+                &type_name,
+                *position,
+                *rotated,
+            )
+        }
+        Action::MoveUnit {
+            index,
+            position,
+            rotated,
+        } => {
+            let formation = state
+                .active_units()
+                .find(|entry| entry.index == *index)
+                .ok_or(Unsettled::Missing("formation"))?;
+            crate::landing::unit_fits_on_map(
+                map,
+                red,
+                state,
+                *index,
+                &formation.type_name,
+                *position,
+                *rotated,
+            )
+        }
+        Action::ReleaseContraption {
+            contraption,
+            position,
+        } => {
+            let type_name =
+                contraption_type_from_id(*contraption).ok_or(Unsettled::Unpriced("contraption"))?;
+            crate::landing::contraption_fits_on_map(map, red, state, &type_name, *position)
+        }
+        _ => true,
+    };
+    if free {
+        Ok(())
+    } else {
+        Err(Unsettled::Refused("placing where something already stands"))
+    }
 }
 
 /// Refuses a decision that puts something where the board already has

@@ -40,21 +40,22 @@
 <pack_dir>/
 ├── pack.json                         # 必填：规则包清单（Manifest，schema_version: 2）
 ├── rules/                            # 完整包必填；纯资产叠层包可省略
-│   ├── world.json                    # 必填：全局仿真常量、能量塔等级表与毁塔减益模板
+│   ├── world.json                    # 必填：全局仿真常量（7 项世界标量）
 │   ├── entities/
 │   │   ├── units/                    # 必填：每单位单文件（含内联 skill_slots 与 technologies）
 │   │   │   └── <unit>.json
-│   │   ├── structures/               # 必填：基础能量塔（tower）与可部署防御建筑（fortification）
+│   │   ├── structures/               # 必填：基地能量塔（tower，含模板、强化等级、倒塔减益与设施 actions/upgrades）与可部署防御建筑（fortification）
+│   │   │   ├── templates/<tpl>.json  # 可选：单层建筑模板（如 standard_tower.json）
 │   │   │   └── <structure>.json
 │   │   ├── contraptions/<slug>.json
 │   │   ├── equipments/<slug>.json
 │   │   ├── specialists/<slug>.json
 │   │   └── tactics/<slug>.json
-│   ├── tactics/
-│   │   └── facilities.json           # 设施行动（actions）与设施升级链（upgrades）
 │   ├── behaviors/                    # 可选：编译期类型化状态机模板（参与 RFC 7396 合并与规则指纹）
 │   │   └── <template>.json           # 技能行为模板（kind: "skill"，可省略）或运动状态机模板（kind: "movement"）
-│   └── maps/<map>.json               # 地图及可选部署区、塔覆写
+│   └── maps/                         # 物理地图及可选单层模板
+│       ├── templates/<tpl>.json      # 可选：单层地图模板（如 standard_1v1.json）
+│       └── <map>.json
 ├── modes/
 │   └── <mode>/
 │       ├── mode.json                 # {"driver":"standard"}
@@ -182,7 +183,7 @@
 
 ### 全局规则文件 `rules/world.json`
 
-`rules/world.json` 承载整场战斗共享的数值常量、默认棋盘布局与能量塔等级表（全部采用可读十进制，禁止原始 Q32 整数与构建版本号）：
+`rules/world.json` 仅承载整场战斗共享的 7 项全局数值常量（全部采用可读十进制，禁止原始 Q32 整数、构建版本号与具体塔/地图布局）：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -193,23 +194,28 @@
 | `core_score_rates` | `{ support, rebirth, team_changed }` | 非初始部署存活单位（召唤/产出、重生、易主）的核心伤害倍率（十进制，经向零截断量化为 Q32.32）。 |
 | `ground_fire` | `{ damage, interval }` | 地面火焰每跳基础伤害与跳动间隔（秒）。 |
 | `experience` | `{ assist_kill_exp_rate, assist_exp_range }` | 助攻经验比例与助攻有效范围（米）。 |
-| `tower_slots` | `string[]` | 非空列表：每方基地能量塔槽位顺序（对应布局 `tower_levels` 数组下标，如 `["energy_tower", "research_center"]`），每项须对应 `rules/entities/structures/<slug>.json` 中 `kind: "tower"` 的建筑。 |
-| `tower_levels` | `{ life, loss_buff, duration, supply? }[]` | 按 0 基下标排列的各强化等级（下标 `0..N` 即等级序号）：附加生命、`loss_buff` 增益 slug、毁塔减益持续秒数及可选升级费用（`supply`）。 |
-| `tower_destroyed_buff` | 对象 | 毁塔减益的共享数值模板（`divide`、`additive`、`affects_structures`、`move_speed_rate`、`damage_rate`、`amplify_damage_rate`）。 |
-| `territories` | `Territory[]` | 可选默认部署区域（供未覆写 `territories` 的地图继承）：按队伍序号（`0` 蓝方、`1` 红方）声明 `main_region` 与 `regions[]`（`id`、`x_min`、`y_min`、`width`、`height`）。 |
-| `towers` | `{ team, structure, x, z }[]` | 可选默认能量塔注册顺序与整米坐标（供未覆写 `towers` 的地图继承）；`structure` 引用 `rules/entities/structures/<slug>.json` 中 `kind: "tower"` 的建筑。 |
 
-### 地图文件 `rules/maps/<map>.json`
+### 地图文件 `rules/maps/<map>.json` 与单层模板（`templates/`）
 
-每张物理地图为独立 JSON 文件（全包至少定义 1 张地图；每张地图合并 `world.json` 默认值后的有效 `territories` 与 `towers` 均须非空，且每座塔须引用 `kind: "tower"` 建筑），承载本图的中立晶体及可选的部署区/能量塔覆写（省略 `territories` 或 `towers` 时继承 `rules/world.json` 默认布局）：
+`rules/maps/templates/<slug>.json` 与 `rules/entities/structures/templates/<slug>.json` 共用同一套单层模板展开规则：
+
+1. 先按顺序以 RFC 7396 合并基础包与全部叠层（叠层可覆写或以 `null` 删除模板或实体）；
+2. 按类别解析实体根字段 `"template": "<slug>"`：递归合并对象、数组整体替换、`null` 删除继承键；
+3. 模板不得声明 `"template"`（拒绝自循环与嵌套继承），实体不得引用缺失或跨类别模板；
+4. 展开完成后立即剥离瞬态 `templates` 节，模板不参与实体 ID 分配；导出的合并规则树与 `blake3` 指纹仅包含展开后的规范实体，重新加载完全等价。
+
+每张物理地图为独立 JSON 文件（全包至少定义 1 张地图，每张物理地图独立编译，不依赖 `primary_mode` 或“首张地图代表全部地图”假设），统一使用水平世界坐标 `(x, y)`（整米；仿真时映射 `y -> z`）：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `territories` | `Territory[]` | 可选覆写：按队伍序号声明的部署区域列表，每项含 `main_region` 与 `regions[]`（`id`、`x_min`、`y_min`、`width`、`height`）。 |
-| `towers` | `{ team, structure, x, z }[]` | 可选覆写：本图全部能量塔的确切注册顺序与整米坐标。 |
-| `crystals` | `{ x, z, radius, collider_priority, life, strength }[]` | 可选（默认 `[]`）：中立地图晶体列表，按地图表顺序排布；`x`、`z` 与 `radius` 均为**已向下取整的整米整数**（消除浮点/Q32 小数噪声），`collider_priority` 取值 `1..=16`。 |
+| `template` | `string`（仅展开前） | 可选：引用同类别 `rules/maps/templates/<slug>.json`。 |
+| `regions` | `Map<slug, { type, x, y, width, height }>` | 必填非空：独立具名矩形区域；`type` 为 `"main"` 或 `"flank"`，`width > 0` 且 `height > 0`。 |
+| `slots` | `Map<slug, { facing, regions }>` | 必填非空：玩家/敌我无关的具名席位；`facing` 为 `"north" \| "south" \| "east" \| "west"`，`regions` 为非空区域 slug 列表（单席位内不可重复，跨席位允许共享；当前 1v1 执行器仅绑定标准双席位南北对向，超出能力时在执行绑定处 fail-closed 拒绝）。 |
+| `structures` | `Map<instance_id, { type, slot, x, y }>` | 可选（默认 `{}`）：地图内唯一的固定建筑实例；`type` 须引用 `kind: "tower"` 建筑，`slot` 须引用已声明席位，同图建筑坐标不得重叠。 |
+| `structure_order` | `string[]` | 可选（非空时须为 `structures` 键的精确排列）：显式声明地图级注册与原生映射顺序，消除对 JSON 键排序的依赖；省略时按 `(slot.facing, x, y)` 空间顺序确定性排列。 |
+| `crystals` | `{ x, y, radius, collider_priority, life, strength }[]` | 可选（默认 `[]`）：中立地图晶体列表，按地图表顺序排布；`x`、`y` 与 `radius` 均为整米整数（`radius >= 0`），`collider_priority` 取值 `1..=16`。 |
 
-### 战术与模式目录（`rules/tactics/` 与 `modes/<mode>/`）
+### 实体目录（`rules/entities/`）与模式目录（`modes/<mode>/`）
 
 - **`rules/entities/equipments/<slug>.json`**：`equipments` 映射（`<slug> -> { card?, economy?, filter?, deferred?, effects? }`），`card` 仅含 `supply`，`economy` 含可选 `round_supply` / `upgrade_supply`（与专精经济修正语义一致：穿戴于有效场上编队时生效），`filter` 为可选 [`UnitFilter`](skills.md#共享结构定义)，`deferred: bool`（默认 `false`）标记须由仿真器 fail-closed 拒绝但保留对局经济元数据的条目，`effects` 为 [`Effect[]`](skills.md#统一效果原语effects)。
 - **`rules/entities/specialists/<slug>.json`**：`specialists` 映射（`<slug> -> { opening_core_hp?, card?, economy?, grants?, filter?, deferred?, effects? }`）；`economy` 仅保留纯经济修正字段（`round_supply`、`first_round_supply`、`shop_buy_count`、`shop_unit_level`、`equipment_slots`、`unlock_supply`、`unit_supply`、`upgrade_supply`、`technology_supply` 与适用单位清单 `units`），与战斗 `filter` 严格区分；所有定时与获得时发放统一由强类型 `grants[]` 声明——每项恰好声明一种时机（`round: >= 1`、`every_round: true` 或 `on: "acquire"`）与一种奖励（`unlock`、`unit` [可选 `level`，默认 `1`]、`equipment` [可选 `count`，范围 `1..=64`，默认 `1`]、`random_equipment` [非空候选池] 或 `tactic`），冲突时机、非法等级/数量、空池、未知/非可部署引用及执行器未覆盖组合（如 `on: "acquire"` 搭配 `random_equipment`、开局专精上的 `on: "acquire"` 或 `every_round` 搭配 `unlock`）一律 fail-closed 拒绝；`deferred: bool`（默认 `false`）将须 fail-closed 拒绝的非经济战斗专精与空 `effects[]` 的纯经济专精区分开。
@@ -222,10 +228,10 @@
     - 同一规则包允许多个 `shield` 技能与多个可恢复跨回合 `oil` 技能（`line` + `oil` + `rounds == 2`）共存，编译器将其推导为技能集合而非单值覆盖；布局/录制中的留场条目保留各自真实的技能 `name`，按对应源技能的独立规格校验与恢复；
     - 留场油污的 5 米网格尺寸由源技能 `deployment.shape` 半径（`line.width`）经圆格模板推导，并受 **32 格上限**约束（超过 32 格的跨回合油污技能在目录编译期 fail-closed 拒绝）；有效 `sub_index` 范围为源技能的 `0..count`。
   - **护盾拦截与地形裁剪**：下落中的地形效果可被任一方的护盾拦截；拦截后不生成地形，若声明 `buff: BuffSpec`，则以拦截点为中心对范围内未受己方护盾保护的单位施加该效果，来源保留为施放技能。正常落地时按 5 米网格裁去护盾覆盖区域。
-- **`rules/tactics/facilities.json`**：包含 `actions`（设施行动：`supply`、`fight_visible?`、`mass_recruit?`、`shop_unit_level?`、`granted?`、`owed?`、`filter?`、`effects?`）与 `upgrades`（设施升级链：`supply`、`successor?`、`grants_tactic?`、`effects?`；`successor` 与 `grants_tactic` 须引用已声明条目）。
+- **塔建筑托管设施行动与升级**：`rules/tactics/facilities.json` 已废弃并由加载器显式拒绝；设施行动（`actions`）与设施升级（`upgrades`）直接定义在对应 `kind: "tower"` 建筑文件内（详见 [`unit.md`](unit.md#1-基地能量塔kind-tower)），编译期按全局唯一 `slug` 派生索引，确保单一真源。
 - **`modes/<mode>/mode.json`** 声明 `{"driver":"standard"}`。完整模式要求四个文件，叠层可按文件局部覆写。合并结果中的入口为 `modes.<mode>.mode`。
 - **`modes/<mode>/economy.json`**：对局经济常量（`technology_repeat_step`、`reinforce_decline`、`round_supply`）。
-- **`modes/<mode>/opening.json`**：开局配置（`default_scenario`、`starters`、`specialist_groups` [同一专精不得重复出现在多个分组中]、可选 `scenario_defaults` [`structure_groups`、`centers`、`core_hp`、`max_round`]、`scenarios` [映射至已声明的 `rules/maps/<map>.json`，按需覆写场景默认值]、`opening_structures`）；单位回合发牌池集合由 `reinforcements.json` 的 `pools` 推导。
+- **`modes/<mode>/opening.json`**：开局配置（`default_scenario`、`starters`、`specialist_groups` [同一专精不得重复出现在多个分组中]、可选 `scenario_defaults` [`slots`、`structure_groups`、`centers`、`core_hp`、`max_round`]、`scenarios` [映射至已声明的 `rules/maps/<map>.json`，按需覆写场景默认值并绑定双席位 `slots: [blue_slot, red_slot]`]、`opening_structures`）；单位回合发牌池集合由 `reinforcements.json` 的 `pools` 推导。
 - **`modes/<mode>/reinforcements.json`**：增援发牌配置（`ordinary_count`、`unit_count`、`cards` [类型由跨表唯一 `slug` 推导，互斥分组由 `opening.json` 的 `specialist_groups` 推导，4 级战场技能集由 `level == 4` 的 `tactics` 卡推导]、`unit_cards` [退役卡以 `"retired": true` 标记，保留解析兼容而不进入活跃发牌池]、`unit_decline_supply` [按回合键映射的单位增援拒选返还表]、`pools` [每池声明 `rounds` 与可选 per-pool `decline_supply` 覆写：非空时长度须等于 `rounds.len()`，为空时每个回合均须存在于 `unit_decline_supply`]、`weights` [每回合 4 阶权重 `[i32; 4]`]、可选 `prevented`、可选 `unit_cost_overrides` [`tech_step`/`tech_cap`/`unlock` 默认 `0`]）。
 
 ### 数值量化与向零截断契约

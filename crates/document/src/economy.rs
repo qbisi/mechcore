@@ -57,7 +57,7 @@ pub struct Economy {
     officers: BTreeMap<i32, Officer>,
     blueprints: BTreeMap<i32, Blueprint>,
     blueprint_successors: BTreeMap<i32, i32>,
-    tower_strengthen: BTreeMap<i32, i32>,
+    tower_strengthen: BTreeMap<String, BTreeMap<i32, i32>>,
     energy_tower_skills: BTreeMap<i32, EnergyTowerSkill>,
     round_supply: RoundSupply,
     constructions: BTreeMap<String, i32>,
@@ -242,6 +242,9 @@ pub struct Officer {
 
 #[derive(Clone, Copy, Debug, Deserialize)]
 pub struct EnergyTowerSkill {
+    /// Extra unit purchases granted for the rest of the round.
+    #[serde(default)]
+    pub shop_buy_count: i32,
     /// How much higher a unit bought after this skill arrives. Elite
     /// Recruitment raises the shop by one level for the rest of the round,
     /// which is a price as well as a level.
@@ -255,13 +258,13 @@ pub struct EnergyTowerSkill {
 }
 
 /// What a blueprint costs and what activating it grants.
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 pub struct Blueprint {
     pub supply: i32,
-    /// The commander skill it puts on the panel, if it grants one.
+    /// The commander skills it puts on the panel on acquire.
     #[serde(default)]
-    pub grants_skill: Option<i32>,
-    /// The officer it produces, if it is a level of an upgrade chain.
+    pub grants_skills: Vec<i32>,
+    /// The officer it produces when it carries combat effects.
     #[serde(default)]
     pub grants_officer: Option<i32>,
 }
@@ -269,9 +272,7 @@ pub struct Blueprint {
 impl Economy {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn from_pack_rules(rules: &PackRules, ids: &ResolvedIds) -> Result<Self, String> {
-        let (_, mode) = rules
-            .single_mode()?
-            .ok_or_else(|| "pack rules define no game mode".to_owned())?;
+        let single_mode = rules.single_mode()?.map(|(_, mode)| mode);
 
         let unit_i32 = |slug: &str| -> Result<i32, String> {
             let raw_id = ids
@@ -424,61 +425,62 @@ impl Economy {
                 );
             }
         }
-        for (slug, starter) in &mode.opening.starters {
-            let &team_id = ids
-                .starters
-                .get(slug)
-                .ok_or_else(|| format!("missing resolved id for starter {slug:?}"))?;
-            let team_units = starter
-                .units
-                .iter()
-                .map(|u| unit_i32(u))
-                .collect::<Result<Vec<_>, _>>()?;
-            advance_teams.insert(
-                team_id,
-                AdvanceTeam {
-                    kind: OpeningKind::Units,
-                    units: team_units,
-                    reactor_core: starter.core_hp_delta,
-                },
-            );
-        }
-
         let mut unit_reinforcements = BTreeMap::new();
-        for card in &mode.reinforcements.unit_cards {
-            let &card_id = ids
-                .unit_cards
-                .get(&card.slug)
-                .ok_or_else(|| format!("missing resolved id for unit card {:?}", card.slug))?;
-            let uid = unit_i32(&card.unit)?;
-            unit_reinforcements.insert(
-                card_id,
-                UnitReinforcement {
-                    supply: card.supply,
-                    unit: uid,
-                    squads: card.squads,
-                    level: card.level,
-                    from_round: card.from_round,
-                },
-            );
+        if let Some(mode) = single_mode {
+            for (slug, starter) in &mode.opening.starters {
+                let &team_id = ids
+                    .starters
+                    .get(slug)
+                    .ok_or_else(|| format!("missing resolved id for starter {slug:?}"))?;
+                let team_units = starter
+                    .units
+                    .iter()
+                    .map(|u| unit_i32(u))
+                    .collect::<Result<Vec<_>, _>>()?;
+                advance_teams.insert(
+                    team_id,
+                    AdvanceTeam {
+                        kind: OpeningKind::Units,
+                        units: team_units,
+                        reactor_core: starter.core_hp_delta,
+                    },
+                );
+            }
+
+            for card in &mode.reinforcements.unit_cards {
+                let &card_id = ids
+                    .unit_cards
+                    .get(&card.slug)
+                    .ok_or_else(|| format!("missing resolved id for unit card {:?}", card.slug))?;
+                let uid = unit_i32(&card.unit)?;
+                unit_reinforcements.insert(
+                    card_id,
+                    UnitReinforcement {
+                        supply: card.supply,
+                        unit: uid,
+                        squads: card.squads,
+                        level: card.level,
+                        from_round: card.from_round,
+                    },
+                );
+            }
         }
 
         let mut blueprints = BTreeMap::new();
         let mut blueprint_successors = BTreeMap::new();
-        for (slug, upg) in &rules.facility_upgrades {
+        for (slug, (_, upg)) in rules.facility_upgrades() {
             let &bp_id = ids
                 .facility_upgrades
                 .get(slug)
                 .ok_or_else(|| format!("missing resolved id for facility upgrade {slug:?}"))?;
-            let grants_skill = upg
-                .grants_tactic
-                .as_deref()
+            let grants_skills = upg
+                .granted_tactics()
                 .map(|p| {
                     ids.tactics.get(p).copied().ok_or_else(|| {
-                        format!("facility upgrade {slug} references unknown power {p:?}")
+                        format!("facility upgrade {slug} references unknown tactic {p:?}")
                     })
                 })
-                .transpose()?;
+                .collect::<Result<Vec<_>, _>>()?;
             let grants_officer = if upg.grants_chain_officer() {
                 Some(
                     ids.facility_upgrade_officers
@@ -495,7 +497,7 @@ impl Economy {
                 bp_id,
                 Blueprint {
                     supply: upg.supply,
-                    grants_skill,
+                    grants_skills,
                     grants_officer,
                 },
             );
@@ -507,16 +509,20 @@ impl Economy {
             }
         }
 
-        let tower_strengthen = rules
-            .world
-            .tower_levels
-            .iter()
-            .enumerate()
-            .filter_map(|(level, lvl)| Some((i32::try_from(level).ok()?, lvl.supply?)))
-            .collect();
+        let mut tower_strengthen: BTreeMap<String, BTreeMap<i32, i32>> = BTreeMap::new();
+        for (slug, spec) in &rules.structures {
+            if let StructureSpec::Tower { levels, .. } = spec {
+                let costs = levels
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(level, lvl)| Some((i32::try_from(level).ok()?, lvl.supply?)))
+                    .collect();
+                tower_strengthen.insert(slug.clone(), costs);
+            }
+        }
 
         let mut energy_tower_skills = BTreeMap::new();
-        for (slug, action) in &rules.facility_actions {
+        for (slug, (_, action)) in rules.facility_actions() {
             let &aid = ids
                 .facility_actions
                 .get(slug)
@@ -524,10 +530,11 @@ impl Economy {
             energy_tower_skills.insert(
                 aid,
                 EnergyTowerSkill {
-                    shop_unit_level: action.shop_unit_level,
+                    shop_buy_count: action.shop_buy_count(),
+                    shop_unit_level: action.shop_unit_level(),
                     supply: action.supply,
-                    granted: action.granted,
-                    owed: action.owed,
+                    granted: action.granted(),
+                    owed: action.owed(),
                 },
             );
         }
@@ -550,13 +557,28 @@ impl Economy {
             contraptions.insert(cid, spec.supply());
         }
 
-        let econ = &mode.economy;
+        let (technology_repeat_step, reinforce_decline, round_supply) = match single_mode {
+            Some(mode) => (
+                mode.economy.technology_repeat_step,
+                mode.economy.reinforce_decline,
+                mode.economy.round_supply,
+            ),
+            None => (
+                0,
+                0,
+                RoundSupply {
+                    first: 0,
+                    increase: 0,
+                    max: 0,
+                },
+            ),
+        };
         Ok(Self {
             units,
             unit_wears_equipment,
             technologies,
             technology_owner,
-            technology_repeat_step: econ.technology_repeat_step,
+            technology_repeat_step,
             cards,
             equipment_modifiers,
             advance_teams,
@@ -566,10 +588,10 @@ impl Economy {
             blueprint_successors,
             tower_strengthen,
             energy_tower_skills,
-            round_supply: econ.round_supply,
+            round_supply,
             constructions,
             contraptions,
-            reinforce_decline: econ.reinforce_decline,
+            reinforce_decline,
             cooldowns,
             init_order: crate::compiled_catalog::build_init_order_metadata(rules, ids),
         })
@@ -713,10 +735,12 @@ impl Economy {
         self.blueprints.get(&blueprint).map(|row| row.supply)
     }
 
-    /// The commander skill a blueprint puts on the panel.
+    /// All commander skills a blueprint puts on the panel on acquire.
     #[must_use]
-    pub fn blueprint_skill(&self, blueprint: i32) -> Option<i32> {
-        self.blueprints.get(&blueprint)?.grants_skill
+    pub fn blueprint_skills(&self, blueprint: i32) -> &[i32] {
+        self.blueprints
+            .get(&blueprint)
+            .map_or(&[], |row| row.grants_skills.as_slice())
     }
 
     /// The officer a chain blueprint produces.
@@ -731,6 +755,19 @@ impl Economy {
         self.blueprint_successors.get(&blueprint).copied()
     }
 
+    /// Whether any transitive successor of `blueprint` is currently held in `held`.
+    #[must_use]
+    pub fn blueprint_has_held_successor(&self, blueprint: i32, held: &[i32]) -> bool {
+        let mut cur = self.blueprint_successor(blueprint);
+        while let Some(next) = cur {
+            if held.contains(&next) {
+                return true;
+            }
+            cur = self.blueprint_successor(next);
+        }
+        false
+    }
+
     /// The blueprint this one replaces, if it is the second of a chain.
     #[must_use]
     pub fn blueprint_predecessor(&self, blueprint: i32) -> Option<i32> {
@@ -739,10 +776,25 @@ impl Economy {
             .find_map(|(&first, &next)| (next == blueprint).then_some(first))
     }
 
-    /// What raising a tower to `level` costs.
+    /// What raising a tower of `structure_type` to `level` costs.
+    #[must_use]
+    pub fn tower_strengthen_for(&self, structure_type: &str, level: i32) -> Option<i32> {
+        self.tower_strengthen
+            .get(structure_type)?
+            .get(&level)
+            .copied()
+    }
+
+    /// Uniform tower strengthen cost at `level` when all towers agree on the
+    /// price (returns `None` when towers diverge or no tower prices `level`).
     #[must_use]
     pub fn tower_strengthen(&self, level: i32) -> Option<i32> {
-        self.tower_strengthen.get(&level).copied()
+        let mut iter = self
+            .tower_strengthen
+            .values()
+            .map(|m| m.get(&level).copied());
+        let first = iter.next()??;
+        iter.all(|cost| cost == Some(first)).then_some(first)
     }
 
     #[must_use]

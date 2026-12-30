@@ -279,8 +279,12 @@ impl IdentitiesValidator<'_> {
                 BuildingKind::Tower => {
                     b.members.len() == 1
                         && !b.name.is_empty()
-                        && catalog.is_none_or(|c| scene::tower_name(c, &b.name).is_some())
-                        && slots.insert((b.team_id, b.name.as_str(), -1))
+                        && catalog.is_none_or(|c| c.is_tower_structure(&b.name))
+                        && slots.insert((
+                            b.team_id,
+                            b.name.as_str(),
+                            i32::try_from(minimum).unwrap_or(-1),
+                        ))
                 }
                 BuildingKind::Construction {
                     construction_index,

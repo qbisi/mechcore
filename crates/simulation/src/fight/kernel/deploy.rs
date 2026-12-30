@@ -157,21 +157,27 @@ pub(in crate::fight) fn initialize_actors(
     document: &mechcore_document::CompiledCatalog,
     seed: i32,
 ) -> Result<ActorMap> {
-    initialize_actors_with_record_positions(layout, configs, document, seed)
+    let map = if layout.map.is_empty() {
+        document.resolve_1v1_map(Some(layout.map_id))
+    } else {
+        document.resolve_1v1_map_by_slug(&layout.map, None)
+    }
+    .map_err(Error::new)?;
+    initialize_actors_with_record_positions(layout, configs, &map, seed)
         .map(|(actors, _, _)| actors)
 }
 
 pub(in crate::fight) fn initialize_actors_with_record_positions(
     layout: &CompiledLayout,
     configs: &UnitConfigs,
-    document: &mechcore_document::CompiledCatalog,
+    map: &mechcore_document::territory::Standard1v1Map,
     seed: i32,
 ) -> Result<(
     ActorMap,
     RecordPositions,
     BTreeMap<u64, crate::modifier::UnitRuntimeTraits>,
 )> {
-    let flanked = flanked_sides(&layout.placements, document);
+    let flanked = flanked_sides(&layout.placements, map);
     let mut initial = Vec::new();
     for (placement_index, placement) in layout.placements.iter().enumerate() {
         let rules = configs.get(placement.type_name.as_str()).ok_or_else(|| {
@@ -195,7 +201,7 @@ pub(in crate::fight) fn initialize_actors_with_record_positions(
         for ((x_q32, z_q32), record_position) in positions.into_iter().zip(record_positions) {
             let mut actor =
                 Actor::at_generated_position(placement.clone(), rules.clone(), x_q32, z_q32);
-            let facing = attack_facing(placement, x_q32, z_q32, &flanked);
+            let facing = attack_facing(placement, x_q32, z_q32, &flanked, map);
             if facing != placement.rotation {
                 actor.face(mdeg_to_degrees_q32(facing));
             }
@@ -243,23 +249,13 @@ pub(in crate::fight) fn initialize_actors_with_record_positions(
     Ok((actors, record_positions, unit_traits))
 }
 
-/// Team-local main deployment rectangle `x in [-300, 300)`, `y in [-310, -10)`
-/// in whole metres (half-open); towers sit at `(±TOWER_X, TOWER_Y)` with size `TOWER_SIZE`.
-/// Wired from `WorldConfig` in Wave 1C.
-const MAIN_MIN_X: i64 = -300;
-const MAIN_MAX_X: i64 = 300;
-const MAIN_MIN_Y: i64 = -310;
-const MAIN_MAX_Y: i64 = -10;
-const TOWER_X: i64 = 140;
-const TOWER_Y: i64 = -170;
-const TOWER_SIZE: i64 = 20;
 const DEFENSE_AREA_HEIGHT_OFFSET: i64 = 150;
 
 /// Returns the set of `(team, is_left_defense_area)` flags where the opposing
 /// team has deployed at least one formation on the adjacent flank.
 fn flanked_sides(
     placements: &[Placement],
-    document: &mechcore_document::CompiledCatalog,
+    map: &mechcore_document::territory::Standard1v1Map,
 ) -> BTreeSet<(u32, bool)> {
     let mut flanked = BTreeSet::new();
     for placement in placements {
@@ -273,7 +269,7 @@ fn flanked_sides(
             y: i32::try_from(z).unwrap_or(i32::MAX),
         };
         let other = u32::from(placement.team == 0);
-        match document.region_of(position) {
+        match map.region_of(placement.team != 0, position) {
             mechcore_document::Region::Main => {}
             mechcore_document::Region::LeftFlank => {
                 flanked.insert((other, false));
@@ -286,74 +282,85 @@ fn flanked_sides(
     flanked
 }
 
-/// Computes initial battle-start facing for a unit based on flank occupancy.
+/// Computes initial battle-start facing for a unit based on flank occupancy and
+/// this map's side deployment bounds and tower positions.
 fn attack_facing(
     placement: &Placement,
     x_q32: i64,
     z_q32: i64,
     flanked: &BTreeSet<(u32, bool)>,
+    map: &mechcore_document::territory::Standard1v1Map,
 ) -> i64 {
-    let main = if placement.team == 0 { 0 } else { 180_000 };
-    if placement.rotation != main {
+    let main_heading = if placement.team == 0 { 0 } else { 180_000 };
+    if placement.rotation != main_heading {
         return placement.rotation;
     }
+    let red = placement.team != 0;
+    let main = map.side_territory(red).main;
     let (world_x, world_z) = (x_q32 >> 32, z_q32 >> 32);
-    let (x, y) = if placement.team == 0 {
-        (world_x, world_z)
-    } else {
+    let (x, y) = if red {
         (-world_x, -world_z)
-    };
-    let (min_z, max_z) = if placement.team == 0 {
-        (MAIN_MIN_Y, MAIN_MAX_Y)
     } else {
-        (-MAIN_MAX_Y, -MAIN_MIN_Y)
+        (world_x, world_z)
     };
-    if !(MAIN_MIN_X..MAIN_MAX_X).contains(&world_x) || !(min_z..max_z).contains(&world_z) {
-        return main;
-    }
-    let back = MAIN_MIN_Y;
-    let front = back + (MAIN_MAX_Y - MAIN_MIN_Y) - DEFENSE_AREA_HEIGHT_OFFSET;
-    if !(back..front).contains(&y) || y > TOWER_Y + TOWER_SIZE / 2 {
-        return main;
-    }
-    let inner = TOWER_X - TOWER_SIZE / 2;
-    if (MAIN_MIN_X..-inner).contains(&x) && flanked.contains(&(placement.team, true)) {
-        (main - 90_000).rem_euclid(360_000)
-    } else if (inner..MAIN_MAX_X).contains(&x) && flanked.contains(&(placement.team, false)) {
-        (main + 90_000).rem_euclid(360_000)
+    let (min_wx, max_wx, min_wz, max_wz) = if red {
+        (-main.max_x, -main.min_x, -main.max_y, -main.min_y)
     } else {
-        main
+        (main.min_x, main.max_x, main.min_y, main.max_y)
+    };
+    if !(min_wx..max_wx).contains(&world_x) || !(min_wz..max_wz).contains(&world_z) {
+        return main_heading;
     }
+    let back = main.min_y;
+    let front = back + (main.max_y - main.min_y) - DEFENSE_AREA_HEIGHT_OFFSET;
+    if !(back..front).contains(&y) {
+        return main_heading;
+    }
+    let own_towers = map.own_towers_local(red);
+    let left_tower = own_towers.first().copied();
+    let right_tower = own_towers.last().copied();
+    if let Some(((tx, ty), (tw, th))) = left_tower
+        && y <= ty + th / 2
+        && (main.min_x..(tx + tw / 2)).contains(&x)
+        && flanked.contains(&(placement.team, true))
+    {
+        return (main_heading - 90_000).rem_euclid(360_000);
+    }
+    if let Some(((tx, ty), (tw, th))) = right_tower
+        && y <= ty + th / 2
+        && ((tx - tw / 2)..main.max_x).contains(&x)
+        && flanked.contains(&(placement.team, false))
+    {
+        return (main_heading + 90_000).rem_euclid(360_000);
+    }
+    main_heading
 }
 
 fn map_buildings(
+    map_towers: &[crate::rules::BuildingConfig],
     towers: &TowersConfig,
-    tower_levels: &BTreeMap<u32, Vec<u8>>,
+    structure_levels: &BTreeMap<String, u8>,
 ) -> Result<Vec<RawBuilding>> {
-    let mut seen = BTreeMap::<u32, usize>::new();
-    towers
-        .buildings
+    map_towers
         .iter()
         .map(|building| {
-            let position = seen.entry(building.team_id).or_default();
-            let level = tower_levels
-                .get(&building.team_id)
-                .and_then(|levels| levels.get(*position))
+            let level = structure_levels
+                .get(&building.instance_id)
                 .copied()
                 .unwrap_or(0);
-            *position += 1;
+            let tower_type = towers.tower_type(building.building_type_id)?;
             Ok(RawBuilding {
                 team_id: building.team_id,
                 building_type_id: building.building_type_id,
                 x: building.x(),
                 z: building.z(),
                 radius: building.radius(),
-                life: building.life + towers.life_added(level)?,
+                life: building.life + tower_type.life_added(level)?,
                 collision_enabled: building.collision_enabled,
                 searchable: true,
                 collider_priority: None,
                 interceptor_collider_priority: None,
-                loss: Some((towers.loss_buff(level)?, towers.loss_ticks(level)?)),
+                loss: Some((tower_type.loss_buff(level)?, tower_type.loss_ticks(level)?)),
                 tower_buff: false,
                 enable_block: false,
                 group: None,
@@ -477,7 +484,7 @@ pub(in crate::fight) fn formation_grounds(
 /// Neutral map crystals in map listing order, excluding crystals strictly
 /// overlapped by any deployed formation's ground footprint.
 pub(in crate::fight) fn map_crystals(
-    map: &[MapBuilding],
+    crystals: &[MapCrystalConfig],
     grounds: &[(i64, i64, i64, i64)],
 ) -> Vec<MapCrystal> {
     let stood_on = |x: i64, z: i64, radius: i64| {
@@ -488,26 +495,21 @@ pub(in crate::fight) fn map_crystals(
                 < i128::from(radius) * i128::from(radius)
         })
     };
-    map.iter()
-        .filter_map(|building| match *building {
-            MapBuilding::Tower { .. } => None,
-            MapBuilding::Crystal {
-                x,
-                z,
-                radius,
-                collider_priority,
-                life,
-                strength,
-            } => (!stood_on(whole_metres(x), whole_metres(z), radius)).then_some(MapCrystal {
-                life,
-                strength,
-                x_q32: whole_metres(x),
-                z_q32: whole_metres(z),
-                radius_q32: radius,
-                collider_priority,
+    crystals
+        .iter()
+        .filter_map(|crystal| {
+            let x_q32 = whole_metres(crystal.x);
+            let z_q32 = whole_metres(crystal.z);
+            (!stood_on(x_q32, z_q32, crystal.radius)).then_some(MapCrystal {
+                life: crystal.life,
+                strength: crystal.strength,
+                x_q32,
+                z_q32,
+                radius_q32: crystal.radius,
+                collider_priority: crystal.collider_priority,
                 alive: true,
                 destroyed: false,
-            }),
+            })
         })
         .collect()
 }
@@ -533,12 +535,13 @@ fn building_state(building: &RawBuilding, building_id: u64) -> Result<BuildingSt
 }
 
 pub(in crate::fight) fn initialize_buildings(
+    map_towers: &[crate::rules::BuildingConfig],
     towers: &TowersConfig,
     structures: &[StructureBlock],
     interceptors: &[CompiledInterceptorContraption],
-    tower_levels: &BTreeMap<u32, Vec<u8>>,
+    structure_levels: &BTreeMap<String, u8>,
 ) -> Result<InitialBuildings> {
-    let mut raw = map_buildings(towers, tower_levels)?;
+    let mut raw = map_buildings(map_towers, towers, structure_levels)?;
     let tower_count = raw.len();
     raw.extend(structures.iter().map(structure_building));
     let structure_end = raw.len();
@@ -602,6 +605,7 @@ pub(in crate::fight) fn initialize_buildings(
                     id_of(building),
                     TowerLoss {
                         team: building.team_id,
+                        building_type_id: building.building_type_id,
                         buff_id,
                         ticks,
                     },

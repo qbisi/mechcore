@@ -212,15 +212,16 @@ fn conditional_and_other_allies_aura_equipments_gate_and_compound() {
 fn facility_actions_filter_stats_noop_economy_and_fail_closed_on_deferred() {
     let mut draft = PackDraft::sandbox();
     draft.rules_mut(|rules| {
-        rules.facility_actions.insert(
+        let Some(mechcore_modpack::pack_rules::StructureSpec::Tower { actions, .. }) =
+            rules.structures.get_mut("energy_tower")
+        else {
+            panic!("energy_tower missing");
+        };
+        actions.insert(
             "deferred_action".to_owned(),
             FacilityActionSpec {
                 supply: 100,
-                fight_visible: true,
-                mass_recruit: false,
-                shop_unit_level: 0,
-                granted: 0,
-                owed: 0,
+                economy: None,
                 filter: None,
                 effects: vec![Effect::DeploymentTrait {
                     trait_kind: DeploymentTraitKind::FreeRedeploy,
@@ -1095,15 +1096,16 @@ fn build_modifier_group_pack() -> SimulationCatalog {
                     })],
                 },
             );
-            rules.facility_actions.insert(
+            let Some(mechcore_modpack::pack_rules::StructureSpec::Tower { actions, .. }) =
+                rules.structures.get_mut("energy_tower")
+            else {
+                panic!("energy_tower missing");
+            };
+            actions.insert(
                 "fac_range_all".into(),
                 FacilityActionSpec {
                     supply: 0,
-                    fight_visible: true,
-                    mass_recruit: false,
-                    shop_unit_level: 0,
-                    granted: 0,
-                    owed: 0,
+                    economy: None,
                     filter: None,
                     effects: vec![Effect::StatModifiers(StatModifiersEffect {
                         attack_range_add: Some(ScalarOrByLevel::Scalar(15.0)),

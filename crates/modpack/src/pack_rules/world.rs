@@ -1,5 +1,7 @@
 //! World constants and battlefield map specifications (`rules/world.json`, `rules/maps/*.json`).
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 // ============================================================================
@@ -16,13 +18,6 @@ pub struct WorldSpec {
     pub core_score_rates: CoreScoreRatesSpec,
     pub ground_fire: GroundFireSpec,
     pub experience: ExperienceSpec,
-    pub tower_slots: Vec<String>,
-    pub tower_levels: Vec<TowerLevelSpec>,
-    pub tower_destroyed_buff: TowerDestroyedBuffSpec,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub territories: Vec<PlayerTerritorySpec>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub towers: Vec<MapTowerPlacement>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -54,75 +49,170 @@ pub struct ExperienceSpec {
     pub assist_exp_range: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TowerLevelSpec {
-    pub life: i64,
-    pub loss_buff: String,
-    pub duration: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub supply: Option<i32>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TowerDestroyedBuffSpec {
-    pub divide: i32,
-    pub additive: bool,
-    pub affects_structures: bool,
-    pub move_speed_rate: f64,
-    pub damage_rate: f64,
-    pub amplify_damage_rate: f64,
-}
-
 // ============================================================================
 // Maps (rules/maps/<map>.json)
 // ============================================================================
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Role of a named deployment region on a physical map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MapRegionType {
+    Main,
+    Flank,
+}
+
+/// An axis-aligned deployment rectangle in world horizontal `(x, y)` metres.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MapRegionSpec {
-    pub id: i32,
-    pub x_min: i64,
-    pub y_min: i64,
+    #[serde(rename = "type")]
+    pub kind: MapRegionType,
+    pub x: i64,
+    pub y: i64,
     pub width: i64,
     pub height: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PlayerTerritorySpec {
-    pub main_region: i32,
-    pub regions: Vec<MapRegionSpec>,
+/// Cardinal forward direction of a map slot in world `(x, y)` coordinates
+/// (`+y` = north, `+x` = east).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlotFacing {
+    North,
+    South,
+    East,
+    West,
 }
 
+impl SlotFacing {
+    /// Converts a slot-local `(x, y)` point (`+y` forward, `+x` right) to world `(x, y)`
+    /// with exact integer arithmetic.
+    #[must_use]
+    pub const fn local_to_world(self, x: i64, y: i64) -> (i64, i64) {
+        match self {
+            Self::North => (x, y),
+            Self::South => (-x, -y),
+            Self::East => (y, -x),
+            Self::West => (-y, x),
+        }
+    }
+
+    /// Converts a world `(x, y)` point into this slot's local `(x, y)` frame
+    /// (`+y` forward, `+x` right) with exact integer arithmetic.
+    #[must_use]
+    pub const fn world_to_local(self, x: i64, y: i64) -> (i64, i64) {
+        match self {
+            Self::North => (x, y),
+            Self::South => (-x, -y),
+            Self::East => (-y, x),
+            Self::West => (y, -x),
+        }
+    }
+
+    /// Returns the world heading in millidegrees (`0` = north/`+z`, `90_000` = east/`+x`).
+    #[must_use]
+    pub const fn millidegrees(self) -> i64 {
+        match self {
+            Self::North => 0,
+            Self::East => 90_000,
+            Self::South => 180_000,
+            Self::West => 270_000,
+        }
+    }
+
+    /// Returns the opposite cardinal facing.
+    #[must_use]
+    pub const fn opposite(self) -> Self {
+        match self {
+            Self::North => Self::South,
+            Self::South => Self::North,
+            Self::East => Self::West,
+            Self::West => Self::East,
+        }
+    }
+}
+
+/// A named map slot declaring its facing and referenced deployment regions.
+///
+/// Slots are player- and team-agnostic; game modes bind seats and teams to
+/// slots. Multiple slots may reference shared region slugs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct MapTowerPlacement {
-    pub team: u32,
-    pub structure: String,
+pub struct MapSlotSpec {
+    pub facing: SlotFacing,
+    pub regions: Vec<String>,
+}
+
+/// A unique map-owned structure instance (e.g. fixed tower) in world `(x, y)` metres.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MapStructureSpec {
+    #[serde(rename = "type")]
+    pub structure_type: String,
+    pub slot: String,
     pub x: i64,
-    pub z: i64,
+    pub y: i64,
 }
 
+/// A destructible neutral crystal placed in world `(x, y)` whole metres.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MapCrystalSpec {
     pub x: i64,
-    pub z: i64,
+    pub y: i64,
     pub radius: i64,
     pub collider_priority: i32,
     pub life: i64,
     pub strength: i32,
 }
 
+/// Physical battlefield map definition (`rules/maps/<map>.json`), after
+/// optional single-layer template expansion.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MapSpec {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub territories: Option<Vec<PlayerTerritorySpec>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub towers: Option<Vec<MapTowerPlacement>>,
+    pub regions: BTreeMap<String, MapRegionSpec>,
+    pub slots: BTreeMap<String, MapSlotSpec>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub structures: BTreeMap<String, MapStructureSpec>,
+    /// Explicit map-wide structure registration order (exact permutation of
+    /// `structures` keys when present). Ensures native/combat ordering never
+    /// depends on JSON key ordering.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub structure_order: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub crystals: Vec<MapCrystalSpec>,
+}
+
+impl MapSpec {
+    /// Returns map structure instances in deterministic registration order,
+    /// using explicit `structure_order` when provided and otherwise falling
+    /// back to `(slot.facing, x, y)` spatial order (never JSON key order).
+    #[must_use]
+    pub fn ordered_structures(&self) -> Vec<(&str, &MapStructureSpec)> {
+        if !self.structure_order.is_empty() {
+            return self
+                .structure_order
+                .iter()
+                .filter_map(|id| {
+                    self.structures
+                        .get_key_value(id)
+                        .map(|(k, v)| (k.as_str(), v))
+                })
+                .collect();
+        }
+        let mut entries: Vec<(&str, &MapStructureSpec)> = self
+            .structures
+            .iter()
+            .map(|(k, v)| (k.as_str(), v))
+            .collect();
+        entries.sort_by_key(|(_, placed)| {
+            let facing = self
+                .slots
+                .get(&placed.slot)
+                .map_or(SlotFacing::North, |s| s.facing);
+            (facing, placed.x, placed.y)
+        });
+        entries
+    }
 }

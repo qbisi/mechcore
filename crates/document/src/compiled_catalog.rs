@@ -44,7 +44,7 @@ use crate::reactor_damage::Table as ReactorDamageTable;
 use crate::reinforcement::Config as ReinforcementConfig;
 use crate::skill_effects::EffectsTable as SkillEffectsTable;
 use crate::targets::{Category, UnitRow};
-use crate::territory::{MapDefaults, Territory};
+use crate::territory::{CompiledMap, MapRegistry, Standard1v1Map, Territory};
 
 /// Build-static identity and deployment geometry for a unit type.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -208,7 +208,7 @@ pub struct CompiledCatalog {
     pub economy: Economy,
     pub(crate) opening: OpeningSetup,
     pub(crate) reinforcement: ReinforcementConfig,
-    pub(crate) territory: MapDefaults,
+    pub(crate) maps: MapRegistry,
     pub(crate) experience: BTreeMap<String, Vec<i32>>,
     pub(crate) reactor_damage: ReactorDamageTable,
     pub(crate) skill_effects: SkillEffectsTable,
@@ -323,17 +323,20 @@ impl CompiledCatalog {
         })
     }
 
-    /// Resolves which deployment [`crate::Region`] holds `position` under this catalog's territory.
+    /// Resolves which deployment [`crate::Region`] holds `position` under this catalog's default 1v1 territory.
     #[must_use]
-    pub const fn region_of(&self, position: crate::Position) -> crate::Region {
-        crate::Region::of_with_flank_min_y(position, self.territory.territory.left_flank.min_y)
+    pub fn region_of(&self, position: crate::Position) -> crate::Region {
+        self.maps
+            .default_1v1
+            .as_ref()
+            .map_or(crate::Region::Main, |m| m.region_of(false, position))
     }
 
     /// Returns a deployment [`crate::Region`]'s rectangle `((min_x, min_y), (max_x, max_y))`
-    /// in side-local metres under this catalog's territory.
+    /// in side-local metres under this catalog's default 1v1 territory.
     #[must_use]
-    pub const fn region_bounds(&self, region: crate::Region) -> ((i64, i64), (i64, i64)) {
-        let territory = &self.territory.territory;
+    pub fn region_bounds(&self, region: crate::Region) -> ((i64, i64), (i64, i64)) {
+        let territory = self.territory();
         let rect = match region {
             crate::Region::Main => &territory.main,
             crate::Region::LeftFlank => &territory.left_flank,
@@ -947,7 +950,7 @@ impl CompiledCatalog {
         let names = Names::from_pack_rules(&rules, &ids, &deployable_unit_ids)?;
         let opening = OpeningSetup::from_pack_rules(&rules, &ids)?;
         let reinforcement = ReinforcementConfig::from_pack_rules(&rules, &ids)?;
-        let territory = MapDefaults::from_pack_rules(&rules, &ids)?;
+        let maps = MapRegistry::from_pack_rules(&rules, &ids)?;
         let experience = crate::experience::from_pack_rules(&rules)?;
         let reactor_damage = ReactorDamageTable::from_pack_rules(&rules, &ids)?;
         let skill_effects = SkillEffectsTable::from_pack_rules(&rules, &ids)?;
@@ -974,28 +977,28 @@ impl CompiledCatalog {
 
         // 7. Player presentation tables (sorted by ID to match HUD order).
         let mut energy_tower_cards: Vec<TowerCardChoiceEntry> = rules
-            .facility_actions
-            .iter()
-            .filter_map(|(slug, action)| {
+            .facility_actions()
+            .into_iter()
+            .filter_map(|(slug, (_, action))| {
                 let &id = ids.facility_actions.get(slug)?;
                 Some(TowerCardChoiceEntry {
                     id,
-                    name: slug.clone(),
+                    name: slug.to_owned(),
                     supply: action.supply,
-                    granted: action.granted,
+                    granted: action.granted(),
                 })
             })
             .collect();
         energy_tower_cards.sort_by_key(|row| row.id);
 
         let mut blueprint_cards: Vec<TowerCardChoiceEntry> = rules
-            .facility_upgrades
-            .iter()
-            .filter_map(|(slug, upg)| {
+            .facility_upgrades()
+            .into_iter()
+            .filter_map(|(slug, (_, upg))| {
                 let &id = ids.facility_upgrades.get(slug)?;
                 Some(TowerCardChoiceEntry {
                     id,
-                    name: slug.clone(),
+                    name: slug.to_owned(),
                     supply: upg.supply,
                     granted: 0,
                 })
@@ -1030,7 +1033,7 @@ impl CompiledCatalog {
             economy,
             opening,
             reinforcement,
-            territory,
+            maps,
             experience,
             reactor_damage,
             skill_effects,
@@ -1286,12 +1289,6 @@ impl CompiledCatalog {
         self.bindings.training_skills.contains(&skill_id)
     }
 
-    /// Whether an energy tower skill grants an extra unit buy this round.
-    #[must_use]
-    pub fn is_mass_recruit_skill(&self, skill_id: i32) -> bool {
-        self.bindings.mass_recruit_skills.contains(&skill_id)
-    }
-
     /// Per-round unit purchase allowance delta granted by an officer, or 0
     /// when the officer does not change it.
     #[must_use]
@@ -1342,20 +1339,51 @@ impl CompiledCatalog {
 
     // ---- Cross-crate facade queries (MCFR, timeline, playback, CLI) ----
 
-    /// Resolves a tower structure slug to its fixed [`crate::TowerName`] slot.
+    /// Returns whether `name` is a `kind: "tower"` structure in this pack.
     #[must_use]
-    pub fn tower_slot(&self, name: &str) -> Option<crate::TowerName> {
-        match self
-            .rules
-            .world
-            .tower_slots
-            .iter()
-            .position(|s| s == name)?
-        {
-            0 => Some(crate::TowerName::EnergyTower),
-            1 => Some(crate::TowerName::ResearchCenter),
-            _ => None,
-        }
+    pub fn is_tower_structure(&self, name: &str) -> bool {
+        matches!(
+            self.rules.structures.get(name),
+            Some(StructureSpec::Tower { .. })
+        )
+    }
+
+    /// Independently compiled physical map by slug.
+    #[must_use]
+    pub fn map(&self, slug: &str) -> Option<&CompiledMap> {
+        self.maps.maps.get(slug)
+    }
+
+    /// Default physical map slug selected independently of `primary_mode`.
+    #[must_use]
+    pub fn default_physical_map(&self) -> &str {
+        &self.maps.default_physical_map
+    }
+
+    /// Resolves and binds a physical map to the standard 1v1 executor from an
+    /// optional legacy `map_id` (scenario ID in mode-bearing packs or physical
+    /// map ID in mode-less packs).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `map_id` is unknown or the target map cannot be
+    /// executed by the standard 1v1 executor (e.g. a 4-slot map).
+    pub fn resolve_1v1_map(&self, map_id: Option<i32>) -> Result<Standard1v1Map, String> {
+        self.maps.resolve_1v1(map_id)
+    }
+
+    /// Resolves and binds a physical map directly by slug, without consulting
+    /// mode scenarios.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `map_slug` is unknown or cannot be bound for 1v1.
+    pub fn resolve_1v1_map_by_slug(
+        &self,
+        map_slug: &str,
+        slots: Option<&[String; 2]>,
+    ) -> Result<Standard1v1Map, String> {
+        self.maps.resolve_1v1_by_slug(map_slug, slots)
     }
 
     /// Returns whether `type_name` is a standing shield power.
@@ -1554,31 +1582,62 @@ impl CompiledCatalog {
     /// Default map ID for layouts that omit `map_id`.
     #[must_use]
     pub const fn default_map_id(&self) -> i32 {
-        self.territory.default_map_id
+        self.maps.default_map_id
     }
 
-    /// Standard 1v1 territory geometry.
+    /// Standard 1v1 territory geometry for the default map.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the pack's default map is not a standard 1v1 map.
     #[must_use]
-    pub const fn territory(&self) -> &Territory {
-        &self.territory.territory
+    pub fn territory(&self) -> &Territory {
+        &self
+            .maps
+            .default_1v1
+            .as_ref()
+            .expect("default map is not a standard 1v1 map")
+            .side_territories[0]
     }
 
-    /// Own-side fixed tower centres in side-local metres.
+    /// Own-side fixed tower centres on the default 1v1 map in side-local metres.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the pack's default map is not a standard 1v1 map.
     #[must_use]
-    pub const fn own_towers_local(&self) -> [(i64, i64); crate::layout::TOWER_COUNT] {
-        self.territory.own_towers
+    pub fn own_towers_local(&self) -> [(i64, i64); crate::layout::TOWER_COUNT] {
+        let map = self
+            .maps
+            .default_1v1
+            .as_ref()
+            .expect("default map is not a standard 1v1 map");
+        crate::territory::fixed_two_tower_centers(&map.own_towers[0])
     }
 
-    /// Opposing-side fixed tower centres in side-local metres.
+    /// Opposing-side fixed tower centres on the default 1v1 map in side-local metres.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the pack's default map is not a standard 1v1 map.
     #[must_use]
-    pub const fn enemy_towers_local(&self) -> [(i64, i64); crate::layout::TOWER_COUNT] {
-        self.territory.enemy_towers
+    pub fn enemy_towers_local(&self) -> [(i64, i64); crate::layout::TOWER_COUNT] {
+        let map = self
+            .maps
+            .default_1v1
+            .as_ref()
+            .expect("default map is not a standard 1v1 map");
+        crate::territory::fixed_two_positions(&map.enemy_towers[0])
     }
 
-    /// Base enemy tower protection radius in metres for tower-excluded skills.
+    /// Base enemy tower protection radius in metres for tower-excluded skills
+    /// on the default 1v1 map.
     #[must_use]
-    pub const fn enemy_tower_protection_range(&self) -> i64 {
-        self.territory.enemy_tower_protection_range
+    pub fn enemy_tower_protection_range(&self) -> i64 {
+        self.maps
+            .default_1v1
+            .as_ref()
+            .map_or(0, |m| m.enemy_tower_protection_range(false))
     }
 
     /// Generic initialization-order sensitivity rules derived from catalog effects.
@@ -2482,10 +2541,10 @@ mod tests {
         for (slug, specialist) in &catalog.rules.specialists {
             record(format!("specialist:{slug}"), &specialist.effects);
         }
-        for (slug, action) in &catalog.rules.facility_actions {
+        for (slug, (_, action)) in catalog.rules.facility_actions() {
             record(format!("facility_action:{slug}"), &action.effects);
         }
-        for (slug, upgrade) in &catalog.rules.facility_upgrades {
+        for (slug, (_, upgrade)) in catalog.rules.facility_upgrades() {
             record(format!("facility_upgrade:{slug}"), &upgrade.effects);
         }
         for (slug, structure) in &catalog.rules.structures {
@@ -2525,8 +2584,8 @@ mod tests {
         assert_eq!(parsed.tactics.len(), 25);
         assert_eq!(parsed.equipments.len(), 28);
         assert_eq!(parsed.specialists.len(), 105);
-        assert_eq!(parsed.facility_upgrades.len(), 7);
-        assert_eq!(parsed.facility_actions.len(), 5);
+        assert_eq!(parsed.facility_upgrades().len(), 7);
+        assert_eq!(parsed.facility_actions().len(), 5);
         let mode = parsed.primary_mode().unwrap();
         assert_eq!(mode.opening.starters.len(), 29);
         assert_eq!(

@@ -218,25 +218,25 @@ impl BehaviorSet {
                 &mut machines,
             )?;
         }
-        for (slug, action) in &rules.facility_actions {
+        for (slug, (_, action)) in rules.facility_actions() {
             compile_effect_list(
                 &rules.behaviors,
                 &action.effects,
                 |idx| format!("facility_action {slug} effect[{idx}]"),
                 |idx| BehaviorOwnerKey::FacilityAction {
-                    slug: slug.clone(),
+                    slug: slug.to_owned(),
                     effect_index: idx,
                 },
                 &mut machines,
             )?;
         }
-        for (slug, upgrade) in &rules.facility_upgrades {
+        for (slug, (_, upgrade)) in rules.facility_upgrades() {
             compile_effect_list(
                 &rules.behaviors,
                 &upgrade.effects,
                 |idx| format!("facility_upgrade {slug} effect[{idx}]"),
                 |idx| BehaviorOwnerKey::FacilityUpgrade {
-                    slug: slug.clone(),
+                    slug: slug.to_owned(),
                     effect_index: idx,
                 },
                 &mut machines,

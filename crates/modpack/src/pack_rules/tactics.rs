@@ -1,4 +1,4 @@
-//! Tactical cards, equipments, specialists, battlefield tactics, and facility rules (`rules/entities/*/*.json and rules/tactics/facilities.json`).
+//! Tactical cards, equipments, specialists, battlefield tactics, and tower-hosted facility rules (`rules/entities/*/*.json`).
 
 use std::collections::BTreeMap;
 
@@ -904,42 +904,108 @@ impl TacticSpec {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// Round-scoped economic effects carried by a tower-hosted facility action.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct FacilityActionSpec {
-    pub supply: i32,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub fight_visible: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub mass_recruit: bool,
+pub struct FacilityActionEconomySpec {
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub shop_buy_count: i32,
     #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub shop_unit_level: i32,
     #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub granted: i32,
     #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub owed: i32,
+}
+
+impl FacilityActionEconomySpec {
+    /// Returns whether every economic delta is zero (redundant empty block).
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.shop_buy_count == 0 && self.shop_unit_level == 0 && self.granted == 0 && self.owed == 0
+    }
+}
+
+/// Round-scoped action hosted on a tower structure (`structures.<tower>.actions`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FacilityActionSpec {
+    pub supply: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub economy: Option<FacilityActionEconomySpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter: Option<UnitFilter>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<Effect>,
 }
 
+impl FacilityActionSpec {
+    /// Combat visibility is derived directly from non-empty `effects`.
+    #[must_use]
+    pub fn is_fight_visible(&self) -> bool {
+        !self.effects.is_empty()
+    }
+
+    #[must_use]
+    pub const fn shop_buy_count(&self) -> i32 {
+        match self.economy {
+            Some(econ) => econ.shop_buy_count,
+            None => 0,
+        }
+    }
+
+    #[must_use]
+    pub const fn shop_unit_level(&self) -> i32 {
+        match self.economy {
+            Some(econ) => econ.shop_unit_level,
+            None => 0,
+        }
+    }
+
+    #[must_use]
+    pub const fn granted(&self) -> i32 {
+        match self.economy {
+            Some(econ) => econ.granted,
+            None => 0,
+        }
+    }
+
+    #[must_use]
+    pub const fn owed(&self) -> i32 {
+        match self.economy {
+            Some(econ) => econ.owed,
+            None => 0,
+        }
+    }
+}
+
+/// Permanent facility upgrade hosted on a tower structure (`structures.<tower>.upgrades`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FacilityUpgradeSpec {
     pub supply: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub successor: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub grants_tactic: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grants: Vec<GrantSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<Effect>,
 }
 
 impl FacilityUpgradeSpec {
-    /// Whether this upgrade is a chain upgrade granting an implicit officer.
+    /// Whether this upgrade grants an implicit combat modifier/officer via `effects`.
     #[must_use]
     pub fn grants_chain_officer(&self) -> bool {
-        self.grants_tactic.is_none() && !self.effects.is_empty()
+        !self.effects.is_empty()
+    }
+
+    /// Iterates every tactic slug awarded on acquire by `grants`.
+    pub fn granted_tactics(&self) -> impl Iterator<Item = &str> {
+        self.grants.iter().filter_map(|grant| match &grant.payload {
+            GrantPayload::Tactic { tactic } if grant.timing == GrantTiming::OnAcquire => {
+                Some(tactic.as_str())
+            }
+            _ => None,
+        })
     }
 }

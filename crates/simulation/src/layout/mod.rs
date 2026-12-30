@@ -140,10 +140,13 @@ pub(crate) struct CompiledLayout {
     /// Per-side flank travel-time rate modifiers (Q32.32) contributed by
     /// specialists, omitting sides with zero adjustment.
     pub(crate) travel_time_rates: BTreeMap<u32, i64>,
-    /// Each side's tower strengthen levels, in the order the side's towers
-    /// stand in the map; a side that strengthened none has none.
-    pub(crate) tower_levels: BTreeMap<u32, Vec<u8>>,
-    /// Map ID for this round, defaulting to the catalog's default map when omitted.
+    /// Non-zero map tower strengthen levels keyed by unique structure instance ID.
+    pub(crate) structure_levels: BTreeMap<String, u8>,
+    /// Physical map slug for this round (empty only in legacy test helpers that resolve from `map_id`).
+    pub(crate) map: String,
+    /// Map slot slug -> combat team ID (`0 = blue`, `1 = red`).
+    pub(crate) slot_teams: BTreeMap<String, u32>,
+    /// Legacy map ID for recording/scenario metadata until Phase 05.
     pub(crate) map_id: i32,
     /// Per-formation bound reactive damage-pipeline rules keyed by
     /// `(team, formation_index)` (populated only for formations with rules).
@@ -216,7 +219,9 @@ impl CompiledLayout {
             legacy: BTreeSet::new(),
             delivered: BTreeSet::new(),
             travel_time_rates: BTreeMap::new(),
-            tower_levels: BTreeMap::new(),
+            structure_levels: BTreeMap::new(),
+            map: String::new(),
+            slot_teams: BTreeMap::new(),
             map_id,
             damage_rules: BTreeMap::new(),
             squad_links: BTreeMap::new(),
@@ -404,6 +409,10 @@ fn compile_plan_with_units(
     units: &UnitConfigs,
     catalog: &crate::SimulationCatalog,
 ) -> Result<(Option<i32>, CompiledLayout)> {
+    let map_1v1 = catalog
+        .document
+        .resolve_1v1_map(plan.map_id)
+        .map_err(Error::new)?;
     let sides = [("blue", 0_u32, &plan.blue), ("red", 1_u32, &plan.red)];
     let mut refused = Refusals::default();
     let mut placements = Vec::new();
@@ -416,7 +425,7 @@ fn compile_plan_with_units(
     let mut standing_oil = Vec::new();
     let mut battle_skills = Vec::new();
     let mut travel_time_rates = BTreeMap::new();
-    let mut tower_levels = BTreeMap::new();
+    let mut structure_levels = BTreeMap::new();
     let mut damage_rules = BTreeMap::new();
     let mut squad_links = BTreeMap::new();
     let mut unit_interceptors = BTreeMap::new();
@@ -462,6 +471,7 @@ fn compile_plan_with_units(
                 units,
                 side,
                 catalog,
+                &map_1v1,
                 &mut refused,
             ) {
                 let placement_index = placements.len();
@@ -584,8 +594,15 @@ fn compile_plan_with_units(
             }
         }
 
-        if let Some(levels) = refused.hold(tower_strengthen_levels(side)) {
-            tower_levels.insert(team, levels);
+        // Level conversion happens per structure instance ID below.
+    }
+
+    for (instance_id, &level) in &plan.structure_levels {
+        if let Some(lv) = refused.hold(
+            u8::try_from(level)
+                .map_err(|_| Error::new(format!("a tower strengthen level of {level}"))),
+        ) {
+            structure_levels.insert(instance_id.clone(), lv);
         }
     }
 
@@ -643,7 +660,9 @@ fn compile_plan_with_units(
             legacy: formations_of(&side_plans, mechcore_document::UnitSource::Legacy),
             delivered: formations_of(&side_plans, mechcore_document::UnitSource::Delivered),
             travel_time_rates,
-            tower_levels,
+            structure_levels,
+            map: map_1v1.map_slug.clone(),
+            slot_teams: map_1v1.slot_teams(),
             map_id: plan
                 .map_id
                 .unwrap_or_else(|| catalog.document.default_map_id()),
@@ -732,16 +751,6 @@ fn refuse_deferred_side_features(
                 .map_err(|error| error.context(format!("side {side_name}"))),
         );
     }
-}
-
-fn tower_strengthen_levels(side: &SidePlan) -> Result<Vec<u8>> {
-    side.tower_strengthen_levels
-        .iter()
-        .map(|level| {
-            u8::try_from(*level)
-                .map_err(|_| Error::new(format!("a tower strengthen level of {level}")))
-        })
-        .collect()
 }
 
 struct CompiledFormation {
@@ -1066,18 +1075,18 @@ fn compile_movement_event_productions(
 }
 
 fn build_formation_placement(
-    document: &mechcore_document::CompiledCatalog,
+    map: &mechcore_document::territory::Standard1v1Map,
     team: u32,
     formation_index: i32,
     formation: &mechcore_document::Placement,
     level: i64,
     draft: &mut UnitLoadoutDraft,
 ) -> Placement {
-    let (world_x, world_z, rotation) = world_placement(document, formation.position, team);
+    let (world_x, world_z, rotation) = world_placement(map, formation.position, team);
     let record_origin = (formation.record_position.is_some() || formation.record_rotated.is_some())
         .then(|| {
             let (x, z, facing) = world_placement(
-                document,
+                map,
                 formation.record_position.unwrap_or(formation.position),
                 team,
             );
@@ -1147,6 +1156,7 @@ fn compile_formation(
     units: &UnitConfigs,
     side: &SidePlan,
     catalog: &crate::SimulationCatalog,
+    map: &mechcore_document::territory::Standard1v1Map,
     refused: &mut Refusals,
 ) -> Option<CompiledFormation> {
     if !matches!(formation.native, NativeFormation::Unit(_)) {
@@ -1233,14 +1243,8 @@ fn compile_formation(
         &draft.behaviors,
         refused,
     )?;
-    let placement = build_formation_placement(
-        &catalog.document,
-        team,
-        formation_index,
-        formation,
-        level,
-        &mut draft,
-    );
+    let placement =
+        build_formation_placement(map, team, formation_index, formation, level, &mut draft);
     Some(build_compiled_formation(
         placement,
         draft,
@@ -1817,7 +1821,7 @@ fn compile_taken_loadouts(
 /// Converts a side-local placement coordinate to world space (red mirrored
 /// about the centre) and computes initial facing in millidegrees.
 fn world_placement(
-    document: &mechcore_document::CompiledCatalog,
+    map: &mechcore_document::territory::Standard1v1Map,
     position: mechcore_document::Position,
     team: u32,
 ) -> (i64, i64, i64) {
@@ -1831,19 +1835,19 @@ fn world_placement(
     (
         world_x,
         world_z,
-        formation_rotation(document, position, team, world_x),
+        formation_rotation(map, position, team, world_x),
     )
 }
 
 /// A formation faces the enemy from its side's half, and the middle from a
 /// flank: the world's left flank faces +x and its right flank -x.
 fn formation_rotation(
-    document: &mechcore_document::CompiledCatalog,
+    map: &mechcore_document::territory::Standard1v1Map,
     position: mechcore_document::Position,
     team: u32,
     world_x: i64,
 ) -> i64 {
-    match document.region_of(position) {
+    match map.region_of(team != 0, position) {
         mechcore_document::Region::Main if team == 0 => 0,
         mechcore_document::Region::Main => 180_000,
         _ if world_x < 0 => 90_000,

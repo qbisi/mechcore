@@ -89,6 +89,7 @@ pub fn match_from_grbr(grbr: &[u8]) -> Result<Match, String> {
 
     let catalog = crate::CompiledCatalog::active()?;
     let economy = &catalog.economy;
+    let map = catalog.resolve_1v1_map(Some(record.info.map_id))?;
     let has_opening = match_rounds[1] == 1
         && [&blue, &red]
             .iter()
@@ -118,7 +119,15 @@ pub fn match_from_grbr(grbr: &[u8]) -> Result<Match, String> {
                 })
             })
             .transpose()?;
-        turns.push(turn(grbr, economy, [&blue, &red], position, round, offers)?);
+        turns.push(turn(
+            grbr,
+            economy,
+            &map,
+            [&blue, &red],
+            position,
+            round,
+            offers,
+        )?);
     }
 
     // The four combinations each side was dealt are recorded nowhere, and are
@@ -273,6 +282,7 @@ fn readable(record: &record::BattleRecord) -> Result<(), String> {
 fn turn(
     grbr: &[u8],
     economy: &Economy,
+    map: &crate::territory::Standard1v1Map,
     [blue, red]: [&record::PlayerRecord; 2],
     position: usize,
     round: i32,
@@ -292,6 +302,7 @@ fn turn(
     let taken = |player: &record::PlayerRecord, seat, opened, equipment| {
         actions(
             economy,
+            map,
             &player.rounds.entries[position],
             seat,
             opened,
@@ -813,11 +824,7 @@ fn snapshot_panel(
 /// replaces a chain's first stage with its successor.
 fn active_blueprints(economy: &Economy, data: &PlayerData) -> Vec<i32> {
     let mut blueprints = data.blueprints.values.clone();
-    blueprints.retain(|id| {
-        !economy
-            .blueprint_successor(*id)
-            .is_some_and(|next| data.blueprints.values.contains(&next))
-    });
+    blueprints.retain(|id| !economy.blueprint_has_held_successor(*id, &data.blueprints.values));
     blueprints.sort_unstable();
     blueprints
 }
@@ -1421,6 +1428,7 @@ enum Recorded {
 /// changing order-sensitive initialization.
 fn actions(
     economy: &Economy,
+    map: &crate::territory::Standard1v1Map,
     round: &PlayerRoundRecord,
     seat: Seat,
     opened: &SideState,
@@ -1431,12 +1439,14 @@ fn actions(
     let step =
         |position: &SideState, action: &Action, at: usize, equipment: &mut EquipmentTable| {
             let mut grants = Vec::new();
-            let next = crate::transition::step_with_grants(
+            let next = crate::transition::step_with_grants_on_map(
                 economy,
+                map,
+                red,
                 position,
                 action,
                 offers,
-                &mut crate::landing::placement(red),
+                &mut crate::landing::placement_on_map(map.clone(), red),
                 &mut |items| grants.extend_from_slice(items),
             )
             .map_err(|reason| {
@@ -1494,7 +1504,7 @@ fn actions(
         });
     }
     let mut normalized = crate::normalize::deployment_with_history(
-        economy, opened, &position, offers, red, &history,
+        economy, map, opened, &position, offers, red, &history,
     )
     .map_err(|error| format!("{} {error}", seat.name()))?;
     if conceded {
@@ -2030,8 +2040,12 @@ mod tests {
             ),
         ] {
             let round = quick_xml::de::from_str(&snapshot_round(false, recorded)).unwrap();
+            let map = crate::CompiledCatalog::test_mechabellum()
+                .resolve_1v1_map(None)
+                .unwrap();
             let found = super::actions(
                 &crate::CompiledCatalog::test_mechabellum().economy,
+                &map,
                 &round,
                 super::Seat::Blue,
                 &crate::r#match::SideState::default(),
@@ -2104,8 +2118,19 @@ mod tests {
             equipments: vec![13_030_001, 13_030_002, 13_030_009],
             ..Default::default()
         };
-        let actions =
-            super::actions(economy, &round, super::Seat::Blue, &opened, table, None).unwrap();
+        let map = crate::CompiledCatalog::test_mechabellum()
+            .resolve_1v1_map(None)
+            .unwrap();
+        let actions = super::actions(
+            economy,
+            &map,
+            &round,
+            super::Seat::Blue,
+            &opened,
+            table,
+            None,
+        )
+        .unwrap();
         assert_eq!(
             actions,
             [Action::UseEquipment {
@@ -2160,8 +2185,12 @@ mod tests {
                 equipments: vec![13_030_002],
                 ..Default::default()
             };
+            let map = crate::CompiledCatalog::test_mechabellum()
+                .resolve_1v1_map(None)
+                .unwrap();
             let actions = super::actions(
                 economy,
+                &map,
                 &round,
                 super::Seat::Blue,
                 &opened,
@@ -2220,8 +2249,12 @@ mod tests {
         let (opened, table) =
             super::side_state(grbr.as_bytes(), economy, &parsed, 0, super::Seat::Blue).unwrap();
         let granted = table.get(4).unwrap();
+        let map = crate::CompiledCatalog::test_mechabellum()
+            .resolve_1v1_map(None)
+            .unwrap();
         let actions = super::actions(
             economy,
+            &map,
             &parsed.rounds.entries[0],
             super::Seat::Blue,
             &opened,
@@ -2296,8 +2329,12 @@ mod tests {
             units,
             ..Default::default()
         };
+        let map = crate::CompiledCatalog::test_mechabellum()
+            .resolve_1v1_map(None)
+            .unwrap();
         let actions = super::actions(
             economy,
+            &map,
             &round,
             super::Seat::Blue,
             &opened,

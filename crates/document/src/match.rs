@@ -320,22 +320,38 @@ impl State {
     }
 
     pub(crate) fn check_towers(&self, require_present: bool) -> Result<(), String> {
-        for (name, side) in [("blue", &self.blue), ("red", &self.red)] {
+        self.check_towers_for_map(None, require_present)
+    }
+
+    pub(crate) fn check_towers_for_map(
+        &self,
+        map_id: Option<i32>,
+        require_present: bool,
+    ) -> Result<(), String> {
+        let bound_map =
+            crate::CompiledCatalog::try_with_current(|c| c.resolve_1v1_map(map_id)).ok();
+        for (name, red, side) in [("blue", false, &self.blue), ("red", true, &self.red)] {
             if !require_present && side.tower_strengthen_levels.is_empty() {
                 continue;
             }
-            if side.tower_strengthen_levels.len() != crate::layout::TOWER_COUNT {
+            let expected_len = bound_map
+                .as_ref()
+                .map_or(crate::layout::TOWER_COUNT, |m| m.doc_structures(red).len());
+            if side.tower_strengthen_levels.len() != expected_len {
                 return Err(format!(
-                    "{name} tower_strengthen_levels must hold {} levels, not {}",
-                    crate::layout::TOWER_COUNT,
+                    "{name} tower_strengthen_levels must hold {expected_len} levels, not {}",
                     side.tower_strengthen_levels.len()
                 ));
             }
             for (index, &level) in side.tower_strengthen_levels.iter().enumerate() {
-                if !(0..=crate::layout::MAX_TOWER_STRENGTHEN_LEVEL).contains(&level) {
+                let max_level = bound_map
+                    .as_ref()
+                    .map_or(crate::layout::MAX_TOWER_STRENGTHEN_LEVEL, |m| {
+                        m.doc_structures(red)[index].max_level
+                    });
+                if !(0..=max_level).contains(&level) {
                     return Err(format!(
-                        "{name} tower_strengthen_levels[{index}] must be 0..={}",
-                        crate::layout::MAX_TOWER_STRENGTHEN_LEVEL
+                        "{name} tower_strengthen_levels[{index}] must be 0..={max_level}"
                     ));
                 }
             }
@@ -657,6 +673,22 @@ impl SideState {
         }
         if let Some(index) = spent.iter().find(|index| !indices.contains(index)) {
             return Err(format!("recovery of formation {index} has no tombstone"));
+        }
+        for (index, &bp) in self.blueprints.iter().enumerate() {
+            if self.blueprints[..index].contains(&bp) {
+                return Err(format!("blueprints contains duplicate ID {bp}"));
+            }
+        }
+        let holds_superseded = crate::CompiledCatalog::try_with_current(|catalog| {
+            Ok(self.blueprints.iter().any(|&bp| {
+                catalog
+                    .economy
+                    .blueprint_has_held_successor(bp, &self.blueprints)
+            }))
+        })
+        .unwrap_or(false);
+        if holds_superseded {
+            return Err("blueprints holds a superseded upgrade alongside its successor".into());
         }
         Ok(())
     }

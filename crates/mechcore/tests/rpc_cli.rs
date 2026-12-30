@@ -1207,6 +1207,51 @@ fn rpc_rules_rejects_invalid_params_and_legacy_catalog_method() {
     assert_eq!(by_id(9)["error"]["code"], -32601);
 }
 
+fn assert_exported_rules_entities(cat: &Value) {
+    assert!(cat.get("templates").is_none());
+    for retired in [
+        "tower_slots",
+        "territories",
+        "towers",
+        "tower_levels",
+        "tower_destroyed_buff",
+    ] {
+        assert!(cat["world"].get(retired).is_none());
+    }
+    assert!(cat.get("facility_actions").is_none() && cat.get("facility_upgrades").is_none());
+    let tb = &cat["maps"]["training_base"];
+    assert_eq!(
+        (
+            tb["structures"].as_object().unwrap().len(),
+            tb["slots"].as_object().unwrap().len(),
+            cat["structures"]["energy_tower"]["levels"]
+                .as_array()
+                .unwrap()
+                .len(),
+            cat["structures"]["energy_tower"]["actions"]
+                .as_object()
+                .unwrap()
+                .len(),
+            cat["structures"]["research_center"]["upgrades"]
+                .as_object()
+                .unwrap()
+                .len(),
+        ),
+        (4, 2, 5, 5, 7)
+    );
+    assert_eq!(
+        cat["structures"]["defensive_wall"]["footprint"],
+        json!({"width": 60, "depth": 10})
+    );
+    assert_eq!(
+        cat["contraptions"]["interceptor"]["footprint"],
+        json!({"width": 30, "depth": 30})
+    );
+    assert_eq!(cat["specialists"].as_object().unwrap().len(), 105);
+    assert_eq!(cat["equipments"].as_object().unwrap().len(), 28);
+    assert_eq!(cat["tactics"].as_object().unwrap().len(), 25);
+}
+
 #[test]
 fn rpc_rules_export_and_param_validation() {
     let omit_params = json!({"jsonrpc": "2.0", "id": 1, "method": "rules"});
@@ -1255,20 +1300,7 @@ fn rpc_rules_export_and_param_validation() {
         cat1["structures"]["energy_tower"]["footprint"],
         json!({"width": 20, "depth": 20})
     );
-    assert_eq!(cat1["world"]["tower_slots"].as_array().unwrap().len(), 2);
-    assert_eq!(
-        cat1["structures"]["defensive_wall"]["footprint"],
-        json!({"width": 60, "depth": 10})
-    );
-    assert_eq!(
-        cat1["contraptions"]["interceptor"]["footprint"],
-        json!({"width": 30, "depth": 30})
-    );
-    assert_eq!(cat1["specialists"].as_object().unwrap().len(), 105);
-    assert_eq!(cat1["facility_upgrades"].as_object().unwrap().len(), 7);
-    assert_eq!(cat1["equipments"].as_object().unwrap().len(), 28);
-    assert_eq!(cat1["facility_actions"].as_object().unwrap().len(), 5);
-    assert_eq!(cat1["tactics"].as_object().unwrap().len(), 25);
+    assert_exported_rules_entities(cat1);
     let mode = &cat1["modes"]["standard_1v1"];
     assert_eq!(mode["opening"]["starters"].as_object().unwrap().len(), 29);
     let unit_cards = mode["reinforcements"]["unit_cards"].as_array().unwrap();

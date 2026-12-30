@@ -51,6 +51,8 @@ pub struct StarterSpec {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScenarioDefaultsSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slots: Option<[String; 2]>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub structure_groups: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -64,7 +66,8 @@ pub struct ScenarioDefaultsSpec {
 impl ScenarioDefaultsSpec {
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.structure_groups.is_empty()
+        self.slots.is_none()
+            && self.structure_groups.is_empty()
             && self.centers.is_none()
             && self.core_hp.is_empty()
             && self.max_round.is_none()
@@ -75,6 +78,8 @@ impl ScenarioDefaultsSpec {
 #[serde(deny_unknown_fields)]
 pub struct ScenarioSpec {
     pub map: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slots: Option<[String; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structure_groups: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
