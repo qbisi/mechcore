@@ -402,6 +402,16 @@ impl PackRules {
             if unit.max_level == 0 {
                 return Err(format!("unit {slug:?} max_level must be >= 1"));
             }
+            if unit.experience.upgrade_exp.is_empty() {
+                return Err(format!(
+                    "unit {slug:?} experience.upgrade_exp must not be empty"
+                ));
+            }
+            if unit.experience.loot_exp.is_empty() {
+                return Err(format!(
+                    "unit {slug:?} experience.loot_exp must not be empty"
+                ));
+            }
             if unit.formation.members == 0 {
                 return Err(format!("unit {slug:?} formation.members must be > 0"));
             }
