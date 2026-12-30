@@ -1,30 +1,23 @@
-//! Multi-input timeline session preparation and round computation.
+//! Single-round `Layout`-driven timeline session preparation and execution.
 //!
-//! Turns any playable document (`layout`, `fight`, `match`, or external replay)
-//! into a [`PreparedSession`] of [`RoundSpec`]s, then simulates each round's
-//! [`Timeline`] on demand (with `S(0)` opening deployment diffs, rosters,
-//! arsenals, tower cards, survivor score sources, and MCFR skill
-//! resolutions) without any HTML, web asset, or `.mcfr` archive dependencies.
+//! Projects playable documents (`layout`, `fight`, `match`, or external replay)
+//! into per-round [`Layout`] [`RoundSpec`]s and runs each round directly
+//! through `mechcore_simulation::simulate_annotated_into_pipelined` into
+//! [`TimelineBuilder`], producing pure `S(0)`-based v3 [`Timeline`]s.
 
 use std::{
-    collections::BTreeMap,
     path::Path,
     sync::{Arc, atomic::AtomicBool},
 };
 
-use mechcore_document::{CompiledCatalog, Layout};
-use mechcore_mcfr::Recording;
+use mechcore_document::Layout;
 use mechcore_simulation::SimulationCatalog;
 
 use crate::{
     document::DocumentKind,
     error::{Error, Result},
     simulate::{Parallelism, SimulationOptions},
-    state::StateContext,
-    timeline::{
-        Arsenal, MARGIN, RosterEntry, Timeline, TimelineBuilder, arsenal, opening_from_match,
-        tower_cards_with_opening, unit_roster_with,
-    },
+    timeline::{Timeline, TimelineBuilder},
 };
 
 /// A prepared playback session covering one or more playable rounds.
@@ -41,48 +34,11 @@ pub struct RoundSpec {
     pub round: i32,
     /// Stable content-addressed cache key (`blake3` hex).
     pub key: String,
-    source: RoundSource,
-}
-
-impl RoundSpec {
-    /// Pre-computed per-side rosters when this round originates from a `match`.
-    #[must_use]
-    pub fn match_rosters(&self) -> Option<&[Vec<RosterEntry>; 2]> {
-        match &self.source {
-            RoundSource::MatchRound(data) => Some(&data.rosters),
-            RoundSource::Layout { .. } => None,
-        }
-    }
-
-    /// Pre-computed per-side arsenals when this round originates from a `match`.
-    #[must_use]
-    pub fn match_arsenals(&self) -> Option<&[Arsenal; 2]> {
-        match &self.source {
-            RoundSource::MatchRound(data) => Some(&data.arsenals),
-            RoundSource::Layout { .. } => None,
-        }
-    }
-}
-
-struct MatchRoundData {
     simulation: Arc<SimulationCatalog>,
-    stated: Arc<mechcore_document::opening::Stated>,
-    turn_index: usize,
-    deployment_layout: Layout,
-    sides: [mechcore_document::r#match::SideState; 2],
-    rosters: [Vec<RosterEntry>; 2],
-    arsenals: [Arsenal; 2],
-}
-
-enum RoundSource {
-    Layout {
-        simulation: Arc<SimulationCatalog>,
-        layout: Box<Layout>,
-        seed: Option<i32>,
-        allow_generated_seed: bool,
-        layout_core_one: bool,
-    },
-    MatchRound(Box<MatchRoundData>),
+    layout: Box<Layout>,
+    seed: Option<i32>,
+    seed_source_override: Option<&'static str>,
+    allow_generated_seed: bool,
 }
 
 /// A computed round timeline with provenance metadata and non-fatal warnings.
@@ -92,22 +48,6 @@ pub struct ComputedRound {
     pub seed_source: Option<&'static str>,
     pub timeline: Timeline,
     pub warnings: Vec<String>,
-}
-
-fn single_round_session(
-    title: String,
-    producer: &'static str,
-    round: i32,
-    key: String,
-    source: RoundSource,
-) -> PreparedSession {
-    PreparedSession {
-        title,
-        producer,
-        single_round: true,
-        specs: vec![RoundSpec { round, key, source }],
-        warnings: Vec::new(),
-    }
 }
 
 /// Prepares a [`PreparedSession`] against an explicit [`SimulationCatalog`].
@@ -156,12 +96,12 @@ pub(crate) fn prepare_session_with(
                     .stated_match(bytes)
                     .map_err(Error::refused)?
                     .ok_or_else(|| Error::refused("the document holds no match"))?;
-                prepare_match_session(simulation, title, &file_hash, stated, round_filter, true)
+                prepare_match_session(simulation, title, &file_hash, &stated, round_filter, true)
             } else {
                 let stated = catalog
                     .adapt_match_all_rounds(bytes)
                     .map_err(Error::refused)?;
-                prepare_match_session(simulation, title, &file_hash, stated, round_filter, false)
+                prepare_match_session(simulation, title, &file_hash, &stated, round_filter, false)
             }
         }
         DocumentKind::Grbr => {
@@ -195,19 +135,21 @@ fn prepare_layout_session(
             .map_err(Error::refused)?
     };
     let round = layout.round;
-    Ok(single_round_session(
+    Ok(PreparedSession {
         title,
-        "simulator",
-        round,
-        spec_key("layout", file_hash, 0, round, seed),
-        RoundSource::Layout {
+        producer: "simulator",
+        single_round: true,
+        specs: vec![RoundSpec {
+            round,
+            key: spec_key("layout", file_hash, 0, round, seed),
             simulation: Arc::clone(simulation),
             layout: Box::new(layout),
             seed,
+            seed_source_override: None,
             allow_generated_seed: true,
-            layout_core_one: true,
-        },
-    ))
+        }],
+        warnings: Vec::new(),
+    })
 }
 
 fn prepare_fight_session(
@@ -227,19 +169,21 @@ fn prepare_fight_session(
             .map_err(Error::refused)?
     };
     let round = layout.round;
-    Ok(single_round_session(
+    Ok(PreparedSession {
         title,
-        "simulator",
-        round,
-        spec_key("fight", file_hash, 0, round, None),
-        RoundSource::Layout {
+        producer: "simulator",
+        single_round: true,
+        specs: vec![RoundSpec {
+            round,
+            key: spec_key("fight", file_hash, 0, round, None),
             simulation: Arc::clone(simulation),
             layout: Box::new(layout),
             seed: None,
+            seed_source_override: None,
             allow_generated_seed: false,
-            layout_core_one: true,
-        },
-    ))
+        }],
+        warnings: Vec::new(),
+    })
 }
 
 #[cfg(feature = "convert")]
@@ -250,6 +194,8 @@ fn prepare_replay_session(
     bytes: &[u8],
     round_filter: Option<i32>,
 ) -> Result<PreparedSession> {
+    use mechcore_document::CompiledCatalog;
+
     let catalog = &simulation.document;
     let selected = CompiledCatalog::scope(catalog, || {
         mechcore_document::record::select_round(bytes, round_filter)
@@ -268,13 +214,11 @@ fn prepare_replay_session(
             specs: vec![RoundSpec {
                 round,
                 key: spec_key("replay-layout", file_hash, 0, round, None),
-                source: RoundSource::Layout {
-                    simulation: Arc::clone(simulation),
-                    layout: Box::new(layout),
-                    seed: None,
-                    allow_generated_seed: false,
-                    layout_core_one: true,
-                },
+                simulation: Arc::clone(simulation),
+                layout: Box::new(layout),
+                seed: None,
+                seed_source_override: None,
+                allow_generated_seed: false,
             }],
             warnings: Vec::new(),
         });
@@ -287,7 +231,7 @@ fn prepare_replay_session(
         simulation,
         title,
         file_hash,
-        converted.stated,
+        &converted.stated,
         round_filter,
         true,
     )
@@ -310,10 +254,12 @@ fn prepare_match_session(
     simulation: &Arc<SimulationCatalog>,
     title: String,
     file_hash: &str,
-    stated: mechcore_document::opening::Stated,
+    stated: &mechcore_document::opening::Stated,
     round_filter: Option<i32>,
     verify_deal: bool,
 ) -> Result<PreparedSession> {
+    use mechcore_document::CompiledCatalog;
+
     let catalog = &simulation.document;
     catalog
         .require_build(Some(&stated.build))
@@ -321,17 +267,15 @@ fn prepare_match_session(
     let economy = &catalog.economy;
     if verify_deal {
         CompiledCatalog::scope(catalog, || {
-            mechcore_document::opening::verify(economy, &stated).and_then(|opening| {
-                mechcore_document::reinforcement::verify(economy, &stated, &opening)
+            mechcore_document::opening::verify(economy, stated).and_then(|opening| {
+                mechcore_document::reinforcement::verify(economy, stated, &opening)
             })
         })
         .map_err(Error::refused)?;
     }
 
-    let stated = Arc::new(stated);
     let mut specs = Vec::new();
     let mut warnings = Vec::new();
-    let mut research_history = [BTreeMap::new(), BTreeMap::new()];
     let mut matched_unplayable_round = false;
 
     for (turn_index, turn) in stated.turns.iter().enumerate() {
@@ -361,13 +305,6 @@ fn prepare_match_session(
         })
         .map_err(Error::refused)?;
         warnings.extend(deployment.warnings.iter().cloned());
-        let (rosters, sides, arsenals) = CompiledCatalog::scope(catalog, || {
-            let rosters =
-                match_rosters(catalog, &deployment, turn, &stated, &mut research_history)?;
-            let sides = [deployment.state.blue.clone(), deployment.state.red.clone()];
-            let arsenals = [arsenal(catalog, &sides[0]), arsenal(catalog, &sides[1])];
-            Ok::<_, Error>((rosters, sides, arsenals))
-        })?;
 
         if round_filter.is_some_and(|target| target != turn.round) {
             continue;
@@ -375,15 +312,11 @@ fn prepare_match_session(
         specs.push(RoundSpec {
             round: turn.round,
             key: spec_key("match", file_hash, turn_index, turn.round, None),
-            source: RoundSource::MatchRound(Box::new(MatchRoundData {
-                simulation: Arc::clone(simulation),
-                stated: Arc::clone(&stated),
-                turn_index,
-                deployment_layout: deployment.layout,
-                sides,
-                rosters,
-                arsenals,
-            })),
+            simulation: Arc::clone(simulation),
+            layout: Box::new(deployment.layout),
+            seed: Some(stated.seed),
+            seed_source_override: Some("match"),
+            allow_generated_seed: false,
         });
     }
 
@@ -429,9 +362,9 @@ fn spec_key(
 ///
 /// # Errors
 ///
-/// Returns [`crate::error::ErrorKind::Refused`] if reading or simulating the
-/// round is refused by rules or unmodeled mechanics, or
-/// [`crate::error::ErrorKind::Failed`] on internal errors.
+/// Returns [`crate::error::ErrorKind::Refused`] if simulating the round is
+/// refused by rules or unmodeled mechanics, or [`crate::error::ErrorKind::Failed`]
+/// on internal errors.
 pub fn compute_round(spec: &RoundSpec) -> Result<ComputedRound> {
     let never_cancel = AtomicBool::new(false);
     compute_round_cancellable(spec, &never_cancel)
@@ -443,28 +376,22 @@ pub fn compute_round(spec: &RoundSpec) -> Result<ComputedRound> {
 /// # Errors
 ///
 /// Returns [`crate::error::ErrorKind::Cancelled`] if `cancel` is triggered,
-/// [`crate::error::ErrorKind::Refused`] if reading or simulating the round is
-/// refused by rules or unmodeled mechanics, or
-/// [`crate::error::ErrorKind::Failed`] on internal errors.
+/// [`crate::error::ErrorKind::Refused`] if simulating the round is refused by
+/// rules or unmodeled mechanics, or [`crate::error::ErrorKind::Failed`] on
+/// internal errors.
 pub fn compute_round_cancellable(spec: &RoundSpec, cancel: &AtomicBool) -> Result<ComputedRound> {
-    match &spec.source {
-        RoundSource::Layout {
-            simulation,
-            layout,
-            seed,
-            allow_generated_seed,
-            layout_core_one,
-        } => compute_layout_round(
-            simulation,
-            layout,
-            *seed,
-            *allow_generated_seed,
-            *layout_core_one,
-            Parallelism::Serial,
-            cancel,
-        ),
-        RoundSource::MatchRound(data) => compute_match_round(data, cancel),
+    let mut options = SimulationOptions::default()
+        .with_seed(spec.seed)
+        .with_parallelism(Parallelism::Serial)
+        .with_cancel(cancel);
+    if spec.allow_generated_seed {
+        options = options.allow_generated_seed();
     }
+    let mut computed = simulate_timeline(&spec.simulation, &spec.layout, &options)?;
+    if let Some(source) = spec.seed_source_override {
+        computed.seed_source = Some(source);
+    }
+    Ok(computed)
 }
 
 fn simulate_timeline(
@@ -475,9 +402,10 @@ fn simulate_timeline(
     let mut warnings = Vec::new();
     let builder = TimelineBuilder::new(&simulation.document, layout.clone().normalized())
         .with_warnings(&mut warnings);
-    let streamed =
-        mechcore_simulation::simulate_into_pipelined(simulation, layout, options, builder)
-            .map_err(|error| Error::from_simulation(&error))?;
+    let streamed = mechcore_simulation::simulate_annotated_into_pipelined(
+        simulation, layout, options, builder,
+    )
+    .map_err(|error| Error::from_simulation(&error))?;
     let timeline = streamed
         .output
         .ok_or_else(|| Error::failed("timeline builder stopped simulation early"))?;
@@ -488,121 +416,6 @@ fn simulate_timeline(
         timeline,
         warnings,
     })
-}
-
-fn compute_layout_round(
-    simulation: &SimulationCatalog,
-    layout: &Layout,
-    seed: Option<i32>,
-    allow_generated_seed: bool,
-    layout_core_one: bool,
-    parallelism: Parallelism,
-    cancel: &AtomicBool,
-) -> Result<ComputedRound> {
-    let mut options = SimulationOptions::default()
-        .with_seed(seed)
-        .with_parallelism(parallelism)
-        .with_cancel(cancel);
-    if allow_generated_seed {
-        options = options.allow_generated_seed();
-    }
-    let mut computed = simulate_timeline(simulation, layout, &options)?;
-    if layout_core_one {
-        for core in &mut computed.timeline.cores {
-            core.begin = Some(1);
-        }
-    }
-    Ok(computed)
-}
-
-struct EnrichedRoundInput<'a> {
-    round: i32,
-    layout: &'a Layout,
-    opening_sides: [&'a mechcore_document::r#match::SideState; 2],
-    deployed_sides: [&'a mechcore_document::r#match::SideState; 2],
-    actions: &'a mechcore_document::r#match::TurnActions,
-    offers: Option<&'a mechcore_document::r#match::Offers>,
-    rosters: [Vec<RosterEntry>; 2],
-    arsenals: [Arsenal; 2],
-}
-
-fn simulate_enriched_round(
-    simulation: &SimulationCatalog,
-    input: EnrichedRoundInput<'_>,
-    options: &SimulationOptions<'_>,
-) -> Result<ComputedRound> {
-    let catalog = &simulation.document;
-    let mut computed = simulate_timeline(simulation, input.layout, options)?;
-    let timeline = &mut computed.timeline;
-    let formation_ids: BTreeMap<(u32, i32), u64> = timeline
-        .formations
-        .iter()
-        .map(|f| ((f.team, f.placement_index), f.formation_id))
-        .collect();
-    timeline.opening = CompiledCatalog::scope(catalog, || {
-        opening_from_match(
-            catalog,
-            input.opening_sides,
-            input.actions,
-            input.offers,
-            &formation_ids,
-        )
-    })
-    .map_err(|error| {
-        Error::failed(format!(
-            "cannot project round {}'s opening state: {error}",
-            input.round
-        ))
-    })?;
-    let (open_x, open_z) = timeline.opening.reach();
-    timeline.field.half_width = timeline.field.half_width.max(open_x + MARGIN);
-    timeline.field.half_depth = timeline.field.half_depth.max(open_z + MARGIN);
-    timeline.rosters = input.rosters;
-    timeline.arsenals = input.arsenals;
-    for seat in 0..2 {
-        let open_side = input.opening_sides[seat];
-        let deployed_side = input.deployed_sides[seat];
-        let core = &mut timeline.cores[seat];
-        core.tower_cards = tower_cards_with_opening(
-            catalog,
-            &deployed_side.energy_tower_skills,
-            &deployed_side.blueprints,
-            Some(&open_side.energy_tower_skills),
-            Some(&open_side.blueprints),
-        );
-        core.begin = Some(open_side.reactor_core);
-        core.supply = deployed_side.supply;
-    }
-    Ok(computed)
-}
-
-fn compute_match_round(data: &MatchRoundData, cancel: &AtomicBool) -> Result<ComputedRound> {
-    let catalog = &data.simulation.document;
-    let stated = &data.stated;
-    let turn = &stated.turns[data.turn_index];
-    catalog
-        .require_build(Some(&stated.build))
-        .map_err(Error::refused)?;
-    let options = SimulationOptions::default()
-        .with_parallelism(Parallelism::Serial)
-        .with_cancel(cancel);
-    let mut computed = simulate_enriched_round(
-        &data.simulation,
-        EnrichedRoundInput {
-            round: turn.round,
-            layout: &data.deployment_layout,
-            opening_sides: [&turn.state.blue, &turn.state.red],
-            deployed_sides: [&data.sides[0], &data.sides[1]],
-            actions: &turn.actions,
-            offers: turn.state.reinforce_offers.as_ref(),
-            rosters: data.rosters.clone(),
-            arsenals: data.arsenals.clone(),
-        },
-        &options,
-    )?;
-    computed.seed = Some(stated.seed);
-    computed.seed_source = Some("match");
-    Ok(computed)
 }
 
 /// Computes a single-round [`Timeline`] directly from a standalone [`Layout`].
@@ -622,342 +435,10 @@ pub(crate) fn timeline_from_layout_with(
         .document
         .require_build(Some(&layout.game_build))
         .map_err(Error::refused)?;
-    compute_layout_round(simulation, layout, seed, true, true, parallelism, cancel)
-}
-
-/// Computes a single-round [`Timeline`] directly from a round-opening
-/// [`StateContext`], validated [`TurnActions`], closing deployed side states,
-/// and projected combat [`Layout`].
-///
-/// # Errors
-///
-/// Propagates cancellation, build mismatch, simulation refusal, or opening
-/// projection errors.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn timeline_from_state_with(
-    simulation: &SimulationCatalog,
-    ctx: &StateContext,
-    actions: &mechcore_document::r#match::TurnActions,
-    deployed_sides: [&mechcore_document::r#match::SideState; 2],
-    layout: &Layout,
-    seed: i32,
-    seed_source: &'static str,
-    parallelism: Parallelism,
-    cancel: &AtomicBool,
-) -> Result<ComputedRound> {
-    let catalog = &simulation.document;
-    catalog
-        .require_build(Some(&layout.game_build))
-        .map_err(Error::refused)?;
-    let opening_state = ctx.round_state();
-    let opening_sides = [&opening_state.blue, &opening_state.red];
-    let loadouts = match &ctx.state.body {
-        mechcore_document::standalone::StandaloneBody::Round(round) => [
-            round.tech_loadout[0].as_ref(),
-            round.tech_loadout[1].as_ref(),
-        ],
-        mechcore_document::standalone::StandaloneBody::Opening(_) => [None, None],
-    };
-    let mut research_history = [BTreeMap::new(), BTreeMap::new()];
-    let (rosters, arsenals) = CompiledCatalog::scope(catalog, || {
-        let rosters = side_rosters(
-            catalog,
-            [&layout.blue, &layout.red],
-            opening_sides,
-            deployed_sides,
-            actions,
-            ctx.offers(),
-            loadouts,
-            &mut research_history,
-        )?;
-        let arsenals = [
-            arsenal(catalog, deployed_sides[0]),
-            arsenal(catalog, deployed_sides[1]),
-        ];
-        Ok::<_, Error>((rosters, arsenals))
-    })?;
-
     let options = SimulationOptions::default()
-        .with_seed(Some(seed))
+        .with_seed(seed)
         .with_parallelism(parallelism)
-        .with_cancel(cancel);
-    let mut computed = simulate_enriched_round(
-        simulation,
-        EnrichedRoundInput {
-            round: ctx.round(),
-            layout,
-            opening_sides,
-            deployed_sides,
-            actions,
-            offers: ctx.offers(),
-            rosters,
-            arsenals,
-        },
-        &options,
-    )?;
-    computed.seed_source = Some(seed_source);
-    Ok(computed)
-}
-
-/// Builds an enriched [`Timeline`] from any [`Recording`] against an explicit
-/// [`CompiledCatalog`].
-///
-/// # Errors
-///
-/// Returns [`crate::error::ErrorKind::Refused`] on build mismatch or
-/// [`crate::error::ErrorKind::Failed`] when the recording cannot be read into a
-/// timeline.
-pub(crate) fn timeline_from_recording_with(
-    catalog: &CompiledCatalog,
-    recording: &dyn Recording,
-) -> Result<(Timeline, Vec<String>)> {
-    catalog
-        .require_build(Some(recording.game_build()))
-        .map_err(Error::refused)?;
-    let mut warnings = Vec::new();
-    let builder =
-        TimelineBuilder::new(catalog, recording.layout().clone()).with_warnings(&mut warnings);
-    let timeline = mechcore_mcfr::replay_recording_into(recording, builder)
-        .map_err(|error| Error::failed(format!("cannot read the fight: {error}")))?
-        .ok_or_else(|| Error::failed("timeline builder stopped replay early"))?;
-    Ok((timeline, warnings))
-}
-
-/// Computes per-side match rosters with opening formation deltas, investment
-/// totals, and historical technology purchase prices.
-///
-/// # Errors
-///
-/// Returns [`crate::error::ErrorKind::Refused`] when replaying deployment
-/// actions for historical prices fails.
-fn match_rosters(
-    catalog: &mechcore_document::CompiledCatalog,
-    deployment: &mechcore_document::project::Deployment,
-    turn: &mechcore_document::r#match::Turn,
-    stated: &mechcore_document::opening::Stated,
-    research_history: &mut [BTreeMap<i32, i32>; 2],
-) -> Result<[Vec<RosterEntry>; 2]> {
-    side_rosters(
-        catalog,
-        [&deployment.layout.blue, &deployment.layout.red],
-        [&turn.state.blue, &turn.state.red],
-        [&deployment.state.blue, &deployment.state.red],
-        &turn.actions,
-        turn.state.reinforce_offers.as_ref(),
-        [
-            Some(&stated.blue.tech_loadout),
-            Some(&stated.red.tech_loadout),
-        ],
-        research_history,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn side_rosters(
-    catalog: &mechcore_document::CompiledCatalog,
-    layouts: [&mechcore_document::layout::Side; 2],
-    opening_sides: [&mechcore_document::r#match::SideState; 2],
-    deployed_sides: [&mechcore_document::r#match::SideState; 2],
-    actions: &mechcore_document::r#match::TurnActions,
-    offers: Option<&mechcore_document::r#match::Offers>,
-    loadouts: [Option<&BTreeMap<i32, Vec<i32>>>; 2],
-    research_history: &mut [BTreeMap<i32, i32>; 2],
-) -> Result<[Vec<RosterEntry>; 2]> {
-    let economy = &catalog.economy;
-    let mut rosters = std::array::from_fn(|seat| {
-        unit_roster_with(
-            catalog,
-            layouts[seat],
-            &deployed_sides[seat].unlocked_units,
-            loadouts[seat],
-        )
-    });
-    for seat in 0..2 {
-        let (opening, side_actions) = if seat == 0 {
-            (opening_sides[0], &actions.blue)
-        } else {
-            (opening_sides[1], &actions.red)
-        };
-        remember_research_prices(
-            economy,
-            opening,
-            side_actions,
-            seat == 1,
-            offers,
-            &mut research_history[seat],
-        )
-        .map_err(Error::refused)?;
-        for row in &mut rosters[seat] {
-            row.investment_supply = unit_investment(
-                catalog,
-                deployed_sides[seat],
-                &row.kind,
-                &research_history[seat],
-            );
-            row.count_before = Some(
-                opening
-                    .active_units()
-                    .filter(|unit| unit.type_name == row.kind)
-                    .count(),
-            );
-            for tech in &mut row.techs {
-                let tech_id = catalog.ids.technology_id(&row.kind, &tech.key);
-                tech.activated_this_round =
-                    tech.active && tech_id.is_some_and(|id| !opening.techs.contains(&id));
-                tech.purchase_supply = tech_id.and_then(|id| {
-                    if tech.active {
-                        research_history[seat].get(&id).copied()
-                    } else {
-                        mechcore_document::transition::technology_price(
-                            economy,
-                            deployed_sides[seat],
-                            id,
-                        )
-                    }
-                });
-            }
-        }
-    }
-    Ok(rosters)
-}
-
-fn unit_investment(
-    catalog: &CompiledCatalog,
-    state: &mechcore_document::r#match::SideState,
-    kind: &str,
-    research_history: &BTreeMap<i32, i32>,
-) -> i64 {
-    let formations: i64 = state
-        .active_units()
-        .filter(|unit| unit.type_name == kind)
-        .filter_map(|unit| unit.value)
-        .map(i64::from)
-        .sum();
-    let technologies: i64 = state
-        .techs
-        .iter()
-        .filter(|id| {
-            catalog
-                .technology_owner(**id)
-                .and_then(|unit_id| catalog.unit_type_from_id(unit_id))
-                .is_some_and(|(name, _)| name == kind)
-        })
-        .filter_map(|id| research_history.get(id))
-        .copied()
-        .map(i64::from)
-        .sum();
-    formations + technologies
-}
-
-/// Replays deployment decisions in recorded order to capture exact historical
-/// technology purchase prices before any later discounts apply.
-///
-/// # Errors
-///
-/// Returns an error string if any decision transition is rejected by the economy.
-fn remember_research_prices(
-    economy: &mechcore_document::economy::Economy,
-    opening: &mechcore_document::r#match::SideState,
-    actions: &[mechcore_document::r#match::Action],
-    red: bool,
-    offers: Option<&mechcore_document::r#match::Offers>,
-    history: &mut BTreeMap<i32, i32>,
-) -> std::result::Result<(), String> {
-    history.retain(|id, _| opening.techs.contains(id));
-    let mut state = opening.clone();
-    for action in actions {
-        let next = mechcore_document::transition::deployed(
-            economy,
-            &state,
-            std::slice::from_ref(action),
-            red,
-            offers,
-        )
-        .map_err(|error| error.to_string())?;
-        if let mechcore_document::r#match::Action::UpgradeTechnology { tech, .. } = action {
-            history.insert(*tech, state.supply - next.supply);
-        }
-        state = next;
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-#[cfg(feature = "mechabellum-tests")]
-mod tests {
-    use super::*;
-    use mechcore_document::r#match::{Action, Offers, ReinforceChoice, SideState};
-
-    #[test]
-    fn research_history_preserves_cost_before_later_discounts_and_across_rounds() {
-        let catalog = CompiledCatalog::test_mechabellum();
-        let _scope = CompiledCatalog::enter_scope(catalog);
-        let economy = &catalog.economy;
-        let opening = SideState {
-            supply: 5000,
-            ..SideState::default()
-        };
-        let early = [Action::UpgradeTechnology {
-            unit: 5,
-            tech: 1109,
-        }];
-        let mut history = BTreeMap::new();
-        remember_research_prices(economy, &opening, &early, false, None, &mut history).unwrap();
-        let after_research =
-            mechcore_document::transition::deployed(economy, &opening, &early, false, None)
-                .unwrap();
-        let next_opening = SideState {
-            reinforce_choice: Some(Offers::UNANSWERED),
-            ..after_research
-        };
-        let offers = Offers {
-            dealt: vec![20003],
-            refund: 50,
-        };
-        let actions = [
-            Action::ChooseReinforceItem {
-                index: 0,
-                id: ReinforceChoice::Card(20003),
-            },
-            Action::UpgradeTechnology { unit: 5, tech: 905 },
-        ];
-        remember_research_prices(
-            economy,
-            &next_opening,
-            &actions,
-            false,
-            Some(&offers),
-            &mut history,
-        )
-        .unwrap();
-        let next = mechcore_document::transition::deployed(
-            economy,
-            &next_opening,
-            &actions,
-            false,
-            Some(&offers),
-        )
-        .unwrap();
-        assert_eq!(
-            mechcore_document::transition::technology_price(economy, &next, 3005),
-            Some(550)
-        );
-        remember_research_prices(economy, &next, &[], false, None, &mut history).unwrap();
-        assert_eq!(history[&1109], 150);
-        assert_eq!(history[&905], 350);
-    }
-
-    #[test]
-    fn an_existing_technology_without_history_has_no_invented_purchase_price() {
-        let catalog = CompiledCatalog::test_mechabellum();
-        let _scope = CompiledCatalog::enter_scope(catalog);
-        let economy = &catalog.economy;
-        let opening = SideState {
-            techs: vec![1109],
-            ..SideState::default()
-        };
-        let mut history = BTreeMap::new();
-        remember_research_prices(economy, &opening, &[], false, None, &mut history).unwrap();
-        assert!(!history.contains_key(&1109));
-    }
+        .with_cancel(cancel)
+        .allow_generated_seed();
+    simulate_timeline(simulation, layout, &options)
 }

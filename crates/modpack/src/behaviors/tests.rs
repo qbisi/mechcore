@@ -438,14 +438,6 @@ fn machine_event_actions_and_production_triggers_validate_and_compile() {
             dimension: Some(BehaviorParamType::Rate),
         })
     );
-    assert_eq!(
-        compiled.movement_transition_time_factor("emerge_start", "scale_transition_time"),
-        Some(0.5)
-    );
-    assert_eq!(
-        compiled.movement_transition_time_factor("other_event", "scale_transition_time"),
-        None
-    );
 
     for bad in [
         r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_pre_step","actions":[{"kind":"machine_action","machine":"movement","action":"scale_transition_time","params":{"rate":-0.5}}],"to":"a"}]}"#,
@@ -488,7 +480,7 @@ fn machine_event_actions_and_production_triggers_validate_and_compile() {
 }
 
 #[test]
-fn static_pruning_and_scale_projection_respect_guards_state_and_shadowing() {
+fn static_pruning_drops_disabled_guarded_transitions_and_machine_refs() {
     let gated = tpl_map(&[(
         "gated_tpl",
         r#"{"params":{"enabled":"boolean"},"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_slot_start_check","guard":{"kind":"all","guards":[{"kind":"bool_param","value":{"param":"enabled"}},{"kind":"slot_is","slot":"main"}]},"actions":[{"kind":"authorize_slot_start"}],"to":"a"},{"from":"a","on":"on_hit_target_died","guard":{"kind":"all","guards":[{"kind":"bool_param","value":{"param":"enabled"}},{"kind":"hit_context","max_window":5}]},"actions":[{"kind":"recycle_wreckage_heal"}],"to":"a"},{"from":"a","on":{"machine":"movement","event":"emerge_start"},"guard":{"kind":"all","guards":[{"kind":"bool_param","value":{"param":"enabled"}},{"kind":"in_state","machine":"movement","state":"underground"}]},"actions":[{"kind":"machine_action","machine":"movement","action":"scale_transition_time","params":{"rate":-0.5}}],"to":"a"}]}"#,
@@ -500,92 +492,4 @@ fn static_pruning_and_scale_projection_respect_guards_state_and_shadowing() {
     .unwrap();
     assert_eq!(disabled.transitions.len(), 0);
     assert!(!disabled.has_machine_refs() && disabled.hit_history_window_q32().is_none());
-    assert_eq!(
-        disabled.movement_transition_time_factor("emerge_start", "scale_transition_time"),
-        None
-    );
-
-    // State-gated, runtime-guarded, state-conditional, and shadowed scaling transitions never project unconditionally.
-    for json in [
-        r#"{"initial":"ready","states":{"ready":{},"boosted":{}},"transitions":[{"from":"ready","on":"on_pre_step","to":"boosted"},{"from":"boosted","on":{"machine":"movement","event":"emerge_start"},"actions":[{"kind":"machine_action","machine":"movement","action":"scale_transition_time","params":{"rate":-0.5}}],"to":"boosted"}]}"#,
-        r#"{"initial":"ready","states":{"ready":{}},"transitions":[{"from":"ready","on":{"machine":"movement","event":"emerge_start"},"to":"ready"},{"from":"ready","on":{"machine":"movement","event":"emerge_start"},"actions":[{"kind":"machine_action","machine":"movement","action":"scale_transition_time","params":{"rate":-0.5}}],"to":"ready"}]}"#,
-    ] {
-        let ir = compile_inline(json).unwrap();
-        assert_eq!(
-            ir.movement_transition_time_factor("emerge_start", "scale_transition_time"),
-            None
-        );
-    }
-
-    let guarded = compile_inline(
-        r#"{"initial":"ready","states":{"ready":{}},"transitions":[{"from":"ready","on":{"machine":"movement","event":"emerge_start"},"guard":{"kind":"has_lock_target"},"actions":[{"kind":"machine_action","machine":"movement","action":"scale_transition_time","params":{"rate":-0.5}}],"to":"ready"}]}"#,
-    )
-    .unwrap();
-    assert_eq!(
-        guarded.movement_transition_time_factor("emerge_start", "scale_transition_time"),
-        None
-    );
-    assert_eq!(
-        guarded.possible_movement_transition_scale_multipliers_q32(
-            "emerge_start",
-            "scale_transition_time",
-            false
-        ),
-        vec![vec![], vec![1_i64 << 31]]
-    );
-    assert_eq!(
-        guarded.possible_movement_transition_scale_multipliers_q32(
-            "emerge_start",
-            "scale_transition_time",
-            true
-        ),
-        vec![Vec::<i64>::new()]
-    );
-
-    let state_cond = compile_inline(
-        r#"{"initial":"idle","states":{"idle":{},"armed":{}},"transitions":[{"from":"idle","on":"on_fight_start","to":"armed"},{"from":"armed","on":{"machine":"movement","event":"emerge_start"},"actions":[{"kind":"machine_action","machine":"movement","action":"scale_transition_time","params":{"rate":-0.5}}],"to":"idle"}]}"#,
-    )
-    .unwrap();
-    assert_eq!(
-        state_cond.movement_transition_time_factor("emerge_start", "scale_transition_time"),
-        None
-    );
-    assert_eq!(
-        state_cond.possible_movement_transition_scale_multipliers_q32(
-            "emerge_start",
-            "scale_transition_time",
-            false
-        ),
-        vec![vec![], vec![1_i64 << 31]]
-    );
-
-    let idle_only = compile_inline(
-        r#"{"initial":"r","states":{"r":{}},"transitions":[{"from":"r","on":"on_timer_fired","actions":[{"kind":"enter_motion_idle"}],"to":"r"}]}"#,
-    )
-    .unwrap();
-    assert!(
-        idle_only.has_enter_motion_idle()
-            && !idle_only.has_preemption_enter_motion_idle()
-            && !idle_only.has_visibility_overlay()
-    );
-
-    let preempt_idle = compile_inline(
-        r#"{"initial":"r","states":{"r":{},"a":{"overlays":[{"type":"visibility","visibility":"stealth"}]}},"transitions":[{"from":"r","on":"on_preemptive_check","actions":[{"kind":"try_preempt","slot":"charge","mode":"permanent"},{"kind":"enter_motion_idle"}],"to":"a"}]}"#,
-    )
-    .unwrap();
-    assert!(
-        preempt_idle.has_enter_motion_idle()
-            && preempt_idle.has_preemption_enter_motion_idle()
-            && preempt_idle.has_visibility_overlay()
-    );
-    assert!(!preempt_idle.has_movement_event_motion_stop("enter_finish"));
-
-    let finish_stop = compile_inline(
-        r#"{"initial":"r","states":{"r":{},"p":{"overlays":[{"type":"motion_stop"}]}},"transitions":[{"from":"r","on":{"machine":"movement","event":"enter_finish"},"to":"p"}]}"#,
-    )
-    .unwrap();
-    assert!(
-        finish_stop.has_movement_event_motion_stop("enter_finish")
-            && !finish_stop.has_movement_event_motion_stop("exit_finish")
-    );
 }

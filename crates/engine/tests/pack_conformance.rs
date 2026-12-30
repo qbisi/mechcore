@@ -317,19 +317,21 @@ fn smoke_fight_is_deterministic_and_consistent_across_apis() {
         .fight()
         .expect("extract settled fight");
     let direct = engine
-        .fight_outcome(layout, &cancel)
+        .fight_outcome(layout.clone(), &cancel)
         .expect("fight_outcome on smoke layout");
     assert_eq!(direct.outcome, from_recording.outcome);
 
     #[cfg(feature = "timeline")]
     {
-        let (timeline, warnings) = engine
-            .timeline_from_recording(&first_rec)
-            .expect("assemble timeline from smoke recording");
+        let computed = engine
+            .timeline_from_layout(&layout, None, Parallelism::Serial, &cancel)
+            .expect("assemble timeline from smoke layout");
         assert!(
-            warnings.is_empty(),
-            "smoke timeline emitted unexpected warnings: {warnings:?}"
+            computed.warnings.is_empty(),
+            "smoke timeline emitted unexpected warnings: {:?}",
+            computed.warnings
         );
+        let timeline = &computed.timeline;
         assert_eq!(timeline.schema, mechcore_engine::timeline::SCHEMA);
         assert_eq!(
             timeline.schema_version,

@@ -1,29 +1,16 @@
-//! Authoritative skill slot metadata and MCFR state-machine projection for
-//! unit attack cycles, skill states, per-slot targets, preemptive stances, and
-//! runtime sweep geometry.
+//! Authoritative skill slot metadata and per-tick attack-cycle, skill-state,
+//! target, sweep-stroke, and preemptive-span tracking.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
-use mechcore_document::{CompiledCatalog, Layout};
-use mechcore_mcfr::{
-    AttackPhase, EnabledSkill, LiveUnitState, ObjectKind, ObjectRef, ShieldState,
-    SkillMachineState, SkillState,
+use mechcore_document::CompiledCatalog;
+use mechcore_frame::{
+    AttackPhase, EnabledSkill, ObjectRef, SkillMachineState, SkillState,
+    annotations::{SkillSlotRoleTag, SweepAnnotation, UnitSkillBinding},
 };
 use mechcore_modpack::pack_rules::AttackTiming;
-use mechcore_modpack::skills::{
-    SkillDelivery, SkillSlotRole, SkillSpec, SlotScheduling, WeaponLayout,
-};
+use mechcore_modpack::skills::{SkillDelivery, SkillSlotRole, SlotScheduling, WeaponLayout};
 use serde::Serialize;
-
-use super::{TICKS_PER_SECOND, centimetres};
-
-#[allow(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde skip_serializing_if requires &T"
-)]
-fn is_zero_u32(v: &u32) -> bool {
-    *v == 0
-}
 
 /// Whether a skill slot belongs to the unit's main skill or an extra slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -111,7 +98,7 @@ fn seconds_to_ms(seconds: f64) -> u32 {
     (seconds.max(0.0) * 1_000.0).round() as u32
 }
 
-/// Runtime geometry of one sweep attack stroke.
+/// Authoritative runtime geometry of one sweep attack stroke.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct SweepStroke {
     /// Sweep strip start point `[x, z]` in centimetres.
@@ -120,7 +107,7 @@ pub struct SweepStroke {
     pub end: [i64; 2],
     /// Strip width in centimetres.
     pub width: i64,
-    /// Nominal visual sweep duration in logic ticks (`damage_interval * damage_times`).
+    /// Nominal visual sweep duration in logic ticks.
     pub duration_ticks: u32,
     /// Whether the sweep targets airborne units.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -130,7 +117,21 @@ pub struct SweepStroke {
     pub crosses_shields: bool,
 }
 
-/// Static authoritative metadata for one unit runtime skill subslot.
+impl From<&SweepAnnotation> for SweepStroke {
+    fn from(ann: &SweepAnnotation) -> Self {
+        Self {
+            start: ann.start,
+            end: ann.end,
+            width: ann.width,
+            duration_ticks: ann.duration_ticks,
+            targets_air: ann.targets_air,
+            crosses_shields: ann.crosses_shields,
+        }
+    }
+}
+
+/// Static authoritative metadata for one unit runtime skill subslot, enriched
+/// from simulation's [`UnitSkillBinding`] and static `UnitSpec.skill_slots`.
 #[allow(
     clippy::struct_excessive_bools,
     reason = "serialized skill slot metadata carries independent capability flags"
@@ -140,7 +141,6 @@ pub struct SkillSlotMeta {
     pub slot: u16,
     pub slot_id: String,
     pub subslot_index: u16,
-    pub skill_slug: String,
     pub skill_key: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tech_key: Option<String>,
@@ -154,19 +154,13 @@ pub struct SkillSlotMeta {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub fusillade: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub preemptive: bool,
-    /// Nominal transition window in logic ticks for permanent preemptive skills
-    /// (also populates [`PreemptiveSpan::duration_ticks`]).
-    #[serde(skip_serializing_if = "is_zero_u32")]
-    pub preemptive_duration_ticks: u32,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub emp_immune: bool,
     pub weapon_indices: Vec<i32>,
     pub timing: SkillTiming,
 }
 
-/// One attack cycle extracted directly from MCFR `EnabledSkill` transitions and
-/// same-tick release/damage events.
+/// One attack cycle extracted directly from `EnabledSkill` transitions,
+/// same-tick release/damage events, and authoritative [`SweepAnnotation`]s.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct AttackCycle {
     pub slot: u16,
@@ -181,7 +175,7 @@ pub struct AttackCycle {
     pub attacking_end_tick: Option<u32>,
     pub end_tick: u32,
     pub interval_ticks: u32,
-    /// Per-attack-state counter from MCFR `EnabledSkill.attack_count` (resets on re-entry).
+    /// Per-attack-state counter from `EnabledSkill.attack_count` (resets on re-entry).
     pub attack_index: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target: Option<ObjectRef>,
@@ -222,340 +216,154 @@ pub struct SkillTargetSpan {
 }
 
 /// Active window of a permanent preemptive skill (such as a melee mode or
-/// charge stance), projected from MCFR main/preemptive slot
-/// `SkillMachineState::Lock` transitions.
+/// charge stance), opened authoritatively by [`mechcore_frame::annotations::PreemptionAnnotation`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PreemptiveSpan {
     pub slot: u16,
     pub skill_key: String,
-    /// Tick when the permanent preemptive skill activated (main skill entered `Lock`).
+    /// Tick when the permanent preemptive skill activated.
     pub from: u32,
     /// Last tick the preemptive state remained active in this alive span.
     pub to: u32,
-    /// Nominal transition duration in logic ticks from the build catalog (`0`
-    /// for instant permanent preemptive skills).
+    /// Authoritative transition duration in logic ticks (`0` for instant takeover).
     pub duration_ticks: u32,
-    /// Tick when the active transition finished and the preemptive skill left
-    /// `Lock` (`ready_tick == from` for zero-transition skills; `None` if the
-    /// unit died or the fight ended before transition finished).
+    /// First tick on or after `from` when the preemptive slot was unlocked (`state != Lock`);
+    /// `None` if the unit died or combat ended before the transition completed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ready_tick: Option<u32>,
 }
 
-/// Static sweep parameters for either the base sweep skill or its intensified
-/// technology variant.
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "sweep skill flags are independent boolean configuration fields"
-)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct SweepParams {
-    pub length_cm: i64,
-    pub width_cm: i64,
-    pub perpendicular: bool,
-    pub reverse: bool,
-    pub fixed_direction: bool,
-    pub crosses_shields: bool,
-    pub duration_ticks: u32,
-}
-
-/// Per-unit sweep runtime configuration resolved once from the catalog and
-/// team's opening technologies; `normal` composes all active sweep overrides
-/// while `emp_disabled` composes only EMP-immune overrides.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct SweepRuntimeConfig {
-    pub slot: u16,
-    pub normal: SweepParams,
-    pub emp_disabled: SweepParams,
-}
-
-/// Minimal actor snapshot needed to compute sweep attack area geometry.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct SweepActorPos {
-    pub x_q32: i64,
-    pub y_q32: i64,
-    pub z_q32: i64,
-    pub team_id: u32,
-    pub air: bool,
-}
-
-/// Read-only per-tick battlefield view passed into [`UnitSkillTracker::on_tick`]
-/// for computing runtime [`SweepStroke`] geometry.
-pub(crate) struct SweepTickContext<'a> {
-    pub config: Option<SweepRuntimeConfig>,
-    pub tech_disabled: bool,
-    pub owner: &'a LiveUnitState,
-    pub actors: &'a HashMap<ObjectRef, SweepActorPos>,
-    pub shields: &'a [ShieldState],
-}
-
 /// Collects every catalog `BuffDataKind::Buff` ID whose `disable_technology`
-/// flag is `true` (EMP effects across powers, unit technologies, equipment,
-/// unit skills, and inline behaviors).
+/// flag is `true` (used to project `Unit.tech_disabled` intervals).
 #[must_use]
 pub(crate) fn collect_emp_buff_ids(catalog: &CompiledCatalog) -> HashSet<u32> {
     catalog.emp_buff_ids().iter().copied().collect()
 }
 
-/// Resolves the deterministic unit skill slot table and optional
-/// runtime sweep configuration for a unit type on its `original_team`.
-#[must_use]
-#[allow(
-    clippy::cast_precision_loss,
-    reason = "Q32.32 transition delays are small durations exact enough in f64 for tick rounding"
-)]
-pub(crate) fn resolve_unit_skills(
+/// Enriches simulation's authoritative [`UnitSkillBinding`] with static catalog
+/// delivery, scheduling, topology, and timing metadata from `UnitSpec.skill_slots`.
+///
+/// # Errors
+///
+/// Returns an invalid-stream error when `binding.slots` does not declare
+/// contiguous ascending flat slot indices (`0..n`) or contains duplicate
+/// `(slot_id, subslot_index)` identities.
+pub(crate) fn build_skill_slot_metas(
     catalog: &CompiledCatalog,
     unit_kind: &str,
-    original_team: u32,
-    layout: &Layout,
-) -> (Vec<SkillSlotMeta>, Option<SweepRuntimeConfig>) {
-    if !catalog.is_known_unit_name(unit_kind) {
-        return (Vec::new(), None);
-    }
-    let techs: HashSet<i32> = super::layout_side_techs(layout, original_team)
+    binding: &UnitSkillBinding,
+) -> mechcore_frame::Result<Vec<SkillSlotMeta>> {
+    validate_skill_binding(binding)?;
+    let unit_spec = catalog.rules.units.get(unit_kind);
+    let main_skill = unit_spec.and_then(|u| {
+        u.skill_slots
+            .values()
+            .find(|s| s.role() == SkillSlotRole::Main)
+            .and_then(|s| s.skill.as_ref())
+    });
+
+    Ok(binding
+        .slots
         .iter()
-        .copied()
-        .collect();
-    let mut sweep_config = None;
-    let skills = catalog
-        .resolve_unit_skill_slots(unit_kind, &techs)
-        .into_iter()
-        .map(|resolved| {
-            let permanent_delay_q32 =
-                catalog.slot_permanent_preemption(unit_kind, resolved.slot_id, &techs);
-            let preemptive = permanent_delay_q32.is_some();
-            let preemptive_duration_ticks = permanent_delay_q32.map_or(0, |delay_q32| {
-                if delay_q32 > 0 {
-                    super::ticks_from_seconds(
-                        delay_q32 as f64 / mechcore_modpack::fixed::Q32_ONE as f64,
-                    )
-                } else {
-                    0
-                }
-            });
-            let emp_immune = resolved.role == SkillSlotRole::Extra && resolved.emp_immune;
-            if sweep_config.is_none()
-                && let Some(cfg) = resolve_sweep_runtime_config(
-                    catalog,
-                    unit_kind,
-                    resolved.slot,
-                    resolved.slot_id,
-                    resolved.skill,
-                    &techs,
-                )
-            {
-                sweep_config = Some(cfg);
-            }
-            let tech_key = resolved.tech_slug.map(ToOwned::to_owned);
-            let skill_key = if resolved.role == SkillSlotRole::Main {
+        .map(|slot| {
+            let role = match slot.role {
+                SkillSlotRoleTag::Main => SkillRole::Main,
+                SkillSlotRoleTag::Extra => SkillRole::Extra,
+            };
+            let slot_spec = unit_spec.and_then(|u| u.skill_slots.get(&slot.slot_id));
+            let skill = slot_spec.and_then(|s| s.skill.as_ref()).or(main_skill);
+            let tech_key = if role == SkillRole::Main {
+                None
+            } else {
+                slot_spec
+                    .and_then(|s| s.unlock.tech_slug())
+                    .map(ToOwned::to_owned)
+            };
+            let skill_key = if role == SkillRole::Main {
                 "main".to_owned()
             } else if let Some(ref key) = tech_key {
                 key.clone()
             } else {
-                resolved.slot_id.to_owned()
+                slot.slot_id.clone()
             };
+            let scheduling = slot_spec.map_or(
+                if role == SkillRole::Main {
+                    SlotSchedulingKind::Primary
+                } else {
+                    SlotSchedulingKind::Independent
+                },
+                |s| SlotSchedulingKind::from(&s.scheduling),
+            );
+            let (weapon_layout, fusillade) = slot_spec.map_or((WeaponLayout::Single, false), |s| {
+                (s.topology.layout, s.topology.fusillade.unwrap_or(false))
+            });
+            let (delivery_kind, self_destruct, melee, timing) = skill.map_or(
+                (
+                    SkillDeliveryKind::Instant,
+                    false,
+                    false,
+                    SkillTiming::default(),
+                ),
+                |sk| {
+                    (
+                        SkillDeliveryKind::from(&sk.delivery),
+                        sk.is_self_destruct(),
+                        sk.melee,
+                        SkillTiming::from(&sk.timing),
+                    )
+                },
+            );
             SkillSlotMeta {
-                slot: resolved.slot,
-                slot_id: resolved.slot_id.to_owned(),
-                subslot_index: resolved.subslot_index,
-                skill_slug: resolved.slot_id.to_owned(),
+                slot: slot.slot,
+                slot_id: slot.slot_id.clone(),
+                subslot_index: slot.subslot_index,
                 skill_key,
                 tech_key,
-                role: match resolved.role {
-                    SkillSlotRole::Main => SkillRole::Main,
-                    SkillSlotRole::Extra => SkillRole::Extra,
-                },
-                delivery_kind: SkillDeliveryKind::from(&resolved.skill.delivery),
-                scheduling: SlotSchedulingKind::from(&resolved.slot_spec.scheduling),
-                self_destruct: resolved.skill.is_self_destruct(),
-                melee: resolved.skill.melee,
-                weapon_layout: resolved.slot_spec.topology.layout,
-                fusillade: resolved.slot_spec.topology.fusillade.unwrap_or(false),
-                preemptive,
-                preemptive_duration_ticks,
-                emp_immune,
-                weapon_indices: resolved.weapon_indices,
-                timing: SkillTiming::from(&resolved.skill.timing),
+                role,
+                delivery_kind,
+                scheduling,
+                self_destruct,
+                melee,
+                weapon_layout,
+                fusillade,
+                emp_immune: slot.emp_immune,
+                weapon_indices: slot.weapon_indices.clone(),
+                timing,
             }
         })
-        .collect();
-    (skills, sweep_config)
+        .collect())
 }
 
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "sweep duration in logic ticks and centimetre dimensions stay well within target integer ranges"
-)]
-fn resolve_sweep_runtime_config(
-    catalog: &CompiledCatalog,
-    unit_kind: &str,
-    slot: u16,
-    slot_id: &str,
-    skill: &SkillSpec,
-    techs: &HashSet<i32>,
-) -> Option<SweepRuntimeConfig> {
-    let SkillDelivery::Sweep {
-        perpendicular,
-        length,
-        width,
-        damage_times,
-        damage_interval,
-        ..
-    } = &skill.delivery
-    else {
-        return None;
-    };
-    let duration_ticks = ((damage_interval.max(0.0) * f64::from((*damage_times).max(1)))
-        * f64::from(TICKS_PER_SECOND))
-    .round() as u32;
-    let overrides = catalog.sweep_override_techs(unit_kind);
-    let active: Vec<_> = overrides
-        .iter()
-        .filter(|ov| techs.contains(&ov.tech_id) && (ov.slot.is_empty() || ov.slot == slot_id))
-        .collect();
-    let changed_cm = |base_m: u32, delta_m: f64| -> i64 {
-        let total = f64::from(base_m) + delta_m;
-        if total < 1.0 {
-            0
-        } else {
-            (total * 100.0).round() as i64
+/// Validates that an authoritative [`UnitSkillBinding`] uses strictly
+/// contiguous ascending flat slot indices (`0..n`) and unique
+/// `(slot_id, subslot_index)` identities.
+pub(crate) fn validate_skill_binding(binding: &UnitSkillBinding) -> mechcore_frame::Result<()> {
+    let mut seen_identities = HashSet::with_capacity(binding.slots.len());
+    for (idx, slot) in binding.slots.iter().enumerate() {
+        let expected = u16::try_from(idx).map_err(|_| {
+            mechcore_frame::Error::invalid(format!(
+                "unit {} skill binding exceeds u16 slot count",
+                binding.unit_id
+            ))
+        })?;
+        if slot.slot != expected {
+            return Err(mechcore_frame::Error::invalid(format!(
+                "unit {} skill binding has non-contiguous or out-of-order slot {} at index {expected}",
+                binding.unit_id, slot.slot
+            )));
         }
-    };
-    let compose = |emp_immune_only: bool| -> SweepParams {
-        let mut length_delta = 0.0_f64;
-        let mut width_delta = 0.0_f64;
-        let mut perp = *perpendicular;
-        let mut reverse = false;
-        let mut fixed_direction = false;
-        for ov in &active {
-            if emp_immune_only && !catalog.is_tech_emp_immune(unit_kind, &ov.tech_slug) {
-                continue;
-            }
-            length_delta += ov.length_delta;
-            width_delta += ov.width_delta;
-            if let Some(p) = ov.perpendicular {
-                perp = p;
-            }
-            reverse ^= ov.reverse;
-            fixed_direction |= ov.fixed_direction;
+        if !seen_identities.insert((slot.slot_id.as_str(), slot.subslot_index)) {
+            return Err(mechcore_frame::Error::invalid(format!(
+                "unit {} skill binding contains duplicate slot identity ({:?}, {})",
+                binding.unit_id, slot.slot_id, slot.subslot_index
+            )));
         }
-        SweepParams {
-            length_cm: changed_cm(*length, length_delta),
-            width_cm: changed_cm(*width, width_delta),
-            perpendicular: perp,
-            reverse,
-            fixed_direction,
-            crosses_shields: skill.crosses_shields,
-            duration_ticks: duration_ticks.max(1),
-        }
-    };
-    Some(SweepRuntimeConfig {
-        slot,
-        normal: compose(false),
-        emp_disabled: compose(true),
-    })
+    }
+    Ok(())
 }
 
-/// Computes the deterministic sweep stroke geometry for a sweep attack.
-#[allow(
-    clippy::cast_precision_loss,
-    clippy::cast_possible_truncation,
-    reason = "world positions in Q32.32 / cm stay well within f64 53-bit precision for cm rounding"
-)]
-fn compute_sweep_stroke(
-    ctx: &SweepTickContext<'_>,
-    enabled: &EnabledSkill,
-    total_attack_count: i32,
-) -> Option<SweepStroke> {
-    let cfg = ctx.config?;
-    let params = if ctx.tech_disabled {
-        cfg.emp_disabled
-    } else {
-        cfg.normal
-    };
-    let center_ref = enabled
-        .attack_target
-        .filter(|target| target.kind == ObjectKind::Building)
-        .or(enabled.lock_target)
-        .or(enabled.attack_target)?;
-    let center_actor = ctx.actors.get(&center_ref)?;
-    let (mut cx, mut cz) = (center_actor.x_q32, center_actor.z_q32);
-    let (ox, oz) = (ctx.owner.position.x, ctx.owner.position.z);
-    let (mut dx, mut dz) = ((ox - cx) as f64, (oz - cz) as f64);
-    if cx == ox && cz == oz {
-        let deg = (ctx.owner.body_rotation as f64) / 4_294_967_296.0;
-        let rad = deg.to_radians();
-        dx = -rad.sin();
-        dz = -rad.cos();
-    }
-    if !params.crosses_shields
-        && let Some(lock_ref) = enabled.lock_target
-        && let Some(lock_actor) = ctx.actors.get(&lock_ref)
-    {
-        let target_dist_sq = ((cx - ox) as f64).powi(2) + ((cz - oz) as f64).powi(2);
-        for shield in ctx.shields {
-            if !shield.active || shield.energy.current <= 0 || shield.team_id != lock_actor.team_id
-            {
-                continue;
-            }
-            let lx = (lock_actor.x_q32 - shield.position.x) as f64;
-            let ly = lock_actor.y_q32 as f64;
-            let lz = (lock_actor.z_q32 - shield.position.z) as f64;
-            let sr = shield.radius as f64;
-            if lx * lx + ly * ly + lz * lz < sr * sr {
-                let sx = (shield.position.x - ox) as f64;
-                let sz = (shield.position.z - oz) as f64;
-                if sx * sx + sz * sz < target_dist_sq {
-                    cx = shield.position.x;
-                    cz = shield.position.z;
-                }
-                break;
-            }
-        }
-    }
-    if params.perpendicular {
-        (dx, dz) = (dz, -dx);
-    }
-    if params.reverse {
-        (dx, dz) = (-dx, -dz);
-    }
-    if !params.fixed_direction && total_attack_count.rem_euclid(2) == 0 {
-        (dx, dz) = (-dx, -dz);
-    }
-    let mag = dx.hypot(dz);
-    let (ux, uz) = if mag > 0.0 {
-        (dx / mag, dz / mag)
-    } else {
-        (0.0, 1.0)
-    };
-    let center = [centimetres(cx) as f64, centimetres(cz) as f64];
-    let half_cm = (params.length_cm as f64) * 0.5;
-    let start = [
-        (center[0] + ux * half_cm).round() as i64,
-        (center[1] + uz * half_cm).round() as i64,
-    ];
-    let end = [
-        (center[0] - ux * half_cm).round() as i64,
-        (center[1] - uz * half_cm).round() as i64,
-    ];
-    let aimed_ref = enabled.attack_target.or(enabled.lock_target);
-    let targets_air = aimed_ref
-        .and_then(|r| ctx.actors.get(&r))
-        .is_some_and(|actor| actor.air);
-    Some(SweepStroke {
-        start,
-        end,
-        width: params.width_cm,
-        duration_ticks: params.duration_ticks,
-        targets_air,
-        crosses_shields: params.crosses_shields,
-    })
-}
-
-/// Ensures `skills` covers every `skill_slot` actually observed in MCFR (in
-/// case a catalog entry is incomplete for an exotic unit).
+/// Ensures `skills` covers every `skill_slot` actually observed in `TickFrame`
+/// (defensive fallback if a synthetic test feeds frames without `unit_skills`).
 pub(crate) fn ensure_observed_slots(
     skills: &mut Vec<SkillSlotMeta>,
     observed_skills: &[SkillState],
@@ -572,7 +380,6 @@ pub(crate) fn ensure_observed_slots(
                 slot,
                 slot_id: slot_id.clone(),
                 subslot_index: 0,
-                skill_slug: slot_id.clone(),
                 skill_key: slot_id,
                 tech_key: None,
                 role: if slot == 0 {
@@ -590,8 +397,6 @@ pub(crate) fn ensure_observed_slots(
                 melee: false,
                 weapon_layout: WeaponLayout::Single,
                 fusillade: false,
-                preemptive: false,
-                preemptive_duration_ticks: 0,
                 emp_immune: false,
                 weapon_indices: Vec::new(),
                 timing: SkillTiming::default(),
@@ -616,17 +421,13 @@ struct OpenCycle {
     first_attacking_tick: Option<u32>,
     last_attacking_tick: Option<u32>,
     end_tick: u32,
-    /// Last contiguous tick observed while this cycle remained open (including
-    /// ticks suspended by EMP disable).
     last_seen_tick: u32,
     interval_ticks: u32,
     attack_index: u32,
     target: Option<ObjectRef>,
     sweep: Option<SweepStroke>,
-    /// `perform_count` before this cycle completed (`attack_count` baseline).
     baseline_perform: i32,
     saw_before_or_attacking: bool,
-    released_counted: bool,
     status: CycleStatus,
 }
 
@@ -648,16 +449,14 @@ pub(crate) struct SkillTrackerOutput {
     pub preemptive: Vec<PreemptiveSpan>,
 }
 
-/// Per-unit incremental extractor converting MCFR per-tick `SkillState` slices
-/// and same-tick impact events into [`AttackCycle`], [`SkillStateSpan`],
-/// [`SkillTargetSpan`], and [`PreemptiveSpan`].
+/// Per-unit incremental extractor converting per-tick `SkillState` slices,
+/// same-tick impact events, and authoritative [`SweepAnnotation`] /
+/// [`mechcore_frame::annotations::PreemptionAnnotation`] facts into
+/// [`AttackCycle`], [`SkillStateSpan`], [`SkillTargetSpan`], and [`PreemptiveSpan`].
 #[derive(Debug, Default)]
 pub(crate) struct UnitSkillTracker {
     prev: BTreeMap<u16, PrevSlotSample>,
     next_sequence: BTreeMap<u16, u32>,
-    /// 1-based attack release counter per slot (reset only on rebirth or
-    /// re-initialization via `close_all`).
-    released_count: BTreeMap<u16, i32>,
     open_cycles: BTreeMap<u16, OpenCycle>,
     open_states: BTreeMap<u16, SkillStateSpan>,
     open_targets: BTreeMap<u16, SkillTargetSpan>,
@@ -671,18 +470,84 @@ pub(crate) struct UnitSkillTracker {
 }
 
 impl UnitSkillTracker {
+    /// Remaps all open and closed flat slot indices when deferred slot
+    /// activation renumbers a unit's flat skill slots.
+    pub(crate) fn remap_slots(&mut self, remap: &std::collections::HashMap<u16, u16>) {
+        if remap.is_empty() {
+            return;
+        }
+        let map_slot = |slot: u16| remap.get(&slot).copied().unwrap_or(slot);
+        self.prev = std::mem::take(&mut self.prev)
+            .into_iter()
+            .map(|(slot, sample)| (map_slot(slot), sample))
+            .collect();
+        self.next_sequence = std::mem::take(&mut self.next_sequence)
+            .into_iter()
+            .map(|(slot, seq)| (map_slot(slot), seq))
+            .collect();
+        self.open_cycles = std::mem::take(&mut self.open_cycles)
+            .into_iter()
+            .map(|(slot, mut cycle)| {
+                let new_slot = map_slot(slot);
+                cycle.slot = new_slot;
+                (new_slot, cycle)
+            })
+            .collect();
+        self.open_states = std::mem::take(&mut self.open_states)
+            .into_iter()
+            .map(|(slot, mut span)| {
+                let new_slot = map_slot(slot);
+                span.slot = new_slot;
+                (new_slot, span)
+            })
+            .collect();
+        self.open_targets = std::mem::take(&mut self.open_targets)
+            .into_iter()
+            .map(|(slot, mut span)| {
+                let new_slot = map_slot(slot);
+                span.slot = new_slot;
+                (new_slot, span)
+            })
+            .collect();
+        self.open_lock_targets = std::mem::take(&mut self.open_lock_targets)
+            .into_iter()
+            .map(|(slot, mut span)| {
+                let new_slot = map_slot(slot);
+                span.slot = new_slot;
+                (new_slot, span)
+            })
+            .collect();
+        self.open_preemptive = std::mem::take(&mut self.open_preemptive)
+            .into_iter()
+            .map(|(slot, mut span)| {
+                let new_slot = map_slot(slot);
+                span.slot = new_slot;
+                (new_slot, span)
+            })
+            .collect();
+        for cycle in &mut self.attack_cycles {
+            cycle.slot = map_slot(cycle.slot);
+        }
+        for span in &mut self.skill_states {
+            span.slot = map_slot(span.slot);
+        }
+        for span in &mut self.skill_targets {
+            span.slot = map_slot(span.slot);
+        }
+        for span in &mut self.skill_lock_targets {
+            span.slot = map_slot(span.slot);
+        }
+        for span in &mut self.preemptive {
+            span.slot = map_slot(span.slot);
+        }
+    }
+
     /// Processes one tick of `LiveUnitState.skills`.
-    pub(crate) fn on_tick(
-        &mut self,
-        tick: u32,
-        skills: &[SkillState],
-        slot_metas: &[SkillSlotMeta],
-        sweep_ctx: &SweepTickContext<'_>,
-    ) {
+    pub(crate) fn on_tick(&mut self, tick: u32, skills: &[SkillState]) {
         let mut seen = HashSet::with_capacity(skills.len());
         for state in skills {
             seen.insert(state.skill_slot);
-            self.on_slot_tick(tick, state.skill_slot, state.enabled.as_ref(), sweep_ctx);
+            self.on_slot_tick(tick, state.skill_slot, state.enabled.as_ref());
         }
         let missing: Vec<u16> = self
             .prev
@@ -693,7 +558,64 @@ impl UnitSkillTracker {
         for slot in missing {
             self.close_slot(slot);
         }
-        self.update_preemptive(tick, skills, slot_metas);
+        self.advance_preemptive(tick, skills);
+    }
+
+    /// Attaches an authoritative [`SweepStroke`] emitted on `tick` to the
+    /// active, same-tick-closed, or same-tick-interrupted attack cycle on `slot`.
+    pub(crate) fn on_sweep(&mut self, tick: u32, slot: u16, stroke: SweepStroke) {
+        if let Some(cycle) = self.open_cycles.get_mut(&slot) {
+            if cycle.sweep.is_none() {
+                cycle.sweep = Some(stroke);
+            }
+            return;
+        }
+        if let Some(last) = self
+            .attack_cycles
+            .iter_mut()
+            .rev()
+            .find(|c| c.slot == slot && c.start_tick <= tick && tick <= c.end_tick)
+            && last.sweep.is_none()
+        {
+            last.sweep = Some(stroke);
+            return;
+        }
+        if let Some(last) = self.attack_cycles.iter_mut().rev().find(|c| {
+            c.slot == slot && c.start_tick <= tick && c.end_tick + 1 == tick && c.cancelled
+        }) && last.sweep.is_none()
+        {
+            last.sweep = Some(stroke);
+            last.end_tick = tick;
+            if last.impact_tick.is_none() {
+                last.impact_tick = Some(tick);
+            }
+        }
+    }
+
+    /// Opens an authoritative [`PreemptiveSpan`] emitted on `tick` for `slot`.
+    pub(crate) fn on_preemption(
+        &mut self,
+        tick: u32,
+        slot: u16,
+        skill_key: String,
+        duration_ticks: u32,
+        skills: &[SkillState],
+    ) {
+        if let Some(prev) = self.open_preemptive.remove(&slot) {
+            self.preemptive.push(prev);
+        }
+        let unlocked = slot_is_unlocked(skills, slot);
+        self.open_preemptive.insert(
+            slot,
+            PreemptiveSpan {
+                slot,
+                skill_key,
+                from: tick,
+                to: tick,
+                duration_ticks,
+                ready_tick: unlocked.then_some(tick),
+            },
+        );
     }
 
     /// Records a same-tick `ProjectileReleased` or direct `Damage` impact for
@@ -706,17 +628,11 @@ impl UnitSkillTracker {
             cycle.end_tick = cycle.end_tick.max(tick);
             if cycle.status == CycleStatus::SuspendedByDisable {
                 cycle.status = CycleStatus::Completed;
-                if !cycle.released_counted {
-                    cycle.released_counted = true;
-                    Self::bump_released(&mut self.released_count, slot);
-                }
                 let finished = self.open_cycles.remove(&slot).expect("just mutated");
                 self.push_cycle(finished, false);
             }
             return;
         }
-        // If an instant 1-tick cycle already closed on `tick`, anchor its impact
-        // if it wasn't set yet.
         if let Some(last) = self
             .attack_cycles
             .iter_mut()
@@ -748,7 +664,6 @@ impl UnitSkillTracker {
         for (_, span) in std::mem::take(&mut self.open_preemptive) {
             self.preemptive.push(span);
         }
-        self.released_count.clear();
     }
 
     /// Finalizes and canonically sorts all extracted spans and cycles.
@@ -769,13 +684,18 @@ impl UnitSkillTracker {
         }
     }
 
-    fn on_slot_tick(
-        &mut self,
-        tick: u32,
-        slot: u16,
-        enabled: Option<&EnabledSkill>,
-        sweep_ctx: &SweepTickContext<'_>,
-    ) {
+    fn advance_preemptive(&mut self, tick: u32, skills: &[SkillState]) {
+        for (&slot, span) in &mut self.open_preemptive {
+            if span.to + 1 == tick {
+                span.to = tick;
+                if span.ready_tick.is_none() && slot_is_unlocked(skills, slot) {
+                    span.ready_tick = Some(tick);
+                }
+            }
+        }
+    }
+
+    fn on_slot_tick(&mut self, tick: u32, slot: u16, enabled: Option<&EnabledSkill>) {
         let status = match enabled {
             None => Some(SkillSlotStatus::Disabled),
             Some(e) => match e.state {
@@ -804,10 +724,6 @@ impl UnitSkillTracker {
         );
 
         let Some(enabled) = enabled else {
-            // An extra skill disabled by EMP mid-windup still completes its
-            // already-started blow and delivers its impact event. Keep an
-            // uncompleted open cycle suspended across contiguous disabled ticks
-            // so `on_impact` anchors it cleanly instead of marking it cancelled.
             if let Some(cycle) = self.open_cycles.get_mut(&slot) {
                 if cycle.status != CycleStatus::Completed && cycle.last_seen_tick + 1 == tick {
                     cycle.status = CycleStatus::SuspendedByDisable;
@@ -833,22 +749,9 @@ impl UnitSkillTracker {
             if resuming_from_disable && let Some(cycle) = self.open_cycles.get_mut(&slot) {
                 cycle.status = CycleStatus::Active;
                 cycle.last_seen_tick = tick;
-                self.continue_attack_cycle(
-                    tick,
-                    slot,
-                    enabled,
-                    None,
-                    sweep_ctx.config.is_some_and(|cfg| cfg.slot == slot),
-                    sweep_ctx,
-                );
+                self.continue_attack_cycle(tick, slot, enabled, None);
             } else {
-                self.advance_attack_cycle(
-                    tick,
-                    slot,
-                    enabled,
-                    prev.filter(|_| contiguous),
-                    sweep_ctx,
-                );
+                self.advance_attack_cycle(tick, slot, enabled, prev.filter(|_| contiguous));
             }
         } else {
             self.close_open_cycle(slot, true);
@@ -867,19 +770,12 @@ impl UnitSkillTracker {
         );
     }
 
-    fn bump_released(counts: &mut BTreeMap<u16, i32>, slot: u16) -> i32 {
-        let entry = counts.entry(slot).or_insert(0);
-        *entry = entry.saturating_add(1);
-        *entry
-    }
-
     fn advance_attack_cycle(
         &mut self,
         tick: u32,
         slot: u16,
         enabled: &EnabledSkill,
         prev: Option<PrevSlotSample>,
-        sweep_ctx: &SweepTickContext<'_>,
     ) {
         let is_new_cycle = match prev {
             None => true,
@@ -891,11 +787,10 @@ impl UnitSkillTracker {
                     || (enabled.attack_time == 0 && p.attack_time > 0)
             }
         };
-        let is_sweep_slot = sweep_ctx.config.is_some_and(|cfg| cfg.slot == slot);
         if is_new_cycle {
-            self.start_attack_cycle(tick, slot, enabled, prev, is_sweep_slot, sweep_ctx);
+            self.start_attack_cycle(tick, slot, enabled, prev);
         } else {
-            self.continue_attack_cycle(tick, slot, enabled, prev, is_sweep_slot, sweep_ctx);
+            self.continue_attack_cycle(tick, slot, enabled, prev);
         }
     }
 
@@ -905,8 +800,6 @@ impl UnitSkillTracker {
         slot: u16,
         enabled: &EnabledSkill,
         prev: Option<PrevSlotSample>,
-        is_sweep_slot: bool,
-        sweep_ctx: &SweepTickContext<'_>,
     ) {
         self.close_open_cycle(slot, false);
         let baseline_perform = prev
@@ -922,13 +815,6 @@ impl UnitSkillTracker {
             enabled.perform_count > baseline_perform && enabled.attack_phase.is_none();
         let in_attacking = enabled.attack_phase == Some(AttackPhase::Attacking);
         let released = in_attacking || completed_immediately;
-        let total_attack_count =
-            released.then(|| Self::bump_released(&mut self.released_count, slot));
-        let sweep = if is_sweep_slot && let Some(count) = total_attack_count {
-            compute_sweep_stroke(sweep_ctx, enabled, count)
-        } else {
-            None
-        };
         let seq_entry = self.next_sequence.entry(slot).or_insert(0);
         let sequence = *seq_entry;
         *seq_entry = sequence.saturating_add(1);
@@ -944,13 +830,12 @@ impl UnitSkillTracker {
             interval_ticks: u32::try_from(enabled.current_attack_interval.max(0)).unwrap_or(0),
             attack_index: u32::try_from(enabled.attack_count).unwrap_or(0),
             target: enabled.attack_target,
-            sweep,
+            sweep: None,
             baseline_perform,
             saw_before_or_attacking: matches!(
                 enabled.attack_phase,
                 Some(AttackPhase::Before | AttackPhase::Attacking)
             ),
-            released_counted: released,
             status: if completed_immediately {
                 CycleStatus::Completed
             } else {
@@ -970,8 +855,6 @@ impl UnitSkillTracker {
         slot: u16,
         enabled: &EnabledSkill,
         prev: Option<PrevSlotSample>,
-        is_sweep_slot: bool,
-        sweep_ctx: &SweepTickContext<'_>,
     ) {
         let Some(cycle) = self.open_cycles.get_mut(&slot) else {
             return;
@@ -990,15 +873,6 @@ impl UnitSkillTracker {
                 if cycle.impact_tick.is_none() {
                     cycle.impact_tick = Some(tick);
                 }
-                let count = if cycle.released_counted {
-                    self.released_count.get(&slot).copied().unwrap_or(1)
-                } else {
-                    cycle.released_counted = true;
-                    Self::bump_released(&mut self.released_count, slot)
-                };
-                if is_sweep_slot && cycle.sweep.is_none() {
-                    cycle.sweep = compute_sweep_stroke(sweep_ctx, enabled, count);
-                }
             }
             cycle.last_attacking_tick = Some(tick);
         }
@@ -1013,10 +887,6 @@ impl UnitSkillTracker {
                 && !cycle.saw_before_or_attacking))
         {
             cycle.impact_tick = Some(tick);
-            if !cycle.released_counted {
-                cycle.released_counted = true;
-                Self::bump_released(&mut self.released_count, slot);
-            }
         }
         if enabled.attack_phase.is_some() || enabled.perform_count > cycle.baseline_perform {
             cycle.end_tick = tick;
@@ -1026,64 +896,8 @@ impl UnitSkillTracker {
             if cycle.impact_tick.is_none() {
                 cycle.impact_tick = Some(tick);
             }
-            if !cycle.released_counted {
-                cycle.released_counted = true;
-                Self::bump_released(&mut self.released_count, slot);
-            }
             let finished = self.open_cycles.remove(&slot).expect("just mutated");
             self.push_cycle(finished, false);
-        }
-    }
-
-    fn update_preemptive(
-        &mut self,
-        tick: u32,
-        skills: &[SkillState],
-        slot_metas: &[SkillSlotMeta],
-    ) {
-        let main_locked = skills
-            .iter()
-            .find(|s| s.skill_slot == 0)
-            .and_then(|s| s.enabled.as_ref())
-            .is_some_and(|e| e.state == SkillMachineState::Lock);
-        for meta in slot_metas {
-            if !meta.preemptive {
-                continue;
-            }
-            let p_state = skills
-                .iter()
-                .find(|s| s.skill_slot == meta.slot)
-                .and_then(|s| s.enabled.as_ref())
-                .map(|e| e.state);
-            let p_unlocked = p_state.is_some_and(|st| st != SkillMachineState::Lock);
-            let active = main_locked || p_unlocked;
-            if active {
-                if let Some(open) = self.open_preemptive.get_mut(&meta.slot)
-                    && open.to + 1 == tick
-                {
-                    open.to = tick;
-                    if open.ready_tick.is_none() && p_unlocked {
-                        open.ready_tick = Some(tick);
-                    }
-                } else {
-                    if let Some(prev) = self.open_preemptive.remove(&meta.slot) {
-                        self.preemptive.push(prev);
-                    }
-                    self.open_preemptive.insert(
-                        meta.slot,
-                        PreemptiveSpan {
-                            slot: meta.slot,
-                            skill_key: meta.skill_key.clone(),
-                            from: tick,
-                            to: tick,
-                            duration_ticks: meta.preemptive_duration_ticks,
-                            ready_tick: p_unlocked.then_some(tick),
-                        },
-                    );
-                }
-            } else if let Some(finished) = self.open_preemptive.remove(&meta.slot) {
-                self.preemptive.push(finished);
-            }
         }
     }
 
@@ -1187,58 +1001,27 @@ impl UnitSkillTracker {
     }
 }
 
+fn slot_is_unlocked(skills: &[SkillState], slot: u16) -> bool {
+    skills
+        .iter()
+        .find(|s| s.skill_slot == slot)
+        .and_then(|s| s.enabled.as_ref())
+        .is_some_and(|e| e.state != SkillMachineState::Lock)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mechcore_mcfr::{
-        Domain, GaugeI32, MotionState, PersonalShieldState, QPlanar, QVec3, Visibility,
-    };
 
-    fn dummy_live_unit() -> LiveUnitState {
-        LiveUnitState {
-            unit_id: 1,
-            unit_type_id: 5,
-            team_id: 0,
-            original_team_id: 0,
-            formation_id: None,
-            collision_radius: 0,
-            position: QVec3 { x: 0, y: 0, z: 0 },
-            velocity: QPlanar { x: 0, z: 0 },
-            body_rotation: 0,
-            turret_rotation: None,
-            life: GaugeI32 {
-                current: 100,
-                maximum: 100,
-            },
-            personal_shield: PersonalShieldState {
-                energy: GaugeI32 {
-                    current: 0,
-                    maximum: 0,
-                },
-                active: false,
-                enabled: false,
-            },
-            motion_state: MotionState::Attacking,
-            move_speed: 0,
-            domain: Domain::Ground,
-            visibility: Visibility::Normal,
-            active: true,
-            targetable: true,
-            rebirth_count: 0,
-            mech_lock_target: None,
-            skills: Vec::new(),
-            buffs: Vec::new(),
-            production_lines: Vec::new(),
-            siege_elapsed: None,
-            control: None,
-        }
-    }
-
-    fn attack_enabled(attack_phase: Option<AttackPhase>, attack_time: i32) -> EnabledSkill {
+    fn skill_in_state(
+        state: SkillMachineState,
+        attack_phase: Option<AttackPhase>,
+        attack_time: i32,
+    ) -> EnabledSkill {
         EnabledSkill {
             lock_target: None,
             attack_target: None,
-            state: SkillMachineState::Attack,
+            state,
             attack_phase,
             attack_time,
             current_attack_interval: 30,
@@ -1253,60 +1036,29 @@ mod tests {
 
     #[test]
     fn emp_mid_windup_preserves_cycle_when_impact_lands_and_cancels_on_death() {
-        let owner = dummy_live_unit();
-        let actors = HashMap::new();
-        let sweep_ctx = SweepTickContext {
-            config: None,
-            tech_disabled: false,
-            owner: &owner,
-            actors: &actors,
-            shields: &[],
-        };
-        let slot_metas = vec![SkillSlotMeta {
-            slot: 1,
-            slot_id: "around_spin".to_owned(),
-            subslot_index: 0,
-            skill_slug: "around_spin".to_owned(),
-            skill_key: "around_spin".to_owned(),
-            tech_key: Some("around_spin".to_owned()),
-            role: SkillRole::Extra,
-            delivery_kind: SkillDeliveryKind::Instant,
-            scheduling: SlotSchedulingKind::TransientPreemptive,
-            self_destruct: false,
-            melee: true,
-            weapon_layout: WeaponLayout::Single,
-            fusillade: false,
-            preemptive: false,
-            preemptive_duration_ticks: 0,
-            emp_immune: false,
-            weapon_indices: vec![0],
-            timing: SkillTiming {
-                prepare_ms: 0,
-                attack_point_ms: 600,
-                backswing_ms: 500,
-                cooling_ms: 0,
-            },
-        }];
-
         // Case A: EMP disables slot 1 mid-windup at tick 12, but blow lands at tick 20.
         let mut tracker = UnitSkillTracker::default();
         tracker.on_tick(
             10,
             &[SkillState {
                 skill_slot: 1,
-                enabled: Some(attack_enabled(Some(AttackPhase::Before), 0)),
+                enabled: Some(skill_in_state(
+                    SkillMachineState::Attack,
+                    Some(AttackPhase::Before),
+                    0,
+                )),
             }],
-            &slot_metas,
-            &sweep_ctx,
         );
         tracker.on_tick(
             11,
             &[SkillState {
                 skill_slot: 1,
-                enabled: Some(attack_enabled(Some(AttackPhase::Before), 1)),
+                enabled: Some(skill_in_state(
+                    SkillMachineState::Attack,
+                    Some(AttackPhase::Before),
+                    1,
+                )),
             }],
-            &slot_metas,
-            &sweep_ctx,
         );
         for tick in 12..=20 {
             tracker.on_tick(
@@ -1315,8 +1067,6 @@ mod tests {
                     skill_slot: 1,
                     enabled: None,
                 }],
-                &slot_metas,
-                &sweep_ctx,
             );
         }
         tracker.on_impact(20, 1);
@@ -1332,10 +1082,12 @@ mod tests {
             10,
             &[SkillState {
                 skill_slot: 1,
-                enabled: Some(attack_enabled(Some(AttackPhase::Before), 0)),
+                enabled: Some(skill_in_state(
+                    SkillMachineState::Attack,
+                    Some(AttackPhase::Before),
+                    0,
+                )),
             }],
-            &slot_metas,
-            &sweep_ctx,
         );
         tracker_b.on_tick(
             11,
@@ -1343,8 +1095,6 @@ mod tests {
                 skill_slot: 1,
                 enabled: None,
             }],
-            &slot_metas,
-            &sweep_ctx,
         );
         tracker_b.close_all();
         let out_b = tracker_b.finish();
@@ -1354,171 +1104,164 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::too_many_lines)]
-    fn sweep_override_composition_and_preemption_require_active_techs() {
-        use mechcore_modpack::behaviors::{
-            BehaviorActionSpec, BehaviorEffect, BehaviorEmpPolicy, BehaviorHook,
-            BehaviorMachineSpec, BehaviorPreemptKind, BehaviorStartPhase, BehaviorStateSpec,
-            BehaviorTransitionSpec, TransitionFrom,
+    fn preemption_and_sweep_annotations_attach_authoritatively() {
+        let mut tracker = UnitSkillTracker::default();
+        let locked = vec![SkillState {
+            skill_slot: 1,
+            enabled: Some(skill_in_state(SkillMachineState::Lock, None, 0)),
+        }];
+        tracker.on_tick(5, &locked);
+        tracker.on_preemption(5, 1, "overdrive".to_owned(), 10, &locked);
+
+        let unlocked = vec![SkillState {
+            skill_slot: 1,
+            enabled: Some(skill_in_state(
+                SkillMachineState::Attack,
+                Some(AttackPhase::Attacking),
+                0,
+            )),
+        }];
+        tracker.on_tick(6, &unlocked);
+        let stroke = SweepStroke {
+            start: [0, 0],
+            end: [2_000, 0],
+            width: 1_000,
+            duration_ticks: 6,
+            targets_air: false,
+            crosses_shields: true,
         };
-        use mechcore_modpack::pack_rules::{Effect, SweepOverrideEffect, TechSpec};
-        use mechcore_modpack::skills::{SkillDelivery, SkillSlotSpec, SlotScheduling, SlotUnlock};
-        use std::collections::BTreeMap;
-        use std::sync::Arc;
+        tracker.on_sweep(6, 1, stroke);
 
-        let base_catalog = CompiledCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
-            .expect("sandbox pack compiles");
-        let mut rules = (*base_catalog.rules).clone();
-        let guardian = rules.units.get_mut("guardian").unwrap();
-        let main_slot = guardian.skill_slots.get_mut("main").unwrap();
-        let main_topology = main_slot.topology.clone();
-        let main_skill = main_slot.skill.as_mut().unwrap();
-        let extra_skill = main_skill.clone();
-        main_skill.delivery = SkillDelivery::Sweep {
-            perpendicular: true,
-            length: 100,
-            width: 10,
-            damage_times: 10,
-            damage_delay: 0.0,
-            damage_interval: 0.1,
-            sweeps: 1,
-            hit_caps: Vec::new(),
+        let out = tracker.finish();
+        assert_eq!(out.preemptive.len(), 1);
+        assert_eq!(out.preemptive[0].from, 5);
+        assert_eq!(out.preemptive[0].to, 6);
+        assert_eq!(out.preemptive[0].duration_ticks, 10);
+        assert_eq!(out.preemptive[0].ready_tick, Some(6));
+        assert_eq!(out.attack_cycles.len(), 1);
+        assert_eq!(out.attack_cycles[0].sweep, Some(stroke));
+    }
+
+    #[test]
+    fn validate_skill_binding_rejects_malformed_slots_and_duplicates() {
+        use mechcore_frame::annotations::SkillSlotBinding;
+
+        let slot = |idx: u16, id: &str, sub: u16| SkillSlotBinding {
+            slot: idx,
+            slot_id: id.to_owned(),
+            subslot_index: sub,
+            role: if idx == 0 {
+                SkillSlotRoleTag::Main
+            } else {
+                SkillSlotRoleTag::Extra
+            },
+            emp_immune: false,
+            weapon_indices: vec![i32::from(idx)],
         };
-        guardian.skill_slots.insert(
-            "bonus_mode".to_owned(),
-            SkillSlotSpec {
-                order: 10,
-                unlock: SlotUnlock::Always,
-                initially_locked: false,
-                deferred_on_travel: false,
-                scheduling: SlotScheduling::FsmControlled,
-                topology: main_topology,
-                range_source: mechcore_modpack::skills::RangeSource::Own,
-                group: None,
-                overrides: None,
-                modifier_group: None,
-                policy: None,
-                skill: Some(extra_skill),
-            },
-        );
-        guardian.technologies.insert(
-            "sweep_emp_sensitive".to_owned(),
-            TechSpec {
-                supply: 100,
-                emp_immune: false,
-                deferred: false,
-                init_order: None,
-                effects: vec![Effect::SweepOverride(SweepOverrideEffect {
-                    perpendicular: None,
-                    reverse: true,
-                    disable_direction_change: false,
-                    length_add: 0.0,
-                    width_add: 10.0,
-                })],
-            },
-        );
-        guardian.technologies.insert(
-            "sweep_emp_immune".to_owned(),
-            TechSpec {
-                supply: 100,
-                emp_immune: true,
-                deferred: false,
-                init_order: None,
-                effects: vec![Effect::SweepOverride(SweepOverrideEffect {
-                    perpendicular: Some(false),
-                    reverse: true,
-                    disable_direction_change: true,
-                    length_add: 40.0,
-                    width_add: 5.0,
-                })],
-            },
-        );
-        guardian.technologies.insert(
-            "permanent_bonus".to_owned(),
-            TechSpec {
-                supply: 100,
-                emp_immune: true,
-                deferred: false,
-                init_order: None,
-                effects: vec![Effect::Behavior(BehaviorEffect::Inline(
-                    BehaviorMachineSpec {
-                        initial: "idle".to_owned(),
-                        emp_policy: BehaviorEmpPolicy::Suspend,
-                        start_phase: BehaviorStartPhase::default(),
-                        states: BTreeMap::from([
-                            ("idle".to_owned(), BehaviorStateSpec::default()),
-                            ("active".to_owned(), BehaviorStateSpec::default()),
-                        ]),
-                        transitions: vec![BehaviorTransitionSpec {
-                            from: TransitionFrom::Single("idle".to_owned()),
-                            on: BehaviorHook::OnPreemptiveCheck.into(),
-                            guard: None,
-                            actions: vec![
-                                BehaviorActionSpec::TryPreempt {
-                                    slot: "bonus_mode".to_owned(),
-                                    mode: BehaviorPreemptKind::Permanent,
-                                },
-                                BehaviorActionSpec::ScheduleTimer {
-                                    delay: 1.5.into(),
-                                    allow_dead: false.into(),
-                                },
-                            ],
-                            to: "active".to_owned(),
-                        }],
-                    },
-                ))],
-            },
-        );
-        let catalog =
-            Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).expect("compiles"));
-        let sens_id = catalog
-            .ids
-            .technology_id("guardian", "sweep_emp_sensitive")
-            .unwrap();
-        let imm_id = catalog
-            .ids
-            .technology_id("guardian", "sweep_emp_immune")
-            .unwrap();
-        let pre_id = catalog
-            .ids
-            .technology_id("guardian", "permanent_bonus")
-            .unwrap();
 
-        let mut layout = catalog
-            .parse_layout_yaml(
-                b"kind: layout\nround: 1\nblue:\n  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]\nred:\n  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]\n",
-            )
-            .expect("parse test layout");
-        layout.blue.techs = vec![sens_id, imm_id];
-        let (slots, sweep) = resolve_unit_skills(&catalog, "guardian", 0, &layout);
-        // Unresearched permanent preemption tech must NOT mark the always-unlocked slot preemptive.
-        let bonus = slots.iter().find(|s| s.skill_key == "bonus_mode").unwrap();
-        assert!(!bonus.preemptive);
-        assert_eq!(bonus.preemptive_duration_ticks, 0);
+        let valid = UnitSkillBinding {
+            unit_id: 1,
+            slots: vec![slot(0, "main", 0), slot(1, "extra_a", 0)],
+        };
+        assert!(validate_skill_binding(&valid).is_ok());
 
-        // Both sweep overrides compose in `normal` (width +15m, length +40m, perpendicular=false,
-        // reverse=true^true=false, fixed=true), while `emp_disabled` keeps only the EMP-immune one.
-        let cfg = sweep.expect("sweep runtime config present");
-        assert_eq!(cfg.normal.length_cm, 14_000);
-        assert_eq!(cfg.normal.width_cm, 2_500);
-        assert!(!cfg.normal.perpendicular);
-        assert!(!cfg.normal.reverse);
-        assert!(cfg.normal.fixed_direction);
+        for bad in [
+            vec![slot(1, "extra_a", 0), slot(0, "main", 0)],
+            vec![slot(0, "main", 0), slot(2, "extra_a", 0)],
+            vec![slot(0, "main", 0), slot(1, "main", 0)],
+        ] {
+            let binding = UnitSkillBinding {
+                unit_id: 1,
+                slots: bad,
+            };
+            assert!(validate_skill_binding(&binding).is_err());
+        }
+    }
 
-        assert_eq!(cfg.emp_disabled.length_cm, 14_000);
-        assert_eq!(cfg.emp_disabled.width_cm, 1_500);
-        assert!(!cfg.emp_disabled.perpendicular);
-        assert!(cfg.emp_disabled.reverse);
-        assert!(cfg.emp_disabled.fixed_direction);
+    #[test]
+    fn remap_slots_moves_open_and_closed_tracks_without_collision() {
+        let mut tracker = UnitSkillTracker::default();
+        tracker.on_tick(
+            0,
+            &[
+                SkillState {
+                    skill_slot: 0,
+                    enabled: Some(skill_in_state(SkillMachineState::Idle, None, 0)),
+                },
+                SkillState {
+                    skill_slot: 1,
+                    enabled: Some(skill_in_state(SkillMachineState::Lock, None, 0)),
+                },
+            ],
+        );
+        let remap = std::collections::HashMap::from([(1_u16, 2_u16)]);
+        tracker.remap_slots(&remap);
+        tracker.on_tick(
+            1,
+            &[
+                SkillState {
+                    skill_slot: 0,
+                    enabled: Some(skill_in_state(SkillMachineState::Idle, None, 0)),
+                },
+                SkillState {
+                    skill_slot: 1,
+                    enabled: Some(skill_in_state(SkillMachineState::Prepare, None, 0)),
+                },
+                SkillState {
+                    skill_slot: 2,
+                    enabled: Some(skill_in_state(SkillMachineState::Lock, None, 0)),
+                },
+            ],
+        );
+        let out = tracker.finish();
+        assert!(
+            out.skill_states.iter().any(|s| s.slot == 2
+                && s.from == 0
+                && s.to == 1
+                && s.status == SkillSlotStatus::Lock)
+        );
+        assert!(out.skill_states.iter().any(|s| s.slot == 1
+            && s.from == 1
+            && s.to == 1
+            && s.status == SkillSlotStatus::Prepare));
+    }
 
-        // Researching `permanent_bonus` enables permanent preemption on `bonus_mode` (30 ticks = 1.5s).
-        layout.blue.techs.push(pre_id);
-        let (slots_active, _) = resolve_unit_skills(&catalog, "guardian", 0, &layout);
-        let bonus_active = slots_active
-            .iter()
-            .find(|s| s.skill_key == "bonus_mode")
-            .unwrap();
-        assert!(bonus_active.preemptive);
-        assert_eq!(bonus_active.preemptive_duration_ticks, 30);
+    #[test]
+    fn sweep_attaches_when_same_tick_preemption_locks_main_slot() {
+        let mut tracker = UnitSkillTracker::default();
+        tracker.on_tick(
+            10,
+            &[SkillState {
+                skill_slot: 0,
+                enabled: Some(skill_in_state(
+                    SkillMachineState::Attack,
+                    Some(AttackPhase::Before),
+                    0,
+                )),
+            }],
+        );
+        // Tick 11: sweep starts, then preemption locks slot 0 before snapshot.
+        tracker.on_tick(
+            11,
+            &[SkillState {
+                skill_slot: 0,
+                enabled: Some(skill_in_state(SkillMachineState::Lock, None, 0)),
+            }],
+        );
+        let stroke = SweepStroke {
+            start: [0, 0],
+            end: [2_000, 0],
+            width: 1_000,
+            duration_ticks: 4,
+            targets_air: false,
+            crosses_shields: true,
+        };
+        tracker.on_sweep(11, 0, stroke);
+        let out = tracker.finish();
+        assert_eq!(out.attack_cycles.len(), 1);
+        assert_eq!(out.attack_cycles[0].start_tick, 10);
+        assert_eq!(out.attack_cycles[0].end_tick, 11);
+        assert_eq!(out.attack_cycles[0].impact_tick, Some(11));
+        assert_eq!(out.attack_cycles[0].sweep, Some(stroke));
     }
 }

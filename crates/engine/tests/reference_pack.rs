@@ -113,45 +113,37 @@ red:
         .expect("fight_outcome on reference layout");
     assert_eq!(direct_fight.outcome, read_fight.outcome);
 
-    let (timeline, warnings) = engine.timeline_from_recording(&recording).unwrap();
-    assert_eq!(warnings, Vec::<String>::new());
+    let computed_layout = engine
+        .timeline_from_layout(&layout, None, Parallelism::Serial, &cancel)
+        .unwrap();
+    let timeline = &computed_layout.timeline;
+    assert_eq!(computed_layout.warnings, Vec::<String>::new());
     assert_eq!(timeline.schema, mechcore_engine::timeline::SCHEMA);
     assert_eq!(timeline.schema_version, SCHEMA_VERSION);
     assert_eq!(timeline.round, 1);
     assert!(timeline.ticks > 1);
     assert_eq!(timeline.cores[0].seat, mechcore_engine::Side::Blue);
     assert_eq!(timeline.cores[1].seat, mechcore_engine::Side::Red);
-    assert_eq!(timeline.cores[0].officers.len(), 1);
-    assert_eq!(timeline.cores[0].officers[0].key, "supply_officer");
     assert!(timeline.units.iter().any(|u| u.kind == "sniper"));
     assert!(timeline.units.iter().any(|u| u.kind == "trooper"));
 
-    // Verify Timeline v2 JSON structure and semantic keys.
-    let v = serde_json::to_value(&timeline).unwrap();
+    // Verify Timeline v3 pure S(0) JSON structure (no match/opening/roster/arsenal fields).
+    let v = serde_json::to_value(timeline).unwrap();
     assert_eq!(v["schema"], "mechcore.timeline");
-    assert_eq!(v["schema_version"], 2);
+    assert_eq!(v["schema_version"], 3);
     assert_eq!(v["cores"][0]["seat"], "blue");
     assert_eq!(v["cores"][1]["seat"], "red");
-    assert!(v["cores"][0].get("maximum").is_none());
-    assert!(v["cores"][1].get("maximum").is_none());
-    assert_eq!(v["cores"][0]["officers"][0]["key"], "supply_officer");
-    for tc in v["cores"][0]["tower_cards"]["energy"].as_array().unwrap() {
-        assert!(tc["key"].is_string());
-    }
-    let sniper_roster = v["rosters"][0]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["kind"] == "sniper")
-        .unwrap();
-    assert_eq!(sniper_roster["techs"][0]["key"], "long_barrel");
-    let sniper_opening = v["opening"]["formations"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|f| f["kind"] == "sniper")
-        .unwrap();
-    assert_eq!(sniper_opening["equipments"][0]["key"], "range_optic");
+    assert!(v.get("opening").is_none());
+    assert!(v.get("rosters").is_none());
+    assert!(v.get("arsenals").is_none());
+    assert!(v["cores"][0].get("begin").is_none());
+    assert!(v["cores"][0].get("supply").is_none());
+    assert!(v["cores"][0].get("officers").is_none());
+    assert!(v["cores"][0].get("tower_cards").is_none());
+    assert!(v["formations"].is_array());
+    assert!(v["statistics"].is_array());
+    assert!(v["deployments"].is_array());
+    assert!(v["score_sources"].is_array());
     let sniper_unit = v["units"]
         .as_array()
         .unwrap()
@@ -159,7 +151,10 @@ red:
         .find(|u| u["kind"] == "sniper")
         .unwrap();
     assert!(sniper_unit.get("custom_states").is_none());
+    assert!(sniper_unit.get("underground").is_none());
+    assert!(sniper_unit.get("fly_transitions").is_none());
     assert_eq!(sniper_unit["skills"][0]["skill_key"], "main");
+    assert!(sniper_unit["skills"][0].get("skill_slug").is_none());
 
     let session = engine
         .prepare_session(
@@ -177,8 +172,11 @@ red:
 
 #[cfg(feature = "timeline")]
 #[test]
-fn streaming_timeline_builder_matches_memory_and_archive_replay_byte_for_byte() {
-    use mechcore_mcfr::{FrameHeader, FrameSink, IdentityDelta, Recording};
+fn streaming_timeline_builder_inline_pipelined_and_identity_delta_match_byte_for_byte() {
+    use mechcore_frame::{
+        AnnotatedFrameSink, AnnotatedTick, FrameHeader, IdentityDelta, TickAnnotations, TickFrame,
+    };
+    use mechcore_mcfr::Recording;
 
     let engine = reference_engine();
     let cancel = AtomicBool::new(false);
@@ -198,98 +196,94 @@ red:
 ";
     let layout = engine.parse_layout(layout_yaml).unwrap();
 
-    // 1. Direct streaming from simulation via TimelineBuilder (zero MemoryRecording).
-    let mut streamed_warnings = Vec::new();
-    let streamed = mechcore_simulation::simulate_into_pipelined(
+    // 1. Direct pipelined annotated streaming via TimelineBuilder.
+    let mut pipe_warnings = Vec::new();
+    let pipelined = mechcore_simulation::simulate_annotated_into_pipelined(
         engine.simulation_catalog(),
         &layout,
         &mechcore_engine::SimulationOptions::default().with_cancel(&cancel),
         TimelineBuilder::new(engine.catalog(), layout.clone().normalized())
-            .with_warnings(&mut streamed_warnings),
+            .with_warnings(&mut pipe_warnings),
     )
     .unwrap();
-    let streamed_timeline = streamed.output.expect("streamed timeline finished");
-    assert_eq!(streamed_warnings, Vec::<String>::new());
-    let streamed_json = serde_json::to_string(&streamed_timeline).unwrap();
+    let pipe_timeline = pipelined.output.expect("pipelined timeline finished");
+    assert_eq!(pipe_warnings, Vec::<String>::new());
+    let pipe_json = serde_json::to_string(&pipe_timeline).unwrap();
 
-    // 2. Replay from MemoryRecording.
+    // 2. Inline annotated streaming matches pipelined byte-for-byte.
+    let mut inline_warnings = Vec::new();
+    let inline = mechcore_simulation::simulate_annotated_into(
+        engine.simulation_catalog(),
+        &layout,
+        &mechcore_engine::SimulationOptions::default().with_cancel(&cancel),
+        TimelineBuilder::new(engine.catalog(), layout.clone().normalized())
+            .with_warnings(&mut inline_warnings),
+    )
+    .unwrap();
+    let inline_timeline = inline.output.expect("inline timeline finished");
+    assert_eq!(inline_warnings, Vec::<String>::new());
+    assert_eq!(serde_json::to_string(&inline_timeline).unwrap(), pipe_json);
+
+    // 3. Eager on_identity_delta(0, ...) with empty annotations produces valid identical structure
+    //    compared against feeding the same frames without deltas.
     let (_, recording) = engine
         .simulate_recording(&layout, None, Parallelism::Serial, &cancel)
         .unwrap();
-    let (mem_timeline, mem_warnings) = engine.timeline_from_recording(&recording).unwrap();
-    assert_eq!(mem_warnings, Vec::<String>::new());
-    let mem_json = serde_json::to_string(&mem_timeline).unwrap();
-    assert_eq!(streamed_json, mem_json);
-
-    // 3. Replay from on-disk .mcfr archive via McfrReader::replay_into.
-    #[cfg(feature = "archive")]
-    {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("timeline-parity.mcfr");
-        engine
-            .simulate_fight(
-                &layout,
-                mechcore_engine::Record::File(&path),
-                &mechcore_engine::SimulationOptions::default().with_cancel(&cancel),
-            )
-            .unwrap();
-        let reader = mechcore_mcfr::McfrReader::open_with(&path, engine.catalog()).unwrap();
-        let archive_timeline = reader
-            .replay_into(mechcore_engine::timeline::TimelineBuilder::new(
-                engine.catalog(),
-                reader.layout().clone(),
-            ))
-            .unwrap()
-            .expect("archive replay finished");
-        let archive_json = serde_json::to_string(&archive_timeline).unwrap();
-        assert_eq!(streamed_json, archive_json);
-    }
-
-    // 4. Streaming with eager on_identity_delta(0, ...) produces byte-identical JSON.
-    let mut delta_builder = TimelineBuilder::new(engine.catalog(), recording.layout().clone());
     let header = FrameHeader {
         producer: recording.producer(),
         game_build: recording.game_build().to_owned(),
         pack_fingerprint: None,
         context: recording.context().unwrap(),
     };
-    delta_builder.on_start(&header).unwrap();
     let ids = recording.identities();
-    delta_builder
-        .on_identity_delta(
-            0,
-            &IdentityDelta {
-                buildings: ids.buildings.clone(),
-                formations: ids.formations.clone(),
-                missiles: Vec::new(),
-                shields: ids.shields.clone(),
-                skills: ids.skills.clone(),
-                terrains: ids.terrains.clone(),
-                units: ids.units.clone(),
-            },
-        )
-        .unwrap();
-    for tick in 0..=recording.terminal_tick() {
-        let state = recording.state(tick).unwrap();
-        let events = recording.events(tick).unwrap();
-        let frame = mechcore_mcfr::TickFrame {
-            tick,
-            state: state.into_owned(),
-            events: events.into_owned(),
-        };
-        assert!(delta_builder.on_tick(&frame).unwrap().is_continue());
-    }
-    let delta_timeline = delta_builder
-        .on_finish(ids, recording.settlement())
-        .unwrap();
-    let delta_json = serde_json::to_string(&delta_timeline).unwrap();
-    assert_eq!(streamed_json, delta_json);
+    let feed = |with_delta: bool| -> String {
+        let mut builder = TimelineBuilder::new(engine.catalog(), recording.layout().clone());
+        builder.on_start(&header).unwrap();
+        if with_delta {
+            builder
+                .on_identity_delta(
+                    0,
+                    &IdentityDelta {
+                        buildings: ids.buildings.clone(),
+                        formations: ids.formations.clone(),
+                        missiles: Vec::new(),
+                        shields: ids.shields.clone(),
+                        skills: ids.skills.clone(),
+                        terrains: ids.terrains.clone(),
+                        units: ids.units.clone(),
+                    },
+                )
+                .unwrap();
+        }
+        let empty = TickAnnotations::default();
+        for tick in 0..=recording.terminal_tick() {
+            let frame = TickFrame {
+                tick,
+                state: recording.state(tick).unwrap().into_owned(),
+                events: recording.events(tick).unwrap().into_owned(),
+            };
+            assert!(
+                builder
+                    .on_tick(AnnotatedTick {
+                        frame: &frame,
+                        annotations: &empty,
+                    })
+                    .unwrap()
+                    .is_continue()
+            );
+        }
+        serde_json::to_string(&builder.on_finish(ids, recording.settlement()).unwrap()).unwrap()
+    };
+    assert_eq!(feed(false), feed(true));
 }
 
 #[cfg(feature = "timeline")]
 #[test]
 fn timeline_builder_rejects_mismatched_terminal_formations() {
-    use mechcore_mcfr::{FrameHeader, FrameSink, Recording};
+    use mechcore_frame::{
+        AnnotatedFrameSink, AnnotatedTick, FrameHeader, TickAnnotations, TickFrame,
+    };
+    use mechcore_mcfr::Recording;
 
     let engine = reference_engine();
     let cancel = AtomicBool::new(false);
@@ -317,17 +311,24 @@ red:
         pack_fingerprint: None,
         context: recording.context().unwrap(),
     };
+    let empty = TickAnnotations::default();
     let mut builder = TimelineBuilder::new(engine.catalog(), recording.layout().clone());
     builder.on_start(&header).unwrap();
     for tick in 0..=recording.terminal_tick() {
-        let state = recording.state(tick).unwrap();
-        let events = recording.events(tick).unwrap();
-        let frame = mechcore_mcfr::TickFrame {
+        let frame = TickFrame {
             tick,
-            state: state.into_owned(),
-            events: events.into_owned(),
+            state: recording.state(tick).unwrap().into_owned(),
+            events: recording.events(tick).unwrap().into_owned(),
         };
-        assert!(builder.on_tick(&frame).unwrap().is_continue());
+        assert!(
+            builder
+                .on_tick(AnnotatedTick {
+                    frame: &frame,
+                    annotations: &empty,
+                })
+                .unwrap()
+                .is_continue()
+        );
     }
     let mut bad_settlement = recording.settlement().clone();
     bad_settlement.formations.pop();
@@ -343,19 +344,25 @@ red:
         TimelineBuilder::new(engine.catalog(), recording.layout().clone());
     missing_ids_builder.on_start(&header).unwrap();
     for tick in 0..=recording.terminal_tick() {
-        let state = recording.state(tick).unwrap();
-        let events = recording.events(tick).unwrap();
-        let frame = mechcore_mcfr::TickFrame {
+        let frame = TickFrame {
             tick,
-            state: state.into_owned(),
-            events: events.into_owned(),
+            state: recording.state(tick).unwrap().into_owned(),
+            events: recording.events(tick).unwrap().into_owned(),
         };
-        assert!(missing_ids_builder.on_tick(&frame).unwrap().is_continue());
+        assert!(
+            missing_ids_builder
+                .on_tick(AnnotatedTick {
+                    frame: &frame,
+                    annotations: &empty,
+                })
+                .unwrap()
+                .is_continue()
+        );
     }
     assert!(
         missing_ids_builder
             .on_finish(
-                &mechcore_mcfr::Identities::default(),
+                &mechcore_frame::Identities::default(),
                 recording.settlement()
             )
             .is_err(),

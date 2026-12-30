@@ -28,9 +28,9 @@ use mechcore_modpack::{
     ModPack, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules, ResolvedIds, SemanticBindings,
     compute_fingerprint,
     pack_rules::{
-        BattleSkillMapRuleSpec, BattleSkillShapeSpec, LocomotionVisibility, PowerEffectSpec,
-        StructureSpec, TechInitOrder, TerrainKind, UnitDomain, decimal_to_q32_trunc,
-        derive_semantic_bindings, int_to_q32,
+        BattleSkillMapRuleSpec, BattleSkillShapeSpec, PowerEffectSpec, StructureSpec,
+        TechInitOrder, TerrainKind, UnitDomain, decimal_to_q32_trunc, derive_semantic_bindings,
+        int_to_q32,
     },
     skills::{ResolvedSkillSlot, SkillSlotRole, SlotUnlock, resolve_unit_skill_slots},
 };
@@ -46,64 +46,8 @@ use crate::skill_effects::EffectsTable as SkillEffectsTable;
 use crate::targets::{Category, UnitRow};
 use crate::territory::{MapDefaults, Territory};
 
-/// Static locomotion transition metadata for a unit with a transition-gated
-/// movement ability, in seconds and metres.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct UnitLocomotionTiming {
-    /// Whether this unit occupies the subterranean RVO channel (`main_layer = 0`),
-    /// populating `Timeline` `Unit.underground` alongside `Unit.locomotion`.
-    pub is_subterranean: bool,
-    /// Base `Enter` transition duration in seconds.
-    pub enter: f64,
-    /// Base `Exit` transition duration in seconds.
-    pub exit: f64,
-    /// Optional elapsed delay into `Exit` before restoring `Normal` visibility,
-    /// in seconds (`exit_reveal_at`).
-    pub exit_reveal_at: Option<f64>,
-    /// Optional active-phase custom exit range in metres.
-    pub exit_range: Option<f64>,
-    /// Optional visibility override applied while in the active moving phase.
-    pub active_visibility: Option<LocomotionVisibility>,
-    /// Whether `Idle -> Attacking` emits a 1-tick un-timed `PassThrough` frame.
-    pub idle_to_attack_passthrough: bool,
-}
-
-impl UnitLocomotionTiming {
-    /// Projects static timing and visibility metadata from a compiled
-    /// [`CompiledMovementMachine`].
-    #[must_use]
-    pub fn from_compiled(machine: &CompiledMovementMachine) -> Self {
-        Self {
-            is_subterranean: machine.is_subterranean(),
-            enter: machine.enter_duration().unwrap_or(0.0),
-            exit: machine.exit_duration().unwrap_or(0.0),
-            exit_reveal_at: machine.exit_reveal_at(),
-            exit_range: machine.exit_range(),
-            active_visibility: machine.active_visibility(),
-            idle_to_attack_passthrough: machine.idle_to_attack_pass_through(),
-        }
-    }
-}
-
-/// Static locomotion transition-time scaling multipliers derived from one unit
-/// technology behavior, preserving exact Q32.32 sequential multiplication and
-/// EMP-disabled execution semantics (`tech.emp_immune` and `emp_policy`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LocomotionTimeScale {
-    pub unit: String,
-    /// Sequential Q32.32 `1 + clamp(rate_q32, -1, 0)` multipliers applied on
-    /// `EnterStart` when not EMP-disabled.
-    pub enter_normal_q32: Vec<i64>,
-    /// Sequential Q32.32 multipliers applied on `EnterStart` while EMP-disabled.
-    pub enter_under_emp_q32: Vec<i64>,
-    /// Sequential Q32.32 multipliers applied on `ExitStart` when not EMP-disabled.
-    pub exit_normal_q32: Vec<i64>,
-    /// Sequential Q32.32 multipliers applied on `ExitStart` while EMP-disabled.
-    pub exit_under_emp_q32: Vec<i64>,
-}
-
 /// Build-static identity and deployment geometry for a unit type.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnitCatalogEntry {
     pub id: i32,
     pub name: String,
@@ -111,7 +55,6 @@ pub struct UnitCatalogEntry {
     pub footprint: Option<(i64, i64)>,
     pub members: u32,
     pub research_limit: usize,
-    pub locomotion: Option<UnitLocomotionTiming>,
 }
 
 /// Build-static identity and deployment geometry for a construction type.
@@ -129,20 +72,6 @@ pub struct ConstructionCatalogEntry {
 pub struct UnitTimelineProfile {
     pub domain: UnitDomain,
     pub collision_radius: f64,
-    pub locomotion: Option<UnitLocomotionTiming>,
-}
-
-/// Summary of a sweep-override technology on a unit (for timeline rendering).
-#[derive(Clone, Debug, PartialEq)]
-pub struct SweepOverrideTechSummary {
-    pub tech_id: i32,
-    pub tech_slug: String,
-    pub slot: String,
-    pub width_delta: f64,
-    pub length_delta: f64,
-    pub perpendicular: Option<bool>,
-    pub reverse: bool,
-    pub fixed_direction: bool,
 }
 
 /// Build-static identity and deployment geometry for a contraption type.
@@ -267,9 +196,6 @@ pub struct CompiledCatalog {
     resolved_locomotions: BTreeMap<String, CompiledMovementMachine>,
     pub tower_cards: TowerCardCatalog,
     pub skill_presentations: BTreeMap<String, SkillPresentation>,
-    pub locomotion_time_scales: BTreeMap<i32, Vec<LocomotionTimeScale>>,
-    pub equipment_locomotion_time_scales: BTreeMap<i32, Vec<LocomotionTimeScale>>,
-    pub specialist_locomotion_time_scales: BTreeMap<i32, Vec<LocomotionTimeScale>>,
     catalog_json_cache: OnceLock<serde_json::Value>,
 }
 
@@ -774,11 +700,7 @@ impl CompiledCatalog {
                 spec.formation.footprint.width.round() as i64,
                 spec.formation.footprint.depth.round() as i64,
             ));
-            let resolved_loco = rules.resolve_unit_locomotion(name)?;
-            let locomotion = resolved_loco
-                .as_ref()
-                .map(UnitLocomotionTiming::from_compiled);
-            if let Some(resolved) = resolved_loco {
+            if let Some(resolved) = rules.resolve_unit_locomotion(name)? {
                 resolved_locomotions.insert(name.clone(), resolved);
             }
             let research_limit = spec
@@ -794,7 +716,6 @@ impl CompiledCatalog {
                     footprint,
                     members: spec.formation.members,
                     research_limit,
-                    locomotion,
                 },
             );
 
@@ -803,7 +724,6 @@ impl CompiledCatalog {
                 UnitTimelineProfile {
                     domain: spec.domain,
                     collision_radius: spec.collision_radius,
-                    locomotion,
                 },
             );
         }
@@ -1060,216 +980,6 @@ impl CompiledCatalog {
             blueprints: blueprint_cards,
         };
 
-        let mut locomotion_time_scales: BTreeMap<i32, Vec<LocomotionTimeScale>> = BTreeMap::new();
-        let mut equipment_locomotion_time_scales: BTreeMap<i32, Vec<LocomotionTimeScale>> =
-            BTreeMap::new();
-        let mut specialist_locomotion_time_scales: BTreeMap<i32, Vec<LocomotionTimeScale>> =
-            BTreeMap::new();
-        for (key, machine) in behaviors.iter() {
-            match key {
-                mechcore_modpack::BehaviorOwnerKey::Technology { unit, tech, .. } => {
-                    let Some(unit_spec) = rules.units.get(unit) else {
-                        continue;
-                    };
-                    let Some(loco) = resolved_locomotions.get(unit) else {
-                        continue;
-                    };
-                    let emp_immune = unit_spec
-                        .technologies
-                        .get(tech)
-                        .is_some_and(|spec| spec.emp_immune);
-                    let enter_states = loco.start_event_state_values(false);
-                    let exit_states = loco.start_event_state_values(true);
-                    let enter_normal_q32 = loco
-                        .enter_scale_pair()
-                        .map(|(ev, act)| {
-                            machine.movement_transition_scale_multipliers_q32_with_states(
-                                ev,
-                                act,
-                                false,
-                                &enter_states,
-                            )
-                        })
-                        .unwrap_or_default();
-                    let enter_under_emp_q32 = if emp_immune {
-                        enter_normal_q32.clone()
-                    } else {
-                        loco.enter_scale_pair()
-                            .map(|(ev, act)| {
-                                machine.movement_transition_scale_multipliers_q32_with_states(
-                                    ev,
-                                    act,
-                                    true,
-                                    &enter_states,
-                                )
-                            })
-                            .unwrap_or_default()
-                    };
-                    let exit_normal_q32 = loco
-                        .exit_scale_pair()
-                        .map(|(ev, act)| {
-                            machine.movement_transition_scale_multipliers_q32_with_states(
-                                ev,
-                                act,
-                                false,
-                                &exit_states,
-                            )
-                        })
-                        .unwrap_or_default();
-                    let exit_under_emp_q32 = if emp_immune {
-                        exit_normal_q32.clone()
-                    } else {
-                        loco.exit_scale_pair()
-                            .map(|(ev, act)| {
-                                machine.movement_transition_scale_multipliers_q32_with_states(
-                                    ev,
-                                    act,
-                                    true,
-                                    &exit_states,
-                                )
-                            })
-                            .unwrap_or_default()
-                    };
-                    let has_any = !enter_normal_q32.is_empty()
-                        || !enter_under_emp_q32.is_empty()
-                        || !exit_normal_q32.is_empty()
-                        || !exit_under_emp_q32.is_empty();
-                    if has_any && let Some(tech_id) = ids.technology_id(unit, tech) {
-                        locomotion_time_scales.entry(tech_id).or_default().push(
-                            LocomotionTimeScale {
-                                unit: unit.clone(),
-                                enter_normal_q32,
-                                enter_under_emp_q32,
-                                exit_normal_q32,
-                                exit_under_emp_q32,
-                            },
-                        );
-                    }
-                }
-                mechcore_modpack::BehaviorOwnerKey::Equipment { slug, .. } => {
-                    let Some(&equip_id) = ids.equipments.get(slug) else {
-                        continue;
-                    };
-                    let Some(equip_spec) = rules.equipments.get(slug) else {
-                        continue;
-                    };
-                    for (unit_slug, unit_spec) in &rules.units {
-                        let Some(loco) = resolved_locomotions.get(unit_slug) else {
-                            continue;
-                        };
-                        if unit_spec.price.as_ref().is_some_and(|p| !p.wears_equipment) {
-                            continue;
-                        }
-                        if equip_spec.filter.as_ref().is_some_and(|filter| {
-                            unit_categories
-                                .get(unit_slug)
-                                .is_none_or(|row| !filter.matches(&row.as_category()))
-                        }) {
-                            continue;
-                        }
-                        let enter_states = loco.start_event_state_values(false);
-                        let exit_states = loco.start_event_state_values(true);
-                        // Equipment behaviors are never EMP-disabled (`affected_by_emp` is false).
-                        let enter_normal_q32 = loco
-                            .enter_scale_pair()
-                            .map(|(ev, act)| {
-                                machine.movement_transition_scale_multipliers_q32_with_states(
-                                    ev,
-                                    act,
-                                    false,
-                                    &enter_states,
-                                )
-                            })
-                            .unwrap_or_default();
-                        let exit_normal_q32 = loco
-                            .exit_scale_pair()
-                            .map(|(ev, act)| {
-                                machine.movement_transition_scale_multipliers_q32_with_states(
-                                    ev,
-                                    act,
-                                    false,
-                                    &exit_states,
-                                )
-                            })
-                            .unwrap_or_default();
-                        if !enter_normal_q32.is_empty() || !exit_normal_q32.is_empty() {
-                            equipment_locomotion_time_scales
-                                .entry(equip_id)
-                                .or_default()
-                                .push(LocomotionTimeScale {
-                                    unit: unit_slug.clone(),
-                                    enter_under_emp_q32: enter_normal_q32.clone(),
-                                    enter_normal_q32,
-                                    exit_under_emp_q32: exit_normal_q32.clone(),
-                                    exit_normal_q32,
-                                });
-                        }
-                    }
-                }
-                mechcore_modpack::BehaviorOwnerKey::Specialist { slug, .. } => {
-                    let Some(&spec_id) = ids.specialists.get(slug) else {
-                        continue;
-                    };
-                    let Some(spec) = rules.specialists.get(slug) else {
-                        continue;
-                    };
-                    if spec.deferred {
-                        continue;
-                    }
-                    for unit_slug in rules.units.keys() {
-                        let Some(loco) = resolved_locomotions.get(unit_slug) else {
-                            continue;
-                        };
-                        if spec.filter.as_ref().is_some_and(|filter| {
-                            unit_categories
-                                .get(unit_slug)
-                                .is_none_or(|row| !filter.matches(&row.as_category()))
-                        }) {
-                            continue;
-                        }
-                        let enter_states = loco.start_event_state_values(false);
-                        let exit_states = loco.start_event_state_values(true);
-                        // Specialist behaviors are EMP-immune (`affected_by_emp` is false).
-                        let enter_normal_q32 = loco
-                            .enter_scale_pair()
-                            .map(|(ev, act)| {
-                                machine.movement_transition_scale_multipliers_q32_with_states(
-                                    ev,
-                                    act,
-                                    false,
-                                    &enter_states,
-                                )
-                            })
-                            .unwrap_or_default();
-                        let exit_normal_q32 = loco
-                            .exit_scale_pair()
-                            .map(|(ev, act)| {
-                                machine.movement_transition_scale_multipliers_q32_with_states(
-                                    ev,
-                                    act,
-                                    false,
-                                    &exit_states,
-                                )
-                            })
-                            .unwrap_or_default();
-                        if !enter_normal_q32.is_empty() || !exit_normal_q32.is_empty() {
-                            specialist_locomotion_time_scales
-                                .entry(spec_id)
-                                .or_default()
-                                .push(LocomotionTimeScale {
-                                    unit: unit_slug.clone(),
-                                    enter_under_emp_q32: enter_normal_q32.clone(),
-                                    enter_normal_q32,
-                                    exit_under_emp_q32: exit_normal_q32.clone(),
-                                    exit_normal_q32,
-                                });
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-
         Ok(Self {
             rules,
             ids,
@@ -1304,9 +1014,6 @@ impl CompiledCatalog {
             resolved_locomotions,
             tower_cards,
             skill_presentations,
-            locomotion_time_scales,
-            equipment_locomotion_time_scales,
-            specialist_locomotion_time_scales,
             catalog_json_cache: OnceLock::new(),
         })
     }
@@ -1381,13 +1088,6 @@ impl CompiledCatalog {
     pub fn unit_member_count(&self, type_name: &str) -> Option<u32> {
         let entry = self.units.get(type_name)?;
         entry.deployable.then_some(entry.members)
-    }
-
-    /// Returns static locomotion timing metadata for a unit with a special
-    /// movement ability, if configured.
-    #[must_use]
-    pub fn unit_locomotion(&self, type_name: &str) -> Option<UnitLocomotionTiming> {
-        self.units.get(type_name)?.locomotion
     }
 
     /// Returns the compile-time compiled [`CompiledMovementMachine`] for a unit
@@ -1745,69 +1445,6 @@ impl CompiledCatalog {
     #[must_use]
     pub fn unit_timeline_profile(&self, unit_slug: &str) -> Option<&UnitTimelineProfile> {
         self.unit_timeline_profiles.get(unit_slug)
-    }
-
-    /// Returns all sweep-override technologies configured on `unit_slug`,
-    /// ordered deterministically by `(tech_id, effect_order)`.
-    #[must_use]
-    pub fn sweep_override_techs(&self, unit_slug: &str) -> Vec<SweepOverrideTechSummary> {
-        let Some(unit) = self.rules.units.get(unit_slug) else {
-            return Vec::new();
-        };
-        let mut by_id: Vec<(i32, &str, &mechcore_modpack::pack_rules::TechSpec)> = unit
-            .technologies
-            .iter()
-            .filter_map(|(tech_slug, tech)| {
-                let tech_id = self.ids.technology_id(unit_slug, tech_slug)?;
-                Some((tech_id, tech_slug.as_str(), tech))
-            })
-            .collect();
-        by_id.sort_by_key(|&(tech_id, _, _)| tech_id);
-        let mut out = Vec::new();
-        for (tech_id, tech_slug, tech) in by_id {
-            for effect in &tech.effects {
-                if let mechcore_modpack::pack_rules::Effect::SweepOverride(ov) = effect {
-                    out.push(SweepOverrideTechSummary {
-                        tech_id,
-                        tech_slug: tech_slug.to_owned(),
-                        slot: String::new(),
-                        width_delta: ov.width_add,
-                        length_delta: ov.length_add,
-                        perpendicular: ov.perpendicular,
-                        reverse: ov.reverse,
-                        fixed_direction: ov.disable_direction_change,
-                    });
-                }
-            }
-        }
-        out
-    }
-
-    /// Returns whether technology `tech_slug` on `unit_slug` is EMP-immune.
-    #[must_use]
-    pub fn is_tech_emp_immune(&self, unit_slug: &str, tech_slug: &str) -> bool {
-        self.rules
-            .units
-            .get(unit_slug)
-            .and_then(|u| u.technologies.get(tech_slug))
-            .is_some_and(|t| t.emp_immune)
-    }
-
-    /// Returns the Q32.32 permanent preemption delay for a unit skill slot
-    /// driven by a currently researched behavior technology, if any.
-    #[must_use]
-    pub fn slot_permanent_preemption(
-        &self,
-        unit_slug: &str,
-        slot_id: &str,
-        active_tech_ids: &HashSet<i32>,
-    ) -> Option<i64> {
-        self.behaviors
-            .slot_permanent_preemption(unit_slug, slot_id, |tech_slug| {
-                self.ids
-                    .technology_id(unit_slug, tech_slug)
-                    .is_some_and(|tid| active_tech_ids.contains(&tid))
-            })
     }
 
     /// Semantic slug for specialist ID `id`.
@@ -2211,7 +1848,9 @@ mod reference_pack_tests {
     use super::*;
     use crate::reactor_damage::Survivor;
     use mechcore_modpack::PACK_RULES_SCHEMA_VERSION;
-    use mechcore_modpack::testing::{sandbox_pack, write_sandbox_dir};
+    use mechcore_modpack::testing::sandbox_pack;
+    #[cfg(feature = "archive")]
+    use mechcore_modpack::testing::write_sandbox_dir;
 
     #[test]
     fn loads_and_compiles_reference_pack_and_roundtrips_layout_in_scope() {
@@ -2480,259 +2119,6 @@ red:
     }
 
     #[test]
-    #[allow(clippy::too_many_lines)]
-    fn compiled_catalog_derives_generic_locomotion_timings_and_time_factors() {
-        let mut rules = (*CompiledCatalog::test_reference().rules).clone();
-
-        // 1. Visible-throughout declarative `transition` unit scaling BOTH enter and exit
-        //    under custom exported event/action names.
-        let brawler = rules.units.get_mut("brawler").unwrap();
-        brawler.locomotion = Some(
-            serde_json::from_str(
-                r#"{
-                    "initial": "grounded",
-                    "states": {
-                        "grounded": {},
-                        "leaping": {
-                            "phase": "transitioning",
-                            "overlays": [{"type": "lock_agent"}, {"type": "suspend_skills"}],
-                            "on_enter": [
-                                {"kind": "start_timer", "duration": 1.5},
-                                {"kind": "emit_event", "event": "leap_start"}
-                            ]
-                        },
-                        "airborne": {
-                            "phase": "active",
-                            "export_states": ["airborne"],
-                            "overlays": [
-                                {"type": "rvo_channel", "channel": {"kind": "isolated", "channel": "leap"}},
-                                {"type": "suppress_main_attack"}
-                            ]
-                        },
-                        "landing": {
-                            "phase": "transitioning",
-                            "overlays": [{"type": "lock_agent"}, {"type": "suspend_skills"}],
-                            "on_enter": [
-                                {"kind": "start_timer", "duration": 2.0},
-                                {"kind": "emit_event", "event": "land_start"}
-                            ]
-                        }
-                    },
-                    "transitions": [
-                        {"from": "grounded", "on": "enter_moving", "to": "leaping"},
-                        {"from": "leaping", "on": "timer_complete", "to": "airborne"},
-                        {"from": "airborne", "on": "leave_moving", "to": "landing"},
-                        {"from": "landing", "on": "timer_complete", "to": "grounded"}
-                    ],
-                    "exposed_actions": {
-                        "scale_leap": {"op": "scale_active_timer", "allowed_on_event": "leap_start"},
-                        "scale_land": {"op": "scale_active_timer", "allowed_on_event": "land_start"}
-                    },
-                    "arrival": {"exit_range": 25}
-                }"#,
-            )
-            .unwrap(),
-        );
-        brawler.technologies.insert(
-            "rapid_leap".to_owned(),
-            serde_json::from_str(
-                r#"{
-                    "supply": 100,
-                    "effects": [
-                        {
-                            "type": "behavior",
-                            "initial": "ready",
-                            "states": {"ready": {}},
-                            "transitions": [{
-                                "from": "ready",
-                                "on": {"machine": "movement", "event": "leap_start"},
-                                "actions": [{
-                                    "kind": "machine_action",
-                                    "machine": "movement",
-                                    "action": "scale_leap",
-                                    "params": {"rate": -0.5}
-                                }],
-                                "to": "ready"
-                            }]
-                        },
-                        {
-                            "type": "behavior",
-                            "initial": "ready",
-                            "states": {"ready": {}},
-                            "transitions": [{
-                                "from": "ready",
-                                "on": {"machine": "movement", "event": "land_start"},
-                                "actions": [{
-                                    "kind": "machine_action",
-                                    "machine": "movement",
-                                    "action": "scale_land",
-                                    "params": {"rate": -0.25}
-                                }],
-                                "to": "ready"
-                            }]
-                        }
-                    ]
-                }"#,
-            )
-            .unwrap(),
-        );
-
-        let catalog = CompiledCatalog::from_rules(Arc::new(rules), None).expect("compiles");
-        let timing = catalog
-            .unit_locomotion("brawler")
-            .expect("locomotion timing derived");
-        assert!(!timing.is_subterranean);
-        assert!((timing.enter - 1.5).abs() < 1e-12);
-        assert!((timing.exit - 2.0).abs() < 1e-12);
-        assert_eq!(timing.exit_reveal_at, None);
-        assert_eq!(timing.exit_range, Some(25.0));
-        assert_eq!(timing.active_visibility, None);
-        assert!(!timing.idle_to_attack_passthrough);
-
-        let tech_id = catalog
-            .ids
-            .technology_id("brawler", "rapid_leap")
-            .expect("tech id");
-        let scales = catalog
-            .locomotion_time_scales
-            .get(&tech_id)
-            .expect("locomotion time scales derived");
-        assert_eq!(scales.len(), 2);
-        assert_eq!(scales[0].unit, "brawler");
-        assert_eq!(
-            scales[0].enter_normal_q32,
-            vec![mechcore_modpack::fixed::Q32_ONE / 2]
-        );
-        assert_eq!(scales[0].enter_under_emp_q32, Vec::<i64>::new());
-        assert_eq!(
-            scales[1].exit_normal_q32,
-            vec![(mechcore_modpack::fixed::Q32_ONE / 4) * 3]
-        );
-        assert_eq!(scales[1].exit_under_emp_q32, Vec::<i64>::new());
-    }
-
-    #[test]
-    #[allow(clippy::too_many_lines)]
-    fn compiled_catalog_filters_specialist_and_equipment_locomotion_time_scales() {
-        // Specialist & Equipment locomotion time scales respect unit filters and `wears_equipment`.
-        let mut filtered_rules = (*CompiledCatalog::test_reference().rules).clone();
-        for slug in ["brawler", "sniper"] {
-            let u = filtered_rules.units.get_mut(slug).unwrap();
-            u.locomotion = Some(
-                serde_json::from_str(
-                    r#"{
-                        "initial": "grounded",
-                        "states": {
-                            "grounded": {},
-                            "leaping": {
-                                "phase": "transitioning",
-                                "overlays": [{"type": "lock_agent"}, {"type": "suspend_skills"}],
-                                "on_enter": [
-                                    {"kind": "start_timer", "duration": 1.0},
-                                    {"kind": "emit_event", "event": "leap_start"}
-                                ]
-                            },
-                            "airborne": {"phase": "active"},
-                            "landing": {
-                                "phase": "transitioning",
-                                "overlays": [{"type": "lock_agent"}, {"type": "suspend_skills"}],
-                                "on_enter": [{"kind": "start_timer", "duration": 1.0}]
-                            }
-                        },
-                        "transitions": [
-                            {"from": "grounded", "on": "enter_moving", "to": "leaping"},
-                            {"from": "leaping", "on": "timer_complete", "to": "airborne"},
-                            {"from": "airborne", "on": "leave_moving", "to": "landing"},
-                            {"from": "landing", "on": "timer_complete", "to": "grounded"}
-                        ],
-                        "exposed_actions": {
-                            "scale_leap": {"op": "scale_active_timer", "allowed_on_event": "leap_start"}
-                        }
-                    }"#,
-                )
-                .unwrap(),
-            );
-        }
-        if let Some(price) = filtered_rules
-            .units
-            .get_mut("sniper")
-            .unwrap()
-            .price
-            .as_mut()
-        {
-            price.wears_equipment = false;
-        }
-        let scale_leap_effect: mechcore_modpack::pack_rules::Effect =
-            serde_json::from_value(serde_json::json!({
-                "type": "behavior",
-                "initial": "ready",
-                "states": { "ready": {} },
-                "transitions": [{
-                    "from": "ready",
-                    "on": { "machine": "movement", "event": "leap_start" },
-                    "actions": [{
-                        "kind": "machine_action",
-                        "machine": "movement",
-                        "action": "scale_leap",
-                        "params": { "rate": -0.5 }
-                    }],
-                    "to": "ready"
-                }]
-            }))
-            .unwrap();
-        filtered_rules.equipments.insert(
-            "leap_boots".to_owned(),
-            mechcore_modpack::pack_rules::EquipmentSpec {
-                card: None,
-                filter: None,
-                effects: vec![scale_leap_effect.clone()],
-                deferred: false,
-            },
-        );
-        filtered_rules.specialists.insert(
-            "brawler_ace".to_owned(),
-            mechcore_modpack::pack_rules::SpecialistSpec {
-                opening_core_hp: None,
-                card: None,
-                economy: None,
-                filter: Some(
-                    serde_json::from_value(serde_json::json!({ "units": ["brawler"] })).unwrap(),
-                ),
-                effects: vec![scale_leap_effect],
-                deferred: false,
-            },
-        );
-        let filtered_catalog =
-            CompiledCatalog::from_rules(Arc::new(filtered_rules), None).expect("compiles");
-        let equip_id = *filtered_catalog.ids.equipments.get("leap_boots").unwrap();
-        let equip_scales = filtered_catalog
-            .equipment_locomotion_time_scales
-            .get(&equip_id)
-            .expect("equipment scale derived");
-        // Only `brawler` wears equipment (`sniper` has `wears_equipment = false`).
-        assert_eq!(
-            equip_scales
-                .iter()
-                .map(|s| s.unit.as_str())
-                .collect::<Vec<_>>(),
-            vec!["brawler"]
-        );
-        let spec_id = *filtered_catalog.ids.specialists.get("brawler_ace").unwrap();
-        let spec_scales = filtered_catalog
-            .specialist_locomotion_time_scales
-            .get(&spec_id)
-            .expect("specialist scale derived");
-        assert_eq!(
-            spec_scales
-                .iter()
-                .map(|s| s.unit.as_str())
-                .collect::<Vec<_>>(),
-            vec!["brawler"]
-        );
-    }
-
-    #[test]
-    #[allow(clippy::too_many_lines)]
     fn compiled_catalog_expands_movement_behavior_templates_and_fails_closed() {
         let mut rules = (*CompiledCatalog::test_reference().rules).clone();
         rules.behaviors.insert(
@@ -2783,58 +2169,22 @@ red:
             )
             .expect("valid movement template"),
         );
-        let brawler = rules.units.get_mut("brawler").unwrap();
-        brawler.locomotion = Some(
+        rules.units.get_mut("brawler").unwrap().locomotion = Some(
             serde_json::from_str(
                 r#"{"template":"leap","params":{"enter":1.0,"exit":1.5,"range":20.0}}"#,
-            )
-            .unwrap(),
-        );
-        brawler.technologies.insert(
-            "fast_leap".to_owned(),
-            serde_json::from_str(
-                r#"{
-                    "supply": 100,
-                    "effects": [{
-                        "type": "behavior",
-                        "initial": "ready",
-                        "states": {"ready": {}},
-                        "transitions": [{
-                            "from": "ready",
-                            "on": {"machine": "movement", "event": "leap_start"},
-                            "actions": [{
-                                "kind": "machine_action",
-                                "machine": "movement",
-                                "action": "scale_leap",
-                                "params": {"rate": -0.5}
-                            }],
-                            "to": "ready"
-                        }]
-                    }]
-                }"#,
             )
             .unwrap(),
         );
 
         let catalog = CompiledCatalog::from_rules(Arc::new(rules.clone()), None)
             .expect("movement template expands in catalog");
-        let timing = catalog.unit_locomotion("brawler").expect("timing derived");
-        assert!(!timing.is_subterranean);
-        assert!((timing.enter - 1.0).abs() < 1e-12);
-        assert!((timing.exit - 1.5).abs() < 1e-12);
-        assert_eq!(timing.exit_range, Some(20.0));
         let resolved = catalog
             .resolved_unit_locomotion("brawler")
             .expect("resolved locomotion cached");
-        assert_eq!(
-            resolved.enter_scale_pair(),
-            Some(("leap_start", "scale_leap"))
-        );
-        let tech_id = catalog.ids.technology_id("brawler", "fast_leap").unwrap();
-        assert_eq!(
-            catalog.locomotion_time_scales[&tech_id][0].enter_normal_q32,
-            vec![mechcore_modpack::fixed::Q32_ONE / 2]
-        );
+        assert!(!resolved.is_subterranean());
+        assert_eq!(resolved.enter_duration(), Some(1.0));
+        assert_eq!(resolved.exit_duration(), Some(1.5));
+        assert_eq!(resolved.exit_range(), Some(20.0));
 
         // Missing movement template fails closed even on direct `from_rules`.
         let mut missing_rules = rules;
@@ -2867,13 +2217,13 @@ mod tests {
         assert_ne!(catalog.tower_cards.blueprints.as_slice(), []);
         assert!(
             catalog
-                .unit_locomotion("sandworm")
-                .is_some_and(|l| l.is_subterranean)
+                .resolved_unit_locomotion("sandworm")
+                .is_some_and(CompiledMovementMachine::is_subterranean)
         );
         assert!(
             catalog
-                .unit_locomotion("larva")
-                .is_some_and(|l| l.is_subterranean)
+                .resolved_unit_locomotion("larva")
+                .is_some_and(CompiledMovementMachine::is_subterranean)
         );
         assert!(
             catalog

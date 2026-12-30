@@ -129,10 +129,21 @@ impl Costs {
             self.slowest_step = (took, tick, live_units);
         }
     }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn merge_steps(&mut self, steps: &Self) {
+        self.step += steps.step;
+        self.snapshot += steps.snapshot;
+        self.unit_ticks += steps.unit_ticks;
+        self.peak_live_units = self.peak_live_units.max(steps.peak_live_units);
+        if steps.slowest_step.0 > self.slowest_step.0 {
+            self.slowest_step = steps.slowest_step;
+        }
+    }
 }
 
 struct StreamExecution<T> {
-    simulation: Simulation,
+    simulation: Option<Box<Simulation>>,
     steps: u64,
     end_reason: &'static str,
     output: Option<T>,
@@ -374,19 +385,23 @@ fn build_stream_result<T>(
     )]
     let simulation_to_real_time_rate =
         simulated_duration_milliseconds as f64 / generation_duration.as_secs_f64() / 1_000.0;
-    let winner = execution.simulation.winner().map(team_name);
-    let teams = execution
-        .simulation
-        .actors
-        .values()
-        .map(|actor| TeamResult {
-            team: team_name(actor.placement.team),
-            unit: actor.placement.type_name.clone(),
-            alive: actor.alive(),
-            remaining_life: actor.life,
-            max_life: actor.stats.max_life(),
-        })
-        .collect();
+    let (winner, draw, teams) = if let Some(simulation) = execution.simulation.as_ref() {
+        let winner = simulation.winner().map(team_name);
+        let teams = simulation
+            .actors
+            .values()
+            .map(|actor| TeamResult {
+                team: team_name(actor.placement.team),
+                unit: actor.placement.type_name.clone(),
+                alive: actor.alive(),
+                remaining_life: actor.life,
+                max_life: actor.stats.max_life(),
+            })
+            .collect();
+        (winner, winner.is_none(), teams)
+    } else {
+        (None, false, Vec::new())
+    };
     let costs = &execution.costs;
     StreamSimulationResult {
         game_build: catalog.config.game_build.clone(),
@@ -396,7 +411,7 @@ fn build_stream_result<T>(
         simulated_duration_milliseconds,
         end_reason: execution.end_reason,
         winner,
-        draw: winner.is_none(),
+        draw,
         teams,
         profiling: SimulationProfile {
             generation_duration_milliseconds: milliseconds(generation_duration),
@@ -481,13 +496,11 @@ fn abort_for_error<C: StreamConsumer>(sink: C, error: &Error) {
 
 enum PreparedStream<C> {
     Ready {
-        simulation: Simulation,
+        simulation: Box<Simulation>,
         sink: C,
         numbering: mechcore_frame::UnitNumbering,
     },
-    StoppedEarly {
-        simulation: Simulation,
-    },
+    StoppedEarly,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -564,17 +577,17 @@ fn prepare_stream_execution<C: StreamConsumer>(
     costs.record += record_started.elapsed();
     if flow.is_break() {
         sink.on_abort(AbortReason::EarlyStop);
-        return Ok(PreparedStream::StoppedEarly { simulation });
+        return Ok(PreparedStream::StoppedEarly);
     }
     Ok(PreparedStream::Ready {
-        simulation,
+        simulation: Box::new(simulation),
         sink,
         numbering,
     })
 }
 
 fn finish_stream<C: StreamConsumer>(
-    simulation: Simulation,
+    simulation: Box<Simulation>,
     numbering: &mechcore_frame::UnitNumbering,
     sink: C,
     ticks: u32,
@@ -602,7 +615,7 @@ fn finish_stream<C: StreamConsumer>(
     let output = sink.on_finish(&identities, &settlement)?;
     let finish = finish_started.elapsed();
     Ok(StreamExecution {
-        simulation,
+        simulation: Some(simulation),
         steps: u64::from(ticks),
         end_reason,
         output: Some(output),
@@ -635,9 +648,9 @@ fn execute_into_inline<C: StreamConsumer>(
             sink,
             numbering,
         } => (simulation, sink, numbering),
-        PreparedStream::StoppedEarly { simulation } => {
+        PreparedStream::StoppedEarly => {
             return Ok(StreamExecution {
-                simulation,
+                simulation: None,
                 steps: 0,
                 end_reason: "early_stop",
                 output: None,
@@ -687,7 +700,7 @@ fn execute_into_inline<C: StreamConsumer>(
         Ok((ticks, _)) if stopped_early => {
             sink.on_abort(AbortReason::EarlyStop);
             Ok(StreamExecution {
-                simulation,
+                simulation: None,
                 steps: u64::from(ticks),
                 end_reason: "early_stop",
                 output: None,
@@ -718,16 +731,25 @@ fn execute_into_pipelined<C: StreamConsumer + Send>(
 const RECORD_CHANNEL_CAPACITY: usize = 32;
 
 #[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Copy)]
+struct StepCost {
+    tick: u32,
+    step: Duration,
+    snapshot: Duration,
+    live_units: usize,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 enum ConsumerOutcome<C> {
-    Streaming(C),
-    StoppedEarly { tick: u32 },
+    Streaming(C, Costs),
+    StoppedEarly { tick: u32, step_costs: Costs },
     Cancelled,
     ProducerAborted,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn run_consumer_loop<C: StreamConsumer>(
-    rx: &std::sync::mpsc::Receiver<C::Payload>,
+    rx: &std::sync::mpsc::Receiver<(C::Payload, StepCost)>,
     mut sink: C,
     stop_early: &std::sync::atomic::AtomicBool,
     producer_aborted: &std::sync::atomic::AtomicBool,
@@ -736,7 +758,8 @@ fn run_consumer_loop<C: StreamConsumer>(
 ) -> Result<ConsumerOutcome<C>> {
     use std::sync::atomic::Ordering;
 
-    while let Ok(payload) = rx.recv() {
+    let mut step_costs = Costs::default();
+    while let Ok((payload, step_cost)) = rx.recv() {
         if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
             stop_early.store(true, Ordering::Release);
             sink.on_abort(AbortReason::Cancelled);
@@ -752,12 +775,14 @@ fn run_consumer_loop<C: StreamConsumer>(
             return Ok(ConsumerOutcome::ProducerAborted);
         }
         let tick = C::payload_tick(&payload);
+        step_costs.snapshot += step_cost.snapshot;
+        step_costs.stepped(step_cost.tick, step_cost.step, step_cost.live_units);
         match sink.on_payload(&payload) {
             Ok(ControlFlow::Continue(())) => {}
             Ok(ControlFlow::Break(())) => {
                 stop_early.store(true, Ordering::Release);
                 sink.on_abort(AbortReason::EarlyStop);
-                return Ok(ConsumerOutcome::StoppedEarly { tick });
+                return Ok(ConsumerOutcome::StoppedEarly { tick, step_costs });
             }
             Err(err) => {
                 stop_early.store(true, Ordering::Release);
@@ -780,7 +805,7 @@ fn run_consumer_loop<C: StreamConsumer>(
         sink.on_abort(reason);
         return Ok(ConsumerOutcome::ProducerAborted);
     }
-    Ok(ConsumerOutcome::Streaming(sink))
+    Ok(ConsumerOutcome::Streaming(sink, step_costs))
 }
 
 /// Runs the simulation loop on the calling thread while overlapping sink
@@ -817,9 +842,9 @@ fn execute_into_pipelined<C: StreamConsumer + Send>(
             sink,
             numbering,
         } => (simulation, sink, numbering),
-        PreparedStream::StoppedEarly { simulation } => {
+        PreparedStream::StoppedEarly => {
             return Ok(StreamExecution {
-                simulation,
+                simulation: None,
                 steps: 0,
                 end_reason: "early_stop",
                 output: None,
@@ -829,7 +854,7 @@ fn execute_into_pipelined<C: StreamConsumer + Send>(
         }
     };
 
-    let (tx, rx) = sync_channel::<C::Payload>(RECORD_CHANNEL_CAPACITY);
+    let (tx, rx) = sync_channel::<(C::Payload, StepCost)>(RECORD_CHANNEL_CAPACITY);
     let stop_early = AtomicBool::new(false);
     let producer_aborted = AtomicBool::new(false);
     let abort_reason = Mutex::new(None::<AbortReason>);
@@ -856,8 +881,13 @@ fn execute_into_pipelined<C: StreamConsumer + Send>(
                 } else {
                     None
                 };
-                costs.snapshot += snapshot_started.elapsed();
-                costs.stepped(tick, stepped, state.live_units.len());
+                let snapshot = snapshot_started.elapsed();
+                let step_cost = StepCost {
+                    tick,
+                    step: stepped,
+                    snapshot,
+                    live_units: state.live_units.len(),
+                };
                 let record_started = Clock::now();
                 if stop_early.load(Ordering::Acquire) {
                     costs.record += record_started.elapsed();
@@ -874,7 +904,7 @@ fn execute_into_pipelined<C: StreamConsumer + Send>(
                 let send_res = sender
                     .as_ref()
                     .expect("sender stays open until loop completes")
-                    .send(payload);
+                    .send((payload, step_cost));
                 costs.record += record_started.elapsed();
                 Ok(send_res.is_err())
             },
@@ -902,17 +932,23 @@ fn execute_into_pipelined<C: StreamConsumer + Send>(
 
     let (ticks, end_reason) = sim_result?;
     match consumer_result? {
-        ConsumerOutcome::Streaming(sink) => finish_stream(
-            simulation, &numbering, sink, ticks, end_reason, costs, cancel,
-        ),
-        ConsumerOutcome::StoppedEarly { tick } => Ok(StreamExecution {
-            simulation,
-            steps: u64::from(tick),
-            end_reason: "early_stop",
-            output: None,
-            costs,
-            finish: Duration::ZERO,
-        }),
+        ConsumerOutcome::Streaming(sink, step_costs) => {
+            costs.merge_steps(&step_costs);
+            finish_stream(
+                simulation, &numbering, sink, ticks, end_reason, costs, cancel,
+            )
+        }
+        ConsumerOutcome::StoppedEarly { tick, step_costs } => {
+            costs.merge_steps(&step_costs);
+            Ok(StreamExecution {
+                simulation: None,
+                steps: u64::from(tick),
+                end_reason: "early_stop",
+                output: None,
+                costs,
+                finish: Duration::ZERO,
+            })
+        }
         ConsumerOutcome::Cancelled => Err(Error::cancelled("simulation cancelled")),
         ConsumerOutcome::ProducerAborted => Err(Error::new("frame stream aborted unexpectedly")),
     }

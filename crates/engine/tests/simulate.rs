@@ -60,6 +60,13 @@ fn simulate_file_memory_hash_and_compare_recording_agree() {
     assert!(written.recording.is_none());
     assert!(written.winner.is_some());
     assert!(!written.draw);
+    let phases = written.profiling.phases_milliseconds;
+    let phase_sum = phases.prepare + phases.step + phases.snapshot + phases.record + phases.finish;
+    assert!(
+        written.profiling.generation_duration_milliseconds + 1e-6 >= phase_sum,
+        "generation_duration ({}) must cover all phases including archive verification ({phase_sum})",
+        written.profiling.generation_duration_milliseconds,
+    );
 
     let kept = engine()
         .simulate_fight(&layout, Record::Memory, &options)

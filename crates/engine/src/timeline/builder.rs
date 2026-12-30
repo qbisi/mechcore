@@ -1,42 +1,42 @@
-//! Streaming MCFR-to-[`Timeline`] [`FrameSink`] builder.
+//! Streaming [`AnnotatedFrameSink`] builder projecting canonical [`TickFrame`]s
+//! and authoritative [`TickAnnotations`] into a v3 [`Timeline`].
 //!
-//! Converts per-tick MCFR snapshots, events, optional identity deltas,
-//! terminal identities, and settlement into entity-oriented tracks and sparse
-//! spans in a single pass without retaining a full recording in memory.
+//! Converts per-tick world snapshots, events, authoritative single-tick
+//! annotations, optional identity deltas, terminal identities, and settlement
+//! into entity-oriented tracks and sparse spans in a single pass without
+//! retaining full frame history or reverse-engineering simulation state machines.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::ControlFlow;
 
 use mechcore_document::{CompiledCatalog, Layout};
-use mechcore_mcfr::{
-    AbortReason, BuffDataKind, BuffDataRef, BuffState, BuildingIdentity, BuildingKind,
-    BuildingState, ControlState, DamageStatistics, Domain, Event, EventPayload, FormationIdentity,
-    FormationState, FrameHeader, FrameSink, Identities, IdentityDelta, IdentityDeltaTracker,
-    LiveUnitState, MotionState, ObjectKind, ObjectRef, Producer, ProductionLineState,
-    ProjectileState, QVec3, RebirthAction, RebirthState, RecorderKind, Settlement, ShieldOrigin,
-    ShieldRoundPolicy, ShieldSourceKind, ShieldState, SkillIdentity, TerrainOrigin, TerrainState,
-    TransitionEvents, UnitIdentity, UnitOrigin, Visibility, WorldSnapshot,
+use mechcore_frame::{
+    AbortReason, AnnotatedFrameSink, AnnotatedTick, BuffDataKind, BuffDataRef, BuffState,
+    BuildingIdentity, BuildingKind, BuildingState, ControlState, DamageStatistics, Domain, Event,
+    EventPayload, FormationIdentity, FormationState, FrameHeader, Identities, IdentityDelta,
+    IdentityDeltaTracker, LiveUnitState, MotionState, ObjectKind, ObjectRef, PersonalShieldState,
+    Producer, ProductionCause, ProductionLineState, ProjectileState, QVec3, RebirthAction,
+    RebirthState, RecorderKind, Settlement, ShieldOrigin, ShieldRoundPolicy, ShieldSourceKind,
+    ShieldState, SkillIdentity, TerrainOrigin, TerrainState, TickAnnotations, TransitionEvents,
+    UnitIdentity, UnitOrigin, Visibility, WorldSnapshot,
+    annotations::{LocomotionAnnotation, LocomotionKind, UnitSkillBinding},
 };
 use mechcore_modpack::pack_rules::UnitDomain;
 
 use super::deployment::deployments_with;
-use super::keys::{BuffKeyTable, officer_key, production_source_key};
-use super::opening::{Opening, opening_from_layout};
-use super::roster::unit_roster_with;
+use super::keys::{BuffKeyTable, production_source_key};
 use super::skills::{
-    SkillSlotMeta, SweepActorPos, SweepRuntimeConfig, SweepTickContext, UnitSkillTracker,
-    collect_emp_buff_ids, ensure_observed_slots, resolve_unit_skills,
+    SkillSlotMeta, SweepStroke, UnitSkillTracker, build_skill_slot_metas, collect_emp_buff_ids,
+    ensure_observed_slots,
 };
-use super::tower::tower_cards_with;
 use super::{
-    Arsenal, BuffSpan, Building, BuildingCategory, ControlSpan, Core, Deployment, Field,
-    FollowTargetSpan, FormationTrack, MARGIN, Officer, PersonalShieldTrack, ProductionLineTrack,
-    Projectile, Rebirth, RebirthSpan, SCHEMA, SCHEMA_VERSION, ScoreSource, Shield, StatisticTrack,
-    TICKS_PER_SECOND, TargetSpan, TeamSpan, Terrain, TerrainFrame, TerrainShape, TickSpan,
-    Timeline, TimelineEvent, TimelineEventPayload, TowerCards, Track, Unit, UnitSpan,
-    WeaponRotationTrack, centimetres, centimetres3, custom_states_for_unit, deployment_regions,
-    fly_transitions_for_unit, locomotion_for_unit_with_events, released_arsenal_with, scaled,
-    tenths_of_a_degree, terrain_grid, unit_death_explosion_radius, unit_kind_with,
+    BuffSpan, Building, BuildingCategory, ControlSpan, Core, CustomStateSpan, Deployment, Field,
+    FollowTargetSpan, FormationTrack, Locomotion, LocomotionTransition, LocomotionTransitionKind,
+    MARGIN, PersonalShieldTrack, ProductionLineTrack, Projectile, Rebirth, RebirthSpan, SCHEMA,
+    SCHEMA_VERSION, ScoreSource, Shield, StatisticTrack, TICKS_PER_SECOND, TargetSpan, TeamSpan,
+    Terrain, TerrainFrame, TerrainShape, TickSpan, Timeline, TimelineEvent, TimelineEventPayload,
+    Track, Unit, UnitSpan, WeaponRotationTrack, centimetres, centimetres3, deployment_regions,
+    scaled, tenths_of_a_degree, terrain_grid, unit_kind_with,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -56,13 +56,14 @@ struct TerminalSurvivor {
     position: QVec3,
 }
 
-/// Single-pass [`FrameSink`] projecting a combat frame stream into a [`Timeline`].
+/// Single-pass [`AnnotatedFrameSink`] projecting a live simulation annotated
+/// frame stream into a pure `S(0)`-based v3 [`Timeline`].
 ///
-/// `on_start` stores header metadata and layout, `on_tick` accumulates tracks,
-/// spans, and events without requiring `Identities` or `Settlement`, optional
-/// `on_identity_delta` eagerly enriches entity metadata, and `on_finish`
-/// resolves authoritative identities, deployments, settlement, and survivor
-/// score attribution in one pass.
+/// `on_start` validates header metadata, `on_tick` accumulates entity tracks,
+/// spans, events, and authoritative [`TickAnnotations`] in a single pass,
+/// optional `on_identity_delta` eagerly enriches entity metadata, and
+/// `on_finish` resolves authoritative terminal identities, deployments,
+/// settlement damage, and survivor score attribution.
 pub struct TimelineBuilder<'a> {
     catalog: &'a CompiledCatalog,
     warnings: Option<&'a mut Vec<String>>,
@@ -79,6 +80,7 @@ pub struct TimelineBuilder<'a> {
     skill_ids: HashMap<u64, SkillIdentity>,
     formation_ids: HashMap<u64, FormationIdentity>,
     units: BTreeMap<u64, UnitBuilder>,
+    pending_unit_skills: HashMap<u64, UnitSkillBinding>,
     rebirths: BTreeMap<u64, RebirthBuilder>,
     buildings: BTreeMap<u64, BuildingBuilder>,
     projectiles: BTreeMap<u64, ProjectileBuilder>,
@@ -99,10 +101,6 @@ pub struct TimelineBuilder<'a> {
     emp_buff_ids: HashSet<u32>,
     /// Catalog lookup table resolving buff/technology IDs to semantic keys.
     buff_keys: BuffKeyTable,
-    /// Whether any tracked unit owns a sweep skill requiring actor positions.
-    has_sweep_units: bool,
-    /// Last observed positions/teams/domains of live actors for `CreateAttackArea`.
-    sweep_actors: HashMap<ObjectRef, SweepActorPos>,
     /// Active live units from the latest tick for terminal survivor score attribution.
     last_survivors: Vec<TerminalSurvivor>,
     /// Formations observed on the latest tick for terminal settlement validation.
@@ -161,7 +159,7 @@ impl<'a> TimelineBuilder<'a> {
             state: SinkState::Ready,
             producer: None,
             game_build: None,
-            layout: Some(layout),
+            layout: Some(layout.normalized()),
             last_tick: None,
             delta_tracker: IdentityDeltaTracker::default(),
             building_ids: HashMap::new(),
@@ -171,6 +169,7 @@ impl<'a> TimelineBuilder<'a> {
             skill_ids: HashMap::new(),
             formation_ids: HashMap::new(),
             units: BTreeMap::new(),
+            pending_unit_skills: HashMap::new(),
             rebirths: BTreeMap::new(),
             buildings: BTreeMap::new(),
             projectiles: BTreeMap::new(),
@@ -185,8 +184,6 @@ impl<'a> TimelineBuilder<'a> {
             projectile_releases: HashMap::new(),
             emp_buff_ids,
             buff_keys,
-            has_sweep_units: false,
-            sweep_actors: HashMap::new(),
             last_survivors: Vec::new(),
             last_formations: Vec::new(),
         }
@@ -204,9 +201,8 @@ impl<'a> TimelineBuilder<'a> {
         self.reach = (self.reach.0.max(x.abs()), self.reach.1.max(z.abs()));
     }
 
-    fn apply_identity_delta(&mut self, delta: &IdentityDelta) {
+    fn apply_identity_delta(&mut self, delta: &IdentityDelta) -> mechcore_frame::Result<()> {
         let catalog = self.catalog;
-        let layout = self.layout.as_ref().expect("streaming layout present");
 
         for b in &delta.buildings {
             let entry = BuildingIdentityEntry::from_identity(b);
@@ -252,15 +248,83 @@ impl<'a> TimelineBuilder<'a> {
             if let Some(builder) = self.units.get_mut(&u.unit_id) {
                 builder.apply_identity(u);
             } else {
-                let builder = UnitBuilder::from_identity(catalog, layout, u);
-                self.has_sweep_units |= builder.sweep_config.is_some();
+                let mut builder = UnitBuilder::from_identity(catalog, u);
+                if let Some(binding) = self.pending_unit_skills.remove(&u.unit_id) {
+                    let _ = builder.apply_skill_binding(catalog, &binding)?;
+                }
                 self.units.insert(u.unit_id, builder);
+            }
+        }
+        Ok(())
+    }
+
+    fn remap_unit_slots(&mut self, unit_id: u64, remap: &HashMap<u16, u16>) {
+        if remap.is_empty() {
+            return;
+        }
+        let map_slot = |slot: u16| remap.get(&slot).copied().unwrap_or(slot);
+        let moved_splashes: Vec<(u16, i64)> = self
+            .splashes
+            .iter()
+            .filter_map(|(&(uid, slot), &splash)| (uid == unit_id).then_some((slot, splash)))
+            .collect();
+        for &(old_slot, _) in &moved_splashes {
+            self.splashes.remove(&(unit_id, old_slot));
+        }
+        for (old_slot, splash) in moved_splashes {
+            self.splashes.insert((unit_id, map_slot(old_slot)), splash);
+        }
+        let unit_ref = Some(ObjectRef::new(ObjectKind::Unit, unit_id));
+        for event in &mut self.events {
+            if event.source != unit_ref {
+                continue;
+            }
+            match &mut event.payload {
+                TimelineEventPayload::Damage { skill_slot, .. }
+                | TimelineEventPayload::ProjectileReleased { skill_slot, .. } => {
+                    if let Some(slot) = skill_slot.as_mut() {
+                        *slot = map_slot(*slot);
+                    }
+                }
+                _ => {}
+            }
+        }
+        for (proj_id, meta) in &mut self.projectile_releases {
+            if self
+                .projectiles
+                .get(proj_id)
+                .is_some_and(|proj| proj.owner == unit_ref)
+                && let Some(slot) = meta.skill_slot.as_mut()
+            {
+                *slot = map_slot(*slot);
             }
         }
     }
 
-    fn ingest_tick_frame(&mut self, tick: u32, state: &WorldSnapshot, events: &TransitionEvents) {
+    fn ingest_annotated_tick(
+        &mut self,
+        tick: u32,
+        state: &WorldSnapshot,
+        events: &TransitionEvents,
+        annotations: &TickAnnotations,
+    ) -> mechcore_frame::Result<()> {
+        let tick_event_start = self.events.len();
         let mut alive_units = HashSet::with_capacity(state.live_units.len());
+
+        // Apply authoritative skill bindings BEFORE ingesting live snapshots so
+        // deferred-slot renumbering remaps prior skill tracks prior to reading
+        // the new flat slot indices in `state.live_units`.
+        let catalog = self.catalog;
+        for binding in &annotations.unit_skills {
+            super::skills::validate_skill_binding(binding)?;
+            if let Some(unit) = self.units.get_mut(&binding.unit_id) {
+                let remap = unit.apply_skill_binding(catalog, binding)?;
+                self.remap_unit_slots(binding.unit_id, &remap);
+            } else {
+                self.pending_unit_skills
+                    .insert(binding.unit_id, binding.clone());
+            }
+        }
 
         self.last_formations.clone_from(&state.formations);
         self.last_survivors.clear();
@@ -277,53 +341,9 @@ impl<'a> TimelineBuilder<'a> {
             }
         }
 
-        let needs_sweep_actors = self.has_sweep_units
-            || state
-                .live_units
-                .iter()
-                .any(|u| !self.units.contains_key(&u.unit_id));
-        if needs_sweep_actors {
-            for unit in &state.live_units {
-                self.sweep_actors.insert(
-                    ObjectRef::new(ObjectKind::Unit, unit.unit_id),
-                    SweepActorPos {
-                        x_q32: unit.position.x,
-                        y_q32: unit.position.y,
-                        z_q32: unit.position.z,
-                        team_id: unit.team_id,
-                        air: unit.domain == Domain::Air,
-                    },
-                );
-            }
-            for building in &state.buildings {
-                self.sweep_actors.insert(
-                    ObjectRef::new(ObjectKind::Building, building.building_id),
-                    SweepActorPos {
-                        x_q32: building.position.x,
-                        y_q32: 0,
-                        z_q32: building.position.z,
-                        team_id: building.team_id,
-                        air: false,
-                    },
-                );
-            }
-            for shield in &state.shields {
-                self.sweep_actors.insert(
-                    ObjectRef::new(ObjectKind::Shield, shield.shield_id),
-                    SweepActorPos {
-                        x_q32: shield.position.x,
-                        y_q32: 0,
-                        z_q32: shield.position.z,
-                        team_id: shield.team_id,
-                        air: false,
-                    },
-                );
-            }
-        }
-
         for unit in &state.live_units {
             alive_units.insert(unit.unit_id);
-            self.ingest_unit(tick, unit, &state.shields);
+            self.ingest_unit(tick, unit)?;
         }
         for rebirth in &state.rebirths {
             self.ingest_rebirth(tick, rebirth);
@@ -352,17 +372,125 @@ impl<'a> TimelineBuilder<'a> {
             self.ingest_event(tick, ordinal, event);
         }
 
-        // Close open skill/buff/control/team state for units not present in
-        // this tick's live snapshot (after events, so mutual-kill hits still
-        // anchor impact_tick on the closing cycle).
+        self.ingest_annotations(tick, tick_event_start, &alive_units, state, annotations)?;
+
+        // Close open skill/buff/control/behavior/locomotion state for units not
+        // present in this tick's live snapshot (after events and annotations, so
+        // mutual kills, sweeps, and locomotion endings land cleanly first).
         for (&unit_id, builder) in &mut self.units {
             if !alive_units.contains(&unit_id) {
-                builder.on_absent();
+                builder.on_absent(tick);
             }
         }
+        Ok(())
     }
 
-    fn ingest_unit(&mut self, tick: u32, state: &LiveUnitState, shields: &[ShieldState]) {
+    fn ingest_annotations(
+        &mut self,
+        tick: u32,
+        tick_event_start: usize,
+        alive_units: &HashSet<u64>,
+        state: &WorldSnapshot,
+        annotations: &TickAnnotations,
+    ) -> mechcore_frame::Result<()> {
+        for entry in &annotations.locomotion {
+            match *entry {
+                LocomotionAnnotation::Started {
+                    unit_id,
+                    kind,
+                    duration_ticks,
+                } => {
+                    if let Some(unit) = self.units.get_mut(&unit_id) {
+                        let mapped = match kind {
+                            LocomotionKind::Enter => LocomotionTransitionKind::Enter,
+                            LocomotionKind::Exit => LocomotionTransitionKind::Exit,
+                        };
+                        unit.on_locomotion_started(tick, mapped, duration_ticks);
+                    }
+                }
+                LocomotionAnnotation::DurationUpdated {
+                    unit_id,
+                    duration_ticks,
+                } => {
+                    if let Some(unit) = self.units.get_mut(&unit_id) {
+                        unit.on_locomotion_duration_updated(duration_ticks);
+                    }
+                }
+                LocomotionAnnotation::Ended { unit_id, .. } => {
+                    if let Some(unit) = self.units.get_mut(&unit_id) {
+                        unit.on_locomotion_ended(tick);
+                    }
+                }
+            }
+        }
+        for entry in &annotations.behavior_states {
+            if alive_units.contains(&entry.unit_id)
+                && let Some(unit) = self.units.get_mut(&entry.unit_id)
+            {
+                unit.on_behavior_state(tick, &entry.machine, &entry.state, entry.timer_ticks);
+            }
+        }
+        for sweep in &annotations.sweeps {
+            if let Some(unit) = self.units.get_mut(&sweep.unit_id) {
+                if unit.has_authoritative_binding && usize::from(sweep.slot) >= unit.skills.len() {
+                    return Err(mechcore_frame::Error::invalid(format!(
+                        "unit {} sweep annotation references slot {} outside authoritative binding of {} slot(s)",
+                        sweep.unit_id,
+                        sweep.slot,
+                        unit.skills.len()
+                    )));
+                }
+                unit.skill_tracker
+                    .on_sweep(tick, sweep.slot, SweepStroke::from(sweep));
+            }
+        }
+        for det in &annotations.death_detonations {
+            let subject = Some(ObjectRef::new(ObjectKind::Unit, det.unit_id));
+            for event in &mut self.events[tick_event_start..] {
+                if event.subject == subject
+                    && let TimelineEventPayload::UnitDied {
+                        explosion_radius, ..
+                    } = &mut event.payload
+                {
+                    *explosion_radius = Some(det.radius_cm);
+                }
+            }
+        }
+        for p in &annotations.preemptions {
+            if alive_units.contains(&p.unit_id)
+                && let Some(unit) = self.units.get_mut(&p.unit_id)
+            {
+                if unit.has_authoritative_binding && usize::from(p.slot) >= unit.skills.len() {
+                    return Err(mechcore_frame::Error::invalid(format!(
+                        "unit {} preemption annotation references slot {} outside authoritative binding of {} slot(s)",
+                        p.unit_id,
+                        p.slot,
+                        unit.skills.len()
+                    )));
+                }
+                let live_skills = state
+                    .live_units
+                    .binary_search_by_key(&p.unit_id, |u| u.unit_id)
+                    .ok()
+                    .map_or(&[][..], |idx| state.live_units[idx].skills.as_slice());
+                let skill_key = unit
+                    .skills
+                    .iter()
+                    .find(|s| s.slot == p.slot)
+                    .map_or_else(|| format!("slot_{}", p.slot), |s| s.skill_key.clone());
+                unit.skill_tracker.on_preemption(
+                    tick,
+                    p.slot,
+                    skill_key,
+                    p.duration_ticks,
+                    live_skills,
+                );
+            }
+        }
+        Ok(())
+    }
+
+    fn ingest_unit(&mut self, tick: u32, state: &LiveUnitState) -> mechcore_frame::Result<()> {
         let position = centimetres3(state.position);
         self.reach(position.0, position.2);
         for skill in &state.skills {
@@ -378,21 +506,28 @@ impl<'a> TimelineBuilder<'a> {
             .iter()
             .any(|b| b.data.kind == BuffDataKind::Buff && self.emp_buff_ids.contains(&b.data.id));
         let catalog = self.catalog;
-        let layout = self.layout.as_ref().expect("streaming layout present");
-        let unit = self.units.entry(state.unit_id).or_insert_with(|| {
-            let builder = UnitBuilder::fallback_from_state(catalog, layout, state);
-            if builder.sweep_config.is_some() {
-                self.has_sweep_units = true;
+        let pending = self.pending_unit_skills.remove(&state.unit_id);
+        let unit = self
+            .units
+            .entry(state.unit_id)
+            .or_insert_with(|| UnitBuilder::fallback_from_state(catalog, state));
+        if let Some(binding) = pending {
+            let _ = unit.apply_skill_binding(catalog, &binding)?;
+        }
+        if unit.has_authoritative_binding {
+            for observed in &state.skills {
+                if usize::from(observed.skill_slot) >= unit.skills.len() {
+                    return Err(mechcore_frame::Error::invalid(format!(
+                        "unit {} observed skill slot {} outside authoritative binding of {} slot(s)",
+                        state.unit_id,
+                        observed.skill_slot,
+                        unit.skills.len()
+                    )));
+                }
             }
-            builder
-        });
-        let sweep_ctx = SweepTickContext {
-            config: unit.sweep_config,
-            tech_disabled,
-            owner: state,
-            actors: &self.sweep_actors,
-            shields,
-        };
+        } else {
+            ensure_observed_slots(&mut unit.skills, &state.skills);
+        }
         unit.push(
             catalog,
             &self.buff_keys,
@@ -400,8 +535,8 @@ impl<'a> TimelineBuilder<'a> {
             state,
             position,
             tech_disabled,
-            &sweep_ctx,
         );
+        Ok(())
     }
 
     fn ingest_rebirth(&mut self, tick: u32, state: &RebirthState) {
@@ -644,19 +779,18 @@ impl<'a> TimelineBuilder<'a> {
         }
     }
 
-    fn apply_terminal_identities(
+    fn apply_terminal_unit_identities(
         &mut self,
         identities: &Identities,
-        settlement: &Settlement,
     ) -> mechcore_frame::Result<()> {
         let catalog = self.catalog;
-        let layout = self
-            .layout
-            .as_ref()
-            .ok_or_else(|| mechcore_frame::Error::invalid("timeline builder layout missing"))?;
-
         let unit_ids: HashSet<u64> = identities.units.iter().map(|u| u.unit_id).collect();
-        for &id in self.units.keys().chain(self.rebirths.keys()) {
+        for &id in self
+            .units
+            .keys()
+            .chain(self.rebirths.keys())
+            .chain(self.pending_unit_skills.keys())
+        {
             if !unit_ids.contains(&id) {
                 return Err(mechcore_frame::Error::invalid(format!(
                     "terminal identities missing observed unit {id}"
@@ -667,12 +801,23 @@ impl<'a> TimelineBuilder<'a> {
             if let Some(unit) = self.units.get_mut(&identity.unit_id) {
                 unit.apply_identity(identity);
             } else {
-                self.units.insert(
-                    identity.unit_id,
-                    UnitBuilder::from_identity(catalog, layout, identity),
-                );
+                let mut builder = UnitBuilder::from_identity(catalog, identity);
+                if let Some(binding) = self.pending_unit_skills.remove(&identity.unit_id) {
+                    let _ = builder.apply_skill_binding(catalog, &binding)?;
+                }
+                self.units.insert(identity.unit_id, builder);
             }
         }
+        Ok(())
+    }
+
+    fn apply_terminal_identities(
+        &mut self,
+        identities: &Identities,
+        settlement: &Settlement,
+    ) -> mechcore_frame::Result<()> {
+        let catalog = self.catalog;
+        self.apply_terminal_unit_identities(identities)?;
 
         let mut building_ids = HashMap::new();
         for b in &identities.buildings {
@@ -836,10 +981,6 @@ impl<'a> TimelineBuilder<'a> {
         }
     }
 
-    #[allow(
-        clippy::too_many_lines,
-        reason = "finalizes all timeline sections from one resolved identity snapshot"
-    )]
     fn resolve_identities_and_finish(
         mut self,
         identities: &Identities,
@@ -867,53 +1008,42 @@ impl<'a> TimelineBuilder<'a> {
         }
 
         let score_sources = self.attribute_score_sources(identities, settlement);
-        let layout = self.layout.as_ref().expect("checked above");
+        let round = self.layout.as_ref().expect("checked above").round;
+        let last_tick = self.last_tick.unwrap_or(0);
         let releases = &self.projectile_releases;
 
-        let formation_equipments = formation_equipments_from_layout(
-            catalog,
-            identities,
-            layout,
-            self.units.values().map(|u| u.kind.as_str()),
-        );
         let units: Vec<Unit> = self
             .units
             .into_values()
-            .map(|u| u.finish(catalog, layout, &formation_equipments, &self.events))
+            .map(|u| u.finish(catalog, last_tick))
             .collect();
-        annotate_unit_death_explosions(
-            catalog,
-            layout,
-            &self.emp_buff_ids,
-            &units,
-            &mut self.events,
-        );
 
-        let mut timeline = Timeline {
+        let cores = [
+            Core {
+                seat: crate::Side::Blue,
+                damage: settlement.teams[1].score,
+            },
+            Core {
+                seat: crate::Side::Red,
+                damage: settlement.teams[0].score,
+            },
+        ];
+
+        Ok(Timeline {
             schema: SCHEMA,
             schema_version: SCHEMA_VERSION,
             game_build,
             producer: producer.as_str(),
-            round: layout.round,
-            ticks: self.last_tick.unwrap_or(0),
+            round,
+            ticks: last_tick,
             ticks_per_second: TICKS_PER_SECOND,
-            cores: crate::Side::BOTH.map(|seat| Core {
-                seat,
-                begin: None,
-                damage: 0,
-                supply: 0,
-                officers: Vec::new(),
-                tower_cards: TowerCards::default(),
-            }),
-            rosters: [Vec::new(), Vec::new()],
-            arsenals: [Arsenal::default(), Arsenal::default()],
+            cores,
             score_sources,
             field: Field {
                 half_width: self.reach.0 + MARGIN,
                 half_depth: self.reach.1 + MARGIN,
             },
             regions,
-            opening: Opening::default(),
             units,
             rebirths: self
                 .rebirths
@@ -951,20 +1081,18 @@ impl<'a> TimelineBuilder<'a> {
                 .map(StatisticBuilder::finish)
                 .collect(),
             events: self.events,
-        };
-        populate_metadata(&mut timeline, catalog, layout, identities, settlement);
-        Ok(timeline)
+        })
     }
 }
 
-impl FrameSink for TimelineBuilder<'_> {
+impl AnnotatedFrameSink for TimelineBuilder<'_> {
     type Output = Timeline;
 
     fn on_start(&mut self, header: &FrameHeader) -> mechcore_frame::Result<()> {
         if self.state != SinkState::Ready {
             self.state = SinkState::Poisoned;
             return Err(mechcore_frame::Error::invalid(
-                "FrameSink::on_start called on a started or poisoned TimelineBuilder",
+                "AnnotatedFrameSink::on_start called on a started or poisoned TimelineBuilder",
             ));
         }
         self.state = SinkState::Poisoned;
@@ -972,9 +1100,29 @@ impl FrameSink for TimelineBuilder<'_> {
         self.catalog
             .require_build(Some(&header.game_build))
             .map_err(mechcore_frame::Error::invalid)?;
+        if let Some(ref fingerprint) = header.pack_fingerprint
+            && fingerprint != &self.catalog.fingerprint
+        {
+            return Err(mechcore_frame::Error::invalid(format!(
+                "frame header pack fingerprint {fingerprint} does not match catalog fingerprint {}",
+                self.catalog.fingerprint
+            )));
+        }
         self.producer = Some(header.producer);
         self.game_build = Some(header.game_build.clone());
         if let Some(layout) = self.layout.as_mut() {
+            if layout.game_build != header.game_build {
+                return Err(mechcore_frame::Error::invalid(format!(
+                    "layout game_build {} does not match frame header game_build {}",
+                    layout.game_build, header.game_build
+                )));
+            }
+            if u32::try_from(layout.round).ok() != Some(header.context.combat_round) {
+                return Err(mechcore_frame::Error::invalid(format!(
+                    "layout round {} does not match frame header combat_round {}",
+                    layout.round, header.context.combat_round
+                )));
+            }
             layout.seed = Some(header.context.match_seed);
         }
         self.state = SinkState::Streaming;
@@ -995,15 +1143,12 @@ impl FrameSink for TimelineBuilder<'_> {
         self.state = SinkState::Poisoned;
         self.delta_tracker
             .record(tick, self.last_tick.unwrap_or(0), delta)?;
-        self.apply_identity_delta(delta);
+        self.apply_identity_delta(delta)?;
         self.state = SinkState::Streaming;
         Ok(())
     }
 
-    fn on_tick(
-        &mut self,
-        frame: &mechcore_frame::TickFrame,
-    ) -> mechcore_frame::Result<ControlFlow<()>> {
+    fn on_tick(&mut self, tick: AnnotatedTick<'_>) -> mechcore_frame::Result<ControlFlow<()>> {
         if self.state != SinkState::Streaming {
             self.state = SinkState::Poisoned;
             return Err(mechcore_frame::Error::invalid(
@@ -1017,9 +1162,14 @@ impl FrameSink for TimelineBuilder<'_> {
                 .checked_add(1)
                 .ok_or_else(|| mechcore_frame::Error::invalid("tick count overflow"))?,
         };
-        mechcore_frame::validate_tick_frame(frame, expected)?;
-        self.ingest_tick_frame(frame.tick, &frame.state, &frame.events);
-        self.last_tick = Some(frame.tick);
+        mechcore_frame::validate_tick_frame(tick.frame, expected)?;
+        self.ingest_annotated_tick(
+            tick.frame.tick,
+            &tick.frame.state,
+            &tick.frame.events,
+            tick.annotations,
+        )?;
+        self.last_tick = Some(tick.frame.tick);
         self.state = SinkState::Streaming;
         Ok(ControlFlow::Continue(()))
     }
@@ -1109,77 +1259,18 @@ fn compute_score_sources(
     Ok(sources)
 }
 
-fn formation_equipments_from_layout<'a, 'u>(
-    catalog: &CompiledCatalog,
-    identities: &Identities,
-    layout: &'a Layout,
-    mut unit_kinds: impl Iterator<Item = &'u str>,
-) -> HashMap<u64, &'a [i32]> {
-    if !unit_kinds.any(|kind| catalog.unit_locomotion(kind).is_some()) {
-        return HashMap::new();
-    }
-    let mut by_placement: HashMap<(u32, i32), &'a [i32]> =
-        HashMap::with_capacity(layout.blue.units.len() + layout.red.units.len());
-    for (team_id, side) in [(0_u32, &layout.blue), (1_u32, &layout.red)] {
-        for unit in &side.units {
-            by_placement
-                .entry((team_id, unit.index))
-                .or_insert(unit.equipments.as_slice());
-        }
-    }
-    identities
-        .formations
-        .iter()
-        .filter_map(|f| {
-            if let Some(&equipments) = by_placement.get(&(f.team_id, f.placement_index)) {
-                return Some((f.formation_id, equipments));
-            }
-            let side = match f.team_id {
-                0 => &layout.blue,
-                1 => &layout.red,
-                _ => return None,
-            };
-            let unit = usize::try_from(f.placement_index)
-                .ok()
-                .and_then(|idx| side.units.get(idx))?;
-            Some((f.formation_id, unit.equipments.as_slice()))
-        })
-        .collect()
+#[derive(Clone, Copy)]
+struct OpenLocomotion {
+    kind: LocomotionTransitionKind,
+    from: u32,
+    duration: u32,
 }
 
-fn populate_metadata(
-    timeline: &mut Timeline,
-    catalog: &CompiledCatalog,
-    layout: &Layout,
-    identities: &Identities,
-    settlement: &Settlement,
-) {
-    let formation_ids: BTreeMap<(u32, i32), u64> = identities
-        .formations
-        .iter()
-        .map(|f| ((f.team_id, f.placement_index), f.formation_id))
-        .collect();
-    timeline.opening = opening_from_layout(catalog, layout, &formation_ids);
-    let (open_x, open_z) = timeline.opening.reach();
-    timeline.field.half_width = timeline.field.half_width.max(open_x + MARGIN);
-    timeline.field.half_depth = timeline.field.half_depth.max(open_z + MARGIN);
-    timeline.rosters =
-        [&layout.blue, &layout.red].map(|side| unit_roster_with(catalog, side, &[], None));
-    for (team, side) in [&layout.blue, &layout.red].into_iter().enumerate() {
-        timeline.cores[team].tower_cards =
-            tower_cards_with(catalog, &side.energy_tower_skills, &side.blueprints);
-        timeline.arsenals[team] = released_arsenal_with(catalog, side);
-    }
-    for (team, core) in timeline.cores.iter_mut().enumerate() {
-        core.damage = settlement.teams[1 - team].score;
-        core.officers = [&layout.blue, &layout.red][team]
-            .officers
-            .iter()
-            .map(|&id| Officer {
-                key: officer_key(catalog, id),
-            })
-            .collect();
-    }
+struct OpenBehaviorState {
+    state: String,
+    from: u32,
+    to: u32,
+    duration: Option<u32>,
 }
 
 struct UnitBuilder {
@@ -1193,8 +1284,8 @@ struct UnitBuilder {
     saw_snapshot: bool,
     radius: i64,
     max_life: i32,
+    has_authoritative_binding: bool,
     skills: Vec<SkillSlotMeta>,
-    sweep_config: Option<SweepRuntimeConfig>,
     spans: Vec<UnitSpanBuilder>,
     teams: Vec<TeamSpan>,
     lock_targets: Vec<TargetSpan>,
@@ -1205,6 +1296,10 @@ struct UnitBuilder {
     open_production: HashMap<i32, ProductionLineTrack>,
     production_lines: Vec<ProductionLineTrack>,
     skill_tracker: UnitSkillTracker,
+    open_locomotion: Option<OpenLocomotion>,
+    locomotion_transitions: Vec<LocomotionTransition>,
+    open_behaviors: BTreeMap<String, OpenBehaviorState>,
+    custom_states: Vec<CustomStateSpan>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -1228,7 +1323,7 @@ struct OpenBuff {
 }
 
 impl UnitBuilder {
-    fn from_identity(catalog: &CompiledCatalog, layout: &Layout, identity: &UnitIdentity) -> Self {
+    fn from_identity(catalog: &CompiledCatalog, identity: &UnitIdentity) -> Self {
         let kind = unit_kind_with(catalog, identity.unit_type_id);
         let profile = catalog.unit_timeline_profile(&kind);
         let air = profile.is_some_and(|p| p.domain == UnitDomain::Air);
@@ -1241,8 +1336,6 @@ impl UnitBuilder {
             UnitOrigin::Deployed { formation_id } => Some(formation_id),
             UnitOrigin::Summon { .. } | UnitOrigin::Produced { .. } => None,
         };
-        let (skills, sweep_config) =
-            resolve_unit_skills(catalog, &kind, identity.original_team_id, layout);
         Self {
             id: identity.unit_id,
             kind,
@@ -1254,8 +1347,8 @@ impl UnitBuilder {
             saw_snapshot: false,
             radius,
             max_life: identity.initial_max_life.unwrap_or(0),
-            skills,
-            sweep_config,
+            has_authoritative_binding: false,
+            skills: Vec::new(),
             spans: Vec::new(),
             teams: Vec::new(),
             lock_targets: Vec::new(),
@@ -1266,20 +1359,18 @@ impl UnitBuilder {
             open_production: HashMap::new(),
             production_lines: Vec::new(),
             skill_tracker: UnitSkillTracker::default(),
+            open_locomotion: None,
+            locomotion_transitions: Vec::new(),
+            open_behaviors: BTreeMap::new(),
+            custom_states: Vec::new(),
         }
     }
 
-    fn fallback_from_state(
-        catalog: &CompiledCatalog,
-        layout: &Layout,
-        state: &LiveUnitState,
-    ) -> Self {
+    fn fallback_from_state(catalog: &CompiledCatalog, state: &LiveUnitState) -> Self {
         let kind = unit_kind_with(catalog, state.unit_type_id);
-        let (skills, sweep_config) =
-            resolve_unit_skills(catalog, &kind, state.original_team_id, layout);
         let origin = state.formation_id.map_or(
             UnitOrigin::Produced {
-                cause: mechcore_mcfr::ProductionCause::Production,
+                cause: ProductionCause::Production,
                 parent_unit_id: 0,
             },
             |formation_id| UnitOrigin::Deployed { formation_id },
@@ -1295,8 +1386,8 @@ impl UnitBuilder {
             saw_snapshot: true,
             radius: centimetres(state.collision_radius),
             max_life: state.life.maximum,
-            skills,
-            sweep_config,
+            has_authoritative_binding: false,
+            skills: Vec::new(),
             spans: Vec::new(),
             teams: Vec::new(),
             lock_targets: Vec::new(),
@@ -1307,6 +1398,10 @@ impl UnitBuilder {
             open_production: HashMap::new(),
             production_lines: Vec::new(),
             skill_tracker: UnitSkillTracker::default(),
+            open_locomotion: None,
+            locomotion_transitions: Vec::new(),
+            open_behaviors: BTreeMap::new(),
+            custom_states: Vec::new(),
         }
     }
 
@@ -1322,7 +1417,125 @@ impl UnitBuilder {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    fn apply_skill_binding(
+        &mut self,
+        catalog: &CompiledCatalog,
+        binding: &UnitSkillBinding,
+    ) -> mechcore_frame::Result<HashMap<u16, u16>> {
+        let new_skills = build_skill_slot_metas(catalog, &self.kind, binding)?;
+        let mut remap = HashMap::new();
+        if self.has_authoritative_binding && !self.skills.is_empty() {
+            let new_by_id: HashMap<(&str, u16), u16> = new_skills
+                .iter()
+                .map(|meta| ((meta.slot_id.as_str(), meta.subslot_index), meta.slot))
+                .collect();
+            for old in &self.skills {
+                let Some(&new_slot) = new_by_id.get(&(old.slot_id.as_str(), old.subslot_index))
+                else {
+                    return Err(mechcore_frame::Error::invalid(format!(
+                        "unit {} skill rebinding omitted previously bound slot ({:?}, {})",
+                        self.id, old.slot_id, old.subslot_index
+                    )));
+                };
+                if old.slot != new_slot {
+                    remap.insert(old.slot, new_slot);
+                }
+            }
+            if !remap.is_empty() {
+                self.skill_tracker.remap_slots(&remap);
+                for span in &mut self.spans {
+                    span.weapon_rotations = std::mem::take(&mut span.weapon_rotations)
+                        .into_iter()
+                        .map(|((slot, weapon_idx), track)| {
+                            let new_slot = remap.get(&slot).copied().unwrap_or(slot);
+                            ((new_slot, weapon_idx), track)
+                        })
+                        .collect();
+                }
+            }
+        }
+        self.skills = new_skills;
+        self.has_authoritative_binding = true;
+        Ok(remap)
+    }
+
+    fn on_locomotion_started(
+        &mut self,
+        tick: u32,
+        kind: LocomotionTransitionKind,
+        duration_ticks: u32,
+    ) {
+        if let Some(prev) = self.open_locomotion.take()
+            && tick > prev.from
+        {
+            self.locomotion_transitions.push(LocomotionTransition {
+                kind: prev.kind,
+                from: prev.from,
+                to: tick,
+                duration: prev.duration,
+            });
+        }
+        self.open_locomotion = Some(OpenLocomotion {
+            kind,
+            from: tick,
+            duration: duration_ticks,
+        });
+    }
+
+    const fn on_locomotion_duration_updated(&mut self, duration_ticks: u32) {
+        if let Some(open) = self.open_locomotion.as_mut() {
+            open.duration = duration_ticks;
+        }
+    }
+
+    fn on_locomotion_ended(&mut self, tick: u32) {
+        if let Some(open) = self.open_locomotion.take()
+            && tick > open.from
+        {
+            self.locomotion_transitions.push(LocomotionTransition {
+                kind: open.kind,
+                from: open.from,
+                to: tick,
+                duration: open.duration,
+            });
+        }
+    }
+
+    fn on_behavior_state(
+        &mut self,
+        tick: u32,
+        machine: &str,
+        state: &str,
+        timer_ticks: Option<u32>,
+    ) {
+        if let Some(open) = self.open_behaviors.get_mut(machine) {
+            if open.state == state && open.duration == timer_ticks {
+                open.to = tick;
+                return;
+            }
+            if let Some(prev) = self.open_behaviors.remove(machine)
+                && tick > prev.from
+            {
+                self.custom_states.push(CustomStateSpan {
+                    machine: machine.to_owned(),
+                    state: prev.state,
+                    from: prev.from,
+                    to: tick - 1,
+                    duration: prev.duration,
+                });
+            }
+        }
+        self.open_behaviors.insert(
+            machine.to_owned(),
+            OpenBehaviorState {
+                state: state.to_owned(),
+                from: tick,
+                to: tick,
+                duration: timer_ticks,
+            },
+        );
+    }
+
     fn push(
         &mut self,
         catalog: &CompiledCatalog,
@@ -1331,7 +1544,6 @@ impl UnitBuilder {
         state: &LiveUnitState,
         position: (i64, i64, i64),
         tech_disabled: bool,
-        sweep_ctx: &SweepTickContext<'_>,
     ) {
         if !self.saw_snapshot {
             self.air = state.domain == Domain::Air;
@@ -1339,14 +1551,13 @@ impl UnitBuilder {
         }
         self.radius = centimetres(state.collision_radius);
         self.max_life = self.max_life.max(state.life.maximum);
-        ensure_observed_slots(&mut self.skills, &state.skills);
 
         let continues_span = self
             .spans
             .last()
             .is_some_and(|s| s.to + 1 == tick && s.rebirth_count == state.rebirth_count);
         if !continues_span {
-            self.on_absent();
+            self.on_absent(tick);
             self.spans.push(UnitSpanBuilder::new(
                 tick,
                 state.rebirth_count,
@@ -1355,6 +1566,10 @@ impl UnitBuilder {
         }
         let span = self.spans.last_mut().expect("span present");
         span.push(tick, state, position, self.air);
+
+        for open in self.open_behaviors.values_mut() {
+            open.to = tick;
+        }
 
         // Team segments
         if let Some(last) = self.teams.last_mut()
@@ -1403,8 +1618,7 @@ impl UnitBuilder {
         self.push_buffs(buff_keys, tick, &state.buffs);
         self.push_control(tick, state.control.as_ref());
         self.push_production_lines(catalog, tick, &state.production_lines);
-        self.skill_tracker
-            .on_tick(tick, &state.skills, &self.skills, sweep_ctx);
+        self.skill_tracker.on_tick(tick, &state.skills);
     }
 
     fn push_buffs(&mut self, buff_keys: &BuffKeyTable, tick: u32, buffs: &[BuffState]) {
@@ -1527,7 +1741,7 @@ impl UnitBuilder {
         }
     }
 
-    fn on_absent(&mut self) {
+    fn on_absent(&mut self, tick: u32) {
         self.skill_tracker.close_all();
         for (_, open) in self.open_buffs.drain() {
             self.buffs.push(open.finish());
@@ -1535,16 +1749,29 @@ impl UnitBuilder {
         for (_, open) in self.open_production.drain() {
             self.production_lines.push(open);
         }
+        for (machine, open) in std::mem::take(&mut self.open_behaviors) {
+            self.custom_states.push(CustomStateSpan {
+                machine,
+                state: open.state,
+                from: open.from,
+                to: open.to,
+                duration: open.duration,
+            });
+        }
+        if let Some(open) = self.open_locomotion.take()
+            && tick > open.from
+        {
+            self.locomotion_transitions.push(LocomotionTransition {
+                kind: open.kind,
+                from: open.from,
+                to: tick,
+                duration: open.duration,
+            });
+        }
     }
 
-    fn finish(
-        mut self,
-        catalog: &CompiledCatalog,
-        layout: &Layout,
-        formation_equipments: &HashMap<u64, &[i32]>,
-        events: &[TimelineEvent],
-    ) -> Unit {
-        self.on_absent();
+    fn finish(mut self, catalog: &CompiledCatalog, last_tick: u32) -> Unit {
+        self.on_absent(last_tick.saturating_add(1));
         let tracked = self.skill_tracker.finish();
         let spans: Vec<UnitSpan> = self
             .spans
@@ -1565,33 +1792,21 @@ impl UnitBuilder {
                 .cmp(&b.source_key)
                 .then_with(|| a.from.cmp(&b.from))
         });
-        let unit_equipments = self
-            .formation
-            .and_then(|fid| formation_equipments.get(&fid).copied())
-            .unwrap_or(&[]);
-        let (locomotion, underground) = locomotion_for_unit_with_events(
-            catalog,
-            self.id,
-            &self.kind,
-            self.original_team,
-            &spans,
-            &self.tech_disabled,
-            unit_equipments,
-            &tracked.preemptive,
-            events,
-            Some(layout),
-        );
-        let fly_transitions = fly_transitions_for_unit(
-            catalog,
-            &self.kind,
-            self.original_team,
-            self.air,
-            &spans,
-            &self.tech_disabled,
-            layout,
-        );
-        let custom_states =
-            custom_states_for_unit(catalog, &self.kind, self.original_team, &spans, layout);
+        self.custom_states.sort_by(|a, b| {
+            a.machine
+                .cmp(&b.machine)
+                .then_with(|| a.from.cmp(&b.from))
+                .then_with(|| a.state.cmp(&b.state))
+        });
+        let locomotion = if catalog.resolved_unit_locomotion(&self.kind).is_some()
+            || !self.locomotion_transitions.is_empty()
+        {
+            Some(Locomotion {
+                transitions: self.locomotion_transitions,
+            })
+        } else {
+            None
+        };
         Unit {
             id: self.id,
             kind: self.kind,
@@ -1615,10 +1830,8 @@ impl UnitBuilder {
             buffs: self.buffs,
             controls: self.controls,
             production_lines: self.production_lines,
-            underground,
             locomotion,
-            fly_transitions,
-            custom_states,
+            custom_states: self.custom_states,
         }
     }
 }
@@ -1659,7 +1872,6 @@ struct UnitSpanBuilder {
     visibility: Option<Track>,
     active: Option<Track>,
     targetable: Option<Track>,
-    siege_elapsed: Option<Track>,
 }
 
 impl UnitSpanBuilder {
@@ -1685,7 +1897,6 @@ impl UnitSpanBuilder {
             visibility: None,
             active: None,
             targetable: None,
-            siege_elapsed: None,
         }
     }
 
@@ -1762,7 +1973,7 @@ impl UnitSpanBuilder {
         }
     }
 
-    fn push_personal_shield(&mut self, ps: mechcore_mcfr::PersonalShieldState, prior_len: usize) {
+    fn push_personal_shield(&mut self, ps: PersonalShieldState, prior_len: usize) {
         if ps.active || ps.energy.maximum > 0 || ps.energy.current > 0 {
             self.personal_shield.get_or_insert_with(|| {
                 let mut energy = Track::default();
@@ -1822,15 +2033,6 @@ impl UnitSpanBuilder {
         if let Some(track) = &mut self.targetable {
             track.push(i64::from(state.targetable));
         }
-
-        if let Some(raw) = state.siege_elapsed {
-            ensure_const_track(&mut self.siege_elapsed, prior_len, -1);
-            if let Some(track) = &mut self.siege_elapsed {
-                track.push(scaled(raw, 1_000));
-            }
-        } else if let Some(track) = &mut self.siege_elapsed {
-            track.push(-1);
-        }
     }
 
     fn finish(self) -> UnitSpan {
@@ -1864,7 +2066,6 @@ impl UnitSpanBuilder {
             visibility: self.visibility,
             active: self.active,
             targetable: self.targetable,
-            siege_elapsed: self.siege_elapsed,
         }
     }
 }
@@ -2537,121 +2738,9 @@ impl StatisticBuilder {
     }
 }
 
-fn is_unit_emp_disabled_at_death(
-    unit: &Unit,
-    emp_buff_ids: &HashSet<u32>,
-    events: &[TimelineEvent],
-    death_idx: usize,
-) -> bool {
-    let tick = events[death_idx].tick;
-    if unit
-        .tech_disabled
-        .iter()
-        .any(|td| tick >= td.from && tick <= td.to)
-    {
-        return true;
-    }
-    let subject = ObjectRef::new(ObjectKind::Unit, unit.id);
-    // Any EMP buff cleared as part of this unit's death teardown on `tick`
-    // directly proves EMP was still active when the unit died.
-    for ev in &events[death_idx + 1..] {
-        if ev.tick != tick {
-            break;
-        }
-        if ev.subject == Some(subject)
-            && let TimelineEventPayload::BuffRemoved {
-                buff_id,
-                reason: mechcore_mcfr::BuffRemovedReason::Cleared,
-                ..
-            } = ev.payload
-            && emp_buff_ids.contains(&buff_id)
-        {
-            return true;
-        }
-    }
-    // Otherwise reconcile the last live snapshot (`tick - 1`) with any
-    // same-tick `BuffApplied` / `BuffRemoved` events preceding `UnitDied`.
-    let mut active_emp: HashMap<u32, usize> = HashMap::new();
-    let mut carried_from_span = false;
-    if let Some(prev) = tick.checked_sub(1) {
-        for buff in &unit.buffs {
-            if buff.data.kind == BuffDataKind::Buff
-                && emp_buff_ids.contains(&buff.data.id)
-                && buff.from <= prev
-                && buff.to >= prev
-            {
-                *active_emp.entry(buff.data.id).or_insert(0) += 1;
-            }
-        }
-        if active_emp.is_empty() {
-            carried_from_span = unit.tech_disabled.iter().any(|td| td.to == prev);
-        }
-    }
-    let mut start = death_idx;
-    while start > 0 && events[start - 1].tick == tick {
-        start -= 1;
-    }
-    for ev in &events[start..death_idx] {
-        if ev.subject != Some(subject) {
-            continue;
-        }
-        match ev.payload {
-            TimelineEventPayload::BuffApplied { buff_id, .. }
-                if emp_buff_ids.contains(&buff_id) =>
-            {
-                *active_emp.entry(buff_id).or_insert(0) += 1;
-            }
-            TimelineEventPayload::BuffRemoved { buff_id, .. }
-                if emp_buff_ids.contains(&buff_id) =>
-            {
-                if let Some(count) = active_emp.get_mut(&buff_id) {
-                    *count = count.saturating_sub(1);
-                    if *count == 0 {
-                        active_emp.remove(&buff_id);
-                    }
-                } else {
-                    carried_from_span = false;
-                }
-            }
-            _ => {}
-        }
-    }
-    !active_emp.is_empty() || carried_from_span
-}
-
-fn annotate_unit_death_explosions(
-    catalog: &CompiledCatalog,
-    layout: &Layout,
-    emp_buff_ids: &HashSet<u32>,
-    units: &[Unit],
-    events: &mut [TimelineEvent],
-) {
-    let units_by_id: HashMap<u64, &Unit> = units.iter().map(|u| (u.id, u)).collect();
-    for idx in 0..events.len() {
-        let Some((unit, reason)) = (match events[idx].payload {
-            TimelineEventPayload::UnitDied { reason, .. } => events[idx]
-                .subject
-                .filter(|s| s.kind == ObjectKind::Unit)
-                .and_then(|s| units_by_id.get(&s.id).copied())
-                .map(|unit| (unit, reason)),
-            _ => None,
-        }) else {
-            continue;
-        };
-        let emp_disabled = is_unit_emp_disabled_at_death(unit, emp_buff_ids, events, idx);
-        let radius = unit_death_explosion_radius(catalog, layout, unit, emp_disabled, reason);
-        if let TimelineEventPayload::UnitDied {
-            explosion_radius, ..
-        } = &mut events[idx].payload
-        {
-            *explosion_radius = radius;
-        }
-    }
-}
-
 #[allow(
     clippy::too_many_lines,
-    reason = "1:1 stateless MCFR event payload conversion across variants"
+    reason = "1:1 stateless event payload conversion across 15 variants"
 )]
 fn convert_stateless_event_payload(
     catalog: &CompiledCatalog,
@@ -2849,229 +2938,5 @@ const fn object_ref_sort_key(r: ObjectRef) -> (u8, u64) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use mechcore_mcfr::{BuffDataRef, BuffRemovedReason, UnitDeathReason};
-    use mechcore_modpack::behaviors::{
-        BehaviorActionSpec, BehaviorDamageBasis, BehaviorEffect, BehaviorEmpPolicy, BehaviorHook,
-        BehaviorMachineSpec, BehaviorStartPhase, BehaviorStateSpec, BehaviorTransitionSpec,
-        TransitionFrom,
-    };
-    use mechcore_modpack::pack_rules::{Effect, TechSpec};
-    use std::sync::Arc;
-
-    fn test_unit_with_buffs(id: u64, tech_disabled: Vec<TickSpan>, buffs: Vec<BuffSpan>) -> Unit {
-        Unit {
-            id,
-            kind: "guardian".to_owned(),
-            level: 1,
-            original_team: 0,
-            origin: UnitOrigin::Deployed { formation_id: 0 },
-            formation: Some(0),
-            air: false,
-            radius: 500,
-            max_life: 1000,
-            skills: Vec::new(),
-            spans: Vec::new(),
-            teams: Vec::new(),
-            attack_cycles: Vec::new(),
-            skill_states: Vec::new(),
-            skill_targets: Vec::new(),
-            skill_lock_targets: Vec::new(),
-            lock_targets: Vec::new(),
-            preemptive: Vec::new(),
-            tech_disabled,
-            buffs,
-            controls: Vec::new(),
-            production_lines: Vec::new(),
-            underground: None,
-            locomotion: None,
-            fly_transitions: Vec::new(),
-            custom_states: Vec::new(),
-        }
-    }
-
-    #[test]
-    #[allow(clippy::too_many_lines)]
-    fn death_explosion_respects_emp_state_at_death_tick() {
-        let base_catalog = CompiledCatalog::from_pack(mechcore_modpack::testing::sandbox_pack())
-            .expect("sandbox pack compiles");
-        let mut rules = (*base_catalog.rules).clone();
-        rules
-            .units
-            .get_mut("guardian")
-            .unwrap()
-            .technologies
-            .insert(
-                "death_blast".to_owned(),
-                TechSpec {
-                    supply: 200,
-                    emp_immune: false,
-                    deferred: false,
-                    init_order: None,
-                    effects: vec![Effect::Behavior(BehaviorEffect::Inline(
-                        BehaviorMachineSpec {
-                            initial: "ready".to_owned(),
-                            emp_policy: BehaviorEmpPolicy::Suspend,
-                            start_phase: BehaviorStartPhase::default(),
-                            states: BTreeMap::from([(
-                                "ready".to_owned(),
-                                BehaviorStateSpec::default(),
-                            )]),
-                            transitions: vec![BehaviorTransitionSpec {
-                                from: TransitionFrom::Single("ready".to_owned()),
-                                on: BehaviorHook::OnDeferredDeath.into(),
-                                guard: None,
-                                actions: vec![BehaviorActionSpec::DetonateSelf {
-                                    damage_basis: BehaviorDamageBasis::MaxLife,
-                                    multiplier: 1.0.into(),
-                                    radius: 30.0.into(),
-                                    include_allies: false.into(),
-                                }],
-                                to: "ready".to_owned(),
-                            }],
-                        },
-                    ))],
-                },
-            );
-        let catalog =
-            Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).expect("compiles"));
-        let blast_id = catalog
-            .ids
-            .technology_id("guardian", "death_blast")
-            .unwrap();
-        let mut layout = catalog
-            .parse_layout_yaml(
-                b"kind: layout\nround: 1\nblue:\n  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]\nred:\n  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]\n",
-            )
-            .expect("parse test layout");
-        layout.blue.techs = vec![blast_id];
-        let emp_id = 9001_u32;
-        let emp_buff_ids = HashSet::from([emp_id]);
-        let subj = Some(ObjectRef::new(ObjectKind::Unit, 1));
-        let died_ev = |tick: u32, ordinal: u32| TimelineEvent {
-            tick,
-            ordinal,
-            subject: subj,
-            target: None,
-            source: None,
-            source_team: None,
-            payload: TimelineEventPayload::UnitDied {
-                x: 0,
-                y: 0,
-                z: 0,
-                reason: UnitDeathReason::Combat,
-                explosion_radius: None,
-            },
-        };
-        let emp_buff_span = |from: u32, to: u32| BuffSpan {
-            key: Some("emp".to_owned()),
-            data: BuffDataRef {
-                id: emp_id,
-                kind: BuffDataKind::Buff,
-            },
-            source: None,
-            source_team: 1,
-            from,
-            to,
-            duration: 40,
-            stacks: super::super::track::Track::default(),
-        };
-
-        // 1. EMP active on tick 19 (`tech_disabled` ends at 19 because dead units are omitted from tick 20
-        // snapshot) and cleared by death on tick 20 -> suppressed (`None`).
-        let u1 = test_unit_with_buffs(
-            1,
-            vec![TickSpan { from: 10, to: 19 }],
-            vec![emp_buff_span(10, 19)],
-        );
-        let mut evs1 = vec![
-            died_ev(20, 0),
-            TimelineEvent {
-                tick: 20,
-                ordinal: 1,
-                subject: subj,
-                target: None,
-                source: None,
-                source_team: None,
-                payload: TimelineEventPayload::BuffRemoved {
-                    buff_key: Some("emp".to_owned()),
-                    buff_id: emp_id,
-                    reason: BuffRemovedReason::Cleared,
-                },
-            },
-        ];
-        annotate_unit_death_explosions(&catalog, &layout, &emp_buff_ids, &[u1], &mut evs1);
-        assert!(matches!(
-            evs1[0].payload,
-            TimelineEventPayload::UnitDied {
-                explosion_radius: None,
-                ..
-            }
-        ));
-
-        // 2. EMP active on tick 19, expires on tick 20 BEFORE UnitDied -> detonates (`Some`).
-        let u2 = test_unit_with_buffs(
-            1,
-            vec![TickSpan { from: 10, to: 19 }],
-            vec![emp_buff_span(10, 19)],
-        );
-        let mut evs2 = vec![
-            TimelineEvent {
-                tick: 20,
-                ordinal: 0,
-                subject: subj,
-                target: None,
-                source: None,
-                source_team: None,
-                payload: TimelineEventPayload::BuffRemoved {
-                    buff_key: Some("emp".to_owned()),
-                    buff_id: emp_id,
-                    reason: BuffRemovedReason::Expired,
-                },
-            },
-            died_ev(20, 1),
-        ];
-        annotate_unit_death_explosions(&catalog, &layout, &emp_buff_ids, &[u2], &mut evs2);
-        assert!(matches!(
-            evs2[1].payload,
-            TimelineEventPayload::UnitDied { explosion_radius: Some(r), .. } if r > 3000
-        ));
-
-        // 3. Not EMP'd on tick 19, EMP applied on tick 20 BEFORE UnitDied -> suppressed (`None`).
-        let u3 = test_unit_with_buffs(1, Vec::new(), Vec::new());
-        let mut evs3 = vec![
-            TimelineEvent {
-                tick: 20,
-                ordinal: 0,
-                subject: subj,
-                target: None,
-                source: None,
-                source_team: None,
-                payload: TimelineEventPayload::BuffApplied {
-                    buff_key: Some("emp".to_owned()),
-                    buff_id: emp_id,
-                    duration: 40,
-                },
-            },
-            died_ev(20, 1),
-        ];
-        annotate_unit_death_explosions(&catalog, &layout, &emp_buff_ids, &[u3], &mut evs3);
-        assert!(matches!(
-            evs3[1].payload,
-            TimelineEventPayload::UnitDied {
-                explosion_radius: None,
-                ..
-            }
-        ));
-
-        // 4. Clean death without EMP -> detonates (`Some`).
-        let u4 = test_unit_with_buffs(1, Vec::new(), Vec::new());
-        let mut evs4 = vec![died_ev(20, 0)];
-        annotate_unit_death_explosions(&catalog, &layout, &emp_buff_ids, &[u4], &mut evs4);
-        assert!(matches!(
-            evs4[0].payload,
-            TimelineEventPayload::UnitDied { explosion_radius: Some(r), .. } if r > 3000
-        ));
-    }
-}
+#[path = "builder_tests.rs"]
+mod tests;

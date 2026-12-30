@@ -73,17 +73,18 @@ fn match_game_advances_opening_and_combat_with_recording_and_timeline() {
         .project_layout(&empty_actions, None, &cancel)
         .unwrap()
         .expect("round 1 produces a combat layout");
-    let preview = engine.preview_layout(layout, &cancel).unwrap();
+    let preview = engine.preview_layout(layout.clone(), &cancel).unwrap();
     assert_eq!(preview["tick"], 0);
     assert!(preview["objects"].is_array());
 
     let r1 = game.advance_round(empty_actions, true, &cancel).unwrap();
     assert_eq!(r1.round, 1);
     assert!(r1.fight.is_some());
-    let recording = r1
-        .recording
-        .expect("capture_recording yields MemoryRecording");
-    let (timeline, _) = engine.timeline_from_recording(&recording).unwrap();
+    assert!(r1.recording.is_some());
+    let computed = engine
+        .timeline_from_layout(&layout, None, mechcore_engine::Parallelism::Serial, &cancel)
+        .unwrap();
+    let timeline = &computed.timeline;
     assert_eq!(
         timeline.schema_version,
         mechcore_engine::timeline::SCHEMA_VERSION
@@ -92,20 +93,15 @@ fn match_game_advances_opening_and_combat_with_recording_and_timeline() {
     assert!(timeline.ticks > 0);
     assert_eq!(timeline.cores[0].seat, mechcore_engine::Side::Blue);
     assert_eq!(timeline.cores[1].seat, mechcore_engine::Side::Red);
-    let json = serde_json::to_value(&timeline).unwrap();
-    assert_eq!(json["schema_version"], 2);
+    let json = serde_json::to_value(timeline).unwrap();
+    assert_eq!(json["schema_version"], 3);
     assert_eq!(json["cores"][0]["seat"], "blue");
     assert_eq!(json["cores"][1]["seat"], "red");
-    assert!(json["cores"][0].get("name").is_none());
-    assert!(json["cores"][0].get("maximum").is_none());
-    for core in json["cores"].as_array().unwrap() {
-        for officer in core["officers"].as_array().unwrap() {
-            assert!(officer["key"].is_string());
-            assert!(officer.get("id").is_none());
-            assert!(officer.get("name").is_none());
-            assert!(officer.get("effect").is_none());
-        }
-    }
+    assert!(json.get("opening").is_none());
+    assert!(json.get("rosters").is_none());
+    assert!(json.get("arsenals").is_none());
+    assert!(json["cores"][0].get("begin").is_none());
+    assert!(json["cores"][0].get("officers").is_none());
 
     // Preparing a match session on an unscoped worker thread must bind the
     // engine's CompiledCatalog scope internally (no ambient scope required).
@@ -177,16 +173,8 @@ red:
     assert_eq!(computed.timeline.round, 1);
     assert!(computed.timeline.ticks > 0);
     assert_eq!(computed.timeline.cores[0].seat, mechcore_engine::Side::Blue);
-    assert_eq!(computed.timeline.cores[0].officers.len(), 1);
-    assert_eq!(
-        computed.timeline.cores[0].officers[0].key,
-        "supply_enhancement"
-    );
-    assert_eq!(computed.timeline.arsenals[0].skills.len(), 1);
-    assert_eq!(
-        computed.timeline.arsenals[0].skills[0].key,
-        "missile_strike"
-    );
+    assert_eq!(computed.timeline.deployments.len(), 1);
+    assert_eq!(computed.timeline.deployments[0].key, "missile_strike");
 }
 
 #[test]
@@ -711,8 +699,16 @@ red:
             &AtomicBool::new(false),
         )
         .unwrap();
-    let (tl, warnings) = engine.timeline_from_recording(&recording).unwrap();
-    assert_eq!(warnings, Vec::<String>::new());
+    let computed = engine
+        .timeline_from_layout(
+            &layout,
+            None,
+            mechcore_engine::Parallelism::Serial,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    assert_eq!(computed.warnings, Vec::<String>::new());
+    let tl = &computed.timeline;
 
     // Formations experience tracks match recording tick-for-tick and settlement.
     assert_eq!(tl.formations.len(), 4);
@@ -928,7 +924,10 @@ red:
         .find(|sk| sk.skill_key == "melee_mode")
         .expect("melee_mode skill slot present");
     assert_eq!(melee_meta.tech_key.as_deref(), Some("melee_mode"));
-    assert!(melee_meta.preemptive);
+    assert_eq!(
+        melee_meta.scheduling,
+        mechcore_engine::timeline::SlotSchedulingKind::FsmControlled
+    );
     assert!(melee_meta.melee);
     assert_eq!(melee_meta.timing.attack_point_ms, 800);
     assert_eq!(melee_meta.timing.backswing_ms, 200);
@@ -948,7 +947,6 @@ red:
         dual_meta.weapon_layout,
         mechcore_modpack::skills::WeaponLayout::Single
     );
-    assert!(!dual_meta.preemptive);
 
     assert_eq!(
         cent.preemptive.len(),
@@ -1400,23 +1398,6 @@ red:
 ";
     let tl_json = compute_layout_timeline_json(&engine, "modes.yaml", layout_modes);
 
-    let blue_roster = tl_json["rosters"][0].as_array().unwrap();
-    let cent_roster = blue_roster
-        .iter()
-        .find(|r| r["kind"] == "centurion")
-        .unwrap();
-    for tech in cent_roster["techs"].as_array().unwrap() {
-        assert_eq!(tech["emp_immune"], true, "centurion tech={tech}");
-    }
-    let scorp_roster = blue_roster
-        .iter()
-        .find(|r| r["kind"] == "scorpion")
-        .unwrap();
-    assert!(
-        scorp_roster["techs"][0].get("emp_immune").is_none(),
-        "scorpion siege_mode should omit emp_immune when false: {scorp_roster}"
-    );
-
     let units = tl_json["units"].as_array().unwrap();
     let cent = units.iter().find(|u| u["kind"] == "centurion").unwrap();
     let melee_skill = cent["skills"]
@@ -1434,13 +1415,13 @@ red:
     let cs = saber["custom_states"].as_array().unwrap();
     assert!(
         cs.iter()
-            .any(|s| s["machine"] == "siege_mode_fsm" && s["state"] == "entrenched"),
+            .any(|s| s["machine"] == "siege_mode" && s["state"] == "entrenched"),
         "sabertooth custom_states={cs:?}"
     );
 }
 
 #[test]
-fn timeline_projects_fly_transitions_and_death_explosion_radius() {
+fn timeline_projects_domain_transition_custom_states_and_death_explosion_radius() {
     let engine = engine();
     let layout_fly = "\
 kind: layout
@@ -1465,11 +1446,12 @@ red:
         .iter()
         .find(|u| u["kind"] == "wraith")
         .unwrap();
-    let fts = wraith["fly_transitions"].as_array().unwrap();
+    assert!(wraith.get("fly_transitions").is_none());
+    let cs = wraith["custom_states"].as_array().unwrap();
     assert!(
-        fts.iter()
-            .any(|ft| ft["kind"] == "ascend" && ft["duration"] == 20),
-        "expected ascend fly_transition on EMP'd land_cruiser wraith: {fts:?}"
+        cs.iter()
+            .any(|s| s["machine"] == "domain_transition" && s["duration"] == 20),
+        "expected timed domain_transition custom_state on EMP'd land_cruiser wraith: {cs:?}"
     );
 
     let layout_suicide = "\

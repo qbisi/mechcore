@@ -61,10 +61,7 @@ pub use catalog::{
     contraption_type_from_id, unit_type_from_id,
 };
 pub use compile::{BattleSkill, Placement, Plan, SidePlan, compile, compile_layout};
-pub use compiled_catalog::{
-    CompiledCatalog, LocomotionTimeScale, SweepOverrideTechSummary, UnitLocomotionTiming,
-    UnitTimelineProfile, catalog_json,
-};
+pub use compiled_catalog::{CompiledCatalog, UnitTimelineProfile, catalog_json};
 pub use economy::version;
 pub use fight::{
     ConstructionOutcome, Fight, FightHash, FightKind, FightOutcome, InterceptorOutcome,

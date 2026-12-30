@@ -124,8 +124,21 @@ fn build_simulation_result<T>(
 
     let mut profiling = streamed.profiling;
     #[cfg(not(target_arch = "wasm32"))]
-    {
-        profiling.phases_milliseconds.finish += verify_started.elapsed().as_secs_f64() * 1_000.0;
+    if output.is_some() {
+        let verify_ms = verify_started.elapsed().as_secs_f64() * 1_000.0;
+        profiling.phases_milliseconds.finish += verify_ms;
+        profiling.generation_duration_milliseconds += verify_ms;
+        if profiling.generation_duration_milliseconds > 0.0 {
+            #[allow(
+                clippy::cast_precision_loss,
+                reason = "a millisecond count stays far below f64's exact integer range"
+            )]
+            {
+                profiling.simulation_to_real_time_rate = streamed.simulated_duration_milliseconds
+                    as f64
+                    / profiling.generation_duration_milliseconds;
+            }
+        }
     }
     profiling.file_size_bytes = file_size_bytes;
     profiling.member_sizes_bytes = member_sizes_bytes;

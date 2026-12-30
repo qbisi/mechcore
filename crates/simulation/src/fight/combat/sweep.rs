@@ -279,7 +279,11 @@ impl Simulation {
                 let actor = &self.actors[&actor_id];
                 let slot =
                     u16::try_from(actor.skills.flat_slot_of(SkillSlot::Main, 0)).unwrap_or(0);
-                let duration_ticks = sweep.damage_frame.saturating_mul(shape.damage_times).max(1);
+                let duration_ticks = sweep
+                    .damage_frame
+                    .max(1)
+                    .saturating_mul(shape.damage_times)
+                    .max(1);
                 let crosses_shields = actor.rules.attack.crosses_shields;
                 if let Some(ann) = self.tick_annotations.as_mut() {
                     ann.sweeps

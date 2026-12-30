@@ -565,6 +565,29 @@ impl Simulation {
         self.on_shield_unit_arrived(unit_id);
         self.on_buff_sources_unit_reborn(unit_id);
         self.on_behaviors_unit_reborn(unit_id)?;
+        if self.tick_annotations.is_some()
+            && let Some(index) = self.actors[&unit_id].skills.permanent_preemptive_extra()
+        {
+            let flat_slot = u16::try_from(
+                self.actors[&unit_id]
+                    .skills
+                    .flat_slot_of(crate::fight::SkillSlot::Extra(index), 0),
+            )
+            .unwrap_or(0);
+            if let Some(ann) = self.tick_annotations.as_mut()
+                && !ann
+                    .preemptions
+                    .iter()
+                    .any(|p| p.unit_id == unit_id && p.slot == flat_slot)
+            {
+                ann.preemptions
+                    .push(mechcore_frame::annotations::PreemptionAnnotation {
+                        unit_id,
+                        slot: flat_slot,
+                        duration_ticks: 0,
+                    });
+            }
+        }
         Ok(())
     }
 

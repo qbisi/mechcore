@@ -1,20 +1,17 @@
-# MCFR 帧流与消费者接口契约（FrameStream / FrameSink）
+# 帧流与消费者接口契约（FrameStream / FrameSink / AnnotatedFrameSink）
 
 ## 范围
 
-本契约定义单回合战斗逐帧事实在任意生产者（战斗模拟器、外部实时录制器或归档读取器）与任意消费者（归档写入器、纯哈希校验器、时间轴投影器、流式观察器或实时沙盘渲染端）之间传输的统一流式接口 **`FrameStream` / `FrameSink`**，由 `mechcore-mcfr` 拥有。
+本契约定义单回合战斗逐帧事实在任意生产者（战斗模拟器、外部实时录制器或归档读取器）与任意消费者（归档写入器、纯哈希校验器、时间轴投影器、流式观察器或实时沙盘渲染端）之间传输的统一流式接口，由零内部依赖的叶级 crate **`mechcore-frame`** 拥有（`mechcore-mcfr` 重导出全部核心帧类型）：
 
-本契约覆盖：
-
-- 流头部元数据（`FrameHeader`）、增量实体身份通知（`IdentityDelta`）与中止原因（`AbortReason`）的数据语义；
-- `FrameSink` 的四阶段主生命周期（`on_start`、`on_tick`、`on_finish`、`on_abort`）与可选实时身份增量钩子（`on_identity_delta`）；
-- 生产者规范化前置条件、乱序结算收敛义务、失败毒化（poisoning）语义与提前终止（`EarlyStop`）约束；
-- 核心哈希事实流与可选非哈希旁路观测事件及完全位于 MCFR 之外的外部诊断探针的职责隔离。
+- 核心稳定帧契约：`TickFrame`（`{ tick, state: WorldSnapshot, events: TransitionEvents }`）、流头部元数据（`FrameHeader`）、增量实体身份通知（`IdentityDelta`）、中止原因（`AbortReason`）与 `FrameSink` / `TeeSink` 生命周期；
+- 可演进单帧执行注解契约：`TickAnnotations`、`AnnotatedTick<'a>` 与 `AnnotatedFrameSink` / `IgnoreAnnotations<S>` / `AnnotatedTeeSink<A, B>`；
+- 生产者规范化前置条件、乱序结算收敛义务、失败毒化（poisoning）语义、提前终止（`EarlyStop`）约束，以及注解开关对核心帧哈希的**透明性不变式**。
 
 与兄弟契约的分工：
 
-- [`mcfr.md`](mcfr.md)：定义 `WorldSnapshot`、`TransitionEvents`、`Identities`、`Settlement` 的完整 Schema、ZIP64 + Parquet 物理归档封装、BLAKE3 内容哈希与入哈希准入条件；
-- [`timeline.md`](../engine/timeline.md)：定义消费本流式契约的 `TimelineBuilder` 投影语义与输出格式；
+- [`mcfr.md`](mcfr.md)：定义 `WorldSnapshot`、`TransitionEvents`、`Identities`、`Settlement` 的完整 Schema、ZIP64 + Parquet 物理归档封装、BLAKE3 内容哈希与入哈希准入条件（`mechcore-mcfr` 仅持久化 `TickFrame`，不依赖 `mechcore-simulation` 且不持久化 `TickAnnotations`）；
+- [`timeline.md`](../engine/timeline.md)：定义消费 `AnnotatedFrameSink` 的 `TimelineBuilder` 投影语义与 v3 输出格式；
 - [`engine.md`](../engine/engine.md)：定义面向宿主的 Rust 门面入口、取消令牌与会话编排；
 - [`pack.md`](../modpack/pack.md)：定义运行时 `ModPack` 数据包与规则指纹（`fingerprint`）。
 
@@ -37,8 +34,23 @@
 | `producer` | `Producer` | 是 | 生产者类别（`simulator` 或 `game`） |
 | `game_build` | `string` | 是 | 规则包兼容构建标识（对齐当前加载 `ModPack` 的 `compat_build`），禁止为空 |
 | `pack_fingerprint` | `string` | 否 | 当前加载 `ModPack` 规则数据的 64 位小写十六进制 `blake3` 指纹（纯资产叠层不影响该值） |
-| `context` | `DurableContext` | 是 | 逻辑步长与战斗回合号等持久化上下文，须通过 [`mcfr.md`](mcfr.md) 合法性校验 |
-| `layout` | `Layout` | 是 | 已规范化的战斗起始布局（含非零 `seed` 与显式 `game_build`，且 `layout.game_build == game_build`、`context.match_seed == layout.seed`） |
+| `context` | `DurableContext` | 是 | 逻辑步长、战斗回合号与非零 `match_seed` 等持久化上下文，须通过 [`mcfr.md`](mcfr.md) 合法性校验 |
+
+`Layout` 不再内嵌于 `FrameHeader`（从而使 `mechcore-frame` 保持零内部 workspace 依赖）；需要持久化或投影 `Layout` 的具体 Sink（如 `McfrWriter::for_archive`、`MemorySink::new`、`TimelineBuilder::new`）在构造时显式注入。
+
+### `TickFrame` 与 `TickAnnotations`
+
+- **`TickFrame = { tick: u32, state: WorldSnapshot, events: TransitionEvents }`**：单逻辑帧的权威规范世界状态与离散迁移事件，参与 MCFR 持久化与内容哈希。
+- **`TickAnnotations`（`mechcore_frame::annotations`）**：模拟器在当帧已经确定的补充执行语义（绝不维护跨帧区间状态，不参与世界状态 Hash，也不随 MCFR 核心录制持久化）：
+  - `unit_skills: Vec<UnitSkillBinding>`（`S(0)`、动态召唤或侧翼落地时的权威运行时技能槽位绑定）；
+  - `locomotion: Vec<LocomotionAnnotation>`（`Started` / `DurationUpdated` / `Ended`，即时记录运动过渡开始、倍率缩放与结束/中断）；
+  - `behavior_states: Vec<BehaviorStateAnnotation>`（多态声明式行为状态机 `states.len() > 1` 的即时入态与可选 `timer_ticks`）；
+  - `sweeps: Vec<SweepAnnotation>`（扫射准备完成时的权威走廊几何与时长）；
+  - `death_detonations: Vec<DeathDetonationAnnotation>`（延迟自爆/亡语爆炸执行时的权威爆炸半径）；
+  - `preemptions: Vec<PreemptionAnnotation>`（永久抢占生效时的权威槽位与标称过渡帧数）。
+- **`AnnotatedTick<'a> = { frame: &'a TickFrame, annotations: &'a TickAnnotations }`**：零拷贝借用组合，由 `AnnotatedFrameSink::on_tick` 消费。
+- **动态重编号一致性**：`UnitNumbering::apply_annotations(&mut annotations)` 与 `UnitNumbering::apply(&mut state, &mut events)` 同步执行，保证全部 6 类注解中的 `unit_id` 与当帧规范化后的 `WorldSnapshot` 完全一致。
+- **透明性不变式**：启用与关闭注解采集对 RNG 消耗、实体编号、`TickFrame` 序列与 `Settlement` 必须 100% 透明（`simulate(Frames).core_hash == simulate(AnnotatedFrames).core_hash`），且纯 `FrameSink` 热路径（`simulate_into` / `simulate_into_pipelined`）不分配 `TickAnnotations`。
 
 ### `IdentityDelta`
 
@@ -79,22 +91,22 @@
 ### 1. `on_start(&mut self, header: &FrameHeader) -> Result<()>`
 
 - **调用时机**：整场流最先调用，且精确调用一次。
-- **参数校验**：校验 `header.context` 合法、`header.game_build` 非空且与 `header.layout.game_build` 一致、`header.layout.seed` 为非零值且与 `header.context.match_seed` 一致。
+- **参数校验**：校验 `header.context` 合法（含非零 `match_seed`）、`header.game_build` 非空。
 - **拒绝条件**：重复调用、参数校验失败或底层资源初始化失败时返回错误并毒化实例。
 
 ### 2. `on_identity_delta(&mut self, tick: u32, delta: &IdentityDelta) -> Result<()>`（可选）
 
-- **默认行为**：`FrameSink` trait 提供默认空操作实现（`Ok(())`），供无需增量身份、仅在 `on_finish` 消费完整 `Identities` 的离线/批量消费者使用。
-- **调用时机与协议前置条件**：上游生产者与流驱动器必须保证仅在 `on_start` 之后、`on_finish` 之前且实例未毒化时调用，且 `tick` 保持非递减（`tick >= 0`，其中 `0` 表示开战部署初始化，`tick >= 1` 表示第 `tick` 帧内新产生实体；同一 `tick` 允许先于或紧随对应 `on_tick(tick, ...)` 交付），同时不得对同一实体声明相互矛盾的不可变属性。
+- **默认行为**：`FrameSink` 与 `AnnotatedFrameSink` trait 均提供默认空操作实现（`Ok(())`），供无需增量身份、仅在 `on_finish` 消费完整 `Identities` 的离线/批量消费者使用。
+- **调用时机与协议前置条件**：上游生产者与流驱动器必须保证仅在 `on_start` 之后、`on_finish` 之前且实例未毒化时调用，且 `tick` 保持非递减（`tick >= 0`，其中 `0` 表示开战部署初始化，`tick >= 1` 表示第 `tick` 帧内新产生实体；同一 `tick` 允许先于或紧随对应 `on_tick` 交付），同时不得对同一实体声明相互矛盾的不可变属性。
 - **拒绝条件**：覆写 `on_identity_delta` 的消费者以及通用流校验包装器在遇到未启动调用、向已毒化实例调用、`tick` 回退或同一实体不可变属性冲突时，必须返回 `Invalid` 并毒化实例。
 
-### 3. `on_tick(&mut self, tick: u32, state: &WorldSnapshot, events: &TransitionEvents) -> Result<ControlFlow<()>>`
+### 3. `on_tick(&mut self, frame: &TickFrame) -> Result<ControlFlow<()>>`（`AnnotatedFrameSink` 接收 `AnnotatedTick<'_>`）
 
-- **调用时机**：自入战初始帧 `tick = 0`（`S(0)`，`events` 必须为空）起按逻辑帧严格递增（`0, 1, 2, ..., N`）调用。
+- **调用时机**：自入战初始帧 `frame.tick = 0`（`S(0)`，`frame.events` 必须为空）起按逻辑帧严格递增（`0, 1, 2, ..., N`）调用。
 - **前置条件**：
-  - `state` 必须已按 [`mcfr.md`](mcfr.md) 规范化排序（`state.is_canonical() == true`）且通过 `object_keys()` 唯一性校验；
-  - `tick == 0` 时 `events.events` 必须为空，且 `state.projectiles`、`state.rebirths` 必须为空；
-  - `events` 中全部 `ObjectRef` 必须通过引用合法性校验。
+  - `frame.state` 必须已按 [`mcfr.md`](mcfr.md) 规范化排序（`frame.state.is_canonical() == true`）且通过 `object_keys()` 唯一性校验；
+  - `frame.tick == 0` 时 `frame.events.events` 必须为空，且 `frame.state.projectiles`、`frame.state.rebirths` 必须为空；
+  - `frame.events` 中全部 `ObjectRef` 必须通过引用合法性校验。
 - **返回值**：
   - `Ok(ControlFlow::Continue(()))`：继续接收后续逻辑帧；
   - `Ok(ControlFlow::Break(()))`：消费者已满足停止条件，请求生产者提前结束模拟；生产者随后必须调用 `on_abort(AbortReason::EarlyStop)`（或对支持部分结果的特定观察器提取截断产出），**不得**对归档写入器调用 `on_finish` 发布不完整 `.mcfr`。
@@ -130,9 +142,9 @@
 | --- | --- |
 | **`McfrWriter`** | 计算逐帧及终局 `Hashes`，按需将规范帧流原子写入 `.mcfr` Parquet 归档；收到 `EarlyStop` 或任意中止时删除临时文件。 |
 | **`HashSink`** | 仅执行规范编码与 BLAKE3 哈希累计，零历史帧堆内存占用，产出 `Hashes`。 |
-| **`TimelineBuilder`** | 单遍增量转置帧流为 [`Timeline`](../engine/timeline.md)：`on_tick` 仅按 `ObjectRef` 累积轨道与区间；离线模式下于 `on_finish` 一次性绑定 `Identities` 与 `Settlement`，实时模式下可借助 `on_identity_delta` 在帧到达时即时产出增量渲染快照。 |
+| **`TimelineBuilder`** | 实现 `AnnotatedFrameSink`，单遍增量消费来自实时模拟器的 `AnnotatedTick<'_>` 并投影为 [`Timeline`](../engine/timeline.md) v3（不再实现纯 `FrameSink`，编译期禁止从离线 `.mcfr` 录制逆推时间轴）；`on_tick` 直接消费 6 类 `TickAnnotations` 与 `TickFrame`，`on_finish` 一次性绑定 `Identities` 与 `Settlement`。 |
 | **`Observer`** | 评估声明式提前终止条件与流式统计指标，条件达成时返回 `ControlFlow::Break(())`。 |
-| **`TeeSink<A, B>`** | 单次模拟扇出驱动两个 Sink（例如同时 `TimelineBuilder` 投影与 `McfrWriter` 落盘，或 `HashSink` 与逐帧比对器），正常结束时产出 `(A::Output, B::Output)`。在 `on_finish` 之前：任一子 Sink 返回错误即毒化 `TeeSink`，并在后续 `on_abort` 中清理两个子 Sink；任一子 Sink 在 `on_tick` 返回 `ControlFlow::Break(())` 时，`TeeSink` 立即向上游传播 `ControlFlow::Break(())`，随后在 `on_abort(AbortReason::EarlyStop)` 中同步中止两个子 Sink，确保两侧均不发布不完整归档。在 `on_finish(self, ...)` 阶段：`TeeSink` 先完成 `A::on_finish` 再完成 `B::on_finish`；若 `A::on_finish` 失败则先调用 `B::on_abort(AbortReason::ProducerFailed(...))` 再返回 `A` 的错误；若 `A::on_finish` 已成功提交而 `B::on_finish` 失败，`TeeSink` 返回 `B` 的错误且不回滚 `A` 已提交的产出（需避免副作用泄露的调用方应将纯内存消费者置于 `A`、文件发布型消费者置于 `B`）。 |
+| **`TeeSink<A, B>` / `AnnotatedTeeSink<A, B>`** | 单次模拟扇出驱动两个 Sink（例如 `AnnotatedTeeSink<IgnoreAnnotations<McfrWriter>, TimelineBuilder>` 同时落盘 MCFR 与投影时间轴，或 `TeeSink<HashSink, CompareSink>`）。在 `on_finish` 之前：任一子 Sink 返回错误即毒化扇出器，并在后续 `on_abort` 中清理两个子 Sink；任一子 Sink 在 `on_tick` 返回 `ControlFlow::Break(())` 时立即向上游传播并在 `on_abort(AbortReason::EarlyStop)` 中同步中止两个子 Sink。在 `on_finish(self, ...)` 阶段：先完成 `A::on_finish` 再完成 `B::on_finish`；若 `A` 失败则先中止 `B` 再返回错误。 |
 
 ---
 
@@ -145,7 +157,7 @@
 
 ## 错误分类
 
-`FrameSink` 操作失败统一映射到 `mechcore-mcfr::Error`，调用方据此区分责任归属：
+`FrameSink` 与 `AnnotatedFrameSink` 操作失败统一映射到 `mechcore_frame::Error`（`mechcore-mcfr` 以 `Error::Frame` 包装），调用方据此区分责任归属：
 
 | 类别 | 触发条件 |
 | --- | --- |

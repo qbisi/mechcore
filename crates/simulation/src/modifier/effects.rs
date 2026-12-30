@@ -550,7 +550,7 @@ pub(crate) struct BoundBehavior {
     pub(crate) source_id: i32,
     pub(crate) emp_immune: bool,
     pub(crate) level: i64,
-    pub(crate) template: Option<String>,
+    pub(crate) template: Option<std::sync::Arc<str>>,
     pub(crate) machine: CompiledBehavior,
 }
 

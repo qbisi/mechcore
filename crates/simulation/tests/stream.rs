@@ -197,6 +197,77 @@ fn simulate_into_honors_early_stop_and_cancellation() {
     );
 }
 
+#[test]
+fn pipelined_early_stop_matches_inline_summary_and_costs() {
+    struct SlowEarlyStop {
+        stop_at: u32,
+        delay: std::time::Duration,
+    }
+    impl FrameSink for SlowEarlyStop {
+        type Output = ();
+        fn on_start(&mut self, _header: &FrameHeader) -> mechcore_frame::Result<()> {
+            Ok(())
+        }
+        fn on_tick(&mut self, frame: &TickFrame) -> mechcore_frame::Result<ControlFlow<()>> {
+            if !self.delay.is_zero() {
+                std::thread::sleep(self.delay);
+            }
+            if frame.tick >= self.stop_at {
+                Ok(ControlFlow::Break(()))
+            } else {
+                Ok(ControlFlow::Continue(()))
+            }
+        }
+        fn on_finish(
+            self,
+            _identities: &Identities,
+            _settlement: &Settlement,
+        ) -> mechcore_frame::Result<()> {
+            panic!("early-stopping sink must not finish");
+        }
+    }
+
+    let catalog = ref_catalog();
+    let layout = ref_layout();
+    let opts = SimulationOptions::default();
+    let inline = simulate_into(
+        catalog,
+        &layout,
+        &opts,
+        SlowEarlyStop {
+            stop_at: 3,
+            delay: std::time::Duration::ZERO,
+        },
+    )
+    .unwrap();
+    let pipelined = simulate_into_pipelined(
+        catalog,
+        &layout,
+        &opts,
+        SlowEarlyStop {
+            stop_at: 3,
+            delay: std::time::Duration::from_millis(2),
+        },
+    )
+    .unwrap();
+
+    assert_eq!(inline.end_reason, "early_stop");
+    assert_eq!(pipelined.end_reason, "early_stop");
+    assert_eq!(inline.steps, 3);
+    assert_eq!(pipelined.steps, 3);
+    assert_eq!(inline.winner, None);
+    assert_eq!(pipelined.winner, None);
+    assert!(!inline.draw);
+    assert!(!pipelined.draw);
+    assert!(inline.teams.is_empty());
+    assert!(pipelined.teams.is_empty());
+    assert_eq!(inline.profiling.unit_ticks, pipelined.profiling.unit_ticks);
+    assert_eq!(
+        inline.profiling.peak_live_units,
+        pipelined.profiling.peak_live_units
+    );
+}
+
 struct CancelOnTickSink {
     cancel_at: u32,
     cancel: Arc<AtomicBool>,
@@ -349,7 +420,9 @@ fn build_sweeper_spec() -> mechcore_modpack::pack_rules::UnitSpec {
                         "initial": "dormant",
                         "states": {
                             "dormant": {},
-                            "transitioning": {},
+                            "transitioning": {
+                                "on_enter": [{ "kind": "schedule_timer", "delay": 0.5 }]
+                            },
                             "active": {}
                         },
                         "transitions": [
@@ -367,8 +440,7 @@ fn build_sweeper_spec() -> mechcore_modpack::pack_rules::UnitSpec {
                                 "actions": [
                                     { "kind": "try_preempt", "slot": "overdrive", "mode": "permanent" },
                                     { "kind": "set_motion_driver", "slot": "overdrive" },
-                                    { "kind": "lock_slot", "slot": "overdrive" },
-                                    { "kind": "schedule_timer", "delay": 0.5 }
+                                    { "kind": "lock_slot", "slot": "overdrive" }
                                 ],
                                 "to": "transitioning"
                             },
@@ -381,6 +453,12 @@ fn build_sweeper_spec() -> mechcore_modpack::pack_rules::UnitSpec {
                                 "to": "active"
                             }
                         ]
+                    },
+                    {
+                        "type": "behavior",
+                        "initial": "idle",
+                        "states": { "idle": {}, "seen": {} },
+                        "transitions": []
                     }
                 ]
             }"#,
@@ -398,8 +476,8 @@ fn build_sweeper_spec() -> mechcore_modpack::pack_rules::UnitSpec {
         perpendicular: false,
         length: 20,
         width: 10,
-        damage_times: 3,
-        damage_interval: 0.1,
+        damage_times: 4,
+        damage_interval: 0.025,
         damage_delay: 0.0,
         hit_caps: vec![SweepHitCap {
             radius: 20.0,
@@ -578,19 +656,28 @@ fn assert_all_annotations_present(annotations: &[(u32, TickAnnotations)]) {
         }
     )));
 
-    // 3. Stateful behavior FSM emits S(0) dormant + transitioning (timer_ticks=10) + active.
+    // 3. Stateful behavior FSM disambiguates colliding slugs and emits S(0) dormant + transitioning (timer_ticks=10) + active.
     let behs: Vec<_> = annotations
         .iter()
         .flat_map(|(_, ann)| ann.behavior_states.iter())
         .collect();
-    assert!(behs.iter().any(|b| b.state == "dormant"));
     assert!(
         behs.iter()
-            .any(|b| b.state == "transitioning" && b.timer_ticks == Some(10))
+            .any(|b| b.machine == "overdrive_tech#0" && b.state == "dormant")
     );
-    assert!(behs.iter().any(|b| b.state == "active"));
+    assert!(
+        behs.iter()
+            .any(|b| b.machine == "overdrive_tech#1" && b.state == "idle")
+    );
+    assert!(behs.iter().any(|b| b.machine == "overdrive_tech#0"
+        && b.state == "transitioning"
+        && b.timer_ticks == Some(10)));
+    assert!(
+        behs.iter()
+            .any(|b| b.machine == "overdrive_tech#0" && b.state == "active")
+    );
 
-    // 4. Sweeps emit authoritative geometry with positive width and duration.
+    // 4. Sweeps clamp sub-tick cadence to >= 1 before multiplying by segment count (4 segments -> 4 ticks).
     let sweeps: Vec<_> = annotations
         .iter()
         .flat_map(|(_, ann)| ann.sweeps.iter().copied())
@@ -599,10 +686,10 @@ fn assert_all_annotations_present(annotations: &[(u32, TickAnnotations)]) {
     assert!(
         sweeps
             .iter()
-            .all(|s| s.width == 1_000 && s.duration_ticks > 0 && s.start != s.end)
+            .all(|s| s.width == 1_000 && s.duration_ticks == 4 && s.start != s.end)
     );
 
-    // 5. Permanent preemption emits authoritative slot + timer duration (10 ticks).
+    // 5. Permanent preemption derives duration_ticks=10 from destination `on_enter` timer.
     let preempts: Vec<_> = annotations
         .iter()
         .flat_map(|(_, ann)| ann.preemptions.iter().copied())
