@@ -8,7 +8,7 @@
 
 本二进制执行的对局均指文档定义的标准 1v1 对局，遵循运行时显式加载的 [ModPack 数据包](../modpack/pack.md) 与模拟器规则。
 
-对局文档头文件始终以 `build` 记录规则包兼容构建版本；布局与战斗文档仅在其版本不同于活跃数据包声明的 `compat_build`（缺省为 `pack.version`）时写出 `game_build`。每个数据包在 `rules/`（或单文件 `rules_file`）下提供目标构建的静态规则树（含 `rules/modes/<mode>/reinforcements.json` 中标记 `retired: true` 的退役增援卡），并可在 `compat/` 下附带历史实体别名表（`compat/aliases.json`）与原生数字 ID 兼容映射表（`compat/native_ids.json`）。严格模式命令（`verify`、`rpc`、`solve`、`arena`）仅接受当前数据包的兼容构建版本（或省略构建号）；`format` 对旧构建文档仅做纯语法规范化而不改写其 `build` 或实体名称；`migrate` 对旧构建的 `layout` 与 `match` 文档执行纯静态版本迁移而不运行战斗模拟（[migrate.md](migrate.md)）；`convert` 在接收到旧构建输入时透明应用同一套静态迁移投影（包括为重放决策补齐回合开局补给差额，以及对旧版 `fight` 文档投影起始布局）。启用可选 `convert` 特性时，外部回放导入导出统一以当前数据包的 `compat_build`（缺省为 `pack.version`）为目标构建。
+对局文档头文件始终以 `build` 记录规则包兼容构建版本；布局与战斗文档仅在其版本不同于活跃数据包声明的 `compat_build`（缺省为 `pack.version`）时写出 `game_build`。每个数据包在 `rules/`（或单文件 `rules_file`）下提供目标构建的静态规则树（含 `modes/<mode>/reinforcements.json` 中标记 `retired: true` 的退役增援卡），并可在 `compat/` 下附带历史实体别名表（`compat/aliases.json`）与原生数字 ID 兼容映射表（`compat/native_ids.json`）。严格模式命令（`verify`、`rpc`、`solve`、`arena`）仅接受当前数据包的兼容构建版本（或省略构建号）；`format` 对旧构建文档仅做纯语法规范化而不改写其 `build` 或实体名称；`migrate` 对旧构建的 `layout` 与 `match` 文档执行纯静态版本迁移而不运行战斗模拟（[migrate.md](migrate.md)）；`convert` 在接收到旧构建输入时透明应用同一套静态迁移投影（包括为重放决策补齐回合开局补给差额，以及对旧版 `fight` 文档投影起始布局）。启用可选 `convert` 特性时，外部回放导入导出统一以当前数据包的 `compat_build`（缺省为 `pack.version`）为目标构建。
 
 本二进制不包含匹配系统、账号体系或持久化对局协调状态：双人对局在 [`arena`](#arena) 中于内存内运行，或由外部工具经由 [`rpc`](#rpc) 驱动。
 

@@ -122,7 +122,7 @@ def blueprints(cat):
     return sorted(
         name
         for name, spec in cat.get("facility_upgrades", {}).items()
-        if spec.get("grants_power") is None and spec.get("effects")
+        if spec.get("grants_tactic") is None and spec.get("effects")
     )
 
 
@@ -147,7 +147,7 @@ class Player:
         rules = reply["result"]
         self.units = catalogue(rules)
         self.blueprints = blueprints(rules)
-        self.skills = set(rules.get("powers", {}).keys())
+        self.skills = set(rules.get("tactics", {}).keys())
 
     # The stream.
 

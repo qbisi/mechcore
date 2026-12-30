@@ -1,0 +1,10 @@
+{
+  "cooldown": {
+    "initial": 0,
+    "spent": 0
+  },
+  "effect": {
+    "category": "deployment_action",
+    "action": "recovery"
+  }
+}

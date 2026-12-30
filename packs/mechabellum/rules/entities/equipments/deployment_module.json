@@ -1,0 +1,11 @@
+{
+  "card": {
+    "supply": 0
+  },
+  "effects": [
+    {
+      "type": "deployment_trait",
+      "trait": "free_redeploy"
+    }
+  ]
+}

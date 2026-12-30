@@ -1036,7 +1036,7 @@ mod tests {
     #[test]
     fn oil_outcome_uses_source_power_grid_dimensions_and_count() {
         let mut rules = (*mechcore_modpack::testing::sandbox_pack().rules).clone();
-        rules.powers.insert(
+        rules.tactics.insert(
             "aa_oil".to_owned(),
             serde_json::from_str(
                 r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":2,"shape":{"type":"line","width":20,"length":60},"map_rule":"overlap"},"effect":{"category":"terrain","kind":"oil","count":4,"rounds":2,"start_time":0,"fire_life_time":8}}"#,

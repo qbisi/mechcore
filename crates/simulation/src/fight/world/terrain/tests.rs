@@ -36,6 +36,7 @@ fn field() -> Simulation {
               },
               "maps":{"plain":{}},
               "modes":{"duel":{
+                "mode":{"driver":"standard"},
                 "economy":{"technology_repeat_step":1,"reinforce_decline":1,
                   "round_supply":{"first":10,"increase":10,"max":100}},
                 "opening":{"default_scenario":"plain","starters":{},"specialist_groups":{},
@@ -55,7 +56,7 @@ fn field() -> Simulation {
                 "main_weapon":{"targets":"ground","range":50,"attack_half_angle":90,
                   "timing":{"interval":1},"delivery":{"type":"projectile","speed":100},"damage":1}
               }},
-              "powers":{
+              "tactics":{
                 "trail":{"cooldown":{"initial":0,"spent":1},
                   "deployment":{"positions":2,"shape":{"type":"line","width":30,"length":60},"map_rule":"overlap"},
                   "effect":{"category":"terrain","kind":"oil","count":3,"rounds":2,"start_time":0,"fire_life_time":3}},

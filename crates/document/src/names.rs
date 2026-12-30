@@ -67,8 +67,8 @@ impl Names {
         ids: &ResolvedIds,
         units_by_name: &BTreeMap<String, i32>,
     ) -> Result<Self, String> {
-        let mode = rules
-            .primary_mode()
+        let (_, mode) = rules
+            .single_mode()?
             .ok_or_else(|| "pack rules define no game mode".to_owned())?;
 
         let mut officers = Named::default();
@@ -116,9 +116,9 @@ impl Names {
             energy_tower_skills.insert(id, name.clone());
         }
         let mut commander_skills = Named::default();
-        for name in rules.powers.keys() {
+        for name in rules.tactics.keys() {
             let &id = ids
-                .powers
+                .tactics
                 .get(name)
                 .ok_or_else(|| format!("missing resolved id for power {name:?}"))?;
             commander_skills.insert(id, name.clone());

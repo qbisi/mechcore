@@ -21,7 +21,7 @@
 
 ### 共享结构定义
 
-以下 3 项共享结构在技能副作用、统一 `Effect[]`、战术技能（`powers.json`）与装置间复用：
+以下 3 项共享结构在技能副作用、统一 `Effect[]`、战术技能（`tactics.json`）与装置间复用：
 
 #### 1. `UnitFilter`（单位目标过滤器）
 
@@ -58,7 +58,7 @@
 
 #### 3. `TerrainKind`（战场地形种类）
 
-用于 `powers.json` 与技能 `spawn_terrain` 的闭合地形枚举，取值为 `"fire"` \| `"oil"` \| `"fog"` \| `"acid"` \| `"sandstorm"`。
+用于 `tactics.json` 与技能 `spawn_terrain` 的闭合地形枚举，取值为 `"fire"` \| `"oil"` \| `"fog"` \| `"acid"` \| `"sandstorm"`。
 
 ---
 

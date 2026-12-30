@@ -12,7 +12,7 @@ use mechcore_modpack::fixed::{
     native_q32_magnitude, q32_div, q32_mul, q32_to_f64_rounded,
 };
 use mechcore_modpack::pack_rules::{
-    PackRules, PowerEffectSpec, ResolvedIds, decimal_to_q32_trunc, int_to_q32,
+    PackRules, ResolvedIds, TacticEffectSpec, decimal_to_q32_trunc, int_to_q32,
 };
 
 const GRID_SIZE: i64 = 5 << 32;
@@ -31,13 +31,13 @@ impl EffectsTable {
     pub(crate) fn from_pack_rules(rules: &PackRules, ids: &ResolvedIds) -> Result<Self, String> {
         let mut damage_skills = Vec::new();
         let mut support_skills = Vec::new();
-        for (slug, power) in &rules.powers {
+        for (slug, power) in &rules.tactics {
             let &id = ids
-                .powers
+                .tactics
                 .get(slug)
                 .ok_or_else(|| format!("missing resolved id for power {slug:?}"))?;
             match &power.effect {
-                PowerEffectSpec::Damage {
+                TacticEffectSpec::Damage {
                     start_time,
                     move_speed,
                     move_time,
@@ -60,7 +60,7 @@ impl EffectsTable {
                         sub_effect_interval_time: decimal_to_q32_trunc(*interval)?,
                     });
                 }
-                PowerEffectSpec::Support {
+                TacticEffectSpec::Support {
                     unit,
                     max_count,
                     per_time,

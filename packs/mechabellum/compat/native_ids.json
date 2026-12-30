@@ -522,7 +522,7 @@
     "training_specialist": 10014,
     "typhoon_specialist": 20039
   },
-  "powers": {
+  "tactics": {
     "acid_blast": 500002,
     "electromagnetic_blast": 200002,
     "electromagnetic_impact": 200001,

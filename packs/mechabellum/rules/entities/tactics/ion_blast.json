@@ -1,0 +1,27 @@
+{
+  "cooldown": {
+    "initial": 1,
+    "spent": 3
+  },
+  "card": {
+    "supply": 200
+  },
+  "deployment": {
+    "positions": 2,
+    "shape": {
+      "type": "line",
+      "width": 20,
+      "length": 180
+    },
+    "map_rule": "overlap"
+  },
+  "effect": {
+    "category": "damage",
+    "damage": 2400,
+    "count": 60,
+    "start_time": 3,
+    "move_speed": 200,
+    "move_time": 1,
+    "interval": 0.3
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "card": {
+    "supply": 200,
+    "upgrade_supply": -100
+  },
+  "effects": [
+    {
+      "type": "stat_modifiers",
+      "max_life_rate": 0.25,
+      "damage_rate": 0.25
+    }
+  ]
+}

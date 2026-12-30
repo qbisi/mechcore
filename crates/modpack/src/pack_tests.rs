@@ -598,3 +598,289 @@ fn overlay_validates_manifest_first_and_protects_root_schema_version() {
         );
     }
 }
+
+#[test]
+fn root_mode_and_entity_overlays_are_merged_by_slug() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mode = write_overlay(
+        tmp.path(),
+        "mode",
+        &ref_overlay_manifest("mode"),
+        &[(
+            "modes/standard_1v1/economy.json",
+            r#"{"reinforce_decline":71}"#,
+        )],
+    );
+    let entity = write_overlay(
+        tmp.path(),
+        "entity",
+        &ref_overlay_manifest("entity"),
+        &[(
+            "rules/entities/specialists/test_card.json",
+            r#"{"card":{"supply":23}}"#,
+        )],
+    );
+    let pack = ModPack::load_with_overlays(sandbox_dir(), &[mode, entity]).unwrap();
+    assert_eq!(
+        pack.rules.modes["standard_1v1"].economy.reinforce_decline,
+        71
+    );
+    assert_eq!(pack.rules.specialists["test_card"].card.unwrap().supply, 23);
+}
+
+#[test]
+fn rejects_retired_paths_and_unknown_mode_driver() {
+    for (path, body, token) in [
+        ("rules/tactics/powers.json", "{}", "obsolete"),
+        ("rules/modes/duel/mode.json", "{}", "pack root"),
+        (
+            "modes/standard_1v1/mode.json",
+            r#"{"driver":"unknown"}"#,
+            "unknown variant",
+        ),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let overlay = write_overlay(
+            tmp.path(),
+            "bad",
+            &ref_overlay_manifest("bad"),
+            &[(path, body)],
+        );
+        let err = ModPack::load_with_overlays(sandbox_dir(), &[overlay]).unwrap_err();
+        assert!(err.contains(token), "{err}");
+    }
+}
+
+#[test]
+fn rejects_invalid_entity_and_mode_filename_slugs_and_stray_mode_files() {
+    let cases = [
+        (
+            "rules/entities/equipments/Bad-Slug.json",
+            "null",
+            "invalid entity filename slug",
+        ),
+        (
+            "rules/entities/tactics/123bad.json",
+            "{}",
+            "invalid entity filename slug",
+        ),
+        (
+            "modes/Bad-Mode/mode.json",
+            r#"{"driver":"standard"}"#,
+            "invalid mode directory slug",
+        ),
+        (
+            "modes/extra_file.json",
+            "{}",
+            "unexpected file under modes/",
+        ),
+        (
+            "modes/standard_1v1/extra.json",
+            "{}",
+            "unexpected mode rules file",
+        ),
+    ];
+    for (path, body, token) in cases {
+        let tmp = tempfile::tempdir().unwrap();
+        let overlay = write_overlay(
+            tmp.path(),
+            "bad_slug",
+            &ref_overlay_manifest("bad-slug"),
+            &[(path, body)],
+        );
+        let err = ModPack::load_with_overlays(sandbox_dir(), &[&overlay]).unwrap_err();
+        assert!(err.contains(token), "case {path}: got {err}");
+    }
+}
+
+#[test]
+fn overlay_deleting_referenced_entities_fails_closed() {
+    let cases = [
+        (
+            "rules/entities/equipments/vital_core.json",
+            "null",
+            "reinforcement card \"vital_core\" does not exist",
+        ),
+        (
+            "rules/entities/specialists/supply_officer.json",
+            "null",
+            "unknown specialist \"supply_officer\"",
+        ),
+        (
+            "rules/entities/specialists/tactical_officer.json",
+            "null",
+            "reinforcement card \"tactical_officer\" does not exist",
+        ),
+        (
+            "rules/entities/units/sniper.json",
+            "null",
+            "unknown unit \"sniper\"",
+        ),
+    ];
+    for (path, body, token) in cases {
+        let tmp = tempfile::tempdir().unwrap();
+        let overlay = write_overlay(
+            tmp.path(),
+            "del_ref",
+            &ref_overlay_manifest("del-ref"),
+            &[(path, body)],
+        );
+        let err = ModPack::load_with_overlays(sandbox_dir(), &[&overlay]).unwrap_err();
+        assert!(err.contains(token), "case {path}: got {err}");
+    }
+
+    // Deleting an unreferenced tactic succeeds cleanly and changes fingerprint.
+    let tmp = tempfile::tempdir().unwrap();
+    let del_tactic = write_overlay(
+        tmp.path(),
+        "del_tactic",
+        &ref_overlay_manifest("del-tactic"),
+        &[("rules/entities/tactics/orbital_strike.json", "null")],
+    );
+    let base = ModPack::load(sandbox_dir()).unwrap();
+    let patched = ModPack::load_with_overlays(sandbox_dir(), &[&del_tactic]).unwrap();
+    assert!(!patched.rules.tactics.contains_key("orbital_strike"));
+    assert_ne!(patched.fingerprint, base.fingerprint);
+}
+
+#[test]
+fn multiple_modes_never_implicitly_select_a_primary_mode() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = ModPack::load(sandbox_dir()).unwrap();
+    let extra_mode = &base.rules.modes["standard_1v1"];
+    let add_mode = write_overlay(
+        tmp.path(),
+        "add_mode",
+        &ref_overlay_manifest("add-mode"),
+        &[
+            (
+                "modes/blitz_1v1/mode.json",
+                &serde_json::to_string(&extra_mode.mode).unwrap(),
+            ),
+            (
+                "modes/blitz_1v1/economy.json",
+                &serde_json::to_string(&extra_mode.economy).unwrap(),
+            ),
+            (
+                "modes/blitz_1v1/opening.json",
+                &serde_json::to_string(&extra_mode.opening).unwrap(),
+            ),
+            (
+                "modes/blitz_1v1/reinforcements.json",
+                &serde_json::to_string(&extra_mode.reinforcements).unwrap(),
+            ),
+        ],
+    );
+    let multi = ModPack::load_with_overlays(sandbox_dir(), &[&add_mode]).unwrap();
+    assert_eq!(multi.rules.modes.len(), 2);
+    assert!(multi.rules.primary_mode().is_none());
+    let err = multi.rules.single_mode().unwrap_err();
+    assert!(err.contains("multiple modes"), "{err}");
+    let id_err = crate::pack_rules::ResolvedIds::resolve(&multi.rules, None).unwrap_err();
+    assert!(id_err.contains("multiple modes"), "{id_err}");
+
+    // Removing the extra mode via a modes/<slug>.json null tombstone restores single mode.
+    let del_mode = write_overlay(
+        tmp.path(),
+        "del_mode",
+        &ref_overlay_manifest("del-mode"),
+        &[("modes/blitz_1v1.json", "null")],
+    );
+    let restored = ModPack::load_with_overlays(sandbox_dir(), &[&add_mode, &del_mode]).unwrap();
+    assert_eq!(restored.rules.modes.len(), 1);
+    assert_eq!(restored.fingerprint, base.fingerprint);
+    assert!(restored.rules.single_mode().unwrap().is_some());
+}
+
+#[cfg(feature = "archive")]
+#[test]
+fn standalone_json_dir_mpack_and_pure_modes_overlay_are_equivalent() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir_base = ModPack::load(sandbox_dir()).unwrap();
+    let rules_json = serde_json::to_string(dir_base.rules.as_ref()).unwrap();
+    let json_base = ModPack::from_json(None, &rules_json, None).unwrap();
+    assert_eq!(dir_base.rules, json_base.rules);
+    assert_eq!(dir_base.fingerprint, json_base.fingerprint);
+
+    let base_mpack = tmp.path().join("base.mpack");
+    crate::pack_archive::bundle_pack_dir(sandbox_dir(), &base_mpack, true).unwrap();
+    let mpack_base = ModPack::load(&base_mpack).unwrap();
+    assert_eq!(mpack_base.rules, dir_base.rules);
+    assert_eq!(mpack_base.fingerprint, dir_base.fingerprint);
+
+    let base_bytes = fs::read(&base_mpack).unwrap();
+    let mem_base = ModPack::load_mpack_bytes(&base_bytes, &[]).unwrap();
+    assert_eq!(mem_base.rules, dir_base.rules);
+    assert_eq!(mem_base.fingerprint, dir_base.fingerprint);
+
+    // Pure modes/ overlay (no rules/ directory): directory vs .mpack vs in-memory .mpack vs rules_file.
+    let mode_ov_dir = write_overlay(
+        tmp.path(),
+        "pure_mode_ov",
+        &ref_overlay_manifest("pure-mode-ov"),
+        &[(
+            "modes/standard_1v1/economy.json",
+            r#"{"reinforce_decline":85}"#,
+        )],
+    );
+    let insp = crate::pack_archive::inspect_pack(&mode_ov_dir).unwrap();
+    assert!(insp.has_data);
+
+    let mode_ov_mpack = tmp.path().join("pure_mode_ov.mpack");
+    crate::pack_archive::bundle_pack_dir(&mode_ov_dir, &mode_ov_mpack, true).unwrap();
+    let file_ov_dir = write_overlay(
+        tmp.path(),
+        "file_mode_ov",
+        &ref_overlay_manifest_with("file-mode-ov", r#""rules_file":"patch.json""#),
+        &[(
+            "patch.json",
+            r#"{"modes":{"standard_1v1":{"economy":{"reinforce_decline":85}}}}"#,
+        )],
+    );
+
+    let from_dir_ov = ModPack::load_with_overlays(sandbox_dir(), &[&mode_ov_dir]).unwrap();
+    let from_mpack_ov = ModPack::load_with_overlays(&base_mpack, &[&mode_ov_mpack]).unwrap();
+    let ov_bytes = fs::read(&mode_ov_mpack).unwrap();
+    let from_mem_ov = ModPack::load_mpack_bytes(&base_bytes, &[ov_bytes.as_slice()]).unwrap();
+    let from_file_ov = ModPack::load_with_overlays(sandbox_dir(), &[&file_ov_dir]).unwrap();
+
+    for variant in [&from_mpack_ov, &from_mem_ov, &from_file_ov] {
+        assert_eq!(variant.rules, from_dir_ov.rules);
+        assert_eq!(variant.fingerprint, from_dir_ov.fingerprint);
+    }
+    assert_eq!(
+        from_dir_ov.rules.modes["standard_1v1"]
+            .economy
+            .reinforce_decline,
+        85
+    );
+
+    // Archives with uppercase `.JSON` entity or mode filenames must fail closed
+    // rather than silently colliding or being ignored.
+    for (entry_path, body, token) in [
+        (
+            "rules/entities/tactics/orbital_strike.JSON",
+            "null",
+            "lowercase `.json` suffix",
+        ),
+        (
+            "modes/standard_1v1/economy.JSON",
+            r#"{"reinforce_decline":85}"#,
+            "unexpected mode rules file",
+        ),
+    ] {
+        let mut buf = Vec::new();
+        {
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(&mut buf));
+            let opts = zip::write::SimpleFileOptions::default();
+            zip.start_file("pack.json", opts).unwrap();
+            std::io::Write::write_all(&mut zip, ref_overlay_manifest("bad-case").as_bytes())
+                .unwrap();
+            zip.start_file(entry_path, opts).unwrap();
+            std::io::Write::write_all(&mut zip, body.as_bytes()).unwrap();
+            zip.finish().unwrap();
+        }
+        let err = ModPack::load_mpack_bytes(&base_bytes, &[buf.as_slice()]).unwrap_err();
+        assert!(err.contains(token), "case {entry_path}: got {err}");
+    }
+}

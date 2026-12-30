@@ -805,11 +805,12 @@ pub(crate) fn ensure_overlay_non_empty(
         || manifest.rules_file.is_some()
         || manifest.compat_dir.is_some()
         || manifest.assets_manifest.is_some();
-    let has_implicit_payload =
-        source.has_dir(Path::new("rules")) || source.has_dir(Path::new("compat"));
+    let has_implicit_payload = source.has_dir(Path::new("rules"))
+        || source.has_dir(Path::new("modes"))
+        || source.has_dir(Path::new("compat"));
     if !has_declared_payload && !has_implicit_payload {
         return Err(format!(
-            "overlay {:?} is empty: must declare `rules_dir`, `rules_file`, `compat_dir`, or `assets_manifest`, or provide a `rules/` or `compat/` directory",
+            "overlay {:?} is empty: must declare `rules_dir`, `rules_file`, `compat_dir`, or `assets_manifest`, or provide a `rules/`, `modes/`, or `compat/` directory",
             manifest.id
         ));
     }
@@ -944,7 +945,7 @@ pub(crate) fn load_overlay_rules_value(
     }
 
     let implicit_rules_dir = Path::new("rules");
-    if !source.has_dir(implicit_rules_dir) {
+    if !source.has_dir(implicit_rules_dir) && !source.has_dir(Path::new("modes")) {
         return Ok(None);
     }
     load_rules_tree_from_source(source, implicit_rules_dir, None).map(Some)
@@ -1007,7 +1008,29 @@ fn load_entity_dir(
     }
     let mut map = serde_json::Map::new();
     for file_rel in files {
+        if file_rel.extension().and_then(|ext| ext.to_str()) != Some("json") {
+            return Err(format!(
+                "{} ({}): entity filename must use lowercase `.json` suffix",
+                file_rel.display(),
+                source.path().display()
+            ));
+        }
         let stem = file_stem_string(&file_rel)?;
+        if !crate::skills::is_valid_skill_slug(&stem) {
+            return Err(format!(
+                "{} ({}): invalid entity filename slug {stem:?}",
+                file_rel.display(),
+                source.path().display()
+            ));
+        }
+        if map.contains_key(&stem) {
+            return Err(format!(
+                "{} ({}): duplicate entity slug {stem:?} in {}",
+                file_rel.display(),
+                source.path().display(),
+                rel_dir.display()
+            ));
+        }
         let val = if allow_null_tombstone {
             read_json_value_from_source(source, &file_rel)?
         } else {
@@ -1036,6 +1059,17 @@ fn load_rules_tree_from_source(
     let mut assembled = serde_json::Map::new();
     if let Some(schema_version) = base_schema_version {
         assembled.insert("schema_version".to_owned(), Value::from(schema_version));
+    }
+
+    if source.has_dir(&rules_dir.join("modes")) {
+        return Err("modes/ belongs at the pack root".into());
+    }
+    for file in ["equipments.json", "specialists.json", "powers.json"] {
+        if source.has_file(&rules_dir.join("tactics").join(file)) {
+            return Err(format!(
+                "obsolete tactics/{file}: use one file per entity under entities/"
+            ));
+        }
     }
 
     // Optional compile-time typed behavior templates (`rules/behaviors/*.json`,
@@ -1097,50 +1131,17 @@ fn load_rules_tree_from_source(
         assembled.insert("maps".to_owned(), Value::Object(maps));
     }
 
-    // 4. tactics/{equipments,specialists,powers,facilities}.json
+    for key in ["equipments", "specialists", "tactics"] {
+        if let Some(rows) = load_entity_dir(
+            source,
+            &rules_dir.join("entities").join(key),
+            false,
+            !is_base,
+        )? {
+            assembled.insert(key.to_owned(), Value::Object(rows));
+        }
+    }
     let tactics_dir = rules_dir.join("tactics");
-    let eq_rel = tactics_dir.join("equipments.json");
-    if source.has_file(&eq_rel) {
-        let mut obj = expect_object(read_json_object_from_source(source, &eq_rel)?)?;
-        if let Some(v) = obj.remove("equipments") {
-            assembled.insert("equipments".to_owned(), v);
-        }
-        if !obj.is_empty() {
-            return Err(format!(
-                "{}: unexpected top-level keys {:?} in tactics/equipments.json",
-                source.path().display(),
-                obj.keys().collect::<Vec<_>>()
-            ));
-        }
-    }
-    let sp_rel = tactics_dir.join("specialists.json");
-    if source.has_file(&sp_rel) {
-        let mut obj = expect_object(read_json_object_from_source(source, &sp_rel)?)?;
-        if let Some(v) = obj.remove("specialists") {
-            assembled.insert("specialists".to_owned(), v);
-        }
-        if !obj.is_empty() {
-            return Err(format!(
-                "{}: unexpected top-level keys {:?} in tactics/specialists.json",
-                source.path().display(),
-                obj.keys().collect::<Vec<_>>()
-            ));
-        }
-    }
-    let pw_rel = tactics_dir.join("powers.json");
-    if source.has_file(&pw_rel) {
-        let mut obj = expect_object(read_json_object_from_source(source, &pw_rel)?)?;
-        if let Some(v) = obj.remove("powers") {
-            assembled.insert("powers".to_owned(), v);
-        }
-        if !obj.is_empty() {
-            return Err(format!(
-                "{}: unexpected top-level keys {:?} in tactics/powers.json",
-                source.path().display(),
-                obj.keys().collect::<Vec<_>>()
-            ));
-        }
-    }
     let fac_rel = tactics_dir.join("facilities.json");
     if source.has_file(&fac_rel) {
         let mut obj = expect_object(read_json_object_from_source(source, &fac_rel)?)?;
@@ -1159,15 +1160,85 @@ fn load_rules_tree_from_source(
         }
     }
 
-    // 5. modes/<mode>/{economy,opening,reinforcements}.json
-    let modes_root = rules_dir.join("modes");
-    if source.has_dir(&modes_root) {
-        let mode_names = source.list_subdirs(&modes_root)?;
+    // 5. modes/<mode>/{mode,economy,opening,reinforcements}.json
+    let modes_root = Path::new("modes");
+    if source.has_dir(modes_root) {
         let mut modes_map = serde_json::Map::new();
+        for file_rel in source.list_json_files(modes_root)? {
+            if file_rel.extension().and_then(|ext| ext.to_str()) != Some("json") {
+                return Err(format!(
+                    "{} ({}): mode tombstone filename must use lowercase `.json` suffix",
+                    file_rel.display(),
+                    source.path().display()
+                ));
+            }
+            let stem = file_stem_string(&file_rel)?;
+            if !crate::skills::is_valid_skill_slug(&stem) {
+                return Err(format!(
+                    "{} ({}): invalid mode filename slug {stem:?}",
+                    file_rel.display(),
+                    source.path().display()
+                ));
+            }
+            if modes_map.contains_key(&stem) {
+                return Err(format!(
+                    "{} ({}): duplicate mode tombstone slug {stem:?} under modes/",
+                    file_rel.display(),
+                    source.path().display()
+                ));
+            }
+            let val = read_json_value_from_source(source, &file_rel)?;
+            if !is_base && val.is_null() {
+                modes_map.insert(stem, Value::Null);
+            } else {
+                return Err(format!(
+                    "{} ({}): unexpected file under modes/ (modes must be subdirectories{}; only null tombstones are allowed in overlays)",
+                    file_rel.display(),
+                    source.path().display(),
+                    if is_base { "" } else { " or null tombstones" }
+                ));
+            }
+        }
+        let mode_names = source.list_subdirs(modes_root)?;
         for mode_name in mode_names {
+            if !crate::skills::is_valid_skill_slug(&mode_name) {
+                return Err(format!(
+                    "{}: invalid mode directory slug {mode_name:?} under modes/",
+                    source.path().display()
+                ));
+            }
+            if modes_map.contains_key(&mode_name) {
+                return Err(format!(
+                    "{}: mode {mode_name:?} has both a directory and a null tombstone under modes/",
+                    source.path().display()
+                ));
+            }
             let mode_dir = modes_root.join(&mode_name);
+            if let Some(sub) = source.list_subdirs(&mode_dir)?.into_iter().next() {
+                return Err(format!(
+                    "{}: unexpected subdirectory {sub:?} under {}",
+                    source.path().display(),
+                    mode_dir.display()
+                ));
+            }
+            for file_rel in source.list_json_files(&mode_dir)? {
+                let file_name = file_rel
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .ok_or_else(|| format!("invalid UTF-8 filename in {}", file_rel.display()))?;
+                if !matches!(
+                    file_name,
+                    "mode.json" | "economy.json" | "opening.json" | "reinforcements.json"
+                ) {
+                    return Err(format!(
+                        "{} ({}): unexpected mode rules file {file_name:?}",
+                        file_rel.display(),
+                        source.path().display()
+                    ));
+                }
+            }
             let mut mode_obj = serde_json::Map::new();
-            for section in ["economy", "opening", "reinforcements"] {
+            for section in ["mode", "economy", "opening", "reinforcements"] {
                 let sec_rel = mode_dir.join(format!("{section}.json"));
                 if source.has_file(&sec_rel) {
                     mode_obj.insert(

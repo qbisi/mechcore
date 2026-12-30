@@ -1,0 +1,25 @@
+{
+  "cooldown": {
+    "initial": 0,
+    "spent": 2
+  },
+  "card": {
+    "supply": 100
+  },
+  "deployment": {
+    "positions": 1,
+    "shape": {
+      "type": "circle",
+      "radius": 70
+    },
+    "map_rule": "center",
+    "tower_exclusion_radius": 70
+  },
+  "effect": {
+    "category": "shield",
+    "energy": 50000,
+    "start_time": 1,
+    "move_speed": 10,
+    "move_time": 1
+  }
+}

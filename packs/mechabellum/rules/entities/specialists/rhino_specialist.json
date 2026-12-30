@@ -1,0 +1,13 @@
+{
+  "opening_core_hp": -400,
+  "economy": {
+    "active_round": [
+      4
+    ],
+    "opening_unit": {
+      "unit": "rhino",
+      "level": 2,
+      "unlock_round": 1
+    }
+  }
+}

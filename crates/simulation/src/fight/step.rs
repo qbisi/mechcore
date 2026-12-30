@@ -432,7 +432,7 @@ impl Simulation {
             let mut drain_vis_sync = Vec::new();
             let mut interrupted_locomotion = Vec::new();
             let super_deployment = &self.super_deployment;
-            let waypoints = &self.powers.waypoints;
+            let waypoints = &self.tactics.waypoints;
             for actor in self.actors.values_mut() {
                 // While draining, skip travelling units and units whose skills
                 // were inactive at tick start; final exit cleans up all units.
@@ -511,7 +511,7 @@ impl Simulation {
                 construction.skills.main.set_phase(FightSkillPhase::Idle);
             }
             if ready_to_finish {
-                self.powers.waypoints.clear_all();
+                self.tactics.waypoints.clear_all();
             }
             for unit_id in drain_vis_sync {
                 self.sync_actor_visibility(unit_id);

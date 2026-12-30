@@ -27,7 +27,7 @@
    - Hound 处于侧翼传送时研发 Fire Extinguisher；
    - Wraith 同时持有 Land Cruiser、Floating Artillery Array 与 Aerial Specialist。
    布局与战斗文档专注于单回合战斗演算的完备性、确定性与游戏一致性，对上述少数无法由终态与原生历史顺序保持一致的行为统一做确定性化简（按科技与军官在部署前就绪结算），不增设字段编码历史初始化副作用；对局验证遇到上述情形时发出投影告警并跳过当回合战斗比对。
-2. **赛制与地图范围边界**：仅覆盖当前规则包 `rules/maps/` 声明的标准 1v1 地图与 `rules/tactics/powers.json` 中的位置指向型战斗战场技能；教学模式等非标准地图及非标准 1v1 技能配置不在此契约范围内。
+2. **赛制与地图范围边界**：仅覆盖当前规则包 `rules/maps/` 声明的标准 1v1 地图与 `rules/entities/tactics/<slug>.json` 中的位置指向型战斗战场技能；教学模式等非标准地图及非标准 1v1 技能配置不在此契约范围内。
 3. **模拟器模块化闭合边界**：模拟器按[战斗架构](../simulation/architecture.md)显式声明其支持的战斗模块与机制闭包；对于处于该闭包之外的机制、地图障碍或实体组合，模拟器在开战前严格按名拒绝（fail-closed）而不做近似。具体支持范围以模拟器模块注册及拒绝结果为准。
 
 ---
@@ -193,7 +193,7 @@ red:  native(x, y) = local(-x, -y)
 
 `officers` 为当前生效于该阵营的持久军官列表（多重集），统一包含开局专家、常规增援军官与单位专项改造军官（原生 `typeID != 0` 的单位改造同样属于军官实体，如 `extended_range_marksman` 即 `30201`，无需单设字段）：
 
-- **重复与唯一性约束**：仅在配置表中标记 `canRepeated` 的军官可重复出现，且重复获取会线性叠加属性；执行器按列表个数逐一添加并校验计数。其余不可重复军官至多出现一次，开局专家（`rules/tactics/specialists.json` 中带 `opening_core_hp` 的专家）整阵营至多出现一名，违规重复一并拒绝。
+- **重复与唯一性约束**：仅在配置表中标记 `canRepeated` 的军官可重复出现，且重复获取会线性叠加属性；执行器按列表个数逐一添加并校验计数。其余不可重复军官至多出现一次，开局专家（`rules/entities/specialists/<slug>.json` 中带 `opening_core_hp` 的专家）整阵营至多出现一名，违规重复一并拒绝。
 - **排他边界**：由研发中心攻防强化连锁授予的四名隐形产物军官（`20300`、`20301`、`20310`、`20311`）**禁止写入 `officers`**，须统一在 `blueprints` 中声明。军官随附发放的战场技能、装备与交付小队，分别进入 `battle_skills`、编队 `equipments` 与 `units`，不在此处表示。
 - **确定性语义**：规范形式按军官 ID 升序排列，该序列即执行器按原生 ID 确定性逐一添加并核对 `OfficerManager` 计数的顺序。
 
@@ -272,7 +272,7 @@ recovered: [8]
 - **`level`**：可选等级，范围 `1..=max_level`（标准 1v1 单位为 `1..=9`），缺省为 `1`。
 - **`exp`**：当前等级内经验槽位进度，写作 `"<current>/<maximum>"` 字符串（如 `12/650`）。`current` 为非负整数，`maximum` 须严格匹配当前 `ModPack` 的 `rules/entities/units/` 中该单位该等级（`1..=max_level`）对应的满槽上限（满经验条件为 `current >= maximum`，规范形式在 `current == 0` 时省略整个 `exp` 字段）。
 - **`rotated`**：可选布尔值，缺省 `false`，含义见上文[区域感知旋转](#区域感知旋转碰撞空间与网格对齐)。
-- **`equipments`**：该编队穿戴的装备蛇形英文名列表（缺省 `[]`），**严格按装配先后顺序排列（不可重排）**。每支编队基础拥有 1 个装备槽，每名阵营持有的军官叠加其在 `rules/tactics/specialists.json` 中定义的 `economy.equipment_slots`。列表长度超过可用槽位上限、为不可佩戴装备的单位（`rules/entities/units/` 中 `price.wears_equipment: false`）佩戴装备、或不满足 `rules/tactics/equipments.json` 中该装备的 `filter`（`UnitFilter`）匹配条件，一律拒绝。
+- **`equipments`**：该编队穿戴的装备蛇形英文名列表（缺省 `[]`），**严格按装配先后顺序排列（不可重排）**。每支编队基础拥有 1 个装备槽，每名阵营持有的军官叠加其在 `rules/entities/specialists/<slug>.json` 中定义的 `economy.equipment_slots`。列表长度超过可用槽位上限、为不可佩戴装备的单位（`rules/entities/units/` 中 `price.wears_equipment: false`）佩戴装备、或不满足 `rules/entities/equipments/<slug>.json` 中该装备的 `filter`（`UnitFilter`）匹配条件，一律拒绝。
 - **`travelling`**：可选布尔值，缺省 `false`。仅允许位于侧翼的单位声明 `true`（主区单位写 `true` 非法；第 2 回合侧翼单位写 `false` 或省略同样非法）。
 
 ### 建筑（`constructions`）
@@ -289,7 +289,7 @@ recovered: [8]
 
 ### 战场技能（`battle_skills`）
 
-`battle_skills` 同时描述两类与战场技能相关的棋盘状态：早先回合释放遗留至今的**滞留条目（`standing`）**，以及**本回合释放的战斗条目（`positions`）**。每条元素必居其一（同时出现或同时缺失均拒绝）。标准 1v1 仅覆盖当前规则包 `rules/tactics/powers.json` 中以位置为目标且能影响战斗的技能；需要指定单位/建筑作为目标的辅助技能（如 `field_recovery`、`redeployment`、`intensive_training`）已即时改写对应属性，不进入布局 `battle_skills`。
+`battle_skills` 同时描述两类与战场技能相关的棋盘状态：早先回合释放遗留至今的**滞留条目（`standing`）**，以及**本回合释放的战斗条目（`positions`）**。每条元素必居其一（同时出现或同时缺失均拒绝）。标准 1v1 仅覆盖当前规则包 `rules/entities/tactics/<slug>.json` 中以位置为目标且能影响战斗的技能；需要指定单位/建筑作为目标的辅助技能（如 `field_recovery`、`redeployment`、`intensive_training`）已即时改写对应属性，不进入布局 `battle_skills`。
 
 #### 滞留条目
 

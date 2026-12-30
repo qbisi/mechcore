@@ -1,0 +1,15 @@
+{
+  "card": {
+    "supply": 50
+  },
+  "filter": {
+    "attack_kind": "ranged"
+  },
+  "effects": [
+    {
+      "type": "stat_modifiers",
+      "skill_scope": "main",
+      "attack_range_add": 20
+    }
+  ]
+}

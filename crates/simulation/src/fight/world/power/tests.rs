@@ -1,7 +1,7 @@
 use mechcore_frame::{EventPayload, ObjectKind, ShieldOrigin, ShieldSourceKind};
 use mechcore_modpack::pack_rules::{
     BattleSkillDeploymentSpec, BattleSkillMapRuleSpec, BattleSkillShapeSpec, BuffSpec,
-    DeploymentActionKind, Effect, PowerEffectSpec, ShieldEffect,
+    DeploymentActionKind, Effect, ShieldEffect, TacticEffectSpec,
 };
 
 use super::*;
@@ -24,8 +24,8 @@ fn circle(radius: i64) -> BattleSkillDeploymentSpec {
     deploy(1, BattleSkillShapeSpec::Circle { radius })
 }
 
-fn simple_damage(damage: i64, count: u32, start_time: f64, interval: f64) -> PowerEffectSpec {
-    PowerEffectSpec::Damage {
+fn simple_damage(damage: i64, count: u32, start_time: f64, interval: f64) -> TacticEffectSpec {
+    TacticEffectSpec::Damage {
         damage,
         count,
         start_time,
@@ -44,7 +44,7 @@ fn damage_catalog() -> SimulationCatalog {
         .power(
             "falling_strike",
             Some(circle(40)),
-            PowerEffectSpec::Damage {
+            TacticEffectSpec::Damage {
                 damage: 500,
                 count: 1,
                 start_time: 1.0,
@@ -65,7 +65,7 @@ fn damage_catalog() -> SimulationCatalog {
                     length: 120,
                 },
             )),
-            PowerEffectSpec::Damage {
+            TacticEffectSpec::Damage {
                 damage: 300,
                 count: 3,
                 start_time: 0.5,
@@ -86,7 +86,7 @@ fn damage_catalog() -> SimulationCatalog {
                     radius: 20,
                 },
             )),
-            PowerEffectSpec::Damage {
+            TacticEffectSpec::Damage {
                 damage: 100,
                 count: 2,
                 start_time: 0.2,
@@ -274,7 +274,7 @@ fn buff_and_shield_catalog() -> SimulationCatalog {
         .power(
             "emp_blast",
             Some(circle(40)),
-            PowerEffectSpec::Buff {
+            TacticEffectSpec::Buff {
                 shield_damage: 1000,
                 start_time: 1.0,
                 move_speed: 200.0,
@@ -285,7 +285,7 @@ fn buff_and_shield_catalog() -> SimulationCatalog {
         .power(
             "ally_coat",
             Some(circle(80)),
-            PowerEffectSpec::Buff {
+            TacticEffectSpec::Buff {
                 shield_damage: 0,
                 start_time: 0.2,
                 move_speed: 0.0,
@@ -299,7 +299,7 @@ fn buff_and_shield_catalog() -> SimulationCatalog {
         .power(
             "test_deployment_action",
             Some(circle(20)),
-            PowerEffectSpec::DeploymentAction {
+            TacticEffectSpec::DeploymentAction {
                 action: DeploymentActionKind::Redeploy,
             },
         );
@@ -390,7 +390,7 @@ fn mixed_standing_and_same_tick_broken_shield_pass_mcfr_validation() {
         .power(
             "fragile_shield",
             Some(circle(70)),
-            PowerEffectSpec::Shield {
+            TacticEffectSpec::Shield {
                 energy: 100,
                 start_time: 0.5,
                 move_speed: 0.0,
@@ -451,7 +451,7 @@ fn waypoint_power_validates_positions_guides_unit_and_cancels_cleanly() {
                     max_segment: 200,
                 },
             )),
-            PowerEffectSpec::Waypoint,
+            TacticEffectSpec::Waypoint,
         )
         .behavior_tech(
             "guardian",
@@ -559,7 +559,7 @@ fn long_waypoint_corridor_avoids_squared_cross_overflow() {
                     max_segment: 450,
                 },
             )),
-            PowerEffectSpec::Waypoint,
+            TacticEffectSpec::Waypoint,
         );
     let catalog = draft.compile();
 
@@ -584,7 +584,7 @@ fn support_power_airdrop_records_initial_max_life_on_fatal_landing() {
     draft.power(
         "trooper_drop",
         Some(circle(20)),
-        PowerEffectSpec::Support {
+        TacticEffectSpec::Support {
             unit: "trooper".to_owned(),
             max_count: 1,
             per_time: 1,
@@ -670,7 +670,7 @@ fn multi_hit_power_schedule_matches_document_across_instant_falling_short_wait_a
         draft.power(
             case.name,
             Some(circle(20)),
-            PowerEffectSpec::Damage {
+            TacticEffectSpec::Damage {
                 damage: 10,
                 count: case.count,
                 start_time: case.start,
@@ -734,7 +734,7 @@ fn targeting_invariants_catalog() -> SimulationCatalog {
         .power(
             "instant_slow_strike",
             Some(circle(40)),
-            PowerEffectSpec::Damage {
+            TacticEffectSpec::Damage {
                 damage: 200,
                 count: 1,
                 start_time: 0.1,
@@ -749,7 +749,7 @@ fn targeting_invariants_catalog() -> SimulationCatalog {
         .power(
             "instant_emp",
             Some(circle(40)),
-            PowerEffectSpec::Buff {
+            TacticEffectSpec::Buff {
                 shield_damage: 100,
                 start_time: 0.1,
                 move_speed: 0.0,
@@ -760,7 +760,7 @@ fn targeting_invariants_catalog() -> SimulationCatalog {
         .power(
             "piercing_slow_strike",
             Some(circle(80)),
-            PowerEffectSpec::Damage {
+            TacticEffectSpec::Damage {
                 damage: 200,
                 count: 1,
                 start_time: 0.2,
@@ -775,7 +775,7 @@ fn targeting_invariants_catalog() -> SimulationCatalog {
         .power(
             "double_breaker_slow",
             Some(circle(40)),
-            PowerEffectSpec::Damage {
+            TacticEffectSpec::Damage {
                 damage: 500,
                 count: 2,
                 start_time: 0.2,

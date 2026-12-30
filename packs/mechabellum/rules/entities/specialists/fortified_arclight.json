@@ -1,0 +1,17 @@
+{
+  "card": {
+    "supply": 100
+  },
+  "filter": {
+    "units": [
+      "arclight"
+    ]
+  },
+  "effects": [
+    {
+      "type": "stat_modifiers",
+      "max_life_rate": 1.8,
+      "attack_range_add": -15
+    }
+  ]
+}

@@ -9,7 +9,7 @@ use crate::catalog::{
     resolve_battle_skill_type, resolve_construction_type, resolve_contraption_type,
     resolve_unit_type,
 };
-use crate::compiled_catalog::OilPowerSpec;
+use crate::compiled_catalog::OilTacticSpec;
 use crate::layout::{
     BattleSkillEntry, BattleSkillRelease, ContraptionPlacement, Layout, MAX_TOWER_STRENGTHEN_LEVEL,
     OilArea, Position, Region, Side, Standing, StandingBattleSkill, StaticPlacement, TOWER_COUNT,
@@ -811,7 +811,7 @@ fn compile_standing_entries(
 pub(crate) fn validate_grid_rows_for(
     at: &str,
     grid_rows: &std::collections::BTreeMap<u32, Vec<u32>>,
-    oil_spec: OilPowerSpec,
+    oil_spec: OilTacticSpec,
 ) -> Result<(), String> {
     let expected_rows = usize::try_from(oil_spec.grid_size_x).unwrap_or(0);
     let row_mask = oil_spec.row_mask();

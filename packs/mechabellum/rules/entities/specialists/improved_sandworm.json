@@ -1,0 +1,24 @@
+{
+  "card": {
+    "supply": 0
+  },
+  "economy": {
+    "unit_supply": 100,
+    "units": [
+      "sandworm"
+    ]
+  },
+  "filter": {
+    "units": [
+      "sandworm"
+    ]
+  },
+  "effects": [
+    {
+      "type": "stat_modifiers",
+      "damage_rate": 0.4,
+      "move_speed_add": 3,
+      "splash_range_add": 5
+    }
+  ]
+}

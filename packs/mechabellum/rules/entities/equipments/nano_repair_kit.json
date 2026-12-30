@@ -1,0 +1,17 @@
+{
+  "card": {
+    "supply": 100
+  },
+  "effects": [
+    {
+      "type": "behavior",
+      "template": "auto_recovery",
+      "params": {
+        "start_time": 0,
+        "interval": 0.1,
+        "life_rate": 0.0045,
+        "underground_only": false
+      }
+    }
+  ]
+}

@@ -144,8 +144,8 @@ fn delivered_before(economy: &Economy, side: &SideState, round: i32) -> Result<i
 impl Config {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn from_pack_rules(rules: &PackRules, ids: &ResolvedIds) -> Result<Self, String> {
-        let mode = rules
-            .primary_mode()
+        let (_, mode) = rules
+            .single_mode()?
             .ok_or_else(|| "pack rules define no game mode".to_owned())?;
         let src = &mode.reinforcements;
 
@@ -174,7 +174,7 @@ impl Config {
                 (id, false)
             } else if let Some(&id) = ids.equipments.get(slug) {
                 (id, false)
-            } else if let Some(&id) = ids.powers.get(slug) {
+            } else if let Some(&id) = ids.tactics.get(slug) {
                 (id, true)
             } else {
                 return Err(format!("reinforcement card {slug:?} has no resolved id"));

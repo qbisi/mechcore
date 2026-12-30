@@ -1,0 +1,23 @@
+{
+  "card": {
+    "supply": 0
+  },
+  "economy": {
+    "unit_supply": -100,
+    "units": [
+      "phoenix"
+    ]
+  },
+  "filter": {
+    "units": [
+      "phoenix"
+    ]
+  },
+  "effects": [
+    {
+      "type": "stat_modifiers",
+      "max_life_rate": -0.3,
+      "damage_rate": -0.3
+    }
+  ]
+}

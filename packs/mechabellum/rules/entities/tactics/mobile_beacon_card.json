@@ -1,0 +1,21 @@
+{
+  "cooldown": {
+    "initial": 0,
+    "spent": 0
+  },
+  "card": {
+    "supply": 0
+  },
+  "deployment": {
+    "positions": 3,
+    "shape": {
+      "type": "path",
+      "width": 40,
+      "max_segment": 200
+    },
+    "map_rule": "contained"
+  },
+  "effect": {
+    "category": "waypoint"
+  }
+}

@@ -546,8 +546,8 @@ pub(crate) struct Simulation {
     squad_links: squad_link::SquadLinkSystem,
     /// Side-table managing battlefield contraption, carried, temporary, and personal shields.
     shields: shield::ShieldSystem,
-    /// Side-table managing released battlefield powers (`battle_skills`).
-    powers: power::PowerSystem,
+    /// Side-table managing released battlefield tactics (`battle_skills`).
+    tactics: power::PowerSystem,
     /// Side-table managing circular buff-zone battlefield terrains.
     terrains: terrain::TerrainSystem,
     /// Side-table managing production lines, surfacing summons, death summons,
@@ -796,7 +796,7 @@ impl Simulation {
             damage_rules,
             squad_links,
             shields,
-            powers: power::PowerSystem::default(),
+            tactics: power::PowerSystem::default(),
             terrains: terrain::TerrainSystem::new(catalog.config.ground_fire),
             spawner,
             rebirth,

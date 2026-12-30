@@ -270,8 +270,8 @@ pub struct Blueprint {
 impl Economy {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn from_pack_rules(rules: &PackRules, ids: &ResolvedIds) -> Result<Self, String> {
-        let mode = rules
-            .primary_mode()
+        let (_, mode) = rules
+            .single_mode()?
             .ok_or_else(|| "pack rules define no game mode".to_owned())?;
 
         let unit_i32 = |slug: &str| -> Result<i32, String> {
@@ -314,9 +314,9 @@ impl Economy {
 
         let mut cards = BTreeMap::new();
         let mut cooldowns = BTreeMap::new();
-        for (slug, power) in &rules.powers {
+        for (slug, power) in &rules.tactics {
             let &power_id = ids
-                .powers
+                .tactics
                 .get(slug)
                 .ok_or_else(|| format!("missing resolved id for power {slug:?}"))?;
             cooldowns.insert(
@@ -387,10 +387,10 @@ impl Economy {
             }
             if let Some(econ) = &specialist.economy {
                 let commander_skills = econ
-                    .powers
+                    .tactics
                     .iter()
                     .map(|p| {
-                        ids.powers.get(p).copied().ok_or_else(|| {
+                        ids.tactics.get(p).copied().ok_or_else(|| {
                             format!("specialist {slug} references unknown power {p:?}")
                         })
                     })
@@ -490,10 +490,10 @@ impl Economy {
                 .get(slug)
                 .ok_or_else(|| format!("missing resolved id for facility upgrade {slug:?}"))?;
             let grants_skill = upg
-                .grants_power
+                .grants_tactic
                 .as_deref()
                 .map(|p| {
-                    ids.powers.get(p).copied().ok_or_else(|| {
+                    ids.tactics.get(p).copied().ok_or_else(|| {
                         format!("facility upgrade {slug} references unknown power {p:?}")
                     })
                 })

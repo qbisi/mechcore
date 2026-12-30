@@ -1,6 +1,6 @@
 //! L1 battlefield power (`battle_skills`) side-table (`PowerSystem`).
 //!
-//! Executes ModPack-declared battlefield powers (`Damage`, `Buff`, `Shield`, `Terrain`)
+//! Executes ModPack-declared battlefield tactics (`Damage`, `Buff`, `Shield`, `Terrain`)
 //! cleanly in a side-table without adding fields to [`Actor`] or [`Placement`]:
 //! - Allocates dense `BattleSkill` identities (`1..=N`, blue then red in layout
 //!   order) and pre-generates sub-effect target coordinates (`Circle`, `Line`,
@@ -78,23 +78,23 @@ impl ActivePower {
     }
 }
 
-/// Side-table managing all released battlefield powers in a fight.
+/// Side-table managing all released battlefield tactics in a fight.
 #[derive(Debug, Default)]
 pub(in crate::fight) struct PowerSystem {
-    powers: Vec<ActivePower>,
+    tactics: Vec<ActivePower>,
     pub(in crate::fight) waypoints: waypoint::WaypointSystem,
 }
 
 impl PowerSystem {
     #[inline]
     pub(in crate::fight) fn is_empty(&self) -> bool {
-        self.powers.is_empty()
+        self.tactics.is_empty()
     }
 }
 
 impl Simulation {
-    /// Initializes released battlefield powers after `start_side_streams` and
-    /// BEFORE `deploy_attack_intervals`, so `RandomCircle` powers consume their
+    /// Initializes released battlefield tactics after `start_side_streams` and
+    /// BEFORE `deploy_attack_intervals`, so `RandomCircle` tactics consume their
     /// team RNG stream before any unit draws its opening attack-interval stagger.
     #[allow(clippy::too_many_lines)]
     pub(in crate::fight) fn start_powers(&mut self, layout: &CompiledLayout) -> Result<()> {
@@ -211,7 +211,7 @@ impl Simulation {
                 });
             }
 
-            self.powers.powers.push(ActivePower {
+            self.tactics.tactics.push(ActivePower {
                 skill_id,
                 manifest_index,
                 name: compiled.name.clone(),
@@ -272,19 +272,19 @@ impl Simulation {
         Ok(pts)
     }
 
-    /// Steps all active battlefield powers in ascending `skill_id` order.
+    /// Steps all active battlefield tactics in ascending `skill_id` order.
     pub(in crate::fight) fn step_powers(
         &mut self,
         step: u64,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        if self.powers.is_empty() {
+        if self.tactics.is_empty() {
             return Ok(());
         }
         let tick = step.saturating_add(1);
-        let power_count = self.powers.powers.len();
+        let power_count = self.tactics.tactics.len();
         for power_idx in 0..power_count {
-            let power = &mut self.powers.powers[power_idx];
+            let power = &mut self.tactics.tactics[power_idx];
             let intercepts_shields = power.intercepts_shields();
             let mut due = Vec::new();
             for sub in &mut power.subs {
@@ -381,7 +381,7 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<()> {
         let (skill_id, manifest_index, name, team, sub_radius_q32, sub_radius_space, effect) = {
-            let power = &self.powers.powers[power_idx];
+            let power = &self.tactics.tactics[power_idx];
             (
                 power.skill_id,
                 power.manifest_index,

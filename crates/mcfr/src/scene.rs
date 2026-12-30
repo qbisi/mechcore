@@ -176,10 +176,10 @@ mod tests {
         let mut rules = (*catalog.rules).clone();
         let shield_spec = rules.contraptions.remove("shield").unwrap();
         rules.contraptions.insert("aegis_dome".into(), shield_spec);
-        let shield_skill = rules.powers.remove("shield_drop").unwrap();
-        rules.powers.insert("orbital_barrier".into(), shield_skill);
-        let oil_skill = rules.powers.remove("oil_drop").unwrap();
-        rules.powers.insert("tar_field".into(), oil_skill);
+        let shield_skill = rules.tactics.remove("shield_drop").unwrap();
+        rules.tactics.insert("orbital_barrier".into(), shield_skill);
+        let oil_skill = rules.tactics.remove("oil_drop").unwrap();
+        rules.tactics.insert("tar_field".into(), oil_skill);
         let t0 = rules.structures.remove("energy_tower").unwrap();
         rules.structures.insert("left_spire".into(), t0);
         let t1 = rules.structures.remove("research_center").unwrap();

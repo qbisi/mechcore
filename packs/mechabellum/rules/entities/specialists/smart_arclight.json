@@ -1,0 +1,16 @@
+{
+  "card": {
+    "supply": 0
+  },
+  "filter": {
+    "units": [
+      "arclight"
+    ]
+  },
+  "effects": [
+    {
+      "type": "stat_modifiers",
+      "exp_rate": 0.75
+    }
+  ]
+}

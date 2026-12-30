@@ -1,0 +1,12 @@
+{
+  "card": {
+    "supply": 100
+  },
+  "economy": {
+    "equipments": [
+      "basic_laser_sight",
+      "basic_laser_sight",
+      "basic_laser_sight"
+    ]
+  }
+}

@@ -1,4 +1,4 @@
-//! Game mode economy, opening, and reinforcement pool schemas (`rules/modes/*/*.json`).
+//! Game mode economy, opening, and reinforcement pool schemas (`modes/*/*.json`).
 
 use std::collections::BTreeMap;
 
@@ -9,12 +9,24 @@ use crate::types::{Position, RoundSupply};
 use super::{is_false, is_zero_i32};
 
 // ============================================================================
-// Modes (rules/modes/<mode>/{economy,opening,reinforcements}.json)
+// Modes (modes/<mode>/{economy,opening,reinforcements}.json)
 // ============================================================================
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ModeEntry {
+    pub driver: ModeDriver,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModeDriver {
+    Standard,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ModeRulesSpec {
+    pub mode: ModeEntry,
     pub economy: EconomyModeSpec,
     pub opening: OpeningModeSpec,
     pub reinforcements: ReinforcementModeSpec,

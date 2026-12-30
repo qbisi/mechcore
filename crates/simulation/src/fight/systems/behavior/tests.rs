@@ -7,7 +7,7 @@ use mechcore_modpack::{
     behaviors::{BehaviorEffect, CompareOp, CompiledGuard},
     pack_rules::{
         self, BattleSkillDeploymentSpec, BattleSkillMapRuleSpec, BattleSkillShapeSpec,
-        PowerEffectSpec,
+        TacticEffectSpec,
     },
     testing::{BURROW_TEMPLATE_JSON, TestMovementBuilder},
 };
@@ -1198,7 +1198,7 @@ fn airdrop_surviving_unit_triggers_on_damaged_behavior() {
                 map_rule: BattleSkillMapRuleSpec::Overlap,
                 tower_exclusion_radius: None,
             }),
-            PowerEffectSpec::Support {
+            TacticEffectSpec::Support {
                 unit: "guardian".to_owned(),
                 max_count: 1,
                 per_time: 1,

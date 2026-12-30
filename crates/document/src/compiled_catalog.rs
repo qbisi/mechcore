@@ -28,7 +28,7 @@ use mechcore_modpack::{
     ModPack, NativeIds, PACK_RULES_SCHEMA_VERSION, PackRules, ResolvedIds, SemanticBindings,
     compute_fingerprint,
     pack_rules::{
-        BattleSkillMapRuleSpec, BattleSkillShapeSpec, PowerEffectSpec, StructureSpec,
+        BattleSkillMapRuleSpec, BattleSkillShapeSpec, StructureSpec, TacticEffectSpec,
         TechInitOrder, TerrainKind, UnitDomain, decimal_to_q32_trunc, derive_semantic_bindings,
         int_to_q32,
     },
@@ -87,7 +87,7 @@ pub struct ContraptionCatalogEntry {
 /// Static oil-power geometry derived from its `deployment.shape` radius via
 /// [`crate::skill_effects::circle_grid_template`] and its `effect.count`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OilPowerSpec {
+pub struct OilTacticSpec {
     pub count: u32,
     pub radius_metres: i64,
     pub grid_size_x: u32,
@@ -96,7 +96,7 @@ pub struct OilPowerSpec {
     pub recoverable: bool,
 }
 
-impl OilPowerSpec {
+impl OilTacticSpec {
     /// Bitmask covering valid cell bits (`0..grid_size_y`) in one recorded row.
     #[must_use]
     pub const fn row_mask(self) -> u32 {
@@ -808,16 +808,16 @@ impl CompiledCatalog {
             );
         }
 
-        // 4. Battle skills (powers with deployment) & player presentation geometry.
+        // 4. Battle skills (tactics with deployment) & player presentation geometry.
         let mut battle_skills = BTreeMap::new();
         let mut battle_skills_by_id = BTreeMap::new();
         let mut skill_presentations = BTreeMap::new();
-        for (name, power) in &rules.powers {
+        for (name, power) in &rules.tactics {
             let Some(deploy) = power.deployment else {
                 continue;
             };
             let &power_id = ids
-                .powers
+                .tactics
                 .get(name)
                 .ok_or_else(|| format!("missing resolved id for power {name:?}"))?;
             let shape = match deploy.shape {
@@ -865,7 +865,7 @@ impl CompiledCatalog {
                     .map_err(|e| format!("power {name:?}: {e}"))?;
             }
             let presentation = match &power.effect {
-                PowerEffectSpec::Terrain {
+                TacticEffectSpec::Terrain {
                     start_time,
                     interval,
                     count,
@@ -878,7 +878,7 @@ impl CompiledCatalog {
                     interval_time_q32: decimal_to_q32_trunc(*interval)?,
                     count: *count,
                 }),
-                PowerEffectSpec::Damage {
+                TacticEffectSpec::Damage {
                     start_time,
                     interval,
                     count,
@@ -901,7 +901,7 @@ impl CompiledCatalog {
                         count: *count,
                     })
                 }
-                PowerEffectSpec::Support { start_time, .. } => Some(SkillPresentation {
+                TacticEffectSpec::Support { start_time, .. } => Some(SkillPresentation {
                     id: power_id,
                     geometry,
                     radius_q32: outer_radius_q32,
@@ -910,8 +910,8 @@ impl CompiledCatalog {
                     interval_time_q32: 0,
                     count: 1,
                 }),
-                PowerEffectSpec::Buff { start_time, .. }
-                | PowerEffectSpec::Shield { start_time, .. } => Some(SkillPresentation {
+                TacticEffectSpec::Buff { start_time, .. }
+                | TacticEffectSpec::Shield { start_time, .. } => Some(SkillPresentation {
                     id: power_id,
                     geometry,
                     radius_q32: outer_radius_q32,
@@ -919,7 +919,7 @@ impl CompiledCatalog {
                     interval_time_q32: 0,
                     count: 1,
                 }),
-                PowerEffectSpec::Waypoint => Some(SkillPresentation {
+                TacticEffectSpec::Waypoint => Some(SkillPresentation {
                     id: power_id,
                     geometry,
                     radius_q32: sub_radius_q32,
@@ -927,7 +927,7 @@ impl CompiledCatalog {
                     interval_time_q32: 0,
                     count: 1,
                 }),
-                PowerEffectSpec::DeploymentAction { .. } => None,
+                TacticEffectSpec::DeploymentAction { .. } => None,
             };
             if let Some(pres) = presentation {
                 skill_presentations.insert(name.clone(), pres);
@@ -959,9 +959,9 @@ impl CompiledCatalog {
                 .collect();
 
         let retired_unit_card_ids: BTreeSet<i32> = rules
-            .primary_mode()
+            .single_mode()?
             .into_iter()
-            .flat_map(|mode| mode.reinforcements.unit_cards.iter())
+            .flat_map(|(_, mode)| mode.reinforcements.unit_cards.iter())
             .filter(|card| card.retired)
             .filter_map(|card| ids.unit_cards.get(&card.slug).copied())
             .collect();
@@ -1315,14 +1315,14 @@ impl CompiledCatalog {
             .contains(&skill_id)
     }
 
-    /// Commander skill IDs for powers that can leave standing battlefield shields.
+    /// Commander skill IDs for tactics that can leave standing battlefield shields.
     #[must_use]
     pub fn standing_shield_skills(&self) -> &[i32] {
         &self.bindings.standing_shield_skills
     }
 
-    /// Commander skill IDs for powers that can leave recoverable cross-round
-    /// standing oil fields (line-deployed oil powers with `rounds == 2`).
+    /// Commander skill IDs for tactics that can leave recoverable cross-round
+    /// standing oil fields (line-deployed oil tactics with `rounds == 2`).
     #[must_use]
     pub fn standing_oil_skills(&self) -> &[i32] {
         &self.bindings.standing_oil_skills
@@ -1362,9 +1362,9 @@ impl CompiledCatalog {
     #[must_use]
     pub fn is_standing_shield_skill_name(&self, type_name: &str) -> bool {
         self.rules
-            .powers
+            .tactics
             .get(type_name)
-            .is_some_and(mechcore_modpack::pack_rules::PowerSpec::is_standing_shield)
+            .is_some_and(mechcore_modpack::pack_rules::TacticSpec::is_standing_shield)
     }
 
     /// Returns whether `type_name` is a recoverable cross-round standing oil
@@ -1372,9 +1372,9 @@ impl CompiledCatalog {
     #[must_use]
     pub fn is_standing_oil_skill_name(&self, type_name: &str) -> bool {
         self.rules
-            .powers
+            .tactics
             .get(type_name)
-            .is_some_and(mechcore_modpack::pack_rules::PowerSpec::is_recoverable_standing_oil)
+            .is_some_and(mechcore_modpack::pack_rules::TacticSpec::is_recoverable_standing_oil)
     }
 
     /// Returns whether `type_name` is any oil terrain power (single-round or
@@ -1382,9 +1382,9 @@ impl CompiledCatalog {
     #[must_use]
     pub fn is_oil_terrain_skill_name(&self, type_name: &str) -> bool {
         self.rules
-            .powers
+            .tactics
             .get(type_name)
-            .is_some_and(mechcore_modpack::pack_rules::PowerSpec::is_oil_terrain)
+            .is_some_and(mechcore_modpack::pack_rules::TacticSpec::is_oil_terrain)
     }
 
     /// Derives grid dimensions and point count for an oil terrain power from
@@ -1397,11 +1397,11 @@ impl CompiledCatalog {
     ///
     /// Returns an error if the power lacks a valid deployment radius or
     /// exceeds the 32-cell grid template scan limit.
-    pub fn oil_power_spec(&self, type_name: &str) -> Result<Option<OilPowerSpec>, String> {
-        let Some(power) = self.rules.powers.get(type_name) else {
+    pub fn oil_power_spec(&self, type_name: &str) -> Result<Option<OilTacticSpec>, String> {
+        let Some(power) = self.rules.tactics.get(type_name) else {
             return Ok(None);
         };
-        let PowerEffectSpec::Terrain {
+        let TacticEffectSpec::Terrain {
             kind: TerrainKind::Oil,
             count,
             rounds,
@@ -1419,7 +1419,7 @@ impl CompiledCatalog {
         }
         let tpl = crate::skill_effects::circle_grid_template(int_to_q32(radius_metres))
             .map_err(|e| format!("oil power {type_name:?}: {e}"))?;
-        Ok(Some(OilPowerSpec {
+        Ok(Some(OilTacticSpec {
             count: *count,
             radius_metres,
             grid_size_x: tpl.size.0,
@@ -1429,12 +1429,12 @@ impl CompiledCatalog {
         }))
     }
 
-    /// Returns whether `type_name` is a waypoint power (`PowerEffectSpec::Waypoint`).
+    /// Returns whether `type_name` is a waypoint power (`TacticEffectSpec::Waypoint`).
     #[must_use]
     pub fn is_waypoint_skill_name(&self, type_name: &str) -> bool {
         matches!(
-            self.rules.powers.get(type_name).map(|p| &p.effect),
-            Some(PowerEffectSpec::Waypoint)
+            self.rules.tactics.get(type_name).map(|p| &p.effect),
+            Some(TacticEffectSpec::Waypoint)
         )
     }
 
@@ -2216,7 +2216,7 @@ red:
             ),
         ] {
             rules
-                .powers
+                .tactics
                 .insert(slug.to_owned(), serde_json::from_str(json).unwrap());
         }
         Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).unwrap())
@@ -2323,7 +2323,7 @@ red:
         }
 
         let mut oversized = (*CompiledCatalog::test_reference().rules).clone();
-        oversized.powers.insert(
+        oversized.tactics.insert(
             "huge_oil".to_owned(),
             serde_json::from_str(
                 r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":2,"shape":{"type":"line","width":80,"length":160},"map_rule":"overlap"},"effect":{"category":"terrain","kind":"oil","count":2,"rounds":2,"start_time":0,"fire_life_time":10}}"#,
@@ -2522,7 +2522,7 @@ mod tests {
         assert_eq!(parsed.units.len(), 35);
         assert_eq!(parsed.structures.len(), 5);
         assert_eq!(parsed.contraptions.len(), 3);
-        assert_eq!(parsed.powers.len(), 25);
+        assert_eq!(parsed.tactics.len(), 25);
         assert_eq!(parsed.equipments.len(), 28);
         assert_eq!(parsed.specialists.len(), 105);
         assert_eq!(parsed.facility_upgrades.len(), 7);

@@ -1,0 +1,12 @@
+{
+  "opening_core_hp": 300,
+  "economy": {
+    "first_round_supply": 50,
+    "active_round": [
+      1
+    ],
+    "tactics": [
+      "intensive_training"
+    ]
+  }
+}

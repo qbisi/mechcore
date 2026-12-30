@@ -20,9 +20,9 @@ use crate::pack_rules::{
     AttackTargets, AttackTiming, CoreScoreRatesSpec, EconomyModeSpec, EquipmentSpec,
     ExperienceSpec, Footprint, FormationConfig, FormationFootprint, GroundFireSpec, MapRegionSpec,
     MapSpec, MapTowerPlacement, ModeRulesSpec, OpeningModeSpec, OpeningStructureSpec,
-    PACK_RULES_SCHEMA_VERSION, PackRules, PlayerTerritorySpec, PowerSpec, ReinforcementCardSpec,
+    PACK_RULES_SCHEMA_VERSION, PackRules, PlayerTerritorySpec, ReinforcementCardSpec,
     ReinforcementModeSpec, RvoConfig, RvoSize, ScalarOrByLevel, ScenarioDefaultsSpec, ScenarioSpec,
-    SpecialistSpec, StarterSpec, StructureSpec, SuperDeploymentSpec, TechSpec,
+    SpecialistSpec, StarterSpec, StructureSpec, SuperDeploymentSpec, TacticSpec, TechSpec,
     TowerDestroyedBuffSpec, TowerLevelSpec, UnitCardSpec, UnitDomain, UnitExperienceSpec,
     UnitLocomotionSpec, UnitPoolSpec, UnitPriceSpec, UnitSpec, WorldSpec,
 };
@@ -177,7 +177,7 @@ impl TestPackBuilder {
             contraptions: BTreeMap::new(),
             equipments: BTreeMap::new(),
             specialists,
-            powers: BTreeMap::new(),
+            tactics: BTreeMap::new(),
             facility_actions: BTreeMap::new(),
             facility_upgrades: BTreeMap::new(),
             behaviors: BTreeMap::new(),
@@ -242,9 +242,9 @@ impl TestPackBuilder {
 
     #[must_use]
     pub fn with_power_json(mut self, slug: impl Into<String>, raw_json: &str) -> Self {
-        let spec: PowerSpec = serde_json::from_str(raw_json)
+        let spec: TacticSpec = serde_json::from_str(raw_json)
             .unwrap_or_else(|e| panic!("invalid test power JSON: {e}"));
-        self.rules.powers.insert(slug.into(), spec);
+        self.rules.tactics.insert(slug.into(), spec);
         self
     }
 
@@ -341,22 +341,28 @@ impl TestPackBuilder {
                 template,
             )?;
         }
-        if !self.rules.equipments.is_empty() {
+        for (slug, item) in &self.rules.equipments {
             write_json(
-                &rules_dir.join("tactics/equipments.json"),
-                &serde_json::json!({ "equipments": &self.rules.equipments }),
+                &rules_dir
+                    .join("entities/equipments")
+                    .join(format!("{slug}.json")),
+                item,
             )?;
         }
-        if !self.rules.specialists.is_empty() {
+        for (slug, item) in &self.rules.specialists {
             write_json(
-                &rules_dir.join("tactics/specialists.json"),
-                &serde_json::json!({ "specialists": &self.rules.specialists }),
+                &rules_dir
+                    .join("entities/specialists")
+                    .join(format!("{slug}.json")),
+                item,
             )?;
         }
-        if !self.rules.powers.is_empty() {
+        for (slug, item) in &self.rules.tactics {
             write_json(
-                &rules_dir.join("tactics/powers.json"),
-                &serde_json::json!({ "powers": &self.rules.powers }),
+                &rules_dir
+                    .join("entities/tactics")
+                    .join(format!("{slug}.json")),
+                item,
             )?;
         }
         if !self.rules.facility_actions.is_empty() || !self.rules.facility_upgrades.is_empty() {
@@ -372,7 +378,8 @@ impl TestPackBuilder {
             write_json(&rules_dir.join("maps").join(format!("{slug}.json")), map)?;
         }
         for (slug, mode) in &self.rules.modes {
-            let mode_dir = rules_dir.join("modes").join(slug);
+            let mode_dir = dir.join("modes").join(slug);
+            write_json(&mode_dir.join("mode.json"), &mode.mode)?;
             write_json(&mode_dir.join("economy.json"), &mode.economy)?;
             write_json(&mode_dir.join("opening.json"), &mode.opening)?;
             write_json(&mode_dir.join("reinforcements.json"), &mode.reinforcements)?;
@@ -1293,6 +1300,9 @@ fn default_main_slot(
 
 fn default_mode() -> ModeRulesSpec {
     ModeRulesSpec {
+        mode: crate::pack_rules::ModeEntry {
+            driver: crate::pack_rules::ModeDriver::Standard,
+        },
         economy: EconomyModeSpec {
             technology_repeat_step: 200,
             reinforce_decline: 50,

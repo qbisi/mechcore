@@ -906,7 +906,7 @@ mod tests {
                         .unwrap(),
                     );
                 }
-                rules.powers.insert(
+                rules.tactics.insert(
                     "drop_guardian".to_owned(),
                     serde_json::from_str(
                         r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":20},"map_rule":"overlap"},"effect":{"category":"support","unit":"guardian","max_count":1,"per_time":1,"appear":"transition","start_time":0,"create_interval":0.1}}"#,

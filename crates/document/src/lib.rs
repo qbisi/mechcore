@@ -63,7 +63,7 @@ pub use catalog::{
 pub use compile::{
     BattleSkill, Placement, Plan, SidePlan, StandingOil, StandingShield, compile, compile_layout,
 };
-pub use compiled_catalog::{CompiledCatalog, OilPowerSpec, UnitTimelineProfile, catalog_json};
+pub use compiled_catalog::{CompiledCatalog, OilTacticSpec, UnitTimelineProfile, catalog_json};
 pub use economy::version;
 pub use fight::{
     ConstructionOutcome, Fight, FightHash, FightKind, FightOutcome, InterceptorOutcome,

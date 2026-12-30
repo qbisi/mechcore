@@ -8,7 +8,7 @@ use mechcore_document::CompiledCatalog;
 use mechcore_frame::{BuffDataKind, BuffDataRef};
 use mechcore_modpack::behaviors::{BehaviorOwnerKey, CompiledBehaviorAction};
 use mechcore_modpack::pack_rules::{
-    ContraptionSpec, DamageRuleAction, Effect, PowerEffectSpec, StructureSpec,
+    ContraptionSpec, DamageRuleAction, Effect, StructureSpec, TacticEffectSpec,
 };
 
 /// Resolves a technology ID to its canonical `ModPack` semantic key, preferring
@@ -157,13 +157,13 @@ impl BuffKeyTable {
             }
         }
 
-        for (slug, power) in &rules.powers {
+        for (slug, power) in &rules.tactics {
             match &power.effect {
-                PowerEffectSpec::Buff { buff, .. }
-                | PowerEffectSpec::Damage {
+                TacticEffectSpec::Buff { buff, .. }
+                | TacticEffectSpec::Damage {
                     buff: Some(buff), ..
                 }
-                | PowerEffectSpec::Terrain {
+                | TacticEffectSpec::Terrain {
                     buff: Some(buff), ..
                 } => {
                     if let Some(id) = catalog.buff_id(&buff.slug) {
@@ -286,13 +286,13 @@ mod tests {
         let mut rules = (*base_catalog.rules).clone();
 
         let template = rules
-            .powers
+            .tactics
             .get("oil_drop")
             .expect("sandbox pack has oil_drop")
             .clone();
 
         let mut alpha = template.clone();
-        if let PowerEffectSpec::Terrain {
+        if let TacticEffectSpec::Terrain {
             buff: Some(buff), ..
         } = &mut alpha.effect
         {
@@ -301,17 +301,19 @@ mod tests {
         let beta = alpha.clone();
 
         let mut tech_collision = template;
-        if let PowerEffectSpec::Terrain {
+        if let TacticEffectSpec::Terrain {
             buff: Some(buff), ..
         } = &mut tech_collision.effect
         {
             buff.slug = "conflicting_buff".to_owned();
         }
 
-        rules.powers.insert("shared_effect_alpha".to_owned(), alpha);
-        rules.powers.insert("shared_effect_beta".to_owned(), beta);
         rules
-            .powers
+            .tactics
+            .insert("shared_effect_alpha".to_owned(), alpha);
+        rules.tactics.insert("shared_effect_beta".to_owned(), beta);
+        rules
+            .tactics
             .insert("conflicting_buff_skill".to_owned(), tech_collision);
 
         // Add an `Always`-unlocked `gate_production` slot to verify skill_production_sources lookup.

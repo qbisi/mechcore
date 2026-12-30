@@ -120,7 +120,7 @@ mechcore --profile <target> rpc [--parallel <N>]
 - **设计边界与顶层结构**：
   - **版本标识与去修订号**：顶层包含 `schema_version`（固定为 `2`）与 `build`（规则包兼容构建标识 `compat_build` / `pack.version`），**不携带 `mechcore` 自身的 git `rev`/`version`**（引擎版本通过 `initialize` 响应获取）；规则内容完全由当前加载的基础包与叠层序列决定；
   - **零数字 ID、零展示文案、全可读十进制**：所有实体与跨表引用均使用规范蛇形 `slug`，时间/空间/倍率均为可读 JSON 十进制数（不再包含旧版原生数字 `id`、原始 Q32.32 整数或 `localization` 文案；多语言展示名与视觉资产统一通过 [`assets`](#assets请求) 方法读取）；
-  - **顶层段结构**：完整对应 [`PackRules`](../modpack/pack.md) 规范，包含 `schema_version`、`build`、`world`、`units`（含扁平化 `main_weapon`、`skill_slots` 与 `technologies`）、`structures`（`tower` 与 `fortification`）、`contraptions`、`equipments`、`specialists`、`powers`、`facility_actions`、`facility_upgrades`、`behaviors`（可选编译期行为模板）、`maps` 与 `modes`（`economy`、`opening`、`reinforcements`）。各段字段形态与约束见 [`pack.md`](../modpack/pack.md)、[`unit.md`](../modpack/unit.md)、[`skills.md`](../modpack/skills.md) 与 [`fsm.md`](../modpack/fsm.md)。
+  - **顶层段结构**：完整对应 [`PackRules`](../modpack/pack.md) 规范，包含 `schema_version`、`build`、`world`、`units`（含扁平化 `main_weapon`、`skill_slots` 与 `technologies`）、`structures`（`tower` 与 `fortification`）、`contraptions`、`equipments`、`specialists`、`tactics`、`facility_actions`、`facility_upgrades`、`behaviors`（可选编译期行为模板）、`maps` 与 `modes`（`economy`、`opening`、`reinforcements`）。各段字段形态与约束见 [`pack.md`](../modpack/pack.md)、[`unit.md`](../modpack/unit.md)、[`skills.md`](../modpack/skills.md) 与 [`fsm.md`](../modpack/fsm.md)。
 - **拒绝与错误**：
   - 重复复用的在途请求 `id`，或 `params` 携带未知字段/非对象/`build` 类型非字符串：返回 `-32602`（`usage`）；
   - 请求与当前加载规则包不一致的构建号或空字符串 `build`：返回 `-32001`（`refused`）；

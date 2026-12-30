@@ -1,0 +1,26 @@
+{
+  "cooldown": {
+    "initial": 0,
+    "spent": 3
+  },
+  "card": {
+    "supply": 200
+  },
+  "deployment": {
+    "positions": 1,
+    "shape": {
+      "type": "circle",
+      "radius": 25
+    },
+    "map_rule": "contained",
+    "tower_exclusion_radius": 25
+  },
+  "effect": {
+    "category": "support",
+    "unit": "vulcan",
+    "max_count": 1,
+    "per_time": 1,
+    "appear": "airdrop",
+    "start_time": 1.3
+  }
+}
