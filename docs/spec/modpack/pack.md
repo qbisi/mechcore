@@ -151,17 +151,22 @@
 | --- | --- | --- | --- |
 | `schema_version` | `u32` | 必填 | 清单与规则树 Schema 版本，固定为 `2`；不支持的版本直接拒绝。 |
 | `kind` | 字符串 | 可选 | 取值 `"pack"`（默认，完整基础包）或 `"overlay"`（叠层修改包，可修改规则、兼容表、资产或组合）。 |
-| `id` | 字符串 | 必填 | 规则包规范标识，仅允许小写字母、数字、`-` 与 `_`（如 `reference`、`standard_1v1`）。 |
+| `id` | 字符串 | 必填 | 规则包规范标识，非空且仅允许小写 ASCII 字母、数字、`-` 与 `_`（`[a-z0-9_-]+`，如 `reference`、`standard_1v1`）。 |
 | `version` | 字符串 | 必填 | 非空版本标识字符串（如 `1.0.0`）。 |
 | `name` | 映射 | 可选 | 多语言展示名（`en` / `zh` 键值映射）。 |
 | `description` | 字符串 | 可选 | 规则包简述。 |
-| `compat_build` | 字符串 | 可选 | 与对局/回放文档 `game_build` / `build` 字段对齐的兼容构建标识；省略时回退为 `version`。 |
-| `extends` | 字符串 | 可选 | 仅用于 `kind: "overlay"`：声明目标基础包 `id`（加载器校验与实际基础包 `id` 一致；省略表示可叠加于任意基础包）。 |
-| `rules_dir` | 字符串 | 可选 | 相对包根目录的规则树目录路径，完整包默认 `"rules"`；不得包含 `..` 或绝对路径。与 `rules_file` 互斥。 |
-| `rules_file` | 字符串 | 可选 | 相对包根目录的单文件合并规则 JSON 路径；不得包含 `..` 或绝对路径。与 `rules_dir` 互斥。 |
-| `compat_dir` | 字符串 | 可选 | 相对包根目录的兼容映射目录路径（若存在则读取可选的 `native_ids.json` 与 `aliases.json`）。 |
+| `compat_build` | 字符串 | 可选 | 与对局/回放文档 `game_build` / `build` 字段对齐的兼容构建标识（指定时不得为空）；省略时回退为 `version`。 |
+| `extends` | 字符串 | 可选 | 仅用于 `kind: "overlay"`（`kind: "pack"` 禁止声明）：声明目标基础包 `id`（须满足 `[a-z0-9_-]+`，加载器校验与实际基础包 `id` 一致；省略表示可叠加于任意基础包）。 |
+| `rules_dir` | 字符串 | 可选 | 相对包根目录的规则树目录路径，完整包默认 `"rules"`；不得为空、含 NUL 字节、反斜杠、`..` 或绝对路径。与 `rules_file` 互斥。 |
+| `rules_file` | 字符串 | 可选 | 相对包根目录的单文件合并规则 JSON 路径；路径安全约束同 `rules_dir`，与 `rules_dir` 互斥。 |
+| `compat_dir` | 字符串 | 可选 | 相对包根目录的兼容映射目录路径（若存在则读取可选的 `native_ids.json` 与 `aliases.json`）；显式声明时目录必须存在。 |
 | `assets_manifest` | 字符串 | 可选 | 相对包根目录的前端视觉与本地化清单路径（惯例为 `"assets/manifest.json"`）。仿真内核与规则指纹忽略该路径内容。 |
 | `capabilities` | 字符串数组 | 可选 | 声明本包依赖的引擎能力集（默认且仅支持 `["builtin_v2"]`）。出现引擎不支持的能力名时 fail-closed 拒绝。 |
+
+#### 规则顶层 `schema_version` 与清单对齐规则
+
+- **无清单独立规则 JSON**：通过 `PackRules::from_json` 或无清单内存加载读取合并规则 JSON 时，顶层**必须**显式声明 `"schema_version": 2`（无静默默认值回退；缺失或不支持的版本一律 fail-closed 拒绝）。
+- **带 `pack.json` 清单加载**（目录 `rules_dir`、单文件 `rules_file` 或内存 `manifest + rules`）：规则对象省略顶层 `schema_version` 时自动继承 `pack.json` 的 `schema_version`；若规则对象同时重复声明 `schema_version`，其值必须为整数且与清单 `schema_version` 完全相等，否则 fail-closed 拒绝（内存加载同时校验规则 `build` 若存在则须等于清单有效 `compat_build`）。
 
 完整基础包 `pack.json` 示例（零 `compat/` 原创参考包，省略等于默认值的 `kind`、`compat_build`、`rules_dir`、`capabilities`）：
 
@@ -182,14 +187,14 @@
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `tick_rate` | `u32` | 逻辑仿真帧率（Hz，标准为 `20`）。 |
-| `max_fight_ticks` | `u32` | 单场战斗最大逻辑步数（标准为 `2360`）。 |
-| `default_research_limit` | `u32` | 单位默认同时可研究的科技上限（单位文件省略 `research_limit` 时沿用此值）。 |
+| `tick_rate` | `u32` | 逻辑仿真帧率（Hz，须 `> 0`，标准为 `20`）。 |
+| `max_fight_ticks` | `u32` | 单场战斗最大逻辑步数（须 `> 0`，标准为 `2360`）。 |
+| `default_research_limit` | `u32` | 单位默认同时可研究的科技上限（须 `> 0`；单位文件省略 `research_limit` 时沿用此值）。 |
 | `super_deployment` | `{ travel_time, life_rate }` | 侧翼快速部署的行进时长（秒）与行进期间生命上限修正倍率。 |
 | `core_score_rates` | `{ support, rebirth, team_changed }` | 非初始部署存活单位（召唤/产出、重生、易主）的核心伤害倍率（十进制，经向零截断量化为 Q32.32）。 |
 | `ground_fire` | `{ damage, interval }` | 地面火焰每跳基础伤害与跳动间隔（秒）。 |
 | `experience` | `{ assist_kill_exp_rate, assist_exp_range }` | 助攻经验比例与助攻有效范围（米）。 |
-| `tower_slots` | `string[]` | 每方基地能量塔槽位顺序（对应布局 `tower_levels` 数组下标，如 `["energy_tower", "research_center"]`），每项须对应 `rules/entities/structures/<slug>.json` 中 `kind: "tower"` 的建筑。 |
+| `tower_slots` | `string[]` | 非空列表：每方基地能量塔槽位顺序（对应布局 `tower_levels` 数组下标，如 `["energy_tower", "research_center"]`），每项须对应 `rules/entities/structures/<slug>.json` 中 `kind: "tower"` 的建筑。 |
 | `tower_levels` | `{ life, loss_buff, duration, supply? }[]` | 按 0 基下标排列的各强化等级（下标 `0..N` 即等级序号）：附加生命、`loss_buff` 增益 slug、毁塔减益持续秒数及可选升级费用（`supply`）。 |
 | `tower_destroyed_buff` | 对象 | 毁塔减益的共享数值模板（`divide`、`additive`、`affects_structures`、`move_speed_rate`、`damage_rate`、`amplify_damage_rate`）。 |
 | `territories` | `Territory[]` | 可选默认部署区域（供未覆写 `territories` 的地图继承）：按队伍序号（`0` 蓝方、`1` 红方）声明 `main_region` 与 `regions[]`（`id`、`x_min`、`y_min`、`width`、`height`）。 |
@@ -197,7 +202,7 @@
 
 ### 地图文件 `rules/maps/<map>.json`
 
-每张物理地图为独立 JSON 文件，承载本图的中立晶体及可选的部署区/能量塔覆写（省略 `territories` 或 `towers` 时继承 `rules/world.json` 默认布局）：
+每张物理地图为独立 JSON 文件（全包至少定义 1 张地图；每张地图合并 `world.json` 默认值后的有效 `territories` 与 `towers` 均须非空，且每座塔须引用 `kind: "tower"` 建筑），承载本图的中立晶体及可选的部署区/能量塔覆写（省略 `territories` 或 `towers` 时继承 `rules/world.json` 默认布局）：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -209,28 +214,34 @@
 
 - **`rules/tactics/equipments.json`**：`equipments` 映射（`<slug> -> { card?, filter?, deferred?, effects? }`），`card` 含 `supply` 及可选 `upgrade_supply` / `round_supply`，`filter` 为可选 [`UnitFilter`](skills.md#共享结构定义)，`deferred: bool`（默认 `false`）标记须由仿真器 fail-closed 拒绝但保留对局经济元数据的条目，`effects` 为 [`Effect[]`](skills.md#统一效果原语effects)。
 - **`rules/tactics/specialists.json`**：`specialists` 映射（`<slug> -> { opening_core_hp?, card?, economy?, filter?, deferred?, effects? }`）；`economy` 内全部单位、装备、技能引用均使用规范 `slug`；`deferred: bool`（默认 `false`）将须 fail-closed 拒绝的非经济战斗专精与空 `effects[]` 的纯经济专精区分开。
-- **`rules/tactics/powers.json`**：`powers` 映射（`<slug> -> { cooldown: { initial, spent }, card?, deployment?, effect }`）；部署阶段指令技能通过 `effect: { category: "deployment_action", action: "recovery"|"redeploy"|"training" }` 自描述；场留护盾/油污标识由 `effect` 变体（`shield` / `terrain { kind: "oil" }`）推导；作用范围形状与半径统一由 `deployment.shape` 推导，不在 `effect` 中重复声明。
-  - 地形效果 `category: "terrain"` 必填 `kind: TerrainKind`、`count`（1 至 1024）和 `start_time`（秒）。`rounds` 为正整数，默认 1。可选的 `move_speed`（米/秒）、`move_time`、`interval`、`life_time`、`fire_life_time`（秒）默认 0。速度与时间须非负且可表示为 Q32.32。`oil` 必须提供量化后大于零的 `fire_life_time`，用于点燃后的火场。
-  - 下落中的地形效果可被任一方的护盾拦截。拦截后不生成地形，若声明 `buff: BuffSpec`，则以拦截点为中心对范围内未受己方护盾保护的单位施加该效果，来源保留为施放技能。正常落地时按 5 米网格裁去护盾覆盖区域。
-- **`rules/tactics/facilities.json`**：包含 `actions`（设施行动：`supply`、`fight_visible?`、`mass_recruit?`、`shop_unit_level?`、`granted?`、`owed?`、`filter?`、`effects?`）与 `upgrades`（设施升级链：`supply`、`successor?`、`grants_power?`、`effects?`）。
+- **`rules/tactics/powers.json`**：`powers` 映射（`<slug> -> { cooldown: { initial, spent }, card?, deployment?, effect }`）；部署阶段指令技能通过 `effect: { category: "deployment_action", action: "recovery"|"redeploy"|"training" }` 自描述；作用范围形状与半径统一由 `deployment.shape` 推导，不在 `effect` 中重复声明。
+  - **部署约束（`deployment`）**：除 `deployment_action` 外均必填；`positions > 0`；`map_rule` 取 `"overlap" | "center" | "contained"`；可选 `tower_exclusion_radius >= 0`（整米）；`shape` 为标记联合：`circle { radius > 0 }`、`random_circle { 0 < radius < outer_radius }`、`line { width > 0, length > 0 }` 或 `path { width > 0, max_segment > 0 }`（均以整米计）。
+  - **效果数值边界**：所有速度（米/秒）与时间（秒）参数须有限、非负且可表示为 Q32.32；`damage` 须 `damage ∈ 1..=i32::MAX`、`count ∈ 1..=1024`（可选 `crosses_shields`、`direct_hit` 默认 `false` 及可选 `buff`）；`buff` 须 `shield_damage ∈ 0..=i32::MAX`（默认 `0`）与合法 `buff: BuffSpec`；`shield` 须 `energy ∈ 1..=i32::MAX`；`support` 须引用已声明的 `unit` 并声明 `max_count`、`per_time`、`appear`、`start_time` 及可选 `move_speed` / `move_time` / `create_interval`；`waypoint` 仅依赖 `deployment`。
+  - **地形与跨回合约束（`category: "terrain"`）**：必填 `kind: TerrainKind`、`count ∈ 1..=1024` 与 `start_time`（秒）；`rounds` 默认 `1`（须 `>= 1`）；可选 `move_speed`（米/秒）、`move_time`、`interval`、`life_time`、`fire_life_time`（秒）默认 `0`（正值 `life_time` 须在 Q32.32 量化后仍 `> 0`）；`oil` 必须提供**在 Q32.32 截断量化后仍严格大于零**的 `fire_life_time`（如 `1e-12` 量化归零被拒绝，可表示的亚步长正值允许），用于点燃后的火场。
+  - **跨回合留场与多源共存**：
+    - 跨回合地形持久化（`rounds > 1`）**仅**支持 `deployment.shape.type == "line"` 的 `oil` 技能，且 `rounds ∈ {1, 2}`（`rounds == 2` 时保留至下回合，经 1 回合结算后到期）；任何非 `line` 形状油污、非 `oil` 地形或 `rounds > 2` 在编译期一律 fail-closed 拒绝；
+    - 同一规则包允许多个 `shield` 技能与多个可恢复跨回合 `oil` 技能（`line` + `oil` + `rounds == 2`）共存，编译器将其推导为技能集合而非单值覆盖；布局/录制中的留场条目保留各自真实的技能 `name`，按对应源技能的独立规格校验与恢复；
+    - 留场油污的 5 米网格尺寸由源技能 `deployment.shape` 半径（`line.width`）经圆格模板推导，并受 **32 格上限**约束（超过 32 格的跨回合油污技能在目录编译期 fail-closed 拒绝）；有效 `sub_index` 范围为源技能的 `0..count`。
+  - **护盾拦截与地形裁剪**：下落中的地形效果可被任一方的护盾拦截；拦截后不生成地形，若声明 `buff: BuffSpec`，则以拦截点为中心对范围内未受己方护盾保护的单位施加该效果，来源保留为施放技能。正常落地时按 5 米网格裁去护盾覆盖区域。
+- **`rules/tactics/facilities.json`**：包含 `actions`（设施行动：`supply`、`fight_visible?`、`mass_recruit?`、`shop_unit_level?`、`granted?`、`owed?`、`filter?`、`effects?`）与 `upgrades`（设施升级链：`supply`、`successor?`、`grants_power?`、`effects?`；`successor` 与 `grants_power` 须引用已声明条目）。
 - **`rules/modes/<mode>/economy.json`**：对局经济常量（`technology_repeat_step`、`reinforce_decline`、`round_supply`）。
-- **`rules/modes/<mode>/opening.json`**：开局配置（`default_scenario`、`starters`、`specialist_groups`、可选 `scenario_defaults` [`structure_groups`、`centers`、`core_hp`、`max_round`]、`scenarios` [映射至 `rules/maps/<map>.json`，按需覆写场景默认值]、`opening_structures`）；单位回合发牌池集合由 `reinforcements.json` 的 `pools` 推导。
-- **`rules/modes/<mode>/reinforcements.json`**：增援发牌配置（`ordinary_count`、`unit_count`、`cards` [类型由跨表唯一 `slug` 推导，互斥分组由 `opening.json` 的 `specialist_groups` 推导，4 级战场技能集由 `level == 4` 的 `powers` 卡推导]、`unit_cards` [退役卡以 `"retired": true` 标记，保留解析兼容而不进入活跃发牌池]、`unit_decline_supply` [按回合键映射的单位增援拒选返还表]、`pools` [每池声明 `rounds` 与可选 per-pool `decline_supply` 覆写]、`weights` [每回合 4 阶权重 `[i32; 4]`]、可选 `prevented`、可选 `unit_cost_overrides` [`tech_step`/`tech_cap`/`unlock` 默认 `0`]）。
+- **`rules/modes/<mode>/opening.json`**：开局配置（`default_scenario`、`starters`、`specialist_groups` [同一专精不得重复出现在多个分组中]、可选 `scenario_defaults` [`structure_groups`、`centers`、`core_hp`、`max_round`]、`scenarios` [映射至已声明的 `rules/maps/<map>.json`，按需覆写场景默认值]、`opening_structures`）；单位回合发牌池集合由 `reinforcements.json` 的 `pools` 推导。
+- **`rules/modes/<mode>/reinforcements.json`**：增援发牌配置（`ordinary_count`、`unit_count`、`cards` [类型由跨表唯一 `slug` 推导，互斥分组由 `opening.json` 的 `specialist_groups` 推导，4 级战场技能集由 `level == 4` 的 `powers` 卡推导]、`unit_cards` [退役卡以 `"retired": true` 标记，保留解析兼容而不进入活跃发牌池]、`unit_decline_supply` [按回合键映射的单位增援拒选返还表]、`pools` [每池声明 `rounds` 与可选 per-pool `decline_supply` 覆写：非空时长度须等于 `rounds.len()`，为空时每个回合均须存在于 `unit_decline_supply`]、`weights` [每回合 4 阶权重 `[i32; 4]`]、可选 `prevented`、可选 `unit_cost_overrides` [`tech_step`/`tech_cap`/`unlock` 默认 `0`]）。
 
 ### 数值量化与向零截断契约
 
 `rules/` 中所有非整数数值一律以可读 JSON 十进制数声明，编译期按以下确定性规则量化：
 
 1. **通用 Q32.32 规则字段**（`world.json`、`effects[]`、战术/装置/防御建筑数值）：一律按 **IEEE-754 `f64` 乘以 `2^32` 后向零截断**（`trunc(v * 2^32) as i64`）转为原生 Q32.32 定点整数。拒绝 `NaN`、无穷大与越界值。
-2. **内联技能字段（`skill_slots.<slot>.skill`）**：沿用 [`skills.md`](skills.md#十进制字段量化矩阵) 规定的类型化量化矩阵（`1 mm` 空间格、`0.0005 s` 时间格、`0.001°` 角度格、`trunc` 增益与扫射参数、`round` 主槽比例伤害倍率，以及精确 `f64` 激光递增倍率）。
+2. **内联技能字段（`skill_slots.<slot>.skill`）**：沿用 [`skills.md`](skills.md#十进制字段量化矩阵) 规定的类型化量化矩阵（`1 mm` 空间格、`0.0005 s` 时间格、`0.001°` 射角与转速格、`1°` 炮口射界角、`trunc` 增益/扫射/地形/门控产兵参数、`round` 主槽比例与通用逐击倍率，以及精确 `f64` 激光递增倍率）。
 3. **地图晶体坐标（`rules/maps/<map>.json`）**：直接存储向下取整后的整米整数，编译为 `x << 32` / `z << 32`。
 
 ### 兼容映射表（`compat/`）与零 ID 确定性合成
 
 `compat/` 目录完全可选。
 
-- **未提供 `compat/native_ids.json`（推荐用于全部原创与参考包）**：编译器对每个实体命名空间（`units`、`structures`、`contraptions`、`buffs`、`technologies`、`equipments`、`specialists`、`powers`、`facility_actions`、`facility_upgrades`、`maps`、`starters`、`unit_cards`、`unit_round_pools`）按规范 `slug` 字典升序分配从 `1` 开始的连续正整数 ID，确保任意无 `compat/` 的规则包均拥有跨平台完全一致的运行时标识与排序。
-- **提供 `compat/native_ids.json`（用于与历史录制/回放格式保持字节级兼容的规则包）**：按命名空间显式覆写对应 `slug -> integer` 映射（含 `structures.{towers,fortifications}`、`buffs`、`facility_upgrade_officers`、`opening_groups` 及可选 `legacy.{level_four_powers_extra,recovery_powers_extra}` 历史兼容项），使 MCFR 内容哈希、回放编解码与发牌随机流与既有基线 100% 一致。
+- **未提供 `compat/native_ids.json`（推荐用于全部原创与参考包）**：编译器对每个实体命名空间（`units`、`structures`、`contraptions`、`buffs`、`technologies`、`equipments`、`specialists`、`powers`、`facility_actions`、`facility_upgrades`、`maps`、`starters`、`unit_cards`、`unit_round_pools`）按规范 `slug` 字典升序确定性分配正整数 ID（其中卡片/专精/起始编组/装备/战场技能/单位卡共享互不冲突的合成空间，产兵科技、产兵装备与 `gate_production` 槽位的产兵源 ID 亦自动去重防冲突），确保任意无 `compat/` 的规则包均拥有跨平台完全一致的运行时标识与排序。
+- **提供 `compat/native_ids.json`（用于与历史录制/回放格式保持字节级兼容的规则包）**：按命名空间显式覆写对应 `slug -> integer` 映射（含 `structures.{towers,fortifications}`、`buffs`、`skill_production_sources`、`facility_upgrade_officers`、`opening_groups` 及可选 `legacy.{level_four_powers_extra,recovery_powers_extra}` 历史兼容项），使 MCFR 内容哈希、回放编解码与发牌随机流与既有基线 100% 一致。
 - **`compat/aliases.json`**：声明历史 `slug` 重命名映射（键采用中性分类名：`units`、`technologies`、`equipments`、`specialists`、`powers`、`structures`、`contraptions`、`facility_upgrades`、`facility_actions`、`starters`），供 `mechcore migrate` 迁移旧文档。
 
 ---
@@ -241,7 +252,7 @@
 
 ### 清单文件 `assets/manifest.json`
 
-顶层采用严格校验（`deny_unknown_fields`）。`i18n` 与 `files` 中的相对资源路径一律**相对于该清单文件所在目录**解析，使用正斜杠，禁止绝对路径或 `..` 逃逸：
+顶层采用严格校验（`deny_unknown_fields`）。基础包与每个声明 `assets_manifest` 的叠层包均须显式声明 `schema_version: 1`；`i18n` 与 `files` 中的相对资源路径一律**相对于该清单文件所在目录**解析，使用正斜杠，禁止绝对路径或 `..` 逃逸，单文件读取上限 `64 MiB`（`MAX_ASSET_FILE_BYTES`）；叠层中允许以 `null` 整体清空 `i18n`、`files` 或 `visuals`：
 
 | 字段 | 类型 | 要求 | 说明 |
 | --- | --- | --- | --- |
@@ -260,13 +271,14 @@
 
 引擎支持在 1 个基础包之上按顺序叠加 `0..N` 个叠层包：
 
-1. **基础校验**：基础包必须为 `kind: "pack"`，每个叠层包必须为 `kind: "overlay"`；若叠层包声明了 `extends`，须与基础包的 `id` 完全相等。
+1. **前置清单校验**：先校验基础包必须为 `kind: "pack"`，再**在读取或合并任何叠层规则前**逐一校验全部叠层包的 `pack.json`——每个叠层包必须为 `kind: "overlay"`、若声明 `extends` 则须与基础包 `id` 完全相等、整条叠层栈中 `id` 互不重复，且叠层包不得为空（须声明 `rules_dir`/`rules_file`/`compat_dir`/`assets_manifest` 之一，或提供隐式 `rules/` 或 `compat/` 目录）。
 2. **规则树合并（JSON Merge Patch，RFC 7396）**：
    - 将基础包 `rules/` 装配为规范逻辑规则对象（按实体/目录路径归并）后，按传入顺序逐个对每个携带规则数据的叠层包执行递归合并（纯资产叠层包跳过此步）；
-   - 同为 JSON 对象时按键递归合并，补丁值为 `null` 表示删除目标键（支持单单位、单技能槽、单科技或可选字段移除）；
+   - **根版本保护**：禁止叠层规则补丁覆盖或删除（设为 `null`）根对象 `schema_version`，否则立即 fail-closed 拒绝；
+   - 同为 JSON 对象时按键递归合并，补丁值为 `null` 表示删除目标键（支持单单位、单技能槽、单科技、单行为模板或可选字段移除；叠层实体目录下的单文件允许内容为 `null` 作为墓碑删除）；
    - 补丁为数组或标量时整体替换目标值；
    - 若叠层包提供 `compat/native_ids.json` 或 `compat/aliases.json`，同样按 RFC 7396 合并后再执行编译。
-3. **资产与本地化清单合并**：按基础包 → 叠层包顺序对 `assets/manifest.json` 与同 `locale` 的 `i18n` 执行 RFC 7396 合并，所有相对资源路径重定基至其声明源包 `(pack_id, normalized_rel_path)` 并校验存在性（目录形态）与防逃逸安全。
+3. **资产与本地化清单合并**：按基础包 → 叠层包顺序对 `assets/manifest.json` 与同 `locale` 的 `i18n` 执行 RFC 7396 合并，所有相对资源路径重定基至其声明源包 `(pack_id, normalized_rel_path)` 并校验存在性（目录与 `.mpack` 归档均生效）与防逃逸安全。
 4. **最终校验与编译**：全部叠层合并完毕后执行严格 Schema 反序列化、跨表 slug 引用完整性检查与量化编译；任一非法字段、悬空引用、无效数值或不支持的能力均立即 fail-closed 拒绝。
 
 ---

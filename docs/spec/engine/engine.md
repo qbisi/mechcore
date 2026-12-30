@@ -5,10 +5,10 @@
 本契约定义 `mechcore-engine`（`crates/engine`）作为 `mechcore` 规则、模拟、结算与时间轴投影的统一 Rust 库门面接口：
 
 - 显式 `ModPack` 数据包加载与实例门面（`MechEngine`、`PackInfo`），覆盖运行时外部目录、`.mpack` 归档与 RFC 7396 overlay 叠加（数据包规范见 [`pack.md`](../modpack/pack.md)）；
-- 单版本静态目录查询与无损 JSON 导出，以及按需只读视觉/本地化资产加载与文件字节读取（`MechEngine`）；
+- 单版本静态规则树查询与无损 `PackRules` v2 JSON 导出，以及按需只读视觉/本地化资产加载与文件字节读取（`MechEngine`）；
 - 基于内容的文档类型识别、流式文件读取与对局布局投影（`document`）；
 - 无状态部署决策校验与状态转移（`StateContext`）、跨回合无状态推进（`advance`），以及内存内 1v1 整场回合推进（`MatchGame`）（`state`）；
-- 可取消的战斗模拟、零帧战前部署预览（`preview`）与战果提取（`simulate`、`outcome`）；
+- 可取消的战斗模拟与战果提取（`simulate`、`outcome`）；
 - 不依赖 HTML 模板或前端视觉资产的回放时间轴（`Timeline`）会话准备与单回合计算（`timeline`）；
 - 统一结构化错误分类（`error`）。
 
@@ -24,7 +24,7 @@
 明确不在本契约范围内的内容：
 
 - **无交互与持久化会话管理**：本 crate 不管理录像列表、文件监控、试验场撤销栈、用户配置、HTTP 服务或桌面 IPC；这些由上层宿主应用（如 Tauri 应用或命令行工具）持有；
-- **无前端页面与视觉资产**：本 crate 不生成 HTML 页面，不内嵌 CSS/JS、字体、单位头像、技能图标或原生效果文案（如 `officers.json`）；前端所需实体名称、价格、占地几何与中英本地化统一经由 `MechEngine::export_catalog_json` 导出的静态目录提供，视觉素材归上层应用管理；
+- **无前端页面与视觉资产**：本 crate 不生成 HTML 页面，不内嵌 CSS/JS、字体、单位头像、技能图标或原生效果文案；前端所需实体配置、价格与占地几何由 `MechEngine::export_catalog_json` 导出（对应 RPC [`rules`](../mechcore/rpc.md#rules请求) 方法的 `PackRules` v2 JSON），多语言展示文案与视觉资源清单统一经由 `load_assets` / `export_assets_json` / `read_asset_bytes` 提供，视觉渲染由上层应用管理；
 - **无命令行工具链与外部进程依赖**：本 crate 不包含 SQLite 查询引擎、火焰图采样、真机进程通信 或 Bot 子进程启动逻辑。
 
 ---
@@ -33,12 +33,12 @@
 
 | 模块 | 核心类型 / 入口 | 职责 |
 | :--- | :--- | :--- |
-| 根模块（`engine`） | `MechEngine`、`PackInfo` | 持有 `Arc<SimulationCatalog>` 的显式数据包门面：`load_pack`、`load_pack_with_overlays`、`load_resolved_profile`、`from_pack`、`from_pack_json`、`from_pack_json_with_behaviors`、`from_simulation_catalog`，并将目录导出、资产读取、文档解析、决策推演、战斗模拟、战果提取与时间轴计算绑定到显式注入的数据包 |
+| 根模块（`engine`） | `MechEngine`、`PackInfo` | 持有 `Arc<SimulationCatalog>` 的显式数据包门面：`load_pack`、`load_pack_with_overlays`、`load_resolved_profile`、`from_pack`、`from_pack_json`、`from_pack_json_with_compat`、`from_simulation_catalog`，并将静态规则导出、资产读取、文档解析、决策推演、战斗模拟、战果提取与时间轴计算绑定到显式注入的数据包 |
 | `document` | `DocumentKind`、`identify`、`read_file` | 纯数据包无关的文档内容识别（委托 `mechcore-document::identify`）与流式文件读取 |
 | `assets` / `pack_profile` / `rules` | 子模块重导出（`mechcore_document::{assets, pack_profile, rules}`） | `ModPack` 视觉/本地化资产清单、声明式 Profile 解析与无战斗模拟确定性规则（商店定价、10 m 网格、单边部署校验、终局判定），保持在子模块命名空间下不向根模块平铺 |
 | `side` | `Side` | 1v1 双方阵营枚举（`Blue` / `Red`），统一席位索引与镜像部署标记 |
 | `state` | `StateContext`、`ActActions`、`RawActActions`、`ActResult`、`PreparedFight`、`PreparedCombat`、`AdvanceOptions`、`StatelessAdvance`、`MatchGame`、`MatchOptions`、`AdvanceResult` | 单回合无状态部署上下文（单边校验委托 `SideDeployer`，支持类型化与原始 JSON 动作步进/战前准备）、无状态跨回合战斗结算推进（`StateContext::advance` / `MechEngine::advance`）与整场对局开局发牌/推进 |
-| `simulate` | `ObservationOutput`、`ObservationPlan`、`SimulationOptions`、`SimulationResult`、`SimulationComparison`、`Parallelism`、`Record` | 全路径支持协作式取消（`&AtomicBool`）的战斗模拟选项与输出类型；模拟、录制比对、零帧战前预览与观测计划执行统一经由 `MechEngine` 门面调用 |
+| `simulate` | `ObservationOutput`、`ObservationPlan`、`SimulationOptions`、`SimulationResult`、`SimulationComparison`、`Parallelism`、`Record` | 全路径支持协作式取消（`&AtomicBool`）的战斗模拟选项与输出类型；模拟、录制比对与观测计划执行统一经由 `MechEngine` 门面调用 |
 | `outcome` | `Reading` | 委托 `mechcore-mcfr::outcome` 从 MCFR 录制或结算证据提取紧凑/展开态 `Fight` 战果并映射统一 `Error`（入口经由 `MechEngine` 门面调用） |
 | `timeline` | `Timeline`、`TimelineView`、`PreparedSession`、`RoundSpec`、`ComputedRound`、`compute_round`、`compute_round_cancellable` | （受 `timeline` Cargo feature 控制，外部二进制回放支持受 `convert` feature 控制）将布局或可回放文档的每回合战斗经由 `AnnotatedFrameSink` 直投为纯 `S(0)` `Timeline` v3 并支持视图裁剪（门面入口位于 `MechEngine`） |
 | `error` | `Error`、`ErrorKind`、`Result<T>` | 统一可判定错误分类、模拟器拒绝位置（`sites`）与结构化详情（`details`） |
@@ -52,17 +52,17 @@
 - **构造与叠加**：
   - `MechEngine::load_pack(path)`：从磁盘 `ModPack` 目录或 `.mpack` 归档（见 [`pack.md`](../modpack/pack.md)）加载并编译；
   - `MechEngine::load_pack_with_overlays(path, overlays)` / `MechEngine::load_resolved_profile(&ResolvedProfile)`：在基础数据包之上按序应用零个或多个 RFC 7396 JSON Merge Patch overlay（或已解析的 `ResolvedProfile`）后编译；
-  - `MechEngine::from_pack(pack)` / `MechEngine::from_pack_json(manifest, catalog, aliases)` / `MechEngine::from_pack_json_with_behaviors(manifest, catalog, aliases, behaviors)`：从已加载内存 `ModPack` 或纯 JSON 字符串（用于嵌入式宿主、RPC 与测试环境）构建引擎；
+  - `MechEngine::from_pack(pack)` / `MechEngine::from_pack_json(manifest, rules, aliases)` / `MechEngine::from_pack_json_with_compat(manifest, rules, native_ids, aliases)`：从已加载内存 `ModPack` 或纯 `ModPack` v2 JSON 字符串（含可选 `compat/native_ids.json` 与 `compat/aliases.json`，用于嵌入式宿主、RPC 与测试环境）构建引擎；
   - `MechEngine::from_simulation_catalog(Arc<SimulationCatalog>)`：包装外部预编译目录。
-- **元数据、目录与资产查询**：
-  - `catalog()` / `simulation_catalog()` / `game_build()` / `default_map_id()` / `pack_info() -> PackInfo`（返回 `id`、`version`、`compat_build`、内容指纹 `fingerprint` 及可选 `behavior_machines`）；
+- **元数据、规则与资产查询**：
+  - `catalog()` / `simulation_catalog()` / `game_build()` / `default_map_id()` / `pack_info() -> PackInfo`（返回 `id`、`version`、`schema_version`、`compat_build`、内容指纹 `fingerprint` 及可选 `behavior_machines`；RPC 握手层在此基础上投影为 4 键身份 `{id, version, schema_version, fingerprint}`，见 [`rpc.md#initialize请求`](../mechcore/rpc.md#initialize请求)）；
   - `require_build(build: Option<&str>) -> Result<String>`：校验声明构建号；`None` 默认取当前加载规则包的 `compat_build`，传入空字符串或与当前包不匹配的版本按 `Refused` 拒绝；
-  - `export_catalog_json(build: Option<&str>) -> Result<serde_json::Value>`：校验可选 `build` 后导出与 [`rpc.md` 的 `catalog` 方法](../mechcore/rpc.md#catalog请求) 同构的无损 JSON 静态目录（含 `schema_version`、`build` 及全部实体配置与中英本地化字段）；
+  - `export_catalog_json(build: Option<&str>) -> Result<serde_json::Value>`：校验可选 `build` 后导出与 [`rpc.md` 的 `rules` 方法](../mechcore/rpc.md#rules请求) 同构的无损 `PackRules` v2 JSON（含 `schema_version: 2`、`build` 及全部静态规则实体配置；不含展示文案，多语言本地化与视觉资源统一由 `assets` 接口提供）；
   - `has_assets()` / `load_assets()` / `export_assets_json()` / `read_asset_bytes(pack_id, rel_path)` / `with_loaded_assets(LoadedAssets)`：按需只读加载、叠层合并、重定基校验并导出当前 `ModPack` 的 `assets/manifest.json` 与 `assets/i18n/`（无宿主绝对路径泄漏；纯仿真加载不触发资产文件 I/O，也不影响 `fingerprint`）；`read_asset_bytes(pack_id, rel_path) -> Result<Vec<u8>>` 按声明白名单与防逃逸规则从缓存资产（目录、磁盘 `.mpack` 或内存 `.mpack`，复用已索引归档句柄）读取单个已声明资产文件的原始字节，当前包未声明资产、路径非法/未声明或读取失败时按 `Refused` 拒绝；
   - `scope(f)`：在当前线程为 `mechcore-document` 的 serde 与辅助调用绑定该数据包的 RAII 作用域（Rayon 并行模拟工作线程一律显式传递 `&SimulationCatalog`，不依赖线程局部状态）。
 - **门面方法**：
   - 文档与投影：`parse_layout`、`parse_fight`、`fight_to_json`、`project_match`、`require_build`；
-  - 模拟与战果：`simulate_fight`、`fight_outcome`、`simulate_recording`、`compare_recording`（`archive`）、`preview_layout`、`simulate_observed`、`open_recording`（`archive`）、`recording_fight`（`archive`）、`recording_fight_expanded`（`archive`）、`read_outcome`、`read_outcome_expanded`、`observed_outcome`、`observed_outcome_expanded`；
+  - 模拟与战果：`simulate_fight`、`fight_outcome`、`simulate_recording`、`compare_recording`（`archive`）、`simulate_observed`、`open_recording`（`archive`）、`recording_fight`（`archive`）、`recording_fight_expanded`（`archive`）、`read_outcome`、`read_outcome_expanded`、`observed_outcome`、`observed_outcome_expanded`；
   - 状态与对局：`state_context`、`state_context_from_json`、`state_context_from_yaml`、`advance`、`new_match`、`load_match_file`、`reopen_match`；
   - 时间轴（`timeline` feature）：`prepare_session`、`compute_round`、`compute_round_cancellable`、`timeline_from_layout`（`timeline::compute_round` 与 `timeline::compute_round_cancellable` 亦因 `RoundSpec` 内嵌 `Arc<SimulationCatalog>` 可直接按回合规格调用）。
 
@@ -139,7 +139,7 @@
 
 ---
 
-## 战斗模拟、预览与战果提取（`simulate`、`outcome`）
+## 战斗模拟与战果提取（`simulate`、`outcome`）
 
 ### `simulate`（经由 `MechEngine` 门面调用）
 
@@ -147,8 +147,7 @@
 - `MechEngine::fight_outcome(layout: Layout, cancel: &AtomicBool) -> Result<Fight>`：运行完整战斗模拟并提取紧凑战果；保留模拟器拒绝 `sites` 与 `Cancelled` 状态。
 - `MechEngine::simulate_recording(layout: &Layout, seed: Option<i32>, parallelism: Parallelism, cancel: &AtomicBool) -> Result<(SimulationResult, MemoryRecording)>`：在内存中运行可取消的完整模拟并保留全部逐帧快照与事件录制。
 - `MechEngine::compare_recording(recording: &McfrReader, cancel: &AtomicBool) -> Result<SimulationComparison>`（`archive` feature）：复现录制内嵌布局并逐帧比对规范哈希与身份清单。
-- `MechEngine::preview_layout(layout: Layout, cancel: &AtomicBool) -> Result<serde_json::Value>`：执行零帧战前初始化（`until: {"tick": 0}`、`collect: {"board": "preview"}`），返回与 [`rpc.md` 部署预览预设](../mechcore/rpc.md#部署预览预设preview) 完全一致的 JSON 对象（含修正后成员属性、`locks`/`locked_by` 与护盾/城墙重定向后的 `attacks`/`attacked_by`）。允许空阵营布局；构建不匹配或站位编译失败返回 `Refused`。
-- `MechEngine::simulate_observed(layout, is_tick_zero, plan, cancel, parallelism) -> Result<ObservationOutput>`：按 `ObservationPlan` 执行有界或完整模拟并填充请求的展开 `"outcome"` 投影；未建模拒绝附加 `details: {"status": "unresolved"}` 及 `sites`。
+- `MechEngine::simulate_observed(layout, is_tick_zero, plan, cancel, parallelism) -> Result<ObservationOutput>`：按 `ObservationPlan` 执行有界（含 `until: {"tick": 0}` 零帧 `S(0)` 边界）或完整模拟并填充请求的展开 `"outcome"` 投影；未建模拒绝附加 `details: {"status": "unresolved"}` 及 `sites`。
 
 ### `outcome`（经由 `MechEngine` 门面调用）
 

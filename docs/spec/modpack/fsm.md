@@ -47,7 +47,7 @@
 
 模板内部所有类型化标量槽位均接受**字面量**或**命名参数引用对象** `{"param": "<name>"}`（严格启用 `deny_unknown_fields`）：
 
-- 任一 `{"param": "<name>"}` 引用的参数名必须在 `params` 中声明，且声明量纲必须与该槽位的期望量纲严格一致；
+- 任一 `{"param": "<name>"}` 引用的参数名必须在 `params` 中声明，且声明量纲必须与该槽位的期望量纲严格一致（例如禁止将 `meters` 参数绑定到 `seconds` 槽位）；该量纲校验在模板静态校验（`validate`）与实参实例化（`compile_with_args`）两处完全一致地强制执行；
 - 模板中字面量在加载期即执行有限性与边界校验。
 
 ### 2. 调用形态（`Effect::Behavior`）
@@ -65,8 +65,8 @@
      }
    }
    ```
-   - `template` 必须命中合并后的 `rules/behaviors/<template>.json`；
-   - `params` 必须与模板声明的参数集合完全一一对应（缺少必填参数、出现未声明多余参数或实参类型不匹配一律 fail-closed 拒绝：`boolean` 仅接受布尔，`integer` 仅接受整数，`integer_curve` 仅接受长度为 9 的整数等级表，`meters`/`seconds`/`rate` 接受有限整数或小数并拒绝布尔）。
+   - `template` 必须命中合并后的 `rules/behaviors/<template>.json`（且 `kind` 必须为 `"skill"`）；
+   - `params` 必须与模板声明的参数集合完全一一对应（缺少必填参数、出现未声明多余参数或实参类型不匹配一律 fail-closed 拒绝：`boolean` 仅接受布尔，`integer` 仅接受整数，`integer_curve` 接受单个整数或非空整数数组［按 1 基等级查表并钳制于末项］，`meters`/`seconds`/`rate` 接受有限整数或小数并拒绝布尔）。
 2. **内联状态机**：
    ```json
    {
@@ -77,7 +77,7 @@
      "transitions": []
    }
    ```
-   - 直接声明 `initial`、可选 `emp_policy`、`states` 与可选 `transitions`，内部仅使用具体字面量；
+   - 直接声明 `initial`、可选 `emp_policy`、可选 `start_phase`（默认 `"post_presearch"`）、`states` 与可选 `transitions`，内部仅使用具体字面量；
    - 模板展开与内联声明最终编译出逐字段等价的 `CompiledBehavior`。
 
 ### 3. 一等 EMP 策略（`emp_policy`）
@@ -117,7 +117,7 @@
 | `on_post_hit_expiry_tick` | 死亡清理与命中历史过期之后、地图水晶碰撞之前，按确定性注册序派发（用于地下突袭等基于目标距离的受击减伤切换）。 |
 | `on_post_collision_tick` | 死亡清理与地图水晶碰撞之后、晚回复之前，按确定性更新序派发（可配合 `odd_tick` 守卫实现隔帧清除地形等周期动作）。 |
 | `on_late_healing_tick` | 死亡清理与地图水晶碰撞之后的晚回复阶段，按激活序派发（用于周期性范围治疗）。 |
-| `on_death` | 单步阶段 6 死亡清理时派发，随后强制撤除该单位全部活跃行为叠加层并停用实例。 |
+| `on_death` | 单步阶段 6 死亡清理时派发，随后停用实例并撤除活跃行为叠加层；其中装备源且 `emp_policy: "explicit"` 的实例在死亡时仅撤除非数值叠加层、保留数值叠加层供在途弹道结算，并于单位复活重入（`initial` 态激活）时先原子撤除同源残留条目再写入新状态叠加层，确保不双倍叠加亦不残留泄漏。 |
 | `on_fight_ending` | 单步阶段 10 正常收盘或超时强停时、终局攻速结算之前派发（用于收拢战中动态修正）。 |
 | `on_fight_end` | 终局结算之后派发，用于取消未到期计时器、回退持久姿态并撤除全部残留活跃叠加层。 |
 | `on_before_tech_apply` | EMP 恢复重新写入该科技源数值叠加层之前派发（供域切换同步修正器域）。 |
@@ -149,14 +149,15 @@
 | `counter` | `op: "lt" \| "le" \| "eq" \| "ne" \| "ge" \| "gt"`、`value`（整数） | 将实例整型计数器 `counter` 与 `value` 按 `op` 比较。 |
 | `cycles` | `op: "lt" \| "le" \| "eq" \| "ne" \| "ge" \| "gt"`、`value`（整数） | 将实例循环计数器 `cycles` 与 `value` 按 `op` 比较。 |
 | `emp_disabled` | 无 | 该行为实例当前处于 EMP 压制状态。 |
-| `bool_param` | `value`（布尔或 `boolean` 参数引用） | 编译期直接折叠为常量真/假，便于模板按布尔开关复用同一状态机结构。 |
+| `bool_param` | `value`（布尔或 `boolean` 参数引用） | 仅用于行为模板：编译期直接折叠为常量真/假并裁剪死分支及其 `in_state` 绑定，便于模板按布尔开关复用同一状态机结构。 |
+| `bool_literal` | `value`（布尔字面量） | 仅用于内联状态机：编译期直接折叠为常量真/假（与模板中的 `bool_param` 互补，模板与内联禁止混用）。 |
 | `life_below_max` | 无 | 宿主单位存活且 `life < max_life`。 |
 | `life_ratio` | `op`、`value`（倍率 `[0, 1]`） | 将宿主当前生命比例 `trunc((life << 32) / max_life)` 与 `value` 按容差定点比较（`fpoint_*`）求值。 |
 | `in_state` | `machine: "movement"`、`state`（规范状态标识） | 只读查询宿主对应提供者机公开导出的状态谓词（例如潜地导出的 `"underground"`，仅覆盖活跃地下移动阶段）；模板编译期经 `bool_param` 常量折叠消除的死分支不参与宿主绑定，存活引用在宿主已知时严格校验并绑定为局部句柄。 |
 | `odd_tick` | 无 | 当前逻辑步号为奇数（`step % 2 == 1`）时求值为真。 |
 | `timer` | `slot: "primary" \| "delay"`（默认 `"primary"`）、`op`、`value`（秒）、`exact`（默认 `false`）、`after_step`（默认 `false`） | 读取指定计时器槽（`after_step: true` 时先预加一个逻辑步长 `LOGIC_DELTA_RAW`），按精确整数（`exact: true`）或容差定点（`exact: false`）与 `value` 比较。 |
-| `hit_context` | `main_skill`（默认 `true`）、`extra_skill`（默认 `true`）、`allow_secondary`（默认 `true`）、可选 `max_window`（秒，`> 0`）、可选 `max_distance`（米，`>= 0`） | 校验 `on_lethal_hit` / `on_hit_target_died` 命中上下文的技能槽位来源、是否允许二次溅射链式触发、滚动时间窗与边到边距离。 |
-| `slot_is` | `slot`（规范槽位标识） | 校验当前槽位生命周期钩子（`on_slot_*`）的来源槽位标识是否等于 `slot`。 |
+| `hit_context` | `main_skill`（默认 `true`）、`extra_skill`（默认 `true`；二者不可同时为 `false`）、`allow_secondary`（默认 `true`）、可选 `max_window`（秒，`> 0`）、可选 `max_distance`（米，`>= 0`） | 校验 `on_lethal_hit` / `on_hit_target_died` 命中上下文的技能槽位来源、是否允许二次溅射链式触发、滚动时间窗与边到边距离。 |
+| `slot_is` | `slot`（规范槽位标识） | 仅用于 8 个槽位生命周期钩子（`on_slot_*`），校验来源槽位标识是否等于 `slot`。 |
 | `slot_reloading` | 无 | 仅允许用于 `on_slot_pre_update`，当当前更新槽位正处于 `SkillState::Reloading` 时求值为真（配合 `not` 可检测装填中途被外部转阵营等状态重置打断并重启装填倒计时）。 |
 | `can_preempt` | 无 | 宿主单位当前未持有任何主槽抢占租约（`SkillManager::can_preempt`）。 |
 | `has_permanent_preemption` | 无 | 宿主单位当前已处于永久主槽抢占态（`SkillManager::has_permanent_preemption`）。 |
@@ -194,36 +195,36 @@
 | `kind` | 字段与约束 | 语义 |
 | --- | --- | --- |
 | `set_counter` | `value`（整数） | 将 `counter` 设为 `value`。 |
-| `set_counter_steps` | `duration`（秒，`> 0`） | 按内核步长换算 `seconds_q32_to_steps(duration)` 将 `counter` 设为精确倒计时步数（零 Q32 累加漂移）。 |
+| `set_counter_steps` | `duration`（秒，`>= 0`） | 按内核步长换算 `seconds_q32_to_steps(duration)` 将 `counter` 设为精确倒计时步数（零 Q32 累加漂移）。 |
 | `add_counter` | `by`（整数） | 按饱和加法执行 `counter += by`。 |
 | `set_counter_linear` | `base`（整数）、`step`（整数） | 按当前 `cycles` 计算 `counter = base + cycles * step`。 |
 | `add_cycles` | `by`（整数） | 按饱和加法执行 `cycles += by`。 |
-| `spawn_temporary_shield` | `radius`（米，`> 0`）、`energy`（正整数或 9 级 `integer_curve`） | 在宿主当前 `(x, z)` 位置生成一个与宿主解耦的单回合临时友方能量护盾（`source_kind = spawned_temporary`、`round_policy = destroy_at_round_end`，按单位等级取 `energy`）并排队写入 `shield_created` 事件。 |
+| `spawn_temporary_shield` | `radius`（米，量化后 `> 0`）、`energy`（正整数或非空正整数 `integer_curve`，各项 `1..=i32::MAX`） | 在宿主当前 `(x, z)` 位置生成一个与宿主解耦的单回合临时友方能量护盾（`source_kind = spawned_temporary`、`round_policy = destroy_at_round_end`，按单位等级取 `energy` 并钳制于末项）并排队写入 `shield_created` 事件。 |
 | `set_timer` | `slot: "primary" \| "delay"`（默认 `"primary"`）、`value`（秒） | 将指定计时器槽设为 `value`（Q32.32）。 |
 | `advance_timer` | `slot: "primary" \| "delay"`（默认 `"primary"`） | 将指定计时器槽递增一个逻辑步长 `LOGIC_DELTA_RAW`。 |
-| `heal_self` | `life_rate`（倍率，`[0, 1]`）、可选 `flat`（整数，`>= 0`），二者至少一项 `> 0`；可选 `ignore_disable`（默认 `false`） | 按 `trunc(max_life * life_rate) + flat`（`i128` 防溢出）回复宿主自身生命（上限至 `max_life`）；`ignore_disable: true` 时无视禁疗且不写入 `healing` 事件，否则未受禁疗且实际回复量 `> 0` 时写入 `healing` 事件。 |
-| `heal_area` | `range`（米，`> 0`）、`flat_heal`（非负整数或 `integer_curve`）、`max_life_rate`（倍率，`>= 0`）、`units_only`（当前阶段须为 `true`，`false` 编译期 fail-closed 拒绝）、`include_air`、`include_enemies`；仅允许在具备事件输出的迁移触发器中声明 | 按确定性目标搜索顺序遍历范围内合资格单位（边距离 `<= range`），跳过回复禁用目标，按 `trunc(max_life * max_life_rate) + flat_heal(level)` 治疗并写入 `healing` 事件。 |
+| `heal_self` | `life_rate`（倍率，`[0, 1]`）、可选 `flat`（整数，`0..=i32::MAX`），二者至少一项 `> 0`；可选 `ignore_disable`（默认 `false`）；仅允许在 `on_post_deployment_tick` / `on_late_healing_tick` / `on_lethal_hit` / `on_hit_target_died` / `on_preemptive_check` / `on_slot_cycle_completed` 或提供者机事件迁移中声明 | 按 `trunc(max_life * life_rate) + flat`（`i128` 防溢出）回复宿主自身生命（上限至 `max_life`）；`ignore_disable: true` 时无视禁疗且不写入 `healing` 事件，否则未受禁疗且实际回复量 `> 0` 时写入 `healing` 事件。 |
+| `heal_area` | `range`（米，量化后 `> 0`）、`flat_heal`（非负整数或非空 `integer_curve`，各项 `0..=i32::MAX`）、`max_life_rate`（倍率，`>= 0`；与 `flat_heal` 至少一项正）、`units_only`（须为 `true`，`false` 编译期 fail-closed 拒绝）、`include_air`、`include_enemies`；仅允许在 `on_post_deployment_tick` / `on_late_healing_tick` / `on_lethal_hit` / `on_hit_target_died` 或提供者机事件迁移中声明 | 按确定性目标搜索顺序遍历范围内合资格单位（边距离 `<= range`），跳过回复禁用目标，按 `trunc(max_life * max_life_rate) + flat_heal(level)` 治疗并写入 `healing` 事件。 |
 | `recycle_wreckage_heal` | 无；仅允许在 `on_hit_target_died` 迁移中声明 | 将死亡目标最大生命按所有同时满足触发条件的回收实例数均分（下限 `1`），回复宿主生命并将 `healing` 事件紧接该目标 `unit_died` 之后输出。 |
-| `detonate_target` | `damage_base`（正整数或 `integer_curve`，按攻击者等级查表并钳制于末项）、`range`（米，`> 0`）、`include_allies`、`scale_with_tower`；仅允许在 `on_lethal_hit` 迁移中声明 | 以被击杀目标坐标与所属空间域（`Domain(killed.domain)`）为中心，按 `damage_base(attacker_level)`（`scale_with_tower: true` 时仅叠加失塔减益攻击倍率修正，不叠加普通增伤）经统一伤害管线触发 `SecondarySplash` 范围爆炸。 |
-| `detonate_self` | `damage_basis: "attack" \| "max_life" \| "current_life"`、`multiplier`（倍率，`> 0`）、`radius`（米，`> 0`）、`include_allies`；仅允许在 `on_deferred_death` 迁移中声明 | 以死亡宿主自身坐标为中心、有效半径 `round(radius) + collision_radius`，按 `trunc(basis * multiplier)` 经统一伤害管线（`Provider::Other`、`Reach::Targets(owner.attack.targets)`、可命中建筑与护盾）触发范围爆炸，并将爆炸击杀结果归入延迟死亡结算。 |
-| `spawn_terrain` | `terrain: TerrainKind`（不含 `oil`，行为动作无点火时长配置，声明 `oil` 在编译期 fail-closed 拒绝）、`radius`（米，`> 0`）、`life_time`（秒，`> 0`）与 `rounds`（正整数）二选一、可选 `remote_damage_reduction`（负倍率）、可选 `buff: BuffSpec`；仅允许在提供者机事件 / `on_death` / `on_deferred_death` 迁移中声明 | 在宿主当前 `(x, z)` 位置生成一块圆形战场地形（登记于对应类型控制器并排队输出 `terrain_created` 事件）。 |
+| `detonate_target` | `damage_base`（正整数或非空正整数 `integer_curve`，各项 `1..=i32::MAX`，按攻击者等级查表并钳制于末项）、`range`（米，量化后 `> 0`）、`include_allies`、`scale_with_tower`；仅允许在 `on_lethal_hit` 迁移中声明 | 以被击杀目标坐标与所属空间域（`Domain(killed.domain)`）为中心，按 `damage_base(attacker_level)`（`scale_with_tower: true` 时仅叠加失塔减益攻击倍率修正，不叠加普通增伤）经统一伤害管线触发 `SecondarySplash` 范围爆炸。 |
+| `detonate_self` | `damage_basis: "attack" \| "max_life" \| "current_life"`、`multiplier`（倍率，量化后 `> 0`）、`radius`（米，量化后 `> 0`）、`include_allies`；仅允许在 `on_deferred_death` 迁移中声明 | 以死亡宿主自身坐标为中心、有效半径 `round(radius) + collision_radius`，按 `trunc(basis * multiplier)` 经统一伤害管线（`Provider::Other`、`Reach::Targets(owner.attack.targets)`、可命中建筑与护盾）触发范围爆炸，并将爆炸击杀结果归入延迟死亡结算。 |
+| `spawn_terrain` | `terrain: TerrainKind`（不含 `oil`，声明 `oil` 编译期 fail-closed 拒绝）、`radius`（米，量化后 `> 0`）、`life_time`（秒，量化后 `> 0`）与 `rounds`（**仅允许 `1`**，声明 `rounds != 1` 编译期 fail-closed 拒绝）严格二选一、可选 `remote_damage_reduction`（`[-1, 0]`，仅 `sandstorm` 允许非零）、可选 `buff: BuffSpec`（禁止 `stacking`、`on_death_summon` 与非零 `current_life_rate`）；仅允许在提供者机事件 / `on_death` / `on_deferred_death` 迁移中声明 | 在宿主当前 `(x, z)` 位置生成一块单回合圆形战场地形（登记于对应类型控制器并排队输出 `terrain_created` 事件）。 |
 | `clear_terrain` | `radius`（米，量化后 `> 0`）、`add_collision_radius`（布尔，是否累加宿主碰撞半径）、`kinds: TerrainKind[]`（非空）；仅允许在 `on_post_collision_tick` 迁移中声明 | 以宿主当前 `(x, z)` 为中心，按 5 米网格裁剪有效半径内属于 `kinds` 的地形。保留未清除的格子，全部清空时移除地形并排队输出 `terrain_removed`（`grid_depleted`）。 |
 | `collapse_team_if_last_anchor` | `reason: "dominion_core"`；仅允许在 `on_death` / `on_team_changed` 迁移中声明 | 反注册当前实例的 `team_anchor`；若该阵营已无任何剩余存活锚点，则按更新序令该阵营全部存活单位（含行进单位、无视个人护盾且不产生伤害事件）立即死亡并写入指定 `reason` 的 `unit_died` 事件。 |
 | `authorize_slot_start` | 无；仅允许在 `on_slot_start_check` 迁移中声明 | 向当前同步起手门禁返回允许（`true`）。 |
-| `try_preempt` | `slot`（规范槽位标识）、`mode: "transient" \| "permanent"`；仅允许在 `on_slot_leave_idle` / `on_preemptive_check` 迁移中声明 | 向宿主 `SkillManager` 申请指定槽位的主槽抢占租约；在 `on_slot_leave_idle` 中获得 `transient` 租约后同步刷新该槽位的锁定目标。 |
+| `try_preempt` | `slot`（规范槽位标识）、`mode: "transient" \| "permanent"`；仅允许在 `on_slot_leave_idle` / `on_slot_cycle_completed` / `on_preemptive_check` 迁移中声明 | 向宿主 `SkillManager` 申请指定槽位的主槽抢占租约；在 `on_slot_leave_idle` 中获得 `transient` 租约后同步刷新该槽位的锁定目标。 |
 | `release_preemption` | `slot`（规范槽位标识）；仅允许在 `on_slot_enter_idle` 迁移中声明 | 归还由 `slot` 持有的 `transient` 主槽抢占租约并解锁主技能。 |
-| `reset_slot` | `slot`（规范槽位标识）；仅允许在 `on_preemptive_check` / `on_slot_leave_idle` / `on_slot_enter_idle` 迁移中声明 | 对 `slot` 执行一次 `lock -> unlock` 重置，清空陈旧目标并重置搜索计时。 |
-| `set_motion_driver` | `slot`（规范槽位标识）；仅允许在 `on_preemptive_check` / `on_slot_leave_idle` / `on_slot_enter_idle` 迁移中声明 | 将宿主单位的运动驱动槽位（`motion_attacker`）切换至 `slot`。 |
-| `enter_motion_idle` | 无；仅允许在 `on_preemptive_check` / `on_slot_leave_idle` / `on_slot_enter_idle` 迁移中声明 | 将宿主单位运动状态切换为空闲并清空运动目标。 |
-| `apply_self_buff` | `buff: BuffSpec`；仅允许在 `on_preemptive_check` 或提供者机事件迁移中声明 | 向宿主单位施加一条内联静态 `BuffSpec` 自身 Buff（经统一 `BuffSpec` 校验与编译期量化，不引入额外硬编码公式）。 |
-| `machine_action` | `machine: "movement"`、`action`（规范动作标识）、可选 `params: Map<slug, scalar \| ParamRef>`；仅允许在同 `machine` 的提供者机事件迁移中声明 | 向宿主对应提供者机发出受控、有调用时机与参数类型约束的请求（例如潜地导出的 `scale_transition_time { rate }` 在 `emerge_start` 窗口内按 `1 + clamp(rate, -1, 0)` 缩放当次过渡与显形时长）；宿主已知时严格校验动作存在性、事件时机与参数签名。 |
+| `reset_slot` | `slot`（规范槽位标识）；仅允许在 `on_preemptive_check` / `on_slot_leave_idle` / `on_slot_enter_idle` / `on_slot_cycle_completed` / `on_timer_fired` / `on_fight_end` 迁移中声明 | 对 `slot` 执行一次 `lock -> unlock` 重置，清空陈旧目标并重置搜索计时。 |
+| `set_motion_driver` | `slot`（规范槽位标识）；允许钩子同 `reset_slot` | 将宿主单位的运动驱动槽位（`motion_attacker`）切换至 `slot`。 |
+| `enter_motion_idle` | 无；允许钩子同 `reset_slot` | 将宿主单位运动状态切换为空闲并清空运动目标。 |
+| `apply_self_buff` | `buff: BuffSpec`（禁止 `stacking`、`on_death_summon` 与非零 `current_life_rate`）；仅允许在 `on_preemptive_check` 或提供者机事件迁移中声明 | 向宿主单位施加一条内联静态 `BuffSpec` 自身 Buff（经统一 `BuffSpec` 校验与编译期量化，不引入额外硬编码公式）。 |
+| `machine_action` | `machine: "movement"`、`action`（规范动作标识）、可选 `params: Map<slug, scalar \| ParamRef>`（禁止 `integer_curve` 参数）；仅允许在同 `machine` 的提供者机事件迁移中声明 | 向宿主对应提供者机发出受控、有调用时机与参数类型约束的请求（例如潜地导出的 `scale_transition_time { rate }` 在 `emerge_start` 窗口内按 `1 + clamp(rate, -1, 0)` 缩放当次过渡与显形时长）；宿主已知时严格校验动作存在性、事件时机与参数签名。 |
 | `schedule_timer` | `delay`（秒，`>= 0`）、可选 `allow_dead`（默认 `false`） | 在全局确定性计时器队列中为当前实例排程单次 `on_timer_fired` 回调（自动替代同实例未到期旧计时器）。 |
 | `cancel_timers` | 无 | 取消当前实例的待触发定时回调。 |
-| `lock_slot` | `slot`（规范槽位标识） | 锁定指定技能槽位并清空其锁定目标与表演者。 |
-| `unlock_slot` | `slot`（规范槽位标识） | 解锁指定技能槽位至空闲并重置索敌计时（宿主已死亡或失活时静默跳过）。 |
-| `begin_slot_reload` | `slot`（规范槽位标识） | 将指定技能槽位切换至 `Reloading` 状态（保留锁定目标并在 MCFR 投影为装填态）。 |
-| `finish_slot_reload` | `slot`（规范槽位标识） | 将指定技能槽位从 `Reloading` 恢复至 `Idle` 以便继续攻击。 |
-| `set_body_enabled` | `enabled`（布尔） | 启用或禁用独立炮塔/车体旋转（禁用时先将主武器朝向对齐车体朝向）。 |
+| `lock_slot` | `slot`（规范槽位标识）；允许钩子同 `reset_slot` | 锁定指定技能槽位并清空其锁定目标与表演者。 |
+| `unlock_slot` | `slot`（规范槽位标识）；允许钩子同 `reset_slot` | 解锁指定技能槽位至空闲并重置索敌计时（宿主已死亡或失活时静默跳过）。 |
+| `begin_slot_reload` | `slot`（规范槽位标识）；仅允许在 `on_slot_pre_update` 迁移中声明 | 将指定技能槽位切换至 `Reloading` 状态（保留锁定目标并在 MCFR 投影为装填态）。 |
+| `finish_slot_reload` | `slot`（规范槽位标识）；仅允许在 `on_slot_pre_update` 迁移中声明 | 将指定技能槽位从 `Reloading` 恢复至 `Idle` 以便继续攻击。 |
+| `set_body_enabled` | `enabled`（布尔）；仅允许在 `on_preemptive_check` / `on_slot_cycle_completed` / `on_timer_fired` / `on_death` / `on_fight_end` 迁移中声明 | 启用或禁用独立炮塔/车体旋转（禁用时先将主武器朝向对齐车体朝向）。 |
 | `set_physical_domain` | `domain: "base" \| "opposite"` | 将宿主物理空间域与高度放置域切换至基础域或对立域。 |
 | `set_modifier_domain` | `domain: "base" \| "opposite"` | 将宿主域条件专精修正器域切换至基础域或对立域并刷新属性与攻速。 |
 | `clear_command` | 无 | 清除宿主当前激活的航点移动指令。 |
@@ -238,7 +239,7 @@
 
 - 模板文件名、参数名、状态标识均使用规范蛇形标识（`snake_case`）；
 - 所有十进制米、秒与倍率字段采用可读 JSON 十进制，编译期按 `trunc(v * 2^32)` 向零截断量化为 Q32.32，禁止写入原始 Q32 整数；
-- `emp_policy` 等于默认 `"suspend"`、`params` / `overlays` / `transitions` 为空、`guard` 等于 `always` 时省略；
+- `emp_policy` 等于默认 `"suspend"`、`start_phase` 等于默认 `"post_presearch"`、`params` / `overlays` / `transitions` 为空、`guard` 等于 `always` 时省略；
 - 跨单位复用的状态机应抽离至 `rules/behaviors/<template>.json`，静态 RVO 分组能力通过 `{"type": "deployment_trait", "trait": "rvo_team_group"}` 与动态半径切换状态机正交组合；
 - **原语扩展护栏**：
   - 禁止新增零参数单机制隐式动作——动作的数值、范围、目标或结算模式必须在 JSON 声明中显式参数化，不得将单一机制的私有公式隐匿于运行时上下文；
@@ -249,7 +250,7 @@
 
 ## 排除字段
 
-- **旧版 `behaviors_v2` 能力与单位内联 `behaviors[]`**：禁止在 `pack.json` 中声明 `"behaviors_v2"` 能力，禁止在 `rules/entities/units/<unit>.json` 顶层声明 `behaviors` 字段，禁止旧版 `{"machine": ...}` 模板格式；
+- **旧版 `behaviors_v2` 能力、已移除动作键与单位内联 `behaviors[]`**：禁止在 `pack.json` 中声明 `"behaviors_v2"` 能力，禁止在 `rules/entities/units/<unit>.json` 顶层声明 `behaviors` 字段，禁止旧版 `{"machine": ...}` 模板格式与已更名的 `detonate_target.scale_with_modifiers`（已替换为 `scale_with_tower`）；
 - **非封闭脚本与字符串反射路径**：禁止任意脚本语言、自由变量表及 `var:*` / `param:*` / `tech:*` / `source:*` / `q32:*` 反射表达式；
 - **单场战斗运行时快照**：模板与效果仅表达静态规则，不承载单局临时计数器或实体数字 ID。
 

@@ -14,7 +14,7 @@ format = "0.30.0"
 hash_profile = "30"
 ```
 
-录制中的实体类型与语义字段对齐运行时加载的 [`ModPack`](../modpack/pack.md)（`packs/<id>/data/`）。任意遵循本格式契约与哈希剖面的生产者均可产出等价录制。
+录制中的实体类型与语义字段对齐运行时加载的 [`ModPack`](../modpack/pack.md)（`rules/` 及可选 `compat/native_ids.json`）。任意遵循本格式契约与哈希剖面的生产者均可产出等价录制。
 
 与兄弟规范的分工：
 
@@ -287,7 +287,7 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
 }
 ```
 
-> 所有 `*_type_id` 均为当前加载 [`ModPack`](../modpack/pack.md)（`packs/<id>/data/`）中的整数实体类型 ID，不另建私有类型编号空间。
+> 所有 `*_type_id` 均为当前加载 [`ModPack`](../modpack/pack.md)（`rules/` 及可选 `compat/native_ids.json`）中的整数实体类型 ID，不另建私有类型编号空间。
 
 ### 各节结构与不变式
 
@@ -332,7 +332,7 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
    - 字段：`{ origin: TerrainOrigin, team_id: u32 | null, terrain_id: u64, terrain_type: TerrainType }`（`terrain_type` 使用枚举名字符串，如 `"fire"`、`"oil"`、`"acid"`）。
    - `origin` 按 `kind` 区分四种形态：
      - `{ kind: "battle_skill", skill_id: u64, sub_index: u32 }`（本回合地形战场技能生成的地块，`sub_index` 为 `0`-based 子效果下标）；
-     - `{ kind: "standing_oil", layout_ordinal: u32, sub_index: u32 }`（跨回合滞留油田地块，`layout_ordinal` 指向 `layout.json` 对应阵营 `battle_skills` 下标，`sub_index ∈ 0..=6`）；
+     - `{ kind: "standing_oil", layout_ordinal: u32, sub_index: u32 }`（跨回合滞留油田地块，`layout_ordinal` 指向 `layout.json` 对应阵营 `battle_skills` 下标，`sub_index ∈ 0..count`，标准 1v1 `sticky_oil_bomb` 为 `0..=6`）；
      - `{ kind: "unit", owner: ObjectRef }`（由单位技能或死亡效果直接留下的地形，如火焰、酸液、沙雾 `fog_sand`）；
      - `{ ignited_by: ObjectRef, kind: "ignited_oil", oil_origin: OilOrigin }`（由油田被引燃转换而成的火焰地形，同时保留引燃者 `ignited_by` 与原油田来源 `oil_origin`：`ignited_by` 合法类型为 `unit`（单位火伤引燃）、`battle_skill`（战场技能引燃）或 `terrain`（相邻火焰地形连锁引燃，直接引用触发连锁引燃的相邻火焰 `terrain(terrain_id)`）；`OilOrigin` 为单位额外武器铺油的 `{ kind: "unit", owner: ObjectRef }`、本回合释放的 `{ kind: "battle_skill", skill_id: u64, sub_index: u32 }` 或 `{ kind: "standing_oil", layout_ordinal: u32, sub_index: u32, team_id: u32 }`）。嵌套的 `team_id` 为原油田的部署阵营，与 `layout_ordinal`、`sub_index` 一起定位原油田。外层 `team_id` 为火焰所属阵营，两者可不同。未引燃的滞留油田直接使用外层阵营。
 

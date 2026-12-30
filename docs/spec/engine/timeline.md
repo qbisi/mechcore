@@ -131,7 +131,7 @@
 | `air` | `bool` | 是 | 开局初始是否为空中单位（战斗中受域切换影响由 `UnitSpan.domain` 记录） |
 | `radius` | `i64` | 是 | 碰撞半径（`cm`） |
 | `max_life` | `i32` | 是 | 全场最大观测生命上限（同帧生灭无快照单位取 `identities.units[].initial_max_life`） |
-| `skills` | `SkillSlotMeta[]` | 是 | 按 `slot` 升序排列的权威技能槽位语义映射表（直投自 `TickAnnotations.unit_skills` + 静态 `UnitSpec.skill_slots`） |
+| `skills` | `SkillSlotMeta[]` | 是 | 按 `slot` 升序排列的权威技能槽位语义映射表（直投自 `TickAnnotations.unit_skills` + 由扁平 `main_weapon` / `technologies.<id>.weapon` 或显式 `skill_slots` 编译展开后的静态 `UnitSpec.skill_slots`） |
 | `spans` | `UnitSpan[]` | 是 | 按 `from` 升序排列且互不重叠的连续存活生命段（常规单位 1 段，复活后多段，同帧生灭单位为空数组 `[]`） |
 | `teams` | `TeamSpan[]` | 是 | 存活期间的实时阵营归属分段 `{ from, to, team }`（被策反或反策反时切段） |
 | `attack_cycles` | `AttackCycle[]` | 否 | 全部技能槽位的攻击周期列表；空时省略 |
@@ -172,7 +172,7 @@
 
 ### 技能槽位元数据与动作周期（`SkillSlotMeta`、`AttackCycle`、`SkillStateSpan`）
 
-`Unit.skills[]` 由模拟器的 `UnitSkillBinding` 权威槽位列表叠加目录静态 `UnitSpec.skill_slots` 构成：
+`Unit.skills[]` 由模拟器的 `UnitSkillBinding` 权威槽位列表叠加编译展开后的目录静态 `UnitSpec.skill_slots`（来源于单位 `main_weapon`、`technologies.<id>.weapon` 及可选显式 `skill_slots`）构成：
 
 ```text
 SkillSlotMeta = {

@@ -7,7 +7,7 @@
 - `mechcore rpc` 命令行入口与并发工作池；
 - 基于标准输入输出（stdio）JSON Lines 的双向 JSON-RPC 2.0 帧协议、流水线并发与批量请求规则；
 - 不可变上下文 `context` 的三种形态（`state`、`ref`、`layout`）及单版本构建校验语义；
-- 无状态引擎方法（`initialize`、`catalog`、`assets`、`convert`、`act`、`simulate`、`timeline`）与单请求取消通知（`$/cancel`）；
+- 无状态引擎方法（`initialize`、`rules`、`assets`、`convert`、`act`、`simulate`、`timeline`）与单请求取消通知（`$/cancel`）；
 - 有限战斗模拟的停止谓词 `until` 与采集投影 `collect`；
 - JSON-RPC 错误码与 `mechcore.error` 的统一映射。
 
@@ -21,8 +21,7 @@
 明确不在本契约范围内的内容：
 
 - **无对局会话与无回合提交**：`mechcore rpc` 不持有正在进行的对局草稿，不提供提交回合动作或推进对局文件的接口，也不会写入任何对局文件或 MCFR 录制文件；
-- **战前初始化预览合并于模拟接口**：开战边界的单位初始化属性与首轮索敌/攻击关系预览通过 `simulate` 搭配 `until: {"tick": 0}` 与 `collect` 中的 `"preview"` 预设请求获取，不另设独立预览方法；
-- **无候选动作枚举或跨回合推进方法**：`catalog` 导出当前加载 [`ModPack`](../modpack/pack.md) 的无损静态目录（由 `packs/<id>/data/` 装配而成的 `BuildCatalog` 同构，不含 `mechcore` 修订号 `rev`/`version`）；候选动作与依存费用枚举（`candidates`）及跨回合开局推进（`advance`）属于本契约待决项（见[待决问题](#待决问题)）。
+- **无候选动作枚举或跨回合推进方法**：`rules` 导出当前加载 [`ModPack` v2](../modpack/pack.md) 合并后的静态规则树 JSON（`PackRules` v2，含 `schema_version: 2` 与 `build`，不含 `mechcore` 修订号 `rev`/`version`）；候选动作与依存费用枚举（`candidates`）及跨回合开局推进（`advance`）属于本契约待决项（见[待决问题](#待决问题)）。
 
 ---
 
@@ -60,7 +59,7 @@ mechcore --profile <target> rpc [--parallel <N>]
   - 批量中的单条解析失败或规则拒绝仅向该条目对应的 `id` 返回错误响应，不影响同批其余兄弟请求独立执行。
 - **计算线程池与非阻塞调度**：
   - `convert`、`act`、`simulate` 与 `timeline` 共享上限为 `--parallel`（或宿主下发的 `limits.parallel`）的阻塞计算槽位；超出上限的请求在服务端进入 FIFO 队列等待槽位释放；
-  - `initialize`、`catalog`、`assets`、`$/cancel` 与协议校验在主异步事件循环中即时处理，不占用计算槽位；
+  - `initialize`、`rules`、`assets`、`$/cancel` 与协议校验在主异步事件循环中即时处理，不占用计算槽位；
   - 当正在执行 `simulate` 或 `timeline` 的工作线程因 `$/cancel` 或宿主超时被标记取消时，线程在下一逻辑帧边界协作式退出并返回取消错误，释放计算槽位。
 
 ---
@@ -85,7 +84,7 @@ mechcore --profile <target> rpc [--parallel <N>]
 
 ### `initialize`（请求）
 
-建立协议握手并交换服务端版本与能力。独立 `mechcore rpc` 模式下可由客户端主动发起（在无状态模式下允许省略握手直接调用 `catalog`/`assets`/`convert`/`act`/`simulate`/`timeline`）；在 `solve` 与 `arena` 宿主模式下由宿主主动向 Bot 发起（详见 [solve.md](solve.md#会话握手initialize)）。
+建立协议握手并交换服务端版本与能力。独立 `mechcore rpc` 模式下可由客户端主动发起（在无状态模式下允许省略握手直接调用 `rules`/`assets`/`convert`/`act`/`simulate`/`timeline`）；在 `solve` 与 `arena` 宿主模式下由宿主主动向 Bot 发起（详见 [solve.md](solve.md#会话握手initialize)）。
 
 - **Params**（独立模式，可选对象）：
   ```json
@@ -100,31 +99,32 @@ mechcore --profile <target> rpc [--parallel <N>]
     "pack": {
       "id": "<pack.id>",
       "version": "<pack.version>",
-      "compat_build": "<pack.compat_build>",
+      "schema_version": 2,
       "fingerprint": "<blake3-hex>"
     },
     "parallel": 8,
     "capabilities": {
-      "methods": ["catalog", "assets", "convert", "act", "simulate", "timeline"],
+      "methods": ["rules", "assets", "convert", "act", "simulate", "timeline"],
       "has_assets": false
     }
   }
   ```
-  其中 `"assets"` 仅在独立 `mechcore rpc` 服务端开放，`"timeline"` 仅在独立 `mechcore rpc` 服务端启用 `timeline` Cargo feature（默认开启）时声明，`has_assets` 指示当前加载数据包/叠层是否声明了 `assets_manifest`；`solve`/`arena` 宿主对 Bot 会话仍仅开放 `["catalog", "convert", "act", "simulate"]`。
+  其中 `pack` 固定且仅包含 4 个身份键（`id`、`version`、`schema_version`、`fingerprint`，不重复携带 `compat_build`、`behavior_machines` 或本地路径；独立 `rpc` 响应与 `solve`/`arena` 反向握手参数共享完全一致的 `protocol`、`version`、`game_build` 与 `pack` 四键结构）。`"assets"` 仅在独立 `mechcore rpc` 服务端开放，`"timeline"` 仅在独立 `mechcore rpc` 服务端启用 `timeline` Cargo feature（默认开启）时声明，`has_assets` 指示当前加载数据包/叠层是否声明了 `assets_manifest`；`solve`/`arena` 宿主对 Bot 会话仍仅开放 `["rules", "convert", "act", "simulate"]`。
 
-### `catalog`（请求）
+### `rules`（请求）
 
-无状态、纯静态地导出当前加载 [`ModPack`](../modpack/pack.md) 的**无损完整静态目录**（由 `packs/<id>/data/` 及叠层装配而成的 `BuildCatalog`），与 `expanded` 形态的 `state`（见 [state.md](../document/state.md)）联立构成战斗模拟与完整决策 MDP 所需的全部静态知识。服务端在主事件循环中即时响应，不读写本地磁盘文件，不占用 `--parallel` 计算槽位。
+无状态、纯静态地导出当前加载 [`ModPack` v2](../modpack/pack.md) 及其叠层合并后的完整规则树 JSON（`PackRules` v2），与 `expanded` 形态的 `state`（见 [state.md](../document/state.md)）联立构成战斗模拟与完整决策 MDP 所需的全部静态规则知识。服务端在主事件循环中即时响应，不读写本地磁盘文件，不占用 `--parallel` 计算槽位。
 
 - **Params**（可选）：省略、`null`、空对象 `{}` 或 `{"build"?: "<build>"}`。
-  - `build`（可选字符串）：若提供则必须等于当前加载规则包的 `compat_build`（缺省为 `pack_version`）；省略或为 `null` 时等价于当前加载规则包的兼容构建版本。传入未知键、非对象或非字符串 `build` 按 `-32602`（`usage`）拒绝；传入不匹配或空字符串按 `-32001`（`refused`）拒绝。
-- **设计边界与编码约定**：
-  - **版本标识与去修订号**：顶层包含 `schema_version`（当前为 `1`）与 `build`（规则包兼容构建标识 `compat_build` / `pack_version`），**不携带 `mechcore` 自身的 git `rev`/`version`**（引擎版本通过 `initialize` 响应获取）；目录内容完全由当前加载规则包与叠层数据决定；
-  - **实体内联与无损存储**：各具名实体映射均以规范蛇形名称（字典序）作为 JSON 对象键，并在实体对象内直接内联原生 `id`、官方中英本地化 `localization`、部署几何（`footprint`/`deployment`）、经济属性（`price`/`card`/`economy`/`supply`）及无损战斗效果参数（原生 `Q32.32` 定点数保留精确 `i64` 原值，单位/塔标量保留提取表原值）；
-  - **顶层段结构**：响应对象包含 `schema_version`、`build`、`constants`（逻辑帧率 `tick_rate`、最大帧数 `max_fight_ticks`、超距部署、核伤系数、地面火、经验与经济常量）、`bindings`（语义 ID 绑定表）、`units`（全部可部署与衍生单位）、`extra_reactor_scores`、`tower`（占地、固定双塔坐标、4 塔基础属性、摧毁 debuff 与强化表）、`maps`（1v1 地图映射、领地布局、中立水晶与地图名本地化）、`constructions`（可部署建筑及其炮台武器）、`extra_constructions`、`contraptions`（按 `category` 标记的 `shield`/`missile`/`interceptor`）、`commander_skills`（指挥官技能，按 `effect.category` 标记，战场技能附带 `deployment` 几何规则）、`technologies`（按 `<unit_name>.<tech_name>` 二级索引的单位科技）、`equipments`（装备）、`officers`（军官）、`supply_reinforcement_officers`、`blueprints`（蓝图及其连锁后继与战斗效果）、`energy_tower_skills`（能量塔技能）、`advance_teams`（开局先遣队）、`unit_reinforcements`（单位增援卡，含标记 `retired: true` 的退役兼容卡）、`opening`（开局初始化表）与 `reinforcements`（当前 1v1 增援发牌预测表）。
+  - `build`（可选字符串）：若提供则必须等于当前加载规则包的 `compat_build`（缺省为 `pack.version`）；省略或为 `null` 时等价于当前加载规则包的兼容构建版本。传入未知键、非对象或非字符串 `build` 按 `-32602`（`usage`）拒绝；传入不匹配或空字符串按 `-32001`（`refused`）拒绝。
+- **设计边界与顶层结构**：
+  - **版本标识与去修订号**：顶层包含 `schema_version`（固定为 `2`）与 `build`（规则包兼容构建标识 `compat_build` / `pack.version`），**不携带 `mechcore` 自身的 git `rev`/`version`**（引擎版本通过 `initialize` 响应获取）；规则内容完全由当前加载的基础包与叠层序列决定；
+  - **零数字 ID、零展示文案、全可读十进制**：所有实体与跨表引用均使用规范蛇形 `slug`，时间/空间/倍率均为可读 JSON 十进制数（不再包含旧版原生数字 `id`、原始 Q32.32 整数或 `localization` 文案；多语言展示名与视觉资产统一通过 [`assets`](#assets请求) 方法读取）；
+  - **顶层段结构**：完整对应 [`PackRules`](../modpack/pack.md) 规范，包含 `schema_version`、`build`、`world`、`units`（含扁平化 `main_weapon`、`skill_slots` 与 `technologies`）、`structures`（`tower` 与 `fortification`）、`contraptions`、`equipments`、`specialists`、`powers`、`facility_actions`、`facility_upgrades`、`behaviors`（可选编译期行为模板）、`maps` 与 `modes`（`economy`、`opening`、`reinforcements`）。各段字段形态与约束见 [`pack.md`](../modpack/pack.md)、[`unit.md`](../modpack/unit.md)、[`skills.md`](../modpack/skills.md) 与 [`fsm.md`](../modpack/fsm.md)。
 - **拒绝与错误**：
   - 重复复用的在途请求 `id`，或 `params` 携带未知字段/非对象/`build` 类型非字符串：返回 `-32602`（`usage`）；
-  - 请求与当前加载规则包不一致的构建号或空字符串 `build`：返回 `-32001`（`refused`）。
+  - 请求与当前加载规则包不一致的构建号或空字符串 `build`：返回 `-32001`（`refused`）；
+  - 调用已移除的旧方法名 `"catalog"`：返回 `-32601`（`usage`，Method not found）。
 
 ### `assets`（请求）
 
@@ -162,7 +162,7 @@ mechcore --profile <target> rpc [--parallel <N>]
   - `apply_actions`（可选布尔值，默认 `false`）：仅当 `input` 为 `kind: match` 且 `to: "state"` 时合法（其他组合按 `-32602` `usage` 拒绝）。`false` 导出所选回合的**开局态**；`true` 将所选回合已记录的 `action` 序列应用于该回合开局态，导出**部署终态**（若所选回合尚无 `action` 段或决策不合法按 `refused` 拒绝）；
   - `expanded`（可选布尔值，默认 `true`）：适用于所有 `to` 目标（`"state"`、`"layout"`、`"fight"` 与 `"match"`）。
     - `to: "state"`：`true` 输出展开 `tech_loadout`、完整 `reinforce_pool` 并为可展开的 `battle_skills` 附带 `sub_effects`（见 [state.md](../document/state.md#4-展开态战场技能与-sub_effects-字段)）；`false` 输出规范紧凑形态（省略 `sub_effects`）；
-    - `to: "layout"`：`true` 为可展开的 `battle_skills` 与站位 `sticky_oil_bomb` 附带 `sub_effects`；`false` 省略 `sub_effects`；
+    - `to: "layout"`：`true` 为可展开的随机圆 `battle_skills` 附带 `sub_effects`（见 [layout.md](../document/layout.md#展开形态mechcore-format---expanded-与-convert---to-layout---expanded)）；`false` 省略 `sub_effects`；
     - `to: "fight"`：`true` 输出展开战前 `battle_skills`/`sub_effects` 与完整展开 `outcome`；`false` 裁剪 `sub_effects` 与展开战损统计，输出紧凑形态；
     - `to: "match"`：控制输出的 `opening_state` 与每个 `rounds[].state` 独立状态对象的展开/紧凑形态（规则同 `to: "state"`）。
 - **转换与展开规则**：
@@ -258,7 +258,7 @@ mechcore --profile <target> rpc [--parallel <N>]
 - **执行与投影语义**：
   - 若上下文为 `round: 0`，或双边合法动作中任一方包含 `concede`：不启动战斗模拟，直接返回 `{"tick": 0, "stop": "no_fight", "settled": false, "collect": {}}`；
   - 若上下文可推进战斗：先应用双边 `actions` 并通过 `project(state)` 投影为规范战斗布局，再由模拟器执行至 `until` 条件满足或战斗结算；若投影触及 [layout.md](../document/layout.md#表达边界与未覆盖范围) 定义的 4 类顺序敏感初始化边界，结果额外包含 `warnings` 字符串数组；
-  - 当 `until` 为 `{"tick": 0}` 且 `collect` 仅请求 `"preview"` 预设时，只执行战前准备并导出开战边界预览，不推进逻辑战斗帧。
+  - 当 `until` 为 `{"tick": 0}` 时，在战前初始化完成边界（`S(0)`）停止并输出常规采集器（如 `"opening_deaths"`、`{"at_stop": ...}`、事件/聚合投影）；不进入第 `1` 帧战斗步进。
 - **Result**：
   ```json
   {
@@ -277,7 +277,7 @@ mechcore --profile <target> rpc [--parallel <N>]
   - `collect`：按请求键名返回对应采集值；提前停止时仅结算可用的字段（如 `"outcome"`、`"core_damage"`）不会出现在 `collect` 中；
   - `warnings`（可选字符串数组）：存在顺序敏感投影告警时写出，无告警时省略。
 - **拒绝与错误**：
-  - `until` / `collect` 结构非法、`nth: 0`、对 `at_stop` 使用 `group_by: "object"` 或 `seed: 0`：返回 `-32602`（`usage`）；
+  - `until` / `collect` 结构非法（含传入未知或已移除预设如 `"preview"`）、`nth: 0`、对 `at_stop` 使用 `group_by: "object"` 或 `seed: 0`：返回 `-32602`（`usage`）；
   - `actions` 校验失败、投影布局编译校验失败或缺少可用 `seed`：返回 `-32001`（`refused`）；
   - 模拟器遇到未建模的战斗机制：返回 `-32001`（`refused`），`data.sites` 列出拒绝源码位置，`data.details` 为 `{"status": "unresolved"}`；
   - 请求被 `$/cancel` 或宿主超时取消：返回 `-32800`（`refused`）。
@@ -309,7 +309,6 @@ mechcore --profile <target> rpc [--parallel <N>]
 - **内置预设**：
   - `"outcome"`：仅在 `settled: true` 时产出，返回与 `convert --to fight --expanded` 一致的[展开战果](../document/fight.md#展开战果expanded) `{"blue": ..., "red": ...}`（含双方 `core_damage` / `score` / `dynamic_score` / `turned_score`、全量 `units` / `summons` / `towers` / `constructions` 与稠密 `shields` / `interceptors` / `missiles` / `oils` 统计明细，不含重复布局输入）；
   - `"core_damage"`：仅在 `settled: true` 时产出，返回 `{"blue": <i64>, "red": <i64>}`；
-  - `"preview"`：在战前初始化完成边界（`tick: 0`）采集完整部署预览（含单位经军官/科技/装备修正后的成员属性、预搜索锁定关系 `locks`/`locked_by` 与护盾/城墙重定向后的攻击关系 `attacks`/`attacked_by`，详见[部署预览预设](#部署预览预设preview)）；
   - `"opening_deaths"`：返回开局每支编队成员对象及其观测到的首次阵亡帧号列表 `[{"object": <ObjectRef>, "first_death_tick": <u32 | null>}, ...]`。
 - **事件行投影**：`{"from": "events", "where"?: <Filter>, "select": [<Field>, ...]}`。
   - 按 MCFR 事件顺序返回匹配事件列表，可选列包括 `tick`、`ordinal`（该帧内包含被过滤事件在内的 0-based 全局序号）、`type`、`object`（事件主体引用）、`side`、`formation`、`position`（原始定点坐标 `{x, y, z}`）、`source`、`target`、`last_hit`（同帧内在此之前针对该主体的最近一次伤害事件 `{"source": ..., "amount": ...}`）；缺失字段取 `null`。
@@ -320,22 +319,9 @@ mechcore --profile <target> rpc [--parallel <N>]
 **请求示例**：
 
 ```json
-{"jsonrpc":"2.0","id":10,"method":"simulate","params":{"context":{"state":{"kind":"state","round":1,"seed":7,"blue":{"reactor_core":4500,"supply":200,"next_index":{"unit":1,"contraption":0},"units":[{"name":"marksman","index":0,"value":100,"position":{"x":0,"y":-50}}]},"red":{"reactor_core":4500,"supply":200,"next_index":{"unit":1,"contraption":0},"units":[{"name":"arclight","index":0,"value":100,"position":{"x":0,"y":-100}}]}}},"until":{"tick":0},"collect":{"board":"preview"}}}
+{"jsonrpc":"2.0","id":10,"method":"simulate","params":{"context":{"state":{"kind":"state","round":1,"seed":7,"blue":{"reactor_core":4500,"supply":200,"next_index":{"unit":1,"contraption":0},"units":[{"name":"marksman","index":0,"value":100,"position":{"x":0,"y":-50}}]},"red":{"reactor_core":4500,"supply":200,"next_index":{"unit":1,"contraption":0},"units":[{"name":"arclight","index":0,"value":100,"position":{"x":0,"y":-100}}]}}},"until":{"tick":0},"collect":{"alive":{"at_stop":"alive_members","group_by":"side"},"opening":"opening_deaths"}}}
 {"jsonrpc":"2.0","id":11,"method":"simulate","params":{"context":{"ref":"arena:r1"},"actions":{"blue":[{"type":"buy_unit","name":"crawler"}]},"until":"fight_end","collect":{"deaths":{"from":"events","where":{"type":{"in":["unit_died","building_destroyed"]}},"select":["tick","ordinal","type","object","side","formation","position","last_hit"]},"alive":{"at_stop":"alive_members","group_by":"side"},"outcome":"outcome"}}}
 ```
-
-#### 部署预览预设（`preview`）
-
-`"preview"` 预设在战前初始化边界采集当前已部署盘面的静态特征与首轮关系预测，不推进逻辑战斗帧。当 `until` 为 `{"tick": 0}` 时允许空部署阵营；若同时 `collect` 仅请求 `"preview"` 预设，则不进入帧步进循环并直接返回 `tick: 0` 结果。
-
-- **顶层字段**：包含 `seed`（`i32`）、`seed_source`（`"layout"`）、`boundary`（`"fight_start_presearch"`）、`tick`（`0`）与按 `id` 字典序排列的 `objects` 数组。
-- **坐标与量纲**：`position` 为各自所属阵营的本方坐标系米制 `{x, y, height}`（`x` 横向、`y` 朝向敌方、`height` 离地高度）；距离、速度与时间间隔均由底层 `Q32.32` 定点数转为浮点米、米/秒与秒。
-- **`objects` 项字段**：每项固定包含 `id`、`kind`（`"formation"` | `"construction"` | `"contraption"` | `"building"` | `"shield"`）、`side`（`"blue"` | `"red"` | `"neutral"`）、`index`（部署索引或 `null`）、`name`、`lock_basis`、`members`、`locks`、`locked_by`、`attacks` 与 `attacked_by`：
-  - 编队 `id` 为 `"blue/unit/<index>"` / `"red/unit/<index>"`，建筑为 `"<side>/construction/<index>"`（同一输入索引的原生建筑块归并于同一对象）或场地固有建筑 `"<side>/building/<name>"`，装置为 `"<side>/contraption/<index>"`，有部署索引的护盾为 `"<side>/contraption/<index>"`，无部署索引的运行时护盾为 `"shield/<shield_id>"`；
-  - `members` 保留逐机甲或逐实体初始化属性（不假设同一编队内成员属性相同；不适用属性为 `null`）：编队成员含 `unit_id`、`position`、`level`、`domain`、`travelling`、`life`、`personal_shield`、`move_speed`、`collision_radius`、`attack_damage_ground`、`attack_damage_air`、`attack_range_ground`、`attack_range_air`、`damage_reduction_per_hit`、`targetable`、`visibility` 与 `skills`（`slot`、`enabled`、`attack_damage`、`attack_range`、`splash_radius`、`attack_interval`、`min_range`、`targets: {ground, air}`），伤害为减伤前有效值，不预演算条件叠层、激光递增或战中增益；建筑与拦截装置含 `building_id`、`position`、`life`、`targetable`、`attack_damage`、`attack_range`、`min_range`、`attack_interval`、`interception`（仅 `interceptor` 为 `{attack, min_range, max_range}`）；导弹含 `position`、`trigger_range`、`attack_damage`、`splash_radius`；护盾含 `shield_id`、`position`、`energy`、`radius`、`active`、`source_kind`；
-  - `lock_basis` 标明初始位置关系来源：`deployment_presearch`（编队主技能开战预搜索锁定）、`initial_search_forecast`（可索敌建筑在冻结初位下的首次索敌预测）、`initial_trigger_forecast`（导弹在冻结初位下的最近触发目标查询，不实际引爆）、`none`（拦截装置、被动护盾与非索敌建筑）；
-  - `locks` 与 `locked_by` 条目为 `{object, in_range, out_of_range}`，汇总成员级主技能锁定或触发关系计数并在目标侧保持等量反向条目；`travelling` 单位尚未落地，不产生有效锁定边；拦截装置仅在战斗中拦截弹道，初始 `locks` 为空；被动护盾不产生出向锁定；
-  - `attacks` 与 `attacked_by` 条目为 `{object, via_lock, redirected_by, in_range, out_of_range}`，基于冻结开战位置和现有护盾/城墙拦截检查预测主技能实际攻击目标（`redirected_by` 为 `"wall"`、`"shield"` 或 `null`，`via_lock` 保持原始预搜索锁定目标）并在目标侧保留等量反向条目。该预测不推进技能状态机、不发射弹道、不预测护盾/城墙击毁，也不预测副武器或后续转火；导弹触发关系仅体现于 `locks`，被动护盾与拦截装置无 `attacks`。
 
 ### `timeline`（请求）
 
@@ -369,7 +355,7 @@ mechcore --profile <target> rpc [--parallel <N>]
     }
   }
   ```
-  - `pack_fingerprint`：当前加载规则包（不含纯资产叠层）的 64 位小写十六进制 `blake3` 指纹，供消费端校验与 `catalog`/视觉资产缓存的一致性；
+  - `pack_fingerprint`：当前加载规则包（不含纯资产叠层）的 64 位小写十六进制 `blake3` 指纹，供消费端校验与 `rules`/视觉资产缓存的一致性；
   - `round`：本回合号；
   - `view`：实际应用的事件视图（`"playback"` 或 `"full"`）；
   - `seed` / `seed_source`（可选）：实际采用的随机种子及其来源（`"state"`、`"layout"`、`"external"`、`"generated"` 等）；
@@ -430,4 +416,4 @@ mechcore --profile <target> rpc [--parallel <N>]
 1. **候选动作枚举与跨回合推进方法**：是否在 `mechcore rpc` 中增设无状态的合法动作及依存费用枚举（`candidates`）和跨回合开局转移函数（`advance`）。
 2. **`convert` 扩展目标**：`convert` 未来是否增设 `"problem"`（一次导出 `state` 与 `history`）目标。
 3. **独立服务端的只读快照缓存（`context/pin` 与 `context/unpin`）**：当独立调用方在同一局面上发起数百次反事实推演时，是否提供显式内容寻址句柄注册接口以省去重复解析开销。
-4. **`simulate` 编队标识对齐**：`simulate` 中的 `group_by: "formation"` 与 `opening_deaths` 是否应统一或并行提供与 `preview` 一致的布局编队标识（如 `"blue/unit/<index>"`），避免消费方在 MCFR 内部编号与部署索引之间二次映射。
+4. **`simulate` 编队标识对齐**：`simulate` 中的 `group_by: "formation"` 与 `opening_deaths` 是否应统一或并行提供布局编队标识（如 `"blue/unit/<index>"`），避免消费方在 MCFR 内部编号与部署索引之间二次映射。
