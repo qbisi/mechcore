@@ -30,3 +30,6 @@ jobs:
       # Core crates, Nix builds, and core specs must stay clean of commercial leaks.
       - run: python3 scripts/check/check-core-clean.py --strict
       - run: python3 -m unittest scripts/check/test_check_core_clean.py
+      # Rust test governance: zero retired/unscoped disk pack reads and anti-bloat ratchets.
+      - run: python3 scripts/check/check-test-hygiene.py
+      - run: python3 -m unittest scripts/check/test_check_test_hygiene.py

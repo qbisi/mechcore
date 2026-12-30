@@ -1090,7 +1090,7 @@ mod tests {
     #[test]
     fn read_installed_entry_rejects_uncompilable_manual_base_pack() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let bad_pack = tmp.path().join("packs/reference/1.0.0");
+        let bad_pack = tmp.path().join("packs/sandbox/1.0.0");
         mechcore_modpack::testing::write_sandbox_dir(&bad_pack).expect("write sandbox pack");
         fs::create_dir_all(bad_pack.join("compat")).expect("mkdir compat");
         fs::write(
