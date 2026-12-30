@@ -431,3 +431,87 @@ fn historical_pose_defaults_each_component_independently() {
         Some((-40, 100, 180_000, true))
     );
 }
+
+#[test]
+fn burning_extra_weapons_auto_derive_and_stack_without_double_counting() {
+    const Q32: i64 = 1_i64 << 32;
+    let mut draft = PackDraft::sandbox();
+    draft
+        .rules_mut(|rules| {
+            let g = rules.units.get_mut("guardian").unwrap();
+            for (slot, order, terrain_json) in [
+                (
+                    "fire_bomb",
+                    1,
+                    r#"{"type":"spawn_terrain","kind":"fire","radius":18,"life_time":12}"#,
+                ),
+                (
+                    "oil_bomb",
+                    2,
+                    r#"{"type":"spawn_terrain","kind":"oil","radius":18,"fire_life_time":12,"rounds":1,"buff":{"slug":"oil_slow","duration":1,"move_speed_rate":-0.5}}"#,
+                ),
+                (
+                    "fog_bomb",
+                    3,
+                    r#"{"type":"spawn_terrain","kind":"fog","radius":25,"life_time":9,"buff":{"slug":"fog_slow","duration":1,"move_speed_rate":-0.3}}"#,
+                ),
+            ] {
+                g.skill_slots.insert(
+                    slot.to_owned(),
+                    serde_json::from_str(&format!(
+                        r#"{{"order":{order},"unlock":{{"tech":"{slot}"}},"scheduling":"independent","mounts":[0],"targets":"ground","range":160,"attack_half_angle":180,"timing":{{"interval":16}},"delivery":{{"type":"projectile","speed":100}},"splash_radius":18,"on_hit":[{{"type":"damage","amount":{{"kind":"flat","value":0}}}},{terrain_json}]}}"#
+                    ))
+                    .unwrap(),
+                );
+            }
+        })
+        .tech("guardian", "fire_bomb", Vec::new())
+        .tech("guardian", "oil_bomb", Vec::new())
+        .tech("guardian", "fog_bomb", Vec::new())
+        .tech_json(
+            "guardian",
+            "standalone_fire_boost",
+            r#"{"supply":100,"effects":[{"type":"stat_modifiers","fire_range_add":5,"fire_life_time_add":2}]}"#,
+        )
+        .tech_json(
+            "guardian",
+            "main_napalm",
+            r#"{"supply":100,"effects":[{"type":"stat_modifiers","fire_range_add":12,"fire_life_time_add":8},{"type":"damage_rule","trigger":"on_hit","action":{"kind":"spawn_ground_fire"}}]}"#,
+        );
+    let catalog = draft.compile();
+    let fire_stats = |techs: &[&str], tech_disabled: bool| {
+        let yaml = LayoutDraft::new()
+            .blue_tech("guardian", techs)
+            .blue("guardian", 0, -100)
+            .red("sniper", 0, -100)
+            .to_yaml();
+        let compiled = compile_yaml(&catalog, &yaml).unwrap();
+        let p = &compiled.placements[0];
+        let rules = catalog.config.units.get("guardian").unwrap();
+        let stats = Stats::corrected(rules, p.level, &p.corrections).unwrap();
+        stats.ground_fire_stats(tech_disabled)
+    };
+
+    // Single burning / oil extra weapons derive their own ground fire; fog derives zero.
+    assert_eq!(fire_stats(&["fire_bomb"], false), (18 * Q32, 12 * Q32));
+    assert_eq!(fire_stats(&["oil_bomb"], false), (18 * Q32, 12 * Q32));
+    assert_eq!(fire_stats(&["fog_bomb"], false), (0, 0));
+    // Double-tech fire + oil extra weapons sum to 36m / 24s (480 ticks).
+    assert_eq!(
+        fire_stats(&["fire_bomb", "oil_bomb"], false),
+        (36 * Q32, 24 * Q32)
+    );
+    // Standalone ground-fire modifier stacks cleanly on top without double-counting.
+    assert_eq!(
+        fire_stats(&["fire_bomb", "oil_bomb", "standalone_fire_boost"], false),
+        (41 * Q32, 26 * Q32)
+    );
+    // Main-weapon ground-fire tech uses its own stat_modifiers and is disabled under EMP,
+    // while derived extra-weapon entries remain intact when EMP suppresses tech modifiers.
+    assert_eq!(fire_stats(&["main_napalm"], false), (12 * Q32, 8 * Q32));
+    assert_eq!(fire_stats(&["main_napalm"], true), (0, 0));
+    assert_eq!(
+        fire_stats(&["fire_bomb", "oil_bomb", "standalone_fire_boost"], true),
+        (36 * Q32, 24 * Q32)
+    );
+}

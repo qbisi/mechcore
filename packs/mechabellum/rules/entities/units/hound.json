@@ -131,13 +131,6 @@
     },
     "incendiary_bomb": {
       "supply": 300,
-      "effects": [
-        {
-          "type": "stat_modifiers",
-          "fire_range_add": 12,
-          "fire_life_time_add": 10
-        }
-      ],
       "weapon": {
         "mounts": [
           0,

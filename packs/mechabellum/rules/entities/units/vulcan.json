@@ -146,13 +146,6 @@
     },
     "incendiary_bomb": {
       "supply": 250,
-      "effects": [
-        {
-          "type": "stat_modifiers",
-          "fire_range_add": 18,
-          "fire_life_time_add": 12
-        }
-      ],
       "weapon": {
         "order": 1,
         "mounts": [
@@ -215,13 +208,6 @@
     },
     "sticky_oil_bomb": {
       "supply": 150,
-      "effects": [
-        {
-          "type": "stat_modifiers",
-          "fire_range_add": 18,
-          "fire_life_time_add": 12
-        }
-      ],
       "weapon": {
         "order": 2,
         "mounts": [

@@ -871,3 +871,212 @@ fn spent_on_nothing(projectile: &Projectile) -> Event {
         },
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use mechcore_frame::TerrainType;
+
+    use crate::{
+        fight::{FightActorRef, SkillRef},
+        test_support::{LayoutDraft, PackDraft, unit_on},
+    };
+
+    fn burning_extra_weapon_catalog() -> crate::SimulationCatalog {
+        let mut draft = PackDraft::sandbox();
+        draft
+            .rules_mut(|rules| {
+                let g = rules.units.get_mut("guardian").unwrap();
+                for (slot, order, terrain_json) in [
+                    (
+                        "fire_bomb",
+                        1,
+                        r#"{"type":"spawn_terrain","kind":"fire","radius":18,"life_time":12}"#,
+                    ),
+                    (
+                        "oil_bomb",
+                        2,
+                        r#"{"type":"spawn_terrain","kind":"oil","radius":18,"fire_life_time":12,"rounds":1,"buff":{"slug":"oil_slow","duration":1,"move_speed_rate":-0.5}}"#,
+                    ),
+                ] {
+                    g.skill_slots.insert(
+                        slot.to_owned(),
+                        serde_json::from_str(&format!(
+                            r#"{{"order":{order},"unlock":{{"tech":"{slot}"}},"scheduling":"independent","mounts":[0],"targets":"ground","range":160,"attack_half_angle":180,"timing":{{"interval":16}},"delivery":{{"type":"projectile","speed":100}},"splash_radius":18,"on_hit":[{{"type":"damage","amount":{{"kind":"flat","value":0}}}},{terrain_json}]}}"#
+                        ))
+                        .unwrap(),
+                    );
+                }
+                rules.powers.insert(
+                    "drop_guardian".to_owned(),
+                    serde_json::from_str(
+                        r#"{"cooldown":{"initial":0,"spent":2},"deployment":{"positions":1,"shape":{"type":"circle","radius":20},"map_rule":"overlap"},"effect":{"category":"support","unit":"guardian","max_count":1,"per_time":1,"appear":"transition","start_time":0,"create_interval":0.1}}"#,
+                    )
+                    .unwrap(),
+                );
+            })
+            .tech("guardian", "fire_bomb", Vec::new())
+            .tech("guardian", "oil_bomb", Vec::new());
+        draft.compile()
+    }
+
+    #[test]
+    fn extra_weapon_ground_fire_sums_burns_and_caches_first_request_across_summon_death() {
+        let catalog = burning_extra_weapon_catalog();
+        let spawn_summon = || {
+            let mut sim = LayoutDraft::new()
+                .blue_tech("guardian", &["fire_bomb", "oil_bomb"])
+                .blue("sniper", 0, -250)
+                .blue_power("{name: drop_guardian, positions: [{x: 0, y: -100}]}")
+                .red("sniper", 0, -250)
+                .sim(&catalog);
+            for step in 0..80 {
+                sim.step(step).unwrap();
+                if let Some(&id) = sim
+                    .spawner
+                    .summoned_units
+                    .iter()
+                    .find(|id| sim.actors.contains_key(id))
+                {
+                    return (sim, id);
+                }
+            }
+            panic!("summoned guardian never joined");
+        };
+
+        // 1. First fire BEFORE summon dies caches summed (36m, 480 ticks);
+        //    oil still spawns at its own 18m; post-death fire reuses cached (36m, 480 ticks).
+        let (mut sim_alive, summon_id) = spawn_summon();
+        let mut events = Vec::new();
+        sim_alive
+            .extra_hit_effect(
+                SkillRef::extra(FightActorRef::Unit(summon_id), 0),
+                &[],
+                (0, 0, 0),
+                0,
+                &mut events,
+            )
+            .unwrap();
+        sim_alive
+            .extra_hit_effect(
+                SkillRef::extra(FightActorRef::Unit(summon_id), 1),
+                &[],
+                (200 << 32, 0, 0),
+                0,
+                &mut events,
+            )
+            .unwrap();
+        let snaps = sim_alive.terrains.snapshots();
+        let fire1 = snaps
+            .iter()
+            .find(|t| t.terrain_type == TerrainType::Fire)
+            .unwrap();
+        let oil1 = snaps
+            .iter()
+            .find(|t| t.terrain_type == TerrainType::Oil)
+            .unwrap();
+        assert_eq!(
+            (fire1.radius >> 32, fire1.logic_lifetime.unwrap().limit),
+            (36, 480)
+        );
+        assert_eq!(oil1.radius >> 32, 18);
+
+        sim_alive.actors.get_mut(&summon_id).unwrap().life = 0;
+        sim_alive.clear_dead_summon(summon_id).unwrap();
+        sim_alive
+            .extra_hit_effect(
+                SkillRef::extra(FightActorRef::Unit(summon_id), 0),
+                &[],
+                (100 << 32, 0, 0),
+                0,
+                &mut events,
+            )
+            .unwrap();
+        let fire2 = sim_alive
+            .terrains
+            .snapshots()
+            .into_iter()
+            .find(|t| t.position.x == (100 << 32))
+            .unwrap();
+        assert_eq!(
+            (fire2.radius >> 32, fire2.logic_lifetime.unwrap().limit),
+            (36, 480)
+        );
+
+        // 2. First fire AFTER summon dies reads cleared overlays and caches (0m, 0 ticks)
+        //    without falling back to the projectile's 18m / 12s parameters.
+        let (mut sim_dead, dead_id) = spawn_summon();
+        sim_dead.actors.get_mut(&dead_id).unwrap().life = 0;
+        sim_dead.clear_dead_summon(dead_id).unwrap();
+        sim_dead
+            .extra_hit_effect(
+                SkillRef::extra(FightActorRef::Unit(dead_id), 0),
+                &[],
+                (0, 0, 0),
+                0,
+                &mut Vec::new(),
+            )
+            .unwrap();
+        let zero_fire = sim_dead.terrains.snapshots().pop().unwrap();
+        assert_eq!(zero_fire.terrain_type, TerrainType::Fire);
+        assert_eq!((zero_fire.radius, zero_fire.logic_lifetime), (0, None));
+    }
+
+    #[test]
+    fn extra_weapon_in_flight_fire_keeps_derived_params_under_emp() {
+        let mut draft = PackDraft::sandbox();
+        draft
+            .rules_mut(|rules| {
+                let g = rules.units.get_mut("guardian").unwrap();
+                for (slot, order, terrain_json) in [
+                    (
+                        "fire_bomb",
+                        1,
+                        r#"{"type":"spawn_terrain","kind":"fire","radius":18,"life_time":12}"#,
+                    ),
+                    (
+                        "oil_bomb",
+                        2,
+                        r#"{"type":"spawn_terrain","kind":"oil","radius":18,"fire_life_time":12,"rounds":1,"buff":{"slug":"oil_slow","duration":1,"move_speed_rate":-0.5}}"#,
+                    ),
+                ] {
+                    g.skill_slots.insert(
+                        slot.to_owned(),
+                        serde_json::from_str(&format!(
+                            r#"{{"order":{order},"unlock":{{"tech":"{slot}"}},"scheduling":"independent","mounts":[0],"targets":"ground","range":160,"attack_half_angle":180,"timing":{{"interval":16}},"delivery":{{"type":"projectile","speed":100}},"splash_radius":18,"on_hit":[{{"type":"damage","amount":{{"kind":"flat","value":0}}}},{terrain_json}]}}"#
+                        ))
+                        .unwrap(),
+                    );
+                }
+            })
+            .tech("guardian", "fire_bomb", Vec::new())
+            .tech("guardian", "oil_bomb", Vec::new())
+            .tech_json(
+                "guardian",
+                "self_emp",
+                r#"{"supply":100,"effects":[{"type":"buff_trigger","trigger":"on_battle_start","target":"self","buff":{"slug":"emp_lock","duration":10,"debuff":true,"disable_technology":true}}]}"#,
+            );
+        let catalog = draft.compile();
+        let mut sim = LayoutDraft::new()
+            .blue_tech("guardian", &["fire_bomb", "oil_bomb", "self_emp"])
+            .blue("guardian", 0, -200)
+            .red("sniper", 0, -200)
+            .sim(&catalog);
+        let blue = unit_on(&sim, 0);
+        sim.step(0).unwrap();
+        assert!(sim.is_tech_disabled(blue));
+        sim.extra_hit_effect(
+            SkillRef::extra(FightActorRef::Unit(blue), 0),
+            &[],
+            (0, 0, 0),
+            0,
+            &mut Vec::new(),
+        )
+        .unwrap();
+        let fire = sim.terrains.snapshots().pop().unwrap();
+        assert_eq!(fire.terrain_type, TerrainType::Fire);
+        assert_eq!(
+            (fire.radius >> 32, fire.logic_lifetime.unwrap().limit),
+            (36, 480)
+        );
+    }
+}
