@@ -108,10 +108,6 @@ pub(super) const fn default_one_f64() -> f64 {
     1.0
 }
 
-pub(super) const fn default_schema_version() -> u32 {
-    PACK_RULES_SCHEMA_VERSION
-}
-
 // ============================================================================
 // Decimal -> Q32.32 Quantization
 // ============================================================================
@@ -236,7 +232,6 @@ fn deserialize_structures_map<'de, D: serde::Deserializer<'de>>(
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackRules {
-    #[serde(default = "default_schema_version")]
     pub schema_version: u32,
     /// Optional compatibility build identifier populated on export/inline JSON.
     #[serde(default, skip_serializing_if = "Option::is_none")]
