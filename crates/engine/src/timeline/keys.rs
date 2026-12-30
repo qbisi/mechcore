@@ -151,9 +151,13 @@ impl BuffKeyTable {
         let mut by_buff_id = HashMap::new();
         let mut by_tech_id = HashMap::new();
 
-        for level in &rules.world.tower_levels {
-            if let Some(id) = catalog.buff_id(&level.loss_buff) {
-                insert_unique_key(&mut by_buff_id, id, "tower_destroyed");
+        for structure in rules.structures.values() {
+            if let mechcore_modpack::pack_rules::StructureSpec::Tower { levels, .. } = structure {
+                for level in levels {
+                    if let Some(id) = catalog.buff_id(&level.loss_buff) {
+                        insert_unique_key(&mut by_buff_id, id, "tower_destroyed");
+                    }
+                }
             }
         }
 
@@ -368,9 +372,18 @@ mod tests {
             Some("oil_drop".to_owned())
         );
 
-        let tower_buff_id = compiled
-            .buff_id(&compiled.rules.world.tower_levels[0].loss_buff)
+        let first_loss_buff = compiled
+            .rules
+            .structures
+            .values()
+            .find_map(|s| match s {
+                mechcore_modpack::pack_rules::StructureSpec::Tower { levels, .. } => {
+                    levels.first().map(|l| l.loss_buff.as_str())
+                }
+                mechcore_modpack::pack_rules::StructureSpec::Fortification { .. } => None,
+            })
             .unwrap();
+        let tower_buff_id = compiled.buff_id(first_loss_buff).unwrap();
         assert_ne!(tower_buff_id, 0);
         assert_eq!(
             table.resolve_ref(BuffDataRef {

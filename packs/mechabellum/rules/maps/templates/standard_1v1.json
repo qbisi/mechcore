@@ -1,0 +1,27 @@
+{
+  "regions": {
+    "south_main": {"type": "main", "x": -300, "y": -310, "width": 600, "height": 300},
+    "north_main": {"type": "main", "x": -300, "y": 10, "width": 600, "height": 300},
+    "north_west_flank": {"type": "flank", "x": -360, "y": 10, "width": 60, "height": 300},
+    "north_east_flank": {"type": "flank", "x": 300, "y": 10, "width": 60, "height": 300},
+    "south_west_flank": {"type": "flank", "x": -360, "y": -310, "width": 60, "height": 300},
+    "south_east_flank": {"type": "flank", "x": 300, "y": -310, "width": 60, "height": 300}
+  },
+  "slots": {
+    "south": {
+      "facing": "north",
+      "regions": ["south_main", "north_west_flank", "north_east_flank"]
+    },
+    "north": {
+      "facing": "south",
+      "regions": ["north_main", "south_east_flank", "south_west_flank"]
+    }
+  },
+  "structures": {
+    "south_energy": {"type": "energy_tower", "slot": "south", "x": -140, "y": -170},
+    "south_research": {"type": "research_center", "slot": "south", "x": 140, "y": -170},
+    "north_research": {"type": "research_center", "slot": "north", "x": -140, "y": 170},
+    "north_energy": {"type": "energy_tower", "slot": "north", "x": 140, "y": 170}
+  },
+  "structure_order": ["south_energy", "south_research", "north_research", "north_energy"]
+}

@@ -1,0 +1,23 @@
+{
+  "kind": "tower",
+  "footprint": {"width": 20, "depth": 20},
+  "max_life": 3400,
+  "exp": 100,
+  "radius": 10,
+  "collision_enabled": true,
+  "levels": [
+    {"life_add": 0, "loss_buff": "tower_loss_lv0", "loss_duration": 9},
+    {"life_add": 20000, "supply": 100, "loss_buff": "tower_loss_lv1", "loss_duration": 7},
+    {"life_add": 36000, "supply": 150, "loss_buff": "tower_loss_lv2", "loss_duration": 5},
+    {"life_add": 72000, "supply": 250, "loss_buff": "tower_loss_lv3", "loss_duration": 3},
+    {"life_add": 104000, "supply": 300, "loss_buff": "tower_loss_lv4", "loss_duration": 1}
+  ],
+  "destroyed_buff": {
+    "divide": 1,
+    "additive": true,
+    "affects_structures": true,
+    "move_speed_rate": -0.8,
+    "damage_rate": -0.9,
+    "amplify_damage_rate": 0.5
+  }
+}

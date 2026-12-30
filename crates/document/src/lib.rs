@@ -35,6 +35,8 @@ pub mod layout;
 #[cfg(feature = "convert")]
 pub mod layout_replay;
 pub(crate) mod ledger;
+#[cfg(test)]
+mod maps_tests;
 pub mod r#match;
 #[cfg(feature = "convert")]
 pub mod match_replay;
@@ -53,6 +55,8 @@ pub mod rules;
 pub mod skill_effects;
 pub mod spelling;
 pub mod standalone;
+#[cfg(test)]
+mod structures_tests;
 pub mod targets;
 pub mod territory;
 pub mod transition;
@@ -1241,15 +1245,15 @@ red:
 
         assert_eq!(
             compile(&layout((-140, -160), (0, -50))).unwrap_err(),
-            "placement collides with a tower: blue type \"marksman\" at (-140, -160) overlaps the blue Energy Tower"
+            "placement collides with a tower: blue type \"marksman\" at (-140, -160) overlaps tower south_energy (energy_tower)"
         );
         assert_eq!(
             compile(&layout((-130, -170), (0, -50))).unwrap_err(),
-            "placement collides with a tower: blue type \"marksman\" at (-130, -170) overlaps the blue Energy Tower"
+            "placement collides with a tower: blue type \"marksman\" at (-130, -170) overlaps tower south_energy (energy_tower)"
         );
         assert_eq!(
             compile(&layout((0, -50), (140, -180))).unwrap_err(),
-            "placement collides with a tower: red type \"arclight\" at (140, -180) overlaps the red Research Center"
+            "placement collides with a tower: red type \"arclight\" at (140, -180) overlaps tower north_research (research_center)"
         );
         compile(&layout((-140, -150), (140, -140))).unwrap();
         compile(&layout((-120, -170), (140, -220))).unwrap();

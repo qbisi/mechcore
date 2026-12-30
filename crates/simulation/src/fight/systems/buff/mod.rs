@@ -173,6 +173,7 @@ pub(in crate::fight) struct RunningBuff {
     pub(in crate::fight) disable_technology: bool,
     pub(in crate::fight) disable_recover: bool,
     pub(in crate::fight) clear_on_emp: bool,
+    pub(in crate::fight) is_tower_loss: bool,
     pub(in crate::fight) life_change_rate_q32: i64,
     pub(in crate::fight) team: u32,
     /// Full causal source reference used for periodic `DoT` attribution.
@@ -1577,6 +1578,7 @@ fn add_buff(
         } else {
             running.elapsed = 0;
         }
+        running.is_tower_loss |= row.is_tower_loss;
         return (running.clone(), false, Vec::new());
     }
     let running = RunningBuff {
@@ -1598,6 +1600,7 @@ fn add_buff(
         disable_technology: row.disable_technology,
         disable_recover: row.disable_recover,
         clear_on_emp: row.clear_on_emp,
+        is_tower_loss: row.is_tower_loss,
         life_change_rate_q32: row.life_change_rate_q32,
         team,
         source_ref: source_actor,

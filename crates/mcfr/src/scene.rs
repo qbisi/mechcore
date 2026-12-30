@@ -56,8 +56,17 @@ pub(crate) fn contraption_role(
     }
 }
 
-pub(crate) fn tower_name(catalog: &CompiledCatalog, name: &str) -> Option<TowerName> {
-    catalog.tower_slot(name)
+pub(crate) fn tower_name_on_map(
+    map: &mechcore_document::territory::Standard1v1Map,
+    red: bool,
+    world_x: i64,
+    world_y: i64,
+) -> Option<TowerName> {
+    match map.doc_tower_index_at_world(red, world_x, world_y)? {
+        0 => Some(TowerName::EnergyTower),
+        1 => Some(TowerName::ResearchCenter),
+        _ => None,
+    }
 }
 
 pub(crate) fn is_standing_shield_skill(catalog: &CompiledCatalog, type_name: &str) -> bool {
@@ -160,14 +169,25 @@ mod tests {
             contraption_role(&catalog, "missile"),
             Some(ContraptionRole::Missile)
         );
+        let map = catalog.resolve_1v1_map(None).unwrap();
         assert_eq!(
-            tower_name(&catalog, "energy_tower"),
+            tower_name_on_map(&map, false, -140, -170),
             Some(TowerName::EnergyTower)
         );
         assert_eq!(
-            tower_name(&catalog, "research_center"),
+            tower_name_on_map(&map, false, 140, -170),
             Some(TowerName::ResearchCenter)
         );
+        assert_eq!(
+            tower_name_on_map(&map, true, 140, 170),
+            Some(TowerName::EnergyTower)
+        );
+        assert_eq!(
+            tower_name_on_map(&map, true, -140, 170),
+            Some(TowerName::ResearchCenter)
+        );
+        assert!(catalog.is_tower_structure("energy_tower"));
+        assert!(catalog.is_tower_structure("research_center"));
         assert!(is_standing_shield_skill(&catalog, "shield_drop"));
         assert!(is_standing_oil_skill(&catalog, "oil_drop"));
         assert!(!is_waypoint_skill(&catalog, "oil_drop"));
@@ -184,23 +204,12 @@ mod tests {
         rules.structures.insert("left_spire".into(), t0);
         let t1 = rules.structures.remove("research_center").unwrap();
         rules.structures.insert("right_spire".into(), t1);
-        rules.world.tower_slots[0] = "left_spire".into();
-        rules.world.tower_slots[1] = "right_spire".into();
-        for tower in &mut rules.world.towers {
-            if tower.structure == "energy_tower" {
-                tower.structure = "left_spire".into();
-            } else if tower.structure == "research_center" {
-                tower.structure = "right_spire".into();
-            }
-        }
         for map in rules.maps.values_mut() {
-            if let Some(towers) = &mut map.towers {
-                for tower in towers {
-                    if tower.structure == "energy_tower" {
-                        tower.structure = "left_spire".into();
-                    } else if tower.structure == "research_center" {
-                        tower.structure = "right_spire".into();
-                    }
+            for placed in map.structures.values_mut() {
+                if placed.structure_type == "energy_tower" {
+                    placed.structure_type = "left_spire".into();
+                } else if placed.structure_type == "research_center" {
+                    placed.structure_type = "right_spire".into();
                 }
             }
         }
@@ -212,12 +221,16 @@ mod tests {
             Some(ContraptionRole::Shield)
         );
         assert_eq!(contraption_role(&renamed, "shield"), None);
+        assert!(renamed.is_tower_structure("left_spire"));
+        assert!(renamed.is_tower_structure("right_spire"));
+        assert!(!renamed.is_tower_structure("energy_tower"));
+        let renamed_map = renamed.resolve_1v1_map(None).unwrap();
         assert_eq!(
-            tower_name(&renamed, "left_spire"),
+            tower_name_on_map(&renamed_map, false, -140, -170),
             Some(TowerName::EnergyTower)
         );
         assert_eq!(
-            tower_name(&renamed, "right_spire"),
+            tower_name_on_map(&renamed_map, false, 140, -170),
             Some(TowerName::ResearchCenter)
         );
         assert!(is_standing_shield_skill(&renamed, "orbital_barrier"));

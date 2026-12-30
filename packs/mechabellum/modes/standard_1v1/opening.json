@@ -164,6 +164,7 @@
     "group_30": ["improved_void_eye"]
   },
   "scenario_defaults": {
+    "slots": ["south", "north"],
     "structure_groups": ["group_71"],
     "centers": [{"x": 0, "y": -160}, {"x": 0, "y": -160}],
     "core_hp": [4500],

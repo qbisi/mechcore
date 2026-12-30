@@ -19,6 +19,7 @@ use crate::catalog::{
 };
 use crate::layout::{Position, Region};
 use crate::r#match::SideState;
+use crate::territory::{Standard1v1Map, Territory};
 
 /// The grid a position aligns to, in metres.
 pub(crate) const GRID: i64 = 10;
@@ -76,9 +77,8 @@ impl Region {
     }
 }
 
-/// A region's rectangle in the side's own frame.
-pub(crate) fn bounds(region: Region) -> Rect {
-    let territory = crate::territory::territory();
+/// A region's rectangle in the side's own frame from a specific [`Territory`].
+pub(crate) const fn bounds_in(territory: Territory, region: Region) -> Rect {
     let rect = match region {
         Region::Main => territory.main,
         Region::LeftFlank => territory.left_flank,
@@ -88,6 +88,11 @@ pub(crate) fn bounds(region: Region) -> Rect {
         min: (rect.min_x, rect.min_y),
         max: (rect.max_x, rect.max_y),
     }
+}
+
+/// A region's rectangle in the side's own frame on the default 1v1 map.
+pub(crate) fn bounds(region: Region) -> Rect {
+    bounds_in(crate::territory::territory(), region)
 }
 
 /// Rounds half to even (banker's rounding).
@@ -126,16 +131,21 @@ pub(crate) struct Occupant {
     pub(crate) unit: Option<i32>,
 }
 
-/// Everything a formation placed in a region cannot overlap. A region's
-/// elements are the ones standing in it, so availability checks only occupants
-/// of the target's region.
-pub(crate) fn occupants(state: &SideState) -> Vec<Occupant> {
+/// Everything a formation placed in a region cannot overlap on `map` for the
+/// given seat (`red`). A region's elements are the ones standing in it, so
+/// availability checks only occupants of the target's region.
+pub(crate) fn occupants_on_map(
+    map: &Standard1v1Map,
+    red: bool,
+    state: &SideState,
+) -> Vec<Occupant> {
+    let territory = map.side_territory(red);
     let mut placed = Vec::new();
     for formation in state.active_units() {
         let Some(position) = formation.position else {
             continue;
         };
-        let region = Region::of(position);
+        let region = territory.region_of(position);
         if let Some(size) = unit_size(
             &formation.type_name,
             formation.rotated == Some(true),
@@ -153,20 +163,21 @@ pub(crate) fn occupants(state: &SideState) -> Vec<Occupant> {
             resolve_construction_type(&construction.type_name).and_then(|spec| spec.footprint)
         {
             placed.push(Occupant {
-                region: Region::of(construction.position),
+                region: territory.region_of(construction.position),
                 rect: Rect::around(local(construction.position), size),
                 unit: None,
             });
         }
     }
     // The side's own towers stand in its region from the start.
-    for center in crate::territory::own_towers_local() {
+    for &(center, footprint) in map.own_towers_local(red) {
+        let region = match (i32::try_from(center.0), i32::try_from(center.1)) {
+            (Ok(x), Ok(y)) => territory.region_of(Position { x, y }),
+            _ => Region::Main,
+        };
         placed.push(Occupant {
-            region: Region::Main,
-            rect: Rect::around(
-                center,
-                (crate::board::TOWER_FOOTPRINT, crate::board::TOWER_FOOTPRINT),
-            ),
+            region,
+            rect: Rect::around(center, footprint),
             unit: None,
         });
     }
@@ -181,7 +192,7 @@ pub(crate) fn occupants(state: &SideState) -> Vec<Occupant> {
             resolve_contraption_type(&contraption.type_name).and_then(|spec| spec.footprint)
         {
             placed.push(Occupant {
-                region: Region::of(contraption.position),
+                region: territory.region_of(contraption.position),
                 rect: Rect::around(local(contraption.position), size),
                 unit: None,
             });
@@ -190,9 +201,41 @@ pub(crate) fn occupants(state: &SideState) -> Vec<Occupant> {
     placed
 }
 
-/// Whether moving unit `index` of `type_name` to `position` is permitted on a
-/// side holding `state`: its footprint must lie inside the target region and
-/// overlap nothing in that region except the unit itself.
+/// Occupants on the default 1v1 map for `red`.
+pub(crate) fn occupants_for(state: &SideState, red: bool) -> Vec<Occupant> {
+    let Some(map) = crate::territory::default_1v1_map() else {
+        return Vec::new();
+    };
+    occupants_on_map(&map, red, state)
+}
+
+/// Whether moving unit `index` of `type_name` to `position` is permitted on
+/// `map` for `red` holding `state`: its footprint must lie inside the target
+/// region and overlap nothing in that region except the unit itself.
+#[must_use]
+pub(crate) fn unit_fits_on_map(
+    map: &Standard1v1Map,
+    red: bool,
+    state: &SideState,
+    index: i32,
+    type_name: &str,
+    position: Position,
+    rotated: bool,
+) -> bool {
+    let territory = map.side_territory(red);
+    let region = territory.region_of(position);
+    let Some(size) = unit_size(type_name, rotated, region) else {
+        return false;
+    };
+    let rect = Rect::around(local(position), size);
+    rect.within(bounds_in(territory, region))
+        && !occupants_on_map(map, red, state).iter().any(|other| {
+            other.region == region && other.unit != Some(index) && other.rect.overlaps(rect)
+        })
+}
+
+/// Whether moving unit `index` of `type_name` to `position` is permitted on the
+/// default 1v1 map.
 #[must_use]
 pub(crate) fn unit_fits(
     state: &SideState,
@@ -201,23 +244,22 @@ pub(crate) fn unit_fits(
     position: Position,
     rotated: bool,
 ) -> bool {
-    let region = Region::of(position);
-    let Some(size) = unit_size(type_name, rotated, region) else {
+    let Some(map) = crate::territory::default_1v1_map() else {
         return false;
     };
-    let rect = Rect::around(local(position), size);
-    rect.within(bounds(region))
-        && !occupants(state).iter().any(|other| {
-            other.region == region && other.unit != Some(index) && other.rect.overlaps(rect)
-        })
+    unit_fits_on_map(&map, false, state, index, type_name, position, rotated)
 }
 
-/// Whether a contraption of `type_name` can be placed at `position` on a side
-/// holding `state`: collision-bearing contraptions require a free footprint
-/// inside their region, while non-colliding contraptions (shields and
-/// missiles) skip deployment collision.
+/// Whether a contraption of `type_name` can be placed at `position` on `map`
+/// for `red` holding `state`.
 #[must_use]
-pub(crate) fn contraption_fits(state: &SideState, type_name: &str, position: Position) -> bool {
+pub(crate) fn contraption_fits_on_map(
+    map: &Standard1v1Map,
+    red: bool,
+    state: &SideState,
+    type_name: &str,
+    position: Position,
+) -> bool {
     if !contraption_kind(type_name)
         .is_some_and(mechcore_modpack::ContraptionKind::participates_in_deployment_collision)
     {
@@ -226,12 +268,23 @@ pub(crate) fn contraption_fits(state: &SideState, type_name: &str, position: Pos
     let Some(size) = resolve_contraption_type(type_name).and_then(|spec| spec.footprint) else {
         return false;
     };
-    let region = Region::of(position);
+    let territory = map.side_territory(red);
+    let region = territory.region_of(position);
     let rect = Rect::around(local(position), size);
-    rect.within(bounds(region))
-        && !occupants(state)
+    rect.within(bounds_in(territory, region))
+        && !occupants_on_map(map, red, state)
             .iter()
             .any(|other| other.region == region && other.rect.overlaps(rect))
+}
+
+/// Whether a contraption of `type_name` can be placed at `position` on the
+/// default 1v1 map.
+#[must_use]
+pub(crate) fn contraption_fits(state: &SideState, type_name: &str, position: Position) -> bool {
+    let Some(map) = crate::territory::default_1v1_map() else {
+        return false;
+    };
+    contraption_fits_on_map(&map, false, state, type_name, position)
 }
 
 /// Where a unit of `type_name` at `position` and `rotated` stands, in the
@@ -242,15 +295,14 @@ pub(crate) fn unit_rect(type_name: &str, position: Position, rotated: bool) -> O
     Some(Rect::around(local(position), size))
 }
 
-/// The free grid position in `region` nearest its centre, for a unit of
-/// `type_name` facing as `rotated` says, overlapping nothing standing there
+/// The free grid position in `region` nearest its centre on `map`, for a unit
+/// of `type_name` facing as `rotated` says, overlapping nothing standing there
 /// but unit `ignore`, nor any of `avoid`; or nothing when the region has no
 /// room.
-///
-/// `red` names the side: the grid and the search are the world's, and red's
-/// frame is the world turned half a turn.
 #[must_use]
-pub(crate) fn free_spot(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn free_spot_on_map(
+    map: &Standard1v1Map,
     state: &SideState,
     type_name: &str,
     rotated: bool,
@@ -261,8 +313,8 @@ pub(crate) fn free_spot(
 ) -> Option<Position> {
     let size = unit_size(type_name, rotated, region)?;
     let world = |rect: Rect| if red { rect.turned() } else { rect };
-    let bound = world(bounds(region));
-    let taken: Vec<Rect> = occupants(state)
+    let bound = world(bounds_in(map.side_territory(red), region));
+    let taken: Vec<Rect> = occupants_on_map(map, red, state)
         .into_iter()
         .filter(|other| other.region == region && (ignore.is_none() || other.unit != ignore))
         .map(|other| other.rect)
@@ -313,6 +365,32 @@ pub(crate) fn free_spot(
     })
 }
 
+/// The free grid position in `region` nearest its centre on the default 1v1 map.
+#[must_use]
+pub(crate) fn free_spot(
+    state: &SideState,
+    type_name: &str,
+    rotated: bool,
+    region: Region,
+    red: bool,
+    ignore: Option<i32>,
+    avoid: &[Rect],
+) -> Option<Position> {
+    let map = crate::territory::default_1v1_map()?;
+    free_spot_on_map(&map, state, type_name, rotated, region, red, ignore, avoid)
+}
+
+/// Where a formation of `type_name` lands on `map` for `red` holding `state`.
+#[must_use]
+pub fn landing_on_map(
+    map: &Standard1v1Map,
+    state: &SideState,
+    type_name: &str,
+    red: bool,
+) -> Option<Position> {
+    free_spot_on_map(map, state, type_name, false, Region::Main, red, None, &[])
+}
+
 /// Where a formation of `type_name` lands on a side holding `state`, or
 /// nothing when the unit has no footprint or the region has no room: the main
 /// region's free position nearest its centre.
@@ -322,6 +400,15 @@ pub(crate) fn free_spot(
 #[must_use]
 pub fn landing(state: &SideState, type_name: &str, red: bool) -> Option<Position> {
     free_spot(state, type_name, false, Region::Main, red, None, &[])
+}
+
+/// The board's rule on `map` as the placement [`crate::transition::step_placing`]
+/// asks for, on one side.
+pub fn placement_on_map(
+    map: Standard1v1Map,
+    red: bool,
+) -> impl FnMut(&SideState, &str) -> Option<Position> {
+    move |state, type_name| landing_on_map(&map, state, type_name, red)
 }
 
 /// The board's rule as the placement [`crate::transition::step_placing`] asks

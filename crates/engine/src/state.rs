@@ -243,6 +243,7 @@ impl StateContext {
             side.red(),
             opened_side,
         )
+        .with_map_id(self.state.map_id)
         .with_offers(self.offers())
         .with_loadout(self.state.tech_loadout(side.red()));
         if let Some(opening) = self.opening_side(side) {
@@ -1472,9 +1473,15 @@ impl MatchGame {
 
     fn position(&self, side: Side) -> Result<SideState> {
         let actions = self.committed_actions(side);
+        let map = self
+            .simulation
+            .document
+            .resolve_1v1_map(Some(self.r#match.map_id))
+            .map_err(Error::failed)?;
         CompiledCatalog::scope(&self.simulation.document, || {
-            transition::deployed(
+            transition::deployed_on_map(
                 &self.simulation.document.economy,
+                &map,
                 &self.opened(side),
                 &actions,
                 side.red(),

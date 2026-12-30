@@ -8,12 +8,16 @@
 pub mod assets;
 pub mod behaviors;
 pub mod fixed;
+#[cfg(test)]
+mod maps_templates_tests;
 pub(crate) mod pack;
 #[cfg(feature = "archive-memory")]
 pub(crate) mod pack_archive;
 pub mod pack_profile;
 pub mod pack_rules;
 pub mod skills;
+#[cfg(test)]
+mod structures_tests;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub mod testing;

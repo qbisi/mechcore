@@ -478,6 +478,7 @@ impl ModPack {
             );
         }
 
+        expand_rules_templates(&mut merged_rules)?;
         let rules: PackRules = serde_json::from_value(merged_rules)
             .map_err(|error| format!("invalid merged pack rules: {error}"))?;
         rules.validate()?;
@@ -550,6 +551,7 @@ impl ModPack {
                 &manifest,
                 &format!("pack {:?}", manifest.id),
             )?;
+            expand_rules_templates(&mut rules_val)?;
             let mut rules: PackRules = serde_json::from_value(rules_val)
                 .map_err(|error| format!("invalid ModPack v2 rules JSON: {error}"))?;
             rules.validate()?;
@@ -1064,11 +1066,19 @@ fn load_rules_tree_from_source(
     if source.has_dir(&rules_dir.join("modes")) {
         return Err("modes/ belongs at the pack root".into());
     }
-    for file in ["equipments.json", "specialists.json", "powers.json"] {
+    for file in [
+        "equipments.json",
+        "specialists.json",
+        "powers.json",
+        "facilities.json",
+    ] {
         if source.has_file(&rules_dir.join("tactics").join(file)) {
-            return Err(format!(
-                "obsolete tactics/{file}: use one file per entity under entities/"
-            ));
+            let hint = if file == "facilities.json" {
+                "define actions and upgrades on tower structures under entities/structures/"
+            } else {
+                "use one file per entity under entities/"
+            };
+            return Err(format!("obsolete tactics/{file}: {hint}"));
         }
     }
 
@@ -1103,18 +1113,19 @@ fn load_rules_tree_from_source(
         ));
     }
 
-    // 2. entities/{units,structures,contraptions}/*.json
+    // 2. entities/{units,structures,contraptions}/*.json (+ structures/templates/*.json)
+    let mut templates = serde_json::Map::new();
     if let Some(units) =
         load_entity_dir(source, &rules_dir.join("entities/units"), is_base, !is_base)?
     {
         assembled.insert("units".to_owned(), Value::Object(units));
     }
-    if let Some(structures) = load_entity_dir(
-        source,
-        &rules_dir.join("entities/structures"),
-        is_base,
-        !is_base,
-    )? {
+    let structures_dir = rules_dir.join("entities/structures");
+    if let Some(struct_templates) = load_optional_templates_dir(source, &structures_dir, !is_base)?
+    {
+        templates.insert("structures".to_owned(), Value::Object(struct_templates));
+    }
+    if let Some(structures) = load_entity_dir(source, &structures_dir, is_base, !is_base)? {
         assembled.insert("structures".to_owned(), Value::Object(structures));
     }
     if let Some(contraptions) = load_entity_dir(
@@ -1126,9 +1137,16 @@ fn load_rules_tree_from_source(
         assembled.insert("contraptions".to_owned(), Value::Object(contraptions));
     }
 
-    // 3. maps/*.json
-    if let Some(maps) = load_entity_dir(source, &rules_dir.join("maps"), is_base, !is_base)? {
+    // 3. maps/*.json (+ maps/templates/*.json)
+    let maps_dir = rules_dir.join("maps");
+    if let Some(map_templates) = load_optional_templates_dir(source, &maps_dir, !is_base)? {
+        templates.insert("maps".to_owned(), Value::Object(map_templates));
+    }
+    if let Some(maps) = load_entity_dir(source, &maps_dir, is_base, !is_base)? {
         assembled.insert("maps".to_owned(), Value::Object(maps));
+    }
+    if !templates.is_empty() {
+        assembled.insert("templates".to_owned(), Value::Object(templates));
     }
 
     for key in ["equipments", "specialists", "tactics"] {
@@ -1139,24 +1157,6 @@ fn load_rules_tree_from_source(
             !is_base,
         )? {
             assembled.insert(key.to_owned(), Value::Object(rows));
-        }
-    }
-    let tactics_dir = rules_dir.join("tactics");
-    let fac_rel = tactics_dir.join("facilities.json");
-    if source.has_file(&fac_rel) {
-        let mut obj = expect_object(read_json_object_from_source(source, &fac_rel)?)?;
-        if let Some(v) = obj.remove("actions") {
-            assembled.insert("facility_actions".to_owned(), v);
-        }
-        if let Some(v) = obj.remove("upgrades") {
-            assembled.insert("facility_upgrades".to_owned(), v);
-        }
-        if !obj.is_empty() {
-            return Err(format!(
-                "{}: unexpected top-level keys {:?} in tactics/facilities.json",
-                source.path().display(),
-                obj.keys().collect::<Vec<_>>()
-            ));
         }
     }
 
@@ -1265,11 +1265,138 @@ fn load_rules_tree_from_source(
     Ok(Value::Object(assembled))
 }
 
-fn expect_object(value: Value) -> Result<serde_json::Map<String, Value>, String> {
-    match value {
-        Value::Object(map) => Ok(map),
-        _ => Err("expected a JSON object".to_owned()),
+fn load_optional_templates_dir(
+    source: &mut PackSource,
+    category_dir: &Path,
+    allow_null_tombstone: bool,
+) -> Result<Option<serde_json::Map<String, Value>>, String> {
+    if !source.has_dir(category_dir) {
+        return Ok(None);
     }
+    for sub in source.list_subdirs(category_dir)? {
+        if sub != "templates" {
+            return Err(format!(
+                "{}: unexpected subdirectory {sub:?} under {} (only `templates` is supported)",
+                source.path().display(),
+                category_dir.display()
+            ));
+        }
+    }
+    let templates_dir = category_dir.join("templates");
+    if !source.has_dir(&templates_dir) {
+        return Ok(None);
+    }
+    if let Some(sub) = source.list_subdirs(&templates_dir)?.into_iter().next() {
+        return Err(format!(
+            "{}: unexpected subdirectory {sub:?} under {} (nested template directories are not supported)",
+            source.path().display(),
+            templates_dir.display()
+        ));
+    }
+    load_entity_dir(source, &templates_dir, false, allow_null_tombstone)
+}
+
+const TEMPLATE_CATEGORIES: [&str; 2] = ["maps", "structures"];
+
+/// Expands single-layer category templates (`maps`, `structures`) on a merged
+/// raw rules JSON object and strips the transient `templates` section before
+/// typed [`PackRules`] deserialization and entity ID allocation.
+pub(crate) fn expand_rules_templates(root: &mut Value) -> Result<(), String> {
+    let Some(root_obj) = root.as_object_mut() else {
+        return Ok(());
+    };
+    let mut category_templates: BTreeMap<&'static str, serde_json::Map<String, Value>> =
+        TEMPLATE_CATEGORIES
+            .into_iter()
+            .map(|cat| (cat, serde_json::Map::new()))
+            .collect();
+
+    if let Some(raw_templates) = root_obj.remove("templates") {
+        let Some(templates_obj) = raw_templates.as_object() else {
+            return Err("root `templates` must be a JSON object".to_owned());
+        };
+        for (cat_key, cat_val) in templates_obj {
+            let Some(&cat) = TEMPLATE_CATEGORIES.iter().find(|&&c| c == cat_key) else {
+                return Err(format!(
+                    "unsupported template category {cat_key:?} (supported: {})",
+                    TEMPLATE_CATEGORIES.join(", ")
+                ));
+            };
+            let Some(cat_map) = cat_val.as_object() else {
+                return Err(format!("templates.{cat} must be a JSON object"));
+            };
+            for (tpl_slug, tpl_val) in cat_map {
+                if !crate::skills::is_valid_skill_slug(tpl_slug) {
+                    return Err(format!("invalid {cat} template slug {tpl_slug:?}"));
+                }
+                let Some(tpl_obj) = tpl_val.as_object() else {
+                    return Err(format!("{cat} template {tpl_slug:?} must be a JSON object"));
+                };
+                if let Some(nested) = tpl_obj.get("template") {
+                    if nested.as_str() == Some(tpl_slug.as_str()) {
+                        return Err(format!(
+                            "cyclic template reference: {cat} template {tpl_slug:?} references itself"
+                        ));
+                    }
+                    return Err(format!(
+                        "nested template inheritance is not allowed: {cat} template {tpl_slug:?} must not reference template {nested}"
+                    ));
+                }
+            }
+            category_templates.insert(cat, cat_map.clone());
+        }
+    }
+
+    for cat in TEMPLATE_CATEGORIES {
+        let Some(entities_val) = root_obj.get_mut(cat) else {
+            continue;
+        };
+        let Some(entities) = entities_val.as_object_mut() else {
+            continue;
+        };
+        let own_templates = &category_templates[cat];
+        for (entity_slug, entity_val) in entities.iter_mut() {
+            let Some(entity_obj) = entity_val.as_object_mut() else {
+                continue;
+            };
+            let Some(raw_tpl) = entity_obj.remove("template") else {
+                continue;
+            };
+            let Some(tpl_name) = raw_tpl.as_str() else {
+                return Err(format!(
+                    "{cat}.{entity_slug}: `template` must be a string slug"
+                ));
+            };
+            if tpl_name.contains('/') {
+                return Err(format!(
+                    "{cat}.{entity_slug}: cross-category or path template reference {tpl_name:?} is not allowed"
+                ));
+            }
+            if !crate::skills::is_valid_skill_slug(tpl_name) {
+                return Err(format!(
+                    "{cat}.{entity_slug}: invalid template slug {tpl_name:?}"
+                ));
+            }
+            let Some(base_tpl) = own_templates.get(tpl_name) else {
+                for (&other_cat, other_map) in &category_templates {
+                    if other_cat != cat && other_map.contains_key(tpl_name) {
+                        return Err(format!(
+                            "{cat}.{entity_slug}: cross-category template reference {tpl_name:?} belongs to `{other_cat}`, not `{cat}`"
+                        ));
+                    }
+                }
+                return Err(format!(
+                    "{cat}.{entity_slug}: references unknown {cat} template {tpl_name:?}"
+                ));
+            };
+            let mut expanded = base_tpl.clone();
+            let overrides = Value::Object(std::mem::take(entity_obj));
+            merge_json_patch(&mut expanded, overrides);
+            *entity_val = expanded;
+        }
+    }
+
+    Ok(())
 }
 
 pub(crate) fn load_optional_compat_value(

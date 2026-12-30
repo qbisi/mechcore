@@ -15,10 +15,14 @@ use crate::{
     catalog::unit_id_from_type,
     compile::{compile_side_placement, validate_battle_skill_area_by_name},
     economy::Economy,
-    landing::{GRID, Occupant, Rect, bounds, local, occupants, placement, unit_size},
+    landing::{
+        GRID, Occupant, Rect, bounds_in, local, occupants_for, occupants_on_map, placement_on_map,
+        unit_size,
+    },
     ledger::Purse,
     r#match::{Action, FinalCore, MatchResult, Offers, OpeningOffer, SideState, Winner},
     project::{InitializationHistory, project_side_with_opening, record_legacy_pose},
+    territory::{Standard1v1Map, Territory},
     transition,
 };
 
@@ -134,21 +138,41 @@ pub fn battle_skill_area_legal(skill_id: i32, area: &[Position]) -> bool {
 /// checks and 10 m grid enumeration for unit buys, moves, and contraptions.
 #[derive(Clone, Debug)]
 pub struct BoardGeometry {
+    territory: Territory,
     occupants: Vec<Occupant>,
 }
 
 impl BoardGeometry {
     /// Captures all current deployment collision footprints (units, constructions,
-    /// towers, and solid contraptions) from `state`.
+    /// towers, and solid contraptions) from `state` on the default 1v1 map.
     #[must_use]
     pub fn new(state: &SideState) -> Self {
         Self {
-            occupants: occupants(state),
+            territory: crate::territory::territory(),
+            occupants: occupants_for(state, false),
         }
     }
 
-    fn region_open(round: i32, region: Region) -> bool {
-        !region.is_flank() || round >= 2
+    /// Captures all current deployment collision footprints from `state` on the
+    /// resolved `map` for the specified seat (`red`).
+    #[must_use]
+    pub fn for_map(map: &Standard1v1Map, red: bool, state: &SideState) -> Self {
+        Self {
+            territory: map.side_territory(red),
+            occupants: occupants_on_map(map, red, state),
+        }
+    }
+
+    const fn region_bounds(&self, region: Region) -> Rect {
+        bounds_in(self.territory, region)
+    }
+
+    fn region_open(&self, round: i32, region: Region) -> bool {
+        if region.is_flank() {
+            round >= 2 && self.territory.has_flanks()
+        } else {
+            true
+        }
     }
 
     fn overlaps(&self, region: Region, rect: Rect, ignore_unit: Option<i32>) -> bool {
@@ -177,8 +201,8 @@ impl BoardGeometry {
         }) else {
             return false;
         };
-        let region = Region::of(position);
-        if !Self::region_open(round, region) {
+        let region = self.territory.region_of(position);
+        if !self.region_open(round, region) {
             return false;
         }
         let Some(size) = unit_size(&type_name, rotated, region) else {
@@ -186,7 +210,7 @@ impl BoardGeometry {
         };
         let rect = Rect::around(local(position), size);
         rect.grid_aligned()
-            && rect.within(bounds(region))
+            && rect.within(self.region_bounds(region))
             && !self.overlaps(region, rect, ignore_unit_index)
     }
 
@@ -196,7 +220,7 @@ impl BoardGeometry {
         ignore_unit: Option<i32>,
         size_for: impl Fn(Region) -> Option<(i64, i64)>,
     ) -> Vec<Position> {
-        let regions: &[Region] = if round >= 2 {
+        let regions: &[Region] = if round >= 2 && self.territory.has_flanks() {
             &Region::ALL
         } else {
             &[Region::Main]
@@ -206,7 +230,7 @@ impl BoardGeometry {
             let Some(size) = size_for(region) else {
                 continue;
             };
-            let region_rect = bounds(region);
+            let region_rect = self.region_bounds(region);
             let mut x = region_rect.min.0;
             while x + size.0 <= region_rect.max.0 {
                 let mut y = region_rect.min.1;
@@ -295,7 +319,7 @@ impl BoardGeometry {
         }) else {
             return false;
         };
-        let main = bounds(Region::Main);
+        let main = self.region_bounds(Region::Main);
         let (x, y) = local(position);
         match kind {
             ContraptionKind::Shield => {
@@ -311,13 +335,13 @@ impl BoardGeometry {
                 let Some(size) = footprint else {
                     return false;
                 };
-                let region = Region::of(position);
-                if !Self::region_open(round, region) {
+                let region = self.territory.region_of(position);
+                if !self.region_open(round, region) {
                     return false;
                 }
                 let rect = Rect::around((x, y), size);
                 rect.grid_aligned()
-                    && rect.within(bounds(region))
+                    && rect.within(self.region_bounds(region))
                     && !self.overlaps(region, rect, None)
             }
         }
@@ -340,7 +364,7 @@ impl BoardGeometry {
         }) else {
             return Vec::new();
         };
-        let main = bounds(Region::Main);
+        let main = self.region_bounds(Region::Main);
         match kind {
             ContraptionKind::Shield => Self::enumerate_stepped_grid(
                 main.min.0 + shield_radius,
@@ -374,6 +398,7 @@ pub struct SideDeployer<'a> {
     economy: &'a Economy,
     round: i32,
     red: bool,
+    map_id: Option<i32>,
     opened: SideState,
     state: SideState,
     offers: Option<&'a Offers>,
@@ -393,6 +418,7 @@ impl<'a> SideDeployer<'a> {
             economy,
             round,
             red,
+            map_id: None,
             state: opened.clone(),
             opened,
             offers: None,
@@ -403,6 +429,13 @@ impl<'a> SideDeployer<'a> {
             actions_taken: 0,
             history: InitializationHistory::default(),
         }
+    }
+
+    /// Binds this deployment session to a specific scenario or physical `map_id`.
+    #[must_use]
+    pub const fn with_map_id(mut self, map_id: Option<i32>) -> Self {
+        self.map_id = map_id;
+        self
     }
 
     /// Attaches this round's reinforcement offers.
@@ -470,7 +503,11 @@ impl<'a> SideDeployer<'a> {
     /// Snapshot of current deployment occupancy for fast legal-move queries.
     #[must_use]
     pub fn geometry(&self) -> BoardGeometry {
-        BoardGeometry::new(&self.state)
+        if let Ok(map) = CompiledCatalog::try_with_current(|c| c.resolve_1v1_map(self.map_id)) {
+            BoardGeometry::for_map(&map, self.red, &self.state)
+        } else {
+            BoardGeometry::new(&self.state)
+        }
     }
 
     /// Effective shop prices for `unit_id` at the current deployment state.
@@ -507,13 +544,24 @@ impl<'a> SideDeployer<'a> {
         }
         self.check_allowed(action)?;
         transition::check_operation(&self.state, action).map_err(|err| err.to_string())?;
-        let mut place = placement(self.red);
-        let mut after =
-            transition::step_placing(self.economy, &self.state, action, self.offers, &mut place)
-                .map_err(|err| err.to_string())?;
+        let active_map = CompiledCatalog::try_with_current(|c| c.resolve_1v1_map(self.map_id))?;
+        let mut after = {
+            let mut place = placement_on_map(active_map.clone(), self.red);
+            transition::step_placing_on_map(
+                self.economy,
+                &active_map,
+                self.red,
+                &self.state,
+                action,
+                self.offers,
+                &mut place,
+            )
+            .map_err(|err| err.to_string())?
+        };
         record_legacy_pose(&self.state, &mut after);
         self.validate_side_placement(&after)?;
-        transition::check_place(&self.state, action).map_err(|err| err.to_string())?;
+        transition::check_place_on_map(&active_map, self.red, &self.state, action)
+            .map_err(|err| err.to_string())?;
         if self.round > 0 {
             self.history
                 .record_with(&self.economy.init_order, &self.state, &after, action);
@@ -644,7 +692,7 @@ impl<'a> SideDeployer<'a> {
             return Ok(());
         }
         let projected = project_side_with_opening(&self.opened, position, self.side_name())?;
-        compile_side_placement(self.side_name(), projected, self.round).map(|_| ())
+        compile_side_placement(self.side_name(), projected, self.round, self.map_id).map(|_| ())
     }
 }
 

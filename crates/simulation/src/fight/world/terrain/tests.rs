@@ -18,35 +18,50 @@ fn field() -> Simulation {
                 "super_deployment":{"travel_time":1,"life_rate":1},
                 "core_score_rates":{"support":1,"rebirth":1,"team_changed":1},
                 "ground_fire":{"damage":3,"interval":0.2},
-                "experience":{"assist_kill_exp_rate":1,"assist_exp_range":10},
-                "tower_slots":["post","gate"],"tower_levels":[{"life":0,"loss_buff":"loss","duration":1}],
-                "tower_destroyed_buff":{"divide":1,"additive":true,"affects_structures":true,
-                    "move_speed_rate":0,"damage_rate":0,"amplify_damage_rate":0},
-                "territories":[
-                  {"main_region":1,"regions":[{"id":1,"x_min":-200,"y_min":-200,"width":400,"height":200},
-                    {"id":3,"x_min":-250,"y_min":0,"width":50,"height":200},
-                    {"id":4,"x_min":200,"y_min":0,"width":50,"height":200}]},
-                  {"main_region":2,"regions":[{"id":2,"x_min":-200,"y_min":0,"width":400,"height":200},
-                    {"id":3,"x_min":-250,"y_min":-200,"width":50,"height":200},
-                    {"id":4,"x_min":200,"y_min":-200,"width":50,"height":200}]}],
-                "towers":[{"team":0,"structure":"gate","x":-100,"z":-100},
-                          {"team":1,"structure":"gate","x":100,"z":100},
-                          {"team":0,"structure":"post","x":100,"z":-100},
-                          {"team":1,"structure":"post","x":-100,"z":100}]
+                "experience":{"assist_kill_exp_rate":1,"assist_exp_range":10}
               },
-              "maps":{"plain":{}},
+              "maps":{"plain":{
+                "regions":{
+                  "south_main":{"type":"main","x":-200,"y":-200,"width":400,"height":200},
+                  "north_main":{"type":"main","x":-200,"y":0,"width":400,"height":200},
+                  "nw_flank":{"type":"flank","x":-250,"y":0,"width":50,"height":200},
+                  "ne_flank":{"type":"flank","x":200,"y":0,"width":50,"height":200},
+                  "sw_flank":{"type":"flank","x":-250,"y":-200,"width":50,"height":200},
+                  "se_flank":{"type":"flank","x":200,"y":-200,"width":50,"height":200}
+                },
+                "slots":{
+                  "south":{"facing":"north","regions":["south_main","nw_flank","ne_flank"]},
+                  "north":{"facing":"south","regions":["north_main","se_flank","sw_flank"]}
+                },
+                "structures":{
+                  "south_gate":{"type":"gate","slot":"south","x":-100,"y":-100},
+                  "north_gate":{"type":"gate","slot":"north","x":100,"y":100},
+                  "south_post":{"type":"post","slot":"south","x":100,"y":-100},
+                  "north_post":{"type":"post","slot":"north","x":-100,"y":100}
+                },
+                "structure_order":["south_gate","north_gate","south_post","north_post"]
+              }},
               "modes":{"duel":{
                 "mode":{"driver":"standard"},
                 "economy":{"technology_repeat_step":1,"reinforce_decline":1,
                   "round_supply":{"first":10,"increase":10,"max":100}},
                 "opening":{"default_scenario":"plain","starters":{},"specialist_groups":{},
-                  "scenarios":{"plain":{"map":"plain","centers":[{"x":0,"y":-50},{"x":0,"y":-50}],
+                  "scenarios":{"plain":{"map":"plain","slots":["south","north"],"centers":[{"x":0,"y":-50},{"x":0,"y":-50}],
                     "core_hp":[100],"max_round":10}}},
                 "reinforcements":{"ordinary_count":0,"unit_count":0,"cards":{},"unit_cards":[],"pools":{},"weights":{}}
               }},
-              "structures":{"gate":{"kind":"tower","footprint":{"width":20,"depth":20},
-                  "max_life":100,"exp":1,"radius":10,"collision_enabled":true},"post":{"kind":"tower","footprint":{"width":20,"depth":20},
-                  "max_life":100,"exp":1,"radius":10,"collision_enabled":true}},
+              "structures":{
+                "gate":{"kind":"tower","footprint":{"width":20,"depth":20},
+                  "max_life":100,"exp":1,"radius":10,"collision_enabled":true,
+                  "levels":[{"life_add":0,"loss_buff":"loss","loss_duration":1}],
+                  "destroyed_buff":{"divide":1,"additive":true,"affects_structures":true,
+                    "move_speed_rate":0,"damage_rate":0,"amplify_damage_rate":0}},
+                "post":{"kind":"tower","footprint":{"width":20,"depth":20},
+                  "max_life":100,"exp":1,"radius":10,"collision_enabled":true,
+                  "levels":[{"life_add":0,"loss_buff":"loss","loss_duration":1}],
+                  "destroyed_buff":{"divide":1,"additive":true,"affects_structures":true,
+                    "move_speed_rate":0,"damage_rate":0,"amplify_damage_rate":0}}
+              },
               "units":{"probe":{
                 "deployable":true,"formation":{"members":1,"slot_size":20,"footprint":{"width":20,"depth":20}},
                 "domain":"ground","size":"huge","max_life":100,"collision_radius":4,

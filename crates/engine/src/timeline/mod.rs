@@ -151,21 +151,22 @@ pub struct DeploymentRegion {
     pub z1: i64,
 }
 
-pub(crate) fn deployment_regions(catalog: &CompiledCatalog) -> Vec<DeploymentRegion> {
+pub(crate) fn deployment_regions(
+    map: &mechcore_document::territory::Standard1v1Map,
+) -> Vec<DeploymentRegion> {
     let mut regions = Vec::new();
-    for team in [0, 1] {
-        let turn = if team == 0 { 100 } else { -100 };
+    for (team, red) in [(0, false), (1, true)] {
         for region in Region::ALL {
-            let ((x0, y0), (x1, y1)) = catalog.region_bounds(region);
-            let (xa, xb) = (x0 * turn, x1 * turn);
-            let (za, zb) = (y0 * turn, y1 * turn);
+            let Some(rect) = map.side_region_world_rect(red, region) else {
+                continue;
+            };
             regions.push(DeploymentRegion {
                 team,
                 flank: region.is_flank(),
-                x0: xa.min(xb),
-                z0: za.min(zb),
-                x1: xa.max(xb),
-                z1: za.max(zb),
+                x0: rect.min_x * 100,
+                z0: rect.min_y * 100,
+                x1: rect.max_x * 100,
+                z1: rect.max_y * 100,
             });
         }
     }

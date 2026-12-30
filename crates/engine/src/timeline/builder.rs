@@ -999,7 +999,14 @@ impl<'a> TimelineBuilder<'a> {
         self.apply_terminal_identities(identities, settlement)?;
         let deployments = self.resolve_skills_and_deployments(identities)?;
 
-        let regions = deployment_regions(catalog);
+        let (layout_map_id, round) = {
+            let layout_ref = self.layout.as_ref().expect("checked above");
+            (layout_ref.map_id, layout_ref.round)
+        };
+        let active_map = catalog
+            .resolve_1v1_map(layout_map_id)
+            .map_err(mechcore_frame::Error::invalid)?;
+        let regions = deployment_regions(&active_map);
         for region in &regions {
             self.reach = (
                 self.reach.0.max(region.x0.abs()).max(region.x1.abs()),
@@ -1008,7 +1015,6 @@ impl<'a> TimelineBuilder<'a> {
         }
 
         let score_sources = self.attribute_score_sources(identities, settlement);
-        let round = self.layout.as_ref().expect("checked above").round;
         let last_tick = self.last_tick.unwrap_or(0);
         let releases = &self.projectile_releases;
 
@@ -2168,13 +2174,6 @@ fn fallback_building_identity(
         .towers
         .iter()
         .find(|(_, id)| **id == building_type_id)
-    {
-        return (BuildingCategory::Tower, slug.clone(), None, None);
-    }
-    if let Some(slot_idx) = building_type_id
-        .checked_sub(1)
-        .and_then(|v| usize::try_from(v).ok())
-        && let Some(slug) = catalog.rules.world.tower_slots.get(slot_idx)
     {
         return (BuildingCategory::Tower, slug.clone(), None, None);
     }

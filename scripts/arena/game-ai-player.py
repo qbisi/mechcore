@@ -118,12 +118,15 @@ def catalogue(rules):
 
 
 def blueprints(cat):
-    """The facility upgrades that grant stat effects rather than a power, in slug order."""
-    return sorted(
-        name
-        for name, spec in cat.get("facility_upgrades", {}).items()
-        if spec.get("grants_tactic") is None and spec.get("effects")
-    )
+    """The facility upgrades that grant stat effects rather than a tactic, in slug order."""
+    out = []
+    for structure in cat.get("structures", {}).values():
+        if structure.get("kind") != "tower":
+            continue
+        for name, spec in structure.get("upgrades", {}).items():
+            if not spec.get("grants") and spec.get("effects"):
+                out.append(name)
+    return sorted(out)
 
 
 def decision_state(view):

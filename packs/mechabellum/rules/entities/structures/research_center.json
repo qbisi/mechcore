@@ -1,8 +1,35 @@
 {
-  "kind": "tower",
-  "footprint": {"width": 20, "depth": 20},
-  "max_life": 3400,
-  "exp": 100,
-  "radius": 10,
-  "collision_enabled": true
+  "template": "standard_tower",
+  "upgrades": {
+    "attack_enhancement": {
+      "supply": 100,
+      "successor": "attack_enhancement_ii",
+      "effects": [{"type": "stat_modifiers", "damage_rate": 0.12}]
+    },
+    "attack_enhancement_ii": {
+      "supply": 300,
+      "effects": [{"type": "stat_modifiers", "damage_rate": 0.36}]
+    },
+    "defense_enhancement": {
+      "supply": 100,
+      "successor": "defense_enhancement_ii",
+      "effects": [{"type": "stat_modifiers", "max_life_rate": 0.15}]
+    },
+    "defense_enhancement_ii": {
+      "supply": 300,
+      "effects": [{"type": "stat_modifiers", "max_life_rate": 0.45}]
+    },
+    "field_recovery": {
+      "supply": 100,
+      "grants": [{"on": "acquire", "tactic": "field_recovery"}]
+    },
+    "mobile_beacon": {
+      "supply": 100,
+      "grants": [{"on": "acquire", "tactic": "mobile_beacon"}]
+    },
+    "sticky_oil_bomb": {
+      "supply": 150,
+      "grants": [{"on": "acquire", "tactic": "sticky_oil_bomb"}]
+    }
+  }
 }

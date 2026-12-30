@@ -71,8 +71,9 @@ pub fn match_replay(
         stated.source.as_str(),
         stated.reinforce
     );
+    let map = crate::CompiledCatalog::try_with_current(|c| c.resolve_1v1_map(Some(stated.map_id)))?;
     for (id, name, side, sign) in [(1, "blue", &stated.blue, 1), (2, "red", &stated.red, -1)] {
-        write_player(&mut xml, economy, stated, id, name, side, sign)?;
+        write_player(&mut xml, economy, &map, stated, id, name, side, sign)?;
     }
     xml.push_str("</playerRecords><matchDatas>");
     for (round, state) in match_states.iter().enumerate() {
@@ -199,9 +200,11 @@ fn write_random(xml: &mut String, tag: &str, state: Option<&[u64; 4]>) {
     let _ = write!(xml, "</{tag}>");
 }
 
+#[allow(clippy::too_many_arguments)]
 fn write_player(
     xml: &mut String,
     economy: &Economy,
+    map: &crate::territory::Standard1v1Map,
     stated: &Stated,
     id: u64,
     name: &str,
@@ -298,6 +301,7 @@ fn write_player(
         write_actions(
             xml,
             economy,
+            map,
             state,
             turn,
             actions,
@@ -728,24 +732,21 @@ fn write_panel(xml: &mut String, side: &SideState, spent: &[i32], sign: i32, rou
 /// A round's decisions as the replay records them, each side ending its
 /// deployment. An explicitly placed purchase expands into a default purchase
 /// and an immediate move; all match decisions retain their relative order.
+#[allow(clippy::too_many_arguments)]
 fn write_actions(
     xml: &mut String,
     economy: &Economy,
+    map: &crate::territory::Standard1v1Map,
     opened: &SideState,
     turn: &Turn,
     actions: &[Action],
     sign: i32,
     deploy_time: i32,
 ) -> Result<(), String> {
-    let actions = native_actions(
-        economy,
-        opened,
-        actions,
-        turn.state.reinforce_offers.as_ref(),
-        sign < 0,
-    )?;
-    let mut records: Vec<(&str, String)> = Vec::new();
+    let red = sign < 0;
     let offers = turn.state.reinforce_offers.as_ref();
+    let actions = native_actions(economy, map, opened, actions, offers, red)?;
+    let mut records: Vec<(&str, String)> = Vec::new();
     // Each decision is stepped as conversion steps it, which is what names
     // the formation a purchase creates and the type a move carries. A match
     // holds only decisions the board allows in its order, so each is recorded
@@ -765,7 +766,7 @@ fn write_actions(
             offers,
             sign,
         };
-        crate::transition::check_place(&position, action).map_err(|reason| {
+        crate::transition::check_place_on_map(map, red, &position, action).map_err(|reason| {
             format!(
                 "round {} decision {action:?} is not one the board allows: {reason:?}",
                 turn.round
@@ -775,12 +776,14 @@ fn write_actions(
             action_records(action, &context)
                 .map_err(|error| format!("round {}: {error}", turn.round))?,
         );
-        position = crate::transition::step_placing(
+        position = crate::transition::step_placing_on_map(
             economy,
+            map,
+            red,
             &position,
             action,
             offers,
-            &mut crate::landing::placement(sign < 0),
+            &mut crate::landing::placement_on_map(map.clone(), red),
         )
         .map_err(|reason| {
             format!(
@@ -799,6 +802,7 @@ fn write_actions(
 /// Expand explicit purchase placement without rescheduling match decisions.
 fn native_actions(
     economy: &Economy,
+    map: &crate::territory::Standard1v1Map,
     opened: &SideState,
     actions: &[Action],
     offers: Option<&crate::r#match::Offers>,
@@ -806,6 +810,7 @@ fn native_actions(
 ) -> Result<Vec<Action>, String> {
     let mut native = NativeDeployment {
         economy,
+        map,
         position: opened.clone(),
         actions: Vec::new(),
         offers,
@@ -821,8 +826,9 @@ fn native_actions(
                 let type_name = crate::catalog::unit_type_from_id(*unit)
                     .ok_or("unknown purchase unit")?
                     .0;
-                let landing = crate::landing::landing(&native.position, &type_name, red)
-                    .ok_or("native purchase has no default landing")?;
+                let landing =
+                    crate::landing::landing_on_map(map, &native.position, &type_name, red)
+                        .ok_or("native purchase has no default landing")?;
                 let index = native.position.next_index.unit;
                 native.push(Action::BuyUnit {
                     unit: *unit,
@@ -849,6 +855,7 @@ fn native_actions(
 
 struct NativeDeployment<'a> {
     economy: &'a Economy,
+    map: &'a crate::territory::Standard1v1Map,
     position: SideState,
     actions: Vec<Action>,
     offers: Option<&'a crate::r#match::Offers>,
@@ -859,8 +866,9 @@ impl NativeDeployment<'_> {
     fn push(&mut self, action: Action) -> Result<(), String> {
         crate::transition::check_operation(&self.position, &action)
             .map_err(|error| format!("native {action:?}: {error}"))?;
-        self.position = crate::transition::deployed(
+        self.position = crate::transition::deployed_on_map(
             self.economy,
+            self.map,
             &self.position,
             std::slice::from_ref(&action),
             self.red,
@@ -1076,12 +1084,16 @@ mod tests {
     }
 
     fn native(actions: &[Action]) -> Vec<Action> {
-        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
+        let catalog = crate::CompiledCatalog::test_mechabellum();
+        let economy = &catalog.economy;
+        let map = catalog.resolve_1v1_map(None).unwrap();
         let opened = opened();
-        let lowered = native_actions(economy, &opened, actions, None, false).unwrap();
+        let lowered = native_actions(economy, &map, &opened, actions, None, false).unwrap();
         assert_eq!(
-            crate::transition::deployed(economy, &opened, &lowered, false, None).unwrap(),
-            crate::transition::deployed(economy, &opened, actions, false, None).unwrap()
+            crate::transition::deployed_on_map(economy, &map, &opened, &lowered, false, None)
+                .unwrap(),
+            crate::transition::deployed_on_map(economy, &map, &opened, actions, false, None)
+                .unwrap()
         );
         lowered
     }
@@ -1148,10 +1160,15 @@ mod tests {
             buy(6, 100, -160),
             Action::UpgradeTechnology { unit: 6, tech: 206 },
         ];
-        let lowered = native_actions(economy, &opening, &actions, None, false).unwrap();
+        let map = crate::CompiledCatalog::test_mechabellum()
+            .resolve_1v1_map(None)
+            .unwrap();
+        let lowered = native_actions(economy, &map, &opening, &actions, None, false).unwrap();
         assert_eq!(
-            crate::transition::deployed(economy, &opening, &lowered, false, None).unwrap(),
-            crate::transition::deployed(economy, &opening, &actions, false, None).unwrap()
+            crate::transition::deployed_on_map(economy, &map, &opening, &lowered, false, None)
+                .unwrap(),
+            crate::transition::deployed_on_map(economy, &map, &opening, &actions, false, None)
+                .unwrap()
         );
         assert_eq!(
             lowered
@@ -1168,7 +1185,7 @@ mod tests {
             lowered.last(),
             Some(Action::UpgradeTechnology { tech: 206, .. })
         ));
-        assert!(native_actions(economy, &opening, &actions[1..], None, false).is_err());
+        assert!(native_actions(economy, &map, &opening, &actions[1..], None, false).is_err());
     }
 
     #[test]
@@ -1219,8 +1236,11 @@ mod tests {
     fn native_encoding_refuses_research_before_its_formation_exists() {
         let _scope =
             crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let catalog = crate::CompiledCatalog::test_mechabellum();
+        let map = catalog.resolve_1v1_map(None).unwrap();
         let error = native_actions(
-            &crate::CompiledCatalog::test_mechabellum().economy,
+            &catalog.economy,
+            &map,
             &opened(),
             &[
                 Action::UpgradeTechnology { unit: 6, tech: 206 },

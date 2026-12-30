@@ -10,11 +10,11 @@ use std::collections::BTreeMap;
 use crate::{
     Error, Result,
     data::{Entry, Index},
-    rules::{BuffSpec, TowerLevel, TowersConfig},
+    rules::{BuffSpec, TowerLevel, TowerTypeConfig, TowersConfig},
 };
 
 use super::{
-    FightActorRef, LOGIC_TICK_TIME_UNITS, Simulation, TIME_UNITS_PER_SECOND,
+    FightActorRef, Simulation,
     buff::{BuffRow, SOURCE, rate},
 };
 
@@ -29,15 +29,19 @@ pub(in crate::fight) struct TowerSystem {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::fight) struct TowerLoss {
     pub(in crate::fight) team: u32,
+    pub(in crate::fight) building_type_id: u32,
     pub(in crate::fight) buff_id: u32,
     pub(in crate::fight) ticks: u32,
 }
 
-impl TowersConfig {
+impl TowerTypeConfig {
     fn level(&self, level: u8) -> Result<&TowerLevel> {
-        self.levels
-            .get(usize::from(level))
-            .ok_or_else(|| Error::new(format!("a tower has no strengthen level {level}")))
+        self.levels.get(usize::from(level)).ok_or_else(|| {
+            Error::new(format!(
+                "tower {:?} has no strengthen level {level}",
+                self.name
+            ))
+        })
     }
 
     /// Cumulative bonus life added on top of base tower life up through `level`.
@@ -51,9 +55,7 @@ impl TowersConfig {
 
     /// Tower-destruction debuff duration in logic ticks for `level`.
     pub(in crate::fight) fn loss_ticks(&self, level: u8) -> Result<u32> {
-        let seconds = u64::from(self.level(level)?.duration);
-        u32::try_from(seconds * TIME_UNITS_PER_SECOND / LOGIC_TICK_TIME_UNITS)
-            .map_err(|_| Error::new("a tower's loss lasts longer than a fight holds"))
+        Ok(self.level(level)?.duration_ticks)
     }
 
     /// Buff ID emitted when a tower of `level` is destroyed.
@@ -101,14 +103,15 @@ impl Simulation {
         let Some(loss) = self.towers.losses.get(&building_id).copied() else {
             return Ok(());
         };
+        let tower_type = self.towers.config.tower_type(loss.building_type_id)?;
         let row = BuffRow::from_spec(
-            BuffSpec::from_destroyed_buff(loss.buff_id, &self.towers.config.destroyed_buff),
+            BuffSpec::from_destroyed_buff(loss.buff_id, &tower_type.destroyed_buff),
             loss.ticks,
-            self.towers.config.entries(),
+            tower_type.entries(),
         )
         .into_tower_loss();
+        let reaches_constructions = tower_type.reaches_constructions();
         let mut applied = Vec::new();
-        let reaches_constructions = self.towers.config.reaches_constructions();
         let reached = self
             .active_actors
             .iter()
@@ -148,15 +151,17 @@ impl Simulation {
 mod tests {
     #[test]
     fn a_level_chooses_the_loss_and_adds_the_life() {
-        let towers = &crate::test_support::sandbox_catalog().config.towers;
+        let catalog = crate::test_support::sandbox_catalog();
+        let energy_id = catalog.document.ids.towers["energy_tower"];
+        let tower = catalog.config.towers.tower_type(energy_id).unwrap();
         let ticks = (0..=4)
-            .map(|level| towers.loss_ticks(level).unwrap())
+            .map(|level| tower.loss_ticks(level).unwrap())
             .collect::<Vec<_>>();
         assert_eq!(ticks, [180, 140, 100, 60, 20]);
         let life = (0..=4)
-            .map(|level| 3400 + towers.life_added(level).unwrap())
+            .map(|level| 3400 + tower.life_added(level).unwrap())
             .collect::<Vec<_>>();
         assert_eq!(life, [3_400, 23_400, 59_400, 131_400, 235_400]);
-        assert!(towers.loss_ticks(5).is_err());
+        assert!(tower.loss_ticks(5).is_err());
     }
 }

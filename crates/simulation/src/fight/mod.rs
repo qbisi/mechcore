@@ -28,7 +28,7 @@ use crate::{
     Error, Result,
     layout::{CompiledLayout, Placement},
     rules::{
-        AttackConfig, AttackPath, AttackTargets, MapBuilding, MapsConfig, RvoSize,
+        AttackConfig, AttackPath, AttackTargets, MapCrystalConfig, MapsConfig, RvoSize,
         SPACE_UNITS_PER_METER_SCALE as SPACE_UNITS_PER_METER, TowersConfig, UnitConfig,
         UnitConfigs, UnitDomain, WeaponArc, WeaponLayout, WeaponMount,
     },
@@ -36,8 +36,12 @@ use crate::{
 
 mod combat;
 mod kernel;
+#[cfg(test)]
+mod maps_tests;
 mod runtime;
 mod step;
+#[cfg(test)]
+mod structures_tests;
 mod systems;
 #[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests;
@@ -640,8 +644,39 @@ impl Simulation {
                 ))
             })?;
         }
+        let explicit_slots = if layout.slot_teams.len() == 2 {
+            let blue_slot = layout
+                .slot_teams
+                .iter()
+                .find_map(|(slot, &team)| (team == 0).then(|| slot.clone()));
+            let red_slot = layout
+                .slot_teams
+                .iter()
+                .find_map(|(slot, &team)| (team == 1).then(|| slot.clone()));
+            blue_slot.zip(red_slot).map(|(b, r)| [b, r])
+        } else {
+            None
+        };
+        let map_1v1 = if layout.map.is_empty() {
+            document.resolve_1v1_map(Some(layout.map_id))
+        } else {
+            document.resolve_1v1_map_by_slug(&layout.map, explicit_slots.as_ref())
+        }
+        .map_err(Error::new)?;
+        let map_slug = if layout.map.is_empty() {
+            map_1v1.map_slug.as_str()
+        } else {
+            layout.map.as_str()
+        };
+        let slot_teams = if layout.slot_teams.is_empty() {
+            map_1v1.slot_teams()
+        } else {
+            layout.slot_teams.clone()
+        };
+        let map_towers = maps.towers_for_slots(map_slug, &slot_teams)?;
+        let sim_map = maps.map(map_slug)?;
         let (mut actors, record_positions, unit_traits) =
-            initialize_actors_with_record_positions(layout, configs, &document, seed)?;
+            initialize_actors_with_record_positions(layout, configs, &map_1v1, seed)?;
         let mut extra_skills = BTreeMap::new();
         let mut deferred_extra_slots: BTreeMap<
             u64,
@@ -742,10 +777,11 @@ impl Simulation {
             construction_groups,
             building_exp,
         } = initialize_buildings(
+            &map_towers,
             towers,
             &layout.structures,
             &layout.interceptors,
-            &layout.tower_levels,
+            &layout.structure_levels,
         )?;
         let active_constructions =
             construction::initialize_constructions(&buildings, &layout.structures)?;
@@ -765,7 +801,7 @@ impl Simulation {
             })
             .collect();
         let grounds = formation_grounds(layout, configs)?;
-        let map_crystals = map_crystals(maps.buildings(layout.map_id)?, &grounds);
+        let map_crystals = map_crystals(&sim_map.crystals, &grounds);
         let building_collisions = crystal_collide::BuildingCollisions::new(&map_crystals);
         let target_quadtrees = initialize_target_quadtrees(&actors, &buildings, &active_actors);
         let mech_quadtrees = initialize_mech_quadtrees(&actors, &active_actors);

@@ -4,6 +4,8 @@
 //! regions, collisions between placements, and where a battle skill may land.
 //! They are pinned to one build through [`crate::catalog`].
 
+use std::collections::BTreeMap;
+
 use crate::catalog::{
     BattleSkillMapRule, BattleSkillShape, BattleSkillSpec, NativeFormation,
     resolve_battle_skill_type, resolve_construction_type, resolve_contraption_type,
@@ -11,10 +13,11 @@ use crate::catalog::{
 };
 use crate::compiled_catalog::OilTacticSpec;
 use crate::layout::{
-    BattleSkillEntry, BattleSkillRelease, ContraptionPlacement, Layout, MAX_TOWER_STRENGTHEN_LEVEL,
-    OilArea, Position, Region, Side, Standing, StandingBattleSkill, StaticPlacement, TOWER_COUNT,
-    Techs, UnitPlacement, UnitSource, require_layout_kind,
+    BattleSkillEntry, BattleSkillRelease, ContraptionPlacement, Layout, OilArea, Position, Region,
+    Side, Standing, StandingBattleSkill, StaticPlacement, Techs, UnitPlacement, UnitSource,
+    require_layout_kind,
 };
+use crate::territory::{CompiledMapStructure, Rect, Standard1v1Map, Territory};
 use serde_json::Value;
 #[derive(Debug, PartialEq, Eq)]
 pub struct BattleSkill {
@@ -83,29 +86,15 @@ pub struct SidePlan {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Plan {
+    /// Physical map slug resolved from `map_id` (or the default map).
+    pub map: String,
     pub map_id: Option<i32>,
     pub seed: Option<i32>,
     pub round: i32,
+    /// Non-zero map tower strengthen levels keyed by unique structure instance ID.
+    pub structure_levels: BTreeMap<String, i32>,
     pub blue: SidePlan,
     pub red: SidePlan,
-}
-
-/// The map's bound, which a battle skill's map rule measures against.
-fn battlefield() -> crate::territory::Rect {
-    crate::territory::territory().bound
-}
-
-/// A side's main deployment region, in its own frame.
-fn deployment() -> crate::territory::Rect {
-    crate::territory::territory().main
-}
-
-fn left_flank() -> crate::territory::Rect {
-    crate::territory::territory().left_flank
-}
-
-fn right_flank() -> crate::territory::Rect {
-    crate::territory::territory().right_flank
 }
 
 impl Plan {
@@ -179,20 +168,24 @@ pub(crate) fn compile_side_placement(
     side_name: &str,
     side: Side,
     round: i32,
+    map_id: Option<i32>,
 ) -> Result<SidePlan, String> {
     if round < 1 {
         return Err("layout round must be at least 1".to_owned());
     }
-    let plan = compile_side(side_name, side, round, true)?;
-    validate_record_positions(side_name, &plan.units)?;
-    validate_placement_footprints(side_name, &plan.units)?;
-    validate_placement_footprints(side_name, &plan.constructions)?;
-    validate_placement_footprints(side_name, &plan.contraptions)?;
+    let map = crate::CompiledCatalog::try_with_current(|c| c.resolve_1v1_map(map_id))?;
+    let red = side_name == "red";
+    let territory = map.side_territory(red);
+    let plan = compile_side(side_name, side, round, true, &map)?;
+    validate_record_positions(side_name, &plan.units, territory)?;
+    validate_placement_footprints(side_name, &plan.units, territory)?;
+    validate_placement_footprints(side_name, &plan.constructions, territory)?;
+    validate_placement_footprints(side_name, &plan.contraptions, territory)?;
     let empty = SidePlan::default();
-    if side_name == "red" {
-        validate_placement_collisions(&empty, &plan)?;
+    if red {
+        validate_placement_collisions(&empty, &plan, &map)?;
     } else {
-        validate_placement_collisions(&plan, &empty)?;
+        validate_placement_collisions(&plan, &empty, &map)?;
     }
     Ok(plan)
 }
@@ -213,24 +206,32 @@ fn compile_layout_scoped(layout: Layout, allow_empty: bool) -> Result<Plan, Stri
                 .to_owned(),
         );
     }
-    let blue = compile_side("blue", layout.blue, layout.round, allow_empty)?;
-    let red = compile_side("red", layout.red, layout.round, allow_empty)?;
-    validate_record_positions("blue", &blue.units)?;
-    validate_record_positions("red", &red.units)?;
-    validate_placement_footprints("blue", &blue.units)?;
-    validate_placement_footprints("red", &red.units)?;
-    validate_placement_footprints("blue", &blue.constructions)?;
-    validate_placement_footprints("red", &red.constructions)?;
-    validate_placement_footprints("blue", &blue.contraptions)?;
-    validate_placement_footprints("red", &red.contraptions)?;
-    validate_placement_collisions(&blue, &red)?;
     if layout.map_id.is_some_and(|id| id <= 0) {
         return Err("layout map_id must be positive".into());
     }
+    let map = crate::CompiledCatalog::try_with_current(|c| c.resolve_1v1_map(layout.map_id))?;
+    let blue_doc_levels = layout.blue.tower_strengthen_levels.clone();
+    let red_doc_levels = layout.red.tower_strengthen_levels.clone();
+    let blue = compile_side("blue", layout.blue, layout.round, allow_empty, &map)?;
+    let red = compile_side("red", layout.red, layout.round, allow_empty, &map)?;
+    let structure_levels = map.structure_levels_from_sides(&blue_doc_levels, &red_doc_levels)?;
+    let blue_territory = map.side_territory(false);
+    let red_territory = map.side_territory(true);
+    validate_record_positions("blue", &blue.units, blue_territory)?;
+    validate_record_positions("red", &red.units, red_territory)?;
+    validate_placement_footprints("blue", &blue.units, blue_territory)?;
+    validate_placement_footprints("red", &red.units, red_territory)?;
+    validate_placement_footprints("blue", &blue.constructions, blue_territory)?;
+    validate_placement_footprints("red", &red.constructions, red_territory)?;
+    validate_placement_footprints("blue", &blue.contraptions, blue_territory)?;
+    validate_placement_footprints("red", &red.contraptions, red_territory)?;
+    validate_placement_collisions(&blue, &red, &map)?;
     Ok(Plan {
+        map: map.map_slug,
         map_id: layout.map_id,
         seed: layout.seed,
         round: layout.round,
+        structure_levels,
         blue,
         red,
     })
@@ -241,9 +242,12 @@ fn compile_side(
     side: Side,
     round: i32,
     allow_empty: bool,
+    map: &Standard1v1Map,
 ) -> Result<SidePlan, String> {
+    let red = side_name == "red";
+    let territory = map.side_territory(red);
     validate_techs(side_name, &side)?;
-    validate_side_modifiers(side_name, &side)?;
+    validate_side_modifiers(side_name, &side, map.doc_structures(red))?;
     let Side {
         officers,
         techs,
@@ -259,7 +263,7 @@ fn compile_side(
     let tower_strengthen_levels = if tower_strengthen_levels.iter().all(|level| *level == 0) {
         Vec::new()
     } else {
-        crate::territory::native_tower_levels(side_name == "red", &tower_strengthen_levels)?
+        map.native_tower_levels(red, &tower_strengthen_levels)?
     };
     // A chain blueprint is applied as the officer it hands out, which is what
     // a fight reads.
@@ -273,8 +277,8 @@ fn compile_side(
     let slots = crate::CompiledCatalog::try_with_current(|catalog| {
         Ok(catalog.economy.equipment_slots(&officers))
     })?;
-    let units = compile_units(side_name, units, round, slots, allow_empty)?;
-    validate_sources(side_name, &units, &recovered)?;
+    let units = compile_units(side_name, units, round, slots, allow_empty, territory)?;
+    validate_sources(side_name, &units, &recovered, territory)?;
     let constructions = compile_constructions(side_name, constructions)?;
     let contraptions = compile_contraptions(side_name, contraptions)?;
     let mut standing_entries: Vec<StandingBattleSkill> = Vec::new();
@@ -285,7 +289,7 @@ fn compile_side(
             BattleSkillEntry::Release(release) => releases.push(release),
         }
     }
-    compile_standing_entries(side_name, &standing_entries)?;
+    compile_standing_entries(side_name, &standing_entries, territory.bound)?;
     // Normal form orders standing entries by `(type_name, points)` rather than
     // keeping them as written, so they are restored in that order with their
     // exact normalized `layout_ordinal`, and a layout and its normal form fight
@@ -317,7 +321,7 @@ fn compile_side(
             }),
         }
     }
-    let battle_skills = compile_battle_skills(side_name, releases)?;
+    let battle_skills = compile_battle_skills(side_name, releases, map, red)?;
     Ok(SidePlan {
         techs: Techs {
             officers,
@@ -340,7 +344,12 @@ fn compile_side(
 /// every joined unit's. A unit reaches a flank during the round only by
 /// travelling there, so one that stands on a flank without travelling is
 /// legacy.
-fn validate_sources(side_name: &str, units: &[Placement], recovered: &[i32]) -> Result<(), String> {
+fn validate_sources(
+    side_name: &str,
+    units: &[Placement],
+    recovered: &[i32],
+    territory: Territory,
+) -> Result<(), String> {
     if let Some(index) = recovered.iter().find(|index| **index < 0) {
         return Err(format!(
             "{side_name} recovered index {index} must not be negative"
@@ -387,7 +396,7 @@ fn validate_sources(side_name: &str, units: &[Placement], recovered: &[i32]) -> 
     }
     if let Some(unit) = units.iter().find(|unit| {
         !unit.travelling
-            && Region::of(unit.position).is_flank()
+            && territory.region_of(unit.position).is_flank()
             && unit.source != UnitSource::Legacy
     }) {
         return Err(format!(
@@ -463,6 +472,7 @@ fn compile_units(
     round: i32,
     slots: usize,
     allow_empty: bool,
+    territory: Territory,
 ) -> Result<Vec<Placement>, String> {
     let placements = definitions
         .into_iter()
@@ -573,7 +583,7 @@ fn compile_units(
             if record_rotated.is_some() && source != UnitSource::Legacy {
                 return Err(format!("side {side_name} unit {index}: recordRotated is only valid for legacy units"));
             }
-            validate_unit_placement(side_name, &type_name, position, travelling, round)?;
+            validate_unit_placement(side_name, &type_name, position, travelling, round, territory)?;
             Ok(Placement {
                 type_name,
                 native: NativeFormation::Unit(unit_id),
@@ -718,6 +728,7 @@ fn compile_contraptions(
 fn compile_standing_entries(
     side_name: &str,
     entries: &[StandingBattleSkill],
+    battlefield: Rect,
 ) -> Result<(), String> {
     let mut shield_index = 0_usize;
     let mut oil_index = 0_usize;
@@ -731,10 +742,10 @@ fn compile_standing_entries(
             Standing::Shield { position } => {
                 if !position_within(
                     *position,
-                    battlefield().min_x,
-                    battlefield().max_x,
-                    battlefield().min_y,
-                    battlefield().max_y,
+                    battlefield.min_x,
+                    battlefield.max_x,
+                    battlefield.min_y,
+                    battlefield.max_y,
                 ) {
                     return Err(format!(
                         "side {side_name} standing {skill_name}[{shield_index}] center ({}, {}) is \
@@ -787,10 +798,10 @@ fn compile_standing_entries(
                     .map(|position| i64::from(position.y));
                 let (min_x, max_x) = (xs.clone().min().expect("two"), xs.max().expect("two"));
                 let (min_y, max_y) = (ys.clone().min().expect("two"), ys.max().expect("two"));
-                if max_x + radius < battlefield().min_x
-                    || min_x - radius > battlefield().max_x
-                    || max_y + radius < battlefield().min_y
-                    || min_y - radius > battlefield().max_y
+                if max_x + radius < battlefield.min_x
+                    || min_x - radius > battlefield.max_x
+                    || max_y + radius < battlefield.min_y
+                    || min_y - radius > battlefield.max_y
                 {
                     return Err(format!("{at} path does not overlap the battlefield"));
                 }
@@ -847,6 +858,8 @@ pub(crate) fn validate_grid_rows_for(
 fn compile_battle_skills(
     side_name: &str,
     definitions: Vec<BattleSkillRelease>,
+    map: &Standard1v1Map,
+    red: bool,
 ) -> Result<Vec<BattleSkill>, String> {
     let mut skills = Vec::with_capacity(definitions.len());
     for definition in definitions {
@@ -862,7 +875,7 @@ fn compile_battle_skills(
             positions.len(),
             spec,
         )?;
-        validate_battle_skill_positions(side_name, &type_name, &positions, spec)?;
+        validate_battle_skill_positions(side_name, &type_name, &positions, spec, map, red)?;
         skills.push(BattleSkill {
             type_name,
             commander_skill_id: spec.commander_skill_id,
@@ -1040,8 +1053,9 @@ pub(crate) fn validate_battle_skill_area_by_name(
         positions.len(),
         spec,
     )?;
+    let map = crate::CompiledCatalog::try_with_current(|c| c.resolve_1v1_map(None))?;
     let projected = project_battle_skill_positions(positions, spec.shape);
-    validate_battle_skill_positions("side", type_name, &projected, spec)
+    validate_battle_skill_positions("side", type_name, &projected, spec, &map, false)
 }
 
 fn validate_battle_skill_positions(
@@ -1049,7 +1063,10 @@ fn validate_battle_skill_positions(
     type_name: &str,
     positions: &[Position],
     spec: BattleSkillSpec,
+    map: &Standard1v1Map,
+    red: bool,
 ) -> Result<(), String> {
+    let battlefield = map.side_territory(red).bound;
     validate_battle_skill_path(type_name, positions)
         .map_err(|reason| format!("side {side_name} {reason}"))?;
     if let BattleSkillShape::Line { length, .. } = spec.shape
@@ -1063,14 +1080,16 @@ fn validate_battle_skill_positions(
         ));
     }
     let valid_map_position = match spec.map_rule {
-        BattleSkillMapRule::Overlap => battle_skill_overlaps_map(positions, spec.shape),
+        BattleSkillMapRule::Overlap => {
+            battle_skill_overlaps_map(positions, spec.shape, battlefield)
+        }
         BattleSkillMapRule::Center => positions.iter().all(|&position| {
             position_within(
                 position,
-                battlefield().min_x,
-                battlefield().max_x,
-                battlefield().min_y,
-                battlefield().max_y,
+                battlefield.min_x,
+                battlefield.max_x,
+                battlefield.min_y,
+                battlefield.max_y,
             )
         }),
         BattleSkillMapRule::Contained => {
@@ -1078,10 +1097,10 @@ fn validate_battle_skill_positions(
             positions.iter().all(|&position| {
                 position_within(
                     position,
-                    battlefield().min_x + margin,
-                    battlefield().max_x - margin,
-                    battlefield().min_y + margin,
-                    battlefield().max_y - margin,
+                    battlefield.min_x + margin,
+                    battlefield.max_x - margin,
+                    battlefield.min_y + margin,
+                    battlefield.max_y - margin,
                 )
             })
         }
@@ -1089,21 +1108,18 @@ fn validate_battle_skill_positions(
     if !valid_map_position {
         return Err(format!(
             "side {side_name} battle skill type {type_name:?} at {positions:?} violates its battlefield map rule within x=[{},{}], y=[{},{}]",
-            battlefield().min_x,
-            battlefield().max_x,
-            battlefield().min_y,
-            battlefield().max_y,
+            battlefield.min_x, battlefield.max_x, battlefield.min_y, battlefield.max_y,
         ));
     }
 
     if let Some(radius) = spec.tower_exclusion_radius {
-        let minimum_distance = crate::territory::enemy_tower_protection_range() + radius;
+        let minimum_distance = map.enemy_tower_protection_range(red) + radius;
         let minimum_distance_q32 = minimum_distance << 32;
-        let enemy_towers = crate::territory::enemy_towers_local();
+        let enemy_towers = map.enemy_towers_local(red);
         for &position in positions {
             let x = i64::from(position.x);
             let y = i64::from(position.y);
-            for (tower_x, tower_y) in enemy_towers {
+            for &(tower_x, tower_y) in enemy_towers {
                 let dx = x - tower_x;
                 let dy = y - tower_y;
                 // Fixed-point distance uses the fast Q32.32 square-root
@@ -1134,44 +1150,55 @@ const fn battle_skill_margin(shape: BattleSkillShape) -> i64 {
     }
 }
 
-fn battle_skill_overlaps_map(positions: &[Position], shape: BattleSkillShape) -> bool {
+fn battle_skill_overlaps_map(
+    positions: &[Position],
+    shape: BattleSkillShape,
+    battlefield: Rect,
+) -> bool {
     match shape {
         BattleSkillShape::Circle { radius } => positions
             .iter()
-            .any(|&position| circle_overlaps_map(position, radius)),
+            .any(|&position| circle_overlaps_map(position, radius, battlefield)),
         BattleSkillShape::RandomCircle {
             outer_radius,
             radius,
         } => positions
             .iter()
-            .any(|&position| circle_overlaps_map(position, outer_radius + radius)),
-        BattleSkillShape::Line { width, .. } | BattleSkillShape::Path { width, .. } => positions
-            .windows(2)
-            .any(|segment| thick_segment_overlaps_map(segment[0], segment[1], width / 2)),
+            .any(|&position| circle_overlaps_map(position, outer_radius + radius, battlefield)),
+        BattleSkillShape::Line { width, .. } | BattleSkillShape::Path { width, .. } => {
+            positions.windows(2).any(|segment| {
+                thick_segment_overlaps_map(segment[0], segment[1], width / 2, battlefield)
+            })
+        }
     }
 }
 
-fn circle_overlaps_map(position: Position, radius: i64) -> bool {
+fn circle_overlaps_map(position: Position, radius: i64, battlefield: Rect) -> bool {
     let x = i64::from(position.x);
     let y = i64::from(position.y);
-    let nearest_x = x.clamp(battlefield().min_x, battlefield().max_x);
-    let nearest_y = y.clamp(battlefield().min_y, battlefield().max_y);
+    let nearest_x = x.clamp(battlefield.min_x, battlefield.max_x);
+    let nearest_y = y.clamp(battlefield.min_y, battlefield.max_y);
     let dx = i128::from(x - nearest_x);
     let dy = i128::from(y - nearest_y);
     dx * dx + dy * dy <= i128::from(radius).pow(2)
 }
 
-fn thick_segment_overlaps_map(start: Position, end: Position, radius: i64) -> bool {
+fn thick_segment_overlaps_map(
+    start: Position,
+    end: Position,
+    radius: i64,
+    battlefield: Rect,
+) -> bool {
     let start = (i64::from(start.x), i64::from(start.y));
     let end = (i64::from(end.x), i64::from(end.y));
     let corners = [
-        (battlefield().min_x, battlefield().min_y),
-        (battlefield().min_x, battlefield().max_y),
-        (battlefield().max_x, battlefield().max_y),
-        (battlefield().max_x, battlefield().min_y),
+        (battlefield.min_x, battlefield.min_y),
+        (battlefield.min_x, battlefield.max_y),
+        (battlefield.max_x, battlefield.max_y),
+        (battlefield.max_x, battlefield.min_y),
     ];
-    if point_in_battlefield(start)
-        || point_in_battlefield(end)
+    if point_in_battlefield(start, battlefield)
+        || point_in_battlefield(end, battlefield)
         || corners
             .iter()
             .copied()
@@ -1183,22 +1210,22 @@ fn thick_segment_overlaps_map(start: Position, end: Position, radius: i64) -> bo
     }
 
     let radius_squared = i128::from(radius).pow(2);
-    point_to_map_distance_squared(start) <= radius_squared
-        || point_to_map_distance_squared(end) <= radius_squared
+    point_to_map_distance_squared(start, battlefield) <= radius_squared
+        || point_to_map_distance_squared(end, battlefield) <= radius_squared
         || corners
             .iter()
             .copied()
             .any(|corner| point_within_segment_distance(corner, start, end, radius_squared))
 }
 
-fn point_in_battlefield((x, y): (i64, i64)) -> bool {
-    (battlefield().min_x..=battlefield().max_x).contains(&x)
-        && (battlefield().min_y..=battlefield().max_y).contains(&y)
+fn point_in_battlefield((x, y): (i64, i64), battlefield: Rect) -> bool {
+    (battlefield.min_x..=battlefield.max_x).contains(&x)
+        && (battlefield.min_y..=battlefield.max_y).contains(&y)
 }
 
-fn point_to_map_distance_squared((x, y): (i64, i64)) -> i128 {
-    let nearest_x = x.clamp(battlefield().min_x, battlefield().max_x);
-    let nearest_y = y.clamp(battlefield().min_y, battlefield().max_y);
+fn point_to_map_distance_squared((x, y): (i64, i64), battlefield: Rect) -> i128 {
+    let nearest_x = x.clamp(battlefield.min_x, battlefield.max_x);
+    let nearest_y = y.clamp(battlefield.min_y, battlefield.max_y);
     let dx = i128::from(x - nearest_x);
     let dy = i128::from(y - nearest_y);
     dx * dx + dy * dy
@@ -1263,7 +1290,11 @@ fn point_on_segment(point: (i64, i64), start: (i64, i64), end: (i64, i64)) -> bo
         && (start.1.min(end.1)..=start.1.max(end.1)).contains(&point.1)
 }
 
-fn validate_record_positions(side_name: &str, placements: &[Placement]) -> Result<(), String> {
+fn validate_record_positions(
+    side_name: &str,
+    placements: &[Placement],
+    territory: Territory,
+) -> Result<(), String> {
     for placement in placements {
         if placement.record_position.is_some() || placement.record_rotated.is_some() {
             let mut recorded = placement.clone();
@@ -1271,7 +1302,7 @@ fn validate_record_positions(side_name: &str, placements: &[Placement]) -> Resul
             recorded.rotated = placement.record_rotated.unwrap_or(placement.rotated);
             recorded.record_position = None;
             recorded.record_rotated = None;
-            validate_placement_footprints(side_name, &[recorded])
+            validate_placement_footprints(side_name, &[recorded], territory)
                 .map_err(|error| format!("recordPosition/recordRotated: {error}"))?;
         }
     }
@@ -1281,22 +1312,26 @@ fn validate_record_positions(side_name: &str, placements: &[Placement]) -> Resul
 pub(crate) fn validate_placement_footprints(
     side_name: &str,
     placements: &[Placement],
+    territory: Territory,
 ) -> Result<(), String> {
+    let deployment = territory.main;
+    let left_flank = territory.left_flank;
+    let right_flank = territory.right_flank;
     for placement in placements {
         if let NativeFormation::Contraption(id) = placement.native {
             match crate::catalog::contraption_kind_from_id(id) {
                 Some(mechcore_modpack::ContraptionKind::Shield) => {
-                    validate_shield_position(side_name, placement, id)?;
+                    validate_shield_position(side_name, placement, id, deployment)?;
                     continue;
                 }
                 Some(mechcore_modpack::ContraptionKind::Missile) => {
-                    validate_missile_position(side_name, placement)?;
+                    validate_missile_position(side_name, placement, deployment)?;
                     continue;
                 }
                 Some(mechcore_modpack::ContraptionKind::Interceptor) | None => {}
             }
         }
-        let (width, height) = placement_footprint(placement)
+        let (width, height) = placement_footprint_on(placement, territory)
             .ok_or_else(|| missing_footprint(side_name, placement))?;
         let x = i64::from(placement.position.x);
         let y = i64::from(placement.position.y);
@@ -1322,80 +1357,58 @@ pub(crate) fn validate_placement_footprints(
                 placement.type_name, placement.position.x, placement.position.y,
             ));
         }
-        if is_ambush_unit(placement) {
-            let inside_left = rectangle_within(
-                min_x,
-                max_x,
-                min_y,
-                max_y,
-                left_flank().min_x,
-                left_flank().max_x,
-                left_flank().min_y,
-                left_flank().max_y,
-            );
-            let inside_right = rectangle_within(
-                min_x,
-                max_x,
-                min_y,
-                max_y,
-                right_flank().min_x,
-                right_flank().max_x,
-                left_flank().min_y,
-                left_flank().max_y,
-            );
+        if is_ambush_unit_on(placement, territory) {
+            let inside_left = rect_within(min_x, max_x, min_y, max_y, left_flank);
+            let inside_right = rect_within(min_x, max_x, min_y, max_y, right_flank);
             if !inside_left && !inside_right {
                 return Err(format!(
                     "side {side_name} placement type {:?} at ({}, {}) footprint {width}x{height} must fit completely inside one ambush zone: left x=[{},{}] or right x=[{},{}], y=[{},{}]",
                     placement.type_name,
                     placement.position.x,
                     placement.position.y,
-                    left_flank().min_x,
-                    left_flank().max_x,
-                    right_flank().min_x,
-                    right_flank().max_x,
-                    left_flank().min_y,
-                    left_flank().max_y,
+                    left_flank.min_x,
+                    left_flank.max_x,
+                    right_flank.min_x,
+                    right_flank.max_x,
+                    left_flank.min_y,
+                    left_flank.max_y,
                 ));
             }
-        } else if !rectangle_within(
-            min_x,
-            max_x,
-            min_y,
-            max_y,
-            deployment().min_x,
-            deployment().max_x,
-            deployment().min_y,
-            deployment().max_y,
-        ) {
+        } else if !rect_within(min_x, max_x, min_y, max_y, deployment) {
             return Err(format!(
                 "side {side_name} placement type {:?} at ({}, {}) footprint {width}x{height} exceeds the main deployment boundary x=[{},{}], y=[{},{}]",
                 placement.type_name,
                 placement.position.x,
                 placement.position.y,
-                deployment().min_x,
-                deployment().max_x,
-                deployment().min_y,
-                deployment().max_y,
+                deployment.min_x,
+                deployment.max_x,
+                deployment.min_y,
+                deployment.max_y,
             ));
         }
     }
     Ok(())
 }
 
+const fn rect_within(min_x: i64, max_x: i64, min_y: i64, max_y: i64, bound: Rect) -> bool {
+    min_x >= bound.min_x && max_x <= bound.max_x && min_y >= bound.min_y && max_y <= bound.max_y
+}
+
 fn validate_shield_position(
     side_name: &str,
     placement: &Placement,
     contraption_id: i32,
+    deployment: Rect,
 ) -> Result<(), String> {
     let shield_radius = crate::CompiledCatalog::with_current(|catalog| {
         catalog
             .contraption_shield_radius(contraption_id)
             .unwrap_or_else(|| catalog.default_shield_radius())
     });
-    let min_x = deployment().min_x + shield_radius;
-    let max_x = deployment().max_x - shield_radius;
-    let min_y = deployment().min_y + shield_radius;
-    let max_y = deployment().max_y - shield_radius;
+    let min_x = deployment.min_x + shield_radius;
+    let max_x = deployment.max_x - shield_radius;
+    let min_y = deployment.min_y + shield_radius;
+    let max_y = deployment.max_y - shield_radius;
     if position_within(placement.position, min_x, max_x, min_y, max_y) {
         Ok(())
     } else {
@@ -1406,13 +1419,17 @@ fn validate_shield_position(
     }
 }
 
-fn validate_missile_position(side_name: &str, placement: &Placement) -> Result<(), String> {
+fn validate_missile_position(
+    side_name: &str,
+    placement: &Placement,
+    deployment: Rect,
+) -> Result<(), String> {
     if position_within(
         placement.position,
-        deployment().min_x,
-        deployment().max_x,
-        deployment().min_y,
-        deployment().max_y,
+        deployment.min_x,
+        deployment.max_x,
+        deployment.min_y,
+        deployment.max_y,
     ) {
         Ok(())
     } else {
@@ -1421,10 +1438,10 @@ fn validate_missile_position(side_name: &str, placement: &Placement) -> Result<(
             placement.type_name,
             placement.position.x,
             placement.position.y,
-            deployment().min_x,
-            deployment().max_x,
-            deployment().min_y,
-            deployment().max_y,
+            deployment.min_x,
+            deployment.max_x,
+            deployment.min_y,
+            deployment.max_y,
         ))
     }
 }
@@ -1435,20 +1452,6 @@ fn position_within(position: Position, min_x: i64, max_x: i64, min_y: i64, max_y
     (min_x..=max_x).contains(&x) && (min_y..=max_y).contains(&y)
 }
 
-#[allow(clippy::too_many_arguments)]
-const fn rectangle_within(
-    min_x: i64,
-    max_x: i64,
-    min_y: i64,
-    max_y: i64,
-    bound_min_x: i64,
-    bound_max_x: i64,
-    bound_min_y: i64,
-    bound_max_y: i64,
-) -> bool {
-    min_x >= bound_min_x && max_x <= bound_max_x && min_y >= bound_min_y && max_y <= bound_max_y
-}
-
 pub(crate) fn grid_center_remainder(extent: i64) -> Option<i64> {
     match extent.rem_euclid(20) {
         0 => Some(0),
@@ -1457,7 +1460,13 @@ pub(crate) fn grid_center_remainder(extent: i64) -> Option<i64> {
     }
 }
 
-pub(crate) fn validate_placement_collisions(blue: &SidePlan, red: &SidePlan) -> Result<(), String> {
+pub(crate) fn validate_placement_collisions(
+    blue: &SidePlan,
+    red: &SidePlan,
+    map: &Standard1v1Map,
+) -> Result<(), String> {
+    let blue_territory = map.side_territory(false);
+    let red_territory = map.side_territory(true);
     let mut world = Vec::with_capacity(
         blue.units.len()
             + blue.constructions.len()
@@ -1475,6 +1484,7 @@ pub(crate) fn validate_placement_collisions(blue: &SidePlan, red: &SidePlan) -> 
             .map(|placement| {
                 (
                     "blue",
+                    blue_territory,
                     placement,
                     i64::from(placement.position.x),
                     i64::from(placement.position.y),
@@ -1490,6 +1500,7 @@ pub(crate) fn validate_placement_collisions(blue: &SidePlan, red: &SidePlan) -> 
             .map(|placement| {
                 (
                     "red",
+                    red_territory,
                     placement,
                     -i64::from(placement.position.x),
                     -i64::from(placement.position.y),
@@ -1497,25 +1508,28 @@ pub(crate) fn validate_placement_collisions(blue: &SidePlan, red: &SidePlan) -> 
             }),
     );
 
-    let world_towers = crate::territory::world_towers();
-    for (index, &(left_side, left, left_x, left_y)) in world.iter().enumerate() {
-        let (left_width, left_height) =
-            placement_footprint(left).ok_or_else(|| missing_footprint(left_side, left))?;
-        for ((tower_x, tower_y), tower) in world_towers {
-            let overlaps_x =
-                (left_x - tower_x).abs() * 2 < left_width + crate::board::TOWER_FOOTPRINT;
-            let overlaps_y =
-                (left_y - tower_y).abs() * 2 < left_height + crate::board::TOWER_FOOTPRINT;
+    for (index, &(left_side, left_territory, left, left_x, left_y)) in world.iter().enumerate() {
+        let (left_width, left_height) = placement_footprint_on(left, left_territory)
+            .ok_or_else(|| missing_footprint(left_side, left))?;
+        for tower in &map.world_towers {
+            let (tower_x, tower_y) = tower.world;
+            let (tower_w, tower_h) = tower.footprint;
+            let overlaps_x = (left_x - tower_x).abs() * 2 < left_width + tower_w;
+            let overlaps_y = (left_y - tower_y).abs() * 2 < left_height + tower_h;
             if overlaps_x && overlaps_y {
                 return Err(format!(
-                    "placement collides with a tower: {left_side} type {:?} at ({}, {}) overlaps the {tower}",
-                    left.type_name, left.position.x, left.position.y
+                    "placement collides with a tower: {left_side} type {:?} at ({}, {}) overlaps tower {} ({})",
+                    left.type_name,
+                    left.position.x,
+                    left.position.y,
+                    tower.id,
+                    tower.structure_type
                 ));
             }
         }
-        for &(right_side, right, right_x, right_y) in &world[index + 1..] {
-            let (right_width, right_height) =
-                placement_footprint(right).ok_or_else(|| missing_footprint(right_side, right))?;
+        for &(right_side, right_territory, right, right_x, right_y) in &world[index + 1..] {
+            let (right_width, right_height) = placement_footprint_on(right, right_territory)
+                .ok_or_else(|| missing_footprint(right_side, right))?;
             let overlaps_x = (left_x - right_x).abs() * 2 < left_width + right_width;
             let overlaps_y = (left_y - right_y).abs() * 2 < left_height + right_height;
             if overlaps_x && overlaps_y {
@@ -1546,6 +1560,22 @@ fn missing_footprint(side_name: &str, placement: &Placement) -> String {
     format!(
         "side {side_name} placement type {:?} at ({}, {}) has no deployment footprint",
         placement.type_name, placement.position.x, placement.position.y
+    )
+}
+
+/// Occupied width and depth in metres, including rotation and flank orientation,
+/// on a specific territory.
+#[must_use]
+pub fn placement_footprint_on(placement: &Placement, territory: Territory) -> Option<(i64, i64)> {
+    let (width, height) = placement.footprint?;
+    Some(
+        if matches!(placement.native, NativeFormation::Unit(_))
+            && (placement.rotated ^ territory.region_of(placement.position).is_flank())
+        {
+            (height, width)
+        } else {
+            (width, height)
+        },
     )
 }
 
@@ -1594,9 +1624,9 @@ fn turned(rotated: bool, position: Position) -> bool {
     rotated ^ Region::of(position).is_flank()
 }
 
-fn is_ambush_unit(placement: &Placement) -> bool {
+fn is_ambush_unit_on(placement: &Placement, territory: Territory) -> bool {
     matches!(placement.native, NativeFormation::Unit(_))
-        && Region::of(placement.position).is_flank()
+        && territory.region_of(placement.position).is_flank()
 }
 
 fn validate_unit_placement(
@@ -1605,8 +1635,9 @@ fn validate_unit_placement(
     position: Position,
     travelling: bool,
     round: i32,
+    territory: Territory,
 ) -> Result<(), String> {
-    let in_ambush = Region::of(position).is_flank();
+    let in_ambush = territory.region_of(position).is_flank();
     if travelling && !in_ambush {
         return Err(format!(
             "side {side_name} unit type {type_name:?} at ({}, {}) sets travelling=true outside the ambush zones",
@@ -1660,13 +1691,18 @@ fn validate_techs(side_name: &str, side: &Side) -> Result<(), String> {
             ));
         }
     }
-    // A chain's second level replaces its first.
-    for (first, second) in [(4, 401), (5, 501)] {
-        if side.blueprints.contains(&first) && side.blueprints.contains(&second) {
-            return Err(format!(
-                "side {side_name} blueprints holds both levels of one chain"
-            ));
-        }
+    // Any successor in an upgrade chain replaces all earlier stages.
+    let holds_superseded = crate::CompiledCatalog::with_current(|catalog| {
+        side.blueprints.iter().any(|&bp| {
+            catalog
+                .economy
+                .blueprint_has_held_successor(bp, &side.blueprints)
+        })
+    });
+    if holds_superseded {
+        return Err(format!(
+            "side {side_name} blueprints holds both levels of one chain"
+        ));
     }
     Ok(())
 }
@@ -1687,7 +1723,11 @@ fn validate_unique_positive_ids(side_name: &str, field: &str, ids: &[i32]) -> Re
     Ok(())
 }
 
-fn validate_side_modifiers(side_name: &str, side: &Side) -> Result<(), String> {
+fn validate_side_modifiers(
+    side_name: &str,
+    side: &Side,
+    expected_towers: &[CompiledMapStructure],
+) -> Result<(), String> {
     let named = |officer: i32| {
         crate::CompiledCatalog::with_current(|catalog| {
             let name = <crate::names::Officer as crate::names::Kind>::name(catalog, officer)
@@ -1746,15 +1786,17 @@ fn validate_side_modifiers(side_name: &str, side: &Side) -> Result<(), String> {
     }
 
     let levels = &side.tower_strengthen_levels;
-    if !levels.is_empty() && levels.len() != TOWER_COUNT {
+    if !levels.is_empty() && levels.len() != expected_towers.len() {
         return Err(format!(
-            "side {side_name} tower_strengthen_levels must hold {TOWER_COUNT} levels, one per fixed tower, or none at all"
+            "side {side_name} tower_strengthen_levels must hold {} levels, one per fixed tower, or none at all",
+            expected_towers.len()
         ));
     }
-    for (index, &level) in levels.iter().enumerate() {
-        if !(0..=MAX_TOWER_STRENGTHEN_LEVEL).contains(&level) {
+    for (index, (&level, structure)) in levels.iter().zip(expected_towers.iter()).enumerate() {
+        let max_level = structure.max_level;
+        if !(0..=max_level).contains(&level) {
             return Err(format!(
-                "side {side_name} tower_strengthen_levels[{index}] must be 0..={MAX_TOWER_STRENGTHEN_LEVEL}"
+                "side {side_name} tower_strengthen_levels[{index}] must be 0..={max_level}"
             ));
         }
     }

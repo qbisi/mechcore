@@ -183,16 +183,39 @@ fn classify_units(ctx: &ExpandedContext<'_>) -> Result<BTreeMap<u64, UnitOwner>,
 }
 
 fn classify_buildings(ctx: &ExpandedContext<'_>) -> Result<BTreeMap<u64, BuildingOwner>, Error> {
+    let map = ctx
+        .catalog
+        .resolve_1v1_map(ctx.layout.map_id)
+        .map_err(Error::invalid)?;
+    let opened_pos: BTreeMap<u64, (i64, i64)> = ctx
+        .opened
+        .buildings
+        .iter()
+        .map(|b| (b.building_id, (b.position.x >> 32, b.position.z >> 32)))
+        .collect();
     let mut owners = BTreeMap::new();
     for b in &ctx.identities.buildings {
         let side =
             side_from_team(b.team_id).ok_or_else(|| Error::invalid("invalid building team"))?;
         let owner = match b.kind {
-            BuildingKind::Tower => BuildingOwner::Tower(
-                side,
-                scene::tower_name(ctx.catalog, &b.name)
-                    .ok_or_else(|| Error::invalid(format!("unknown tower {}", b.name)))?,
-            ),
+            BuildingKind::Tower => {
+                let bid = b
+                    .members
+                    .first()
+                    .copied()
+                    .ok_or_else(|| Error::invalid("empty tower building members"))?;
+                let (wx, wy) = opened_pos.get(&bid).copied().ok_or_else(|| {
+                    Error::invalid(format!("tower building {bid} missing from tick 0 snapshot"))
+                })?;
+                let tower_name = scene::tower_name_on_map(&map, side == Side::Red, wx, wy)
+                    .ok_or_else(|| {
+                        Error::invalid(format!(
+                            "unknown tower {} at ({wx}, {wy}) on map {:?}",
+                            b.name, map.map_slug
+                        ))
+                    })?;
+                BuildingOwner::Tower(side, tower_name)
+            }
             BuildingKind::Construction {
                 construction_index, ..
             } => BuildingOwner::Construction(side, construction_index),

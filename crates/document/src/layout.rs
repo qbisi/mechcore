@@ -728,10 +728,10 @@ impl Region {
         }
     }
 
-    /// Which region holds a position.
+    /// Which region holds a position on the default 1v1 map.
     #[must_use]
     pub fn of(position: Position) -> Self {
-        Self::of_with_flank_min_y(position, crate::territory::territory().left_flank.min_y)
+        crate::territory::territory().region_of(position)
     }
 
     /// Whether this region is one of the two flanks.

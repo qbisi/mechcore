@@ -19,11 +19,11 @@ use crate::pack::{BUILTIN_CAPABILITY, ModPack, PACK_SCHEMA_VERSION, PackKind, Pa
 use crate::pack_rules::{
     AttackTargets, AttackTiming, CoreScoreRatesSpec, EconomyModeSpec, EquipmentSpec,
     ExperienceSpec, Footprint, FormationConfig, FormationFootprint, GroundFireSpec, MapRegionSpec,
-    MapSpec, MapTowerPlacement, ModeRulesSpec, OpeningModeSpec, OpeningStructureSpec,
-    PACK_RULES_SCHEMA_VERSION, PackRules, PlayerTerritorySpec, ReinforcementCardSpec,
+    MapRegionType, MapSlotSpec, MapSpec, MapStructureSpec, ModeRulesSpec, OpeningModeSpec,
+    OpeningStructureSpec, PACK_RULES_SCHEMA_VERSION, PackRules, ReinforcementCardSpec,
     ReinforcementModeSpec, RvoConfig, RvoSize, ScalarOrByLevel, ScenarioDefaultsSpec, ScenarioSpec,
-    SpecialistSpec, StarterSpec, StructureSpec, SuperDeploymentSpec, TacticSpec, TechSpec,
-    TowerDestroyedBuffSpec, TowerLevelSpec, UnitCardSpec, UnitDomain, UnitExperienceSpec,
+    SlotFacing, SpecialistSpec, StarterSpec, StructureSpec, SuperDeploymentSpec, TacticSpec,
+    TechSpec, TowerDestroyedBuffSpec, TowerLevelSpec, UnitCardSpec, UnitDomain, UnitExperienceSpec,
     UnitLocomotionSpec, UnitPoolSpec, UnitPriceSpec, UnitSpec, WorldSpec,
 };
 use crate::skills::{
@@ -134,7 +134,7 @@ impl TestPackBuilder {
         structures.insert("defensive_wall".to_owned(), default_wall());
 
         let mut maps = BTreeMap::new();
-        maps.insert("arena_default".to_owned(), MapSpec::default());
+        maps.insert("arena_default".to_owned(), default_standard_1v1_map());
 
         let mut modes = BTreeMap::new();
         modes.insert("standard_1v1".to_owned(), default_mode());
@@ -179,8 +179,6 @@ impl TestPackBuilder {
             equipments: BTreeMap::new(),
             specialists,
             tactics: BTreeMap::new(),
-            facility_actions: BTreeMap::new(),
-            facility_upgrades: BTreeMap::new(),
             behaviors: BTreeMap::new(),
             maps,
             modes,
@@ -364,15 +362,6 @@ impl TestPackBuilder {
                     .join("entities/tactics")
                     .join(format!("{slug}.json")),
                 item,
-            )?;
-        }
-        if !self.rules.facility_actions.is_empty() || !self.rules.facility_upgrades.is_empty() {
-            write_json(
-                &rules_dir.join("tactics/facilities.json"),
-                &serde_json::json!({
-                    "actions": &self.rules.facility_actions,
-                    "upgrades": &self.rules.facility_upgrades,
-                }),
             )?;
         }
         for (slug, map) in &self.rules.maps {
@@ -1105,22 +1094,104 @@ fn opt_emit(event: Option<&str>) -> Vec<MovementActionSpec> {
         .collect()
 }
 
-fn region(id: i32, x_min: i64, y_min: i64, width: i64, height: i64) -> MapRegionSpec {
+fn region(kind: MapRegionType, x: i64, y: i64, width: i64, height: i64) -> MapRegionSpec {
     MapRegionSpec {
-        id,
-        x_min,
-        y_min,
+        kind,
+        x,
+        y,
         width,
         height,
     }
 }
 
-fn tower_pos(team: u32, structure: &str, x: i64, z: i64) -> MapTowerPlacement {
-    MapTowerPlacement {
-        team,
-        structure: structure.to_owned(),
+fn placed_structure(structure_type: &str, slot: &str, x: i64, y: i64) -> MapStructureSpec {
+    MapStructureSpec {
+        structure_type: structure_type.to_owned(),
+        slot: slot.to_owned(),
         x,
-        z,
+        y,
+    }
+}
+
+/// Standard 1v1 spatial map definition shared by synthetic test packs.
+#[must_use]
+pub fn default_standard_1v1_map() -> MapSpec {
+    MapSpec {
+        regions: BTreeMap::from([
+            (
+                "south_main".to_owned(),
+                region(MapRegionType::Main, -300, -310, 600, 300),
+            ),
+            (
+                "north_main".to_owned(),
+                region(MapRegionType::Main, -300, 10, 600, 300),
+            ),
+            (
+                "north_west_flank".to_owned(),
+                region(MapRegionType::Flank, -360, 10, 60, 300),
+            ),
+            (
+                "north_east_flank".to_owned(),
+                region(MapRegionType::Flank, 300, 10, 60, 300),
+            ),
+            (
+                "south_west_flank".to_owned(),
+                region(MapRegionType::Flank, -360, -310, 60, 300),
+            ),
+            (
+                "south_east_flank".to_owned(),
+                region(MapRegionType::Flank, 300, -310, 60, 300),
+            ),
+        ]),
+        slots: BTreeMap::from([
+            (
+                "south".to_owned(),
+                MapSlotSpec {
+                    facing: SlotFacing::North,
+                    regions: vec![
+                        "south_main".to_owned(),
+                        "north_west_flank".to_owned(),
+                        "north_east_flank".to_owned(),
+                    ],
+                },
+            ),
+            (
+                "north".to_owned(),
+                MapSlotSpec {
+                    facing: SlotFacing::South,
+                    regions: vec![
+                        "north_main".to_owned(),
+                        "south_east_flank".to_owned(),
+                        "south_west_flank".to_owned(),
+                    ],
+                },
+            ),
+        ]),
+        structures: BTreeMap::from([
+            (
+                "south_energy".to_owned(),
+                placed_structure("energy_tower", "south", -140, -170),
+            ),
+            (
+                "south_research".to_owned(),
+                placed_structure("research_center", "south", 140, -170),
+            ),
+            (
+                "north_research".to_owned(),
+                placed_structure("research_center", "north", -140, 170),
+            ),
+            (
+                "north_energy".to_owned(),
+                placed_structure("energy_tower", "north", 140, 170),
+            ),
+        ]),
+        structure_order: vec![
+            "south_energy".to_owned(),
+            "south_research".to_owned(),
+            "north_research".to_owned(),
+            "north_energy".to_owned(),
+        ],
+        crystals: Vec::new(),
     }
 }
 
@@ -1146,45 +1217,56 @@ fn default_world() -> WorldSpec {
             assist_kill_exp_rate: 1.0,
             assist_exp_range: 65,
         },
-        tower_slots: vec!["energy_tower".to_owned(), "research_center".to_owned()],
-        tower_levels: vec![TowerLevelSpec {
-            life: 0,
+    }
+}
+
+/// Default tower strengthen levels (`0..=4`) matching the standard curve.
+#[must_use]
+pub fn default_tower_levels() -> Vec<TowerLevelSpec> {
+    vec![
+        TowerLevelSpec {
+            life_add: 0,
             loss_buff: "tower_loss_lv0".to_owned(),
-            duration: 9.0,
+            loss_duration: 9.0,
             supply: None,
-        }],
-        tower_destroyed_buff: TowerDestroyedBuffSpec {
-            divide: 1,
-            additive: true,
-            affects_structures: true,
-            move_speed_rate: -0.8,
-            damage_rate: -0.9,
-            amplify_damage_rate: 0.5,
         },
-        territories: vec![
-            PlayerTerritorySpec {
-                main_region: 1,
-                regions: vec![
-                    region(1, -300, -310, 600, 300),
-                    region(2, -360, 10, 60, 300),
-                    region(3, 300, 10, 60, 300),
-                ],
-            },
-            PlayerTerritorySpec {
-                main_region: 4,
-                regions: vec![
-                    region(4, -300, 10, 600, 300),
-                    region(5, -360, -310, 60, 300),
-                    region(6, 300, -310, 60, 300),
-                ],
-            },
-        ],
-        towers: vec![
-            tower_pos(0, "energy_tower", -140, -170),
-            tower_pos(0, "research_center", 140, -170),
-            tower_pos(1, "research_center", -140, 170),
-            tower_pos(1, "energy_tower", 140, 170),
-        ],
+        TowerLevelSpec {
+            life_add: 20_000,
+            loss_buff: "tower_loss_lv1".to_owned(),
+            loss_duration: 7.0,
+            supply: Some(100),
+        },
+        TowerLevelSpec {
+            life_add: 36_000,
+            loss_buff: "tower_loss_lv2".to_owned(),
+            loss_duration: 5.0,
+            supply: Some(150),
+        },
+        TowerLevelSpec {
+            life_add: 72_000,
+            loss_buff: "tower_loss_lv3".to_owned(),
+            loss_duration: 3.0,
+            supply: Some(250),
+        },
+        TowerLevelSpec {
+            life_add: 104_000,
+            loss_buff: "tower_loss_lv4".to_owned(),
+            loss_duration: 1.0,
+            supply: Some(300),
+        },
+    ]
+}
+
+/// Default tower destruction debuff specification.
+#[must_use]
+pub const fn default_tower_destroyed_buff() -> TowerDestroyedBuffSpec {
+    TowerDestroyedBuffSpec {
+        divide: 1,
+        additive: true,
+        affects_structures: true,
+        move_speed_rate: -0.8,
+        damage_rate: -0.9,
+        amplify_damage_rate: 0.5,
     }
 }
 
@@ -1198,6 +1280,15 @@ fn default_tower() -> StructureSpec {
         exp: 100,
         radius: 10.0,
         collision_enabled: true,
+        levels: vec![TowerLevelSpec {
+            life_add: 0,
+            loss_buff: "tower_loss_lv0".to_owned(),
+            loss_duration: 9.0,
+            supply: None,
+        }],
+        destroyed_buff: default_tower_destroyed_buff(),
+        actions: BTreeMap::new(),
+        upgrades: BTreeMap::new(),
     }
 }
 
@@ -1327,6 +1418,7 @@ fn default_mode() -> ModeRulesSpec {
                 vec!["tactical_officer".to_owned()],
             )]),
             scenario_defaults: ScenarioDefaultsSpec {
+                slots: Some(["south".to_owned(), "north".to_owned()]),
                 structure_groups: vec!["group_1".to_owned()],
                 centers: Some([Position { x: 0, y: -160 }, Position { x: 0, y: -160 }]),
                 core_hp: vec![4000],
@@ -1336,6 +1428,7 @@ fn default_mode() -> ModeRulesSpec {
                 "arena_default".to_owned(),
                 ScenarioSpec {
                     map: "arena_default".to_owned(),
+                    slots: None,
                     structure_groups: None,
                     centers: None,
                     core_hp: None,

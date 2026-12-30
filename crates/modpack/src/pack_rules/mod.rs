@@ -249,10 +249,6 @@ pub struct PackRules {
     pub specialists: BTreeMap<String, SpecialistSpec>,
     #[serde(default)]
     pub tactics: BTreeMap<String, TacticSpec>,
-    #[serde(default)]
-    pub facility_actions: BTreeMap<String, FacilityActionSpec>,
-    #[serde(default)]
-    pub facility_upgrades: BTreeMap<String, FacilityUpgradeSpec>,
     /// Optional compile-time typed behavior templates (`rules/behaviors/*.json`),
     /// discriminated by `"kind": "skill"` (default) vs `"kind": "movement"`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -263,13 +259,18 @@ pub struct PackRules {
 }
 
 impl PackRules {
-    /// Parses and validates a merged `ModPack` v2 rules JSON string.
+    /// Parses, expands any single-layer templates, and validates a merged
+    /// `ModPack` v2 rules JSON string.
     ///
     /// # Errors
     ///
-    /// Returns an error if JSON decoding or cross-table validation fails.
+    /// Returns an error if JSON decoding, template expansion, or cross-table
+    /// validation fails.
     pub fn from_json(text: &str) -> Result<Self, String> {
-        let rules: Self = serde_json::from_str(text)
+        let mut value: serde_json::Value = serde_json::from_str(text)
+            .map_err(|error| format!("invalid ModPack v2 rules JSON: {error}"))?;
+        crate::pack::expand_rules_templates(&mut value)?;
+        let rules: Self = serde_json::from_value(value)
             .map_err(|error| format!("invalid ModPack v2 rules JSON: {error}"))?;
         rules.validate()?;
         Ok(rules)
@@ -328,22 +329,62 @@ impl PackRules {
             .flatten()
     }
 
-    /// Returns the effective player territories for `map` (per-map override if
-    /// present, otherwise `world.territories`).
+    /// Derived read-only index of every tower-hosted facility action across all
+    /// `kind: "tower"` structures, keyed by globally unique action slug.
     #[must_use]
-    pub fn map_territories<'a>(&'a self, map: &'a MapSpec) -> &'a [PlayerTerritorySpec] {
-        map.territories
-            .as_deref()
-            .unwrap_or(self.world.territories.as_slice())
+    pub fn facility_actions(&self) -> BTreeMap<&str, (&str, &FacilityActionSpec)> {
+        let mut out = BTreeMap::new();
+        for (structure_slug, structure) in &self.structures {
+            if let StructureSpec::Tower { actions, .. } = structure {
+                for (action_slug, action) in actions {
+                    out.insert(action_slug.as_str(), (structure_slug.as_str(), action));
+                }
+            }
+        }
+        out
     }
 
-    /// Returns the effective tower placements for `map` (per-map override if
-    /// present, otherwise `world.towers`).
+    /// Derived read-only index of every tower-hosted facility upgrade across all
+    /// `kind: "tower"` structures, keyed by globally unique upgrade slug.
     #[must_use]
-    pub fn map_towers<'a>(&'a self, map: &'a MapSpec) -> &'a [MapTowerPlacement] {
-        map.towers
-            .as_deref()
-            .unwrap_or(self.world.towers.as_slice())
+    pub fn facility_upgrades(&self) -> BTreeMap<&str, (&str, &FacilityUpgradeSpec)> {
+        let mut out = BTreeMap::new();
+        for (structure_slug, structure) in &self.structures {
+            if let StructureSpec::Tower { upgrades, .. } = structure {
+                for (upgrade_slug, upgrade) in upgrades {
+                    out.insert(upgrade_slug.as_str(), (structure_slug.as_str(), upgrade));
+                }
+            }
+        }
+        out
+    }
+
+    /// Looks up a single tower-hosted facility action by slug, returning its
+    /// owning tower slug and specification.
+    #[must_use]
+    pub fn facility_action(&self, slug: &str) -> Option<(&str, &FacilityActionSpec)> {
+        for (structure_slug, structure) in &self.structures {
+            if let StructureSpec::Tower { actions, .. } = structure
+                && let Some(action) = actions.get(slug)
+            {
+                return Some((structure_slug.as_str(), action));
+            }
+        }
+        None
+    }
+
+    /// Looks up a single tower-hosted facility upgrade by slug, returning its
+    /// owning tower slug and specification.
+    #[must_use]
+    pub fn facility_upgrade(&self, slug: &str) -> Option<(&str, &FacilityUpgradeSpec)> {
+        for (structure_slug, structure) in &self.structures {
+            if let StructureSpec::Tower { upgrades, .. } = structure
+                && let Some(upgrade) = upgrades.get(slug)
+            {
+                return Some((structure_slug.as_str(), upgrade));
+            }
+        }
+        None
     }
 
     /// Validates cross-table slug references, finite decimal ranges, and
@@ -376,33 +417,6 @@ impl PackRules {
         let _ = decimal_to_q32_trunc(self.world.core_score_rates.team_changed)?;
         let _ = decimal_to_q32_trunc(self.world.ground_fire.interval)?;
         let _ = decimal_to_q32_trunc(self.world.experience.assist_kill_exp_rate)?;
-        let _ = decimal_to_q32_trunc(self.world.tower_destroyed_buff.move_speed_rate)?;
-        let _ = decimal_to_q32_trunc(self.world.tower_destroyed_buff.damage_rate)?;
-        let _ = decimal_to_q32_trunc(self.world.tower_destroyed_buff.amplify_damage_rate)?;
-        for lvl in &self.world.tower_levels {
-            if !is_valid_skill_slug(&lvl.loss_buff) {
-                return Err(format!("invalid tower loss_buff slug {:?}", lvl.loss_buff));
-            }
-            let _ = decimal_to_q32_trunc(lvl.duration)?;
-        }
-        if self.world.tower_slots.is_empty() {
-            return Err("world.tower_slots must not be empty".to_owned());
-        }
-        for slot in &self.world.tower_slots {
-            match self.structures.get(slot) {
-                Some(StructureSpec::Tower { .. }) => {}
-                Some(StructureSpec::Fortification { .. }) => {
-                    return Err(format!(
-                        "world.tower_slots references fortification {slot:?}, expected kind \"tower\""
-                    ));
-                }
-                None => {
-                    return Err(format!(
-                        "world.tower_slots references unknown structure {slot:?}"
-                    ));
-                }
-            }
-        }
         if self.units.is_empty() {
             return Err("pack rules must define at least one unit".to_owned());
         }
@@ -529,13 +543,37 @@ impl PackRules {
             }
         }
 
+        let mut seen_action_owners: BTreeMap<&str, &str> = BTreeMap::new();
+        let mut seen_upgrade_owners: BTreeMap<&str, &str> = BTreeMap::new();
         for (slug, structure) in &self.structures {
             if !is_valid_skill_slug(slug) {
                 return Err(format!("invalid structure slug {slug:?}"));
             }
             match structure {
-                StructureSpec::Tower { radius, .. } => {
-                    validate_finite_f64("tower.radius", *radius)?;
+                StructureSpec::Tower {
+                    footprint,
+                    max_life,
+                    exp,
+                    radius,
+                    levels,
+                    destroyed_buff,
+                    actions,
+                    upgrades,
+                    ..
+                } => {
+                    self.validate_tower_structure(
+                        slug,
+                        *footprint,
+                        *max_life,
+                        *exp,
+                        *radius,
+                        levels,
+                        *destroyed_buff,
+                        actions,
+                        upgrades,
+                        &mut seen_action_owners,
+                        &mut seen_upgrade_owners,
+                    )?;
                 }
                 StructureSpec::Fortification {
                     segment_offsets,
@@ -633,86 +671,8 @@ impl PackRules {
             tactic.validate(&self.units, &format!("tactic {slug}"))?;
         }
 
-        for (slug, action) in &self.facility_actions {
-            if !is_valid_skill_slug(slug) {
-                return Err(format!("invalid facility action slug {slug:?}"));
-            }
-            if let Some(filter) = &action.filter {
-                filter.validate(self, &format!("facility_action {slug}"))?;
-            }
-            for effect in &action.effects {
-                effect
-                    .validate_with_templates(&format!("facility_action {slug}"), &self.behaviors)?;
-                self.validate_effect_refs(effect, &format!("facility_action {slug}"))?;
-            }
-        }
-
-        for (slug, upgrade) in &self.facility_upgrades {
-            if !is_valid_skill_slug(slug) {
-                return Err(format!("invalid facility upgrade slug {slug:?}"));
-            }
-            if let Some(succ) = &upgrade.successor
-                && !self.facility_upgrades.contains_key(succ)
-            {
-                return Err(format!(
-                    "facility upgrade {slug:?} successor {succ:?} does not exist"
-                ));
-            }
-            if let Some(power) = &upgrade.grants_tactic
-                && !self.tactics.contains_key(power)
-            {
-                return Err(format!(
-                    "facility upgrade {slug:?} grants_tactic {power:?} does not exist"
-                ));
-            }
-            for effect in &upgrade.effects {
-                effect.validate_with_templates(
-                    &format!("facility_upgrade {slug}"),
-                    &self.behaviors,
-                )?;
-                self.validate_effect_refs(effect, &format!("facility_upgrade {slug}"))?;
-            }
-        }
-
-        for tower in &self.world.towers {
-            if !matches!(
-                self.structures.get(&tower.structure),
-                Some(StructureSpec::Tower { .. })
-            ) {
-                return Err(format!(
-                    "world.towers references non-tower structure {:?}",
-                    tower.structure
-                ));
-            }
-        }
-
         for (map_slug, map) in &self.maps {
-            if !is_valid_skill_slug(map_slug) {
-                return Err(format!("invalid map slug {map_slug:?}"));
-            }
-            let territories = self.map_territories(map);
-            if territories.is_empty() {
-                return Err(format!(
-                    "map {map_slug:?} has no territories (neither per-map nor world.territories)"
-                ));
-            }
-            let towers = self.map_towers(map);
-            if towers.is_empty() {
-                return Err(format!(
-                    "map {map_slug:?} has no towers (neither per-map nor world.towers)"
-                ));
-            }
-            for tower in towers {
-                if !matches!(
-                    self.structures.get(&tower.structure),
-                    Some(StructureSpec::Tower { .. })
-                ) {
-                    return Err(format!(
-                        "map {map_slug:?} tower references non-tower structure {:?}",
-                        tower.structure
-                    ));
-                }
-            }
+            self.validate_map(map_slug, map)?;
         }
 
         for (mode_slug, mode) in &self.modes {
@@ -754,11 +714,30 @@ impl PackRules {
                 }
             }
             for (sc_slug, sc) in &mode.opening.scenarios {
-                if !self.maps.contains_key(&sc.map) {
+                let Some(map) = self.maps.get(&sc.map) else {
                     return Err(format!(
                         "mode {mode_slug:?} scenario {sc_slug:?} references unknown map {:?}",
                         sc.map
                     ));
+                };
+                if let Some([s0, s1]) =
+                    sc.slots
+                        .as_ref()
+                        .or(mode.opening.scenario_defaults.slots.as_ref())
+                {
+                    if s0 == s1 {
+                        return Err(format!(
+                            "mode {mode_slug:?} scenario {sc_slug:?} binds duplicate slot {s0:?}"
+                        ));
+                    }
+                    for slot in [s0, s1] {
+                        if !map.slots.contains_key(slot) {
+                            return Err(format!(
+                                "mode {mode_slug:?} scenario {sc_slug:?} binds unknown slot {slot:?} on map {:?}",
+                                sc.map
+                            ));
+                        }
+                    }
                 }
             }
             for (group_slug, entries) in &mode.opening.opening_structures {
@@ -963,14 +942,11 @@ impl PackRules {
     }
 
     /// Collects every distinct buff slug declared anywhere in these rules
-    /// (world tower levels, inline unit/fortification skills, contraption
-    /// missiles, tactics, and unified `effects[]` buff triggers / immunities).
+    /// (tower levels, inline unit/fortification skills, contraption
+    /// missiles, tactics, tower actions/upgrades, and unified `effects[]`).
     #[must_use]
     pub fn collect_all_buff_slugs(&self) -> BTreeSet<String> {
         let mut slugs = BTreeSet::new();
-        for lvl in &self.world.tower_levels {
-            slugs.insert(lvl.loss_buff.clone());
-        }
 
         for unit in self.units.values() {
             for slot in unit.skill_slots.values() {
@@ -997,18 +973,30 @@ impl PackRules {
         for spec in self.specialists.values() {
             collect_effect_buff_slugs(&spec.effects, &mut slugs);
         }
-        for action in self.facility_actions.values() {
-            collect_effect_buff_slugs(&action.effects, &mut slugs);
-        }
-        for upgrade in self.facility_upgrades.values() {
-            collect_effect_buff_slugs(&upgrade.effects, &mut slugs);
-        }
         for structure in self.structures.values() {
-            if let StructureSpec::Fortification { skill_slots, .. } = structure {
-                for slot in skill_slots.values() {
-                    if let Some(skill) = &slot.skill {
-                        for buff in skill.all_buffs() {
-                            slugs.insert(buff.slug.clone());
+            match structure {
+                StructureSpec::Tower {
+                    levels,
+                    actions,
+                    upgrades,
+                    ..
+                } => {
+                    for lvl in levels {
+                        slugs.insert(lvl.loss_buff.clone());
+                    }
+                    for action in actions.values() {
+                        collect_effect_buff_slugs(&action.effects, &mut slugs);
+                    }
+                    for upgrade in upgrades.values() {
+                        collect_effect_buff_slugs(&upgrade.effects, &mut slugs);
+                    }
+                }
+                StructureSpec::Fortification { skill_slots, .. } => {
+                    for slot in skill_slots.values() {
+                        if let Some(skill) = &slot.skill {
+                            for buff in skill.all_buffs() {
+                                slugs.insert(buff.slug.clone());
+                            }
                         }
                     }
                 }
@@ -1061,18 +1049,24 @@ impl PackRules {
         for spec in self.specialists.values() {
             collect_effect_emp_buff_slugs(&spec.effects, &mut slugs);
         }
-        for action in self.facility_actions.values() {
-            collect_effect_emp_buff_slugs(&action.effects, &mut slugs);
-        }
-        for upgrade in self.facility_upgrades.values() {
-            collect_effect_emp_buff_slugs(&upgrade.effects, &mut slugs);
-        }
         for structure in self.structures.values() {
-            if let StructureSpec::Fortification { skill_slots, .. } = structure {
-                for slot in skill_slots.values() {
-                    if let Some(skill) = &slot.skill {
-                        for b in skill.all_buffs() {
-                            record_emp_buff(b, &mut slugs);
+            match structure {
+                StructureSpec::Tower {
+                    actions, upgrades, ..
+                } => {
+                    for action in actions.values() {
+                        collect_effect_emp_buff_slugs(&action.effects, &mut slugs);
+                    }
+                    for upgrade in upgrades.values() {
+                        collect_effect_emp_buff_slugs(&upgrade.effects, &mut slugs);
+                    }
+                }
+                StructureSpec::Fortification { skill_slots, .. } => {
+                    for slot in skill_slots.values() {
+                        if let Some(skill) = &slot.skill {
+                            for b in skill.all_buffs() {
+                                record_emp_buff(b, &mut slugs);
+                            }
                         }
                     }
                 }
@@ -1096,6 +1090,372 @@ impl PackRules {
         }
         slugs
     }
+
+    fn validate_map(&self, map_slug: &str, map: &MapSpec) -> Result<(), String> {
+        if !is_valid_skill_slug(map_slug) {
+            return Err(format!("invalid map slug {map_slug:?}"));
+        }
+        validate_map_regions_and_slots(map_slug, map)?;
+        self.validate_map_structures_and_crystals(map_slug, map)
+    }
+
+    fn validate_map_structures_and_crystals(
+        &self,
+        map_slug: &str,
+        map: &MapSpec,
+    ) -> Result<(), String> {
+        let mut occupied_positions = BTreeSet::new();
+        for (struct_id, placed) in &map.structures {
+            if !is_valid_skill_slug(struct_id) {
+                return Err(format!(
+                    "map {map_slug:?} defines invalid structure instance slug {struct_id:?}"
+                ));
+            }
+            if !map.slots.contains_key(&placed.slot) {
+                return Err(format!(
+                    "map {map_slug:?} structure {struct_id:?} references unknown slot {:?}",
+                    placed.slot
+                ));
+            }
+            if !matches!(
+                self.structures.get(&placed.structure_type),
+                Some(StructureSpec::Tower { .. })
+            ) {
+                return Err(format!(
+                    "map {map_slug:?} structure {struct_id:?} references non-tower structure {:?}",
+                    placed.structure_type
+                ));
+            }
+            if !occupied_positions.insert((placed.x, placed.y)) {
+                return Err(format!(
+                    "map {map_slug:?} places multiple structures at ({}, {})",
+                    placed.x, placed.y
+                ));
+            }
+        }
+        if !map.structure_order.is_empty() {
+            let mut seen = BTreeSet::new();
+            for struct_id in &map.structure_order {
+                if !map.structures.contains_key(struct_id) {
+                    return Err(format!(
+                        "map {map_slug:?} structure_order references unknown structure {struct_id:?}"
+                    ));
+                }
+                if !seen.insert(struct_id.as_str()) {
+                    return Err(format!(
+                        "map {map_slug:?} structure_order duplicates structure {struct_id:?}"
+                    ));
+                }
+            }
+            if seen.len() != map.structures.len() {
+                return Err(format!(
+                    "map {map_slug:?} structure_order lists {} entries, expected exact permutation of {} structures",
+                    seen.len(),
+                    map.structures.len()
+                ));
+            }
+        }
+        for (idx, crystal) in map.crystals.iter().enumerate() {
+            if crystal.radius < 0 {
+                return Err(format!(
+                    "map {map_slug:?} crystals[{idx}] radius must be >= 0"
+                ));
+            }
+            if !(1..=16).contains(&crystal.collider_priority) {
+                return Err(format!(
+                    "map {map_slug:?} crystals[{idx}] collider_priority {} must be in 1..=16",
+                    crystal.collider_priority
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn validate_tower_structure<'a>(
+        &self,
+        slug: &'a str,
+        footprint: Footprint,
+        max_life: i64,
+        exp: i64,
+        radius: f64,
+        levels: &[TowerLevelSpec],
+        destroyed_buff: TowerDestroyedBuffSpec,
+        actions: &'a BTreeMap<String, FacilityActionSpec>,
+        upgrades: &'a BTreeMap<String, FacilityUpgradeSpec>,
+        seen_action_owners: &mut BTreeMap<&'a str, &'a str>,
+        seen_upgrade_owners: &mut BTreeMap<&'a str, &'a str>,
+    ) -> Result<(), String> {
+        if footprint.width <= 0 || footprint.depth <= 0 {
+            return Err(format!(
+                "tower {slug:?} footprint width and depth must be > 0"
+            ));
+        }
+        if max_life <= 0 {
+            return Err(format!("tower {slug:?} max_life must be > 0"));
+        }
+        if exp < 0 {
+            return Err(format!("tower {slug:?} exp must be >= 0"));
+        }
+        validate_finite_f64("tower.radius", radius)?;
+        if radius < 0.0 {
+            return Err(format!("tower {slug:?} radius must be >= 0"));
+        }
+        validate_tower_levels(slug, levels, destroyed_buff)?;
+        self.validate_tower_actions(slug, actions, seen_action_owners)?;
+        self.validate_tower_upgrades(slug, upgrades, seen_upgrade_owners)?;
+        Ok(())
+    }
+
+    fn validate_tower_actions<'a>(
+        &self,
+        tower_slug: &'a str,
+        actions: &'a BTreeMap<String, FacilityActionSpec>,
+        seen_owners: &mut BTreeMap<&'a str, &'a str>,
+    ) -> Result<(), String> {
+        for (action_slug, action) in actions {
+            if !is_valid_skill_slug(action_slug) {
+                return Err(format!(
+                    "tower {tower_slug:?} declares invalid action slug {action_slug:?}"
+                ));
+            }
+            if let Some(prev) = seen_owners.insert(action_slug.as_str(), tower_slug) {
+                return Err(format!(
+                    "duplicate facility action slug {action_slug:?} declared on towers {prev:?} and {tower_slug:?}"
+                ));
+            }
+            if action.supply < 0 {
+                return Err(format!(
+                    "tower {tower_slug:?} action {action_slug:?} supply must be >= 0"
+                ));
+            }
+            if let Some(econ) = action.economy {
+                if econ.is_empty() {
+                    return Err(format!(
+                        "tower {tower_slug:?} action {action_slug:?} economy block must declare at least one non-zero field"
+                    ));
+                }
+                if econ.shop_buy_count < 0
+                    || econ.shop_unit_level < 0
+                    || econ.granted < 0
+                    || econ.owed < 0
+                {
+                    return Err(format!(
+                        "tower {tower_slug:?} action {action_slug:?} economy fields must be >= 0"
+                    ));
+                }
+            }
+            let who = format!("tower {tower_slug} action {action_slug}");
+            if let Some(filter) = &action.filter {
+                filter.validate(self, &who)?;
+            }
+            for effect in &action.effects {
+                effect.validate_with_templates(&who, &self.behaviors)?;
+                self.validate_effect_refs(effect, &who)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_tower_upgrades<'a>(
+        &self,
+        tower_slug: &'a str,
+        upgrades: &'a BTreeMap<String, FacilityUpgradeSpec>,
+        seen_owners: &mut BTreeMap<&'a str, &'a str>,
+    ) -> Result<(), String> {
+        let mut predecessors: BTreeMap<&str, &str> = BTreeMap::new();
+        for (upgrade_slug, upgrade) in upgrades {
+            if !is_valid_skill_slug(upgrade_slug) {
+                return Err(format!(
+                    "tower {tower_slug:?} declares invalid upgrade slug {upgrade_slug:?}"
+                ));
+            }
+            if let Some(prev) = seen_owners.insert(upgrade_slug.as_str(), tower_slug) {
+                return Err(format!(
+                    "duplicate facility upgrade slug {upgrade_slug:?} declared on towers {prev:?} and {tower_slug:?}"
+                ));
+            }
+            if upgrade.supply < 0 {
+                return Err(format!(
+                    "tower {tower_slug:?} upgrade {upgrade_slug:?} supply must be >= 0"
+                ));
+            }
+            if let Some(succ) = &upgrade.successor {
+                if !upgrades.contains_key(succ) {
+                    return Err(format!(
+                        "tower {tower_slug:?} upgrade {upgrade_slug:?} successor {succ:?} does not exist on tower {tower_slug:?}"
+                    ));
+                }
+                if let Some(other) = predecessors.insert(succ.as_str(), upgrade_slug.as_str()) {
+                    return Err(format!(
+                        "tower {tower_slug:?} upgrade {succ:?} has multiple predecessors ({other:?} and {upgrade_slug:?})"
+                    ));
+                }
+            }
+            let who = format!("tower {tower_slug} upgrade {upgrade_slug}");
+            let mut seen_tactics = BTreeSet::new();
+            for grant in &upgrade.grants {
+                grant.validate(self, &who, true)?;
+                match (grant.timing, &grant.payload) {
+                    (GrantTiming::OnAcquire, GrantPayload::Tactic { tactic }) => {
+                        if !seen_tactics.insert(tactic.as_str()) {
+                            return Err(format!(
+                                "{who}: duplicate tactic grant {tactic:?} on a single facility upgrade"
+                            ));
+                        }
+                    }
+                    _ => {
+                        return Err(format!(
+                            "{who}: facility upgrade grants only support `on: \"acquire\"` with `tactic`"
+                        ));
+                    }
+                }
+            }
+            for effect in &upgrade.effects {
+                effect.validate_with_templates(&who, &self.behaviors)?;
+                self.validate_effect_refs(effect, &who)?;
+            }
+        }
+        for start in upgrades.keys() {
+            let mut visited = BTreeSet::new();
+            let mut cursor = Some(start.as_str());
+            while let Some(node) = cursor {
+                if !visited.insert(node) {
+                    return Err(format!(
+                        "tower {tower_slug:?} upgrade successor chain contains a cycle at {node:?}"
+                    ));
+                }
+                cursor = upgrades.get(node).and_then(|u| u.successor.as_deref());
+            }
+        }
+        Ok(())
+    }
+}
+
+fn validate_tower_levels(
+    slug: &str,
+    levels: &[TowerLevelSpec],
+    destroyed_buff: TowerDestroyedBuffSpec,
+) -> Result<(), String> {
+    if levels.is_empty() {
+        return Err(format!("tower {slug:?} must define at least one level"));
+    }
+    if levels.len() > usize::from(u8::MAX) + 1 {
+        return Err(format!(
+            "tower {slug:?} defines {} levels, exceeding u8 level index range",
+            levels.len()
+        ));
+    }
+    for (idx, lvl) in levels.iter().enumerate() {
+        if lvl.life_add < 0 {
+            return Err(format!(
+                "tower {slug:?} levels[{idx}].life_add must be >= 0"
+            ));
+        }
+        if !is_valid_skill_slug(&lvl.loss_buff) {
+            return Err(format!(
+                "tower {slug:?} levels[{idx}] has invalid loss_buff slug {:?}",
+                lvl.loss_buff
+            ));
+        }
+        let duration_q32 = decimal_to_q32_trunc(lvl.loss_duration)
+            .map_err(|e| format!("tower {slug:?} levels[{idx}].loss_duration: {e}"))?;
+        if duration_q32 < 0 {
+            return Err(format!(
+                "tower {slug:?} levels[{idx}].loss_duration must be >= 0"
+            ));
+        }
+        // Combat logic runs at 20 Hz (0.05 s/tick), so loss_duration must be
+        // representable at exact tick precision within `u32` ticks.
+        let ticks = lvl.loss_duration * 20.0;
+        if !ticks.is_finite()
+            || ticks > f64::from(u32::MAX)
+            || (ticks - ticks.round()).abs() > 1.0e-9
+        {
+            return Err(format!(
+                "tower {slug:?} levels[{idx}].loss_duration {} must be a multiple of 0.05 s (20 Hz logic ticks)",
+                lvl.loss_duration
+            ));
+        }
+        if idx == 0 {
+            if lvl.supply.is_some() {
+                return Err(format!(
+                    "tower {slug:?} base levels[0] must not specify a strengthen supply cost"
+                ));
+            }
+        } else {
+            let Some(cost) = lvl.supply else {
+                return Err(format!(
+                    "tower {slug:?} levels[{idx}] must specify a strengthen supply cost"
+                ));
+            };
+            if cost < 0 {
+                return Err(format!("tower {slug:?} levels[{idx}].supply must be >= 0"));
+            }
+        }
+    }
+    let _ = decimal_to_q32_trunc(destroyed_buff.move_speed_rate)
+        .map_err(|e| format!("tower {slug:?} destroyed_buff.move_speed_rate: {e}"))?;
+    let _ = decimal_to_q32_trunc(destroyed_buff.damage_rate)
+        .map_err(|e| format!("tower {slug:?} destroyed_buff.damage_rate: {e}"))?;
+    let _ = decimal_to_q32_trunc(destroyed_buff.amplify_damage_rate)
+        .map_err(|e| format!("tower {slug:?} destroyed_buff.amplify_damage_rate: {e}"))?;
+    Ok(())
+}
+
+fn validate_map_regions_and_slots(map_slug: &str, map: &MapSpec) -> Result<(), String> {
+    if map.regions.is_empty() {
+        return Err(format!("map {map_slug:?} must define at least one region"));
+    }
+    for (region_slug, region) in &map.regions {
+        if !is_valid_skill_slug(region_slug) {
+            return Err(format!(
+                "map {map_slug:?} defines invalid region slug {region_slug:?}"
+            ));
+        }
+        if region.width <= 0 || region.height <= 0 {
+            return Err(format!(
+                "map {map_slug:?} region {region_slug:?} width ({}) and height ({}) must be > 0",
+                region.width, region.height
+            ));
+        }
+        if region.x.checked_add(region.width).is_none()
+            || region.y.checked_add(region.height).is_none()
+        {
+            return Err(format!(
+                "map {map_slug:?} region {region_slug:?} bounds overflow i64"
+            ));
+        }
+    }
+    if map.slots.is_empty() {
+        return Err(format!("map {map_slug:?} must define at least one slot"));
+    }
+    for (slot_slug, slot) in &map.slots {
+        if !is_valid_skill_slug(slot_slug) {
+            return Err(format!(
+                "map {map_slug:?} defines invalid slot slug {slot_slug:?}"
+            ));
+        }
+        if slot.regions.is_empty() {
+            return Err(format!(
+                "map {map_slug:?} slot {slot_slug:?} must reference at least one region"
+            ));
+        }
+        let mut seen_regions = BTreeSet::new();
+        for region_slug in &slot.regions {
+            if !map.regions.contains_key(region_slug) {
+                return Err(format!(
+                    "map {map_slug:?} slot {slot_slug:?} references unknown region {region_slug:?}"
+                ));
+            }
+            if !seen_regions.insert(region_slug.as_str()) {
+                return Err(format!(
+                    "map {map_slug:?} slot {slot_slug:?} duplicates region {region_slug:?}"
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn collect_effect_buff_slugs(effects: &[Effect], slugs: &mut BTreeSet<String>) {

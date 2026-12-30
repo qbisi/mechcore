@@ -306,17 +306,24 @@ def _check_modpack_v2(
 
     # 1. rules/world.json
     world = _load_json_object(rules_dir / "world.json", f"{pack_rel}/{rules_rel}/world.json", fail)
-    world_has_territories = False
-    world_has_towers = False
     if world is not None:
         _check_rules_purity(world, f"{pack_rel}/{rules_rel}/world.json", fail)
-        for req in ("tick_rate", "max_fight_ticks", "tower_slots", "tower_levels", "tower_destroyed_buff"):
+        for req in (
+            "tick_rate",
+            "max_fight_ticks",
+            "default_research_limit",
+            "super_deployment",
+            "core_score_rates",
+            "ground_fire",
+            "experience",
+        ):
             if req not in world:
                 fail(f"{pack_rel}/{rules_rel}/world.json: missing required field {req!r}")
+        for retired in ("tower_slots", "territories", "towers", "tower_levels", "tower_destroyed_buff"):
+            if retired in world:
+                fail(f"{pack_rel}/{rules_rel}/world.json: retired field {retired!r} must not exist")
         if "build" in world or "schema_version" in world:
             fail(f"{pack_rel}/{rules_rel}/world.json: must not duplicate pack manifest build/schema_version")
-        world_has_territories = bool(world.get("territories"))
-        world_has_towers = bool(world.get("towers"))
 
     # 2. rules/entities/units/*.json
     units_dir = rules_dir / "entities" / "units"
@@ -369,12 +376,25 @@ def _check_modpack_v2(
 
     if (rules_dir / "modes").exists():
         fail(f"{pack_rel}/{rules_rel}/modes: modes/ belongs at the pack root")
-    for retired in ("equipments.json", "specialists.json", "powers.json"):
+    for retired in ("equipments.json", "specialists.json", "powers.json", "facilities.json"):
         if (rules_dir / "tactics" / retired).exists():
-            fail(f"{pack_rel}/{rules_rel}/tactics/{retired}: obsolete; use entities/<group>/<slug>.json")
+            fail(f"{pack_rel}/{rules_rel}/tactics/{retired}: obsolete; migrate under rules/entities/")
 
-    # 3. rules/entities/structures/*.json
+    # 3. rules/entities/structures/*.json (+ optional templates/*.json)
     structures_dir = rules_dir / "entities" / "structures"
+    struct_templates: dict[str, dict] = {}
+    struct_tpl_dir = structures_dir / "templates"
+    if struct_tpl_dir.is_dir():
+        for tf in sorted(struct_tpl_dir.glob("*.json")):
+            rel = f"{pack_rel}/{rules_rel}/entities/structures/templates/{tf.name}"
+            if not SLUG_RE.fullmatch(tf.stem):
+                fail(f"{rel}: invalid structure template slug")
+            t_obj = _load_json_object(tf, rel, fail)
+            if t_obj is not None:
+                _check_rules_purity(t_obj, rel, fail)
+                if "template" in t_obj:
+                    fail(f"{rel}: structure template must not reference another template")
+                struct_templates[tf.stem] = t_obj
     struct_files = sorted(structures_dir.glob("*.json")) if structures_dir.is_dir() else []
     struct_by_slug = {}
     for sf in struct_files:
@@ -383,14 +403,35 @@ def _check_modpack_v2(
         s_obj = _load_json_object(sf, f"{pack_rel}/{rules_rel}/entities/structures/{sf.name}", fail)
         if s_obj is not None:
             _check_rules_purity(s_obj, f"{pack_rel}/{rules_rel}/entities/structures/{sf.name}", fail)
+            tpl_name = s_obj.get("template")
+            if tpl_name is not None:
+                if not isinstance(tpl_name, str) or tpl_name not in struct_templates:
+                    fail(f"{pack_rel}/{rules_rel}/entities/structures/{sf.name}: unknown structure template {tpl_name!r}")
+                else:
+                    merged = dict(struct_templates[tpl_name])
+                    merged.update({k: v for k, v in s_obj.items() if k != "template"})
+                    s_obj = merged
+            if s_obj.get("kind") == "tower":
+                levels = s_obj.get("levels")
+                if not isinstance(levels, list) or not levels:
+                    fail(f"{pack_rel}/{rules_rel}/entities/structures/{sf.name}: tower missing non-empty levels")
+                if not isinstance(s_obj.get("destroyed_buff"), dict):
+                    fail(f"{pack_rel}/{rules_rel}/entities/structures/{sf.name}: tower missing destroyed_buff")
+                for act_slug, act in (s_obj.get("actions") or {}).items():
+                    if isinstance(act, dict):
+                        for retired in ("fight_visible", "mass_recruit"):
+                            if retired in act:
+                                fail(
+                                    f"{pack_rel}/{rules_rel}/entities/structures/{sf.name}: "
+                                    f"action {act_slug!r} uses retired field {retired!r}"
+                                )
+                for upg_slug, upg in (s_obj.get("upgrades") or {}).items():
+                    if isinstance(upg, dict) and "grants_tactic" in upg:
+                        fail(
+                            f"{pack_rel}/{rules_rel}/entities/structures/{sf.name}: "
+                            f"upgrade {upg_slug!r} uses retired field 'grants_tactic'"
+                        )
             struct_by_slug[sf.stem] = s_obj
-    if world is not None:
-        for t_slot in world.get("tower_slots", []):
-            if t_slot not in struct_by_slug or struct_by_slug[t_slot].get("kind") != "tower":
-                fail(
-                    f"{pack_rel}/{rules_rel}/entities/structures/{t_slot}.json: "
-                    f"tower_slot {t_slot!r} missing or not kind='tower'"
-                )
 
     # 4. rules/entities/contraptions/*.json (optional dir, validate if present)
     contraptions_dir = rules_dir / "entities" / "contraptions"
@@ -411,13 +452,21 @@ def _check_modpack_v2(
             if item is not None:
                 _check_rules_purity(item, rel, fail)
 
-    rel = f"{pack_rel}/{rules_rel}/tactics/facilities.json"
-    facilities = _load_json_object(rules_dir / "tactics/facilities.json", rel, fail)
-    if facilities is not None:
-        _check_rules_purity(facilities, rel, fail)
-
-    # 6. rules/maps/*.json
+    # 6. rules/maps/*.json (+ optional templates/*.json)
     maps_dir = rules_dir / "maps"
+    map_templates: dict[str, dict] = {}
+    map_tpl_dir = maps_dir / "templates"
+    if map_tpl_dir.is_dir():
+        for tf in sorted(map_tpl_dir.glob("*.json")):
+            rel = f"{pack_rel}/{rules_rel}/maps/templates/{tf.name}"
+            if not SLUG_RE.fullmatch(tf.stem):
+                fail(f"{rel}: invalid map template slug")
+            t_obj = _load_json_object(tf, rel, fail)
+            if t_obj is not None:
+                _check_rules_purity(t_obj, rel, fail)
+                if "template" in t_obj:
+                    fail(f"{rel}: map template must not reference another template")
+                map_templates[tf.stem] = t_obj
     map_files = sorted(maps_dir.glob("*.json")) if maps_dir.is_dir() else []
     if not map_files:
         fail(f"{pack_rel}/{rules_rel}/maps/: missing map files")
@@ -428,13 +477,32 @@ def _check_modpack_v2(
         if m_obj is None:
             continue
         _check_rules_purity(m_obj, f"{pack_rel}/{rules_rel}/maps/{mf.name}", fail)
-        if not (m_obj.get("territories") or world_has_territories):
-            fail(f"{pack_rel}/{rules_rel}/maps/{mf.name}: missing territories (neither map nor world.json)")
-        if not (m_obj.get("towers") or world_has_towers):
-            fail(f"{pack_rel}/{rules_rel}/maps/{mf.name}: missing towers (neither map nor world.json)")
+        tpl_name = m_obj.get("template")
+        if tpl_name is not None:
+            if not isinstance(tpl_name, str) or tpl_name not in map_templates:
+                fail(f"{pack_rel}/{rules_rel}/maps/{mf.name}: unknown map template {tpl_name!r}")
+                continue
+            merged = dict(map_templates[tpl_name])
+            merged.update({k: v for k, v in m_obj.items() if k != "template"})
+            m_obj = merged
+        regions = m_obj.get("regions")
+        slots = m_obj.get("slots")
+        structures = m_obj.get("structures")
+        if not isinstance(regions, dict) or not regions:
+            fail(f"{pack_rel}/{rules_rel}/maps/{mf.name}: missing non-empty regions")
+        if not isinstance(slots, dict) or not slots:
+            fail(f"{pack_rel}/{rules_rel}/maps/{mf.name}: missing non-empty slots")
+        if isinstance(structures, dict):
+            for sid, placed in structures.items():
+                stype = placed.get("type") if isinstance(placed, dict) else None
+                if stype not in struct_by_slug or struct_by_slug[stype].get("kind") != "tower":
+                    fail(
+                        f"{pack_rel}/{rules_rel}/maps/{mf.name}: structure {sid!r} "
+                        f"type {stype!r} missing or not kind='tower'"
+                    )
         for idx, crystal in enumerate(m_obj.get("crystals", [])):
-            if not isinstance(crystal.get("x"), int) or not isinstance(crystal.get("z"), int):
-                fail(f"{pack_rel}/{rules_rel}/maps/{mf.name}: crystals[{idx}] x/z must be integer meters")
+            if not isinstance(crystal.get("x"), int) or not isinstance(crystal.get("y"), int):
+                fail(f"{pack_rel}/{rules_rel}/maps/{mf.name}: crystals[{idx}] x/y must be integer meters")
 
     # 7. modes/<mode>/{mode,economy,opening,reinforcements}.json
     modes_dir = pack_dir / "modes"

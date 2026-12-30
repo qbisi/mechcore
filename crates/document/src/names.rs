@@ -67,9 +67,7 @@ impl Names {
         ids: &ResolvedIds,
         units_by_name: &BTreeMap<String, i32>,
     ) -> Result<Self, String> {
-        let (_, mode) = rules
-            .single_mode()?
-            .ok_or_else(|| "pack rules define no game mode".to_owned())?;
+        let single_mode = rules.single_mode()?.map(|(_, mode)| mode);
 
         let mut officers = Named::default();
         for name in rules.specialists.keys() {
@@ -100,20 +98,20 @@ impl Names {
             technologies.insert(unit_id, named);
         }
         let mut blueprints = Named::default();
-        for name in rules.facility_upgrades.keys() {
+        for name in rules.facility_upgrades().keys() {
             let &id = ids
                 .facility_upgrades
-                .get(name)
+                .get(*name)
                 .ok_or_else(|| format!("missing resolved id for facility upgrade {name:?}"))?;
-            blueprints.insert(id, name.clone());
+            blueprints.insert(id, (*name).to_owned());
         }
         let mut energy_tower_skills = Named::default();
-        for name in rules.facility_actions.keys() {
+        for name in rules.facility_actions().keys() {
             let &id = ids
                 .facility_actions
-                .get(name)
+                .get(*name)
                 .ok_or_else(|| format!("missing resolved id for facility action {name:?}"))?;
-            energy_tower_skills.insert(id, name.clone());
+            energy_tower_skills.insert(id, (*name).to_owned());
         }
         let mut commander_skills = Named::default();
         for name in rules.tactics.keys() {
@@ -133,39 +131,40 @@ impl Names {
         }
         let mut unit_cards = BTreeMap::new();
         let mut unit_card_ids = BTreeMap::new();
-        // Register active unit cards first so active entries always take precedence.
-        for retired_pass in [false, true] {
-            for card in mode
-                .reinforcements
-                .unit_cards
-                .iter()
-                .filter(|card| card.retired == retired_pass)
-            {
-                let &card_id = ids
+        if let Some(mode) = single_mode {
+            // Register active unit cards first so active entries always take precedence.
+            for retired_pass in [false, true] {
+                for card in mode
+                    .reinforcements
                     .unit_cards
-                    .get(&card.slug)
-                    .ok_or_else(|| format!("missing resolved id for unit card {:?}", card.slug))?;
-                if !units_by_name.contains_key(&card.unit) {
-                    return Err(format!(
-                        "unit card {} holds non-deployable unit {:?}",
-                        card_id, card.unit
-                    ));
-                }
-                let name = format!("{}_{}x_lv{}", card.unit, card.squads, card.level);
-                if retired_pass {
-                    unit_card_ids
-                        .entry((name.clone(), card.from_round))
-                        .or_insert(card_id);
-                } else if unit_card_ids
-                    .insert((name.clone(), card.from_round), card_id)
-                    .is_some()
+                    .iter()
+                    .filter(|card| card.retired == retired_pass)
                 {
-                    return Err(format!(
-                        "two unit cards are {name} in round {}",
-                        card.from_round
-                    ));
+                    let &card_id = ids.unit_cards.get(&card.slug).ok_or_else(|| {
+                        format!("missing resolved id for unit card {:?}", card.slug)
+                    })?;
+                    if !units_by_name.contains_key(&card.unit) {
+                        return Err(format!(
+                            "unit card {} holds non-deployable unit {:?}",
+                            card_id, card.unit
+                        ));
+                    }
+                    let name = format!("{}_{}x_lv{}", card.unit, card.squads, card.level);
+                    if retired_pass {
+                        unit_card_ids
+                            .entry((name.clone(), card.from_round))
+                            .or_insert(card_id);
+                    } else if unit_card_ids
+                        .insert((name.clone(), card.from_round), card_id)
+                        .is_some()
+                    {
+                        return Err(format!(
+                            "two unit cards are {name} in round {}",
+                            card.from_round
+                        ));
+                    }
+                    unit_cards.insert(card_id, name);
                 }
-                unit_cards.insert(card_id, name);
             }
         }
         let mut card_names = BTreeMap::new();
@@ -180,12 +179,14 @@ impl Names {
             }
         }
         let mut teams = Named::default();
-        for name in mode.opening.starters.keys() {
-            let &id = ids
-                .starters
-                .get(name)
-                .ok_or_else(|| format!("missing resolved id for starter {name:?}"))?;
-            teams.insert(id, name.clone());
+        if let Some(mode) = single_mode {
+            for name in mode.opening.starters.keys() {
+                let &id = ids
+                    .starters
+                    .get(name)
+                    .ok_or_else(|| format!("missing resolved id for starter {name:?}"))?;
+                teams.insert(id, name.clone());
+            }
         }
         Ok(Self {
             officers,

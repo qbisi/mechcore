@@ -214,7 +214,6 @@ pub struct SemanticBindings {
     pub redeploy_skills: Vec<i32>,
     pub recovery_skills: Vec<i32>,
     pub training_skills: Vec<i32>,
-    pub mass_recruit_skills: Vec<i32>,
     pub fight_visible_energy_tower_skills: Vec<i32>,
     pub standing_shield_skills: Vec<i32>,
     pub standing_oil_skills: Vec<i32>,
@@ -245,6 +244,12 @@ pub struct ResolvedIds {
     pub facility_actions: BTreeMap<String, i32>,
     pub facility_upgrades: BTreeMap<String, i32>,
     pub starters: BTreeMap<String, i32>,
+    /// Physical map IDs synthesized deterministically from `rules.maps`
+    /// independently of game modes.
+    pub maps: BTreeMap<String, i32>,
+    pub maps_by_id: BTreeMap<i32, String>,
+    /// Mode scenario IDs (`modes.<mode>.opening.scenarios`), populated only
+    /// when a mode is configured.
     pub scenarios: BTreeMap<String, i32>,
     pub scenarios_by_id: BTreeMap<i32, String>,
     pub specialist_groups: BTreeMap<String, i32>,
@@ -343,15 +348,20 @@ impl ResolvedIds {
             }
         }
 
+        let facility_actions = rules.facility_actions();
+        let facility_upgrades = rules.facility_upgrades();
+        let action_slugs: Vec<String> = facility_actions.keys().map(|s| (*s).to_owned()).collect();
+        let upgrade_slugs: Vec<String> =
+            facility_upgrades.keys().map(|s| (*s).to_owned()).collect();
         out.facility_actions = resolve_i32_namespace(
             "facility_actions",
-            rules.facility_actions.keys(),
+            action_slugs.iter(),
             native.map(|n| &n.facility_actions),
             1,
         )?;
         out.facility_upgrades = resolve_i32_namespace(
             "facility_upgrades",
-            rules.facility_upgrades.keys(),
+            upgrade_slugs.iter(),
             native.map(|n| &n.facility_upgrades),
             1,
         )?;
@@ -370,14 +380,14 @@ impl ResolvedIds {
             &mut shared_used,
             &mut shared_next,
         )?;
-        let chain_upgrade_slugs: Vec<&String> = rules
-            .facility_upgrades
+        let chain_upgrade_slugs: Vec<String> = facility_upgrades
             .iter()
-            .filter_map(|(k, v)| v.grants_chain_officer().then_some(k))
+            .filter(|(_, (_, v))| v.grants_chain_officer())
+            .map(|(k, _)| (*k).to_owned())
             .collect();
         out.facility_upgrade_officers = resolve_i32_shared(
             "facility_upgrade_officers",
-            chain_upgrade_slugs.into_iter(),
+            chain_upgrade_slugs.iter(),
             native.map(|n| &n.facility_upgrade_officers),
             &mut shared_used,
             &mut shared_next,
@@ -472,6 +482,11 @@ impl ResolvedIds {
             }
         }
 
+        out.maps = resolve_i32_namespace("maps", rules.maps.keys(), None, 1)?;
+        for (slug, &id) in &out.maps {
+            out.maps_by_id.insert(id, slug.clone());
+        }
+
         if let Some((_, mode)) = rules.single_mode()? {
             out.starters = resolve_i32_shared(
                 "starters",
@@ -520,12 +535,6 @@ impl ResolvedIds {
                 &mut shared_used,
                 &mut shared_next,
             )?;
-        } else {
-            out.scenarios =
-                resolve_i32_namespace("maps", rules.maps.keys(), native.map(|n| &n.maps), 1)?;
-            for (slug, &id) in &out.scenarios {
-                out.scenarios_by_id.insert(id, slug.clone());
-            }
         }
 
         Ok(out)
@@ -711,9 +720,9 @@ fn resolve_equipments_with_production_sources(
 #[allow(clippy::too_many_lines)]
 pub fn derive_semantic_bindings(rules: &PackRules, ids: &ResolvedIds) -> SemanticBindings {
     let mut chain_blueprints: Vec<(i32, i32)> = rules
-        .facility_upgrades
-        .iter()
-        .filter_map(|(slug, upg)| {
+        .facility_upgrades()
+        .into_iter()
+        .filter_map(|(slug, (_, upg))| {
             if !upg.grants_chain_officer() {
                 return None;
             }
@@ -792,20 +801,15 @@ pub fn derive_semantic_bindings(rules: &PackRules, ids: &ResolvedIds) -> Semanti
     standing_oil_skills.sort_unstable();
     standing_oil_skills.dedup();
 
-    let mut mass_recruit_skills = Vec::new();
     let mut fight_visible_energy_tower_skills = Vec::new();
-    for (slug, action) in &rules.facility_actions {
+    for (slug, (_, action)) in rules.facility_actions() {
         let Some(&aid) = ids.facility_actions.get(slug) else {
             continue;
         };
-        if action.mass_recruit {
-            mass_recruit_skills.push(aid);
-        }
-        if action.fight_visible {
+        if action.is_fight_visible() {
             fight_visible_energy_tower_skills.push(aid);
         }
     }
-    mass_recruit_skills.sort_unstable();
     fight_visible_energy_tower_skills.sort_unstable();
 
     SemanticBindings {
@@ -815,7 +819,6 @@ pub fn derive_semantic_bindings(rules: &PackRules, ids: &ResolvedIds) -> Semanti
         redeploy_skills,
         recovery_skills,
         training_skills,
-        mass_recruit_skills,
         fight_visible_energy_tower_skills,
         standing_shield_skills,
         standing_oil_skills,

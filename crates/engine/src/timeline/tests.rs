@@ -1,8 +1,15 @@
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use mechcore_document::CompiledCatalog;
 use mechcore_frame::TerrainGridState;
+use mechcore_modpack::pack_rules::{
+    MapRegionSpec, MapRegionType, MapSlotSpec, MapSpec, MapStructureSpec, SlotFacing,
+};
 
 #[cfg(feature = "mechabellum-tests")]
-use super::{CompiledCatalog, unit_kind_with};
-use super::{centimetres, tenths_of_a_degree, terrain_grid};
+use super::unit_kind_with;
+use super::{centimetres, deployment_regions, tenths_of_a_degree, terrain_grid};
 
 const METRE: i64 = 1 << 32;
 
@@ -46,6 +53,85 @@ fn angles_wrap_into_one_turn() {
     assert_eq!(tenths_of_a_degree(90 * METRE), 900);
     assert_eq!(tenths_of_a_degree(-90 * METRE), 2700);
     assert_eq!(tenths_of_a_degree(360 * METRE), 0);
+}
+
+#[test]
+fn deployment_regions_project_each_seat_from_active_asymmetric_map() {
+    let mut rules = (*mechcore_modpack::testing::sandbox_pack().rules).clone();
+    rules.modes.clear();
+    let reg = |x, y, width, height| MapRegionSpec {
+        kind: MapRegionType::Main,
+        x,
+        y,
+        width,
+        height,
+    };
+    let tower = |t: &str, s: &str, x, y| MapStructureSpec {
+        structure_type: t.to_owned(),
+        slot: s.to_owned(),
+        x,
+        y,
+    };
+    let asym = MapSpec {
+        regions: BTreeMap::from([
+            ("south_main".to_owned(), reg(-200, -210, 400, 200)),
+            ("north_main".to_owned(), reg(-150, 10, 300, 180)),
+        ]),
+        slots: BTreeMap::from([
+            (
+                "south".to_owned(),
+                MapSlotSpec {
+                    facing: SlotFacing::North,
+                    regions: vec!["south_main".to_owned()],
+                },
+            ),
+            (
+                "north".to_owned(),
+                MapSlotSpec {
+                    facing: SlotFacing::South,
+                    regions: vec!["north_main".to_owned()],
+                },
+            ),
+        ]),
+        structures: BTreeMap::from([
+            ("s0".to_owned(), tower("energy_tower", "south", -100, -120)),
+            (
+                "s1".to_owned(),
+                tower("research_center", "south", 100, -120),
+            ),
+            ("n0".to_owned(), tower("research_center", "north", -80, 100)),
+            ("n1".to_owned(), tower("energy_tower", "north", 80, 100)),
+        ]),
+        structure_order: vec!["s0".into(), "s1".into(), "n0".into(), "n1".into()],
+        crystals: Vec::new(),
+    };
+    rules.maps = BTreeMap::from([("asym_no_flanks".to_owned(), asym)]);
+    let catalog = Arc::new(CompiledCatalog::from_rules(Arc::new(rules), None).unwrap());
+    let bound = catalog.resolve_1v1_map(None).unwrap();
+    let regions = deployment_regions(&bound);
+    assert_eq!(regions.len(), 2);
+    assert_eq!(
+        (
+            regions[0].team,
+            regions[0].flank,
+            regions[0].x0,
+            regions[0].z0,
+            regions[0].x1,
+            regions[0].z1
+        ),
+        (0, false, -20_000, -21_000, 20_000, -1_000)
+    );
+    assert_eq!(
+        (
+            regions[1].team,
+            regions[1].flank,
+            regions[1].x0,
+            regions[1].z0,
+            regions[1].x1,
+            regions[1].z1
+        ),
+        (1, false, -15_000, 1_000, 15_000, 19_000)
+    );
 }
 
 #[cfg(feature = "mechabellum-tests")]

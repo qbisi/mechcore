@@ -450,7 +450,7 @@ impl StandaloneState {
                     crate::reinforcement::expand_pool(self.seed, &s.reinforce_pool)?;
                 }
                 s.check_reinforcement(false)?;
-                s.check_towers(true)?;
+                s.check_towers_for_map(self.map_id, true)?;
                 s.blue.check_board(false)?;
                 s.red.check_board(false)?;
                 for (idx, (side_name, side)) in
@@ -804,8 +804,10 @@ fn history_round_entry(
         round_side_to_json(&turn.state.red, None, red_opts)?,
     );
     let offers = turn.state.reinforce_offers.as_ref();
+    let map = crate::CompiledCatalog::try_with_current(|c| c.resolve_1v1_map(Some(game.map_id)))?;
     let blue_actions = crate::normalize::normalize_turn_side(
         economy,
+        &map,
         turn.round,
         &turn.state.blue,
         &turn.actions.blue,
@@ -814,6 +816,7 @@ fn history_round_entry(
     )?;
     let red_actions = crate::normalize::normalize_turn_side(
         economy,
+        &map,
         turn.round,
         &turn.state.red,
         &turn.actions.red,

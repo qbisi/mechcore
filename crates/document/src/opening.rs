@@ -306,6 +306,7 @@ fn passes(
 }
 
 /// The shipped inputs to initialization, loaded from [`PackRules`].
+#[derive(Default)]
 pub(crate) struct Setup {
     officer_groups: BTreeMap<i32, Vec<i32>>,
     unit_round_pools: Vec<i32>,
@@ -331,9 +332,9 @@ impl Setup {
         reason = "resolves all opening tables from pack rules in one constructor"
     )]
     pub(crate) fn from_pack_rules(rules: &PackRules, ids: &ResolvedIds) -> Result<Self, String> {
-        let (_, mode) = rules
-            .single_mode()?
-            .ok_or_else(|| "pack rules define no game mode".to_owned())?;
+        let Some((_, mode)) = rules.single_mode()? else {
+            return Ok(Self::default());
+        };
         let opening = &mode.opening;
 
         let mut officer_groups = BTreeMap::new();
