@@ -34,12 +34,7 @@ fn initial_identity_uses_seeded_snapshot_coordinates_not_layout_centers() {
     assert_eq!(actors[&3].placement.formation_id, 3);
 }
 
-#[test]
-#[allow(clippy::too_many_lines)]
-fn multi_formation_initial_state_and_target_search_entry_match_the_build() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+fn multi_formation_fixture() -> (CompiledLayout, SimulationConfig) {
     let layout = CompiledLayout::of_units(
         1,
         vec![
@@ -48,7 +43,22 @@ fn multi_formation_initial_state_and_target_search_entry_match_the_build() {
             placement(1, "arclight", 1, -190, 100),
         ],
     );
-    let config = SimulationConfig::load().unwrap();
+    (layout, SimulationConfig::load().unwrap())
+}
+
+fn prepare_moved_target(layout: &CompiledLayout, config: &SimulationConfig) -> Simulation {
+    let mut sim = raw_test_simulation(layout, config, 1_787_601_811);
+    sim.initialize_presearch_targets().unwrap();
+    set_actor_position(sim.actors.get_mut(&3).unwrap(), -100_000, 300_000);
+    sim
+}
+
+#[test]
+fn multi_formation_initial_state_and_presearch_match_the_build() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
+    let (layout, config) = multi_formation_fixture();
     let actors = initialize_actors(
         &layout,
         &config.units,
@@ -77,8 +87,7 @@ fn multi_formation_initial_state_and_target_search_entry_match_the_build() {
             (3, 1, 3, "arclight", -290_600, 99_900),
         ]
     );
-    let make_simulation = || raw_test_simulation(&layout, &config, 1_787_601_811);
-    let mut simulation = make_simulation();
+    let mut simulation = raw_test_simulation(&layout, &config, 1_787_601_811);
     assert_eq!(simulation.select_normal_unit_target(1).unwrap(), Some(3));
     simulation.initialize_presearch_targets().unwrap();
     assert_eq!(
@@ -89,134 +98,74 @@ fn multi_formation_initial_state_and_target_search_entry_match_the_build() {
     assert_eq!(simulation.actors[&1].skills.main.search_target_time, 0);
     assert_eq!(simulation.actors[&2].skills.main.search_target_time, 1);
     assert_eq!(simulation.actors[&3].skills.main.search_target_time, 2);
+}
 
-    let mut fight_skill = make_simulation();
-    fight_skill.initialize_presearch_targets().unwrap();
-    let current = fight_skill.actors.get_mut(&3).unwrap();
-    current.x = -100_000;
-    current.z = 300_000;
-    current.x_q32 = space_to_q32(current.x);
-    current.z_q32 = space_to_q32(current.z);
-    let source = fight_skill.actors.get_mut(&1).unwrap();
-    source.skills.main.search_target_time = 1;
-    fight_skill.refresh_target_query_snapshot();
-    let target_search_order = fight_skill.target_search_order();
-    fight_skill
-        .update_fight_skill_target_search(
-            SkillRef::main(FightActorRef::Unit(1)),
-            0,
-            &target_search_order,
-        )
-        .unwrap();
-    assert_eq!(
-        fight_skill.actors[&1].skills.main.lock_target,
-        Some(unit_target(3))
+#[test]
+fn target_search_countdown_respects_hold_fire_attack_prepare_and_death() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
     );
-    assert_eq!(fight_skill.actors[&1].skills.main.search_target_time, 0);
-    fight_skill
-        .update_fight_skill_target_search(
-            SkillRef::main(FightActorRef::Unit(1)),
-            1,
-            &target_search_order,
-        )
-        .unwrap();
-    assert_eq!(
-        fight_skill.actors[&1].skills.main.lock_target,
-        Some(unit_target(2))
-    );
-    assert_eq!(
-        fight_skill.actors[&1].skills.main.search_target_time,
-        SEARCH_TARGET_RESET_TICKS
-    );
+    let (layout, config) = multi_formation_fixture();
+    let main_ref = SkillRef::main(FightActorRef::Unit(1));
 
-    let mut hold_fire = make_simulation();
-    hold_fire.initialize_presearch_targets().unwrap();
-    let current = hold_fire.actors.get_mut(&3).unwrap();
-    current.x = -100_000;
-    current.z = 300_000;
-    current.x_q32 = space_to_q32(current.x);
-    current.z_q32 = space_to_q32(current.z);
-    let source = hold_fire.actors.get_mut(&1).unwrap();
-    source.skills.main.search_target_time = 0;
-    source.motion.attack_hold_fire = true;
-    hold_fire.refresh_target_query_snapshot();
-    let target_search_order = hold_fire.target_search_order();
-    hold_fire
-        .update_fight_skill_target_search(
-            SkillRef::main(FightActorRef::Unit(1)),
-            0,
-            &target_search_order,
-        )
-        .unwrap();
-    assert_eq!(
-        hold_fire.actors[&1].skills.main.lock_target,
-        Some(unit_target(2))
-    );
-    assert_eq!(
-        hold_fire.actors[&1].skills.main.search_target_time,
-        SEARCH_TARGET_RESET_TICKS
-    );
-
-    let mut attack_state = make_simulation();
-    attack_state.initialize_presearch_targets().unwrap();
-    let current = attack_state.actors.get_mut(&3).unwrap();
-    current.x = -100_000;
-    current.z = 300_000;
-    current.x_q32 = space_to_q32(current.x);
-    current.z_q32 = space_to_q32(current.z);
-    let source = attack_state.actors.get_mut(&1).unwrap();
-    source.skills.main.search_target_time = 0;
-    source.skills.main.set_phase(FightSkillPhase::Attack);
-    attack_state.refresh_target_query_snapshot();
-    let target_search_order = attack_state.target_search_order();
-    attack_state
-        .update_fight_skill_target_search(
-            SkillRef::main(FightActorRef::Unit(1)),
-            0,
-            &target_search_order,
-        )
-        .unwrap();
-    assert_eq!(
-        attack_state.actors[&1].skills.main.lock_target,
-        Some(unit_target(3))
-    );
-    assert_eq!(
-        attack_state.actors[&1].skills.main.search_target_time,
-        SEARCH_TARGET_RESET_TICKS
-    );
-
-    let mut prepare_state = make_simulation();
-    prepare_state.initialize_presearch_targets().unwrap();
-    let current = prepare_state.actors.get_mut(&3).unwrap();
-    current.x = -100_000;
-    current.z = 300_000;
-    current.x_q32 = space_to_q32(current.x);
-    current.z_q32 = space_to_q32(current.z);
-    let source = prepare_state.actors.get_mut(&1).unwrap();
-    source.skills.main.search_target_time = 0;
-    source
+    let mut countdown = prepare_moved_target(&layout, &config);
+    countdown
+        .actors
+        .get_mut(&1)
+        .unwrap()
         .skills
         .main
-        .set_phase(FightSkillPhase::Prepare { finish_step: 20 });
-    prepare_state.refresh_target_query_snapshot();
-    let target_search_order = prepare_state.target_search_order();
-    prepare_state
-        .update_fight_skill_target_search(
-            SkillRef::main(FightActorRef::Unit(1)),
-            0,
-            &target_search_order,
-        )
+        .search_target_time = 1;
+    countdown.refresh_target_query_snapshot();
+    let order = countdown.target_search_order();
+    countdown
+        .update_fight_skill_target_search(main_ref, 0, &order)
         .unwrap();
     assert_eq!(
-        prepare_state.actors[&1].skills.main.lock_target,
+        countdown.actors[&1].skills.main.lock_target,
         Some(unit_target(3))
     );
+    assert_eq!(countdown.actors[&1].skills.main.search_target_time, 0);
+    countdown
+        .update_fight_skill_target_search(main_ref, 1, &order)
+        .unwrap();
     assert_eq!(
-        prepare_state.actors[&1].skills.main.search_target_time,
+        countdown.actors[&1].skills.main.lock_target,
+        Some(unit_target(2))
+    );
+    assert_eq!(
+        countdown.actors[&1].skills.main.search_target_time,
         SEARCH_TARGET_RESET_TICKS
     );
 
-    let mut dead_target = make_simulation();
+    let cases = [
+        (true, None, 2),
+        (false, Some(FightSkillPhase::Attack), 3),
+        (false, Some(FightSkillPhase::Prepare { finish_step: 20 }), 3),
+    ];
+    for (hold_fire, phase, expected_target) in cases {
+        let mut sim = prepare_moved_target(&layout, &config);
+        let source = sim.actors.get_mut(&1).unwrap();
+        source.skills.main.search_target_time = 0;
+        source.motion.attack_hold_fire = hold_fire;
+        if let Some(phase) = phase {
+            source.skills.main.set_phase(phase);
+        }
+        sim.refresh_target_query_snapshot();
+        let order = sim.target_search_order();
+        sim.update_fight_skill_target_search(main_ref, 0, &order)
+            .unwrap();
+        assert_eq!(
+            sim.actors[&1].skills.main.lock_target,
+            Some(unit_target(expected_target))
+        );
+        assert_eq!(
+            sim.actors[&1].skills.main.search_target_time,
+            SEARCH_TARGET_RESET_TICKS
+        );
+    }
+
+    let mut dead_target = raw_test_simulation(&layout, &config, 1_787_601_811);
     dead_target.initialize_presearch_targets().unwrap();
     dead_target
         .actors

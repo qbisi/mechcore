@@ -98,8 +98,6 @@ struct CompiledTechnologyBody {
 #[derive(Debug, Clone)]
 struct CompiledTechnology {
     unit_slug: String,
-    #[cfg(all(test, feature = "mechabellum-tests"))]
-    tech_slug: String,
     emp_immune: bool,
     outcome: std::result::Result<CompiledTechnologyBody, String>,
 }
@@ -131,8 +129,6 @@ struct CompiledEquipmentBody {
 
 #[derive(Debug, Clone)]
 struct CompiledEquipment {
-    #[cfg(all(test, feature = "mechabellum-tests"))]
-    slug: String,
     filter: Option<UnitFilter>,
     outcome: std::result::Result<CompiledEquipmentBody, String>,
 }
@@ -148,17 +144,15 @@ struct CompiledSpecialistBody {
 
 #[derive(Debug, Clone)]
 struct CompiledSpecialist {
-    #[cfg(all(test, feature = "mechabellum-tests"))]
-    slug: String,
     filter: Option<UnitFilter>,
     outcome: std::result::Result<CompiledSpecialistBody, String>,
 }
 
 #[derive(Debug, Clone)]
 struct CompiledFacilityAction {
-    #[cfg(all(test, feature = "mechabellum-tests"))]
+    #[cfg(test)]
     slug: String,
-    #[cfg(all(test, feature = "mechabellum-tests"))]
+    #[cfg(test)]
     fight_visible: bool,
     filter: Option<UnitFilter>,
     outcome: std::result::Result<Vec<CompiledStatModifier>, String>,
@@ -229,8 +223,6 @@ impl ModifierTable {
                     tech_id,
                     CompiledTechnology {
                         unit_slug: unit_slug.clone(),
-                        #[cfg(all(test, feature = "mechabellum-tests"))]
-                        tech_slug: tech_slug.clone(),
                         emp_immune: tech.emp_immune,
                         outcome,
                     },
@@ -261,8 +253,6 @@ impl ModifierTable {
             equipments.insert(
                 equip_id,
                 CompiledEquipment {
-                    #[cfg(all(test, feature = "mechabellum-tests"))]
-                    slug: slug.clone(),
                     filter: equip.filter.clone(),
                     outcome,
                 },
@@ -1135,42 +1125,9 @@ impl ModifierTable {
         Ok(())
     }
 
-    /// Iterates `(tech_id, unit_slug, tech_slug)` for every supported pure-stat
-    /// technology in this catalog (for catalog-driven tests).
-    #[cfg(all(test, feature = "mechabellum-tests"))]
-    pub(crate) fn supported_technologies(&self) -> Vec<(i32, &str, &str)> {
-        self.technologies
-            .iter()
-            .filter(|(_, entry)| entry.outcome.is_ok())
-            .map(|(&id, entry)| (id, entry.unit_slug.as_str(), entry.tech_slug.as_str()))
-            .collect()
-    }
-
-    /// Iterates `(equip_id, slug)` for every supported equipment in this
-    /// catalog (for catalog-driven tests).
-    #[cfg(all(test, feature = "mechabellum-tests"))]
-    pub(crate) fn supported_equipments(&self) -> Vec<(i32, &str)> {
-        self.equipments
-            .iter()
-            .filter(|(_, entry)| entry.outcome.is_ok())
-            .map(|(&id, entry)| (id, entry.slug.as_str()))
-            .collect()
-    }
-
-    /// Iterates `(specialist_id, slug)` for every supported specialist and
-    /// chain facility upgrade in this catalog (for catalog-driven tests).
-    #[cfg(all(test, feature = "mechabellum-tests"))]
-    pub(crate) fn supported_specialists(&self) -> Vec<(i32, &str)> {
-        self.specialists
-            .iter()
-            .filter(|(_, entry)| entry.outcome.is_ok())
-            .map(|(&id, entry)| (id, entry.slug.as_str()))
-            .collect()
-    }
-
     /// Iterates `(action_id, slug, fight_visible)` for every supported facility
     /// action in this catalog (for catalog-driven tests).
-    #[cfg(all(test, feature = "mechabellum-tests"))]
+    #[cfg(test)]
     pub(crate) fn supported_facility_actions(&self) -> Vec<(i32, &str, bool)> {
         self.facility_actions
             .iter()
@@ -1211,8 +1168,6 @@ fn compile_specialists(doc: &CompiledCatalog) -> BTreeMap<i32, CompiledSpecialis
         specialists.insert(
             spec_id,
             CompiledSpecialist {
-                #[cfg(all(test, feature = "mechabellum-tests"))]
-                slug: slug.clone(),
                 filter: spec.filter.clone(),
                 outcome,
             },
@@ -1234,8 +1189,6 @@ fn compile_specialists(doc: &CompiledCatalog) -> BTreeMap<i32, CompiledSpecialis
         specialists.insert(
             officer_id,
             CompiledSpecialist {
-                #[cfg(all(test, feature = "mechabellum-tests"))]
-                slug: slug.clone(),
                 filter: None,
                 outcome,
             },
@@ -1683,9 +1636,9 @@ fn compile_facility_actions(doc: &CompiledCatalog) -> BTreeMap<i32, CompiledFaci
         facility_actions.insert(
             action_id,
             CompiledFacilityAction {
-                #[cfg(all(test, feature = "mechabellum-tests"))]
+                #[cfg(test)]
                 slug: slug.clone(),
-                #[cfg(all(test, feature = "mechabellum-tests"))]
+                #[cfg(test)]
                 fight_visible: action.fight_visible,
                 filter: action.filter.clone(),
                 outcome,

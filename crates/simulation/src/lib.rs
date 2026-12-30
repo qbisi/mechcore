@@ -8,6 +8,8 @@ mod fight;
 mod layout;
 mod modifier;
 mod rules;
+#[cfg(test)]
+pub(crate) mod test_support;
 
 pub use compiled_catalog::SimulationCatalog;
 

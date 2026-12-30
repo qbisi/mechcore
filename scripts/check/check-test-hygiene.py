@@ -57,9 +57,9 @@ ALL_CATEGORIES = HARD_FAIL_CATEGORIES + RATCHET_CATEGORIES
 # Monotonic ceilings: lower these whenever legacy test debt is cleaned up,
 # never raise them.
 BASELINE: dict[str, int] = {
-    "test_too_many_lines": 58,
-    "review_regression_tests": 2,
-    "mechabellum_tests_gates": 106,
+    "test_too_many_lines": 15,
+    "review_regression_tests": 0,
+    "mechabellum_tests_gates": 76,
 }
 
 SKIP_DIRS = {"target", ".git", ".venv", "work", "node_modules", "__pycache__"}

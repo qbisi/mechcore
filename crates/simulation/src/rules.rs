@@ -1850,11 +1850,6 @@ impl UnitConfigs {
         Self::from_configs(configs)
     }
 
-    #[cfg(all(test, feature = "mechabellum-tests"))]
-    pub(crate) fn load() -> Result<Self> {
-        Self::from_document(CompiledCatalog::test_mechabellum())
-    }
-
     pub(crate) fn get(&self, type_name: &str) -> Option<&UnitConfig> {
         self.units.get(type_name)
     }
@@ -2870,8 +2865,27 @@ pub(crate) fn attack_config_from_slot_and_skill(
 }
 
 #[cfg(test)]
-mod pure_tests {
-    use super::CollisionRadius;
+mod tests {
+    use super::*;
+    use crate::test_support::sandbox_catalog;
+
+    fn sniper() -> UnitConfig {
+        sandbox_catalog()
+            .config
+            .units
+            .get("sniper")
+            .unwrap()
+            .clone()
+    }
+
+    fn brawler() -> UnitConfig {
+        sandbox_catalog()
+            .config
+            .units
+            .get("brawler")
+            .unwrap()
+            .clone()
+    }
 
     #[test]
     fn collision_radius_preserves_catalog_metres_and_rejects_off_grid_values() {
@@ -2883,28 +2897,17 @@ mod pure_tests {
             assert!(CollisionRadius::try_from(invalid).is_err());
         }
     }
-}
-
-#[cfg(all(test, feature = "mechabellum-tests"))]
-mod tests {
-    use super::*;
 
     #[test]
     fn si_values_quantize_to_the_internal_integer_grid() {
-        let _scope = CompiledCatalog::enter_scope(CompiledCatalog::test_mechabellum());
-        let config = SimulationConfig::load().unwrap();
-        assert_eq!(
-            config.game_build,
-            CompiledCatalog::test_mechabellum().build.as_str()
-        );
-        assert_eq!(config.units.units.len(), 35);
-        let arclight = config.units.get("arclight").unwrap();
-        assert_eq!(arclight.collision_radius(), 9_000);
-        assert_eq!(arclight.move_speed(), 7_000);
-        assert_eq!(arclight.attack.interval_time_units(), 1_800);
-        assert_eq!(arclight.attack.interval_offset_time_units(), 600);
-        assert!(arclight.has_body);
-        assert!(config.units.get("marksman").unwrap().has_body);
+        let config = &sandbox_catalog().config;
+        let sniper = config.units.get("sniper").unwrap();
+        assert_eq!(sniper.collision_radius(), 8_000);
+        assert_eq!(sniper.move_speed(), 8_000);
+        assert_eq!(sniper.attack.interval_time_units(), 6_000);
+        assert_eq!(sniper.attack.interval_offset_time_units(), 800);
+        assert!(sniper.has_body);
+        assert!(!config.units.get("brawler").unwrap().has_body);
         assert_eq!(config.towers.buildings.len(), 4);
         assert_eq!(config.towers.buildings[0].x(), -140_000);
         assert_eq!(config.towers.buildings[0].radius(), 10_000);
@@ -2912,34 +2915,22 @@ mod tests {
 
     #[test]
     fn formation_slot_size_is_required_whole_meter_data() {
-        let _scope = CompiledCatalog::enter_scope(CompiledCatalog::test_mechabellum());
-        let marksman = UnitConfigs::load()
-            .unwrap()
-            .get("marksman")
-            .unwrap()
-            .clone();
-        let mut zero = marksman.clone();
+        let mut zero = sniper();
         zero.formation.slot_size = 0.0;
         assert!(zero.validate().is_err());
 
-        let mut fractional = marksman;
+        let mut fractional = sniper();
         fractional.formation.slot_size = 20.5;
         assert!(fractional.validate().is_err());
     }
 
     #[test]
     fn rvo_profile_is_required_and_inner_radius_cannot_exceed_outer_radius() {
-        let _scope = CompiledCatalog::enter_scope(CompiledCatalog::test_mechabellum());
-        let marksman = UnitConfigs::load()
-            .unwrap()
-            .get("marksman")
-            .unwrap()
-            .clone();
-        let mut invalid = marksman.clone();
+        let mut invalid = sniper();
         invalid.rvo.inner_radius = invalid.rvo.outer_radius + 0.5;
         assert!(invalid.validate().is_err());
 
-        let mut invalid = marksman;
+        let mut invalid = sniper();
         invalid.rvo.collider_priority = 11;
         assert!(invalid.validate().is_err());
         invalid.rvo.collider_priority = 10;
@@ -2949,106 +2940,53 @@ mod tests {
 
     #[test]
     fn readable_rvo_priorities_preserve_exact_q32_values() {
-        let _scope = CompiledCatalog::enter_scope(CompiledCatalog::test_mechabellum());
-        let config = SimulationConfig::load().unwrap();
-        let expected = [
-            ("marksman", 25_769_803),
-            ("rhino", 4_294_967_296),
-            ("wasp", 17_179_869),
-            ("mustang", 8_589_934),
-            ("steel_ball", 21_474_836),
-            ("fang", 4_294_967),
-            ("crawler", 8_589_934),
-            ("stormcaller", 17_179_869),
-            ("sledgehammer", 858_993_459),
-            ("hacker", 30_064_771),
-            ("arclight", 2_147_483_648),
-            ("phoenix", 25_769_803),
-            ("wraith", 3_435_973),
-            ("scorpion", 34_359_738),
-            ("fire_badger", 1_717_986_918),
-            ("sabertooth", 1_288_490_188),
-            ("typhoon", 429_496_729),
-            ("tarantula", 2_147_483_648),
-            ("phantom_ray", 25_769_803),
-            ("farseer", 858_993_459),
-            ("hound", 21_474_836),
-            ("void_eye", 21_474_836),
-            ("vortex", 2_147_483_648),
-        ];
-        for (unit, priority_q32) in expected {
-            assert_eq!(
-                config.units.get(unit).unwrap().rvo.priority_q32(),
-                priority_q32
-            );
+        let mut profile = sniper().rvo;
+        for (decimal, expected_q32) in [
+            (0.0008, 3_435_973),
+            (0.001, 4_294_967),
+            (0.002, 8_589_934),
+            (0.006, 25_769_803),
+            (0.1, 429_496_729),
+            (0.2, 858_993_459),
+            (0.5, 2_147_483_648),
+            (1.0, 4_294_967_296),
+        ] {
+            profile.priority = decimal;
+            assert_eq!(profile.priority_q32(), expected_q32, "priority {decimal}");
         }
-    }
-
-    #[test]
-    fn p0_configs_preserve_path_and_topology_discriminants() {
-        let _scope = CompiledCatalog::enter_scope(CompiledCatalog::test_mechabellum());
-        let config = SimulationConfig::load().unwrap();
-        let rhino = config.units.get("rhino").unwrap();
-        assert_eq!(rhino.formation.members, 1);
-        assert_eq!(rhino.formation_slot_size_meters().unwrap(), 30);
-        assert!(!rhino.has_body);
-        assert!(matches!(rhino.attack.path, AttackPath::Direct));
-        assert!(rhino.attack.melee);
-
-        let wraith = config.units.get("wraith").unwrap();
-        assert_eq!(wraith.attack.weapons.layout, WeaponLayout::Group);
-        assert_eq!(wraith.attack.weapons.indices, [0, 1, 2, 3]);
-        assert_eq!(wraith.attack.weapons.fusillade, Some(false));
-        assert_eq!(wraith.attack.weapons.allow_same_target, Some(true));
-        assert_eq!(wraith.attack.weapons.rotation_speed, Some(90.0));
-        assert!(matches!(
-            wraith.attack.path,
-            AttackPath::Projectile { count: 1, .. }
-        ));
-
-        let vortex = config.units.get("vortex").unwrap();
-        assert_eq!(vortex.attack.weapons.layout, WeaponLayout::Group);
-        assert_eq!(vortex.attack.weapons.fusillade, Some(true));
-        assert_eq!(vortex.attack.weapons.allow_same_target, Some(false));
-        assert!(matches!(vortex.attack.path, AttackPath::Direct));
-        assert!(!vortex.attack.melee);
-
-        let crawler = config.units.get("crawler").unwrap();
-        assert_eq!(crawler.formation.members, 24);
-        assert_eq!(crawler.formation_slot_size_meters().unwrap(), 6);
     }
 
     #[test]
     fn projectile_target_offset_radius_is_zero_or_at_least_one_centimeter() {
-        let _scope = CompiledCatalog::enter_scope(CompiledCatalog::test_mechabellum());
-        let config = SimulationConfig::load().unwrap();
-        let mut stormcaller = config.units.get("stormcaller").unwrap().clone();
+        let mut unit = sniper();
         for (radius, valid) in [(0.009, false), (0.01, true), (0.0, true)] {
             let AttackPath::Projectile {
                 target_offset_radius,
                 ..
-            } = &mut stormcaller.attack.path
+            } = &mut unit.attack.path
             else {
-                panic!("stormcaller uses the projectile path");
+                panic!("sniper uses the projectile path");
             };
             *target_offset_radius = radius;
-            assert_eq!(stormcaller.validate().is_ok(), valid, "radius {radius}");
+            assert_eq!(unit.validate().is_ok(), valid, "radius {radius}");
         }
     }
 
     #[test]
-    fn steel_ball_laser_damage_truncates_and_caps_the_multiplier_sequence() {
-        let _scope = CompiledCatalog::enter_scope(CompiledCatalog::test_mechabellum());
-        let config = SimulationConfig::load().unwrap();
-        let rules = config.units.get("steel_ball").unwrap();
-        let stats = crate::data::Stats::of(rules).unwrap();
+    fn laser_damage_truncates_and_caps_the_multiplier_sequence() {
+        let mut rules = sniper();
+        rules.attack.base_damage = 9;
+        rules.attack.path = AttackPath::Laser {
+            damage_multipliers: vec![0.25, 0.4, 0.9, 1.9, 3.5, 5.7, 8.6, 289.4],
+        };
+        let stats = crate::data::Stats::of(&rules).unwrap();
         let damage = (0..7)
-            .map(|attack_count| stats.laser_damage(rules, attack_count, UnitDomain::Ground))
+            .map(|attack_count| stats.laser_damage(&rules, attack_count, UnitDomain::Ground))
             .collect::<Vec<_>>();
 
         assert_eq!(damage, [2, 3, 8, 17, 31, 51, 77]);
         assert_eq!(
-            stats.laser_damage(rules, usize::MAX, UnitDomain::Ground),
+            stats.laser_damage(&rules, usize::MAX, UnitDomain::Ground),
             2_604
         );
     }
@@ -3058,118 +2996,134 @@ mod tests {
     /// while unsupported combinations are refused by unit name.
     #[test]
     fn a_main_skill_the_kernel_cannot_fire_is_refused_by_unit() {
-        let _scope = CompiledCatalog::enter_scope(CompiledCatalog::test_mechabellum());
-        let config = SimulationConfig::load().unwrap();
-        for fired in [
-            "marksman",
-            "rhino",
-            "steel_ball",
-            "wraith",
-            "melting_point",
-            "vortex",
-            "raiden",
-            "hacker",
-            "mountain",
-            "abyss",
-            "spider_mine",
-        ] {
-            assert!(config.units.get(fired).unwrap().fired().is_ok(), "{fired}");
-        }
+        assert!(sniper().fired().is_ok());
+        assert!(brawler().fired().is_ok());
 
-        let mut unsupported = config.units.get("marksman").unwrap().clone();
+        let mut group_proj = sniper();
+        group_proj.attack.weapons.layout = WeaponLayout::Group;
+        group_proj.attack.weapons.indices = vec![0, 1];
+        group_proj.attack.weapons.per_skill = 1;
+        group_proj.attack.weapons.fusillade = Some(false);
+        group_proj.attack.weapons.allow_same_target = Some(true);
+        assert!(group_proj.fired().is_ok());
+
+        let mut group_direct_fusillade = brawler();
+        group_direct_fusillade.attack.weapons.layout = WeaponLayout::Group;
+        group_direct_fusillade.attack.weapons.indices = vec![0, 1];
+        group_direct_fusillade.attack.weapons.per_skill = 1;
+        group_direct_fusillade.attack.weapons.fusillade = Some(true);
+        group_direct_fusillade.attack.weapons.allow_same_target = Some(false);
+        assert!(group_direct_fusillade.fired().is_ok());
+
+        let mut standalone_proj = sniper();
+        standalone_proj.attack.weapons.layout = WeaponLayout::Standalone;
+        standalone_proj.attack.weapons.indices = vec![0, 1];
+        standalone_proj.attack.weapons.per_skill = 1;
+        assert!(standalone_proj.fired().is_ok());
+
+        let mut unsupported = sniper();
         unsupported.attack.path = AttackPath::Unsupported {
             reason: "synthetic unsupported path",
         };
-        let err = unsupported.fired().unwrap_err().to_string();
-        assert!(err.contains("marksman"), "{err}");
+        assert!(
+            unsupported
+                .fired()
+                .unwrap_err()
+                .to_string()
+                .contains("sniper")
+        );
 
-        let mut side_arm = config.units.get("marksman").unwrap().clone();
+        let mut side_arm = sniper();
         side_arm.attack.weapons.is_side_arm = true;
         let err = side_arm.fired().unwrap_err().to_string();
-        assert!(
-            err.contains("marksman") && err.contains("side arm"),
-            "{err}"
-        );
+        assert!(err.contains("sniper") && err.contains("side arm"), "{err}");
 
-        let mut projectile_fusillade = config.units.get("wraith").unwrap().clone();
+        let mut projectile_fusillade = group_proj.clone();
         projectile_fusillade.attack.weapons.fusillade = Some(true);
         let err = projectile_fusillade.fired().unwrap_err().to_string();
-        assert!(err.contains("wraith") && err.contains("fusillade"), "{err}");
+        assert!(err.contains("sniper") && err.contains("fusillade"), "{err}");
 
-        let mut direct_group_no_fusillade = config.units.get("wraith").unwrap().clone();
+        let mut direct_group_no_fusillade = group_proj;
         direct_group_no_fusillade.attack.path = AttackPath::Direct;
-        direct_group_no_fusillade.attack.weapons.fusillade = Some(false);
         let err = direct_group_no_fusillade.fired().unwrap_err().to_string();
         assert!(
-            err.contains("wraith") && err.contains("no projectile"),
+            err.contains("sniper") && err.contains("no projectile"),
             "{err}"
         );
 
-        let mut direct_standalone = config.units.get("rhino").unwrap().clone();
+        let mut direct_standalone = brawler();
         direct_standalone.attack.weapons.layout = WeaponLayout::Standalone;
         let err = direct_standalone.fired().unwrap_err().to_string();
-        assert!(err.contains("rhino") && err.contains("standalone"), "{err}");
+        assert!(
+            err.contains("brawler") && err.contains("standalone"),
+            "{err}"
+        );
     }
 
     #[test]
     fn weapon_arc_distinguishes_free_rotation_from_zero_lock() {
-        let _scope = CompiledCatalog::enter_scope(CompiledCatalog::test_mechabellum());
-        let catalog = CompiledCatalog::active().unwrap();
-        let config = SimulationConfig::load().unwrap();
-
-        let mountain_arcs = config
-            .units
-            .get("mountain")
-            .unwrap()
-            .attack
-            .weapons
-            .arcs
-            .as_ref()
-            .expect("mountain has arcs");
-        assert_eq!(mountain_arcs[0].default, 10);
-        assert_eq!(mountain_arcs[0].left, None);
-        assert_eq!(mountain_arcs[0].right, None);
-        assert_eq!(mountain_arcs[1].left, Some(10));
-        assert_eq!(mountain_arcs[1].right, Some(10));
-
-        let mut locked_slot = catalog
+        let catalog = &sandbox_catalog().document;
+        let mut slot = catalog
             .rules
             .units
-            .get("abyss")
+            .get("sniper")
             .unwrap()
             .skill_slots
             .get("main")
             .unwrap()
             .clone();
-        locked_slot.topology.arcs = Some(vec![mechcore_modpack::pack_rules::WeaponArc {
-            default: 0.0,
-            left: Some(0.0),
-            right: Some(0.0),
-        }]);
-        let locked_attack = attack_config_from_slot_and_skill(
-            &catalog,
-            "abyss",
+        slot.topology.arcs = Some(vec![
+            mechcore_modpack::pack_rules::WeaponArc {
+                default: 10.0,
+                left: None,
+                right: None,
+            },
+            mechcore_modpack::pack_rules::WeaponArc {
+                default: 0.0,
+                left: Some(10.0),
+                right: Some(10.0),
+            },
+            mechcore_modpack::pack_rules::WeaponArc {
+                default: 0.0,
+                left: Some(0.0),
+                right: Some(0.0),
+            },
+        ]);
+        let compiled = attack_config_from_slot_and_skill(
+            catalog,
+            "sniper",
             None,
-            &locked_slot,
-            locked_slot.skill.as_ref().unwrap(),
+            &slot,
+            slot.skill.as_ref().unwrap(),
         )
         .unwrap();
-        let compiled_arcs = locked_attack.weapons.arcs.as_ref().unwrap();
-        assert_eq!(compiled_arcs.len(), 1);
-        assert_eq!(compiled_arcs[0].default, 0);
-        assert_eq!(compiled_arcs[0].left, Some(0));
-        assert_eq!(compiled_arcs[0].right, Some(0));
+        let arcs = compiled.weapons.arcs.as_ref().unwrap();
+        assert_eq!(arcs.len(), 3);
+        assert_eq!(
+            (arcs[0].default, arcs[0].left, arcs[0].right),
+            (10, None, None)
+        );
+        assert_eq!(
+            (arcs[1].default, arcs[1].left, arcs[1].right),
+            (0, Some(10), Some(10))
+        );
+        assert_eq!(
+            (arcs[2].default, arcs[2].left, arcs[2].right),
+            (0, Some(0), Some(0))
+        );
     }
 
     #[test]
     fn group_fields_are_all_or_nothing_and_group_only() {
-        let _scope = CompiledCatalog::enter_scope(CompiledCatalog::test_mechabellum());
-        let config = SimulationConfig::load().unwrap();
-        let mut partial_group = config.units.get("wraith").unwrap().clone();
+        let mut partial_group = sniper();
+        partial_group.attack.weapons.layout = WeaponLayout::Group;
+        partial_group.attack.weapons.indices = vec![0, 1];
+        partial_group.attack.weapons.per_skill = 1;
+        partial_group.attack.weapons.fusillade = Some(false);
         partial_group.attack.weapons.allow_same_target = None;
         assert!(partial_group.validate().is_err());
 
-        let mut group_field_on_normal = config.units.get("marksman").unwrap().clone();
+        let mut group_field_on_normal = sniper();
         group_field_on_normal.attack.weapons.fusillade = Some(false);
         assert!(group_field_on_normal.validate().is_err());
     }

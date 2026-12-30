@@ -291,7 +291,6 @@ fn rvo_boundary_recalculates_velocity_from_the_published_target_and_current_posi
 }
 
 #[test]
-#[allow(clippy::too_many_lines)]
 fn range_entry_stops_only_after_the_two_stage_rvo_delay() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
         mechcore_document::CompiledCatalog::test_mechabellum(),
@@ -322,38 +321,38 @@ fn range_entry_stops_only_after_the_two_stage_rvo_delay() {
     .unwrap();
     let mut tick_121_raw_position = None;
     let mut tick_121_body_rotation = None;
+    let cur_vel = |a: &Actor| {
+        (
+            a.motion.current_velocity_x_q32,
+            a.motion.current_velocity_z_q32,
+        )
+    };
 
     for tick in 1..=128 {
         simulation.step(tick - 1).unwrap();
         let arclight = &simulation.actors[&2];
         match tick {
             120 => {
-                assert_eq!(arclight.z, 61_500);
-                assert_eq!(arclight.motion.state, MotionState::Moving);
+                assert_eq!(
+                    (arclight.z, arclight.motion.state),
+                    (61_500, MotionState::Moving)
+                );
             }
             121 => {
-                assert_eq!(arclight.z, 61_150);
-                assert_eq!(arclight.motion.state, MotionState::Moving);
                 assert_eq!(
-                    snapshot_velocity_q32(arclight),
-                    (
-                        arclight.motion.current_velocity_x_q32,
-                        arclight.motion.current_velocity_z_q32
-                    )
+                    (arclight.z, arclight.motion.state),
+                    (61_150, MotionState::Moving)
                 );
+                assert_eq!(snapshot_velocity_q32(arclight), cur_vel(arclight));
                 tick_121_raw_position = Some((arclight.x_q32, arclight.z_q32));
                 tick_121_body_rotation = Some(arclight.body_rotation);
             }
             122 => {
-                assert_eq!(arclight.z, 60_800);
-                assert_eq!(arclight.motion.state, MotionState::Attacking);
                 assert_eq!(
-                    snapshot_velocity_q32(arclight),
-                    (
-                        arclight.motion.current_velocity_x_q32,
-                        arclight.motion.current_velocity_z_q32
-                    )
+                    (arclight.z, arclight.motion.state),
+                    (60_800, MotionState::Attacking)
                 );
+                assert_eq!(snapshot_velocity_q32(arclight), cur_vel(arclight));
                 assert_eq!(
                     (
                         arclight.motion.next_target_x_q32,
@@ -367,23 +366,21 @@ fn range_entry_stops_only_after_the_two_stage_rvo_delay() {
             }
             123..=127 => {
                 let expected_z = 60_800 - i64::try_from(tick - 122).unwrap() * 350;
-                assert_eq!(arclight.z, expected_z);
-                assert_eq!(arclight.motion.state, MotionState::Attacking);
                 assert_eq!(
-                    snapshot_velocity_q32(arclight),
-                    (
-                        arclight.motion.current_velocity_x_q32,
-                        arclight.motion.current_velocity_z_q32
-                    )
+                    (arclight.z, arclight.motion.state),
+                    (expected_z, MotionState::Attacking)
                 );
+                assert_eq!(snapshot_velocity_q32(arclight), cur_vel(arclight));
                 if tick == 124 {
                     assert_eq!(arclight.motion.published_speed_q32, space_to_q32(7_000));
                     assert_eq!(arclight.motion.solver_speed_q32, 0);
                 }
             }
             128 => {
-                assert_eq!(arclight.z, 58_700);
-                assert_eq!(arclight.motion.state, MotionState::Attacking);
+                assert_eq!(
+                    (arclight.z, arclight.motion.state),
+                    (58_700, MotionState::Attacking)
+                );
                 assert_eq!(snapshot_velocity_q32(arclight), (0, 0));
                 assert_eq!(arclight.motion.published_speed_q32, 0);
             }

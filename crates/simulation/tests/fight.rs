@@ -1,43 +1,215 @@
-#![cfg(feature = "mechabellum-tests")]
+use std::sync::{OnceLock, atomic::AtomicBool};
 
-use std::{fs, path::PathBuf, sync::atomic::AtomicBool};
-
+#[cfg(feature = "archive")]
+use mechcore_mcfr::McfrReader;
 use mechcore_mcfr::{
-    BuffRemovedReason, BuildingKind, EventKind, EventPayload, McfrReader, ObjectKind, ObjectRef,
-    OilOrigin, Recording, TerrainOrigin, UnitOrigin,
+    BuffRemovedReason, BuildingKind, EventKind, EventPayload, ObjectKind, ObjectRef, OilOrigin,
+    Recording, TerrainOrigin, UnitOrigin,
 };
-#[cfg(feature = "parallel")]
-use mechcore_simulation::Parallelism;
+use mechcore_modpack::{
+    pack_rules::{PowerSpec, StructureSpec, TechSpec},
+    skills::SkillDelivery,
+    testing::sandbox_builder,
+};
 use mechcore_simulation::{Record, SimulationCatalog, SimulationOptions, simulate};
 
+/// In-memory neutral sandbox catalog augmented with one sentry turret, one
+/// immediate-production tech, one control-beam unit, and standing oil/fire/drop
+/// powers so every boundary integration test runs Zero-Pack.
 fn catalog() -> &'static SimulationCatalog {
-    SimulationCatalog::test_mechabellum()
+    static CATALOG: OnceLock<SimulationCatalog> = OnceLock::new();
+    CATALOG.get_or_init(|| {
+        let pack = sandbox_builder()
+            .with_rules_mut(|rules| {
+                let turret: StructureSpec = serde_json::from_str(
+                    r#"{
+                        "kind": "fortification",
+                        "footprint": {"width": 20, "depth": 20},
+                        "segment_offsets": [0],
+                        "recovers": 100,
+                        "max_life": 5500,
+                        "rotate_speed": 120,
+                        "exp": 60,
+                        "collider_priority": 9,
+                        "radius": 12,
+                        "affected_by_tower_buff": true,
+                        "enable_search_target": true,
+                        "skill_slots": {
+                            "main": {
+                                "order": 0,
+                                "scheduling": {"kind": "primary"},
+                                "topology": {"layout": "standalone", "indices": [0], "per_skill": 1},
+                                "skill": {
+                                    "targeting": {"targets": {"ground": true, "air": false}, "range": 115, "attack_half_angle": 20, "lock_target": true, "quick_switch_target": true},
+                                    "cadence": {"timing": {"interval": 0.3, "interval_offset": 0.1}, "magazine": {"capacity": 10, "reload": 2.5}},
+                                    "delivery": {"type": "projectile", "speed": 400},
+                                    "impact": {"splash_radius": 10},
+                                    "effects": {"on_hit": [{"type": "damage", "amount": {"kind": "flat", "value": 82}}]}
+                                }
+                            }
+                        }
+                    }"#,
+                )
+                .unwrap();
+                rules.structures.insert("sentry_turret".to_owned(), turret);
+
+                let escort: TechSpec = serde_json::from_str(
+                    r#"{"supply":200,"effects":[{"type":"production","trigger":"periodic","spec":{"unit":"brawler","level":"parent","max_batch":1,"max_alive":100,"per_time":1,"appear":"immediate","interval":1000000,"produce_time":0.3,"frame":"parent","offsets":[{"x":0,"z":15}]}}]}"#,
+                )
+                .unwrap();
+                rules
+                    .units
+                    .get_mut("guardian")
+                    .unwrap()
+                    .technologies
+                    .insert("escort_spawn".to_owned(), escort);
+
+                let mut beam = rules.units.get("sniper").unwrap().clone();
+                beam.max_life = 4000;
+                let main = beam
+                    .skill_slots
+                    .get_mut("main")
+                    .unwrap()
+                    .skill
+                    .as_mut()
+                    .unwrap();
+                main.targeting.targets.air = false;
+                main.targeting.range = 110.0;
+                main.targeting.quick_switch_target = false;
+                main.cadence.timing.interval = 0.3;
+                main.cadence.timing.interval_offset = 0.0;
+                main.cadence.timing.prepare = 0.3;
+                main.cadence.timing.attack_point = 0.2;
+                main.cadence.timing.cooling = 0.1;
+                main.delivery = SkillDelivery::ControlBeam {
+                    warmup_attack_count: 2,
+                    warmup_damage_multiplier: 0.001,
+                    keeps_buffs: Vec::new(),
+                };
+                rules.units.insert("beam_controller".to_owned(), beam);
+
+                for (slug, json) in [
+                    (
+                        "brawler_drop",
+                        r#"{"cooldown":{"initial":0,"spent":3},"card":{"supply":50},"deployment":{"positions":1,"shape":{"type":"circle","radius":20},"map_rule":"contained","tower_exclusion_radius":20},"effect":{"category":"support","unit":"brawler","max_count":1,"per_time":1,"appear":"airdrop","start_time":1.3}}"#,
+                    ),
+                    (
+                        "oil_line",
+                        r#"{"cooldown":{"initial":0,"spent":3},"deployment":{"positions":2,"shape":{"type":"line","width":30,"length":105},"map_rule":"overlap"},"effect":{"category":"terrain","kind":"oil","count":7,"rounds":2,"start_time":3,"move_speed":650,"move_time":4.5,"interval":0.2,"fire_life_time":35,"buff":{"slug":"oil_line_slow","duration":1,"move_speed_rate":-0.55}}}"#,
+                    ),
+                    (
+                        "fire_line",
+                        r#"{"cooldown":{"initial":0,"spent":3},"card":{"supply":100},"deployment":{"positions":2,"shape":{"type":"line","width":40,"length":140},"map_rule":"overlap"},"effect":{"category":"terrain","kind":"fire","count":7,"start_time":3,"move_speed":650,"move_time":4.5,"interval":0.2,"life_time":35}}"#,
+                    ),
+                ] {
+                    let power: PowerSpec = serde_json::from_str(json).unwrap();
+                    rules.powers.insert(slug.to_owned(), power);
+                }
+            })
+            .build();
+        SimulationCatalog::from_pack(&pack).expect("compile extended sandbox catalog")
+    })
 }
 
-fn fixture() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/marksman-vs-arclight.yaml")
+const DUEL_LAYOUT: &str = "\
+kind: layout
+round: 1
+blue:
+  units:
+  - {name: sniper, index: 0, position: {x: 0, y: -50}}
+red:
+  units:
+  - {name: brawler, index: 0, position: {x: 5, y: -55}}
+";
+
+fn parse_layout(yaml: &str) -> mechcore_document::Layout {
+    catalog()
+        .document
+        .parse_layout_yaml(yaml.as_bytes())
+        .unwrap()
 }
 
-fn fixture_layout() -> mechcore_document::Layout {
-    mechcore_document::parse_yaml(&fs::read(fixture()).unwrap()).unwrap()
-}
-
-fn simulate_fixture(
+fn simulate_duel(
     record: Record<'_>,
     seed: Option<i32>,
 ) -> Result<mechcore_simulation::SimulationResult, mechcore_simulation::Error> {
     let options = SimulationOptions::default()
         .with_seed(seed)
         .allow_generated_seed();
-    simulate(catalog(), &fixture_layout(), record, &options)
+    simulate(catalog(), &parse_layout(DUEL_LAYOUT), record, &options)
+}
+
+fn memory(layout: &str) -> mechcore_mcfr::MemoryRecording {
+    simulate(
+        catalog(),
+        &parse_layout(layout),
+        Record::Memory,
+        &SimulationOptions::default().with_seed(Some(4242)),
+    )
+    .unwrap()
+    .recording
+    .unwrap()
+}
+
+#[cfg(feature = "archive")]
+fn open_reader(path: &std::path::Path) -> McfrReader {
+    mechcore_document::CompiledCatalog::scope(&catalog().document, || {
+        McfrReader::open(path).unwrap()
+    })
+}
+
+/// The streaming path keeps bounded evidence; the disk path sees only
+/// canonical snapshots, events, and identities. Both must tell the same story.
+#[cfg(feature = "archive")]
+fn stream_and_read(layout: &str) -> mechcore_simulation::Observation {
+    let directory = tempfile::tempdir().unwrap();
+    let output = directory.path().join("dual.mcfr");
+    simulate(
+        catalog(),
+        &parse_layout(layout),
+        Record::File(&output),
+        &SimulationOptions::default().with_seed(Some(4242)),
+    )
+    .unwrap();
+    let recording = open_reader(&output);
+    let plan = mechcore_simulation::ObservationPlan::parse(
+        None,
+        Some(serde_json::json!({
+            "changes": {"from": "events", "where": {"type": "unit_team_changed"},
+                "select": ["tick", "object", "source", "side", "formation"]},
+            "outcome": "outcome"
+        })),
+    )
+    .unwrap();
+    let observation = plan
+        .run(catalog(), recording.layout(), &AtomicBool::new(false))
+        .unwrap();
+    let streaming = observation.evidence.as_ref().unwrap();
+    assert_eq!(&streaming.identities, recording.identities());
+    assert_eq!(streaming.first, recording.state(0).unwrap());
+    assert_eq!(
+        streaming.last,
+        recording.state(recording.terminal_tick()).unwrap()
+    );
+    assert_eq!(&streaming.settlement, recording.settlement());
+    let mut expanded = mechcore_mcfr::ExpandedEvidence::default();
+    let mut shields = std::collections::BTreeMap::new();
+    for tick in 0..=recording.terminal_tick() {
+        let state = recording.state(tick).unwrap();
+        let events = recording.events(tick).unwrap();
+        expanded.record_tick(tick, &state, &events.events, recording.identities());
+        for shield in state.shields {
+            shields.entry(shield.shield_id).or_insert(shield);
+        }
+    }
+    assert_eq!(streaming.shields, shields);
+    assert_eq!(streaming.expanded, expanded);
+    observation
 }
 
 #[test]
 fn simulate_validates_layout_before_normalization_and_supports_cancel() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
-    let mut layout = fixture_layout();
+    let mut layout = parse_layout(DUEL_LAYOUT);
     let from_external = simulate(
         catalog(),
         &layout,
@@ -80,14 +252,12 @@ fn simulate_validates_layout_before_normalization_and_supports_cancel() {
     ));
 }
 
+#[cfg(feature = "archive")]
 #[test]
-fn marksman_vs_arclight_runs_to_a_readable_terminal_result() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+fn sandbox_duel_runs_to_a_readable_terminal_result() {
     let directory = tempfile::tempdir().unwrap();
     let output = directory.path().join("fight.mcfr");
-    let result = simulate_fixture(Record::File(&output), Some(7)).unwrap();
+    let result = simulate_duel(Record::File(&output), Some(7)).unwrap();
     assert_eq!(result.game_build, catalog().build());
     assert_eq!(result.seed, 7);
     assert_eq!(result.seed_source, "external");
@@ -98,7 +268,7 @@ fn marksman_vs_arclight_runs_to_a_readable_terminal_result() {
     assert!(result.winner.is_some());
     assert!(!result.draw);
 
-    let reader = McfrReader::open(&output).unwrap();
+    let reader = open_reader(&output);
     assert_eq!(reader.game_build(), catalog().build());
     assert_eq!(reader.hashes(), &result.hashes);
     assert_eq!(
@@ -110,8 +280,14 @@ fn marksman_vs_arclight_runs_to_a_readable_terminal_result() {
         result.profiling.member_sizes_bytes.as_ref()
     );
     assert_eq!(u64::from(reader.terminal_tick()), result.steps);
-    let final_state = reader.state(reader.terminal_tick()).unwrap();
-    assert_eq!(final_state.live_units.len(), 1);
+    assert_eq!(
+        reader
+            .state(reader.terminal_tick())
+            .unwrap()
+            .live_units
+            .len(),
+        1
+    );
     let event_kinds = (1..=reader.tick_count())
         .flat_map(|tick| reader.events(tick).unwrap().events)
         .map(|event| event.kind())
@@ -121,22 +297,19 @@ fn marksman_vs_arclight_runs_to_a_readable_terminal_result() {
     assert!(event_kinds.contains(&EventKind::ProjectileRemoved));
 }
 
-/// A fight kept in memory reads as the recording written of the same fight:
-/// the reader that takes either cannot tell them apart.
+/// A fight kept in memory reads identically to the recording written to disk.
+#[cfg(feature = "archive")]
 #[test]
 fn a_fight_kept_in_memory_reads_as_its_recording() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
     let directory = tempfile::tempdir().unwrap();
     let output = directory.path().join("fight.mcfr");
-    let written = simulate_fixture(Record::File(&output), Some(7)).unwrap();
-    let kept = simulate_fixture(Record::Memory, Some(7)).unwrap();
+    let written = simulate_duel(Record::File(&output), Some(7)).unwrap();
+    let kept = simulate_duel(Record::Memory, Some(7)).unwrap();
     assert!(written.recording.is_none());
     assert_eq!(kept.output, None);
     assert_eq!(kept.hashes, written.hashes);
     let kept = kept.recording.unwrap();
-    let reader = McfrReader::open(&output).unwrap();
+    let reader = open_reader(&output);
     let written: &dyn Recording = &reader;
     assert_eq!(kept.producer(), written.producer());
     assert_eq!(kept.layout(), written.layout());
@@ -144,7 +317,7 @@ fn a_fight_kept_in_memory_reads_as_its_recording() {
     assert_eq!(kept.identities().formations.len(), 2);
     assert_eq!(kept.identities().buildings.len(), 4);
     assert_eq!(kept.identities().units.len(), 2);
-    let hashed = simulate_fixture(Record::Hash, Some(7)).unwrap();
+    let hashed = simulate_duel(Record::Hash, Some(7)).unwrap();
     assert_eq!(&hashed.hashes, written.hashes());
     let comparison = mechcore_simulation::compare_recording(catalog(), &reader, None).unwrap();
     assert!(comparison.equal);
@@ -161,24 +334,17 @@ fn a_fight_kept_in_memory_reads_as_its_recording() {
 
 #[test]
 fn generated_seed_is_reported_and_replayable() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
-    let generated = simulate_fixture(Record::Hash, None).unwrap();
+    let generated = simulate_duel(Record::Hash, None).unwrap();
     assert_eq!(generated.seed_source, "generated");
     assert_eq!(generated.output, None);
-    let replayed = simulate_fixture(Record::Hash, Some(generated.seed)).unwrap();
+    let replayed = simulate_duel(Record::Hash, Some(generated.seed)).unwrap();
     assert_eq!(generated.hashes, replayed.hashes);
 }
 
 #[test]
 fn layout_seed_is_used_and_external_seed_overrides_it() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
-    let mut layout = fixture_layout();
+    let mut layout = parse_layout(DUEL_LAYOUT);
     layout.seed = Some(-17);
-
     let from_layout = simulate(
         catalog(),
         &layout,
@@ -186,8 +352,7 @@ fn layout_seed_is_used_and_external_seed_overrides_it() {
         &SimulationOptions::default(),
     )
     .unwrap();
-    assert_eq!(from_layout.seed, -17);
-    assert_eq!(from_layout.seed_source, "layout");
+    assert_eq!((from_layout.seed, from_layout.seed_source), (-17, "layout"));
 
     let overridden = simulate(
         catalog(),
@@ -196,16 +361,12 @@ fn layout_seed_is_used_and_external_seed_overrides_it() {
         &SimulationOptions::default().with_seed(Some(23)),
     )
     .unwrap();
-    assert_eq!(overridden.seed, 23);
-    assert_eq!(overridden.seed_source, "external");
+    assert_eq!((overridden.seed, overridden.seed_source), (23, "external"));
 }
 
 #[test]
 fn the_zero_seed_sentinel_is_refused_from_either_source() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
-    let mut layout = fixture_layout();
+    let mut layout = parse_layout(DUEL_LAYOUT);
     layout.seed = Some(0);
     assert!(
         simulate(
@@ -218,44 +379,27 @@ fn the_zero_seed_sentinel_is_refused_from_either_source() {
         .to_string()
         .contains("native system-random request")
     );
-
     assert!(
-        simulate_fixture(Record::Hash, Some(0))
+        simulate_duel(Record::Hash, Some(0))
             .unwrap_err()
             .to_string()
             .contains("system-random request")
     );
 }
 
-fn memory(layout: &str) -> mechcore_mcfr::MemoryRecording {
-    let parsed = mechcore_document::parse_yaml(layout.as_bytes()).unwrap();
-    simulate(
-        catalog(),
-        &parsed,
-        Record::Memory,
-        &SimulationOptions::default().with_seed(Some(4242)),
-    )
-    .unwrap()
-    .recording
-    .unwrap()
-}
-
 #[test]
 fn immediate_production_follows_every_deployed_id() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
     let fight = memory(
         r"kind: layout
 round: 1
 blue:
-  techs: {abyss: [dark_companion]}
+  techs: {guardian: [escort_spawn]}
   units:
-  - {name: abyss, index: 7, position: {x: 5, y: -145}}
+  - {name: guardian, index: 7, position: {x: 0, y: -150}}
 red:
   units:
-  - {name: rhino, index: 2, position: {x: 5, y: -55}}
-  - {name: marksman, index: 8, position: {x: 0, y: -150}}
+  - {name: brawler, index: 2, position: {x: 5, y: -55}}
+  - {name: sniper, index: 8, position: {x: 0, y: -150}}
 ",
     );
     let identities = fight.identities();
@@ -291,93 +435,22 @@ red:
 }
 
 #[test]
-fn intercepted_acid_keeps_the_skill_as_periodic_damage_source() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
-    let fight = memory(
-        r"kind: layout
-round: 1
-blue:
-  units:
-  - {name: melting_point, index: 0, position: {x: 0, y: -30}}
-  battle_skills:
-  - {name: acid_blast, positions: [{x: 0, y: 30}, {x: 92, y: 135}]}
-red:
-  units:
-  - {name: fang, index: 0, position: {x: -5, y: -20}}
-  contraptions:
-  - {name: shield, index: 3, position: {x: 0, y: -80}}
-",
-    );
-    let skill = ObjectRef::new(ObjectKind::BattleSkill, 1);
-    let first = fight.identities().skills[0].trigger_tick.unwrap();
-    let events_batch = fight.events(first).unwrap();
-    let events = &events_batch.events;
-    assert!(events.iter().any(|e| e.subject == Some(skill)
-        && matches!(
-            e.payload,
-            EventPayload::BattleSkillResolved {
-                sub_index: 0,
-                interrupted_by: Some(ObjectRef {
-                    kind: ObjectKind::Shield,
-                    ..
-                }),
-                ..
-            }
-        )));
-    let target = events
-        .iter()
-        .find(|e| e.source == Some(skill) && e.kind() == EventKind::BuffApplied)
-        .unwrap()
-        .target
-        .unwrap();
-    let first_state = fight.state(first).unwrap();
-    assert_eq!(first_state.terrains.as_slice(), []);
-    assert!(
-        first_state
-            .live_units
-            .iter()
-            .find(|u| u.unit_id == target.id)
-            .unwrap()
-            .buffs
-            .iter()
-            .any(|b| b.source.is_none())
-    );
-    assert!(
-        (first + 1..=fight.terminal_tick())
-            .take_while(|&tick| fight.state(tick).unwrap().terrains.is_empty())
-            .any(|tick| fight
-                .events(tick)
-                .unwrap()
-                .events
-                .iter()
-                .any(|e| e.target == Some(target)
-                    && e.kind() == EventKind::Damage
-                    && e.source == Some(skill)))
-    );
-}
-
-#[test]
 fn an_ignited_oil_keeps_its_original_side_and_the_direct_igniter() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
     let fight = memory(
         r"kind: layout
 round: 3
 blue:
   units:
-  - {name: marksman, index: 3, position: {x: -20, y: -150}}
-  - {name: marksman, index: 5, position: {x: 20, y: -150}}
+  - {name: sniper, index: 3, position: {x: -20, y: -150}}
+  - {name: sniper, index: 5, position: {x: 20, y: -150}}
   battle_skills:
-  - {name: sticky_oil_bomb, standing: {control_points: [{x: -50, y: -40}, {x: 55, y: -40}], grid_rows: {0: [], 1: [], 2: [], 4: [], 5: [], 6: []}}}
+  - {name: oil_line, standing: {control_points: [{x: -50, y: -40}, {x: 55, y: -40}], grid_rows: {0: [], 1: [], 2: [], 4: [], 5: [], 6: []}}}
 red:
   units:
-  - {name: sledgehammer, index: 1, position: {x: 5, y: -60}}
-  - {name: crawler, index: 6, position: {x: 5, y: -110}}
+  - {name: tank, index: 1, position: {x: 5, y: -60}}
+  - {name: trooper, index: 6, position: {x: 5, y: -110}}
   battle_skills:
-  - {name: incendiary_bomb, positions: [{x: -60, y: 160}, {x: -60, y: 20}]}
+  - {name: fire_line, positions: [{x: -60, y: 160}, {x: -60, y: 20}]}
 ",
     );
     let identities = fight.identities();
@@ -407,74 +480,19 @@ red:
     assert_eq!(identities.skills[0].positions[0].z, -160 << 32);
 }
 
-/// The streaming path keeps bounded evidence; the disk path sees only
-/// canonical snapshots, events, and identities. Both must tell the same story.
-fn stream_and_read(layout: &str) -> mechcore_simulation::Observation {
-    let directory = tempfile::tempdir().unwrap();
-    let output = directory.path().join("dual.mcfr");
-    let parsed = mechcore_document::parse_yaml(layout.as_bytes()).unwrap();
-    simulate(
-        catalog(),
-        &parsed,
-        Record::File(&output),
-        &SimulationOptions::default().with_seed(Some(4242)),
-    )
-    .unwrap();
-    let recording = McfrReader::open(&output).unwrap();
-    let plan = mechcore_simulation::ObservationPlan::parse(
-        None,
-        Some(serde_json::json!({
-            "changes": {"from": "events", "where": {"type": "unit_team_changed"},
-                "select": ["tick", "object", "source", "side", "formation"]},
-            "outcome": "outcome"
-        })),
-    )
-    .unwrap();
-    let observation = plan
-        .run(
-            catalog(),
-            recording.layout(),
-            &std::sync::atomic::AtomicBool::new(false),
-        )
-        .unwrap();
-    let streaming = observation.evidence.as_ref().unwrap();
-    assert_eq!(&streaming.identities, recording.identities());
-    assert_eq!(streaming.first, recording.state(0).unwrap());
-    assert_eq!(
-        streaming.last,
-        recording.state(recording.terminal_tick()).unwrap()
-    );
-    assert_eq!(&streaming.settlement, recording.settlement());
-    let mut expanded = mechcore_mcfr::ExpandedEvidence::default();
-    let mut shields = std::collections::BTreeMap::new();
-    for tick in 0..=recording.terminal_tick() {
-        let state = recording.state(tick).unwrap();
-        let events = recording.events(tick).unwrap();
-        expanded.record_tick(tick, &state, &events.events, recording.identities());
-        for shield in state.shields {
-            shields.entry(shield.shield_id).or_insert(shield);
-        }
-    }
-    assert_eq!(streaming.shields, shields);
-    assert_eq!(streaming.expanded, expanded);
-    observation
-}
-
+#[cfg(feature = "archive")]
 #[test]
 fn simultaneous_missiles_use_projectile_ids_even_when_deployment_order_is_reversed() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
     let observation = stream_and_read(
         r"kind: layout
 round: 1
 blue:
   units:
-  - {name: crawler, index: 3, position: {x: -95, y: -20}}
-  - {name: crawler, index: 5, position: {x: 105, y: -20}}
+  - {name: trooper, index: 3, position: {x: -95, y: -20}}
+  - {name: trooper, index: 5, position: {x: 105, y: -20}}
 red:
   units:
-  - {name: rhino, index: 0, position: {x: 5, y: -295}}
+  - {name: brawler, index: 0, position: {x: 5, y: -295}}
   contraptions:
   - {name: missile, index: 2, position: {x: -100, y: -40}}
   - {name: missile, index: 9, position: {x: 100, y: -40}}
@@ -496,20 +514,18 @@ red:
     }
 }
 
+#[cfg(feature = "archive")]
 #[test]
 fn capture_drops_the_formation_without_creating_a_recorder_formation() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
     let observation = stream_and_read(
         r"kind: layout
 round: 1
 blue:
   units:
-  - {name: hacker, index: 0, position: {x: -5, y: -105}}
+  - {name: beam_controller, index: 0, position: {x: 0, y: -100}}
 red:
   units:
-  - {name: crawler, index: 0, position: {x: 5, y: -100}}
+  - {name: trooper, index: 0, position: {x: 5, y: -100}}
 ",
     );
     let changes = observation.values["changes"].as_array().unwrap();
@@ -533,281 +549,28 @@ red:
 }
 
 #[test]
-fn wall_slots_and_skill_effect_geometry_are_independent_of_runtime_order_and_scatter() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
+fn wall_building_identity_members_and_skill_effect_geometry() {
     let fight = memory(
         r"kind: layout
 round: 1
 blue:
   units:
-  - {name: marksman, index: 3, position: {x: 0, y: -200}}
+  - {name: sniper, index: 3, position: {x: 0, y: -200}}
   constructions:
   - {name: defensive_wall, index: 2, position: {x: -140, y: -55}}
   battle_skills:
-  - {name: rhino_assault, positions: [{x: 100, y: -170}]}
+  - {name: brawler_drop, positions: [{x: 100, y: -170}]}
 red:
   units:
-  - {name: marksman, index: 6, position: {x: 0, y: -200}}
+  - {name: sniper, index: 6, position: {x: 0, y: -200}}
   constructions:
   - {name: defensive_wall, index: 4, position: {x: -140, y: -55}}
   battle_skills:
-  - {name: shield_airdrop, positions: [{x: 0, y: -100}]}
+  - {name: shield_drop, positions: [{x: 0, y: -100}]}
 ",
     );
     let identities = fight.identities();
-    let slots = identities
-        .buildings
-        .iter()
-        .filter(|b| b.members.len() == 5)
-        .map(|b| b.members.as_slice())
-        .collect::<Vec<_>>();
-    assert_eq!(slots, [[5, 6, 4, 7, 3], [12, 13, 11, 14, 10]]);
-    for (skill, (height, range)) in identities.skills.iter().zip([(0, 20_i64), (70, 70)]) {
-        let events_batch = fight.events(skill.trigger_tick.unwrap()).unwrap();
-        let event = events_batch
-            .events
-            .iter()
-            .find(|e| e.subject == Some(ObjectRef::new(ObjectKind::BattleSkill, skill.skill_id)))
-            .unwrap();
-        let EventPayload::BattleSkillResolved {
-            position, radius, ..
-        } = event.payload
-        else {
-            panic!("missing resolution")
-        };
-        assert_eq!(position.y, i64::from(height) << 32);
-        assert_eq!(radius, range << 32);
-    }
-}
-
-#[test]
-fn a_summon_killed_by_its_landing_has_no_live_row_but_keeps_its_original_health() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
-    let observation = stream_and_read(
-        r"kind: layout
-round: 3
-blue:
-  units:
-  - {name: fortress, index: 0, level: 5, position: {x: 0, y: -60}}
-  battle_skills:
-  - {name: vulcans_descent, positions: [{x: 0, y: 60}]}
-red:
-  units:
-  - {name: fortress, index: 0, level: 5, position: {x: 0, y: -60}}
-",
-    );
-    let evidence = observation.evidence.unwrap();
-    let summon = evidence
-        .identities
-        .units
-        .iter()
-        .find(|unit| matches!(unit.origin, UnitOrigin::Summon { .. }))
-        .unwrap();
-    assert!(summon.initial_max_life.is_some_and(|hp| hp > 0));
-    assert!(!evidence.expanded.units_seen_live.contains(&summon.unit_id));
-    assert!(evidence.expanded.unit_deaths.contains_key(&summon.unit_id));
-    assert_eq!(
-        evidence
-            .identities
-            .units
-            .iter()
-            .filter(|unit| unit.initial_max_life.is_some())
-            .count(),
-        1
-    );
-}
-
-#[test]
-fn a_slot_permutation_fails_comparison_even_if_the_timeline_hash_matches() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
-    let layout = br"kind: layout
-round: 1
-blue:
-  units:
-  - {name: crawler, index: 3, position: {x: -95, y: -20}}
-red:
-  units:
-  - {name: rhino, index: 0, position: {x: 5, y: -295}}
-  contraptions:
-  - {name: missile, index: 9, position: {x: 100, y: -40}}
-";
-    let directory = tempfile::tempdir().unwrap();
-    let original = directory.path().join("original.mcfr");
-    let permuted = directory.path().join("permuted.mcfr");
-    let parsed = mechcore_document::parse_yaml(layout).unwrap();
-    simulate(
-        catalog(),
-        &parsed,
-        Record::File(&original),
-        &SimulationOptions::default().with_seed(Some(4242)),
-    )
-    .unwrap();
-    let source = McfrReader::open(&original).unwrap();
-    let mut writer = mechcore_mcfr::McfrWriter::create(
-        &permuted,
-        source.producer(),
-        source.game_build(),
-        source.context(),
-        source.layout(),
-    )
-    .unwrap();
-    for tick in 0..=source.terminal_tick() {
-        writer
-            .append_tick(source.state(tick).unwrap(), &source.events(tick).unwrap())
-            .unwrap();
-    }
-    let mut identities = source.identities().clone();
-    identities.formations[0].members.swap(0, 1);
-    let hashes = writer.finish(source.settlement(), &identities).unwrap();
-    assert_eq!(&hashes, source.hashes());
-    let result = mechcore_simulation::compare_recording(
-        catalog(),
-        &McfrReader::open(&permuted).unwrap(),
-        None,
-    )
-    .unwrap();
-    assert_eq!(result.first_divergence, None);
-    assert_eq!(result.identities_equal, Some(false));
-    assert!(!result.equal);
-}
-
-#[cfg(feature = "parallel")]
-#[test]
-fn prepared_search_parallel_matches_serial_when_turned_unit_regains_life_priority() {
-    use std::sync::{Arc, atomic::AtomicUsize};
-    struct PrefixHashSink {
-        max_tick: u32,
-        writer: Option<mechcore_mcfr::McfrWriter>,
-        hashes: Vec<String>,
-    }
-    impl mechcore_mcfr::FrameSink for &mut PrefixHashSink {
-        type Output = ();
-        fn on_start(&mut self, header: &mechcore_mcfr::FrameHeader) -> mechcore_mcfr::Result<()> {
-            self.writer = Some(mechcore_mcfr::McfrWriter::hash_only(&header.context)?);
-            Ok(())
-        }
-        fn on_tick(
-            &mut self,
-            tick: u32,
-            state: &mechcore_mcfr::WorldSnapshot,
-            events: &mechcore_mcfr::TransitionEvents,
-        ) -> mechcore_mcfr::Result<std::ops::ControlFlow<()>> {
-            let hash = self
-                .writer
-                .as_mut()
-                .unwrap()
-                .append_tick(state.clone(), events)?
-                .tick_hash;
-            self.hashes.push(hash);
-            Ok(if tick >= self.max_tick {
-                std::ops::ControlFlow::Break(())
-            } else {
-                std::ops::ControlFlow::Continue(())
-            })
-        }
-        fn on_finish(
-            self,
-            _identities: &mechcore_mcfr::Identities,
-            _settlement: &mechcore_mcfr::Settlement,
-        ) -> mechcore_mcfr::Result<()> {
-            Ok(())
-        }
-        fn on_abort(self, _reason: mechcore_mcfr::AbortReason) {}
-    }
-
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
-
-    // An EMP'd Steel Ball with Fortified Target Lock is prepared at tick 61
-    // start while life_priority is disabled, then turned by Hackers in
-    // update_translations (clearing EMP and re-enabling life_priority) on the
-    // same tick that 72 Red Crawlers lose their lock and cross the parallel
-    // prepared-search threshold (48). Parallel precomputation must not cache
-    // its life_priority search before Team 0 updates (moving the Rhino into
-    // 45m range).
-    let layout = br"kind: layout
-map_id: 1021
-seed: 8
-round: 1
-blue:
-  techs:
-    steel_ball: [fortified_target_lock]
-    rhino: [mechanical_rage]
-  units:
-  - {name: steel_ball, index: 0, level: 1, position: {x: 5, y: -20}, source: joined}
-  - {name: steel_ball, index: 1, level: 2, position: {x: -45, y: -30}, source: joined}
-  - {name: steel_ball, index: 2, level: 2, position: {x: 55, y: -30}, source: joined}
-  - {name: fang, index: 3, position: {x: -45, y: -70}, source: joined}
-  - {name: rhino, index: 4, level: 3, position: {x: -5, y: -135}, source: joined}
-  - {name: marksman, index: 5, level: 1, position: {x: 260, y: -20}, source: joined}
-red:
-  techs:
-    arclight: [electromagnetic_shot]
-  units:
-  - {name: arclight, index: 0, position: {x: 0, y: -90}, source: joined}
-  - {name: hacker, index: 1, position: {x: -25, y: -65}, source: joined}
-  - {name: hacker, index: 2, position: {x: 25, y: -65}, source: joined}
-  - {name: crawler, index: 3, position: {x: 5, y: -20}, source: joined}
-  - {name: crawler, index: 4, position: {x: -255, y: -220}, source: joined}
-  - {name: crawler, index: 5, position: {x: -205, y: -220}, source: joined}
-  - {name: crawler, index: 6, position: {x: -255, y: -190}, source: joined}
-  - {name: arclight, index: 7, level: 2, position: {x: -260, y: -80}, source: joined}
-";
-    let parsed = mechcore_document::parse_yaml(layout).unwrap();
-    // Run through tick 100 (well past the tick-61 turn and re-acquisition window)
-    // and stop early via cooperative sink ControlFlow::Break to keep test time bounded.
-    let run_prefix = |parallelism: Parallelism| {
-        let mut sink = PrefixHashSink {
-            max_tick: 100,
-            writer: None,
-            hashes: Vec::new(),
-        };
-        let _ = mechcore_simulation::simulate_into(
-            catalog(),
-            &parsed,
-            &SimulationOptions::default().with_parallelism(parallelism),
-            &mut sink,
-        );
-        sink.hashes
-    };
-    let serial = run_prefix(Parallelism::Serial);
-    let parallel = run_prefix(Parallelism::Adaptive {
-        active_jobs: Arc::new(AtomicUsize::new(1)),
-        max_threads: 4,
-    });
-    assert_eq!(serial.len(), 101);
-    assert_eq!(parallel, serial);
-}
-
-#[test]
-fn wall_building_identity_members_follow_outward_from_center_order() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
-    let fight = memory(
-        r"kind: layout
-round: 1
-blue:
-  units:
-  - {name: marksman, index: 3, position: {x: 0, y: -200}}
-  constructions:
-  - {name: defensive_wall, index: 2, position: {x: -140, y: -55}}
-red:
-  units:
-  - {name: marksman, index: 6, position: {x: 0, y: -200}}
-  constructions:
-  - {name: defensive_wall, index: 4, position: {x: -140, y: -55}}
-",
-    );
-    let walls = fight
-        .identities()
+    let walls = identities
         .buildings
         .iter()
         .filter(|b| b.members.len() == 5)
@@ -829,31 +592,97 @@ red:
             recorder_id: 10,
         }
     );
+    for (skill, (height, range)) in identities.skills.iter().zip([(0, 20_i64), (70, 70)]) {
+        let batch = fight.events(skill.trigger_tick.unwrap()).unwrap();
+        let event = batch
+            .events
+            .iter()
+            .find(|e| e.subject == Some(ObjectRef::new(ObjectKind::BattleSkill, skill.skill_id)))
+            .unwrap();
+        let EventPayload::BattleSkillResolved {
+            position, radius, ..
+        } = event.payload
+        else {
+            panic!("missing resolution")
+        };
+        assert_eq!(position.y, i64::from(height) << 32);
+        assert_eq!(radius, range << 32);
+    }
+}
+
+#[cfg(feature = "archive")]
+#[test]
+fn a_slot_permutation_fails_comparison_even_if_the_timeline_hash_matches() {
+    let layout = parse_layout(
+        r"kind: layout
+round: 1
+blue:
+  units:
+  - {name: trooper, index: 3, position: {x: -95, y: -20}}
+red:
+  units:
+  - {name: brawler, index: 0, position: {x: 5, y: -295}}
+  contraptions:
+  - {name: missile, index: 9, position: {x: 100, y: -40}}
+",
+    );
+    let directory = tempfile::tempdir().unwrap();
+    let original = directory.path().join("original.mcfr");
+    let permuted = directory.path().join("permuted.mcfr");
+    simulate(
+        catalog(),
+        &layout,
+        Record::File(&original),
+        &SimulationOptions::default().with_seed(Some(4242)),
+    )
+    .unwrap();
+    let source = open_reader(&original);
+    let mut writer = mechcore_document::CompiledCatalog::scope(&catalog().document, || {
+        mechcore_mcfr::McfrWriter::create(
+            &permuted,
+            source.producer(),
+            source.game_build(),
+            source.context(),
+            source.layout(),
+        )
+        .unwrap()
+    });
+    for tick in 0..=source.terminal_tick() {
+        writer
+            .append_tick(source.state(tick).unwrap(), &source.events(tick).unwrap())
+            .unwrap();
+    }
+    let mut identities = source.identities().clone();
+    identities.formations[0].members.swap(0, 1);
+    let hashes = writer.finish(source.settlement(), &identities).unwrap();
+    assert_eq!(&hashes, source.hashes());
+    let result =
+        mechcore_simulation::compare_recording(catalog(), &open_reader(&permuted), None).unwrap();
+    assert_eq!(result.first_divergence, None);
+    assert_eq!(result.identities_equal, Some(false));
+    assert!(!result.equal);
 }
 
 #[test]
 fn turret_magazine_empties_reloads_and_resumes_firing() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
     let fight = memory(
         r"kind: layout
 round: 1
 blue:
   units:
-  - {name: fortress, index: 0, level: 5, position: {x: 140, y: -30}}
+  - {name: guardian, index: 0, level: 5, position: {x: 140, y: -30}}
 red:
   units:
-  - {name: fortress, index: 0, level: 5, position: {x: -140, y: -30}}
+  - {name: guardian, index: 0, level: 5, position: {x: -140, y: -30}}
   constructions:
-  - {name: rapid_fire_turret, index: 0, position: {x: -140, y: -100}}
+  - {name: sentry_turret, index: 0, position: {x: -140, y: -100}}
 ",
     );
     let turret_id = fight
         .identities()
         .buildings
         .iter()
-        .find(|b| b.name == "rapid_fire_turret")
+        .find(|b| b.name == "sentry_turret")
         .unwrap()
         .members[0];
     let turret_ref = ObjectRef::new(ObjectKind::Building, turret_id);
@@ -869,23 +698,14 @@ red:
         shot_ticks.len() >= 12,
         "expected turret to fire through at least one full magazine + reload, got {shot_ticks:?}"
     );
-    // First 10 shots are spaced by ~0.3s (6 ticks, +/-0.1s stagger).
     for pair in shot_ticks[..10].windows(2) {
-        let gap = pair[1] - pair[0];
-        assert!(
-            gap <= 10,
-            "intra-magazine shot gap should stay short, got {gap} in {shot_ticks:?}"
-        );
+        assert!(pair[1] - pair[0] <= 10, "shot gap too wide: {shot_ticks:?}");
     }
-    // Reload after shot #10 is 2.5s (50 ticks) before shot #11.
-    let reload_gap = shot_ticks[10] - shot_ticks[9];
     assert!(
-        reload_gap >= 50,
-        "expected >=50-tick reload pause between shots 10 and 11, got {reload_gap} in {shot_ticks:?}"
+        shot_ticks[10] - shot_ticks[9] >= 50,
+        "expected >=50-tick reload pause between shots 10 and 11, got {shot_ticks:?}"
     );
-    // Lock target persists throughout the reload window.
-    let mid_reload_tick = shot_ticks[9] + 25;
-    let mid_state = fight.state(mid_reload_tick).unwrap();
+    let mid_state = fight.state(shot_ticks[9] + 25).unwrap();
     let mid_turret = mid_state
         .buildings
         .iter()
@@ -903,43 +723,38 @@ red:
 
 #[test]
 fn turret_tower_loss_debuff_amplifies_damage_and_clears_before_destruction() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
-    // Red Crawlers rush Blue's right tower at world (+140, -170) while a Red
-    // Marksman walks into range of Blue's anti_armor_turret at world
-    // (-140, -100), landing one unbuffed hit before the tower falls and then
-    // an amplified killing blow while the tower-loss debuff is active.
-    let fall_under_loss = memory(
+    // Red Brawler rushes Blue's right tower at world (+140, -170) while a Red
+    // Sniper walks into range of Blue's sentry_turret at world (-140, -100),
+    // landing one unbuffed hit before tower loss and an amplified killing blow
+    // while the tower-loss debuff is active.
+    let fight = memory(
         r"kind: layout
 round: 1
 blue:
   units:
-  - {name: fortress, index: 0, level: 5, position: {x: -260, y: -260}}
+  - {name: guardian, index: 0, level: 5, position: {x: -260, y: -260}}
   constructions:
-  - {name: anti_armor_turret, index: 0, position: {x: -140, y: -100}}
+  - {name: sentry_turret, index: 0, position: {x: -140, y: -100}}
 red:
   units:
-  - {name: crawler, index: 0, level: 3, position: {x: -145, y: -20}}
-  - {name: marksman, index: 1, position: {x: 140, y: -140}}
+  - {name: brawler, index: 0, level: 3, position: {x: -145, y: -25}}
+  - {name: sniper, index: 1, position: {x: 140, y: -140}}
 ",
     );
-    let turret_id = fall_under_loss
+    let turret_id = fight
         .identities()
         .buildings
         .iter()
-        .find(|b| b.name == "anti_armor_turret")
+        .find(|b| b.name == "sentry_turret")
         .unwrap()
         .members[0];
     let turret_ref = ObjectRef::new(ObjectKind::Building, turret_id);
     let mut applied_tick = None;
     let mut cleared_before_destroy = false;
-    let mut hits_before = Vec::new();
-    let mut hits_after = Vec::new();
-    for tick in 1..=fall_under_loss.terminal_tick() {
-        let batch = fall_under_loss.events(tick).unwrap();
-        let mut removed_idx = None;
-        let mut destroyed_idx = None;
+    let (mut hits_before, mut hits_after) = (Vec::new(), Vec::new());
+    for tick in 1..=fight.terminal_tick() {
+        let batch = fight.events(tick).unwrap();
+        let (mut removed_idx, mut destroyed_idx) = (None, None);
         for (idx, event) in batch.events.iter().enumerate() {
             match event.payload {
                 EventPayload::BuffApplied { .. } if event.target == Some(turret_ref) => {
@@ -974,11 +789,11 @@ red:
     }
     assert!(
         applied_tick.is_some(),
-        "expected tower-loss debuff to apply to anti_armor_turret"
+        "expected tower-loss debuff on turret"
     );
     assert!(
         cleared_before_destroy,
-        "expected BuffRemoved(Cleared) immediately before turret BuildingDestroyed"
+        "expected BuffRemoved(Cleared) immediately before turret destruction"
     );
     assert!(
         !hits_before.is_empty() && !hits_after.is_empty(),
@@ -986,65 +801,48 @@ red:
     );
     assert!(
         hits_after.iter().copied().max().unwrap() > hits_before.iter().copied().max().unwrap(),
-        "tower-loss debuff should amplify turret damage taken: before={hits_before:?}, after={hits_after:?}"
+        "tower-loss debuff should amplify turret damage: before={hits_before:?}, after={hits_after:?}"
     );
 }
 
 #[test]
 fn turret_tower_loss_debuff_clears_on_terminal_tick_when_surviving() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
-    // A Red Steel Ball fells Blue's left tower at world (-140, -170), applying
-    // the tower-loss debuff to Blue's distant turret, and Blue's Marksmen then
-    // finish the Steel Ball so Blue wins while the turret is still alive and
-    // debuffed — exercising fight-end `BuffRemoved(Cleared)`.
-    let survive_under_loss = memory(
+    let fight = memory(
         r"kind: layout
 round: 1
 blue:
   units:
-  - {name: marksman, index: 0, level: 5, position: {x: 0, y: -280}}
-  - {name: marksman, index: 1, level: 5, position: {x: 40, y: -280}}
-  - {name: marksman, index: 2, level: 5, position: {x: 80, y: -280}}
-  - {name: marksman, index: 3, level: 5, position: {x: -40, y: -280}}
+  - {name: sniper, index: 0, level: 5, position: {x: -180, y: -210}}
+  - {name: sniper, index: 1, level: 5, position: {x: -160, y: -210}}
+  - {name: sniper, index: 2, level: 5, position: {x: -120, y: -210}}
+  - {name: sniper, index: 3, level: 5, position: {x: -100, y: -210}}
   constructions:
-  - {name: rapid_fire_turret, index: 0, position: {x: 260, y: -260}}
+  - {name: sentry_turret, index: 0, position: {x: 260, y: -260}}
 red:
   units:
-  - {name: steel_ball, index: 0, position: {x: 145, y: -20}}
+  - {name: sniper, index: 0, level: 2, position: {x: 140, y: -20}}
 ",
     );
-    let turret_id = survive_under_loss
+    let turret_id = fight
         .identities()
         .buildings
         .iter()
-        .find(|b| b.name == "rapid_fire_turret")
+        .find(|b| b.name == "sentry_turret")
         .unwrap()
         .members[0];
     let turret_ref = ObjectRef::new(ObjectKind::Building, turret_id);
-    let terminal = survive_under_loss.terminal_tick();
-    let applied = (1..=terminal).any(|tick| {
-        survive_under_loss
-            .events(tick)
-            .unwrap()
-            .events
-            .iter()
-            .any(|e| {
+    let terminal = fight.terminal_tick();
+    assert!(
+        (1..=terminal).any(|tick| {
+            fight.events(tick).unwrap().events.iter().any(|e| {
                 e.target == Some(turret_ref)
                     && matches!(e.payload, EventPayload::BuffApplied { .. })
             })
-    });
-    assert!(
-        applied,
-        "expected tower-loss debuff to apply to surviving turret"
+        }),
+        "expected tower-loss debuff on surviving turret"
     );
-    let cleared_at_end = survive_under_loss
-        .events(terminal)
-        .unwrap()
-        .events
-        .iter()
-        .any(|e| {
+    assert!(
+        fight.events(terminal).unwrap().events.iter().any(|e| {
             e.target == Some(turret_ref)
                 && matches!(
                     e.payload,
@@ -1053,13 +851,11 @@ red:
                         ..
                     }
                 )
-        });
-    assert!(
-        cleared_at_end,
-        "expected surviving debuffed turret to emit BuffRemoved(Cleared) on terminal tick {terminal}"
+        }),
+        "expected BuffRemoved(Cleared) on terminal tick {terminal}"
     );
     assert!(
-        survive_under_loss
+        fight
             .state(terminal)
             .unwrap()
             .buildings
@@ -1071,18 +867,15 @@ red:
 
 #[test]
 fn wall_obstructs_ground_line_of_fire_until_destroyed() {
-    let _scope = mechcore_document::CompiledCatalog::enter_scope(
-        mechcore_document::CompiledCatalog::test_mechabellum(),
-    );
     let fight = memory(
         r"kind: layout
 round: 1
 blue:
   units:
-  - {name: marksman, index: 0, level: 3, position: {x: -140, y: -30}}
+  - {name: sniper, index: 0, level: 3, position: {x: -140, y: -30}}
 red:
   units:
-  - {name: marksman, index: 0, position: {x: 140, y: -100}}
+  - {name: sniper, index: 0, position: {x: 140, y: -100}}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
 ",
@@ -1097,8 +890,8 @@ red:
         .iter()
         .copied()
         .collect();
-    let blue_marksman = ObjectRef::new(ObjectKind::Unit, 1);
-    let red_marksman = ObjectRef::new(ObjectKind::Unit, 2);
+    let blue_sniper = ObjectRef::new(ObjectKind::Unit, 1);
+    let red_sniper = ObjectRef::new(ObjectKind::Unit, 2);
 
     let mut saw_redirected_state = false;
     let mut first_wall_damage_tick = None;
@@ -1109,7 +902,7 @@ red:
         let state = fight.state(tick).unwrap();
         if let Some(unit) = state.live_units.iter().find(|u| u.unit_id == 1)
             && let Some(skill) = unit.skills.first().and_then(|s| s.enabled.as_ref())
-            && skill.lock_target == Some(red_marksman)
+            && skill.lock_target == Some(red_sniper)
             && skill
                 .attack_target
                 .is_some_and(|t| t.kind == ObjectKind::Building && wall_ids.contains(&t.id))
@@ -1118,11 +911,11 @@ red:
         }
         for event in &fight.events(tick).unwrap().events {
             match event.payload {
-                EventPayload::Damage { .. } if event.source == Some(blue_marksman) => {
+                EventPayload::Damage { .. } if event.source == Some(blue_sniper) => {
                     if let Some(target) = event.target {
                         if target.kind == ObjectKind::Building && wall_ids.contains(&target.id) {
                             first_wall_damage_tick.get_or_insert(tick);
-                        } else if target == red_marksman {
+                        } else if target == red_sniper {
                             first_red_unit_damage_tick.get_or_insert(tick);
                         }
                     }
@@ -1138,12 +931,12 @@ red:
     }
     assert!(
         saw_redirected_state,
-        "expected marksman to lock the unit behind the wall while redirecting attack_target to a wall block"
+        "expected sniper to lock the unit behind the wall while redirecting attack_target to a wall block"
     );
-    let wall_hit = first_wall_damage_tick.expect("expected blue marksman to damage the wall");
+    let wall_hit = first_wall_damage_tick.expect("expected blue sniper to damage the wall");
     let wall_fell = wall_destroyed_tick.expect("expected blocking wall segment to fall");
     let unit_hit = first_red_unit_damage_tick
-        .expect("expected blue marksman to hit red marksman after wall falls");
+        .expect("expected blue sniper to hit red sniper after wall falls");
     assert!(
         wall_hit <= wall_fell && wall_fell < unit_hit,
         "expected wall hit ({wall_hit}) <= wall destroyed ({wall_fell}) < red unit hit ({unit_hit})"

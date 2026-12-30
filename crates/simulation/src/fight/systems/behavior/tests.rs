@@ -1,72 +1,52 @@
-use std::sync::OnceLock;
-
-use mechcore_mcfr::Recording;
+use mechcore_mcfr::{
+    EventPayload, ObjectKind, ObjectRef, Recording, ShieldRoundPolicy, ShieldSourceKind,
+    UnitDeathReason, UnitOrigin, Visibility,
+};
 use mechcore_modpack::{
-    ModPack,
-    behaviors::{
-        BehaviorActionSpec, BehaviorEffect, BehaviorEmpPolicy, BehaviorGuardSpec, BehaviorHook,
-        BehaviorMachineSpec, BehaviorOverlaySpec, BehaviorStatOverlaySpec, BehaviorStateSpec,
-        BehaviorTransitionSpec, CompareOp, TransitionFrom,
+    BehaviorDomainRef, BehaviorTemplateSpec,
+    behaviors::{BehaviorEffect, CompareOp, CompiledGuard},
+    pack_rules::{
+        self, BattleSkillDeploymentSpec, BattleSkillMapRuleSpec, BattleSkillShapeSpec,
+        PowerEffectSpec,
     },
-    pack_rules,
+    testing::{BURROW_TEMPLATE_JSON, TestMovementBuilder},
 };
 
 use crate::{
-    Record, SimulationCatalog, SimulationOptions,
-    fight::{Simulation, math::space_to_q32},
-    layout::prepare,
+    Record, SimulationOptions,
+    data::{Channel, Correction, Entry, Index, OverlaySource},
+    fight::{
+        FightActorRef, MotionState, SkillRef, SkillSlot, math::space_to_q32, skill::SkillState,
+    },
     rules::UnitDomain,
+    test_support::{LayoutDraft, PackDraft, sandbox_catalog, unit_of, unit_on, units_on},
 };
 
-fn reference_pack() -> &'static ModPack {
-    mechcore_modpack::testing::sandbox_pack()
-}
-
-fn reference_catalog() -> &'static SimulationCatalog {
-    static CATALOG: OnceLock<SimulationCatalog> = OnceLock::new();
-    CATALOG.get_or_init(|| {
-        SimulationCatalog::from_pack(reference_pack()).expect("compile reference catalog")
-    })
-}
-
-fn build_sim(catalog: &SimulationCatalog, yaml: &[u8]) -> Simulation {
-    let parsed = catalog
-        .document
-        .parse_layout_yaml(yaml)
-        .expect("parse layout");
-    let (seed, compiled, _) = prepare(parsed, catalog).expect("compile layout");
-    let mut sim = Simulation::new_unprepared_with_catalog(&compiled, catalog, seed.unwrap_or(42))
-        .expect("init sim");
-    sim.prepare_and_enter_fight().expect("enter fight");
-    sim
+fn emp_policy_json(policy: &str) -> String {
+    let extra = if policy == "explicit" {
+        r#",{"from":"*","on":"on_emp_disabled","guard":{"kind":"emp_disabled"},"to":"emp_fallback"},{"from":"emp_fallback","on":"on_emp_enabled","to":"active"}"#
+    } else {
+        ""
+    };
+    format!(
+        r#"{{"initial":"idle","emp_policy":"{policy}","states":{{"idle":{{"overlays":[{{"type":"stat_modifiers","move_speed_add":1}}]}},"active":{{"overlays":[{{"type":"stat_modifiers","move_speed_add":5}}]}},"emp_fallback":{{"overlays":[{{"type":"stat_modifiers","move_speed_add":9}}]}}}},"transitions":[{{"from":"idle","on":"on_pre_step","guard":{{"kind":"has_lock_target"}},"to":"active"}}{extra}]}}"#
+    )
 }
 
 #[test]
-fn dynamic_rvo_spacing_behavior_widens_advancing_squad_and_skips_travelling() {
-    let sim = reference_catalog();
+fn dynamic_rvo_spacing_widens_advancing_squad_and_skips_travelling() {
+    let catalog = sandbox_catalog();
     let x_spread = |with_tech: bool, travelling: bool, sample_tick: u32| {
-        let tech_line = if with_tech {
-            "  techs: {trooper: [wide_formation]}\n"
+        let mut draft = LayoutDraft::new().round(2).red("brawler", 5, -115);
+        if with_tech {
+            draft = draft.blue_tech("trooper", &["wide_formation"]);
+        }
+        draft = if travelling {
+            draft.blue_opts("trooper", -330, 45, "travelling: true")
         } else {
-            ""
+            draft.blue("trooper", 5, -110)
         };
-        let pos = if travelling {
-            "position: {x: -330, y: 45}, travelling: true"
-        } else {
-            "position: {x: 5, y: -110}"
-        };
-        let yaml = format!(
-            "kind: layout\nround: 2\nseed: 42\nblue:\n{tech_line}  units: [{{name: trooper, index: 0, {pos}}}]\nred:\n  units: [{{name: brawler, index: 0, position: {{x: 5, y: -115}}}}]\n"
-        );
-        let rec = crate::simulate(
-            sim,
-            &sim.document.parse_layout_yaml(yaml.as_bytes()).unwrap(),
-            Record::Memory,
-            &SimulationOptions::default(),
-        )
-        .unwrap()
-        .recording
-        .unwrap();
+        let rec = draft.record(catalog);
         let state = rec.state(sample_tick.min(rec.terminal_tick())).unwrap();
         let xs: Vec<i64> = state
             .live_units
@@ -77,1332 +57,501 @@ fn dynamic_rvo_spacing_behavior_widens_advancing_squad_and_skips_travelling() {
         *xs.iter().max().unwrap() - *xs.iter().min().unwrap()
     };
 
-    let base_spread = x_spread(false, false, 60);
-    let wide_spread = x_spread(true, false, 60);
-    assert!(
-        wide_spread > base_spread,
-        "expected dynamic_rvo_spacing behavior to widen advancing squad ({wide_spread} vs {base_spread})"
-    );
-    // Travelling squad does not join RvoTeamGroup -> identical spread to baseline.
+    assert!(x_spread(true, false, 60) > x_spread(false, false, 60));
     assert_eq!(x_spread(true, true, 200), x_spread(false, true, 200));
 }
 
 #[test]
-fn reversible_stat_modifiers_overlay_applies_and_restores_bit_identical_stats() {
-    let sim_cat = reference_catalog();
-    // Blue brawler starts far from red guardian (> 25m), then approaches within 25m
-    // where `close_quarters_stance` applies (+50% damage, +4 m/s speed); once the
-    // target dies or fight ends, stats retract bit-identically.
-    let yaml = br"kind: layout
-round: 1
-seed: 42
-blue:
-  techs: {brawler: [close_quarters_stance]}
-  units: [{name: brawler, index: 0, position: {x: 5, y: -85}}]
-red:
-  units: [{name: guardian, index: 0, position: {x: 0, y: -80}}]
-";
-    let mut sim = build_sim(sim_cat, yaml);
-    let brawler_id = sim
-        .actors
-        .values()
-        .find(|a| a.placement.team == 0)
-        .unwrap()
-        .placement
-        .unit_id;
-    let base_speed = sim.actors[&brawler_id].stats.move_speed_q32();
-    let base_damage = sim.actors[&brawler_id]
+fn reversible_stat_modifiers_overlay_restores_bit_identical_stats() {
+    let mut sim = LayoutDraft::new()
+        .blue_tech("brawler", &["close_quarters_stance"])
+        .blue("brawler", 5, -85)
+        .red("guardian", 0, -80)
+        .sim(sandbox_catalog());
+    let id = unit_on(&sim, 0);
+    let base_speed = sim.actors[&id].stats.move_speed_q32();
+    let base_dmg = sim.actors[&id]
         .stats
         .attack_damage_against(UnitDomain::Ground);
-    let base_max_life = sim.actors[&brawler_id].stats.max_life();
+    let base_hp = sim.actors[&id].stats.max_life();
 
-    let mut observed_boosted = false;
-    for tick in 1..=300 {
+    let boosted = (1..=300).any(|tick| {
         let _ = sim.step(tick).unwrap();
-        if sim.actors[&brawler_id].alive()
-            && sim.actors[&brawler_id].stats.move_speed_q32() == base_speed + (4_i64 << 32)
-        {
-            assert!(
-                sim.actors[&brawler_id]
-                    .stats
-                    .attack_damage_against(UnitDomain::Ground)
-                    > base_damage
-            );
-            observed_boosted = true;
-            break;
-        }
-    }
-    assert!(observed_boosted, "brawler never entered engaged stance");
+        sim.actors[&id].alive()
+            && sim.actors[&id].stats.move_speed_q32() == base_speed + (4_i64 << 32)
+            && sim.actors[&id]
+                .stats
+                .attack_damage_against(UnitDomain::Ground)
+                > base_dmg
+    });
+    assert!(boosted, "brawler never entered engaged stance");
 
-    // Retract via fight-ending + fight-end hooks and assert bit-exact stat restoration.
     sim.on_behaviors_fight_ending().unwrap();
     sim.on_behaviors_fight_end().unwrap();
-    assert_eq!(sim.actors[&brawler_id].stats.move_speed_q32(), base_speed);
+    assert_eq!(sim.actors[&id].stats.move_speed_q32(), base_speed);
     assert_eq!(
-        sim.actors[&brawler_id]
+        sim.actors[&id]
             .stats
             .attack_damage_against(UnitDomain::Ground),
-        base_damage
+        base_dmg
     );
-    assert_eq!(sim.actors[&brawler_id].stats.max_life(), base_max_life);
-}
-
-fn make_emp_policy_tech(policy: BehaviorEmpPolicy) -> pack_rules::TechSpec {
-    let mut states = std::collections::BTreeMap::new();
-    for (name, speed_add) in [("idle", 1.0), ("active", 5.0), ("emp_fallback", 9.0)] {
-        states.insert(
-            name.to_owned(),
-            BehaviorStateSpec {
-                overlays: vec![BehaviorOverlaySpec::StatModifiers(Box::new(
-                    BehaviorStatOverlaySpec {
-                        move_speed_add: Some(speed_add.into()),
-                        ..BehaviorStatOverlaySpec::default()
-                    },
-                ))],
-                on_enter: Vec::new(),
-            },
-        );
-    }
-    let mut transitions = vec![BehaviorTransitionSpec {
-        from: TransitionFrom::Single("idle".to_owned()),
-        on: BehaviorHook::OnPreStep.into(),
-        guard: Some(BehaviorGuardSpec::HasLockTarget {}),
-        actions: Vec::new(),
-        to: "active".to_owned(),
-    }];
-    if policy == BehaviorEmpPolicy::Explicit {
-        transitions.push(BehaviorTransitionSpec {
-            from: TransitionFrom::Single("*".to_owned()),
-            on: BehaviorHook::OnEmpDisabled.into(),
-            guard: Some(BehaviorGuardSpec::EmpDisabled {}),
-            actions: Vec::new(),
-            to: "emp_fallback".to_owned(),
-        });
-        transitions.push(BehaviorTransitionSpec {
-            from: TransitionFrom::Single("emp_fallback".to_owned()),
-            on: BehaviorHook::OnEmpEnabled.into(),
-            guard: None,
-            actions: Vec::new(),
-            to: "active".to_owned(),
-        });
-    }
-    pack_rules::TechSpec {
-        supply: 100,
-        emp_immune: false,
-        deferred: false,
-        init_order: None,
-        effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-            BehaviorMachineSpec {
-                initial: "idle".to_owned(),
-                emp_policy: policy,
-                start_phase: mechcore_modpack::BehaviorStartPhase::default(),
-                states,
-                transitions,
-            },
-        ))],
-    }
+    assert_eq!(sim.actors[&id].stats.max_life(), base_hp);
 }
 
 #[test]
 fn emp_policies_suspend_reset_and_explicit_behave_deterministically() {
-    let mut pack = reference_pack().clone();
-    let sniper_techs = &mut std::sync::Arc::make_mut(&mut pack.rules)
-        .units
-        .get_mut("sniper")
-        .unwrap()
-        .technologies;
-    sniper_techs.insert(
-        "emp_suspend".to_owned(),
-        make_emp_policy_tech(BehaviorEmpPolicy::Suspend),
-    );
-    sniper_techs.insert(
-        "emp_reset".to_owned(),
-        make_emp_policy_tech(BehaviorEmpPolicy::Reset),
-    );
-    sniper_techs.insert(
-        "emp_explicit".to_owned(),
-        make_emp_policy_tech(BehaviorEmpPolicy::Explicit),
-    );
+    let mut draft = PackDraft::sandbox();
+    draft
+        .behavior_tech("sniper", "emp_suspend", &emp_policy_json("suspend"))
+        .behavior_tech("sniper", "emp_reset", &emp_policy_json("reset"))
+        .behavior_tech("sniper", "emp_explicit", &emp_policy_json("explicit"));
+    let catalog = draft.compile();
+    let base = space_to_q32(catalog.config.units.get("sniper").unwrap().move_speed());
 
-    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
-    let base_speed = space_to_q32(catalog.config.units.get("sniper").unwrap().move_speed());
-
-    let run_case = |tech: &str| {
-        let yaml = format!(
-            "kind: layout\nround: 1\nseed: 42\nblue:\n  techs: {{sniper: [{tech}]}}\n  units: [{{name: sniper, index: 0, position: {{x: 0, y: -50}}}}]\nred:\n  units: [{{name: guardian, index: 0, position: {{x: 0, y: -50}}}}]\n"
-        );
-        let mut sim = build_sim(&catalog, yaml.as_bytes());
-        let id = sim
-            .actors
-            .values()
-            .find(|a| a.placement.team == 0)
-            .unwrap()
-            .placement
-            .unit_id;
-        assert_eq!(
-            sim.actors[&id].stats.move_speed_q32(),
-            base_speed + (1_i64 << 32)
-        );
+    let run = |tech: &str| {
+        let mut sim = LayoutDraft::new()
+            .blue_tech("sniper", &[tech])
+            .blue("sniper", 0, -50)
+            .red("guardian", 0, -50)
+            .sim(&catalog);
+        let id = unit_on(&sim, 0);
+        assert_eq!(sim.actors[&id].stats.move_speed_q32(), base + (1_i64 << 32));
         let _ = sim.step(1).unwrap();
-        assert_eq!(
-            sim.actors[&id].stats.move_speed_q32(),
-            base_speed + (5_i64 << 32)
-        );
+        assert_eq!(sim.actors[&id].stats.move_speed_q32(), base + (5_i64 << 32));
         (sim, id)
     };
 
-    // 1. Suspend: retracts overlays (+0), preserves `active` state, restores +5 m/s on release.
-    let (mut sim, id) = run_case("emp_suspend");
+    // Suspend: retracts overlay, preserves active state, restores +5 on release.
+    let (mut sim, id) = run("emp_suspend");
     sim.set_tech_disabled(id, true).unwrap();
-    assert_eq!(sim.actors[&id].stats.move_speed_q32(), base_speed);
+    assert_eq!(sim.actors[&id].stats.move_speed_q32(), base);
     sim.set_tech_disabled(id, false).unwrap();
-    assert_eq!(
-        sim.actors[&id].stats.move_speed_q32(),
-        base_speed + (5_i64 << 32)
-    );
+    assert_eq!(sim.actors[&id].stats.move_speed_q32(), base + (5_i64 << 32));
 
-    // 2. Reset: retracts overlays (+0), resets to `idle` (`counter = 0`, `timer_q32 = 0`),
-    //    re-applies `idle` (+1 m/s) immediately upon release before next tick.
-    let (mut sim, id) = run_case("emp_reset");
-    {
-        let inst = &mut sim.behaviors.instances.get_mut(&id).unwrap()[0];
-        inst.counter = 7;
-        inst.timer_q32 = 1234;
-    }
+    // Reset: clears counter/timer and returns to idle (+1) on release.
+    let (mut sim, id) = run("emp_reset");
+    let inst = &mut sim.behaviors.instances.get_mut(&id).unwrap()[0];
+    (inst.counter, inst.timer_q32) = (7, 1234);
     sim.set_tech_disabled(id, true).unwrap();
-    assert_eq!(sim.actors[&id].stats.move_speed_q32(), base_speed);
-    assert_eq!(sim.behaviors.instances[&id][0].counter, 0);
-    assert_eq!(sim.behaviors.instances[&id][0].timer_q32, 0);
-    sim.set_tech_disabled(id, false).unwrap();
+    assert_eq!(sim.actors[&id].stats.move_speed_q32(), base);
     assert_eq!(
-        sim.actors[&id].stats.move_speed_q32(),
-        base_speed + (1_i64 << 32)
-    );
-
-    // 3. Explicit: transitions immediately to `emp_fallback` (+9 m/s) on OnEmpDisabled,
-    //    then back to `active` (+5 m/s) on OnEmpEnabled.
-    let (mut sim, id) = run_case("emp_explicit");
-    sim.set_tech_disabled(id, true).unwrap();
-    assert_eq!(
-        sim.actors[&id].stats.move_speed_q32(),
-        base_speed + (9_i64 << 32)
+        (
+            sim.behaviors.instances[&id][0].counter,
+            sim.behaviors.instances[&id][0].timer_q32
+        ),
+        (0, 0)
     );
     sim.set_tech_disabled(id, false).unwrap();
-    assert_eq!(
-        sim.actors[&id].stats.move_speed_q32(),
-        base_speed + (5_i64 << 32)
-    );
+    assert_eq!(sim.actors[&id].stats.move_speed_q32(), base + (1_i64 << 32));
 
-    // 4. Death hook deactivates instance and retracts active overlays cleanly.
+    // Explicit: transitions to emp_fallback (+9), back to active (+5), then death retracts.
+    let (mut sim, id) = run("emp_explicit");
+    sim.set_tech_disabled(id, true).unwrap();
+    assert_eq!(sim.actors[&id].stats.move_speed_q32(), base + (9_i64 << 32));
+    sim.set_tech_disabled(id, false).unwrap();
+    assert_eq!(sim.actors[&id].stats.move_speed_q32(), base + (5_i64 << 32));
     sim.on_behaviors_unit_dead(id).unwrap();
-    assert_eq!(sim.actors[&id].stats.move_speed_q32(), base_speed);
+    assert_eq!(sim.actors[&id].stats.move_speed_q32(), base);
     assert!(!sim.behaviors.instances[&id][0].is_active());
 }
 
 #[test]
-fn conflicting_simultaneous_rvo_team_radius_overlays_fail_closed() {
-    let mut pack = reference_pack().clone();
-    let make_rvo_tech = |radius: f64| pack_rules::TechSpec {
-        supply: 100,
-        emp_immune: false,
-        deferred: false,
-        init_order: None,
-        effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-            BehaviorMachineSpec {
-                initial: "spread".to_owned(),
-                emp_policy: BehaviorEmpPolicy::Suspend,
-                start_phase: mechcore_modpack::BehaviorStartPhase::default(),
-                states: std::collections::BTreeMap::from([(
-                    "spread".to_owned(),
-                    BehaviorStateSpec {
-                        overlays: vec![BehaviorOverlaySpec::RvoTeamRadius {
-                            radius: radius.into(),
-                        }],
-                        on_enter: Vec::new(),
-                    },
-                )]),
-                transitions: vec![BehaviorTransitionSpec {
-                    from: TransitionFrom::Single("spread".to_owned()),
-                    on: BehaviorHook::OnPostMove.into(),
-                    guard: Some(BehaviorGuardSpec::LockTargetEdgeDistance {
-                        op: CompareOp::Lt,
-                        value: 0.0.into(),
-                    }),
-                    actions: Vec::new(),
-                    to: "spread".to_owned(),
-                }],
-            },
-        ))],
+fn conflicting_overlays_and_max_life_overflow_fail_closed() {
+    let mut draft = PackDraft::sandbox();
+    let rvo = |r: f64| {
+        format!(
+            r#"{{"initial":"s","states":{{"s":{{"overlays":[{{"type":"rvo_team_radius","radius":{r}}}]}}}},"transitions":[]}}"#
+        )
     };
-    let techs = &mut std::sync::Arc::make_mut(&mut pack.rules)
-        .units
-        .get_mut("trooper")
-        .unwrap()
-        .technologies;
-    techs.insert("rvo_a".to_owned(), make_rvo_tech(4.0));
-    techs.insert("rvo_b".to_owned(), make_rvo_tech(5.0));
+    let siege = r#"{"initial":"e","emp_policy":"explicit","states":{"e":{"overlays":[{"type":"export_siege_elapsed"}]}},"transitions":[]}"#;
+    draft
+        .behavior_tech("trooper", "rvo_a", &rvo(4.0))
+        .behavior_tech("trooper", "rvo_b", &rvo(5.0))
+        .behavior_tech("guardian", "siege_a", siege)
+        .behavior_tech("guardian", "siege_b", siege)
+        .behavior_tech(
+            "guardian",
+            "overflow_life",
+            r#"{"initial":"idle","states":{"idle":{},"giant":{"overlays":[{"type":"stat_modifiers","max_life_rate":1000000}]}},"transitions":[{"from":"idle","on":"on_pre_step","guard":{"kind":"always"},"to":"giant"}]}"#,
+        );
+    let catalog = draft.compile();
 
-    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
-    let yaml = br"kind: layout
-round: 1
-seed: 42
-blue:
-  techs: {trooper: [rvo_a, rvo_b]}
-  units: [{name: trooper, index: 0, position: {x: 5, y: -50}}]
-red:
-  units: [{name: brawler, index: 0, position: {x: 5, y: -55}}]
-";
-    let layout = catalog.document.parse_layout_yaml(yaml).unwrap();
-    let err = crate::simulate(
-        &catalog,
-        &layout,
-        Record::Hash,
-        &SimulationOptions::default(),
-    )
-    .unwrap_err()
-    .to_string();
+    let sim_err = |yaml: String| {
+        let layout = catalog.document.parse_layout_yaml(yaml.as_bytes()).unwrap();
+        crate::simulate(
+            &catalog,
+            &layout,
+            Record::Hash,
+            &SimulationOptions::default(),
+        )
+        .unwrap_err()
+        .to_string()
+    };
+
     assert!(
-        err.contains("conflicting simultaneous rvo_team_radius"),
-        "{err}"
+        sim_err(
+            LayoutDraft::new()
+                .blue_tech("trooper", &["rvo_a", "rvo_b"])
+                .blue("trooper", 5, -50)
+                .red("brawler", 5, -55)
+                .to_yaml()
+        )
+        .contains("conflicting simultaneous rvo_team_radius")
+    );
+    assert!(
+        sim_err(
+            LayoutDraft::new()
+                .blue_tech("guardian", &["siege_a", "siege_b"])
+                .blue("guardian", 0, -50)
+                .red("guardian", 0, -50)
+                .to_yaml()
+        )
+        .contains("export_siege_elapsed")
+    );
+    assert!(
+        sim_err(
+            LayoutDraft::new()
+                .blue_tech("guardian", &["overflow_life"])
+                .blue("guardian", 0, -50)
+                .red("guardian", 0, -50)
+                .to_yaml()
+        )
+        .contains("outside i32 range")
     );
 }
 
 #[test]
-fn dynamic_max_life_overflow_fails_closed_without_panic() {
-    let mut pack = reference_pack().clone();
-    std::sync::Arc::make_mut(&mut pack.rules)
-        .units
-        .get_mut("guardian")
-        .unwrap()
-        .technologies
-        .insert(
-            "overflow_life".to_owned(),
-            pack_rules::TechSpec {
-                supply: 100,
-                emp_immune: false,
-                deferred: false,
-                init_order: None,
-                effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                    BehaviorMachineSpec {
-                        initial: "idle".to_owned(),
-                        emp_policy: BehaviorEmpPolicy::Suspend,
-                        start_phase: mechcore_modpack::BehaviorStartPhase::default(),
-                        states: std::collections::BTreeMap::from([
-                            ("idle".to_owned(), BehaviorStateSpec::default()),
-                            (
-                                "giant".to_owned(),
-                                BehaviorStateSpec {
-                                    overlays: vec![BehaviorOverlaySpec::StatModifiers(Box::new(
-                                        BehaviorStatOverlaySpec {
-                                            max_life_rate: Some(1_000_000.0.into()),
-                                            ..BehaviorStatOverlaySpec::default()
-                                        },
-                                    ))],
-                                    on_enter: Vec::new(),
-                                },
-                            ),
-                        ]),
-                        transitions: vec![BehaviorTransitionSpec {
-                            from: TransitionFrom::Single("idle".to_owned()),
-                            on: BehaviorHook::OnPreStep.into(),
-                            guard: Some(BehaviorGuardSpec::Always {}),
-                            actions: Vec::new(),
-                            to: "giant".to_owned(),
-                        }],
-                    },
-                ))],
-            },
-        );
-    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
-    let yaml = br"kind: layout
-round: 1
-seed: 42
-blue:
-  techs: {guardian: [overflow_life]}
-  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]
-red:
-  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]
-";
-    let layout = catalog.document.parse_layout_yaml(yaml).unwrap();
-    let err = crate::simulate(
-        &catalog,
-        &layout,
-        Record::Memory,
-        &SimulationOptions::default(),
-    )
-    .unwrap_err()
-    .to_string();
-    assert!(err.contains("outside i32 range"), "{err}");
-}
-
-#[test]
-#[allow(clippy::too_many_lines)]
 fn state_transition_preserves_exact_hp_and_guards_track_held_lock_target() {
-    let mut pack = reference_pack().clone();
-    let make_stance = |speed: f64| BehaviorStateSpec {
-        overlays: vec![BehaviorOverlaySpec::StatModifiers(Box::new(
-            BehaviorStatOverlaySpec {
-                max_life_rate: Some(0.5.into()),
-                move_speed_add: Some(speed.into()),
-                ..BehaviorStatOverlaySpec::default()
-            },
-        ))],
-        on_enter: Vec::new(),
-    };
-    std::sync::Arc::make_mut(&mut pack.rules)
-        .units
-        .get_mut("trooper")
-        .unwrap()
-        .technologies
-        .insert(
-            "same_hp_swap".to_owned(),
-            pack_rules::TechSpec {
-                supply: 100,
-                emp_immune: false,
-                deferred: false,
-                init_order: None,
-                effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                    BehaviorMachineSpec {
-                        initial: "stance_a".to_owned(),
-                        emp_policy: BehaviorEmpPolicy::Suspend,
-                        start_phase: mechcore_modpack::BehaviorStartPhase::default(),
-                        states: std::collections::BTreeMap::from([
-                            ("stance_a".to_owned(), make_stance(1.0)),
-                            ("stance_b".to_owned(), make_stance(2.0)),
-                        ]),
-                        transitions: vec![BehaviorTransitionSpec {
-                            from: TransitionFrom::Single("stance_a".to_owned()),
-                            on: BehaviorHook::OnPreStep.into(),
-                            guard: Some(BehaviorGuardSpec::Always {}),
-                            actions: Vec::new(),
-                            to: "stance_b".to_owned(),
-                        }],
-                    },
-                ))],
-            },
-        );
-    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
-    let yaml = br"kind: layout
-round: 1
-seed: 42
-blue:
-  techs: {trooper: [same_hp_swap]}
-  units: [{name: trooper, index: 0, position: {x: 5, y: -50}}]
-red:
-  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]
-";
-    let mut sim = build_sim(&catalog, yaml);
-    let blue_id = sim
-        .actors
-        .values()
-        .find(|a| a.placement.team == 0)
-        .unwrap()
-        .placement
-        .unit_id;
-    let red_id = sim
-        .actors
-        .values()
-        .find(|a| a.placement.team == 1)
-        .unwrap()
-        .placement
-        .unit_id;
-    // Trooper base max_life = 200; stance_a applies +50% => max_life = 300.
-    // Set damaged HP = 149; atomic swap stance_a -> stance_b must keep 149 (not 148).
-    assert_eq!(sim.actors[&blue_id].stats.max_life(), 300);
-    sim.actors.get_mut(&blue_id).unwrap().life = 149;
-    sim.step_pre_step_behaviors().unwrap();
-    assert_eq!(sim.actors[&blue_id].stats.max_life(), 300);
-    assert_eq!(sim.actors[&blue_id].life, 149);
+    let mut draft = PackDraft::sandbox();
+    draft.behavior_tech(
+        "trooper",
+        "same_hp_swap",
+        r#"{"initial":"a","states":{"a":{"overlays":[{"type":"stat_modifiers","max_life_rate":0.5,"move_speed_add":1}]},"b":{"overlays":[{"type":"stat_modifiers","max_life_rate":0.5,"move_speed_add":2}]}},"transitions":[{"from":"a","on":"on_pre_step","guard":{"kind":"always"},"to":"b"}]}"#,
+    );
+    let catalog = draft.compile();
+    let mut sim = LayoutDraft::new()
+        .blue_tech("trooper", &["same_hp_swap"])
+        .blue("trooper", 5, -50)
+        .red("guardian", 0, -50)
+        .sim(&catalog);
 
-    // Guards evaluate against the currently held `mech_lock()` (including same-tick
-    // dead targets before lock clear, matching `life-rates-multiply-in-turn.yaml`),
-    // and evaluate false once the lock is cleared.
-    let dist_guard = mechcore_modpack::CompiledGuard::LockTargetEdgeDistance {
+    let (blue, red) = (unit_on(&sim, 0), unit_on(&sim, 1));
+    assert_eq!(sim.actors[&blue].stats.max_life(), 300);
+    sim.actors.get_mut(&blue).unwrap().life = 149;
+    sim.step_pre_step_behaviors().unwrap();
+    assert_eq!(
+        (sim.actors[&blue].stats.max_life(), sim.actors[&blue].life),
+        (300, 149)
+    );
+
+    let dist_guard = CompiledGuard::LockTargetEdgeDistance {
         op: CompareOp::Ge,
         value_q32: 0,
     };
-    sim.actors.get_mut(&red_id).unwrap().life = 0;
-    let inst = sim.behaviors.instances[&blue_id][0].clone();
+    sim.actors.get_mut(&red).unwrap().life = 0;
+    let inst = sim.behaviors.instances[&blue][0].clone();
     assert!(sim.eval_behavior_guard(
-        blue_id,
+        blue,
         &inst,
         super::BehaviorHookContext::None,
-        &mechcore_modpack::CompiledGuard::HasLockTarget
+        &CompiledGuard::HasLockTarget
     ));
-    assert!(sim.eval_behavior_guard(
-        blue_id,
-        &inst,
-        super::BehaviorHookContext::None,
-        &dist_guard
-    ));
+    assert!(sim.eval_behavior_guard(blue, &inst, super::BehaviorHookContext::None, &dist_guard));
 
-    sim.actors
-        .get_mut(&blue_id)
-        .unwrap()
-        .skills
-        .main
-        .drop_lock();
+    sim.actors.get_mut(&blue).unwrap().skills.main.drop_lock();
     assert!(!sim.eval_behavior_guard(
-        blue_id,
+        blue,
         &inst,
         super::BehaviorHookContext::None,
-        &mechcore_modpack::CompiledGuard::HasLockTarget
+        &CompiledGuard::HasLockTarget
     ));
-    assert!(!sim.eval_behavior_guard(
-        blue_id,
-        &inst,
-        super::BehaviorHookContext::None,
-        &dist_guard
-    ));
+    assert!(!sim.eval_behavior_guard(blue, &inst, super::BehaviorHookContext::None, &dist_guard));
 }
 
 #[test]
-#[allow(clippy::too_many_lines)]
-fn charged_damage_reduction_fsm_depletes_same_tick_and_emp_preserves_charges() {
-    let mut pack = reference_pack().clone();
-    std::sync::Arc::make_mut(&mut pack.rules)
-        .units
-        .get_mut("guardian")
-        .unwrap()
-        .technologies
-        .insert(
-            "reactive_plates".to_owned(),
-            pack_rules::TechSpec {
-                supply: 150,
-                emp_immune: false,
-                deferred: false,
-                init_order: None,
-                effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                    BehaviorMachineSpec {
-                        initial: "charged".to_owned(),
-                        emp_policy: BehaviorEmpPolicy::Suspend,
-                        start_phase: mechcore_modpack::BehaviorStartPhase::default(),
-                        states: std::collections::BTreeMap::from([
-                            (
-                                "charged".to_owned(),
-                                BehaviorStateSpec {
-                                    overlays: vec![BehaviorOverlaySpec::StatModifiers(Box::new(
-                                        BehaviorStatOverlaySpec {
-                                            amplify_damage_rate: Some((-0.8).into()),
-                                            ..BehaviorStatOverlaySpec::default()
-                                        },
-                                    ))],
-                                    on_enter: vec![BehaviorActionSpec::SetCounter {
-                                        value: 2.into(),
-                                    }],
-                                },
-                            ),
-                            ("depleted".to_owned(), BehaviorStateSpec::default()),
-                        ]),
-                        transitions: vec![
-                            BehaviorTransitionSpec {
-                                from: TransitionFrom::Single("charged".to_owned()),
-                                on: BehaviorHook::OnDamaged.into(),
-                                guard: Some(BehaviorGuardSpec::Counter {
-                                    op: CompareOp::Le,
-                                    value: 1.into(),
-                                }),
-                                actions: vec![BehaviorActionSpec::SetCounter { value: 0.into() }],
-                                to: "depleted".to_owned(),
-                            },
-                            BehaviorTransitionSpec {
-                                from: TransitionFrom::Single("charged".to_owned()),
-                                on: BehaviorHook::OnDamaged.into(),
-                                guard: Some(BehaviorGuardSpec::Counter {
-                                    op: CompareOp::Gt,
-                                    value: 1.into(),
-                                }),
-                                actions: vec![BehaviorActionSpec::AddCounter { by: (-1).into() }],
-                                to: "charged".to_owned(),
-                            },
-                        ],
-                    },
-                ))],
-            },
-        );
-    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
-    let yaml = br"kind: layout
-round: 1
-seed: 42
-blue:
-  techs: {guardian: [reactive_plates]}
-  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]
-red:
-  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]
-";
-    let mut sim = build_sim(&catalog, yaml);
-    let blue_id = sim
-        .actors
-        .values()
-        .find(|a| a.placement.team == 0)
-        .unwrap()
-        .placement
-        .unit_id;
-    // Active -0.8 damage-taken rate gives 0.2x damage (1000 -> ~200 under Q32 truncation).
-    let reduced = sim.actors[&blue_id]
-        .stats
-        .apply_damage_taken_rate(1_000, false)
-        .unwrap()
-        .1;
+fn charged_damage_reduction_depletes_same_tick_and_emp_preserves_charges() {
+    let mut draft = PackDraft::sandbox();
+    draft.behavior_tech(
+        "guardian",
+        "reactive_plates",
+        r#"{"initial":"charged","states":{"charged":{"overlays":[{"type":"stat_modifiers","amplify_damage_rate":-0.8}],"on_enter":[{"kind":"set_counter","value":2}]},"depleted":{}},"transitions":[{"from":"charged","on":"on_damaged","guard":{"kind":"counter","op":"le","value":1},"actions":[{"kind":"set_counter","value":0}],"to":"depleted"},{"from":"charged","on":"on_damaged","guard":{"kind":"counter","op":"gt","value":1},"actions":[{"kind":"add_counter","by":-1}],"to":"charged"}]}"#,
+    );
+    let catalog = draft.compile();
+    let mut sim = LayoutDraft::new()
+        .blue_tech("guardian", &["reactive_plates"])
+        .blue("guardian", 0, -50)
+        .red("guardian", 0, -50)
+        .sim(&catalog);
+
+    let id = unit_on(&sim, 0);
+    let taken = |s: &crate::fight::Simulation| {
+        s.actors[&id]
+            .stats
+            .apply_damage_taken_rate(1_000, false)
+            .unwrap()
+            .1
+    };
+    let reduced = taken(&sim);
     assert!((199..=200).contains(&reduced), "got {reduced}");
 
-    // First hit consumes 1 charge (2 -> 1), remains in `charged`.
-    sim.on_behaviors_unit_damaged(blue_id).unwrap();
-    assert_eq!(sim.behaviors.instances[&blue_id][0].counter, 1);
+    sim.on_behaviors_unit_damaged(id).unwrap();
     assert_eq!(
-        sim.actors[&blue_id]
-            .stats
-            .apply_damage_taken_rate(1_000, false)
-            .unwrap()
-            .1,
-        reduced
+        (sim.behaviors.instances[&id][0].counter, taken(&sim)),
+        (1, reduced)
     );
 
-    // EMP suspends overlay while preserving counter == 1, then restores overlay.
-    sim.set_tech_disabled(blue_id, true).unwrap();
+    sim.set_tech_disabled(id, true).unwrap();
     assert_eq!(
-        sim.actors[&blue_id]
-            .stats
-            .apply_damage_taken_rate(1_000, false)
-            .unwrap()
-            .1,
-        1_000
+        (sim.behaviors.instances[&id][0].counter, taken(&sim)),
+        (1, 1_000)
     );
-    assert_eq!(sim.behaviors.instances[&blue_id][0].counter, 1);
-    sim.set_tech_disabled(blue_id, false).unwrap();
-    assert_eq!(
-        sim.actors[&blue_id]
-            .stats
-            .apply_damage_taken_rate(1_000, false)
-            .unwrap()
-            .1,
-        reduced
-    );
+    sim.set_tech_disabled(id, false).unwrap();
+    assert_eq!(taken(&sim), reduced);
 
-    // Second hit consumes last charge (1 -> 0) and IMMEDIATELY drops -0.8 overlay.
-    sim.on_behaviors_unit_damaged(blue_id).unwrap();
-    assert_eq!(sim.behaviors.instances[&blue_id][0].counter, 0);
+    sim.on_behaviors_unit_damaged(id).unwrap();
     assert_eq!(
-        sim.actors[&blue_id]
-            .stats
-            .apply_damage_taken_rate(1_000, false)
-            .unwrap()
-            .1,
-        1_000
+        (sim.behaviors.instances[&id][0].counter, taken(&sim)),
+        (0, 1_000)
     );
 }
 
 #[test]
-#[allow(clippy::too_many_lines)]
-fn hit_counter_spawn_shield_fsm_spawns_temporary_shield_on_linear_schedule() {
-    let mut pack = reference_pack().clone();
-    std::sync::Arc::make_mut(&mut pack.rules)
-        .units
-        .get_mut("guardian")
-        .unwrap()
-        .technologies
-        .insert(
-            "accum_dome".to_owned(),
-            pack_rules::TechSpec {
-                supply: 250,
-                emp_immune: false,
-                deferred: false,
-                init_order: None,
-                effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                    BehaviorMachineSpec {
-                        initial: "charging".to_owned(),
-                        emp_policy: BehaviorEmpPolicy::Suspend,
-                        start_phase: mechcore_modpack::BehaviorStartPhase::default(),
-                        states: std::collections::BTreeMap::from([
-                            (
-                                "charging".to_owned(),
-                                BehaviorStateSpec {
-                                    overlays: Vec::new(),
-                                    on_enter: vec![BehaviorActionSpec::SetCounter {
-                                        value: 2.into(),
-                                    }],
-                                },
-                            ),
-                            ("exhausted".to_owned(), BehaviorStateSpec::default()),
-                        ]),
-                        transitions: vec![
-                            BehaviorTransitionSpec {
-                                from: TransitionFrom::Single("charging".to_owned()),
-                                on: BehaviorHook::OnPrimaryHit.into(),
-                                guard: Some(BehaviorGuardSpec::All {
-                                    guards: vec![
-                                        BehaviorGuardSpec::Counter {
-                                            op: CompareOp::Le,
-                                            value: 1.into(),
-                                        },
-                                        BehaviorGuardSpec::Cycles {
-                                            op: CompareOp::Lt,
-                                            value: 2.into(),
-                                        },
-                                    ],
-                                }),
-                                actions: vec![
-                                    BehaviorActionSpec::SpawnTemporaryShield {
-                                        radius: 40.0.into(),
-                                        energy: pack_rules::ScalarOrByLevel::ByLevel(vec![
-                                            1_000, 2_000, 3_000, 4_000, 5_000, 6_000, 7_000, 8_000,
-                                            9_000,
-                                        ])
-                                        .into(),
-                                    },
-                                    BehaviorActionSpec::AddCycles { by: 1.into() },
-                                    BehaviorActionSpec::SetCounterLinear {
-                                        base: 2.into(),
-                                        step: 3.into(),
-                                    },
-                                ],
-                                to: "charging".to_owned(),
-                            },
-                            BehaviorTransitionSpec {
-                                from: TransitionFrom::Single("charging".to_owned()),
-                                on: BehaviorHook::OnPrimaryHit.into(),
-                                guard: Some(BehaviorGuardSpec::All {
-                                    guards: vec![
-                                        BehaviorGuardSpec::Counter {
-                                            op: CompareOp::Gt,
-                                            value: 1.into(),
-                                        },
-                                        BehaviorGuardSpec::Cycles {
-                                            op: CompareOp::Lt,
-                                            value: 2.into(),
-                                        },
-                                    ],
-                                }),
-                                actions: vec![BehaviorActionSpec::AddCounter { by: (-1).into() }],
-                                to: "charging".to_owned(),
-                            },
-                            BehaviorTransitionSpec {
-                                from: TransitionFrom::Single("charging".to_owned()),
-                                on: BehaviorHook::OnPrimaryHit.into(),
-                                guard: Some(BehaviorGuardSpec::Cycles {
-                                    op: CompareOp::Ge,
-                                    value: 2.into(),
-                                }),
-                                actions: Vec::new(),
-                                to: "exhausted".to_owned(),
-                            },
-                        ],
-                    },
-                ))],
-            },
-        );
-    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
-    let yaml = br"kind: layout
-round: 1
-seed: 42
-blue:
-  techs: {guardian: [accum_dome]}
-  units: [{name: guardian, index: 0, level: 2, position: {x: 0, y: -50}}]
-red:
-  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]
-";
-    let mut sim = build_sim(&catalog, yaml);
-    let blue_id = sim
-        .actors
-        .values()
-        .find(|a| a.placement.team == 0)
-        .unwrap()
-        .placement
-        .unit_id;
-    assert_eq!(sim.shields.snapshots().as_slice(), []);
+fn hit_counter_spawns_temporary_shields_on_linear_schedule() {
+    let mut draft = PackDraft::sandbox();
+    draft.behavior_tech(
+        "guardian",
+        "accum_dome",
+        r#"{"initial":"charging","states":{"charging":{"on_enter":[{"kind":"set_counter","value":2}]},"exhausted":{}},"transitions":[{"from":"charging","on":"on_primary_hit","guard":{"kind":"all","guards":[{"kind":"counter","op":"le","value":1},{"kind":"cycles","op":"lt","value":2}]},"actions":[{"kind":"spawn_temporary_shield","radius":40,"energy":[1000,2000,3000,4000,5000,6000,7000,8000,9000]},{"kind":"add_cycles","by":1},{"kind":"set_counter_linear","base":2,"step":3}],"to":"charging"},{"from":"charging","on":"on_primary_hit","guard":{"kind":"all","guards":[{"kind":"counter","op":"gt","value":1},{"kind":"cycles","op":"lt","value":2}]},"actions":[{"kind":"add_counter","by":-1}],"to":"charging"},{"from":"charging","on":"on_primary_hit","guard":{"kind":"cycles","op":"ge","value":2},"to":"exhausted"}]}"#,
+    );
+    let catalog = draft.compile();
+    let mut sim = LayoutDraft::new()
+        .blue_tech("guardian", &["accum_dome"])
+        .blue_opts("guardian", 0, -50, "level: 2")
+        .red("guardian", 0, -50)
+        .sim(&catalog);
 
-    // Hit 1: counter 2 -> 1, no spawn.
-    sim.on_behaviors_primary_hit(blue_id).unwrap();
-    assert_eq!(sim.shields.snapshots().as_slice(), []);
+    let id = unit_on(&sim, 0);
+    assert_eq!(sim.shields.snapshots().len(), 0);
+    sim.on_behaviors_primary_hit(id).unwrap();
+    assert_eq!(sim.shields.snapshots().len(), 0);
 
-    // Hit 2: spawns shield #1 (level 2 -> energy 2000), reloads counter = 2 + 1*3 = 5.
-    sim.on_behaviors_primary_hit(blue_id).unwrap();
+    sim.on_behaviors_primary_hit(id).unwrap();
     let snaps = sim.shields.snapshots();
     assert_eq!(snaps.len(), 1);
+    assert_eq!(snaps[0].source_kind, ShieldSourceKind::SpawnedTemporary);
+    assert_eq!(snaps[0].round_policy, ShieldRoundPolicy::DestroyAtRoundEnd);
     assert_eq!(
-        snaps[0].source_kind,
-        mechcore_mcfr::ShieldSourceKind::SpawnedTemporary
+        (snaps[0].energy.maximum, snaps[0].radius, snaps[0].owner),
+        (2_000, 40_i64 << 32, None)
     );
-    assert_eq!(
-        snaps[0].round_policy,
-        mechcore_mcfr::ShieldRoundPolicy::DestroyAtRoundEnd
-    );
-    assert_eq!(snaps[0].energy.maximum, 2_000);
-    assert_eq!(snaps[0].radius, 40_i64 << 32);
-    assert_eq!(snaps[0].owner, None);
-    assert_eq!(sim.behaviors.instances[&blue_id][0].counter, 5);
+    assert_eq!(sim.behaviors.instances[&id][0].counter, 5);
 
-    // Hits 3..6 decrement 5->4->3->2->1 (no spawn); hit 7 spawns shield #2 and exhausts.
     for _ in 0..4 {
-        sim.on_behaviors_primary_hit(blue_id).unwrap();
+        sim.on_behaviors_primary_hit(id).unwrap();
     }
     assert_eq!(sim.shields.snapshots().len(), 1);
-    sim.on_behaviors_primary_hit(blue_id).unwrap();
+    sim.on_behaviors_primary_hit(id).unwrap();
     assert_eq!(sim.shields.snapshots().len(), 2);
-
-    // Further hits after exhaustion do not spawn past max_spawns = 2.
     for _ in 0..10 {
-        sim.on_behaviors_primary_hit(blue_id).unwrap();
+        sim.on_behaviors_primary_hit(id).unwrap();
     }
     assert_eq!(sim.shields.snapshots().len(), 2);
 }
 
 #[test]
-#[allow(clippy::too_many_lines)]
-fn behavior_spawn_shield_on_initial_enter_and_on_fight_ending_flushes_cleanly() {
-    let mut pack = reference_pack().clone();
-    std::sync::Arc::make_mut(&mut pack.rules)
-        .units
-        .get_mut("guardian")
-        .unwrap()
-        .technologies
-        .insert(
-            "lifecycle_shields".to_owned(),
-            pack_rules::TechSpec {
-                supply: 100,
-                emp_immune: false,
-                deferred: false,
-                init_order: None,
-                effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                    BehaviorMachineSpec {
-                        initial: "opening".to_owned(),
-                        emp_policy: BehaviorEmpPolicy::Suspend,
-                        start_phase: mechcore_modpack::BehaviorStartPhase::default(),
-                        states: std::collections::BTreeMap::from([
-                            (
-                                "opening".to_owned(),
-                                BehaviorStateSpec {
-                                    overlays: Vec::new(),
-                                    on_enter: vec![BehaviorActionSpec::SpawnTemporaryShield {
-                                        radius: 30.0.into(),
-                                        energy: pack_rules::ScalarOrByLevel::Scalar(1_000).into(),
-                                    }],
-                                },
-                            ),
-                            (
-                                "closing".to_owned(),
-                                BehaviorStateSpec {
-                                    overlays: Vec::new(),
-                                    on_enter: vec![BehaviorActionSpec::SpawnTemporaryShield {
-                                        radius: 25.0.into(),
-                                        energy: pack_rules::ScalarOrByLevel::Scalar(500).into(),
-                                    }],
-                                },
-                            ),
-                        ]),
-                        transitions: vec![BehaviorTransitionSpec {
-                            from: TransitionFrom::Single("opening".to_owned()),
-                            on: BehaviorHook::OnFightEnding.into(),
-                            guard: None,
-                            actions: Vec::new(),
-                            to: "closing".to_owned(),
-                        }],
-                    },
-                ))],
-            },
-        );
-    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
-    let yaml = br"kind: layout
-round: 1
-seed: 42
-blue:
-  techs: {guardian: [lifecycle_shields]}
-  contraptions: [{name: shield, index: 0, position: {x: 0, y: -80}}]
-  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]
-red:
-  units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]
-";
-    // Deployment contraption shield (id=1) finalizes before initial behavior on_enter
-    // spawns temporary shield (id=2); no panic and both manifest entries are distinct.
-    let mut sim = build_sim(&catalog, yaml);
+fn spawn_shield_on_initial_enter_and_fight_ending_flushes_cleanly() {
+    let mut draft = PackDraft::sandbox();
+    draft.behavior_tech(
+        "guardian",
+        "lifecycle_shields",
+        r#"{"initial":"opening","states":{"opening":{"on_enter":[{"kind":"spawn_temporary_shield","radius":30,"energy":1000}]},"closing":{"on_enter":[{"kind":"spawn_temporary_shield","radius":25,"energy":500}]}},"transitions":[{"from":"opening","on":"on_fight_ending","to":"closing"}]}"#,
+    );
+    let catalog = draft.compile();
+    let mut sim = LayoutDraft::new()
+        .blue_tech("guardian", &["lifecycle_shields"])
+        .blue_contraption("{name: shield, index: 0, position: {x: 0, y: -80}}")
+        .blue("guardian", 0, -50)
+        .red("sniper", 0, -50)
+        .sim(&catalog);
+
     let snaps = sim.shields.snapshots();
     assert_eq!(snaps.len(), 2);
-    assert_eq!(snaps[0].shield_id, 1);
     assert_eq!(
-        snaps[0].source_kind,
-        mechcore_mcfr::ShieldSourceKind::Contraption
+        (snaps[0].shield_id, snaps[0].source_kind),
+        (1, ShieldSourceKind::Contraption)
     );
-    assert_eq!(snaps[1].shield_id, 2);
     assert_eq!(
-        snaps[1].source_kind,
-        mechcore_mcfr::ShieldSourceKind::SpawnedTemporary
+        (snaps[1].shield_id, snaps[1].source_kind),
+        (2, ShieldSourceKind::SpawnedTemporary)
     );
     assert_eq!(sim.manifest.shields.len(), 2);
 
-    // Kill the red sniper so the next step hits `ready_to_finish()` and fires
-    // `on_fight_ending`, flushing the closing `ShieldCreated` event on that tick.
-    let red_id = sim
-        .actors
-        .values()
-        .find(|a| a.placement.team == 1)
-        .unwrap()
-        .placement
-        .unit_id;
-    sim.actors.get_mut(&red_id).unwrap().life = 0;
-    sim.on_actor_dead(red_id);
-
-    let mut closing_event_emitted = false;
-    for step in 0..40_u64 {
-        let events = sim.step(step).unwrap();
-        if events.events.iter().any(|ev| {
-            ev.subject
-                == Some(mechcore_mcfr::ObjectRef::new(
-                    mechcore_mcfr::ObjectKind::Shield,
-                    3,
-                ))
+    let red = unit_on(&sim, 1);
+    sim.actors.get_mut(&red).unwrap().life = 0;
+    sim.on_actor_dead(red);
+    let emitted = (0..40_u64).any(|step| {
+        sim.step(step).unwrap().events.iter().any(|ev| {
+            ev.subject == Some(ObjectRef::new(ObjectKind::Shield, 3))
                 && matches!(
                     ev.payload,
-                    mechcore_mcfr::EventPayload::ShieldCreated {
-                        source_kind: mechcore_mcfr::ShieldSourceKind::SpawnedTemporary,
+                    EventPayload::ShieldCreated {
+                        source_kind: ShieldSourceKind::SpawnedTemporary,
                         ..
                     }
                 )
-        }) {
-            closing_event_emitted = true;
-            break;
-        }
-    }
-    assert!(
-        closing_event_emitted,
-        "expected on_fight_ending ShieldCreated event to be flushed on terminal tick"
-    );
+        })
+    });
+    assert!(emitted, "on_fight_ending ShieldCreated must flush");
 }
 
 #[test]
-#[allow(clippy::too_many_lines)]
-fn l3_timer_recovery_and_area_healing_respect_exact_and_fpoint_intervals() {
-    let mut pack = reference_pack().clone();
-    let rules = std::sync::Arc::make_mut(&mut pack.rules);
-    // Self-recovery: warmup delay -1.0s -> 0.0s (20 ticks), then heal 10% every 0.1s (2 ticks).
-    rules
-            .units
-            .get_mut("guardian")
-            .unwrap()
-            .technologies
-            .insert(
-                "self_repair".to_owned(),
-                pack_rules::TechSpec {
-                    supply: 150,
-                    emp_immune: false,
-                    deferred: false,
-                    init_order: None,
-                    effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                        serde_json::from_str(
-                            r#"{
-                                "initial": "warmup",
-                                "emp_policy": "suspend",
-                                "states": {
-                                    "warmup": {
-                                        "on_enter": [
-                                            {"kind": "set_timer", "slot": "delay", "value": -1.0},
-                                            {"kind": "set_timer", "slot": "primary", "value": 0.0}
-                                        ]
-                                    },
-                                    "ready": {}
-                                },
-                                "transitions": [
-                                    {
-                                        "from": "warmup",
-                                        "on": "on_post_deployment_tick",
-                                        "guard": {
-                                            "kind": "all",
-                                            "guards": [
-                                                {"kind": "life_below_max"},
-                                                {"kind": "timer", "slot": "delay", "op": "ge", "value": 0.0, "after_step": true}
-                                            ]
-                                        },
-                                        "actions": [
-                                            {"kind": "advance_timer", "slot": "delay"},
-                                            {"kind": "advance_timer", "slot": "primary"}
-                                        ],
-                                        "to": "ready"
-                                    },
-                                    {
-                                        "from": "warmup",
-                                        "on": "on_post_deployment_tick",
-                                        "guard": {"kind": "life_below_max"},
-                                        "actions": [{"kind": "advance_timer", "slot": "delay"}],
-                                        "to": "warmup"
-                                    },
-                                    {
-                                        "from": "ready",
-                                        "on": "on_post_deployment_tick",
-                                        "guard": {
-                                            "kind": "all",
-                                            "guards": [
-                                                {"kind": "life_below_max"},
-                                                {"kind": "timer", "slot": "primary", "op": "ge", "value": 0.1, "after_step": true}
-                                            ]
-                                        },
-                                        "actions": [
-                                            {"kind": "set_timer", "slot": "primary", "value": 0.0},
-                                            {"kind": "heal_self", "life_rate": 0.1}
-                                        ],
-                                        "to": "ready"
-                                    },
-                                    {
-                                        "from": "ready",
-                                        "on": "on_post_deployment_tick",
-                                        "guard": {"kind": "life_below_max"},
-                                        "actions": [{"kind": "advance_timer", "slot": "primary"}],
-                                        "to": "ready"
-                                    }
-                                ]
-                            }"#,
-                        )
-                        .expect("parse self_repair machine"),
-                    ))],
-                },
-            );
-    // Area healing: exact 3.0s (61 ticks), flat 250 within 100m.
-    rules
-            .units
-            .get_mut("sniper")
-            .unwrap()
-            .technologies
-            .insert(
-                "repair_pulse".to_owned(),
-                pack_rules::TechSpec {
-                    supply: 150,
-                    emp_immune: false,
-                    deferred: false,
-                    init_order: None,
-                    effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                        serde_json::from_str(
-                            r#"{
-                                "initial": "active",
-                                "emp_policy": "reset",
-                                "states": {
-                                    "active": {
-                                        "on_enter": [{"kind": "set_timer", "slot": "primary", "value": 0.0}]
-                                    }
-                                },
-                                "transitions": [
-                                    {
-                                        "from": "active",
-                                        "on": "on_late_healing_tick",
-                                        "guard": {"kind": "timer", "slot": "primary", "op": "ge", "value": 3.0, "exact": true, "after_step": true},
-                                        "actions": [
-                                            {"kind": "set_timer", "slot": "primary", "value": 0.0},
-                                            {"kind": "heal_area", "range": 100.0, "flat_heal": 250, "max_life_rate": 0.0, "units_only": true, "include_air": true, "include_enemies": false}
-                                        ],
-                                        "to": "active"
-                                    },
-                                    {
-                                        "from": "active",
-                                        "on": "on_late_healing_tick",
-                                        "actions": [{"kind": "advance_timer", "slot": "primary"}],
-                                        "to": "active"
-                                    }
-                                ]
-                            }"#,
-                        )
-                        .expect("parse repair_pulse machine"),
-                    ))],
-                },
-            );
-    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
-    let yaml = br"kind: layout
-round: 1
-seed: 42
-blue:
-  techs: {guardian: [self_repair], sniper: [repair_pulse]}
-  units:
-    - {name: guardian, index: 0, position: {x: 0, y: -100}}
-    - {name: sniper, index: 1, position: {x: 40, y: -100}}
-red:
-  units: [{name: sniper, index: 0, position: {x: 0, y: -300}}]
-";
-    let mut sim = build_sim(&catalog, yaml);
-    let guardian_id = sim
-        .actors
-        .values()
-        .find(|a| a.placement.team == 0 && a.placement.type_name == "guardian")
-        .unwrap()
-        .placement
-        .unit_id;
-    let max_life = sim.actors[&guardian_id].stats.max_life();
-    sim.actors.get_mut(&guardian_id).unwrap().life = max_life - 1000;
+fn timer_self_recovery_and_area_healing_respect_exact_intervals() {
+    let mut draft = PackDraft::sandbox();
+    draft
+        .behavior_tech(
+            "guardian",
+            "self_repair",
+            r#"{"initial":"warmup","states":{"warmup":{"on_enter":[{"kind":"set_timer","slot":"delay","value":-1},{"kind":"set_timer","slot":"primary","value":0}]},"ready":{}},"transitions":[{"from":"warmup","on":"on_post_deployment_tick","guard":{"kind":"all","guards":[{"kind":"life_below_max"},{"kind":"timer","slot":"delay","op":"ge","value":0,"after_step":true}]},"actions":[{"kind":"advance_timer","slot":"delay"},{"kind":"advance_timer","slot":"primary"}],"to":"ready"},{"from":"warmup","on":"on_post_deployment_tick","guard":{"kind":"life_below_max"},"actions":[{"kind":"advance_timer","slot":"delay"}],"to":"warmup"},{"from":"ready","on":"on_post_deployment_tick","guard":{"kind":"all","guards":[{"kind":"life_below_max"},{"kind":"timer","slot":"primary","op":"ge","value":0.1,"after_step":true}]},"actions":[{"kind":"set_timer","slot":"primary","value":0},{"kind":"heal_self","life_rate":0.1}],"to":"ready"},{"from":"ready","on":"on_post_deployment_tick","guard":{"kind":"life_below_max"},"actions":[{"kind":"advance_timer","slot":"primary"}],"to":"ready"}]}"#,
+        )
+        .behavior_tech(
+            "sniper",
+            "repair_pulse",
+            r#"{"initial":"active","emp_policy":"reset","states":{"active":{"on_enter":[{"kind":"set_timer","slot":"primary","value":0}]}},"transitions":[{"from":"active","on":"on_late_healing_tick","guard":{"kind":"timer","slot":"primary","op":"ge","value":3,"exact":true,"after_step":true},"actions":[{"kind":"set_timer","slot":"primary","value":0},{"kind":"heal_area","range":100,"flat_heal":250,"max_life_rate":0,"units_only":true,"include_air":true,"include_enemies":false}],"to":"active"},{"from":"active","on":"on_late_healing_tick","actions":[{"kind":"advance_timer","slot":"primary"}],"to":"active"}]}"#,
+        );
+    let catalog = draft.compile();
+    let mut sim = LayoutDraft::new()
+        .blue_tech("guardian", &["self_repair"])
+        .blue_tech("sniper", &["repair_pulse"])
+        .blue("guardian", 0, -100)
+        .blue("sniper", 40, -100)
+        .red("sniper", 0, -300)
+        .sim(&catalog);
 
-    // First 20 ticks warm up delay (-1.0 -> 0.0) without healing; tick 21 heals 10%.
+    let gid = unit_of(&sim, 0, "guardian");
+    let max_hp = sim.actors[&gid].stats.max_life();
+    sim.actors.get_mut(&gid).unwrap().life = max_hp - 1000;
+
     let mut events = Vec::new();
     for _ in 0..20 {
         sim.step_post_deployment_behaviors(&mut events).unwrap();
     }
-    assert_eq!(events.as_slice(), []);
+    assert_eq!(events.len(), 0);
     sim.step_post_deployment_behaviors(&mut events).unwrap();
     assert_eq!(events.len(), 1);
-    assert!(sim.actors[&guardian_id].life > max_life - 1000);
+    assert!(sim.actors[&gid].life > max_hp - 1000);
 
-    // Area healing exact 3.0s threshold: 60 ticks produce nothing, 61st tick heals +250.
-    sim.actors.get_mut(&guardian_id).unwrap().life = max_life - 500;
-    let mut late_events = Vec::new();
+    sim.actors.get_mut(&gid).unwrap().life = max_hp - 500;
+    let mut late = Vec::new();
     for _ in 0..60 {
-        sim.step_late_healing_behaviors(&mut late_events).unwrap();
+        sim.step_late_healing_behaviors(&mut late).unwrap();
     }
-    assert_eq!(late_events.as_slice(), []);
-    sim.step_late_healing_behaviors(&mut late_events).unwrap();
-    assert_eq!(late_events.len(), 1);
-    assert_eq!(sim.actors[&guardian_id].life, max_life - 250);
+    assert_eq!(late.len(), 0);
+    sim.step_late_healing_behaviors(&mut late).unwrap();
+    assert_eq!((late.len(), sim.actors[&gid].life), (1, max_hp - 250));
 }
 
 #[test]
-#[allow(clippy::too_many_lines)]
-fn l3_visibility_stealth_nested_emp_and_exact_duration_timer_work() {
-    let mut pack = reference_pack().clone();
-    std::sync::Arc::make_mut(&mut pack.rules)
-            .units
-            .get_mut("guardian")
-            .unwrap()
-            .technologies
-            .insert(
-                "cloak_trigger".to_owned(),
-                pack_rules::TechSpec {
-                    supply: 200,
-                    emp_immune: false,
-                    deferred: false,
-                    init_order: None,
-                    effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                        serde_json::from_str(
-                            r#"{
-                                "initial": "pending",
-                                "emp_policy": "explicit",
-                                "states": {
-                                    "pending": {},
-                                    "suppressed": {},
-                                    "active": {
-                                        "overlays": [{"type": "visibility", "visibility": "stealth"}],
-                                        "on_enter": [{"kind": "set_timer", "slot": "primary", "value": 0.0}]
-                                    },
-                                    "spent": {}
-                                },
-                                "transitions": [
-                                    {"from": "pending", "on": "on_damaged", "guard": {"kind": "life_ratio", "op": "le", "value": 0.5}, "to": "active"},
-                                    {"from": "pending", "on": "on_emp_disabled", "actions": [{"kind": "set_counter", "value": 1}], "to": "suppressed"},
-                                    {"from": "suppressed", "on": "on_emp_enabled", "guard": {"kind": "all", "guards": [{"kind": "counter", "op": "le", "value": 1}, {"kind": "life_ratio", "op": "le", "value": 0.5}]}, "actions": [{"kind": "set_counter", "value": 0}], "to": "active"},
-                                    {"from": "suppressed", "on": "on_emp_enabled", "guard": {"kind": "counter", "op": "le", "value": 1}, "actions": [{"kind": "set_counter", "value": 0}], "to": "pending"},
-                                    {"from": "active", "on": "on_emp_disabled", "to": "spent"},
-                                    {"from": "active", "on": "on_before_repair", "guard": {"kind": "timer", "slot": "primary", "op": "gt", "value": 4.0, "exact": true}, "to": "spent"},
-                                    {"from": "active", "on": "on_before_repair", "actions": [{"kind": "advance_timer", "slot": "primary"}], "to": "active"}
-                                ]
-                            }"#,
-                        )
-                        .expect("parse cloak machine"),
-                    ))],
-                },
-            );
-    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
-    let yaml = br"kind: layout
-round: 1
-seed: 42
-blue:
-  techs: {guardian: [cloak_trigger]}
-  units: [{name: guardian, index: 0, position: {x: 0, y: -100}}]
-red:
-  units: [{name: sniper, index: 0, position: {x: 0, y: -300}}]
-";
-    let mut sim = build_sim(&catalog, yaml);
-    let gid = sim
-        .actors
-        .values()
-        .find(|a| a.placement.team == 0)
-        .unwrap()
-        .placement
-        .unit_id;
-    let max_life = sim.actors[&gid].stats.max_life();
-
-    // EMP suppresses trigger while below half life; clearing EMP activates stealth immediately.
-    sim.set_tech_disabled(gid, true).unwrap();
-    sim.actors.get_mut(&gid).unwrap().life = max_life / 2;
-    sim.on_behaviors_unit_damaged(gid).unwrap();
-    assert_eq!(
-        sim.actors[&gid].visibility,
-        mechcore_mcfr::Visibility::Normal
+fn stealth_visibility_nested_emp_and_exact_duration_timer() {
+    let mut draft = PackDraft::sandbox();
+    draft.behavior_tech(
+        "guardian",
+        "cloak_trigger",
+        r#"{"initial":"pending","emp_policy":"explicit","states":{"pending":{},"suppressed":{},"active":{"overlays":[{"type":"visibility","visibility":"stealth"}],"on_enter":[{"kind":"set_timer","slot":"primary","value":0}]},"spent":{}},"transitions":[{"from":"pending","on":"on_damaged","guard":{"kind":"life_ratio","op":"le","value":0.5},"to":"active"},{"from":"pending","on":"on_emp_disabled","actions":[{"kind":"set_counter","value":1}],"to":"suppressed"},{"from":"suppressed","on":"on_emp_enabled","guard":{"kind":"all","guards":[{"kind":"counter","op":"le","value":1},{"kind":"life_ratio","op":"le","value":0.5}]},"actions":[{"kind":"set_counter","value":0}],"to":"active"},{"from":"suppressed","on":"on_emp_enabled","guard":{"kind":"counter","op":"le","value":1},"actions":[{"kind":"set_counter","value":0}],"to":"pending"},{"from":"active","on":"on_emp_disabled","to":"spent"},{"from":"active","on":"on_before_repair","guard":{"kind":"timer","slot":"primary","op":"gt","value":4,"exact":true},"to":"spent"},{"from":"active","on":"on_before_repair","actions":[{"kind":"advance_timer","slot":"primary"}],"to":"active"}]}"#,
     );
+    let catalog = draft.compile();
+    let mut sim = LayoutDraft::new()
+        .blue_tech("guardian", &["cloak_trigger"])
+        .blue("guardian", 0, -100)
+        .red("sniper", 0, -300)
+        .sim(&catalog);
+
+    let gid = unit_on(&sim, 0);
+    let max_hp = sim.actors[&gid].stats.max_life();
+    sim.set_tech_disabled(gid, true).unwrap();
+    sim.actors.get_mut(&gid).unwrap().life = max_hp / 2;
+    sim.on_behaviors_unit_damaged(gid).unwrap();
+    assert_eq!(sim.actors[&gid].visibility, Visibility::Normal);
 
     sim.set_tech_disabled(gid, false).unwrap();
-    assert_eq!(
-        sim.actors[&gid].visibility,
-        mechcore_mcfr::Visibility::Stealth
-    );
-
-    // 81 updates stay in stealth (80*delta <= 4.0s); 82nd update exits to Normal.
+    assert_eq!(sim.actors[&gid].visibility, Visibility::Stealth);
     for _ in 0..81 {
         sim.step_before_repair_behaviors().unwrap();
-        assert_eq!(
-            sim.actors[&gid].visibility,
-            mechcore_mcfr::Visibility::Stealth
-        );
+        assert_eq!(sim.actors[&gid].visibility, Visibility::Stealth);
     }
     sim.step_before_repair_behaviors().unwrap();
-    assert_eq!(
-        sim.actors[&gid].visibility,
-        mechcore_mcfr::Visibility::Normal
-    );
+    assert_eq!(sim.actors[&gid].visibility, Visibility::Normal);
+}
+
+fn kill_scaling_catalog() -> crate::SimulationCatalog {
+    let mut draft = PackDraft::sandbox();
+    let scaler_eff: BehaviorEffect = serde_json::from_str(
+        r#"{"initial":"active","emp_policy":"explicit","states":{"active":{"overlays":[{"type":"scaled_stat_modifiers","damage_rate_per_counter":0.1}]}},"transitions":[{"from":"active","on":"on_hit_target_killed","actions":[{"kind":"add_counter","by":1}],"to":"active"}]}"#,
+    )
+    .unwrap();
+    let filter = Some(pack_rules::UnitFilter {
+        units: vec!["brawler".to_owned()],
+        ..pack_rules::UnitFilter::default()
+    });
+    draft
+        .rules_mut(|rules| {
+            rules.specialists.insert(
+                "kill_scaler".to_owned(),
+                pack_rules::SpecialistSpec {
+                    opening_core_hp: None,
+                    card: None,
+                    economy: None,
+                    filter,
+                    deferred: false,
+                    effects: vec![pack_rules::Effect::Behavior(scaler_eff)],
+                },
+            );
+        })
+        .behavior_tech(
+            "brawler",
+            "salvage",
+            r#"{"initial":"t","states":{"t":{}},"transitions":[{"from":"t","on":"on_hit_target_died","guard":{"kind":"all","guards":[{"kind":"life_below_max"},{"kind":"hit_context","max_window":2,"max_distance":100}]},"actions":[{"kind":"recycle_wreckage_heal"}],"to":"t"}]}"#,
+        )
+        .behavior_equipment(
+            "core_anchor",
+            r#"{"initial":"anchored","emp_policy":"explicit","states":{"anchored":{"overlays":[{"type":"stat_modifiers","max_life_rate":1},{"type":"team_anchor"}]},"detached":{}},"transitions":[{"from":"anchored","on":"on_death","actions":[{"kind":"collapse_team_if_last_anchor","reason":"dominion_core"}],"to":"detached"},{"from":"anchored","on":"on_team_changed","actions":[{"kind":"collapse_team_if_last_anchor","reason":"dominion_core"}],"to":"detached"}]}"#,
+        );
+    draft.compile()
 }
 
 #[test]
-#[allow(clippy::too_many_lines)]
-fn l3_kill_scaling_wreckage_recycling_detonation_and_team_anchor_collapse_work() {
-    let mut pack = reference_pack().clone();
-    let rules = std::sync::Arc::make_mut(&mut pack.rules);
-    // Specialist: kill_count_damage_scaling (+10% per kill, retracts on fight end).
-    rules.specialists.insert(
-            "kill_scaler".to_owned(),
-            pack_rules::SpecialistSpec {
-                opening_core_hp: None,
-                card: None,
-                economy: None,
-                filter: Some(pack_rules::UnitFilter {
-                    units: vec!["brawler".to_owned()],
-                    ..pack_rules::UnitFilter::default()
-                }),
-                deferred: false,
-                effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                    serde_json::from_str(
-                        r#"{
-                            "initial": "active",
-                            "emp_policy": "explicit",
-                            "states": {
-                                "active": {
-                                    "overlays": [{"type": "scaled_stat_modifiers", "damage_rate_per_counter": 0.1}]
-                                }
-                            },
-                            "transitions": [{
-                                "from": "active",
-                                "on": "on_hit_target_killed",
-                                "actions": [{"kind": "add_counter", "by": 1}],
-                                "to": "active"
-                            }]
-                        }"#,
-                    )
-                    .unwrap(),
-                ))],
-            },
-        );
-    // Tech: wreckage_recycling (split heal within 2s & 50m).
-    rules
-            .units
-            .get_mut("brawler")
-            .unwrap()
-            .technologies
-            .insert(
-                "salvage".to_owned(),
-                pack_rules::TechSpec {
-                    supply: 150,
-                    emp_immune: false,
-                    deferred: false,
-                    init_order: None,
-                    effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                        serde_json::from_str(
-                            r#"{
-                                "initial": "tracking",
-                                "states": {"tracking": {}},
-                                "transitions": [{
-                                    "from": "tracking",
-                                    "on": "on_hit_target_died",
-                                    "guard": {
-                                        "kind": "all",
-                                        "guards": [
-                                            {"kind": "life_below_max"},
-                                            {"kind": "hit_context", "max_window": 2.0, "max_distance": 100.0}
-                                        ]
-                                    },
-                                    "actions": [{"kind": "recycle_wreckage_heal"}],
-                                    "to": "tracking"
-                                }]
-                            }"#,
-                        )
-                        .unwrap(),
-                    ))],
-                },
-            );
-    // Equipment: team_collapse_on_loss (+100% life, collapses team when last anchor dies or converts).
-    rules.equipments.insert(
-            "core_anchor".to_owned(),
-            pack_rules::EquipmentSpec {
-                card: None,
-                filter: None,
-                deferred: false,
-                effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                    serde_json::from_str(
-                        r#"{
-                            "initial": "anchored",
-                            "emp_policy": "explicit",
-                            "states": {
-                                "anchored": {
-                                    "overlays": [
-                                        {"type": "stat_modifiers", "max_life_rate": 1.0},
-                                        {"type": "team_anchor"}
-                                    ]
-                                },
-                                "detached": {}
-                            },
-                            "transitions": [
-                                {"from": "anchored", "on": "on_death", "actions": [{"kind": "collapse_team_if_last_anchor", "reason": "dominion_core"}], "to": "detached"},
-                                {"from": "anchored", "on": "on_team_changed", "actions": [{"kind": "collapse_team_if_last_anchor", "reason": "dominion_core"}], "to": "detached"}
-                            ]
-                        }"#,
-                    )
-                    .unwrap(),
-                ))],
-            },
-        );
-    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
-    let yaml = br"kind: layout
-round: 1
-seed: 42
-blue:
-  officers: [kill_scaler]
-  techs: {brawler: [salvage]}
-  units:
-    - {name: brawler, index: 0, position: {x: -15, y: -35}}
-    - {name: brawler, index: 1, position: {x: 15, y: -35}}
-red:
-  units:
-    - {name: guardian, index: 0, position: {x: 0, y: -40}, equipments: [core_anchor]}
-    - {name: sniper, index: 1, position: {x: 0, y: -200}}
-";
-    let mut sim = build_sim(&catalog, yaml);
-    let blues: Vec<u64> = sim
-        .actors
-        .values()
-        .filter(|a| a.placement.team == 0)
-        .map(|a| a.placement.unit_id)
-        .collect();
-    let red_anchor = sim
-        .actors
-        .values()
-        .find(|a| a.placement.team == 1 && a.placement.type_name == "guardian")
-        .unwrap()
-        .placement
-        .unit_id;
-    let red_mate = sim
-        .actors
-        .values()
-        .find(|a| a.placement.team == 1 && a.placement.type_name == "sniper")
-        .unwrap()
-        .placement
-        .unit_id;
+fn kill_scaling_wreckage_recycling_and_team_anchor_collapse() {
+    let catalog = kill_scaling_catalog();
+    let mut sim = LayoutDraft::new()
+        .blue_raw("officers: [kill_scaler]")
+        .blue_tech("brawler", &["salvage"])
+        .blue("brawler", -15, -35)
+        .blue("brawler", 15, -35)
+        .red_opts("guardian", 0, -40, "equipments: [core_anchor]")
+        .red("sniper", 0, -200)
+        .sim(&catalog);
 
-    let base_dmg = sim.actors[&blues[0]]
-        .stats
-        .attack_damage_against(UnitDomain::Ground);
-    let red_anchor_max = sim.actors[&red_anchor].stats.max_life();
-    // Damage both blue brawlers so both can receive split salvage healing.
+    let blues = units_on(&sim, 0);
+    let (red_anchor, red_mate) = (unit_of(&sim, 1, "guardian"), unit_of(&sim, 1, "sniper"));
+    let dmg = |s: &crate::fight::Simulation, id: u64| {
+        s.actors[&id]
+            .stats
+            .attack_damage_against(UnitDomain::Ground)
+    };
+    let (base_dmg, anchor_max) = (
+        dmg(&sim, blues[0]),
+        sim.actors[&red_anchor].stats.max_life(),
+    );
+
     for &b in &blues {
         let max_hp = sim.actors[&b].stats.max_life();
         sim.actors.get_mut(&b).unwrap().life = max_hp - 3000;
-    }
-    // Record hits from both brawlers onto red_anchor, then kill red_anchor via `land`.
-    for &b in &blues {
-        let dummy_hit = super::DamageHit::of_skill(
+        let hit = super::DamageHit::of_skill(
             &sim.actors[&b],
             0,
-            (super::FightActorRef::Unit(red_anchor), UnitDomain::Ground),
+            (FightActorRef::Unit(red_anchor), UnitDomain::Ground),
             10,
         );
-        sim.record_behavior_hit(&dummy_hit, super::FightActorRef::Unit(red_anchor));
+        sim.record_behavior_hit(&hit, FightActorRef::Unit(red_anchor));
     }
     let lethal = sim.actors[&red_anchor].life;
     let _ = sim
@@ -1414,119 +563,60 @@ red:
             &mut Vec::new(),
         )
         .unwrap();
-    // Both brawlers immediately stepped up damage on kill (assist + killer).
-    for &b in &blues {
-        assert!(
-            sim.actors[&b]
-                .stats
-                .attack_damage_against(UnitDomain::Ground)
-                > base_dmg
-        );
-    }
-    // Death cleanup triggers BOTH team collapse (killing red_mate with DominionCore)
-    // and split wreckage recycling healing for both brawlers.
+    assert!(blues.iter().all(|b| {
+        sim.actors[b]
+            .stats
+            .attack_damage_against(UnitDomain::Ground)
+            > base_dmg
+    }));
+
     sim.on_behaviors_unit_dead(red_anchor).unwrap();
     assert!(!sim.actors[&red_mate].alive());
     assert!(sim.fallen_buildings.iter().any(|ev| {
         ev.subject == Some(sim.actors[&red_mate].object_ref())
             && matches!(
                 ev.payload,
-                mechcore_mcfr::EventPayload::UnitDied {
-                    reason: mechcore_mcfr::UnitDeathReason::DominionCore,
+                EventPayload::UnitDied {
+                    reason: UnitDeathReason::DominionCore,
                     ..
                 }
             )
     }));
     let follow = sim.behaviors.take_death_follow_events(red_anchor);
+    let expected = i32::try_from((anchor_max / 2).min(3000)).unwrap();
     assert_eq!(follow.len(), 2);
-    let expected_share = i32::try_from((red_anchor_max / 2).min(3000)).unwrap();
-    for ev in follow {
-        assert_eq!(
-            ev.payload,
-            mechcore_mcfr::EventPayload::Healing {
-                amount: expected_share
-            }
-        );
-    }
-
-    // Fight end retracts ScaledStatModifiers back to exact base damage.
+    assert!(
+        follow
+            .iter()
+            .all(|ev| ev.payload == EventPayload::Healing { amount: expected })
+    );
     sim.on_behaviors_fight_ending().unwrap();
     sim.on_behaviors_fight_end().unwrap();
-    for &b in &blues {
-        assert_eq!(
-            sim.actors[&b]
-                .stats
-                .attack_damage_against(UnitDomain::Ground),
-            base_dmg
-        );
-    }
+    assert!(blues.iter().all(|b| {
+        sim.actors[b]
+            .stats
+            .attack_damage_against(UnitDomain::Ground)
+            == base_dmg
+    }));
 }
 
 #[test]
-#[allow(clippy::too_many_lines)]
-fn l3_detonate_target_stops_on_first_survivor_respects_domain_and_does_not_chain() {
-    let mut pack = reference_pack().clone();
-    std::sync::Arc::make_mut(&mut pack.rules)
-        .units
-        .get_mut("sniper")
-        .unwrap()
-        .technologies
-        .insert(
-            "lethal_blast".to_owned(),
-            pack_rules::TechSpec {
-                supply: 200,
-                emp_immune: false,
-                deferred: false,
-                init_order: None,
-                effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                    serde_json::from_str(
-                        r#"{
-                                "initial": "armed",
-                                "states": {"armed": {}},
-                                "transitions": [{
-                                    "from": "armed",
-                                    "on": "on_lethal_hit",
-                                    "guard": {
-                                        "kind": "hit_context",
-                                        "main_skill": true,
-                                        "extra_skill": false,
-                                        "allow_secondary": false
-                                    },
-                                    "actions": [{
-                                        "kind": "detonate_target",
-                                        "damage_base": 80,
-                                        "range": 60.0,
-                                        "include_allies": true,
-                                        "scale_with_modifiers": false
-                                    }],
-                                    "to": "armed"
-                                }]
-                            }"#,
-                    )
-                    .unwrap(),
-                ))],
-            },
-        );
-    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
-    let yaml = br"kind: layout
-round: 1
-seed: 42
-blue:
-  techs: {sniper: [lethal_blast]}
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}}]
-red:
-  units:
-    - {name: trooper, index: 0, position: {x: 5, y: -50}}
-    - {name: gunship, index: 1, position: {x: 0, y: -85}}
-";
-    let mut sim = build_sim(&catalog, yaml);
-    let sniper_id = sim
-        .actors
-        .values()
-        .find(|a| a.placement.team == 0)
-        .unwrap()
-        .placement
-        .unit_id;
+fn detonate_target_halts_on_survivor_and_respects_domain() {
+    let mut draft = PackDraft::sandbox();
+    draft.behavior_tech(
+        "sniper",
+        "lethal_blast",
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","guard":{"kind":"hit_context","main_skill":true,"extra_skill":false,"allow_secondary":false},"actions":[{"kind":"detonate_target","damage_base":80,"range":60,"include_allies":true,"scale_with_modifiers":false}],"to":"a"}]}"#,
+    );
+    let catalog = draft.compile();
+
+    let mut sim = LayoutDraft::new()
+        .blue_tech("sniper", &["lethal_blast"])
+        .blue("sniper", 0, -150)
+        .red("trooper", 5, -50)
+        .red("gunship", 0, -85)
+        .sim(&catalog);
+    let sniper = unit_on(&sim, 0);
     let troopers: Vec<u64> = sim
         .actors
         .values()
@@ -1539,293 +629,176 @@ red:
         .filter(|a| a.placement.team == 1 && a.placement.type_name == "gunship")
         .map(|a| a.placement.unit_id)
         .collect();
-    assert!(troopers.len() >= 2 && !flyers.is_empty());
+    let (t0, t1, t2, t3, t4) = (
+        troopers[0],
+        troopers[1],
+        troopers[2],
+        troopers[3],
+        troopers[4],
+    );
 
-    // Case 1: first struck target survives -> walk stops, dead second target does NOT detonate.
-    let t0 = troopers[0];
-    let t1 = troopers[1];
     sim.actors.get_mut(&t1).unwrap().life = 0;
     let hit = super::DamageHit::of_skill(
-        &sim.actors[&sniper_id],
+        &sim.actors[&sniper],
         0,
-        (super::FightActorRef::Unit(t0), UnitDomain::Ground),
+        (FightActorRef::Unit(t0), UnitDomain::Ground),
         10,
     );
+    let mut events = Vec::new();
     let mut struck = super::Struck {
-        targets: vec![
-            super::FightActorRef::Unit(t0),
-            super::FightActorRef::Unit(t1),
-        ],
+        targets: vec![FightActorRef::Unit(t0), FightActorRef::Unit(t1)],
         ..super::Struck::default()
     };
-    let mut events = Vec::new();
     sim.on_behaviors_lethal_hit(&hit, &mut struck, &mut events)
         .unwrap();
-    assert_eq!(
-        events.as_slice(),
-        [],
-        "survivor first must halt lethal walk"
-    );
+    assert_eq!(events.len(), 0);
 
-    // Case 2: dead ground target first -> detonates ground neighbors only (flyers untouched);
-    // a second primary-struck target (`t0`) killed mid-walk by `t1`'s 80-damage detonation
-    // explodes in turn, while detonation-only victims outside `struck.targets` (`t2`, `t3`)
-    // do NOT chain when `allow_secondary: false` (`t4` starts at 200 HP and ends at 40 HP
-    // after exactly two 80-damage blasts).
-    let flyer_life_before: Vec<i64> = flyers.iter().map(|id| sim.actors[id].life).collect();
-    let (t2, t3, t4) = (troopers[2], troopers[3], troopers[4]);
-    sim.actors.get_mut(&t0).unwrap().life = 50;
-    sim.actors.get_mut(&t2).unwrap().life = 50;
-    sim.actors.get_mut(&t3).unwrap().life = 100;
-    sim.actors.get_mut(&t4).unwrap().life = 200;
+    let flyer_hp: Vec<i64> = flyers.iter().map(|id| sim.actors[id].life).collect();
+    for (id, hp) in [(t0, 50), (t2, 50), (t3, 100), (t4, 200)] {
+        sim.actors.get_mut(&id).unwrap().life = hp;
+    }
     let mut struck2 = super::Struck {
-        targets: vec![
-            super::FightActorRef::Unit(t1),
-            super::FightActorRef::Unit(t0),
-        ],
+        targets: vec![FightActorRef::Unit(t1), FightActorRef::Unit(t0)],
         ..super::Struck::default()
     };
     sim.on_behaviors_lethal_hit(&hit, &mut struck2, &mut events)
         .unwrap();
-    assert!(!sim.actors[&t0].alive(), "t0 killed by t1 blast");
-    assert!(!sim.actors[&t2].alive(), "t2 killed by t1 blast");
-    assert!(!sim.actors[&t3].alive(), "t3 killed by t0 follow-up blast");
+    assert!(!sim.actors[&t0].alive() && !sim.actors[&t2].alive() && !sim.actors[&t3].alive());
+    assert_eq!(sim.actors[&t4].life, 40);
     assert_eq!(
-        sim.actors[&t4].life, 40,
-        "t4 must take exactly 2 blasts (t1 + t0) with zero chaining from t2/t3"
+        events
+            .iter()
+            .filter(|ev| ev.target == Some(sim.actors[&t4].object_ref())
+                && matches!(ev.payload, EventPayload::Damage { .. }))
+            .count(),
+        2
     );
-    let t4_hits = events
-        .iter()
-        .filter(|ev| {
-            ev.target == Some(sim.actors[&t4].object_ref())
-                && matches!(ev.payload, mechcore_mcfr::EventPayload::Damage { .. })
-        })
-        .count();
-    assert_eq!(t4_hits, 2);
-    for (id, before) in flyers.iter().zip(flyer_life_before) {
-        assert_eq!(
-            sim.actors[id].life, before,
-            "ground detonation must not hit aerial unit {id}"
-        );
-    }
+    assert!(
+        flyers
+            .iter()
+            .zip(flyer_hp)
+            .all(|(id, before)| sim.actors[id].life == before)
+    );
 }
 
 #[test]
-fn hit_record_tracks_ages_per_bucket_so_secondary_hit_never_refreshes_primary() {
-    let mut rec = super::HitRecord::default();
-    rec.record(true, false); // primary main-skill hit at t=0
-    let window_q32 = 2_i64 << 32; // 2.0s = 40 ticks
+fn detonate_target_uses_flat_damage_base_regardless_of_attacker_level() {
+    let mut draft = PackDraft::sandbox();
+    draft.behavior_tech(
+        "sniper",
+        "flat_blast",
+        r#"{"initial":"a","states":{"a":{}},"transitions":[{"from":"a","on":"on_lethal_hit","actions":[{"kind":"detonate_target","damage_base":115,"range":60,"include_allies":true,"scale_with_modifiers":false}],"to":"a"}]}"#,
+    );
+    let catalog = draft.compile();
+    let mut sim = LayoutDraft::new()
+        .blue_tech("sniper", &["flat_blast"])
+        .blue_opts("sniper", 0, -150, "level: 6")
+        .red("trooper", 5, -50)
+        .sim(&catalog);
+    let sniper6 = unit_on(&sim, 0);
+    let reds = units_on(&sim, 1);
+    sim.actors.get_mut(&reds[0]).unwrap().life = 0;
+    sim.actors.get_mut(&reds[1]).unwrap().life = 500;
+    let hit6 = super::DamageHit::of_skill(
+        &sim.actors[&sniper6],
+        0,
+        (FightActorRef::Unit(reds[0]), UnitDomain::Ground),
+        10,
+    );
+    let mut struck6 = super::Struck {
+        targets: vec![FightActorRef::Unit(reds[0])],
+        ..super::Struck::default()
+    };
+    sim.on_behaviors_lethal_hit(&hit6, &mut struck6, &mut Vec::new())
+        .unwrap();
+    assert_eq!(sim.actors[&reds[1]].life, 500 - 115);
+}
 
-    // Advance 41 ticks so the primary main-skill hit expires past 2.0s.
+#[test]
+fn hit_record_tracks_ages_per_bucket_without_refreshing_primary() {
+    let mut rec = super::HitRecord::default();
+    rec.record(true, false);
+    let window = 2_i64 << 32;
     for _ in 0..41 {
         let _ = rec.advance_and_prune(super::NATIVE_LOGIC_DELTA_Q32, None);
     }
-    assert!(!rec.matches(true, false, false, Some(window_q32)));
+    assert!(!rec.matches(true, false, false, Some(window)));
 
-    // A fresh secondary hit arrives at age 0: must satisfy `allow_secondary: true`,
-    // but must NOT refresh the expired primary-only bucket (`allow_secondary: false`).
     rec.record(true, true);
-    assert!(rec.matches(true, false, true, Some(window_q32)));
-    assert!(!rec.matches(true, false, false, Some(window_q32)));
-    assert!(!rec.matches(false, true, true, Some(window_q32)));
+    assert!(rec.matches(true, false, true, Some(window)));
+    assert!(!rec.matches(true, false, false, Some(window)));
+    assert!(!rec.matches(false, true, true, Some(window)));
 }
 
 #[test]
-fn l3_detonate_target_uses_flat_damage_base_regardless_of_attacker_level() {
-    let mut pack = reference_pack().clone();
-    std::sync::Arc::make_mut(&mut pack.rules)
-        .units
-        .get_mut("sniper")
-        .unwrap()
-        .technologies
-        .insert(
-            "flat_blast".to_owned(),
-            pack_rules::TechSpec {
-                supply: 200,
-                emp_immune: false,
-                deferred: false,
-                init_order: None,
-                effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                    serde_json::from_str(
-                        r#"{
-                                "initial": "armed",
-                                "states": {"armed": {}},
-                                "transitions": [{
-                                    "from": "armed",
-                                    "on": "on_lethal_hit",
-                                    "actions": [{
-                                        "kind": "detonate_target",
-                                        "damage_base": 115,
-                                        "range": 60.0,
-                                        "include_allies": true,
-                                        "scale_with_modifiers": false
-                                    }],
-                                    "to": "armed"
-                                }]
-                            }"#,
-                    )
-                    .unwrap(),
-                ))],
-            },
+fn travelling_unit_activates_equipment_at_s0_and_receives_arrival_hook() {
+    let mut draft = PackDraft::sandbox();
+    draft
+        .behavior_equipment(
+            "core_anchor",
+            r#"{"initial":"anchored","emp_policy":"explicit","states":{"anchored":{"overlays":[{"type":"stat_modifiers","max_life_rate":1},{"type":"team_anchor"}]}},"transitions":[]}"#,
+        )
+        .behavior_equipment(
+            "travel_arrival_equip",
+            r#"{"initial":"waiting","states":{"waiting":{},"arrived":{"overlays":[{"type":"visibility","visibility":"disappear"}]}},"transitions":[{"from":"waiting","on":"on_unit_joined","guard":{"kind":"from_travel"},"to":"arrived"}]}"#,
+        )
+        .behavior_tech(
+            "guardian",
+            "tech_armor",
+            r#"{"initial":"c","states":{"c":{"overlays":[{"type":"stat_modifiers","amplify_damage_rate":-0.8}]}},"transitions":[]}"#,
         );
-    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
-    let yaml = br"kind: layout
-round: 1
-seed: 42
-blue:
-  techs: {sniper: [flat_blast]}
-  units: [{name: sniper, index: 0, position: {x: 0, y: -150}, level: 6}]
-red:
-  units: [{name: trooper, index: 0, position: {x: 5, y: -50}}]
-";
-    let mut sim = build_sim(&catalog, yaml);
-    let sniper_id = sim
-        .actors
-        .values()
-        .find(|a| a.placement.team == 0)
-        .unwrap()
-        .placement
-        .unit_id;
-    let troopers: Vec<u64> = sim
-        .actors
-        .values()
-        .filter(|a| a.placement.team == 1)
-        .map(|a| a.placement.unit_id)
-        .collect();
-    let dead_t = troopers[0];
-    let neighbor_t = troopers[1];
-    sim.actors.get_mut(&dead_t).unwrap().life = 0;
-    sim.actors.get_mut(&neighbor_t).unwrap().life = 500;
-    let hit = super::DamageHit::of_skill(
-        &sim.actors[&sniper_id],
-        0,
-        (super::FightActorRef::Unit(dead_t), UnitDomain::Ground),
-        10,
-    );
-    let mut struck = super::Struck {
-        targets: vec![super::FightActorRef::Unit(dead_t)],
-        ..super::Struck::default()
-    };
-    let mut events = Vec::new();
-    sim.on_behaviors_lethal_hit(&hit, &mut struck, &mut events)
-        .unwrap();
-    assert_eq!(
-        sim.actors[&neighbor_t].life,
-        500 - 115,
-        "level-6 attacker must deal flat damage_base (115), not 6 * 115"
-    );
-}
+    let catalog = draft.compile();
 
-#[test]
-fn travelling_unit_activates_equipment_overlays_at_s0_while_deferring_tech_behaviors() {
-    let mut pack = reference_pack().clone();
-    let rules = std::sync::Arc::make_mut(&mut pack.rules);
-    rules.equipments.insert(
-        "core_anchor".to_owned(),
-        pack_rules::EquipmentSpec {
-            card: None,
-            filter: None,
-            deferred: false,
-            effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                serde_json::from_str(
-                    r#"{
-                            "initial": "anchored",
-                            "emp_policy": "explicit",
-                            "states": {
-                                "anchored": {
-                                    "overlays": [
-                                        {"type": "stat_modifiers", "max_life_rate": 1.0},
-                                        {"type": "team_anchor"}
-                                    ]
-                                },
-                                "detached": {}
-                            },
-                            "transitions": []
-                        }"#,
-                )
-                .unwrap(),
-            ))],
-        },
-    );
-    rules
-            .units
-            .get_mut("guardian")
-            .unwrap()
-            .technologies
-            .insert(
-                "tech_armor".to_owned(),
-                pack_rules::TechSpec {
-                    supply: 100,
-                    emp_immune: false,
-                    deferred: false,
-                    init_order: None,
-                    effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                        serde_json::from_str(
-                            r#"{
-                                "initial": "charged",
-                                "states": {
-                                    "charged": {
-                                        "overlays": [{"type": "stat_modifiers", "amplify_damage_rate": -0.8}]
-                                    }
-                                },
-                                "transitions": []
-                            }"#,
-                        )
-                        .unwrap(),
-                    ))],
-                },
-            );
-    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
-    let yaml = br"kind: layout
-round: 2
-seed: 42
-blue:
-  techs: {guardian: [tech_armor]}
-  units: [{name: guardian, index: 0, position: {x: -330, y: 40}, equipments: [core_anchor], travelling: true}]
-red:
-  units: [{name: guardian, index: 0, position: {x: 0, y: -50}}]
-";
-    let mut sim = build_sim(&catalog, yaml);
-    let blue_id = sim
-        .actors
-        .values()
-        .find(|a| a.placement.team == 0)
-        .unwrap()
-        .placement
-        .unit_id;
-    let base_life = sim.actors[&blue_id].rules.max_life;
-    // Equipment overlay applies at S(0) while travelling; technology behavior stays inactive.
-    assert_eq!(sim.actors[&blue_id].stats.max_life(), base_life * 2);
+    let mut sim = LayoutDraft::new()
+        .round(2)
+        .blue_tech("guardian", &["tech_armor"])
+        .blue_opts(
+            "guardian",
+            -330,
+            40,
+            "equipments: [core_anchor], travelling: true",
+        )
+        .blue_opts(
+            "sniper",
+            -320,
+            120,
+            "equipments: [travel_arrival_equip], travelling: true",
+        )
+        .red("guardian", 0, -50)
+        .sim(&catalog);
+
+    let gid = unit_of(&sim, 0, "guardian");
+    let sid = unit_of(&sim, 0, "sniper");
+    let base_life = sim.actors[&gid].rules.max_life;
+
+    assert_eq!(sim.actors[&gid].stats.max_life(), base_life * 2);
     assert_eq!(
-        sim.actors[&blue_id]
+        sim.actors[&gid]
             .stats
             .apply_damage_taken_rate(1000, false)
             .unwrap()
             .1,
-        1000,
-        "technology damage-reduction behavior must stay inactive while travelling"
+        1000
     );
-    // Arrival activates the deferred technology behavior without double-applying equipment overlays.
-    sim.on_behaviors_unit_arrived(blue_id).unwrap();
-    assert_eq!(sim.actors[&blue_id].stats.max_life(), base_life * 2);
+    assert_eq!(sim.actors[&sid].visibility, Visibility::Normal);
+
+    sim.on_behaviors_unit_arrived(gid).unwrap();
+    assert_eq!(sim.actors[&gid].stats.max_life(), base_life * 2);
     assert_eq!(
-        sim.actors[&blue_id]
+        sim.actors[&gid]
             .stats
             .apply_damage_taken_rate(1000, false)
             .unwrap()
             .1,
-        200,
-        "technology behavior must activate on arrival"
+        200
     );
+
+    sim.finish_travel(0).unwrap();
+    assert_eq!(sim.actors[&sid].visibility, Visibility::Disappear);
 }
 
 #[test]
-#[allow(clippy::too_many_lines)]
-fn review_7a_regressions_emp_transient_release_guard_match_preemptive_eligibility_and_around_buff()
-{
-    use mechcore_modpack::behaviors::{BehaviorEffect, CompareOp, CompiledGuard};
-
-    // 1. P2 #2: Negated and guardless slot guards match extra slots without gating `main`.
+fn transient_preemption_lease_releases_under_emp_and_around_applies_buff() {
     let negated = CompiledGuard::All(vec![
         CompiledGuard::Not(Box::new(CompiledGuard::SlotIs {
             slot: "main".to_owned(),
@@ -1841,907 +814,346 @@ fn review_7a_regressions_emp_transient_release_guard_match_preemptive_eligibilit
         s == "main"
     }));
 
-    // 2. P1 + P2 #1 + P2 #3 on synthetic reference pack extensions.
-    let mut pack = reference_pack().clone();
-    let rules = std::sync::Arc::make_mut(&mut pack.rules);
-    let brawler = rules.units.get_mut("brawler").unwrap();
-    // (a) FSM-controlled transient extra slot with `emp_policy: "pause"`.
-    brawler.skill_slots.insert(
-        "fsm_punch".to_owned(),
-        serde_json::from_str(
-            r#"{
-                "order": 10,
-                "unlock": {"tech": "fsm_punch_tech"},
-                "scheduling": {"kind": "fsm_controlled"},
-                "topology": {"layout": "single", "indices": [0]},
-                "skill": {
-                    "targeting": {"targets": {"ground": true, "air": false}, "range": 60, "attack_half_angle": 360, "lock_target": true, "quick_switch_target": true, "melee": true},
-                    "cadence": {"timing": {"interval": 1, "attack_point": 0.1}},
-                    "delivery": {"type": "instant"},
-                    "impact": {"splash_radius": 0},
-                    "effects": {"on_hit": [{"type": "damage", "amount": {"kind": "flat", "value": 100}}]}
-                }
-            }"#,
+    let mut draft = PackDraft::sandbox();
+    draft
+        .rules_mut(|rules| {
+            let brawler = rules.units.get_mut("brawler").unwrap();
+            for (slot, json) in [
+                (
+                    "fsm_punch",
+                    r#"{"order":10,"unlock":{"tech":"fsm_punch_tech"},"scheduling":{"kind":"fsm_controlled"},"topology":{"layout":"single","indices":[0]},"skill":{"targeting":{"targets":{"ground":true,"air":false},"range":60,"attack_half_angle":360,"lock_target":true,"quick_switch_target":true,"melee":true},"cadence":{"timing":{"interval":1,"attack_point":0.1}},"delivery":{"type":"instant"},"impact":{"splash_radius":0},"effects":{"on_hit":[{"type":"damage","amount":{"kind":"flat","value":100}}]}}}"#,
+                ),
+                (
+                    "transient_shot",
+                    r#"{"order":11,"unlock":{"tech":"transient_shot_tech"},"scheduling":{"kind":"transient_preemptive","preempts":"main"},"topology":{"layout":"single","indices":[0]},"skill":{"targeting":{"targets":{"ground":true,"air":false},"range":60,"attack_half_angle":360,"lock_target":true,"quick_switch_target":true,"melee":true},"cadence":{"timing":{"interval":1,"attack_point":0.1}},"delivery":{"type":"instant"},"impact":{"splash_radius":0},"effects":{"on_hit":[{"type":"damage","amount":{"kind":"flat","value":50}}]}}}"#,
+                ),
+                (
+                    "around_chill",
+                    r#"{"order":12,"unlock":{"tech":"around_chill_tech"},"scheduling":{"kind":"transient_preemptive","preempts":"main"},"topology":{"layout":"single","indices":[]},"skill":{"targeting":{"targets":{"ground":true,"air":false},"range":60,"attack_half_angle":360,"lock_target":true,"quick_switch_target":false,"melee":true},"cadence":{"timing":{"interval":1.5,"attack_point":0.2},"gate":{"type":"around_enemy_count","select_radius":60,"target_count":1}},"delivery":{"type":"instant"},"impact":{"origin":"self","splash_radius":60},"effects":{"on_hit":[{"type":"damage","amount":{"kind":"flat","value":10}},{"type":"apply_buff","buff":{"slug":"around_slow","duration":2,"debuff":true,"move_speed_rate":-0.25}}]}}}"#,
+                ),
+            ] {
+                brawler
+                    .skill_slots
+                    .insert(slot.to_owned(), serde_json::from_str(json).unwrap());
+            }
+        })
+        .behavior_tech(
+            "brawler",
+            "fsm_punch_tech",
+            r#"{"initial":"r","states":{"r":{}},"transitions":[{"from":"r","on":"on_slot_leave_idle","guard":{"kind":"slot_is","slot":"fsm_punch"},"actions":[{"kind":"try_preempt","slot":"fsm_punch","mode":"transient"}],"to":"r"},{"from":"r","on":"on_slot_enter_idle","guard":{"kind":"slot_is","slot":"fsm_punch"},"actions":[{"kind":"release_preemption","slot":"fsm_punch"}],"to":"r"}]}"#,
         )
-        .unwrap(),
-    );
-    // (b) Ordinary instant transient_preemptive slot (must respect `preemptive_may_start`).
-    brawler.skill_slots.insert(
-        "transient_shot".to_owned(),
-        serde_json::from_str(
-            r#"{
-                "order": 11,
-                "unlock": {"tech": "transient_shot_tech"},
-                "scheduling": {"kind": "transient_preemptive", "preempts": "main"},
-                "topology": {"layout": "single", "indices": [0]},
-                "skill": {
-                    "targeting": {"targets": {"ground": true, "air": false}, "range": 60, "attack_half_angle": 360, "lock_target": true, "quick_switch_target": true, "melee": true},
-                    "cadence": {"timing": {"interval": 1, "attack_point": 0.1}},
-                    "delivery": {"type": "instant"},
-                    "impact": {"splash_radius": 0},
-                    "effects": {"on_hit": [{"type": "damage", "amount": {"kind": "flat", "value": 50}}]}
-                }
-            }"#,
-        )
-        .unwrap(),
-    );
-    // (c) `around_enemy_count` slot carrying an `on_hit` `apply_buff`.
-    brawler.skill_slots.insert(
-        "around_chill".to_owned(),
-        serde_json::from_str(
-            r#"{
-                "order": 12,
-                "unlock": {"tech": "around_chill_tech"},
-                "scheduling": {"kind": "transient_preemptive", "preempts": "main"},
-                "topology": {"layout": "single", "indices": []},
-                "skill": {
-                    "targeting": {"targets": {"ground": true, "air": false}, "range": 60, "attack_half_angle": 360, "lock_target": true, "quick_switch_target": false, "melee": true},
-                    "cadence": {
-                        "timing": {"interval": 1.5, "attack_point": 0.2},
-                        "gate": {"type": "around_enemy_count", "select_radius": 60, "target_count": 1}
-                    },
-                    "delivery": {"type": "instant"},
-                    "impact": {"origin": "self", "splash_radius": 60},
-                    "effects": {
-                        "on_hit": [
-                            {"type": "damage", "amount": {"kind": "flat", "value": 10}},
-                            {"type": "apply_buff", "buff": {"slug": "around_slow", "duration": 2, "debuff": true, "move_speed_rate": -0.25}}
-                        ]
-                    }
-                }
-            }"#,
-        )
-        .unwrap(),
-    );
-    brawler.technologies.insert(
-        "fsm_punch_tech".to_owned(),
-        pack_rules::TechSpec {
-            supply: 100,
-            emp_immune: false,
-            deferred: false,
-            init_order: None,
-            effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                serde_json::from_str(
-                    r#"{
-                        "initial": "ready",
-                        "emp_policy": "suspend",
-                        "states": {"ready": {}},
-                        "transitions": [
-                            {
-                                "from": "ready",
-                                "on": "on_slot_leave_idle",
-                                "guard": {"kind": "slot_is", "slot": "fsm_punch"},
-                                "actions": [{"kind": "try_preempt", "slot": "fsm_punch", "mode": "transient"}],
-                                "to": "ready"
-                            },
-                            {
-                                "from": "ready",
-                                "on": "on_slot_enter_idle",
-                                "guard": {"kind": "slot_is", "slot": "fsm_punch"},
-                                "actions": [{"kind": "release_preemption", "slot": "fsm_punch"}],
-                                "to": "ready"
-                            }
-                        ]
-                    }"#,
-                )
-                .unwrap(),
-            ))],
-        },
-    );
-    brawler.technologies.insert(
-        "transient_shot_tech".to_owned(),
-        pack_rules::TechSpec {
-            supply: 100,
-            emp_immune: false,
-            deferred: false,
-            init_order: None,
-            effects: Vec::new(),
-        },
-    );
-    brawler.technologies.insert(
-        "around_chill_tech".to_owned(),
-        pack_rules::TechSpec {
-            supply: 100,
-            emp_immune: false,
-            deferred: false,
-            init_order: None,
-            effects: Vec::new(),
-        },
-    );
+        .tech("brawler", "transient_shot_tech", Vec::new())
+        .tech("brawler", "around_chill_tech", Vec::new());
+    let catalog = draft.compile();
 
-    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
-    let yaml = br"kind: layout
-round: 2
-seed: 42
-blue:
-  techs: {brawler: [fsm_punch_tech, transient_shot_tech, around_chill_tech]}
-  units: [{name: brawler, index: 0, position: {x: 5, y: -25}}]
-red:
-  units: [{name: guardian, index: 0, position: {x: 0, y: -30}}]
-";
-    let mut sim = build_sim(&catalog, yaml);
-    let blue_id = sim
-        .actors
-        .values()
-        .find(|a| a.placement.team == 0)
-        .unwrap()
-        .placement
-        .unit_id;
-    let red_id = sim
-        .actors
-        .values()
-        .find(|a| a.placement.team == 1)
-        .unwrap()
-        .placement
-        .unit_id;
-    let owner = super::FightActorRef::Unit(blue_id);
-    let target = super::FightActorRef::Unit(red_id);
+    let mut sim = LayoutDraft::new()
+        .round(2)
+        .blue_tech(
+            "brawler",
+            &["fsm_punch_tech", "transient_shot_tech", "around_chill_tech"],
+        )
+        .blue("brawler", 5, -25)
+        .red("guardian", 0, -30)
+        .sim(&catalog);
 
-    // P1: Acquire transient lease via FSM, suspend FSM under EMP, return extra slot to idle.
-    let fsm_slot = super::SkillSlot::Extra(0);
-    let fsm_ref = super::SkillRef {
+    let (blue, red) = (unit_on(&sim, 0), unit_on(&sim, 1));
+    let (owner, target) = (FightActorRef::Unit(blue), FightActorRef::Unit(red));
+    let fsm_ref = SkillRef {
         owner,
-        slot: fsm_slot,
+        slot: SkillSlot::Extra(0),
     };
-    let search_order = sim.target_search_order();
-    sim.on_behaviors_slot_leave_idle(fsm_ref, &search_order)
-        .unwrap();
-    assert_eq!(
-        sim.actors[&blue_id].skills.active_preemptive_extra(),
-        Some(0)
-    );
-    assert_eq!(
-        sim.actors[&blue_id].skills.main.state,
-        crate::fight::skill::SkillState::Lock
-    );
-
-    // P2 #1: Ordinary transient_preemptive slot (Extra(1)) cannot start while Extra(0) holds lease.
-    let shot_ref = super::SkillRef {
+    let shot_ref = SkillRef {
         owner,
-        slot: super::SkillSlot::Extra(1),
+        slot: SkillSlot::Extra(1),
     };
+    let around_ref = SkillRef {
+        owner,
+        slot: SkillSlot::Extra(2),
+    };
+
+    let order = sim.target_search_order();
+    sim.on_behaviors_slot_leave_idle(fsm_ref, &order).unwrap();
+    assert_eq!(sim.actors[&blue].skills.active_preemptive_extra(), Some(0));
+    assert_eq!(sim.actors[&blue].skills.main.state, SkillState::Lock);
+
     sim.skill_mut(shot_ref).write_lock(Some(target));
-    assert!(
-        !sim.may_start_attack(shot_ref).unwrap(),
-        "ordinary transient_preemptive slot must refuse start while lease is held"
-    );
+    assert!(!sim.may_start_attack(shot_ref).unwrap());
 
-    // Suspend the FSM via EMP, then finish returning `fsm_punch` to idle: lease MUST release.
-    sim.set_tech_disabled(blue_id, true).unwrap();
-    sim.on_behaviors_slot_enter_idle(blue_id, fsm_slot).unwrap();
-    assert!(
-        sim.actors[&blue_id].skills.can_preempt(),
-        "EMP-suspended FSM must not leak transient main-weapon lock when extra slot returns to idle"
-    );
+    sim.set_tech_disabled(blue, true).unwrap();
+    sim.on_behaviors_slot_enter_idle(blue, SkillSlot::Extra(0))
+        .unwrap();
+    assert!(sim.actors[&blue].skills.can_preempt());
     assert!(matches!(
-        sim.actors[&blue_id].skills.main.state,
-        crate::fight::skill::SkillState::Idle { .. }
+        sim.actors[&blue].skills.main.state,
+        SkillState::Idle { .. }
     ));
-
-    // Once main is idle and lease is free, ordinary transient_preemptive slot can start.
     assert!(sim.may_start_attack(shot_ref).unwrap());
 
-    // P2 #3: Around strike invokes `extra_hit_effect` and applies `around_slow` buff.
-    let around_ref = super::SkillRef {
-        owner,
-        slot: super::SkillSlot::Extra(2),
-    };
-    let mut events = Vec::new();
-    sim.around_effect(around_ref, target, &mut events).unwrap();
-    assert!(
-        !sim.actors[&red_id].buffs.is_empty(),
-        "around_effect must deliver configured on_hit apply_buff"
-    );
+    sim.around_effect(around_ref, target, &mut Vec::new())
+        .unwrap();
+    assert_ne!(sim.actors[&red].buffs.len(), 0);
 }
 
 #[test]
-#[allow(clippy::too_many_lines)]
-fn l3_underground_emerge_scale_and_slot_attack_strike_lifecycle() {
-    let mut pack = reference_pack().clone();
-    let rules = std::sync::Arc::make_mut(&mut pack.rules);
-    let brawler = rules.units.get_mut("brawler").unwrap();
-    brawler.locomotion = Some(
-        serde_json::from_str(
-            r#"{
-                "initial": "surface",
-                "states": {
-                    "surface": {},
-                    "burrowing": {
-                        "phase": "transitioning",
-                        "overlays": [{"type": "lock_agent"}, {"type": "suspend_skills"}],
-                        "on_enter": [
-                            {"kind": "start_timer", "duration": 1.0},
-                            {"kind": "emit_event", "event": "burrow_start"}
-                        ]
-                    },
-                    "underground": {
-                        "phase": "active",
-                        "export_states": ["underground"],
-                        "overlays": [
-                            {"type": "rvo_channel", "channel": {"kind": "subterranean"}},
-                            {"type": "visibility", "visibility": "hide"},
-                            {"type": "suppress_main_attack"}
-                        ]
-                    },
-                    "emerging_hidden": {
-                        "phase": "transitioning",
-                        "overlays": [
-                            {"type": "lock_agent"},
-                            {"type": "suspend_skills"},
-                            {"type": "rvo_channel", "channel": {"kind": "subterranean"}},
-                            {"type": "visibility", "visibility": "hide"}
-                        ],
-                        "on_enter": [
-                            {"kind": "start_timer", "duration": 1.0, "milestone": 0.5},
-                            {"kind": "emit_event", "event": "emerge_start"}
-                        ]
-                    },
-                    "emerging_visible": {
-                        "phase": "transitioning",
-                        "overlays": [
-                            {"type": "lock_agent"},
-                            {"type": "suspend_skills"},
-                            {"type": "rvo_channel", "channel": {"kind": "subterranean"}}
-                        ]
-                    }
-                },
-                "transitions": [
-                    {"from": "surface", "on": "enter_moving", "to": "burrowing"},
-                    {"from": "burrowing", "on": "timer_complete", "actions": [{"kind": "emit_event", "event": "burrow_finish"}], "to": "underground"},
-                    {"from": "underground", "on": "leave_moving", "to": "emerging_hidden"},
-                    {"from": "emerging_hidden", "on": "timer_milestone", "to": "emerging_visible"},
-                    {"from": ["emerging_hidden", "emerging_visible"], "on": "timer_complete", "actions": [{"kind": "emit_event", "event": "emerge_finish"}], "to": "surface"},
-                    {"from": ["emerging_hidden", "emerging_visible"], "on": "death", "actions": [{"kind": "emit_event", "event": "emerge_finish"}], "to": "surface"},
-                    {"from": "burrowing", "on": "death", "to": "surface"},
-                    {"from": "underground", "on": "fight_exit", "actions": [{"kind": "keep_agent_locked"}], "to": "surface"},
-                    {"from": "surface", "on": "idle_to_attack", "mode": "pass_through", "to": "surface"}
-                ],
-                "exposed_actions": {
-                    "scale_transition_time": {"op": "scale_active_timer", "allowed_on_event": "emerge_start"}
-                },
-                "arrival": {"exit_range": 30.0, "check_lock_under_waypoint": true},
-                "combat": {
-                    "idle_touch_radius_multiplier": 10,
-                    "reaches_hidden_non_stealth": true,
-                    "waypoint_immediate_research": true,
-                    "defer_fight_end_drain": true
-                }
-            }"#,
-        )
-        .unwrap(),
-    );
-    brawler.technologies.insert(
-        "ambush_strike".to_owned(),
-        pack_rules::TechSpec {
-            supply: 100,
-            emp_immune: false,
-            deferred: false,
-            init_order: None,
-            effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                serde_json::from_str(
-                    r#"{
-                        "initial": "inactive",
-                        "emp_policy": "explicit",
-                        "states": {
-                            "inactive": {},
-                            "ready": {},
-                            "enhanced": {
-                                "overlays": [{
-                                    "type": "stat_modifiers",
-                                    "damage_rate": 0.5,
-                                    "splash_range_add": 10
-                                }]
-                            }
-                        },
-                        "transitions": [
-                            {"from": "*", "on": {"machine": "movement", "event": "burrow_start"}, "actions": [{"kind": "set_counter", "value": 0}], "to": "inactive"},
-                            {"from": "inactive", "on": {"machine": "movement", "event": "emerge_start"}, "actions": [{"kind": "machine_action", "machine": "movement", "action": "scale_transition_time", "params": {"rate": -0.5}}], "to": "inactive"},
-                            {"from": "*", "on": {"machine": "movement", "event": "emerge_finish"}, "actions": [{"kind": "set_counter", "value": 0}], "to": "ready"},
-                            {
-                                "from": ["ready", "enhanced"],
-                                "on": "on_slot_attack_started",
-                                "guard": {"kind": "all", "guards": [
-                                    {"kind": "slot_is", "slot": "main"},
-                                    {"kind": "counter", "op": "ge", "value": 1}
-                                ]},
-                                "actions": [{"kind": "add_counter", "by": 1}],
-                                "to": "inactive"
-                            },
-                            {
-                                "from": "ready",
-                                "on": "on_slot_attack_started",
-                                "guard": {"kind": "slot_is", "slot": "main"},
-                                "actions": [{"kind": "add_counter", "by": 1}],
-                                "to": "enhanced"
-                            },
-                            {"from": "*", "on": "on_slot_reset", "guard": {"kind": "slot_is", "slot": "main"}, "to": "inactive"}
-                        ]
-                    }"#,
-                )
-                .unwrap(),
-            ))],
-        },
-    );
-    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
-    let yaml = br"kind: layout
-round: 1
-seed: 42
-blue:
-  techs: {brawler: [ambush_strike]}
-  units: [{name: brawler, index: 0, position: {x: 5, y: -105}}]
-red:
-  units: [{name: guardian, index: 0, position: {x: 0, y: -100}}]
-";
-    let mut sim = build_sim(&catalog, yaml);
-    let blue_id = sim
-        .actors
-        .values()
-        .find(|a| a.placement.team == 0)
-        .unwrap()
-        .placement
-        .unit_id;
-    let base_damage = sim.actors[&blue_id]
+fn movement_emerge_scale_and_slot_attack_strike_lifecycle() {
+    let mut draft = PackDraft::sandbox();
+    draft
+        .rules_mut(|rules| {
+            rules.behaviors.insert(
+                "burrow".to_owned(),
+                serde_json::from_str(BURROW_TEMPLATE_JSON).unwrap(),
+            );
+            rules.units.get_mut("brawler").unwrap().locomotion =
+                Some(TestMovementBuilder::burrow_call(1.0, 1.0, 0.5, 30.0));
+        })
+        .behavior_tech(
+            "brawler",
+            "ambush_strike",
+            r#"{"initial":"inactive","emp_policy":"explicit","states":{"inactive":{},"ready":{},"enhanced":{"overlays":[{"type":"stat_modifiers","damage_rate":0.5,"splash_range_add":10}]}},"transitions":[{"from":"*","on":{"machine":"movement","event":"burrow_start"},"actions":[{"kind":"set_counter","value":0}],"to":"inactive"},{"from":"inactive","on":{"machine":"movement","event":"emerge_start"},"actions":[{"kind":"machine_action","machine":"movement","action":"scale_transition_time","params":{"rate":-0.5}}],"to":"inactive"},{"from":"*","on":{"machine":"movement","event":"emerge_finish"},"actions":[{"kind":"set_counter","value":0}],"to":"ready"},{"from":["ready","enhanced"],"on":"on_slot_attack_started","guard":{"kind":"all","guards":[{"kind":"slot_is","slot":"main"},{"kind":"counter","op":"ge","value":1}]},"actions":[{"kind":"add_counter","by":1}],"to":"inactive"},{"from":"ready","on":"on_slot_attack_started","guard":{"kind":"slot_is","slot":"main"},"actions":[{"kind":"add_counter","by":1}],"to":"enhanced"},{"from":"*","on":"on_slot_reset","guard":{"kind":"slot_is","slot":"main"},"to":"inactive"}]}"#,
+        );
+    let catalog = draft.compile();
+    let mut sim = LayoutDraft::new()
+        .blue_tech("brawler", &["ambush_strike"])
+        .blue("brawler", 5, -105)
+        .red("guardian", 0, -100)
+        .sim(&catalog);
+
+    let id = unit_on(&sim, 0);
+    let base_dmg = sim.actors[&id]
         .stats
         .attack_damage_against(UnitDomain::Ground);
-    let base_splash = sim.actors[&blue_id].stats.splash_radius();
+    let base_splash = sim.actors[&id].stats.splash_radius();
+    let mut evs = Vec::new();
 
-    // Burrow -> emerge: first complete 1.0s burrow (20 ticks) into `Active`,
-    // then `emerge_start` scales 1.0s exit time by (1 + -0.5) = 0.5s (10 ticks),
-    // so stepping 10 transition ticks completes surfacing into `ready`.
-    let mut events = Vec::new();
-    sim.begin_transition(
-        blue_id,
-        crate::fight::MotionState::Idle,
-        crate::fight::MotionState::Moving,
-        &mut events,
-    )
-    .unwrap();
+    sim.begin_transition(id, MotionState::Idle, MotionState::Moving, &mut evs)
+        .unwrap();
     for _ in 0..20 {
-        sim.update_transition(blue_id, &mut events).unwrap();
+        sim.update_transition(id, &mut evs).unwrap();
     }
-    assert_eq!(
-        sim.actors[&blue_id].motion.state,
-        crate::fight::MotionState::Moving
-    );
-    sim.begin_transition(
-        blue_id,
-        crate::fight::MotionState::Moving,
-        crate::fight::MotionState::Attacking,
-        &mut events,
-    )
-    .unwrap();
-    for _ in 0..9 {
-        sim.update_transition(blue_id, &mut events).unwrap();
-        assert_eq!(
-            sim.actors[&blue_id].motion.state,
-            crate::fight::MotionState::Transitioning
-        );
-    }
-    sim.update_transition(blue_id, &mut events).unwrap();
-    assert_eq!(
-        sim.actors[&blue_id].motion.state,
-        crate::fight::MotionState::Attacking
-    );
+    assert_eq!(sim.actors[&id].motion.state, MotionState::Moving);
 
-    // First main attack after surfacing enters `enhanced`.
-    sim.on_behaviors_slot_attack_started(blue_id, crate::fight::SkillSlot::Main)
+    // `emerge_start` scales 1.0s exit time by -50% -> 10 ticks.
+    sim.begin_transition(id, MotionState::Moving, MotionState::Attacking, &mut evs)
+        .unwrap();
+    for _ in 0..9 {
+        sim.update_transition(id, &mut evs).unwrap();
+        assert_eq!(sim.actors[&id].motion.state, MotionState::Transitioning);
+    }
+    sim.update_transition(id, &mut evs).unwrap();
+    assert_eq!(sim.actors[&id].motion.state, MotionState::Attacking);
+
+    // 1st attack enters enhanced; 2nd retracts; slot reset retracts after another emerge.
+    sim.on_behaviors_slot_attack_started(id, SkillSlot::Main)
         .unwrap();
     assert!(
-        sim.actors[&blue_id]
+        sim.actors[&id]
             .stats
             .attack_damage_against(UnitDomain::Ground)
-            > base_damage
+            > base_dmg
     );
-    assert_eq!(
-        sim.actors[&blue_id].stats.splash_radius(),
-        base_splash + 10_000
-    );
+    assert_eq!(sim.actors[&id].stats.splash_radius(), base_splash + 10_000);
 
-    // Second main attack exceeds trigger_count=1 -> returns to `inactive` and retracts overlays.
-    sim.on_behaviors_slot_attack_started(blue_id, crate::fight::SkillSlot::Main)
+    sim.on_behaviors_slot_attack_started(id, SkillSlot::Main)
         .unwrap();
     assert_eq!(
-        sim.actors[&blue_id]
-            .stats
-            .attack_damage_against(UnitDomain::Ground),
-        base_damage
+        (
+            sim.actors[&id]
+                .stats
+                .attack_damage_against(UnitDomain::Ground),
+            sim.actors[&id].stats.splash_radius()
+        ),
+        (base_dmg, base_splash)
     );
-    assert_eq!(sim.actors[&blue_id].stats.splash_radius(), base_splash);
 
-    // Slot reset also retracts enhanced overlays cleanly after another burrow -> emerge.
-    sim.begin_transition(
-        blue_id,
-        crate::fight::MotionState::Attacking,
-        crate::fight::MotionState::Moving,
-        &mut events,
-    )
-    .unwrap();
+    sim.begin_transition(id, MotionState::Attacking, MotionState::Moving, &mut evs)
+        .unwrap();
     for _ in 0..20 {
-        sim.update_transition(blue_id, &mut events).unwrap();
+        sim.update_transition(id, &mut evs).unwrap();
     }
-    sim.begin_transition(
-        blue_id,
-        crate::fight::MotionState::Moving,
-        crate::fight::MotionState::Attacking,
-        &mut events,
-    )
-    .unwrap();
-    sim.exit_transition(blue_id, &mut events).unwrap();
-    sim.on_behaviors_slot_attack_started(blue_id, crate::fight::SkillSlot::Main)
+    sim.begin_transition(id, MotionState::Moving, MotionState::Attacking, &mut evs)
         .unwrap();
-    assert!(sim.actors[&blue_id].stats.splash_radius() > base_splash);
-    sim.on_behaviors_slot_reset(blue_id, crate::fight::SkillSlot::Main)
+    sim.exit_transition(id, &mut evs).unwrap();
+    sim.on_behaviors_slot_attack_started(id, SkillSlot::Main)
         .unwrap();
-    assert_eq!(sim.actors[&blue_id].stats.splash_radius(), base_splash);
+    assert!(sim.actors[&id].stats.splash_radius() > base_splash);
+    sim.on_behaviors_slot_reset(id, SkillSlot::Main).unwrap();
+    assert_eq!(sim.actors[&id].stats.splash_radius(), base_splash);
 }
 
 #[test]
-#[allow(clippy::too_many_lines)]
-fn l3_track8a_cloak_travel_arrival_domain_transition_and_melee_primitives() {
-    use crate::data::{Channel, Correction, Entry, Index, OverlaySource};
-    use crate::rules::UnitDomain;
+fn cloak_travel_arrival_and_domain_transition_primitives() {
+    let mut draft = PackDraft::sandbox();
+    draft
+        .rules_mut(|rules| {
+            rules.units.get_mut("brawler").unwrap().has_body = true;
+        })
+        .behavior_tech(
+            "sniper",
+            "test_cloak",
+            r#"{"initial":"u","emp_policy":"explicit","states":{"u":{},"none":{},"entering":{},"cloaked":{"overlays":[{"type":"visibility","visibility":"disappear"}]}},"transitions":[{"from":"*","on":"on_unit_joined","guard":{"kind":"from_travel"},"actions":[{"kind":"set_timer","slot":"primary","value":2.5}],"to":"none"},{"from":"*","on":"on_unit_joined","actions":[{"kind":"set_timer","slot":"primary","value":0}],"to":"none"},{"from":"none","on":"on_pre_step","to":"entering"},{"from":"entering","on":"on_pre_step","guard":{"kind":"timer","slot":"primary","op":"ge","value":2.5,"after_step":true},"to":"cloaked"},{"from":"cloaked","on":"on_slot_blow_committed","to":"none"}]}"#,
+        )
+        .behavior_tech(
+            "brawler",
+            "test_flight",
+            r#"{"initial":"idle","start_phase":"early","emp_policy":"explicit","states":{"idle":{},"stopped":{"overlays":[{"type":"motion_stop"}]},"restored":{}},"transitions":[{"from":"idle","on":"on_fight_start","actions":[{"kind":"set_physical_domain","domain":"opposite"},{"kind":"set_modifier_domain","domain":"opposite"},{"kind":"schedule_timer","delay":0.1}],"to":"stopped"},{"from":"stopped","on":"on_timer_fired","guard":{"kind":"domain_is","domain":"opposite"},"actions":[{"kind":"set_body_enabled","enabled":false},{"kind":"enter_motion_idle"}],"to":"restored"},{"from":"restored","on":"on_slot_cycle_completed","actions":[{"kind":"restore_life","max_life_rate":0.5,"ignore_disable":true}],"to":"restored"},{"from":"*","on":"on_fight_end","actions":[{"kind":"cancel_timers"},{"kind":"set_body_enabled","enabled":true},{"kind":"set_physical_domain","domain":"base"}],"to":"idle"}]}"#,
+        );
+    let catalog = draft.compile();
+    let mut sim = LayoutDraft::new()
+        .round(2)
+        .blue_tech("sniper", &["test_cloak"])
+        .blue_tech("brawler", &["test_flight"])
+        .blue_opts("sniper", -320, 120, "travelling: true")
+        .blue("brawler", 5, -145)
+        .red("guardian", 0, -100)
+        .sim(&catalog);
 
-    let mut pack = reference_pack().clone();
-    let rules = std::sync::Arc::make_mut(&mut pack.rules);
-
-    // 1. Cloak behavior testing `FromTravel` on `OnUnitJoined`, `Disappear` visibility,
-    //    and `OnSlotBlowCommitted` reset.
-    rules.units.get_mut("sniper").unwrap().technologies.insert(
-        "test_cloak".to_owned(),
-        pack_rules::TechSpec {
-            supply: 200,
-            emp_immune: false,
-            deferred: false,
-            init_order: None,
-            effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                serde_json::from_str(
-                    r#"{
-                        "initial": "uninit",
-                        "emp_policy": "explicit",
-                        "states": {
-                            "uninit": {},
-                            "none": {},
-                            "entering": {},
-                            "cloaked": {
-                                "overlays": [{"type": "visibility", "visibility": "disappear"}]
-                            }
-                        },
-                        "transitions": [
-                            {
-                                "from": "*",
-                                "on": "on_unit_joined",
-                                "guard": {"kind": "from_travel"},
-                                "actions": [{"kind": "set_timer", "slot": "primary", "value": 2.5}],
-                                "to": "none"
-                            },
-                            {
-                                "from": "*",
-                                "on": "on_unit_joined",
-                                "actions": [{"kind": "set_timer", "slot": "primary", "value": 0}],
-                                "to": "none"
-                            },
-                            {
-                                "from": "none",
-                                "on": "on_pre_step",
-                                "to": "entering"
-                            },
-                            {
-                                "from": "entering",
-                                "on": "on_pre_step",
-                                "guard": {"kind": "timer", "slot": "primary", "op": "ge", "value": 2.5, "after_step": true},
-                                "to": "cloaked"
-                            },
-                            {
-                                "from": "cloaked",
-                                "on": "on_slot_blow_committed",
-                                "to": "none"
-                            }
-                        ]
-                    }"#,
-                )
-                .unwrap(),
-            ))],
-        },
-    );
-
-    // 2. Domain-transition + timer + body-toggle + restore-life + motion-stop behavior.
-    let brawler_spec = rules.units.get_mut("brawler").unwrap();
-    brawler_spec.has_body = true;
-    brawler_spec.technologies.insert(
-        "test_flight_and_stance".to_owned(),
-        pack_rules::TechSpec {
-            supply: 150,
-            emp_immune: false,
-            deferred: false,
-            init_order: None,
-            effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                serde_json::from_str(
-                    r#"{
-                        "initial": "idle",
-                        "start_phase": "early",
-                        "emp_policy": "explicit",
-                        "states": {
-                            "idle": {},
-                            "stopped_phase": {
-                                "overlays": [{"type": "motion_stop"}]
-                            },
-                            "restored": {}
-                        },
-                        "transitions": [
-                            {
-                                "from": "idle",
-                                "on": "on_fight_start",
-                                "actions": [
-                                    {"kind": "set_physical_domain", "domain": "opposite"},
-                                    {"kind": "set_modifier_domain", "domain": "opposite"},
-                                    {"kind": "schedule_timer", "delay": 0.1}
-                                ],
-                                "to": "stopped_phase"
-                            },
-                            {
-                                "from": "stopped_phase",
-                                "on": "on_timer_fired",
-                                "guard": {"kind": "domain_is", "domain": "opposite"},
-                                "actions": [
-                                    {"kind": "set_body_enabled", "enabled": false},
-                                    {"kind": "enter_motion_idle"}
-                                ],
-                                "to": "restored"
-                            },
-                            {
-                                "from": "restored",
-                                "on": "on_slot_cycle_completed",
-                                "actions": [
-                                    {"kind": "restore_life", "max_life_rate": 0.5, "ignore_disable": true}
-                                ],
-                                "to": "restored"
-                            },
-                            {
-                                "from": "*",
-                                "on": "on_fight_end",
-                                "actions": [
-                                    {"kind": "cancel_timers"},
-                                    {"kind": "set_body_enabled", "enabled": true},
-                                    {"kind": "set_physical_domain", "domain": "base"}
-                                ],
-                                "to": "idle"
-                            }
-                        ]
-                    }"#,
-                )
-                .unwrap(),
-            ))],
-        },
-    );
-
-    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
-    let yaml = br"kind: layout
-round: 2
-seed: 42
-blue:
-  techs:
-    sniper: [test_cloak]
-    brawler: [test_flight_and_stance]
-  units:
-    - {name: sniper, index: 0, position: {x: -320, y: 120}, travelling: true}
-    - {name: brawler, index: 1, position: {x: 5, y: -145}}
-red:
-  units: [{name: guardian, index: 0, position: {x: 0, y: -100}}]
-";
-    let mut sim = build_sim(&catalog, yaml);
-    let sniper_id = sim
-        .actors
-        .values()
-        .find(|a| a.placement.type_name == "sniper")
-        .unwrap()
-        .placement
-        .unit_id;
-    let brawler_id = sim
-        .actors
-        .values()
-        .find(|a| a.placement.type_name == "brawler")
-        .unwrap()
-        .placement
-        .unit_id;
-
-    // Early start phase switched brawler to Air and set Stopped before S(0).
-    assert_eq!(sim.actors[&brawler_id].domain, UnitDomain::Air);
-    assert!(sim.actors[&brawler_id].has_body());
+    let (sniper, brawler) = (unit_of(&sim, 0, "sniper"), unit_of(&sim, 0, "brawler"));
     assert_eq!(
-        sim.actors[&brawler_id].motion.state,
-        crate::fight::MotionState::Stopped
+        (
+            sim.actors[&brawler].domain,
+            sim.actors[&brawler].has_body(),
+            sim.actors[&brawler].motion.state
+        ),
+        (UnitDomain::Air, true, MotionState::Stopped)
     );
 
-    // Inject a domain-conditional modifier correction and verify `set_modifier_domain` toggles it.
-    let air_bonus = Entry {
+    let bonus = Entry {
         index: Index::AttackDamage,
         source: OverlaySource::Module("TestDomainSpec"),
         correction: Correction::Value(250),
     };
     sim.behaviors.domain_state.insert(
-        brawler_id,
+        brawler,
         (
             UnitDomain::Air,
-            vec![(UnitDomain::Air, Channel::Skill, air_bonus)],
+            vec![(UnitDomain::Air, Channel::Skill, bonus)],
         ),
     );
-    let actor = sim.actors.get_mut(&brawler_id).unwrap();
-    actor
-        .stats
-        .overlays
-        .channel(Channel::Skill)
-        .write(air_bonus);
+    let actor = sim.actors.get_mut(&brawler).unwrap();
+    actor.stats.overlays.channel(Channel::Skill).write(bonus);
     actor.stats.refresh(&actor.rules).unwrap();
-    let dmg_air = sim.actors[&brawler_id]
+    let dmg_air = sim.actors[&brawler]
         .stats
         .attack_damage_against(UnitDomain::Ground);
-    sim.set_behavior_modifier_domain(brawler_id, mechcore_modpack::BehaviorDomainRef::Base)
+    sim.set_behavior_modifier_domain(brawler, BehaviorDomainRef::Base)
         .unwrap();
-    let dmg_ground = sim.actors[&brawler_id]
-        .stats
-        .attack_damage_against(UnitDomain::Ground);
-    assert!(dmg_air > dmg_ground);
-
-    // Fire the 0.1s (2-tick) timer -> disables body rotation and exits Stopped to Idle.
-    sim.step_now = 2;
-    sim.update_timers(2, &mut Vec::new()).unwrap();
-    assert!(!sim.actors[&brawler_id].has_body());
-    assert_eq!(
-        sim.actors[&brawler_id].motion.state,
-        crate::fight::MotionState::Idle
+    assert!(
+        dmg_air
+            > sim.actors[&brawler]
+                .stats
+                .attack_damage_against(UnitDomain::Ground)
     );
 
-    // Reduce brawler life and complete a slot cycle -> restores 50% life via `restore_life`.
-    let max_life = sim.actors[&brawler_id].stats.max_life();
-    sim.actors.get_mut(&brawler_id).unwrap().life = 10;
-    let main_ref = crate::fight::SkillRef::main(crate::fight::FightActorRef::Unit(brawler_id));
-    sim.skill_mut(main_ref).perform_count = 1;
-    let mut events = Vec::new();
-    sim.notify_slot_cycle_completed(main_ref, 0, &mut events)
-        .unwrap();
-    assert_eq!(sim.actors[&brawler_id].life, 10 + max_life / 2);
+    sim.step_now = 2;
+    sim.update_timers(2, &mut Vec::new()).unwrap();
+    assert!(
+        !sim.actors[&brawler].has_body() && sim.actors[&brawler].motion.state == MotionState::Idle
+    );
 
-    // Travelling sniper arrives via `finish_travel` -> receives `on_unit_joined` with `from_travel: true`
-    // and preloads 2.5s timer, so two pre-steps (`none -> entering -> cloaked`) enter `Visibility::Disappear`.
+    let max_hp = sim.actors[&brawler].stats.max_life();
+    sim.actors.get_mut(&brawler).unwrap().life = 10;
+    let main_ref = SkillRef::main(FightActorRef::Unit(brawler));
+    sim.skill_mut(main_ref).perform_count = 1;
+    sim.notify_slot_cycle_completed(main_ref, 0, &mut Vec::new())
+        .unwrap();
+    assert_eq!(sim.actors[&brawler].life, 10 + max_hp / 2);
+
     sim.finish_travel(0).unwrap();
     sim.step_pre_step_behaviors().unwrap();
     sim.step_pre_step_behaviors().unwrap();
-    assert_eq!(
-        sim.actors[&sniper_id].visibility,
-        mechcore_mcfr::Visibility::Disappear
-    );
-    // Attack blow resets cloak back to `Normal`.
-    sim.on_behaviors_slot_blow_committed(sniper_id, crate::fight::SkillSlot::Main)
+    assert_eq!(sim.actors[&sniper].visibility, Visibility::Disappear);
+    sim.on_behaviors_slot_blow_committed(sniper, SkillSlot::Main)
         .unwrap();
-    assert_eq!(
-        sim.actors[&sniper_id].visibility,
-        mechcore_mcfr::Visibility::Normal
-    );
+    assert_eq!(sim.actors[&sniper].visibility, Visibility::Normal);
 
-    // Fight end runs `OnFightEnd` and reverts brawler physical domain back to `Ground` and body enabled.
     sim.on_behaviors_fight_end().unwrap();
-    assert_eq!(sim.actors[&brawler_id].domain, UnitDomain::Ground);
-    assert!(sim.actors[&brawler_id].has_body());
+    assert_eq!(
+        (sim.actors[&brawler].domain, sim.actors[&brawler].has_body()),
+        (UnitDomain::Ground, true)
+    );
 }
 
 #[test]
-#[allow(clippy::too_many_lines)]
-fn l3_track8a_review_regressions_emp_timers_arrival_motion_stop_and_domain_cancel() {
-    let mut pack = reference_pack().clone();
-    let rules = std::sync::Arc::make_mut(&mut pack.rules);
-
-    // 1. Suspend timer + MotionStop retraction on state exit & EMP suspend.
-    rules
-        .units
-        .get_mut("guardian")
-        .unwrap()
-        .technologies
-        .insert(
-            "suspend_timer_and_stop".to_owned(),
-            pack_rules::TechSpec {
-                supply: 100,
-                emp_immune: false,
-                deferred: false,
-                init_order: None,
-                effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                    serde_json::from_str(
-                        r#"{
-                        "initial": "stopped",
-                        "emp_policy": "suspend",
-                        "states": {
-                            "stopped": {"overlays": [{"type": "motion_stop"}]},
-                            "released": {}
-                        },
-                        "transitions": [
-                            {
-                                "from": "stopped",
-                                "on": "on_fight_start",
-                                "actions": [{"kind": "schedule_timer", "delay": 0.1}],
-                                "to": "stopped"
-                            },
-                            {
-                                "from": "stopped",
-                                "on": "on_timer_fired",
-                                "to": "released"
-                            }
-                        ]
-                    }"#,
-                    )
-                    .unwrap(),
-                ))],
-            },
+fn emp_suspend_vs_reset_timers_motion_stop_and_domain_cancel() {
+    let mut draft = PackDraft::sandbox();
+    draft
+        .behavior_tech(
+            "guardian",
+            "suspend_stop",
+            r#"{"initial":"stopped","emp_policy":"suspend","states":{"stopped":{"overlays":[{"type":"motion_stop"}]},"released":{}},"transitions":[{"from":"stopped","on":"on_fight_start","actions":[{"kind":"schedule_timer","delay":0.1}],"to":"stopped"},{"from":"stopped","on":"on_timer_fired","to":"released"}]}"#,
+        )
+        .behavior_tech(
+            "guardian",
+            "reset_timer",
+            r#"{"initial":"arming","emp_policy":"reset","states":{"arming":{},"fired":{"overlays":[{"type":"visibility","visibility":"stealth"}]}},"transitions":[{"from":"arming","on":"on_fight_start","actions":[{"kind":"schedule_timer","delay":0.1}],"to":"arming"},{"from":"arming","on":"on_timer_fired","to":"fired"}]}"#,
+        )
+        .rules_mut(|rules| {
+            let tpl: BehaviorTemplateSpec = serde_json::from_str(
+                r#"{"params":{"landing_duration":"seconds"},"initial":"idle","start_phase":"early","emp_policy":"explicit","states":{"idle":{},"pending_base":{},"pending_opposite":{}},"transitions":[{"from":"*","on":"on_fight_start","actions":[{"kind":"set_physical_domain","domain":"opposite"}],"to":"idle"},{"from":"*","on":"on_emp_disabled","guard":{"kind":"domain_is","domain":"opposite"},"actions":[{"kind":"schedule_timer","delay":{"param":"landing_duration"},"allow_dead":true}],"to":"pending_base"},{"from":"pending_base","on":"on_emp_enabled","actions":[{"kind":"cancel_timers"}],"to":"idle"},{"from":"*","on":"on_emp_enabled","guard":{"kind":"domain_is","domain":"base"},"actions":[{"kind":"set_physical_domain","domain":"opposite"},{"kind":"schedule_timer","delay":{"param":"landing_duration"},"allow_dead":true}],"to":"pending_opposite"},{"from":"pending_base","on":"on_timer_fired","actions":[{"kind":"set_physical_domain","domain":"base"}],"to":"idle"},{"from":"pending_opposite","on":"on_timer_fired","actions":[{"kind":"set_physical_domain","domain":"opposite"}],"to":"idle"}]}"#,
+            )
+            .unwrap();
+            rules.behaviors.insert("domain_transition".to_owned(), tpl.into());
+        })
+        .behavior_tech(
+            "brawler",
+            "test_domain_toggle",
+            r#"{"template":"domain_transition","params":{"landing_duration":0.5}}"#,
         );
+    let catalog = draft.compile();
+    let mut sim = LayoutDraft::new()
+        .round(2)
+        .blue_tech("guardian", &["suspend_stop", "reset_timer"])
+        .blue_tech("brawler", &["test_domain_toggle"])
+        .blue("guardian", -60, -150)
+        .blue("brawler", 5, -145)
+        .red("trooper", 5, -100)
+        .sim(&catalog);
 
-    // 2. Reset policy cancels pending timer on EMP disable.
-    rules
-        .units
-        .get_mut("guardian")
-        .unwrap()
-        .technologies
-        .insert(
-            "reset_cancels_timer".to_owned(),
-            pack_rules::TechSpec {
-                supply: 100,
-                emp_immune: false,
-                deferred: false,
-                init_order: None,
-                effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                    serde_json::from_str(
-                        r#"{
-                        "initial": "arming",
-                        "emp_policy": "reset",
-                        "states": {
-                            "arming": {},
-                            "fired": {"overlays": [{"type": "visibility", "visibility": "stealth"}]}
-                        },
-                        "transitions": [
-                            {
-                                "from": "arming",
-                                "on": "on_fight_start",
-                                "actions": [{"kind": "schedule_timer", "delay": 0.1}],
-                                "to": "arming"
-                            },
-                            {
-                                "from": "arming",
-                                "on": "on_timer_fired",
-                                "to": "fired"
-                            }
-                        ]
-                    }"#,
-                    )
-                    .unwrap(),
-                ))],
-            },
-        );
+    let (gid, bid) = (unit_of(&sim, 0, "guardian"), unit_of(&sim, 0, "brawler"));
+    assert_eq!(sim.actors[&gid].motion.state, MotionState::Stopped);
+    sim.set_tech_disabled(gid, true).unwrap();
+    assert_eq!(sim.actors[&gid].motion.state, MotionState::Idle);
+    sim.step_now = 2;
+    sim.update_timers(2, &mut Vec::new()).unwrap();
+    assert_eq!(sim.actors[&gid].visibility, Visibility::Normal);
 
-    // 3. Domain transition cancels pending_base when EMP ends early.
-    let domain_tpl: mechcore_modpack::BehaviorTemplateSpec = serde_json::from_str(
-        r#"{
-            "params": {"landing_duration": "seconds"},
-            "initial": "idle",
-            "start_phase": "early",
-            "emp_policy": "explicit",
-            "states": {"idle": {}, "pending_base": {}, "pending_opposite": {}},
-            "transitions": [
-                {"from": "*", "on": "on_fight_start", "actions": [{"kind": "set_physical_domain", "domain": "opposite"}], "to": "idle"},
-                {"from": "*", "on": "on_emp_disabled", "guard": {"kind": "domain_is", "domain": "opposite"}, "actions": [{"kind": "schedule_timer", "delay": {"param": "landing_duration"}, "allow_dead": true}], "to": "pending_base"},
-                {"from": "pending_base", "on": "on_emp_enabled", "actions": [{"kind": "cancel_timers"}], "to": "idle"},
-                {"from": "*", "on": "on_emp_enabled", "guard": {"kind": "domain_is", "domain": "base"}, "actions": [{"kind": "set_physical_domain", "domain": "opposite"}, {"kind": "schedule_timer", "delay": {"param": "landing_duration"}, "allow_dead": true}], "to": "pending_opposite"},
-                {"from": "pending_base", "on": "on_timer_fired", "actions": [{"kind": "set_physical_domain", "domain": "base"}], "to": "idle"},
-                {"from": "pending_opposite", "on": "on_timer_fired", "actions": [{"kind": "set_physical_domain", "domain": "opposite"}], "to": "idle"}
-            ]
-        }"#,
-    )
-    .expect("parse domain_transition template");
-    rules
-        .behaviors
-        .insert("domain_transition".to_owned(), domain_tpl.into());
-    rules.units.get_mut("brawler").unwrap().technologies.insert(
-        "test_domain_toggle".to_owned(),
-        pack_rules::TechSpec {
-            supply: 100,
-            emp_immune: false,
-            deferred: false,
-            init_order: None,
-            effects: vec![pack_rules::Effect::Behavior(
-                serde_json::from_str(
-                    r#"{"template": "domain_transition", "params": {"landing_duration": 0.5}}"#,
-                )
-                .unwrap(),
-            )],
-        },
+    sim.set_tech_disabled(gid, false).unwrap();
+    assert_eq!(sim.actors[&gid].motion.state, MotionState::Stopped);
+    sim.step_now = 3;
+    sim.update_timers(3, &mut Vec::new()).unwrap();
+    assert_eq!(
+        (sim.actors[&gid].motion.state, sim.actors[&gid].visibility),
+        (MotionState::Idle, Visibility::Normal)
     );
 
-    // 4. Equipment (already active on travelling unit) receives OnUnitJoined { from_travel: true }.
-    rules.equipments.insert(
-        "travel_arrival_equip".to_owned(),
-        pack_rules::EquipmentSpec {
-            filter: None,
-            card: None,
-            deferred: false,
-            effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                serde_json::from_str(
-                    r#"{
-                        "initial": "waiting",
-                        "states": {
-                            "waiting": {},
-                            "arrived": {"overlays": [{"type": "visibility", "visibility": "disappear"}]}
-                        },
-                        "transitions": [
-                            {
-                                "from": "waiting",
-                                "on": "on_unit_joined",
-                                "guard": {"kind": "from_travel"},
-                                "to": "arrived"
-                            }
-                        ]
-                    }"#,
-                )
-                .unwrap(),
-            ))],
-        },
-    );
+    assert_eq!(sim.actors[&bid].domain, UnitDomain::Air);
+    sim.step_now = 3;
+    sim.set_tech_disabled(bid, true).unwrap();
+    sim.step_now = 5;
+    sim.set_tech_disabled(bid, false).unwrap();
+    sim.step_now = 20;
+    sim.update_timers(20, &mut Vec::new()).unwrap();
+    assert_eq!(sim.actors[&bid].domain, UnitDomain::Air);
+}
 
-    // 5. Surviving air-dropped support unit still receives OnDamaged from landing self-damage.
-    rules.units.get_mut("guardian").unwrap().technologies.insert(
-        "airdrop_on_damaged".to_owned(),
-        pack_rules::TechSpec {
-            supply: 100,
-            emp_immune: false,
-            deferred: false,
-            init_order: None,
-            effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                serde_json::from_str(
-                    r#"{
-                        "initial": "fresh",
-                        "states": {
-                            "fresh": {},
-                            "triggered": {"overlays": [{"type": "visibility", "visibility": "stealth"}]}
-                        },
-                        "transitions": [
-                            {"from": "fresh", "on": "on_damaged", "to": "triggered"}
-                        ]
-                    }"#,
-                )
-                .unwrap(),
-            ))],
-        },
-    );
-    rules.powers.insert(
-        "test_airdrop".to_owned(),
-        pack_rules::PowerSpec {
-            cooldown: pack_rules::PowerCooldownSpec {
-                initial: 0,
-                spent: 2,
-            },
-            card: None,
-            deployment: Some(pack_rules::BattleSkillDeploymentSpec {
+#[test]
+fn airdrop_surviving_unit_triggers_on_damaged_behavior() {
+    let mut draft = PackDraft::sandbox();
+    draft
+        .behavior_tech(
+            "guardian",
+            "airdrop_on_damaged",
+            r#"{"initial":"fresh","states":{"fresh":{},"triggered":{"overlays":[{"type":"visibility","visibility":"stealth"}]}},"transitions":[{"from":"fresh","on":"on_damaged","to":"triggered"}]}"#,
+        )
+        .power(
+            "test_airdrop",
+            Some(BattleSkillDeploymentSpec {
                 positions: 1,
-                shape: pack_rules::BattleSkillShapeSpec::Circle { radius: 25 },
-                map_rule: pack_rules::BattleSkillMapRuleSpec::Overlap,
+                shape: BattleSkillShapeSpec::Circle { radius: 25 },
+                map_rule: BattleSkillMapRuleSpec::Overlap,
                 tower_exclusion_radius: None,
             }),
-            effect: pack_rules::PowerEffectSpec::Support {
+            PowerEffectSpec::Support {
                 unit: "guardian".to_owned(),
                 max_count: 1,
                 per_time: 1,
@@ -2751,218 +1163,32 @@ fn l3_track8a_review_regressions_emp_timers_arrival_motion_stop_and_domain_cance
                 move_time: 0.0,
                 create_interval: 0.0,
             },
-        },
-    );
-
-    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
-    let yaml = br"kind: layout
-round: 2
-seed: 42
-blue:
-  techs:
-    guardian: [suspend_timer_and_stop, reset_cancels_timer]
-    brawler: [test_domain_toggle]
-  units:
-    - {name: guardian, index: 0, position: {x: -60, y: -150}}
-    - {name: brawler, index: 1, position: {x: 5, y: -145}}
-    - {name: sniper, index: 2, position: {x: -320, y: 120}, travelling: true, equipments: [travel_arrival_equip]}
-red:
-  units: [{name: trooper, index: 0, position: {x: 5, y: -100}}]
-";
-    let mut sim = build_sim(&catalog, yaml);
-    let guardian_id = sim
-        .actors
-        .values()
-        .find(|a| a.placement.team == 0 && a.placement.type_name == "guardian")
-        .unwrap()
-        .placement
-        .unit_id;
-    let brawler_id = sim
-        .actors
-        .values()
-        .find(|a| a.placement.type_name == "brawler")
-        .unwrap()
-        .placement
-        .unit_id;
-    let sniper_id = sim
-        .actors
-        .values()
-        .find(|a| a.placement.type_name == "sniper")
-        .unwrap()
-        .placement
-        .unit_id;
-
-    // Guardian starts stopped by MotionStop overlay.
-    assert_eq!(
-        sim.actors[&guardian_id].motion.state,
-        crate::fight::MotionState::Stopped
-    );
-    // EMP disables guardian before timer (due step 2) expires:
-    // - MotionStop retracts to Idle,
-    // - Suspend timer stays pending across due step 2,
-    // - Reset timer is cancelled.
-    sim.set_tech_disabled(guardian_id, true).unwrap();
-    assert_eq!(
-        sim.actors[&guardian_id].motion.state,
-        crate::fight::MotionState::Idle
-    );
-    sim.step_now = 2;
-    sim.update_timers(2, &mut Vec::new()).unwrap();
-    assert_eq!(
-        sim.actors[&guardian_id].visibility,
-        mechcore_mcfr::Visibility::Normal
-    );
-    // Lift EMP: Suspend overlay reapplies Stopped, then on next timer tick the preserved
-    // timer fires and transitions `stopped -> released` (retracting MotionStop back to Idle).
-    // Reset timer was cancelled so visibility stays Normal.
-    sim.set_tech_disabled(guardian_id, false).unwrap();
-    assert_eq!(
-        sim.actors[&guardian_id].motion.state,
-        crate::fight::MotionState::Stopped
-    );
-    sim.step_now = 3;
-    sim.update_timers(3, &mut Vec::new()).unwrap();
-    assert_eq!(
-        sim.actors[&guardian_id].motion.state,
-        crate::fight::MotionState::Idle
-    );
-    assert_eq!(
-        sim.actors[&guardian_id].visibility,
-        mechcore_mcfr::Visibility::Normal
-    );
-
-    // Brawler enters Air via domain_transition. EMP starts pending_base (0.5s = 10 ticks),
-    // then EMP lifts early at step 5 -> pending_base timer is cancelled so step 20 stays Air!
-    assert_eq!(sim.actors[&brawler_id].domain, UnitDomain::Air);
-    sim.step_now = 3;
-    sim.set_tech_disabled(brawler_id, true).unwrap();
-    sim.step_now = 5;
-    sim.set_tech_disabled(brawler_id, false).unwrap();
-    sim.step_now = 20;
-    sim.update_timers(20, &mut Vec::new()).unwrap();
-    assert_eq!(sim.actors[&brawler_id].domain, UnitDomain::Air);
-
-    // Travelling sniper with equipment behavior receives `on_unit_joined { from_travel: true }`.
-    assert_eq!(
-        sim.actors[&sniper_id].visibility,
-        mechcore_mcfr::Visibility::Normal
-    );
-    sim.finish_travel(0).unwrap();
-    assert_eq!(
-        sim.actors[&sniper_id].visibility,
-        mechcore_mcfr::Visibility::Disappear
-    );
-
-    // Air-dropped guardian lands directly on red troopers (blue (-5, 100) == red (5, -100)),
-    // survives its own landing self-damage, and triggers `on_damaged` -> Stealth.
-    let drop_yaml = br"kind: layout
-round: 1
-seed: 42
-blue:
-  techs:
-    guardian: [airdrop_on_damaged]
-  battle_skills:
-    - {name: test_airdrop, positions: [{x: -5, y: 100}]}
-  units:
-    - {name: sniper, index: 0, position: {x: -200, y: -150}}
-red:
-  units:
-    - {name: trooper, index: 0, position: {x: 5, y: -100}}
-";
-    let parsed_drop = catalog.document.parse_layout_yaml(drop_yaml).unwrap();
-    let rec = crate::simulate(
-        &catalog,
-        &parsed_drop,
-        crate::Record::Memory,
-        &crate::SimulationOptions::default().with_seed(Some(42)),
-    )
-    .unwrap()
-    .recording
-    .unwrap();
-    let summon_id = {
-        use mechcore_mcfr::Recording;
-        rec.identities()
-            .units
-            .iter()
-            .find(|u| matches!(u.origin, mechcore_mcfr::UnitOrigin::Summon { .. }))
-            .expect("air-dropped guardian summon identity must exist")
-            .unit_id
-    };
-    let first_tick_state = {
-        use mechcore_mcfr::Recording;
-        (0..=rec.terminal_tick())
-            .find_map(|tick| {
-                rec.state(tick).ok().and_then(|s| {
-                    s.live_units
-                        .iter()
-                        .find(|u| u.unit_id == summon_id)
-                        .cloned()
-                })
-            })
-            .expect("air-dropped guardian must survive landing")
-    };
-    assert!(first_tick_state.life.current < first_tick_state.life.maximum);
-    assert_eq!(
-        first_tick_state.visibility,
-        mechcore_mcfr::Visibility::Stealth
-    );
-}
-
-#[test]
-fn export_siege_elapsed_overlay_conflicts_fail_closed_across_machines() {
-    let mut pack = reference_pack().clone();
-    let exporter = BehaviorMachineSpec {
-        initial: "entrenched".to_owned(),
-        emp_policy: BehaviorEmpPolicy::Explicit,
-        start_phase: mechcore_modpack::BehaviorStartPhase::default(),
-        states: std::collections::BTreeMap::from([(
-            "entrenched".to_owned(),
-            BehaviorStateSpec {
-                overlays: vec![BehaviorOverlaySpec::ExportSiegeElapsed {}],
-                on_enter: Vec::new(),
-            },
-        )]),
-        transitions: Vec::new(),
-    };
-    let techs = &mut std::sync::Arc::make_mut(&mut pack.rules)
-        .units
-        .get_mut("guardian")
-        .unwrap()
-        .technologies;
-    for slug in ["siege_a", "siege_b"] {
-        techs.insert(
-            slug.to_owned(),
-            pack_rules::TechSpec {
-                supply: 200,
-                emp_immune: false,
-                deferred: false,
-                init_order: None,
-                effects: vec![pack_rules::Effect::Behavior(BehaviorEffect::Inline(
-                    exporter.clone(),
-                ))],
-            },
         );
-    }
-    let catalog = SimulationCatalog::from_pack(&pack).expect("pack compiles");
-    let yaml = br"kind: layout
-round: 1
-seed: 42
-blue:
-  techs:
-    guardian: [siege_a, siege_b]
-  units:
-    - {name: guardian, index: 0, position: {x: 0, y: -50}}
-red:
-  units:
-    - {name: guardian, index: 0, position: {x: 0, y: -50}}
-";
-    let parsed = catalog.document.parse_layout_yaml(yaml).unwrap();
-    let err = crate::simulate(
-        &catalog,
-        &parsed,
-        crate::Record::Hash,
-        &crate::SimulationOptions::default().with_seed(Some(42)),
-    )
-    .expect_err("two active export_siege_elapsed overlays on one unit must fail closed");
-    assert!(err.to_string().contains("export_siege_elapsed"), "{err}");
+    let catalog = draft.compile();
+
+    let rec = LayoutDraft::new()
+        .blue_tech("guardian", &["airdrop_on_damaged"])
+        .blue_power("{name: test_airdrop, positions: [{x: -5, y: 100}]}")
+        .blue("sniper", -200, -150)
+        .red("trooper", 5, -100)
+        .record(&catalog);
+    let summon_id = rec
+        .identities()
+        .units
+        .iter()
+        .find(|u| matches!(u.origin, UnitOrigin::Summon { .. }))
+        .expect("air-dropped guardian summon identity exists")
+        .unit_id;
+    let first = (0..=rec.terminal_tick())
+        .find_map(|tick| {
+            rec.state(tick).ok().and_then(|s| {
+                s.live_units
+                    .iter()
+                    .find(|u| u.unit_id == summon_id)
+                    .cloned()
+            })
+        })
+        .expect("air-dropped guardian must survive landing");
+    assert!(first.life.current < first.life.maximum);
+    assert_eq!(first.visibility, Visibility::Stealth);
 }
